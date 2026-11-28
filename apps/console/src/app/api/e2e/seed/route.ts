@@ -254,7 +254,8 @@ interface SeedRequest {
 
 /**
  * Seeds/clears fixture `source: 'cli'` session docs directly into the
- * `agent-telemetry` Firestore database, guarded by `isE2eTesting()` like
+ * session store's Firestore database (the id `AGENT_TELEMETRY_DATABASE_ID`
+ * names, the project's `(default)`), guarded by `isE2eTesting()` like
  * every other `/api/e2e/*` fixture route in this repo. Only the app server
  * itself writes here (never the Playwright test process, whose writes
  * wouldn't reach the store the running app server reads).

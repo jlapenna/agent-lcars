@@ -1,8 +1,10 @@
 # Agent LCARS Telemetry Watcher
 
-Session telemetry tooling for the `agent-telemetry` Firestore store the
-[Agent LCARS](../console) reads from. Live session telemetry comes from each
-coding agent's own hooks through the `lcars hook` client
+Session telemetry tooling for the session store's Firestore database — the id
+`AGENT_TELEMETRY_DATABASE_ID` names, which is the project's `(default)` in the
+deployed project, the same one the [Agent LCARS](../console) console reads from.
+Live session telemetry comes from each coding agent's own hooks through the
+`lcars hook` client
 ([Hook client](#hook-client-lcars-hook) below,
 [docs/hooks-telemetry-design.md](../../docs/hooks-telemetry-design.md)).
 This app ships:

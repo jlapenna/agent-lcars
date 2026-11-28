@@ -116,6 +116,13 @@ pnpm exec tsx tools/backfill-session-spend.mts --project <project-id> --database
 pnpm exec tsx tools/backfill-session-spend.mts --project <project-id> --database <database-id> --apply
 ```
 
+`--project` and `--database` are the deployed store's coordinates: the project the
+console is hosted in, and the database id its `AGENT_TELEMETRY_DATABASE_ID` names,
+which is `(default)` because the session store shares the app's database (see
+`src/server/firestore-client.ts`). A database the project does not provision —
+`agent-telemetry` is the name the code's history suggests but nothing creates —
+fails the first page with `NOT_FOUND`.
+
 `--active-since <iso>` leaves sessions older than a page's read window untouched;
 it is compared as an instant, so any zone or precision is accepted. The bounded
 reader widens its Firestore string range to the cutoff's second and then filters
