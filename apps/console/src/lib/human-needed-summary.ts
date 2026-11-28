@@ -14,7 +14,7 @@ const responseSchema = z.object({
 // Bound the wire body before UTF-8 decoding or either JSON parse, including
 // ignored provider fields. The requested token limit is not a trust boundary.
 const MAX_RESPONSE_BYTES = 65_536;
-export const MAX_SUMMARY_MS = 30_000;
+export const MAX_SUMMARY_MS = 60_000;
 const SETTLEMENT_HEADROOM_MS = 5_000;
 
 async function readSummaryResponse(response: Response): Promise<unknown> {

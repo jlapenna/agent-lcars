@@ -96,7 +96,9 @@ describe('Inbox summaries through Work', () => {
     expect(generate).toHaveBeenCalledTimes(1);
     await execute(runtime, generate, Date.now() + 45_000);
     expect(generate).toHaveBeenCalledTimes(2);
-    expect(generate).toHaveBeenLastCalledWith(expect.any(String), 30_000);
+    // A maintenance tick keeps its five-second settlement headroom even when
+    // the background budget is larger.
+    expect(generate).toHaveBeenLastCalledWith(expect.any(String), 40_000);
   });
 
   it('preserves the same queued attempt when claiming exhausts the request budget', async () => {
@@ -140,6 +142,7 @@ describe('Inbox summaries through Work', () => {
       description: 'Choose a.',
     });
     expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate).toHaveBeenCalledWith(expect.any(String), 60_000);
     await runtime.drain();
     expect(tokenFor).not.toHaveBeenCalled();
     expect(deliverOutcomeWebhook).not.toHaveBeenCalled();

@@ -31,10 +31,21 @@ export async function summarizeInboxDecision(
     );
     return summarySchema.parse(JSON.parse(payload.choices[0].message.content))
       .description;
-  } catch {
+  } catch (error) {
     logger.warn(
-      'agent-lcars: inbox decision summary unavailable; preserving source context',
+      isSummaryTimeout(error)
+        ? 'agent-lcars: inbox decision summary unavailable (timeout); preserving source context'
+        : 'agent-lcars: inbox decision summary unavailable; preserving source context',
     );
     return undefined;
   }
+}
+
+function isSummaryTimeout(error: unknown) {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    error.name === 'TimeoutError'
+  );
 }
