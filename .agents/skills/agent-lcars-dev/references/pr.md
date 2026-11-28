@@ -34,7 +34,13 @@
    approvals reserved for a human. If the author App posts a passing comment,
    follow the rollout and
    recovery guidance in the [shared agent protocol](../../../../agents/shared/skills/agent-protocol/reference/agent-protocol.md#6-push-early--never-hold-finished-work-locally).
-   GitHub still requires an independent approval on the current head.
+   GitHub still requires an independent approval on the current head. Once a review
+   run exists, a `review:*` label cannot move it to another provider: fallback
+   routing reads only that run's own `allowedPipelines` minus what it already
+   attempted, so an exhausted chain has no candidate and maintenance refuses rather
+   than reroutes. Re-applying the label or posting `/review` then does nothing. A
+   push is the trigger that gets a fresh admission, and a fresh review admission
+   does honor the `review:*` label.
 
    **Reconcile GitHub's actual closing scope before ready/arming**, in both
    interactive and dispatched publication. Declare exactly which issues this
