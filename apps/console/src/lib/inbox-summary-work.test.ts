@@ -142,7 +142,7 @@ describe('Inbox summaries through Work', () => {
       description: 'Choose a.',
     });
     expect(generate).toHaveBeenCalledTimes(1);
-    expect(generate).toHaveBeenCalledWith(expect.any(String), 60_000);
+    expect(generate).toHaveBeenCalledWith(expect.any(String), 120_000);
     await runtime.drain();
     expect(tokenFor).not.toHaveBeenCalled();
     expect(deliverOutcomeWebhook).not.toHaveBeenCalled();

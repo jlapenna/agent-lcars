@@ -66,7 +66,7 @@ to that route (without a paid fallback) is stored as `AGENT_LCARS_HANDOFF_SUMMAR
 Terraform owns its container, the Console runtime's access and metadata grants,
 and the App Hosting service agent's version-management grant. Provision
 the value before deploying the App Hosting binding. The route must return valid
-summary JSON within the 60-second budget; qualify provider changes with
+summary JSON within the 120-second budget; qualify provider changes with
 the application prompt before updating this binding. Local inference has zero
 provider charges. LiteLLM owns the dedicated key’s native $5 weekly cap and
 $4 soft threshold; historical paid calls remain in its spend ledger.
@@ -81,7 +81,7 @@ put secret values in application configuration or Terraform.
 The request sends only the bounded final handoff message (up to 16 KiB),
 requests JSON with a 1,200-token output cap, permits no tools or redirects,
 disables model reasoning for this short extraction task,
-and allows at most 60 seconds per attempt. Before calling the model, the
+and allows at most 120 seconds per attempt. Before calling the model, the
 attempt rechecks that the source run is still parked with the same message
 hash. Inside a maintenance tick the timeout is shortened to leave five seconds
 before the tick's deadline for settlement; with five seconds or less

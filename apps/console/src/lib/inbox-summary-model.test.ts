@@ -40,7 +40,7 @@ describe('inbox decision summarization', () => {
     fetchMock.mockResolvedValue(response('Read the report.'));
     try {
       expect(await summarizeInboxDecision('{}')).toBe('Read the report.');
-      expect(timeout).toHaveBeenCalledWith(60_000);
+      expect(timeout).toHaveBeenCalledWith(120_000);
     } finally {
       timeout.mockRestore();
     }
