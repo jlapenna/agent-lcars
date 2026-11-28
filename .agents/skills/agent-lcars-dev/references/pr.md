@@ -23,10 +23,16 @@
    gh pr create --draft
    ```
 
-   Let LCARS route routine PRs for independent review. Omit a maintainer
-   reviewer on draft creation, recovery and readying, including bot-authored
-   PRs. Honor explicit human review requests and approvals reserved for a
-   human. If the author App posts a passing comment, follow the rollout and
+   Let LCARS route routine PRs for independent review — but a draft is never
+   routed: review dispatch needs a non-draft `opened`, `ready_for_review`,
+   `synchronize` or `reopened` event, a `review`/`review:*` label, or a `/review`
+   comment (see the `lcars` skill's protocol reference). So publish the draft,
+   run the closing-scope check below, then mark it ready to request the review and
+   wait at that head: a draft waits for a review that never arrives (#3700 lost
+   2h45m that way). Omit a maintainer reviewer on draft creation, recovery and
+   readying, including bot-authored PRs. Honor explicit human review requests and
+   approvals reserved for a human. If the author App posts a passing comment,
+   follow the rollout and
    recovery guidance in the [shared agent protocol](../../../../agents/shared/skills/agent-protocol/reference/agent-protocol.md#6-push-early--never-hold-finished-work-locally).
    GitHub still requires an independent approval on the current head.
 
