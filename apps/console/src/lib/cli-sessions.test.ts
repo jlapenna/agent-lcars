@@ -450,4 +450,36 @@ describe('getCliSessions', () => {
       warnings: ['CLI sessions unavailable (agent-telemetry store failed).'],
     });
   });
+
+  it('surfaces the repos a host-scoped session names through allowlisted deliverable refs', async () => {
+    (listSessionDocs as Mock).mockResolvedValue([
+      makeCliDoc({
+        sessionId: 'host-1',
+        repo: undefined,
+        deliverables: {
+          prNumbers: [],
+          commitShas: [],
+          qualifiedPRs: [
+            { repo: { owner: 'jlapenna', name: 'wedding' }, number: 121 },
+          ],
+          publicationCandidates: [
+            { repo: { owner: 'jlapenna', name: 'agent-lcars' }, number: 1 },
+          ],
+        },
+      }),
+    ]);
+    const { sessions } = await getCliSessions();
+    expect(sessions[0]?.relatedRepos).toEqual([
+      { owner: 'jlapenna', name: 'wedding' },
+      { owner: 'jlapenna', name: 'agent-lcars' },
+    ]);
+  });
+
+  it('omits relatedRepos when a host-scoped session names no repository', async () => {
+    (listSessionDocs as Mock).mockResolvedValue([
+      makeCliDoc({ sessionId: 'host-2', repo: undefined }),
+    ]);
+    const { sessions } = await getCliSessions();
+    expect(sessions[0]).not.toHaveProperty('relatedRepos');
+  });
 });

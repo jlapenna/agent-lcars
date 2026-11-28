@@ -6,6 +6,7 @@ import type { WatchedRepo } from './watched-repo';
 interface Session {
   id: string;
   repo?: WatchedRepo;
+  relatedRepos?: WatchedRepo[];
 }
 
 const sprinkles: WatchedRepo = {
@@ -33,5 +34,24 @@ describe('filterSessionsForRepo', () => {
     expect(filterSessionsForRepo(sessions, sprinkles)).toEqual([
       { id: 'sprinkles-session', repo: sprinkles },
     ]);
+  });
+
+  it('keeps a repo-less session that names the filtered repository in its allowlisted deliverables', () => {
+    const related: Session[] = [
+      { id: 'host-scoped', relatedRepos: [sprinkles] },
+      { id: 'host-scoped-other', relatedRepos: [homelab] },
+      { id: 'host-scoped-none' },
+    ];
+    expect(filterSessionsForRepo(related, sprinkles)).toEqual([
+      { id: 'host-scoped', relatedRepos: [sprinkles] },
+    ]);
+  });
+
+  it('shows the real repo session and a repo-less session naming it together, without duplicating', () => {
+    const mixed: Session[] = [
+      { id: 'checked-out', repo: homelab },
+      { id: 'host-named-homelab', relatedRepos: [homelab] },
+    ];
+    expect(filterSessionsForRepo(mixed, homelab)).toEqual(mixed);
   });
 });

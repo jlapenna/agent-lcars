@@ -682,16 +682,56 @@ export function DecisionInboxPanel({
 
 // ---- CLI sessions ----
 
+/**
+ * Host-scoped sessions the repository filter excludes because they name no
+ * repository. A host session is not missing and not inactive: nothing on the
+ * host vouches for a repository, so a repository-scoped view cannot claim it.
+ * Saying so keeps the panel's count honest instead of letting those sessions
+ * vanish — see `filterSessionsForRepo`.
+ */
+function HiddenHostSessionsNote({
+  count,
+  allSessionsHref,
+}: {
+  count: number;
+  allSessionsHref?: string;
+}) {
+  const label = `${count} host ${count === 1 ? 'session' : 'sessions'} naming no repository ${
+    count === 1 ? 'is' : 'are'
+  } hidden by the repository filter.`;
+  return (
+    <p className="ops-dim" data-testid="cli-sessions-hidden">
+      {allSessionsHref ? (
+        <Anchor size="xs" className="ops-subtle-link" href={allSessionsHref}>
+          {label}
+        </Anchor>
+      ) : (
+        label
+      )}
+    </p>
+  );
+}
+
 /** Interactive sessions in flight (FE-BR-3), in the same panel language. */
 export function CliSessionsPanel({
   sessions,
   footer,
   selectHrefFor,
+  hiddenHostSessions,
+  allSessionsHref,
 }: {
   sessions: CliSession[];
   footer?: ReactNode;
   selectHrefFor?: (session: CliSession) => string;
+  /** Active host-scoped sessions this view's repository filter left out. */
+  hiddenHostSessions?: number;
+  /** Where the hidden host sessions can still be listed, unfiltered. */
+  allSessionsHref?: string;
 }) {
+  const hidden =
+    hiddenHostSessions !== undefined && hiddenHostSessions > 0
+      ? hiddenHostSessions
+      : 0;
   return (
     <OpsPanel
       title="CLI sessions"
@@ -700,7 +740,11 @@ export function CliSessionsPanel({
       data-testid="cli-sessions-panel"
     >
       {sessions.length === 0 ? (
-        <p className="ops-empty">No interactive sessions live or idle.</p>
+        <p className="ops-empty">
+          {hidden > 0
+            ? 'No interactive sessions are attributed to this repository.'
+            : 'No interactive sessions live or idle.'}
+        </p>
       ) : (
         <div className="ops-rows">
           {sessions.map((session) => (
@@ -713,6 +757,12 @@ export function CliSessionsPanel({
           ))}
         </div>
       )}
+      {hidden > 0 ? (
+        <HiddenHostSessionsNote
+          count={hidden}
+          allSessionsHref={allSessionsHref}
+        />
+      ) : null}
       {footer}
     </OpsPanel>
   );

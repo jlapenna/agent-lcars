@@ -396,11 +396,24 @@ async function IndexBody({
         shownTitle: itemsByRunId[run.id]?.title,
       }),
   );
-  const filteredCliSessions = filterSessionsForRepo(
-    cliSessions,
+  // Agent scope first: a session the toolbar's agent filter rejects is not
+  // "hidden by the repository filter", it is filtered out the same way for
+  // every view. Then repository scope, so the difference between the two is
+  // exactly what the panel has to disclose.
+  const agentScopedCliSessions = cliSessions.filter((session) =>
+    matchesAgentsSession(session, view),
+  );
+  const activeAgentScopedCliSessions =
+    agentScopedCliSessions.filter(isActiveCliSession);
+  const activeCliSessions = filterSessionsForRepo(
+    activeAgentScopedCliSessions,
     repoFilter,
-  ).filter((session) => matchesAgentsSession(session, view));
-  const activeCliSessions = filteredCliSessions.filter(isActiveCliSession);
+  );
+  // Active sessions the host never attributed to a repository. A repository
+  // scope cannot claim them, but they are neither idle nor gone, so the panel
+  // says how many it left out instead of showing a smaller count silently.
+  const hiddenHostSessions =
+    activeAgentScopedCliSessions.length - activeCliSessions.length;
   const matchesItem = (item: {
     repo: { owner: string; name: string };
     number: number;
@@ -667,6 +680,8 @@ async function IndexBody({
             />
             <CliSessionsPanel
               sessions={activeCliSessions}
+              hiddenHostSessions={hiddenHostSessions}
+              allSessionsHref={cliSessionsArchiveHref(undefined, view.agent)}
               footer={
                 <Anchor
                   href={cliSessionsArchiveHref(repoFilterKey, view.agent)}

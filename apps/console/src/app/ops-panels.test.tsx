@@ -3,8 +3,10 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRun } from '../lib/agent-activity';
+import type { CliSession } from '../lib/cli-sessions';
 import {
   ActiveDispatchesPanel,
+  CliSessionsPanel,
   DecisionInboxPanel,
   type DecisionRow,
   RecentCompletionsPanel,
@@ -118,5 +120,85 @@ describe('DecisionInboxPanel', () => {
       </MantineProvider>,
     );
     expect(screen.queryByTestId('decision-inbox-more')).toBeNull();
+  });
+});
+
+function makeCliSession(overrides: Partial<CliSession> = {}): CliSession {
+  return {
+    sessionId: 'session-1',
+    liveness: 'live',
+    agent: 'claude-code',
+    host: 'pike',
+    turns: 4,
+    totalTokens: 1200,
+    startedAt: '2026-10-14T07:50:00Z',
+    lastActivityAt: '2026-10-14T07:59:00Z',
+    ...overrides,
+  };
+}
+
+describe('CliSessionsPanel', () => {
+  it('discloses the host sessions a repository filter left out', () => {
+    render(
+      <MantineProvider>
+        <CliSessionsPanel
+          sessions={[
+            makeCliSession({ sessionId: 'a' }),
+            makeCliSession({ sessionId: 'b' }),
+          ]}
+          hiddenHostSessions={3}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('cli-session-a')).toBeTruthy();
+    expect(screen.getByTestId('cli-session-b')).toBeTruthy();
+    expect(screen.getByTestId('cli-sessions-hidden')).toHaveTextContent(
+      '3 host sessions naming no repository are hidden by the repository filter.',
+    );
+  });
+
+  it('says what an empty panel means when the filter hid host sessions', () => {
+    render(
+      <MantineProvider>
+        <CliSessionsPanel sessions={[]} hiddenHostSessions={1} />
+      </MantineProvider>,
+    );
+    expect(
+      screen.getByText(
+        'No interactive sessions are attributed to this repository.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByTestId('cli-sessions-hidden')).toHaveTextContent(
+      '1 host session naming no repository is hidden by the repository filter.',
+    );
+  });
+
+  it('keeps the plain empty message when nothing is hidden', () => {
+    render(
+      <MantineProvider>
+        <CliSessionsPanel sessions={[]} hiddenHostSessions={0} />
+      </MantineProvider>,
+    );
+    expect(
+      screen.getByText('No interactive sessions live or idle.'),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('cli-sessions-hidden')).toBeNull();
+  });
+
+  it('links the disclosure to the session list without the repository filter', () => {
+    render(
+      <MantineProvider>
+        <CliSessionsPanel
+          sessions={[makeCliSession()]}
+          hiddenHostSessions={4}
+          allSessionsHref="/sessions?source=cli&agent=claude"
+        />
+      </MantineProvider>,
+    );
+    const note = screen.getByTestId('cli-sessions-hidden');
+    expect(note.querySelector('a')).toHaveAttribute(
+      'href',
+      '/sessions?source=cli&agent=claude',
+    );
   });
 });
