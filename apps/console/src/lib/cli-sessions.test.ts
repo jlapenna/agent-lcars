@@ -463,6 +463,9 @@ describe('getCliSessions', () => {
             { repo: { owner: 'jlapenna', name: 'wedding' }, number: 121 },
           ],
           publicationCandidates: [
+            // The same repository, spelled as another PR URL carried it: the
+            // refs are deduplicated case-insensitively, keeping the first.
+            { repo: { owner: 'JLapenna', name: 'Wedding' }, number: 122 },
             { repo: { owner: 'jlapenna', name: 'agent-lcars' }, number: 1 },
           ],
         },

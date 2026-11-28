@@ -69,7 +69,8 @@ export interface CliSession {
   /** Repositories this session names through deliverable evidence the hook
    * gate already allowlisted (qualified and publication PR refs). A host-scoped
    * session has no checkout to vouch for a `repo`, but these refs let a
-   * repository-scoped console view still find it. Deduplicated by owner/name. */
+   * repository-scoped console view still find it. Deduplicated case-insensitively
+   * by owner/name; visibility only, never attribution. */
   relatedRepos?: WatchedRepo[];
 }
 

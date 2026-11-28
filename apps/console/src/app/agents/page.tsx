@@ -34,7 +34,10 @@ import {
 } from '../../lib/logical-work';
 import { indexSessionsByRunId } from '../../lib/run-classification';
 import { getRunnerSessionsByRunId } from '../../lib/runner-sessions';
-import { filterSessionsForRepo } from '../../lib/session-repo-filter';
+import {
+  countHiddenHostSessions,
+  filterSessionsForRepo,
+} from '../../lib/session-repo-filter';
 import type { RunItemRef } from '../agent-activity-panel';
 import { BridgeDetail } from '../bridge-detail';
 import { resolveBridgeDetail } from '../bridge-rows';
@@ -61,6 +64,7 @@ import {
   AGENTS_WINDOWS,
   type AgentsViewFilters,
   agentsViewHref,
+  cliSessionsArchiveHref,
   matchesAgentsRun,
   matchesAgentsSession,
   matchesClaimedAgent,
@@ -224,10 +228,19 @@ async function AgentsPageBody({
   // The toolbar's agent, window and find narrow the same views after it.
   const now = Date.now();
   const filteredItems = items.filter((item) => matchesFilter(item.repo));
+  // Agent scope first, so the number the CLI panel discloses counts only what
+  // the repository filter hid, never a session the agent filter rejected.
+  const agentScopedActiveSessions = activeSessions.filter((session) =>
+    matchesAgentsSession(session, filters),
+  );
   const filteredActiveSessions = filterSessionsForRepo(
-    activeSessions,
+    agentScopedActiveSessions,
     repoFilter,
-  ).filter((session) => matchesAgentsSession(session, filters));
+  );
+  const hiddenHostSessions = countHiddenHostSessions(
+    agentScopedActiveSessions,
+    repoFilter,
+  );
   const filteredCliSessions = filterSessionsForRepo(cliSessions, repoFilter);
   const filteredActivity = {
     ...activity,
@@ -414,6 +427,8 @@ async function AgentsPageBody({
             activeSessions={filteredActiveSessions}
             sessionsByRunId={sessionsByRunId}
             activityFetchedAt={activityFetchedAt}
+            hiddenHostSessions={hiddenHostSessions}
+            allSessionsHref={cliSessionsArchiveHref(undefined, filters.agent)}
           />
         </>
       }
