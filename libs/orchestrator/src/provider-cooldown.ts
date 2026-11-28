@@ -2,6 +2,13 @@ import type { Run } from './model';
 
 export const PROVIDER_LIMIT_PROBE_MS = 15 * 60_000;
 const MAX_RESET_MS = 7 * 24 * 60 * 60_000;
+/** How long a quota stop that reported no reset stays disqualifying for a PR
+ *  review. An ordinary run may gamble one round on re-probing after the 15
+ *  minute probe; a review has nothing to learn from that guess (#3705): a round
+ *  spent on a provider that already said "out of quota" leaves the pull request
+ *  unreviewed and the review gate armed. One provider-wait ceiling, the same
+ *  bound a deferred review already accepts. */
+export const PROVIDER_QUOTA_REVIEW_HOLD_MS = 6 * 60 * 60_000;
 const MONTHS = [
   'Jan',
   'Feb',
@@ -27,6 +34,12 @@ export interface ProviderCooldown {
   runId: string;
   observedAt: string;
   expiresAt: string;
+  /** When this pipeline may next be chosen for a PR review. A provider-reported
+   *  reset is honoured exactly; an observed quota stop that reported none
+   *  outlives the probe (#3705); a capacity stop keeps only the probe, because
+   *  capacity claims nothing about quota. Absent on records written before this
+   *  field, where readers fall back to `expiresAt`. */
+  reviewExpiresAt?: string;
 }
 
 /** Only the CLI's explicit UTC reset format supplies a longer hold. */
@@ -138,12 +151,55 @@ export function providerCooldownForRun(
         : run.pipeline === 'codex'
           ? codexReset(message, now)
           : undefined;
+  const expiresAt = new Date(reset ?? now + PROVIDER_LIMIT_PROBE_MS);
+  // Only an observed quota stop outlives the probe for review selection. The
+  // reset the provider reported (when there was one) is the truth and bounds
+  // both fences; an unreported one is a guess, so it is capped rather than
+  // invented (#2537).
+  const reviewExpiresAt =
+    reset === undefined && run.result.summary === 'provider-limit'
+      ? new Date(now + PROVIDER_QUOTA_REVIEW_HOLD_MS)
+      : expiresAt;
   return {
     pipeline: run.pipeline,
     runId: run.runId,
     observedAt: run.updatedAt,
-    expiresAt: new Date(reset ?? now + PROVIDER_LIMIT_PROBE_MS).toISOString(),
+    expiresAt: expiresAt.toISOString(),
+    reviewExpiresAt: reviewExpiresAt.toISOString(),
   };
+}
+
+/** The furthest a cooldown still keeps a pipeline out of work, counting the
+ *  review fence as part of the hold. A record with no parseable horizon keeps no
+ *  hold of its own, so the next write wins. */
+function cooldownHorizon(value: unknown, key: string): number {
+  if (typeof value !== 'object' || value === null || !(key in value))
+    return Number.NEGATIVE_INFINITY;
+  const at = (value as Record<string, unknown>)[key];
+  const parsed = typeof at === 'string' ? Date.parse(at) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+function cooldownHoldUntil(value: unknown): number {
+  return Math.max(
+    cooldownHorizon(value, 'expiresAt'),
+    cooldownHorizon(value, 'reviewExpiresAt'),
+  );
+}
+
+/** Whether this pipeline must not be chosen for a PR review yet.
+ *
+ *  `providerIsCoolingDown` is the queue's claim fence: an ordinary run may probe
+ *  a pipeline again once the 15-minute probe expires, and that probe is how an
+ *  unreported reset is ever learned. A review is not a probe (#3705): the fleet
+ *  dispatched a cross-model review to Codex after Codex had already stopped on
+ *  its usage limit, because that stop carried no reset the classifier could
+ *  read. Review selection therefore uses the longer review fence. */
+export function providerQuotaHoldActive(value: unknown, now: string): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  if (!('reviewExpiresAt' in value)) return providerIsCoolingDown(value, now);
+  const until = cooldownHorizon(value, 'reviewExpiresAt');
+  return Number.isFinite(until) && until > Date.parse(now);
 }
 
 export function providerIsCoolingDown(value: unknown, now: string): boolean {
@@ -168,5 +224,7 @@ export function shouldWriteProviderCooldown(
     typeof current.expiresAt !== 'string'
   )
     return true;
-  return Date.parse(next.expiresAt) >= Date.parse(current.expiresAt);
+  // The review fence is part of the hold: a later capacity stop must not
+  // shorten a quota stop that still keeps a pipeline off review dispatch.
+  return cooldownHoldUntil(next) >= cooldownHoldUntil(current);
 }

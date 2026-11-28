@@ -63,6 +63,7 @@ import {
   availableQueuePipelines,
   type OrchestratorStore,
   type RequestBinding,
+  reviewAvailableQueuePipelines,
   type RunTransactionState,
   StoreConflict,
   type VersionedTask,
@@ -483,6 +484,16 @@ export class Orchestrator {
                     pipelines: this.fallbackAuthority?.pipelines ?? [],
                     now: decisionNow,
                   }),
+            // A review successor is chosen under the stricter review fence, so a
+            // provider that just stopped on quota is not handed the review (#3705).
+            reviewAvailablePipelines:
+              queueEligibility === undefined
+                ? []
+                : reviewAvailableQueuePipelines({
+                    ...queueEligibility,
+                    pipelines: this.fallbackAuthority?.pipelines ?? [],
+                    now: decisionNow,
+                  }),
           });
         },
         credentialCleanupId,
@@ -613,6 +624,14 @@ export class Orchestrator {
                   pipelines: authority.pipelines,
                   now,
                 }),
+          reviewAvailablePipelines:
+            queueEligibility === undefined
+              ? []
+              : reviewAvailableQueuePipelines({
+                  ...queueEligibility,
+                  pipelines: authority.pipelines,
+                  now,
+                }),
         });
       },
     });
@@ -681,6 +700,11 @@ export class Orchestrator {
                 (executorPipelines ?? authority.pipelines).includes(pipeline),
               ),
             availablePipelines: availableQueuePipelines({
+              ...queueEligibility,
+              pipelines: authority.pipelines,
+              now,
+            }),
+            reviewAvailablePipelines: reviewAvailableQueuePipelines({
               ...queueEligibility,
               pipelines: authority.pipelines,
               now,

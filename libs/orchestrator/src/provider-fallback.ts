@@ -135,6 +135,7 @@ export function reportResultWithFallback(input: {
   claimFingerprint?: string;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
+  reviewAvailablePipelines?: readonly string[];
 }): Decision | Refusal {
   const settled = reportResult(input);
   if (isRefusal(settled)) return settled;
@@ -149,6 +150,10 @@ export function settleProviderFallback(input: {
   settled: Decision;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
+  /** Pipelines that are also clear of a provider quota hold (#3705). Absent
+   *  means the caller has no review-fence inventory, and today's behaviour
+   *  stands: the ordinary availability decides. */
+  reviewAvailablePipelines?: readonly string[];
 }): Decision | Refusal {
   const { settled } = input;
   const previous = decidedRun(settled);
@@ -179,13 +184,24 @@ export function settleProviderFallback(input: {
     selectFallbackPipeline(
       previous,
       input.authorizedPipelines,
-      input.availablePipelines,
+      // A review is handed only to a provider the fleet has not seen stop on its
+      // quota (#3705): the 15-minute probe that lets an ordinary run re-probe an
+      // unreported limit is a guess, and a review has nothing to learn from it.
+      previous.params?.['mode'] === 'review' &&
+        input.reviewAvailablePipelines !== undefined
+        ? input.reviewAvailablePipelines
+        : input.availablePipelines,
     ) ??
-    selectFallbackPipeline(
-      previous,
-      input.authorizedPipelines,
-      input.authorizedPipelines,
-    );
+    (previous.params?.['mode'] === 'review' &&
+    input.reviewAvailablePipelines !== undefined
+      ? // Nothing is clear of a quota hold: rather than queue the review on an
+        // exhausted provider, let the bounded provider wait below decide.
+        undefined
+      : selectFallbackPipeline(
+          previous,
+          input.authorizedPipelines,
+          input.authorizedPipelines,
+        ));
   if (pipeline === undefined)
     return waitForProvider({
       now: input.now,
@@ -289,6 +305,7 @@ export function rerouteQueuedRun(input: {
   cooldown: unknown;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
+  reviewAvailablePipelines?: readonly string[];
 }): Decision | Refusal {
   const { now, task, run, cooldown } = input;
   if (task.activeRunId !== run.runId) return refused('stale-lease');
@@ -314,7 +331,12 @@ export function rerouteQueuedRun(input: {
   const pipeline = selectFallbackPipeline(
     run,
     input.authorizedPipelines,
-    input.availablePipelines,
+    // The rerouted run is a review: keep it off a provider that is still inside
+    // its quota hold (#3705), and let it wait where it is otherwise.
+    run.params?.['mode'] === 'review' &&
+      input.reviewAvailablePipelines !== undefined
+      ? input.reviewAvailablePipelines
+      : input.availablePipelines,
   );
   if (pipeline === undefined) return refused('work-spec-mismatch');
   // Cancellation is a routing decision, not a fabricated execution failure.

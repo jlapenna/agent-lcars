@@ -27,7 +27,10 @@ import type {
   WorkRevision,
 } from './model';
 import { queueOrderAt, taskKey } from './model';
-import { providerIsCoolingDown } from './provider-cooldown';
+import {
+  providerIsCoolingDown,
+  providerQuotaHoldActive,
+} from './provider-cooldown';
 import {
   isQueueAdmissionCandidate,
   pipelineLiveClaimCeiling,
@@ -102,6 +105,28 @@ export function availableQueuePipelines(input: {
       ).length < ceiling
     );
   });
+}
+
+/** The pipelines a GitHub PR review may be dispatched to.
+ *
+ *  Reviews are the one kind of work that must never spend a round on a provider
+ *  the fleet has already seen stop on its quota or usage limit (#3705): a
+ *  deferred review costs minutes, while a review round burned on an exhausted
+ *  provider leaves the pull request unreviewed and the review gate armed. So
+ *  where the claim fence lets an ordinary run re-probe a quota stop that
+ *  reported no reset, review selection waits for the review fence instead.
+ */
+export function reviewAvailableQueuePipelines(input: {
+  pipelines: readonly string[];
+  cooldowns: Readonly<Record<string, unknown>>;
+  credentialWindows?: Readonly<Record<string, unknown>>;
+  liveRuns: readonly Run[];
+  now: string;
+}): string[] {
+  return availableQueuePipelines(input).filter(
+    (pipeline) =>
+      !providerQuotaHoldActive(input.cooldowns[pipeline], input.now),
+  );
 }
 
 export interface QueueEligibilitySnapshot {
