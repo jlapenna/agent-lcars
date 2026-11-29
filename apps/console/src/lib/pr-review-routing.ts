@@ -253,27 +253,36 @@ export interface CrossModelReviewSelection {
 function defaultCrossModelOrder(
   authorPipeline: AgentPipeline | undefined,
 ): readonly AgentPipeline[] {
+  // OpenCode runs the local Spark model, a different model from every hosted
+  // reviewer, so it is a cross-model reviewer for all of them. It comes after
+  // the hosted reviewers (one serialized lane on a shared backend) and before
+  // the author's own model, so a PR whose hosted reviewers are all out of
+  // quota is still reviewed (#3701).
   switch (authorPipeline) {
     case 'codex':
-      return ['claude', 'agy'];
+      return ['claude', 'agy', 'opencode'];
     case 'claude':
-      return ['codex', 'agy'];
+      return ['codex', 'agy', 'opencode'];
     case 'agy':
-      return ['claude', 'codex'];
+      return ['claude', 'codex', 'opencode'];
     case 'opencode':
       return ['claude', 'codex', 'agy'];
     case undefined:
-      return ['claude', 'codex', 'agy'];
+      return ['claude', 'codex', 'agy', 'opencode'];
   }
 }
 
 /**
  * Selects the primary reviewer pipeline and ordered quota-fallback pipelines
  * for a pull request:
- * - Codex PRs are reviewed by Claude, then Antigravity (`agy`), then Codex.
- * - Claude PRs are reviewed by Codex, then Antigravity (`agy`), then Claude.
- * - Antigravity (`agy`) PRs are reviewed by Claude, then Codex, then `agy`
- *   (Codex first when explicitly requested).
+ * - Codex PRs are reviewed by Claude, then Antigravity (`agy`), then
+ *   OpenCode, then Codex.
+ * - Claude PRs are reviewed by Codex, then Antigravity (`agy`), then
+ *   OpenCode, then Claude.
+ * - Antigravity (`agy`) PRs are reviewed by Claude, then Codex, then
+ *   OpenCode, then `agy` (Codex first when explicitly requested).
+ * - OpenCode PRs are reviewed by Claude, then Codex, then `agy`, then
+ *   OpenCode; human PRs by Claude, then Codex, then `agy`, then OpenCode.
  * - If an explicit `review:<pipeline>` label names the same pipeline that
  *   authored the PR, `crossModelOverride` redirects the review to the opposite
  *   model, so an agent never reviews its own PR first.

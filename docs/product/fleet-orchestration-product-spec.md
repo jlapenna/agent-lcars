@@ -212,13 +212,15 @@ The core promises:
   `agent-lcars[bot]` login), so
   `codex`, `agy`, and `opencode` PRs that share `agent-lcars[bot]` are
   distinguished accurately. Reviews route to an opposite model with quota
-  fallback (`codex` PR -> `claude` with fallback `['agy', 'codex']`; `claude`
-  PR -> `codex` with fallback `['agy', 'claude']`; `agy` PR -> `claude` with
-  fallback `['codex', 'agy']`, or `codex` with `['claude', 'agy']` when
-  `review:codex` is requested; `opencode` PR -> `claude` with fallback
-  `['codex', 'agy', 'opencode']`; human/unknown PR -> requested pipeline or
-  `claude` with fallback `['codex', 'agy']`). The authoring model is always the
-  last fallback: fallback only advances on a provider limit or cooldown, so a
+  fallback (`codex` PR -> `claude` with fallback `['agy', 'opencode', 'codex']`;
+  `claude` PR -> `codex` with fallback `['agy', 'opencode', 'claude']`; `agy` PR
+  -> `claude` with fallback `['codex', 'opencode', 'agy']`, or `codex` with
+  `['claude', 'opencode', 'agy']` when `review:codex` is requested; `opencode`
+  PR -> `claude` with fallback `['codex', 'agy', 'opencode']`; human/unknown PR
+  -> requested pipeline or `claude` with fallback `['codex', 'agy', 'opencode']`).
+  OpenCode runs the local model, so it is an opposite model for every hosted
+  author; it follows the hosted reviewers because it is one serialized lane
+  (#3701). The authoring model is always the last fallback: fallback only advances on a provider limit or cooldown, so a
   PR is reviewed by its own model only when every opposite model is out of
   quota, because a same-model review beats no review. Same-model
   `review:<pipeline>` labels on agent-authored PRs override to the opposite
