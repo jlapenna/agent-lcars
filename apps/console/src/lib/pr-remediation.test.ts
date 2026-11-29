@@ -1792,6 +1792,64 @@ describe('automatic pull-request review & conflict remediation', () => {
     });
   });
 
+  // #3706: homelab#3949's remediation round pushed its fix, settled
+  // `no-deliverable`, and the push it made was swallowed as task-busy.
+  it('reviews the head a failed remediation round pushed', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4023 };
+    // The change request is on HEAD_1; the round pushed HEAD_2.
+    f.setPr(REPO, 4023, {
+      author: { login: 'jlapenna' },
+      headRefOid: HEAD_2,
+      reviews: [
+        {
+          databaseId: 962,
+          state: 'CHANGES_REQUESTED',
+          author: { __typename: 'Bot', login: 'agent-lcars' },
+          commit: { oid: HEAD_1 },
+        },
+      ],
+    });
+    const afterRun = {
+      runId: `${REPO}#4023/r2`,
+      requestId: `pr-remediation:4023:${HEAD_1.slice(0, 12)}:0123456789abcdef`,
+      params: { mode: 'implement' },
+      result: { ok: false, summary: 'no-deliverable' },
+    } as unknown as Run;
+
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        afterRun,
+      }),
+    ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+    expect(await f.store.readActiveRun(anchor)).toMatchObject({
+      params: { mode: 'review', reviewHead: HEAD_2 },
+      requestId: `pr-rereview:4023:${HEAD_2.slice(0, 16)}`,
+    });
+  });
+
+  it('does not review after a failed remediation round that left the head in place', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4024 };
+    f.setPr(REPO, 4024, {
+      author: { login: 'jlapenna' },
+      headRefOid: HEAD_2,
+    });
+    const afterRun = {
+      runId: `${REPO}#4024/r2`,
+      requestId: `pr-remediation:4024:${HEAD_2.slice(0, 12)}:0123456789abcdef`,
+      params: { mode: 'implement' },
+      result: { ok: false, summary: 'no-deliverable' },
+    } as unknown as Run;
+
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        afterRun,
+      }),
+    ).toEqual({ action: 'ignored', reason: 'clean' });
+    expect(await f.store.readActiveRun(anchor)).toBeUndefined();
+  });
+
   it('does not review again a head the settled review already covered', async () => {
     const f = createFixture();
     const anchor = { repo: REPO, issue: 4022 };
