@@ -31,6 +31,7 @@ import { reconcileFleetTriage } from './fleet-triage-work';
 import { executeSummaries } from './inbox-summary-work';
 import { observeJobCredentials } from './job-secrets-runtime';
 import {
+  readPullRequestReviewState,
   reconcileMergedPullRequestConflicts,
   reconcileOpenPullRequestRemediations,
   reconcilePullRequestRemediation,
@@ -159,6 +160,11 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
               input,
             );
           },
+          readPullRequestReviewState: (anchor) =>
+            readPullRequestReviewState(
+              orchestratorGithubRuntimeDeps(process.env),
+              anchor,
+            ),
           reconcileOpenPullRequestRemediations: (deadline) => {
             const runtime = createOrchestratorRuntime();
             const github = orchestratorGithubRuntimeDeps(process.env);

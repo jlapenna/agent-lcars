@@ -16,6 +16,7 @@ import {
 } from '@agent-lcars/dispatch-contracts';
 import {
   type AnchorOwner,
+  dispatchesContract,
   fallbackPipelinesSchema,
   githubDispatchAnchorSchema,
   issueLookupSchema,
@@ -42,6 +43,7 @@ export type { WorkCommandDeps } from './work-command-deps';
 export const WORK_CLI_USAGE =
   'usage: work create --repo <owner/name> --pipeline <claude|codex|opencode|agy> [--priority <urgent|normal|background>] --title "<text>" (--description "<text>" | --description-file <path>) [--fallback-pipelines <ordered,csv|none>] [--deliverable report]\n' +
   '       work status <id> [--watch] | work list [--state <running|done|parked|failed|canceled>] [--repo <owner/name>] | work cancel <id> | work redispatch <id> [--fallback-pipelines <ordered,csv|none>]\n' +
+  '       work redispatch <owner/repo>#<n> --mode <implement|review> --request-id <key> [--fallback-pipelines <ordered,csv|none>] (another run of an admitted GitHub issue or PR)\n' +
   '       work reply <id> (--text "<text>" | --text-file <path>) [--pipeline <claude|codex|opencode|agy>] [--request-id <key>] [--fresh]\n' +
   '       work job invoke --repo <owner/name> --name <recipe> --request-id <key> [--parameters <JSON>] [--profile <name>] | work job get <occurrence-id>\n' +
   '       work secrets <secrets|sets|grants|register|publish|grant|upload NAME|promote NAME --version N|disable NAME|enable NAME> (writes read protected stdin)\n' +
@@ -94,6 +96,19 @@ export function defaultWorkCommandDeps(
 
 function client(deps: WorkCommandDeps): RouterContractClient<ItemsContract> {
   const link = new OpenAPILink(itemsContract, {
+    origin: deps.origin,
+    url: '/api/work/v1',
+    headers: async () => ({ authorization: `Bearer ${await deps.token()}` }),
+    fetch: deps.fetchImpl,
+  });
+  return createORPCClient(link);
+}
+
+/** The GitHub-anchor dispatch routes live beside items under the same base. */
+function dispatchesClient(
+  deps: WorkCommandDeps,
+): RouterContractClient<typeof dispatchesContract> {
+  const link = new OpenAPILink(dispatchesContract, {
     origin: deps.origin,
     url: '/api/work/v1',
     headers: async () => ({ authorization: `Bearer ${await deps.token()}` }),
@@ -183,6 +198,51 @@ function parseAnchorRef(
   return parsed.success ? parsed.data : undefined;
 }
 
+const GITHUB_REDISPATCH_MODES = ['implement', 'review'] as const;
+
+/** `work redispatch owner/repo#n`: another run of an admitted GitHub issue or
+ *  pull request through `POST /dispatches/github/redispatch`, reusing its
+ *  stored Work spec. The anchor is the id `work owner` reports for it. */
+async function redispatchGithubAnchor(
+  deps: WorkCommandDeps,
+  anchor: { repo: string; issue: number },
+  args: string[],
+): Promise<{ ok: boolean; usage?: string }> {
+  const parsed = parseArgs({
+    args,
+    allowPositionals: false,
+    strict: true,
+    options: {
+      mode: { type: 'string' },
+      'request-id': { type: 'string' },
+      'fallback-pipelines': { type: 'string' },
+    },
+  });
+  const mode = GITHUB_REDISPATCH_MODES.find(
+    (candidate) => candidate === parsed.values.mode,
+  );
+  const requestId = parsed.values['request-id'];
+  if (mode === undefined || !requestId) return usageFailure(deps);
+  const fallback = parsed.values['fallback-pipelines'];
+  const result = await dispatchesClient(deps).githubRedispatch(
+    {
+      anchor,
+      mode,
+      requestId,
+      ...(fallback === undefined
+        ? {}
+        : {
+            fallbackPipelines: fallbackPipelinesSchema.parse(
+              fallback === 'none' ? [] : fallback.split(','),
+            ),
+          }),
+    },
+    { signal: AbortSignal.timeout(30_000) },
+  );
+  deps.stdout(JSON.stringify(result));
+  return { ok: true };
+}
+
 /** Human rendering of an anchor-owner answer: the verdict first, then the
  *  evidence it rests on, one fact per line. */
 function ownerLines(owner: AnchorOwner): string[] {
@@ -235,6 +295,33 @@ function ownerLines(owner: AnchorOwner): string[] {
   }
   if (owner.cliSessions.length === 0) {
     lines.push('  session  none referencing this anchor');
+  }
+  const pr = owner.pullRequest;
+  if (pr !== undefined) {
+    const verdict =
+      pr.lcarsVerdict === 'none'
+        ? 'no LCARS review on this head'
+        : `LCARS ${pr.lcarsVerdict}`;
+    const approved =
+      pr.approvedBy.length === 0
+        ? ''
+        : `  approved by ${pr.approvedBy.join(', ')}`;
+    lines.push(
+      `  review   head ${pr.head.slice(0, 12)}  ${pr.state}  ${pr.reviewDecision ?? 'no review decision'}  ${verdict}${approved}${pr.complete ? '' : '  (older reviews not read)'}`,
+    );
+  }
+  // A stopped GitHub task is redispatched by its anchor, the same id this
+  // answer names; there is no separate work id for it.
+  if (
+    owner.task !== undefined &&
+    (owner.task.state === 'failed' || owner.task.state === 'parked') &&
+    'repo' in owner.anchor &&
+    'issue' in owner.anchor
+  ) {
+    const mode = pr === undefined ? 'implement' : 'review';
+    lines.push(
+      `  next     lcars work redispatch ${owner.anchor.repo}#${owner.anchor.issue} --mode ${mode} --request-id <new key>`,
+    );
   }
   return lines;
 }
@@ -620,6 +707,10 @@ export async function executeWorkCommand(
       case 'redispatch': {
         const id = rest[0];
         if (!id) return usageFailure(deps);
+        const anchor = parseAnchorRef(id);
+        if (sub === 'redispatch' && anchor !== undefined) {
+          return await redispatchGithubAnchor(deps, anchor, rest.slice(1));
+        }
         const fallback = flag(rest, '--fallback-pipelines');
         if (rest.includes('--fallback-pipelines') && fallback === undefined)
           return usageFailure(deps);

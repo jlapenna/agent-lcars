@@ -433,8 +433,14 @@ async function dismissReview(
   );
 }
 
+/** The GitHub read access a pull-request snapshot needs. */
+type GithubReadDeps = Pick<
+  PrRemediationDeps,
+  'tokens' | 'fetchImpl' | 'githubApiBaseUrl'
+>;
+
 async function graphql<T>(
-  deps: PrRemediationDeps,
+  deps: GithubReadDeps,
   repo: string,
   query: string,
   variables: Record<string, unknown>,
@@ -606,7 +612,7 @@ async function linkedIssueRunIsLive(
 }
 
 async function readPullRequestSnapshot(
-  deps: PrRemediationDeps,
+  deps: GithubReadDeps,
   anchor: GithubAnchor,
 ): Promise<PullRequestSnapshot | null> {
   const [owner, name] = anchor.repo.split('/');
@@ -746,6 +752,50 @@ function evaluateCurrentHeadReviews(snapshot: PullRequestSnapshot): {
     hasIneffectiveLcarsApproval:
       snapshot.reviewDecision === 'REVIEW_REQUIRED' &&
       ineffectiveLcarsApprovals.size > 0,
+  };
+}
+
+/**
+ * Review-object state of one pull request's current head, as GitHub holds it
+ * (#3706). A remediation outcome such as `rereviewed` records that a review
+ * run was admitted, not that a review exists; this read is what says whether
+ * the head actually carries an LCARS verdict GitHub counts.
+ *
+ * `lcarsVerdict` uses the same current-head rules as remediation: `passed`
+ * (an approval, or the self-review pass marker), `blocked` (a change request
+ * or the self-review block marker), `dismissed`, or `none`.
+ */
+export interface PullRequestReviewState {
+  head: string;
+  state: string;
+  reviewDecision: string | null;
+  lcarsVerdict: 'passed' | 'blocked' | 'dismissed' | 'none';
+  /** Lower-cased logins of trusted reviewers who approved this head. */
+  approvedBy: string[];
+  /** False when GitHub returned only the newest page of reviews. */
+  complete: boolean;
+}
+
+export async function readPullRequestReviewState(
+  deps: GithubReadDeps,
+  anchor: GithubAnchor,
+): Promise<PullRequestReviewState | null> {
+  const snapshot = await readPullRequestSnapshot(deps, anchor);
+  if (snapshot === null) return null;
+  const reviews = evaluateCurrentHeadReviews(snapshot);
+  return {
+    head: snapshot.headRefOid,
+    state: snapshot.state,
+    reviewDecision: snapshot.reviewDecision,
+    lcarsVerdict: reviews.lcarsPassedCurrentHead
+      ? 'passed'
+      : reviews.hasCurrentHeadLcarsReview
+        ? 'blocked'
+        : reviews.hasDismissedCurrentHeadLcarsReview
+          ? 'dismissed'
+          : 'none',
+    approvedBy: reviews.approvedBy,
+    complete: !snapshot.reviews.pageInfo.hasPreviousPage,
   };
 }
 

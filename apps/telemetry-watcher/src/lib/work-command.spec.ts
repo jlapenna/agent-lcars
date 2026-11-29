@@ -159,6 +159,59 @@ describe('lcars work', () => {
       ]);
     });
 
+    // #3706: "reviewed" must mean a review object exists on the PR head, and
+    // a stopped PR task needs a command an operator can run.
+    it('prints the PR head review state and how to redispatch a stopped task', async () => {
+      const d = deps({
+        'GET /api/work/v1/anchors/github/owner': () => ({
+          ...owner,
+          verdict: 'none',
+          task: {
+            ...owner.task,
+            state: 'failed',
+            activeRunId: undefined,
+            runSessions: [],
+          },
+          cliSessions: [],
+          pullRequest: {
+            head: '77c5c50c0123456789abcdef0123456789abcdef',
+            state: 'OPEN',
+            reviewDecision: 'CHANGES_REQUESTED',
+            lcarsVerdict: 'none',
+            approvedBy: [],
+            complete: true,
+          },
+        }),
+      });
+      expect(
+        await executeWorkCommand(['owner', 'jlapenna/agent-lcars#2502'], d),
+      ).toEqual({ ok: true });
+      expect(d.out.slice(-2)).toEqual([
+        '  review   head 77c5c50c0123  OPEN  CHANGES_REQUESTED  no LCARS review on this head',
+        '  next     lcars work redispatch jlapenna/agent-lcars#2502 --mode review --request-id <new key>',
+      ]);
+    });
+
+    it('names the LCARS verdict and approvers, and no next step while running', async () => {
+      const d = deps({
+        'GET /api/work/v1/anchors/github/owner': () => ({
+          ...owner,
+          pullRequest: {
+            head: '77c5c50c0123456789abcdef0123456789abcdef',
+            state: 'OPEN',
+            reviewDecision: 'APPROVED',
+            lcarsVerdict: 'passed',
+            approvedBy: ['agent-lcars-reviewer[bot]'],
+            complete: false,
+          },
+        }),
+      });
+      await executeWorkCommand(['owner', 'jlapenna/agent-lcars#2502'], d);
+      expect(d.out.at(-1)).toBe(
+        '  review   head 77c5c50c0123  OPEN  APPROVED  LCARS passed  approved by agent-lcars-reviewer[bot]  (older reviews not read)',
+      );
+    });
+
     it('exits 1 with the warning when session telemetry was unavailable', async () => {
       const d = deps({
         'GET /api/work/v1/anchors/github/owner': () => ({
@@ -280,6 +333,65 @@ describe('lcars work', () => {
       ),
     ).toEqual({ ok: true });
   });
+  // #3706: a GitHub issue or PR task has no ULID; its anchor is its id.
+  it('redispatches an admitted GitHub anchor through the dispatch route', async () => {
+    const d = deps({
+      'POST /api/work/v1/dispatches/github/redispatch': (init) => {
+        expect(JSON.parse(String(init.body))).toEqual({
+          anchor: { repo: 'jlapenna/homelab', issue: 3949 },
+          mode: 'review',
+          requestId: 'operator-3949-1',
+          fallbackPipelines: ['claude'],
+        });
+        return {
+          outcome: 'accepted',
+          runId: 'jlapenna/homelab#3949/r11',
+          dispatched: true,
+        };
+      },
+    });
+    expect(
+      await executeWorkCommand(
+        [
+          'redispatch',
+          'jlapenna/homelab#3949',
+          '--mode',
+          'review',
+          '--request-id',
+          'operator-3949-1',
+          '--fallback-pipelines',
+          'claude',
+        ],
+        d,
+      ),
+    ).toEqual({ ok: true });
+    expect(d.calls).toEqual(['POST /api/work/v1/dispatches/github/redispatch']);
+    expect(JSON.parse(d.out[0] ?? '')).toMatchObject({
+      outcome: 'accepted',
+      runId: 'jlapenna/homelab#3949/r11',
+    });
+  });
+  it.each([
+    [['redispatch', 'jlapenna/homelab#3949', '--request-id', 'k']],
+    [['redispatch', 'jlapenna/homelab#3949', '--mode', 'review']],
+    [
+      [
+        'redispatch',
+        'jlapenna/homelab#3949',
+        '--mode',
+        'reply',
+        '--request-id',
+        'k',
+      ],
+    ],
+  ])(
+    'refuses an incomplete GitHub redispatch %j without a request',
+    async (argv) => {
+      const d = deps({});
+      expect(await executeWorkCommand(argv, d)).toMatchObject({ ok: false });
+      expect(d.calls).toEqual([]);
+    },
+  );
   it.each(['codex,codex', 'unknown'])(
     'rejects invalid fallback choices %s without a request',
     async (choices) => {

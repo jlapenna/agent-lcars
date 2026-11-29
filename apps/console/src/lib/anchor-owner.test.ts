@@ -11,6 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 import { readAnchorOwner } from './anchor-owner';
 import type { CliSession } from './cli-sessions';
+import type { PullRequestReviewState } from './pr-remediation';
+import { PrRemediationGraphqlError } from './pr-remediation-observability';
 
 // Matches vitest-setup.ts's default AGENT_LCARS_CONTROL_PLANE_REPOSITORIES.
 const REPO = 'jlapenna/agent-lcars';
@@ -155,5 +157,68 @@ describe('readAnchorOwner', () => {
     const owner = await readAnchorOwner(context, ANCHOR);
     expect(owner.verdict).toBe('fleet-run');
     expect(owner.task?.activeRunId).toBe(decidedRun(outcome).runId);
+  });
+
+  // #3706: `rereviewed` and an empty reviews array were both true at once;
+  // the owner answer reports the review objects GitHub actually holds.
+  describe('pull-request review state', () => {
+    const STATE: PullRequestReviewState = {
+      head: '7'.repeat(40),
+      state: 'OPEN',
+      reviewDecision: 'REVIEW_REQUIRED',
+      lcarsVerdict: 'none',
+      approvedBy: [],
+      complete: true,
+    };
+    function withReviews(
+      read: (anchor: typeof ANCHOR) => Promise<PullRequestReviewState | null>,
+    ) {
+      const f = fixture();
+      return {
+        ...f,
+        context: {
+          ...f.context,
+          runtime: { store: f.store, readPullRequestReviewState: read },
+        },
+      };
+    }
+
+    it('reports the head review state beside the unchanged verdict', async () => {
+      const { context } = withReviews(async () => STATE);
+      const owner = await readAnchorOwner(context, ANCHOR);
+      expect(owner.pullRequest).toEqual(STATE);
+      expect(owner.verdict).toBe('none');
+      expect(owner.warnings).toEqual([]);
+    });
+
+    it('omits it for an issue, whether the projection or GitHub says so', async () => {
+      const issue = withReviews(async () => {
+        throw new PrRemediationGraphqlError(['NOT_FOUND']);
+      });
+      expect(
+        (await readAnchorOwner(issue.context, ANCHOR)).pullRequest,
+      ).toBeUndefined();
+      expect((await readAnchorOwner(issue.context, ANCHOR)).warnings).toEqual(
+        [],
+      );
+      const none = withReviews(async () => null);
+      expect(
+        (await readAnchorOwner(none.context, ANCHOR)).pullRequest,
+      ).toBeUndefined();
+    });
+
+    it('turns a failed read into a warning without failing ownership', async () => {
+      const { orchestrator, context } = withReviews(async () => {
+        throw new Error('PR remediation GraphQL read failed (502)');
+      });
+      await settled(orchestrator, 'park');
+      const owner = await readAnchorOwner(context, ANCHOR);
+      expect(owner.task?.state).toBe('parked');
+      expect(owner.pullRequest).toBeUndefined();
+      expect(owner.complete).toBe(true);
+      expect(owner.warnings).toEqual([
+        'pull request review state unavailable: PR remediation GraphQL read failed (502)',
+      ]);
+    });
   });
 });

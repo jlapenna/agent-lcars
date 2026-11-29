@@ -358,6 +358,21 @@ export const anchorOwnerSchema = z.strictObject({
   /** Recent CLI sessions that reference the anchor, newest first. Only
    *  `live`/`idle` ones count toward `interactive-session`. */
   cliSessions: z.array(anchorOwnerCliSessionSchema),
+  /** A pull-request anchor's review objects on GitHub, read live (#3706):
+   *  whether its current head carries an LCARS verdict GitHub counts, which
+   *  run outcomes alone cannot prove. Absent for an issue, or when the read
+   *  failed (then `warnings` says so). Not part of the ownership verdict. */
+  pullRequest: z
+    .strictObject({
+      head: z.string(),
+      state: z.string(),
+      reviewDecision: z.string().nullable(),
+      lcarsVerdict: z.enum(['passed', 'blocked', 'dismissed', 'none']),
+      approvedBy: z.array(z.string()),
+      /** False when only the newest page of reviews was read. */
+      complete: z.boolean(),
+    })
+    .optional(),
 });
 export type AnchorOwner = z.output<typeof anchorOwnerSchema>;
 

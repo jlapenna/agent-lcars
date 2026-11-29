@@ -21,6 +21,7 @@ import {
   isConflictOnlyRound,
   MAX_AUTO_PR_REMEDIATION_ROUNDS,
   MAX_AUTO_PR_REMEDIATION_ROUNDS_TOTAL,
+  readPullRequestReviewState,
   reconcileMergedPullRequestConflicts,
   reconcileOpenPullRequestRemediations,
   reconcilePullRequestRemediation,
@@ -1757,6 +1758,73 @@ describe('automatic pull-request review & conflict remediation', () => {
       const task = await f.store.readTask(anchor);
       expect(JSON.stringify(task?.task.work)).not.toContain(UPSTREAM);
     });
+  });
+
+  // #3706: the operator surface reads review objects, not run outcomes.
+  it('reads whether the current head carries an LCARS verdict', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4025 };
+    // An approval of an earlier head says nothing about the current one.
+    f.setPr(REPO, 4025, {
+      author: { login: 'jlapenna' },
+      headRefOid: HEAD_2,
+      reviewDecision: 'REVIEW_REQUIRED',
+      reviews: [
+        {
+          databaseId: 963,
+          state: 'APPROVED',
+          author: { __typename: 'Bot', login: 'agent-lcars' },
+          commit: { oid: HEAD_1 },
+        },
+      ],
+    });
+    expect(await readPullRequestReviewState(f.remediationDeps, anchor)).toEqual(
+      {
+        head: HEAD_2,
+        state: 'OPEN',
+        reviewDecision: 'REVIEW_REQUIRED',
+        lcarsVerdict: 'none',
+        approvedBy: [],
+        complete: true,
+      },
+    );
+
+    f.setPr(REPO, 4025, {
+      author: { login: 'jlapenna' },
+      headRefOid: HEAD_2,
+      reviewDecision: 'APPROVED',
+      reviews: [
+        {
+          databaseId: 964,
+          state: 'APPROVED',
+          author: { __typename: 'Bot', login: 'agent-lcars' },
+          commit: { oid: HEAD_2 },
+        },
+      ],
+    });
+    expect(
+      await readPullRequestReviewState(f.remediationDeps, anchor),
+    ).toMatchObject({
+      lcarsVerdict: 'passed',
+      reviewDecision: 'APPROVED',
+      approvedBy: ['agent-lcars[bot]'],
+    });
+
+    f.setPr(REPO, 4025, {
+      author: { login: 'jlapenna' },
+      headRefOid: HEAD_2,
+      reviews: [
+        {
+          databaseId: 965,
+          state: 'CHANGES_REQUESTED',
+          author: { __typename: 'Bot', login: 'agent-lcars' },
+          commit: { oid: HEAD_2 },
+        },
+      ],
+    });
+    expect(
+      await readPullRequestReviewState(f.remediationDeps, anchor),
+    ).toMatchObject({ lcarsVerdict: 'blocked' });
   });
 
   it('reviews a head pushed while an earlier review was running', async () => {

@@ -98,6 +98,15 @@ Diagnose from live state, in this order:
    `gh workflow run agent-automerge.yml --repo <owner/repo>` is the supported
    repair for a dropped event.
 
+A PR that is `REVIEW_REQUIRED` or held by a stale change request needs a
+review of its current head. A review-shaped comment or a settled review run is
+not one. The `review` line of `lcars work owner '<owner/repo>#<n>'` reads
+GitHub's review objects for the head. When it says `no LCARS review on this
+head` and the task is `failed` or `parked`, the `next` line gives the command
+that requests another review. Run that command only when the user's request
+authorizes a redispatch:
+`lcars work redispatch <owner/repo>#<n> --mode review --request-id <new key>`.
+
 ## Wait for events instead of polling
 
 On a workstation where the LCARS delivery agent runs, a session can subscribe
