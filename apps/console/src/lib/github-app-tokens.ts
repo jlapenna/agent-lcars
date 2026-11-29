@@ -370,9 +370,23 @@ export const REVIEWER_PERMISSIONS: Record<string, string> = {
   pull_requests: 'write',
 };
 
+/** What a brokered review run holds (#3595): it reads the pull request,
+ * discussion and CI, and nothing it holds can approve, request changes,
+ * comment or resolve a thread. It submits its verdict, park and thread
+ * resolutions through Console routes bound to its run, head and pull
+ * request, which act with `REVIEWER_PERMISSIONS`. */
+export const REVIEWER_RUN_PERMISSIONS: Record<string, string> = {
+  actions: 'read',
+  checks: 'read',
+  contents: 'read',
+  issues: 'read',
+  pull_requests: 'read',
+};
+
 /** A distinct App is mandatory: falling back would let a PR's author review it. */
 export function createReviewerTokenProvider(
   env: Record<string, string | undefined>,
+  permissions: Record<string, string> = REVIEWER_PERMISSIONS,
 ): ExpiringDispatchTokenProvider {
   const clientId = env['AGENT_LCARS_REVIEWER_APP_CLIENT_ID'];
   const privateKeyPem = env['AGENT_LCARS_REVIEWER_APP_PRIVATE_KEY'];
@@ -388,7 +402,7 @@ export function createReviewerTokenProvider(
   return new AppInstallationTokenProvider({
     clientId,
     privateKeyPem,
-    permissions: REVIEWER_PERMISSIONS,
+    permissions,
   });
 }
 

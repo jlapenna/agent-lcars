@@ -6,6 +6,7 @@ import {
   openSync,
   readFileSync,
   readSync,
+  statSync,
 } from 'node:fs';
 import { parseArgs, promisify } from 'node:util';
 
@@ -54,6 +55,8 @@ export const WORK_CLI_USAGE =
   '       work issues [refresh] --tracker <github|linear> [--repo <owner/name>] [--team <uuid>] [--cursor <cursor>]\n' +
   '       work dispatch <owner/repo#n|linear:identifier> --pipeline <claude|codex|opencode|agy> --request-id <key> [--repo <owner/name>]\n' +
   '       work source [--cursor <cursor>] (inside an LCARS run: read its issue and comments without tracker credentials)\n' +
+  '       work review submit --commit <sha> --event <APPROVE|REQUEST_CHANGES> --body-file <path> [--comments-file <path>]\n' +
+  '       work review park --body-file <path> | work review resolve-threads <thread-id>... (inside an LCARS review run: publish through Console)\n' +
   '       --watch polls every 15 seconds until done, parked, failed, or canceled.\n' +
   '       status exits 1 for failed work (with or without --watch); other states exit 0.\n' +
   '       owner exits 0 with any verdict (fleet-run, interactive-session, none); 1 when session telemetry was unavailable.';
@@ -403,6 +406,78 @@ export async function executeWorkCommand(
         if (!response.ok)
           throw new Error(`Run issue source HTTP ${response.status}`);
         deps.stdout(JSON.stringify(await response.json()));
+        return { ok: true };
+      }
+      case 'review': {
+        const { values, positionals } = parseArgs({
+          args: rest,
+          allowPositionals: true,
+          strict: true,
+          options: {
+            commit: { type: 'string' },
+            event: { type: 'string' },
+            'body-file': { type: 'string' },
+            'comments-file': { type: 'string' },
+          },
+        });
+        if (!deps.runId || !deps.runToken)
+          throw new Error('work review requires an LCARS review run');
+        const [action, ...ids] = positionals;
+        const readText = (path: string | undefined) => {
+          if (path === undefined) return undefined;
+          if (!statSync(path).isFile())
+            throw new Error(`${path} must be a regular file`);
+          return readFileSync(path, 'utf8');
+        };
+        let route: string;
+        let payload: Record<string, unknown>;
+        if (
+          action === 'submit' &&
+          ids.length === 0 &&
+          values.commit !== undefined &&
+          (values.event === 'APPROVE' || values.event === 'REQUEST_CHANGES') &&
+          values['body-file'] !== undefined
+        ) {
+          const comments = readText(values['comments-file']);
+          route = 'review';
+          payload = {
+            commit_id: values.commit,
+            event: values.event,
+            body: readText(values['body-file']),
+            comments: comments === undefined ? [] : JSON.parse(comments),
+          };
+        } else if (
+          action === 'park' &&
+          ids.length === 0 &&
+          values['body-file'] !== undefined
+        ) {
+          route = 'review-park';
+          payload = { body: readText(values['body-file']) };
+        } else if (action === 'resolve-threads' && ids.length > 0) {
+          route = 'review-threads/resolve';
+          payload = { threadIds: ids };
+        } else {
+          return usageFailure(deps);
+        }
+        const response = await deps.fetchImpl(
+          `${deps.origin}/api/work/v1/runs/${encodeURIComponent(deps.runId)}/${route}`,
+          {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${deps.runToken}`,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify(payload),
+            redirect: 'error',
+            signal: AbortSignal.timeout(30_000),
+          },
+        );
+        const text = await response.text();
+        if (!response.ok)
+          throw new Error(
+            `Review ${action} HTTP ${response.status}: ${text.slice(0, 500)}`,
+          );
+        deps.stdout(text);
         return { ok: true };
       }
       case 'job': {

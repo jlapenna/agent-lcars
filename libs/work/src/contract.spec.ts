@@ -362,6 +362,8 @@ describe('runsContract', () => {
         'checkoutToken',
         'reviewerCheckoutToken',
         'submitReview',
+        'parkReview',
+        'resolveReviewThreads',
         'codexAuth',
         'persistCodexAuth',
         'recipeBrief',
@@ -420,6 +422,8 @@ describe('runsContract', () => {
           comments: [],
         },
       ],
+      [runsContract.parkReview, { runId, body: 'Blocked' }],
+      [runsContract.resolveReviewThreads, { runId, threadIds: ['PRRT_1'] }],
       [runsContract.codexAuth, { runId }],
       [
         runsContract.persistCodexAuth,
@@ -780,6 +784,8 @@ describe('generateWorkOpenApi', () => {
         '/runs/{runId}/checkout-token',
         '/runs/{runId}/reviewer-checkout-token',
         '/runs/{runId}/review',
+        '/runs/{runId}/review-park',
+        '/runs/{runId}/review-threads/resolve',
         '/runs/{runId}/job-secrets',
         '/runs/{runId}/agents/{owner}/{repo}/{name}',
         '/runs/{runId}/agent-runs/{workId}',
@@ -808,7 +814,7 @@ describe('generateWorkOpenApi', () => {
           },
         ),
       );
-    expect(operations).toHaveLength(20);
+    expect(operations).toHaveLength(22);
     for (const { path, method, operation } of operations)
       expect(operation.parameters, `${method.toUpperCase()} ${path}`).toEqual(
         expect.arrayContaining([
@@ -824,7 +830,7 @@ describe('generateWorkOpenApi', () => {
         (scheme: Record<string, unknown>) => 'runToken' in scheme,
       ),
     );
-    expect(workers).toHaveLength(16);
+    expect(workers).toHaveLength(18);
   });
   it('gives tick a distinct presentation: the cron tag and bearer security', async () => {
     // `tick` is a service operation guarded by the server-owned work.cron
@@ -938,6 +944,14 @@ describe('generateWorkOpenApi', () => {
       // refusal, then the minted credential.
       'GET /runs/{runId}/reviewer-checkout-token': ['200', '401', '403', '409'],
       'POST /runs/{runId}/review': ['200', '401', '403', '409', '422', '502'],
+      'POST /runs/{runId}/review-park': ['200', '401', '403', '409', '502'],
+      'POST /runs/{runId}/review-threads/resolve': [
+        '200',
+        '401',
+        '403',
+        '409',
+        '502',
+      ],
       'GET /runs/{runId}/codex-auth': ['200', '401', '404', '409', '500'],
       'PUT /runs/{runId}/codex-auth': ['200', '400', '401', '409', '500'],
       // 201 always, replay included.

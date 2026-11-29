@@ -28,6 +28,7 @@ import { providerFallbackAuthority } from '@/lib/work-provider-fallback';
 import { sessionDocsForRuns } from '@/lib/work-sessions';
 
 import { reconcileFleetTriage } from './fleet-triage-work';
+import { withdrawApprovalOrBlock } from './github-review-dismissal';
 import { executeSummaries } from './inbox-summary-work';
 import { observeJobCredentials } from './job-secrets-runtime';
 import {
@@ -210,6 +211,18 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
           error,
         );
       }
+    },
+    dismissPullRequestReview: async ({ repo, number, reviewId, message }) => {
+      const github = orchestratorGithubRuntimeDeps(process.env);
+      await withdrawApprovalOrBlock({
+        apiBaseUrl: github.githubApiBaseUrl ?? 'https://api.github.com',
+        repo,
+        number,
+        reviewId,
+        message,
+        reviewerToken: await github.reviewerTokens.tokenFor(repo),
+        labelToken: () => github.tokens.tokenFor(repo),
+      });
     },
     reconcileAutomerge: async (repo: string, ref: string) => {
       const outcome = await dispatchAutomergeReconcile(

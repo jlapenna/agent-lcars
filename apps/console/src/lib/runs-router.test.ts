@@ -4220,6 +4220,214 @@ describe('submitReview', () => {
   });
 });
 
+describe('brokered review publication (#3595)', () => {
+  async function brokeredReviewRun() {
+    const { store, orchestrator, now } = fixture();
+    const request = await orchestrator.request({
+      taskId: { repo: 'jlapenna/agent-lcars', issue: 42 },
+      requestId: 'review',
+      pipeline: 'claude',
+      work: {
+        origin: { principal: 'github:jlapenna', channel: 'github' },
+        spec: {
+          title: 'Review PR',
+          description: 'Review the admitted head',
+          pipeline: 'claude',
+          target: { repo: 'jlapenna/agent-lcars' },
+        },
+      },
+      params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+    });
+    if ('refused' in request || !request.run)
+      throw new Error('Review admission failed');
+    const { runId } = request.run;
+    await store.enqueueRun({ runId, now: NOW });
+    await orchestrator.confirmDispatch(runId);
+    const bearerToken = mintRunToken();
+    await store.claimQueuedRun({
+      pipelines: ['claude'],
+      now: NOW,
+      claimedBy: 'review-runner',
+      claimedBySubject: 'executor@example.com',
+      tokenHash: hashRunToken(bearerToken),
+    });
+    const provider = (token: string) => ({
+      tokenFor: vi.fn(async () => token),
+      expiringTokenFor: vi.fn(async () => ({
+        token,
+        expiresAt: '2026-08-26T10:53:21.000Z',
+      })),
+      expiringTokenForRepositories: vi.fn(),
+    });
+    const reviewContext = {
+      ...context,
+      store,
+      orchestrator,
+      now,
+      bearerToken,
+      reviewerCheckoutV1: true,
+      reviewerCheckoutV2: true,
+      reviewerTokens: provider('reviewer-write-token'),
+      reviewerRunTokens: provider('reviewer-read-token'),
+    };
+    expect(
+      (await call(reviewContext, 'POST', runPath(runId, '/heartbeat'))).status,
+    ).toBe(200);
+    return { runId, reviewContext };
+  }
+
+  it('checks a brokered review run out with a token that cannot approve', async () => {
+    const { runId, reviewContext } = await brokeredReviewRun();
+    const minted = await call(
+      reviewContext,
+      'GET',
+      runPath(runId, '/reviewer-checkout-token'),
+    );
+    expect(minted.status).toBe(200);
+    expect(minted.json).toMatchObject({
+      token: 'reviewer-read-token',
+      reviewerLogin: 'agent-lcars-reviewer[bot]',
+    });
+    expect(
+      reviewContext.reviewerTokens.expiringTokenFor,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('parks the run with the park and claim markers as the reviewer', async () => {
+    const { runId, reviewContext } = await brokeredReviewRun();
+    const github = vi.fn(async () =>
+      Response.json(
+        {
+          id: 9,
+          html_url:
+            'https://github.com/jlapenna/agent-lcars/pull/42#issuecomment-9',
+        },
+        { status: 201 },
+      ),
+    );
+    vi.stubGlobal('fetch', github);
+    try {
+      const result = await call(
+        reviewContext,
+        'POST',
+        runPath(runId, '/review-park'),
+        { body: 'The reviewer needs maintainer access to the private fork.' },
+      );
+      expect(result.status).toBe(200);
+      expect(github).toHaveBeenCalledWith(
+        'https://api.github.com/repos/jlapenna/agent-lcars/issues/42/comments',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            authorization: 'Bearer reviewer-write-token',
+          }),
+          body: JSON.stringify({
+            body: `The reviewer needs maintainer access to the private fork.\n\n<!-- agent-result:v1:park -->\n<!-- attempt-claim:g1:${runId} -->`,
+          }),
+        }),
+      );
+      expect(
+        (
+          await call(reviewContext, 'POST', runPath(runId, '/review-park'), {
+            body: 'x <!-- attempt-claim:g9:other#1/r9 -->',
+          })
+        ).status,
+      ).toBe(409);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("resolves only the reviewer's own threads on this run's pull request", async () => {
+    const { runId, reviewContext } = await brokeredReviewRun();
+    const threads: Record<string, unknown> = {
+      own: {
+        isResolved: false,
+        pullRequest: {
+          number: 42,
+          repository: { nameWithOwner: 'jlapenna/agent-lcars' },
+        },
+        comments: {
+          nodes: [
+            { author: { __typename: 'Bot', login: 'agent-lcars-reviewer' } },
+          ],
+        },
+      },
+      human: {
+        isResolved: false,
+        pullRequest: {
+          number: 42,
+          repository: { nameWithOwner: 'jlapenna/agent-lcars' },
+        },
+        comments: {
+          nodes: [{ author: { __typename: 'User', login: 'jlapenna' } }],
+        },
+      },
+      impostor: {
+        isResolved: false,
+        pullRequest: {
+          number: 42,
+          repository: { nameWithOwner: 'jlapenna/agent-lcars' },
+        },
+        comments: {
+          nodes: [
+            { author: { __typename: 'User', login: 'agent-lcars-reviewer' } },
+          ],
+        },
+      },
+      otherPr: {
+        isResolved: false,
+        pullRequest: {
+          number: 7,
+          repository: { nameWithOwner: 'jlapenna/agent-lcars' },
+        },
+        comments: {
+          nodes: [
+            { author: { __typename: 'Bot', login: 'agent-lcars-reviewer' } },
+          ],
+        },
+      },
+    };
+    const github = vi.fn(async (_url: string, init: RequestInit) => {
+      const { query, variables } = JSON.parse(String(init.body)) as {
+        query: string;
+        variables: { id: string };
+      };
+      return Response.json(
+        query.includes('resolveReviewThread(')
+          ? {
+              data: {
+                resolveReviewThread: {
+                  thread: { id: variables.id, isResolved: true },
+                },
+              },
+            }
+          : { data: { node: threads[variables.id] ?? null } },
+      );
+    });
+    vi.stubGlobal('fetch', github);
+    try {
+      const result = await call(
+        reviewContext,
+        'POST',
+        runPath(runId, '/review-threads/resolve'),
+        { threadIds: ['own', 'human', 'impostor', 'otherPr', 'missing'] },
+      );
+      expect(result.status).toBe(200);
+      expect(result.json).toEqual({
+        resolved: ['own'],
+        refused: ['human', 'impostor', 'otherPr', 'missing'],
+      });
+      const mutations = github.mock.calls.filter(([, init]) =>
+        String(init.body).includes('resolveReviewThread'),
+      );
+      expect(mutations).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('checkoutToken', () => {
   it("mints a token for the spec's target repo without leaking the run token", async () => {
     const { store, orchestrator, now } = fixture();

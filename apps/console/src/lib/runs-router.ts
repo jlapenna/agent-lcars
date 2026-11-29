@@ -118,10 +118,15 @@ export interface RunsContext {
   tokens: DispatchTokenProvider;
   checkoutTokens: ExpiringDispatchTokenProvider;
   reviewerTokens?: ExpiringDispatchTokenProvider;
+  /** Read-only reviewer App tokens a brokered review run checks out with. */
+  reviewerRunTokens?: ExpiringDispatchTokenProvider;
   /** GitHub transport for completion-time review checks (tests inject it). */
   githubFetch?: typeof fetch;
   /** This runner can publish reviews using the checkout response's actor. */
   reviewerCheckoutV1?: boolean;
+  /** This runner publishes its verdict, park and thread resolutions through
+   *  the Console review routes, so its checkout cannot approve (#3595). */
+  reviewerCheckoutV2?: boolean;
   codexAuth: CodexAuthStore;
   jobCredentials?: Pick<JobSecrets, 'github' | 'deliver' | 'refused'>;
   /** Same outbox drain every other mutating route reaches through
@@ -198,12 +203,99 @@ function claimantSubject(principal: WorkPrincipal): string {
 
 const reviewerCheckoutNote =
   'Review checkout bound to the dedicated reviewer App';
+const brokeredReviewNote =
+  'Review checkout bound to the dedicated reviewer App; Console publishes its verdict';
 
 function usesReviewerCheckout(run: Run): boolean {
   return (
     run.params?.['mode'] === 'review' &&
     run.events.some(
-      (event) => event.by === 'executor' && event.note === reviewerCheckoutNote,
+      (event) =>
+        event.by === 'executor' &&
+        (event.note === reviewerCheckoutNote ||
+          event.note === brokeredReviewNote),
+    )
+  );
+}
+
+/** Reviewer identities whose threads a review run may resolve. */
+const LCARS_REVIEW_THREAD_AUTHORS = new Set([
+  REVIEWER_BOT_LOGIN,
+  'agent-lcars[bot]',
+]);
+
+const reviewThreadSchema = z.object({
+  isResolved: z.boolean(),
+  pullRequest: z.object({
+    number: z.number().int(),
+    repository: z.object({ nameWithOwner: z.string() }),
+  }),
+  comments: z.object({
+    nodes: z.array(
+      z.object({
+        author: z
+          .object({ __typename: z.string(), login: z.string() })
+          .nullable(),
+      }),
+    ),
+  }),
+});
+
+/** The claimed, live review run that owns its pull request, and the
+ *  reviewer App credential the Console publishes with on its behalf. */
+async function reviewerPublication(
+  context: RunsContext,
+  runId: string,
+  errors: {
+    FORBIDDEN: (options: { message: string }) => Error;
+    CONFLICT: (options: { message: string }) => Error;
+    BAD_GATEWAY: (options: { message: string }) => Error;
+  },
+): Promise<{
+  run: Run;
+  url: string;
+  issuesUrl: string;
+  headers: Record<string, string>;
+}> {
+  const run = await requireRunToken(context, runId);
+  if (
+    run.params?.['mode'] !== 'review' ||
+    isWorkAnchor(run.task) ||
+    !usesReviewerCheckout(run)
+  ) {
+    throw errors.FORBIDDEN({ message: 'Not a GitHub review run' });
+  }
+  const task = await context.store.readTask(run.task);
+  if (task?.task.activeRunId !== run.runId) {
+    throw errors.CONFLICT({
+      message: 'Review run no longer owns the pull request',
+    });
+  }
+  let token: string;
+  try {
+    if (!context.reviewerTokens) throw new Error('Missing review provider');
+    token = await context.reviewerTokens.tokenFor(run.task.repo);
+  } catch {
+    throw errors.BAD_GATEWAY({ message: 'GitHub reviewer unavailable' });
+  }
+  return {
+    run,
+    url: `https://api.github.com/repos/${run.task.repo}/pulls/${run.task.issue}`,
+    issuesUrl: `https://api.github.com/repos/${run.task.repo}/issues/${run.task.issue}`,
+    headers: {
+      authorization: `Bearer ${token}`,
+      accept: 'application/vnd.github+json',
+      'content-type': 'application/json',
+    },
+  };
+}
+
+/** The run negotiated a read-only checkout and publishes through Console. */
+function usesBrokeredReview(run: Run): boolean {
+  return (
+    run.params?.['mode'] === 'review' &&
+    run.events.some(
+      (event) => event.by === 'executor' && event.note === brokeredReviewNote,
     )
   );
 }
@@ -573,8 +665,12 @@ async function mintCheckoutToken(
     }
   }
 
+  // A brokered review run holds no token that can approve: the Console
+  // publishes its verdict, bound to its run, head and pull request.
   const checkoutTokens = review
-    ? context.reviewerTokens
+    ? usesBrokeredReview(run)
+      ? context.reviewerRunTokens
+      : context.reviewerTokens
     : context.checkoutTokens;
   if (!checkoutTokens)
     throw new ORPCError('CONFLICT', {
@@ -1218,7 +1314,9 @@ export const runsRouter = os.router({
         run.params?.['mode'] === 'review' &&
           context.reviewerCheckoutV1 &&
           input.providerProcessStarted !== true
-          ? reviewerCheckoutNote
+          ? context.reviewerCheckoutV2
+            ? brokeredReviewNote
+            : reviewerCheckoutNote
           : undefined,
       );
       if (isRefusal(renewed))
@@ -1895,6 +1993,153 @@ export const runsRouter = os.router({
     }
     return published;
   }),
+
+  parkReview: os.parkReview.handler(async ({ input, context, errors }) => {
+    const { run, issuesUrl, headers } = await reviewerPublication(
+      context,
+      input.runId,
+      errors,
+    );
+    const generation = parseRunGeneration(run.runId) ?? 0;
+    const claim = `<!-- attempt-claim:${formatAttemptId({ generation, intentId: run.runId })} -->`;
+    if (input.body.includes('<!-- attempt-claim:')) {
+      throw errors.CONFLICT({
+        message: 'Park body carries an attempt marker',
+      });
+    }
+    const response = await fetch(`${issuesUrl}/comments`, {
+      method: 'POST',
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({
+        body: `${input.body.trim()}\n\n<!-- agent-result:v1:park -->\n${claim}`,
+      }),
+    }).catch(() => {
+      throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
+    });
+    const comment = z
+      .object({ id: z.number().int(), html_url: z.url() })
+      .safeParse(await response.json().catch(() => undefined));
+    if (response.status !== 201 || !comment.success) {
+      logger.warn(
+        'agent-lcars: review park comment returned HTTP %s for %s',
+        response.status,
+        run.runId,
+      );
+      throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
+    }
+    return comment.data;
+  }),
+
+  resolveReviewThreads: os.resolveReviewThreads.handler(
+    async ({ input, context, errors }) => {
+      const { run, headers } = await reviewerPublication(
+        context,
+        input.runId,
+        errors,
+      );
+      const graphql = async (query: string, variables: object) => {
+        const response = await fetch('https://api.github.com/graphql', {
+          method: 'POST',
+          headers,
+          redirect: 'error',
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({ query, variables }),
+        }).catch(() => {
+          throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
+        });
+        if (!response.ok)
+          throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
+        return (await response.json().catch(() => ({}))) as {
+          data?: Record<string, unknown>;
+        };
+      };
+      const { repo, issue } = run.task as { repo: string; issue: number };
+      const resolved: string[] = [];
+      const refused: string[] = [];
+      for (const threadId of new Set(input.threadIds)) {
+        const thread = reviewThreadSchema.safeParse(
+          (
+            await graphql(
+              `
+                query ($id: ID!) {
+                  node(id: $id) {
+                    ... on PullRequestReviewThread {
+                      isResolved
+                      pullRequest {
+                        number
+                        repository {
+                          nameWithOwner
+                        }
+                      }
+                      comments(first: 1) {
+                        nodes {
+                          author {
+                            __typename
+                            login
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              `,
+              { id: threadId },
+            )
+          ).data?.['node'],
+        );
+        // GraphQL names an App's bot account by its bare slug; only a Bot
+        // actor may carry it, so a person's account of the same name fails.
+        const actor = thread.success
+          ? thread.data.comments.nodes[0]?.author
+          : undefined;
+        const author =
+          actor?.__typename === 'Bot'
+            ? `${actor.login.toLowerCase().replace(/\[bot\]$/u, '')}[bot]`
+            : undefined;
+        // Only this reviewer's own threads on this run's pull request: a
+        // person's thread, or another PR's, is never the run's to resolve.
+        if (
+          !thread.success ||
+          thread.data.pullRequest.number !== issue ||
+          thread.data.pullRequest.repository.nameWithOwner.toLowerCase() !==
+            repo.toLowerCase() ||
+          author === undefined ||
+          !LCARS_REVIEW_THREAD_AUTHORS.has(author)
+        ) {
+          refused.push(threadId);
+          continue;
+        }
+        if (thread.data.isResolved) {
+          resolved.push(threadId);
+          continue;
+        }
+        const result = await graphql(
+          `
+            mutation ($id: ID!) {
+              resolveReviewThread(input: { threadId: $id }) {
+                thread {
+                  id
+                  isResolved
+                }
+              }
+            }
+          `,
+          { id: threadId },
+        );
+        const mutated = z
+          .object({
+            resolveReviewThread: z.object({
+              thread: z.object({ isResolved: z.literal(true) }),
+            }),
+          })
+          .safeParse(result.data);
+        (mutated.success ? resolved : refused).push(threadId);
+      }
+      return { resolved, refused };
+    },
+  ),
 
   codexAuth: os.codexAuth.handler(async ({ input, context, errors }) => {
     const { run, repository } = await requireCodexRun(context, input.runId);

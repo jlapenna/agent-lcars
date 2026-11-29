@@ -1,6 +1,8 @@
 import {
+  AGENT_BOT_LOGINS,
   type AgentPipeline,
   type IssueReference,
+  REVIEWER_BOT_LOGIN,
   type TriageAnchor,
 } from '@agent-lcars/dispatch-contracts';
 import { logger } from '@agent-lcars/logging';
@@ -106,6 +108,13 @@ export interface OrchestratorRouteDeps {
    * next push, CI completion or daily run. The workflow decides what to arm.
    * May reject; the caller logs and continues. */
   reconcileAutomerge?: (repo: string, ref: string) => Promise<void>;
+  /** Withdraws one review as the LCARS reviewer App. */
+  dismissPullRequestReview?: (input: {
+    repo: string;
+    number: number;
+    reviewId: number;
+    message: string;
+  }) => Promise<void>;
   /** Exact GitHub lifecycle read that fences a close delivery against a
    * reopen. A close webhook that is dropped entirely needs no sweep: the
    * claim route repeats this read before a closed anchor's queued
@@ -323,6 +332,69 @@ function isTrustedApprover(
   });
 }
 
+const fleetApprovalSchema = z.object({
+  action: z.literal('submitted'),
+  repository: z.object({ full_name: z.string().min(1) }),
+  review: z.object({
+    id: z.number().int().positive(),
+    state: z.literal('approved'),
+    user: z.object({ login: z.string() }).nullable().optional(),
+  }),
+  pull_request: z.object({ number: z.number().int().positive() }),
+});
+
+/** Fleet implementation identities: they hold write tokens to open and push
+ *  pull requests, which GitHub cannot keep from also approving. */
+const FLEET_IMPLEMENTATION_LOGINS = new Set(
+  AGENT_BOT_LOGINS.map((login) => login.toLowerCase()).filter(
+    (login) => login !== REVIEWER_BOT_LOGIN,
+  ),
+);
+
+/**
+ * Only the LCARS reviewer App's approval answers the review gate (#3595).
+ * Every dispatched run holds a fleet token with `pull_requests: write`,
+ * because it opens and updates pull requests, and GitHub cannot grant that
+ * without the power to approve. An approval from a fleet implementation
+ * identity is therefore withdrawn as soon as GitHub reports it, before it can
+ * wake the auto-merge sweep. Returns true when it withdrew one.
+ */
+async function withdrawFleetApproval(
+  deps: OrchestratorRouteDeps,
+  input: { event: string; deliveryId: string; payload: unknown },
+): Promise<boolean> {
+  if (
+    input.event !== 'pull_request_review' ||
+    deps.dismissPullRequestReview === undefined
+  )
+    return false;
+  const parsed = fleetApprovalSchema.safeParse(input.payload);
+  if (!parsed.success) return false;
+  const { repository, review, pull_request: pr } = parsed.data;
+  const login = review.user?.login.toLowerCase();
+  if (
+    login === undefined ||
+    !FLEET_IMPLEMENTATION_LOGINS.has(login) ||
+    !isControlPlaneRepository(repository.full_name)
+  )
+    return false;
+  logger.warn(
+    'agent-lcars: withdrawing approval %s by fleet implementation identity %s on %s#%s',
+    review.id,
+    login,
+    repository.full_name,
+    pr.number,
+  );
+  await deps.dismissPullRequestReview({
+    repo: repository.full_name,
+    number: pr.number,
+    reviewId: review.id,
+    message:
+      'Only the LCARS reviewer can approve for the review gate; this fleet identity approved by mistake.',
+  });
+  return true;
+}
+
 /** An approval is the request to land a pull request (jlapenna/agent-lcars#3508).
  * Nothing else wakes the auto-merge sweep when one arrives: CI usually finished
  * before the review did, so an approved PR waited for the next push to the
@@ -462,7 +534,10 @@ export async function handleWebhookDelivery(
         error,
       );
     }
-    await reconcileAutomergeOnApproval(deps, input);
+    // A failed withdrawal throws: the delivery is retried rather than lost.
+    if (!(await withdrawFleetApproval(deps, input))) {
+      await reconcileAutomergeOnApproval(deps, input);
+    }
     let interpreted = interpretDelivery(input);
     // A `/review` comment's payload names no head and no head repository.
     // Read both, so the run is bound to the head it reviews and a fork's

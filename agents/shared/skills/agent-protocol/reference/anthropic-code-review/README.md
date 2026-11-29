@@ -88,7 +88,10 @@ review and comment-quality guidance applies.
    PR, verify each one against `HEAD`. Include historical `agent-lcars[bot]`
    review threads when resolving feedback from before the reviewer cutover. For every `agent-lcars-reviewer[bot]` thread whose
    underlying issue is fixed or obsolete at `HEAD`, resolve it before submitting
-   your review via `gh api graphql`:
+   your review with `lcars work review resolve-threads <thread-id>...`. The
+   Console resolves only the LCARS reviewer's own threads on this run's pull
+   request; on a runner without that command (an older image), use
+   `gh api graphql` with
    `mutation($id:ID!){ resolveReviewThread(input:{threadId:$id}){ thread{ id isResolved } } }`.
    Leave genuinely unfixed `agent-lcars-reviewer[bot]` blockers unresolved, and never
    resolve human-authored threads.
@@ -168,17 +171,25 @@ review and comment-quality guidance applies.
    Use tools available to this provider; upstream's
    `allowed-tools` frontmatter does not configure this dispatch. Preserve real
    tool, access, and verification failures. Follow shared protocol §4: missing
-   access or a required maintainer action can PARK with its structured park
-   marker and attempt claim on the anchor comment. Provider, setup, timeout, and
+   access or a required maintainer action can PARK: write the blocker and its
+   resume trigger to a file and run `lcars work review park --body-file <file>`,
+   which posts it with the structured park marker and attempt claim. Provider, setup, timeout, and
    lookup failures remain execution failures; never manufacture a PARK or
    approval for them. No source edits, commits, PR creation, or unrelated GitHub
    writes (other than resolving fixed `agent-lcars-reviewer[bot]` review threads in step
    1. are part of review.
 
 6. **Publication and non-blocking inline thread ban.** Replace upstream steps
-   7–9 and the `--comment` gate. Submit one GitHub pull-request review through
-   `gh api` using a JSON payload file, bound by `commit_id` to the full reviewed
-   SHA, with a non-empty `body` and this attempt's exact claim marker. When the
+   7–9 and the `--comment` gate. Submit one pull-request review with
+   `lcars work review submit --commit <full reviewed SHA> --event APPROVE|REQUEST_CHANGES --body-file <file> [--comments-file <file>]`.
+   The comments file is a JSON array of inline comments
+   (`path`, `line`, `side`, `body`, optional `start_line`/`start_side`). The
+   review run's own GitHub token is read-only: the Console publishes the
+   review as the LCARS reviewer, refuses a commit other than the one the run
+   was dispatched for, appends this attempt's claim marker, and withdraws an
+   approval if the head moves while it publishes. On a runner without that
+   command (an older image), submit through `gh api` with a JSON payload file
+   bound by `commit_id`, with a non-empty `body` and the exact claim marker. When the
    dispatch names the commit to review, that commit is checked out and is the
    reviewed SHA, even if the pull request has since moved on; the Console
    withdraws an approval that names any other commit.

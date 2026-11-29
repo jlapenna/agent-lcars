@@ -754,6 +754,51 @@ describe('handleWebhookDelivery', () => {
       expect(reconcileAutomerge).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['the fleet App', 'agent-lcars[bot]', 'NONE', true],
+      ['a provider bot', 'claude[bot]', 'NONE', true],
+      ['the LCARS reviewer', 'agent-lcars-reviewer[bot]', 'NONE', false],
+      ['the maintainer', 'jlapenna', 'OWNER', false],
+    ])(
+      'withdraws an approval only from a fleet implementation identity: %s',
+      async (_, login, association, withdrawn) => {
+        const { deps } = fixture();
+        const reconcileAutomerge = vi.fn().mockResolvedValue(undefined);
+        const dismissPullRequestReview = vi.fn().mockResolvedValue(undefined);
+        deps.reconcileAutomerge = reconcileAutomerge;
+        deps.dismissPullRequestReview = dismissPullRequestReview;
+        await handleWebhookDelivery(deps, {
+          event: 'pull_request_review',
+          deliveryId: `approval-${login}`,
+          payload: review('approved', { reviewer: { login, association } }),
+        });
+        expect(
+          dismissPullRequestReview.mock.calls.map(([call]) => [
+            call.repo,
+            call.number,
+            call.reviewId,
+          ]),
+        ).toEqual(withdrawn ? [[REPO, 3800, 7]] : []);
+        // A withdrawn approval does not wake the auto-merge sweep.
+        expect(reconcileAutomerge).toHaveBeenCalledTimes(withdrawn ? 0 : 1);
+      },
+    );
+
+    it('retries the delivery when a fleet approval cannot be withdrawn', async () => {
+      const { deps } = fixture();
+      deps.dismissPullRequestReview = vi
+        .fn()
+        .mockRejectedValue(new Error('GitHub unavailable'));
+      const result = await handleWebhookDelivery(deps, {
+        event: 'pull_request_review',
+        deliveryId: 'approval-withdrawal-fails',
+        payload: review('approved', {
+          reviewer: { login: 'agent-lcars[bot]', association: 'NONE' },
+        }),
+      });
+      expect(result.status).toBe(500);
+    });
+
     it('acknowledges the delivery when the dispatch fails', async () => {
       const { deps } = fixture();
       deps.reconcileAutomerge = vi
