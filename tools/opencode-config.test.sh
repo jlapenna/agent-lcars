@@ -44,6 +44,15 @@ test -f "$orders" || fail "agents/opencode/instructions.md is missing"
 grep -Fq "Commit and push at the first working slice" "$orders" ||
   fail "the standing orders no longer carry the commit-early rule they exist for"
 
+# --- model routing -------------------------------------------------------------
+# Without the allowlist OpenCode may route title or fallback calls to its own
+# hosted providers (including free Zen models) outside LiteLLM; without a
+# reasoning effort the lane receives none.
+jq -e '.enabled_providers == ["homelab"] and .small_model == "homelab/default"' "$config" >/dev/null ||
+  fail "opencode.json must allow only the homelab provider and use homelab/default as small_model"
+jq -e '.provider.homelab.models.default.options.reasoningEffort == "medium"' "$config" >/dev/null ||
+  fail "opencode.json must give homelab/default the medium reasoning budget in every worker mode"
+
 # --- plugin folders & permissions --------------------------------------------
 jq -e '.plugin == ["./lcars-session", "./context-lifecycle", "./lcars-telemetry", "./hindsight"]' "$config" >/dev/null ||
   fail "opencode.json must load the four folder plugins (./lcars-session, ./context-lifecycle, ./lcars-telemetry, ./hindsight)"

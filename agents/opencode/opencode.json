@@ -1,6 +1,8 @@
 {
   "automations": false,
   "$schema": "https://opencode.ai/config.json",
+  "enabled_providers": ["homelab"],
+  "small_model": "homelab/default",
   "instructions": ["~/.config/opencode/instructions.md"],
   "plugin": [
     "./lcars-session",
@@ -41,6 +43,9 @@
             "context": 262144,
             "input": 110000,
             "output": 8192
+          },
+          "options": {
+            "reasoningEffort": "medium"
           }
         }
       }
