@@ -3095,6 +3095,11 @@ describe('GET /anchors/github/owner', () => {
         '/dispatches/github/redispatch',
         { anchor: { repo: REPO, issue: 2502 } },
       ],
+      [
+        'POST',
+        '/dispatches/github/cancel',
+        { anchor: { repo: REPO, issue: 2502 } },
+      ],
     ] as const) {
       expect((await call(readerCtx, m, p, b)).status, `${m} ${p}`).toBe(401);
     }

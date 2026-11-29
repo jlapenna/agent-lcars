@@ -965,6 +965,42 @@ export const dispatchesContract = {
       }),
     )
     .output(githubDispatchResultSchema),
+  githubCancel: dispatchBase
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/dispatches/github/cancel',
+        operationId: 'cancelGithubAnchorAttempt',
+        summary: 'Cancel the unclaimed active run of a GitHub anchor',
+        description:
+          'Settles an attempt no executor has claimed, such as one queued ' +
+          'on a provider that is out of quota. The anchor stays open, so a ' +
+          'later redispatch, label or comment admits a fresh run. A claimed ' +
+          'run is a live provider conversation and is refused. `runId` ' +
+          'fences a newer attempt from a stale cancel; when omitted, the ' +
+          "anchor's current active run is canceled.",
+      }),
+    )
+    .errors({
+      NOT_FOUND: {
+        message: 'GitHub anchor has not been admitted or has no active run',
+      },
+      FORBIDDEN: {
+        message: 'Principal may not cancel runs of this repository',
+      },
+      CONFLICT: {
+        message: 'The run was claimed, settled, or is not the active attempt',
+      },
+    })
+    .input(
+      z.strictObject({
+        anchor: githubDispatchAnchorSchema,
+        runId: z.string().min(1).max(256).optional(),
+      }),
+    )
+    .output(
+      z.strictObject({ outcome: z.literal('canceled'), runId: z.string() }),
+    ),
 };
 
 /** A `cron` field is only accepted once it parses: `parseCron` throws on

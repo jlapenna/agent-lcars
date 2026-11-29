@@ -2,7 +2,11 @@ import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
 import type { WorkPayload } from '@agent-lcars/work';
 import { describe, expect, it, vi } from 'vitest';
 
-import { admitGithubWork, redispatchGithubWork } from './github-work-admission';
+import {
+  admitGithubWork,
+  cancelGithubAttempt,
+  redispatchGithubWork,
+} from './github-work-admission';
 
 const REPO = 'jlapenna/agent-lcars';
 const ANCHOR = { repo: REPO, issue: 1630 };
@@ -460,5 +464,110 @@ it('preserves an explicit reply provider after handoff while a retry follows eff
   });
   expect((await runtime.store.readTask(ANCHOR))?.task.work).toMatchObject({
     spec: { pipeline: 'codex' },
+  });
+});
+
+describe('cancelGithubAttempt (#3710)', () => {
+  async function admitted() {
+    const runtime = fixture();
+    const first = await admitGithubWork(runtime, {
+      anchor: ANCHOR,
+      requestId: 'stranded',
+      params: { mode: 'review' },
+      work: work('codex'),
+    });
+    if (first.kind !== 'accepted') throw new Error('admission failed');
+    return { runtime, runId: first.runId };
+  }
+
+  it("cancels the anchor's unclaimed active attempt and allows a fresh redispatch", async () => {
+    const { runtime, runId } = await admitted();
+    await expect(
+      cancelGithubAttempt(runtime, {
+        anchor: ANCHOR,
+        principal: 'operator',
+        pipelines: ['codex'],
+        authorization: {},
+      }),
+    ).resolves.toEqual({ kind: 'canceled', runId });
+    expect(await runtime.store.readRun(runId)).toMatchObject({
+      state: 'canceled',
+    });
+    expect((await runtime.store.readRun(runId))?.events.at(-1)).toMatchObject({
+      intervention: { kind: 'work-api-cancel', principal: 'operator' },
+    });
+
+    const next = await redispatchGithubWork(runtime, {
+      anchor: ANCHOR,
+      requestId: 'after-cancel',
+      params: { mode: 'review' },
+      authorization: {
+        grantsPrincipal: { principal: 'operator', pipelines: ['codex'] },
+      },
+    });
+    expect(next).toMatchObject({ kind: 'accepted' });
+  });
+
+  it('refuses a claimed run, a stale run id, an unknown anchor and another repository', async () => {
+    const { runtime, runId } = await admitted();
+    await expect(
+      cancelGithubAttempt(runtime, {
+        anchor: ANCHOR,
+        runId: `${REPO}#${ANCHOR.issue}/r9`,
+        principal: 'operator',
+        pipelines: ['codex'],
+        authorization: {},
+      }),
+    ).resolves.toEqual({ kind: 'not-found' });
+    await expect(
+      cancelGithubAttempt(runtime, {
+        anchor: { repo: REPO, issue: 9999 },
+        principal: 'operator',
+        pipelines: ['codex'],
+        authorization: {},
+      }),
+    ).resolves.toEqual({ kind: 'not-found' });
+    await expect(
+      cancelGithubAttempt(runtime, {
+        anchor: ANCHOR,
+        principal: 'actions',
+        pipelines: ['codex'],
+        authorization: { sourceRepository: 'octo/other' },
+      }),
+    ).resolves.toMatchObject({ kind: 'forbidden' });
+
+    await expect(
+      cancelGithubAttempt(runtime, {
+        anchor: ANCHOR,
+        principal: 'claude-only',
+        pipelines: ['claude'],
+        authorization: {},
+      }),
+    ).resolves.toMatchObject({ kind: 'forbidden' });
+    expect(await runtime.store.readRun(runId)).toMatchObject({
+      state: 'pending',
+    });
+
+    await runtime.store.enqueueRun({ runId, now: '2026-08-31T00:00:00.000Z' });
+    await runtime.store.claimQueuedRun({
+      pipelines: ['codex'],
+      now: '2026-08-31T00:00:00.000Z',
+      claimedBy: 'executor',
+      claimedBySubject: 'executor@example.com',
+      tokenHash: 'a'.repeat(64),
+    });
+    await expect(
+      cancelGithubAttempt(runtime, {
+        anchor: ANCHOR,
+        runId,
+        principal: 'operator',
+        pipelines: ['codex'],
+        authorization: {},
+      }),
+    ).resolves.toMatchObject({ kind: 'conflict' });
+    expect(await runtime.store.readRun(runId)).toMatchObject({
+      state: 'pending',
+      queue: { state: 'claimed', claimedBy: 'executor' },
+    });
   });
 });

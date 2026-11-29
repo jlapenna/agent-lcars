@@ -441,6 +441,90 @@ export async function redispatchGithubWork(
   };
 }
 
+export interface GithubAttemptCancelInput {
+  anchor: TaskId;
+  /** The attempt the operator saw. Omitted: the anchor's active run. */
+  runId?: string;
+  principal: string;
+  /** The operator's pipeline grants: like native item cancel, they must
+   * cover the run's pipeline, and Jobs (`goose`) authority a job run. */
+  pipelines: readonly string[];
+  authorization: { sourceRepository?: string };
+}
+
+export type GithubAttemptCancelOutcome =
+  | { kind: 'canceled'; runId: string }
+  | { kind: 'invalid'; message: string }
+  | { kind: 'forbidden'; message: string }
+  | { kind: 'not-found' }
+  | { kind: 'conflict'; message: string };
+
+/**
+ * Operator settlement of a GitHub anchor's unclaimed active attempt (#3710):
+ * the run a provider-fallback chain left queued on a provider that will never
+ * claim it. Cancels the attempt, not the anchor, so the next admission
+ * honours the anchor's current labels and provider health.
+ */
+export async function cancelGithubAttempt(
+  runtime: Pick<OrchestratorRouteDeps, 'orchestrator' | 'store'>,
+  input: GithubAttemptCancelInput,
+): Promise<GithubAttemptCancelOutcome> {
+  const parsedAnchor = taskIdSchema.safeParse(input.anchor);
+  if (!parsedAnchor.success || isWorkAnchor(parsedAnchor.data)) {
+    return {
+      kind: 'invalid',
+      message: 'A GitHub issue or pull-request anchor is required',
+    };
+  }
+  const anchor = parsedAnchor.data;
+  if (
+    repositoryForbiddenReason(input.authorization, anchor.repo) !== undefined
+  ) {
+    return {
+      kind: 'forbidden',
+      message: 'GitHub Actions principal may only cancel its own repository',
+    };
+  }
+  const task = await runtime.store.readTask(anchor);
+  if (task === undefined) return { kind: 'not-found' };
+  const runId = input.runId ?? task.task.activeRunId;
+  if (runId === undefined) return { kind: 'not-found' };
+
+  const outcome = await runtime.orchestrator.cancelUnclaimedAttempt({
+    taskId: anchor,
+    runId,
+    note: `unclaimed attempt canceled by ${input.principal}`,
+    intervention: { kind: 'work-api-cancel', principal: input.principal },
+    mayCancel: (run) =>
+      input.pipelines.includes(run.pipeline) &&
+      (input.pipelines.includes('goose') || !run.params?.['jobOccurrence']),
+  });
+  if (isRefusal(outcome)) {
+    if (outcome.reason === 'unknown-run') return { kind: 'not-found' };
+    if (outcome.reason === 'pipeline-forbidden') {
+      return {
+        kind: 'forbidden',
+        message: 'Principal is not granted the pipeline of this run',
+      };
+    }
+    return {
+      kind: 'conflict',
+      message:
+        outcome.reason === 'run-already-claimed'
+          ? `${runId} has been claimed by an executor; it is a live run`
+          : `${runId} is not the anchor's live active attempt (${outcome.reason})`,
+    };
+  }
+  logger.info(
+    'agent-lcars: %s canceled unclaimed attempt %s of %s#%d',
+    input.principal,
+    runId,
+    anchor.repo,
+    anchor.issue,
+  );
+  return { kind: 'canceled', runId };
+}
+
 /** Drains a fresh run, then moves it to its fallback at once when its
  * provider is in a provider-reported quota cooldown, rather than at the next
  * five-minute maintenance pass. It is the same audited reroute that pass runs;

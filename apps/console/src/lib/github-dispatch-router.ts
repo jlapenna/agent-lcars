@@ -3,7 +3,11 @@ import 'server-only';
 import { dispatchesContract } from '@agent-lcars/work';
 import { implement, ORPCError } from '@orpc/server';
 
-import { admitGithubWork, redispatchGithubWork } from './github-work-admission';
+import {
+  admitGithubWork,
+  cancelGithubAttempt,
+  redispatchGithubWork,
+} from './github-work-admission';
 import type { WorkContext } from './work-mint';
 
 const os = implement(dispatchesContract).$context<WorkContext>();
@@ -112,6 +116,29 @@ export const githubDispatchRouter = os.router({
         runId: outcome.runId,
         dispatched: outcome.dispatched,
       };
+    },
+  ),
+  githubCancel: operator.githubCancel.handler(
+    async ({ input, context, errors }) => {
+      const { principal } = context;
+      const outcome = await cancelGithubAttempt(context.runtime, {
+        anchor: input.anchor,
+        ...(input.runId === undefined ? {} : { runId: input.runId }),
+        principal: principal.principal,
+        pipelines: principal.pipelines,
+        authorization:
+          principal.sourceRepository === undefined
+            ? {}
+            : { sourceRepository: principal.sourceRepository },
+      });
+      if (outcome.kind === 'not-found') throw errors.NOT_FOUND();
+      if (outcome.kind === 'forbidden') {
+        throw errors.FORBIDDEN({ message: outcome.message });
+      }
+      if (outcome.kind === 'invalid' || outcome.kind === 'conflict') {
+        throw errors.CONFLICT({ message: outcome.message });
+      }
+      return { outcome: 'canceled' as const, runId: outcome.runId };
     },
   ),
 });
