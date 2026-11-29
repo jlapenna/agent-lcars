@@ -28,7 +28,7 @@ import { providerFallbackAuthority } from '@/lib/work-provider-fallback';
 import { sessionDocsForRuns } from '@/lib/work-sessions';
 
 import { reconcileFleetTriage } from './fleet-triage-work';
-import { dismissGithubReview } from './github-review-dismissal';
+import { withdrawApprovalOrBlock } from './github-review-dismissal';
 import { executeSummaries } from './inbox-summary-work';
 import { observeJobCredentials } from './job-secrets-runtime';
 import {
@@ -214,47 +214,15 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
     },
     dismissPullRequestReview: async ({ repo, number, reviewId, message }) => {
       const github = orchestratorGithubRuntimeDeps(process.env);
-      const token = await github.reviewerTokens.tokenFor(repo);
-      const pull = `${github.githubApiBaseUrl ?? 'https://api.github.com'}/repos/${repo}/pulls/${number}`;
-      const headers = {
-        authorization: `Bearer ${token}`,
-        accept: 'application/vnd.github+json',
-        'content-type': 'application/json',
-      };
-      try {
-        await dismissGithubReview(pull, reviewId, message, headers);
-      } catch (error) {
-        // A review that is no longer an approval (already dismissed, or
-        // dismissed as stale by a push) needs nothing more. Only a still
-        // counted approval is worth a retry of the delivery.
-        const current = await fetch(`${pull}/reviews/${reviewId}`, {
-          headers,
-          redirect: 'error',
-          signal: AbortSignal.timeout(10_000),
-        }).catch(() => undefined);
-        const state = current?.ok
-          ? ((await current.json().catch(() => ({}))) as { state?: string })
-              .state
-          : undefined;
-        if (state !== undefined && state !== 'APPROVED') return;
-        if (
-          error instanceof Error &&
-          /\((4\d\d)\)/u.test(error.message) &&
-          state === 'APPROVED'
-        ) {
-          // GitHub refuses the reviewer App (for example a dismissal
-          // restriction): retrying cannot change that. Say so loudly.
-          logger.error(
-            'agent-lcars: could not withdraw fleet approval %s on %s#%s; it still counts toward the review gate: %s',
-            reviewId,
-            repo,
-            number,
-            error.message,
-          );
-          return;
-        }
-        throw error;
-      }
+      await withdrawApprovalOrBlock({
+        apiBaseUrl: github.githubApiBaseUrl ?? 'https://api.github.com',
+        repo,
+        number,
+        reviewId,
+        message,
+        reviewerToken: await github.reviewerTokens.tokenFor(repo),
+        labelToken: () => github.tokens.tokenFor(repo),
+      });
     },
     reconcileAutomerge: async (repo: string, ref: string) => {
       const outcome = await dispatchAutomergeReconcile(
