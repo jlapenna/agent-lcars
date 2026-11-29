@@ -856,15 +856,41 @@ function newestRemediationRoundWasNoOp(
 ): boolean {
   const newest = newestNonReviewRun(runs);
   if (newest?.result?.summary !== 'no-op') return false;
-  const round = newest.requestId.startsWith(PR_REMEDIATION_REQUEST_PREFIX)
-    ? newest
-    : runs.find(
-        (candidate) =>
-          candidate.runId === newest.providerFallback?.originalRunId,
-      );
+  const round = remediationRound(newest, runs);
   return (
-    round?.requestId.startsWith(PR_REMEDIATION_REQUEST_PREFIX) === true &&
-    round.requestId.includes(`:${headSha.slice(0, 12)}:`)
+    round !== undefined && round.requestId.includes(`:${headSha.slice(0, 12)}:`)
+  );
+}
+
+/** The automatic remediation round a run belongs to: the run itself, or the
+ * original run a provider-fallback attempt replaced. */
+function remediationRound(run: Run, runs: readonly Run[]): Run | undefined {
+  const round = run.requestId.startsWith(PR_REMEDIATION_REQUEST_PREFIX)
+    ? run
+    : runs.find(
+        (candidate) => candidate.runId === run.providerFallback?.originalRunId,
+      );
+  return round?.requestId.startsWith(PR_REMEDIATION_REQUEST_PREFIX) === true
+    ? round
+    : undefined;
+}
+
+/** True when `run` is an automatic remediation round admitted for a head
+ * other than `headSha`: the PR moved after the round was admitted, normally
+ * because the round pushed its fix. The round's own outcome can still be a
+ * failure -- an implement round that pushed but posted no other deliverable
+ * settles `no-deliverable` (#3706) -- and the push it made is swallowed as
+ * `task-busy` while it holds the PR, so its settlement is the only moment
+ * left to notice that the new head was never reviewed. */
+function remediationRoundMovedHead(
+  run: Run,
+  runs: readonly Run[],
+  headSha: string,
+): boolean {
+  const round = remediationRound(run, runs);
+  return (
+    round !== undefined &&
+    !round.requestId.includes(`:${headSha.slice(0, 12)}:`)
   );
 }
 
@@ -1566,7 +1592,15 @@ async function reconcilePullRequestRemediationOnce(
   // replying, or reviewing an earlier head. When that run finishes cleanly and
   // the current head has no LCARS review, admit the missing one now that the
   // PR lock is released. The request is keyed by the head, so a head is
-  // reviewed once however many runs settle while it is current.
+  // reviewed once however many runs settle while it is current. A remediation
+  // round that moved the head counts even when it settled unsuccessfully:
+  // the push it made is the head now awaiting review (#3706).
+  const settledRun = options?.afterRun;
+  const settledRunNeedsReview =
+    settledRun !== undefined &&
+    settledRun.result?.summary !== 'park' &&
+    (settledRun.result?.ok === true ||
+      remediationRoundMovedHead(settledRun, runs, snapshot.headRefOid));
   const recoveringMissingDependencyReview =
     options?.trigger === 'open-sweep' &&
     snapshot.reviewDecision === 'REVIEW_REQUIRED' &&
@@ -1580,8 +1614,7 @@ async function reconcilePullRequestRemediationOnce(
   if (
     (deliveryOwned ||
       recoveringMissingDependencyReview ||
-      (options?.afterRun?.result?.ok === true &&
-        options.afterRun.result.summary !== 'park')) &&
+      settledRunNeedsReview) &&
     !hasCurrentHeadLcarsReview &&
     !headReviews.hasDismissedCurrentHeadLcarsReview
   ) {
