@@ -876,7 +876,8 @@
                                       "enum": [
                                         "provider-limit",
                                         "provider-cooldown",
-                                        "agent-timeout"
+                                        "agent-timeout",
+                                        "queue-stall"
                                       ]
                                     },
                                     "failureRunId": {
@@ -2975,7 +2976,8 @@
                                       "enum": [
                                         "provider-limit",
                                         "provider-cooldown",
-                                        "agent-timeout"
+                                        "agent-timeout",
+                                        "queue-stall"
                                       ]
                                     },
                                     "failureRunId": {
@@ -4879,7 +4881,8 @@
                                     "enum": [
                                       "provider-limit",
                                       "provider-cooldown",
-                                      "agent-timeout"
+                                      "agent-timeout",
+                                      "queue-stall"
                                     ]
                                   },
                                   "failureRunId": {
@@ -6218,7 +6221,8 @@
                                     "enum": [
                                       "provider-limit",
                                       "provider-cooldown",
-                                      "agent-timeout"
+                                      "agent-timeout",
+                                      "queue-stall"
                                     ]
                                   },
                                   "failureRunId": {
@@ -7561,7 +7565,8 @@
                                     "enum": [
                                       "provider-limit",
                                       "provider-cooldown",
-                                      "agent-timeout"
+                                      "agent-timeout",
+                                      "queue-stall"
                                     ]
                                   },
                                   "failureRunId": {
@@ -8945,7 +8950,8 @@
                                     "enum": [
                                       "provider-limit",
                                       "provider-cooldown",
-                                      "agent-timeout"
+                                      "agent-timeout",
+                                      "queue-stall"
                                     ]
                                   },
                                   "failureRunId": {
@@ -10291,7 +10297,8 @@
                                           "enum": [
                                             "provider-limit",
                                             "provider-cooldown",
-                                            "agent-timeout"
+                                            "agent-timeout",
+                                            "queue-stall"
                                           ]
                                         },
                                         "failureRunId": {
@@ -11626,7 +11633,8 @@
                                     "enum": [
                                       "provider-limit",
                                       "provider-cooldown",
-                                      "agent-timeout"
+                                      "agent-timeout",
+                                      "queue-stall"
                                     ]
                                   },
                                   "failureRunId": {
@@ -13007,7 +13015,8 @@
                                     "enum": [
                                       "provider-limit",
                                       "provider-cooldown",
-                                      "agent-timeout"
+                                      "agent-timeout",
+                                      "queue-stall"
                                     ]
                                   },
                                   "failureRunId": {
@@ -14424,7 +14433,8 @@
                                     "enum": [
                                       "provider-limit",
                                       "provider-cooldown",
-                                      "agent-timeout"
+                                      "agent-timeout",
+                                      "queue-stall"
                                     ]
                                   },
                                   "failureRunId": {

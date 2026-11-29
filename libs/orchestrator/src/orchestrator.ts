@@ -54,8 +54,10 @@ import {
 import { providerIsCoolingDown } from './provider-cooldown';
 import {
   isFallbackFailure,
+  isStalledGithubReview,
   reportResultWithFallback,
   rerouteQueuedRun,
+  rerouteStalledReview,
   selectFallbackPipeline,
   settleProviderFallback,
 } from './provider-fallback';
@@ -641,7 +643,8 @@ export class Orchestrator {
     const candidates = queued.filter(
       (run) =>
         run.providerFallback !== undefined &&
-        providerIsCoolingDown(cooldowns[run.pipeline], selectionTime) &&
+        (providerIsCoolingDown(cooldowns[run.pipeline], selectionTime) ||
+          isStalledGithubReview(run, selectionTime)) &&
         (run.queue?.deferredUntil === undefined ||
           run.queue.deferredUntil <= selectionTime),
     );
@@ -672,19 +675,30 @@ export class Orchestrator {
             queueEligibility === undefined
           )
             return refused('unknown-run');
+          const authorizedPipelines = authority
+            .allowedPipelines(task.task, run)
+            .filter((pipeline) => authority.pipelines.includes(pipeline));
+          const availablePipelines = availableQueuePipelines({
+            ...queueEligibility,
+            pipelines: authority.pipelines,
+            now,
+          });
+          const cooldown = queueEligibility.cooldowns[run.pipeline];
+          if (!providerIsCoolingDown(cooldown, now))
+            return rerouteStalledReview({
+              now,
+              task: task.task,
+              run,
+              authorizedPipelines,
+              availablePipelines,
+            });
           return rerouteQueuedRun({
             now,
             task: task.task,
             run,
-            cooldown: queueEligibility.cooldowns[run.pipeline],
-            authorizedPipelines: authority
-              .allowedPipelines(task.task, run)
-              .filter((pipeline) => authority.pipelines.includes(pipeline)),
-            availablePipelines: availableQueuePipelines({
-              ...queueEligibility,
-              pipelines: authority.pipelines,
-              now,
-            }),
+            cooldown,
+            authorizedPipelines,
+            availablePipelines,
           });
         },
       });

@@ -1,6 +1,18 @@
 import type { ItemRunView } from '@agent-lcars/work/derive';
 import { Stack, Text } from '@mantine/core';
 
+const FALLBACK_REASON_TEXT: Record<
+  NonNullable<
+    NonNullable<ItemRunView['providerFallback']>['trigger']
+  >['reason'],
+  string
+> = {
+  'provider-limit': 'reported a provider limit',
+  'provider-cooldown': 'is cooling down',
+  'agent-timeout': 'timed out',
+  'queue-stall': 'left the run unclaimed',
+};
+
 export function ProviderFallbackSummary({
   run,
 }: {
@@ -17,10 +29,7 @@ export function ProviderFallbackSummary({
         <>
           <Text size="xs">
             Fresh attempt on {run.pipeline}: {policy.trigger.limitedPipeline}{' '}
-            {policy.trigger.reason === 'provider-limit'
-              ? 'reported a provider limit'
-              : 'is cooling down'}
-            .
+            {FALLBACK_REASON_TEXT[policy.trigger.reason]}.
           </Text>
           <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
             Original intent: {policy.originalRunId}; previous attempt:{' '}

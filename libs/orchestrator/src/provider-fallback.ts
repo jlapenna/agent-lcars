@@ -59,7 +59,8 @@ function successor(input: {
   now: string;
   settled: Decision;
   pipeline: string;
-  reason: 'provider-limit' | 'provider-cooldown' | 'agent-timeout';
+  reason:
+    'provider-limit' | 'provider-cooldown' | 'agent-timeout' | 'queue-stall';
   failureRunId: string;
   wait?: { attempt: number; retryAt: string };
 }): Decision | Refusal {
@@ -368,6 +369,83 @@ export function rerouteQueuedRun(input: {
       ? {}
       : { wait: { attempt: restart.attempt, retryAt: now } }),
   });
+}
+
+/** How long a GitHub review may wait unclaimed on one provider before it
+ *  moves to another authorized provider with free capacity. A lane can stop
+ *  claiming (no executor, an unreported quota stop) without any cooldown
+ *  being recorded, and the review then waited for hours (#3705). */
+export const REVIEW_QUEUE_STALL_MS = 30 * 60_000;
+
+/** A GitHub review queued unclaimed on its provider for
+ * `REVIEW_QUEUE_STALL_MS` moves to the next authorized, unattempted provider
+ * that can claim now. The wait is measured from this run's own creation, so a
+ * successor gets the full window on its provider, and each provider is tried
+ * at most once per round, so stalls cannot cycle. */
+export function rerouteStalledReview(input: {
+  now: string;
+  task: Task;
+  run: Run;
+  authorizedPipelines: readonly string[];
+  availablePipelines: readonly string[];
+}): Decision | Refusal {
+  const { now, task, run } = input;
+  if (task.activeRunId !== run.runId) return refused('stale-lease');
+  if (run.queue?.state === 'claimed') return refused('run-already-claimed');
+  if (
+    run.queue?.state !== 'queued' ||
+    (run.state !== 'pending' && run.state !== 'running') ||
+    (run.queue.deferredUntil !== undefined && run.queue.deferredUntil > now)
+  )
+    return refused('run-not-live');
+  if (
+    !isStalledGithubReview(run, now) ||
+    run.providerFallback?.providerWait !== undefined
+  )
+    return refused('work-spec-mismatch');
+  const pipeline = selectFallbackPipeline(
+    run,
+    input.authorizedPipelines,
+    input.availablePipelines,
+  );
+  if (pipeline === undefined) return refused('work-spec-mismatch');
+  const { activeRunId: _activeRunId, ...released } = task;
+  const settled: Decision = {
+    task: { ...released, updatedAt: now },
+    run: retireUnclaimedQueue({
+      ...run,
+      state: 'canceled',
+      updatedAt: now,
+      events: [
+        ...run.events,
+        {
+          at: now,
+          to: 'canceled',
+          by: 'provider-fallback',
+          note: `Unclaimed on ${run.pipeline} for ${REVIEW_QUEUE_STALL_MS / 60_000} minutes; fresh fallback to ${pipeline}`,
+        },
+      ],
+    }),
+    outbox: [],
+  };
+  return successor({
+    now,
+    settled,
+    pipeline,
+    reason: 'queue-stall',
+    failureRunId: run.runId,
+  });
+}
+
+/** A GitHub review run that has waited unclaimed past the stall window. */
+export function isStalledGithubReview(run: Run, now: string): boolean {
+  return (
+    !isWorkAnchor(run.task) &&
+    run.params?.['mode'] === 'review' &&
+    run.providerFallback !== undefined &&
+    run.queue?.state === 'queued' &&
+    Date.parse(now) - Date.parse(run.createdAt) >= REVIEW_QUEUE_STALL_MS
+  );
 }
 
 /** An exhausted review round parks its last attempt on a provider that is
