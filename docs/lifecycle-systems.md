@@ -127,10 +127,12 @@ alternative remains a fresh queued intent; ordinary claim ceilings and cooldowns
 hold it until it can run. Missing opt-in or revoked authority settle without a
 successor, as do exhausted alternatives for native Work and non-review runs.
 
-A GitHub PR review that times out (`agent-timeout`) moves to the next
-authorized unattempted provider, preferring one free now and otherwise
+A GitHub PR review that times out (`agent-timeout`) or whose agent exits
+non-zero (`agent-failed`, such as a model gateway returning 502) moves to the
+next authorized unattempted provider, preferring one free now and otherwise
 queueing behind a busy one; it settles failed only when every allowed provider
-has timed out. Production review budgets are 20 minutes for hosted providers
+has timed out or failed. Remediation's head-review recovery then starts a new
+round only after that. Production review budgets are 20 minutes for hosted providers
 and 40 for OpenCode (`direct-runner.sh`).
 
 A GitHub PR review left unclaimed on its provider for `REVIEW_QUEUE_STALL_MS`

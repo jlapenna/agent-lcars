@@ -499,6 +499,7 @@ export const providerFallbackSchema = z
           'provider-limit',
           'provider-cooldown',
           'agent-timeout',
+          'agent-failed',
           'queue-stall',
         ]),
         failureRunId: z.string().min(1).max(RUN_ID_MAX_LENGTH),

@@ -877,6 +877,7 @@
                                         "provider-limit",
                                         "provider-cooldown",
                                         "agent-timeout",
+                                        "agent-failed",
                                         "queue-stall"
                                       ]
                                     },
@@ -2977,6 +2978,7 @@
                                         "provider-limit",
                                         "provider-cooldown",
                                         "agent-timeout",
+                                        "agent-failed",
                                         "queue-stall"
                                       ]
                                     },
@@ -5052,6 +5054,7 @@
                                       "provider-limit",
                                       "provider-cooldown",
                                       "agent-timeout",
+                                      "agent-failed",
                                       "queue-stall"
                                     ]
                                   },
@@ -6392,6 +6395,7 @@
                                       "provider-limit",
                                       "provider-cooldown",
                                       "agent-timeout",
+                                      "agent-failed",
                                       "queue-stall"
                                     ]
                                   },
@@ -7736,6 +7740,7 @@
                                       "provider-limit",
                                       "provider-cooldown",
                                       "agent-timeout",
+                                      "agent-failed",
                                       "queue-stall"
                                     ]
                                   },
@@ -9121,6 +9126,7 @@
                                       "provider-limit",
                                       "provider-cooldown",
                                       "agent-timeout",
+                                      "agent-failed",
                                       "queue-stall"
                                     ]
                                   },
@@ -10468,6 +10474,7 @@
                                             "provider-limit",
                                             "provider-cooldown",
                                             "agent-timeout",
+                                            "agent-failed",
                                             "queue-stall"
                                           ]
                                         },
@@ -11804,6 +11811,7 @@
                                       "provider-limit",
                                       "provider-cooldown",
                                       "agent-timeout",
+                                      "agent-failed",
                                       "queue-stall"
                                     ]
                                   },
@@ -13186,6 +13194,7 @@
                                       "provider-limit",
                                       "provider-cooldown",
                                       "agent-timeout",
+                                      "agent-failed",
                                       "queue-stall"
                                     ]
                                   },
@@ -14604,6 +14613,7 @@
                                       "provider-limit",
                                       "provider-cooldown",
                                       "agent-timeout",
+                                      "agent-failed",
                                       "queue-stall"
                                     ]
                                   },

@@ -286,6 +286,59 @@ function runFallbackContract(
       expect((await f.store.readRun(third!.runId))?.state).toBe('finished');
     });
 
+    it('hands a crashed GitHub review to the next unattempted provider instead of retrying the failed one', async () => {
+      // sync-padd#251: OpenCode's model gateway returned 502 three rounds in
+      // a row while claude and agy were never tried.
+      const f = fixture();
+      const original = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.orchestrator.report(original.runId, {
+        ok: false,
+        summary: 'agent-failed',
+      });
+      const second = await f.store.readActiveRun(TASK);
+      expect(second).toMatchObject({
+        pipeline: 'codex',
+        params: { mode: 'review' },
+        providerFallback: {
+          attemptedPipelines: ['claude', 'codex'],
+          trigger: {
+            reason: 'agent-failed',
+            failureRunId: original.runId,
+            limitedPipeline: 'claude',
+          },
+        },
+      });
+      // A timeout and a crash share one round: no provider is tried twice.
+      await f.orchestrator.report(second!.runId, {
+        ok: false,
+        summary: 'agent-timeout',
+      });
+      const third = await f.store.readActiveRun(TASK);
+      expect(third?.pipeline).toBe('opencode');
+      await f.orchestrator.report(third!.runId, {
+        ok: false,
+        summary: 'agent-failed',
+      });
+      expect(await f.store.readActiveRun(TASK)).toBeUndefined();
+      expect((await f.store.readRun(third!.runId))?.state).toBe('finished');
+    });
+
+    it.each(['no-deliverable', 'review-head-mismatch'])(
+      'settles a review that ended %s without handing it to another provider',
+      async (summary) => {
+        const f = fixture();
+        const original = await f.request({
+          params: { mode: 'review' },
+          alternatives: ['codex'],
+        });
+        await f.orchestrator.report(original.runId, { ok: false, summary });
+        expect(await f.store.readActiveRun(TASK)).toBeUndefined();
+      },
+    );
+
     it('queues a timed-out GitHub review behind a busy provider rather than failing it', async () => {
       const f = fixture();
       // Another task holds codex's only review lane.
@@ -319,18 +372,20 @@ function runFallbackContract(
     it.each([
       ['an implement run', { mode: 'implement' }],
       ['a run without a mode', undefined],
-    ])('does not fall back when %s times out', async (_case, params) => {
-      const f = fixture();
-      const original = await f.request({
-        ...(params === undefined ? {} : { params }),
-        alternatives: ['codex'],
-      });
-      await f.orchestrator.report(original.runId, {
-        ok: false,
-        summary: 'agent-timeout',
-      });
-      expect(await f.store.readActiveRun(TASK)).toBeUndefined();
-    });
+    ])(
+      'does not fall back when %s times out or crashes',
+      async (_case, params) => {
+        for (const summary of ['agent-timeout', 'agent-failed']) {
+          const f = fixture();
+          const original = await f.request({
+            ...(params === undefined ? {} : { params }),
+            alternatives: ['codex'],
+          });
+          await f.orchestrator.report(original.runId, { ok: false, summary });
+          expect(await f.store.readActiveRun(TASK)).toBeUndefined();
+        }
+      },
+    );
 
     it('serializes concurrent duplicate limit reports into one successor', async () => {
       const f = fixture();

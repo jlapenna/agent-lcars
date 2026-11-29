@@ -10,6 +10,7 @@ const FALLBACK_REASON_TEXT: Record<
   'provider-limit': 'reported a provider limit',
   'provider-cooldown': 'is cooling down',
   'agent-timeout': 'timed out',
+  'agent-failed': 'failed before finishing',
   'queue-stall': 'left the run unclaimed',
 };
 

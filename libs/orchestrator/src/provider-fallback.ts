@@ -60,7 +60,11 @@ function successor(input: {
   settled: Decision;
   pipeline: string;
   reason:
-    'provider-limit' | 'provider-cooldown' | 'agent-timeout' | 'queue-stall';
+    | 'provider-limit'
+    | 'provider-cooldown'
+    | 'agent-timeout'
+    | 'agent-failed'
+    | 'queue-stall';
   failureRunId: string;
   wait?: { attempt: number; retryAt: string };
 }): Decision | Refusal {
@@ -153,10 +157,12 @@ export function settleProviderFallback(input: {
 }): Decision | Refusal {
   const { settled } = input;
   const previous = decidedRun(settled);
-  if (isTimedOutGithubReview(previous)) {
-    // A hung review provider (#3557) must not leave the PR unreviewed: try the
-    // next authorized provider once each, never re-trying a provider this
-    // round already attempted. Prefer one that is free now; otherwise queue
+  const aborted = abortedGithubReview(previous);
+  if (aborted !== undefined) {
+    // A hung (#3557) or crashed review provider must not leave the PR
+    // unreviewed, and a retry must not land on the provider that just failed:
+    // try the next authorized provider once each, never re-trying a provider
+    // this round already attempted. Prefer one that is free now; otherwise queue
     // behind a busy one, as a provider-limited round does. Codex and OpenCode
     // run one review at a time, so "free now" alone often leaves nobody.
     const pipeline =
@@ -175,7 +181,7 @@ export function settleProviderFallback(input: {
       now: input.now,
       settled,
       pipeline,
-      reason: 'agent-timeout',
+      reason: aborted,
       failureRunId: previous.runId,
     });
   }
@@ -210,18 +216,24 @@ export function settleProviderFallback(input: {
   });
 }
 
-/** A GitHub PR review whose agent ran out its execution time. */
-export function isTimedOutGithubReview(
+/** How a GitHub PR review's agent stopped without a verdict: it ran out its
+ * execution time (`agent-timeout`) or its process exited non-zero
+ * (`agent-failed`, e.g. the provider's model gateway returned 502). */
+export function abortedGithubReview(
   run: Pick<Run, 'state' | 'result' | 'params' | 'providerFallback' | 'task'>,
-): boolean {
-  return (
-    run.state === 'finished' &&
-    run.result?.ok === false &&
-    run.result.summary === 'agent-timeout' &&
-    run.params?.['mode'] === 'review' &&
-    run.providerFallback !== undefined &&
-    !isWorkAnchor(run.task)
-  );
+): 'agent-timeout' | 'agent-failed' | undefined {
+  if (
+    run.state !== 'finished' ||
+    run.result?.ok !== false ||
+    run.params?.['mode'] !== 'review' ||
+    run.providerFallback === undefined ||
+    isWorkAnchor(run.task)
+  )
+    return undefined;
+  const summary = run.result.summary;
+  return summary === 'agent-timeout' || summary === 'agent-failed'
+    ? summary
+    : undefined;
 }
 
 /** A failed result that can hand its intent to another provider. */
@@ -239,7 +251,8 @@ export function isFallbackFailure(
   >,
 ): boolean {
   return (
-    providerCooldownForRun(run) !== undefined || isTimedOutGithubReview(run)
+    providerCooldownForRun(run) !== undefined ||
+    abortedGithubReview(run) !== undefined
   );
 }
 
