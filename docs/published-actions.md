@@ -342,7 +342,8 @@ into baked mode per job; supersprinklesracing/www's secret scan uses it, and
 other callers use install mode.
 
 `repo-validation.yml` uses this action, so registered consumer repositories can
-set its `runs-on` input to their socketless fleet pool. It forwards optional
+set its `runs-on` input to their socketless fleet pool; `tools/fleet-onboard.mjs`
+sets it to the `--runner-label` lane, which must run the shared runner image. It forwards optional
 `tool-source` (default `install`) to the setup action. Both modes require xz
 already on PATH and validate the mode before checking that prerequisite. The
 workflow does not invoke sudo or a system package manager. Keep

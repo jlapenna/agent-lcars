@@ -38,8 +38,9 @@ layer; that is what it is for.
 The production deployment workflow builds a native amd64 standalone Console and
 packages it with the pinned distroless `nonroot` base of the node base image's
 major using Crane, without a Docker daemon or
-Cloud Build. Its independent `ubuntu-slim` construction and import jobs each
-retain that lane's 1 CPU / 5 GiB / 14 GiB / 15-minute ceiling. The private-LAN L2
+Cloud Build. Its construction job stays on GitHub-hosted `ubuntu-slim` within
+that lane's 1 CPU / 5 GiB / 14 GiB / 15-minute ceiling; the architecture-neutral
+import job runs on `agent-lcars-ci`. The private-LAN L2
 is not a production prerequisite; dependencies and the complete bundle are
 prepared inside the construction job.
 
