@@ -144,7 +144,9 @@ reset_fixture
 MODE=review
 jq -cn --arg marker "$marker" '[[{id:102,user:{type:"Bot"},body:($marker+" <!-- agent-result:v1:no-op -->"),html_url:"https://github.com/octo/example/pull/42#issuecomment-102"}]]' > "$fixture_dir/comments.json"
 if verify; then echo 'accepted a no-op comment as a review' >&2; exit 1; fi
+[ ! -e "$VERIFIED_OUTCOME_FILE" ]
 grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
+grep -Fq 'instead of submitting a review' "$fixture_dir/output"
 # GitHub refuses both on the reviewer's own pull request, so a COMMENT stands there.
 reset_fixture
 MODE=review
