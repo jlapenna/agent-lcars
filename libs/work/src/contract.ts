@@ -178,6 +178,7 @@ export const itemRunViewSchema = z.strictObject({
             'provider-limit',
             'provider-cooldown',
             'agent-timeout',
+            'agent-failed',
             'queue-stall',
           ]),
           failureRunId: z.string(),

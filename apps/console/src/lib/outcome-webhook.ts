@@ -47,7 +47,11 @@ export interface OutcomeWebhookPayload {
     originalRunId: string;
     fromRunId: string;
     reason:
-      'provider-limit' | 'provider-cooldown' | 'agent-timeout' | 'queue-stall';
+      | 'provider-limit'
+      | 'provider-cooldown'
+      | 'agent-timeout'
+      | 'agent-failed'
+      | 'queue-stall';
     failureRunId: string;
     limitedPipeline: string;
   };

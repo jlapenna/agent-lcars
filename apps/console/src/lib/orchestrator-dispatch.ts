@@ -93,6 +93,18 @@ import { resumeParamsFor } from './work-resume-session';
  * constraint -- see `isAnchorOpen`/`handleReportOutcome` below.
  */
 
+/** Why a fallback attempt replaced its predecessor, as the outcome comment says it. */
+const FALLBACK_TRIGGER_TEXT: Record<
+  NonNullable<NonNullable<Run['providerFallback']>['trigger']>['reason'],
+  string
+> = {
+  'provider-limit': 'provider limit',
+  'provider-cooldown': 'provider limit',
+  'agent-timeout': 'timeout',
+  'agent-failed': 'agent failure',
+  'queue-stall': 'run waited unclaimed',
+};
+
 /** GitHub's REST API accepts a bearer token for both endpoints this module
  * calls. */
 const GITHUB_API = 'https://api.github.com';
@@ -1500,7 +1512,7 @@ export function outcomeCommentBody(
         );
       } else if (fallbackSuccessor !== undefined) {
         lines.push(
-          `A fresh fallback attempt ${fallbackSuccessor.runId} on ${fallbackSuccessor.pipeline} was created after this ${fallbackSuccessor.providerFallback?.trigger?.reason === 'agent-timeout' ? 'timeout' : fallbackSuccessor.providerFallback?.trigger?.reason === 'queue-stall' ? 'run waited unclaimed' : 'provider limit'}. Original intent: ${fallbackSuccessor.providerFallback?.originalRunId}.`,
+          `A fresh fallback attempt ${fallbackSuccessor.runId} on ${fallbackSuccessor.pipeline} was created after this ${FALLBACK_TRIGGER_TEXT[fallbackSuccessor.providerFallback?.trigger?.reason ?? 'provider-limit']}. Original intent: ${fallbackSuccessor.providerFallback?.originalRunId}.`,
         );
       } else if (
         run.result?.ok === false &&
