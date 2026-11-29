@@ -245,6 +245,8 @@ for (const name of [
   'BASH_ENV',
   'HERDR_PANE_ID',
   'HERDR_ENV',
+  'HC_TERMINAL_ID',
+  'HC_SCOPE',
   'CODEX_THREAD_ID',
   'CLAUDE_SESSION_ID',
   'LCARS_WORKER_SESSION_ID',
