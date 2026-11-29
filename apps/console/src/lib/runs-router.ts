@@ -251,7 +251,12 @@ async function reviewerPublication(
     CONFLICT: (options: { message: string }) => Error;
     BAD_GATEWAY: (options: { message: string }) => Error;
   },
-): Promise<{ run: Run; url: string; headers: Record<string, string> }> {
+): Promise<{
+  run: Run;
+  url: string;
+  issuesUrl: string;
+  headers: Record<string, string>;
+}> {
   const run = await requireRunToken(context, runId);
   if (
     run.params?.['mode'] !== 'review' ||
@@ -276,6 +281,7 @@ async function reviewerPublication(
   return {
     run,
     url: `https://api.github.com/repos/${run.task.repo}/pulls/${run.task.issue}`,
+    issuesUrl: `https://api.github.com/repos/${run.task.repo}/issues/${run.task.issue}`,
     headers: {
       authorization: `Bearer ${token}`,
       accept: 'application/vnd.github+json',
@@ -1989,7 +1995,7 @@ export const runsRouter = os.router({
   }),
 
   parkReview: os.parkReview.handler(async ({ input, context, errors }) => {
-    const { run, url, headers } = await reviewerPublication(
+    const { run, issuesUrl, headers } = await reviewerPublication(
       context,
       input.runId,
       errors,
@@ -2001,18 +2007,15 @@ export const runsRouter = os.router({
         message: 'Park body carries an attempt marker',
       });
     }
-    const response = await fetch(
-      `${url.replace('/pulls/', '/issues/')}/comments`,
-      {
-        method: 'POST',
-        headers,
-        redirect: 'error',
-        signal: AbortSignal.timeout(10_000),
-        body: JSON.stringify({
-          body: `${input.body.trim()}\n\n<!-- agent-result:v1:park -->\n${claim}`,
-        }),
-      },
-    ).catch(() => {
+    const response = await fetch(`${issuesUrl}/comments`, {
+      method: 'POST',
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({
+        body: `${input.body.trim()}\n\n<!-- agent-result:v1:park -->\n${claim}`,
+      }),
+    }).catch(() => {
       throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
     });
     const comment = z
