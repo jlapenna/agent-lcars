@@ -95,7 +95,7 @@ describe('detectPullRequestAuthorPipeline', () => {
       }),
     ).toMatchObject({
       pipeline: 'codex',
-      fallbackPipelines: ['agy', 'claude'],
+      fallbackPipelines: ['agy', 'opencode', 'claude'],
     });
     expect(
       detectPullRequestAuthorPipeline({
@@ -156,85 +156,66 @@ describe('isAutomatedReviewExcludedAuthor', () => {
 });
 
 describe('selectCrossModelReviewer', () => {
-  it('routes Codex PRs to Claude, falling back to Antigravity then Codex', () => {
-    expect(
-      selectCrossModelReviewer({
-        repo: REPO,
-        authorPipeline: 'codex',
-      }),
-    ).toEqual({
+  const select = (
+    input: Omit<Parameters<typeof selectCrossModelReviewer>[0], 'repo'>,
+  ) => selectCrossModelReviewer({ repo: REPO, ...input });
+
+  it.each([
+    ['Codex', 'codex', 'claude', ['agy', 'opencode', 'codex']],
+    ['Claude', 'claude', 'codex', ['agy', 'opencode', 'claude']],
+    ['Antigravity', 'agy', 'claude', ['codex', 'opencode', 'agy']],
+    ['OpenCode', 'opencode', 'claude', ['codex', 'agy', 'opencode']],
+  ] as const)(
+    'routes %s PRs to an opposite hosted model, then OpenCode, then the author',
+    (_name, authorPipeline, pipeline, fallbackPipelines) => {
+      expect(select({ authorPipeline })).toEqual({
+        pipeline,
+        fallbackPipelines,
+        crossModelOverride: false,
+      });
+    },
+  );
+
+  // #3701: with every hosted reviewer out of quota a human PR had no provider
+  // left, because neither the order nor the author valve named OpenCode.
+  it('gives human PRs OpenCode as the last quota fallback', () => {
+    expect(select({})).toEqual({
       pipeline: 'claude',
-      fallbackPipelines: ['agy', 'codex'],
+      fallbackPipelines: ['codex', 'agy', 'opencode'],
       crossModelOverride: false,
     });
   });
 
-  it('routes Claude PRs to Codex, falling back to Antigravity then Claude', () => {
+  it('routes an Antigravity PR to Codex first when review:codex is requested', () => {
     expect(
-      selectCrossModelReviewer({
-        repo: REPO,
-        authorPipeline: 'claude',
-      }),
+      select({ authorPipeline: 'agy', requestedPipeline: 'codex' }),
     ).toEqual({
       pipeline: 'codex',
-      fallbackPipelines: ['agy', 'claude'],
-      crossModelOverride: false,
-    });
-  });
-
-  it('routes Antigravity PRs to Claude with Codex quota fallback (or Codex with Claude fallback)', () => {
-    expect(
-      selectCrossModelReviewer({
-        repo: REPO,
-        authorPipeline: 'agy',
-      }),
-    ).toEqual({
-      pipeline: 'claude',
-      fallbackPipelines: ['codex', 'agy'],
-      crossModelOverride: false,
-    });
-    expect(
-      selectCrossModelReviewer({
-        repo: REPO,
-        authorPipeline: 'agy',
-        requestedPipeline: 'codex',
-      }),
-    ).toEqual({
-      pipeline: 'codex',
-      fallbackPipelines: ['claude', 'agy'],
+      fallbackPipelines: ['claude', 'opencode', 'agy'],
       crossModelOverride: false,
     });
   });
 
   it('redirects a same-model review label to the opposite model and sets crossModelOverride', () => {
     expect(
-      selectCrossModelReviewer({
-        repo: REPO,
-        authorPipeline: 'codex',
-        requestedPipeline: 'codex',
-      }),
+      select({ authorPipeline: 'codex', requestedPipeline: 'codex' }),
     ).toEqual({
       pipeline: 'claude',
-      fallbackPipelines: ['agy', 'codex'],
+      fallbackPipelines: ['agy', 'opencode', 'codex'],
       crossModelOverride: true,
     });
     expect(
-      selectCrossModelReviewer({
-        repo: REPO,
-        authorPipeline: 'claude',
-        requestedPipeline: 'claude',
-      }),
+      select({ authorPipeline: 'claude', requestedPipeline: 'claude' }),
     ).toEqual({
       pipeline: 'codex',
-      fallbackPipelines: ['agy', 'claude'],
+      fallbackPipelines: ['agy', 'opencode', 'claude'],
       crossModelOverride: true,
     });
   });
 
-  it('adds the authoring model last only when the repository supports it', () => {
+  it('adds the authoring model and OpenCode only when the repository supports them', () => {
     expect(
-      selectCrossModelReviewer({
-        repo: REPO,
+      select({
         authorPipeline: 'claude',
         supportedPipelines: ['codex', 'agy'],
       }),
@@ -243,27 +224,27 @@ describe('selectCrossModelReviewer', () => {
       fallbackPipelines: ['agy'],
       crossModelOverride: false,
     });
-  });
-
-  it('attaches Antigravity quota fallback to explicit review:* labels on human PRs', () => {
-    expect(
-      selectCrossModelReviewer({
-        repo: REPO,
-        requestedPipeline: 'codex',
-      }),
-    ).toEqual({
-      pipeline: 'codex',
-      fallbackPipelines: ['agy', 'claude'],
+    expect(select({ supportedPipelines: ['claude', 'codex', 'agy'] })).toEqual({
+      pipeline: 'claude',
+      fallbackPipelines: ['codex', 'agy'],
       crossModelOverride: false,
     });
-    expect(
-      selectCrossModelReviewer({
-        repo: REPO,
-        requestedPipeline: 'claude',
-      }),
-    ).toEqual({
+  });
+
+  it('attaches Antigravity-first quota fallback to explicit review:* labels on human PRs', () => {
+    expect(select({ requestedPipeline: 'codex' })).toEqual({
+      pipeline: 'codex',
+      fallbackPipelines: ['agy', 'claude', 'opencode'],
+      crossModelOverride: false,
+    });
+    expect(select({ requestedPipeline: 'claude' })).toEqual({
       pipeline: 'claude',
-      fallbackPipelines: ['agy', 'codex'],
+      fallbackPipelines: ['agy', 'codex', 'opencode'],
+      crossModelOverride: false,
+    });
+    expect(select({ requestedPipeline: 'opencode' })).toEqual({
+      pipeline: 'opencode',
+      fallbackPipelines: ['agy', 'claude', 'codex'],
       crossModelOverride: false,
     });
   });
