@@ -115,6 +115,36 @@ if verify; then echo 'accepted a COMMENT review as a verdict' >&2; exit 1; fi
 [ ! -e "$VERIFIED_OUTCOME_FILE" ]
 grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
 grep -Fq 'event is APPROVE or REQUEST_CHANGES' "$fixture_dir/output"
+# #3706: a review dispatch that posts its verdict as a marker-stamped PR
+# comment (or opens a PR) delivered no review: the PR stays blocked. It must
+# take the correction round, not settle as a successful `comment`.
+reset_fixture
+MODE=review
+jq -cn --arg marker "$marker" '[[{id:99,user:{type:"Bot"},body:($marker+"\nVerdict: approve"),html_url:"https://github.com/octo/example/pull/42#issuecomment-99"}]]' > "$fixture_dir/comments.json"
+jq -cn --arg marker "$marker" '[[{number:12,user:{type:"Bot"},body:$marker}]]' > "$fixture_dir/prs.json"
+if verify; then echo 'accepted a PR comment as a review' >&2; exit 1; fi
+[ ! -e "$VERIFIED_OUTCOME_FILE" ]
+grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
+grep -Fq 'instead of submitting a review' "$fixture_dir/output"
+grep -Fxq reviews "$fixture_dir/calls"
+if grep -Fxq prs "$fixture_dir/calls"; then echo 'review mode read pull requests' >&2; exit 1; fi
+# The same run's verdict review settles it as a review, beside that comment.
+review_fixture CHANGES_REQUESTED
+: > "$RUNTIME_ENV"
+verify
+assert_json '.outcome == "review" and .outcomeReference.id == 100'
+# A structured park still ends a review dispatch.
+reset_fixture
+MODE=review
+jq -cn --arg marker "$marker" '[[{id:101,user:{type:"Bot"},body:($marker+" <!-- agent-result:v1:park -->"),html_url:"https://github.com/octo/example/pull/42#issuecomment-101"}]]' > "$fixture_dir/comments.json"
+verify
+assert_json '.outcome == "park" and .outcomeReference.id == 101'
+# A structured no-op comment is not a review verdict either.
+reset_fixture
+MODE=review
+jq -cn --arg marker "$marker" '[[{id:102,user:{type:"Bot"},body:($marker+" <!-- agent-result:v1:no-op -->"),html_url:"https://github.com/octo/example/pull/42#issuecomment-102"}]]' > "$fixture_dir/comments.json"
+if verify; then echo 'accepted a no-op comment as a review' >&2; exit 1; fi
+grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
 # GitHub refuses both on the reviewer's own pull request, so a COMMENT stands there.
 reset_fixture
 MODE=review

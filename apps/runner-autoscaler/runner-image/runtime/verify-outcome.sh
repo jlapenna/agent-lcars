@@ -4,8 +4,8 @@
 # a genuine conclusion and stop without ever posting it, so a bare "success"
 # job conclusion is never trusted on its own.
 #
-# EXACT-MARKER ONLY. A run passes ONLY when a BOT-AUTHORED artifact (PR,
-# comment, or - on a review dispatch - a pull request review) carries THIS
+# EXACT-MARKER ONLY. A run passes ONLY when a BOT-AUTHORED artifact (PR or
+# comment; on a review dispatch, a pull request review or park comment) carries THIS
 # run's own hidden `<!-- attempt-claim:<attempt-id> -->` marker (see
 # libs/dispatch-contracts/src/marker.ts's formatClaimMarker and
 # agent-protocol.md #5). The marker names one specific attempt, so a marker
@@ -112,7 +112,16 @@ lookup_hits() {
   LOOKUP_HITS="$hits"
 }
 
-if lookup_hits "repos/$REPO/pulls?state=all&per_page=100" PR; then
+# A review dispatch ends in a submitted review or a park (#3706): it opens no
+# pull request, and a plain or no-op comment carrying its marker is not a
+# verdict GitHub counts. Such a comment once settled a review run as a
+# successful `comment` while the pull request stayed blocked with no review.
+review_mode=""
+if [ "$MODE" = review ] && [ -n "$NUM" ]; then
+  review_mode=1
+fi
+if [ -z "$review_mode" ] &&
+  lookup_hits "repos/$REPO/pulls?state=all&per_page=100" PR; then
   pr_hits="$LOOKUP_HITS"
 fi
 # A structured park must be checked even beside a partial PR.
@@ -121,8 +130,7 @@ if [ -n "$NUM" ]; then
     comment_hits="$LOOKUP_HITS"
   fi
 fi
-if [ "$MODE" = review ] && [ -n "$NUM" ] &&
-  [ "$(jq length <<< "$pr_hits")" -eq 0 ] && [ "$(jq length <<< "$comment_hits")" -eq 0 ]; then
+if [ -n "$review_mode" ]; then
   if lookup_hits "repos/$REPO/pulls/$NUM/reviews?per_page=100" review; then
     review_hits="$LOOKUP_HITS"
   fi
@@ -152,11 +160,13 @@ if [ "$(jq length <<< "$review_hits")" -gt 0 ]; then
 fi
 
 # Preserve the runner's existing priority: park overrides a partial PR;
-# otherwise PR, structured no-op, comment, then mode-gated review. Select the
-# latest matching comment/review ID; every candidate already passed BOTH
+# otherwise PR, structured no-op, then comment. A review dispatch accepts
+# only park, then review. Select the latest matching comment/review ID;
+# every candidate already passed BOTH
 # bot-author and exact-attempt tests. Multiple matching PRs remain ambiguous.
 verified=$(jq -cn --argjson prs "$pr_hits" --argjson comments "$comment_hits" \
-  --argjson reviews "$review_hits" --argjson number "${NUM:-0}" '
+  --argjson reviews "$review_hits" --argjson number "${NUM:-0}" \
+  --arg review_mode "$review_mode" '
   def reference($kind; $number):
     if $kind == "pull-request" then
       if (.number | type) == "number" then {kind:$kind, number:.number} else null end
@@ -170,10 +180,12 @@ verified=$(jq -cn --argjson prs "$pr_hits" --argjson comments "$comment_hits" \
     ($park | reference("comment"; $number)) as $comment |
     {outcome:"park", outcomeReference:
       (if $pr != null then $pr + (if $comment != null then {related:[$comment]} else {} end) else $comment end)}
+  elif $review_mode != "" then
+    if ($reviews | length) > 0 then {outcome:"review", outcomeReference:($reviews | sort_by(.id) | last | reference("review"; $number))}
+    else null end
   elif ($prs | length) > 0 then {outcome:"pull-request", outcomeReference:$pr}
   elif $noop != null then {outcome:"no-op", outcomeReference:($noop | reference("comment"; $number))}
   elif ($comments | length) > 0 then {outcome:"comment", outcomeReference:($comments | sort_by(.id) | last | reference("comment"; $number))}
-  elif ($reviews | length) > 0 then {outcome:"review", outcomeReference:($reviews | sort_by(.id) | last | reference("review"; $number))}
   else null end') || exit 1
 
 if [ "$verified" != null ]; then
@@ -197,13 +209,18 @@ checked="No PR"
 if [ -n "$NUM" ]; then
   checked="No PR or comment"
   if [ "$MODE" = "review" ]; then
-    checked="No PR, comment, or pull request review"
+    checked="No park comment or pull request review"
   fi
 fi
 # "#$NUM" when this run has an issue/PR anchor, "this work item" for a
 # native work-item run that has none.
 anchor_label="${NUM:+#$NUM}"
 anchor_label="${anchor_label:-this work item}"
+if [ -n "$review_mode" ] && [ -z "$review_without_verdict" ] &&
+  [ "$(jq length <<< "$comment_hits")" -gt 0 ]; then
+  echo "::error::$AGENT posted a pull-request comment on $anchor_label instead of submitting a review. A comment is not a verdict and clears no required review: submit a pull-request review (gh pr review, or POST repos/$REPO/pulls/$NUM/reviews) whose event is APPROVE or REQUEST_CHANGES, carrying this run's exact attempt-claim marker ($ATTEMPT_ID)."
+  exit 1
+fi
 if [ -n "$review_without_verdict" ]; then
   echo "::error::$AGENT submitted a COMMENT review on $anchor_label. A COMMENT is not a verdict: submit a new pull-request review whose event is APPROVE or REQUEST_CHANGES, carrying this run's exact attempt-claim marker ($ATTEMPT_ID)."
   exit 1
