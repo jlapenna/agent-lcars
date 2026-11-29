@@ -192,6 +192,48 @@ describe('lcars work', () => {
       ]);
     });
 
+    it.each(['MERGED', 'CLOSED'])(
+      'suggests no redispatch for a %s pull request',
+      async (state) => {
+        const d = deps({
+          'GET /api/work/v1/anchors/github/owner': () => ({
+            ...owner,
+            verdict: 'none',
+            task: { ...owner.task, state: 'failed', activeRunId: undefined },
+            cliSessions: [],
+            pullRequest: {
+              head: '77c5c50c0123456789abcdef0123456789abcdef',
+              state,
+              reviewDecision: null,
+              lcarsVerdict: 'none',
+              approvedBy: [],
+              complete: true,
+            },
+          }),
+        });
+        await executeWorkCommand(['owner', 'jlapenna/agent-lcars#2502'], d);
+        expect(d.out.some((line) => line.startsWith('  next'))).toBe(false);
+      },
+    );
+
+    it('leaves the mode open when the review read failed', async () => {
+      const d = deps({
+        'GET /api/work/v1/anchors/github/owner': () => ({
+          ...owner,
+          verdict: 'none',
+          task: { ...owner.task, state: 'parked', activeRunId: undefined },
+          cliSessions: [],
+          warnings: [
+            'pull request review state unavailable: PR remediation GraphQL read failed (502)',
+          ],
+        }),
+      });
+      await executeWorkCommand(['owner', 'jlapenna/agent-lcars#2502'], d);
+      expect(d.out.at(-1)).toBe(
+        '  next     lcars work redispatch jlapenna/agent-lcars#2502 --mode <implement|review> --request-id <new key>',
+      );
+    });
+
     it('names the LCARS verdict and approvers, and no next step while running', async () => {
       const d = deps({
         'GET /api/work/v1/anchors/github/owner': () => ({
