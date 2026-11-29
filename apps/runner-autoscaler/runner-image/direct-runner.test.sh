@@ -2388,6 +2388,10 @@ unset FAKE_ANCHOR FAKE_MODE FAKE_GH_MARKER_COMMENT FAKE_GH_MARKER_PARK
 [ "$rc" -eq 0 ] || fail "github PR park: expected exit 0, got $rc"
 jq -e '.outcome == "park" and .outcomeReference == {kind:"pull-request",number:12,related:[{kind:"comment",number:42,id:99,url:"https://github.com/octo/example/issues/42#issuecomment-99"}]}' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "github PR park: park did not override the PR while retaining its reference ($(cat "$COMPLETE_LOG"))"
+# #3706: a human-authored PR's description is not evidence; the prompt says
+# which deliverable counts there.
+grep -Fq 'its description does not count as your deliverable' "$OPENCODE_ARGS_LOG" ||
+  fail "github PR park: implement prompt did not name the human-authored PR deliverable"
 
 echo "scenario github-pr-park: OK"
 
@@ -2422,6 +2426,9 @@ jq -e '.anchor.type == "pull-request" and .anchor.number == 42 and .mode == "rev
   fail "github review: prepare context lost the PR anchor or review mode ($(cat "$context_path"))"
 grep -Fq 'Submit a GitHub pull-request' "$OPENCODE_ARGS_LOG" ||
   fail "github review: review prompt did not require a pull-request review ($(cat "$OPENCODE_ARGS_LOG"))"
+if grep -Fq 'its description does not count as your deliverable' "$OPENCODE_ARGS_LOG"; then
+  fail "github review: review prompt carried the implement-only PR comment instruction"
+fi
 grep -Fq 'Do not use the NO-OP comment path' "$OPENCODE_ARGS_LOG" ||
   fail "github review: review prompt did not forbid the NO-OP comment path ($(cat "$OPENCODE_ARGS_LOG"))"
 grep -Fq 'the pull-request review body must contain this exact literal' "$OPENCODE_ARGS_LOG" ||

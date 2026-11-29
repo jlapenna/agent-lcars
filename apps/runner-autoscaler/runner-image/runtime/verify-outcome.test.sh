@@ -71,6 +71,20 @@ jq -cn --arg marker "$marker" '[[{number:12,user:{type:"Bot"},body:$marker}]]' >
 jq -cn --arg marker "$marker" '[[{id:99,user:{type:"Bot"},body:($marker+" <!-- agent-result:v1:park -->"),html_url:"https://github.com/octo/example/issues/42#issuecomment-99"}]]' > "$fixture_dir/comments.json"
 verify
 assert_json '.outcome == "park" and .outcomeReference.number == 12 and .outcomeReference.related[0].id == 99'
+# #3706: the marker on a human-authored PR's description is not evidence,
+# and the failure names that PR so the correction round can fix it.
+reset_fixture
+MODE=implement
+jq -cn --arg marker "$marker" '[[{number:42,user:{type:"User"},body:("Fixes the widget\n"+$marker)}]]' > "$fixture_dir/prs.json"
+if verify; then echo 'accepted a human-authored PR description' >&2; exit 1; fi
+[ ! -e "$VERIFIED_OUTCOME_FILE" ]
+grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
+grep -Fq 'only on the description of human-authored pull request #42' "$fixture_dir/output"
+# The summary comment the protocol asks for there settles the run.
+jq -cn --arg marker "$marker" '[[{id:99,user:{type:"Bot"},body:$marker,html_url:"https://github.com/octo/example/pull/42#issuecomment-99"}]]' > "$fixture_dir/comments.json"
+: > "$RUNTIME_ENV"
+verify
+assert_json '.outcome == "comment" and .outcomeReference.id == 99'
 # Matching reviews are accepted only in review mode.
 reset_fixture
 review_fixture() {

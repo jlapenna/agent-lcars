@@ -776,6 +776,23 @@ A finished report is not a park. Park only for a real blocker.$report_followup"
   fi
 fi
 
+# A human-authored pull request's description is not bot evidence (#1223),
+# so stamping it never settles a run. Remediation rounds on such PRs pushed
+# their fix, stamped only the description, and settled no-deliverable
+# (#3706). Every GitHub-anchored prompt that asks for a stamped PR
+# description, and the one correction round, names the deliverable that
+# does count there.
+HUMAN_PR_DELIVERABLE_INSTRUCTIONS=''
+if [ "$ANCHOR_TYPE" = github ] && [ "$MODE" != review ]; then
+  HUMAN_PR_DELIVERABLE_INSTRUCTIONS="
+When the routed anchor is an existing pull request that a person opened,
+its description does not count as your deliverable, even with that line in
+it: after pushing, post ONE pull-request comment that summarizes what you
+changed and contains that exact line.
+"
+  WORKER_COMPLETION_PROMPT="$WORKER_COMPLETION_PROMPT When the routed anchor is a pull request a person opened, its description does not count: post ONE pull-request comment that summarizes what you pushed and contains <!-- attempt-claim:$ATTEMPT_ID --> verbatim."
+fi
+
 # Canonical direct-runner dispatch prompt. It is self-contained so target
 # repositories cannot change QueueExecutor behavior.
 AGENT_PROMPT="$(cat <<PROMPT
@@ -797,7 +814,7 @@ CRITICAL: the PR description must contain this exact literal line,
 verbatim:
 
 <!-- attempt-claim:$ATTEMPT_ID -->
-
+$HUMAN_PR_DELIVERABLE_INSTRUCTIONS
 Commit and push retained source changes before you end your turn. When
 evidence proves no change is warranted, use the structured NO-OP path;
 never manufacture an empty commit or PR to satisfy this instruction.
@@ -859,7 +876,7 @@ CRITICAL: the PR description must contain this exact literal line,
 verbatim:
 
 <!-- attempt-claim:$ATTEMPT_ID -->
-
+$HUMAN_PR_DELIVERABLE_INSTRUCTIONS
 Commit and push retained source changes before you end your turn. When
 evidence proves no change is warranted, use the structured NO-OP path;
 never manufacture an empty commit or PR to satisfy this instruction.
@@ -897,7 +914,7 @@ CRITICAL: the PR description must contain this exact literal line,
 verbatim:
 
 <!-- attempt-claim:$ATTEMPT_ID -->
-
+$HUMAN_PR_DELIVERABLE_INSTRUCTIONS
 Commit and push retained source changes before you end your turn. When
 evidence proves no change is warranted, use the structured NO-OP path;
 never manufacture an empty commit or PR to satisfy this instruction.

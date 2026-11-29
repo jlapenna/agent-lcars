@@ -88,6 +88,7 @@ found=""
 errors=()
 claim_marker="<!-- attempt-claim:${ATTEMPT_ID} -->"
 pr_hits='[]'
+HUMAN_PR_MARKED=""
 comment_hits='[]'
 review_hits='[]'
 
@@ -110,6 +111,14 @@ lookup_hits() {
     return 1
   fi
   LOOKUP_HITS="$hits"
+  # A human-authored PR whose description carries this marker is not
+  # evidence (#1223), but it is the commonest wrong place to stamp it: say so.
+  if [ "$kind" = PR ]; then
+    HUMAN_PR_MARKED=$(jq -r --arg marker "$claim_marker" '
+      [ .[][] | select(.user.type != "Bot")
+        | select(((.title // "") + "\n" + (.body // "")) | contains($marker))
+        | .number ] | map(tostring) | join(",")' <<< "$pages" 2>/dev/null || true)
+  fi
 }
 
 # A review dispatch ends in a submitted review or a park (#3706): it opens no
@@ -219,6 +228,10 @@ anchor_label="${anchor_label:-this work item}"
 if [ -n "$review_mode" ] && [ -z "$review_without_verdict" ] &&
   [ "$(jq length <<< "$comment_hits")" -gt 0 ]; then
   echo "::error::$AGENT posted a pull-request comment on $anchor_label instead of submitting a review. A comment is not a verdict and clears no required review: submit a pull-request review (gh pr review, or POST repos/$REPO/pulls/$NUM/reviews) whose event is APPROVE or REQUEST_CHANGES, carrying this run's exact attempt-claim marker ($ATTEMPT_ID)."
+  exit 1
+fi
+if [ -n "$HUMAN_PR_MARKED" ]; then
+  echo "::error::$AGENT stamped this run's attempt-claim marker ($ATTEMPT_ID) only on the description of human-authored pull request #$HUMAN_PR_MARKED, which is not bot evidence: post ONE pull-request comment that summarizes the change and contains the marker."
   exit 1
 fi
 if [ -n "$review_without_verdict" ]; then
