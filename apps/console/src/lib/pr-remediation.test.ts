@@ -58,8 +58,6 @@ interface MockPrSnapshot {
   reviewDecision?: string | null;
   author?: { __typename?: string | null; login: string } | null;
   labels?: string[];
-  assignees?: string[];
-  reviewRequests?: string[];
   commits?: { oid: string; author: string | null; signedByGitHub: boolean }[];
   checks?: { name: string; status: string; conclusion: string | null }[];
   checksOid?: string;
@@ -116,16 +114,6 @@ function makeGraphqlPr(overrides: MockPrSnapshot = {}) {
         : overrides.author,
     labels: {
       nodes: (overrides.labels ?? []).map((name) => ({ name })),
-    },
-    assignees: {
-      nodes: (overrides.assignees ?? ['agent-lcars-bot']).map((login) => ({
-        login,
-      })),
-    },
-    reviewRequests: {
-      nodes: (overrides.reviewRequests ?? []).map((login) => ({
-        requestedReviewer: { __typename: 'User', login },
-      })),
     },
     ...(overrides.checks === undefined
       ? {}
@@ -237,6 +225,19 @@ function createFixture() {
               pullRequest: pr,
             },
           },
+        });
+      }
+      const reviewRead = url.match(
+        /\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/reviews(?:\/(\d+)|\?per_page=100)$/u,
+      );
+      if (reviewRead !== null && (init?.method ?? 'GET') === 'GET') {
+        if (reviewRead[3] === undefined) return Response.json([]);
+        const pr = prs.get(`${reviewRead[1]}#${reviewRead[2]}`);
+        return Response.json({
+          id: Number(reviewRead[3]),
+          state: 'APPROVED',
+          commit_id: pr?.headRefOid ?? HEAD_1,
+          user: { login: 'agent-lcars-reviewer[bot]' },
         });
       }
       if (url.includes('/assignees')) {
@@ -549,6 +550,7 @@ describe('automatic pull-request review & conflict remediation', () => {
       reconcilePullRequestRemediation:
         f.routeDeps.reconcilePullRequestRemediation,
       now: () => new Date(f.now()),
+      githubFetch: f.fetchImpl,
     } as RunsContext;
 
     const completeReview = await createRunsHandler().handle(
@@ -1042,7 +1044,6 @@ describe('automatic pull-request review & conflict remediation', () => {
 
     f.setPr(REPO, 4000, {
       author: { login: 'random-stranger' },
-      assignees: [],
       labels: [],
       mergeable: 'CONFLICTING',
       mergeStateStatus: 'DIRTY',
@@ -1786,6 +1787,7 @@ describe('automatic pull-request review & conflict remediation', () => {
         lcarsVerdict: 'none',
         approvedBy: [],
         complete: true,
+        fork: false,
       },
     );
 
@@ -1896,7 +1898,7 @@ describe('automatic pull-request review & conflict remediation', () => {
     });
   });
 
-  it('does not review after a failed remediation round that left the head in place', async () => {
+  it('recovers the missing review after a failed remediation round that left the head in place', async () => {
     const f = createFixture();
     const anchor = { repo: REPO, issue: 4024 };
     f.setPr(REPO, 4024, {
@@ -1910,12 +1912,17 @@ describe('automatic pull-request review & conflict remediation', () => {
       result: { ok: false, summary: 'no-deliverable' },
     } as unknown as Run;
 
+    // The head carries no LCARS verdict, and nothing else will admit one:
+    // its push review was dropped while the round held the PR.
     expect(
       await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
         afterRun,
       }),
-    ).toEqual({ action: 'ignored', reason: 'clean' });
-    expect(await f.store.readActiveRun(anchor)).toBeUndefined();
+    ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+    expect(await f.store.readActiveRun(anchor)).toMatchObject({
+      params: { mode: 'review', reviewHead: HEAD_2 },
+      requestId: `pr-rereview:4024:${HEAD_2.slice(0, 16)}`,
+    });
   });
 
   it('does not review again a head the settled review already covered', async () => {
@@ -2652,7 +2659,6 @@ describe('automatic pull-request review & conflict remediation', () => {
     // Even if `agent-lcars-bot` was assigned by a prior `review` run, an untrusted PR author without `agent:*` or `implement` history stays untrusted!
     f.setPr(REPO, 4011, {
       author: { login: 'external-contributor' },
-      assignees: ['agent-lcars-bot'],
       labels: [],
       mergeable: 'CONFLICTING',
       mergeStateStatus: 'DIRTY',
@@ -2730,6 +2736,7 @@ describe('automatic pull-request review & conflict remediation', () => {
       reconcilePullRequestRemediation:
         f.routeDeps.reconcilePullRequestRemediation,
       now: () => new Date(f.now()),
+      githubFetch: f.fetchImpl,
     } as RunsContext;
 
     const complete = await createRunsHandler().handle(
@@ -2956,5 +2963,269 @@ describe('automatic pull-request review & conflict remediation', () => {
     expect(
       await f.store.listRuns({ repo: LCARS_REPO, issue: 3489 }),
     ).toHaveLength(0);
+  });
+});
+
+describe('review recovery gaps', () => {
+  beforeEach(() => {
+    vi.stubEnv('AGENT_LCARS_ADMIN_GITHUB_LOGIN', 'jlapenna');
+    vi.stubEnv(
+      'AGENT_LCARS_CONTROL_PLANE_REPOSITORIES',
+      `${LCARS_REPO},${REPO}`,
+    );
+    vi.stubEnv(
+      'AGENT_LCARS_WATCHED_REPOS',
+      JSON.stringify([
+        { owner: 'jlapenna', name: 'agent-lcars' },
+        { owner: 'jlapenna', name: 'homelab' },
+      ]),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const labelPosted = (f: ReturnType<typeof createFixture>, issue: number) =>
+    vi
+      .mocked(f.fetchImpl)
+      .mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith(`/repos/${REPO}/issues/${issue}/labels`) &&
+          init?.method === 'POST' &&
+          String(init.body).includes('status:needs-human'),
+      );
+
+  it('retries a head review that settled without a verdict, then hands the head to a human', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4100 };
+    f.setPr(REPO, 4100, {
+      headRefOid: HEAD_2,
+      reviewDecision: 'REVIEW_REQUIRED',
+    });
+    const base = `pr-rereview:4100:${HEAD_2.slice(0, 16)}`;
+
+    // The sweep finds a head the gate waits on and nobody reviewed.
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        trigger: 'open-sweep',
+      }),
+    ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+
+    for (const expected of [`${base}:retry1`, `${base}:retry2`]) {
+      const active = await f.store.readActiveRun(anchor);
+      expect(active?.params).toMatchObject({
+        mode: 'review',
+        reviewHead: HEAD_2,
+      });
+      // A timeout would hand the round to the next provider; a run that
+      // ends with no deliverable ends the attempt.
+      await f.orchestrator.report(active!.runId, {
+        ok: false,
+        summary: 'no-deliverable',
+      });
+      const settled = await f.store.readRun(active!.runId);
+      expect(
+        await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+          afterRun: settled,
+        }),
+      ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+      expect(await f.store.readActiveRun(anchor)).toMatchObject({
+        requestId: expected,
+      });
+    }
+
+    const last = await f.store.readActiveRun(anchor);
+    await f.orchestrator.report(last!.runId, {
+      ok: false,
+      summary: 'no-deliverable',
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        afterRun: await f.store.readRun(last!.runId),
+      }),
+    ).toEqual({ action: 'ignored', reason: 'review-recovery-exhausted' });
+    expect(labelPosted(f, 4100)).toBe(true);
+    expect(await f.store.readActiveRun(anchor)).toBeUndefined();
+  });
+
+  it('recovers a missing review on a github-actions[bot] pull request', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4101 };
+    f.setPr(REPO, 4101, {
+      author: { __typename: 'Bot', login: 'github-actions' },
+      headRefOid: HEAD_2,
+      reviewDecision: 'REVIEW_REQUIRED',
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        trigger: 'open-sweep',
+      }),
+    ).toMatchObject({ action: 'rereviewed' });
+    // It is reviewed, not remediated: a conflict still waits for a human.
+    f.setPr(REPO, 4102, {
+      author: { __typename: 'Bot', login: 'github-actions' },
+      mergeable: 'CONFLICTING',
+      mergeStateStatus: 'DIRTY',
+      reviews: [
+        {
+          state: 'APPROVED',
+          author: { __typename: 'Bot', login: 'agent-lcars-reviewer' },
+          authorCanPushToRepository: true,
+          commit: { oid: HEAD_1 },
+        },
+      ],
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, {
+        repo: REPO,
+        issue: 4102,
+      }),
+    ).toEqual({ action: 'ignored', reason: 'untrusted-author' });
+  });
+
+  it('hands over a dependency draft whose qualification left fleet commits on it', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4103 };
+    const draft = {
+      author: { __typename: 'Bot', login: 'renovate' },
+      isDraft: true,
+      headRefName: 'renovate/major-vitest',
+      commits: [{ oid: HEAD_1, author: 'renovate[bot]', signedByGitHub: true }],
+    };
+    f.setPr(REPO, 4103, draft);
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toMatchObject({ action: 'remediated' });
+    const round = await f.store.readActiveRun(anchor);
+    await f.orchestrator.report(round!.runId, {
+      ok: false,
+      summary: 'no-deliverable',
+    });
+
+    f.setPr(REPO, 4103, {
+      ...draft,
+      headRefOid: HEAD_2,
+      commits: [
+        { oid: HEAD_1, author: 'renovate[bot]', signedByGitHub: true },
+        { oid: HEAD_2, author: 'agent-lcars[bot]', signedByGitHub: true },
+      ],
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toEqual({ action: 'ignored', reason: 'qualification-incomplete' });
+    expect(labelPosted(f, 4103)).toBe(true);
+  });
+
+  it('withdraws a dependency approval when its read-back fails', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4104 };
+    f.setPr(REPO, 4104, {
+      author: { __typename: 'Bot', login: 'renovate' },
+      headRefName: 'renovate/vitest',
+      commits: [{ oid: HEAD_1, author: 'renovate[bot]', signedByGitHub: true }],
+    });
+    const realFetch = f.remediationDeps.fetchImpl;
+    let approved = false;
+    f.remediationDeps.fetchImpl = (async (input, init) => {
+      if (approved && String(input).endsWith('/graphql')) {
+        return new Response('unavailable', { status: 502 });
+      }
+      const response = await realFetch(input, init);
+      if (String(input).endsWith('/pulls/4104/reviews')) approved = true;
+      return response;
+    }) as typeof fetch;
+
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+    ).toEqual({ action: 'ignored', reason: 'head-moved' });
+    expect(
+      vi
+        .mocked(realFetch!)
+        .mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/pulls/4104/reviews/1/dismissals') &&
+            init?.method === 'PUT',
+        ),
+    ).toBe(true);
+  });
+
+  it('hands a delivery-owned PR blocked by an untrusted thread to a human', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4106 };
+    // A source issue's delivery binding owns this PR; the monitor corrects
+    // only trusted feedback and would wait on this thread forever.
+    const store = new Proxy(f.store, {
+      get(target, property) {
+        if (property === 'readWaitingDeliveryTasks') {
+          return async () => [{ task: { task: { repo: REPO, issue: 1 } } }];
+        }
+        const value = Reflect.get(target, property, target) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    f.setPr(REPO, 4106, {
+      reviewDecision: 'APPROVED',
+      reviewThreads: [
+        {
+          id: 'PRRT_untrusted',
+          isResolved: false,
+          comments: {
+            nodes: [
+              { authorAssociation: 'NONE', author: { login: 'stranger' } },
+            ],
+          },
+        },
+      ],
+    });
+    expect(
+      await reconcilePullRequestRemediation(
+        { ...f.remediationDeps, store },
+        anchor,
+        { wakeDelivery: false },
+      ),
+    ).toEqual({ action: 'ignored', reason: 'untrusted-threads' });
+    expect(labelPosted(f, 4106)).toBe(true);
+  });
+
+  it('reports a mixed-identity or uncounted LCARS verdict as not passed', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4105 };
+    f.setPr(REPO, 4105, {
+      reviews: [
+        {
+          databaseId: 1,
+          state: 'APPROVED',
+          author: { __typename: 'Bot', login: 'agent-lcars' },
+          authorCanPushToRepository: true,
+          commit: { oid: HEAD_1 },
+        },
+        {
+          databaseId: 2,
+          state: 'CHANGES_REQUESTED',
+          author: { __typename: 'Bot', login: 'agent-lcars-reviewer' },
+          authorCanPushToRepository: true,
+          commit: { oid: HEAD_1 },
+        },
+      ],
+    });
+    expect(
+      await readPullRequestReviewState(f.remediationDeps, anchor),
+    ).toMatchObject({ lcarsVerdict: 'blocked' });
+
+    f.setPr(REPO, 4105, {
+      reviews: [
+        {
+          databaseId: 3,
+          state: 'APPROVED',
+          author: { __typename: 'Bot', login: 'agent-lcars-reviewer' },
+          authorCanPushToRepository: false,
+          commit: { oid: HEAD_1 },
+        },
+      ],
+    });
+    expect(
+      await readPullRequestReviewState(f.remediationDeps, anchor),
+    ).toMatchObject({ lcarsVerdict: 'none' });
   });
 });

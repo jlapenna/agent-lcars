@@ -42,10 +42,11 @@ import {
   type IngestResult,
   interpretDelivery,
 } from '@/lib/orchestrator-ingest';
-import type {
-  PrRemediationOptions,
-  PrRemediationResult,
-  PullRequestReviewState,
+import {
+  authorPipelineFromStore,
+  type PrRemediationOptions,
+  type PrRemediationResult,
+  type PullRequestReviewState,
 } from '@/lib/pr-remediation';
 import { selectCrossModelReviewer } from '@/lib/pr-review-routing';
 import { attemptTaggedReplyResume } from '@/lib/tagged-reply-resume';
@@ -463,7 +464,29 @@ export async function handleWebhookDelivery(
       );
     }
     await reconcileAutomergeOnApproval(deps, input);
-    const interpreted = interpretDelivery(input);
+    let interpreted = interpretDelivery(input);
+    // A `/review` comment's payload names no head and no head repository.
+    // Read both, so the run is bound to the head it reviews and a fork's
+    // branch is never checked out by an agent.
+    if (
+      interpreted.kind === 'request' &&
+      !isWorkAnchor(interpreted.taskId) &&
+      interpreted.params['mode'] === 'review' &&
+      interpreted.params['reviewHead'] === undefined &&
+      deps.readPullRequestReviewState !== undefined
+    ) {
+      const pullRequest = await deps.readPullRequestReviewState(
+        interpreted.taskId,
+      );
+      if (pullRequest?.fork === true) {
+        interpreted = { kind: 'ignore', reason: 'fork-pull-request' };
+      } else if (pullRequest !== null) {
+        interpreted = {
+          ...interpreted,
+          params: { ...interpreted.params, reviewHead: pullRequest.head },
+        };
+      }
+    }
     if (interpreted.kind === 'ignore') {
       const ignored = await handleIgnoredDelivery(deps, input, interpreted);
       await maybeReconcilePullRequestRemediation(deps, input, false);
@@ -580,31 +603,17 @@ async function resolveAuthorPipelineFromStore(
   deps: OrchestratorRouteDeps,
   interpreted: IngestDecision,
 ): Promise<AgentPipeline | undefined> {
-  const claimRunId = interpreted.reviewContext?.claimRunId;
-  if (claimRunId !== undefined) {
-    const claimedRun = await deps.store.readRun(claimRunId);
-    if (claimedRun !== undefined && isDispatchPipeline(claimedRun.pipeline)) {
-      return claimedRun.pipeline;
-    }
-  }
-  const runs = await deps.store.listRuns(interpreted.taskId);
-  let newestImplementRun: Run | undefined;
-  for (const run of runs) {
-    if (run.params?.['mode'] !== 'implement') continue;
-    if (
-      newestImplementRun === undefined ||
-      run.createdAt > newestImplementRun.createdAt
-    ) {
-      newestImplementRun = run;
-    }
-  }
-  if (
-    newestImplementRun !== undefined &&
-    isDispatchPipeline(newestImplementRun.pipeline)
-  ) {
-    return newestImplementRun.pipeline;
-  }
-  return undefined;
+  if (isWorkAnchor(interpreted.taskId)) return undefined;
+  const [task, runs] = await Promise.all([
+    deps.store.readTask(interpreted.taskId),
+    deps.store.listRuns(interpreted.taskId),
+  ]);
+  return authorPipelineFromStore(
+    deps.store,
+    task,
+    runs,
+    interpreted.reviewContext?.claimRunId,
+  );
 }
 
 async function resolveReviewDecisionFromStore(

@@ -3,6 +3,40 @@ import { describe, expect, it } from 'vitest';
 import { toClawRunResult, toRunResult } from './run-result';
 
 describe('toRunResult', () => {
+  it.each([
+    ['comment', false],
+    ['no-op', false],
+    ['pull-request', false],
+    ['park', true],
+  ])(
+    'settles a GitHub review dispatch reporting %s as ok=%s',
+    (outcome, ok) => {
+      expect(
+        toRunResult('octo/example', outcome, undefined, undefined, {
+          issue: 7,
+          mode: 'review',
+        }).ok,
+      ).toBe(ok);
+    },
+  );
+
+  it('settles a GitHub review dispatch on its review', () => {
+    expect(
+      toRunResult(
+        'octo/example',
+        'review',
+        {
+          kind: 'review',
+          number: 7,
+          id: 9,
+          url: 'https://github.com/octo/example/pull/7#pullrequestreview-9',
+        },
+        undefined,
+        { issue: 7, mode: 'review' },
+      ),
+    ).toMatchObject({ ok: true, summary: 'review' });
+  });
+
   it('carries the agent final message onto the result', () => {
     expect(
       toRunResult('octo/example', 'park', undefined, 'Which database?'),

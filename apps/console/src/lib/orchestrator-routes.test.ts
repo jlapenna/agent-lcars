@@ -1300,6 +1300,54 @@ describe('handleWebhookDelivery', () => {
     expect(await store.listRuns(ISSUE)).toHaveLength(2);
   });
 
+  it.each([
+    ['binds a /review run to the head it reviews', false],
+    ['never reviews a fork pull request from /review', true],
+  ])('%s', async (_name, fork) => {
+    const { deps, store } = fixture();
+    const head = 'c'.repeat(40);
+    deps.readPullRequestReviewState = vi.fn().mockResolvedValue({
+      head,
+      state: 'OPEN',
+      reviewDecision: 'REVIEW_REQUIRED',
+      lcarsVerdict: 'none',
+      approvedBy: [],
+      complete: true,
+      fork,
+    });
+    const result = await handleWebhookDelivery(deps, {
+      event: 'issue_comment',
+      deliveryId: `review-command-${fork}`,
+      payload: {
+        action: 'created',
+        repository: { full_name: REPO },
+        issue: {
+          state: 'open',
+          number: ISSUE.issue,
+          title: 'Pull request title',
+          body: 'Pull request body',
+          pull_request: {
+            url: `https://api.github.com/repos/${REPO}/pulls/${ISSUE.issue}`,
+          },
+        },
+        comment: { body: '/review', author_association: 'OWNER' },
+        sender: { login: 'jlapenna' },
+      },
+    });
+    if (fork) {
+      expect(result).toMatchObject({
+        status: 200,
+        body: { ignored: 'fork-pull-request' },
+      });
+      expect(await store.listRuns(ISSUE)).toHaveLength(0);
+    } else {
+      expect(result).toMatchObject({ status: 200 });
+      expect(await store.readActiveRun(ISSUE)).toMatchObject({
+        params: { mode: 'review', reviewHead: head },
+      });
+    }
+  });
+
   it('does not add a comment window to an initial label dispatch or a reply command', async () => {
     const { deps } = fixture();
     const requestSpy = vi.spyOn(deps.orchestrator, 'request');

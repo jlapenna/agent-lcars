@@ -2414,7 +2414,10 @@ FAKE_REVIEWER_CHECKOUT=1 FAKE_CHECKOUT_ON_OLD_CONSOLE=1 run_scenario github-revi
   ! grep -vxF reviewer-checkout-token "$CHECKOUT_TOKEN_REQUEST_LOG.routes" ||
   fail "dedicated review attempted a fleet checkout"
 
-FAKE_REVIEWER_CHECKOUT=1 run_scenario github-review opencode
+# Production pins OpenCode 2 (runner-image/opencode-version), whose review
+# overlay is review-overlay-v2.json; exercise that one.
+FIXTURE_OPENCODE_PIN=2.4.2 FAKE_OPENCODE_VERSION=2.4.2 \
+  FAKE_REVIEWER_CHECKOUT=1 run_scenario github-review opencode
 unset FAKE_ANCHOR FAKE_MODE FAKE_GITHUB_PR FAKE_GH_NO_MATCH FAKE_GH_MARKER_REVIEW
 [ "$(cat "$OPENCODE_ENV_LOG.reviewer")" = 'agent-lcars-reviewer[bot]' ] ||
   fail "github review on compatible Console: publishing actor was not the reviewer App"
@@ -2438,9 +2441,11 @@ grep -Fq 'the Anthropic review procedure at $AGENT_REVIEW_PATH' "$OPENCODE_ARGS_
 expected_revision=$(cat "$baked/agents/shared/skills/agent-protocol/reference/anthropic-code-review/revision")
 grep -Fq "cite the packaged upstream revision $expected_revision." "$OPENCODE_ARGS_LOG" ||
   fail "github review: missing packaged revision in the coordinator prompt"
-jq -e '.agent["lcars-review"].steps == 12 and .agent["lcars-review"].mode == "subagent"' "$OPENCODE_ENV_LOG.config" >/dev/null ||
+jq -e '.agents["lcars-review"].steps == 12 and .agents["lcars-review"].mode == "subagent"' "$OPENCODE_ENV_LOG.config" >/dev/null ||
   fail "github review: missing inline general-agent finish reminder"
-jq -e '.default_agent == "lcars-review-coordinator" and .agent[.default_agent].permission.task["lcars-review"] == "allow"' "$OPENCODE_ENV_LOG.config" >/dev/null ||
+jq -e '.default_agent == "lcars-review-coordinator" and .experimental.subagent_depth == 1 and
+  (.agents[.default_agent].permissions | any(.action == "subagent" and .resource == "lcars-review" and .effect == "allow")) and
+  (.agents["lcars-review"].permissions | any(.action == "edit" and .effect == "deny"))' "$OPENCODE_ENV_LOG.config" >/dev/null ||
   fail "github review: OpenCode independent reviewers remain disabled"
 jq -e '.provider.homelab.models.default.options.reasoningEffort == "medium"' "$scenario_runner_temp/opencode-proxy/config/opencode.json" >/dev/null ||
   fail "github review: OpenCode review reasoning budget was not configured"
@@ -3030,6 +3035,17 @@ for elapsed in 1200 1; do
   jq -e --arg expected "$expected_outcome" '.outcome == $expected' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
     fail "review budget: elapsed $elapsed did not report $expected_outcome"
 done
+
+# OpenCode reviews sequentially on the local model and is the last
+# cross-model reviewer, so its review budget is twice the hosted one.
+FAKE_ANCHOR=github FAKE_GITHUB_PR=1 FAKE_MODE=review FAKE_CLOCK=1 \
+  FAKE_GH_NO_MATCH=1 FAKE_WORKER_ELAPSED=2400 FAKE_WORKER_EXIT=137 \
+  run_scenario review-budget-opencode opencode
+[ "$rc" -ne 0 ] || fail "opencode review budget: expected the review to fail"
+jq -e '.runtime.budget_minutes == 40' "$scenario_runner_temp/agent-dispatch/context.json" >/dev/null ||
+  fail "opencode review budget: dispatch did not advertise the 40-minute budget"
+grep -q -- '--signal=TERM --kill-after=30s 2400s' "$TIMEOUT_ARGS_LOG" ||
+  fail "opencode review budget: provider did not receive the 40-minute timeout"
 
 # Credential persistence can cross the deadline after an early SIGKILL.
 FAKE_ANCHOR=github FAKE_GITHUB_PR=1 FAKE_MODE=review FAKE_CLOCK=1 \

@@ -10,6 +10,31 @@ import {
 } from './github-work-admission';
 import type { WorkContext } from './work-mint';
 
+/** A review run is bound to the head it reviews: the Console refuses its
+ * approval of any other head at completion. Read the head now; a fork's
+ * branch is never checked out by an agent. */
+async function bindReviewHead(
+  context: Pick<WorkContext, 'runtime'>,
+  anchor: { repo: string; issue: number },
+  params: Record<string, string>,
+): Promise<void> {
+  if (params['mode'] !== 'review') return;
+  const read = context.runtime.readPullRequestReviewState;
+  if (read === undefined) return;
+  const pullRequest = await read(anchor);
+  if (pullRequest === null) {
+    throw new ORPCError('CONFLICT', {
+      message: 'A review needs an open pull request anchor',
+    });
+  }
+  if (pullRequest.fork === true) {
+    throw new ORPCError('FORBIDDEN', {
+      message: 'Agents never review a fork pull request',
+    });
+  }
+  params['reviewHead'] = pullRequest.head;
+}
+
 const os = implement(dispatchesContract).$context<WorkContext>();
 
 /** The GitHub-anchor admission route has the same structural operator gate
@@ -39,6 +64,7 @@ export const githubDispatchRouter = os.router({
     if (input.reply !== undefined) params['reply'] = input.reply;
     if (input.runbook !== undefined) params['runbook'] = input.runbook;
     if (input.context !== undefined) params['context'] = input.context;
+    await bindReviewHead(context, input.anchor, params);
 
     const outcome = await admitGithubWork(context.runtime, {
       anchor: input.anchor,
@@ -86,6 +112,7 @@ export const githubDispatchRouter = os.router({
       if (input.reply !== undefined) params['reply'] = input.reply;
       if (input.runbook !== undefined) params['runbook'] = input.runbook;
       if (input.context !== undefined) params['context'] = input.context;
+      await bindReviewHead(context, input.anchor, params);
 
       const outcome = await redispatchGithubWork(context.runtime, {
         anchor: input.anchor,

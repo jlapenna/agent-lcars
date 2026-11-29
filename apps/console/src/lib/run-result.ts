@@ -11,6 +11,8 @@ const OK_OUTCOMES: ReadonlySet<string> = new Set([
   'report',
 ]);
 
+const REVIEW_OUTCOMES: ReadonlySet<string> = new Set(['review', 'park']);
+
 const REPORT_ITEM_OUTCOMES: ReadonlySet<string> = new Set([
   'report',
   'park',
@@ -90,9 +92,15 @@ export function toRunResult(
   // an item that opted in, with a nonblank message, and an opted-in
   // read-only item succeeds only as a report, park or no-op -- never as a PR
   // or other artifact. Anything else is a failed round.
+  // A GitHub review dispatch succeeds only with a review or a park: a comment,
+  // no-op or pull request answers no review gate (#3715 made the runner's
+  // verifier say the same; this holds it for any runner image).
+  const reviewDispatch =
+    context?.mode === 'review' && context.issue !== undefined;
   const ok =
     typeof outcome === 'string' &&
     OK_OUTCOMES.has(outcome) &&
+    (!reviewDispatch || REVIEW_OUTCOMES.has(outcome)) &&
     (context?.report === true
       ? REPORT_ITEM_OUTCOMES.has(outcome) &&
         (outcome !== 'report' || (finalMessage?.trim() ?? '') !== '')

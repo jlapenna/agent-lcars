@@ -1510,9 +1510,17 @@ export function outcomeCommentBody(
         // no auto-retry will follow it -- the task failed,
         // and only a manual re-request moves it forward.
         lines.push(
-          'Execution failed; no human decision has been established. ' +
-            'No auto-retry will follow -- re-request manually (re-add the ' +
-            'agent label) when ready.',
+          run.params?.['mode'] === 'review'
+            ? // An `agent:*` label on a pull request starts an implementation,
+              // not a review. Recovery re-requests a failed head's review a
+              // bounded number of times before labelling it for a human.
+              'Review failed; no verdict was published. LCARS re-requests ' +
+                "this head's review automatically a limited number of times, " +
+                'then labels the pull request status:needs-human. To ask ' +
+                'again now, comment /review.'
+            : 'Execution failed; no human decision has been established. ' +
+                'No auto-retry will follow -- re-request manually (re-add the ' +
+                'agent label) when ready.',
         );
       }
       if (run.providerFallback?.trigger !== undefined) {

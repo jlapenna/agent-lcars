@@ -183,11 +183,9 @@ jobs:
               --method POST --input - >/dev/null \
             || echo "::warning::Could not assign $FLEET_LOGIN to #$PR"
 
-      # The App's own pull request is the one that needs a person: GitHub lets
-      # no account approve its own pull request, so LCARS requests a
-      # maintainer's review there and this step must leave that request alone.
+      # The dedicated LCARS reviewer App approves every agent PR, the fleet
+      # App's own included, so no agent PR waits on a person's review.
       - name: Clear outstanding review requests
-        if: github.event.pull_request.user.login != format('{0}[bot]', steps.mint-app-token.outputs.app-slug)
         env:
           GH_TOKEN: ${{ steps.mint-app-token.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -371,9 +369,9 @@ jobs:
             fi
 
             CHECKED=$((CHECKED + 1))
-            # The App's own pull request keeps its review request: a maintainer
-            # must approve it, because GitHub lets no account approve its own.
-            if [ "$AGENT" = true ] && [ "$AUTHOR" != "${APP_LOGIN#app/}[bot]" ]; then
+            # The dedicated LCARS reviewer App approves every agent PR, the
+            # fleet App's own included, so none keeps a person's review request.
+            if [ "$AGENT" = true ]; then
               REQUESTS=$(gh api "repos/$REPO/pulls/$PR/requested_reviewers")
               PAYLOAD=$(jq -c '{reviewers: [.users[].login], team_reviewers: [.teams[].slug]}' <<<"$REQUESTS")
               if jq -e '(.reviewers | length) + (.team_reviewers | length) > 0' <<<"$PAYLOAD" >/dev/null; then

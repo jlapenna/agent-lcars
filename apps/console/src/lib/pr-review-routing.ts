@@ -237,10 +237,9 @@ export function detectPullRequestAuthorPipeline(
     return fromBranch;
   }
 
-  if (login === 'agent-lcars[bot]') {
-    return 'codex';
-  }
-
+  // `agent-lcars[bot]` opens PRs for every fleet pipeline (#3619 kept author
+  // identities), so the login alone names no model. Unknown is honest: every
+  // reviewer is then cross-model except by chance, never by a wrong guess.
   return undefined;
 }
 

@@ -132,6 +132,12 @@ alternative remains a fresh queued intent; ordinary claim ceilings and cooldowns
 hold it until it can run. Missing opt-in or revoked authority settle without a
 successor, as do exhausted alternatives for native Work and non-review runs.
 
+A GitHub PR review that times out (`agent-timeout`) moves to the next
+authorized unattempted provider, preferring one free now and otherwise
+queueing behind a busy one; it settles failed only when every allowed provider
+has timed out. Production review budgets are 20 minutes for hosted providers
+and 40 for OpenCode (`direct-runner.sh`).
+
 A GitHub PR review (`mode: review`) whose authorized alternatives are all
 exhausted by quota or capacity failures backs off instead of failing (#3300),
 whether or not a provider reported a reset: the decision mints a
@@ -609,7 +615,29 @@ no change warranted, for example a superseded PR) also applies
 of staying blocked; a new head remediates again. Unresolved threads from
 untrusted authors never start a run, but every enrolled ruleset requires
 conversation resolution, so a PR blocked only by them is labeled
-`status:needs-human` (`reason=untrusted-threads`).
+`status:needs-human` (`reason=untrusted-threads`), including one a delivery
+binding owns: the delivery monitor corrects trusted feedback only.
+
+The same check recovers a head's missing LCARS review. A push made while a
+run held the PR is refused `task-busy` and dropped, so after any run on the PR
+settles (other than a park), and on each maintenance sweep of a PR whose
+`reviewDecision` is `REVIEW_REQUIRED`, a current head without an LCARS
+verdict gets a `review` run bound to it (`params.reviewHead`). This covers any
+author class the intake reviews, including `github-actions[bot]`; only a
+trusted or fleet-claimed PR is also remediated. The first request shares the
+push's key (`pr-rereview:<n>:<head>`); each review lineage for that head that
+settled without a verdict earns a new key (`:retry<k>`), because admission
+refuses a key that ever had a run. After `MAX_REVIEW_RECOVERY_ATTEMPTS` (2)
+retries the PR is labeled `status:needs-human`
+(`reason=review-recovery-exhausted`). A dependency draft whose qualification
+round pushed and then failed is labeled too (`reason=qualification-incomplete`).
+
+A review run settles successfully only with a review or a park; a comment,
+no-op or pull request is a failure in review mode. At completion the Console
+reads the verified review: an approval naming a commit other than
+`params.reviewHead` is dismissed and the run settles `review-head-mismatch`,
+and the dedicated reviewer's approval dismisses an outstanding change request
+from the fleet App, which GitHub counts as a separate reviewer.
 
 The round count comes from run history and resets only on a human `reply` or
 a non-remediation caller run. Removing `status:needs-human` alone fires

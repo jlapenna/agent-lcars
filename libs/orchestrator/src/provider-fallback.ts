@@ -154,13 +154,21 @@ export function settleProviderFallback(input: {
   const previous = decidedRun(settled);
   if (isTimedOutGithubReview(previous)) {
     // A hung review provider (#3557) must not leave the PR unreviewed: try the
-    // next authorized provider once each, never waiting, and never re-trying a
-    // provider this round already attempted.
-    const pipeline = selectFallbackPipeline(
-      previous,
-      input.authorizedPipelines,
-      input.availablePipelines,
-    );
+    // next authorized provider once each, never re-trying a provider this
+    // round already attempted. Prefer one that is free now; otherwise queue
+    // behind a busy one, as a provider-limited round does. Codex and OpenCode
+    // run one review at a time, so "free now" alone often leaves nobody.
+    const pipeline =
+      selectFallbackPipeline(
+        previous,
+        input.authorizedPipelines,
+        input.availablePipelines,
+      ) ??
+      selectFallbackPipeline(
+        previous,
+        input.authorizedPipelines,
+        input.authorizedPipelines,
+      );
     if (pipeline === undefined) return settled;
     return successor({
       now: input.now,
@@ -297,9 +305,6 @@ export function rerouteQueuedRun(input: {
   cooldown: unknown;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
-  /** Pipelines the claiming executor may run at all; bounds a round restart,
-   * whose first provider is the admitted one rather than a listed fallback. */
-  executorPipelines: readonly string[];
 }): Decision | Refusal {
   const { now, task, run, cooldown } = input;
   if (task.activeRunId !== run.runId) return refused('stale-lease');
@@ -374,7 +379,6 @@ function recoveredRoundRestart(input: {
   run: Run;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
-  executorPipelines: readonly string[];
 }): { pipeline: string; attempt: number } | undefined {
   const { run } = input;
   const policy = run.providerFallback;
@@ -387,7 +391,6 @@ function recoveredRoundRestart(input: {
   if (
     first === undefined ||
     first === run.pipeline ||
-    !input.executorPipelines.includes(first) ||
     !input.availablePipelines.includes(first)
   )
     return undefined;

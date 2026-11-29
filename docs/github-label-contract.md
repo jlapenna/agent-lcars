@@ -32,15 +32,18 @@ respective artifact facts.
   Same one-choice-within-its-own-namespace contract as `agent:*`, evaluated
   independently: a PR may carry an `agent:*` label, a `review:*` (or `review`)
   label, both, or neither, and each drives its own dispatch mode when applied.
-  Ready-for-review pull requests (`opened` with `draft: false` or
-  `ready_for_review`), the unified `review` label, the `/review` PR comment
-  command, and `review:*` labels all route through unified cross-model review
-  selection (`pr-review-routing.ts`): Codex PRs are reviewed by Claude with
-  Antigravity (`agy`) quota fallback, Claude PRs are reviewed by Codex with
-  Antigravity (`agy`) quota fallback, Antigravity PRs are reviewed by Claude
-  with Codex fallback, and a same-model `review:<pipeline>` label on an
-  agent-authored PR is redirected to the opposite model so an agent never
-  reviews its own PR.
+  Ready pull requests (`opened` or `reopened` with `draft: false`,
+  `ready_for_review`, and every `synchronize` push), the unified `review`
+  label, the `/review` PR comment command, and `review:*` labels all route
+  through unified cross-model review selection (`pr-review-routing.ts`). Each
+  author's PR is reviewed by the other hosted models first, then OpenCode (the
+  local model), and by its own model only as the last quota fallback: Codex
+  PRs by Claude, `agy`, OpenCode, then Codex; Claude PRs by Codex, `agy`,
+  OpenCode, then Claude; Antigravity PRs by Claude, Codex, OpenCode, then
+  `agy`; OpenCode PRs by Claude, Codex, `agy`, then OpenCode; and PRs with
+  no identifiable model by Claude, Codex, `agy`, then OpenCode. A same-model
+  `review:<pipeline>` label on an agent-authored PR is redirected to the
+  opposite model so an agent never reviews its own PR first.
 - `agent-option:*` modifies an agent run without selecting the executor.
   `agent-option:cross-repo` (#1993) grants the run one GitHub token per
   fleet owner (every owner among the watched-repositories configuration),

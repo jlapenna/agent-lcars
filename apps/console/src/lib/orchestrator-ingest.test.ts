@@ -1511,6 +1511,8 @@ describe('unified cross-model PR review intake', () => {
           number: 82,
           title: 'Codex PR',
           body: 'Fix',
+          // The fleet App opens PRs for every pipeline; the branch names Codex.
+          head: { ref: 'codex/fix', sha: '2'.repeat(40) },
           user: { login: 'agent-lcars[bot]' },
           labels: [{ name: 'review' }],
         },
@@ -1533,6 +1535,8 @@ describe('unified cross-model PR review intake', () => {
           number: 83,
           title: 'Codex PR labeled review:codex',
           body: 'Fix',
+          // The fleet App opens PRs for every pipeline; the branch names Codex.
+          head: { ref: 'codex/fix', sha: '3'.repeat(40) },
           user: { login: 'agent-lcars[bot]' },
           labels: [{ name: 'review:codex' }],
         },

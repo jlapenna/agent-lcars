@@ -1344,7 +1344,8 @@ describe('confirmed pull request approval', () => {
   };
 
   function mockOctokit() {
-    const createReview = vi.fn().mockResolvedValue({});
+    const createReview = vi.fn().mockResolvedValue({ data: { id: 77 } });
+    const dismissReview = vi.fn().mockResolvedValue({});
     const merge = vi.fn().mockResolvedValue({ data: { merged: true } });
     const get = vi.fn().mockResolvedValue({ data: pr });
     const listReviews = vi.fn();
@@ -1357,10 +1358,11 @@ describe('confirmed pull request approval', () => {
       paginate,
     });
     (createGithubUserClient as Mock).mockReturnValue({
-      rest: { pulls: { createReview } },
+      rest: { pulls: { createReview, dismissReview } },
     });
     return {
       createReview,
+      dismissReview,
       merge,
       get,
       updateBranch,
@@ -1511,16 +1513,45 @@ describe('confirmed pull request approval', () => {
     expect(merge).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['moved', { data: { ...pr, head: { sha: newerHead } } }],
+    ['cannot be read', new Error('GitHub unavailable')],
+  ])(
+    'withdraws the approval when the head %s right after it',
+    async (_name, readBack) => {
+      const { get, dismissReview, merge, graphql, paginate } = mockOctokit();
+      get.mockResolvedValueOnce({ data: pr });
+      if (readBack instanceof Error) get.mockRejectedValueOnce(readBack);
+      else get.mockResolvedValueOnce(readBack);
+      paginate.mockResolvedValueOnce([
+        {
+          user: { login: OPERATOR.login },
+          state: 'DISMISSED',
+          commit_id: head,
+        },
+      ]);
+
+      await expect(mergePr()).rejects.toThrow('withdrawn');
+
+      expect(dismissReview).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ ...pull, review_id: 77 }),
+      );
+      expect(merge).not.toHaveBeenCalled();
+      expect(graphql).not.toHaveBeenCalled();
+    },
+  );
+
   it('recognizes a concurrent merge only after GitHub readback', async () => {
     const { get, merge } = mockOctokit();
-    get.mockResolvedValueOnce({ data: pr }).mockResolvedValueOnce({
-      data: { ...pr, merged: true },
-    });
+    get
+      .mockResolvedValueOnce({ data: pr })
+      .mockResolvedValueOnce({ data: pr })
+      .mockResolvedValueOnce({ data: { ...pr, merged: true } });
     merge.mockRejectedValue(reject(422, { message: 'Unprocessable Entity' }));
 
     await expect(mergePr()).resolves.toMatch(/already merged/);
 
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledTimes(3);
   });
 
   it('recognizes a merge from an existing squash arm while updating the branch', async () => {
@@ -1529,6 +1560,7 @@ describe('confirmed pull request approval', () => {
       .mockResolvedValueOnce({
         data: { ...pr, auto_merge: { merge_method: 'squash' } },
       })
+      .mockResolvedValueOnce({ data: pr })
       .mockResolvedValueOnce({ data: { ...pr, merged: true } });
     updateBranch.mockRejectedValue(
       reject(422, { message: 'Unprocessable Entity' }),
@@ -1545,9 +1577,10 @@ describe('confirmed pull request approval', () => {
 
   it('reports a recorded approval and stale head when squash arming loses the race', async () => {
     const { get, graphql, updateBranch } = mockOctokit();
-    get.mockResolvedValueOnce({ data: pr }).mockResolvedValueOnce({
-      data: { ...pr, head: { sha: newerHead } },
-    });
+    get
+      .mockResolvedValueOnce({ data: pr })
+      .mockResolvedValueOnce({ data: pr })
+      .mockResolvedValueOnce({ data: { ...pr, head: { sha: newerHead } } });
     graphql.mockRejectedValue(reject(422, { message: 'Unprocessable Entity' }));
 
     await expect(updatePr()).resolves.toMatch(
