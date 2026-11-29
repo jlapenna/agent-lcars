@@ -2836,6 +2836,8 @@ run_scenario agy-resource-exhausted agy
 [ "$rc" -ne 0 ] || fail "agy quota: expected failure"
 jq -e '.outcome == "provider-limit"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "agy quota: wrong failure classification ($(tail -n1 "$COMPLETE_LOG" 2>&1 | head -c 600))"
 jq -e '.message | contains("Individual quota reached")' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "agy quota: provider cause not retained"
+# provider-cooldown.ts's agyReset reads the reset from exactly this envelope.
+jq -e '.message == "Provider quota or usage limit reached. The provider stopped this round before its final message; retained provider failure events: RESOURCE_EXHAUSTED: RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 115h52m50s."' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "agy quota: reset envelope changed ($(tail -n1 "$COMPLETE_LOG" | jq -r .message | head -c 600))"
 # The same phrase as free stderr text is not a structured provider stop.
 export FAKE_AGY_STDERR='tool output: RESOURCE_EXHAUSTED (code 429): Individual quota reached.'
 run_scenario agy-quota-prose-stderr agy

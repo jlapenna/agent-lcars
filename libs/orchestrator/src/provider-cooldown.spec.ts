@@ -18,7 +18,7 @@ const run = {
   },
 };
 
-const CODEX_FAILURE_PREFIX =
+const PROVIDER_FAILURE_PREFIX =
   'Provider quota or usage limit reached. The provider stopped this round before its final message; retained provider failure events: ';
 
 describe('provider quota holds', () => {
@@ -68,37 +68,37 @@ describe('provider quota holds', () => {
 
   it.each([
     [
-      `${CODEX_FAILURE_PREFIX}You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 11th, 2026 6:48 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 11th, 2026 6:48 AM (UTC).`,
       '2026-11-09T01:00:00.000Z',
       '2026-11-11T06:48:00.000Z',
     ],
     [
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Jan 1st, 2027 12:00 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Jan 1st, 2027 12:00 AM (UTC).`,
       '2026-12-31T22:00:00.000Z',
       '2027-01-01T00:00:00.000Z',
     ],
     [
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Jan 2nd, 2027 12:30 PM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Jan 2nd, 2027 12:30 PM (UTC).`,
       '2026-12-31T22:00:00.000Z',
       '2027-01-02T12:30:00.000Z',
     ],
     [
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Jan 3rd, 2027 11:59 PM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Jan 3rd, 2027 11:59 PM (UTC).`,
       '2026-12-31T22:00:00.000Z',
       '2027-01-03T23:59:00.000Z',
     ],
     [
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again at Nov 9, 2026 6:48 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again at Nov 9, 2026 6:48 AM (UTC).`,
       '2026-11-09T01:00:00.000Z',
       '2026-11-09T06:48:00.000Z',
     ],
     [
-      `${CODEX_FAILURE_PREFIX}You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 11th, 2026 6:48 AM (UTC).\nYou’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 11th, 2026 6:48 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 11th, 2026 6:48 AM (UTC).\nYou’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 11th, 2026 6:48 AM (UTC).`,
       '2026-11-09T01:00:00.000Z',
       '2026-11-11T06:48:00.000Z',
     ],
     [
-      `${CODEX_FAILURE_PREFIX}Reconnecting... 2/5 (stream error: try again at Nov 14th, 2026 6:48 AM (UTC).)\nYou've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}Reconnecting... 2/5 (stream error: try again at Nov 14th, 2026 6:48 AM (UTC).)\nYou've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (UTC).`,
       '2026-11-09T01:00:00.000Z',
       '2026-11-11T06:48:00.000Z',
     ],
@@ -127,51 +127,51 @@ describe('provider quota holds', () => {
     ],
     [
       'zone-less full date',
-      `${CODEX_FAILURE_PREFIX}You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 11th, 2026 6:48 AM.`,
+      `${PROVIDER_FAILURE_PREFIX}You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 11th, 2026 6:48 AM.`,
     ],
     [
       'non-UTC zone',
-      `${CODEX_FAILURE_PREFIX}You’ve hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (PST).`,
+      `${PROVIDER_FAILURE_PREFIX}You’ve hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (PST).`,
     ],
     [
       'date-less same-day time',
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at 6:48 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at 6:48 AM (UTC).`,
     ],
     [
       'expired instant',
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 9th, 2026 1:00 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 9th, 2026 1:00 AM (UTC).`,
     ],
     [
       'past MAX_RESET_MS',
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 16th, 2026 1:01 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 16th, 2026 1:01 AM (UTC).`,
     ],
     [
       'invalid calendar date',
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Feb 30th, 2026 6:48 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Feb 30th, 2026 6:48 AM (UTC).`,
     ],
     [
       'invalid month',
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Foo 11th, 2026 6:48 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Foo 11th, 2026 6:48 AM (UTC).`,
     ],
     [
       'zero hour',
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 11th, 2026 0:30 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 11th, 2026 0:30 AM (UTC).`,
     ],
     [
       '24-hour clock value',
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 11th, 2026 13:00 PM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 11th, 2026 13:00 PM (UTC).`,
     ],
     [
       'conflicting duplicate events',
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (UTC).\nYou've hit your usage limit. Try again at Nov 11th, 2026 6:49 AM (UTC).`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (UTC).\nYou've hit your usage limit. Try again at Nov 11th, 2026 6:49 AM (UTC).`,
     ],
     [
       'mixed zoned and zone-less events',
-      `${CODEX_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (UTC).\nYou've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM.`,
+      `${PROVIDER_FAILURE_PREFIX}You've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (UTC).\nYou've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM.`,
     ],
     [
       'only quoted by a retry notice before a reset-less quota event',
-      `${CODEX_FAILURE_PREFIX}Reconnecting... 2/5 (You've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (UTC).)\nReconnecting... 3/5 (try again at Nov 12th, 2026 6:48 AM.)\nYou've hit your usage limit (usage_limit_reached). Upgrade to Pro or try again later.`,
+      `${PROVIDER_FAILURE_PREFIX}Reconnecting... 2/5 (You've hit your usage limit. Try again at Nov 11th, 2026 6:48 AM (UTC).)\nReconnecting... 3/5 (try again at Nov 12th, 2026 6:48 AM.)\nYou've hit your usage limit (usage_limit_reached). Upgrade to Pro or try again later.`,
     ],
   ])(
     'falls back to a bounded probe when Codex reset is %s',
@@ -225,6 +225,74 @@ describe('provider quota holds', () => {
     expect(
       providerCooldownForRun({ ...run, result: { ...run.result, ok: true } }),
     ).toBeUndefined();
+  });
+
+  describe('Antigravity relative reset', () => {
+    const agyEvent = (reset: string) =>
+      `RESOURCE_EXHAUSTED: RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ${reset}.`;
+    const agyRun = (message: string) => ({
+      ...run,
+      pipeline: 'agy',
+      result: { ok: false, summary: 'provider-limit', message },
+    });
+
+    it.each([
+      ['104h8m21s', '2026-09-16T09:08:21.000Z'],
+      ['45m', '2026-09-12T01:45:00.000Z'],
+      ['30s', '2026-09-12T01:00:30.000Z'],
+    ])('holds agy until the reported reset %s', (reset, expiresAt) => {
+      expect(
+        providerCooldownForRun(
+          agyRun(`${PROVIDER_FAILURE_PREFIX}${agyEvent(reset)}`),
+        )?.expiresAt,
+      ).toBe(expiresAt);
+    });
+
+    it('accepts repeated events that agree on the reset', () => {
+      expect(
+        providerCooldownForRun(
+          agyRun(
+            `${PROVIDER_FAILURE_PREFIX}${agyEvent('2h')}\n${agyEvent('2h')}`,
+          ),
+        )?.expiresAt,
+      ).toBe('2026-09-12T03:00:00.000Z');
+    });
+
+    it.each([
+      [
+        'an assistant message outside the runner envelope',
+        agyEvent('104h8m21s'),
+      ],
+      [
+        'a reset quoted outside a retained provider event',
+        `${PROVIDER_FAILURE_PREFIX}tool output: Resets in 104h8m21s.`,
+      ],
+      [
+        'disagreeing resets',
+        `${PROVIDER_FAILURE_PREFIX}${agyEvent('2h')}\n${agyEvent('3h')}`,
+      ],
+      [
+        'a reset past the seven-day bound',
+        `${PROVIDER_FAILURE_PREFIX}${agyEvent('169h')}`,
+      ],
+      [
+        'an out-of-range component',
+        `${PROVIDER_FAILURE_PREFIX}${agyEvent('1h75m')}`,
+      ],
+    ])('keeps the bounded probe for %s', (_label, message) => {
+      expect(providerCooldownForRun(agyRun(message))?.expiresAt).toBe(
+        '2026-09-12T01:15:00.000Z',
+      );
+    });
+
+    it('does not apply the agy reset to another pipeline', () => {
+      expect(
+        providerCooldownForRun({
+          ...agyRun(`${PROVIDER_FAILURE_PREFIX}${agyEvent('104h')}`),
+          pipeline: 'opencode',
+        })?.expiresAt,
+      ).toBe('2026-09-12T01:15:00.000Z');
+    });
   });
 
   it('expires at the deadline and fails open on malformed hold metadata', () => {
