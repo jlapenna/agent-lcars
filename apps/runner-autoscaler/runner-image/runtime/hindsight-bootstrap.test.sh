@@ -52,9 +52,9 @@ expect no-token "disabled reason=no-token" true TARGET_REPO=octo/example
 expect no-repo "disabled reason=no-repo" true HINDSIGHT_TOKEN_FILE="$tmp/token" TARGET_REPO=
 expect no-repo-slug "disabled reason=no-repo" true HINDSIGHT_TOKEN_FILE="$tmp/token" TARGET_REPO=octo/
 
-jq -e '.retainSessions == true and .autoInject == "recall" and .autoSeed == true' \
+jq -e '.retainSessions == true and .autoInject == "recall" and .autoSeed == true and .pageTriggerCron == "H H * * *"' \
   "$tmp/enabled/.hindsight/coding-agent.json" >/dev/null ||
-  fail "enabled: expected default retainSessions=true, autoInject=recall, autoSeed=true"
+  fail "enabled: expected default retainSessions=true, autoInject=recall, autoSeed=true, daily pageTriggerCron"
 
 expect dream-env "enabled bank=agent-lcars::example api=https://memory.lan.jlapenna.net" false \
   HINDSIGHT_TOKEN_FILE="$tmp/token" TARGET_REPO=octo/example HINDSIGHT_RETAIN_SESSIONS=false
