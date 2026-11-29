@@ -357,11 +357,9 @@ the caller declares under `self-hosted-runner.labels` in
 their own name, so that combination never schedules. Declaring the repo's pool
 labels there is the opt-in; a caller with no declared labels gets a no-op. Set
 `check-runner-labels: false` only for classic runners that carry both labels.
-On the default `["ubuntu-slim"]` route the check is a step of the required
-`repository validation` job. When the caller routes validation anywhere else,
-it runs in its own GitHub-hosted `runner label combinations` job so it still
-reports when the caller's validation pool is itself misrouted, and the required
-job fails unless that job succeeded.
+The check is a step of the required `repository validation` job, on the
+caller's `runs-on`. A caller whose own validation routing is misrouted never
+starts that job, so its required check stays pending and blocks the merge.
 
 It also runs repo-tools' `repo-check-schedules` as a step of `repository
 validation` (on the caller's `runs-on`, provisioning Node without
@@ -371,9 +369,12 @@ adjacent `# schedule-justification: <reason>` comment; frequent polling usually
 means the design should react to an event instead. The step prints the caller's
 full inventory of sub-hourly schedules. `check-schedules: false` turns it off.
 
-Both checks share the validation job because each GitHub-hosted job bills at
-least one minute: a hosted caller starts one job per event, not three. For the
-same reason `agent-automerge-reusable.yml` starts its `validate-configuration`
+Both checks share the validation job, so validation starts exactly one job on
+whichever runner the caller chose and none on GitHub unless the caller routes
+it there. `tools/fleet-onboard.mjs` routes validate, gitleaks, ruleset and
+automerge to a member's Homelab lane when it has one (`--runner-label`), with
+GitHub-hosted runners only for fork pull requests. Each GitHub-hosted job bills
+at least one minute in a private repository, so `agent-automerge-reusable.yml` starts its `validate-configuration`
 job only for a misconfigured caller; every other job gates on
 `app-token-enabled` itself.
 

@@ -218,9 +218,11 @@ when a caller omits or empties the legacy override variables.
 | `NX_CACHE_URL`                    | homelab Nx cache                                                                 | CI jobs                                                                                         |
 
 `deploy-console.yml` runs admission, native container construction, and
-App Hosting import as three separate `ubuntu-slim` jobs. Construction and
-import each use the lane's 1 CPU, 5 GiB RAM, 14 GiB storage envelope and a
-15-minute deadline. The build uploads an immutable container artifact;
+App Hosting import as three separate jobs. Admission runs on the
+`agent-lcars-ci-control` lane and import on `agent-lcars-ci`. Construction
+stays on GitHub-hosted `ubuntu-slim` because the production image is native
+amd64 and ARC lanes can place a job on the arm64 overflow nodes; it uses that
+lane's 1 CPU, 5 GiB RAM, 14 GiB storage envelope and a 15-minute deadline. The build uploads an immutable container artifact;
 the deploy job verifies it before authenticating and imports its registry
 digest without a managed Cloud Build. Only admitted runs enter the shared
 deployment lock. Inside

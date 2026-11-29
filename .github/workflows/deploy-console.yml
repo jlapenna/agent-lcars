@@ -33,8 +33,9 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main')
-    # This GitHub-only check must not wait for large fleet-runner placement.
-    runs-on: ubuntu-slim
+    # This GitHub-only check runs on the small, priority control lane so it
+    # never waits for large fleet-runner placement.
+    runs-on: agent-lcars-ci-control
     timeout-minutes: 5
     outputs:
       verify_passed: ${{ steps.check.outputs.verify_passed }}
@@ -138,7 +139,10 @@ jobs:
       # freshness is checked again after this FIFO queue grants the lock.
       queue: max
     # Import and rollout only: the independent build job owns construction.
-    runs-on: ubuntu-slim
+    # Architecture-neutral (install-crane.sh and setup-gcloud pick the host
+    # arch), so it runs on the repository's own lane; setup-gcloud needs the
+    # shared runner image's Python, which the control image lacks.
+    runs-on: agent-lcars-ci
     timeout-minutes: 15
     environment: production
 

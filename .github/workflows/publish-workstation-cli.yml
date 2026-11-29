@@ -33,8 +33,9 @@ jobs:
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main')
-    # This GitHub-only check must not wait for fleet-runner placement.
-    runs-on: ubuntu-slim
+    # This GitHub-only check runs on the small, priority control lane so it
+    # never waits for fleet-runner placement.
+    runs-on: agent-lcars-ci-control
     timeout-minutes: 5
     permissions:
       actions: read
@@ -72,10 +73,11 @@ jobs:
     name: Build and verify the archive
     needs: gate
     if: needs.gate.outputs.verify_passed == 'true'
-    # Three esbuild bundles and a dependency install: inside the hosted
-    # lane's 1 CPU / 5 GiB / 14 GiB / 15-minute envelope, like Deploy
-    # console's build. This job has no write access to the repository.
-    runs-on: ubuntu-slim
+    # Three esbuild bundles and a dependency install, inside the
+    # agent-lcars-ci lane's 2 CPU / 5 GiB envelope. The bundles are plain
+    # JavaScript, so an arm64 placement builds the same archive. This job has
+    # no write access to the repository.
+    runs-on: agent-lcars-ci
     timeout-minutes: 15
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
@@ -133,7 +135,8 @@ jobs:
       queue: max
     # Holds the only write permission, and runs no code from the checkout:
     # nothing a dependency's install script could reach can publish.
-    runs-on: ubuntu-slim
+    # gh and jq only: the small control lane.
+    runs-on: agent-lcars-ci-control
     timeout-minutes: 5
     permissions:
       contents: write

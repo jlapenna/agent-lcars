@@ -323,6 +323,18 @@ describe('scaffold', () => {
     const gitleaks = parseYaml(read(target, '.github/workflows/gitleaks.yml'));
     expect(gitleaks.jobs.gitleaks['runs-on']).toContain('project-default');
     expect(gitleaks.jobs.gitleaks['runs-on']).toContain('ubuntu-slim');
+    // Every generated job uses the repository's own lane; only fork PRs,
+    // which cannot reach a self-hosted scale set, fall back to GitHub.
+    const ruleset = parseYaml(read(target, '.github/workflows/ruleset.yml'));
+    expect(ruleset.jobs.terraform['runs-on']).toBe(
+      gitleaks.jobs.gitleaks['runs-on'],
+    );
+    const validateRunsOn = parseYaml(
+      read(target, '.github/workflows/validate.yml'),
+    ).jobs.validate.with['runs-on'];
+    expect(validateRunsOn).toBe(
+      `\${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-slim"]' || '["project-default"]' }}`,
+    );
 
     const tf = read(target, 'infra/github-ruleset/main.tf');
     expect(tf).toContain('owner = "example"');
@@ -366,6 +378,10 @@ describe('scaffold', () => {
         'runs-on'
       ],
     ).toBe('ubuntu-slim');
+    expect(
+      parseYaml(read(target, '.github/workflows/validate.yml')).jobs.validate
+        .with,
+    ).toBeUndefined();
   });
 
   it('merges hooks and sections into existing files without clobbering them', () => {
