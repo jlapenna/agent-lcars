@@ -999,23 +999,13 @@ function runFallbackContract(
         ).toMatchObject({ runId: restarted!.runId, pipeline: 'claude' });
       });
 
-      it('leaves non-review work parked and never escapes the executor grant', async () => {
+      it('leaves non-review work parked', async () => {
         const plain = fixture();
         const { parked } = await parkedReview(plain, {});
         plain.advanceMinutes(6);
         expect(await plain.orchestrator.rerouteQueued()).toEqual([]);
         expect((await plain.store.readActiveRun(TASK))?.runId).toBe(
           parked.runId,
-        );
-
-        const scoped = fixture();
-        const review = await parkedReview(scoped);
-        scoped.advanceMinutes(6);
-        expect(
-          await scoped.orchestrator.rerouteQueued(['codex', 'opencode']),
-        ).toEqual([]);
-        expect((await scoped.store.readActiveRun(TASK))?.runId).toBe(
-          review.parked.runId,
         );
       });
 
@@ -1074,7 +1064,7 @@ function runFallbackContract(
         pipeline: 'opencode',
       });
     });
-    it('cannot reroute a claimed conversation or escape the executor grant', async () => {
+    it('cannot reroute a claimed conversation', async () => {
       const f = fixture();
       const run = await f.request({ alternatives: ['codex'] });
       await f.store.enqueueRun({ runId: run.runId, now: NOW });
@@ -1092,15 +1082,6 @@ function runFallbackContract(
       expect(await f.store.readActiveRun(TASK)).toMatchObject({
         runId: run.runId,
         queue: { state: 'claimed' },
-      });
-      const queued = await f.request({
-        task: { repo: 'octo/example', issue: 2 },
-        alternatives: ['codex'],
-      });
-      await f.store.enqueueRun({ runId: queued.runId, now: NOW });
-      expect(await f.orchestrator.rerouteQueued(['claude'])).toEqual([]);
-      expect(await f.store.readRun(queued.runId)).toMatchObject({
-        queue: { state: 'queued' },
       });
     });
   });

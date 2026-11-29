@@ -1,6 +1,5 @@
 import {
   type AgentPipeline,
-  isDispatchPipeline,
   type IssueReference,
   type TriageAnchor,
 } from '@agent-lcars/dispatch-contracts';

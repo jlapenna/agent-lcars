@@ -3014,17 +3014,18 @@ describe('review recovery gaps', () => {
 
     for (const expected of [`${base}:retry1`, `${base}:retry2`]) {
       const active = await f.store.readActiveRun(anchor);
-      expect(active?.params).toMatchObject({
+      if (active === undefined) throw new Error('missing review run');
+      expect(active.params).toMatchObject({
         mode: 'review',
         reviewHead: HEAD_2,
       });
       // A timeout would hand the round to the next provider; a run that
       // ends with no deliverable ends the attempt.
-      await f.orchestrator.report(active!.runId, {
+      await f.orchestrator.report(active.runId, {
         ok: false,
         summary: 'no-deliverable',
       });
-      const settled = await f.store.readRun(active!.runId);
+      const settled = await f.store.readRun(active.runId);
       expect(
         await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
           afterRun: settled,
@@ -3036,13 +3037,14 @@ describe('review recovery gaps', () => {
     }
 
     const last = await f.store.readActiveRun(anchor);
-    await f.orchestrator.report(last!.runId, {
+    if (last === undefined) throw new Error('missing last review run');
+    await f.orchestrator.report(last.runId, {
       ok: false,
       summary: 'no-deliverable',
     });
     expect(
       await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
-        afterRun: await f.store.readRun(last!.runId),
+        afterRun: await f.store.readRun(last.runId),
       }),
     ).toEqual({ action: 'ignored', reason: 'review-recovery-exhausted' });
     expect(labelPosted(f, 4100)).toBe(true);
@@ -3098,7 +3100,8 @@ describe('review recovery gaps', () => {
       await reconcilePullRequestRemediation(f.remediationDeps, anchor),
     ).toMatchObject({ action: 'remediated' });
     const round = await f.store.readActiveRun(anchor);
-    await f.orchestrator.report(round!.runId, {
+    if (round === undefined) throw new Error('missing qualification round');
+    await f.orchestrator.report(round.runId, {
       ok: false,
       summary: 'no-deliverable',
     });
@@ -3141,7 +3144,7 @@ describe('review recovery gaps', () => {
     ).toEqual({ action: 'ignored', reason: 'head-moved' });
     expect(
       vi
-        .mocked(realFetch!)
+        .mocked(f.fetchImpl)
         .mock.calls.some(
           ([url, init]) =>
             String(url).endsWith('/pulls/4104/reviews/1/dismissals') &&

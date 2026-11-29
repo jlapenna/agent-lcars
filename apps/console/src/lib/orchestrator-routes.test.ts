@@ -1300,10 +1300,7 @@ describe('handleWebhookDelivery', () => {
     expect(await store.listRuns(ISSUE)).toHaveLength(2);
   });
 
-  it.each([
-    ['binds a /review run to the head it reviews', false],
-    ['never reviews a fork pull request from /review', true],
-  ])('%s', async (_name, fork) => {
+  async function reviewCommand(fork: boolean) {
     const { deps, store } = fixture();
     const head = 'c'.repeat(40);
     deps.readPullRequestReviewState = vi.fn().mockResolvedValue({
@@ -1334,18 +1331,24 @@ describe('handleWebhookDelivery', () => {
         sender: { login: 'jlapenna' },
       },
     });
-    if (fork) {
-      expect(result).toMatchObject({
-        status: 200,
-        body: { ignored: 'fork-pull-request' },
-      });
-      expect(await store.listRuns(ISSUE)).toHaveLength(0);
-    } else {
-      expect(result).toMatchObject({ status: 200 });
-      expect(await store.readActiveRun(ISSUE)).toMatchObject({
-        params: { mode: 'review', reviewHead: head },
-      });
-    }
+    return { head, result, store };
+  }
+
+  it('binds a /review run to the head it reviews', async () => {
+    const { head, result, store } = await reviewCommand(false);
+    expect(result).toMatchObject({ status: 200 });
+    expect(await store.readActiveRun(ISSUE)).toMatchObject({
+      params: { mode: 'review', reviewHead: head },
+    });
+  });
+
+  it('never reviews a fork pull request from /review', async () => {
+    const { result, store } = await reviewCommand(true);
+    expect(result).toMatchObject({
+      status: 200,
+      body: { ignored: 'fork-pull-request' },
+    });
+    expect(await store.listRuns(ISSUE)).toHaveLength(0);
   });
 
   it('does not add a comment window to an initial label dispatch or a reply command', async () => {
