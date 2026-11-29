@@ -135,12 +135,13 @@ describe('detectPullRequestAuthorPipeline', () => {
     ).toBe('codex');
   });
 
-  it('defaults shared agent-lcars[bot] login to codex when no other marker is present', () => {
+  it('names no author for the shared agent-lcars[bot] login without another marker', () => {
+    // Every fleet pipeline opens PRs as agent-lcars[bot].
     expect(
       detectPullRequestAuthorPipeline({
         userLogin: 'agent-lcars[bot]',
       }),
-    ).toBe('codex');
+    ).toBeUndefined();
   });
 });
 

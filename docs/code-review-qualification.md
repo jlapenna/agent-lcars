@@ -91,9 +91,13 @@ first failure, its source and logs. Retry only after diagnosing an environment
 failure or changing a relevant input; do not rerun a quality failure until green.
 Use `run-review-image.mjs` with a historical case SHA for a targeted follow-up.
 A provider limit is incomplete qualification, never a clean review or PARK.
-Each provider uses the existing 80-minute production execution budget; OpenCode
-runs children sequentially with the same local model and an explicit `medium`
-reasoning budget in review mode. The native OpenAI-compatible request must carry
+Qualification gives each provider the 80-minute execution budget. Production
+review runs are shorter so a stalled review can still be handed to another
+provider while its Pod is alive: 20 minutes for the hosted providers and 40 for
+OpenCode (`direct-runner.sh`). A qualified case that needs longer than its
+production budget is a finding, not a pass. OpenCode runs children sequentially
+with the same local model and an explicit `medium` reasoning budget in review
+mode. The native OpenAI-compatible request must carry
 `reasoning_effort: "medium"`; a CLI variant without a declared model variant is
 not sufficient. Other worker modes send no effort, so the lane applies the
 model's default.

@@ -670,6 +670,12 @@ if [ "$ANCHOR_TYPE" = github ] && [ "$MODE" = review ]; then
   # Leave time for the runner to report agent-timeout and let Console
   # hand the review to another provider while the Pod is still alive.
   BUDGET_MINUTES=20
+  if [ "$PIPELINE" = opencode ]; then
+    # OpenCode runs its review children one after another on the shared local
+    # model, and it is the last cross-model reviewer: a timeout there leaves
+    # no hosted provider to hand to. Give it twice the hosted budget.
+    BUDGET_MINUTES=40
+  fi
 fi
 BRIEF_TIMEOUT_MINUTES="$(jq -r '.timeoutMinutes // empty' <<<"$brief")"
 if [[ "$BRIEF_TIMEOUT_MINUTES" =~ ^[1-9][0-9]?$ ]] && [ "$BRIEF_TIMEOUT_MINUTES" -lt "$BUDGET_MINUTES" ]; then

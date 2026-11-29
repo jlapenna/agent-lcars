@@ -136,6 +136,7 @@ describe('reconcile-automerge arm admission', () => {
         pull(6, 'jlapenna', { draft: true }),
         pull(7, 'jlapenna', { parked: true }), // App-armed, then parked
         pull(8, 'jlapenna'), // changes requested
+        pull(9, 'agent-lcars[bot]'), // the fleet App's own PR
       ],
       {
         '2': 'APPROVED',
@@ -149,13 +150,14 @@ describe('reconcile-automerge arm admission', () => {
       [7],
     );
     expect(result.status, result.stderr + result.stdout).toBe(0);
-    expect(armed).toEqual(['1', '2']);
+    expect(armed).toEqual(['1', '2', '9']);
     // Parking holds a human PR the sweep armed, as it does an agent PR.
     expect(disarmed).toEqual(['7']);
     // Review requests are an agent-PR concern; a human PR's stay untouched.
-    expect(new Set(cleared)).toEqual(new Set(['1']));
+    // The reviewer App approves the fleet App's own PR too (#3619).
+    expect(new Set(cleared)).toEqual(new Set(['1', '9']));
     expect(result.stdout).toContain(
-      'Reconciliation checked=2 armed=2 failed=0',
+      'Reconciliation checked=3 armed=3 failed=0',
     );
   });
 });

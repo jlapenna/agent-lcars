@@ -104,7 +104,7 @@ function runFallbackContract(
           alternatives: ['opencode'],
         });
         await f.store.enqueueRun({ runId: queued.runId, now: NOW });
-        expect(await f.orchestrator.rerouteQueued(PIPELINES)).toHaveLength(1);
+        expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
         expect(await f.store.readActiveRun(otherTask)).toMatchObject({
           pipeline: 'opencode',
           priority,
@@ -181,7 +181,7 @@ function runFallbackContract(
                     allowedPipelines: () => ['claude', 'opencode'],
                   },
                 );
-          rerouted.push(...(await executor.rerouteQueued(PIPELINES, 1)));
+          rerouted.push(...(await executor.rerouteQueued(1)));
           expect(transactions).toBe(tick + 1);
         }
         expect(rerouted).toContainEqual({
@@ -226,6 +226,36 @@ function runFallbackContract(
       // Every allowed provider timed out: the review settles failed, no wait.
       expect(await f.store.readActiveRun(TASK)).toBeUndefined();
       expect((await f.store.readRun(third!.runId))?.state).toBe('finished');
+    });
+
+    it('queues a timed-out GitHub review behind a busy provider rather than failing it', async () => {
+      const f = fixture();
+      // Another task holds codex's only review lane.
+      const busy = await f.request({
+        task: { repo: 'octo/example', issue: 1 },
+        pipeline: 'codex',
+      });
+      await f.store.enqueueRun({ runId: busy.runId, now: NOW });
+      await f.store.claimQueuedRun({
+        pipelines: ['codex'],
+        now: NOW,
+        claimedBy: 'busy-executor',
+        claimedBySubject: 'executor@example.com',
+        tokenHash: 'a'.repeat(64),
+      });
+      const original = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex'],
+      });
+      await f.orchestrator.report(original.runId, {
+        ok: false,
+        summary: 'agent-timeout',
+      });
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'codex',
+        params: { mode: 'review' },
+        providerFallback: { trigger: { reason: 'agent-timeout' } },
+      });
     });
 
     it.each([
@@ -301,7 +331,6 @@ function runFallbackContract(
             cooldown,
             authorizedPipelines: PIPELINES,
             availablePipelines: PIPELINES,
-            executorPipelines: PIPELINES,
           }),
         ).toEqual({ refused: true, reason: 'stale-lease' });
       expect(await f.store.listRuns(TASK)).toHaveLength(1);
@@ -507,7 +536,7 @@ function runFallbackContract(
           tokenHash: 'b'.repeat(64),
         }),
       ).toBeUndefined();
-      expect(await f.orchestrator.rerouteQueued(PIPELINES)).toEqual([]);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
       expect(
         await f.orchestrator.request({
           taskId: TASK,
@@ -573,7 +602,7 @@ function runFallbackContract(
       if (waiting === undefined)
         throw new Error('missing cooldown-waiting intent');
       await f.store.enqueueRun({ runId: waiting.runId, now: NOW });
-      expect(await f.orchestrator.rerouteQueued(PIPELINES)).toEqual([]);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
       expect(
         await f.store.claimQueuedRun({
           pipelines: ['codex'],
@@ -843,7 +872,7 @@ function runFallbackContract(
       await f.limit(limited);
       const queued = await f.request({ alternatives: ['codex', 'opencode'] });
       await f.store.enqueueRun({ runId: queued.runId, now: NOW });
-      const rerouted = await f.orchestrator.rerouteQueued(PIPELINES);
+      const rerouted = await f.orchestrator.rerouteQueued();
       expect(rerouted).toHaveLength(1);
       expect(await f.store.readRun(queued.runId)).toMatchObject({
         state: 'canceled',
@@ -870,7 +899,7 @@ function runFallbackContract(
           },
         },
       });
-      expect(await f.orchestrator.rerouteQueued(PIPELINES)).toEqual([]);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
       expect(await f.store.listRuns(TASK)).toHaveLength(2);
     });
     it('leaves queued work untouched when every alternative is cooling down', async () => {
@@ -884,7 +913,7 @@ function runFallbackContract(
         );
       const queued = await f.request({ alternatives: ['codex', 'opencode'] });
       await f.store.enqueueRun({ runId: queued.runId, now: NOW });
-      expect(await f.orchestrator.rerouteQueued(PIPELINES)).toEqual([]);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
       expect(await f.store.readActiveRun(TASK)).toMatchObject({
         runId: queued.runId,
         queue: { state: 'queued' },
@@ -926,7 +955,7 @@ function runFallbackContract(
       it('waits while the round has no recovered provider', async () => {
         const f = fixture();
         const { parked } = await parkedReview(f);
-        expect(await f.orchestrator.rerouteQueued(PIPELINES)).toEqual([]);
+        expect(await f.orchestrator.rerouteQueued()).toEqual([]);
         expect((await f.store.readActiveRun(TASK))?.runId).toBe(parked.runId);
       });
 
@@ -935,7 +964,7 @@ function runFallbackContract(
         const { first, parked } = await parkedReview(f);
         f.advanceMinutes(6);
         const now = '2026-10-10T02:16:00.000Z';
-        expect(await f.orchestrator.rerouteQueued(PIPELINES)).toEqual([
+        expect(await f.orchestrator.rerouteQueued()).toEqual([
           { fromRunId: parked.runId, newRunId: expect.any(String) },
         ]);
         expect(await f.store.readRun(parked.runId)).toMatchObject({
@@ -970,23 +999,13 @@ function runFallbackContract(
         ).toMatchObject({ runId: restarted!.runId, pipeline: 'claude' });
       });
 
-      it('leaves non-review work parked and never escapes the executor grant', async () => {
+      it('leaves non-review work parked', async () => {
         const plain = fixture();
         const { parked } = await parkedReview(plain, {});
         plain.advanceMinutes(6);
-        expect(await plain.orchestrator.rerouteQueued(PIPELINES)).toEqual([]);
+        expect(await plain.orchestrator.rerouteQueued()).toEqual([]);
         expect((await plain.store.readActiveRun(TASK))?.runId).toBe(
           parked.runId,
-        );
-
-        const scoped = fixture();
-        const review = await parkedReview(scoped);
-        scoped.advanceMinutes(6);
-        expect(
-          await scoped.orchestrator.rerouteQueued(['codex', 'opencode']),
-        ).toEqual([]);
-        expect((await scoped.store.readActiveRun(TASK))?.runId).toBe(
-          review.parked.runId,
         );
       });
 
@@ -1020,7 +1039,6 @@ function runFallbackContract(
             },
             authorizedPipelines: ['codex'],
             availablePipelines: ['claude', 'opencode'],
-            executorPipelines: PIPELINES,
           }),
         ).toEqual({ refused: true, reason: 'work-spec-mismatch' });
       });
@@ -1041,12 +1059,12 @@ function runFallbackContract(
       );
       const blocked = await f.request({ alternatives: ['opencode'] });
       await f.store.enqueueRun({ runId: blocked.runId, now: NOW });
-      expect(await f.orchestrator.rerouteQueued(PIPELINES, 1)).toHaveLength(1);
+      expect(await f.orchestrator.rerouteQueued(1)).toHaveLength(1);
       expect(await f.store.readActiveRun(TASK)).toMatchObject({
         pipeline: 'opencode',
       });
     });
-    it('cannot reroute a claimed conversation or escape the executor grant', async () => {
+    it('cannot reroute a claimed conversation', async () => {
       const f = fixture();
       const run = await f.request({ alternatives: ['codex'] });
       await f.store.enqueueRun({ runId: run.runId, now: NOW });
@@ -1060,19 +1078,10 @@ function runFallbackContract(
       await f.limit(
         await f.request({ task: { repo: 'octo/example', issue: 1 } }),
       );
-      expect(await f.orchestrator.rerouteQueued(PIPELINES)).toEqual([]);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
       expect(await f.store.readActiveRun(TASK)).toMatchObject({
         runId: run.runId,
         queue: { state: 'claimed' },
-      });
-      const queued = await f.request({
-        task: { repo: 'octo/example', issue: 2 },
-        alternatives: ['codex'],
-      });
-      await f.store.enqueueRun({ runId: queued.runId, now: NOW });
-      expect(await f.orchestrator.rerouteQueued(['claude'])).toEqual([]);
-      expect(await f.store.readRun(queued.runId)).toMatchObject({
-        queue: { state: 'queued' },
       });
     });
   });

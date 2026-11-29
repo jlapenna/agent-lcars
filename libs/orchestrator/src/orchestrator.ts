@@ -619,10 +619,11 @@ export class Orchestrator {
     });
   }
 
-  /** The executor's grant further narrows alternatives; only fresh unclaimed
-   * attempts can be rerouted, never a live provider conversation. */
+  /** Only fresh unclaimed attempts can be rerouted, never a live provider
+   * conversation. Each target stays within the deployment's fallback
+   * pipelines and the requester's grant; an executor claims only the
+   * pipelines it serves. */
   async rerouteQueued(
-    executorPipelines?: readonly string[],
     limit = 30,
   ): Promise<{ fromRunId: string; newRunId: string }[]> {
     const authority = this.fallbackAuthority;
@@ -671,7 +672,6 @@ export class Orchestrator {
             queueEligibility === undefined
           )
             return refused('unknown-run');
-          const executorScope = executorPipelines ?? authority.pipelines;
           return rerouteQueuedRun({
             now,
             task: task.task,
@@ -679,8 +679,7 @@ export class Orchestrator {
             cooldown: queueEligibility.cooldowns[run.pipeline],
             authorizedPipelines: authority
               .allowedPipelines(task.task, run)
-              .filter((pipeline) => executorScope.includes(pipeline)),
-            executorPipelines: executorScope,
+              .filter((pipeline) => authority.pipelines.includes(pipeline)),
             availablePipelines: availableQueuePipelines({
               ...queueEligibility,
               pipelines: authority.pipelines,

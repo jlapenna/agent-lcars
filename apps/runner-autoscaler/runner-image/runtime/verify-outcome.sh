@@ -40,7 +40,10 @@
 # artifacts through either the provider identity or `agent-lcars[bot]`, whereas
 # review mode binds the publishing actor negotiated at checkout
 # (`agent-lcars-reviewer[bot]` on a compatible Console, `agent-lcars[bot]` on a
-# legacy Console) so an implementation identity cannot satisfy a review run.
+# legacy Console) so an implementation identity cannot satisfy a review run's
+# verdict. A review run's park comment, like every comment, needs only a bot
+# author and this attempt's exact marker; the reviewer binding covers the
+# review itself (#3683 kept it to reviews).
 # On an agent:*-on-PR takeover of a HUMAN-authored PR, stamping that PR's body
 # does not count; a bot-authored comment carrying the marker still does.
 #

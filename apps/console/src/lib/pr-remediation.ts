@@ -97,35 +97,31 @@ function isDependencyQualificationRun(run: Run): boolean {
   return run.requestId.startsWith(DEPENDENCY_QUALIFICATION_REQUEST_PREFIX);
 }
 
-function hasSuccessfulDependencyQualification(runs: readonly Run[]): boolean {
-  const byId = new Map<string, Run>(runs.map((run) => [run.runId, run]));
-  return runs.some((run) => {
-    if (run.result?.ok !== true || run.result.summary === 'park') return false;
-
-    const visited = new Set<string>();
-    let attempt: Run | undefined = run;
-    while (attempt !== undefined && !visited.has(attempt.runId)) {
-      if (isDependencyQualificationRun(attempt)) return true;
-      visited.add(attempt.runId);
-
-      // A retry can inherit fallback metadata. Follow its immediate parent
-      // first so a chain of retries still reaches the qualifying request.
-      if (
-        attempt.requestSource === 'auto-retry' &&
-        attempt.requestId.startsWith('retry:')
-      ) {
-        attempt = byId.get(attempt.requestId.slice('retry:'.length));
-      } else if (
-        attempt.requestSource === 'provider-fallback' &&
-        attempt.providerFallback !== undefined
-      ) {
-        attempt = byId.get(attempt.providerFallback.originalRunId);
-      } else {
-        return false;
-      }
+/** The run a lost-run retry or provider-fallback attempt ultimately
+ * replaced: the request that started this lineage. A retry can inherit
+ * fallback metadata, so its immediate parent is followed first. */
+function lineageOrigin(run: Run, runs: readonly Run[]): Run {
+  const byId = new Map<string, Run>(runs.map((each) => [each.runId, each]));
+  const visited = new Set<string>();
+  let attempt = run;
+  while (!visited.has(attempt.runId)) {
+    visited.add(attempt.runId);
+    let parent: Run | undefined;
+    if (
+      attempt.requestSource === 'auto-retry' &&
+      attempt.requestId.startsWith('retry:')
+    ) {
+      parent = byId.get(attempt.requestId.slice('retry:'.length));
+    } else if (
+      attempt.requestSource === 'provider-fallback' &&
+      attempt.providerFallback !== undefined
+    ) {
+      parent = byId.get(attempt.providerFallback.originalRunId);
     }
-    return false;
-  });
+    if (parent === undefined) return attempt;
+    attempt = parent;
+  }
+  return attempt;
 }
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/u);
@@ -178,23 +174,6 @@ const pullRequestSnapshotSchema = z.object({
   labels: z.object({
     nodes: z.array(z.object({ name: z.string() }).nullable()),
   }),
-  assignees: z.object({
-    nodes: z.array(z.object({ login: z.string() }).nullable()),
-  }),
-  reviewRequests: z
-    .object({
-      nodes: z.array(
-        z
-          .object({
-            requestedReviewer: z
-              .object({ login: z.string().optional() })
-              .nullable(),
-          })
-          .nullable(),
-      ),
-    })
-    .nullable()
-    .optional(),
   reviews: z.object({
     pageInfo: z.object({ hasPreviousPage: z.boolean() }),
     nodes: z.array(
@@ -503,10 +482,6 @@ const PR_SNAPSHOT_QUERY = `
         reviewDecision
         author { __typename login }
         labels(first: 100) { nodes { name } }
-        assignees(first: 20) { nodes { login } }
-        reviewRequests(first: 20) {
-          nodes { requestedReviewer { __typename ... on User { login } } }
-        }
         reviews(last: 100) {
           pageInfo { hasPreviousPage }
           nodes { databaseId state body authorAssociation authorCanPushToRepository author { __typename login } commit { oid } }
@@ -643,6 +618,9 @@ function evaluateCurrentHeadReviews(snapshot: PullRequestSnapshot): {
   /** Lower-cased logins of trusted reviewers who approved this head. */
   approvedBy: string[];
   hasIneffectiveLcarsApproval: boolean;
+  /** An LCARS approval of this head came from an identity GitHub does not
+   *  count (it cannot push to the repository). */
+  lcarsApprovalUncounted: boolean;
 } {
   const head = snapshot.headRefOid;
   const pullRequestAuthor = normalizeGraphqlActorLogin(
@@ -743,15 +721,22 @@ function evaluateCurrentHeadReviews(snapshot: PullRequestSnapshot): {
     blockingReviewKeys,
     hasCurrentHeadLcarsReview,
     hasDismissedCurrentHeadLcarsReview,
+    // GitHub counts each LCARS identity as its own reviewer: one identity's
+    // pass does not clear the other's block on the same head.
     lcarsPassedCurrentHead:
       hasCurrentHeadLcarsReview &&
       [...LCARS_REVIEWER_LOGINS].some(
         (login) => latestByAuthor.get(login)?.verdict === 'clear',
-      ),
+      ) &&
+      [...LCARS_REVIEWER_LOGINS].every((login) => {
+        const verdict = latestByAuthor.get(login)?.verdict;
+        return verdict === undefined || verdict === 'clear';
+      }),
     approvedBy: [...approvedBy].sort(),
     hasIneffectiveLcarsApproval:
       snapshot.reviewDecision === 'REVIEW_REQUIRED' &&
       ineffectiveLcarsApprovals.size > 0,
+    lcarsApprovalUncounted: ineffectiveLcarsApprovals.size > 0,
   };
 }
 
@@ -774,6 +759,8 @@ export interface PullRequestReviewState {
   approvedBy: string[];
   /** False when GitHub returned only the newest page of reviews. */
   complete: boolean;
+  /** The head branch lives in another repository (a fork). */
+  fork?: boolean;
 }
 
 export async function readPullRequestReviewState(
@@ -787,8 +774,12 @@ export async function readPullRequestReviewState(
     head: snapshot.headRefOid,
     state: snapshot.state,
     reviewDecision: snapshot.reviewDecision,
+    // `passed` means a verdict GitHub counts. An approval from an identity
+    // that cannot push to the repository answers nothing, so it reads `none`.
     lcarsVerdict: reviews.lcarsPassedCurrentHead
-      ? 'passed'
+      ? reviews.lcarsApprovalUncounted
+        ? 'none'
+        : 'passed'
       : reviews.hasCurrentHeadLcarsReview
         ? 'blocked'
         : reviews.hasDismissedCurrentHeadLcarsReview
@@ -796,7 +787,84 @@ export async function readPullRequestReviewState(
           : 'none',
     approvedBy: reviews.approvedBy,
     complete: !snapshot.reviews.pageInfo.hasPreviousPage,
+    fork:
+      snapshot.headRepository?.nameWithOwner?.toLowerCase() !==
+      anchor.repo.toLowerCase(),
   };
+}
+
+/**
+ * Drops from `snapshot` the LCARS reviews of its current head that a review
+ * run dispatched for a different head published (its attempt marker names the
+ * run; the run's `params.reviewHead` names the head it was sent to review),
+ * dismissing any such approval first. Completion withdraws these too, but a
+ * completion that never reached the Console (a runner crash, or GitHub
+ * unavailable on both tries) would otherwise leave an approval of unreviewed
+ * code counted, and a withdrawn one would fence the head off from recovery.
+ */
+async function withoutForeignHeadLcarsReviews(
+  deps: PrRemediationDeps,
+  anchor: GithubAnchor,
+  snapshot: PullRequestSnapshot,
+): Promise<PullRequestSnapshot> {
+  const head = snapshot.headRefOid;
+  const foreign = new Set<PullRequestSnapshot['reviews']['nodes'][number]>();
+  for (const review of snapshot.reviews.nodes) {
+    if (
+      review === null ||
+      review.commit?.oid !== head ||
+      (review.state !== 'APPROVED' && review.state !== 'DISMISSED')
+    )
+      continue;
+    const login = normalizeGraphqlActorLogin(review.author)?.toLowerCase();
+    if (login === undefined || !LCARS_REVIEWER_LOGINS.has(login)) continue;
+    const runId = parseAttemptClaimRunId(review.body);
+    if (runId === undefined) continue;
+    const run = await deps.store.readRun(runId);
+    const reviewHead = run?.params?.['reviewHead'];
+    if (
+      run === undefined ||
+      run.params?.['mode'] !== 'review' ||
+      typeof reviewHead !== 'string' ||
+      reviewHead === head
+    )
+      continue;
+    if (review.state === 'APPROVED' && typeof review.databaseId === 'number') {
+      logger.warn(
+        'agent-lcars: withdrawing review %s on %s#%s: run %s was dispatched for %s, not %s',
+        review.databaseId,
+        anchor.repo,
+        anchor.issue,
+        runId,
+        reviewHead,
+        head,
+      );
+      await dismissReview(
+        deps,
+        anchor,
+        review.databaseId,
+        'This approval names a commit the review run was not dispatched to review.',
+      );
+    }
+    foreign.add(review);
+  }
+  if (foreign.size === 0) return snapshot;
+  return {
+    ...snapshot,
+    reviews: {
+      ...snapshot.reviews,
+      nodes: snapshot.reviews.nodes.filter((review) => !foreign.has(review)),
+    },
+  };
+}
+
+/** An unresolved thread no trusted reviewer opened: remediation will not act
+ * on it, and it still blocks a merge that requires conversation resolution. */
+function hasUntrustedUnresolvedThread(snapshot: PullRequestSnapshot): boolean {
+  const unresolved = snapshot.reviewThreads.nodes.filter(
+    (thread) => thread !== null && !thread.isResolved,
+  ).length;
+  return unresolved > unresolvedTrustedThreadIds(snapshot).length;
 }
 
 /** Unresolved review threads opened by a reviewer remediation trusts. */
@@ -820,19 +888,24 @@ function unresolvedTrustedThreadIds(snapshot: PullRequestSnapshot): string[] {
     .sort();
 }
 
-async function resolveAuthorPipeline(
+/**
+ * The pipeline that authored a PR, as the store records it: the accepted
+ * provider handoff, the run named by the PR's attempt claim, or the newest
+ * implement run (a provider-fallback attempt only when nothing else exists).
+ * Webhook intake and recovery share this, so one head never gets a reviewer
+ * picked against two different authors.
+ */
+export async function authorPipelineFromStore(
   store: OrchestratorStore,
   existingTask: VersionedTask | undefined,
   runs: readonly Run[],
-  snapshot: PullRequestSnapshot,
-  labels: readonly string[],
+  claimRunId: string | undefined,
 ): Promise<AgentPipeline | undefined> {
   const routed =
     existingTask?.task.providerRouting?.acceptedGeneration?.pipeline;
   if (routed !== undefined && isDispatchPipeline(routed)) {
     return routed;
   }
-  const claimRunId = parseAttemptClaimRunId(snapshot.body);
   if (claimRunId !== undefined) {
     const claimedRun = await store.readRun(claimRunId);
     if (claimedRun !== undefined && isDispatchPipeline(claimedRun.pipeline)) {
@@ -859,12 +932,26 @@ async function resolveAuthorPipeline(
     pickNewestImplementRun(
       runs.filter((run) => run.requestSource !== 'provider-fallback'),
     ) ?? pickNewestImplementRun(runs);
+  return newestImplementRun !== undefined &&
+    isDispatchPipeline(newestImplementRun.pipeline)
+    ? newestImplementRun.pipeline
+    : undefined;
+}
+
+async function resolveAuthorPipeline(
+  store: OrchestratorStore,
+  existingTask: VersionedTask | undefined,
+  runs: readonly Run[],
+  snapshot: PullRequestSnapshot,
+  labels: readonly string[],
+): Promise<AgentPipeline | undefined> {
   return detectPullRequestAuthorPipeline({
-    authorPipelineFromStore:
-      newestImplementRun !== undefined &&
-      isDispatchPipeline(newestImplementRun.pipeline)
-        ? newestImplementRun.pipeline
-        : undefined,
+    authorPipelineFromStore: await authorPipelineFromStore(
+      store,
+      existingTask,
+      runs,
+      parseAttemptClaimRunId(snapshot.body),
+    ),
     labels: labels.map((name) => ({ name })),
     userLogin: normalizeGraphqlActorLogin(snapshot.author),
     body: snapshot.body,
@@ -913,35 +1000,60 @@ function newestRemediationRoundWasNoOp(
 }
 
 /** The automatic remediation round a run belongs to: the run itself, or the
- * original run a provider-fallback attempt replaced. */
+ * original round a provider-fallback attempt or lost-run retry replaced. */
 function remediationRound(run: Run, runs: readonly Run[]): Run | undefined {
-  const round = run.requestId.startsWith(PR_REMEDIATION_REQUEST_PREFIX)
-    ? run
-    : runs.find(
-        (candidate) => candidate.runId === run.providerFallback?.originalRunId,
-      );
-  return round?.requestId.startsWith(PR_REMEDIATION_REQUEST_PREFIX) === true
+  const round = lineageOrigin(run, runs);
+  return round.requestId.startsWith(PR_REMEDIATION_REQUEST_PREFIX)
     ? round
     : undefined;
 }
 
-/** True when `run` is an automatic remediation round admitted for a head
- * other than `headSha`: the PR moved after the round was admitted, normally
- * because the round pushed its fix. The round's own outcome can still be a
- * failure -- an implement round that pushed but posted no other deliverable
- * settles `no-deliverable` (#3706) -- and the push it made is swallowed as
- * `task-busy` while it holds the PR, so its settlement is the only moment
- * left to notice that the new head was never reviewed. */
-function remediationRoundMovedHead(
-  run: Run,
-  runs: readonly Run[],
-  headSha: string,
-): boolean {
-  const round = remediationRound(run, runs);
-  return (
-    round !== undefined &&
-    !round.requestId.includes(`:${headSha.slice(0, 12)}:`)
-  );
+/** Bounded automatic retries of a head's LCARS review after review runs for
+ * that head settled without a verdict. Past it the head goes to a human. */
+export const MAX_REVIEW_RECOVERY_ATTEMPTS = 2;
+
+/** Review runs admitted for `head` that settled without a verdict: failed,
+ * lost past their retries, or refused. A park is a human handoff, not a
+ * failure, and a live or queued run has not settled. */
+function failedHeadReviews(runs: readonly Run[], head: string): number {
+  // One lineage is one attempt: its provider fallbacks and lost-run retries
+  // are the orchestrator's own recovery inside it, so only the newest run of
+  // each lineage says how the attempt ended.
+  const newestByLineage = new Map<string, Run>();
+  for (const run of runs) {
+    if (run.params?.['mode'] !== 'review' || run.params['reviewHead'] !== head)
+      continue;
+    const origin = lineageOrigin(run, runs).runId;
+    const newest = newestByLineage.get(origin);
+    if (
+      newest === undefined ||
+      (parseRunGeneration(run.runId) ?? 0) >
+        (parseRunGeneration(newest.runId) ?? 0)
+    ) {
+      newestByLineage.set(origin, run);
+    }
+  }
+  return [...newestByLineage.values()].filter(
+    (run) =>
+      !isLive(run.state) &&
+      run.result !== undefined &&
+      run.result.ok !== true &&
+      run.result.summary !== 'park',
+  ).length;
+}
+
+/** Request id for recovering `head`'s missing review. The first admission
+ * shares the push's key, so a push and its recovery never both run. Each
+ * failed attempt earns a new key, because the orchestrator refuses any key
+ * that ever had a run: otherwise one failed review would leave the head
+ * unreviewed for good. */
+function headReviewRecoveryRequestId(
+  number: number,
+  head: string,
+  failedAttempts: number,
+): string {
+  const base = pullRequestHeadReviewRequestId(number, head);
+  return failedAttempts === 0 ? base : `${base}:retry${failedAttempts}`;
 }
 
 /** Counts consecutive distinct automatic PR remediation rounds since the last
@@ -1027,6 +1139,7 @@ async function qualifyDependencyUpdate(
   }
   // Dispatch only on a head that is purely the bot's GitHub-signed work, so
   // no one else's content reaches the privileged agent through the branch.
+  const runs = await deps.store.listRuns(anchor);
   if (
     !isDependencyBotOnlyHead({
       authorLogin: normalizeGraphqlActorLogin(snapshot.author),
@@ -1034,9 +1147,19 @@ async function qualifyDependencyUpdate(
       commits: snapshotCommits(snapshot),
     })
   ) {
+    // A qualification round that pushed and then failed leaves the draft
+    // carrying the fleet's commits: it can never be qualified again, and
+    // nothing else adopts a draft. Hand it over rather than skip it forever.
+    if (
+      snapshot.isDraft &&
+      runs.some(isDependencyQualificationRun) &&
+      !runs.some((run) => isLive(run.state))
+    ) {
+      await applyNeedsHumanLabel(deps, anchor);
+      return { action: 'ignored', reason: 'qualification-incomplete' };
+    }
     return { action: 'ignored', reason: 'unverified-dependency-head' };
   }
-  const runs = await deps.store.listRuns(anchor);
   if (newestNonReviewRun(runs)?.result?.summary === 'park') {
     return { action: 'ignored', reason: 'parked' };
   }
@@ -1299,6 +1422,23 @@ async function reconcilePullRequestRemediationOnce(
       waitingDeliveries.some(({ task }) => task.activeRunId !== undefined) ||
       !successfulRemediation
     ) {
+      // The delivery monitor corrects trusted feedback only. A thread nobody
+      // trusted opened still blocks the merge (every enrolled ruleset requires
+      // conversation resolution), and the monitor would wait on it forever.
+      if (synchronizeHead === undefined) {
+        const owned = await readPullRequestSnapshot(deps, anchor);
+        if (
+          owned !== null &&
+          owned.state === 'OPEN' &&
+          !owned.labels.nodes.some(
+            (label) => label?.name === 'status:needs-human',
+          ) &&
+          hasUntrustedUnresolvedThread(owned)
+        ) {
+          await applyNeedsHumanLabel(deps, anchor);
+          return { action: 'ignored', reason: 'untrusted-threads' };
+        }
+      }
       return { action: 'ignored', reason: 'delivery-owned' };
     }
   }
@@ -1380,6 +1520,10 @@ async function reconcilePullRequestRemediationOnce(
   const labels = snapshot.labels.nodes.flatMap((node) =>
     node === null ? [] : [node.name],
   );
+  // An LCARS verdict on this head from a run dispatched for another head
+  // reviewed other code. Withdraw such an approval, and do not let it, or the
+  // Console's own withdrawal of it, stand in for this head's review.
+  snapshot = await withoutForeignHeadLcarsReviews(deps, anchor, snapshot);
   const headReviews = evaluateCurrentHeadReviews(snapshot);
   // A fleet-qualified dependency PR (a major or a hand-qualified group) always
   // takes a real LCARS review, never the unattended dependency approval.
@@ -1417,7 +1561,18 @@ async function reconcilePullRequestRemediationOnce(
     // A push that lands while the approval is in flight is not dismissed by
     // GitHub: its stale-review rule runs at push time, before this review
     // existed. Read the head again and withdraw an approval it has outrun.
-    const after = await readPullRequestSnapshot(deps, anchor);
+    // A failed read is no proof the head held: withdraw then too.
+    const after = await readPullRequestSnapshot(deps, anchor).catch(
+      (error: unknown) => {
+        logger.warn(
+          'agent-lcars: dependency approval read-back failed for %s#%s:',
+          anchor.repo,
+          anchor.issue,
+          error,
+        );
+        return null;
+      },
+    );
     if (after === null || after.headRefOid !== head) {
       await dismissReview(
         deps,
@@ -1453,7 +1608,9 @@ async function reconcilePullRequestRemediationOnce(
     dependencyBotAuthor &&
     !snapshot.reviews.pageInfo.hasPreviousPage &&
     headReviews.hasIneffectiveLcarsApproval;
-  if (isAutomatedReviewExcludedAuthor(author) && !fleetQualified) {
+  // Intake reviews every other author class, github-actions[bot] included, so
+  // recovery must too (docs/published-actions.md: every author class alike).
+  if (isDependencyBotLogin(author) && !fleetQualified) {
     return {
       action: 'ignored',
       reason: ineffectiveDependencyApproval
@@ -1483,9 +1640,9 @@ async function reconcilePullRequestRemediationOnce(
         run.params?.['mode'] === 'implement' ||
         run.params?.['mode'] === 'reply',
     );
-  if (!trustedAuthor && !fleetClaimed) {
-    return { action: 'ignored', reason: 'untrusted-author' };
-  }
+  // Only a trusted or fleet-claimed PR is remediated. Any author's PR is
+  // reviewed, as intake reviews it, so the review recovery below still runs.
+  const mayRemediate = trustedAuthor || fleetClaimed;
 
   if (
     snapshot.reviews.pageInfo.hasPreviousPage ||
@@ -1499,6 +1656,7 @@ async function reconcilePullRequestRemediationOnce(
     // `BLOCKED` is the normal state while checks or approval are pending;
     // only a conflict proves this PR needs a human.
     if (
+      mayRemediate &&
       !deliveryOwned &&
       (snapshot.mergeable === 'CONFLICTING' ||
         snapshot.mergeStateStatus === 'DIRTY')
@@ -1556,11 +1714,12 @@ async function reconcilePullRequestRemediationOnce(
   };
 
   if (
-    hasMergeConflict ||
-    unresolvedThreadIds.length > 0 ||
-    blockingReviewKeys.length > 0 ||
-    // The delivery monitor evaluates failures against branch protection.
-    (!deliveryOwned && failingChecks.length > 0)
+    mayRemediate &&
+    (hasMergeConflict ||
+      unresolvedThreadIds.length > 0 ||
+      blockingReviewKeys.length > 0 ||
+      // The delivery monitor evaluates failures against branch protection.
+      (!deliveryOwned && failingChecks.length > 0))
   ) {
     if (deliveryOwned) {
       return { action: 'ignored', reason: 'delivery-owned' };
@@ -1637,37 +1796,50 @@ async function reconcilePullRequestRemediationOnce(
     return { action: 'ignored', reason: 'dependency-review-ineffective' };
   }
 
-  // A `synchronize` push during a live run on this PR anchor is refused as
-  // `task-busy` and dropped, whatever the run was doing: fixing the PR,
-  // replying, or reviewing an earlier head. When that run finishes cleanly and
-  // the current head has no LCARS review, admit the missing one now that the
-  // PR lock is released. The request is keyed by the head, so a head is
-  // reviewed once however many runs settle while it is current. A remediation
-  // round that moved the head counts even when it settled unsuccessfully:
-  // the push it made is the head now awaiting review (#3706).
+  // A head the review gate still waits on gets its LCARS review recovered:
+  // - after any run on this PR settles (a `synchronize` push during a live
+  //   run is refused as `task-busy` and dropped, whatever the run was doing
+  //   and however it ended: a round that pushed and then failed, a lost run's
+  //   retry, a reply, or a review of an earlier head);
+  // - from the open-PR sweep, which also catches a settlement whose own
+  //   check failed or never ran (a lost run settles without one);
+  // - while a source issue owns delivery, once its remediation settled.
+  // A park is a human handoff and recovers nothing.
   const settledRun = options?.afterRun;
   const settledRunNeedsReview =
-    settledRun !== undefined &&
-    settledRun.result?.summary !== 'park' &&
-    (settledRun.result?.ok === true ||
-      remediationRoundMovedHead(settledRun, runs, snapshot.headRefOid));
-  const recoveringMissingDependencyReview =
+    settledRun !== undefined && settledRun.result?.summary !== 'park';
+  const sweepFoundMissingReview =
     options?.trigger === 'open-sweep' &&
-    snapshot.reviewDecision === 'REVIEW_REQUIRED' &&
-    hasSuccessfulDependencyQualification(runsForApproval);
+    snapshot.reviewDecision === 'REVIEW_REQUIRED';
   const unresolvedThreadCount = snapshot.reviewThreads.nodes.filter(
     (thread) => thread !== null && !thread.isResolved,
   ).length;
+  const hasUntrustedThreads =
+    unresolvedThreadCount > unresolvedThreadIds.length;
   if (deliveryOwned && unresolvedThreadCount !== 0) {
+    if (hasUntrustedThreads) {
+      await applyNeedsHumanLabel(deps, anchor);
+      return { action: 'ignored', reason: 'untrusted-threads' };
+    }
     return { action: 'ignored', reason: 'delivery-owned' };
   }
   if (
-    (deliveryOwned ||
-      recoveringMissingDependencyReview ||
-      settledRunNeedsReview) &&
+    (deliveryOwned || sweepFoundMissingReview || settledRunNeedsReview) &&
     !hasCurrentHeadLcarsReview &&
     !headReviews.hasDismissedCurrentHeadLcarsReview
   ) {
+    const failedAttempts = failedHeadReviews(runs, snapshot.headRefOid);
+    if (failedAttempts > MAX_REVIEW_RECOVERY_ATTEMPTS) {
+      logger.warn(
+        'agent-lcars: %s review attempts of %s#%s at %s settled without a verdict; handing the head to a human',
+        failedAttempts,
+        anchor.repo,
+        anchor.issue,
+        snapshot.headRefOid,
+      );
+      await applyNeedsHumanLabel(deps, anchor);
+      return { action: 'ignored', reason: 'review-recovery-exhausted' };
+    }
     const requestedPipeline = labels
       .map((name) => REVIEW_LABELS.get(name))
       .find((pipeline) => pipeline !== undefined);
@@ -1691,9 +1863,10 @@ async function reconcilePullRequestRemediationOnce(
         return { action: 'ignored', reason: 'delivery-owned' };
       }
     }
-    const requestId = pullRequestHeadReviewRequestId(
+    const requestId = headReviewRecoveryRequestId(
       anchor.issue,
       snapshot.headRefOid,
+      failedAttempts,
     );
     const outcome = await admitGithubWork(deps, {
       anchor,
@@ -1710,10 +1883,14 @@ async function reconcilePullRequestRemediationOnce(
     return { action: 'rereviewed', outcome };
   }
 
+  if (!mayRemediate) {
+    return { action: 'ignored', reason: 'untrusted-author' };
+  }
+
   // Every enrolled ruleset requires conversation resolution, so a thread
   // remediation must not act on (an untrusted author's) still blocks the
   // merge. Hand it to a human instead of leaving the PR blocked unseen.
-  if (unresolvedThreadCount > unresolvedThreadIds.length) {
+  if (hasUntrustedThreads) {
     await applyNeedsHumanLabel(deps, anchor);
     return { action: 'ignored', reason: 'untrusted-threads' };
   }
@@ -1899,8 +2076,9 @@ export async function reconcileOpenPullRequestRemediations(
     ) {
       return false;
     }
-    // Inspect ready dependency PRs with a missing effective approval even
-    // when the event that should have routed the review was lost.
+    // Inspect ready dependency PRs the review gate still waits on. A
+    // fleet-qualified one gets its LCARS review recovered; an unqualified
+    // verified update is approved only from a webhook, never by the sweep.
     const dependencyBot = isDependencyBotLogin(projection.author);
     if (projection.draft === true && !dependencyBot) return false;
     if (projection.labels.includes('bot:renovate') && !dependencyBot) {
@@ -1925,7 +2103,6 @@ export async function reconcileOpenPullRequestRemediations(
         projection.reviewRequirement === 'required'
       );
     }
-    if (isAutomatedReviewExcludedAuthor(projection.author)) return false;
     return (
       hasConcreteRemediationSignal(projection) ||
       projection.reviewRequirement === 'required'
@@ -1990,12 +2167,17 @@ export async function reconcileOpenPullRequestRemediations(
         });
         // Ordinary waiting deliveries should not consume the budget reserved
         // for remediation and for recovery after a completed PR-anchor run.
+        // An unresolved thread may be one the monitor cannot act on, so that
+        // PR is still inspected to hand it to a human.
         if (
           waiting.length > 0 &&
           (waiting.some(({ task }) => task.activeRunId !== undefined) ||
-            !isSuccessfulPrRemediation(
-              newestNonReviewRun(await deps.store.listRuns(projection.anchor)),
-            ))
+            ((projection.unresolvedReviewThreadCount ?? 0) === 0 &&
+              !isSuccessfulPrRemediation(
+                newestNonReviewRun(
+                  await deps.store.listRuns(projection.anchor),
+                ),
+              )))
         )
           continue;
         inspected += 1;

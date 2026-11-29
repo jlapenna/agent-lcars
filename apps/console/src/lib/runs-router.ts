@@ -31,6 +31,7 @@ import {
 import {
   type AgentRunStatus,
   CLAW_RUNTIME_PIPELINE,
+  outcomeReferenceSchema,
   REPOSITORY_JOB_BRIEF_MAX_BYTES,
   repositoryJobJsonBytes,
   runsContract,
@@ -93,6 +94,10 @@ import { validateJobResult } from './repository-job-result';
 import type { JobOccurrence } from './repository-job-store';
 import type { RepositoryJobs } from './repository-jobs';
 import { repositoryJobs } from './repository-jobs-runtime';
+import {
+  ReviewCompletionUnavailable,
+  verifyReviewCompletion,
+} from './review-completion';
 import { toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
 import { getWatchedRepos } from './watched-repos-config';
@@ -113,6 +118,8 @@ export interface RunsContext {
   tokens: DispatchTokenProvider;
   checkoutTokens: ExpiringDispatchTokenProvider;
   reviewerTokens?: ExpiringDispatchTokenProvider;
+  /** GitHub transport for completion-time review checks (tests inject it). */
+  githubFetch?: typeof fetch;
   /** This runner can publish reviews using the checkout response's actor. */
   reviewerCheckoutV1?: boolean;
   codexAuth: CodexAuthStore;
@@ -1476,6 +1483,58 @@ export const runsRouter = os.router({
       } catch {
         logger.warn('agent-lcars: invalid triage report for %s', run.runId);
         result = { ...result, ok: false, summary: 'invalid-triage-report' };
+      }
+    }
+    // A review run's verdict must name the head it was dispatched for.
+    const reviewHead = run.params?.['reviewHead'];
+    const reviewReference = outcomeReferenceSchema.safeParse(
+      input.outcomeReference,
+    );
+    if (
+      result.ok &&
+      result.summary === 'review' &&
+      run.params?.mode === 'review' &&
+      !isWorkAnchor(run.task) &&
+      target !== undefined &&
+      typeof reviewHead === 'string' &&
+      reviewReference.success &&
+      reviewReference.data.kind === 'review'
+    ) {
+      try {
+        const provider = context.reviewerTokens ?? context.tokens;
+        const check = await verifyReviewCompletion({
+          repo: target.repo,
+          number: run.task.issue,
+          reviewId: reviewReference.data.id,
+          reviewHead,
+          token: await provider.tokenFor(target.repo),
+          ...(context.githubFetch === undefined
+            ? {}
+            : { fetchImpl: context.githubFetch }),
+        });
+        if (check.kind === 'head-mismatch') {
+          logger.warn(
+            'agent-lcars: review run %s approved %s instead of its dispatched head %s; approval withdrawn',
+            run.runId,
+            check.reviewedCommit,
+            reviewHead,
+          );
+          result = {
+            ok: false,
+            summary: 'review-head-mismatch',
+            ...(result.ref === undefined ? {} : { ref: result.ref }),
+          };
+        }
+      } catch (error) {
+        if (!(error instanceof ReviewCompletionUnavailable)) throw error;
+        logger.warn(
+          'agent-lcars: could not verify review run %s at completion:',
+          run.runId,
+          error,
+        );
+        throw new ORPCError('SERVICE_UNAVAILABLE', {
+          message: 'Review verification temporarily unavailable',
+        });
       }
     }
     const deliveryCorrection =

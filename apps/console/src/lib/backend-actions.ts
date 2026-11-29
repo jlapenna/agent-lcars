@@ -783,13 +783,36 @@ async function approvePullRequest(
     }
 
     phase = 'approve';
-    await asOperator(actor, (user) =>
+    const approval = await asOperator(actor, (user) =>
       user.rest.pulls.createReview({
         ...params,
         commit_id: head,
         event: 'APPROVE',
       }),
     );
+    // GitHub can accept an approval of a historical commit after the push
+    // that would have dismissed it, and then counts it. Withdraw an approval
+    // the head outran, or one whose head cannot be confirmed.
+    const approvedHead = await read()
+      .then((current) => current.head.sha)
+      .catch(() => undefined);
+    if (approvedHead !== head) {
+      await asOperator(actor, (user) =>
+        user.rest.pulls.dismissReview({
+          ...params,
+          review_id: approval.data.id,
+          message:
+            'The pull request head moved while this approval was submitted.',
+        }),
+      );
+      await refreshGithubMutation(repo, prNumber).catch(() => undefined);
+      throw new ActionError(
+        approvedHead === undefined
+          ? 'GitHub could not confirm the revision after approving, so the approval was withdrawn. Confirm again.'
+          : 'The pull request head changed while the approval was submitted, so it was withdrawn. Review the new revision and confirm again.',
+        409,
+      );
+    }
     approvalRecorded = true;
 
     if (operation === 'merge') {
