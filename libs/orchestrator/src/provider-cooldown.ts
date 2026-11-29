@@ -16,7 +16,7 @@ const MONTHS = [
   'Nov',
   'Dec',
 ];
-const CODEX_PROVIDER_FAILURE_PREFIX =
+const PROVIDER_FAILURE_PREFIX =
   'Provider quota or usage limit reached. The provider stopped this round before its final message; retained provider failure events: ';
 const CODEX_RETRY_NOTICE_PREFIX = 'Reconnecting... ';
 const CODEX_RESET_PATTERN =
@@ -67,9 +67,9 @@ function claudeReset(message: string, now: number): number | undefined {
  * (`Reconnecting... N/M (<err>)`) are transient diagnostics, so a retry hint
  * quoted there never supplies the reset. */
 function codexReset(message: string, now: number): number | undefined {
-  if (!message.startsWith(CODEX_PROVIDER_FAILURE_PREFIX)) return undefined;
+  if (!message.startsWith(PROVIDER_FAILURE_PREFIX)) return undefined;
   const events = message
-    .slice(CODEX_PROVIDER_FAILURE_PREFIX.length)
+    .slice(PROVIDER_FAILURE_PREFIX.length)
     .split('\n')
     .filter((line) => !line.startsWith(CODEX_RETRY_NOTICE_PREFIX))
     .join('\n');
@@ -112,6 +112,42 @@ function codexReset(message: string, now: number): number | undefined {
   return reset > now && reset - now <= MAX_RESET_MS ? reset : undefined;
 }
 
+const AGY_QUOTA_EVENT_PREFIX = 'RESOURCE_EXHAUSTED: ';
+const AGY_RESET_PATTERN = /\bResets in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./gu;
+
+/** Antigravity reports its quota reset as a relative duration ("Resets in
+ * 104h8m21s.") inside the structured `AGY_ERROR` record the runner retains as
+ * `RESOURCE_EXHAUSTED: <short_error>` lines. Only those retained lines under
+ * the runner's failure envelope supply a hold, measured from the run's
+ * settlement; disagreeing resets fall back to the probe. */
+function agyReset(message: string, now: number): number | undefined {
+  if (!message.startsWith(PROVIDER_FAILURE_PREFIX)) return undefined;
+  let durationMs: number | undefined;
+  for (const line of message
+    .slice(PROVIDER_FAILURE_PREFIX.length)
+    .split('\n')) {
+    if (!line.startsWith(AGY_QUOTA_EVENT_PREFIX)) continue;
+    for (const match of line.matchAll(AGY_RESET_PATTERN)) {
+      if (
+        match[1] === undefined &&
+        match[2] === undefined &&
+        match[3] === undefined
+      )
+        continue;
+      const minutes = Number(match[2] ?? '0');
+      const seconds = Number(match[3] ?? '0');
+      if (minutes > 59 || seconds > 59) return undefined;
+      const candidate =
+        ((Number(match[1] ?? '0') * 60 + minutes) * 60 + seconds) * 1000;
+      if (durationMs !== undefined && durationMs !== candidate)
+        return undefined;
+      durationMs = candidate;
+    }
+  }
+  if (durationMs === undefined || durationMs <= 0) return undefined;
+  return durationMs <= MAX_RESET_MS ? now + durationMs : undefined;
+}
+
 /** Derived from a failed execution report, never from queued task text. */
 export function providerCooldownForRun(
   run: Pick<Run, 'runId' | 'state' | 'pipeline' | 'updatedAt' | 'result'>,
@@ -137,7 +173,9 @@ export function providerCooldownForRun(
         ? claudeReset(message, now)
         : run.pipeline === 'codex'
           ? codexReset(message, now)
-          : undefined;
+          : run.pipeline === 'agy'
+            ? agyReset(message, now)
+            : undefined;
   return {
     pipeline: run.pipeline,
     runId: run.runId,
