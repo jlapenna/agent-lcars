@@ -106,6 +106,13 @@ hindsight_bootstrap() {
         autoUpdate: false,
         codebaseSurvey: false,
         autoSeed: $autoSeed,
+        # Same value as the workstation config (homegit
+        # modify_private_coding-agent.json): the client re-syncs every page it
+        # created to this schedule, so differing writers would flip pages
+        # back and forth. Daily, at a per-page hashed time; the vendor hourly
+        # default bypassed the server 24 h refresh floor and crowded LCARS
+        # reviews out of the Spark lane background share (2026-11-28/29).
+        pageTriggerCron: "H H * * *",
         gitIngest: "message",
         retainSessions: $retainSessions,
         retainTags: [
