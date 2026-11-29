@@ -93,14 +93,17 @@ pull-request review runs admitted through `pr-review-routing.ts` populate
 `spec.fallbackPipelines` automatically under principal `svc:github-pr-review`
 ([automatic PR remediation](#automatic-pr-remediation) does the same under
 `svc:github-pr-remediation`; listed before the author fallback is appended: `codex` PR -> `claude` with
-`['agy']`; `claude` PR -> `codex` with `['agy']`;
-`agy` PR -> `claude` with `['codex']`, or `codex` with `['claude']` when
-`review:codex` is requested; `opencode`/human PR -> `claude` with
-`['codex', 'agy']`). The selector then appends a recognized authoring
+`['agy', 'opencode']`; `claude` PR -> `codex` with `['agy', 'opencode']`;
+`agy` PR -> `claude` with `['codex', 'opencode']`, or `codex` with
+`['claude', 'opencode']` when `review:codex` is requested; `opencode` PR ->
+`claude` with `['codex', 'agy']`; human PR -> `claude` with
+`['codex', 'agy', 'opencode']`). OpenCode runs on the local Homelab model
+without provider quota, so it is the last opposite model for every other
+author (#3701). The selector then appends a recognized authoring
 pipeline as the last alternative only when it is supported, differs from the
 primary and is not already listed, so an OpenCode-authored review gets
 `['codex', 'agy', 'opencode']` and a human-authored one keeps
-`['codex', 'agy']`. Admission records the resulting order on
+`['codex', 'agy', 'opencode']`. Admission records the resulting order on
 `run.providerFallback.allowedPipelines`. That orders preference only; it does not
 guarantee every opposite model was tried first. Fallback prefers the first
 alternative that is available now, so when a `claude` review of an `agy` PR
