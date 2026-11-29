@@ -128,9 +128,17 @@ review and comment-quality guidance applies.
    _before_ spawning validators. Spawn one separate fresh validator session per
    distinct surviving candidate (0 validators when there are 0 candidates),
    recording its native session ID. Wait for all spawned children before
-   deciding. When the Full 2-pass tier is required and native delegation is
-   unavailable or an essential pass fails to complete, report that limitation
-   rather than presenting a single-agent check as a completed 2-pass review.
+   deciding.
+
+   **The tier rules above decide the tier; the reviewer does not.** A small,
+   data-only, version or checksum diff on a listed path still requires the
+   Full 2-pass review. When that tier is required and native delegation is
+   unavailable or an essential pass does not complete, submit no verdict:
+   neither `APPROVE` nor a `COMMENT` that stands in for one. End the run as an
+   execution failure stating the limitation. LCARS retries the head's review
+   and hands the pull request to a human after repeated failures. An approval
+   whose own body says the required review did not complete still opens the
+   merge gate (#3727).
 
 4. **Materiality gate for conditional bugs.** Reviewers may trace callers,
    configuration, tests, and deployment contracts beyond the diff. Report and
