@@ -1255,6 +1255,42 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "pullRequest": {
+                      "type": "object",
+                      "properties": {
+                        "head": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "reviewDecision": {
+                          "type": ["string", "null"]
+                        },
+                        "lcarsVerdict": {
+                          "type": "string",
+                          "enum": ["passed", "blocked", "dismissed", "none"]
+                        },
+                        "approvedBy": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "head",
+                        "state",
+                        "reviewDecision",
+                        "lcarsVerdict",
+                        "approvedBy",
+                        "complete"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -3318,6 +3354,42 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "pullRequest": {
+                      "type": "object",
+                      "properties": {
+                        "head": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "reviewDecision": {
+                          "type": ["string", "null"]
+                        },
+                        "lcarsVerdict": {
+                          "type": "string",
+                          "enum": ["passed", "blocked", "dismissed", "none"]
+                        },
+                        "approvedBy": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "head",
+                        "state",
+                        "reviewDecision",
+                        "lcarsVerdict",
+                        "approvedBy",
+                        "complete"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [

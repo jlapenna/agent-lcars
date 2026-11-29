@@ -4,12 +4,7 @@ import {
   issueSourceKey,
   type TrackerIssue,
 } from '@agent-lcars/dispatch-contracts';
-import {
-  type OrchestratorStore,
-  type Task,
-  type TaskId,
-  taskKey,
-} from '@agent-lcars/orchestrator';
+import { type Task, type TaskId, taskKey } from '@agent-lcars/orchestrator';
 import type { anchorOwnerSchema } from '@agent-lcars/work';
 import { toItemView } from '@agent-lcars/work/derive';
 import type { z } from 'zod';
@@ -18,6 +13,8 @@ import { sessionReferencesItemNumber } from './claimed-idle';
 import type { CliSession } from './cli-sessions';
 import { issueReferenceForTask, readSourceWorkBinding } from './issue-trackers';
 import { withItemRunIssues } from './item-run-issues';
+import type { OrchestratorRouteDeps } from './orchestrator-routes';
+import { PrRemediationGraphqlError } from './pr-remediation-observability';
 import type { WorkContext } from './work-mint';
 
 /** The handler's side of the contract: `z.input`, because oRPC validates the
@@ -55,7 +52,7 @@ function toOwnerSession(
  * are still reported as evidence.
  */
 type OwnerContext = Pick<WorkContext, 'sessionsFor' | 'now' | 'cliSessions'> & {
-  runtime: { store: OrchestratorStore };
+  runtime: Pick<OrchestratorRouteDeps, 'store' | 'readPullRequestReviewState'>;
 };
 
 async function readTaskOwner(
@@ -119,19 +116,56 @@ async function readTaskOwner(
   };
 }
 
+/** A pull-request anchor's live review-object state (#3706), or nothing for
+ *  an issue. A failed read is a warning, never an ownership failure. */
+async function readPullRequestReviews(
+  context: OwnerContext,
+  anchor: { repo: string; issue: number },
+): Promise<Pick<AnchorOwner, 'pullRequest'> & { warning?: string }> {
+  const read = context.runtime.readPullRequestReviewState;
+  if (read === undefined) return {};
+  try {
+    const projection =
+      await context.runtime.store.readGithubAnchorProjection(anchor);
+    if (projection?.kind === 'issue') return {};
+    const state = await read(anchor);
+    return state === null ? {} : { pullRequest: state };
+  } catch (error) {
+    // An issue number answers the pull-request query with NOT_FOUND.
+    if (
+      error instanceof PrRemediationGraphqlError &&
+      error.types.includes('NOT_FOUND')
+    )
+      return {};
+    return {
+      warning: `pull request review state unavailable: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+}
+
 export async function readAnchorOwner(
   context: OwnerContext,
   anchor: { repo: string; issue: number },
 ): Promise<AnchorOwner> {
   const [owner = '', name = ''] = anchor.repo.split('/');
-  return {
-    anchor,
-    ...(await readTaskOwner(context, anchor, anchor.repo, (session) =>
+  const [ownership, reviews] = await Promise.all([
+    readTaskOwner(context, anchor, anchor.repo, (session) =>
       sessionReferencesItemNumber(session, {
         repo: { owner, name },
         number: anchor.issue,
       }),
-    )),
+    ),
+    readPullRequestReviews(context, anchor),
+  ]);
+  return {
+    anchor,
+    ...ownership,
+    ...(reviews.warning === undefined
+      ? {}
+      : { warnings: [...ownership.warnings, reviews.warning] }),
+    ...(reviews.pullRequest === undefined
+      ? {}
+      : { pullRequest: reviews.pullRequest }),
   };
 }
 

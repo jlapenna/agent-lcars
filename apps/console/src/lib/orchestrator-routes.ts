@@ -45,6 +45,7 @@ import {
 import type {
   PrRemediationOptions,
   PrRemediationResult,
+  PullRequestReviewState,
 } from '@/lib/pr-remediation';
 import { selectCrossModelReviewer } from '@/lib/pr-review-routing';
 import { attemptTaggedReplyResume } from '@/lib/tagged-reply-resume';
@@ -79,6 +80,11 @@ export interface OrchestratorRouteDeps {
     mergedNumber: number;
   }) => Promise<void>;
   reconcileOpenPullRequestRemediations?: (deadline: number) => Promise<void>;
+  /** Live review-object state of a pull request's current head, for the
+   *  read-only anchor-owner query; `null` when the anchor is not a PR. */
+  readPullRequestReviewState?: (
+    anchor: GithubAnchor,
+  ) => Promise<PullRequestReviewState | null>;
   executeRepositoryJobs?: (deadline: number) => Promise<void>;
   observeJobCredentials?: () => Promise<JobCredentialObservation>;
   /** Repository-owned agent catalog health; a failed read omits it. */
