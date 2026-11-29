@@ -1369,6 +1369,19 @@ describe('operator cancel of an unclaimed anchored attempt (#3710)', () => {
     });
   });
 
+  it("refuses when the caller's authority does not cover the run", async () => {
+    const { store, orchestrator } = fixture();
+    const { run } = await started(orchestrator);
+    await expect(
+      orchestrator.cancelUnclaimedAttempt({
+        taskId: TASK,
+        runId: run.runId,
+        mayCancel: (candidate) => candidate.pipeline === 'codex',
+      }),
+    ).resolves.toMatchObject({ refused: true, reason: 'pipeline-forbidden' });
+    expect(await store.readRun(run.runId)).toMatchObject({ state: 'pending' });
+  });
+
   it('refuses a run of another anchor and a settled attempt', async () => {
     const { store, orchestrator } = fixture();
     const { run } = await started(orchestrator);

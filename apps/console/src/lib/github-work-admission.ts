@@ -446,6 +446,9 @@ export interface GithubAttemptCancelInput {
   /** The attempt the operator saw. Omitted: the anchor's active run. */
   runId?: string;
   principal: string;
+  /** The operator's pipeline grants: like native item cancel, they must
+   * cover the run's pipeline, and Jobs (`goose`) authority a job run. */
+  pipelines: readonly string[];
   authorization: { sourceRepository?: string };
 }
 
@@ -492,9 +495,18 @@ export async function cancelGithubAttempt(
     runId,
     note: `unclaimed attempt canceled by ${input.principal}`,
     intervention: { kind: 'work-api-cancel', principal: input.principal },
+    mayCancel: (run) =>
+      input.pipelines.includes(run.pipeline) &&
+      (input.pipelines.includes('goose') || !run.params?.['jobOccurrence']),
   });
   if (isRefusal(outcome)) {
     if (outcome.reason === 'unknown-run') return { kind: 'not-found' };
+    if (outcome.reason === 'pipeline-forbidden') {
+      return {
+        kind: 'forbidden',
+        message: 'Principal is not granted the pipeline of this run',
+      };
+    }
     return {
       kind: 'conflict',
       message:

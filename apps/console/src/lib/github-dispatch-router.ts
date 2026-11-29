@@ -125,6 +125,7 @@ export const githubDispatchRouter = os.router({
         anchor: input.anchor,
         ...(input.runId === undefined ? {} : { runId: input.runId }),
         principal: principal.principal,
+        pipelines: principal.pipelines,
         authorization:
           principal.sourceRepository === undefined
             ? {}

@@ -486,6 +486,7 @@ describe('cancelGithubAttempt (#3710)', () => {
       cancelGithubAttempt(runtime, {
         anchor: ANCHOR,
         principal: 'operator',
+        pipelines: ['codex'],
         authorization: {},
       }),
     ).resolves.toEqual({ kind: 'canceled', runId });
@@ -514,6 +515,7 @@ describe('cancelGithubAttempt (#3710)', () => {
         anchor: ANCHOR,
         runId: `${REPO}#${ANCHOR.issue}/r9`,
         principal: 'operator',
+        pipelines: ['codex'],
         authorization: {},
       }),
     ).resolves.toEqual({ kind: 'not-found' });
@@ -521,6 +523,7 @@ describe('cancelGithubAttempt (#3710)', () => {
       cancelGithubAttempt(runtime, {
         anchor: { repo: REPO, issue: 9999 },
         principal: 'operator',
+        pipelines: ['codex'],
         authorization: {},
       }),
     ).resolves.toEqual({ kind: 'not-found' });
@@ -528,9 +531,22 @@ describe('cancelGithubAttempt (#3710)', () => {
       cancelGithubAttempt(runtime, {
         anchor: ANCHOR,
         principal: 'actions',
+        pipelines: ['codex'],
         authorization: { sourceRepository: 'octo/other' },
       }),
     ).resolves.toMatchObject({ kind: 'forbidden' });
+
+    await expect(
+      cancelGithubAttempt(runtime, {
+        anchor: ANCHOR,
+        principal: 'claude-only',
+        pipelines: ['claude'],
+        authorization: {},
+      }),
+    ).resolves.toMatchObject({ kind: 'forbidden' });
+    expect(await runtime.store.readRun(runId)).toMatchObject({
+      state: 'pending',
+    });
 
     await runtime.store.enqueueRun({ runId, now: '2026-08-31T00:00:00.000Z' });
     await runtime.store.claimQueuedRun({
@@ -545,6 +561,7 @@ describe('cancelGithubAttempt (#3710)', () => {
         anchor: ANCHOR,
         runId,
         principal: 'operator',
+        pipelines: ['codex'],
         authorization: {},
       }),
     ).resolves.toMatchObject({ kind: 'conflict' });

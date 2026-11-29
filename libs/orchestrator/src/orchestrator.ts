@@ -732,6 +732,9 @@ export class Orchestrator {
     runId: string;
     note?: string;
     intervention?: OperationalIntervention;
+    /** Caller authority over the exact run read in the transaction (its
+     * pipeline, job parameters); false refuses `pipeline-forbidden`. */
+    mayCancel?: (run: Run) => boolean;
   }): Promise<Decision | Refusal> {
     const now = this.clock.now();
     const anchorKey = taskKey(input.taskId);
@@ -742,6 +745,9 @@ export class Orchestrator {
       }
       if (run.queue?.state === 'claimed') {
         return refused('run-already-claimed');
+      }
+      if (input.mayCancel !== undefined && !input.mayCancel(run)) {
+        return refused('pipeline-forbidden');
       }
       return cancelRun({
         now,
