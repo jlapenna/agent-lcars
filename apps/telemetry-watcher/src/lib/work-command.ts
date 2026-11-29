@@ -311,14 +311,25 @@ function ownerLines(owner: AnchorOwner): string[] {
     );
   }
   // A stopped GitHub task is redispatched by its anchor, the same id this
-  // answer names; there is no separate work id for it.
+  // answer names; there is no separate work id for it. A merged or closed PR
+  // gets no suggestion, and a failed review read leaves the mode to the
+  // operator: without it an issue and a PR look the same here.
+  const reviewReadFailed = owner.warnings.some((warning) =>
+    warning.startsWith('pull request review state unavailable'),
+  );
   if (
     owner.task !== undefined &&
     (owner.task.state === 'failed' || owner.task.state === 'parked') &&
+    (pr === undefined || pr.state === 'OPEN') &&
     'repo' in owner.anchor &&
     'issue' in owner.anchor
   ) {
-    const mode = pr === undefined ? 'implement' : 'review';
+    const mode =
+      pr !== undefined
+        ? 'review'
+        : reviewReadFailed
+          ? '<implement|review>'
+          : 'implement';
     lines.push(
       `  next     lcars work redispatch ${owner.anchor.repo}#${owner.anchor.issue} --mode ${mode} --request-id <new key>`,
     );
