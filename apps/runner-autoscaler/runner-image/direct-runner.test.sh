@@ -2481,8 +2481,8 @@ jq -e '.agent["lcars-review"] == null' "$OPENCODE_ENV_LOG.config" >/dev/null ||
   fail "implement delegation policy: review-only inline agent settings leaked into implementation"
 jq -e '.permission.task == "deny" and .permission.subagent == "deny" and .permission.execute == "deny"' "$scenario_runner_temp/opencode-proxy/config/opencode.json" >/dev/null ||
   fail "implement delegation policy: review-only task permission leaked into implementation"
-jq -e '.provider.homelab.models.default.options.reasoningEffort == "medium"' "$scenario_runner_temp/opencode-proxy/config/opencode.json" >/dev/null ||
-  fail "implement delegation policy: implementation runs lost the medium reasoning budget"
+jq -e '(.provider.homelab.models.default.options.reasoningEffort // null) == null' "$scenario_runner_temp/opencode-proxy/config/opencode.json" >/dev/null ||
+  fail "implement delegation policy: review reasoning budget leaked into implementation"
 
 # --- Scenario 1b: GitHub-Actions temp environment absent -------------------
 # A direct-mode container is started by Docker rather than GitHub Actions, so
