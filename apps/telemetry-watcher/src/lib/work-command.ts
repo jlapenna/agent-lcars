@@ -49,6 +49,7 @@ export const WORK_CLI_USAGE =
   '       work job invoke --repo <owner/name> --name <recipe> --request-id <key> [--parameters <JSON>] [--profile <name>] | work job get <occurrence-id>\n' +
   '       work secrets <secrets|sets|grants|register|publish|grant|upload NAME|promote NAME --version N|disable NAME|enable NAME> (writes read protected stdin)\n' +
   '       work metrics [--json] (read-only lifecycle snapshot; rolling gauges, not counters)\n' +
+  '       work outbox [--json] | work outbox retire <entry-id> --reason "<text>" (operator: list outstanding deliveries; retire one that can never deliver)\n' +
   '       work owner <owner/repo>#<n> [--json] (read-only: who Console says is working a GitHub issue or PR)\n' +
   '       work owner linear:<identifier> [--json] | work issue <owner/repo#n|linear:identifier>\n' +
   '       work issues [refresh] --tracker <github|linear> [--repo <owner/name>] [--team <uuid>] [--cursor <cursor>]\n' +
@@ -474,6 +475,60 @@ export async function executeWorkCommand(
         if (Buffer.byteLength(text) > 524288)
           throw new Error('Job receipt exceeds 512 KiB');
         deps.stdout(JSON.stringify(JSON.parse(text)));
+        return { ok: true };
+      }
+      case 'outbox': {
+        const { values, positionals } = parseArgs({
+          args: rest,
+          allowPositionals: true,
+          strict: true,
+          options: {
+            json: { type: 'boolean' },
+            reason: { type: 'string' },
+          },
+        });
+        if (positionals.length === 0) {
+          const listed = await c.outboxList(
+            {},
+            { signal: AbortSignal.timeout(15_000) },
+          );
+          if (values.json) {
+            deps.stdout(JSON.stringify(listed));
+          } else {
+            for (const entry of listed.entries)
+              deps.stdout(
+                [
+                  entry.entryId,
+                  entry.kind,
+                  entry.state,
+                  `attempts=${entry.attempts}`,
+                  `failures=${entry.deliveryFailures}`,
+                  `created=${entry.createdAt}`,
+                  ...(entry.firstFailedAt === undefined
+                    ? []
+                    : [`firstFailed=${entry.firstFailedAt}`]),
+                ].join('\t'),
+              );
+            if (listed.entries.length === 0)
+              deps.stdout('No outstanding outbox entries.');
+          }
+          if (listed.truncated) deps.stderr('Outbox listing truncated.');
+          return { ok: true };
+        }
+        const [action, entryId, ...extra] = positionals;
+        if (
+          action !== 'retire' ||
+          entryId === undefined ||
+          extra.length > 0 ||
+          values.reason === undefined ||
+          values.reason.trim() === ''
+        )
+          return usageFailure(deps);
+        const retired = await c.outboxRetire(
+          { entryId, reason: values.reason },
+          { signal: AbortSignal.timeout(15_000) },
+        );
+        deps.stdout(`${retired.entryId} ${retired.state}`);
         return { ok: true };
       }
       case 'metrics': {

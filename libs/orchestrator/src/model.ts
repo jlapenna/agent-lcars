@@ -907,6 +907,18 @@ export function wakeOutboxEntry(
   return { ...entry, nextAttemptAt: now, updatedAt: now };
 }
 
+/** An operator retirement (#3699): a pending entry that can never deliver
+ * stops retrying now instead of waiting out `OUTBOX_RETIRE_AFTER_MS`. Only a
+ * pending entry moves; a leased entry belongs to a live drain, and a settled
+ * one is already final. */
+export function retireOutboxEntry(
+  entry: OutboxEntry | undefined,
+  now: string,
+): OutboxEntry | undefined {
+  if (entry === undefined || entry.state !== 'pending') return undefined;
+  return { ...entry, state: 'failed', updatedAt: now };
+}
+
 /** Settle only the current lease owner; omitted retry fields retain history
  * unless the settlement is `recovered`. */
 export function settleOutboxEntry(

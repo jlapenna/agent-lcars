@@ -519,6 +519,9 @@ export interface OrchestratorStore extends IssueSnapshotReader {
    * Returns false when the entry is missing, not pending, or already due, so
    * a webhook wake never touches a leased or settled entry. */
   wakeOutbox(input: { entryId: string; now: string }): Promise<boolean>;
+  /** Operator retirement of one pending entry (#3699). Returns false when the
+   *  entry is missing, leased by a live drain, or already settled. */
+  retireOutbox(input: { entryId: string; now: string }): Promise<boolean>;
   /** Tasks whose waiting delivery binding matches this pull request or repository. */
   readWaitingDeliveryTasks(binding: {
     repo: string;

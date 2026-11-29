@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { logger } from '@agent-lcars/logging';
 import {
   decidedRun,
   isLive,
@@ -266,6 +267,56 @@ export const workRouter = os.router({
         prometheus:
           snapshot.prometheus + (await readLifecycleCostMetrics(observedAt)),
       };
+    },
+  ),
+  outboxList: operator.outboxList.handler(async ({ context }) => {
+    const observedAt = context.now().toISOString();
+    const records = await context.runtime.store.readLifecycleMetricRecords({
+      since: observedAt,
+      until: observedAt,
+    });
+    const outstanding = records.outstandingOutbox
+      .filter(
+        (entry): entry is typeof entry & { state: 'pending' | 'leased' } =>
+          entry.state === 'pending' || entry.state === 'leased',
+      )
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    return {
+      entries: outstanding.slice(0, 200).map((entry) => ({
+        entryId: entry.entryId,
+        kind: entry.kind,
+        state: entry.state,
+        runId: entry.runId,
+        attempts: entry.attempts,
+        deliveryFailures: entry.deliveryFailures ?? 0,
+        createdAt: entry.createdAt,
+        ...(entry.firstFailedAt === undefined
+          ? {}
+          : { firstFailedAt: entry.firstFailedAt }),
+        ...(entry.nextAttemptAt === undefined
+          ? {}
+          : { nextAttemptAt: entry.nextAttemptAt }),
+      })),
+      truncated: outstanding.length > 200 || !records.complete,
+    };
+  }),
+  outboxRetire: operator.outboxRetire.handler(
+    async ({ input, context, errors }) => {
+      const retired = await context.runtime.store.retireOutbox({
+        entryId: input.entryId,
+        now: context.now().toISOString(),
+      });
+      if (!retired)
+        throw errors.CONFLICT({
+          message: 'Entry is missing, leased by a live drain, or settled',
+        });
+      logger.warn(
+        'agent-lcars: operator %s retired outbox entry %s: %s',
+        context.principal.principal,
+        input.entryId,
+        input.reason,
+      );
+      return { entryId: input.entryId, state: 'failed' as const };
     },
   ),
   maintenanceTick: cron.maintenanceTick.handler(async ({ context }) => {

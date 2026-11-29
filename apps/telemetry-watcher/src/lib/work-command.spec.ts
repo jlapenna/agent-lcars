@@ -314,6 +314,51 @@ describe('lcars work', () => {
       expect(d.err.length).toBe(complete ? 0 : 1);
     },
   );
+  it('lists outstanding outbox entries and retires one with a reason', async () => {
+    const entry = {
+      entryId: 'outcome/supersprinklesracing/www#196/r2',
+      kind: 'report-outcome',
+      state: 'pending',
+      runId: 'supersprinklesracing/www#196/r2',
+      attempts: 116,
+      deliveryFailures: 116,
+      createdAt: '2026-11-26T15:00:00.000Z',
+      firstFailedAt: '2026-11-26T15:00:01.000Z',
+    };
+    const listing = deps({
+      'GET /api/work/v1/outbox': () => ({ entries: [entry], truncated: false }),
+    });
+    expect(await executeWorkCommand(['outbox'], listing)).toEqual({ ok: true });
+    expect(listing.out[0]).toContain(entry.entryId);
+    expect(listing.out[0]).toContain('failures=116');
+
+    const path = `/api/work/v1/outbox/${encodeURIComponent(entry.entryId)}/retire`;
+    const retire = deps({
+      [`POST ${path}`]: () => ({ entryId: entry.entryId, state: 'failed' }),
+    });
+    expect(
+      await executeWorkCommand(
+        [
+          'outbox',
+          'retire',
+          entry.entryId,
+          '--reason',
+          'comment refused (403)',
+        ],
+        retire,
+      ),
+    ).toEqual({ ok: true });
+    expect(retire.calls).toEqual([`POST ${path}`]);
+    expect(retire.out).toEqual([`${entry.entryId} failed`]);
+
+    const noReason = deps({});
+    expect(
+      (await executeWorkCommand(['outbox', 'retire', entry.entryId], noReason))
+        .ok,
+    ).toBe(false);
+    expect(noReason.calls).toEqual([]);
+  });
+
   it('supports JSON metrics and rejects unrecognized flags before authentication', async () => {
     const snapshot = {
       observedAt: '2026-08-26T10:00:00.000Z',

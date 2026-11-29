@@ -187,6 +187,25 @@ maintainer has authorized it:
    anchor's label or comment command. Re-read `work owner` to confirm the new
    run and its pipeline.
 
+## Retire an outbox delivery that can never succeed
+
+The outbox retries a failing delivery with backoff and retires it on its own
+after 72 hours (`OUTBOX_RETIRE_AFTER_MS`); an outcome comment GitHub refuses
+permanently (403 without a rate limit, 404, 410, 422) retires at once. When an
+entry keeps failing for another reason that no retry can fix:
+
+1. `lcars work outbox` (`GET /api/work/v1/outbox`, `work.operator`) lists
+   pending and leased entries, oldest first, with their attempts, delivery
+   failures and first failure. Confirm the stuck entry's cause from its
+   `agent-lcars: outbox drain failed for <entryId>` log lines.
+2. `lcars work outbox retire '<entryId>' --reason '<why>'`
+   (`POST /api/work/v1/outbox/{entryId}/retire`) settles that one pending entry
+   `failed`, logging the operator and reason. A leased entry (a drain owns it
+   right now) or a settled one is refused with 409; retry after the lease ends.
+
+Retiring drops that delivery for good: an outcome comment, label or dispatch it
+carried is not sent. Re-request the work if it still needs to happen.
+
 ## Changing a GitHub task's provider
 
 An administrator may remove the current canonical `agent:*` label and apply

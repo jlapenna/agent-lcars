@@ -566,6 +566,59 @@ export const itemsContract = {
         prometheus: z.string().max(65_536),
       }),
     ),
+  outboxList: base
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/outbox',
+        operationId: 'listOutbox',
+        summary:
+          'Outstanding durable outbox entries, oldest first (work.operator)',
+      }),
+    )
+    .input(z.strictObject({}))
+    .output(
+      z.strictObject({
+        entries: z
+          .array(
+            z.strictObject({
+              entryId: z.string(),
+              kind: z.string(),
+              state: z.enum(['pending', 'leased']),
+              runId: z.string(),
+              attempts: z.number().int().nonnegative(),
+              deliveryFailures: z.number().int().nonnegative(),
+              createdAt: z.iso.datetime(),
+              firstFailedAt: z.iso.datetime().optional(),
+              nextAttemptAt: z.iso.datetime().optional(),
+            }),
+          )
+          .max(200),
+        truncated: z.boolean(),
+      }),
+    ),
+  outboxRetire: base
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/outbox/{entryId}/retire',
+        operationId: 'retireOutboxEntry',
+        summary:
+          'Retire one pending outbox entry that can never deliver (work.operator)',
+      }),
+    )
+    .errors({
+      CONFLICT: { message: 'Entry is not pending' },
+    })
+    .input(
+      z.strictObject({
+        entryId: z.string().min(1).max(512),
+        reason: z.string().trim().min(1).max(500),
+      }),
+    )
+    .output(
+      z.strictObject({ entryId: z.string(), state: z.literal('failed') }),
+    ),
   maintenanceTick: base
     .meta(
       openapi({
