@@ -64,7 +64,13 @@ on:
 permissions: {}
 
 jobs:
+  # Starts only when the caller is misconfigured, and then fails loudly. Every
+  # other job gates on inputs.app-token-enabled itself instead of `needs`, so
+  # a correctly configured run spends no runner on this check: callers route
+  # this workflow to GitHub-hosted runners, where each started job bills at
+  # least a minute on every PR, push and workflow_run event.
   validate-configuration:
+    if: inputs.app-token-enabled != true
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 1
     steps:
@@ -78,8 +84,8 @@ jobs:
           fi
 
   cancel-parked-automerge:
-    needs: validate-configuration
     if: >
+      inputs.app-token-enabled &&
       (github.event_name == 'pull_request' || github.event_name == 'pull_request_target') &&
       github.event.action == 'labeled' &&
       github.event.label.name == 'status:needs-human'
@@ -108,7 +114,6 @@ jobs:
             --jq 'if .autoMergeRequest == null then . else error("auto-merge remains armed on parked PR") end'
 
   automerge:
-    needs: validate-configuration
     # App credentials are admitted only from pull_request_target, whose
     # workflow code comes from the trusted default branch.
     # The membership test reads the caller-supplied JSON directly (fromJSON,
@@ -228,15 +233,15 @@ jobs:
   # from workflow_run or pull_request_target checks out or runs PR content,
   # and no run script interpolates `${{ }}` (contract-tested).
   reconcile-automerge:
-    needs: validate-configuration
     if: >
-      github.event_name == 'schedule' ||
-      (github.event_name == 'push' && inputs.app-token-enabled) ||
-      (github.event_name == 'workflow_run' && inputs.app-token-enabled &&
-       github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_repository.full_name == github.repository) ||
-      github.event_name == 'workflow_dispatch'
+      inputs.app-token-enabled &&
+      (github.event_name == 'schedule' ||
+       github.event_name == 'push' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository) ||
+       github.event_name == 'workflow_dispatch')
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 10
     # The open-PR sweep below calls `gh pr view --json statusCheckRollup`, and

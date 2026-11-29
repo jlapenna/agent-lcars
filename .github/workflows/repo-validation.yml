@@ -81,14 +81,17 @@ on:
 permissions: {}
 
 jobs:
-  # Independent of inputs.runs-on and with no `needs`: when the caller routes
-  # repository validation itself onto `[self-hosted, <scale-set>]`, that job
-  # never starts, and this one still reports why (docs/published-actions.md).
+  # Runs only when the caller routes validation off GitHub-hosted ubuntu-slim.
+  # Independent of inputs.runs-on and with no `needs`: when that routing is
+  # `[self-hosted, <scale-set>]`, repository validation never starts, and this
+  # job still reports why (docs/published-actions.md). On the default hosted
+  # route the same check runs as a step of repository validation instead, so a
+  # hosted caller starts one billed job per event rather than three.
   # repo-tools' dependency-free checker (repo-check-runner-labels) is pinned to
   # an exact commit so a repo-tools push cannot change what runs here.
   runner-labels:
     name: runner label combinations
-    if: inputs.check-runner-labels
+    if: inputs.check-runner-labels && join(fromJSON(inputs.runs-on), ',') != 'ubuntu-slim'
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -104,26 +107,55 @@ jobs:
             "https://raw.githubusercontent.com/jlapenna/repo-tools/$REPO_TOOLS_SHA/bin/check-runner-labels.mjs"
           node "$RUNNER_TEMP/check-runner-labels.mjs"
 
-  # Follows inputs.runs-on (jlapenna/homelab#3284) and stays pinned to an exact
-  # repo-tools commit. Explicitly provisions Node 24 without package-manager
-  # caching so caller-selected Linux runners always have a compatible runtime
-  # regardless of preinstalled Node versions or repo lockfiles.
-  schedules:
-    name: schedule justifications
-    if: inputs.check-schedules
+  validate:
+    name: repository validation
+    # The required check every caller's ruleset names. When the label check
+    # ran as its own job, this gates on that job's real result: `always()`
+    # keeps a failed or cancelled check from turning this job into a skipped
+    # (and therefore passing) one.
+    needs: [runner-labels]
+    if: always()
     runs-on: ${{ fromJSON(inputs.runs-on) }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
+    env:
+      LABELS_INLINE: ${{ join(fromJSON(inputs.runs-on), ',') == 'ubuntu-slim' }}
     steps:
+      - name: Require valid runner label combinations
+        env:
+          CHECK_ENABLED: ${{ inputs.check-runner-labels }}
+          RUNNER_LABELS_RESULT: ${{ needs.runner-labels.result }}
+        run: |
+          if [ "$CHECK_ENABLED" = true ] && [ "$LABELS_INLINE" != true ] &&
+            [ "$RUNNER_LABELS_RESULT" != success ]; then
+            echo "::error::Runner label combinations concluded '$RUNNER_LABELS_RESULT'."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
+      # Pinned to an exact repo-tools commit, like the label checker. Node is
+      # provisioned without package-manager caching so caller-selected Linux
+      # runners (jlapenna/homelab#3284) always have a compatible runtime
+      # regardless of preinstalled Node versions or repo lockfiles.
+      - if: inputs.check-schedules || (inputs.check-runner-labels && env.LABELS_INLINE == 'true')
+        uses: actions/setup-node@v7
         with:
           node-version: '26'
           package-manager-cache: false
 
+      - name: Reject self-hosted paired with a declared runner label
+        if: inputs.check-runner-labels && env.LABELS_INLINE == 'true'
+        env:
+          REPO_TOOLS_SHA: e392cb8d1a415fcfe2e1c0402f907adf4402ce2b # v4.14.0
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/check-runner-labels.mjs" \
+            "https://raw.githubusercontent.com/jlapenna/repo-tools/$REPO_TOOLS_SHA/bin/check-runner-labels.mjs"
+          node "$RUNNER_TEMP/check-runner-labels.mjs"
+
       - name: Reject unjustified sub-hourly schedules
+        if: inputs.check-schedules
         env:
           REPO_TOOLS_SHA: e392cb8d1a415fcfe2e1c0402f907adf4402ce2b # v4.14.0
         run: |
@@ -132,40 +164,6 @@ jobs:
           # --list prints the caller's whole inventory, justified or not, and
           # fails when any entry is missing its justification.
           node "$RUNNER_TEMP/check-schedules.mjs" --list
-
-  validate:
-    name: repository validation
-    # The required check every caller's ruleset names. It gates on the label
-    # and schedule jobs' real results: `always()` keeps a failed or cancelled
-    # check from turning this job into a skipped (and therefore passing) one.
-    needs: [runner-labels, schedules]
-    if: always()
-    runs-on: ${{ fromJSON(inputs.runs-on) }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Require valid runner label combinations
-        env:
-          CHECK_ENABLED: ${{ inputs.check-runner-labels }}
-          RUNNER_LABELS_RESULT: ${{ needs.runner-labels.result }}
-        run: |
-          if [ "$CHECK_ENABLED" = true ] && [ "$RUNNER_LABELS_RESULT" != success ]; then
-            echo "::error::Runner label combinations concluded '$RUNNER_LABELS_RESULT'."
-            exit 1
-          fi
-
-      - name: Require justified sub-hourly schedules
-        env:
-          CHECK_ENABLED: ${{ inputs.check-schedules }}
-          SCHEDULES_RESULT: ${{ needs.schedules.result }}
-        run: |
-          if [ "$CHECK_ENABLED" = true ] && [ "$SCHEDULES_RESULT" != success ]; then
-            echo "::error::Schedule justifications concluded '$SCHEDULES_RESULT'."
-            exit 1
-          fi
-
-      - uses: actions/checkout@v7
 
       - name: Validate tool source and xz
         env:

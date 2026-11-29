@@ -351,23 +351,31 @@ setup action without changing its check name, commit range, redaction or
 repository config.
 
 `repo-validation.yml` also runs repo-tools' `repo-check-runner-labels` at a
-pinned commit, in its own GitHub-hosted `runner label combinations` job so it
-still reports when the caller's validation pool is itself misrouted; the
-required `repository validation` job fails unless that job succeeded. It fails when a job's `runs-on` pairs `self-hosted` with a label
+pinned commit. It fails when a job's `runs-on` pairs `self-hosted` with a label
 the caller declares under `self-hosted-runner.labels` in
 `.github/actionlint.yaml`: fleet labels are runner scale sets, which match only
 their own name, so that combination never schedules. Declaring the repo's pool
 labels there is the opt-in; a caller with no declared labels gets a no-op. Set
 `check-runner-labels: false` only for classic runners that carry both labels.
+On the default `["ubuntu-slim"]` route the check is a step of the required
+`repository validation` job. When the caller routes validation anywhere else,
+it runs in its own GitHub-hosted `runner label combinations` job so it still
+reports when the caller's validation pool is itself misrouted, and the required
+job fails unless that job succeeded.
 
-It runs repo-tools' `repo-check-schedules` in a `schedule justifications` job
-that follows the caller's `runs-on` input (explicitly provisioning Node 24
-without package-manager caching), and the required `repository validation` job
-also requires it. Every systemd timer, workflow cron or Kubernetes CronJob in the
-caller's tracked files that fires more often than hourly needs an adjacent
-`# schedule-justification: <reason>` comment; frequent polling usually means
-the design should react to an event instead. The job prints the caller's full
-inventory of sub-hourly schedules. `check-schedules: false` turns it off.
+It also runs repo-tools' `repo-check-schedules` as a step of `repository
+validation` (on the caller's `runs-on`, provisioning Node without
+package-manager caching). Every systemd timer, workflow cron or Kubernetes
+CronJob in the caller's tracked files that fires more often than hourly needs an
+adjacent `# schedule-justification: <reason>` comment; frequent polling usually
+means the design should react to an event instead. The step prints the caller's
+full inventory of sub-hourly schedules. `check-schedules: false` turns it off.
+
+Both checks share the validation job because each GitHub-hosted job bills at
+least one minute: a hosted caller starts one job per event, not three. For the
+same reason `agent-automerge-reusable.yml` starts its `validate-configuration`
+job only for a misconfigured caller; every other job gates on
+`app-token-enabled` itself.
 
 ## Contract verification
 
