@@ -951,6 +951,78 @@ describe('drainOutbox Work agent events', () => {
   });
 });
 
+describe('outcome comment refusals', () => {
+  const outstanding = async (store: MemoryStore, runId: string) =>
+    (
+      await store.readLifecycleMetricRecords({ since: NOW, until: NOW })
+    ).outstandingOutbox.filter((entry) => entry.runId === runId);
+
+  it.each([
+    [
+      '403 without a rate limit',
+      403,
+      {},
+      'Resource not accessible by integration',
+    ],
+    ['404', 404, {}, 'Not Found'],
+    ['422', 422, {}, 'Unprocessable Entity'],
+  ])(
+    'retires a %s at once instead of retrying it for days (#3699)',
+    async (_name, status, headers, body) => {
+      const { store, orchestrator } = fixture();
+      const run = await requested(orchestrator);
+      await orchestrator.report(run.runId, {
+        ok: false,
+        summary: 'agent-failed',
+      });
+      const fetchImpl = vi.fn(
+        async () => new Response(body, { status, headers }),
+      ) as typeof fetch;
+
+      const result = await drainOutbox({
+        store,
+        orchestrator,
+        tokens,
+        fetchImpl,
+        now: () => NOW,
+      });
+      expect(result.failed).toEqual([
+        expect.objectContaining({ error: `issue comment returned ${status}` }),
+      ]);
+      expect(await outstanding(store, run.runId)).toEqual([
+        expect.objectContaining({ kind: 'report-outcome', state: 'failed' }),
+      ]);
+    },
+  );
+
+  it.each([
+    ['retry-after', { 'retry-after': '60' }, 'slow down'],
+    ['an exhausted quota', { 'x-ratelimit-remaining': '0' }, 'quota'],
+    ['a secondary rate limit', {}, 'You have exceeded a secondary rate limit'],
+  ])('keeps retrying a 403 carrying %s', async (_name, headers, body) => {
+    const { store, orchestrator } = fixture();
+    const run = await requested(orchestrator);
+    await orchestrator.report(run.runId, {
+      ok: false,
+      summary: 'agent-failed',
+    });
+    const fetchImpl = vi.fn(
+      async () => new Response(body, { status: 403, headers }),
+    ) as typeof fetch;
+
+    await drainOutbox({
+      store,
+      orchestrator,
+      tokens,
+      fetchImpl,
+      now: () => NOW,
+    });
+    expect(await outstanding(store, run.runId)).toEqual([
+      expect.objectContaining({ kind: 'report-outcome', state: 'pending' }),
+    ]);
+  });
+});
+
 describe('outcomeCommentBody', () => {
   it('says an exhausted review is waiting for quota and when it retries (#3300)', () => {
     const limited = run({

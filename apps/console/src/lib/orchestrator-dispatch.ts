@@ -910,12 +910,17 @@ async function handleReportOutcome(
     }
 
     if (response.status !== 201) {
-      await settleRetryableFailure(
-        deps,
-        entry,
-        result,
-        `issue comment returned ${response.status}`,
-      );
+      const failure = `issue comment returned ${response.status}`;
+      if (await isPermanentGithubRejection(response)) {
+        // Retrying cannot succeed: the anchor is gone, locked, or outside
+        // this installation's reach. Retire it now rather than spend the
+        // 72-hour retry window on it (#3699).
+        await settleClaim(deps, entry, 'failed');
+        result.failed.push({ entryId: entry.entryId, error: failure });
+        logOutboxFailure(entry, failure, 'permanent');
+        return;
+      }
+      await settleRetryableFailure(deps, entry, result, failure);
       return;
     }
   }
@@ -1587,6 +1592,27 @@ function logOutboxFailure(
     outcome,
     error,
   );
+}
+
+/**
+ * A GitHub refusal that no retry can change: the issue or repository is gone
+ * (404, 410), the request is unacceptable as sent (422, for example a locked
+ * conversation), or the installation lacks access (403). A 403 is a rate
+ * limit, and so retryable, when GitHub says so: a `retry-after` header, an
+ * exhausted `x-ratelimit-remaining`, or a body naming a rate limit.
+ */
+async function isPermanentGithubRejection(
+  response: Response,
+): Promise<boolean> {
+  if ([404, 410, 422].includes(response.status)) return true;
+  if (response.status !== 403) return false;
+  if (
+    response.headers.has('retry-after') ||
+    response.headers.get('x-ratelimit-remaining') === '0'
+  )
+    return false;
+  const body = await response.text().catch(() => '');
+  return !/rate limit/iu.test(body);
 }
 
 /** Records and logs a failure that can never succeed on retry (an
