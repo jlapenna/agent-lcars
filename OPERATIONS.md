@@ -169,6 +169,24 @@ Do not redispatch obsolete work to clear the list. GitHub-anchored tasks are
 separate from native `/items`; use their supported console workflow and
 verify the linked issue/PR state before changing them.
 
+## Settle a stranded GitHub-anchored attempt
+
+A GitHub issue or PR task can stay `running` while its active run sits
+`queued` on a provider that will not claim it, for example one out of quota
+whose fallback chain is exhausted. A redispatch then answers `busy`. When the
+maintainer has authorized it:
+
+1. Read `lcars work owner '<owner/repo>#<n>' --json`. Confirm the active run's
+   `queue.state` is `queued` and note its run id.
+2. Run `lcars work cancel '<owner/repo>#<n>' --run '<run id>'`
+   (`POST /api/work/v1/dispatches/github/cancel`, `work.operator`). It cancels
+   only that attempt and only while no executor has claimed it; a claimed run,
+   a settled run or a newer attempt is refused with 409. The anchor stays open.
+3. Request the fresh run the task needs: `lcars work redispatch
+'<owner/repo>#<n>' --mode <implement|review> --request-id <new key>`, or the
+   anchor's label or comment command. Re-read `work owner` to confirm the new
+   run and its pipeline.
+
 ## Changing a GitHub task's provider
 
 An administrator may remove the current canonical `agent:*` label and apply

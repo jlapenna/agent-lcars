@@ -413,6 +413,47 @@ describe('lcars work', () => {
       runId: 'jlapenna/homelab#3949/r11',
     });
   });
+  // #3710: an unclaimed attempt on a GitHub anchor has no ULID either.
+  it("cancels a GitHub anchor's unclaimed attempt through the dispatch route", async () => {
+    const d = deps({
+      'POST /api/work/v1/dispatches/github/cancel': (init) => {
+        expect(JSON.parse(String(init.body))).toEqual({
+          anchor: { repo: 'jlapenna/agent-lcars', issue: 3700 },
+          runId: 'jlapenna/agent-lcars#3700/r3',
+        });
+        return { outcome: 'canceled', runId: 'jlapenna/agent-lcars#3700/r3' };
+      },
+    });
+    expect(
+      await executeWorkCommand(
+        [
+          'cancel',
+          'jlapenna/agent-lcars#3700',
+          '--run',
+          'jlapenna/agent-lcars#3700/r3',
+        ],
+        d,
+      ),
+    ).toEqual({ ok: true });
+    expect(d.calls).toEqual(['POST /api/work/v1/dispatches/github/cancel']);
+    expect(JSON.parse(d.out[0] ?? '')).toEqual({
+      outcome: 'canceled',
+      runId: 'jlapenna/agent-lcars#3700/r3',
+    });
+  });
+  it('cancels the active attempt when no run is named', async () => {
+    const d = deps({
+      'POST /api/work/v1/dispatches/github/cancel': (init) => {
+        expect(JSON.parse(String(init.body))).toEqual({
+          anchor: { repo: 'jlapenna/agent-lcars', issue: 3700 },
+        });
+        return { outcome: 'canceled', runId: 'jlapenna/agent-lcars#3700/r3' };
+      },
+    });
+    expect(
+      await executeWorkCommand(['cancel', 'jlapenna/agent-lcars#3700'], d),
+    ).toEqual({ ok: true });
+  });
   it.each([
     [['redispatch', 'jlapenna/homelab#3949', '--request-id', 'k']],
     [['redispatch', 'jlapenna/homelab#3949', '--mode', 'review']],

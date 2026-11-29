@@ -107,6 +107,13 @@ that requests another review. Run that command only when the user's request
 authorizes a redispatch:
 `lcars work redispatch <owner/repo>#<n> --mode review --request-id <new key>`.
 
+A task that stays `running` with its active run `queued` on a provider that will
+never claim it (for example one out of quota) refuses a redispatch as busy.
+When the user's request authorizes canceling that attempt, settle it with
+`lcars work cancel <owner/repo>#<n> --run <run id from work owner>`, then
+redispatch. This cancels only an attempt no executor has claimed; a claimed run
+is a live provider conversation and is refused. The anchor stays open.
+
 ## Wait for events instead of polling
 
 On a workstation where the LCARS delivery agent runs, a session can subscribe

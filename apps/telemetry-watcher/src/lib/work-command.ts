@@ -44,6 +44,7 @@ export const WORK_CLI_USAGE =
   'usage: work create --repo <owner/name> --pipeline <claude|codex|opencode|agy> [--priority <urgent|normal|background>] --title "<text>" (--description "<text>" | --description-file <path>) [--fallback-pipelines <ordered,csv|none>] [--deliverable report]\n' +
   '       work status <id> [--watch] | work list [--state <running|done|parked|failed|canceled>] [--repo <owner/name>] | work cancel <id> | work redispatch <id> [--fallback-pipelines <ordered,csv|none>]\n' +
   '       work redispatch <owner/repo>#<n> --mode <implement|review> --request-id <key> [--fallback-pipelines <ordered,csv|none>] (another run of an admitted GitHub issue or PR)\n' +
+  '       work cancel <owner/repo>#<n> [--run <run-id>] (cancel its active run only while no executor has claimed it; the anchor stays open)\n' +
   '       work reply <id> (--text "<text>" | --text-file <path>) [--pipeline <claude|codex|opencode|agy>] [--request-id <key>] [--fresh]\n' +
   '       work job invoke --repo <owner/name> --name <recipe> --request-id <key> [--parameters <JSON>] [--profile <name>] | work job get <occurrence-id>\n' +
   '       work secrets <secrets|sets|grants|register|publish|grant|upload NAME|promote NAME --version N|disable NAME|enable NAME> (writes read protected stdin)\n' +
@@ -237,6 +238,30 @@ async function redispatchGithubAnchor(
             ),
           }),
     },
+    { signal: AbortSignal.timeout(30_000) },
+  );
+  deps.stdout(JSON.stringify(result));
+  return { ok: true };
+}
+
+/** `work cancel owner/repo#n`: settle the anchor's unclaimed active attempt
+ *  through `POST /dispatches/github/cancel` (#3710). `--run` fences the
+ *  attempt `work owner` reported, so a newer attempt is never canceled. */
+async function cancelGithubAnchorAttempt(
+  deps: WorkCommandDeps,
+  anchor: { repo: string; issue: number },
+  args: string[],
+): Promise<{ ok: boolean; usage?: string }> {
+  const parsed = parseArgs({
+    args,
+    allowPositionals: false,
+    strict: true,
+    options: { run: { type: 'string' } },
+  });
+  const runId = parsed.values.run;
+  if (runId === '') return usageFailure(deps);
+  const result = await dispatchesClient(deps).githubCancel(
+    { anchor, ...(runId === undefined ? {} : { runId }) },
     { signal: AbortSignal.timeout(30_000) },
   );
   deps.stdout(JSON.stringify(result));
@@ -721,6 +746,9 @@ export async function executeWorkCommand(
         const anchor = parseAnchorRef(id);
         if (sub === 'redispatch' && anchor !== undefined) {
           return await redispatchGithubAnchor(deps, anchor, rest.slice(1));
+        }
+        if (sub === 'cancel' && anchor !== undefined) {
+          return await cancelGithubAnchorAttempt(deps, anchor, rest.slice(1));
         }
         const fallback = flag(rest, '--fallback-pipelines');
         if (rest.includes('--fallback-pipelines') && fallback === undefined)

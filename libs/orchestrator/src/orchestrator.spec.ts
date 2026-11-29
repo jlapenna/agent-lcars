@@ -1309,6 +1309,87 @@ describe('guarded pre-claim cancellation', () => {
   });
 });
 
+describe('operator cancel of an unclaimed anchored attempt (#3710)', () => {
+  it('cancels the active queued attempt and leaves the anchor open for a fresh run', async () => {
+    const { store, orchestrator } = fixture();
+    const { run } = await started(orchestrator);
+    await store.enqueueRun({ runId: run.runId, now: T0 });
+    await orchestrator.confirmDispatch(run.runId);
+
+    const outcome = await orchestrator.cancelUnclaimedAttempt({
+      taskId: TASK,
+      runId: run.runId,
+      note: 'stranded on an exhausted provider',
+      intervention: { kind: 'work-api-cancel', principal: 'operator' },
+    });
+    expect(outcome).not.toHaveProperty('refused');
+    const canceled = await store.readRun(run.runId);
+    expect(canceled).toMatchObject({
+      state: 'canceled',
+      queue: { state: 'retired' },
+    });
+    expect(canceled?.events.at(-1)).toMatchObject({
+      to: 'canceled',
+      by: 'operator',
+      note: 'stranded on an exhausted provider',
+      intervention: { kind: 'work-api-cancel', principal: 'operator' },
+    });
+    const task = await store.readTask(TASK);
+    expect(task?.task.activeRunId).toBeUndefined();
+    expect(task?.task).not.toHaveProperty('closedAt');
+
+    const next = await orchestrator.request({
+      taskId: TASK,
+      requestId: 'after-cancel',
+      pipeline: 'opencode',
+      work: TASK_WORK,
+    });
+    expect(next).not.toHaveProperty('refused');
+  });
+
+  it('refuses a run an executor has claimed', async () => {
+    const { store, orchestrator } = fixture();
+    const { run } = await started(orchestrator);
+    await store.enqueueRun({ runId: run.runId, now: T0 });
+    await orchestrator.confirmDispatch(run.runId);
+    await store.claimQueuedRun({
+      pipelines: ['claude'],
+      now: T0,
+      claimedBy: 'executor',
+      claimedBySubject: 'executor@example.com',
+      tokenHash: 'a'.repeat(64),
+    });
+
+    await expect(
+      orchestrator.cancelUnclaimedAttempt({ taskId: TASK, runId: run.runId }),
+    ).resolves.toMatchObject({ refused: true, reason: 'run-already-claimed' });
+    expect(await store.readRun(run.runId)).toMatchObject({
+      state: 'running',
+      queue: { state: 'claimed' },
+    });
+  });
+
+  it('refuses a run of another anchor and a settled attempt', async () => {
+    const { store, orchestrator } = fixture();
+    const { run } = await started(orchestrator);
+
+    await expect(
+      orchestrator.cancelUnclaimedAttempt({
+        taskId: { repo: 'octo/example', issue: 8 },
+        runId: run.runId,
+      }),
+    ).resolves.toMatchObject({ refused: true, reason: 'unknown-run' });
+
+    await orchestrator.report(run.runId, { ok: true });
+    await expect(
+      orchestrator.cancelUnclaimedAttempt({ taskId: TASK, runId: run.runId }),
+    ).resolves.toMatchObject({ refused: true });
+    expect(await store.readRun(run.runId)).toMatchObject({
+      state: 'finished',
+    });
+  });
+});
+
 describe('capacity-wait lease recovery', () => {
   it('rechecks queue state after an expired snapshot and still permits cancellation', async () => {
     const { clock, store, orchestrator } = fixture();

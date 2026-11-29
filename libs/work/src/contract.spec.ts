@@ -139,6 +139,7 @@ describe('dispatchesContract.github', () => {
   it('requires an explicit GitHub anchor, spec, mode, and request id while accepting every valid GitHub body', () => {
     expect(Object.keys(dispatchesContract).sort()).toEqual([
       'github',
+      'githubCancel',
       'githubRedispatch',
     ]);
     const [rawShape] = dispatchesContract.github['~orpc'].inputSchemas ?? [];
@@ -202,6 +203,22 @@ describe('dispatchesContract.githubRedispatch', () => {
     };
     expect(shape?.parse(input)).toEqual(input);
     expect(() => shape?.parse({ ...input, spec: {} })).toThrow();
+  });
+});
+
+describe('dispatchesContract.githubCancel', () => {
+  it('takes only a GitHub anchor and an optional run fence', () => {
+    const [rawShape] =
+      dispatchesContract.githubCancel['~orpc'].inputSchemas ?? [];
+    const shape = rawShape as z.ZodTypeAny | undefined;
+    const anchor = { repo: 'jlapenna/agent-lcars', issue: 3700 };
+    expect(shape?.parse({ anchor })).toEqual({ anchor });
+    const fenced = { anchor, runId: 'jlapenna/agent-lcars#3700/r3' };
+    expect(shape?.parse(fenced)).toEqual(fenced);
+    expect(() => shape?.parse({ anchor, mode: 'review' })).toThrow();
+    expect(() =>
+      shape?.parse({ anchor: { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3G' } }),
+    ).toThrow();
   });
 });
 
@@ -723,6 +740,7 @@ describe('generateWorkOpenApi', () => {
         '/anchors/github/owner',
         '/claw/agents/{owner}/{repo}/{name}/runs',
         '/dispatches/github',
+        '/dispatches/github/cancel',
         '/dispatches/github/redispatch',
         '/events/github',
         '/events/outline',
@@ -876,6 +894,7 @@ describe('generateWorkOpenApi', () => {
       'GET /metrics/lifecycle': ['200'],
       'GET /anchors/github/owner': ['200', '403'],
       'POST /dispatches/github': ['200', '400', '403', '409'],
+      'POST /dispatches/github/cancel': ['200', '403', '404', '409'],
       'POST /dispatches/github/redispatch': ['200', '403', '404', '409'],
       'PUT /schedules/{id}': ['201', '400', '403', '409'],
       'GET /schedules/{id}': ['200', '404'],

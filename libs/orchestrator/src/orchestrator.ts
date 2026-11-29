@@ -45,6 +45,7 @@ import {
   type RunResult,
   type Task,
   type TaskId,
+  taskKey,
   type WorkAnchor,
   type WorkPayload,
   type WorkRevision,
@@ -716,6 +717,42 @@ export class Orchestrator {
         ...(intervention === undefined ? {} : { intervention }),
       }),
     );
+  }
+
+  /**
+   * Operator settlement of a GitHub anchor's active attempt that no executor
+   * has claimed (#3710). It cancels the attempt, never the anchor: the task
+   * stays open, so a later admission or redispatch can honour current labels
+   * and provider health. A claimed run is a live provider conversation and is
+   * refused, as is a run that is no longer the anchor's active attempt (the
+   * caller's `runId` fences a newer attempt from a stale cancel).
+   */
+  async cancelUnclaimedAttempt(input: {
+    taskId: TaskId;
+    runId: string;
+    note?: string;
+    intervention?: OperationalIntervention;
+  }): Promise<Decision | Refusal> {
+    const now = this.clock.now();
+    const anchorKey = taskKey(input.taskId);
+    return this.transactOnRun(input.runId, (task, run) => {
+      if (taskKey(run.task) !== anchorKey) return refused('unknown-run');
+      if (task.activeRunId !== run.runId) {
+        return refused('run-not-live');
+      }
+      if (run.queue?.state === 'claimed') {
+        return refused('run-already-claimed');
+      }
+      return cancelRun({
+        now,
+        task,
+        run,
+        ...(input.note === undefined ? {} : { note: input.note }),
+        ...(input.intervention === undefined
+          ? {}
+          : { intervention: input.intervention }),
+      });
+    });
   }
 
   /**
