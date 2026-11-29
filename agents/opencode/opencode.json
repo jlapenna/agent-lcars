@@ -43,9 +43,6 @@
             "context": 262144,
             "input": 110000,
             "output": 8192
-          },
-          "options": {
-            "reasoningEffort": "medium"
           }
         }
       }

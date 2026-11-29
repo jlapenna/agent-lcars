@@ -92,19 +92,14 @@ same contract; `--fallback-pipelines none` disables an inherited list. GitHub
 pull-request review runs admitted through `pr-review-routing.ts` populate
 `spec.fallbackPipelines` automatically under principal `svc:github-pr-review`
 ([automatic PR remediation](#automatic-pr-remediation) does the same under
-`svc:github-pr-remediation`; listed before the author fallback is appended: `codex` PR -> `claude` with
-`['agy', 'opencode']`; `claude` PR -> `codex` with `['agy', 'opencode']`;
-`agy` PR -> `claude` with `['codex', 'opencode']`, or `codex` with
-`['claude', 'opencode']` when `review:codex` is requested; `opencode` PR ->
-`claude` with `['codex', 'agy']`; human PR -> `claude` with
-`['codex', 'agy', 'opencode']`). OpenCode is an opposite model for every
-hosted author and follows the hosted reviewers as one serialized local lane,
-so a PR whose hosted reviewers are all out of quota is still reviewed
-(#3701). The selector then appends a recognized authoring
-pipeline as the last alternative only when it is supported, differs from the
-primary and is not already listed, so an OpenCode-authored review gets
-`['codex', 'agy', 'opencode']` and a human-authored one keeps
-`['codex', 'agy', 'opencode']`. Admission records the resulting order on
+`svc:github-pr-remediation`). Every PR uses one reviewer order, `claude`,
+`codex`, `agy`, `opencode` (`REVIEWER_ORDER` in `pr-review-routing.ts`): an
+explicit `review:<pipeline>` request first, then that order without the
+authoring model, then a recognized, supported authoring model last. A `codex`
+PR gets `claude` with `['agy', 'opencode', 'codex']`; a human PR gets `claude`
+with `['codex', 'agy', 'opencode']`. OpenCode is an opposite model for every
+hosted author and follows the hosted reviewers as one serialized local lane
+(#3701). Admission records the resulting order on
 `run.providerFallback.allowedPipelines`. That orders preference only; it does not
 guarantee every opposite model was tried first. Fallback prefers the first
 alternative that is available now, so when a `claude` review of an `agy` PR

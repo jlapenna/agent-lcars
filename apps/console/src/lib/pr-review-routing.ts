@@ -249,45 +249,30 @@ export interface CrossModelReviewSelection {
   crossModelOverride: boolean;
 }
 
-function defaultCrossModelOrder(
-  authorPipeline: AgentPipeline | undefined,
-): readonly AgentPipeline[] {
-  // OpenCode runs the local Spark model, a different model from every hosted
-  // reviewer, so it is a cross-model reviewer for all of them. It comes after
-  // the hosted reviewers (one serialized lane on a shared backend) and before
-  // the author's own model, so a PR whose hosted reviewers are all out of
-  // quota is still reviewed (#3701).
-  switch (authorPipeline) {
-    case 'codex':
-      return ['claude', 'agy', 'opencode'];
-    case 'claude':
-      return ['codex', 'agy', 'opencode'];
-    case 'agy':
-      return ['claude', 'codex', 'opencode'];
-    case 'opencode':
-      return ['claude', 'codex', 'agy'];
-    case undefined:
-      return ['claude', 'codex', 'agy', 'opencode'];
-  }
-}
+/**
+ * The one reviewer preference order for every pull request. OpenCode runs the
+ * local Spark model, a different model from every hosted reviewer, so it is a
+ * cross-model reviewer for all of them; it comes after the hosted reviewers
+ * because it is one serialized lane on a shared backend (#3701).
+ */
+const REVIEWER_ORDER: readonly AgentPipeline[] = [
+  'claude',
+  'codex',
+  'agy',
+  'opencode',
+];
 
 /**
  * Selects the primary reviewer pipeline and ordered quota-fallback pipelines
- * for a pull request:
- * - Codex PRs are reviewed by Claude, then Antigravity (`agy`), then
- *   OpenCode, then Codex.
- * - Claude PRs are reviewed by Codex, then Antigravity (`agy`), then
- *   OpenCode, then Claude.
- * - Antigravity (`agy`) PRs are reviewed by Claude, then Codex, then
- *   OpenCode, then `agy` (Codex first when explicitly requested).
- * - OpenCode PRs are reviewed by Claude, then Codex, then `agy`, then
- *   OpenCode; human PRs by Claude, then Codex, then `agy`, then OpenCode.
- * - If an explicit `review:<pipeline>` label names the same pipeline that
- *   authored the PR, `crossModelOverride` redirects the review to the opposite
- *   model, so an agent never reviews its own PR first.
- * - The authoring model is always the last fallback. Fallback only advances on
- *   a provider limit or cooldown, so it reviews its own PR only when every
- *   opposite model is out of quota: a same-model review beats no review.
+ * for a pull request from one rule, the same for every author:
+ * 1. an explicit `review:<pipeline>` request, unless it names the authoring
+ *    model (then `crossModelOverride` drops it, so an agent never reviews its
+ *    own PR first);
+ * 2. `REVIEWER_ORDER` without the authoring model;
+ * 3. the authoring model last. Fallback only advances on a provider limit or
+ *    cooldown, so it reviews its own PR only when every opposite model is out
+ *    of quota: a same-model review beats no review.
+ * Pipelines the repository does not support are left out at every step.
  */
 export function selectCrossModelReviewer(input: {
   repo: string;
@@ -299,67 +284,26 @@ export function selectCrossModelReviewer(input: {
   const supportedSet = new Set<AgentPipeline>(
     repoSupported.length > 0 ? repoSupported : DISPATCH_PIPELINES,
   );
-
+  const author = input.authorPipeline;
   const crossModelOverride =
     input.requestedPipeline !== undefined &&
-    input.authorPipeline !== undefined &&
-    input.requestedPipeline === input.authorPipeline;
-
-  const effectiveRequested = crossModelOverride
-    ? undefined
-    : input.requestedPipeline;
-
-  const baseOrder = defaultCrossModelOrder(input.authorPipeline);
-  const candidates: AgentPipeline[] = [];
-
-  if (effectiveRequested !== undefined) {
-    candidates.push(effectiveRequested);
-    // When an explicit cross-model reviewer is requested (e.g. review:claude or
-    // review:codex), prioritize Antigravity (`agy`) first on quota exhaustion
-    // before falling back to other non-author reviewers.
-    for (const candidate of ['agy', ...baseOrder] as const) {
-      if (
-        candidate !== input.authorPipeline &&
-        !candidates.includes(candidate)
-      ) {
-        candidates.push(candidate);
-      }
-    }
-  } else {
-    for (const candidate of baseOrder) {
-      if (
-        candidate !== input.authorPipeline &&
-        !candidates.includes(candidate)
-      ) {
-        candidates.push(candidate);
-      }
-    }
-  }
-
-  const supportedCandidates = candidates.filter((candidate) =>
-    supportedSet.has(candidate),
-  );
-
-  const [primary, ...fallbackPipelines] =
-    supportedCandidates.length > 0
-      ? supportedCandidates
-      : [effectiveRequested ?? baseOrder[0] ?? 'claude'];
-
-  const author = input.authorPipeline;
-  if (
     author !== undefined &&
-    supportedSet.has(author) &&
-    author !== primary &&
-    !fallbackPipelines.includes(author)
-  ) {
-    fallbackPipelines.push(author);
+    input.requestedPipeline === author;
+  const requested = crossModelOverride ? undefined : input.requestedPipeline;
+
+  const ordered: AgentPipeline[] = [];
+  for (const candidate of [
+    ...(requested === undefined ? [] : [requested]),
+    ...REVIEWER_ORDER.filter((pipeline) => pipeline !== author),
+    ...(author === undefined ? [] : [author]),
+  ]) {
+    if (supportedSet.has(candidate) && !ordered.includes(candidate))
+      ordered.push(candidate);
   }
 
-  return {
-    pipeline: primary,
-    fallbackPipelines,
-    crossModelOverride,
-  };
+  const [pipeline, ...fallbackPipelines] =
+    ordered.length > 0 ? ordered : [requested ?? 'claude'];
+  return { pipeline, fallbackPipelines, crossModelOverride };
 }
 
 export interface PullRequestRemediationSelection {

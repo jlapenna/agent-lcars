@@ -232,20 +232,20 @@ describe('selectCrossModelReviewer', () => {
     });
   });
 
-  it('attaches Antigravity-first quota fallback to explicit review:* labels on human PRs', () => {
+  it('uses the same order behind an explicit review:* label on a human PR', () => {
     expect(select({ requestedPipeline: 'codex' })).toEqual({
       pipeline: 'codex',
-      fallbackPipelines: ['agy', 'claude', 'opencode'],
+      fallbackPipelines: ['claude', 'agy', 'opencode'],
       crossModelOverride: false,
     });
     expect(select({ requestedPipeline: 'claude' })).toEqual({
       pipeline: 'claude',
-      fallbackPipelines: ['agy', 'codex', 'opencode'],
+      fallbackPipelines: ['codex', 'agy', 'opencode'],
       crossModelOverride: false,
     });
     expect(select({ requestedPipeline: 'opencode' })).toEqual({
       pipeline: 'opencode',
-      fallbackPipelines: ['agy', 'claude', 'codex'],
+      fallbackPipelines: ['claude', 'codex', 'agy'],
       crossModelOverride: false,
     });
   });
