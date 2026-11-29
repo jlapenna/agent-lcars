@@ -1,6 +1,12 @@
 import { parseArgs } from 'node:util';
 
-import { spendBackfillCoverageVerdict } from '@agent-lcars/telemetry';
+// Imported from the module that declares it, not from `@agent-lcars/telemetry`.
+// That barrel reaches this name through `export *` only, and a `tsx` run loads
+// workspace sources as CommonJS (nothing from here up declares
+// `"type": "module"`), where Node exposes just the names it can detect
+// statically. A name that appears in no explicit `export {}` block is absent from
+// the namespace, so the tool died at import before reading an argument: #3696.
+import { spendBackfillCoverageVerdict } from '../libs/telemetry/src/lib/session-spend-backfill';
 
 const { values } = parseArgs({
   options: {
@@ -32,10 +38,12 @@ if (
 }
 
 // Both are read at module scope by the telemetry server, so they have to be set
-// before the import below resolves.
+// before the import below resolves. `store` for the same reason as the import
+// above: `@agent-lcars/telemetry/server` only re-exports it with `export *`.
 process.env['PROJECT_ID'] = values.project;
 process.env['AGENT_TELEMETRY_DATABASE_ID'] = values.database;
-const { backfillSessionSpend } = await import('@agent-lcars/telemetry/server');
+const { backfillSessionSpend } =
+  await import('../libs/telemetry/src/server/store');
 
 const resumed = values['start-after'] !== undefined;
 let cursor = values['start-after'];

@@ -9,8 +9,12 @@ import { GoogleAuth } from 'google-auth-library';
 
 assertNotBrowser();
 
-// See infra/terraform/main.tf for provisioning (the `agent-telemetry`
-// Firestore database and the `apphosting_firestore` grant below).
+// The database the session store lives in. In the deployed project this is the
+// project's `(default)` Firestore database — the same one the app writes — which
+// is what infra/terraform/main.tf scopes both grants to (its
+// `telemetry-default-database` and `console-default-database-reader` conditions
+// name `google_firestore_database.default.name`). No separate `agent-telemetry`
+// database is provisioned.
 export const AGENT_TELEMETRY_DATABASE_ID =
   process.env['AGENT_TELEMETRY_DATABASE_ID'] ?? '(default)';
 
@@ -25,13 +29,14 @@ function buildFirestore(projectId: string): Firestore {
 }
 
 /**
- * Read-only Firestore client scoped to the dedicated `agent-telemetry`
- * database, isolated from the app's default database. In prod this runs as
- * the console's own runtime identity (firebase-app-hosting-compute), granted
- * `roles/datastore.viewer` directly (see infra/terraform/main.tf's
- * `apphosting_firestore`) — no impersonation or key file involved. Distinct
- * from `getAgentTelemetryWriterFirestore` in store.ts, which `upsertSession`
- * uses and this client cannot do.
+ * Read-only Firestore client for the session store, which shares the project's
+ * `(default)` database with the app (see {@link AGENT_TELEMETRY_DATABASE_ID}). In
+ * prod this runs as the console's own runtime identity
+ * (firebase-app-hosting-compute), granted `roles/datastore.viewer` on that
+ * database only (see infra/terraform/main.tf's `apphosting_firestore`) — no
+ * impersonation or key file involved. Distinct from
+ * `getAgentTelemetryWriterFirestore` in store.ts, which `upsertSession` uses and
+ * this client cannot do.
  */
 export function getAgentTelemetryReaderFirestore():
   Firestore | Promise<Firestore> {

@@ -53,9 +53,11 @@ function getOrCreateApp(): App {
 }
 
 /**
- * Write-side Firestore client for the `agent-telemetry` database, used only
- * by `upsertSession` (the CLI `agent-telemetry upsert` command / host
- * watchers). Relies on ambient Application Default Credentials — a
+ * Write-side Firestore client for the session store's database — the id that
+ * `AGENT_TELEMETRY_DATABASE_ID` names, which is the project's `(default)` in the
+ * deployed project (see firestore-client.ts). Used only by `upsertSession` (the
+ * CLI `agent-telemetry upsert` command / host watchers). Relies on ambient
+ * Application Default Credentials — a
  * WIF-impersonated token for runner sessions, or the
  * `AGENT_TELEMETRY_WRITER_KEY_JSON` key file for host watchers (see
  * infra/terraform/main.tf's `telemetry_writer` resources) — never a
@@ -538,8 +540,10 @@ export async function listSessionDocsByRunIds(
 }
 
 /**
- * Lists session docs in the `agent-telemetry` database, newest activity
- * first. Read-only by design (the console's SA cannot write - see
+ * Lists session docs in the session store's database — the id that
+ * `AGENT_TELEMETRY_DATABASE_ID` names, which is `(default)` in the deployed
+ * project — newest activity first. Read-only by design (the console's SA cannot
+ * write - see
  * firestore-client.ts); callers narrow by `liveness` themselves (not a
  * stored/queryable field in the sense that matters here - see
  * `displayLiveness`, which recomputes it at read time).

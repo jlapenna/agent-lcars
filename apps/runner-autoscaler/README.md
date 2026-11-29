@@ -140,10 +140,11 @@ applying a change needs a full daemon restart (homelab's `deploy.sh` runs
 
 The queue executor can publish its current readiness and active-run count to
 the LCARS console. It writes one bounded document
-(`schemaVersion: 2`, `kind: "queue-executor"`) to the existing
-`agent-telemetry` Firestore database; the console already has read-only
-access there. This keeps the console out of the launch path and does not
-grant it a new writer role.
+(`schemaVersion: 2`, `kind: "queue-executor"`) to the session store's existing
+Firestore database — the id `AGENT_TELEMETRY_DATABASE_ID` names, which is the
+project's `(default)`, not a database named `agent-telemetry`; the console
+already has read-only access there. This keeps the console out of the launch
+path and does not grant it a new writer role.
 
 Publishing is deliberately opt-in and fail-soft. Set these only in the
 homelab deployment, with the existing telemetry-writer credential mounted as

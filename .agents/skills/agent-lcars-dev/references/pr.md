@@ -23,12 +23,24 @@
    gh pr create --draft
    ```
 
-   Let LCARS route routine PRs for independent review. Omit a maintainer
-   reviewer on draft creation, recovery and readying, including bot-authored
-   PRs. Honor explicit human review requests and approvals reserved for a
-   human. If the author App posts a passing comment, follow the rollout and
+   Let LCARS route routine PRs for independent review — but a draft is never
+   routed: review dispatch needs a non-draft `opened`, `ready_for_review`,
+   `synchronize` or `reopened` event, a `review`/`review:*` label, or a `/review`
+   comment (see the `lcars` skill's protocol reference). So publish the draft,
+   run the closing-scope check below, then mark it ready to request the review and
+   wait at that head: a draft waits for a review that never arrives (#3700 lost
+   2h45m that way). Omit a maintainer reviewer on draft creation, recovery and
+   readying, including bot-authored PRs. Honor explicit human review requests and
+   approvals reserved for a human. If the author App posts a passing comment,
+   follow the rollout and
    recovery guidance in the [shared agent protocol](../../../../agents/shared/skills/agent-protocol/reference/agent-protocol.md#6-push-early--never-hold-finished-work-locally).
-   GitHub still requires an independent approval on the current head.
+   GitHub still requires an independent approval on the current head. Once a review
+   run exists, a `review:*` label cannot move it to another provider: fallback
+   routing reads only that run's own `allowedPipelines` minus what it already
+   attempted, so an exhausted chain has no candidate and maintenance refuses rather
+   than reroutes. Re-applying the label or posting `/review` then does nothing. A
+   push is the trigger that gets a fresh admission, and a fresh review admission
+   does honor the `review:*` label.
 
    **Reconcile GitHub's actual closing scope before ready/arming**, in both
    interactive and dispatched publication. Declare exactly which issues this

@@ -26,9 +26,10 @@ export interface FirestoreStoreOptions {
 }
 
 /**
- * Writer-scoped Firestore client for the dedicated `agent-telemetry`
- * database (see infra/terraform/main.tf) — never the app's default
- * database.
+ * Writer-scoped Firestore client for the session store's database — the id
+ * `AGENT_TELEMETRY_DATABASE_ID` names, which is the project's `(default)` in the
+ * deployed project. That is the same database the app writes; no separate
+ * `agent-telemetry` database exists (see infra/terraform/main.tf).
  */
 export function createFirestoreStore(
   options: FirestoreStoreOptions,

@@ -98,7 +98,8 @@ export interface EnvVars {
   AGENT_TELEMETRY_CODEX_SESSIONS_DIR?: string;
   /** Overrides `os.hostname()` for the `host` field on shipped session docs. */
   AGENT_TELEMETRY_HOST?: string;
-  /** GCP project the dedicated `agent-telemetry` Firestore database lives in. */
+  /** GCP project the session store's Firestore database lives in; the database is
+   * `AGENT_TELEMETRY_DATABASE_ID`, which defaults to the project's `(default)`. */
   AGENT_TELEMETRY_PROJECT_ID?: string;
   /** GCS bucket `runner finalize` (issue #24) archives session transcripts
    * to; defaults to `${AGENT_TELEMETRY_PROJECT_ID}-session-transcripts`. See
