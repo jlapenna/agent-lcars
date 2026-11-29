@@ -208,8 +208,6 @@ const pullRequestSnapshotSchema = z.object({
                           name: z.string().optional(),
                           status: z.string().optional(),
                           conclusion: z.string().nullable().optional(),
-                          context: z.string().optional(),
-                          state: z.string().optional(),
                         })
                         .nullable(),
                     ),
@@ -446,19 +444,62 @@ async function graphql<T>(
   const envelope = z
     .object({
       errors: z
-        .array(z.object({ type: z.string().max(64).optional() }).loose())
+        .array(
+          z
+            .object({
+              type: z.string().max(64).optional(),
+              path: z.array(z.union([z.string(), z.number()])).optional(),
+            })
+            .loose(),
+        )
         .optional(),
       data: z.unknown().optional(),
     })
     .parse(await response.json());
-  if (envelope.errors?.length) {
-    throw new PrRemediationGraphqlError([
-      ...new Set(
-        envelope.errors.slice(0, 10).map((error) => error.type ?? 'unknown'),
-      ),
-    ]);
+  const errors = (envelope.errors ?? []).filter(
+    (error) => !isUnreadableCheckNode(error),
+  );
+  if (errors.length) {
+    throw new PrRemediationGraphqlError(
+      [...new Set(errors.slice(0, 10).map((error) => error.type ?? 'unknown'))],
+      [
+        ...new Set(
+          errors
+            .slice(0, 10)
+            .flatMap((error) =>
+              error.path === undefined ? [] : [boundedGraphqlPath(error.path)],
+            ),
+        ),
+      ],
+    );
   }
   return schema.parse(envelope.data);
+}
+
+/**
+ * A check run posted by an App outside this installation's permissions
+ * answers FORBIDDEN for that one rollup node while everything else resolves
+ * (the same partial answer `github-anchor-refresh.ts` tolerates). The node
+ * stays `null`, which the check reader already skips; failing the whole read
+ * instead re-failed every sweep of that PR forever (#3680).
+ */
+function isUnreadableCheckNode(error: {
+  type?: string | undefined;
+  path?: (string | number)[] | undefined;
+}): boolean {
+  return (
+    error.type === 'FORBIDDEN' &&
+    error.path !== undefined &&
+    error.path.includes('statusCheckRollup')
+  );
+}
+
+/** A GraphQL error path with list indexes collapsed, for a bounded log. */
+function boundedGraphqlPath(path: readonly (string | number)[]): string {
+  return path
+    .slice(0, 12)
+    .map((part) => (typeof part === 'number' ? '*' : part.slice(0, 64)))
+    .join('.');
 }
 
 const PR_SNAPSHOT_QUERY = `
@@ -500,7 +541,6 @@ const PR_SNAPSHOT_QUERY = `
                   nodes {
                     __typename
                     ... on CheckRun { name status conclusion }
-                    ... on StatusContext { context state }
                   }
                 }
               }
@@ -527,7 +567,6 @@ const FAILED_CHECK_CONCLUSIONS = new Set([
   'TIMED_OUT',
   'STARTUP_FAILURE',
 ]);
-const FAILED_STATUS_STATES = new Set(['FAILURE', 'ERROR']);
 
 /**
  * Names of checks that failed on the current head, once every check on it has
@@ -550,10 +589,6 @@ export function failingHeadChecks(snapshot: PullRequestSnapshot): string[] {
       if (node.status !== 'COMPLETED') return [];
       name = node.name;
       failed = FAILED_CHECK_CONCLUSIONS.has(node.conclusion ?? '');
-    } else if (node.context !== undefined) {
-      if (node.state === 'PENDING' || node.state === 'EXPECTED') return [];
-      name = node.context;
-      failed = FAILED_STATUS_STATES.has(node.state ?? '');
     } else {
       continue;
     }
@@ -1323,7 +1358,7 @@ export async function reconcilePullRequestRemediation(
       repo: anchor.repo,
       number: anchor.issue,
       ...(error instanceof PrRemediationGraphqlError
-        ? { graphqlErrorTypes: error.types }
+        ? { graphqlErrorTypes: error.types, graphqlErrorPaths: error.paths }
         : {}),
     });
     throw error;

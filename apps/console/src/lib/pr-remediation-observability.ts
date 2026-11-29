@@ -12,7 +12,11 @@ export type PrRemediationOutcome =
 /** GitHub answered the GraphQL read with errors instead of data (rate limit,
  *  permission, query). Carries GitHub's bounded error types, never a body. */
 export class PrRemediationGraphqlError extends Error {
-  constructor(readonly types: readonly string[]) {
+  constructor(
+    readonly types: readonly string[],
+    /** Field paths GitHub named, list indexes collapsed: which read failed. */
+    readonly paths: readonly string[] = [],
+  ) {
     super(
       `PR remediation GraphQL read returned errors: ${types.join(',') || 'unknown'}`,
     );
@@ -48,6 +52,7 @@ export function recordPrRemediationOutcome(event: {
   repo: string;
   number: number;
   graphqlErrorTypes?: readonly string[];
+  graphqlErrorPaths?: readonly string[];
 }): void {
   logger.structured(
     event.outcome === 'error' ? 'warn' : 'info',
@@ -62,6 +67,10 @@ export function recordPrRemediationOutcome(event: {
       ...(event.graphqlErrorTypes === undefined
         ? {}
         : { graphqlErrorTypes: [...event.graphqlErrorTypes] }),
+      ...(event.graphqlErrorPaths === undefined ||
+      event.graphqlErrorPaths.length === 0
+        ? {}
+        : { graphqlErrorPaths: [...event.graphqlErrorPaths] }),
     },
     { enrich: false },
   );
