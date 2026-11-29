@@ -18518,6 +18518,10 @@
                         "context": {
                           "type": "string"
                         },
+                        "reviewHead": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{40}$"
+                        },
                         "attemptId": {
                           "type": "string"
                         },
@@ -18891,6 +18895,10 @@
                         "context": {
                           "type": "string"
                         },
+                        "reviewHead": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{40}$"
+                        },
                         "attemptId": {
                           "type": "string"
                         },
@@ -19241,6 +19249,10 @@
                         },
                         "context": {
                           "type": "string"
+                        },
+                        "reviewHead": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{40}$"
                         },
                         "attemptId": {
                           "type": "string"

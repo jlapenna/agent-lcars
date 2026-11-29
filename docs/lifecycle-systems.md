@@ -627,6 +627,9 @@ retries the PR is labeled `status:needs-human`
 (`reason=review-recovery-exhausted`). A dependency draft whose qualification
 round pushed and then failed is labeled too (`reason=qualification-incomplete`).
 
+The run brief carries `reviewHead`; the runner fetches and checks out that
+commit and directs the provider to review it and bind the review's
+`commit_id` to it, failing the run when the commit can no longer be fetched.
 A review run settles successfully only with a review or a park; a comment,
 no-op or pull request is a failure in review mode. At completion the Console
 reads the verified review: an approval naming a commit other than

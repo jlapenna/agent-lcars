@@ -2027,6 +2027,7 @@ describe('brief', () => {
         reply: '/opencode review this',
         runbook: 'pr-heal',
         context: 'nightly sweep',
+        reviewHead: 'b'.repeat(40),
       },
     });
     if ('refused' in outcome || outcome.run === undefined) {
@@ -2071,6 +2072,7 @@ describe('brief', () => {
       reply: '/opencode review this',
       runbook: 'pr-heal',
       context: 'nightly sweep',
+      reviewHead: 'b'.repeat(40),
       intentId: runId,
       generation: 1,
       attemptId: 'g1:octo/example#42/r1',

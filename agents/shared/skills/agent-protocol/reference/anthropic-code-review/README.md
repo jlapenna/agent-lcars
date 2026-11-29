@@ -44,9 +44,15 @@ review and comment-quality guidance applies.
    GraphQL thread IDs, `isResolved`, and comment authors) through `gh`, recording
    the full `head` SHA and `baseRefName`. LCARS supports explicitly requested
    reviews of draft or closed anchors too; distinguish historical review from
-   merge approval. Before publication, re-read the PR head; if it moved, review
-   the new revision within the remaining budget or report the incomplete review
-   with the unreviewed SHA. Never approve a head that was not reviewed.
+   merge approval. When the dispatch names the commit to review, that commit is
+   checked out and is the reviewed SHA: read its change with
+   `git diff $(git merge-base origin/<baseRefName> HEAD) HEAD` from the
+   checkout, not with `gh pr diff`, which always shows the newest head. Review
+   and publish for that commit even if the PR moved on; LCARS reviews each
+   newer head separately. Only when no commit is named, re-read the PR head
+   before publication; if it moved, review the new revision within the
+   remaining budget or report the incomplete review with the unreviewed SHA.
+   Never approve a head that was not reviewed.
 
    Select the execution tier from concrete PR and git evidence:
    - **Coordinator fast-path (single session, 0 child subagents):**
@@ -172,7 +178,10 @@ review and comment-quality guidance applies.
 6. **Publication and non-blocking inline thread ban.** Replace upstream steps
    7–9 and the `--comment` gate. Submit one GitHub pull-request review through
    `gh api` using a JSON payload file, bound by `commit_id` to the full reviewed
-   SHA, with a non-empty `body` and this attempt's exact claim marker.
+   SHA, with a non-empty `body` and this attempt's exact claim marker. When the
+   dispatch names the commit to review, that commit is checked out and is the
+   reviewed SHA, even if the pull request has since moved on; the Console
+   withdraws an approval that names any other commit.
    - **Blocking defects only on inline threads:** Because `Protect main` enforces
      `required_review_thread_resolution = true`, every inline review comment
      opens an unresolved thread that blocks auto-merge. **Inline `comments` are

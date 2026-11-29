@@ -268,9 +268,13 @@ case "$url" in
     if [ "${FAKE_AGENT_DEPENDENCY_WAIT:-}" = 1 ]; then
       dependency_capability=',"agentDependencyWait":true'
     fi
+    review_head_field=''
+    if [ -n "${FAKE_REVIEW_HEAD:-}" ]; then
+      review_head_field=",\"reviewHead\":\"$FAKE_REVIEW_HEAD\""
+    fi
     if [ "${FAKE_ANCHOR:-work}" = "github" ]; then
       cat <<JSON
-{"anchor":{"type":"github","repo":"octo/example","issue":42,"html_url":"https://github.test/octo/example/issues/42"},"work":{"spec":{"title":"GitHub work","description":"Work-projected body","pipeline":"${FAKE_PIPELINE:-claude}","target":{"repo":"octo/example"}}}$brief_pipeline$dependency_capability,"mode":"${FAKE_MODE:-implement}","reply":"${FAKE_REPLY:-}","runbook":"${FAKE_RUNBOOK:-}","context":"${FAKE_CONTEXT:-}","attemptId":"g1:octo/example#42/r1","generation":1,"intentId":"octo/example#42/r1"}
+{"anchor":{"type":"github","repo":"octo/example","issue":42,"html_url":"https://github.test/octo/example/issues/42"},"work":{"spec":{"title":"GitHub work","description":"Work-projected body","pipeline":"${FAKE_PIPELINE:-claude}","target":{"repo":"octo/example"}}}$brief_pipeline$dependency_capability,"mode":"${FAKE_MODE:-implement}"$review_head_field,"reply":"${FAKE_REPLY:-}","runbook":"${FAKE_RUNBOOK:-}","context":"${FAKE_CONTEXT:-}","attemptId":"g1:octo/example#42/r1","generation":1,"intentId":"octo/example#42/r1"}
 JSON
     elif [ "${FAKE_BRIEF_NO_RESUME:-}" = "1" ]; then
       cat <<JSON
@@ -413,6 +417,9 @@ elif $is_config; then
     [ -z "${4:-}" ]; then
     touch ".git/local-helper-chain-reset"
   fi
+elif [[ " $* " == *" fetch "* || " $* " == *" checkout "* ]]; then
+  printf '%s\n' "$*" >> "$RUNNER_TEMP/git-review-head.log"
+  [ "${FAKE_GIT_FETCH_FAIL:-}" != 1 ] || [[ " $* " != *" fetch "* ]] || exit 1
 elif [[ " $* " == *" push "* ]]; then
   if [ -n "${FAKE_GLOBAL_GIT_TOKEN:-}" ] &&
     [ ! -f ".git/local-helper-chain-reset" ]; then
@@ -2474,6 +2481,33 @@ jq -e '.outcome == "no-deliverable"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "github review as comment: expected no-deliverable ($(tail -n1 "$COMPLETE_LOG"))"
 
 echo "scenario github-review: OK"
+
+# A review run checks out and reviews the exact commit it was dispatched for.
+review_head=$(printf 'a%.0s' {1..40})
+FAKE_ANCHOR=github FAKE_MODE=review FAKE_GITHUB_PR=1 FAKE_GH_MARKER_REVIEW=1 \
+  FAKE_REVIEWER_CHECKOUT=1 FAKE_REVIEW_HEAD="$review_head" \
+  FAKE_CLOCK=1 FAKE_WORKER_ELAPSED=1 \
+  run_scenario github-review-head claude
+grep -q -- "fetch --quiet --filter=blob:none origin $review_head" "$scenario_runner_temp/git-review-head.log" ||
+  fail "review head: the dispatched commit was not fetched"
+grep -q -- "checkout --quiet --detach $review_head" "$scenario_runner_temp/git-review-head.log" ||
+  fail "review head: the dispatched commit was not checked out"
+grep -Fq "Review exactly commit $review_head" "$CLAUDE_ARGS_LOG" ||
+  fail "review head: the prompt did not name the dispatched commit"
+grep -Fq "commit_id to $review_head" "$CLAUDE_ARGS_LOG" ||
+  fail "review head: the prompt did not bind commit_id"
+
+# A head that cannot be fetched (force-pushed away) fails the run before any
+# provider starts, so recovery reviews the current head instead.
+FAKE_ANCHOR=github FAKE_MODE=review FAKE_GITHUB_PR=1 FAKE_GH_NO_MATCH=1 \
+  FAKE_REVIEWER_CHECKOUT=1 FAKE_REVIEW_HEAD="$review_head" FAKE_GIT_FETCH_FAIL=1 \
+  run_scenario github-review-head-gone claude
+[ "$rc" -ne 0 ] || fail "review head gone: the run did not fail"
+grep -q "could not check out the review head" "$scenario_log" ||
+  fail "review head gone: the failure was not named"
+grep -Fq "Could not fetch the review head $review_head" "$COMPLETE_LOG" ||
+  fail "review head gone: completion did not carry the named failure ($(cat "$COMPLETE_LOG"))"
+echo "scenario github-review-head: OK"
 
 export FIXTURE_OPENCODE_PIN=2.4.2 FAKE_OPENCODE_VERSION=2.4.2
 export OPENCODE_CONFIG_CONTENT='{"automations":true}'

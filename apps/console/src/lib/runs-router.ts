@@ -1043,6 +1043,10 @@ export const runsRouter = os.router({
       // `run.params['crossRepo']` string independently; this is only the
       // brief's own copy of the fact for the runner to act on.
       crossRepo: run.params?.['crossRepo'] === 'true',
+      ...(mode === 'review' &&
+      /^[0-9a-f]{40}$/u.test(run.params?.['reviewHead'] ?? '')
+        ? { reviewHead: run.params?.['reviewHead'] as string }
+        : {}),
     };
     const generation = parseRunGeneration(run.runId);
     if (generation === undefined || generation < 1) {

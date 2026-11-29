@@ -114,6 +114,12 @@ esac
 ATTEMPT_ID="$(jq -r '.attemptId' <<<"$brief")"
 INTENT_ID="$(jq -r '.intentId' <<<"$brief")"
 MODE="$(jq -er '.mode' <<<"$brief")"
+# The exact pull-request commit a review run was dispatched to review. A
+# Console that predates the field sends none; the run then reviews the head.
+REVIEW_HEAD="$(jq -r '.reviewHead // ""' <<<"$brief")"
+if ! [[ "$REVIEW_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+  REVIEW_HEAD=''
+fi
 REPLY="$(jq -r '.reply // ""' <<<"$brief")"
 RUNBOOK="$(jq -r '.runbook // ""' <<<"$brief")"
 CONTEXT="$(jq -r '.context // ""' <<<"$brief")"
@@ -617,6 +623,18 @@ if [ "$(cat "$CHECKOUT_CREDENTIAL_DIR/scope")" = user ]; then
   git config --global user.email "$GIT_EMAIL"
 fi
 
+# A review covers the commit it was dispatched for, not whatever the branch
+# points at by the time the provider starts: the Console withdraws an approval
+# of any other commit, and a later push gets its own review.
+if [ "$MODE" = review ] && [ -n "$REVIEW_HEAD" ]; then
+  if ! git fetch --quiet --filter=blob:none origin "$REVIEW_HEAD" ||
+    ! git checkout --quiet --detach "$REVIEW_HEAD"; then
+    echo "FATAL: could not check out the review head $REVIEW_HEAD" >&2
+    EARLY_FAILURE_MESSAGE="Could not fetch the review head $REVIEW_HEAD (force-pushed away?); LCARS recovers the current head's review."
+    exit 1
+  fi
+fi
+
 # Recipes share checkout, renewable GitHub command wrappers, Git identity and
 # the image's installed tools/skills. Coding dispatch prompts and provider auth
 # below are specific to the coding runtimes, not recipe execution.
@@ -859,6 +877,17 @@ line, verbatim:
 <!-- attempt-claim:$ATTEMPT_ID -->
 PROMPT
 )"
+  if [ -n "$REVIEW_HEAD" ]; then
+    AGENT_PROMPT="$AGENT_PROMPT
+
+Review exactly commit $REVIEW_HEAD, which is checked out in the working
+directory. Read the change as the diff from the pull request's merge base to
+$REVIEW_HEAD, and set the review's commit_id to $REVIEW_HEAD. If the pull
+request has moved past it, still review and submit for $REVIEW_HEAD: LCARS
+reviews every newer head separately, and withdraws an approval that names any
+other commit."
+    WORKER_COMPLETION_PROMPT="$WORKER_COMPLETION_PROMPT The review covers commit $REVIEW_HEAD and its commit_id must be $REVIEW_HEAD."
+  fi
   WORKER_COMPLETION_PROMPT="$WORKER_COMPLETION_PROMPT For this review dispatch, complete the Anthropic review procedure at \$AGENT_REVIEW_PATH before submitting a GitHub pull-request review on the routed pull request whose event is APPROVE or REQUEST_CHANGES (COMMENT only when the pull request's author is the identity publishing the review) and whose review body contains <!-- attempt-claim:$ATTEMPT_ID --> verbatim; do not push commits or post a NO-OP comment."
 elif [ "$MODE" = "reply" ] && [ -n "$REPLY" ] && [ -n "$RESUME_SESSION_ID" ]; then
   # The CLI already holds this conversation; the prompt is the human's

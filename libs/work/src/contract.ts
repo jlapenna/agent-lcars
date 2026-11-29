@@ -1302,6 +1302,13 @@ const runBriefSharedSchema = {
   replyPrincipal: z.string(),
   runbook: z.string(),
   context: z.string(),
+  /** The exact pull-request commit a review run was dispatched to review
+   *  (`Run.params.reviewHead`); the runner checks it out and binds the
+   *  review's `commit_id` to it. */
+  reviewHead: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/u)
+    .optional(),
   attemptId: z.string(),
   generation: z.number().int().positive(),
   intentId: z.string(),
