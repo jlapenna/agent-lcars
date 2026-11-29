@@ -443,6 +443,31 @@ it('fails closed for a new operation with a repository-bound identity', async ()
   expect(response.status).toBe(200);
 });
 
+it.each([
+  '/dispatches/github',
+  '/dispatches/github/redispatch',
+  '/dispatches/github/cancel',
+])(
+  'admits a repository-bound identity to the GitHub anchor operation %s',
+  async (path) => {
+    authenticateWorkRequest.mockResolvedValue({
+      ...operatorPrincipal,
+      via: 'oidc',
+      sourceRepository: 'jlapenna/agent-lcars',
+    });
+    const response = await GET(
+      new Request(`https://lcars.test/api/work/v1${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(await response.json()).not.toEqual({
+      error: 'Operation does not declare repository-bound access',
+    });
+  },
+);
+
 it.each(['/items/export', '/schedules/history', '/delivery/export/evidence'])(
   'does not pre-authorize a future static operation at %s',
   async (path) => {
