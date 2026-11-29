@@ -2102,6 +2102,82 @@ describe('automatic pull-request review & conflict remediation', () => {
     structured.mockRestore();
   });
 
+  it('reads past a check run this installation cannot see (#3680)', async () => {
+    const f = createFixture();
+    f.setPr(REPO, 4006, { author: { login: 'jlapenna' } });
+    const real = f.remediationDeps.fetchImpl;
+    const queries: string[] = [];
+    const deps = {
+      ...f.remediationDeps,
+      fetchImpl: (async (input, init) => {
+        const response = await real(input, init);
+        if (!String(input).endsWith('/graphql')) return response;
+        queries.push(String(init?.body));
+        const body = (await response.json()) as Record<string, unknown>;
+        // GitHub's partial answer: the node is null, the rest resolves.
+        return Response.json({
+          ...body,
+          errors: [
+            {
+              type: 'FORBIDDEN',
+              path: [
+                'repository',
+                'pullRequest',
+                'headCommit',
+                'nodes',
+                0,
+                'commit',
+                'statusCheckRollup',
+                'contexts',
+                'nodes',
+                3,
+              ],
+              message: 'Resource not accessible by integration',
+            },
+          ],
+        });
+      }) as typeof fetch,
+    };
+    expect(
+      await reconcilePullRequestRemediation(deps, { repo: REPO, issue: 4006 }),
+    ).toEqual({ action: 'ignored', reason: 'clean' });
+    // Commit statuses are outside the App's declared capability: the
+    // snapshot never asks for them.
+    expect(queries.join('\n')).not.toContain('StatusContext');
+  });
+
+  it('logs the field path of a GraphQL error it cannot read past', async () => {
+    const f = createFixture();
+    const structured = vi
+      .spyOn(logger, 'structured')
+      .mockImplementation(() => undefined);
+    const deps = {
+      ...f.remediationDeps,
+      fetchImpl: (async () =>
+        Response.json({
+          errors: [
+            {
+              type: 'FORBIDDEN',
+              path: ['repository', 'pullRequest', 'commits', 'nodes', 7],
+            },
+          ],
+        })) as unknown as typeof fetch,
+    };
+    await expect(
+      reconcilePullRequestRemediation(deps, { repo: REPO, issue: 4007 }),
+    ).rejects.toBeInstanceOf(PrRemediationGraphqlError);
+    expect(structured).toHaveBeenCalledWith(
+      'warn',
+      'LCARS PR remediation outcome',
+      expect.objectContaining({
+        graphqlErrorTypes: ['FORBIDDEN'],
+        graphqlErrorPaths: ['repository.pullRequest.commits.nodes.*'],
+      }),
+      { enrich: false },
+    );
+    structured.mockRestore();
+  });
+
   it('records each skipped check with its trigger and reason', async () => {
     const f = createFixture();
     const structured = vi
