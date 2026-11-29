@@ -7,6 +7,7 @@ import {
   Orchestrator,
   type Run,
 } from '@agent-lcars/orchestrator';
+import { anchorOwnerSchema } from '@agent-lcars/work';
 import { describe, expect, it } from 'vitest';
 
 import { readAnchorOwner } from './anchor-owner';
@@ -189,6 +190,14 @@ describe('readAnchorOwner', () => {
       expect(owner.pullRequest).toEqual(STATE);
       expect(owner.verdict).toBe('none');
       expect(owner.warnings).toEqual([]);
+    });
+
+    it('reports only the contract fields when the reader returns more', async () => {
+      // `fork` (#3728) is for intake; the owner output schema is strict.
+      const { context } = withReviews(async () => ({ ...STATE, fork: false }));
+      const owner = await readAnchorOwner(context, ANCHOR);
+      expect(owner.pullRequest).toEqual(STATE);
+      expect(anchorOwnerSchema.safeParse(owner).success).toBe(true);
     });
 
     it('omits it for an issue, whether the projection or GitHub says so', async () => {

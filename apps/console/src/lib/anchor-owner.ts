@@ -129,7 +129,21 @@ async function readPullRequestReviews(
       await context.runtime.store.readGithubAnchorProjection(anchor);
     if (projection?.kind === 'issue') return {};
     const state = await read(anchor);
-    return state === null ? {} : { pullRequest: state };
+    // Copy only the fields the owner contract declares: its output schema is
+    // strict, so a field the reader adds for another caller (`fork`, #3728)
+    // must not fail every pull-request owner read.
+    return state === null
+      ? {}
+      : {
+          pullRequest: {
+            head: state.head,
+            state: state.state,
+            reviewDecision: state.reviewDecision,
+            lcarsVerdict: state.lcarsVerdict,
+            approvedBy: state.approvedBy,
+            complete: state.complete,
+          },
+        };
   } catch (error) {
     // An issue number answers the pull-request query with NOT_FOUND.
     if (
