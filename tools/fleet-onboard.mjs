@@ -177,6 +177,14 @@ function workflowRunList(spec) {
     .join(', ')}]`;
 }
 
+// repo-validation.yml takes its runner as a JSON array input.
+function validateWith(spec) {
+  if (!spec.runnerLabel) return '';
+  return `
+    with:
+      runs-on: \${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-slim"]' || ${jsonArray([spec.runnerLabel])} }}`;
+}
+
 export function renderValidateWorkflow(spec) {
   return `# ${MANAGED_NOTE}
 name: validate
@@ -198,7 +206,7 @@ jobs:
   # The job key composes the required check name "validate / repository
   # validation" (docs/published-actions.md in jlapenna/agent-lcars).
   validate:
-    uses: jlapenna/agent-lcars/.github/workflows/repo-validation.yml@main # latest
+    uses: jlapenna/agent-lcars/.github/workflows/repo-validation.yml@main # latest${validateWith(spec)}
 `;
 }
 
@@ -258,8 +266,7 @@ concurrency:
 jobs:
   terraform:
     name: repository-owned Terraform
-    # Credential-free and takes seconds; keep it off any self-hosted pool.
-    runs-on: ubuntu-slim
+    runs-on: ${glueRunsOn(spec)}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

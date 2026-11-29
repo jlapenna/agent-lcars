@@ -342,7 +342,8 @@ into baked mode per job; supersprinklesracing/www's secret scan uses it, and
 other callers use install mode.
 
 `repo-validation.yml` uses this action, so registered consumer repositories can
-set its `runs-on` input to their socketless fleet pool. It forwards optional
+set its `runs-on` input to their socketless fleet pool; `tools/fleet-onboard.mjs`
+sets it to the `--runner-label` lane, which must run the shared runner image. It forwards optional
 `tool-source` (default `install`) to the setup action. Both modes require xz
 already on PATH and validate the mode before checking that prerequisite. The
 workflow does not invoke sudo or a system package manager. Keep
@@ -351,23 +352,32 @@ setup action without changing its check name, commit range, redaction or
 repository config.
 
 `repo-validation.yml` also runs repo-tools' `repo-check-runner-labels` at a
-pinned commit, in its own GitHub-hosted `runner label combinations` job so it
-still reports when the caller's validation pool is itself misrouted; the
-required `repository validation` job fails unless that job succeeded. It fails when a job's `runs-on` pairs `self-hosted` with a label
+pinned commit. It fails when a job's `runs-on` pairs `self-hosted` with a label
 the caller declares under `self-hosted-runner.labels` in
 `.github/actionlint.yaml`: fleet labels are runner scale sets, which match only
 their own name, so that combination never schedules. Declaring the repo's pool
 labels there is the opt-in; a caller with no declared labels gets a no-op. Set
 `check-runner-labels: false` only for classic runners that carry both labels.
+The check is a step of the required `repository validation` job, on the
+caller's `runs-on`. A caller whose own validation routing is misrouted never
+starts that job, so its required check stays pending and blocks the merge.
 
-It runs repo-tools' `repo-check-schedules` in a `schedule justifications` job
-that follows the caller's `runs-on` input (explicitly provisioning Node 24
-without package-manager caching), and the required `repository validation` job
-also requires it. Every systemd timer, workflow cron or Kubernetes CronJob in the
-caller's tracked files that fires more often than hourly needs an adjacent
-`# schedule-justification: <reason>` comment; frequent polling usually means
-the design should react to an event instead. The job prints the caller's full
-inventory of sub-hourly schedules. `check-schedules: false` turns it off.
+It also runs repo-tools' `repo-check-schedules` as a step of `repository
+validation` (on the caller's `runs-on`, provisioning Node without
+package-manager caching). Every systemd timer, workflow cron or Kubernetes
+CronJob in the caller's tracked files that fires more often than hourly needs an
+adjacent `# schedule-justification: <reason>` comment; frequent polling usually
+means the design should react to an event instead. The step prints the caller's
+full inventory of sub-hourly schedules. `check-schedules: false` turns it off.
+
+Both checks share the validation job, so validation starts exactly one job on
+whichever runner the caller chose and none on GitHub unless the caller routes
+it there. `tools/fleet-onboard.mjs` routes validate, gitleaks, ruleset and
+automerge to a member's Homelab lane when it has one (`--runner-label`), with
+GitHub-hosted runners only for fork pull requests. Each GitHub-hosted job bills
+at least one minute in a private repository, so `agent-automerge-reusable.yml` starts its `validate-configuration`
+job only for a misconfigured caller; every other job gates on
+`app-token-enabled` itself.
 
 ## Contract verification
 

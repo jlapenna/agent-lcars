@@ -225,8 +225,10 @@ scaffolder covers the items below; review its output against them rather
 than re-deriving them by hand.
 
 - The thin `agent-automerge` and `repo-validation` callers. Keep repository
-  validation runnable on GitHub-hosted runners so it can establish a
-  baseline before self-hosted capacity is healthy. The repository's runner
+  validation on GitHub-hosted runners (no `--runner-label`) until the
+  repository's lane is registered and healthy; with `--runner-label` the
+  required `validate / repository validation` check runs on that lane, which
+  must run the shared runner image (curl, tar, xz, Python 3 and pip). The repository's runner
   scale-set labels must be declared under `self-hosted-runner.labels` in
   `.github/actionlint.yaml`; repository validation uses that list to reject
   `self-hosted` paired with a scale-set label. App-enabled `agent-automerge`

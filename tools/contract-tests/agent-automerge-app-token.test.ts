@@ -44,9 +44,13 @@ describe('agent auto-merge App identity trust boundary', () => {
         );
       }
     }
+    // The gate starts a runner only when misconfigured; every other job
+    // carries the same admission itself, so none can run without App mode.
+    expect(validation.if).toBe('inputs.app-token-enabled != true');
     for (const [name, job] of Object.entries(workflow.jobs)) {
       if (name !== 'validate-configuration') {
-        expect(job.needs).toBe('validate-configuration');
+        expect(job.needs).toBeUndefined();
+        expect(job.if?.trimStart()).toMatch(/^inputs\.app-token-enabled &&/);
       }
     }
     expect(workflow.jobs['automerge'].if).toContain(

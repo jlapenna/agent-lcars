@@ -517,10 +517,10 @@ test('repo-validation pins REPO_TOOLS_SHA to the @jlapenna/repo-tools commit in 
   ].map((match) => match[1]);
   assert.equal(
     workflowShas.length,
-    2,
-    'expected both runner-labels and schedules jobs to pin REPO_TOOLS_SHA',
+    1,
+    'expected the validate job to pin REPO_TOOLS_SHA once',
   );
-  assert.deepEqual(workflowShas, [expectedSha, expectedSha]);
+  assert.deepEqual(workflowShas, [expectedSha]);
 
   const packageJson = JSON.parse(packageJsonRaw);
   const specifier = packageJson.devDependencies?.['@jlapenna/repo-tools'];
@@ -556,10 +556,7 @@ test('repo-validation pins REPO_TOOLS_SHA to the @jlapenna/repo-tools commit in 
       value: match.groups?.currentValue,
     })),
   );
-  assert.deepEqual(extracted, [
-    { digest: expectedSha, value: expectedTag },
-    { digest: expectedSha, value: expectedTag },
-  ]);
+  assert.deepEqual(extracted, [{ digest: expectedSha, value: expectedTag }]);
 });
 
 let failures = 0;
