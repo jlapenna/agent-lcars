@@ -40,7 +40,10 @@ respective artifact facts.
   Antigravity (`agy`) quota fallback, Antigravity PRs are reviewed by Claude
   with Codex fallback, and a same-model `review:<pipeline>` label on an
   agent-authored PR is redirected to the opposite model so an agent never
-  reviews its own PR.
+  reviews its own PR. OpenCode, which runs on the local Homelab model without
+  provider quota, is the last cross-model fallback for every other author,
+  including a maintainer's own PRs, so an all-providers quota outage still
+  reaches a reviewer (#3701).
 - `agent-option:*` modifies an agent run without selecting the executor.
   `agent-option:cross-repo` (#1993) grants the run one GitHub token per
   fleet owner (every owner among the watched-repositories configuration),

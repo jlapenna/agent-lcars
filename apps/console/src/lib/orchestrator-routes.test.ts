@@ -1829,7 +1829,7 @@ it('starts independent maintenance and waits for credential observations before 
 });
 
 describe('handleWebhookDelivery cross-model PR review and quota fallback', () => {
-  it('routes a Codex PR to Claude review and falls back to Antigravity, then Codex, on provider-limit', async () => {
+  it('routes a Codex PR to Claude review and falls back to Antigravity, then OpenCode, then Codex, on provider-limit', async () => {
     const { deps, store } = fixture(
       (s, clock) => new Orchestrator(s, clock, providerFallbackAuthority),
     );
@@ -1865,7 +1865,7 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
       params: { mode: 'review', reviewHead: 'a'.repeat(40) },
       providerFallback: {
         principal: 'svc:github-pr-review',
-        allowedPipelines: ['agy', 'codex'],
+        allowedPipelines: ['agy', 'opencode', 'codex'],
       },
     });
 
@@ -1883,7 +1883,7 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
       ],
     });
 
-    // With every opposite model limited, the authoring model reviews last.
+    // OpenCode is the last opposite model (#3701).
     const agySettled = await deps.orchestrator.report(`${REPO}#90/r2`, {
       ok: false,
       summary: 'provider-limit',
@@ -1892,10 +1892,28 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
       additionalRuns: [
         expect.objectContaining({
           runId: `${REPO}#90/r3`,
+          pipeline: 'opencode',
+          params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+          providerFallback: expect.objectContaining({
+            attemptedPipelines: ['claude', 'agy', 'opencode'],
+          }),
+        }),
+      ],
+    });
+
+    // With every opposite model limited, the authoring model reviews last.
+    const opencodeSettled = await deps.orchestrator.report(`${REPO}#90/r3`, {
+      ok: false,
+      summary: 'provider-limit',
+    });
+    expect(opencodeSettled).toMatchObject({
+      additionalRuns: [
+        expect.objectContaining({
+          runId: `${REPO}#90/r4`,
           pipeline: 'codex',
           params: { mode: 'review', reviewHead: 'a'.repeat(40) },
           providerFallback: expect.objectContaining({
-            attemptedPipelines: ['claude', 'agy', 'codex'],
+            attemptedPipelines: ['claude', 'agy', 'opencode', 'codex'],
           }),
         }),
       ],
@@ -2002,7 +2020,7 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
       params: { mode: 'review' },
       providerFallback: {
         principal: 'svc:github-pr-review',
-        allowedPipelines: ['codex', 'agy'],
+        allowedPipelines: ['codex', 'opencode', 'agy'],
       },
     });
   });

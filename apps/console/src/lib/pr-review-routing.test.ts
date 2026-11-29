@@ -95,7 +95,7 @@ describe('detectPullRequestAuthorPipeline', () => {
       }),
     ).toMatchObject({
       pipeline: 'codex',
-      fallbackPipelines: ['agy', 'claude'],
+      fallbackPipelines: ['agy', 'opencode', 'claude'],
     });
     expect(
       detectPullRequestAuthorPipeline({
@@ -164,7 +164,7 @@ describe('selectCrossModelReviewer', () => {
       }),
     ).toEqual({
       pipeline: 'claude',
-      fallbackPipelines: ['agy', 'codex'],
+      fallbackPipelines: ['agy', 'opencode', 'codex'],
       crossModelOverride: false,
     });
   });
@@ -177,7 +177,7 @@ describe('selectCrossModelReviewer', () => {
       }),
     ).toEqual({
       pipeline: 'codex',
-      fallbackPipelines: ['agy', 'claude'],
+      fallbackPipelines: ['agy', 'opencode', 'claude'],
       crossModelOverride: false,
     });
   });
@@ -190,7 +190,7 @@ describe('selectCrossModelReviewer', () => {
       }),
     ).toEqual({
       pipeline: 'claude',
-      fallbackPipelines: ['codex', 'agy'],
+      fallbackPipelines: ['codex', 'opencode', 'agy'],
       crossModelOverride: false,
     });
     expect(
@@ -201,7 +201,7 @@ describe('selectCrossModelReviewer', () => {
       }),
     ).toEqual({
       pipeline: 'codex',
-      fallbackPipelines: ['claude', 'agy'],
+      fallbackPipelines: ['claude', 'opencode', 'agy'],
       crossModelOverride: false,
     });
   });
@@ -215,7 +215,7 @@ describe('selectCrossModelReviewer', () => {
       }),
     ).toEqual({
       pipeline: 'claude',
-      fallbackPipelines: ['agy', 'codex'],
+      fallbackPipelines: ['agy', 'opencode', 'codex'],
       crossModelOverride: true,
     });
     expect(
@@ -226,8 +226,33 @@ describe('selectCrossModelReviewer', () => {
       }),
     ).toEqual({
       pipeline: 'codex',
-      fallbackPipelines: ['agy', 'claude'],
+      fallbackPipelines: ['agy', 'opencode', 'claude'],
       crossModelOverride: true,
+    });
+  });
+
+  it('keeps OpenCode reachable for a PR with no known authoring model (#3701)', () => {
+    expect(
+      selectCrossModelReviewer({
+        repo: REPO,
+      }),
+    ).toEqual({
+      pipeline: 'claude',
+      fallbackPipelines: ['codex', 'agy', 'opencode'],
+      crossModelOverride: false,
+    });
+  });
+
+  it('never routes an OpenCode PR back to OpenCode before the other models', () => {
+    expect(
+      selectCrossModelReviewer({
+        repo: REPO,
+        authorPipeline: 'opencode',
+      }),
+    ).toEqual({
+      pipeline: 'claude',
+      fallbackPipelines: ['codex', 'agy', 'opencode'],
+      crossModelOverride: false,
     });
   });
 
@@ -253,7 +278,7 @@ describe('selectCrossModelReviewer', () => {
       }),
     ).toEqual({
       pipeline: 'codex',
-      fallbackPipelines: ['agy', 'claude'],
+      fallbackPipelines: ['agy', 'claude', 'opencode'],
       crossModelOverride: false,
     });
     expect(
@@ -263,7 +288,7 @@ describe('selectCrossModelReviewer', () => {
       }),
     ).toEqual({
       pipeline: 'claude',
-      fallbackPipelines: ['agy', 'codex'],
+      fallbackPipelines: ['agy', 'codex', 'opencode'],
       crossModelOverride: false,
     });
   });
