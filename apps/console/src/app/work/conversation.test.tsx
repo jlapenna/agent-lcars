@@ -106,6 +106,35 @@ describe('Conversation', () => {
       screen.getByText(/triggering failure: other\/repo#7\/r3/),
     ).toBeInTheDocument();
   });
+  it.each([
+    ['agent-timeout', 'claude timed out'],
+    ['queue-stall', 'claude left the run unclaimed'],
+  ] as const)('names a %s fallback for what happened', (reason, text) => {
+    const run = itemWithLiveRound.runs[0]!;
+    renderConversation({
+      ...itemWithLiveRound,
+      runs: [
+        {
+          ...run,
+          pipeline: 'codex',
+          providerFallback: {
+            allowedPipelines: ['codex', 'opencode'],
+            attemptedPipelines: ['claude', 'codex'],
+            originalRunId: 'work:x/r1',
+            fromRunId: 'work:x/r1',
+            trigger: {
+              reason,
+              failureRunId: 'work:x/r1',
+              limitedPipeline: 'claude',
+            },
+          },
+        },
+      ],
+    });
+    expect(
+      screen.getByText(new RegExp(`Fresh attempt on codex.*${text}`)),
+    ).toBeInTheDocument();
+  });
   it('renders round one as the spec description and each reply round as a turn pair', () => {
     renderConversation(itemWithTwoRounds);
     // round 1: the human turn is the item's own description
