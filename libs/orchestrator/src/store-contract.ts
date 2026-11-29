@@ -2039,6 +2039,59 @@ export function runOrchestratorStoreContract(
     });
 
     describe('the outbox', () => {
+      it('retires only a pending entry for an operator (#3699)', async () => {
+        const { clock, store, orchestrator } = await fixture();
+        await started(orchestrator);
+        const entry = onlyClaim(await claimOutbox(store, clock.now()));
+        // A leased entry belongs to a live drain.
+        expect(
+          await store.retireOutbox({
+            entryId: entry.entryId,
+            now: clock.now(),
+          }),
+        ).toBe(false);
+        await store.settleOutbox({
+          entryId: entry.entryId,
+          claimId: entry.claimId,
+          state: 'pending',
+          now: clock.now(),
+          nextAttemptAt: new Date(
+            Date.parse(clock.now()) + 60 * 60_000,
+          ).toISOString(),
+        });
+        expect(
+          await store.retireOutbox({
+            entryId: entry.entryId,
+            now: clock.now(),
+          }),
+        ).toBe(true);
+        // Settled: never claimed again, and a second retirement is a no-op.
+        expect(
+          await store.retireOutbox({
+            entryId: entry.entryId,
+            now: clock.now(),
+          }),
+        ).toBe(false);
+        expect(
+          await store.retireOutbox({ entryId: 'missing', now: clock.now() }),
+        ).toBe(false);
+        expect(
+          await claimOutbox(
+            store,
+            new Date(Date.parse(clock.now()) + 2 * 60 * 60_000).toISOString(),
+          ),
+        ).toEqual([]);
+        const records = await store.readLifecycleMetricRecords({
+          since: clock.now(),
+          until: clock.now(),
+        });
+        expect(
+          records.outstandingOutbox.filter(
+            (outbox) => outbox.entryId === entry.entryId,
+          ),
+        ).toEqual([expect.objectContaining({ state: 'failed' })]);
+      });
+
       it('wakes only a pending entry that is still waiting out its backoff', async () => {
         const { clock, store, orchestrator } = await fixture();
         await started(orchestrator);

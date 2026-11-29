@@ -1006,6 +1006,72 @@ describe('items routes', () => {
     ).toBe(400);
     expect(await ctx.runtime.store.readTask({ workId: ID })).toBeUndefined();
   });
+  it('lists outstanding outbox entries and retires one for an operator only (#3699)', async () => {
+    const ctx = context({ principal: operator });
+    expect((await call(ctx, 'PUT', `/items/${ID}`, { spec })).status).toBe(201);
+    const listed = await call(ctx, 'GET', '/outbox');
+    expect(listed.status).toBe(200);
+    expect(listed.json.truncated).toBe(false);
+    const [entry] = listed.json.entries;
+    expect(entry).toMatchObject({ state: 'pending', attempts: 0 });
+
+    // An operator without the run's pipeline neither sees nor retires it.
+    const ungranted = context({ principal: { ...operator, pipelines: [] } });
+    Object.assign(ungranted, { runtime: ctx.runtime });
+    expect((await call(ungranted, 'GET', '/outbox')).json.entries).toEqual([]);
+    expect(
+      (
+        await call(
+          ungranted,
+          'POST',
+          `/outbox/${encodeURIComponent(entry.entryId)}/retire`,
+          { reason: 'not mine' },
+        )
+      ).status,
+    ).toBe(409);
+
+    for (const principal of [undefined, readerOnly, cronTick, executorOnly]) {
+      const denied = context({ principal });
+      Object.assign(denied, { runtime: ctx.runtime });
+      expect((await call(denied, 'GET', '/outbox')).status).toBe(401);
+      expect(
+        (
+          await call(
+            denied,
+            'POST',
+            `/outbox/${encodeURIComponent(entry.entryId)}/retire`,
+            { reason: 'never delivers' },
+          )
+        ).status,
+      ).toBe(401);
+    }
+
+    const retired = await call(
+      ctx,
+      'POST',
+      `/outbox/${encodeURIComponent(entry.entryId)}/retire`,
+      { reason: 'issue comment refused for 60 hours' },
+    );
+    expect(retired.status).toBe(200);
+    expect(retired.json).toEqual({ entryId: entry.entryId, state: 'failed' });
+    expect(
+      (await call(ctx, 'GET', '/outbox')).json.entries.map(
+        (each: { entryId: string }) => each.entryId,
+      ),
+    ).not.toContain(entry.entryId);
+    // Settled: a second retirement is refused, not repeated.
+    expect(
+      (
+        await call(
+          ctx,
+          'POST',
+          `/outbox/${encodeURIComponent(entry.entryId)}/retire`,
+          { reason: 'again' },
+        )
+      ).status,
+    ).toBe(409);
+  });
+
   it('gates the read-only metrics endpoint and preserves durable state across repeated exports', async () => {
     for (const principal of [undefined, executorOnly, reaperOnly])
       expect(

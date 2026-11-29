@@ -33,6 +33,7 @@ import {
   isWorkAnchor,
   queueOrderAt,
   requestHistoryKey,
+  retireOutboxEntry,
   runRecoveryDeadline,
   settleOutboxEntry,
   taskKey,
@@ -787,6 +788,19 @@ export class MemoryStore implements OrchestratorStore {
     const woken = wakeOutboxEntry(entry, input.now);
     if (woken === undefined) return false;
     this.#outbox.set(input.entryId, woken);
+    return true;
+  }
+
+  async retireOutbox(input: {
+    entryId: string;
+    now: string;
+  }): Promise<boolean> {
+    const retired = retireOutboxEntry(
+      this.#outbox.get(input.entryId),
+      input.now,
+    );
+    if (retired === undefined) return false;
+    this.#outbox.set(input.entryId, retired);
     return true;
   }
 

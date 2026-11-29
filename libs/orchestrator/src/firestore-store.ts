@@ -53,6 +53,7 @@ import {
   type OutboxSettlement,
   queueOrderAt,
   type RequestSource,
+  retireOutboxEntry,
   type Run,
   runIssueSnapshotSchema,
   type RunMessageOverflow,
@@ -1271,6 +1272,24 @@ export class FirestoreStore implements OrchestratorStore {
       );
       if (woken === undefined) return false;
       tx.set(ref, woken);
+      return true;
+    });
+  }
+
+  async retireOutbox(input: {
+    entryId: string;
+    now: string;
+  }): Promise<boolean> {
+    const ref = this.#outboxRef(input.entryId);
+    return this.#firestore.runTransaction(async (tx) => {
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists) return false;
+      const retired = retireOutboxEntry(
+        outboxEntrySchema.parse(snapshot.data()),
+        input.now,
+      );
+      if (retired === undefined) return false;
+      tx.set(ref, retired);
       return true;
     });
   }
