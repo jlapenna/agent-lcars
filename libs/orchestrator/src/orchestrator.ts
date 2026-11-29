@@ -670,6 +670,7 @@ export class Orchestrator {
             queueEligibility === undefined
           )
             return refused('unknown-run');
+          const executorScope = executorPipelines ?? authority.pipelines;
           return rerouteQueuedRun({
             now,
             task: task.task,
@@ -677,9 +678,8 @@ export class Orchestrator {
             cooldown: queueEligibility.cooldowns[run.pipeline],
             authorizedPipelines: authority
               .allowedPipelines(task.task, run)
-              .filter((pipeline) =>
-                (executorPipelines ?? authority.pipelines).includes(pipeline),
-              ),
+              .filter((pipeline) => executorScope.includes(pipeline)),
+            executorPipelines: executorScope,
             availablePipelines: availableQueuePipelines({
               ...queueEligibility,
               pipelines: authority.pipelines,

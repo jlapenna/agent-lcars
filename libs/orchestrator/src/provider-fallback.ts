@@ -234,6 +234,20 @@ export function isFallbackFailure(
   );
 }
 
+/** GitHub PR reviews and remediations keep their intent through a provider
+ * outage by restarting the round on its first provider (#3300); native Work
+ * and other runs settle when their alternatives are exhausted. */
+function mayRestartRound(
+  run: Pick<Run, 'task' | 'params' | 'providerFallback'>,
+): boolean {
+  return (
+    run.providerFallback !== undefined &&
+    !isWorkAnchor(run.task) &&
+    (run.params?.['mode'] === 'review' ||
+      run.providerFallback.principal === 'svc:github-pr-remediation')
+  );
+}
+
 /** When every authorized provider of a GitHub PR review has stopped on its
  * limit or capacity, the review waits instead of failing (#3300): a deferred
  * successor on the round's first provider, the one the request was admitted
@@ -249,13 +263,7 @@ function waitForProvider(input: {
 }): Decision | Refusal {
   const previous = decidedRun(input.settled);
   const policy = previous.providerFallback;
-  if (
-    policy === undefined ||
-    isWorkAnchor(previous.task) ||
-    (previous.params?.['mode'] !== 'review' &&
-      policy.principal !== 'svc:github-pr-remediation')
-  )
-    return input.settled;
+  if (policy === undefined || !mayRestartRound(previous)) return input.settled;
   const attempt = (policy.providerWait?.attempt ?? 0) + 1;
   if (attempt > MAX_PROVIDER_WAITS) return input.settled;
   // Current authority must still back the fallback policy (repository and
@@ -289,6 +297,9 @@ export function rerouteQueuedRun(input: {
   cooldown: unknown;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
+  /** Pipelines the claiming executor may run at all; bounds a round restart,
+   * whose first provider is the admitted one rather than a listed fallback. */
+  executorPipelines: readonly string[];
 }): Decision | Refusal {
   const { now, task, run, cooldown } = input;
   if (task.activeRunId !== run.runId) return refused('stale-lease');
@@ -316,7 +327,10 @@ export function rerouteQueuedRun(input: {
     input.authorizedPipelines,
     input.availablePipelines,
   );
-  if (pipeline === undefined) return refused('work-spec-mismatch');
+  const restart =
+    pipeline === undefined ? recoveredRoundRestart(input) : undefined;
+  const target = pipeline ?? restart?.pipeline;
+  if (target === undefined) return refused('work-spec-mismatch');
   // Cancellation is a routing decision, not a fabricated execution failure.
   const { activeRunId: _activeRunId, ...released } = task;
   const settled: Decision = {
@@ -331,7 +345,7 @@ export function rerouteQueuedRun(input: {
           at: now,
           to: 'canceled',
           by: 'provider-fallback',
-          note: `Provider cooldown from ${cooldown.runId}; fresh fallback to ${pipeline}`,
+          note: `Provider cooldown from ${cooldown.runId}; fresh ${restart === undefined ? 'fallback' : 'round'} to ${target}`,
         },
       ],
     }),
@@ -342,8 +356,40 @@ export function rerouteQueuedRun(input: {
   return successor({
     now,
     settled,
-    pipeline,
+    pipeline: target,
     reason: 'provider-cooldown',
     failureRunId: cooldown.runId,
+    ...(restart === undefined
+      ? {}
+      : { wait: { attempt: restart.attempt, retryAt: now } }),
   });
+}
+
+/** An exhausted review round parks its last attempt on a provider that is
+ * cooling down, possibly for days, while the round's first provider (the one
+ * the request was admitted on) may already have recovered. Nothing settles a
+ * queued run, so waitForProvider never sees it: start the same bounded fresh
+ * round here, due now, once that first provider can claim. */
+function recoveredRoundRestart(input: {
+  run: Run;
+  authorizedPipelines: readonly string[];
+  availablePipelines: readonly string[];
+  executorPipelines: readonly string[];
+}): { pipeline: string; attempt: number } | undefined {
+  const { run } = input;
+  const policy = run.providerFallback;
+  if (policy === undefined || !mayRestartRound(run)) return undefined;
+  // Withdrawn fallback authority withdraws the restart as well.
+  if (input.authorizedPipelines.length === 0) return undefined;
+  const attempt = (policy.providerWait?.attempt ?? 0) + 1;
+  if (attempt > MAX_PROVIDER_WAITS) return undefined;
+  const first = policy.attemptedPipelines[0];
+  if (
+    first === undefined ||
+    first === run.pipeline ||
+    !input.executorPipelines.includes(first) ||
+    !input.availablePipelines.includes(first)
+  )
+    return undefined;
+  return { pipeline: first, attempt };
 }
