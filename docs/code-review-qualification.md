@@ -92,10 +92,10 @@ failure or changing a relevant input; do not rerun a quality failure until green
 Use `run-review-image.mjs` with a historical case SHA for a targeted follow-up.
 A provider limit is incomplete qualification, never a clean review or PARK.
 Each provider uses the existing 80-minute production execution budget; OpenCode
-runs children sequentially with the same local model and an explicit `medium`
-reasoning budget in review mode. The native OpenAI-compatible request must carry
-`reasoning_effort: "medium"`; a CLI variant without a declared model variant is
-not sufficient. Other worker modes keep their existing model configuration.
+runs children sequentially with the same local model and the explicit `medium`
+reasoning budget every OpenCode worker mode uses. The native OpenAI-compatible
+request must carry `reasoning_effort: "medium"`; a CLI variant without a
+declared model variant is not sufficient.
 Claude print mode keeps awaiting background reviewers
 under that bounded outer deadline, without its earlier ten-minute idle cutoff.
 

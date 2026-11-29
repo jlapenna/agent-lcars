@@ -1535,11 +1535,8 @@ else
       ;;
   esac
   opencode_proxy_config="$OPENCODE_CONFIG_DIR/opencode.json.tmp"
-  jq --arg base_url "http://127.0.0.1:${OPENCODE_PROXY_PORT}/v1" --arg mode "$MODE" \
-    '.provider.homelab.options.baseURL = $base_url |
-     if $mode == "review" then
-       .provider.homelab.models.default.options.reasoningEffort = "medium"
-     else . end' \
+  jq --arg base_url "http://127.0.0.1:${OPENCODE_PROXY_PORT}/v1" \
+    '.provider.homelab.options.baseURL = $base_url' \
     "$OPENCODE_CONFIG_DIR/opencode.json" > "$opencode_proxy_config"
   mv "$opencode_proxy_config" "$OPENCODE_CONFIG_DIR/opencode.json"
   export OPENCODE_CONFIG="$OPENCODE_CONFIG_DIR/opencode.json"
