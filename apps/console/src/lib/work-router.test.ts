@@ -1015,6 +1015,21 @@ describe('items routes', () => {
     const [entry] = listed.json.entries;
     expect(entry).toMatchObject({ state: 'pending', attempts: 0 });
 
+    // An operator without the run's pipeline neither sees nor retires it.
+    const ungranted = context({ principal: { ...operator, pipelines: [] } });
+    Object.assign(ungranted, { runtime: ctx.runtime });
+    expect((await call(ungranted, 'GET', '/outbox')).json.entries).toEqual([]);
+    expect(
+      (
+        await call(
+          ungranted,
+          'POST',
+          `/outbox/${encodeURIComponent(entry.entryId)}/retire`,
+          { reason: 'not mine' },
+        )
+      ).status,
+    ).toBe(409);
+
     for (const principal of [undefined, readerOnly, cronTick, executorOnly]) {
       const denied = context({ principal });
       Object.assign(denied, { runtime: ctx.runtime });

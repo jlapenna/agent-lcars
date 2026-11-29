@@ -47,6 +47,7 @@ import {
 import { repositoryAgentStore } from './repository-agents-runtime';
 import { scheduleRouter } from './schedule-router';
 import { recordLinearWebhookHealth } from './webhook-observability';
+import type { WorkPrincipal } from './work-auth';
 import {
   mayAccessStoredWork,
   repositoryForbiddenReason,
@@ -98,6 +99,22 @@ const cron = os.use(async ({ context, next }) => {
   }
   return next({ context });
 });
+
+/** An operator acts on an outbox entry only through its run: the run's
+ *  pipeline must be in the principal's grant, and its stored Work within the
+ *  principal's repository binding, as cancel and redispatch require. */
+async function mayOperateOutboxRun(
+  context: Pick<WorkContext, 'runtime'> & { principal: WorkPrincipal },
+  runId: string,
+): Promise<boolean> {
+  const run = await context.runtime.store.readRun(runId);
+  if (run === undefined || !context.principal.pipelines.includes(run.pipeline))
+    return false;
+  const task = await context.runtime.store.readTask(run.task);
+  return (
+    task === undefined || mayAccessStoredWork(context.principal, task.task.work)
+  );
+}
 
 const metricsReader = os.use(async ({ context, next }) => {
   if (
@@ -275,12 +292,16 @@ export const workRouter = os.router({
       since: observedAt,
       until: observedAt,
     });
-    const outstanding = records.outstandingOutbox
+    const candidates = records.outstandingOutbox
       .filter(
         (entry): entry is typeof entry & { state: 'pending' | 'leased' } =>
           entry.state === 'pending' || entry.state === 'leased',
       )
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    const outstanding = [];
+    for (const entry of candidates)
+      if (await mayOperateOutboxRun(context, entry.runId))
+        outstanding.push(entry);
     return {
       entries: outstanding.slice(0, 200).map((entry) => ({
         entryId: entry.entryId,
@@ -302,6 +323,23 @@ export const workRouter = os.router({
   }),
   outboxRetire: operator.outboxRetire.handler(
     async ({ input, context, errors }) => {
+      const observedAt = context.now().toISOString();
+      const entry = (
+        await context.runtime.store.readLifecycleMetricRecords({
+          since: observedAt,
+          until: observedAt,
+        })
+      ).outstandingOutbox.find(
+        (candidate) => candidate.entryId === input.entryId,
+      );
+      // An entry the caller may not operate answers exactly as a missing one.
+      if (
+        entry === undefined ||
+        !(await mayOperateOutboxRun(context, entry.runId))
+      )
+        throw errors.CONFLICT({
+          message: 'Entry is missing, leased by a live drain, or settled',
+        });
       const retired = await context.runtime.store.retireOutbox({
         entryId: input.entryId,
         now: context.now().toISOString(),
