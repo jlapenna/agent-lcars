@@ -87,8 +87,13 @@ PY_STORE
 printf '{}\n' > "$tmp/models.json"
 # The production provider references a runtime-mounted secret that correctly
 # does not exist while building the image. Keep the exact global instructions
-# and plugins but remove that unrelated provider from the isolated test home.
-jq 'del(.provider.homelab)' "$source_config_dir/opencode.json" > "$tmp/home/.config/opencode/opencode.json"
+# and plugins but remove that unrelated provider from the isolated test home,
+# and point the production provider allowlist at the contract provider below
+# (an allowlist naming only homelab would hide it).
+jq '.provider |= del(.homelab)
+    | .enabled_providers = ["continuation-contract"]
+    | .small_model = "continuation-contract/test"' \
+  "$source_config_dir/opencode.json" > "$tmp/home/.config/opencode/opencode.json"
 cp "$source_config_dir/instructions.md" "$tmp/home/.config/opencode/"
 cp -R \
   "$source_config_dir/context-lifecycle" \

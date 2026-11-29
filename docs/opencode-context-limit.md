@@ -109,6 +109,14 @@ enforces `Math.min(maxTokens ?? 4096, 4096)`; OpenCode 1's `chat.params` caps
 model guidance; the token ceiling is sent on the wire. This bounds cost but is
 not a guarantee of summary completeness or model obedience.
 
+Every OpenCode request, compaction included, carries `reasoning_effort:
+"medium"` from `agents/opencode/opencode.json`. Reasoning tokens count against
+the same output ceiling, but medium spends fewer of them than a request with no
+effort: on a 13,321-token compaction prompt capped at 1,024 output tokens, the
+lane spent 446 reasoning tokens and wrote 288 words with no effort, and 194
+reasoning tokens and 373 words at `medium` (2026-11-29, two identical runs
+each).
+
 Standing instructions remain home-relative so they load in every workspace
 (#1947). The agent should use its working note after compaction and continue
 the pending action. Observed summaries retained detailed plans even in failed
