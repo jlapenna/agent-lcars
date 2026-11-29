@@ -66,6 +66,12 @@ export interface CliSession {
   artifacts?: string[];
   /** Undefined for docs written before Phase 0's `repo` field existed. */
   repo?: WatchedRepo;
+  /** Repositories this session names through deliverable evidence the hook
+   * gate already allowlisted (qualified and publication PR refs). A host-scoped
+   * session has no checkout to vouch for a `repo`, but these refs let a
+   * repository-scoped console view still find it. Deduplicated case-insensitively
+   * by owner/name; visibility only, never attribution. */
+  relatedRepos?: WatchedRepo[];
 }
 
 /** The given spelling first, then its lowercase form when different. */
@@ -79,7 +85,31 @@ function repoSpellings(repo: SessionRepository): SessionRepository[] {
     : [repo, lower];
 }
 
+/** The repositories a session names through deliverable evidence the hook
+ * already allowlisted for a host-scoped session — the qualified and publication
+ * PR refs. These survive the gate precisely because each one names an
+ * allowlisted repository, so a repository-scoped console view can find a
+ * session that has no checkout to vouch for its own `repo`. Deduplicated; an
+ * empty list is omitted. Never a substitute for `repo`: it asserts no checkout
+ * identity and carries no spend or anchor-owner attribution. */
+function relatedReposFrom(doc: CliSessionDoc): WatchedRepo[] {
+  const refs = [
+    ...(doc.deliverables?.qualifiedPRs ?? []),
+    ...(doc.deliverables?.publicationCandidates ?? []),
+  ];
+  const seen = new Set<string>();
+  const repos: WatchedRepo[] = [];
+  for (const ref of refs) {
+    const key = `${ref.repo.owner.toLowerCase()}/${ref.repo.name.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    repos.push({ owner: ref.repo.owner, name: ref.repo.name });
+  }
+  return repos;
+}
+
 function toCliSession(doc: CliSessionDoc, now: string): CliSession {
+  const relatedRepos = relatedReposFrom(doc);
   return {
     sessionId: doc.sessionId,
     // Recomputed at read time: the stored value is only as fresh as the
@@ -105,6 +135,7 @@ function toCliSession(doc: CliSessionDoc, now: string): CliSession {
     lastActivityAt: doc.lastActivityAt,
     artifacts: doc.artifacts,
     repo: doc.repo,
+    ...(relatedRepos.length > 0 && { relatedRepos }),
   };
 }
 

@@ -16,6 +16,8 @@ export function ActiveAgentsSection({
   activeSessions,
   sessionsByRunId = {},
   activityFetchedAt,
+  hiddenHostSessions,
+  allSessionsHref,
 }: {
   liveRuns: AgentRun[];
   itemsByRunId: Record<string, RunItemRef>;
@@ -25,6 +27,10 @@ export function ActiveAgentsSection({
   sessionsByRunId?: Record<string, IssueAgentSessionDoc>;
   /** When the runs were read, for the panel's `updated` age. */
   activityFetchedAt?: string;
+  /** Active host-scoped sessions this view's repository filter left out. */
+  hiddenHostSessions?: number;
+  /** Where the hidden host sessions can still be listed, unfiltered. */
+  allSessionsHref?: string;
 }) {
   return (
     <div className="agents-active" data-testid="active-agents-section">
@@ -39,7 +45,11 @@ export function ActiveAgentsSection({
         updatedAt={activityFetchedAt}
       />
       {activeSessions.length > 0 && (
-        <CliSessionsPanel sessions={activeSessions} />
+        <CliSessionsPanel
+          sessions={activeSessions}
+          hiddenHostSessions={hiddenHostSessions}
+          allSessionsHref={allSessionsHref}
+        />
       )}
     </div>
   );

@@ -40,7 +40,10 @@ import { repositoryJobs } from '../lib/repository-jobs-runtime';
 import { indexSessionsByRunId } from '../lib/run-classification';
 import { getRunnerSessionsByRunId } from '../lib/runner-sessions';
 import { getArchiveSpendToday } from '../lib/session-archive';
-import { filterSessionsForRepo } from '../lib/session-repo-filter';
+import {
+  countHiddenHostSessions,
+  filterSessionsForRepo,
+} from '../lib/session-repo-filter';
 import { fleetTokenRate, TOKEN_RATE_READ_FAILED } from '../lib/token-rate';
 import { getTokenRateSnapshot } from '../lib/token-rate-data';
 import { type BoardCard, BridgeSections } from './action-items-board';
@@ -396,11 +399,26 @@ async function IndexBody({
         shownTitle: itemsByRunId[run.id]?.title,
       }),
   );
-  const filteredCliSessions = filterSessionsForRepo(
-    cliSessions,
+  // Agent scope first: a session the toolbar's agent filter rejects is not
+  // "hidden by the repository filter", so it must leave the population the
+  // panel counts from before repository scope is applied.
+  const agentScopedCliSessions = cliSessions.filter((session) =>
+    matchesAgentsSession(session, view),
+  );
+  const activeAgentScopedCliSessions =
+    agentScopedCliSessions.filter(isActiveCliSession);
+  const activeCliSessions = filterSessionsForRepo(
+    activeAgentScopedCliSessions,
     repoFilter,
-  ).filter((session) => matchesAgentsSession(session, view));
-  const activeCliSessions = filteredCliSessions.filter(isActiveCliSession);
+  );
+  // Active sessions the host never attributed to a repository. A repository
+  // scope cannot claim them, but they are neither idle nor gone, so the panel
+  // says how many it left out instead of showing a smaller count silently.
+  // Sessions of another repository are excluded: hidden, but they do name one.
+  const hiddenHostSessions = countHiddenHostSessions(
+    activeAgentScopedCliSessions,
+    repoFilter,
+  );
   const matchesItem = (item: {
     repo: { owner: string; name: string };
     number: number;
@@ -667,6 +685,8 @@ async function IndexBody({
             />
             <CliSessionsPanel
               sessions={activeCliSessions}
+              hiddenHostSessions={hiddenHostSessions}
+              allSessionsHref={cliSessionsArchiveHref(undefined, view.agent)}
               footer={
                 <Anchor
                   href={cliSessionsArchiveHref(repoFilterKey, view.agent)}
