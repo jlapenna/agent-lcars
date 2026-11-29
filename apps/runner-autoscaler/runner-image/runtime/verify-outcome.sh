@@ -113,11 +113,11 @@ lookup_hits() {
   LOOKUP_HITS="$hits"
   # A human-authored PR whose description carries this marker is not
   # evidence (#1223), but it is the commonest wrong place to stamp it: say so.
-  if [ "$kind" = PR ]; then
-    HUMAN_PR_MARKED=$(jq -r --arg marker "$claim_marker" '
-      [ .[][] | select(.user.type != "Bot")
+  if [ "$kind" = PR ] && [ -n "$NUM" ]; then
+    HUMAN_PR_MARKED=$(jq -r --arg marker "$claim_marker" --argjson num "$NUM" '
+      [ .[][] | select(.number == $num) | select(.user.type != "Bot")
         | select(((.title // "") + "\n" + (.body // "")) | contains($marker))
-        | .number ] | map(tostring) | join(",")' <<< "$pages" 2>/dev/null || true)
+        | .number ] | first // empty' <<< "$pages" 2>/dev/null || true)
   fi
 }
 

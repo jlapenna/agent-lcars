@@ -79,7 +79,13 @@ jq -cn --arg marker "$marker" '[[{number:42,user:{type:"User"},body:("Fixes the 
 if verify; then echo 'accepted a human-authored PR description' >&2; exit 1; fi
 [ ! -e "$VERIFIED_OUTCOME_FILE" ]
 grep -Fq 'NO_DELIVERABLE=1' "$RUNTIME_ENV"
-grep -Fq 'only on the description of human-authored pull request #42' "$fixture_dir/output"
+grep -Fq 'only on the description of human-authored pull request #42,' "$fixture_dir/output"
+# Another human PR merely quoting the marker is not named.
+reset_fixture
+MODE=implement
+jq -cn --arg marker "$marker" '[[{number:57,user:{type:"User"},body:$marker}]]' > "$fixture_dir/prs.json"
+if verify; then echo 'accepted a quoting human PR' >&2; exit 1; fi
+if grep -Fq 'human-authored pull request' "$fixture_dir/output"; then echo 'named a PR the run never touched' >&2; exit 1; fi
 # The summary comment the protocol asks for there settles the run.
 jq -cn --arg marker "$marker" '[[{id:99,user:{type:"Bot"},body:$marker,html_url:"https://github.com/octo/example/pull/42#issuecomment-99"}]]' > "$fixture_dir/comments.json"
 : > "$RUNTIME_ENV"
