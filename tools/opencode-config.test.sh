@@ -46,12 +46,13 @@ grep -Fq "Commit and push at the first working slice" "$orders" ||
 
 # --- model routing -------------------------------------------------------------
 # Without the allowlist OpenCode may route title or fallback calls to its own
-# hosted providers (including free Zen models) outside LiteLLM; without a
-# reasoning effort the lane receives none.
+# hosted providers (including free Zen models) outside LiteLLM. The base
+# config sends no reasoning effort, so the lane applies the model's default;
+# the runner adds the bounded review budget in review mode only.
 jq -e '.enabled_providers == ["homelab"] and .small_model == "homelab/default"' "$config" >/dev/null ||
   fail "opencode.json must allow only the homelab provider and use homelab/default as small_model"
-jq -e '.provider.homelab.models.default.options.reasoningEffort == "medium"' "$config" >/dev/null ||
-  fail "opencode.json must give homelab/default the medium reasoning budget in every worker mode"
+jq -e '(.provider.homelab.models.default.options.reasoningEffort // null) == null' "$config" >/dev/null ||
+  fail "opencode.json must leave reasoning effort to the model default; review mode adds its own budget"
 
 # --- plugin folders & permissions --------------------------------------------
 jq -e '.plugin == ["./lcars-session", "./context-lifecycle", "./lcars-telemetry", "./hindsight"]' "$config" >/dev/null ||
