@@ -1999,6 +1999,59 @@ export const runsContract = {
       }),
     )
     .output(z.strictObject({ id: z.number().int(), html_url: z.url() })),
+  parkReview: runBase
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/runs/{runId}/review-park',
+        operationId: 'parkRunReview',
+        summary:
+          'Park the claimed review run with a structured blocker comment on its pull request',
+        spec: withRunToken,
+      }),
+    )
+    .errors({
+      UNAUTHORIZED: { message: 'Invalid or expired run token' },
+      FORBIDDEN: { message: 'Not a GitHub review run' },
+      CONFLICT: { message: 'Review park refused' },
+      BAD_GATEWAY: { message: 'GitHub review unavailable' },
+    })
+    .input(
+      z.strictObject({
+        runId: runIdSchema,
+        body: z.string().trim().min(1).max(60_000),
+      }),
+    )
+    .output(z.strictObject({ id: z.number().int(), html_url: z.url() })),
+  resolveReviewThreads: runBase
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/runs/{runId}/review-threads/resolve',
+        operationId: 'resolveRunReviewThreads',
+        summary:
+          "Resolve the LCARS reviewer's own fixed review threads on the claimed review run's pull request",
+        spec: withRunToken,
+      }),
+    )
+    .errors({
+      UNAUTHORIZED: { message: 'Invalid or expired run token' },
+      FORBIDDEN: { message: 'Not a GitHub review run' },
+      CONFLICT: { message: 'Review thread resolution refused' },
+      BAD_GATEWAY: { message: 'GitHub review unavailable' },
+    })
+    .input(
+      z.strictObject({
+        runId: runIdSchema,
+        threadIds: z.array(z.string().min(1).max(200)).min(1).max(50),
+      }),
+    )
+    .output(
+      z.strictObject({
+        resolved: z.array(z.string()),
+        refused: z.array(z.string()),
+      }),
+    ),
   codexAuth: runBase
     .meta(
       openapi({

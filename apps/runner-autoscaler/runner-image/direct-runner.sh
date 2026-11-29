@@ -247,7 +247,9 @@ trap report_early_failure EXIT
 # expensive execution, or log a response that may contain private diagnostics.
 reviewer_checkout=""
 if [ "$MODE" = review ]; then
-  reviewer_checkout=v1
+  # v2: this runner's review checkout is read-only, and the provider publishes
+  # its verdict, park and thread resolutions through the Console (#3595).
+  reviewer_checkout=v2
 fi
 EARLY_FAILURE_MESSAGE='Worker startup heartbeat was not acknowledged; provider work was not started. Inspect executor retirement/recovery for settlement.'
 if ! startup_response="$(curl -sS --config - 2>/dev/null <<CURLCFG
@@ -863,7 +865,12 @@ synchronous-work, parking, and visible-deliverable requirements exactly.
 
 This is a review dispatch (mode: review). Submit a GitHub pull-request
 review with a non-empty review body on the routed pull request; push no
-commits and open no pull request. Do not use the NO-OP comment path when
+commits and open no pull request. Your GitHub token is read-only: publish
+only through the Console, which posts as the LCARS reviewer bound to this
+run, its pull request and head:
+  lcars work review submit --commit <reviewed SHA> --event APPROVE|REQUEST_CHANGES --body-file <file> [--comments-file <JSON array of inline comments>]
+  lcars work review park --body-file <file>        (instead of a PARK comment)
+  lcars work review resolve-threads <thread-id>... (your own fixed threads) Do not use the NO-OP comment path when
 the pull request needs no code changes; submit a pull-request review
 stating your review verdict instead. The review event is the verdict:
 APPROVE or REQUEST_CHANGES. A COMMENT review does not complete this run

@@ -26,6 +26,7 @@ import {
   DIRECT_RUNNER_PERMISSIONS,
   lazyDispatchTokenProvider,
   ORCHESTRATOR_GITHUB_PERMISSIONS,
+  REVIEWER_RUN_PERMISSIONS,
 } from '@/lib/github-app-tokens';
 import { jobSecretsHttp } from '@/lib/job-secrets-http';
 import {
@@ -190,8 +191,11 @@ async function handle(request: Request): Promise<Response> {
   const runsResult = await runsHandler.handle(request, {
     prefix: PREFIX,
     context: {
-      reviewerCheckoutV1:
-        request.headers.get('x-lcars-reviewer-checkout') === 'v1',
+      reviewerCheckoutV1: ['v1', 'v2'].includes(
+        request.headers.get('x-lcars-reviewer-checkout') ?? '',
+      ),
+      reviewerCheckoutV2:
+        request.headers.get('x-lcars-reviewer-checkout') === 'v2',
       ...(bearerToken === undefined ? {} : { bearerToken }),
       ...(principal === undefined ? {} : { principal }),
       store: runtime.store,
@@ -234,6 +238,9 @@ async function handle(request: Request): Promise<Response> {
       ),
       reviewerTokens: lazyDispatchTokenProvider(() =>
         createReviewerTokenProvider(process.env),
+      ),
+      reviewerRunTokens: lazyDispatchTokenProvider(() =>
+        createReviewerTokenProvider(process.env, REVIEWER_RUN_PERMISSIONS),
       ),
       codexAuth: codexAuthStore('agent-lcars-codex-auth'),
     },

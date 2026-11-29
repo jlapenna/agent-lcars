@@ -355,7 +355,9 @@ JSON
       # a legacy Console with that acknowledged route remains supported.
       startup_body='{"runId":"work:01DIRECTRUNNERTESTFIXTURE1/r1","expiresAt":"2026-08-27T01:00:00.000Z"}'
       if [ "${FAKE_REVIEWER_CHECKOUT:-}" = 1 ] &&
-        grep -qxF 'header = "X-LCARS-Reviewer-Checkout: v1"' <<< "$config_body"; then
+        grep -qxE 'header = "X-LCARS-Reviewer-Checkout: v[12]"' <<< "$config_body"; then
+        grep -qxF 'header = "X-LCARS-Reviewer-Checkout: v2"' <<< "$config_body" &&
+          touch "$RUNNER_TEMP/reviewer-checkout-v2" || true
         startup_body="$(jq -c '. + {reviewerLogin:"agent-lcars-reviewer[bot]"}' <<< "$startup_body")"
       fi
       printf '%s\n%s' "${FAKE_STARTUP_BODY-$startup_body}" "${FAKE_STARTUP_STATUS:-200}"
@@ -2428,6 +2430,10 @@ FIXTURE_OPENCODE_PIN=2.4.2 FAKE_OPENCODE_VERSION=2.4.2 \
 unset FAKE_ANCHOR FAKE_MODE FAKE_GITHUB_PR FAKE_GH_NO_MATCH FAKE_GH_MARKER_REVIEW
 [ "$(cat "$OPENCODE_ENV_LOG.reviewer")" = 'agent-lcars-reviewer[bot]' ] ||
   fail "github review on compatible Console: publishing actor was not the reviewer App"
+[ -f "$scenario_runner_temp/reviewer-checkout-v2" ] ||
+  fail "github review: runner did not negotiate the brokered (v2) review checkout"
+grep -Fq 'lcars work review submit --commit' "$OPENCODE_ARGS_LOG" ||
+  fail "github review: prompt did not direct publication through the Console"
 
 [ "$rc" -eq 0 ] || fail "github review: expected exit 0, got $rc"
 context_path="$scenario_runner_temp/agent-dispatch/context.json"

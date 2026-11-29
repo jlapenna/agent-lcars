@@ -207,6 +207,8 @@ describe('a work.reader-only principal (#2502)', () => {
       body: 'Reviewed.',
       comments: [],
     },
+    parkRunReview: { body: 'Blocked.' },
+    resolveRunReviewThreads: { threadIds: ['PRRT_1'] },
     persistRunCodexAuth: {
       generation: '1',
       restoredSha256: '0'.repeat(64),

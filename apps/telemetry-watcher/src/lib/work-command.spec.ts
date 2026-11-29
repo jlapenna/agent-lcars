@@ -1170,3 +1170,114 @@ describe('lcars first-class tracker operations', () => {
     });
   });
 });
+
+describe('work review (brokered review publication)', () => {
+  const runId = 'jlapenna/agent-lcars#42/r1';
+  const run = (fetchImpl: typeof fetch) => ({
+    ...deps({}),
+    runId,
+    runToken: 'run-only-token',
+    token: vi.fn(async () => {
+      throw new Error('operator identity must not be used');
+    }),
+    fetchImpl,
+    stdout: vi.fn(),
+  });
+
+  it.each([
+    [
+      'submit',
+      (dir: string) => [
+        'review',
+        'submit',
+        '--commit',
+        'a'.repeat(40),
+        '--event',
+        'REQUEST_CHANGES',
+        '--body-file',
+        join(dir, 'body.md'),
+        '--comments-file',
+        join(dir, 'comments.json'),
+      ],
+      'review',
+      {
+        commit_id: 'a'.repeat(40),
+        event: 'REQUEST_CHANGES',
+        body: 'Blocking defect.',
+        comments: [{ path: 'a.ts', line: 3, side: 'RIGHT', body: 'Fix' }],
+      },
+    ],
+    [
+      'park',
+      (dir: string) => ['review', 'park', '--body-file', join(dir, 'body.md')],
+      'review-park',
+      { body: 'Blocking defect.' },
+    ],
+    [
+      'resolve-threads',
+      () => ['review', 'resolve-threads', 'PRRT_1', 'PRRT_2'],
+      'review-threads/resolve',
+      { threadIds: ['PRRT_1', 'PRRT_2'] },
+    ],
+  ])(
+    'posts %s to the run-token Console route',
+    async (_, argv, route, payload) => {
+      const dir = mkdtempSync(join(tmpdir(), 'lcars-review-'));
+      try {
+        writeFileSync(join(dir, 'body.md'), 'Blocking defect.');
+        writeFileSync(
+          join(dir, 'comments.json'),
+          JSON.stringify([
+            { path: 'a.ts', line: 3, side: 'RIGHT', body: 'Fix' },
+          ]),
+        );
+        const fetchImpl = vi.fn<typeof fetch>(async () =>
+          Response.json({ ok: true }),
+        );
+        const d = run(fetchImpl);
+        expect((await executeWorkCommand(argv(dir), d)).ok).toBe(true);
+        const [url, init] = fetchImpl.mock.calls[0]!;
+        expect(String(url)).toBe(
+          `${d.origin}/api/work/v1/runs/${encodeURIComponent(runId)}/${route}`,
+        );
+        expect(new Headers(init?.headers).get('authorization')).toBe(
+          'Bearer run-only-token',
+        );
+        expect(JSON.parse(String(init?.body))).toEqual(payload);
+        expect(d.token).not.toHaveBeenCalled();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('refuses outside a review run and an unknown verdict', async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    expect(
+      (
+        await executeWorkCommand(
+          [
+            'review',
+            'submit',
+            '--commit',
+            'a',
+            '--event',
+            'COMMENT',
+            '--body-file',
+            'x',
+          ],
+          run(fetchImpl),
+        )
+      ).ok,
+    ).toBe(false);
+    expect(
+      (
+        await executeWorkCommand(['review', 'resolve-threads', 'PRRT_1'], {
+          ...run(fetchImpl),
+          runToken: undefined,
+        })
+      ).ok,
+    ).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});

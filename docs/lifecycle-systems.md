@@ -634,6 +634,19 @@ retries the PR is labeled `status:needs-human`
 (`reason=review-recovery-exhausted`). A dependency draft whose qualification
 round pushed and then failed is labeled too (`reason=qualification-incomplete`).
 
+Review runs hold no credential that can approve (#3595). A runner that sends
+`X-LCARS-Reviewer-Checkout: v2` is bound to the reviewer App with a read-only
+checkout (`REVIEWER_RUN_PERMISSIONS`), and publishes through run-token Console
+routes that act as the reviewer App on the run's own pull request:
+`POST /runs/{runId}/review` (`lcars work review submit`, bound to
+`reviewHead`), `/review-park` (`lcars work review park`, with the park and
+attempt markers) and `/review-threads/resolve` (`lcars work review
+resolve-threads`, the reviewer's own threads only). A `v1` runner keeps the
+write-scoped reviewer checkout until it is replaced. Fleet implementation
+identities still hold `pull_requests: write` to open pull requests, so the
+Console withdraws an approval any of them submits as soon as GitHub reports
+it: only the reviewer App's approval answers the gate.
+
 The run brief carries `reviewHead`; the runner fetches and checks out that
 commit and directs the provider to review it and bind the review's
 `commit_id` to it, failing the run when the commit can no longer be fetched.
