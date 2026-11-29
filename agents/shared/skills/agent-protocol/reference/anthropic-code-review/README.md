@@ -164,7 +164,10 @@ review and comment-quality guidance applies.
 6. **Publication and non-blocking inline thread ban.** Replace upstream steps
    7–9 and the `--comment` gate. Submit one GitHub pull-request review through
    `gh api` using a JSON payload file, bound by `commit_id` to the full reviewed
-   SHA, with a non-empty `body` and this attempt's exact claim marker.
+   SHA, with a non-empty `body` and this attempt's exact claim marker. When the
+   dispatch names the commit to review, that commit is checked out and is the
+   reviewed SHA, even if the pull request has since moved on; the Console
+   withdraws an approval that names any other commit.
    - **Blocking defects only on inline threads:** Because `Protect main` enforces
      `required_review_thread_resolution = true`, every inline review comment
      opens an unresolved thread that blocks auto-merge. **Inline `comments` are
