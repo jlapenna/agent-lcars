@@ -1599,7 +1599,8 @@ function logOutboxFailure(
  * (404, 410), the request is unacceptable as sent (422, for example a locked
  * conversation), or the installation lacks access (403). A 403 is a rate
  * limit, and so retryable, when GitHub says so: a `retry-after` header, an
- * exhausted `x-ratelimit-remaining`, or a body naming a rate limit.
+ * exhausted `x-ratelimit-remaining`, or a body naming a rate limit or GitHub's
+ * older "abuse detection" throttle.
  */
 async function isPermanentGithubRejection(
   response: Response,
@@ -1612,7 +1613,7 @@ async function isPermanentGithubRejection(
   )
     return false;
   const body = await response.text().catch(() => '');
-  return !/rate limit/iu.test(body);
+  return !/rate limit|abuse detection/iu.test(body);
 }
 
 /** Records and logs a failure that can never succeed on retry (an

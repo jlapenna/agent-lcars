@@ -999,6 +999,11 @@ describe('outcome comment refusals', () => {
     ['retry-after', { 'retry-after': '60' }, 'slow down'],
     ['an exhausted quota', { 'x-ratelimit-remaining': '0' }, 'quota'],
     ['a secondary rate limit', {}, 'You have exceeded a secondary rate limit'],
+    [
+      'the legacy abuse throttle',
+      {},
+      'You have triggered an abuse detection mechanism.',
+    ],
   ])('keeps retrying a 403 carrying %s', async (_name, headers, body) => {
     const { store, orchestrator } = fixture();
     const run = await requested(orchestrator);
