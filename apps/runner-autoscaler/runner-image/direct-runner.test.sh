@@ -2392,7 +2392,7 @@ jq -e '.outcome == "park" and .outcomeReference == {kind:"pull-request",number:1
 echo "scenario github-pr-park: OK"
 
 # Review mode must preserve the pull-request anchor and query its review
-# evidence after the shared PR/comment lookup finds nothing.
+# evidence; a review dispatch is settled only by a review or a park.
 export FAKE_ANCHOR=github
 export FAKE_MODE=review
 export FAKE_GITHUB_PR=1
@@ -2450,6 +2450,16 @@ FAKE_ANCHOR=github FAKE_MODE=review FAKE_GITHUB_PR=1 FAKE_GH_NO_MATCH=1 \
 [ "$rc" -ne 0 ] || fail "github review wrong actor: accepted review from implementation bot"
 jq -e '.outcome == "no-deliverable"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "github review wrong actor: expected no-deliverable ($(tail -n1 "$COMPLETE_LOG"))"
+
+# #3706: a review delivered as a marker-stamped PR comment is no review. It
+# must not settle as a successful `comment` while the PR stays blocked.
+FAKE_ANCHOR=github FAKE_MODE=review FAKE_GITHUB_PR=1 \
+  FAKE_GH_MARKER_COMMENT=1 FAKE_REVIEWER_CHECKOUT=1 \
+  FAKE_CLOCK=1 FAKE_WORKER_ELAPSED=1200 \
+  run_scenario github-review-as-comment opencode
+[ "$rc" -ne 0 ] || fail "github review as comment: accepted a PR comment as the review"
+jq -e '.outcome == "no-deliverable"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "github review as comment: expected no-deliverable ($(tail -n1 "$COMPLETE_LOG"))"
 
 echo "scenario github-review: OK"
 

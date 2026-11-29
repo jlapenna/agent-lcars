@@ -825,9 +825,11 @@ consumed by every dispatched run in every member repository.
 
 - **FL-WP-10 [Shipped] Verifier.**
   `apps/runner-autoscaler/runner-image/runtime/verify-outcome.sh` looks for the
-  exact marker on a bot-authored PR, comment, or (in review mode) review,
-  using paginated REST reads. A failed lookup is reported as
-  `verification-failed`, which is distinct from `no-deliverable`.
+  exact marker on a bot-authored PR or comment, using paginated REST reads.
+  A review dispatch is settled only by a verdict review from the negotiated
+  reviewer identity or a park comment; a marker-stamped PR comment there is
+  `no-deliverable` and takes the correction round (#3706). A failed lookup is
+  reported as `verification-failed`, which is distinct from `no-deliverable`.
 - **FL-WP-11 [Partial] Runtime enforcement.** Worker-policy and review hooks
   live in `packages/fleet-tools` (see
   [`worker-behavior-enforcement.md`](../worker-behavior-enforcement.md)).
