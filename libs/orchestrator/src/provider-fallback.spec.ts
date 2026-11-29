@@ -40,6 +40,7 @@ function runFallbackContract(
     return {
       store,
       orchestrator,
+      now: () => currentTime,
       advanceMinutes(minutes: number) {
         currentTime = new Date(
           Date.parse(currentTime) + minutes * 60_000,
@@ -85,6 +86,63 @@ function runFallbackContract(
       },
     };
   }
+
+  describe(`stalled review reroute: ${name}`, () => {
+    it('moves a review left unclaimed for the stall window to a free provider, once per provider', async () => {
+      const f = fixture();
+      const original = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: NOW });
+
+      // Inside the window nothing moves.
+      f.advanceMinutes(29);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+
+      f.advanceMinutes(1);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([
+        { fromRunId: original.runId, newRunId: expect.any(String) },
+      ]);
+      const second = await f.store.readActiveRun(TASK);
+      expect(second).toMatchObject({
+        pipeline: 'codex',
+        params: { mode: 'review' },
+        providerFallback: {
+          trigger: { reason: 'queue-stall', failureRunId: original.runId },
+        },
+      });
+      expect((await f.store.readRun(original.runId))?.state).toBe('canceled');
+      if (second === undefined) throw new Error('missing successor');
+      await f.store.enqueueRun({ runId: second.runId, now: f.now() });
+
+      // The successor gets its own full window.
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      f.advanceMinutes(30);
+      await f.orchestrator.rerouteQueued();
+      const third = await f.store.readActiveRun(TASK);
+      expect(third?.pipeline).toBe('opencode');
+      if (third === undefined) throw new Error('missing third attempt');
+      await f.store.enqueueRun({ runId: third.runId, now: f.now() });
+
+      // Every provider was tried this round: it waits where it is.
+      f.advanceMinutes(60);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      expect((await f.store.readActiveRun(TASK))?.runId).toBe(third.runId);
+    });
+
+    it('leaves non-review work queued however long it waits', async () => {
+      const f = fixture();
+      const original = await f.request({
+        params: { mode: 'implement' },
+        alternatives: ['codex'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: NOW });
+      f.advanceMinutes(120);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      expect((await f.store.readActiveRun(TASK))?.runId).toBe(original.runId);
+    });
+  });
 
   describe(`explicit authorized provider fallback: ${name}`, () => {
     it.each(['urgent', 'normal', 'background'] as const)(

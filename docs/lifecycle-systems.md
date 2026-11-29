@@ -133,6 +133,13 @@ queueing behind a busy one; it settles failed only when every allowed provider
 has timed out. Production review budgets are 20 minutes for hosted providers
 and 40 for OpenCode (`direct-runner.sh`).
 
+A GitHub PR review left unclaimed on its provider for `REVIEW_QUEUE_STALL_MS`
+(30 minutes, measured from that run's creation) moves to the next authorized,
+unattempted provider that can claim now (`queue-stall`), on the same
+maintenance pass that reroutes cooled-down runs. A lane can stop claiming
+without any cooldown being recorded; each provider is still tried at most once
+per round, so a stalled review never cycles.
+
 A GitHub PR review (`mode: review`) whose authorized alternatives are all
 exhausted by quota or capacity failures backs off instead of failing (#3300),
 whether or not a provider reported a reset: the decision mints a

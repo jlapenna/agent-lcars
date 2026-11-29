@@ -46,7 +46,8 @@ export interface OutcomeWebhookPayload {
   providerFallback?: {
     originalRunId: string;
     fromRunId: string;
-    reason: 'provider-limit' | 'provider-cooldown' | 'agent-timeout';
+    reason:
+      'provider-limit' | 'provider-cooldown' | 'agent-timeout' | 'queue-stall';
     failureRunId: string;
     limitedPipeline: string;
   };
