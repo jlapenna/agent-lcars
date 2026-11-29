@@ -51,6 +51,22 @@ opens, becomes ready, receives a push or is reopened, and a maintainer can
 request a fresh one on any PR with `/review`. GitHub dismisses an approval
 when the head moves and when the base changes, so no rule here tracks either.
 
+The gate counts GitHub's approvals, and the expected answer is the LCARS
+review, against every author class alike: maintainer, agent, and dependency
+bot. A session must not answer the gate in LCARS's place. Before reviewing,
+approving, or merging a pull request in a review-gated repository, ask Console
+who owns the work (`lcars work owner <owner>/<repo>#<n>`, the interactive
+operator query described in
+[fleet credentials](fleet-credentials.md#work-reader-interactive-work-owner-query)
+— a dispatched run has no work-reader credential, so for one the rule is
+simply the sentence above). While Console reports a live review run for the
+current head, wait for its verdict — `gh event listen` on the pull request, or
+`lcars work status <work-id> --watch` on the `workId` that owner query
+reports — instead of submitting a maintainer-identity approval or merging.
+GitHub counts such an approval exactly like a dedicated review, but a
+session's own approval is not the LCARS review. A maintainer acting directly,
+in their own name, remains free to review or merge.
+
 Non-draft Renovate and Dependabot PRs whose commits are all authored by the
 bot and signed by GitHub (excluding LCARS's qualification-gated
 `renovate/runner-cli-runtimes`, `renovate/major-runner-cli-runtimes`,
