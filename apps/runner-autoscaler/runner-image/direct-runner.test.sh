@@ -2505,6 +2505,8 @@ FAKE_ANCHOR=github FAKE_MODE=review FAKE_GITHUB_PR=1 FAKE_GH_NO_MATCH=1 \
 [ "$rc" -ne 0 ] || fail "review head gone: the run did not fail"
 grep -q "could not check out the review head" "$scenario_log" ||
   fail "review head gone: the failure was not named"
+grep -Fq "Could not fetch the review head $review_head" "$COMPLETE_LOG" ||
+  fail "review head gone: completion did not carry the named failure ($(cat "$COMPLETE_LOG"))"
 echo "scenario github-review-head: OK"
 
 export FIXTURE_OPENCODE_PIN=2.4.2 FAKE_OPENCODE_VERSION=2.4.2

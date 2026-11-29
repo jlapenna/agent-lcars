@@ -630,6 +630,7 @@ if [ "$MODE" = review ] && [ -n "$REVIEW_HEAD" ]; then
   if ! git fetch --quiet --filter=blob:none origin "$REVIEW_HEAD" ||
     ! git checkout --quiet --detach "$REVIEW_HEAD"; then
     echo "FATAL: could not check out the review head $REVIEW_HEAD" >&2
+    EARLY_FAILURE_MESSAGE="Could not fetch the review head $REVIEW_HEAD (force-pushed away?); LCARS recovers the current head's review."
     exit 1
   fi
 fi

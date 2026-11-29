@@ -44,9 +44,15 @@ review and comment-quality guidance applies.
    GraphQL thread IDs, `isResolved`, and comment authors) through `gh`, recording
    the full `head` SHA and `baseRefName`. LCARS supports explicitly requested
    reviews of draft or closed anchors too; distinguish historical review from
-   merge approval. Before publication, re-read the PR head; if it moved, review
-   the new revision within the remaining budget or report the incomplete review
-   with the unreviewed SHA. Never approve a head that was not reviewed.
+   merge approval. When the dispatch names the commit to review, that commit is
+   checked out and is the reviewed SHA: read its change with
+   `git diff $(git merge-base origin/<baseRefName> HEAD) HEAD` from the
+   checkout, not with `gh pr diff`, which always shows the newest head. Review
+   and publish for that commit even if the PR moved on; LCARS reviews each
+   newer head separately. Only when no commit is named, re-read the PR head
+   before publication; if it moved, review the new revision within the
+   remaining budget or report the incomplete review with the unreviewed SHA.
+   Never approve a head that was not reviewed.
 
    Select the execution tier from concrete PR and git evidence:
    - **Coordinator fast-path (single session, 0 child subagents):**
