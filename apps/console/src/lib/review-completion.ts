@@ -20,7 +20,8 @@ export type ReviewCompletionCheck =
   /** The verdict stands. */
   | { kind: 'verified' }
   /** The run approved a head it was not dispatched to review; the approval
-   *  was withdrawn. */
+   *  was withdrawn, as is one of the dispatched head after the pull request
+   *  moved on. */
   | { kind: 'head-mismatch'; reviewedCommit: string | null };
 
 /** GitHub could not answer; the completion should be retried. */
@@ -87,7 +88,18 @@ export async function verifyReviewCompletion(input: {
   };
 
   const review = parse(reviewSchema, await read(`/reviews/${input.reviewId}`));
-  if (review.state === 'APPROVED' && review.commit_id !== input.reviewHead) {
+  // An approval of the dispatched head still must not outlive a push: GitHub
+  // can count an approval of an older commit submitted after the push that
+  // would have dismissed it. The recovery review then covers the new head.
+  const currentHead =
+    review.state === 'APPROVED' && review.commit_id === input.reviewHead
+      ? parse(z.object({ head: z.object({ sha: z.string() }) }), await read(''))
+          .head.sha
+      : undefined;
+  if (
+    review.state === 'APPROVED' &&
+    (review.commit_id !== input.reviewHead || currentHead !== input.reviewHead)
+  ) {
     await dismissGithubReview(
       url,
       review.id,

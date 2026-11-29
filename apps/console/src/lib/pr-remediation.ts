@@ -793,6 +793,71 @@ export async function readPullRequestReviewState(
   };
 }
 
+/**
+ * Drops from `snapshot` the LCARS reviews of its current head that a review
+ * run dispatched for a different head published (its attempt marker names the
+ * run; the run's `params.reviewHead` names the head it was sent to review),
+ * dismissing any such approval first. Completion withdraws these too, but a
+ * completion that never reached the Console (a runner crash, or GitHub
+ * unavailable on both tries) would otherwise leave an approval of unreviewed
+ * code counted, and a withdrawn one would fence the head off from recovery.
+ */
+async function withoutForeignHeadLcarsReviews(
+  deps: PrRemediationDeps,
+  anchor: GithubAnchor,
+  snapshot: PullRequestSnapshot,
+): Promise<PullRequestSnapshot> {
+  const head = snapshot.headRefOid;
+  const foreign = new Set<PullRequestSnapshot['reviews']['nodes'][number]>();
+  for (const review of snapshot.reviews.nodes) {
+    if (
+      review === null ||
+      review.commit?.oid !== head ||
+      (review.state !== 'APPROVED' && review.state !== 'DISMISSED')
+    )
+      continue;
+    const login = normalizeGraphqlActorLogin(review.author)?.toLowerCase();
+    if (login === undefined || !LCARS_REVIEWER_LOGINS.has(login)) continue;
+    const runId = parseAttemptClaimRunId(review.body);
+    if (runId === undefined) continue;
+    const run = await deps.store.readRun(runId);
+    const reviewHead = run?.params?.['reviewHead'];
+    if (
+      run === undefined ||
+      run.params?.['mode'] !== 'review' ||
+      typeof reviewHead !== 'string' ||
+      reviewHead === head
+    )
+      continue;
+    if (review.state === 'APPROVED' && typeof review.databaseId === 'number') {
+      logger.warn(
+        'agent-lcars: withdrawing review %s on %s#%s: run %s was dispatched for %s, not %s',
+        review.databaseId,
+        anchor.repo,
+        anchor.issue,
+        runId,
+        reviewHead,
+        head,
+      );
+      await dismissReview(
+        deps,
+        anchor,
+        review.databaseId,
+        'This approval names a commit the review run was not dispatched to review.',
+      );
+    }
+    foreign.add(review);
+  }
+  if (foreign.size === 0) return snapshot;
+  return {
+    ...snapshot,
+    reviews: {
+      ...snapshot.reviews,
+      nodes: snapshot.reviews.nodes.filter((review) => !foreign.has(review)),
+    },
+  };
+}
+
 /** An unresolved thread no trusted reviewer opened: remediation will not act
  * on it, and it still blocks a merge that requires conversation resolution. */
 function hasUntrustedUnresolvedThread(snapshot: PullRequestSnapshot): boolean {
@@ -1455,6 +1520,10 @@ async function reconcilePullRequestRemediationOnce(
   const labels = snapshot.labels.nodes.flatMap((node) =>
     node === null ? [] : [node.name],
   );
+  // An LCARS verdict on this head from a run dispatched for another head
+  // reviewed other code. Withdraw such an approval, and do not let it, or the
+  // Console's own withdrawal of it, stand in for this head's review.
+  snapshot = await withoutForeignHeadLcarsReviews(deps, anchor, snapshot);
   const headReviews = evaluateCurrentHeadReviews(snapshot);
   // A fleet-qualified dependency PR (a major or a hand-qualified group) always
   // takes a real LCARS review, never the unattended dependency approval.

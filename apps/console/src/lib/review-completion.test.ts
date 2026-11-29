@@ -11,11 +11,16 @@ const REVIEWED = 'a'.repeat(40);
 const PUSHED = 'b'.repeat(40);
 const PR = 'https://api.github.com/repos/octo/example/pulls/7';
 
-function github(reviews: Record<string, unknown>[], failRead = false) {
+function github(
+  reviews: Record<string, unknown>[],
+  failRead = false,
+  head = REVIEWED,
+) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === 'PUT') return new Response('{}', { status: 200 });
     if (failRead) return new Response('down', { status: 502 });
+    if (url === PR) return Response.json({ head: { sha: head } });
     if (url === `${PR}/reviews?per_page=100`) return Response.json(reviews);
     const id = Number(url.slice(`${PR}/reviews/`.length));
     return Response.json(reviews.find((review) => review['id'] === id));
@@ -50,6 +55,26 @@ describe('verifyReviewCompletion', () => {
     expect(await verify(fetchImpl, 5)).toEqual({
       kind: 'head-mismatch',
       reviewedCommit: PUSHED,
+    });
+    expect(dismissed(fetchImpl)).toEqual([`${PR}/reviews/5/dismissals`]);
+  });
+
+  it('withdraws an approval of the dispatched head once the pull request moved on', async () => {
+    const fetchImpl = github(
+      [
+        {
+          id: 5,
+          state: 'APPROVED',
+          commit_id: REVIEWED,
+          user: { login: 'agent-lcars-reviewer[bot]' },
+        },
+      ],
+      false,
+      PUSHED,
+    );
+    expect(await verify(fetchImpl, 5)).toEqual({
+      kind: 'head-mismatch',
+      reviewedCommit: REVIEWED,
     });
     expect(dismissed(fetchImpl)).toEqual([`${PR}/reviews/5/dismissals`]);
   });

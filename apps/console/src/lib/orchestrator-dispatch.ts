@@ -1514,8 +1514,9 @@ export function outcomeCommentBody(
             ? // An `agent:*` label on a pull request starts an implementation,
               // not a review. Recovery re-requests a failed head's review a
               // bounded number of times before labelling it for a human.
-              'Review failed; no verdict was published. LCARS re-requests ' +
-                "this head's review automatically a limited number of times, " +
+              'Review run failed. Unless the current head already carries ' +
+                "an LCARS verdict, LCARS re-requests this head's review " +
+                'automatically a limited number of times, ' +
                 'then labels the pull request status:needs-human. To ask ' +
                 'again now, comment /review.'
             : 'Execution failed; no human decision has been established. ' +

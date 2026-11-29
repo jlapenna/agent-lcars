@@ -230,6 +230,11 @@ function createFixture() {
       const reviewRead = url.match(
         /\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/reviews(?:\/(\d+)|\?per_page=100)$/u,
       );
+      const pullRead = url.match(/\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/u);
+      if (pullRead !== null && (init?.method ?? 'GET') === 'GET') {
+        const pr = prs.get(`${pullRead[1]}#${pullRead[2]}`);
+        return Response.json({ head: { sha: pr?.headRefOid ?? HEAD_1 } });
+      }
       if (reviewRead !== null && (init?.method ?? 'GET') === 'GET') {
         if (reviewRead[3] === undefined) return Response.json([]);
         const pr = prs.get(`${reviewRead[1]}#${reviewRead[2]}`);
@@ -3189,6 +3194,73 @@ describe('review recovery gaps', () => {
       ),
     ).toEqual({ action: 'ignored', reason: 'untrusted-threads' });
     expect(labelPosted(f, 4106)).toBe(true);
+  });
+
+  it('withdraws an LCARS approval from a run dispatched for another head and reviews the head', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4107 };
+    f.setPr(REPO, 4107, {
+      headRefOid: HEAD_1,
+      reviewDecision: 'REVIEW_REQUIRED',
+    });
+    await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+      trigger: 'open-sweep',
+    });
+    const dispatched = await f.store.readActiveRun(anchor);
+    if (dispatched === undefined) throw new Error('missing review run');
+    expect(dispatched.params).toMatchObject({ reviewHead: HEAD_1 });
+    // A push to HEAD_2 landed while it ran; the agent approved what it saw,
+    // and its completion never reached the Console to be checked.
+    await f.orchestrator.report(dispatched.runId, {
+      ok: false,
+      summary: 'completion-callback-failed',
+    });
+    const foreignApproval = (state: string) => ({
+      headRefOid: HEAD_2,
+      reviewDecision: state === 'APPROVED' ? 'APPROVED' : 'REVIEW_REQUIRED',
+      reviews: [
+        {
+          databaseId: 55,
+          state,
+          body: `LGTM\n\n<!-- attempt-claim:g1:${dispatched.runId} -->`,
+          author: { __typename: 'Bot', login: 'agent-lcars-reviewer' },
+          authorCanPushToRepository: true,
+          commit: { oid: HEAD_2 },
+        },
+      ],
+    });
+    f.setPr(REPO, 4107, foreignApproval('APPROVED'));
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        afterRun: await f.store.readRun(dispatched.runId),
+      }),
+    ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+    expect(
+      vi
+        .mocked(f.fetchImpl)
+        .mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/pulls/4107/reviews/55/dismissals') &&
+            init?.method === 'PUT',
+        ),
+    ).toBe(true);
+    expect(await f.store.readActiveRun(anchor)).toMatchObject({
+      params: { mode: 'review', reviewHead: HEAD_2 },
+    });
+
+    // The Console's own withdrawal does not fence the head off from recovery.
+    f.setPr(REPO, 4107, foreignApproval('DISMISSED'));
+    const recovered = await f.store.readActiveRun(anchor);
+    if (recovered === undefined) throw new Error('missing recovery run');
+    await f.orchestrator.report(recovered.runId, {
+      ok: false,
+      summary: 'no-deliverable',
+    });
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        trigger: 'open-sweep',
+      }),
+    ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
   });
 
   it('reports a mixed-identity or uncounted LCARS verdict as not passed', async () => {
