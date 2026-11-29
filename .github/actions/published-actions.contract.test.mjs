@@ -518,7 +518,7 @@ test('repo-validation pins REPO_TOOLS_SHA to the @jlapenna/repo-tools commit in 
   assert.equal(
     workflowShas.length,
     2,
-    'expected both runner-labels and schedules jobs to pin REPO_TOOLS_SHA',
+    'expected the runner-labels job and the validate job to pin REPO_TOOLS_SHA',
   );
   assert.deepEqual(workflowShas, [expectedSha, expectedSha]);
 
