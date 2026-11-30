@@ -4293,18 +4293,25 @@ describe('brokered review publication (#3595)', () => {
     ).not.toHaveBeenCalled();
   });
 
+  /** GitHub for a park: the pull request at `head`, and a created comment. */
+  function parkGithub(head: string) {
+    return vi.fn(async (url: string | URL | Request) =>
+      String(url).endsWith('/pulls/42')
+        ? Response.json({ head: { sha: head } })
+        : Response.json(
+            {
+              id: 9,
+              html_url:
+                'https://github.com/jlapenna/agent-lcars/pull/42#issuecomment-9',
+            },
+            { status: 201 },
+          ),
+    );
+  }
+
   it('parks the run with the park and claim markers as the reviewer', async () => {
     const { runId, reviewContext } = await brokeredReviewRun();
-    const github = vi.fn(async () =>
-      Response.json(
-        {
-          id: 9,
-          html_url:
-            'https://github.com/jlapenna/agent-lcars/pull/42#issuecomment-9',
-        },
-        { status: 201 },
-      ),
-    );
+    const github = parkGithub('a'.repeat(40));
     vi.stubGlobal('fetch', github);
     try {
       const result = await call(
@@ -4333,6 +4340,30 @@ describe('brokered review publication (#3595)', () => {
           })
         ).status,
       ).toBe(409);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('refuses to park a review whose pull request head moved on', async () => {
+    const { runId, reviewContext } = await brokeredReviewRun();
+    const github = parkGithub('b'.repeat(40));
+    vi.stubGlobal('fetch', github);
+    try {
+      const result = await call(
+        reviewContext,
+        'POST',
+        runPath(runId, '/review-park'),
+        { body: 'The head changed before the approval could be published.' },
+      );
+      expect(result.status).toBe(409);
+      expect(JSON.stringify(result.json)).toContain('Do not park');
+      // Only the head was read: no park comment reached the pull request.
+      expect(github).toHaveBeenCalledTimes(1);
+      expect(github).toHaveBeenCalledWith(
+        'https://api.github.com/repos/jlapenna/agent-lcars/pulls/42',
+        expect.objectContaining({ cache: 'no-store' }),
+      );
     } finally {
       vi.unstubAllGlobals();
     }
