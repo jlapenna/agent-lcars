@@ -290,6 +290,31 @@ async function reviewerPublication(
   };
 }
 
+/** A push that moves the pull request past a review run's dispatched head
+ *  supersedes that review. It is routine, not a blocker: the run ends without
+ *  a verdict, and head-review recovery dispatches a review of the new head once
+ *  the run settles (a park would stop that recovery and hand the PR to a
+ *  human). Every publication route that refuses a moved head says so. */
+const SUPERSEDED_REVIEW_MESSAGE =
+  'Pull request head changed: this review is superseded. Do not park. End the run without a verdict; LCARS reviews the new head after this run settles.';
+
+/** The pull request's live head commit, read immediately before publishing. */
+async function readPullRequestHead(
+  url: string,
+  headers: Record<string, string>,
+): Promise<string> {
+  const response = await fetch(url, {
+    headers,
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+  return z
+    .object({ head: z.object({ sha: z.string() }) })
+    .parse(await response.json()).head.sha;
+}
+
 /** The run negotiated a read-only checkout and publishes through Console. */
 function usesBrokeredReview(run: Run): boolean {
   return (
@@ -1882,18 +1907,7 @@ export const runsRouter = os.router({
       accept: 'application/vnd.github+json',
       'content-type': 'application/json',
     };
-    const readHead = async (): Promise<string> => {
-      const response = await fetch(url, {
-        headers,
-        cache: 'no-store',
-        redirect: 'error',
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-      return z
-        .object({ head: z.object({ sha: z.string() }) })
-        .parse(await response.json()).head.sha;
-    };
+    const readHead = () => readPullRequestHead(url, headers);
 
     // Recheck ownership before reading the live head, so the GitHub read
     // immediately precedes publication.
@@ -1908,7 +1922,7 @@ export const runsRouter = os.router({
       throw errors.BAD_GATEWAY({ message: 'GitHub pull request unavailable' });
     });
     if (head !== commit_id) {
-      throw errors.CONFLICT({ message: 'Pull request head changed' });
+      throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
     }
     const response = await fetch(`${url}/reviews`, {
       method: 'POST',
@@ -1987,7 +2001,7 @@ export const runsRouter = os.router({
           });
         }
         throw errors.CONFLICT({
-          message: 'Pull request head changed during approval',
+          message: `${SUPERSEDED_REVIEW_MESSAGE} The approval was withdrawn.`,
         });
       }
     }
@@ -1995,7 +2009,7 @@ export const runsRouter = os.router({
   }),
 
   parkReview: os.parkReview.handler(async ({ input, context, errors }) => {
-    const { run, issuesUrl, headers } = await reviewerPublication(
+    const { run, url, issuesUrl, headers } = await reviewerPublication(
       context,
       input.runId,
       errors,
@@ -2006,6 +2020,19 @@ export const runsRouter = os.router({
       throw errors.CONFLICT({
         message: 'Park body carries an attempt marker',
       });
+    }
+    // A moved head is not a reason to park: refuse, so the run settles without
+    // a verdict and the new head is reviewed automatically.
+    const reviewHead = run.params?.['reviewHead'];
+    if (typeof reviewHead === 'string') {
+      const head = await readPullRequestHead(url, headers).catch(() => {
+        throw errors.BAD_GATEWAY({
+          message: 'GitHub pull request unavailable',
+        });
+      });
+      if (head !== reviewHead) {
+        throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
+      }
     }
     const response = await fetch(`${issuesUrl}/comments`, {
       method: 'POST',

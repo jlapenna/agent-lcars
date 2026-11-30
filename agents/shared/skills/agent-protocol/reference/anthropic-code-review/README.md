@@ -193,6 +193,13 @@ review and comment-quality guidance applies.
    dispatch names the commit to review, that commit is checked out and is the
    reviewed SHA, even if the pull request has since moved on; the Console
    withdraws an approval that names any other commit.
+   - **A moved head supersedes the review.** When `submit` refuses with
+     "Pull request head changed", a push landed during the review. That is
+     routine, not a blocker: do not park, retry, or review the new head in
+     this run. End the run without a verdict. The Console dispatches a review
+     of the new head once this run settles; a park would stop that recovery
+     and hand the pull request to a human, so `lcars work review park` refuses
+     a run whose head has moved.
    - **Blocking defects only on inline threads:** Because `Protect main` enforces
      `required_review_thread_resolution = true`, every inline review comment
      opens an unresolved thread that blocks auto-merge. **Inline `comments` are
