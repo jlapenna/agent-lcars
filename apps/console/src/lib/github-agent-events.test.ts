@@ -418,6 +418,7 @@ describe('githubAgentEventCandidates: checks and runs', () => {
         derive: {
           type: 'checks-finished',
           repository: 'JLapenna/Homelab',
+          number: 7,
           headSha: SHA,
         },
       },

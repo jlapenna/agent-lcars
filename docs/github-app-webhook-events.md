@@ -94,10 +94,11 @@ existing handling and never changes it:
   `/process`. Repeating the enqueue for a delivery is a duplicate.
 - The events route reads each affected key's subscriptions once. With no
   matching subscription it stops there. Only when a subscription wants
-  `checks-finished` or `threads-resolved` does it make that kind's one GitHub
-  read with the App's token: the head's latest check runs, or the pull
-  request's review threads. A failed or truncated read produces no event and
-  no retry. A routing failure answers 500 and Cloud Tasks retries the
+  `checks-finished` or `threads-resolved` does it read GitHub with the App's
+  token: the head's latest check runs and the pull request's current head, or
+  the pull request's review threads. Checks on a commit the pull request has
+  since moved past (a push while the delivery was queued) produce no event. A
+  failed or truncated read produces no event and no retry. A routing failure answers 500 and Cloud Tasks retries the
   delivery, up to the same attempt cap as admission.
 - Event ids are `github.<X-GitHub-Delivery>.<kind>`, so a redelivery is
   idempotent. `checks-finished` is identified by the head and its newest

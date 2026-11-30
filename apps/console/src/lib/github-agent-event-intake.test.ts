@@ -107,6 +107,7 @@ async function setup(
   const publish = vi.fn(async () => `message-${++n}`);
   const checkRuns = vi.fn(reads.checkRuns ?? (async () => []));
   const threadsResolved = vi.fn(reads.threadsResolved ?? (async () => true));
+  const pullHeadSha = vi.fn(reads.pullHeadSha ?? (async () => SHA));
   const resumeWork = vi.fn(async () => ({ outcome: 'queued' as const }));
   const drain = vi.fn(async () => undefined);
   return {
@@ -117,12 +118,13 @@ async function setup(
     publish,
     checkRuns,
     threadsResolved,
+    pullHeadSha,
     deps: {
       store,
       publisher: { publish },
       resumeWork,
       drain,
-      reads: { checkRuns, threadsResolved },
+      reads: { checkRuns, threadsResolved, pullHeadSha },
       readMergeability: async (
         _repository: string,
         _number: number,
@@ -393,6 +395,27 @@ describe('routeGithubAgentEvents', () => {
         deps,
       );
       expect(publish).toHaveBeenCalledTimes(1);
+    });
+
+    it('routes nothing when the pull request has moved past the checked commit', async () => {
+      // A canceled run's completion can wait in the queue past a push; its
+      // checks belong to the old commit and must not report on the new one.
+      const { deps, publish, pullHeadSha } = await setup([subscription('a')], {
+        pullHeadSha: async () => 'd'.repeat(40),
+        checkRuns: async () => [
+          {
+            id: 11,
+            name: 'check-11',
+            status: 'completed',
+            conclusion: 'cancelled',
+          },
+        ],
+      });
+      expect((await routeGithubAgentEvents(checkRun(), deps)).events).toEqual([
+        { key: KEY, kind: 'checks-finished', outcome: 'not-derived' },
+      ]);
+      expect(pullHeadSha).toHaveBeenCalledWith('jlapenna/homelab', 7);
+      expect(publish).not.toHaveBeenCalled();
     });
 
     it('routes nothing while a check is still running, or when the read fails', async () => {

@@ -50,6 +50,8 @@ export interface GithubAgentEventReads {
     repository: string,
     headSha: string,
   ): Promise<CheckRunState[] | undefined>;
+  /** The pull request's current head commit. */
+  pullHeadSha(repository: string, number: number): Promise<string>;
   /** Whether every review thread on the pull request is resolved, or
    * undefined when there are more threads than this source reads. */
   threadsResolved(
@@ -132,6 +134,9 @@ export const githubAgentEventReads: GithubAgentEventReads = {
     if (threads === undefined || threads.pageInfo.hasNextPage) return undefined;
     return threads.nodes.every((thread) => thread.isResolved);
   },
+  async pullHeadSha(repository, number) {
+    return (await readPullRequestMergeability(repository, number)).head.sha;
+  },
 };
 
 export interface GithubAgentEventDeps extends AgentEventRoutingDeps {
@@ -194,7 +199,13 @@ async function derive(
       );
       return resolved === true ? candidate : undefined;
     }
-    const runs = await reads.checkRuns(read.repository, read.headSha);
+    const [head, runs] = await Promise.all([
+      reads.pullHeadSha(read.repository, read.number),
+      reads.checkRuns(read.repository, read.headSha),
+    ]);
+    // The delivery waited in a queue: a push since then makes these checks
+    // an older commit's, which says nothing about the pull request now.
+    if (head !== read.headSha) return undefined;
     const finished =
       runs === undefined ? undefined : finishedChecks(read.headSha, runs);
     return finished === undefined

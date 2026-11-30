@@ -84,6 +84,7 @@ export type GithubDerivedRead =
   | {
       readonly type: 'checks-finished';
       readonly repository: string;
+      readonly number: number;
       readonly headSha: string;
     }
   | {
@@ -504,6 +505,7 @@ function checkRunEvents(
         derive: {
           type: 'checks-finished',
           repository: repository.full_name,
+          number,
           headSha: run.head_sha,
         },
       },

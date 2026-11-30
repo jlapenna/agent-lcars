@@ -328,8 +328,8 @@ GitHub App deliveries for fleet repositories become `github:pr`,
 admission and without affecting it. The webhook routes queue a delivery that
 stands for an event as its own Cloud Task, and
 `/api/control-plane/webhook/events` routes it with one subscription query per
-key and, only for a wanted `checks-finished` or `threads-resolved`, one
-GitHub read. See
+key and, only for a wanted `checks-finished` or `threads-resolved`, its
+GitHub reads. See
 [`github-app-webhook-events.md`](github-app-webhook-events.md#agent-events-from-webhook-deliveries)
 for the path and `apps/console/src/lib/github-agent-events.ts` for the
 payload-to-kind mapping and the actor rule per kind.
