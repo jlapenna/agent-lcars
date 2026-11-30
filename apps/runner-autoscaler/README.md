@@ -321,8 +321,10 @@ failure; Work API authentication, completion fencing and provider credential
 leases remain authoritative. Jobs have a two-hour wall-clock deadline including scheduling and image pulls,
 which bounds infrastructure launch waits independently of worker heartbeat
 renewal or the 80-minute agent budget at which the runner stops the provider. Finished Jobs retain their
-terminated pod logs for a day through the Kubernetes TTL controller
-(`ttlSecondsAfterFinished`), which is the only finished-Job retention.
+terminated pod logs for an hour through the Kubernetes TTL controller
+(`ttlSecondsAfterFinished`), which is the only finished-Job retention. Until
+then the node also keeps the pod's sandbox and exited containers; a day held
+about 60 dead sandboxes on one busy node.
 Normal 15-second recovery ticks retire original Jobs whose exact claim
 has settled, including unsuspended Pending Jobs and a Job shell left when
 the executor died between creating the Job and its Secret. The read-only
