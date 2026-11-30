@@ -778,6 +778,54 @@ class GitHubActionsExporterTests(unittest.TestCase):
             metrics,
         )
 
+    def test_run_counter_never_decreases_when_an_attempt_changes_conclusion(self):
+        # An approval-pending attempt completes as action_required; once it is
+        # approved the same attempt runs and completes again with its real
+        # conclusion. Moving the stored row between buckets made the
+        # action_required series drop, which Prometheus read as a counter
+        # reset: increase() then reported every stored run again, firing
+        # GitHubActionsWorkflowFailureRateHigh on ~100 phantom runs
+        # (2026-11-30, sprinkles).
+        held = workflow_run(
+            event="pull_request",
+            conclusion="action_required",
+            updated_at="2026-08-05T04:20:23Z",
+        )
+        approved = workflow_run(
+            event="pull_request",
+            conclusion="success",
+            updated_at="2026-08-05T04:30:23Z",
+        )
+        series = 'github_actions_workflow_runs_total{{conclusion="{}",event="pull_request",repository="jlapenna/homelab",workflow="validate"}} 1.0'
+
+        self.database.upsert_run("jlapenna/homelab", held)
+        self.assertIn(series.format("action_required"), self.metrics())
+
+        self.database.upsert_run("jlapenna/homelab", approved)
+        # A redelivered event is stored once.
+        self.database.upsert_run("jlapenna/homelab", approved)
+
+        metrics = self.metrics()
+        self.assertIn(series.format("action_required"), metrics)
+        self.assertIn(series.format("success"), metrics)
+
+    def test_run_counter_backfills_completions_stored_before_the_ledger(self):
+        path = str(Path(self.temporary_directory.name) / "legacy.db")
+        legacy = exporter.Database(path)
+        legacy.upsert_run("jlapenna/homelab", workflow_run(conclusion="failure"))
+        with legacy.lock, legacy.connection:
+            legacy.connection.execute("DELETE FROM workflow_run_completions")
+        legacy.close()
+
+        reopened = exporter.Database(path)
+        self.addCleanup(reopened.close)
+        registry = CollectorRegistry()
+        registry.register(exporter.DatabaseMetrics(reopened))
+        self.assertIn(
+            'github_actions_workflow_runs_total{conclusion="failure",event="push",repository="jlapenna/homelab",workflow="validate"} 1.0',
+            generate_latest(registry).decode(),
+        )
+
     def test_new_attempt_supersedes_an_unfinished_older_attempt(self):
         older = workflow_run(status="in_progress", conclusion=None, run_attempt=1)
         newer = workflow_run(conclusion="success", run_attempt=2)

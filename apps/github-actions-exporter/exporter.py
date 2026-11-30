@@ -348,6 +348,21 @@ class Database:
                     PRIMARY KEY (repository, id, run_attempt)
                 );
 
+                -- Insert-only record of every conclusion each run attempt
+                -- completed with. github_actions_workflow_runs_total counts
+                -- these rows, never workflow_runs, whose conclusion an
+                -- approved action_required attempt overwrites: a counter
+                -- bucket that shrinks reads as a reset to increase().
+                CREATE TABLE IF NOT EXISTS workflow_run_completions (
+                    repository TEXT NOT NULL,
+                    id INTEGER NOT NULL,
+                    run_attempt INTEGER NOT NULL,
+                    conclusion TEXT NOT NULL,
+                    workflow TEXT NOT NULL,
+                    event TEXT NOT NULL,
+                    PRIMARY KEY (repository, id, run_attempt, conclusion)
+                );
+
                 CREATE TABLE IF NOT EXISTS jobs (
                     repository TEXT NOT NULL,
                     id INTEGER NOT NULL,
@@ -396,6 +411,18 @@ class Database:
                 """
             )
             self._migrate_columns()
+            # Completions stored before the ledger existed (or any a crash
+            # left unrecorded) count with their current conclusion. Idempotent.
+            self.connection.execute(
+                """
+                INSERT OR IGNORE INTO workflow_run_completions (
+                    repository, id, run_attempt, conclusion, workflow, event
+                )
+                SELECT repository, id, run_attempt,
+                       COALESCE(conclusion, 'unknown'), workflow, event
+                FROM workflow_runs WHERE status = 'completed'
+                """
+            )
             # Earlier versions parked an active job whose run had completed as
             # `refresh_pending` until a later poll re-read it. Events resolve
             # it instead, so the row joins the event-driven equivalent.
@@ -599,6 +626,23 @@ class Database:
                         str(run.get("head_branch") or ""),
                     ),
                 )
+                if status == "completed":
+                    self.connection.execute(
+                        """
+                        INSERT OR IGNORE INTO workflow_run_completions (
+                            repository, id, run_attempt, conclusion,
+                            workflow, event
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            repository,
+                            run_id,
+                            run_attempt,
+                            run.get("conclusion") or "unknown",
+                            workflow_label(run),
+                            metric_label(run.get("event")),
+                        ),
+                    )
             # A rerun starts a new attempt; an older attempt still marked
             # active (its completion event lost or not yet delivered) is not.
             placeholders = ",".join("?" for _ in ACTIVE_STATUSES)
@@ -1068,17 +1112,14 @@ class DatabaseMetrics:
     def _history_families(self):
         workflow_runs = CounterMetricFamily(
             "github_actions_workflow_runs",
-            "Completed GitHub Actions workflow runs.",
+            "Completed GitHub Actions workflow run attempts by conclusion. An attempt that completes again after approval (action_required, then its real conclusion) counts once per conclusion, so no series ever decreases.",
             labels=("repository", "workflow", "event", "conclusion"),
         )
         for row in self.database.rows(
             """
-            SELECT repository, workflow, event,
-                   COALESCE(conclusion, 'unknown') AS conclusion,
-                   COUNT(*) AS total
-            FROM workflow_runs
-            WHERE status = 'completed'
-            GROUP BY repository, workflow, event, COALESCE(conclusion, 'unknown')
+            SELECT repository, workflow, event, conclusion, COUNT(*) AS total
+            FROM workflow_run_completions
+            GROUP BY repository, workflow, event, conclusion
             """
         ):
             workflow_runs.add_metric(
