@@ -82,7 +82,16 @@ FULL_SUITE_STEP_MARKER = "[full-suite]"
 
 # The webhook events this exporter stores; the console forwards no others.
 EVENTS = ("workflow_run", "workflow_job")
-MESSAGE_OUTCOMES = ("stored", "ignored_repository", "malformed", "error")
+MESSAGE_OUTCOMES = (
+    "stored",
+    "ignored_repository",
+    "archived_repository",
+    "malformed",
+    "error",
+)
+# Every table that holds a repository's history. Retiring a repository clears
+# all of them so nothing it left behind keeps exporting.
+REPOSITORY_TABLES = ("workflow_runs", "jobs", "pending_jobs", "repository_state")
 SUBSCRIPTION_PATTERN = re.compile(r"projects/[^/\s]+/subscriptions/[^/\s]+")
 RUN_TIMESTAMPS = ("created_at", "updated_at", "run_started_at")
 JOB_TIMESTAMPS = ("created_at", "started_at", "completed_at")
@@ -527,6 +536,42 @@ class Database:
         if row is None or row["last_event_at"] is None:
             return None
         return float(row["last_event_at"])
+
+    def forget_repository(self, repository: str) -> bool:
+        """Delete every stored row of one repository; True if any existed."""
+        with self.lock, self.connection:
+            deleted = 0
+            for table in REPOSITORY_TABLES:
+                deleted += self.connection.execute(
+                    f"DELETE FROM {table} WHERE repository = ?", (repository,)
+                ).rowcount
+        with self.lock:
+            for key in [key for key in self.job_labels if key[0] == repository]:
+                del self.job_labels[key]
+        return deleted > 0
+
+    def retain_repositories(self, repositories: Iterable[str]) -> list[str]:
+        """Forget every stored repository not in `repositories`.
+
+        History outlives configuration: a repository removed from
+        GITHUB_REPOSITORIES (retired or archived) kept exporting its last
+        failing runs and a queued job that can never start, so its alerts
+        could not clear (supersprinklesracing/www, 2026-11-30). Returns the
+        repositories forgotten.
+        """
+        keep = {repository.casefold() for repository in repositories}
+        with self.lock:
+            stored = {
+                row["repository"]
+                for table in REPOSITORY_TABLES
+                for row in self.connection.execute(
+                    f"SELECT DISTINCT repository FROM {table}"
+                )
+            }
+        retired = sorted(r for r in stored if r.casefold() not in keep)
+        for repository in retired:
+            self.forget_repository(repository)
+        return retired
 
     def record_event(self, repository: str, timestamp: float) -> None:
         with self.lock, self.connection:
@@ -1289,7 +1334,8 @@ def parse_event(
     """Validate a forwarded webhook body.
 
     Returns the configured repository name (None for a repository this
-    exporter does not watch) and the run or job object. Raises MalformedEvent
+    exporter does not watch) and the run or job object. The object is empty
+    when the payload reports the repository archived. Raises MalformedEvent
     for anything that can never be stored.
     """
     if event not in EVENTS:
@@ -1308,6 +1354,11 @@ def parse_event(
     configured = repositories.get(full_name.casefold())
     if configured is None:
         return None, {}
+    # An archived repository runs nothing again, so its last runs would stand
+    # as its state forever. Every payload carries the flag, so the delivery
+    # sent after archiving retires the repository without a GitHub read.
+    if repository.get("archived") is True:
+        return configured, {}
     if not isinstance(obj, dict):
         raise MalformedEvent(f"{event} is not an object")
     _require_id(obj, "id")
@@ -1383,6 +1434,22 @@ class EventConsumer:
             return
         if repository is None:
             self.state.messages.labels(event, "ignored_repository").inc()
+            message.ack()
+            return
+        if not obj:
+            try:
+                forgotten = self.database.forget_repository(repository)
+            except Exception:
+                LOGGER.exception(
+                    "failed to forget archived %s; it will be redelivered", repository
+                )
+                self.state.messages.labels(event, "error").inc()
+                message.nack()
+                return
+            if forgotten:
+                LOGGER.info("forgot the history of archived %s", repository)
+                self._changed.set()
+            self.state.messages.labels(event, "archived_repository").inc()
             message.ack()
             return
         try:
@@ -1530,6 +1597,9 @@ def main() -> None:
     database = Database(config.database_path)
     with ExitStack() as resources:
         resources.callback(database.close)
+        retired = database.retain_repositories(config.repositories)
+        if retired:
+            LOGGER.info("forgot unwatched repositories: %s", ", ".join(retired))
         metrics = DatabaseMetrics(database)
         metrics.refresh()
         registry.register(metrics)
