@@ -366,8 +366,12 @@ const (
 
 	// queueJobRetentionAge is the finished-Job TTL (TTLSecondsAfterFinished)
 	// every queue Job carries: the Kubernetes TTL controller is the only
-	// finished-Job retention, keeping terminated Pod logs for a day.
-	queueJobRetentionAge = 24 * time.Hour
+	// finished-Job retention. A finished Job keeps its Pod, and the node keeps
+	// that Pod's sandbox and exited containers, until the TTL deletes it, so a
+	// day held about 60 dead sandboxes on a busy node. An hour still covers
+	// many exit-report observations (one per claim poll) and a `kubectl logs`
+	// look at a fresh failure; run telemetry is the durable record.
+	queueJobRetentionAge = time.Hour
 
 	queueStartupRecoveryTimeout = 20 * time.Second
 )
