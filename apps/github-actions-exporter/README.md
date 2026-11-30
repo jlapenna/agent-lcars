@@ -47,6 +47,12 @@ GitHub's webhook redelivery, not by polling.
 Each message is handled like this:
 
 - A repository not listed in `GITHUB_REPOSITORIES` is acknowledged and ignored.
+  At startup the exporter also forgets every stored repository no longer
+  listed, so retiring a repository clears its series and alerts at once.
+- A delivery whose payload reports the repository archived deletes that
+  repository's stored history and is counted as `archived_repository`. An
+  archived repository runs nothing again, so its last failing runs or a job
+  queued for a runner that never came would otherwise stand as its state.
 - A `workflow_run` body stores `workflow_run` as one run attempt. A
   `workflow_job` body stores `workflow_job` as one job. A rerun is a new
   attempt with its own events and job ids, so every attempt's outcome is kept.
@@ -181,7 +187,7 @@ History families are rebuilt from SQLite after new events; counters carry the
 | `github_actions_exporter_subscription_running`          | gauge     |                                                                            | 1 while the Pub/Sub streaming pull is open; 0 while it waits to reopen.                                                                                                                                                                                                                    |
 | `github_actions_exporter_subscription_failures_total`   | counter   |                                                                            | Times the streaming pull stopped and was reopened.                                                                                                                                                                                                                                         |
 | `github_actions_exporter_last_event_timestamp_seconds`  | gauge     | `repository`                                                               | When an event for the repository was last stored; 0 if never. Idle repositories age without failing.                                                                                                                                                                                       |
-| `github_actions_exporter_messages_total`                | counter   | `event`, `outcome`                                                         | Messages handled. `event` is `workflow_run`, `workflow_job` or `unknown`; `outcome` is `stored`, `ignored_repository`, `malformed` or `error` (negatively acknowledged for redelivery).                                                                                                    |
+| `github_actions_exporter_messages_total`                | counter   | `event`, `outcome`                                                         | Messages handled. `event` is `workflow_run`, `workflow_job` or `unknown`; `outcome` is `stored`, `ignored_repository`, `archived_repository`, `malformed` or `error` (negatively acknowledged for redelivery).                                                                             |
 
 ## Pull-request failures
 

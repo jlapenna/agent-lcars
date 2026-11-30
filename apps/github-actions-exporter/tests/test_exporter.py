@@ -1456,6 +1456,62 @@ class EventConsumerTests(unittest.TestCase):
             )
         )
 
+    def test_archived_repository_forgets_its_history(self):
+        # supersprinklesracing/www, 2026-11-30: closing the pull requests of a
+        # repository about to be archived left failing pull_request runs and a
+        # job queued for a runner that never came. Nothing runs there again,
+        # so without this they stood as its state and its alerts never cleared.
+        queued = workflow_job(
+            id=457,
+            status="queued",
+            conclusion=None,
+            started_at=None,
+            completed_at=None,
+            runner_group_name=None,
+            runner_name=None,
+        )
+        self.deliver(
+            run_message(workflow_run(conclusion="failure")),
+            job_message(queued),
+        )
+        self.assertNotEqual(self.database.rows("SELECT * FROM workflow_runs"), [])
+
+        archived = run_message(workflow_run(id=124, conclusion="failure"))
+        payload = json.loads(archived.data)
+        payload["repository"]["archived"] = True
+        archived.data = json.dumps(payload).encode()
+        self.deliver(archived)
+
+        for table in exporter.REPOSITORY_TABLES:
+            self.assertEqual(self.database.rows(f"SELECT * FROM {table}"), [], table)
+        self.assertEqual(
+            self.messages_total("workflow_run", "archived_repository"), 1.0
+        )
+        metrics = self.scrape()
+        self.assertNotIn('repository="jlapenna/homelab",workflow', metrics)
+        self.assertNotIn("github_actions_job_oldest_queued_seconds{", metrics)
+
+    def test_startup_forgets_repositories_no_longer_watched(self):
+        self.database.upsert_run("supersprinklesracing/www", workflow_run())
+        self.database.upsert_job("supersprinklesracing/www", workflow_job())
+        self.database.record_event("supersprinklesracing/www", self.NOW)
+        self.database.upsert_run("jlapenna/homelab", workflow_run())
+
+        retired = self.database.retain_repositories(("JLaPenna/Homelab",))
+
+        self.assertEqual(retired, ["supersprinklesracing/www"])
+        for table in exporter.REPOSITORY_TABLES:
+            self.assertEqual(
+                self.database.rows(
+                    f"SELECT * FROM {table} WHERE repository = ?",
+                    ("supersprinklesracing/www",),
+                ),
+                [],
+                table,
+            )
+        self.assertEqual(len(self.database.rows("SELECT * FROM workflow_runs")), 1)
+        self.assertEqual(self.database.retain_repositories(("jlapenna/homelab",)), [])
+
     def test_repository_names_match_case_insensitively(self):
         self.deliver(run_message(workflow_run(), repository="JLaPenna/Homelab"))
 
@@ -1827,6 +1883,7 @@ def main_config(**overrides):
 class MainTests(unittest.TestCase):
     def test_startup_failure_closes_database_and_subscriber(self):
         database = Mock()
+        database.retain_repositories.return_value = []
         database.last_event_at.return_value = None
         database.rows.return_value = []
         database.histogram_rows.return_value = []
@@ -1848,6 +1905,7 @@ class MainTests(unittest.TestCase):
 
     def test_runtime_failure_stops_metrics_server_and_closes_resources(self):
         database = Mock()
+        database.retain_repositories.return_value = []
         database.last_event_at.return_value = None
         database.rows.return_value = []
         database.histogram_rows.return_value = []
