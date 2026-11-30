@@ -38,7 +38,7 @@ importers:
         version: 7.3.1(supports-color@8.1.1)
       '@jlapenna/fleet-runtime':
         specifier: github:jlapenna/fleet-runtime#main
-        version: https://codeload.github.com/jlapenna/fleet-runtime/tar.gz/d97a320b5c5b1f852520a53b61eb4f48562084d2(@testing-library/jest-dom@8.0.0(@testing-library/dom@10.4.2)(vitest@5.1.2))(@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(vitest@5.1.2)
+        version: https://codeload.github.com/jlapenna/fleet-runtime/tar.gz/d600ad27ffeaa68d281195e0f762f11fceb4e102(@testing-library/jest-dom@8.0.0(@testing-library/dom@10.4.2)(vitest@5.1.2))(@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(vitest@5.1.2)
       '@mantine/core':
         specifier: ^9.0.2
         version: 9.8.3(@mantine/hooks@9.8.3(react@19.3.1))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1783,8 +1783,8 @@ packages:
     resolution: {integrity: sha512-cG51MVnLq1ecVUaQ3fr6YuuAOitHK1S4WUJHnsPFE/quQr33ADUx1FfrTCpMCRxvy0Yr9BThKpDjSlcTi91tMA==}
     engines: {node: ^18.14.0 || ^20.0.0 || ^22.0.0 || >=24.0.0}
 
-  '@jlapenna/fleet-runtime@https://codeload.github.com/jlapenna/fleet-runtime/tar.gz/d97a320b5c5b1f852520a53b61eb4f48562084d2':
-    resolution: {gitHosted: true, integrity: sha512-6qMRQJEn68J5d7vFtwTUdbcsYwrh2RTI9JxIqRHVEfggVFtuo1SkkkVucp22Ra/5J+Ff5W5pSOImIiYKBzwk2w==, tarball: https://codeload.github.com/jlapenna/fleet-runtime/tar.gz/d97a320b5c5b1f852520a53b61eb4f48562084d2}
+  '@jlapenna/fleet-runtime@https://codeload.github.com/jlapenna/fleet-runtime/tar.gz/d600ad27ffeaa68d281195e0f762f11fceb4e102':
+    resolution: {gitHosted: true, integrity: sha512-c0IjoOnrfUiXzJR9udIGb/xuniy2390WPtcib2raNzJ9xxc4E5g7afJ2b83tg0yXoPbnCBWDI/1xYduGHbB1ww==, tarball: https://codeload.github.com/jlapenna/fleet-runtime/tar.gz/d600ad27ffeaa68d281195e0f762f11fceb4e102}
     version: 0.0.0
     engines: {node: '>=24.22.1 <27', pnpm: 12.23.0}
     peerDependencies:
@@ -3929,8 +3929,8 @@ packages:
   cross-fetch@3.2.0:
     resolution: {integrity: sha512-Q+xVJLoGOeIMXZmbUK4HYk+69cQH6LudR0Vu/pRm2YlU/hDV9CiS0gKUMaWY5f2NeUH9C1nV3bsTlCo0FsTV1Q==}
 
-  cross-spawn@7.1.1:
-    resolution: {integrity: sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crypto-random-string@2.0.0:
@@ -5578,8 +5578,8 @@ packages:
     resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
     hasBin: true
 
-  lru-cache@11.5.3:
-    resolution: {integrity: sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==}
+  lru-cache@11.5.4:
+    resolution: {integrity: sha512-B8nJCTi8JuSaDBg0tBdnImV6j5O2CXaqKfdj24ZTCFbyivN8KZ2Z+RL3aHjwJAfLutD9cNnObG4SIgW4gMufiw==}
     engines: {node: 20 || >=22}
 
   lru-cache@5.1.1:
@@ -9406,7 +9406,7 @@ snapshots:
 
   '@jest/diff-sequences@30.3.0': {}
 
-  '@jlapenna/fleet-runtime@https://codeload.github.com/jlapenna/fleet-runtime/tar.gz/d97a320b5c5b1f852520a53b61eb4f48562084d2(@testing-library/jest-dom@8.0.0(@testing-library/dom@10.4.2)(vitest@5.1.2))(@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(vitest@5.1.2)':
+  '@jlapenna/fleet-runtime@https://codeload.github.com/jlapenna/fleet-runtime/tar.gz/d600ad27ffeaa68d281195e0f762f11fceb4e102(@testing-library/jest-dom@8.0.0(@testing-library/dom@10.4.2)(vitest@5.1.2))(@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(vitest@5.1.2)':
     optionalDependencies:
       '@testing-library/jest-dom': 8.0.0(@testing-library/dom@10.4.2)(vitest@5.1.2)
       '@testing-library/react': 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -9538,7 +9538,7 @@ snapshots:
       ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.1.1
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       express: 5.3.0(supports-color@8.1.1)
@@ -11691,7 +11691,7 @@ snapshots:
 
   cross-env@7.0.3:
     dependencies:
-      cross-spawn: 7.1.1
+      cross-spawn: 7.1.2
 
   cross-fetch@3.2.0:
     dependencies:
@@ -11699,7 +11699,7 @@ snapshots:
     transitivePeerDependencies:
       - encoding
 
-  cross-spawn@7.1.1:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -11894,7 +11894,7 @@ snapshots:
 
   dotenv-cli@11.1.0:
     dependencies:
-      cross-spawn: 7.1.1
+      cross-spawn: 7.1.2
       dotenv: 17.4.2
       dotenv-expand: 12.0.3
       minimist: 1.2.8
@@ -12284,7 +12284,7 @@ snapshots:
       '@humanwhocodes/retry': 0.4.3
       '@types/estree': 1.0.11
       ajv: 6.15.0
-      cross-spawn: 7.1.1
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@8.1.1)
       escape-string-regexp: 4.0.0
       eslint-scope: 9.1.2
@@ -12647,7 +12647,7 @@ snapshots:
       configstore: 5.0.1
       cors: 2.8.6
       cross-env: 7.0.3
-      cross-spawn: 7.1.1
+      cross-spawn: 7.1.2
       csv-parse: 7.0.3
       exegesis: 4.3.0(supports-color@8.1.1)
       exegesis-express: 4.0.0(supports-color@8.1.1)
@@ -13495,7 +13495,7 @@ snapshots:
       decimal.js: 10.6.0
       html-encoding-sniffer: 7.0.0
       is-potential-custom-element-name: 1.0.1
-      lru-cache: 11.5.3
+      lru-cache: 11.5.4
       parse5: 8.1.1
       parse5-parser-stream: 8.1.1
       saxes: 6.0.0
@@ -13598,7 +13598,7 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
       jose: 6.2.18
       limiter: 1.1.5
-      lru-cache: 11.5.3
+      lru-cache: 11.5.4
       lru-memoizer: 3.0.0
     transitivePeerDependencies:
       - supports-color
@@ -13764,7 +13764,7 @@ snapshots:
     dependencies:
       js-tokens: 4.0.0
 
-  lru-cache@11.5.3: {}
+  lru-cache@11.5.4: {}
 
   lru-cache@5.1.1:
     dependencies:
@@ -13773,7 +13773,7 @@ snapshots:
   lru-memoizer@3.0.0:
     dependencies:
       lodash.clonedeep: 4.5.0
-      lru-cache: 11.5.3
+      lru-cache: 11.5.4
 
   lsofi@2.0.0: {}
 
@@ -14755,7 +14755,7 @@ snapshots:
       '@yarnpkg/lockfile': 1.1.0
       chalk: 4.1.2
       ci-info: 3.9.0
-      cross-spawn: 7.1.1
+      cross-spawn: 7.1.2
       find-yarn-workspace-root: 2.0.0
       fs-extra: 10.1.0
       json-stable-stringify: 1.3.0
@@ -14777,7 +14777,7 @@ snapshots:
 
   path-scurry@3.0.1:
     dependencies:
-      lru-cache: 11.5.3
+      lru-cache: 11.5.4
       minipass: 7.1.3
 
   path-to-regexp@0.1.13: {}
