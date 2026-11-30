@@ -182,7 +182,8 @@ export interface GithubAgentEventResult {
   }[];
 }
 
-/** Completes a derived candidate with its one GitHub read; undefined when
+/** Completes a derived candidate with its GitHub reads (the review threads,
+ * or the check runs and the PR's current head); undefined when
  * the condition does not hold. A failed read is logged and treated the same:
  * retrying a whole delivery on GitHub's behalf would put a poisoned read in
  * the shared webhook queue, and the next check or thread event reads again. */
