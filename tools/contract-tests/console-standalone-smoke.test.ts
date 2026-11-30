@@ -158,7 +158,13 @@ describe.concurrent('owned standalone smoke boot and response', () => {
       const result = await f.run();
       expect(result).toMatchObject({ code: 0 });
       expect(result.stdout).toContain('port occupied; retrying');
-      expect(await f.records('attempts.jsonl')).toHaveLength(2);
+      // The planted collision forces exactly one retry; a busy runner can
+      // also hold a later random candidate, which the script rightly retries
+      // too (#3749's first CI run took three attempts that way).
+      const attempts = await f.records('attempts.jsonl');
+      expect(attempts.length).toBeGreaterThanOrEqual(2);
+      expect(attempts.length).toBeLessThanOrEqual(5);
+      expect(attempts.at(-1)?.['port']).not.toBe(attempts[0]?.['port']);
       expect(await f.smokeRequests()).toHaveLength(1);
       expect(
         (await f.smokeRequests()).every(
