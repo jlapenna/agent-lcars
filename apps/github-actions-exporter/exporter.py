@@ -91,7 +91,13 @@ MESSAGE_OUTCOMES = (
 )
 # Every table that holds a repository's history. Retiring a repository clears
 # all of them so nothing it left behind keeps exporting.
-REPOSITORY_TABLES = ("workflow_runs", "jobs", "pending_jobs", "repository_state")
+REPOSITORY_TABLES = (
+    "workflow_runs",
+    "workflow_run_completions",
+    "jobs",
+    "pending_jobs",
+    "repository_state",
+)
 SUBSCRIPTION_PATTERN = re.compile(r"projects/[^/\s]+/subscriptions/[^/\s]+")
 RUN_TIMESTAMPS = ("created_at", "updated_at", "run_started_at")
 JOB_TIMESTAMPS = ("created_at", "started_at", "completed_at")
