@@ -1764,23 +1764,6 @@ export class FirestoreStore implements OrchestratorStore {
     );
   }
 
-  /** One bounded, retryable batch of the legacy terminal queue repair. */
-  async retireTerminalQueueBatch(): Promise<number> {
-    const terminal = runStateSchema.options.filter((state) => !isLive(state));
-    const candidates = this.#runs
-      .where('queue.state', '==', 'queued')
-      .where('state', 'in', terminal)
-      .select('queue.state')
-      .limit(200);
-    return this.#firestore.runTransaction(async (tx) => {
-      const snapshot = await tx.get(candidates);
-      for (const doc of snapshot.docs) {
-        tx.update(doc.ref, 'queue.state', 'retired');
-      }
-      return snapshot.size;
-    });
-  }
-
   async listQueuedRuns(limit?: number): Promise<Run[]> {
     // Combining the `queue.state` equality filter with `orderBy('createdAt')`
     // (a different field) would need a composite index -- see
