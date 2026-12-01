@@ -1,8 +1,10 @@
 import { fireEvent, render } from '@testing-library/react';
 import { createContext, type ReactNode, useContext } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConsoleNavRail } from './console-nav-rail';
+import { ShellIdentityProvider } from './console-shell-state';
 
 // Each mocked Link tells useLinkStatus its own href, like Next's per-link
 // status context, so a test can put exactly one navigation in flight.
@@ -78,4 +80,34 @@ describe('ConsoleNavRail prefetch', () => {
       expect(prefetchOf(container, '/inbox')).toBe('false');
     },
   );
+});
+
+describe('ConsoleNavRail count slot', () => {
+  const railWithIdentity = (grants: string[]) =>
+    renderToStaticMarkup(
+      <ShellIdentityProvider
+        identity={{
+          user: { login: 'jlapenna', initials: 'JL', grants },
+          environment: 'lcars.example.test',
+        }}
+      >
+        <ConsoleNavRail current="deck" />
+      </ShellIdentityProvider>,
+    );
+
+  // The counts arrive from the readouts fetch after this markup is already
+  // painted. A pill that grows when its count lands slides every sibling in
+  // the row, which is what the measured CLS came from, so the slot exists
+  // from the first render for exactly the identities that will fill it.
+  it('reserves a count slot for an admin before the readouts arrive', () => {
+    const html = railWithIdentity(['admin']);
+    expect(html.match(/class="lcars-nav-count"/g)).toHaveLength(3);
+    expect(html).toContain('lcars-nav-index');
+  });
+
+  it('reserves nothing for a session that never sees counts', () => {
+    expect(railWithIdentity(['work.operator'])).not.toContain(
+      'lcars-nav-count',
+    );
+  });
 });
