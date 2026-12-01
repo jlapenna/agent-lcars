@@ -507,11 +507,6 @@ resource "google_service_account_iam_member" "agent_lcars_writer_impersonation" 
   member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_owner}/${var.github_repository}"
 }
 
-moved {
-  from = google_service_account_iam_member.fleet_writer_impersonation["jlapenna/agent-lcars"]
-  to   = google_service_account_iam_member.agent_lcars_writer_impersonation
-}
-
 resource "google_secret_manager_secret" "runtime" {
   # #1284: AGENT_LCARS_GITHUB_TOKEN's container is retired here (the console
   # runtime no longer references it - see apps/console/apphosting.yaml and

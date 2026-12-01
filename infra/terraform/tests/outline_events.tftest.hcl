@@ -10,9 +10,6 @@ mock_provider "google" {
 mock_provider "google-beta" {
   override_during = plan
 }
-mock_provider "github" {
-  override_during = plan
-}
 variables {
   billing_account = "000000-000000-000000"
   alert_email     = "test@example.com"

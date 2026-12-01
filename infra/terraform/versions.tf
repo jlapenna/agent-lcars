@@ -11,7 +11,6 @@ terraform {
   required_providers {
     google      = { source = "hashicorp/google", version = "~> 8.0" }
     google-beta = { source = "hashicorp/google-beta", version = "~> 8.0" }
-    github      = { source = "integrations/github", version = "~> 6.0" }
   }
 }
 
@@ -33,17 +32,4 @@ provider "google-beta" {
   project               = var.project_id
   billing_project       = var.project_id
   user_project_override = true
-}
-
-# CI initializes with `-backend=false` and runs credential-free validation and
-# mock-provider tests only; it never reads real GitHub resources. A real plan
-# or apply therefore still uses an operator-supplied credential, never a repo
-# secret. The provider reads the token from the GITHUB_TOKEN env var by default
-# (no `token` argument here, so none can ever be committed) -- an operator with
-# admin on this repository exports it themselves, e.g.
-# `export GITHUB_TOKEN=$(gh auth token)`, before `plan` or `apply`. Ruleset
-# reads/writes require admin, which is why this can't be a narrower,
-# repository-scoped token.
-provider "github" {
-  owner = var.github_owner
 }
