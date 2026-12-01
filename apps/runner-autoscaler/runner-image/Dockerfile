@@ -42,7 +42,7 @@ ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e5
 ARG GO_VERSION=1.27.4
 # The canonical publisher can freeze these indexes across semantic build jobs.
 # Defaults keep ordinary builds and Renovate version ownership unchanged.
-ARG NODE_BUILD_BASE=node:26.14.0-slim
+ARG NODE_BUILD_BASE=node:26-slim
 # Node 25+ no longer bundles Corepack (neither the node image nor NodeSource's
 # nodejs package), and every pnpm here resolves through it from packageManager.
 ARG COREPACK_VERSION=0.36.0
@@ -432,7 +432,7 @@ RUN AGY_VERSION="$(tr -d '\r\n' < /usr/local/share/agent-lcars-tooling/agy-versi
 # self-hosting ci.yml's `verify` job surfaced that the image had no C
 # toolchain at all, and this Go app has no separate plain `test` target).
 ARG EXTRA_APT_PACKAGES=""
-ARG NODE_VERSION=26.14.0
+ARG NODE_MAJOR=26
 ARG COREPACK_VERSION
 
 # Playwright's browser stack is deliberately NOT baked here (reverted per
@@ -448,7 +448,7 @@ RUN set -eux; \
     install -m 0755 -d /etc/apt/keyrings; \
     curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
       | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg; \
-    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_VERSION%%.*}.x nodistro main" \
+    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" \
       > /etc/apt/sources.list.d/nodesource.list; \
     curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       | gpg --dearmor -o /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
@@ -470,11 +470,11 @@ RUN set -eux; \
     # Garage S3 through repo-eval-history, which drives the standard rclone
     # client (repo-tools docs/evaluation-history.md); same apt package the
     # Homelab garage_client role installs on operator hosts. \
-    apt-get install -y --no-install-recommends "nodejs=${NODE_VERSION}-1nodesource1" git-lfs gh jq nmap rclone xz-utils python3-pip python3-yaml openjdk-21-jre-headless $EXTRA_APT_PACKAGES; \
-    test "$(node -p 'process.versions.node')" = "$NODE_VERSION"; \
+    apt-get install -y --no-install-recommends nodejs git-lfs gh jq nmap rclone xz-utils python3-pip python3-yaml openjdk-21-jre-headless $EXTRA_APT_PACKAGES; \
+    test "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR"; \
     # Actions execute with their bundled Node, independently of PATH.
     cp /usr/bin/node /home/runner/externals/node24/bin/node; \
-    test "$(/home/runner/externals/node24/bin/node -p 'process.versions.node')" = "$NODE_VERSION"; \
+    test "$(/home/runner/externals/node24/bin/node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR"; \
     # The runner itself still evaluates hashFiles() with externals/node20, so
     # replace that binary with the patched one instead of deleting it.
     cp /usr/bin/node /home/runner/externals/node20/bin/node; \
