@@ -584,4 +584,59 @@ describe('DeliveryAgent', () => {
     expect(h.metrics.inFlight).toBe(0);
     expect(h.metrics.deliveries.get('retried')).toBe(2);
   });
+
+  it('delivers terminal event even when ledger.addSuperseded throws during admission collapse', async () => {
+    const h = harness([READY], [{ kind: 'sent', started: true }], {
+      subscriptions: {
+        get: () => undefined,
+        recordEnded: vi.fn(),
+        recordUnsubscribed: vi.fn(),
+        addSuperseded: () => {
+          throw new Error('ENOSPC');
+        },
+      },
+    });
+    const prKey = 'github:pr:jlapenna/homelab#4003';
+    const pending = inbound(
+      deliveryMessage(
+        deliveryBody({
+          deliveryId: 'sub-col:c1',
+          subscriptionId: 'sub-col',
+          ended: false,
+          event: {
+            id: 'c1',
+            key: prKey,
+            kind: 'comment',
+            occurredAt: '2026-11-29T19:00:00.000Z',
+          },
+        }),
+        { host: HOST, delivery_id: 'sub-col:c1' },
+      ),
+    );
+    const merged = inbound(
+      deliveryMessage(
+        deliveryBody({
+          deliveryId: 'sub-col:c2',
+          subscriptionId: 'sub-col',
+          ended: true,
+          event: {
+            id: 'c2',
+            key: prKey,
+            kind: 'merged',
+            occurredAt: '2026-11-29T19:00:01.000Z',
+          },
+        }),
+        { host: HOST, delivery_id: 'sub-col:c2' },
+      ),
+    );
+
+    const results = await Promise.all([
+      h.agent.handle(pending),
+      h.agent.handle(merged),
+    ]);
+    expect(results).toEqual(['superseded', 'delivered']);
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toContain('Superseded 1 earlier event while waiting.');
+    expect(h.metrics.inFlight).toBe(0);
+  });
 });

@@ -307,7 +307,7 @@ export class DeliveryAgent {
         resolve,
       };
       state.pending.push(item);
-      this.collapseSessionQueue(state);
+      this.safeCollapseSessionQueue(delivery.sessionId, state);
       if (!state.draining) {
         state.draining = true;
         void this.drainSession(delivery.sessionId, state);
@@ -322,6 +322,22 @@ export class DeliveryAgent {
       this.sessions.set(sessionId, state);
     }
     return state;
+  }
+
+  private safeCollapseSessionQueue(
+    sessionId: string,
+    state: SessionQueueState,
+  ): void {
+    try {
+      this.collapseSessionQueue(state);
+    } catch (error) {
+      this.deps.log({
+        level: 'error',
+        msg: 'session queue collapse failed',
+        sessionId,
+        error: error instanceof Error ? error.name : 'error',
+      });
+    }
   }
 
   private collapseSessionQueue(state: SessionQueueState): void {
@@ -339,7 +355,16 @@ export class DeliveryAgent {
       const delta = 1 + loser.supersededCount;
       winner.supersededCount += delta;
       if (winner.ended) {
-        this.subscriptions.addSuperseded(winner.subscriptionId, delta);
+        try {
+          this.subscriptions.addSuperseded(winner.subscriptionId, delta);
+        } catch (error) {
+          this.deps.log({
+            level: 'warn',
+            msg: 'failed to persist superseded count',
+            subscriptionId: winner.subscriptionId,
+            error: error instanceof Error ? error.name : 'error',
+          });
+        }
       }
     }
 
@@ -377,16 +402,7 @@ export class DeliveryAgent {
   ): Promise<void> {
     try {
       while (state.pending.length > 0) {
-        try {
-          this.collapseSessionQueue(state);
-        } catch (error) {
-          this.deps.log({
-            level: 'error',
-            msg: 'session queue collapse failed',
-            sessionId,
-            error: error instanceof Error ? error.name : 'error',
-          });
-        }
+        this.safeCollapseSessionQueue(sessionId, state);
         const item = state.pending.shift();
         if (!item) break;
         state.active = item;
