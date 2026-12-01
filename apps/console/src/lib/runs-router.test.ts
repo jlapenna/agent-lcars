@@ -4085,7 +4085,7 @@ describe('submitReview', () => {
       orchestrator,
       now,
       bearerToken,
-      reviewerCheckoutV1: true,
+      reviewerCheckoutV2: true,
       reviewerTokens: {
         tokenFor: vi.fn(async () => 'reviewer-token'),
         expiringTokenFor: vi.fn(),
@@ -4265,7 +4265,6 @@ describe('brokered review publication (#3595)', () => {
       orchestrator,
       now,
       bearerToken,
-      reviewerCheckoutV1: true,
       reviewerCheckoutV2: true,
       reviewerTokens: provider('reviewer-write-token'),
       reviewerRunTokens: provider('reviewer-read-token'),
@@ -4526,13 +4525,13 @@ describe('checkoutToken', () => {
   });
 
   it.each([
-    { crossRepo: false, reviewerCheckoutV1: false },
-    { crossRepo: true, reviewerCheckoutV1: false },
-    { crossRepo: false, reviewerCheckoutV1: true },
-    { crossRepo: true, reviewerCheckoutV1: true },
+    { crossRepo: false, reviewerCheckoutV2: false },
+    { crossRepo: true, reviewerCheckoutV2: false },
+    { crossRepo: false, reviewerCheckoutV2: true },
+    { crossRepo: true, reviewerCheckoutV2: true },
   ])(
-    'selects the review checkout App for $reviewerCheckoutV1 (crossRepo=$crossRepo)',
-    async ({ crossRepo, reviewerCheckoutV1 }) => {
+    'enforces brokered read-only review checkout for v2=$reviewerCheckoutV2 (crossRepo=$crossRepo)',
+    async ({ crossRepo, reviewerCheckoutV2 }) => {
       const { store, orchestrator, now } = fixture();
       const runId = await seedQueuedRun(store, orchestrator, {
         workId: wid('review-checkout'),
@@ -4548,14 +4547,14 @@ describe('checkoutToken', () => {
         tokenHash: hashRunToken(bearer),
       });
       const expiresAt = '2026-08-26T10:53:21.000Z';
-      const reviewer = {
-        tokenFor: vi.fn(async () => 'review-token'),
+      const reviewerRun = {
+        tokenFor: vi.fn(async () => 'review-read-token'),
         expiringTokenFor: vi.fn(async () => ({
-          token: 'review-token',
+          token: 'review-read-token',
           expiresAt,
         })),
         expiringTokenForRepositories: vi.fn(async () => ({
-          token: 'review-token',
+          token: 'review-read-token',
           expiresAt,
         })),
       };
@@ -4569,8 +4568,8 @@ describe('checkoutToken', () => {
         orchestrator,
         now,
         bearerToken: bearer,
-        reviewerTokens: reviewer,
-        reviewerCheckoutV1,
+        reviewerRunTokens: reviewerRun,
+        reviewerCheckoutV2,
         checkoutTokens: {
           tokenFor: async () => 'fleet-token',
           expiringTokenFor: fleetMint,
@@ -4586,74 +4585,68 @@ describe('checkoutToken', () => {
         expect(premature.status).toBe(409);
       }
       expect(fleetMint).not.toHaveBeenCalled();
-      expect(reviewer.expiringTokenFor).not.toHaveBeenCalled();
-      expect(reviewer.expiringTokenForRepositories).not.toHaveBeenCalled();
+      expect(reviewerRun.expiringTokenFor).not.toHaveBeenCalled();
+      expect(reviewerRun.expiringTokenForRepositories).not.toHaveBeenCalled();
       const heartbeatPath = runPath(runId, '/heartbeat');
       const startup = await call(checkoutContext, 'POST', heartbeatPath);
       expect(startup.status).toBe(200);
-      const login = reviewerCheckoutV1
+      const login = reviewerCheckoutV2
         ? 'agent-lcars-reviewer[bot]'
         : undefined;
       expect((startup.json as { reviewerLogin?: string }).reviewerLogin).toBe(
         login,
       );
 
-      // A fleet heartbeat models the startup acknowledged by old Console.
-      // A later capability header cannot upgrade that in-flight review.
+      // A later capability header cannot upgrade or downgrade the startup binding.
       const renewalContext = {
         ...checkoutContext,
-        reviewerCheckoutV1: !reviewerCheckoutV1,
+        reviewerCheckoutV2: !reviewerCheckoutV2,
       };
       const later = await call(renewalContext, 'POST', heartbeatPath);
       expect(later.status).toBe(200);
       expect((later.json as { reviewerLogin?: string }).reviewerLogin).toBe(
         login,
       );
-      const selectedPath = runPath(
-        runId,
-        reviewerCheckoutV1 ? '/reviewer-checkout-token' : '/checkout-token',
-      );
-      const otherPath = runPath(
-        runId,
-        reviewerCheckoutV1 ? '/checkout-token' : '/reviewer-checkout-token',
-      );
-      const wrongRoute = await call(renewalContext, 'GET', otherPath);
-      expect(wrongRoute.status).toBe(409);
+
+      // Ordinary /checkout-token is always refused for review runs (fails closed).
+      expect(
+        (await call(renewalContext, 'GET', runPath(runId, '/checkout-token')))
+          .status,
+      ).toBe(409);
       expect(fleetMint).not.toHaveBeenCalled();
-      expect(reviewer.expiringTokenFor).not.toHaveBeenCalled();
-      expect(reviewer.expiringTokenForRepositories).not.toHaveBeenCalled();
+
       const beforeCheckout = runSchema.parse(await store.readRun(runId));
-      const r = await call(renewalContext, 'GET', selectedPath);
-      expect(r.status).toBe(200);
-      expect(r.json).toMatchObject({
-        token: reviewerCheckoutV1 ? 'review-token' : 'fleet-token',
-      });
+      const reviewRoutePath = runPath(runId, '/reviewer-checkout-token');
+      const r = await call(renewalContext, 'GET', reviewRoutePath);
+      expect(r.status).toBe(reviewerCheckoutV2 ? 200 : 409);
+      expect(fleetMint).not.toHaveBeenCalled();
+      expect(reviewerRun.expiringTokenFor.mock.calls).toEqual(
+        reviewerCheckoutV2 && !crossRepo ? [['jlapenna/agent-lcars']] : [],
+      );
+      expect(
+        reviewerRun.expiringTokenForRepositories.mock.calls.length > 0,
+      ).toBe(reviewerCheckoutV2 && crossRepo);
+      const body = r.json as {
+        token?: string;
+        reviewerLogin?: string;
+        grants?: { token: string }[];
+      };
+      expect(body.token).toBe(
+        reviewerCheckoutV2 ? 'review-read-token' : undefined,
+      );
       expect(r.json).not.toHaveProperty('identity');
-      expect((r.json as { reviewerLogin?: string }).reviewerLogin).toBe(
-        reviewerCheckoutV1 ? 'agent-lcars-reviewer[bot]' : undefined,
+      expect(body.reviewerLogin).toBe(
+        reviewerCheckoutV2 ? 'agent-lcars-reviewer[bot]' : undefined,
       );
-      expect(fleetMint.mock.calls.length > 0).toBe(!reviewerCheckoutV1);
-      expect(reviewer.expiringTokenFor.mock.calls).toEqual(
-        reviewerCheckoutV1 && !crossRepo ? [['jlapenna/agent-lcars']] : [],
+      expect((body.grants?.length ?? 0) > 0).toBe(
+        reviewerCheckoutV2 && crossRepo,
       );
-      expect(reviewer.expiringTokenForRepositories.mock.calls.length > 0).toBe(
-        reviewerCheckoutV1 && crossRepo,
-      );
-      const body = r.json as { token: string; grants?: { token: string }[] };
-      expect((body.grants?.length ?? 0) > 0).toBe(crossRepo);
       expect(
         body.grants?.every((grant) => grant.token === body.token) ?? true,
       ).toBe(true);
-      const renewed = await call(renewalContext, 'GET', selectedPath);
+      const renewed = await call(renewalContext, 'GET', reviewRoutePath);
       expect(renewed).toEqual(r);
-      // Checkout and renewal do not alter the startup binding.
       expect(await store.readRun(runId)).toEqual(beforeCheckout);
-      expect(fleetMint.mock.calls.length > 0).toBe(!reviewerCheckoutV1);
-      expect(
-        reviewer.expiringTokenFor.mock.calls.length +
-          reviewer.expiringTokenForRepositories.mock.calls.length >
-          0,
-      ).toBe(reviewerCheckoutV1);
     },
   );
 
@@ -4687,10 +4680,10 @@ describe('checkoutToken', () => {
         orchestrator,
         now,
         bearerToken: bearer,
-        reviewerCheckoutV1: true,
+        reviewerCheckoutV2: true,
         ...(failure === 'failed'
           ? {
-              reviewerTokens: {
+              reviewerRunTokens: {
                 tokenFor: failed,
                 expiringTokenFor: failed,
                 expiringTokenForRepositories: failed,

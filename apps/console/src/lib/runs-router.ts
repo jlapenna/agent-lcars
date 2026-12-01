@@ -122,8 +122,6 @@ export interface RunsContext {
   reviewerRunTokens?: ExpiringDispatchTokenProvider;
   /** GitHub transport for completion-time review checks (tests inject it). */
   githubFetch?: typeof fetch;
-  /** This runner can publish reviews using the checkout response's actor. */
-  reviewerCheckoutV1?: boolean;
   /** This runner publishes its verdict, park and thread resolutions through
    *  the Console review routes, so its checkout cannot approve (#3595). */
   reviewerCheckoutV2?: boolean;
@@ -201,19 +199,15 @@ function claimantSubject(principal: WorkPrincipal): string {
   return principal.subject.toLowerCase();
 }
 
-const reviewerCheckoutNote =
-  'Review checkout bound to the dedicated reviewer App';
 const brokeredReviewNote =
   'Review checkout bound to the dedicated reviewer App; Console publishes its verdict';
 
+/** The run negotiated a read-only checkout and publishes through Console. */
 function usesReviewerCheckout(run: Run): boolean {
   return (
     run.params?.['mode'] === 'review' &&
     run.events.some(
-      (event) =>
-        event.by === 'executor' &&
-        (event.note === reviewerCheckoutNote ||
-          event.note === brokeredReviewNote),
+      (event) => event.by === 'executor' && event.note === brokeredReviewNote,
     )
   );
 }
@@ -313,16 +307,6 @@ async function readPullRequestHead(
   return z
     .object({ head: z.object({ sha: z.string() }) })
     .parse(await response.json()).head.sha;
-}
-
-/** The run negotiated a read-only checkout and publishes through Console. */
-function usesBrokeredReview(run: Run): boolean {
-  return (
-    run.params?.['mode'] === 'review' &&
-    run.events.some(
-      (event) => event.by === 'executor' && event.note === brokeredReviewNote,
-    )
-  );
 }
 
 /** Loads the run named by the path, verifies the bearer's hash against
@@ -619,7 +603,14 @@ async function mintCheckoutToken(
       message: 'Review startup heartbeat required',
     });
   }
-  if (review !== usesReviewerCheckout(run)) {
+  const isReviewRun = run.params?.['mode'] === 'review';
+  if (isReviewRun) {
+    if (!review || !usesReviewerCheckout(run)) {
+      throw new ORPCError('CONFLICT', {
+        message: 'Review runs require a brokered reviewer checkout',
+      });
+    }
+  } else if (review) {
     throw new ORPCError('CONFLICT', {
       message: 'Checkout route does not match the bound App',
     });
@@ -690,12 +681,10 @@ async function mintCheckoutToken(
     }
   }
 
-  // A brokered review run holds no token that can approve: the Console
-  // publishes its verdict, bound to its run, head and pull request.
+  // A review run holds no token that can approve: the Console publishes its
+  // verdict, bound to its run, head and pull request.
   const checkoutTokens = review
-    ? usesBrokeredReview(run)
-      ? context.reviewerRunTokens
-      : context.reviewerTokens
+    ? context.reviewerRunTokens
     : context.checkoutTokens;
   if (!checkoutTokens)
     throw new ORPCError('CONFLICT', {
@@ -1337,11 +1326,9 @@ export const runsRouter = os.router({
         run.queue?.tokenHash ?? '',
         input.providerProcessStarted,
         run.params?.['mode'] === 'review' &&
-          context.reviewerCheckoutV1 &&
+          context.reviewerCheckoutV2 &&
           input.providerProcessStarted !== true
-          ? context.reviewerCheckoutV2
-            ? brokeredReviewNote
-            : reviewerCheckoutNote
+          ? brokeredReviewNote
           : undefined,
       );
       if (isRefusal(renewed))

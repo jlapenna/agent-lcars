@@ -52,25 +52,6 @@ Automatic retries reuse that reference. The task keeps its current tracker
 metadata. Dispatch briefs and individual Work details read the admitted body
 from the snapshot.
 
-### Backfill legacy runs
-
-After all writers and readers are running the snapshot-aware version, run
-the migration with Application Default Credentials for the target project.
-The first command scans without writing. The second backfills embedded issues
-and removes their embedded field in the same transaction.
-
-```bash
-pnpm exec tsx tools/migrate-run-issue-snapshots.mts --project <project-id> --database dispatch-controller
-pnpm exec tsx tools/migrate-run-issue-snapshots.mts --project <project-id> --database dispatch-controller --apply
-```
-
-The tool prints JSON progress after every page. On interruption, repeat the
-command or use `--start-after '<nextCursor>'` with the last successfully
-printed cursor. A scan from the beginning with zero candidates verifies that
-backfill is complete. Current run readers require the reference format for
-tracker issues. Keep snapshot-aware readers and writers in use once
-referenced runs exist.
-
 ## The decision layer
 
 ### Priority within provider-fair claims

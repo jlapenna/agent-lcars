@@ -191,9 +191,6 @@ async function handle(request: Request): Promise<Response> {
   const runsResult = await runsHandler.handle(request, {
     prefix: PREFIX,
     context: {
-      reviewerCheckoutV1: ['v1', 'v2'].includes(
-        request.headers.get('x-lcars-reviewer-checkout') ?? '',
-      ),
       reviewerCheckoutV2:
         request.headers.get('x-lcars-reviewer-checkout') === 'v2',
       ...(bearerToken === undefined ? {} : { bearerToken }),

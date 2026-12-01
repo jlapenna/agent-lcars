@@ -80,8 +80,7 @@ function sessionSpend(
   return { tokens: totalTokens(doc.tokens), costUsd: cost.costUsd ?? 0 };
 }
 
-/** The stored fields the spend derivation reads, as the sessions spend backfill
- * (`backfillSessionSpend` in the server store) selects them. `tokens` is the
+/** The stored fields the spend derivation reads. `tokens` is the
  * persisted {@link TokenUsage} map; a doc written by an older writer may carry
  * none. */
 export interface StoredSessionSpendInputs {

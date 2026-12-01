@@ -77,7 +77,7 @@ not approve a head that carries `status:needs-human` or `status:blocked`, a
 change request, an open trusted review thread, or a dismissed LCARS review.
 A commit from anyone else ends the exemption and the PR is reviewed normally.
 
-Compatible runners advertise `X-LCARS-Reviewer-Checkout: v1` on the startup
+Review runners advertise `X-LCARS-Reviewer-Checkout: v2` on the startup
 heartbeat. Console atomically records the dedicated App binding with the first
 accepted heartbeat, using an executor event that older releases can read.
 Reviews started on an older Console or by a legacy runner stay on the fleet

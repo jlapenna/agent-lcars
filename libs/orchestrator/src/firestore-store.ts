@@ -28,7 +28,6 @@ import {
   isRefusal,
   type Refusal,
 } from './decide';
-import { prepareIssueSnapshot } from './issue-snapshot';
 import { itemStateEventOutbox, taskDerivedFrom } from './item-state';
 import {
   type LifecycleMetricRead,
@@ -55,7 +54,6 @@ import {
   type RequestSource,
   retireOutboxEntry,
   type Run,
-  runIssueSnapshotSchema,
   type RunMessageOverflow,
   runRecoveryDeadline,
   runSchema,
@@ -410,66 +408,6 @@ export class FirestoreStore implements OrchestratorStore {
     if (snapshot === undefined) return;
     const ref = this.#issueSnapshots.doc(snapshot.reference.id);
     if (!(await tx.get(ref)).exists) tx.create(ref, { issue: snapshot.issue });
-  }
-
-  /**
-   * Backfill a bounded page, re-reading candidates in their write transaction.
-   * The document ID cursor can be persisted after each successful page.
-   */
-  async migrateRunIssueSnapshots(input: {
-    apply: boolean;
-    cursor?: string;
-  }): Promise<{
-    scanned: number;
-    candidates: number;
-    migrated: number;
-    nextCursor?: string;
-  }> {
-    const pageSize = Math.min(this.#readPageSize, 200);
-    const query = this.#runs.orderBy(FieldPath.documentId()).select('issue');
-    const page = await (
-      input.cursor === undefined ? query : query.startAfter(input.cursor)
-    )
-      .limit(pageSize)
-      .get();
-    const candidates = page.docs.filter(
-      (doc) => doc.get('issue') !== undefined,
-    );
-    let migrated = 0;
-    if (input.apply) {
-      for (const candidate of candidates) {
-        const changed = await this.#firestore.runTransaction(async (tx) => {
-          const current = await tx.get(candidate.ref);
-          const legacy: unknown = current.get('issue');
-          if (legacy === undefined) return false;
-          const snapshot = prepareIssueSnapshot(legacy);
-          const reference: unknown = current.get('issueSnapshot');
-          if (
-            reference !== undefined &&
-            runIssueSnapshotSchema.parse(reference).id !== snapshot.reference.id
-          ) {
-            throw new Error(
-              `Conflicting issue snapshots on run document ${current.id}`,
-            );
-          }
-          await this.#writeIssueSnapshot(tx, snapshot);
-          tx.update(candidate.ref, {
-            issue: FieldValue.delete(),
-            issueSnapshot: snapshot.reference,
-          });
-          return true;
-        });
-        if (changed) migrated += 1;
-      }
-    }
-    const nextCursor =
-      page.size === pageSize ? page.docs.at(-1)?.id : undefined;
-    return {
-      scanned: page.size,
-      candidates: candidates.length,
-      migrated,
-      ...(nextCursor === undefined ? {} : { nextCursor }),
-    };
   }
 
   async writeRunMessage(input: {
