@@ -445,4 +445,143 @@ describe('DeliveryAgent', () => {
     expect(await h.agent.handle(message)).toBe('delivered');
     expect(h.logs.at(-1)).toMatchObject({ msg: 'ack failed' });
   });
+
+  it('catches store failures in drainSession without stranding queued items', async () => {
+    let failOnce = true;
+    const h = harness(
+      [READY, READY],
+      [
+        { kind: 'sent', started: true },
+        { kind: 'sent', started: true },
+      ],
+      {
+        delivered: {
+          has: () => false,
+          record: () => {
+            if (failOnce) {
+              failOnce = false;
+              throw new Error('ENOSPC');
+            }
+          },
+        },
+      },
+    );
+
+    const first = inbound(
+      deliveryMessage(
+        deliveryBody({
+          deliveryId: 'sub-err:e1',
+          subscriptionId: 'sub-err',
+          ended: false,
+          event: {
+            id: 'e1',
+            key: 'github:pr:jlapenna/homelab#4001',
+            kind: 'comment',
+            occurredAt: '2026-11-29T19:00:00.000Z',
+          },
+        }),
+        { host: HOST, delivery_id: 'sub-err:e1' },
+      ),
+    );
+    const second = inbound(
+      deliveryMessage(
+        deliveryBody({
+          deliveryId: 'sub-err:e2',
+          subscriptionId: 'sub-err',
+          ended: false,
+          event: {
+            id: 'e2',
+            key: 'github:pr:jlapenna/homelab#4001',
+            kind: 'review',
+            occurredAt: '2026-11-29T19:00:01.000Z',
+          },
+        }),
+        { host: HOST, delivery_id: 'sub-err:e2' },
+      ),
+    );
+
+    const results = await Promise.all([
+      h.agent.handle(first),
+      h.agent.handle(second),
+    ]);
+
+    expect(results).toEqual(['retried', 'delivered']);
+    expect(first.nack).toHaveBeenCalledOnce();
+    expect(second.ack).toHaveBeenCalledOnce();
+    expect(h.metrics.inFlight).toBe(0);
+    expect(h.metrics.deliveries.get('retried')).toBe(1);
+    expect(h.metrics.deliveries.get('delivered')).toBe(1);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        msg: 'delivery failed unexpectedly',
+        deliveryId: 'sub-err:e1',
+      }),
+    );
+  });
+
+  it('catches store failures in finishCanceled on unsubscribe without stranding handle()', async () => {
+    let releaseFirstCheck!: () => void;
+    const firstCheckPaused = new Promise<void>((resolve) => {
+      releaseFirstCheck = resolve;
+    });
+    let calls = 0;
+    const h = harness([], [{ kind: 'sent', started: true }], {
+      checkTarget: vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) await firstCheckPaused;
+        return READY;
+      }),
+      delivered: {
+        has: () => false,
+        record: () => {
+          throw new Error('EROFS');
+        },
+      },
+    });
+
+    const first = inbound(
+      deliveryMessage(
+        deliveryBody({
+          deliveryId: 'sub-ro:r1',
+          subscriptionId: 'sub-ro',
+          ended: false,
+          event: {
+            id: 'r1',
+            key: 'github:pr:jlapenna/homelab#4002',
+            kind: 'comment',
+            occurredAt: '2026-11-29T19:00:00.000Z',
+          },
+        }),
+        { host: HOST, delivery_id: 'sub-ro:r1' },
+      ),
+    );
+    const second = inbound(
+      deliveryMessage(
+        deliveryBody({
+          deliveryId: 'sub-ro:r2',
+          subscriptionId: 'sub-ro',
+          ended: false,
+          event: {
+            id: 'r2',
+            key: 'github:pr:jlapenna/homelab#4002',
+            kind: 'review',
+            occurredAt: '2026-11-29T19:00:01.000Z',
+          },
+        }),
+        { host: HOST, delivery_id: 'sub-ro:r2' },
+      ),
+    );
+
+    const p1 = h.agent.handle(first);
+    const p2 = h.agent.handle(second);
+    h.agent.cancelSubscription('sub-ro');
+    releaseFirstCheck();
+
+    expect(await Promise.all([p1, p2])).toEqual(['retried', 'retried']);
+    expect(first.nack).toHaveBeenCalledOnce();
+    expect(second.nack).toHaveBeenCalledOnce();
+    expect(h.metrics.inFlight).toBe(0);
+    expect(h.metrics.deliveries.get('retried')).toBe(2);
+  });
 });

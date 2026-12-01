@@ -377,12 +377,24 @@ export class DeliveryAgent {
   ): Promise<void> {
     try {
       while (state.pending.length > 0) {
-        this.collapseSessionQueue(state);
+        try {
+          this.collapseSessionQueue(state);
+        } catch (error) {
+          this.deps.log({
+            level: 'error',
+            msg: 'session queue collapse failed',
+            sessionId,
+            error: error instanceof Error ? error.name : 'error',
+          });
+        }
         const item = state.pending.shift();
         if (!item) break;
         state.active = item;
         try {
           const outcome = await this.deliver(item);
+          item.resolve(outcome);
+        } catch (error) {
+          const outcome = await this.failItem(item, error);
           item.resolve(outcome);
         } finally {
           state.active = undefined;
@@ -396,28 +408,50 @@ export class DeliveryAgent {
     }
   }
 
+  private async failItem(
+    item: PendingItem,
+    error: unknown,
+  ): Promise<DeliveryOutcome> {
+    this.deps.log({
+      level: 'error',
+      msg: 'delivery failed unexpectedly',
+      outcome: 'retried',
+      error: error instanceof Error ? error.name : 'error',
+      ...fields(item.delivery),
+    });
+    this.deps.metrics.count('retried');
+    await settle(item.message.nack, this.deps.log, 'nack');
+    return 'retried';
+  }
+
   private async finishCanceled(
     item: PendingItem,
     cancellation: Cancellation,
   ): Promise<DeliveryOutcome> {
     const { deps } = this;
-    deps.delivered.record(item.delivery.deliveryId, deps.now());
-    deps.log({
-      level: 'info',
-      msg:
-        cancellation.outcome === 'superseded'
-          ? 'superseded delivery'
-          : 'dropped delivery',
-      outcome: cancellation.outcome,
-      reason: cancellation.reason,
-      ...(cancellation.supersededBy
-        ? { supersededBy: cancellation.supersededBy }
-        : {}),
-      ...fields(item.delivery),
-    });
-    const outcome = await this.finish(item.message, cancellation.outcome);
-    item.resolve(outcome);
-    return outcome;
+    try {
+      deps.delivered.record(item.delivery.deliveryId, deps.now());
+      deps.log({
+        level: 'info',
+        msg:
+          cancellation.outcome === 'superseded'
+            ? 'superseded delivery'
+            : 'dropped delivery',
+        outcome: cancellation.outcome,
+        reason: cancellation.reason,
+        ...(cancellation.supersededBy
+          ? { supersededBy: cancellation.supersededBy }
+          : {}),
+        ...fields(item.delivery),
+      });
+      const outcome = await this.finish(item.message, cancellation.outcome);
+      item.resolve(outcome);
+      return outcome;
+    } catch (error) {
+      const outcome = await this.failItem(item, error);
+      item.resolve(outcome);
+      return outcome;
+    }
   }
 
   private async deliver(item: PendingItem): Promise<DeliveryOutcome> {
