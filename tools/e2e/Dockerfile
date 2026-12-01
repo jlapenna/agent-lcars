@@ -8,7 +8,7 @@
 # pnpm-lock.yaml, or the bundled browser build won't match. The image tag used
 # by tools/e2e-docker.sh and CI is derived from this file's content hash, so
 # editing this file automatically invalidates stale images everywhere.
-FROM node:26.13.1-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS node-runtime
+FROM node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS node-runtime
 FROM mcr.microsoft.com/playwright:v1.65.1-noble
 ARG COREPACK_VERSION=0.36.0
 
@@ -25,7 +25,7 @@ RUN apt-get update \
 # After the upgrade: the base image's apt nodejs package would otherwise
 # reinstall its own /usr/bin/node over the pinned runtime.
 COPY --from=node-runtime /usr/local/bin/node /usr/bin/node
-RUN test "$(node -p 'process.versions.node')" = 26.13.1
+RUN test "$(node -p 'process.versions.node')" = 26.14.0
 
 # This image has no repo checkout at build time (tools/e2e-docker.sh bind-
 # mounts one at run time instead), so there's no packageManager field to pre-
