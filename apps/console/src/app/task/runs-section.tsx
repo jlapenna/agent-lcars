@@ -51,9 +51,7 @@ function isKnownPipeline(pipeline: string): pipeline is AgentPipeline {
 }
 
 /** A finished-but-unsuccessful run reads as "failed", the one place this
- * view diverges from a flat `RUN_STATE_LABELS` lookup - matching
- * `attemptStatusBadge`'s equivalent "distinguish a failed completed run"
- * behavior in logical-work-card.tsx for the legacy attempts list. */
+ * view diverges from a flat `RUN_STATE_LABELS` lookup. */
 function runStateBadge(run: Run): { label: string; color: string } {
   if (run.state === 'finished' && run.result && !run.result.ok) {
     return { label: 'failed', color: 'red' };

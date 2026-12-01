@@ -24,11 +24,8 @@ on:
     # retries the idempotent arm instead of leaving the PR stranded.
     types: [opened, reopened, synchronize, ready_for_review, labeled]
   # Reconciliation is event-driven, with only a daily backstop. A push to
-  # main is when an armed PR falls behind (and, after an App-token rollout,
-  # when any PR still armed by github-actions[bot] is re-armed as the App).
-  # App-token merges emit the normal push chain, close linked issues, and
-  # delete merged branches, so the reusable's legacy restore and
-  # orphan-anchor jobs stay off.
+  # main is when an armed PR falls behind. App-token merges emit the normal
+  # push chain, close linked issues, and delete merged branches.
   push:
     branches: [main]
   # A PR's checks succeeding is when an armed PR turns green, the moment the

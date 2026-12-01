@@ -381,7 +381,7 @@ independently checks tool-result delivery, hook invocation and the actual file:
 - Dependency failure: a thrown hook error prevents the sentinel write.
 - Missing hook: the sentinel exists, exposing the need for LCARS admission.
 - Shared policy marker: the local GitHub-transport fixture receives the exact
-  repaired comment body through `worker-opencode-plugin.mjs`.
+  repaired comment body through `worker-opencode-plugin`.
 - Shared policy ownership loss: the fixture reports no fleet assignee and no
   publication occurs.
 - Shared policy lookup failure: a failed ownership read prevents publication.

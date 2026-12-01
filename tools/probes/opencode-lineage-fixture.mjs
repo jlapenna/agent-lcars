@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-import workerPolicy, {
-  workerPolicyPluginV2,
-} from '../../packages/fleet-tools/bin/worker-opencode-plugin.mjs';
+import workerPolicyPluginV2 from '../../packages/fleet-tools/bin/worker-opencode-plugin/index.js';
+import workerPolicy from '../../packages/fleet-tools/bin/worker-opencode-plugin/v1.js';
 
 function isV2Context(native) {
   return typeof native?.session?.create === 'function';

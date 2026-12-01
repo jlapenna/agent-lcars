@@ -18,41 +18,11 @@ allowBuilds:
   tree-sitter-go: false
   unrs-resolver: true
 
-# pnpm 11 revalidates the existing frozen lockfile against its new default
-# 24-hour release-age policy. First-party publisher scopes are exempt; retain
-# the default policy for third-party dependencies except the exact versions
-# accepted below by #964 and #1345.
+# First-party publisher scopes are exempt from pnpm 11's default 24-hour
+# release-age policy; third-party dependencies retain the default policy.
 minimumReleaseAgeExclude:
   - '@jlapenna/*'
   - '@supersprinklesracing/*'
-  - '@eslint-react/ast@5.18.4'
-  - '@eslint-react/core@5.18.4'
-  - '@eslint-react/eslint-plugin@5.18.4'
-  - '@eslint-react/eslint@5.18.4'
-  - '@eslint-react/jsx@5.18.4'
-  - '@eslint-react/shared@5.18.4'
-  - '@eslint-react/var@5.18.4'
-  - '@google-cloud/firestore@9.0.0'
-  - 'electron-to-chromium@1.5.405'
-  - 'eslint-plugin-react-dom@5.18.4'
-  - 'eslint-plugin-react-jsx@5.18.4'
-  - 'eslint-plugin-react-naming-convention@5.18.4'
-  - 'eslint-plugin-react-rsc@5.18.4'
-  - 'eslint-plugin-react-web-api@5.18.4'
-  - 'eslint-plugin-react-x@5.18.4'
-  - 'proto3-json-serializer@4.0.1'
-  - 'retry-request@9.0.1'
-  - 'teeny-request@11.0.1'
-  # #1345's vitest 4.1.10 -> 4.1.11 bump, accepted the same way as #964.
-  - 'vitest@4.1.11'
-  - '@vitest/coverage-v8@4.1.11'
-  - '@vitest/expect@4.1.11'
-  - '@vitest/mocker@4.1.11'
-  - '@vitest/pretty-format@4.1.11'
-  - '@vitest/runner@4.1.11'
-  - '@vitest/snapshot@4.1.11'
-  - '@vitest/spy@4.1.11'
-  - '@vitest/utils@4.1.11'
 
 # Transitive Dependabot remediations (#3058): each parent pins a range that
 # excludes the first patched release, so floor the vulnerable range only.

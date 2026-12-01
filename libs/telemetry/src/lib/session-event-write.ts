@@ -158,9 +158,16 @@ export function sessionWriteForEvent(
         );
     }
     // Overflow remains unknown instead of silently qualifying a truncated set.
-    if (checkouts.size <= 200 && checkouts.size > 0)
-      write.doc.deliverables.publicationCheckouts = [...checkouts.values()];
-    else delete write.doc.deliverables.publicationCheckouts;
+    if (checkouts.size <= 200 && checkouts.size > 0) {
+      write.doc.deliverables = {
+        ...write.doc.deliverables,
+        publicationCheckouts: [...checkouts.values()],
+      };
+    } else if (write.doc.deliverables.publicationCheckouts !== undefined) {
+      const { publicationCheckouts: _dropped, ...rest } =
+        write.doc.deliverables;
+      write.doc.deliverables = rest;
+    }
   }
   const credited = nextTokenMinutes(
     existing,

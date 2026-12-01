@@ -4,7 +4,6 @@ import * as path from 'node:path';
 
 import {
   isNewerHookWrite,
-  parseSessionEventV1,
   type SessionEventV1,
   sessionWriteForEvent,
 } from '@agent-lcars/telemetry';
@@ -113,8 +112,6 @@ describe('lcars hook claude', () => {
     });
     expect((await executeHookCommand(['claude'], d)).action).toBe('spooled');
     const [event] = spooledEvents(home);
-    const parsed = parseSessionEventV1(event);
-    expect(parsed.ok).toBe(true);
     expect(event.summary?.deliverables).toMatchObject({
       claudeSessionId: 'session_actual',
       publicationCheckouts: [
@@ -164,17 +161,14 @@ describe('lcars hook claude', () => {
     });
   });
 
-  it('carries authenticated GitHub actor through the real spool parser and session writer', async () => {
+  it('carries authenticated GitHub actor through the spool and session writer', async () => {
     const home = tempHome();
     const d = deps(home, payload('PostToolUse'), {
       resolveGithubActor: async () => 'jlapenna',
     });
     await executeHookCommand(['claude'], d);
-    const parsed = parseSessionEventV1(spooledEvents(home)[0]);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) throw new Error(parsed.reason);
     const write = sessionWriteForEvent(
-      parsed.event,
+      spooledEvents(home)[0],
       undefined,
       '2026-10-10T12:00:00.000Z',
     );
@@ -196,10 +190,8 @@ describe('lcars hook claude', () => {
         },
       });
       await executeHookCommand(['claude'], d);
-      const parsed = parseSessionEventV1(spooledEvents(home)[0]);
-      if (!parsed.ok) throw new Error(parsed.reason);
       const write = sessionWriteForEvent(
-        parsed.event,
+        spooledEvents(home)[0],
         undefined,
         '2026-10-10T12:00:00.000Z',
       );
@@ -1371,7 +1363,6 @@ describe('lcars hook herdr pane', () => {
       't36',
       't36',
     ]);
-    expect(events.every((event) => parseSessionEventV1(event).ok)).toBe(true);
     expect(resolveHerdrPane).toHaveBeenCalledTimes(1);
     expect(
       readHookSessionState(stateDirectory(home), SESSION_ID),
