@@ -91,31 +91,13 @@ Console also exposes `POST /api/work/v1/runs/{runId}/review` for
 run-token-authenticated verdict submission. It accepts an approval or change
 request only for the GitHub pull request and full commit SHA recorded for the
 live review run bound to the dedicated reviewer. PR webhook and remediation
-admission record that SHA. Console
-compares it with the live head, stamps the attempt marker and publishes as the
-Reviewer App. Legacy and manually admitted runs without a recorded SHA cannot
-use this route. The current runner still uses its checkout grant to publish
-reviews. Runner migration and removal or exclusion of all worker-held approving
-credentials are tracked in [#3595](https://github.com/jlapenna/agent-lcars/issues/3595).
-
-Before rolling back to a Console that predates reviewer binding, stop
-QueueExecutor from starting new runs and let active dedicated reviews settle,
-or cancel them and verify their run leases are no longer live. Keep new
-claims paused through the cutover. If canceling, also verify the workers have
-stopped, since already-issued GitHub grants can outlive the LCARS lease.
-Resume claims after rollback and request fresh reviews for interrupted heads.
+admission record that SHA. Console compares it with the live head, stamps the
+attempt marker and publishes as the Reviewer App; review runs receive a
+read-only checkout grant without approving credentials (#3595, #3738). Legacy
+and manually admitted runs without a recorded SHA cannot use this route.
 The dedicated App has source, issue, and Actions read access and pull-request
 write access. Automatic dependency approvals also use it.
-After both components are deployed, `/review` requests a fresh review on the
-same head if a legacy self-review comment left a PR waiting for approval. A later
-dedicated approval supersedes an older self-review block on that head. GitHub
-change requests, unresolved threads, and dismissal vetoes still apply.
-On a maintainer-authored PR, a pre-cutover `agent-lcars[bot]` change request
-can keep GitHub at `CHANGES_REQUESTED` after a dedicated reviewer approves the
-current head. The stale-review sweep skips maintainer-authored PRs. A
-maintainer with review-dismissal permission should verify that the current
-head addresses the old findings, then dismiss the obsolete fleet App review
-on GitHub with that reason. Confirm GitHub counts the current-head approval.
+GitHub change requests, unresolved threads, and dismissal vetoes still apply.
 Implementation authors remain unchanged, including `agent-lcars[bot]`, and
 GitHub's ordinary approving review counts because author and reviewer differ.
 The existing fleet App webhook receives these reviews and wakes auto-merge.
@@ -195,13 +177,8 @@ The caller must also grant its `GITHUB_TOKEN` `statuses: read` alongside
 `checks: read`; GitHub's `statusCheckRollup` query fails as a whole when a
 commit-status context exists and either scope is missing. Read-only rollup
 queries use that token because the fleet App intentionally has no commit-status
-grant; mutations continue to use the repository-scoped App token. App-enabled
-callers add a `push: [main]` trigger. That first trusted-base run migrates any
-still-open agent PR armed by the exact legacy `app/github-actions` identity: it
-disables the legacy request and re-arms with the App token under the current App identity. Human and other App arms are preserved. Every
-reconciliation run performs the migration; if the cutover PR's own legacy
-merge actor suppresses that first push, run the caller once with a plain
-`workflow_dispatch`.
+grant; mutations continue to use the repository-scoped App token. Human and
+other App auto-merge arms are preserved.
 
 The `app-token-enabled` input keeps its false default so an omitted value
 fails clearly instead of silently changing a caller's identity. All fleet
