@@ -88,12 +88,15 @@ type Attempt =
   | { readonly kind: 'delivered'; readonly attempt: number }
   | { readonly kind: 'undeliverable'; readonly reason: UndeliverableReason }
   | { readonly kind: 'retry'; readonly why: string }
+  | { readonly kind: 'yield' }
   | {
       readonly kind: 'canceled';
       readonly outcome: 'superseded' | 'dropped';
       readonly reason: string;
       readonly supersededBy?: string;
     };
+
+type DeliverResult = DeliveryOutcome | 'yielded';
 
 interface PendingItem {
   readonly message: InboundDelivery;
@@ -102,6 +105,9 @@ interface PendingItem {
   readonly kind: string;
   readonly subscriptionId: string;
   readonly ended: boolean;
+  readonly occurredAtMs: number;
+  readonly publishTimeMs: number;
+  readonly seq: number;
   supersededCount: number;
   canceled?: Cancellation;
   readonly resolve: (outcome: DeliveryOutcome) => void;
@@ -111,6 +117,24 @@ interface SessionQueueState {
   active?: PendingItem;
   pending: PendingItem[];
   draining: boolean;
+}
+
+function parseOccurredAtMs(occurredAt: string, fallbackMs: number): number {
+  const parsed = Date.parse(occurredAt);
+  return Number.isFinite(parsed) ? parsed : fallbackMs;
+}
+
+/** Deterministic chronological order for a session's queued deliveries:
+ * event `occurredAt` ascending (falling back to Pub/Sub `publishTime`),
+ * then `publishTime` ascending, then local arrival `seq` ascending. */
+function comparePendingItems(a: PendingItem, b: PendingItem): number {
+  if (a.occurredAtMs !== b.occurredAtMs) {
+    return a.occurredAtMs - b.occurredAtMs;
+  }
+  if (a.publishTimeMs !== b.publishTimeMs) {
+    return a.publishTimeMs - b.publishTimeMs;
+  }
+  return a.seq - b.seq;
 }
 
 /** A turn counts as started once the terminal's turn advanced or it went
@@ -152,6 +176,7 @@ export class DeliveryAgent {
   private readonly options: DeliveryAgentOptions;
   private readonly subscriptions: SubscriptionLedger;
   private readonly sessions = new Map<string, SessionQueueState>();
+  private nextSeq = 0;
 
   constructor(private readonly deps: DeliveryAgentDependencies) {
     this.options = { ...DEFAULT_DELIVERY_OPTIONS, ...deps.options };
@@ -296,6 +321,7 @@ export class DeliveryAgent {
 
     return new Promise<DeliveryOutcome>((resolve) => {
       const state = this.sessionState(delivery.sessionId);
+      const publishTimeMs = message.publishTime.getTime();
       const item: PendingItem = {
         message,
         delivery,
@@ -303,16 +329,27 @@ export class DeliveryAgent {
         kind: delivery.event.kind,
         subscriptionId: delivery.subscriptionId,
         ended: terminal,
+        occurredAtMs: parseOccurredAtMs(
+          delivery.event.occurredAt,
+          publishTimeMs,
+        ),
+        publishTimeMs,
+        seq: (this.nextSeq += 1),
         supersededCount: 0,
         resolve,
       };
-      state.pending.push(item);
+      this.enqueuePending(state, item);
       this.safeCollapseSessionQueue(delivery.sessionId, state);
       if (!state.draining) {
         state.draining = true;
         void this.drainSession(delivery.sessionId, state);
       }
     });
+  }
+
+  private enqueuePending(state: SessionQueueState, item: PendingItem): void {
+    state.pending.push(item);
+    state.pending.sort(comparePendingItems);
   }
 
   private sessionState(sessionId: string): SessionQueueState {
@@ -345,6 +382,7 @@ export class DeliveryAgent {
       state.active && !state.active.canceled ? state.active : undefined;
     const combined = active ? [active, ...state.pending] : [...state.pending];
     if (combined.length < 2) return;
+    combined.sort(comparePendingItems);
 
     const { kept, superseded } = partitionCoalescedAgentEvents(combined);
     if (superseded.length === 0) return;
@@ -406,14 +444,24 @@ export class DeliveryAgent {
         const item = state.pending.shift();
         if (!item) break;
         state.active = item;
+        let shouldReleasePending = false;
         try {
-          const outcome = await this.deliver(item);
+          const outcome = await this.deliver(item, state);
+          if (outcome === 'yielded') {
+            state.active = undefined;
+            this.enqueuePending(state, item);
+            continue;
+          }
           item.resolve(outcome);
+          shouldReleasePending = outcome === 'retried';
         } catch (error) {
           const outcome = await this.failItem(item, error);
           item.resolve(outcome);
         } finally {
           state.active = undefined;
+        }
+        if (shouldReleasePending) {
+          await this.releasePendingForHeadRetry(state);
         }
       }
     } finally {
@@ -421,6 +469,26 @@ export class DeliveryAgent {
       if (!state.active && state.pending.length === 0) {
         this.sessions.delete(sessionId);
       }
+    }
+  }
+
+  /** Releases remaining pending items back to Pub/Sub when the head item is
+   * retried so a newer queued event cannot overtake the older one. */
+  private async releasePendingForHeadRetry(
+    state: SessionQueueState,
+  ): Promise<void> {
+    const released = state.pending.splice(0, state.pending.length);
+    for (const pending of released) {
+      this.deps.log({
+        level: 'info',
+        msg: 'released for a later attempt',
+        outcome: 'retried',
+        reason: 'head-retried',
+        ...fields(pending.delivery),
+      });
+      this.deps.metrics.count('retried');
+      await settle(pending.message.nack, this.deps.log, 'nack');
+      pending.resolve('retried');
     }
   }
 
@@ -470,7 +538,10 @@ export class DeliveryAgent {
     }
   }
 
-  private async deliver(item: PendingItem): Promise<DeliveryOutcome> {
+  private async deliver(
+    item: PendingItem,
+    state: SessionQueueState,
+  ): Promise<DeliverResult> {
     const { deps } = this;
     const { message, delivery } = item;
 
@@ -506,12 +577,16 @@ export class DeliveryAgent {
 
     let result: Attempt;
     try {
-      result = await this.attempt(item);
+      result = await this.attempt(item, state);
     } catch (error) {
       result = {
         kind: 'retry',
         why: error instanceof Error ? error.name : 'error',
       };
+    }
+
+    if (result.kind === 'yield') {
+      return 'yielded';
     }
 
     if (result.kind === 'canceled') {
@@ -644,7 +719,10 @@ export class DeliveryAgent {
   }
 
   /** Waits for the session, types the notice and confirms the turn. */
-  private async attempt(item: PendingItem): Promise<Attempt> {
+  private async attempt(
+    item: PendingItem,
+    state: SessionQueueState,
+  ): Promise<Attempt> {
     const { deps, options } = this;
     const { delivery } = item;
     const deadline = deps.now() + options.holdMs;
@@ -662,6 +740,13 @@ export class DeliveryAgent {
         return { kind: 'undeliverable', reason: check.reason };
       }
       if (check.kind === 'ready') {
+        if (
+          typed === 0 &&
+          state.pending.length > 0 &&
+          comparePendingItems(state.pending[0], item) < 0
+        ) {
+          return { kind: 'yield' };
+        }
         const sent = await deps.send(check.address, this.noticeFor(item));
         if (sent.kind === 'gone') {
           return { kind: 'undeliverable', reason: 'terminal-gone' };

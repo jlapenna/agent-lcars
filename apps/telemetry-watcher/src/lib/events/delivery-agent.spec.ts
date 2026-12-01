@@ -639,4 +639,218 @@ describe('DeliveryAgent', () => {
     expect(h.sent[0]).toContain('Superseded 1 earlier event while waiting.');
     expect(h.metrics.inFlight).toBe(0);
   });
+
+  it('delivers out-of-order events in chronological occurredAt order once the session is idle', async () => {
+    const prKey = 'github:pr:jlapenna/homelab#4010';
+    let sessionIdle = false;
+    let releaseFirstCheck!: () => void;
+    const firstCheckPaused = new Promise<void>((resolve) => {
+      releaseFirstCheck = resolve;
+    });
+    let checks = 0;
+    const h = harness([], [{ kind: 'sent', started: true }], {
+      checkTarget: vi.fn(async () => {
+        checks += 1;
+        if (checks === 1) await firstCheckPaused;
+        return sessionIdle ? READY : WORKING;
+      }),
+      options: { holdMs: 30_000, initialBackoffMs: 2_000, maxBackoffMs: 2_000 },
+    });
+
+    const makeMsg = (id: string, kind: string, occurredAt: string) => {
+      const deliveryId = `sub-order:${id}`;
+      return inbound(
+        deliveryMessage(
+          deliveryBody({
+            deliveryId,
+            subscriptionId: 'sub-order',
+            ended: false,
+            event: {
+              id,
+              key: prKey,
+              kind,
+              occurredAt,
+            },
+          }),
+          { host: HOST, delivery_id: deliveryId },
+        ),
+      );
+    };
+
+    const newer = makeMsg('e3', 'comment', '2026-11-29T19:03:00.000Z');
+    const middle = makeMsg('e2', 'thread', '2026-11-29T19:02:00.000Z');
+    const oldest = makeMsg('e1', 'review', '2026-11-29T19:01:00.000Z');
+
+    // Newer arrives first and becomes active while the session is busy.
+    const pNewer = h.agent.handle(newer);
+    // Older events arrive out of order while active is paused in checkTarget.
+    const pMiddle = h.agent.handle(middle);
+    const pOldest = h.agent.handle(oldest);
+
+    // Session becomes idle; active yields to oldest without nacking.
+    sessionIdle = true;
+    releaseFirstCheck();
+
+    expect(await Promise.all([pNewer, pMiddle, pOldest])).toEqual([
+      'delivered',
+      'delivered',
+      'delivered',
+    ]);
+    expect(h.sent).toHaveLength(3);
+    expect(h.sent[0]).toContain(`${prKey} review`);
+    expect(h.sent[1]).toContain(`${prKey} thread`);
+    expect(h.sent[2]).toContain(`${prKey} comment`);
+    expect(newer.nack).not.toHaveBeenCalled();
+    expect(middle.nack).not.toHaveBeenCalled();
+    expect(oldest.nack).not.toHaveBeenCalled();
+    expect(newer.ack).toHaveBeenCalledOnce();
+    expect(middle.ack).toHaveBeenCalledOnce();
+    expect(oldest.ack).toHaveBeenCalledOnce();
+    expect(h.metrics.deliveries.get('retried')).toBe(0);
+    expect(h.metrics.deliveries.get('delivered')).toBe(3);
+  });
+
+  it('never lets an older late-arriving coalesced event supersede a newer active one', async () => {
+    const prKey = 'github:pr:jlapenna/homelab#4011';
+    let releaseFirstCheck!: () => void;
+    const firstCheckPaused = new Promise<void>((resolve) => {
+      releaseFirstCheck = resolve;
+    });
+    let checks = 0;
+    const h = harness([], [{ kind: 'sent', started: true }], {
+      checkTarget: vi.fn(async () => {
+        checks += 1;
+        if (checks === 1) await firstCheckPaused;
+        return READY;
+      }),
+    });
+
+    const makePushed = (id: string, occurredAt: string, detail: string) => {
+      const deliveryId = `sub-coalesce:${id}`;
+      return inbound(
+        deliveryMessage(
+          deliveryBody({
+            deliveryId,
+            subscriptionId: 'sub-coalesce',
+            ended: false,
+            event: {
+              id,
+              key: prKey,
+              kind: 'pushed',
+              occurredAt,
+              detail,
+            },
+          }),
+          { host: HOST, delivery_id: deliveryId },
+        ),
+      );
+    };
+
+    const newer = makePushed('p2', '2026-11-29T19:02:00.000Z', 'commit-new');
+    const older = makePushed('p1', '2026-11-29T19:01:00.000Z', 'commit-old');
+
+    const pNewer = h.agent.handle(newer);
+    const pOlder = h.agent.handle(older);
+    releaseFirstCheck();
+
+    expect(await Promise.all([pNewer, pOlder])).toEqual([
+      'delivered',
+      'superseded',
+    ]);
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toContain('(commit-new)');
+    expect(h.sent[0]).toContain('Superseded 1 earlier event while waiting.');
+    expect(older.ack).toHaveBeenCalledOnce();
+    expect(newer.ack).toHaveBeenCalledOnce();
+    expect(h.metrics.deliveries.get('superseded')).toBe(1);
+    expect(h.metrics.deliveries.get('delivered')).toBe(1);
+  });
+
+  it('releases remaining pending items when head expires holdMs so newer events cannot overtake it', async () => {
+    const prKey = 'github:pr:jlapenna/homelab#4012';
+    let sessionIdle = false;
+    const h = harness([], [{ kind: 'sent', started: true }], {
+      checkTarget: vi.fn(async () => (sessionIdle ? READY : WORKING)),
+      options: { holdMs: 5_000, initialBackoffMs: 2_000, maxBackoffMs: 2_000 },
+    });
+
+    const makeMsg = (id: string, kind: string, occurredAt: string) => {
+      const deliveryId = `sub-hold:${id}`;
+      return inbound(
+        deliveryMessage(
+          deliveryBody({
+            deliveryId,
+            subscriptionId: 'sub-hold',
+            ended: false,
+            event: {
+              id,
+              key: prKey,
+              kind,
+              occurredAt,
+            },
+          }),
+          { host: HOST, delivery_id: deliveryId },
+        ),
+      );
+    };
+
+    const older = makeMsg('h1', 'review', '2026-11-29T19:01:00.000Z');
+    const newer = makeMsg('h2', 'comment', '2026-11-29T19:02:00.000Z');
+
+    // Session stays busy past holdMs; head retries and releases pending newer item too.
+    const firstPass = await Promise.all([
+      h.agent.handle(older),
+      h.agent.handle(newer),
+    ]);
+    expect(firstPass).toEqual(['retried', 'retried']);
+    expect(h.sent).toHaveLength(0);
+    expect(older.nack).toHaveBeenCalledOnce();
+    expect(newer.nack).toHaveBeenCalledOnce();
+    expect(older.ack).not.toHaveBeenCalled();
+    expect(newer.ack).not.toHaveBeenCalled();
+    expect(h.metrics.deliveries.get('retried')).toBe(2);
+    expect(h.logs).toContainEqual(
+      expect.objectContaining({
+        msg: 'released for a later attempt',
+        outcome: 'retried',
+        reason: 'head-retried',
+        deliveryId: 'sub-hold:h2',
+      }),
+    );
+
+    // Once session is idle and Pub/Sub redelivers (even out of order), they
+    // deliver in chronological order.
+    sessionIdle = true;
+    const redeliveredNewer = makeMsg(
+      'h2',
+      'comment',
+      '2026-11-29T19:02:00.000Z',
+    );
+    const redeliveredOlder = makeMsg(
+      'h1',
+      'review',
+      '2026-11-29T19:01:00.000Z',
+    );
+    // Pause first checkTarget so both redeliveries are in the queue before send.
+    let releaseRedeliveryCheck!: () => void;
+    const redeliveryCheckPaused = new Promise<void>((resolve) => {
+      releaseRedeliveryCheck = resolve;
+    });
+    let redeliveryChecks = 0;
+    vi.mocked(h.deps.checkTarget).mockImplementation(async () => {
+      redeliveryChecks += 1;
+      if (redeliveryChecks === 1) await redeliveryCheckPaused;
+      return READY;
+    });
+
+    const p2 = h.agent.handle(redeliveredNewer);
+    const p1 = h.agent.handle(redeliveredOlder);
+    releaseRedeliveryCheck();
+
+    expect(await Promise.all([p2, p1])).toEqual(['delivered', 'delivered']);
+    expect(h.sent).toHaveLength(2);
+    expect(h.sent[0]).toContain(`${prKey} review`);
+    expect(h.sent[1]).toContain(`${prKey} comment`);
+    expect(h.metrics.inFlight).toBe(0);
+  });
 });
