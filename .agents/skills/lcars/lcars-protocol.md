@@ -37,9 +37,7 @@ mutation. Repository-scoped Agent LCARS App tokens preserve the normal
 main-branch push chain, linked-issue closure and repository branch deletion.
 The App private key crosses only a `pull_request_target` trusted-base workflow;
 that workflow must never check out or execute PR-head content.
-The first main-branch push after cutover and every later reconciliation
-migrate an auto-merge arm from the exact legacy `app/github-actions` identity
-to the App identity; arms created by humans or other Apps stay untouched.
+Auto-merge arms created by humans or other Apps stay untouched.
 
 ## Repository development boundaries
 

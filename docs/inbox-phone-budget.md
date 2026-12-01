@@ -227,12 +227,3 @@ confirmation and cancellation stay in the existing client handler. Compare
 the navigation document (HTML plus streamed RSC) and resource transferred bytes,
 server response timing, and the unchanged milestone, not parser source size
 alone, before attributing a timing improvement.
-
-## Retired opt-in loopback TLS transport diagnostic
-
-Issue `#2201` evaluated an opt-in Caddy HTTP/1.1 vs HTTP/2 loopback TLS
-diagnostic (`inbox-phone-transport`) while calibrating the cold phone Inbox
-target at **3,500 ms**. Once `#2201` closed, the manual TLS transport workflow
-and Caddy harness were retired; the HTTP loopback lab benchmark
-(`tools/e2e/measure-inbox-phone.mjs` and
-`apps/console-e2e/src/inbox-phone-lab.spec.ts`) remains the active gate.
