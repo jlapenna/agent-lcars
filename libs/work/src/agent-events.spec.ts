@@ -210,6 +210,42 @@ describe('coalesceAgentEvents', () => {
     const events = [{ key: 'bogus', kind: 'edit' }];
     expect(coalesceAgentEvents(events)).toEqual(events);
   });
+
+  it('supersedes all earlier events on the same subscription and key when a terminal event arrives', () => {
+    const events = [
+      { key: pr, kind: 'auto-merge', subscriptionId: 'sub-1', n: 1 },
+      { key: pr, kind: 'review', subscriptionId: 'sub-1', n: 2 },
+      { key: pr, kind: 'pushed', subscriptionId: 'sub-1', n: 3 },
+      { key: pr, kind: 'checks-finished', subscriptionId: 'sub-1', n: 4 },
+      { key: pr, kind: 'comment', subscriptionId: 'sub-1', n: 5 },
+      { key: pr, kind: 'review', subscriptionId: 'sub-2', n: 6 },
+      { key: pr, kind: 'merged', subscriptionId: 'sub-1', ended: true, n: 7 },
+    ];
+    const reduced = coalesceAgentEvents(events);
+    expect(reduced.map((event) => event.n)).toEqual([6, 7]);
+  });
+
+  it('renders a superseded-event count only when positive', () => {
+    const event = {
+      id: 'evt-merged',
+      key: pr,
+      kind: 'merged',
+      occurredAt: '2026-11-29T19:00:00.000Z',
+    };
+    expect(renderAgentEventNotice(event, { id: 'sub-1' }, true)).not.toContain(
+      'Superseded',
+    );
+    expect(
+      renderAgentEventNotice(event, { id: 'sub-1' }, true, {
+        supersededCount: 1,
+      }),
+    ).toContain('Superseded 1 earlier event while waiting.');
+    expect(
+      renderAgentEventNotice(event, { id: 'sub-1' }, true, {
+        supersededCount: 5,
+      }),
+    ).toContain('Superseded 5 earlier events while waiting.');
+  });
 });
 
 describe('schemas', () => {

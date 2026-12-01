@@ -405,7 +405,19 @@ export async function executeSessionEventsCommand(
     return 0;
   }
   if (parsed.command === 'unsubscribe' && parsed.json) {
-    deps.stdout(JSON.stringify({ id: response.deleted, deleted: true }));
+    deps.stdout(
+      JSON.stringify({
+        id: response.deleted,
+        deleted: true,
+        ...(response.alreadyEnded
+          ? { alreadyEnded: response.alreadyEnded }
+          : {}),
+      }),
+    );
+  } else if (response.alreadyEnded) {
+    deps.stdout(
+      `Subscription ${response.deleted} already ended (${response.alreadyEnded.kind} on ${response.alreadyEnded.key} at ${response.alreadyEnded.occurredAt}).`,
+    );
   } else {
     deps.stdout(`Unsubscribed ${response.deleted}`);
   }

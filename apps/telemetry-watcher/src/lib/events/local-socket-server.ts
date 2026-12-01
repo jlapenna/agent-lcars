@@ -12,12 +12,18 @@ import {
   MAX_LOCAL_LINE_BYTES,
 } from './local-protocol';
 import type { SubscriptionForwarder } from './subscribe-forwarder';
+import type { EndedSubscriptionRecord } from './subscription-ledger';
 
 /** A request that has not finished arriving by then is dropped. */
 const REQUEST_READ_TIMEOUT_MS = 5_000;
 
 export type LocalRequestOutcome = 'ok' | LocalResponseError;
 type LocalResponseError = Extract<LocalResponse, { ok: false }>['error'];
+
+export type UnsubscribeHook = (id: string) => {
+  readonly canceled?: number;
+  readonly ended?: EndedSubscriptionRecord;
+};
 
 /**
  * Answers one local request. Without a forwarder (no agent-events key on
@@ -27,6 +33,7 @@ type LocalResponseError = Extract<LocalResponse, { ok: false }>['error'];
 export async function handleLocalRequest(
   raw: unknown,
   forwarder: SubscriptionForwarder | undefined,
+  onUnsubscribe?: UnsubscribeHook,
 ): Promise<{ request?: LocalRequest; response: LocalResponse }> {
   const parsed = localRequestSchema.safeParse(raw);
   if (!parsed.success) {
@@ -88,12 +95,31 @@ export async function handleLocalRequest(
       };
     }
     case 'unsubscribe': {
+      const local = onUnsubscribe?.(request.id);
       const result = await forwarder.unsubscribe(request.id);
+      if (result.ok) {
+        return {
+          request,
+          response: { ok: true, deleted: result.value.id },
+        };
+      }
+      if (result.error === 'not-found' && local?.ended?.reason === 'ended') {
+        return {
+          request,
+          response: {
+            ok: true,
+            deleted: request.id,
+            alreadyEnded: {
+              key: local.ended.key,
+              kind: local.ended.kind,
+              occurredAt: local.ended.occurredAt,
+            },
+          },
+        };
+      }
       return {
         request,
-        response: result.ok
-          ? { ok: true, deleted: result.value.id }
-          : { ok: false, error: result.error, message: result.message },
+        response: { ok: false, error: result.error, message: result.message },
       };
     }
   }
