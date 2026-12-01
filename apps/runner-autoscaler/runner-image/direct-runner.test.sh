@@ -355,7 +355,7 @@ JSON
       # a legacy Console with that acknowledged route remains supported.
       startup_body='{"runId":"work:01DIRECTRUNNERTESTFIXTURE1/r1","expiresAt":"2026-08-27T01:00:00.000Z"}'
       if [ "${FAKE_REVIEWER_CHECKOUT:-}" = 1 ] &&
-        grep -qxE 'header = "X-LCARS-Reviewer-Checkout: v[12]"' <<< "$config_body"; then
+        grep -qxF 'header = "X-LCARS-Reviewer-Checkout: v2"' <<< "$config_body"; then
         grep -qxF 'header = "X-LCARS-Reviewer-Checkout: v2"' <<< "$config_body" &&
           touch "$RUNNER_TEMP/reviewer-checkout-v2" || true
         startup_body="$(jq -c '. + {reviewerLogin:"agent-lcars-reviewer[bot]"}' <<< "$startup_body")"

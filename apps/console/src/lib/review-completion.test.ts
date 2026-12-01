@@ -92,50 +92,6 @@ describe('verifyReviewCompletion', () => {
     expect(dismissed(fetchImpl)).toEqual([]);
   });
 
-  it("retires the fleet App's older change request once the reviewer approves", async () => {
-    const fetchImpl = github([
-      {
-        id: 3,
-        state: 'CHANGES_REQUESTED',
-        commit_id: 'c'.repeat(40),
-        user: { login: 'agent-lcars[bot]' },
-      },
-      {
-        id: 5,
-        state: 'APPROVED',
-        commit_id: REVIEWED,
-        user: { login: 'agent-lcars-reviewer[bot]' },
-      },
-    ]);
-    expect(await verify(fetchImpl, 5)).toEqual({ kind: 'verified' });
-    expect(dismissed(fetchImpl)).toEqual([`${PR}/reviews/3/dismissals`]);
-  });
-
-  it('leaves the fleet App alone once its latest verdict cleared', async () => {
-    const fetchImpl = github([
-      {
-        id: 3,
-        state: 'CHANGES_REQUESTED',
-        commit_id: 'c'.repeat(40),
-        user: { login: 'agent-lcars[bot]' },
-      },
-      {
-        id: 4,
-        state: 'DISMISSED',
-        commit_id: 'c'.repeat(40),
-        user: { login: 'agent-lcars[bot]' },
-      },
-      {
-        id: 5,
-        state: 'APPROVED',
-        commit_id: REVIEWED,
-        user: { login: 'agent-lcars-reviewer[bot]' },
-      },
-    ]);
-    expect(await verify(fetchImpl, 5)).toEqual({ kind: 'verified' });
-    expect(dismissed(fetchImpl)).toEqual([]);
-  });
-
   it('asks for a retry when GitHub cannot be read', async () => {
     await expect(verify(github([], true), 5)).rejects.toBeInstanceOf(
       ReviewCompletionUnavailable,

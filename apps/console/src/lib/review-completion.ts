@@ -1,13 +1,8 @@
 import 'server-only';
 
-import { REVIEWER_BOT_LOGIN } from '@agent-lcars/dispatch-contracts';
-import { logger } from '@agent-lcars/logging';
 import { z } from 'zod';
 
 import { dismissGithubReview } from './github-review-dismissal';
-
-/** The fleet App LCARS reviewed as before the dedicated reviewer App. */
-const LEGACY_LCARS_REVIEWER_LOGIN = 'agent-lcars[bot]';
 
 const reviewSchema = z.object({
   id: z.number().int(),
@@ -112,42 +107,5 @@ export async function verifyReviewCompletion(input: {
     return { kind: 'head-mismatch', reviewedCommit: review.commit_id };
   }
 
-  if (
-    review.state === 'APPROVED' &&
-    review.user?.login.toLowerCase() === REVIEWER_BOT_LOGIN
-  ) {
-    const reviews = parse(
-      z.array(reviewSchema),
-      await read('/reviews?per_page=100'),
-    );
-    const legacy = reviews
-      .filter(
-        (each) =>
-          each.user?.login.toLowerCase() === LEGACY_LCARS_REVIEWER_LOGIN &&
-          (each.state === 'APPROVED' ||
-            each.state === 'CHANGES_REQUESTED' ||
-            each.state === 'DISMISSED'),
-      )
-      .sort((left, right) => left.id - right.id)
-      .at(-1);
-    if (legacy?.state === 'CHANGES_REQUESTED') {
-      await dismissGithubReview(
-        url,
-        legacy.id,
-        `Superseded by the LCARS reviewer's approval of ${input.reviewHead}.`,
-        headers,
-        fetchImpl,
-      ).catch((error: unknown) => {
-        // The approval itself stands; the next approval retries this.
-        logger.warn(
-          'agent-lcars: could not dismiss superseded fleet change request %s on %s#%s:',
-          legacy.id,
-          input.repo,
-          input.number,
-          error,
-        );
-      });
-    }
-  }
   return { kind: 'verified' };
 }
