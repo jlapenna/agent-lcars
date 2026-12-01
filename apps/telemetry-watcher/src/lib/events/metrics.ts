@@ -21,6 +21,8 @@ export const DELIVERY_OUTCOMES = [
   'retried',
   'invalid',
   'duplicate',
+  'superseded',
+  'dropped',
 ] as const;
 export type DeliveryOutcome = (typeof DELIVERY_OUTCOMES)[number];
 

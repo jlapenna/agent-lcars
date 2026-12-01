@@ -109,6 +109,13 @@ export const localResponseSchema = z.union([
   z.strictObject({
     ok: z.literal(true),
     deleted: agentEventSubscriptionIdSchema,
+    alreadyEnded: z
+      .strictObject({
+        key: z.string().min(1).max(256),
+        kind: z.string().min(1).max(64),
+        occurredAt: z.iso.datetime(),
+      })
+      .optional(),
   }),
   z.strictObject({
     ok: z.literal(false),

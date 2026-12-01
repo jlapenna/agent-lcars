@@ -1,3 +1,9 @@
+import {
+  isTerminalAgentEventKind,
+  partitionCoalescedAgentEvents,
+  renderAgentEventNotice,
+} from '@agent-lcars/work';
+
 import type { DeliveredStore } from './delivered-store';
 import {
   type AgentEventDelivery,
@@ -5,6 +11,11 @@ import {
 } from './delivery-message';
 import type { HerdrSendResult } from './herdr-core-send';
 import type { DeliveryMetrics, DeliveryOutcome } from './metrics';
+import {
+  type EndedSubscriptionRecord,
+  memorySubscriptionLedger,
+  type SubscriptionLedger,
+} from './subscription-ledger';
 import type { TargetCheck, UndeliverableReason } from './terminal-target';
 
 /** One message from the host's subscription, as the agent needs it. */
@@ -57,6 +68,8 @@ export interface DeliveryAgentDependencies {
   readonly checkTarget: (sessionId: string) => Promise<TargetCheck>;
   readonly send: (address: string, text: string) => Promise<HerdrSendResult>;
   readonly delivered: DeliveredStore;
+  /** Persisted ledger of ended and unsubscribed subscriptions on this host. */
+  readonly subscriptions?: SubscriptionLedger;
   readonly onUndeliverable: UndeliverableHandler;
   readonly metrics: DeliveryMetrics;
   readonly log: DeliveryLog;
@@ -65,10 +78,40 @@ export interface DeliveryAgentDependencies {
   readonly options?: Partial<DeliveryAgentOptions>;
 }
 
+type Cancellation = {
+  readonly outcome: 'superseded' | 'dropped';
+  readonly reason: string;
+  readonly supersededBy?: string;
+};
+
 type Attempt =
   | { readonly kind: 'delivered'; readonly attempt: number }
   | { readonly kind: 'undeliverable'; readonly reason: UndeliverableReason }
-  | { readonly kind: 'retry'; readonly why: string };
+  | { readonly kind: 'retry'; readonly why: string }
+  | {
+      readonly kind: 'canceled';
+      readonly outcome: 'superseded' | 'dropped';
+      readonly reason: string;
+      readonly supersededBy?: string;
+    };
+
+interface PendingItem {
+  readonly message: InboundDelivery;
+  readonly delivery: AgentEventDelivery;
+  readonly key: string;
+  readonly kind: string;
+  readonly subscriptionId: string;
+  readonly ended: boolean;
+  supersededCount: number;
+  canceled?: Cancellation;
+  readonly resolve: (outcome: DeliveryOutcome) => void;
+}
+
+interface SessionQueueState {
+  active?: PendingItem;
+  pending: PendingItem[];
+  draining: boolean;
+}
 
 /** A turn counts as started once the terminal's turn advanced or it went
  * to work, or to a dialog, which only a turn in progress opens. */
@@ -84,27 +127,75 @@ function turnStarted(before: number, check: TargetCheck): boolean {
   return false;
 }
 
+function isTerminalDelivery(delivery: AgentEventDelivery): boolean {
+  return (
+    delivery.ended ||
+    isTerminalAgentEventKind(delivery.event.key, delivery.event.kind)
+  );
+}
+
 /**
  * Delivers one host's event notices to its sessions.
  *
- * For each message: validate it; drop a delivery id already finished;
- * wait, holding the message, until the target terminal still runs the
- * subscribing session and that session is at its prompt; type the notice
- * with `hc send`; confirm a turn started within `confirmMs`, typing once
- * more if it did not; then ack. A session that stays busy past `holdMs`
- * releases the message back to Pub/Sub. A session that is gone, or a
- * terminal that runs something else, makes the delivery undeliverable:
- * acked, recorded and handed to the fallback.
+ * For each message: validate it; drop a delivery id already finished or a
+ * subscription already ended/unsubscribed; coalesce pending notices for the
+ * same session and subscription (superseding earlier coalesced-kind events and
+ * any event before a terminal one); wait, holding the message, until the target
+ * terminal still runs the subscribing session and that session is at its
+ * prompt; type the notice with `hc send`; confirm a turn started within
+ * `confirmMs`, typing once more if it did not; then ack.
  *
  * Deliveries to one session are serialized, so two notices are never typed
  * over each other; deliveries to different sessions run concurrently.
  */
 export class DeliveryAgent {
   private readonly options: DeliveryAgentOptions;
-  private readonly sessionQueues = new Map<string, Promise<unknown>>();
+  private readonly subscriptions: SubscriptionLedger;
+  private readonly sessions = new Map<string, SessionQueueState>();
 
   constructor(private readonly deps: DeliveryAgentDependencies) {
     this.options = { ...DEFAULT_DELIVERY_OPTIONS, ...deps.options };
+    this.subscriptions = deps.subscriptions ?? memorySubscriptionLedger();
+  }
+
+  /** Cancels all pending and in-flight deliveries for a subscription on this
+   * host and records it as unsubscribed if it had not already ended. */
+  cancelSubscription(subscriptionId: string): {
+    readonly canceled: number;
+    readonly ended?: EndedSubscriptionRecord;
+  } {
+    const existing = this.subscriptions.get(subscriptionId);
+    if (existing?.reason !== 'ended') {
+      this.subscriptions.recordUnsubscribed(subscriptionId, this.deps.now());
+    }
+    let canceled = 0;
+    for (const state of this.sessions.values()) {
+      if (
+        state.active &&
+        state.active.subscriptionId === subscriptionId &&
+        !state.active.canceled
+      ) {
+        state.active.canceled = {
+          outcome: 'dropped',
+          reason: 'unsubscribed',
+        };
+        canceled += 1;
+      }
+      const kept: PendingItem[] = [];
+      for (const item of state.pending) {
+        if (item.subscriptionId === subscriptionId) {
+          canceled += 1;
+          void this.finishCanceled(item, {
+            outcome: 'dropped',
+            reason: 'unsubscribed',
+          });
+        } else {
+          kept.push(item);
+        }
+      }
+      state.pending = kept;
+    }
+    return { canceled, ...(existing ? { ended: existing } : {}) };
   }
 
   async handle(message: InboundDelivery): Promise<DeliveryOutcome> {
@@ -145,33 +236,212 @@ export class DeliveryAgent {
       });
       return this.finish(message, 'duplicate');
     }
-    return this.serialized(delivery.sessionId, () =>
-      this.deliver(message, delivery),
-    );
+
+    const existingState = this.sessions.get(delivery.sessionId);
+    if (
+      existingState &&
+      (existingState.active?.delivery.deliveryId === delivery.deliveryId ||
+        existingState.pending.some(
+          (pending) => pending.delivery.deliveryId === delivery.deliveryId,
+        ))
+    ) {
+      this.deps.log({
+        level: 'info',
+        msg: 'duplicate delivery',
+        outcome: 'duplicate',
+        ...fields(delivery),
+      });
+      return this.finish(message, 'duplicate');
+    }
+
+    const ledgerEntry = this.subscriptions.get(delivery.subscriptionId);
+    if (ledgerEntry?.reason === 'unsubscribed') {
+      this.deps.delivered.record(delivery.deliveryId, this.deps.now());
+      this.deps.log({
+        level: 'info',
+        msg: 'dropped delivery for unsubscribed subscription',
+        outcome: 'dropped',
+        reason: 'unsubscribed',
+        ...fields(delivery),
+      });
+      return this.finish(message, 'dropped');
+    }
+    if (
+      ledgerEntry?.reason === 'ended' &&
+      delivery.deliveryId !== ledgerEntry.terminalDeliveryId
+    ) {
+      this.subscriptions.addSuperseded(delivery.subscriptionId, 1);
+      this.deps.delivered.record(delivery.deliveryId, this.deps.now());
+      this.deps.log({
+        level: 'info',
+        msg: 'superseded delivery for ended subscription',
+        outcome: 'superseded',
+        reason: 'subscription-ended',
+        supersededBy: ledgerEntry.terminalDeliveryId,
+        ...fields(delivery),
+      });
+      return this.finish(message, 'superseded');
+    }
+
+    const terminal = isTerminalDelivery(delivery);
+    if (terminal) {
+      this.subscriptions.recordEnded(delivery.subscriptionId, {
+        key: delivery.event.key,
+        kind: delivery.event.kind,
+        occurredAt: delivery.event.occurredAt,
+        terminalDeliveryId: delivery.deliveryId,
+        at: this.deps.now(),
+      });
+    }
+
+    return new Promise<DeliveryOutcome>((resolve) => {
+      const state = this.sessionState(delivery.sessionId);
+      const item: PendingItem = {
+        message,
+        delivery,
+        key: delivery.event.key,
+        kind: delivery.event.kind,
+        subscriptionId: delivery.subscriptionId,
+        ended: terminal,
+        supersededCount: 0,
+        resolve,
+      };
+      state.pending.push(item);
+      this.collapseSessionQueue(state);
+      if (!state.draining) {
+        state.draining = true;
+        void this.drainSession(delivery.sessionId, state);
+      }
+    });
   }
 
-  private async serialized<T>(
+  private sessionState(sessionId: string): SessionQueueState {
+    let state = this.sessions.get(sessionId);
+    if (!state) {
+      state = { pending: [], draining: false };
+      this.sessions.set(sessionId, state);
+    }
+    return state;
+  }
+
+  private collapseSessionQueue(state: SessionQueueState): void {
+    const active =
+      state.active && !state.active.canceled ? state.active : undefined;
+    const combined = active ? [active, ...state.pending] : [...state.pending];
+    if (combined.length < 2) return;
+
+    const { kept, superseded } = partitionCoalescedAgentEvents(combined);
+    if (superseded.length === 0) return;
+
+    const winnerMap = new Map<PendingItem, PendingItem>();
+    for (const { event: loser, by: winner } of superseded) {
+      winnerMap.set(loser, winner);
+      const delta = 1 + loser.supersededCount;
+      winner.supersededCount += delta;
+      if (winner.ended) {
+        this.subscriptions.addSuperseded(winner.subscriptionId, delta);
+      }
+    }
+
+    if (active) {
+      const winner = winnerMap.get(active);
+      if (winner) {
+        active.canceled = {
+          outcome: 'superseded',
+          reason: winner.ended ? 'terminal-event' : 'coalesced',
+          supersededBy: winner.delivery.deliveryId,
+        };
+      }
+    }
+
+    const keptSet = new Set(kept.map((entry) => entry.event));
+    const nextPending: PendingItem[] = [];
+    for (const item of state.pending) {
+      if (keptSet.has(item)) {
+        nextPending.push(item);
+      } else {
+        const winner = winnerMap.get(item);
+        void this.finishCanceled(item, {
+          outcome: 'superseded',
+          reason: winner?.ended ? 'terminal-event' : 'coalesced',
+          ...(winner ? { supersededBy: winner.delivery.deliveryId } : {}),
+        });
+      }
+    }
+    state.pending = nextPending;
+  }
+
+  private async drainSession(
     sessionId: string,
-    task: () => Promise<T>,
-  ): Promise<T> {
-    const previous = this.sessionQueues.get(sessionId) ?? Promise.resolve();
-    const next = previous.then(task, task);
-    const settled = next.catch(() => undefined);
-    this.sessionQueues.set(sessionId, settled);
+    state: SessionQueueState,
+  ): Promise<void> {
     try {
-      return await next;
+      while (state.pending.length > 0) {
+        this.collapseSessionQueue(state);
+        const item = state.pending.shift();
+        if (!item) break;
+        state.active = item;
+        try {
+          const outcome = await this.deliver(item);
+          item.resolve(outcome);
+        } finally {
+          state.active = undefined;
+        }
+      }
     } finally {
-      if (this.sessionQueues.get(sessionId) === settled) {
-        this.sessionQueues.delete(sessionId);
+      state.draining = false;
+      if (!state.active && state.pending.length === 0) {
+        this.sessions.delete(sessionId);
       }
     }
   }
 
-  private async deliver(
-    message: InboundDelivery,
-    delivery: AgentEventDelivery,
+  private async finishCanceled(
+    item: PendingItem,
+    cancellation: Cancellation,
   ): Promise<DeliveryOutcome> {
     const { deps } = this;
+    deps.delivered.record(item.delivery.deliveryId, deps.now());
+    deps.log({
+      level: 'info',
+      msg:
+        cancellation.outcome === 'superseded'
+          ? 'superseded delivery'
+          : 'dropped delivery',
+      outcome: cancellation.outcome,
+      reason: cancellation.reason,
+      ...(cancellation.supersededBy
+        ? { supersededBy: cancellation.supersededBy }
+        : {}),
+      ...fields(item.delivery),
+    });
+    const outcome = await this.finish(item.message, cancellation.outcome);
+    item.resolve(outcome);
+    return outcome;
+  }
+
+  private async deliver(item: PendingItem): Promise<DeliveryOutcome> {
+    const { deps } = this;
+    const { message, delivery } = item;
+
+    if (item.canceled) {
+      deps.delivered.record(delivery.deliveryId, deps.now());
+      deps.log({
+        level: 'info',
+        msg:
+          item.canceled.outcome === 'superseded'
+            ? 'superseded delivery'
+            : 'dropped delivery',
+        outcome: item.canceled.outcome,
+        reason: item.canceled.reason,
+        ...(item.canceled.supersededBy
+          ? { supersededBy: item.canceled.supersededBy }
+          : {}),
+        ...fields(delivery),
+      });
+      return this.finish(message, item.canceled.outcome);
+    }
+
     // Another message with this id may have finished while this one waited
     // its turn behind the session's queue.
     if (deps.delivered.has(delivery.deliveryId)) {
@@ -183,14 +453,31 @@ export class DeliveryAgent {
       });
       return this.finish(message, 'duplicate');
     }
+
     let result: Attempt;
     try {
-      result = await this.attempt(delivery);
+      result = await this.attempt(item);
     } catch (error) {
       result = {
         kind: 'retry',
         why: error instanceof Error ? error.name : 'error',
       };
+    }
+
+    if (result.kind === 'canceled') {
+      deps.delivered.record(delivery.deliveryId, deps.now());
+      deps.log({
+        level: 'info',
+        msg:
+          result.outcome === 'superseded'
+            ? 'superseded delivery'
+            : 'dropped delivery',
+        outcome: result.outcome,
+        reason: result.reason,
+        ...(result.supersededBy ? { supersededBy: result.supersededBy } : {}),
+        ...fields(delivery),
+      });
+      return this.finish(message, result.outcome);
     }
 
     if (result.kind === 'retry') {
@@ -217,6 +504,9 @@ export class DeliveryAgent {
         outcome: 'delivered',
         attempt: result.attempt,
         latencySeconds,
+        ...(item.supersededCount > 0
+          ? { supersededCount: item.supersededCount }
+          : {}),
         ...fields(delivery),
       });
       return this.finish(message, 'delivered');
@@ -247,19 +537,82 @@ export class DeliveryAgent {
     return this.finish(message, 'undeliverable');
   }
 
+  private noticeFor(item: PendingItem): string {
+    const { delivery } = item;
+    const ledgerEntry = this.subscriptions.get(delivery.subscriptionId);
+    const persistedSuperseded =
+      ledgerEntry?.reason === 'ended' &&
+      ledgerEntry.terminalDeliveryId === delivery.deliveryId
+        ? ledgerEntry.supersededCount
+        : 0;
+    const totalSuperseded = Math.max(item.supersededCount, persistedSuperseded);
+    item.supersededCount = totalSuperseded;
+    if (totalSuperseded <= 0) return delivery.notice;
+    return renderAgentEventNotice(
+      delivery.event,
+      { id: delivery.subscriptionId },
+      delivery.ended,
+      { supersededCount: totalSuperseded },
+    );
+  }
+
+  private checkCanceled(item: PendingItem): Attempt | undefined {
+    if (item.canceled) {
+      return {
+        kind: 'canceled',
+        outcome: item.canceled.outcome,
+        reason: item.canceled.reason,
+        ...(item.canceled.supersededBy
+          ? { supersededBy: item.canceled.supersededBy }
+          : {}),
+      };
+    }
+    const ledgerEntry = this.subscriptions.get(item.subscriptionId);
+    if (ledgerEntry?.reason === 'unsubscribed') {
+      return {
+        kind: 'canceled',
+        outcome: 'dropped',
+        reason: 'unsubscribed',
+      };
+    }
+    if (
+      ledgerEntry?.reason === 'ended' &&
+      item.delivery.deliveryId !== ledgerEntry.terminalDeliveryId
+    ) {
+      this.subscriptions.addSuperseded(
+        item.subscriptionId,
+        1 + item.supersededCount,
+      );
+      return {
+        kind: 'canceled',
+        outcome: 'superseded',
+        reason: 'subscription-ended',
+        supersededBy: ledgerEntry.terminalDeliveryId,
+      };
+    }
+    return undefined;
+  }
+
   /** Waits for the session, types the notice and confirms the turn. */
-  private async attempt(delivery: AgentEventDelivery): Promise<Attempt> {
+  private async attempt(item: PendingItem): Promise<Attempt> {
     const { deps, options } = this;
+    const { delivery } = item;
     const deadline = deps.now() + options.holdMs;
     let backoff = options.initialBackoffMs;
     let typed = 0;
     for (;;) {
+      const canceled = this.checkCanceled(item);
+      if (canceled) return canceled;
+
       const check = await deps.checkTarget(delivery.sessionId);
+      const canceledAfterCheck = this.checkCanceled(item);
+      if (canceledAfterCheck) return canceledAfterCheck;
+
       if (check.kind === 'gone') {
         return { kind: 'undeliverable', reason: check.reason };
       }
       if (check.kind === 'ready') {
-        const sent = await deps.send(check.address, delivery.notice);
+        const sent = await deps.send(check.address, this.noticeFor(item));
         if (sent.kind === 'gone') {
           return { kind: 'undeliverable', reason: 'terminal-gone' };
         }

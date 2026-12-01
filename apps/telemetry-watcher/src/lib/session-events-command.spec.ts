@@ -212,6 +212,25 @@ describe('lcars session unsubscribe', () => {
     expect(r.out()).toBe(`Unsubscribed ${VIEW.id}`);
   });
 
+  it('reports when a subscription already ended via a terminal event', async () => {
+    const r = run(['unsubscribe', VIEW.id], {
+      ok: true,
+      response: {
+        ok: true,
+        deleted: VIEW.id,
+        alreadyEnded: {
+          key: 'github:pr:jlapenna/homelab#3971',
+          kind: 'merged',
+          occurredAt: '2026-11-29T19:00:00.000Z',
+        },
+      },
+    });
+    expect(await r.exit).toBe(0);
+    expect(r.out()).toBe(
+      `Subscription ${VIEW.id} already ended (merged on github:pr:jlapenna/homelab#3971 at 2026-11-29T19:00:00.000Z).`,
+    );
+  });
+
   it('refuses a malformed id and reports a missing one', async () => {
     const bad = run(['unsubscribe', '../etc']);
     expect(await bad.exit).toBe(2);

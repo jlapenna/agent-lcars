@@ -300,6 +300,144 @@ describe('DeliveryAgent', () => {
     expect(h.sent).toHaveLength(1);
   });
 
+  it('collapses a busy-session PR backlog past holdMs into only the terminal merged notice (#3745)', async () => {
+    const prKey = 'github:pr:jlapenna/homelab#3971';
+    let sessionIdle = false;
+    const h = harness([], [{ kind: 'sent', started: true }], {
+      checkTarget: vi.fn(async () => (sessionIdle ? READY : WORKING)),
+      options: { holdMs: 5_000, initialBackoffMs: 2_000, maxBackoffMs: 2_000 },
+    });
+
+    const makePrMsg = (
+      id: string,
+      kind: string,
+      ended = false,
+      occurredAt = '2026-11-29T18:50:00.000Z',
+    ) => {
+      const deliveryId = `sub-pr-3971:${id}`;
+      return inbound(
+        deliveryMessage(
+          deliveryBody({
+            deliveryId,
+            subscriptionId: 'sub-pr-3971',
+            ended,
+            event: {
+              id,
+              key: prKey,
+              kind,
+              occurredAt,
+            },
+          }),
+          { host: HOST, delivery_id: deliveryId },
+        ),
+      );
+    };
+
+    // Backlog arrives while the session is busy, including a terminal merged event.
+    const backlog = [
+      makePrMsg('e1', 'auto-merge'),
+      makePrMsg('e2', 'checks-finished'),
+      makePrMsg('e3', 'review'),
+      makePrMsg('e4', 'pushed'),
+      makePrMsg('e5', 'comment'),
+      makePrMsg('e6', 'review'),
+    ];
+    const merged = makePrMsg('e7', 'merged', true, '2026-11-29T19:00:00.000Z');
+
+    // First pass: session stays busy past holdMs, so the terminal event nacks
+    // after superseding the 6 earlier events.
+    const outcomes = await Promise.all([
+      ...backlog.map((m) => h.agent.handle(m)),
+      h.agent.handle(merged),
+    ]);
+    expect(outcomes.slice(0, 6)).toEqual(Array(6).fill('superseded'));
+    expect(outcomes[6]).toBe('retried');
+    expect(h.sent).toHaveLength(0);
+    for (const m of backlog) expect(m.ack).toHaveBeenCalledOnce();
+    expect(merged.nack).toHaveBeenCalledOnce();
+
+    // Even if another stale event arrives from Pub/Sub after the nack, it is
+    // immediately superseded and counted.
+    const lateStale = makePrMsg('e8', 'pushed');
+    expect(await h.agent.handle(lateStale)).toBe('superseded');
+    expect(lateStale.ack).toHaveBeenCalledOnce();
+
+    // Now the session becomes idle and Pub/Sub redelivers the terminal merged event.
+    sessionIdle = true;
+    const redeliveredMerged = makePrMsg(
+      'e7',
+      'merged',
+      true,
+      '2026-11-29T19:00:00.000Z',
+    );
+    expect(await h.agent.handle(redeliveredMerged)).toBe('delivered');
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toContain(
+      '[lcars-event] github:pr:jlapenna/homelab#3971 merged',
+    );
+    expect(h.sent[0]).toContain('Superseded 7 earlier events while waiting.');
+    expect(h.metrics.deliveries.get('superseded')).toBe(7);
+    expect(h.metrics.deliveries.get('delivered')).toBe(1);
+    expect(h.metrics.deliveries.get('duplicate')).toBe(0);
+    expect(h.metrics.deliveries.get('undeliverable')).toBe(0);
+  });
+
+  it('cancels pending, in-flight, and future deliveries when a subscription is unsubscribed', async () => {
+    const prKey = 'github:pr:jlapenna/homelab#4000';
+    let releaseFirstCheck!: () => void;
+    const firstCheckPaused = new Promise<void>((resolve) => {
+      releaseFirstCheck = resolve;
+    });
+    let calls = 0;
+    const h = harness([], [{ kind: 'sent', started: true }], {
+      checkTarget: vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) await firstCheckPaused;
+        return READY;
+      }),
+    });
+
+    const makeMsg = (id: string, kind: string) => {
+      const deliveryId = `sub-unsub:${id}`;
+      return inbound(
+        deliveryMessage(
+          deliveryBody({
+            deliveryId,
+            subscriptionId: 'sub-unsub',
+            ended: false,
+            event: {
+              id,
+              key: prKey,
+              kind,
+              occurredAt: '2026-11-29T19:00:00.000Z',
+            },
+          }),
+          { host: HOST, delivery_id: deliveryId },
+        ),
+      );
+    };
+
+    const first = makeMsg('u1', 'review');
+    const second = makeMsg('u2', 'comment');
+    const p1 = h.agent.handle(first);
+    const p2 = h.agent.handle(second);
+
+    const canceled = h.agent.cancelSubscription('sub-unsub');
+    expect(canceled.canceled).toBe(2);
+    releaseFirstCheck();
+
+    expect(await Promise.all([p1, p2])).toEqual(['dropped', 'dropped']);
+    expect(h.sent).toHaveLength(0);
+    expect(first.ack).toHaveBeenCalledOnce();
+    expect(second.ack).toHaveBeenCalledOnce();
+
+    // A later Pub/Sub redelivery for the same subscription is also dropped.
+    const late = makeMsg('u3', 'review');
+    expect(await h.agent.handle(late)).toBe('dropped');
+    expect(h.sent).toHaveLength(0);
+    expect(h.metrics.deliveries.get('dropped')).toBe(3);
+  });
+
   it('survives an ack that Pub/Sub rejects', async () => {
     const h = harness([READY]);
     const message = inbound();

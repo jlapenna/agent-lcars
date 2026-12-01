@@ -38,6 +38,7 @@ import {
   type EventsSocketServer,
   handleLocalRequest,
   serveEventsSocket,
+  type UnsubscribeHook,
 } from './local-socket-server';
 import { DeliveryMetrics } from './metrics';
 import { outlineSourceApi } from './outline-client';
@@ -56,6 +57,7 @@ import {
   type SubscriptionForwarder,
   workApiSubscriptionForwarder,
 } from './subscribe-forwarder';
+import { fileSubscriptionLedger } from './subscription-ledger';
 import { checkTerminalTarget } from './terminal-target';
 
 export const EVENTS_AGENT_USAGE = `Usage: lcars events agent
@@ -380,6 +382,7 @@ async function openLocalSocket(
   serve: typeof serveEventsSocket,
   metrics: DeliveryMetrics,
   log: DeliveryLog,
+  onUnsubscribe?: UnsubscribeHook,
 ): Promise<EventsSocketServer | undefined> {
   if (!config.socketPath) {
     log({
@@ -391,7 +394,11 @@ async function openLocalSocket(
   return serve(
     config.socketPath,
     async (raw) => {
-      const { request, response } = await handleLocalRequest(raw, forwarder);
+      const { request, response } = await handleLocalRequest(
+        raw,
+        forwarder,
+        onUnsubscribe,
+      );
       const op = request?.op ?? 'invalid';
       const outcome = response.ok ? 'ok' : response.error;
       metrics.countLocalRequest(op, outcome);
@@ -480,6 +487,7 @@ export async function executeEventsAgentCommand(
       }),
     );
   }
+  let activeAgent: DeliveryAgent | undefined;
   let socket: EventsSocketServer | undefined;
   try {
     socket = await openLocalSocket(
@@ -488,6 +496,7 @@ export async function executeEventsAgentCommand(
       proc.serveSocket ?? serveEventsSocket,
       metrics,
       log,
+      (id) => activeAgent?.cancelSubscription(id) ?? {},
     );
   } catch (error) {
     log({
@@ -587,6 +596,7 @@ export async function executeEventsAgentCommand(
       send: (address, text) =>
         herdrCoreSend(defaultRunFile, config.hc, address, text),
       delivered: fileDeliveredStore(eventsState),
+      subscriptions: fileSubscriptionLedger(eventsState),
       onUndeliverable: async (delivery, reason) => {
         if (!delivery.event.key.startsWith('outline:doc:'))
           return recordOnlyUndeliverable(delivery, reason);
@@ -601,6 +611,7 @@ export async function executeEventsAgentCommand(
       now: Date.now,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     });
+    activeAgent = agent;
     const handler = outlineJobHandler({
       host: config.host,
       ...(outline ? { outline } : {}),

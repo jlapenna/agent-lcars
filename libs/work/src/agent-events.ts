@@ -334,26 +334,127 @@ export function agentEventDeliveryId(
   return `${subscription.id}:${event.id}`;
 }
 
+/** Whether this event kind is terminal for its source (nothing more can happen
+ * to the object after it). */
+export function isTerminalAgentEventKind(key: string, kind: string): boolean {
+  const parsed = parseAgentEventKey(key);
+  return parsed.ok && definition(parsed.value.source).terminal.includes(kind);
+}
+
+export interface CoalesceableAgentEvent {
+  readonly key: string;
+  readonly kind: string;
+  /** Optional subscription scope so independent subscriptions on the same key
+   * never supersede each other. */
+  readonly subscriptionId?: string;
+  /** True when this event ends its subscription (either a terminal kind or
+   * the subscription's `--until` kind). */
+  readonly ended?: boolean;
+}
+
+export interface CoalescedAgentEventEntry<E extends CoalesceableAgentEvent> {
+  readonly event: E;
+  readonly superseded: readonly E[];
+}
+
+export interface CoalescedAgentEventsPartition<
+  E extends CoalesceableAgentEvent,
+> {
+  readonly kept: readonly CoalescedAgentEventEntry<E>[];
+  readonly superseded: readonly { readonly event: E; readonly by: E }[];
+}
+
 /**
- * Reduces the events waiting for one target to those worth a notice, in
- * order. For a coalesced kind only the latest event per key survives, so a
- * burst of edits or pushes becomes one notice; every other kind is kept.
+ * Partitions pending events into those worth a notice (in order) and those
+ * superseded by a later event for the same scope and key:
+ * - A terminal event (`ended: true` or a source's terminal kind such as
+ *   `merged`) supersedes every earlier pending event for that scope and key.
+ * - For a coalesced kind (`pushed`, `checks-finished`, `auto-merge`, …), only
+ *   the latest pending event per scope, key and kind survives.
  */
-export function coalesceAgentEvents<E extends Pick<AgentEvent, 'key' | 'kind'>>(
+export function partitionCoalescedAgentEvents<E extends CoalesceableAgentEvent>(
   pending: readonly E[],
-): E[] {
-  const latest = new Map<string, number>();
+): CoalescedAgentEventsPartition<E> {
+  const terminalIndex = new Map<string, number>();
+  const latestCoalesced = new Map<string, number>();
+
   pending.forEach((event, index) => {
+    const scope = `${event.subscriptionId ?? ''}\u0000${event.key}`;
+    if (
+      event.ended === true ||
+      isTerminalAgentEventKind(event.key, event.kind)
+    ) {
+      terminalIndex.set(scope, index);
+    }
     const parsed = parseAgentEventKey(event.key);
     if (!parsed.ok) return;
     if (definition(parsed.value.source).coalesced.includes(event.kind)) {
-      latest.set(`${event.key}\u0000${event.kind}`, index);
+      latestCoalesced.set(`${scope}\u0000${event.kind}`, index);
     }
   });
-  return pending.filter((event, index) => {
-    const slot = latest.get(`${event.key}\u0000${event.kind}`);
-    return slot === undefined || slot === index;
+
+  const supersededByIndex = new Map<number, E[]>();
+  const superseded: { readonly event: E; readonly by: E }[] = [];
+
+  pending.forEach((event, index) => {
+    const scope = `${event.subscriptionId ?? ''}\u0000${event.key}`;
+    const terminal = terminalIndex.get(scope);
+    let winnerIndex: number | undefined;
+    if (terminal !== undefined && index < terminal) {
+      winnerIndex = terminal;
+    } else {
+      const slot = latestCoalesced.get(`${scope}\u0000${event.kind}`);
+      if (slot !== undefined && slot !== index) {
+        winnerIndex = slot;
+      }
+    }
+    if (winnerIndex !== undefined) {
+      const by = pending[winnerIndex];
+      superseded.push({ event, by });
+      const list = supersededByIndex.get(winnerIndex);
+      if (list) list.push(event);
+      else supersededByIndex.set(winnerIndex, [event]);
+    }
   });
+
+  const droppedIndices = new Set<number>();
+  pending.forEach((event, index) => {
+    const scope = `${event.subscriptionId ?? ''}\u0000${event.key}`;
+    const terminal = terminalIndex.get(scope);
+    if (terminal !== undefined && index < terminal) {
+      droppedIndices.add(index);
+      return;
+    }
+    const slot = latestCoalesced.get(`${scope}\u0000${event.kind}`);
+    if (slot !== undefined && slot !== index) {
+      droppedIndices.add(index);
+    }
+  });
+
+  const kept: CoalescedAgentEventEntry<E>[] = [];
+  pending.forEach((event, index) => {
+    if (!droppedIndices.has(index)) {
+      kept.push({
+        event,
+        superseded: supersededByIndex.get(index) ?? [],
+      });
+    }
+  });
+
+  return { kept, superseded };
+}
+
+/**
+ * Reduces the events waiting for one target to those worth a notice, in
+ * order. A terminal event supersedes earlier events for the same key; for a
+ * coalesced kind only the latest event per key survives.
+ */
+export function coalesceAgentEvents<E extends CoalesceableAgentEvent>(
+  pending: readonly E[],
+): E[] {
+  return partitionCoalescedAgentEvents(pending).kept.map(
+    (entry) => entry.event,
+  );
 }
 
 /** The text typed into the subscribing session. */
@@ -361,6 +462,7 @@ export function renderAgentEventNotice(
   input: AgentEvent,
   subscription: Pick<AgentEventSubscription, 'id'>,
   ended: boolean,
+  options?: { readonly supersededCount?: number },
 ): string {
   // Re-validated here so no caller can put unchecked text in front of an
   // agent; a subscription id is generated by LCARS, but is checked as well.
@@ -373,6 +475,12 @@ export function renderAgentEventNotice(
   if (event.detail) parts.push(`(${event.detail})`);
   const lines = [parts.join(' ')];
   if (event.link) lines.push(`Details: ${event.link}`);
+  const supersededCount = options?.supersededCount ?? 0;
+  if (Number.isSafeInteger(supersededCount) && supersededCount > 0) {
+    lines.push(
+      `Superseded ${supersededCount} earlier ${supersededCount === 1 ? 'event' : 'events'} while waiting.`,
+    );
+  }
   lines.push(
     ended
       ? `Subscription ${subscription.id} has ended.`

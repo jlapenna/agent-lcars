@@ -109,6 +109,44 @@ describe('handleLocalRequest', () => {
     expect(response).toMatchObject({ ok: false, error: 'not-configured' });
   });
 
+  it('reports alreadyEnded when console returns 404 for a terminal-ended subscription', async () => {
+    const f = forwarder({
+      unsubscribe: vi.fn(async () => ({
+        ok: false as const,
+        error: 'not-found' as const,
+        message: 'no such subscription on this host',
+        retryable: false,
+      })),
+    });
+    const onUnsubscribe = vi.fn(() => ({
+      canceled: 2,
+      ended: {
+        reason: 'ended' as const,
+        key: 'github:pr:jlapenna/homelab#3971',
+        kind: 'merged',
+        occurredAt: '2026-11-29T19:00:00.000Z',
+        terminalDeliveryId: `${VIEW.id}:evt-merged`,
+        supersededCount: 3,
+        at: Date.parse('2026-11-29T19:00:01.000Z'),
+      },
+    }));
+    const { response } = await handleLocalRequest(
+      { version: 1, op: 'unsubscribe', id: VIEW.id },
+      f,
+      onUnsubscribe,
+    );
+    expect(onUnsubscribe).toHaveBeenCalledWith(VIEW.id);
+    expect(response).toEqual({
+      ok: true,
+      deleted: VIEW.id,
+      alreadyEnded: {
+        key: 'github:pr:jlapenna/homelab#3971',
+        kind: 'merged',
+        occurredAt: '2026-11-29T19:00:00.000Z',
+      },
+    });
+  });
+
   it('forwards each op and passes refusals through', async () => {
     const f = forwarder({
       unsubscribe: vi.fn(async () => ({
