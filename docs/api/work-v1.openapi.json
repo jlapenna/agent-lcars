@@ -22017,10 +22017,6 @@
                   },
                   "agentCreated": {
                     "type": "boolean"
-                  },
-                  "previouslySubscribed": {
-                    "type": "boolean",
-                    "const": true
                   }
                 },
                 "required": ["documentId", "agentCreated"],

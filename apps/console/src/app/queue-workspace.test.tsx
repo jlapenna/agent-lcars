@@ -34,7 +34,6 @@ vi.mock('./decision-snooze-actions', () => ({
   readDecisionSnoozes: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
   snoozeDecision: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
   unsnoozeDecision: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
-  importDecisionSnoozes: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
 }));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => {

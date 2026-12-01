@@ -9,11 +9,6 @@ import type {
   SnoozeDecisionInput,
 } from '../lib/decision-snooze-contract';
 import {
-  LEGACY_MUTE_STORAGE_KEY,
-  parseLegacyMutes,
-} from '../lib/decision-snooze-values';
-import {
-  importDecisionSnoozes,
   readDecisionSnoozes,
   snoozeDecision,
   unsnoozeDecision,
@@ -21,7 +16,6 @@ import {
 
 export function useDecisionSnoozes() {
   const [entries, setEntries] = useState<DecisionSnoozes>({});
-  const [legacy, setLegacy] = useState<Record<string, string | null>>({});
   const [now, setNow] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -47,13 +41,6 @@ export function useDecisionSnoozes() {
 
   useEffect(() => {
     mounted.current = true;
-    try {
-      setLegacy(
-        parseLegacyMutes(window.localStorage.getItem(LEGACY_MUTE_STORAGE_KEY)),
-      );
-    } catch {
-      /* Storage may be unavailable. */
-    }
     void refresh();
     const interval = window.setInterval(() => void refresh(), 15_000);
     const visible = () => {
@@ -135,29 +122,6 @@ export function useDecisionSnoozes() {
     (input: DecisionSnoozeAnchor) => change(() => unsnoozeDecision(input)),
     [change],
   );
-  const importLegacy = useCallback(
-    async (anchors: DecisionSnoozeAnchor[]) => {
-      if (!(await change(() => importDecisionSnoozes(anchors)))) return false;
-      try {
-        const remaining = parseLegacyMutes(
-          window.localStorage.getItem(LEGACY_MUTE_STORAGE_KEY),
-        );
-        for (const { anchor } of anchors)
-          if (remaining[anchor] === legacy[anchor]) delete remaining[anchor];
-        if (Object.keys(remaining).length)
-          window.localStorage.setItem(
-            LEGACY_MUTE_STORAGE_KEY,
-            JSON.stringify(remaining),
-          );
-        else window.localStorage.removeItem(LEGACY_MUTE_STORAGE_KEY);
-        setLegacy(remaining);
-      } catch {
-        /* Durable import succeeded; unrelated storage is never removed. */
-      }
-      return true;
-    },
-    [change, legacy],
-  );
   const isSnoozed = useCallback(
     (anchor: string, signature: string) => {
       const entry = Object.hasOwn(entries, anchor)
@@ -179,12 +143,10 @@ export function useDecisionSnoozes() {
   );
   return {
     entries: activeEntries,
-    legacy,
     pending,
     error,
     snooze,
     unsnooze,
-    importLegacy,
     isSnoozed,
   };
 }

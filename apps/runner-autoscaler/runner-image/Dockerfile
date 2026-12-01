@@ -798,7 +798,6 @@ COPY --from=telemetry-watcher-build --chown=runner:runner \
     /repo/agents/opencode/opencode.json \
     /home/runner/.config/opencode/opencode.json
 COPY --from=telemetry-watcher-build --chown=runner:runner \
-    /repo/agents/opencode/review-overlay.json \
     /repo/agents/opencode/review-overlay-v2.json \
     /home/runner/.config/opencode/
 COPY --from=telemetry-watcher-build --chown=runner:runner \

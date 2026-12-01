@@ -280,16 +280,7 @@ const installPageDiagnostics = () => {
 // Only extra excluded contexts install this bounded timestamp recorder.
 const installInputBoundaryDiagnostics = () => {
   const diagnostic = window.__inboxPhoneDiagnostics;
-  const allowed = new Set([
-    'primaryCommitMs',
-    'handlerEntryMs',
-    'openConfirmReturnMs',
-  ]);
   diagnostic.inputBoundaries = {};
-  diagnostic.recordPrimaryBoundary = (name) => {
-    if (allowed.has(name) && diagnostic.inputBoundaries[name] === undefined)
-      diagnostic.inputBoundaries[name] = performance.now();
-  };
   // The primary renders disabled until its hydrated handler is attached;
   // this separates that instant from Playwright's actionability polling.
   const enabledObserver = new MutationObserver(() => {
@@ -392,13 +383,7 @@ async function captureColdProfile(
         const diagnostic = window.__inboxPhoneDiagnostics;
         const navigation = performance.getEntriesByType('navigation')[0];
         const marks = {};
-        for (const name of [
-          'primaryCommitMs',
-          'primaryEnabledMs',
-          'handlerEntryMs',
-          'openConfirmReturnMs',
-          'dialogInsertionObservedMs',
-        ]) {
+        for (const name of ['primaryEnabledMs', 'dialogInsertionObservedMs']) {
           const value = diagnostic?.inputBoundaries?.[name];
           if (Number.isFinite(value) && value >= 0) marks[name] = value;
         }

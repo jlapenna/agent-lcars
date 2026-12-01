@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  importDecisionSnoozes,
   readDecisionSnoozes,
   snoozeDecision,
   unsnoozeDecision,
@@ -40,7 +39,6 @@ describe('decision snooze authorization and input boundary', () => {
             anchor: input.anchor,
             signature: input.signature,
           }),
-        () => importDecisionSnoozes([]),
       ])
         await expect(action()).rejects.toThrow('Unauthorized');
       expect(mocks.read).not.toHaveBeenCalled();
@@ -54,14 +52,10 @@ describe('decision snooze authorization and input boundary', () => {
       anchor: input.anchor,
       signature: input.signature,
     });
-    await importDecisionSnoozes([
-      { anchor: input.anchor, signature: input.signature },
-    ]);
     expect(mocks.read).toHaveBeenCalledWith('1234');
     expect(mocks.change.mock.calls).toEqual([
       ['1234', [input], 15],
       ['1234', [{ anchor: input.anchor, signature: input.signature }]],
-      ['1234', [{ anchor: input.anchor, signature: input.signature }], 1440],
     ]);
     expect(
       (await snoozeDecision({ ...input, userId: 'someone-else' })).ok,

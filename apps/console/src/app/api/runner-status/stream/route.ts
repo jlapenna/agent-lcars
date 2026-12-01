@@ -21,8 +21,7 @@ function frame(result: unknown): Uint8Array {
 /**
  * Server-sent runner status. Each event is a full `AutoscalerStatusResult`,
  * sent for the listener's initial snapshot and for every document change the
- * autoscaler writes (on change, or its heartbeat). Replaces the panel's former
- * 10-second fetch poll of `/api/runner-status`.
+ * autoscaler writes (on change, or its heartbeat).
  */
 export async function GET(request: Request): Promise<Response> {
   const session = await auth();

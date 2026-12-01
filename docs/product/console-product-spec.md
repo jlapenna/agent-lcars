@@ -444,9 +444,6 @@ deploy waits, and live fleet status.
   A change to GitHub `updatedAt`, sorted `actionTypes`, or `ciRunning`
   interrupts an old snooze. Native decisions also bind to the latest parked
   run and its update time, so a new parked question resurfaces.
-  Legacy `agent-lcars:muted-queue-items` preferences never automatically hide
-  decisions: explicit import snoozes currently matching items for 24 hours,
-  removing only acknowledged matching keys and preserving unrelated preferences.
   Owners are `decision-snooze-store.ts`, `decision-snooze-actions.ts`, and
   `use-decision-snoozes.ts`. Their focused tests and
   `decision-snoozes.spec.ts` protect authentication, isolation, concurrent
@@ -967,7 +964,7 @@ CLI sessions and dispatched runs.
 | `/api/work/v1/*`                                                            | bearer (Google ID token, GitHub OIDC, or per-run token) or session                                             | Work API: items, dispatches, issues, schedules, jobs, credentials, runs, metrics. Part 2 §6                                                                       |
 | `/api/control-plane/webhook`, `/process` and `/events`                      | HMAC (`x-hub-signature-256`); `/process` and `/events` re-verify the HMAC only, with no Cloud Tasks OIDC check | GitHub App intake; `/events` routes agent events ([`github-app-webhook-events.md`](../github-app-webhook-events.md)). See part 2 §4                               |
 | `/api/control-plane/linear/webhook` and `/api/control-plane/linear/process` | HMAC (1-minute timestamp guard); `/process` verifies the Cloud Tasks OIDC token and re-verifies the HMAC       | Linear issue/comment intake (`svc:linear`). See part 2 §4 and [`linear.md`](../linear.md)                                                                         |
-| `/api/runner-status` and `/stream`                                          | admin session                                                                                                  | Shuttlebay JSON and SSE                                                                                                                                           |
+| `/api/runner-status/stream`                                                 | admin session                                                                                                  | Shuttlebay SSE                                                                                                                                                    |
 | `/api/console/shell-readouts`                                               | session; fleet figures require admin                                                                           | Identity and shared frame readouts; non-admin sessions receive identity only                                                                                      |
 | `/costs/export`                                                             | admin session                                                                                                  | Filtered cost ledger CSV (FE-CO-3)                                                                                                                                |
 | `/api/dashboard/stream`                                                     | admin session                                                                                                  | Live invalidation stream for Bridge, Inbox, and Agents (FE-LIVE-4)                                                                                                |

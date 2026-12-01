@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type DecisionSnoozeResult,
   type DecisionSnoozes,
-  LEGACY_MUTE_STORAGE_KEY,
 } from '../lib/decision-snooze-contract';
 import { useDecisionSnoozes } from './use-decision-snoozes';
 
@@ -12,7 +11,6 @@ const actions = vi.hoisted(() => ({
   readDecisionSnoozes: vi.fn(),
   snoozeDecision: vi.fn(),
   unsnoozeDecision: vi.fn(),
-  importDecisionSnoozes: vi.fn(),
 }));
 vi.mock('./decision-snooze-actions', () => actions);
 const now = Date.parse('2026-10-09T00:00:00Z');
@@ -49,10 +47,6 @@ describe('authenticated decision snoozes', () => {
     actions.readDecisionSnoozes.mockResolvedValue({ ok: true, entries: {} });
     actions.snoozeDecision.mockResolvedValue({ ok: true, entries: entries() });
     actions.unsnoozeDecision.mockResolvedValue({ ok: true, entries: {} });
-    actions.importDecisionSnoozes.mockResolvedValue({
-      ok: true,
-      entries: entries(now + 1440 * 60_000),
-    });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -132,63 +126,5 @@ describe('authenticated decision snoozes', () => {
     expect(hook.result.current.isSnoozed('a/b#1', 'before')).toBe(false);
     expect(hook.result.current.error).toBe('Try again');
     expect(hook.result.current.pending).toBe(false);
-  });
-
-  it('imports legacy mutes only explicitly, preserving unrelated and unmatched browser preferences', async () => {
-    window.localStorage.setItem('theme', 'dark');
-    window.localStorage.setItem(
-      LEGACY_MUTE_STORAGE_KEY,
-      JSON.stringify(['a/b#1', 'a/b#2']),
-    );
-    const hook = renderHook(useDecisionSnoozes);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(hook.result.current.legacy).toEqual({
-      'a/b#1': null,
-      'a/b#2': null,
-    });
-    expect(hook.result.current.isSnoozed('a/b#1', 'before')).toBe(false);
-    expect(actions.importDecisionSnoozes).not.toHaveBeenCalled();
-    await act(async () => {
-      await hook.result.current.importLegacy([
-        { anchor: 'a/b#1', signature: 'before' },
-      ]);
-    });
-    expect(hook.result.current.isSnoozed('a/b#1', 'before')).toBe(true);
-    expect(
-      JSON.parse(window.localStorage.getItem(LEGACY_MUTE_STORAGE_KEY)!),
-    ).toEqual({ 'a/b#2': null });
-    expect(window.localStorage.getItem('theme')).toBe('dark');
-  });
-
-  it('does not clear legacy state when durable import fails', async () => {
-    window.localStorage.setItem(
-      LEGACY_MUTE_STORAGE_KEY,
-      JSON.stringify(['a/b#1']),
-    );
-    actions.importDecisionSnoozes.mockResolvedValue({
-      ok: false,
-      error: 'Retry import',
-    });
-    const hook = renderHook(useDecisionSnoozes);
-    await act(async () => {
-      await hook.result.current.importLegacy([
-        { anchor: 'a/b#1', signature: 'before' },
-      ]);
-    });
-    expect(
-      JSON.parse(window.localStorage.getItem(LEGACY_MUTE_STORAGE_KEY)!),
-    ).toEqual(['a/b#1']);
-  });
-
-  it('ignores unavailable or corrupt local storage without hiding any decision', async () => {
-    window.localStorage.setItem(LEGACY_MUTE_STORAGE_KEY, '{broken');
-    const hook = renderHook(useDecisionSnoozes);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(hook.result.current.legacy).toEqual({});
-    expect(hook.result.current.entries).toEqual({});
   });
 });

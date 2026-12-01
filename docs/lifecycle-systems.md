@@ -737,11 +737,6 @@ fallback eligibility metadata. Explicit unsubscribe and successful
 `--until` completion suppress fallback for newer notices after the last
 subscription ends. Permanent Work refusal and a verified host's
 undeliverable receipt still permit fallback.
-Pike's observation endpoint can import `previouslySubscribed:true` from the
-actual legacy registry only after a positive creator read. This preserves
-ended-document fallback without assigning a stale terminal alias to a new
-session. Re-subscribe a live legacy target only after its exact session
-ownership is verified; a terminal name alone is insufficient evidence.
 
 The existing protected host metrics expose Outline configuration, pending
 failed source jobs, successful work, errors and last success. An old last-success

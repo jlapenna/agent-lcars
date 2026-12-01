@@ -244,10 +244,10 @@ test.describe('Inbox phone measurement artifact', () => {
         response.writeHead(200, { 'Content-Type': 'text/html' });
         response.end(`<div class="queue-workspace__detail">
           <p>feat(console): tap-icon refresh on the queue header</p>
-          <button class="queue-primary-action" onclick="window.__inboxPhoneDiagnostics?.recordPrimaryBoundary?.('handlerEntryMs'); fetch('/click'); if (!${noDialog}) document.querySelector('dialog').showModal(); window.__inboxPhoneDiagnostics?.recordPrimaryBoundary?.('openConfirmReturnMs')">Approve &amp; Rebase</button>
+          <button class="queue-primary-action" onclick="fetch('/click'); if (!${noDialog}) document.querySelector('dialog').showModal()">Approve &amp; Rebase</button>
           </div><dialog role="dialog" aria-label="Rebase #9003?">
           <button onclick="this.closest('dialog').close()">Cancel</button>
-          </dialog><script>window.__inboxPhoneDiagnostics?.recordPrimaryBoundary?.('primaryCommitMs')</script><script src="/blocked.js?private-query-sentinel=secret"></script>`);
+          </dialog><script src="/blocked.js?private-query-sentinel=secret"></script>`);
       } else response.end();
     });
     await new Promise<void>((resolve) =>

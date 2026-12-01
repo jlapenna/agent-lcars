@@ -1,11 +1,7 @@
 import { z } from 'zod';
 
-import { MAX_DECISION_SNOOZES } from './decision-snooze-values';
-
 export {
-  LEGACY_MUTE_STORAGE_KEY,
   MAX_DECISION_SNOOZES,
-  parseLegacyMutes,
   SNOOZE_DURATIONS,
 } from './decision-snooze-values';
 
@@ -26,9 +22,6 @@ export const snoozeDecisionSchema = decisionSnoozeAnchorSchema.extend({
     z.literal(10080),
   ]),
 });
-export const importDecisionSnoozesSchema = z
-  .array(decisionSnoozeAnchorSchema)
-  .max(MAX_DECISION_SNOOZES);
 export const decisionSnoozeSchema = z.strictObject({
   signature: z.string().min(1).max(1024),
   snoozedAt: z.iso.datetime(),
