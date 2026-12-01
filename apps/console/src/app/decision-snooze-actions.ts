@@ -5,7 +5,6 @@ import { createAdminAction } from '@/lib/auth-guards';
 import {
   decisionSnoozeAnchorSchema,
   type DecisionSnoozeResult,
-  importDecisionSnoozesSchema,
   snoozeDecisionSchema,
 } from '@/lib/decision-snooze-contract';
 import { getDecisionSnoozeStore } from '@/lib/decision-snooze-store';
@@ -69,25 +68,5 @@ export async function unsnoozeDecision(
     };
   } catch {
     return { ok: false, error: 'Unable to remove your snooze. Try again.' };
-  }
-}
-
-export async function importDecisionSnoozes(
-  input: unknown,
-): Promise<DecisionSnoozeResult> {
-  const userId = await viewerId();
-  const parsed = importDecisionSnoozesSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: 'Invalid legacy snoozes.' };
-  try {
-    return {
-      ok: true,
-      entries: await getDecisionSnoozeStore().change(userId, parsed.data, 1440),
-    };
-  } catch {
-    return {
-      ok: false,
-      error:
-        'Unable to import your mutes. Browser preferences were not changed.',
-    };
   }
 }

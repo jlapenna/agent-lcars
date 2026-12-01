@@ -19,10 +19,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ActionType } from '../lib/action-items';
-import {
-  MAX_DECISION_SNOOZES,
-  SNOOZE_DURATIONS,
-} from '../lib/decision-snooze-values';
+import { SNOOZE_DURATIONS } from '../lib/decision-snooze-values';
 import type { WatchedRepo } from '../lib/watched-repo';
 import { ActionItemCard } from './action-item-card';
 import { ToolbarFoldToggle } from './console-toolbar';
@@ -158,16 +155,8 @@ export function QueueWorkspace({
   }>();
   const [draftCard, setDraftCard] = useState<InboxCard>();
   const [loadingItemKey, setLoadingItemKey] = useState<string>();
-  const {
-    entries,
-    legacy,
-    pending,
-    error,
-    isSnoozed,
-    snooze,
-    unsnooze,
-    importLegacy,
-  } = useDecisionSnoozes();
+  const { entries, pending, error, isSnoozed, snooze, unsnooze } =
+    useDecisionSnoozes();
   const [snoozeCard, setSnoozeCard] = useState<InboxCard>();
   // A report has nothing to come back to: Dismiss snoozes it past its Inbox
   // window instead of asking how long; Unsnooze under "Snoozed" restores it.
@@ -327,17 +316,6 @@ export function QueueWorkspace({
       ? entry.signature === inboxCardSignature(card)
       : !key.startsWith('work:');
   });
-  const legacyAnchors = cards
-    .flatMap((card) => {
-      const anchor = inboxCardKey(card);
-      const signature = inboxCardSignature(card);
-      return !entries[anchor] &&
-        Object.hasOwn(legacy, anchor) &&
-        (legacy[anchor] === null || legacy[anchor] === signature)
-        ? [{ anchor, signature }]
-        : [];
-    })
-    .slice(0, MAX_DECISION_SNOOZES);
   const currentCard = selectedItemKey
     ? resolvedSelectedCard &&
       inboxCardKey(resolvedSelectedCard) === selectedItemKey
@@ -644,23 +622,6 @@ export function QueueWorkspace({
             <Text role="alert" size="sm" p="xs">
               {error}
             </Text>
-          )}
-          {legacyAnchors.length > 0 && (
-            <Stack p="xs" gap="xs">
-              <Text size="xs">
-                This browser has {legacyAnchors.length} old mutes without a
-                recorded owner. Import them into your account as 24-hour
-                snoozes?
-              </Text>
-              <Button
-                size="compact-xs"
-                variant="default"
-                disabled={pending}
-                onClick={() => void importLegacy(legacyAnchors)}
-              >
-                Import this browser’s mutes
-              </Button>
-            </Stack>
           )}
           <div className="queue-workspace__list-header">
             <h2 className="ops-panel__title">Decision inbox</h2>

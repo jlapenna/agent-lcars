@@ -134,7 +134,6 @@ test.describe('Work operator access', () => {
     }
     for (const path of [
       '/api/dashboard/stream',
-      '/api/runner-status',
       '/api/runner-status/stream',
       '/api/sessions/unknown/transcript',
     ]) {
@@ -207,7 +206,15 @@ test.describe('Work operator access', () => {
     await expect(
       page.getByRole('link', { name: 'Jobs', exact: true }),
     ).toHaveAttribute('href', '/jobs');
-    expect((await page.request.get('/api/runner-status')).status()).toBe(200);
+    const streamCheck = await page.evaluate(async () => {
+      const controller = new AbortController();
+      const response = await fetch('/api/runner-status/stream', {
+        signal: controller.signal,
+      });
+      controller.abort();
+      return response.status;
+    });
+    expect(streamCheck).toBe(200);
     await page.goto('/login');
     await expect(page).toHaveURL('/');
   });

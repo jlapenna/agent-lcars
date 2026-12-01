@@ -362,8 +362,6 @@ export const agentEventsRouter = os.router({
             'Only the configured Outline source may attest document creators',
         });
       await context.outline.store.observe(input.documentId, input.agentCreated);
-      if (input.agentCreated && input.previouslySubscribed)
-        await context.outline.store.subscribed(input.documentId);
       return { ok: true as const };
     },
   ),

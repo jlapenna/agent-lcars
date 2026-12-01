@@ -68,7 +68,7 @@ describe('Outline source and creator authority', () => {
   const documentId = '00000000-0000-4000-8000-000000000001';
   const request = { sessionId: 'session-a', key: `outline:doc:${documentId}` };
   it.each([true, false])(
-    'imports legacy subscription history only with positive creator evidence (%s)',
+    'records Outline document creator observation (%s)',
     async (agentCreated) => {
       const f = outlineFixture();
       expect(
@@ -76,11 +76,11 @@ describe('Outline source and creator authority', () => {
           await call(f.ctx, 'POST', '/events/outline/observations', {
             documentId,
             agentCreated,
-            previouslySubscribed: true,
           })
         ).status,
       ).toBe(200);
-      expect(f.store.subscribed).toHaveBeenCalledTimes(agentCreated ? 1 : 0);
+      expect(f.store.observe).toHaveBeenCalledWith(documentId, agentCreated);
+      expect(f.store.subscribed).not.toHaveBeenCalled();
       expect(await f.ctx.store.listForKey(request.key)).toEqual([]);
     },
   );

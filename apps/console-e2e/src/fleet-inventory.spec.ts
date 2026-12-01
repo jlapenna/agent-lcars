@@ -32,6 +32,7 @@ usePopulatedFixtures();
 
 test('configured ARC inventory missing and restored reaches server and rendered totals', async ({
   page,
+  baseURL,
 }, testInfo) => {
   const firestore = fixtureFirestore();
   const collection = firestore.collection('runner-status');
@@ -47,11 +48,36 @@ test('configured ARC inventory missing and restored reaches server and rendered 
       updatedAt: new Date().toISOString(),
     });
 
-    const missingResponse = await page.request.get('/api/runner-status', {
-      headers: E2E_ADMIN_HEADERS,
-    });
-    expect(missingResponse.status()).toBe(200);
-    const missing = await missingResponse.json();
+    const readRunnerStatus = async () => {
+      const controller = new AbortController();
+      const response = await fetch(
+        new URL(
+          '/api/runner-status/stream',
+          baseURL ?? 'http://127.0.0.1:3000',
+        ),
+        { headers: E2E_ADMIN_HEADERS, signal: controller.signal },
+      );
+      expect(response.status).toBe(200);
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error('Missing SSE response body');
+      const decoder = new TextDecoder();
+      let buffer = '';
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done)
+            throw new Error('Runner status stream closed before snapshot');
+          buffer += decoder.decode(value, { stream: true });
+          const match = buffer.match(/^data: (.+)$/m);
+          if (match) return JSON.parse(match[1]);
+        }
+      } finally {
+        controller.abort();
+        await reader.cancel().catch(() => undefined);
+      }
+    };
+
+    const missing = await readRunnerStatus();
     expect(missing.lanes).toHaveLength(1);
     expect(missing.lanes[0].expectedLanes).toBe(expectedLanes);
     expect(missing.lanesIncomplete).toBe(true);
@@ -87,11 +113,7 @@ test('configured ARC inventory missing and restored reaches server and rendered 
       expectedLanes,
       updatedAt: new Date().toISOString(),
     });
-    const restoredResponse = await page.request.get('/api/runner-status', {
-      headers: E2E_ADMIN_HEADERS,
-    });
-    expect(restoredResponse.status()).toBe(200);
-    const complete = await restoredResponse.json();
+    const complete = await readRunnerStatus();
     expect(complete.lanes).toHaveLength(2);
     expect(
       complete.lanes.map(
@@ -117,11 +139,7 @@ test('configured ARC inventory missing and restored reaches server and rendered 
       ...zeroCounts,
       updatedAt: new Date().toISOString(),
     });
-    const zeroResponse = await page.request.get('/api/runner-status', {
-      headers: E2E_ADMIN_HEADERS,
-    });
-    expect(zeroResponse.status()).toBe(200);
-    const zero = await zeroResponse.json();
+    const zero = await readRunnerStatus();
     expect(zero.lanesIncomplete).toBeUndefined();
     expect(zero.lanes).toHaveLength(2);
     expect(

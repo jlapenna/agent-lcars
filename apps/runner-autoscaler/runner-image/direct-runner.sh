@@ -1606,31 +1606,21 @@ else
   export OPENCODE_CONFIG="$OPENCODE_CONFIG_DIR/opencode.json"
   if [ "$MODE" = review ]; then
     # OpenCode loads inline configuration after the reviewed project's config.
-    opencode_review_overlay=review-overlay.json
-    case "$(tr -d '\r\n' < "$opencode_version_file")" in
-      v1.*|1.*) ;;
-      *) opencode_review_overlay=review-overlay-v2.json ;;
-    esac
     opencode_review_config=$(jq -cs '(.[0] // {}) * .[1]' \
-      <(printf '%s' "${OPENCODE_CONFIG_CONTENT:-null}") "$OPENCODE_CONFIG_DIR/$opencode_review_overlay")
+      <(printf '%s' "${OPENCODE_CONFIG_CONTENT:-null}") "$OPENCODE_CONFIG_DIR/review-overlay-v2.json")
     export OPENCODE_CONFIG_CONTENT="$opencode_review_config"
     review_revision=$(cat "$(dirname "$AGENT_REVIEW_PATH")/revision")
     AGENT_PROMPT="$AGENT_PROMPT
 In the procedure receipt, cite the packaged upstream revision $review_revision."
   fi
-  case "$(tr -d '\r\n' < "$opencode_version_file")" in
-    v1.*|1.*) ;;
-    *)
-      # Inline config takes precedence over the checked-out project's config.
-      OPENCODE_CONFIG_CONTENT=$(jq -ces '
-        if length == 1 and (.[0] == null or (.[0] | type == "object"))
-        then (.[0] // {}) | .automations = false
-        else error("OpenCode inline config must be one JSON object")
-        end
-      ' <<< "${OPENCODE_CONFIG_CONTENT:-null}")
-      export OPENCODE_CONFIG_CONTENT
-      ;;
-  esac
+  # Inline config takes precedence over the checked-out project's config.
+  OPENCODE_CONFIG_CONTENT=$(jq -ces '
+    if length == 1 and (.[0] == null or (.[0] | type == "object"))
+    then (.[0] // {}) | .automations = false
+    else error("OpenCode inline config must be one JSON object")
+    end
+  ' <<< "${OPENCODE_CONFIG_CONTENT:-null}")
+  export OPENCODE_CONFIG_CONTENT
   worker_policy_bootstrap "$OPENCODE_CONFIG"
   activate_hook_telemetry
   # OpenCode has

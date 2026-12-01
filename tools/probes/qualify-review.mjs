@@ -300,8 +300,7 @@ if (provider === 'opencode') {
     ? '/home/runner/.config/opencode'
     : sourceConfig;
   version = run(binary, ['--version']).trim();
-  const v1 = /^v?1\./.test(version);
-  const reviewOverlay = v1 ? 'review-overlay.json' : 'review-overlay-v2.json';
+  const reviewOverlay = 'review-overlay-v2.json';
   if (imageId) {
     for (const name of [reviewOverlay, 'instructions.md']) {
       if (
@@ -318,7 +317,7 @@ if (provider === 'opencode') {
   const overlay = JSON.parse(
     readFileSync(join(effectiveConfig, reviewOverlay), 'utf8'),
   );
-  if (!v1) openCodeChildSteps = overlay.agents['lcars-review'].steps;
+  openCodeChildSteps = overlay.agents['lcars-review'].steps;
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
     ...overlay,
     provider: {
@@ -331,7 +330,7 @@ if (provider === 'opencode') {
   env.MODE = 'review';
   args = [
     'run',
-    ...(v1 ? [] : ['--standalone']),
+    '--standalone',
     '--auto',
     '--format',
     'json',

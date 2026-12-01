@@ -2254,8 +2254,6 @@ export const agentEventsContract = {
       z.strictObject({
         documentId: z.uuid(),
         agentCreated: z.boolean(),
-        /** One-time migration evidence from pike's actual legacy registry. */
-        previouslySubscribed: z.literal(true).optional(),
       }),
     )
     .output(z.strictObject({ ok: z.literal(true) })),
