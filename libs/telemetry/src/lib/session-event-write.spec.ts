@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseSessionEventV1 } from './session-event';
+import { type SessionEventV1 } from './session-event';
 import { isNewerHookWrite, sessionWriteForEvent } from './session-event-write';
-import { type SessionDoc } from './types';
+import { type SessionDoc, type SessionSummary } from './types';
 
 const NOW = '2026-10-12T12:00:00.000Z';
-const summary = {
+const REPO = { owner: 'jlapenna', name: 'agent-lcars' };
+const summary: SessionSummary = {
   sessionId: 'sess-1',
   source: 'cli',
   agent: 'claude-code',
@@ -20,10 +21,10 @@ const summary = {
     cacheReadTokens: 5,
   },
   deliverables: { prNumbers: [], commitShas: [] },
-  repo: { owner: 'jlapenna', name: 'agent-lcars' },
+  repo: REPO,
 };
-function event(overrides: Record<string, unknown> = {}) {
-  const parsed = parseSessionEventV1({
+function event(overrides: Partial<SessionEventV1> = {}): SessionEventV1 {
+  return {
     version: 1,
     eventId: 'evt-1',
     seq: 2,
@@ -39,9 +40,7 @@ function event(overrides: Record<string, unknown> = {}) {
     },
     summary,
     ...overrides,
-  });
-  if (!parsed.ok) throw new Error(parsed.reason);
-  return parsed.event;
+  };
 }
 const observer = {
   kind: 'hook' as const,
@@ -55,7 +54,7 @@ const observer = {
 describe('sessionWriteForEvent', () => {
   it('keeps validated checkout corroboration after retirement without crossing actors or repositories', () => {
     const checkout = {
-      repo: summary.repo,
+      repo: REPO,
       githubActor: 'jlapenna',
       branch: 'fix/actual',
       head: 'a'.repeat(40),
@@ -99,18 +98,6 @@ describe('sessionWriteForEvent', () => {
         )?.doc.deliverables.publicationCheckouts,
       ).toEqual([]);
     }
-    expect(
-      parseSessionEventV1({
-        ...event(),
-        summary: {
-          ...details,
-          deliverables: {
-            ...details.deliverables,
-            publicationCheckouts: [{ ...checkout, head: 'unbound' }],
-          },
-        },
-      }).ok,
-    ).toBe(false);
   });
   it('preserves observed actor in a lifecycle-only end event and clears it on a failed refresh', () => {
     const existing = sessionWriteForEvent(

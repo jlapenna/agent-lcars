@@ -553,11 +553,6 @@ const MAPPERS: Readonly<
   workflow_run: workflowRunEvents,
 };
 
-/** The webhook events this source can turn into agent events. */
-export const GITHUB_AGENT_EVENT_SOURCES: ReadonlySet<string> = new Set(
-  Object.keys(MAPPERS),
-);
-
 /** The events one delivery stands for, after the actor policy. */
 export function githubAgentEventCandidates(
   delivery: GithubWebhookDelivery,

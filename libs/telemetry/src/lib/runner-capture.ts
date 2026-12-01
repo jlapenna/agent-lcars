@@ -22,14 +22,11 @@ export interface WatchRootConfig {
    * basenames. Omitted means unfiltered — every project dir under `path` is
    * in scope — which is only appropriate for a root with no privacy-scoping
    * concern of its own (e.g. a runner container's single-purpose, single
-   * checkout — see {@link runnerWatchRoots}'s doc comment). The host
-   * watcher's default root always sets this explicitly. */
+   * checkout — see {@link runnerWatchRoots}'s doc comment). */
   projectDirAllowlist?: string[];
   /** Descend recursively below `path`. Codex stores rollouts under
    * `sessions/YYYY/MM/DD/`, unlike Claude Code's one project-dir level. */
   recursive?: boolean;
-  /** Optional privacy boundary applied to the reduced summary's cwd. */
-  cwdAllowlist?: string[];
 }
 
 /**
@@ -54,19 +51,15 @@ export const RUNNER_CAPTURE_AGENTS: readonly SessionAgent[] = [
  * discovers nothing; that's cheaper and far less error-prone than having
  * each workflow declare which agent it is.
  *
- * `startSidecar` (`apps/telemetry-watcher/src/lib/runner.ts`) and
- * `finalizeSidecar` (`finalize.ts`) both call this instead of each hand-
- * copying the array, as they did before #645 — finalize.ts's copy carried a
- * comment admitting it "must mirror startSidecar's roots exactly," which is
- * precisely the kind of duplicated contract this issue's telemetry-capture
- * work exists to retire. Extending runner-mode capture to a new agent means
- * adding one entry here (plus a `TranscriptAdapter`, see
- * `transcript-adapter.ts`), not editing two call sites in lockstep.
+ * `finalizeSidecar` (`apps/telemetry-watcher/src/lib/finalize.ts`) calls this
+ * instead of hand-copying the root list. Extending runner-mode capture to a
+ * new agent means adding one entry here (plus a `TranscriptAdapter`, see
+ * `transcript-adapter.ts`).
  *
  * A runner container has no privacy-scoping concept the way a workstation
  * does (host hook clients scope by repository allowlist instead): it is
  * single-purpose and destroyed after one job, so the `*` wildcard
- * allowlists below are a no-op here, not a scoping gap.
+ * allowlist below is a no-op here, not a scoping gap.
  */
 export function runnerWatchRoots(config: {
   claudeProjectsDir: string;
@@ -86,7 +79,6 @@ export function runnerWatchRoots(config: {
       // Codex writes `~/.codex/sessions/<yyyy>/<mm>/<dd>/<uuid>.jsonl`, so
       // unlike Claude's flat project dirs this root must be walked.
       recursive: true,
-      cwdAllowlist: ['*'],
     },
     {
       path: config.opencodeExportsDir,
@@ -99,7 +91,6 @@ export function runnerWatchRoots(config: {
             path: config.antigravityBrainDir,
             adapter: 'antigravity' as const,
             recursive: true,
-            cwdAllowlist: ['*'],
           },
         ]
       : []),

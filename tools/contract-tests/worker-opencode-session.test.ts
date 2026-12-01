@@ -11,9 +11,8 @@ import { join, resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import bridge from '../../packages/fleet-tools/bin/worker-hook-bridge.cjs';
-import plugin, {
-  workerPolicyPluginV2,
-} from '../../packages/fleet-tools/bin/worker-opencode-plugin.mjs';
+import workerPolicyPluginV2 from '../../packages/fleet-tools/bin/worker-opencode-plugin/index.js';
+import plugin from '../../packages/fleet-tools/bin/worker-opencode-plugin/v1.js';
 import { sessionResolver } from '../../packages/fleet-tools/bin/worker-opencode-session.mjs';
 import session from '../../packages/fleet-tools/bin/worker-session.cjs';
 

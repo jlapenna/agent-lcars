@@ -25,7 +25,6 @@ describe('runnerWatchRoots', () => {
         path: '/home/runner/.codex/sessions',
         adapter: 'codex',
         recursive: true,
-        cwdAllowlist: ['*'],
       },
       {
         path: '/tmp/agent-lcars-opencode-exports',
