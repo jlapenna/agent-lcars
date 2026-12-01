@@ -420,6 +420,16 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
     transform 100ms ease;
 }
 
+/* The nav count arrives from the readouts fetch after the pill's first
+   render. A fixed-width monospace slot keeps a pill's width independent of
+   whether that value has landed, so the nav row does not reflow mid-read
+   (console-nav-rail.tsx renders the slot for every identity that can see one). */
+.lcars-nav-count {
+  display: inline-block;
+  inline-size: 4ch;
+  font-variant-numeric: tabular-nums;
+}
+
 .lcars-nav-pill:hover {
   background: color-mix(in srgb, var(--lcars-accent) 76%, var(--lcars-surface));
 }

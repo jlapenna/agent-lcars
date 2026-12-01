@@ -13,7 +13,7 @@ import {
   type NavKey,
 } from './console-navigation';
 import { useConsoleNavigationKeys } from './console-navigation-context';
-import { useShellReadouts } from './console-shell-state';
+import { useShellIdentity, useShellReadouts } from './console-shell-state';
 import { LinkPendingSignal } from './link-pending-signal';
 
 function navHref(
@@ -82,7 +82,10 @@ function IntentPrefetchLink({
 }
 
 /** Per-destination counts beside the rail position: decisions waiting,
- * live runs and admitted-but-not-running work. */
+ * live runs and admitted-but-not-running work. Only these destinations can
+ * ever carry one, so only they reserve a slot for it. */
+const NAV_COUNT_KEYS: readonly NavKey[] = ['inbox', 'agents', 'work'];
+
 function navCounts(
   state: ReturnType<typeof useShellReadouts>,
 ): Partial<Record<NavKey, number | '—'>> {
@@ -117,6 +120,15 @@ export function ConsoleNavRail({
 }) {
   const allowedKeys = useConsoleNavigationKeys();
   const counts = navCounts(useShellReadouts());
+  // The counts arrive from the readouts fetch after the server render, so a
+  // count appended to the index line widens its pill and slides every sibling
+  // along the nav row. Measured on the production bundle: 0.107 CLS on
+  // Shuttlebay, 0.044 on Bridge, with the nav pills in most shift records.
+  // The identity is known at server render, so an admin always gets the slot
+  // and a non-admin (who never sees counts) never does — the row's width
+  // never depends on a value that can still change.
+  const showCountSlot =
+    useShellIdentity()?.user.grants.includes('admin') ?? false;
   return (
     <nav className="lcars-nav" aria-label="Console sections">
       {consoleDestinations(allowedKeys).map((item) => (
@@ -133,7 +145,11 @@ export function ConsoleNavRail({
             {String(
               CONSOLE_DESTINATIONS.findIndex(({ key }) => key === item.key) + 1,
             ).padStart(2, '0')}
-            {counts[item.key] !== undefined ? ` · ${counts[item.key]}` : ''}
+            {showCountSlot && NAV_COUNT_KEYS.includes(item.key) ? (
+              <span className="lcars-nav-count">
+                {counts[item.key] === undefined ? '' : ` · ${counts[item.key]}`}
+              </span>
+            ) : null}
           </small>
           <span className="lcars-nav-label">{item.label}</span>
           <LinkPendingSignal />
