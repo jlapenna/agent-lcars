@@ -25,7 +25,7 @@ RUN apt-get update \
 # After the upgrade: the base image's apt nodejs package would otherwise
 # reinstall its own /usr/bin/node over the pinned runtime.
 COPY --from=node-runtime /usr/local/bin/node /usr/bin/node
-RUN test "$(node -p 'process.versions.node')" = 26.13.1
+RUN test "$(node -p 'process.versions.node')" = 26.14.0
 
 # This image has no repo checkout at build time (tools/e2e-docker.sh bind-
 # mounts one at run time instead), so there's no packageManager field to pre-

@@ -432,7 +432,7 @@ RUN AGY_VERSION="$(tr -d '\r\n' < /usr/local/share/agent-lcars-tooling/agy-versi
 # self-hosting ci.yml's `verify` job surfaced that the image had no C
 # toolchain at all, and this Go app has no separate plain `test` target).
 ARG EXTRA_APT_PACKAGES=""
-ARG NODE_VERSION=26.13.1
+ARG NODE_VERSION=26.14.0
 ARG COREPACK_VERSION
 
 # Playwright's browser stack is deliberately NOT baked here (reverted per
