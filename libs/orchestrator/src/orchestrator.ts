@@ -117,9 +117,10 @@ export interface RequestInput {
   sourceRevision?: WorkRevision;
   /** Constructed by the authenticated admission adapter, not a raw API field. */
   providerFallback?: ProviderFallbackRequest;
-  /** Authorized alternatives are filtered against the provider chosen in this transaction. */
+  /** Authorize alternatives using the selected provider and current history. */
   providerFallbackForPipeline?: (
     pipeline: string,
+    latestRun: Run | undefined,
   ) => ProviderFallbackRequest | undefined;
   /** Optional opaque atomic request binding. Its owner supplies the key and
    * canonical identity; the store records the first source request with the
@@ -300,7 +301,7 @@ export class Orchestrator {
         const providerFallback =
           input.providerFallbackForPipeline === undefined
             ? input.providerFallback
-            : input.providerFallbackForPipeline(pipeline);
+            : input.providerFallbackForPipeline(pipeline, latestRun);
         const requestArgs = {
           now,
           taskId: input.taskId,
@@ -684,22 +685,19 @@ export class Orchestrator {
             now,
           });
           const cooldown = queueEligibility.cooldowns[run.pipeline];
-          if (!providerIsCoolingDown(cooldown, now))
-            return rerouteStalledReview({
-              now,
-              task: task.task,
-              run,
-              authorizedPipelines,
-              availablePipelines,
-            });
-          return rerouteQueuedRun({
+          const routing = {
             now,
             task: task.task,
             run,
-            cooldown,
             authorizedPipelines,
             availablePipelines,
-          });
+          };
+          if (providerIsCoolingDown(cooldown, now)) {
+            const reroute = rerouteQueuedRun({ ...routing, cooldown });
+            if (!isRefusal(reroute) || !isStalledGithubReview(run, now))
+              return reroute;
+          }
+          return rerouteStalledReview(routing);
         },
       });
       if (!isRefusal(outcome)) {

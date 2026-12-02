@@ -180,14 +180,10 @@ func initRunExitMetrics(pipelines []string) {
 	}
 }
 
-// registerRepositoryAgentMetrics exports the catalog observation only on
-// the executor that runs the maintenance ticker; a runtimes-only zone
-// executor never reads it and must not report it unavailable.
-var repositoryAgentMetricsOnce sync.Once
-
-func registerRepositoryAgentMetrics() {
-	repositoryAgentMetricsOnce.Do(func() { prometheus.MustRegister(repositoryAgentsMetrics) })
-}
+// Only the shared executor runs maintenance and reads these observations.
+var registerMaintenanceObservationMetrics = sync.OnceFunc(func() {
+	prometheus.MustRegister(repositoryAgentsMetrics, &queueBacklogMetrics)
+})
 
 func recordScheduleTick(success bool) {
 	outcome := "error"

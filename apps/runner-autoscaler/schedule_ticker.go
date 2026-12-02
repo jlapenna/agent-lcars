@@ -50,6 +50,8 @@ type scheduleTickFailure struct {
 type maintenanceTickResponse struct {
 	JobCredentials           *jobCredentialObservation   `json:"jobCredentials"`
 	RepositoryAgents         *repositoryAgentObservation `json:"repositoryAgents"`
+	QueueBacklog             *queueBacklogObservation    `json:"queueBacklog"`
+	Rerouted                 []json.RawMessage           `json:"rerouted"`
 	Lost                     []string                    `json:"lost"`
 	Dispatched               []string                    `json:"dispatched"`
 	Reported                 []string                    `json:"reported"`
@@ -229,7 +231,7 @@ func scheduleTickFailureDetails(failures []scheduleTickFailure) string {
 // ticks, and the bounded metric makes the failure visible to the operations
 // consumer.
 func runScheduleTicker(ctx context.Context, cfg scheduleTickerConfig, logger *slog.Logger) {
-	registerRepositoryAgentMetrics()
+	registerMaintenanceObservationMetrics()
 	tick := func() {
 		if err := tickSchedulesOnce(cfg); err != nil {
 			recordScheduleTick(false)
@@ -241,6 +243,7 @@ func runScheduleTicker(ctx context.Context, cfg scheduleTickerConfig, logger *sl
 		if err != nil {
 			credentialMetrics.record(nil, time.Now())
 			repositoryAgentsMetrics.record(nil, time.Now())
+			queueBacklogMetrics.record(nil, time.Now())
 			recordMaintenanceTick(false)
 			logger.Warn("maintenance tick failed", slog.String("error", err.Error()))
 			return
@@ -257,11 +260,14 @@ func runScheduleTicker(ctx context.Context, cfg scheduleTickerConfig, logger *sl
 		if !repositoryAgentsMetrics.record(result.RepositoryAgents, time.Now()) {
 			logger.Warn("repository agent catalog observation unavailable")
 		}
+		if !queueBacklogMetrics.record(result.QueueBacklog, time.Now()) {
+			logger.Warn("queue backlog observation unavailable")
+		}
 		recordMaintenanceTick(true)
 		for _, failure := range result.OutboxDrainFailed {
 			logger.Warn("maintenance tick outbox entry failed; the Console retries and retires it", slog.String("entryId", failure.EntryID), slog.String("error", failure.Error))
 		}
-		logger.Info("maintenance tick completed", slog.Int("outboxDrainFailed", len(result.OutboxDrainFailed)), slog.String("jobCredentialState", credentialState))
+		logger.Info("maintenance tick completed", slog.Int("rerouted", len(result.Rerouted)), slog.Int("outboxDrainFailed", len(result.OutboxDrainFailed)), slog.String("jobCredentialState", credentialState))
 	}
 	tick()
 	ticker := time.NewTicker(scheduleTickInterval)

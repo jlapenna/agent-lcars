@@ -125,10 +125,25 @@ function runFallbackContract(
       if (third === undefined) throw new Error('missing third attempt');
       await f.store.enqueueRun({ runId: third.runId, now: f.now() });
 
-      // Every provider was tried this round: it waits where it is.
-      f.advanceMinutes(60);
+      // Exhaustion starts a bounded new round with a deliberate provider wait.
+      f.advanceMinutes(30);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([
+        { fromRunId: third.runId, newRunId: expect.any(String) },
+      ]);
+      const wait = await f.store.readActiveRun(TASK);
+      expect(wait).toMatchObject({
+        pipeline: 'claude',
+        queue: { state: 'queued', deferredUntil: '2026-10-10T03:45:00.000Z' },
+        providerFallback: {
+          providerWait: { attempt: 1 },
+          trigger: { reason: 'queue-stall' },
+        },
+      });
+      f.advanceMinutes(44);
       expect(await f.orchestrator.rerouteQueued()).toEqual([]);
-      expect((await f.store.readActiveRun(TASK))?.runId).toBe(third.runId);
+      f.advanceMinutes(1);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect((await f.store.readActiveRun(TASK))?.pipeline).toBe('codex');
     });
 
     it('leaves non-review work queued however long it waits', async () => {

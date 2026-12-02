@@ -11,6 +11,38 @@ import {
 
 export const LIFECYCLE_METRICS_WINDOW_SECONDS = 3_600;
 const PIPELINES = [...DISPATCH_PIPELINES, 'unknown'] as const;
+
+/** Project the durable backlog without counting intentional provider sleep as a stall. */
+export function projectQueuedBacklog(runs: readonly Run[], observedAt: string) {
+  const now = Date.parse(observedAt);
+  return PIPELINES.map((pipeline) => {
+    let oldestQueuedSeconds = 0;
+    let providerWaitRuns = 0;
+    for (const run of runs) {
+      if (
+        !isLive(run.state) ||
+        run.queue?.state !== 'queued' ||
+        (PIPELINES.find((known) => known === run.pipeline) ?? 'unknown') !==
+          pipeline
+      )
+        continue;
+      const queuedAt = Date.parse(run.createdAt);
+      const retryAt =
+        run.providerFallback?.providerWait === undefined
+          ? queuedAt
+          : Date.parse(run.queue.deferredUntil ?? run.createdAt);
+      if (retryAt > now) {
+        providerWaitRuns++;
+        continue;
+      }
+      const age = (now - Math.max(queuedAt, retryAt)) / 1_000;
+      if (Number.isFinite(age))
+        oldestQueuedSeconds = Math.max(oldestQueuedSeconds, age);
+    }
+    return { pipeline, oldestQueuedSeconds, providerWaitRuns };
+  });
+}
+
 const OUTCOMES = [
   'pull-request',
   'merged-deliverable',
@@ -62,9 +94,9 @@ const HELP = {
   silent_loss_runs:
     'Non-queued live runs with leases overdue beyond the recovery interval.',
   provider_wait_runs:
-    'Queued reviews deferred while every authorized provider is out of quota or capacity.',
+    'Queued reviews deferred while every authorized provider is unavailable.',
   oldest_queued_seconds:
-    'Oldest queued run age since admission in seconds, excluding provider waits.',
+    'Oldest queued run age in seconds, excluding time in provider waits.',
   latency_window_samples:
     'Known rolling-hour latency samples at or below upper_bound_seconds; a gauge, not a histogram.',
   latency_window_observations:
@@ -230,6 +262,11 @@ export function lifecycleMetricSnapshot(
       if (previous === undefined || run.updatedAt >= previous.updatedAt)
         byId.set(run.runId, run);
     }
+    for (const entry of projectQueuedBacklog([...byId.values()], observedAt)) {
+      const labels = { pipeline: entry.pipeline };
+      gauge('provider_wait_runs', entry.providerWaitRuns, labels);
+      gauge('oldest_queued_seconds', entry.oldestQueuedSeconds, labels);
+    }
     const inWindow = (at: string | undefined) =>
       at !== undefined && Date.parse(at) >= since && Date.parse(at) <= now;
     const pipelineFor = (run: Run) =>
@@ -375,26 +412,6 @@ export function lifecycleMetricSnapshot(
             run.queue?.state !== 'queued' &&
             Date.parse(run.leaseExpiresAt) + 300_000 < now,
         ).length,
-        { pipeline },
-      );
-      const queued = live.filter((run) => run.queue?.state === 'queued');
-      // A review waiting out provider quota (#3300) is a deliberate sleep,
-      // not a stuck queue: count it separately, keep it out of queue age.
-      const providerWaiting = queued.filter(
-        (run) =>
-          run.providerFallback?.providerWait !== undefined &&
-          run.queue?.deferredUntil !== undefined &&
-          Date.parse(run.queue.deferredUntil) > now,
-      );
-      gauge('provider_wait_runs', providerWaiting.length, { pipeline });
-      gauge(
-        'oldest_queued_seconds',
-        Math.max(
-          0,
-          ...queued
-            .filter((run) => !providerWaiting.includes(run))
-            .map((run) => (now - Date.parse(run.createdAt)) / 1_000),
-        ),
         { pipeline },
       );
       const finished = terminal.filter((run) => run.state === 'finished');

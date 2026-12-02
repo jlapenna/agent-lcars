@@ -282,6 +282,7 @@ function waitForProvider(input: {
   now: string;
   settled: Decision;
   authorizedPipelines: readonly string[];
+  reason?: 'queue-stall';
 }): Decision | Refusal {
   const previous = decidedRun(input.settled);
   const policy = previous.providerFallback;
@@ -304,7 +305,7 @@ function waitForProvider(input: {
     now: input.now,
     settled: input.settled,
     pipeline,
-    reason: 'provider-limit',
+    reason: input.reason ?? 'provider-limit',
     failureRunId: previous.runId,
     wait: { attempt, retryAt },
   });
@@ -390,11 +391,8 @@ export function rerouteQueuedRun(input: {
  *  being recorded, and the review then waited for hours (#3705). */
 export const REVIEW_QUEUE_STALL_MS = 30 * 60_000;
 
-/** A GitHub review queued unclaimed on its provider for
- * `REVIEW_QUEUE_STALL_MS` moves to the next authorized, unattempted provider
- * that can claim now. The wait is measured from this run's own creation, so a
- * successor gets the full window on its provider, and each provider is tried
- * at most once per round, so stalls cannot cycle. */
+/** Give each provider one full claim window, then back off after an exhausted
+ * round. The existing provider-wait budget bounds the number of rounds. */
 export function rerouteStalledReview(input: {
   now: string;
   task: Task;
@@ -411,17 +409,18 @@ export function rerouteStalledReview(input: {
     (run.queue.deferredUntil !== undefined && run.queue.deferredUntil > now)
   )
     return refused('run-not-live');
-  if (
-    !isStalledGithubReview(run, now) ||
-    run.providerFallback?.providerWait !== undefined
-  )
-    return refused('work-spec-mismatch');
-  const pipeline = selectFallbackPipeline(
-    run,
-    input.authorizedPipelines,
-    input.availablePipelines,
-  );
-  if (pipeline === undefined) return refused('work-spec-mismatch');
+  if (!isStalledGithubReview(run, now)) return refused('work-spec-mismatch');
+  const pipeline =
+    selectFallbackPipeline(
+      run,
+      input.authorizedPipelines,
+      input.availablePipelines,
+    ) ??
+    selectFallbackPipeline(
+      run,
+      input.authorizedPipelines,
+      input.authorizedPipelines,
+    );
   const { activeRunId: _activeRunId, ...released } = task;
   const settled: Decision = {
     task: { ...released, updatedAt: now },
@@ -435,12 +434,18 @@ export function rerouteStalledReview(input: {
           at: now,
           to: 'canceled',
           by: 'provider-fallback',
-          note: `Unclaimed on ${run.pipeline} for ${REVIEW_QUEUE_STALL_MS / 60_000} minutes; fresh fallback to ${pipeline}`,
+          note: `Unclaimed on ${run.pipeline} for ${REVIEW_QUEUE_STALL_MS / 60_000} minutes; ${pipeline === undefined ? 'waiting for a new provider round' : `fresh fallback to ${pipeline}`}`,
         },
       ],
     }),
     outbox: [],
   };
+  if (pipeline === undefined) {
+    const wait = waitForProvider({ ...input, settled, reason: 'queue-stall' });
+    // Without routing authority or a remaining wait, retain the queued run
+    // so it can still be claimed and the stale-queue alert can see it.
+    return wait === settled ? refused('work-spec-mismatch') : wait;
+  }
   return successor({
     now,
     settled,
@@ -457,7 +462,12 @@ export function isStalledGithubReview(run: Run, now: string): boolean {
     run.params?.['mode'] === 'review' &&
     run.providerFallback !== undefined &&
     run.queue?.state === 'queued' &&
-    Date.parse(now) - Date.parse(run.createdAt) >= REVIEW_QUEUE_STALL_MS
+    Date.parse(now) -
+      Math.max(
+        Date.parse(run.createdAt),
+        Date.parse(run.queue.deferredUntil ?? run.createdAt),
+      ) >=
+      REVIEW_QUEUE_STALL_MS
   );
 }
 

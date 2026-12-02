@@ -401,14 +401,21 @@ export async function redispatchGithubWork(
       }) === undefined,
     pipeline: work.spec.pipeline,
     priority: work.spec.priority,
-    providerFallbackForPipeline: (pipeline) =>
+    providerFallbackForPipeline: (pipeline, latestRun) =>
       authorizeProviderFallback(
         {
           ...input.authorization.grantsPrincipal,
           sourceRepository: input.authorization.sourceRepository,
         },
         pipeline,
-        input.fallbackPipelines ?? work.spec.fallbackPipelines,
+        input.fallbackPipelines ??
+          work.spec.fallbackPipelines ??
+          // Webhook review policy is stored on the run. Retrying the review
+          // under the current operator must keep that intent.
+          (input.params['mode'] === 'review' &&
+          latestRun?.params?.['mode'] === 'review'
+            ? latestRun.providerFallback?.allowedPipelines
+            : undefined),
       ),
     params: input.params,
   });
