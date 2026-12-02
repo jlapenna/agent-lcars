@@ -339,6 +339,8 @@ describe('scaffold', () => {
     const tf = read(target, 'infra/github-ruleset/main.tf');
     expect(tf).toContain('owner = "example"');
     expect(tf).toContain('repository  = "project"');
+    // docs/published-actions.md "The review gate": one approving review.
+    expect(tf).toMatch(/required_approving_review_count\s+= 1\n/);
     for (const context of [...BASELINE_CHECKS, 'Unit tests', 'Build'])
       expect(tf).toContain(`context = "${context}"`);
     expect(read(target, '.pre-commit-config.yaml')).toContain(`rev: ${REV}`);
