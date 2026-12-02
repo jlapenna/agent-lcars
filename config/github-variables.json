@@ -117,7 +117,8 @@
         "jlapenna/repo-tools",
         "jlapenna/ebayclaw",
         "jlapenna/wedding",
-        "jlapenna/filament"
+        "jlapenna/filament",
+        "jlapenna/bambu-service"
       ],
       "variables": {
         "AGENT_FLEET_LOGIN": {

@@ -68,6 +68,9 @@ jobs:
           - full_name: jlapenna/filament
             owner: jlapenna
             repository: filament
+          - full_name: jlapenna/bambu-service
+            owner: jlapenna
+            repository: bambu-service
 
     steps:
       - uses: actions/checkout@v7
