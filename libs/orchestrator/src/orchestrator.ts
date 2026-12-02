@@ -93,7 +93,7 @@ export interface SweepResult {
 export interface ProviderFallbackAuthority {
   /** Server-known providers whose cooldown/occupancy are read transactionally. */
   readonly pipelines: readonly string[];
-  /** Re-evaluates the request's authorizing principal and repository now. */
+  /** Re-evaluates alternatives and the first provider for a round restart. */
   allowedPipelines(task: Task, run: Run): readonly string[];
 }
 

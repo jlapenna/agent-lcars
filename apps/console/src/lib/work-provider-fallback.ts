@@ -103,6 +103,18 @@ export function currentFallbackPipelines(
 ): readonly string[] {
   const policy = run.providerFallback;
   if (policy === undefined) return [];
+  const admitCurrent = (granted: readonly string[]) => {
+    const alternatives = granted.filter((pipeline) =>
+      policy.allowedPipelines.includes(pipeline),
+    );
+    const first = policy.attemptedPipelines?.[0];
+    return alternatives.length > 0 &&
+      first !== undefined &&
+      granted.includes(first) &&
+      !alternatives.includes(first)
+      ? [first, ...alternatives]
+      : alternatives;
+  };
   const payload = workPayloadSchema.safeParse(task.work);
   if (!payload.success) return [];
   const repository = payload.data.spec.target.repo;
@@ -119,9 +131,7 @@ export function currentFallbackPipelines(
       isWorkAnchor(task.task)
     )
       return [];
-    return PIPELINES.filter((pipeline) =>
-      policy.allowedPipelines.includes(pipeline),
-    );
+    return admitCurrent(PIPELINES);
   }
   if (policy.principal === GITHUB_PR_REMEDIATION_PRINCIPAL) {
     if (
@@ -143,10 +153,8 @@ export function currentFallbackPipelines(
       // Isolated unit tests that omit AGENT_LCARS_WATCHED_REPOS rely on the
       // caller-injected `repositoryAdmitted` predicate above.
     }
-    return PIPELINES.filter(
-      (pipeline) =>
-        allowedByRepo.includes(pipeline) &&
-        policy.allowedPipelines.includes(pipeline),
+    return admitCurrent(
+      PIPELINES.filter((pipeline) => allowedByRepo.includes(pipeline)),
     );
   }
   const grant = grantForPrincipal(policy.principal, grants);
@@ -159,9 +167,7 @@ export function currentFallbackPipelines(
     (!grant.scopes.includes('work.operator') && !isJobAutomation)
   )
     return [];
-  return grant.pipelines.filter((pipeline) =>
-    policy.allowedPipelines.includes(pipeline),
-  );
+  return admitCurrent(grant.pipelines);
 }
 
 export const providerFallbackAuthority: ProviderFallbackAuthority = {

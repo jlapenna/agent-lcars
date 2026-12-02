@@ -215,7 +215,7 @@ lcars_product_oldest_queued_seconds{pipeline="unknown"} 0
 		t.Fatal(err)
 	}
 	collector.record(nil, now)
-	if err := testutil.GatherAndCompare(registry, strings.NewReader("")); err != nil {
+	if err := testutil.GatherAndCompare(registry, strings.NewReader(""), metric); err != nil {
 		t.Fatal(err)
 	}
 }

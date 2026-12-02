@@ -157,6 +157,24 @@ function runFallbackContract(
       expect(await f.orchestrator.rerouteQueued()).toEqual([]);
       expect((await f.store.readActiveRun(TASK))?.runId).toBe(original.runId);
     });
+
+    it('keeps the last attempt queued when the first provider is no longer authorized', async () => {
+      const f = fixture();
+      const first = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex'],
+      });
+      await f.store.enqueueRun({ runId: first.runId, now: NOW });
+      f.advanceMinutes(30);
+      await f.orchestrator.rerouteQueued();
+      const second = (await f.store.readActiveRun(TASK))!;
+      expect(second.pipeline).toBe('codex');
+      await f.store.enqueueRun({ runId: second.runId, now: f.now() });
+      f.revoke(['codex']);
+      f.advanceMinutes(30);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      expect((await f.store.readActiveRun(TASK))?.runId).toBe(second.runId);
+    });
   });
 
   describe(`explicit authorized provider fallback: ${name}`, () => {

@@ -26,6 +26,7 @@ type queueBacklogCollector struct {
 
 var (
 	queueBacklogMetrics   queueBacklogCollector
+	queueBacklogAvailable = prometheus.NewDesc("lcars_queue_backlog_read_available", "One when the executor has a valid backlog observation, zero when unavailable.", nil, nil)
 	queueBacklogTimestamp = prometheus.NewDesc("lcars_queue_backlog_observed_timestamp_seconds", "Console time of the durable queue backlog observation.", nil, nil)
 	queueOldestSeconds    = prometheus.NewDesc("lcars_product_oldest_queued_seconds", "Oldest queued run age in seconds, excluding time in provider waits.", []string{"pipeline"}, nil)
 	queueProviderWaitRuns = prometheus.NewDesc("lcars_product_provider_wait_runs", "Queued reviews deferred while every authorized provider is unavailable.", []string{"pipeline"}, nil)
@@ -63,6 +64,7 @@ func validQueueBacklog(snapshot *queueBacklogObservation, now time.Time) bool {
 }
 
 func (m *queueBacklogCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- queueBacklogAvailable
 	ch <- queueBacklogTimestamp
 	ch <- queueOldestSeconds
 	ch <- queueProviderWaitRuns
@@ -71,8 +73,10 @@ func (m *queueBacklogCollector) Describe(ch chan<- *prometheus.Desc) {
 func (m *queueBacklogCollector) Collect(ch chan<- prometheus.Metric) {
 	snapshot := m.snapshot.Load()
 	if snapshot == nil {
+		ch <- prometheus.MustNewConstMetric(queueBacklogAvailable, prometheus.GaugeValue, 0)
 		return
 	}
+	ch <- prometheus.MustNewConstMetric(queueBacklogAvailable, prometheus.GaugeValue, 1)
 	observedAt, _ := time.Parse(time.RFC3339Nano, snapshot.ObservedAt)
 	ch <- prometheus.MustNewConstMetric(queueBacklogTimestamp, prometheus.GaugeValue, float64(observedAt.Unix()))
 	for _, provider := range snapshot.Providers {

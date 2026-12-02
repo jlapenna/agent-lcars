@@ -13,6 +13,7 @@ import {
   taskIdSchema,
 } from '@agent-lcars/orchestrator';
 import {
+  PIPELINES,
   storedWorkPayloadSchema,
   type WorkPayload,
   workPayloadSchema,
@@ -107,6 +108,27 @@ export type GithubWorkRedispatchOutcome =
   | Exclude<GithubWorkAdmissionOutcome, { kind: 'conflict' }>
   | { kind: 'not-found' }
   | { kind: 'conflict'; message: string };
+
+function previousReviewAlternatives(
+  params: GithubWorkRedispatchInput['params'],
+  previous: Run | undefined,
+  pipeline: string,
+): readonly string[] | undefined {
+  if (params['mode'] !== 'review' || previous?.params?.['mode'] !== 'review')
+    return undefined;
+  const policy = previous.providerFallback;
+  if (policy === undefined) return undefined;
+  // The effective provider can differ from the last review's first choice.
+  // Keep the whole prior itinerary, minus the primary for this request.
+  return [
+    ...new Set([policy.attemptedPipelines[0], ...policy.allowedPipelines]),
+  ].filter(
+    (candidate): candidate is string =>
+      candidate !== undefined &&
+      candidate !== pipeline &&
+      PIPELINES.some((provider) => provider === candidate),
+  );
+}
 
 /**
  * Normalizes, validates, idempotently requests, and drains one GitHub-anchor
@@ -412,10 +434,7 @@ export async function redispatchGithubWork(
           work.spec.fallbackPipelines ??
           // Webhook review policy is stored on the run. Retrying the review
           // under the current operator must keep that intent.
-          (input.params['mode'] === 'review' &&
-          latestRun?.params?.['mode'] === 'review'
-            ? latestRun.providerFallback?.allowedPipelines
-            : undefined),
+          previousReviewAlternatives(input.params, latestRun, pipeline),
       ),
     params: input.params,
   });

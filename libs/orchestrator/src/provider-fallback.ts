@@ -291,9 +291,9 @@ function waitForProvider(input: {
   if (attempt > MAX_PROVIDER_WAITS) return input.settled;
   // Current authority must still back the fallback policy (repository and
   // review scope); an empty list means it was withdrawn.
-  if (input.authorizedPipelines.length === 0) return input.settled;
   const pipeline = policy.attemptedPipelines[0];
-  if (pipeline === undefined) return input.settled;
+  if (pipeline === undefined || !input.authorizedPipelines.includes(pipeline))
+    return input.settled;
   const retryAt = new Date(
     Date.parse(input.now) +
       Math.min(
@@ -492,6 +492,7 @@ function recoveredRoundRestart(input: {
   if (
     first === undefined ||
     first === run.pipeline ||
+    !input.authorizedPipelines.includes(first) ||
     !input.availablePipelines.includes(first)
   )
     return undefined;
