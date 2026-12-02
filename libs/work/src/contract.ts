@@ -1,4 +1,5 @@
 import {
+  DISPATCH_PIPELINES,
   fitsWorkParamText,
   humanNeededActionsSchema,
   issueCommentSchema,
@@ -263,6 +264,20 @@ const base = oc.meta(openapi({ tags: ['items'], spec: withBearer }));
 export const maintenanceTickOutputSchema = z.strictObject({
   jobCredentials: jobCredentialObservationSchema.optional(),
   repositoryAgents: repositoryAgentObservationSchema.optional(),
+  queueBacklog: z
+    .strictObject({
+      observedAt: z.iso.datetime(),
+      providers: z
+        .array(
+          z.strictObject({
+            pipeline: z.enum([...DISPATCH_PIPELINES, 'unknown']),
+            oldestQueuedSeconds: z.number().nonnegative(),
+            providerWaitRuns: z.number().int().nonnegative(),
+          }),
+        )
+        .length(DISPATCH_PIPELINES.length + 1),
+    })
+    .optional(),
   credentialRecovery: z
     .strictObject({
       recovered: z.array(z.string()),

@@ -348,6 +348,82 @@ describe('admitGithubWork', () => {
   });
 });
 
+it.each([
+  { override: undefined, expected: ['opencode'] },
+  { override: [], expected: undefined },
+  { override: ['claude'], expected: undefined },
+])(
+  'keeps the webhook fallback on a review redispatch unless overridden ($override)',
+  async ({ override, expected }) => {
+    const runtime = fixture();
+    const first = await admitGithubWork(runtime, {
+      anchor: ANCHOR,
+      requestId: 'webhook-review',
+      params: { mode: 'review' },
+      work: work('codex'),
+      fallbackPipelines: ['claude', 'opencode'],
+    });
+    if (first.kind !== 'accepted') throw new Error('first admission failed');
+    await runtime.orchestrator.report(first.runId, { ok: true });
+    const review = await redispatchGithubWork(runtime, {
+      anchor: ANCHOR,
+      requestId: 'retry-review',
+      params: { mode: 'review' },
+      ...(override === undefined ? {} : { fallbackPipelines: override }),
+      authorization: {
+        grantsPrincipal: {
+          principal: 'operator',
+          pipelines: ['codex', 'opencode'],
+        },
+      },
+    });
+    if (review.kind !== 'accepted') throw new Error('redispatch failed');
+    const run = await runtime.store.readRun(review.runId);
+    expect(run?.providerFallback?.allowedPipelines).toEqual(expected);
+    expect(run?.providerFallback?.principal).toBe(
+      expected === undefined ? undefined : 'operator',
+    );
+  },
+);
+
+it('keeps the previous review primary as a fallback when redispatch uses the stored provider', async () => {
+  const runtime = fixture();
+  const first = await admitGithubWork(runtime, {
+    anchor: ANCHOR,
+    requestId: 'initial-review',
+    params: { mode: 'review' },
+    work: work('codex'),
+  });
+  if (first.kind !== 'accepted') throw new Error('first admission failed');
+  await runtime.orchestrator.report(first.runId, { ok: true });
+  const prior = await admitGithubWork(runtime, {
+    anchor: ANCHOR,
+    requestId: 'cross-model-review',
+    params: { mode: 'review' },
+    work: work('claude'),
+    fallbackPipelines: ['codex'],
+  });
+  if (prior.kind !== 'accepted')
+    throw new Error('cross-model admission failed');
+  await runtime.orchestrator.report(prior.runId, { ok: true });
+  const retry = await redispatchGithubWork(runtime, {
+    anchor: ANCHOR,
+    requestId: 'retry-review',
+    params: { mode: 'review' },
+    authorization: {
+      grantsPrincipal: {
+        principal: 'operator',
+        pipelines: ['codex', 'claude'],
+      },
+    },
+  });
+  if (retry.kind !== 'accepted') throw new Error('redispatch failed');
+  expect(await runtime.store.readRun(retry.runId)).toMatchObject({
+    pipeline: 'codex',
+    providerFallback: { allowedPipelines: ['claude'] },
+  });
+});
+
 it('filters explicit redispatch fallback against the effective handoff provider', async () => {
   const store = new MemoryStore();
   const orchestrator = new Orchestrator(

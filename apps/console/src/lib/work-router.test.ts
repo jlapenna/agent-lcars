@@ -1230,6 +1230,16 @@ describe('items routes', () => {
         throw new Error('Expected durable maintenance retry');
       expect(response.json).toEqual({
         credentialRecovery: result,
+        queueBacklog: {
+          observedAt: expect.any(String),
+          providers: ['claude', 'codex', 'opencode', 'agy', 'unknown'].map(
+            (pipeline) => ({
+              pipeline,
+              oldestQueuedSeconds: 0,
+              providerWaitRuns: 0,
+            }),
+          ),
+        },
         lost: [original.runId],
         retried: [{ lostRunId: original.runId, newRunId: retry.runId }],
         rerouted: [],

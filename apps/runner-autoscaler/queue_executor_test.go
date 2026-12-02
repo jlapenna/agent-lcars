@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"golang.org/x/oauth2"
 )
@@ -173,6 +174,49 @@ func TestTickMaintenanceOnceRejectsNonSuccess(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("tickMaintenanceOnce error = %v, want the HTTP failure", err)
+	}
+}
+
+func TestQueueBacklogMetricsFromMaintenanceReply(t *testing.T) {
+	now := time.Date(2026, 12, 2, 22, 0, 0, 0, time.UTC)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"queueBacklog":{"observedAt":"2026-12-02T22:00:00Z","providers":[
+			{"pipeline":"claude","oldestQueuedSeconds":0,"providerWaitRuns":1},
+			{"pipeline":"codex","oldestQueuedSeconds":2400,"providerWaitRuns":0},
+			{"pipeline":"opencode","oldestQueuedSeconds":0,"providerWaitRuns":0},
+			{"pipeline":"agy","oldestQueuedSeconds":0,"providerWaitRuns":0},
+			{"pipeline":"unknown","oldestQueuedSeconds":0,"providerWaitRuns":0}]}}`)
+	}))
+	defer server.Close()
+	result, err := tickMaintenanceOnce(scheduleTickerConfig{
+		consoleURL: server.URL,
+		idToken:    func() (string, error) { return "token", nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var collector queueBacklogCollector
+	if !collector.record(result.QueueBacklog, now) {
+		t.Fatal("expected a valid maintenance observation")
+	}
+	registry := prometheus.NewPedanticRegistry()
+	registry.MustRegister(&collector)
+	const metric = "lcars_product_oldest_queued_seconds"
+	want := `
+# HELP lcars_product_oldest_queued_seconds Oldest queued run age in seconds, excluding time in provider waits.
+# TYPE lcars_product_oldest_queued_seconds gauge
+lcars_product_oldest_queued_seconds{pipeline="agy"} 0
+lcars_product_oldest_queued_seconds{pipeline="claude"} 0
+lcars_product_oldest_queued_seconds{pipeline="codex"} 2400
+lcars_product_oldest_queued_seconds{pipeline="opencode"} 0
+lcars_product_oldest_queued_seconds{pipeline="unknown"} 0
+`
+	if err := testutil.GatherAndCompare(registry, strings.NewReader(want), metric); err != nil {
+		t.Fatal(err)
+	}
+	collector.record(nil, now)
+	if err := testutil.GatherAndCompare(registry, strings.NewReader(""), metric); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -136,11 +136,16 @@ round only after that. Production review budgets are 20 minutes for hosted provi
 and 40 for OpenCode (`direct-runner.sh`).
 
 A GitHub PR review left unclaimed on its provider for `REVIEW_QUEUE_STALL_MS`
-(30 minutes, measured from that run's creation) moves to the next authorized,
-unattempted provider that can claim now (`queue-stall`), on the same
-maintenance pass that reroutes cooled-down runs. A lane can stop claiming
-without any cooldown being recorded; each provider is still tried at most once
-per round, so a stalled review never cycles.
+(30 minutes from admission or the end of a deferral) moves to an authorized,
+unattempted provider (`queue-stall`), preferring one that can claim now. The
+five-minute maintenance pass handles both stalls and cooldowns. A review that
+exhausts its providers enters the same bounded provider backoff as a quota
+failure. When the wait budget runs out, the attempt stays queued for claiming
+and remains visible as stale backlog.
+
+A GitHub review redispatch takes fallback alternatives from the explicit
+request, the stored Work policy, or the latest review's policy, in that order.
+The current caller's grant still applies. `--fallback-pipelines none` opts out.
 
 A GitHub PR review (`mode: review`) whose authorized alternatives are all
 exhausted by quota or capacity failures backs off instead of failing (#3300),

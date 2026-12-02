@@ -187,6 +187,14 @@ maintainer has authorized it:
    anchor's label or comment command. Re-read `work owner` to confirm the new
    run and its pipeline.
 
+For a stale provider queue, compare the pipeline's queue age and provider
+waits in `lcars work metrics` with the shared executor's claim rate and logs.
+The protected maintenance response supplies these same queue gauges to the
+executor's Prometheus exporter. Check the provider cooldown and run history
+before assuming an executor is down. A provider-reported quota reset stays in
+force until its recorded expiry. Queued runs in deliberate provider backoff
+are excluded from stale queue age.
+
 ## Retire an outbox delivery that can never succeed
 
 The outbox retries a failing delivery with backoff and retires it on its own

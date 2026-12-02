@@ -11,6 +11,7 @@ import {
   isWorkAnchor,
   type Orchestrator,
   type OrchestratorStore,
+  projectQueuedBacklog,
   type Run,
   type TaskId,
 } from '@agent-lcars/orchestrator';
@@ -911,19 +912,20 @@ function fitObservation(
 async function withinDeadline<T>(
   observation: Promise<T> | undefined,
   deadline: number,
+  name: string,
 ): Promise<T | undefined> {
   if (observation === undefined) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       observation.catch((error: unknown) => {
-        logger.error('Repository agent observation failed', error);
+        logger.error(`${name} observation failed`, error);
         return undefined;
       }),
       new Promise<undefined>((resolve) => {
         timer = setTimeout(
           () => {
-            logger.warn('Repository agent observation missed its deadline');
+            logger.warn(`${name} observation missed its deadline`);
             resolve(undefined);
           },
           Math.max(0, Math.ceil(deadline - Date.now())),
@@ -979,6 +981,18 @@ export async function handleReconcile(
     const repositoryAgentObservation = withinDeadline(
       deps.observeRepositoryAgents?.(),
       modelDeadline,
+      'Repository agent',
+    );
+    const queueBacklogObservation = withinDeadline(
+      deps.store.listQueuedRuns().then((runs) => {
+        const observedAt = new Date().toISOString();
+        return {
+          observedAt,
+          providers: projectQueuedBacklog(runs, observedAt),
+        };
+      }),
+      modelDeadline,
+      'Queue backlog',
     );
     // Independent I/O-bound maintenance shares the same wall-clock window.
     // Await every pass even on failure; none may outlive the HTTP request.
@@ -989,7 +1003,10 @@ export async function handleReconcile(
     ]);
     for (const result of maintenance)
       if (result.status === 'rejected') throw result.reason;
-    const observed = await repositoryAgentObservation;
+    const [observed, queueBacklog] = await Promise.all([
+      repositoryAgentObservation,
+      queueBacklogObservation,
+    ]);
     const outboxProcessed =
       drained.dispatched.length +
       drained.reported.length +
@@ -1005,6 +1022,7 @@ export async function handleReconcile(
     const repositoryAgents = fitObservation(observed, {
       jobCredentials,
       credentialRecovery,
+      queueBacklog,
       lost: swept.lost.map((run) => run.runId),
       retried: swept.retried,
       rerouted,
@@ -1017,6 +1035,7 @@ export async function handleReconcile(
       body: {
         ...(jobCredentials === undefined ? {} : { jobCredentials }),
         ...(repositoryAgents === undefined ? {} : { repositoryAgents }),
+        ...(queueBacklog === undefined ? {} : { queueBacklog }),
         ...(credentialRecovery === undefined ? {} : { credentialRecovery }),
         lost: swept.lost.map((run) => run.runId),
         retried: swept.retried,
