@@ -65,6 +65,9 @@ jobs:
           - full_name: jlapenna/wedding
             owner: jlapenna
             repository: wedding
+          - full_name: jlapenna/filament
+            owner: jlapenna
+            repository: filament
 
     steps:
       - uses: actions/checkout@v7
