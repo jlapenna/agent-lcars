@@ -331,8 +331,8 @@ importers:
   packages/anthropic-code-review:
     dependencies:
       '@anthropics/claude-plugins-official':
-        specifier: github:anthropics/claude-plugins-official#6a2c7ba960b7d37968f4ed4ea58487ce9989b4dc
-        version: https://codeload.github.com/anthropics/claude-plugins-official/tar.gz/6a2c7ba960b7d37968f4ed4ea58487ce9989b4dc
+        specifier: github:anthropics/claude-plugins-official#9555ab2ea7f859f614e6302923fc9a4b559c3f99
+        version: https://codeload.github.com/anthropics/claude-plugins-official/tar.gz/9555ab2ea7f859f614e6302923fc9a4b559c3f99
 
   packages/fleet-tools: {}
 
@@ -350,8 +350,8 @@ packages:
       '@modelcontextprotocol/server':
         optional: true
 
-  '@anthropics/claude-plugins-official@https://codeload.github.com/anthropics/claude-plugins-official/tar.gz/6a2c7ba960b7d37968f4ed4ea58487ce9989b4dc':
-    resolution: {gitHosted: true, integrity: sha512-yIUY2VwAbxkcmZEmuqW1hfyfIuf1q7Q7oc1a4eRJS7mWlCd06a4uWmD13qgC+3DhS1PRRJ2KpiRebV8R/m2yeg==, tarball: https://codeload.github.com/anthropics/claude-plugins-official/tar.gz/6a2c7ba960b7d37968f4ed4ea58487ce9989b4dc}
+  '@anthropics/claude-plugins-official@https://codeload.github.com/anthropics/claude-plugins-official/tar.gz/9555ab2ea7f859f614e6302923fc9a4b559c3f99':
+    resolution: {gitHosted: true, integrity: sha512-k8FxjUub/+Va6N6v33/UF5O/FFpMXVMNjLFxiG73iUNSHjxbQoCyCpTXhlIm/FbdV9CZIEqVUR68vVH5z0dDvw==, tarball: https://codeload.github.com/anthropics/claude-plugins-official/tar.gz/9555ab2ea7f859f614e6302923fc9a4b559c3f99}
     version: 0.0.0
 
   '@apidevtools/json-schema-ref-parser@9.1.2':
@@ -7810,7 +7810,7 @@ snapshots:
     optionalDependencies:
       '@modelcontextprotocol/server': 2.4.0
 
-  '@anthropics/claude-plugins-official@https://codeload.github.com/anthropics/claude-plugins-official/tar.gz/6a2c7ba960b7d37968f4ed4ea58487ce9989b4dc': {}
+  '@anthropics/claude-plugins-official@https://codeload.github.com/anthropics/claude-plugins-official/tar.gz/9555ab2ea7f859f614e6302923fc9a4b559c3f99': {}
 
   '@apidevtools/json-schema-ref-parser@9.1.2':
     dependencies:
