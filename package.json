@@ -67,7 +67,7 @@
     "@eslint/js": "^10.0.1",
     "@eslint/markdown": "^9.0.0",
     "@jlapenna/repo-tools": "github:jlapenna/repo-tools#v4.14.0",
-    "@naxodev/gonx": "5.0.1",
+    "@naxodev/gonx": "5.0.2",
     "@next/eslint-plugin-next": "^16.2.4",
     "@nx/devkit": "24.1.0",
     "@nx/esbuild": "24.1.0",
