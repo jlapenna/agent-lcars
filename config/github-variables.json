@@ -118,7 +118,8 @@
         "jlapenna/ebayclaw",
         "jlapenna/wedding",
         "jlapenna/filament",
-        "jlapenna/x1c"
+        "jlapenna/x1c",
+        "jlapenna/bambu-service"
       ],
       "variables": {
         "AGENT_FLEET_LOGIN": {
