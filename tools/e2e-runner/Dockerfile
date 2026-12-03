@@ -64,8 +64,13 @@ ARG npm_config_child_concurrency=1
 USER root
 WORKDIR /seed
 COPY apps/runner-autoscaler/runner-image/pnpm-seed/fleet/jlapenna__agent-lcars/ ./
+# pnpm 11.29.0 never persists the registry-metadata mirror when
+# minimum-release-age is set to exactly 0, so the `ls -d
+# /pnpm-cache/v*/metadata` check below failed the build (the seed lockfile is
+# committed, so every resolved version is already minutes old; a 1-minute
+# cutoff accepts all of them and keeps the metadata cache written).
 RUN COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm fetch --frozen-lockfile --ignore-scripts \
-      --config.minimum-release-age=0 --store-dir /pnpm-store \
+      --config.minimum-release-age=1 --store-dir /pnpm-store \
       --config.cache-dir=/pnpm-cache \
     && rm -f /pnpm-cache/lockfile-verified.jsonl \
     && ls -d /pnpm-cache/v*/metadata

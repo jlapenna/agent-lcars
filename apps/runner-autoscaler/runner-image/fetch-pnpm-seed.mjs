@@ -41,7 +41,10 @@ try {
       '--frozen-lockfile',
       '--ignore-scripts',
       ...flags,
-      '--config.minimum-release-age=0',
+      // pnpm 11.29.0 skips writing the metadata mirror when
+      // minimum-release-age is exactly 0; a 1-minute cutoff still accepts
+      // every committed lockfile version and keeps the cache usable offline.
+      '--config.minimum-release-age=1',
       '--store-dir',
       store,
       '--config.cache-dir=' + cache,
