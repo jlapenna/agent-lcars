@@ -56,6 +56,28 @@ export function summaryFromSessionDoc(doc: SessionDoc): SessionSummary {
   };
 }
 
+/** The stored doc as the summary of a summary-less event. Any kind but
+ *  `end` says the session was active when it fired, so its activity time
+ *  advances; otherwise a session whose hook sends only liveness (one that
+ *  moved from its checkout to a workspace root, #3805) ages out of Console
+ *  while it works. */
+function lifecycleSummary(
+  doc: SessionDoc,
+  event: SessionEventV1,
+): SessionSummary {
+  const summary = summaryFromSessionDoc(doc);
+  if (event.herdrPane && doc.source === 'cli') {
+    delete summary.herdrPaneId;
+    if (event.herdrPane.paneId) summary.herdrPaneId = event.herdrPane.paneId;
+  }
+  if (
+    event.kind === 'end' ||
+    Date.parse(event.occurredAt) <= Date.parse(summary.lastActivityAt)
+  )
+    return summary;
+  return { ...summary, lastActivityAt: event.occurredAt };
+}
+
 /**
  * Whether a hook-sourced write may replace what is stored: refused only
  * when the stored doc was last written by a hook on the same host at the
@@ -85,7 +107,7 @@ export function sessionWriteForEvent(
   now: string,
 ): SessionWrite | undefined {
   const summary =
-    event.summary ?? (existing ? summaryFromSessionDoc(existing) : undefined);
+    event.summary ?? (existing ? lifecycleSummary(existing, event) : undefined);
   if (!summary) return undefined;
   const liveness = livenessForSessionEvent(event.kind);
   // The retired host daemon archived CLI transcripts and recorded the

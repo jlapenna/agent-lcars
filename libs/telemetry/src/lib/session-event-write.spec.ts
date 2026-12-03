@@ -193,6 +193,80 @@ describe('sessionWriteForEvent', () => {
     });
     expect(sessionWriteForEvent(lifecycle, undefined, NOW)).toBeUndefined();
   });
+
+  it('applies the terminal a liveness-only event observed (#3805)', () => {
+    const stored = {
+      sessionId: 'sess-1',
+      source: 'cli',
+      agent: 'claude-code',
+      liveness: 'ended',
+      host: 'laforge',
+      startedAt: summary.startedAt,
+      lastActivityAt: '2026-10-12T09:00:00.000Z',
+      turns: 7,
+      toolCallCounts: {},
+      tokens: summary.tokens,
+      deliverables: { prNumbers: [], commitShas: [] },
+      repo: REPO,
+      herdrPaneId: 't1',
+    } as SessionDoc;
+    const { summary: _omit, ...base } = { ...event({ kind: 'start' }) };
+    const moved = sessionWriteForEvent(
+      { ...base, herdrPane: { paneId: 't2' } },
+      stored,
+      NOW,
+    );
+    expect(moved?.doc).toMatchObject({ herdrPaneId: 't2', repo: REPO });
+    const cleared = sessionWriteForEvent(
+      { ...base, herdrPane: {} },
+      stored,
+      NOW,
+    );
+    expect(cleared?.doc).not.toHaveProperty('herdrPaneId');
+    expect(cleared?.clearFields).toContain('herdrPaneId');
+    expect(sessionWriteForEvent(base, stored, NOW)?.doc).toMatchObject({
+      herdrPaneId: 't1',
+    });
+  });
+
+  it('advances activity for a liveness-only event and keeps the stored repository (#3805)', () => {
+    const stored = {
+      sessionId: 'sess-1',
+      source: 'cli',
+      agent: 'claude-code',
+      liveness: 'idle',
+      host: 'laforge',
+      startedAt: summary.startedAt,
+      lastActivityAt: '2026-10-12T09:00:00.000Z',
+      turns: 7,
+      toolCallCounts: {},
+      tokens: summary.tokens,
+      deliverables: { prNumbers: [12], commitShas: ['a'.repeat(40)] },
+      repo: REPO,
+      branch: 'fix/thing',
+    } as SessionDoc;
+    for (const kind of ['prompt', 'tool', 'stop'] as const) {
+      const { summary: _omit, ...liveness } = { ...event({ kind }) };
+      const doc = sessionWriteForEvent(liveness, stored, NOW)?.doc;
+      expect(doc).toMatchObject({
+        lastActivityAt: NOW,
+        liveness: kind === 'stop' ? 'idle' : 'live',
+        repo: REPO,
+        branch: 'fix/thing',
+        deliverables: { prNumbers: [12], commitShas: ['a'.repeat(40)] },
+      });
+    }
+    const { summary: _omit, ...late } = {
+      ...event({ kind: 'tool', occurredAt: '2026-10-12T08:00:00.000Z' }),
+    };
+    expect(sessionWriteForEvent(late, stored, NOW)?.doc.lastActivityAt).toBe(
+      stored.lastActivityAt,
+    );
+    const { summary: _end, ...end } = { ...event({ kind: 'end' }) };
+    expect(sessionWriteForEvent(end, stored, NOW)?.doc.lastActivityAt).toBe(
+      stored.lastActivityAt,
+    );
+  });
 });
 
 describe('sessionWriteForEvent token minutes', () => {
