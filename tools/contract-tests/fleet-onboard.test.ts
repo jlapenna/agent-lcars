@@ -533,6 +533,17 @@ describe('scaffold', () => {
     expect(ownPkg.scripts.prepare).toBe('node setup.js');
     expect(ownPkg.devDependencies.husky).toBe('^8.0.0');
     expect(owned.plan.notes.join('\n')).toContain('does not run Husky');
+
+    // Husky 8's bare command installs nothing, so no prepare is invented.
+    const old = scratch('fleet-onboard-target');
+    write(
+      old,
+      'package.json',
+      '{"name":"x","devDependencies":{"husky":"^8.0.3"}}\n',
+    );
+    const legacy = scaffold(old);
+    expect(JSON.parse(read(old, 'package.json')).scripts).toBeUndefined();
+    expect(legacy.plan.notes.join('\n')).toContain('upgrade to Husky 9');
   });
 
   it('refreshes managed Husky hooks so they fail closed', () => {

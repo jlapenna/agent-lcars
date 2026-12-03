@@ -3,9 +3,14 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
+// --manifest=PATH reads another checkout's label contract, so a current
+// onboarding run can sync a repository its admission worktree just declared.
+const manifestPath = process.argv
+  .find((arg) => arg.startsWith('--manifest='))
+  ?.slice('--manifest='.length);
 const manifest = JSON.parse(
   readFileSync(
-    new URL('../config/github-labels.json', import.meta.url),
+    manifestPath ?? new URL('../config/github-labels.json', import.meta.url),
     'utf8',
   ),
 );

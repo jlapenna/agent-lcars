@@ -614,6 +614,12 @@ export function mergeRepoToolsDependency(existingText, rev) {
   };
 }
 
+/** Whether a Husky version range's bare `husky` command installs hooks. */
+export function huskyInstallsBare(range) {
+  const major = Number(String(range).match(/\d+/)?.[0]);
+  return Number.isFinite(major) && major >= 9;
+}
+
 /**
  * Wire Husky itself: without the `husky` devDependency and a `prepare`
  * script, the generated .husky hooks are never installed (filament#18 had
@@ -627,11 +633,13 @@ export function mergeHuskyWiring(existingText) {
   } catch {
     return existingText;
   }
-  const hasHusky =
-    pkg.devDependencies?.husky !== undefined ||
-    pkg.dependencies?.husky !== undefined;
+  const current = pkg.devDependencies?.husky ?? pkg.dependencies?.husky;
+  const hasHusky = current !== undefined;
   const hasPrepare = Boolean(pkg.scripts?.prepare);
-  if (hasHusky && hasPrepare) return existingText;
+  // `husky` with no arguments installs hooks only from Husky 9; an older
+  // Husky is left for the operator (reported by the caller).
+  if (hasHusky && (hasPrepare || !huskyInstallsBare(current)))
+    return existingText;
   const indent = existingText.match(/^[ \t]+(?=")/m)?.[0] ?? '  ';
   if (!hasPrepare) pkg.scripts = { ...pkg.scripts, prepare: 'husky' };
   if (!hasHusky) {
@@ -1277,6 +1285,17 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
     } catch {
       prepare = null;
     }
+    let husky;
+    try {
+      const pkg = JSON.parse(pkgText ?? '{}');
+      husky = pkg?.devDependencies?.husky ?? pkg?.dependencies?.husky;
+    } catch {
+      husky = undefined;
+    }
+    if (pkgText !== null && !prepare && husky && !huskyInstallsBare(husky))
+      notes.push(
+        `package.json pins husky ${JSON.stringify(husky)}, whose bare \`husky\` command does not install hooks; upgrade to Husky 9 or add a \`prepare\` script that installs the .husky hooks.`,
+      );
     if (pkgText === null)
       notes.push(
         'Wire Husky through package.json `prepare` and run `repo-install-husky-hooks` so linked worktrees keep the hooks.',

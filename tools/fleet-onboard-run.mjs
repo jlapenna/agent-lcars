@@ -224,12 +224,49 @@ export function stepTarget(ctx) {
   // there once the dependency install wires Husky. -B restarts the branch
   // from the current base on every run.
   const worktree = path.join(workdir, `${repo.name}-onboard`);
-  if (existsSync(worktree))
+  const commonDir = (cwd) =>
+    realpathSync(
+      path.resolve(
+        cwd,
+        run(
+          'git',
+          ['rev-parse', '--path-format=absolute', '--git-common-dir'],
+          {
+            cwd,
+          },
+        ).stdout.trim(),
+      ),
+    );
+  // A run before this layout checked the branch out in the clone itself;
+  // move the clone back to the base so the worktree can take the branch, but
+  // never discard edits such a run left behind.
+  const cloneHead = run('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], {
+    cwd: clone,
+    allowFailure: true,
+  }).stdout.trim();
+  if (cloneHead === branch) {
+    if (run('git', ['status', '--porcelain'], { cwd: clone }).stdout.trim())
+      return {
+        status: 'blocked',
+        detail: `${clone} has ${branch} checked out with uncommitted changes from an earlier run; commit or remove them (or use a fresh --workdir) and re-run`,
+      };
+    run('git', ['checkout', '-q', '--detach', `origin/${base}`], {
+      cwd: clone,
+      mutate: true,
+    });
+  }
+  if (existsSync(worktree)) {
+    // A shared --workdir can hold another repository's clone at this path
+    // (an enrollment of OWNER/NAME-onboard); never reset or push it.
+    if (commonDir(worktree) !== commonDir(clone))
+      throw new RunError(
+        `${worktree} is not a worktree of ${clone}; move it aside or use another --workdir`,
+      );
     run('git', ['checkout', '-q', '-B', branch, `origin/${base}`], {
       cwd: worktree,
       mutate: true,
     });
-  else
+  } else
     run(
       'git',
       ['worktree', 'add', '-q', '-B', branch, worktree, `origin/${base}`],
@@ -293,6 +330,20 @@ export function stepTarget(ctx) {
       throw new RunError(
         'Dependency installation left unignored node_modules files; add dependency directories to .gitignore before committing the target scaffold.',
       );
+    // Husky installs the generated hooks from `prepare`; an older Husky or a
+    // package manager that skips lifecycle scripts leaves them inactive, and
+    // the scaffold would land unguarded.
+    if (
+      read('.husky/pre-commit') !== null &&
+      !run('git', ['config', '--get', 'core.hooksPath'], {
+        cwd: target,
+        allowFailure: true,
+      }).stdout.trim()
+    )
+      return {
+        status: 'blocked',
+        detail: `dependency installation did not activate the .husky hooks (core.hooksPath is unset in ${target}); wire package.json \`prepare\` for this repository's Husky version and package manager, then re-run`,
+      };
   }
   const changed = commitAndPush(run, target, {
     branch,
@@ -492,25 +543,28 @@ export function stepGithub(ctx) {
     fleetTokenCommand,
     lcarsWorktree,
   } = ctx;
-  // The helper syncs labels from the manifest beside its own module. Until
+  // Always run this revision's helper so its flags match the runner. Until
   // the admission PR merges, only the admission worktree's manifest lists
-  // the repository, so run the helper from there; with neither, defer the
+  // the repository, so point the label sync at it; with neither, defer the
   // label sync to a human instead of reporting a guaranteed failure.
-  const helperDir = lcarsWorktree
-    ? path.join(lcarsWorktree, 'tools')
-    : toolsDir;
-  const admitted = manifestLists(
-    path.join(helperDir, '..', 'config', 'github-labels.json'),
-    spec.repo.full,
-  );
+  const worktreeManifest = lcarsWorktree
+    ? path.join(lcarsWorktree, 'config', 'github-labels.json')
+    : null;
+  const manifest =
+    worktreeManifest && manifestLists(worktreeManifest, spec.repo.full)
+      ? worktreeManifest
+      : path.join(toolsDir, '..', 'config', 'github-labels.json');
+  const admitted = manifestLists(manifest, spec.repo.full);
   const args = [
-    path.join(helperDir, 'fleet-onboard-github.mjs'),
+    path.join(toolsDir, 'fleet-onboard-github.mjs'),
     '--repo',
     spec.repo.full,
     '--copy-from',
     copyFrom,
   ];
   if (!admitted) args.push('--skip-labels');
+  else if (manifest === worktreeManifest)
+    args.push('--label-manifest', manifest);
   if (privateKeyCommand) args.push('--private-key-command', privateKeyCommand);
   if (fleetTokenCommand) args.push('--fleet-token-command', fleetTokenCommand);
   if (run.dryRun) args.push('--dry-run');

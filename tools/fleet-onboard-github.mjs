@@ -110,10 +110,15 @@ export function createLabelSync(spawn = spawnSync) {
   const script = fileURLToPath(
     new URL('./sync-github-labels.mjs', import.meta.url),
   );
-  return ({ repo, apply }) => {
+  return ({ repo, apply, manifest }) => {
     const result = spawn(
       process.execPath,
-      [script, `--repo=${repo}`, ...(apply ? ['--apply'] : [])],
+      [
+        script,
+        `--repo=${repo}`,
+        ...(manifest ? [`--manifest=${manifest}`] : []),
+        ...(apply ? ['--apply'] : []),
+      ],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     );
     if (result.error) throw new ToolError('label sync could not start');
@@ -226,18 +231,27 @@ const WRITE_PERMISSIONS = new Set(['write', 'maintain', 'admin']);
 
 // Decides what to do about the fleet login's repository access. verify-
 // onboarding requires push permission; x1c, jclaw and bambu-service were all
-// enrolled without it (agent-lcars#3799).
+// enrolled without it (agent-lcars#3799). `invitation` is a pending
+// invitation for the login ({id, role}); one with any role but write is
+// retargeted to write before it is accepted, never accepted as it stands.
 export function planCollaborator({ permission, invitation, mode, canAccept }) {
   if (WRITE_PERMISSIONS.has(permission))
     return { status: 'PASS', detail: `fleet login has ${permission} access` };
+  const retarget = Boolean(invitation) && invitation.role !== 'write';
   if (mode === 'verify')
     return {
       status: 'FAIL',
       detail: invitation
-        ? `fleet login invitation ${invitation} is not accepted yet`
+        ? `fleet login invitation ${invitation.id} (${invitation.role}) is not accepted yet`
         : 'fleet login lacks push permission',
     };
-  const steps = [invitation ? null : 'invite', canAccept ? 'accept' : null]
+  const steps = [
+    invitation ? null : 'invite',
+    retarget
+      ? `change invitation ${invitation.id} from ${invitation.role} to write for`
+      : null,
+    canAccept ? 'accept' : null,
+  ]
     .filter(Boolean)
     .join(' and ');
   if (mode === 'dry-run')
@@ -245,9 +259,14 @@ export function planCollaborator({ permission, invitation, mode, canAccept }) {
       status: 'PLAN',
       detail: steps
         ? `would ${steps} the fleet login with push permission`
-        : `invitation ${invitation} awaits the fleet account`,
+        : `invitation ${invitation.id} awaits the fleet account`,
     };
-  return { status: 'PASS', invite: !invitation, accept: canAccept };
+  return {
+    status: 'PASS',
+    invite: !invitation,
+    retarget,
+    accept: canAccept,
+  };
 }
 
 const ACCEPT_HINT =
@@ -346,6 +365,7 @@ export async function runOnboarding({
   runCommand = createKeyCommandRunner(),
   labelSync = createLabelSync(),
   labelManifest,
+  labelManifestPath,
 }) {
   parseRepo(repo);
   if (copyFrom) parseRepo(copyFrom, '--copy-from');
@@ -459,7 +479,7 @@ export async function runOnboarding({
         (item) =>
           item.invitee?.login?.toLowerCase() === fleetLogin.toLowerCase(),
       );
-      return row ? String(row.id) : null;
+      return row ? { id: String(row.id), role: row.permissions } : null;
     };
     try {
       const now = permission();
@@ -475,7 +495,22 @@ export async function runOnboarding({
       if (plan.status !== 'PASS' || WRITE_PERMISSIONS.has(now))
         report('collaborator:fleet-login', plan.status, plan.detail);
       else {
-        let id = invitation;
+        let id = invitation?.id ?? null;
+        if (id && !/^\d+$/.test(id))
+          throw new ToolError('unexpected invitation response');
+        if (plan.retarget) {
+          if (mode !== 'apply')
+            throw new ToolError(`refusing to write in ${mode} mode`);
+          gh([
+            'api',
+            '--method',
+            'PATCH',
+            `repos/${repo}/invitations/${id}`,
+            '-f',
+            'permissions=write',
+            '--silent',
+          ]);
+        }
         if (plan.invite) {
           if (mode !== 'apply')
             throw new ToolError(`refusing to write in ${mode} mode`);
@@ -596,7 +631,8 @@ export async function runOnboarding({
         labelManifest ??
         JSON.parse(
           readFileSync(
-            new URL('../config/github-labels.json', import.meta.url),
+            labelManifestPath ??
+              new URL('../config/github-labels.json', import.meta.url),
             'utf8',
           ),
         );
@@ -604,7 +640,11 @@ export async function runOnboarding({
         throw new ToolError(
           'repository not declared in config/github-labels.json; run fleet-onboard.mjs admit first',
         );
-      const result = labelSync({ repo, apply: mode === 'apply' });
+      const result = labelSync({
+        repo,
+        apply: mode === 'apply',
+        manifest: labelManifestPath,
+      });
       if (mode === 'apply') {
         if (result.status !== 0) throw new ToolError('label sync failed');
         report(
@@ -635,6 +675,7 @@ export async function runOnboarding({
 const USAGE = `usage:
   fleet-onboard-github.mjs --repo OWNER/NAME [--copy-from OWNER/NAME]
       [--private-key-command CMD] [--fleet-token-command CMD]
+      [--label-manifest PATH]
       [--dry-run | --verify] [--rotate-secret]
       [--skip-labels] [--skip-installations]
 
@@ -645,7 +686,8 @@ same-named environment variables or \`gh variable get\` on --copy-from; the
 private key comes only from APP_PRIVATE_KEY, GITHUB_APP_PRIVATE_KEY, or
 --private-key-command. The fleet login (AGENT_FLEET_LOGIN) is invited with
 push permission; --fleet-token-command prints the fleet account's token so
-the invitation is accepted in the same run. Installation checks use APP_CLIENT_ID/APP_PRIVATE_KEY
+the invitation is accepted in the same run. --label-manifest reads the label
+contract from another checkout (default: this one's). Installation checks use APP_CLIENT_ID/APP_PRIVATE_KEY
 and RUNNER_APP_CLIENT_ID/RUNNER_APP_PRIVATE_KEY (UNVERIFIED when absent).
 Output is one JSON line per fact; no value is ever printed.`;
 
@@ -660,6 +702,7 @@ export function parseCli(argv) {
         'copy-from': { type: 'string' },
         'private-key-command': { type: 'string' },
         'fleet-token-command': { type: 'string' },
+        'label-manifest': { type: 'string' },
         'dry-run': { type: 'boolean', default: false },
         verify: { type: 'boolean', default: false },
         'rotate-secret': { type: 'boolean', default: false },
@@ -679,6 +722,7 @@ export function parseCli(argv) {
     copyFrom: values['copy-from'],
     privateKeyCommand: values['private-key-command'],
     fleetTokenCommand: values['fleet-token-command'],
+    labelManifestPath: values['label-manifest'],
     mode: values.verify ? 'verify' : values['dry-run'] ? 'dry-run' : 'apply',
     rotateSecret: values['rotate-secret'],
     skipLabels: values['skip-labels'],

@@ -1,4 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -45,7 +48,11 @@ function fakeGh(
     secrets?: string[];
     // The fleet login's repository permission, in the order it is read.
     permissions?: string[];
-    invitations?: Array<{ id: number; invitee: { login: string } }>;
+    invitations?: Array<{
+      id: number;
+      permissions: string;
+      invitee: { login: string };
+    }>;
   } = {},
 ) {
   const calls: GhCall[] = [];
@@ -897,7 +904,7 @@ describe('fleet login write access', () => {
         targetVariables: SECRET_VALUES,
         secrets: [SECRET_NAME],
         permissions: ['none'],
-        invitations: [{ id: 77, invitee: { login } }],
+        invitations: [{ id: 77, permissions: 'write', invitee: { login } }],
       },
     );
     const facts = await runOnboarding({ repo, ...deps(fixture.gh) });
@@ -907,6 +914,78 @@ describe('fleet login write access', () => {
     });
     // The pending invitation is reused, not re-sent.
     expect(fixture.calls.some((call) => call.args.includes('PUT'))).toBe(false);
+  });
+
+  it('retargets a pending invitation with another role before accepting it', async () => {
+    for (const role of ['read', 'admin']) {
+      const fixture = fakeGh(
+        {
+          [`api --method PATCH repos/${repo}/invitations/31 -f permissions=write --silent`]:
+            '',
+          'api --method PATCH user/repository_invitations/31 --silent': '',
+        },
+        {
+          targetVariables: SECRET_VALUES,
+          secrets: [SECRET_NAME],
+          permissions: ['none', 'write'],
+          invitations: [{ id: 31, permissions: role, invitee: { login } }],
+        },
+      );
+      const facts = await runOnboarding({
+        repo,
+        ...deps(fixture.gh, {
+          fleetTokenCommand: 'secrets get FLEET',
+          runCommand: () => 'fleet-token-value',
+        }),
+      });
+      expect(fact(facts)?.status).toBe('PASS');
+      const patches = fixture.calls
+        .filter((call) => call.args[2] === 'PATCH')
+        .map((call) => call.args[3]);
+      // The role is corrected first; only then is the invitation accepted.
+      expect(patches).toEqual([
+        `repos/${repo}/invitations/31`,
+        'user/repository_invitations/31',
+      ]);
+      expect(fixture.calls.some((call) => call.args.includes('PUT'))).toBe(
+        false,
+      );
+    }
+    expect(
+      planCollaborator({
+        permission: 'none',
+        invitation: { id: '31', role: 'read' },
+        mode: 'dry-run',
+        canAccept: false,
+      }).detail,
+    ).toContain('from read to write');
+  });
+
+  it("reads another checkout's label manifest and hands it to the label sync", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'label-manifest-'));
+    const manifestPath = path.join(dir, 'github-labels.json');
+    writeFileSync(manifestPath, JSON.stringify(labelManifest));
+    const manifests: Array<string | undefined> = [];
+    const fixture = fakeGh(
+      {},
+      { targetVariables: SECRET_VALUES, secrets: [SECRET_NAME] },
+    );
+    const facts = await runOnboarding({
+      repo,
+      ...deps(fixture.gh, {
+        labelManifest: undefined,
+        labelManifestPath: manifestPath,
+        labelSync: ({ manifest }: { manifest?: string }) => {
+          manifests.push(manifest);
+          return { status: 0, changes: 0 };
+        },
+      }),
+    });
+    expect(manifests).toEqual([manifestPath]);
+    expect(facts.find((item) => item.fact === 'labels')?.status).toBe('PASS');
+    expect(
+      parseCli(['--repo', repo, '--label-manifest', '/m.json']),
+    ).toMatchObject({ labelManifestPath: '/m.json' });
   });
 
   it('never writes in dry-run or verify mode', async () => {
@@ -943,7 +1022,7 @@ describe('fleet login write access', () => {
     expect(
       planCollaborator({
         permission: 'none',
-        invitation: '5',
+        invitation: { id: '5', role: 'write' },
         mode: 'dry-run',
         canAccept: false,
       }),

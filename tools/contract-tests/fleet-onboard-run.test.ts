@@ -40,7 +40,9 @@ function fakeExec(rules: Array<[(call: Call) => boolean, Reply]> = []) {
     const call = { command, args, cwd };
     calls.push(call);
     const rule = rules.find(([match]) => match(call));
-    return { status: 0, stdout: '', stderr: '', ...(rule?.[1] ?? {}) };
+    // Every checkout shares one repository unless a test says otherwise.
+    const common = args.includes('--git-common-dir') ? tmpdir() : '';
+    return { status: 0, stdout: common, stderr: '', ...(rule?.[1] ?? {}) };
   };
   return { exec, calls };
 }
@@ -330,6 +332,95 @@ describe('apply path', () => {
     expect(scaffold?.args).not.toContain('--check');
   });
 
+  it('refuses to reuse a worktree path that belongs to another repository', () => {
+    const ctx = context();
+    const worktree = path.join(ctx.workdir, 'project-onboard');
+    const { exec, calls } = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [
+        (call) =>
+          call.args.includes('--git-common-dir') && call.cwd === worktree,
+        { stdout: path.join(ctx.workdir, 'project') },
+      ],
+    ]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    expect(() => stepTarget({ ...ctx, run, log: quiet })).toThrow(
+      /is not a worktree of/,
+    );
+    expect(calls.some(has('checkout -q -B'))).toBe(false);
+  });
+
+  it('moves a clone left on the branch by an earlier run back to the base', () => {
+    const ctx = context();
+    rmSync(path.join(ctx.workdir, 'project-onboard'), { recursive: true });
+    const { exec, calls } = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [has('repo view'), { stdout: 'main\n' }],
+      [has('symbolic-ref'), { stdout: 'fleet/onboard\n' }],
+    ]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    stepTarget({ ...ctx, run, log: quiet });
+    const detach = calls.findIndex(has('checkout -q --detach origin/main'));
+    expect(detach).toBeGreaterThanOrEqual(0);
+    expect(detach).toBeLessThan(calls.findIndex(has('worktree add')));
+
+    const dirty = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [has('symbolic-ref'), { stdout: 'fleet/onboard\n' }],
+      [has('status --porcelain'), { stdout: ' M package.json\n' }],
+    ]);
+    const blocked = stepTarget({
+      ...ctx,
+      run: createRunner({ exec: dirty.exec, dryRun: false, log: quiet }),
+      log: quiet,
+    });
+    expect(blocked.status).toBe('blocked');
+    expect(blocked.detail).toContain('uncommitted changes');
+    expect(
+      dirty.calls.some(has('--detach')) || dirty.calls.some(has('worktree')),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['blocks when the install leaves Husky inactive', '', 'blocked', false],
+    ['commits once Husky is active', '.husky/_\n', 'done', true],
+  ])('%s', (_name, hooksPath, expectedStatus, expectedCommit) => {
+    const ctx = context();
+    const clone = path.join(ctx.workdir, 'project-onboard');
+    const pkg = path.join(clone, 'package.json');
+    writeFileSync(pkg, '{"name":"project"}\n');
+    const { exec, calls } = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [has('config --get core.hooksPath'), { stdout: hooksPath }],
+      [has('diff --cached --quiet'), { status: 1 }],
+      [has('pr create'), { stdout: 'https://x/pull/1\n' }],
+    ]);
+    const run = createRunner({
+      dryRun: false,
+      log: quiet,
+      exec: (command, args, options) => {
+        if (has('fleet-onboard.mjs scaffold')({ command, args })) {
+          writeFileSync(
+            pkg,
+            '{"name":"project","scripts":{"prepare":"husky"},"devDependencies":{"husky":"^9.1.7"}}\n',
+          );
+          mkdirSync(path.join(clone, '.husky'));
+          writeFileSync(path.join(clone, '.husky', 'pre-commit'), '');
+        }
+        return exec(command, args, options);
+      },
+    });
+    const result = stepTarget({ ...ctx, run, log: quiet });
+    const committed = calls.some(
+      (call) => call.command === 'git' && call.args[0] === 'commit',
+    );
+    expect(result.status).toBe(expectedStatus);
+    expect(committed).toBe(expectedCommit);
+    expect(result.detail ?? '').toContain(
+      expectedCommit ? '' : 'core.hooksPath is unset',
+    );
+  });
+
   // Once the install wires Husky, the scaffolded repo-require-worktree hook
   // rejects a commit from the clone's primary checkout.
   it('scaffolds and commits the target in a linked feature worktree', () => {
@@ -536,8 +627,16 @@ describe('apply path', () => {
       lcarsWorktree: worktree,
     });
     const helper = calls.find(has('fleet-onboard-github.mjs'));
+    // This revision's helper, so its flags match the runner, reading the
+    // admission worktree's label contract.
     expect(helper?.args[0]).toBe(
-      path.join(worktree, 'tools', 'fleet-onboard-github.mjs'),
+      path.join(ctx.toolsDir, 'fleet-onboard-github.mjs'),
+    );
+    expect(helper?.args).toEqual(
+      expect.arrayContaining([
+        '--label-manifest',
+        path.join(worktree, 'config', 'github-labels.json'),
+      ]),
     );
     expect(helper?.args).not.toContain('--skip-labels');
     expect(result.human).toEqual([]);
