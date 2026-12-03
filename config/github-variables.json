@@ -119,7 +119,8 @@
         "jlapenna/wedding",
         "jlapenna/filament",
         "jlapenna/x1c",
-        "jlapenna/bambu-service"
+        "jlapenna/bambu-service",
+        "jlapenna/calibre-inbox"
       ],
       "variables": {
         "AGENT_FLEET_LOGIN": {
