@@ -8,6 +8,7 @@ import {
   installationSettingsUrl,
   main,
   parseCli,
+  planCollaborator,
   planSecret,
   planVariable,
   resolveDesiredVariables,
@@ -32,7 +33,7 @@ const labelManifest = {
   repositories: { [repo]: { labels: [] } },
 };
 
-type GhCall = { args: string[]; input?: string };
+type GhCall = { args: string[]; input?: string; token?: string };
 
 // A gh double keyed by the joined argument list, mirroring the path-keyed
 // fixture in onboarding-audit.test.ts. Unknown commands throw so a test
@@ -42,14 +43,25 @@ function fakeGh(
   options: {
     targetVariables?: Record<string, string>;
     secrets?: string[];
+    // The fleet login's repository permission, in the order it is read.
+    permissions?: string[];
+    invitations?: Array<{ id: number; invitee: { login: string } }>;
   } = {},
 ) {
   const calls: GhCall[] = [];
   const target = { ...(options.targetVariables ?? {}) };
   const secrets = new Set(options.secrets ?? []);
-  const gh = (args: string[], { input }: { input?: string } = {}) => {
-    calls.push({ args, input });
+  const permissions = [...(options.permissions ?? ['write'])];
+  const gh = (
+    args: string[],
+    { input, token }: { input?: string; token?: string } = {},
+  ) => {
+    calls.push({ args, input, ...(token ? { token } : {}) });
     const key = args.join(' ');
+    if (/^api repos\/[^ ]+\/collaborators\/[^ ]+\/permission /.test(key))
+      return `${permissions.length > 1 ? permissions.shift() : permissions[0]}\n`;
+    if (key === `api repos/${repo}/invitations --paginate --slurp`)
+      return JSON.stringify([options.invitations ?? []]);
     if (key in responses) {
       const response = responses[key];
       if (response instanceof Error) throw response;
@@ -798,7 +810,7 @@ describe('main', () => {
       log: (line: string) => lines.push(line),
     };
     expect(await main(['--repo', repo, '--verify'], deps)).toBe(0);
-    expect(lines).toHaveLength(3 + 1 + 2 + 1);
+    expect(lines).toHaveLength(3 + 1 + 1 + 2 + 1);
     for (const line of lines) {
       const fact = JSON.parse(line);
       expect(Object.keys(fact).sort()).toEqual([
@@ -821,5 +833,123 @@ describe('main', () => {
     lines.length = 0;
     expect(await main(['--help'], deps)).toBe(0);
     expect(lines[0]).toContain('usage');
+  });
+});
+
+// x1c, jclaw and bambu-service were all enrolled without the fleet login's
+// write access, which verify-onboarding requires (agent-lcars#3799).
+describe('fleet login write access', () => {
+  const login = SECRET_VALUES.AGENT_FLEET_LOGIN;
+  const collaborator = `repos/${repo}/collaborators/${login}`;
+  const fact = (facts: Array<{ fact: string }>) =>
+    facts.find((item) => item.fact === 'collaborator:fleet-login');
+  const deps = (gh: unknown, extra: Record<string, unknown> = {}) => ({
+    env: SECRET_VALUES,
+    gh,
+    skipInstallations: true,
+    labelManifest,
+    labelSync: () => ({ status: 0, changes: 0 }),
+    ...extra,
+  });
+
+  it('invites the fleet login and accepts with the fleet token through the environment', async () => {
+    const fixture = fakeGh(
+      {
+        [`api --method PUT ${collaborator} -f permission=push --jq .id // empty`]:
+          '4242\n',
+        'api --method PATCH user/repository_invitations/4242 --silent': '',
+      },
+      {
+        targetVariables: SECRET_VALUES,
+        secrets: [SECRET_NAME],
+        permissions: ['none', 'write'],
+      },
+    );
+    const commands: string[] = [];
+    const facts = await runOnboarding({
+      repo,
+      ...deps(fixture.gh, {
+        fleetTokenCommand: 'secrets get FLEET',
+        runCommand: (command: string, flag: string) => {
+          commands.push(`${flag} ${command}`);
+          return 'fleet-token-value\n';
+        },
+      }),
+    });
+    expect(fact(facts)).toMatchObject({
+      status: 'PASS',
+      detail: 'fleet login granted write access',
+    });
+    expect(commands).toEqual(['--fleet-token-command secrets get FLEET']);
+    const accept = fixture.calls.find((call) => call.args[2] === 'PATCH');
+    expect(accept?.token).toBe('fleet-token-value');
+    for (const call of fixture.calls)
+      expect(call.args.join(' ')).not.toContain('fleet-token-value');
+    expect(JSON.stringify(facts)).not.toContain(login);
+    expect(JSON.stringify(facts)).not.toContain('fleet-token-value');
+    expect(facts.filter((item) => item.status === 'FAIL')).toEqual([]);
+  });
+
+  it('reports an invitation it cannot accept as a failure for the fleet account', async () => {
+    const fixture = fakeGh(
+      {},
+      {
+        targetVariables: SECRET_VALUES,
+        secrets: [SECRET_NAME],
+        permissions: ['none'],
+        invitations: [{ id: 77, invitee: { login } }],
+      },
+    );
+    const facts = await runOnboarding({ repo, ...deps(fixture.gh) });
+    expect(fact(facts)).toMatchObject({
+      status: 'FAIL',
+      detail: expect.stringContaining('invitation 77 sent'),
+    });
+    // The pending invitation is reused, not re-sent.
+    expect(fixture.calls.some((call) => call.args.includes('PUT'))).toBe(false);
+  });
+
+  it('never writes in dry-run or verify mode', async () => {
+    for (const mode of ['dry-run', 'verify'] as const) {
+      const fixture = fakeGh(
+        {},
+        {
+          targetVariables: SECRET_VALUES,
+          secrets: [SECRET_NAME],
+          permissions: ['read'],
+        },
+      );
+      const facts = await runOnboarding({
+        repo,
+        mode,
+        ...deps(fixture.gh),
+      });
+      expect(fact(facts)?.status).toBe(mode === 'verify' ? 'FAIL' : 'PLAN');
+      expect(
+        fixture.calls.some((call) =>
+          ['PUT', 'PATCH'].some((verb) => call.args.includes(verb)),
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('plans from the live permission', () => {
+    expect(
+      planCollaborator({ permission: 'admin', mode: 'verify' }),
+    ).toMatchObject({ status: 'PASS' });
+    expect(
+      planCollaborator({ permission: 'none', mode: 'apply', canAccept: false }),
+    ).toMatchObject({ status: 'PASS', invite: true, accept: false });
+    expect(
+      planCollaborator({
+        permission: 'none',
+        invitation: '5',
+        mode: 'dry-run',
+        canAccept: false,
+      }),
+    ).toMatchObject({
+      status: 'PLAN',
+      detail: 'invitation 5 awaits the fleet account',
+    });
   });
 });

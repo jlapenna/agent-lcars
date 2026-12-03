@@ -1,10 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { ADMIT_FILES } from '../fleet-onboard.mjs';
 import {
   createRunner,
   main,
@@ -13,6 +20,8 @@ import {
   runAll,
   RunError,
   stepGithub,
+  stepHomelab,
+  stepLcars,
   STEPS,
   stepTarget,
 } from '../fleet-onboard-run.mjs';
@@ -44,8 +53,10 @@ const has = (needle: string) => (call: Call) =>
 function context(overrides: Record<string, unknown> = {}) {
   const log: string[] = [];
   const workdir = mkdtempSync(path.join(tmpdir(), 'fleet-onboard-run-'));
-  // The target clone already exists, so the scaffold check runs.
+  // The target clone and its feature worktree already exist, so the
+  // scaffold check runs in the worktree.
   mkdirSync(path.join(workdir, 'project'));
+  mkdirSync(path.join(workdir, 'project-onboard'));
   const spec = resolveRunSpec({
     repo: 'example/project',
     'runner-label': 'project-default',
@@ -319,6 +330,53 @@ describe('apply path', () => {
     expect(scaffold?.args).not.toContain('--check');
   });
 
+  // Once the install wires Husky, the scaffolded repo-require-worktree hook
+  // rejects a commit from the clone's primary checkout.
+  it('scaffolds and commits the target in a linked feature worktree', () => {
+    const ctx = context();
+    const clone = path.join(ctx.workdir, 'project');
+    const worktree = path.join(ctx.workdir, 'project-onboard');
+    rmSync(worktree, { recursive: true });
+    const { exec, calls } = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [has('repo view'), { stdout: 'main\n' }],
+      [has('diff --cached --quiet'), { status: 1 }],
+      [
+        has('pr create'),
+        { stdout: 'https://github.com/example/project/pull/3\n' },
+      ],
+    ]);
+    const run = createRunner({
+      exec: (command, args, options) => {
+        if (command === 'git' && args[0] === 'worktree') mkdirSync(worktree);
+        return exec(command, args, options);
+      },
+      dryRun: false,
+      log: quiet,
+    });
+    expect(stepTarget({ ...ctx, run, log: quiet }).status).toBe('done');
+    const add = calls.find(has('worktree add'));
+    expect(add?.cwd).toBe(clone);
+    expect(add?.args).toEqual([
+      'worktree',
+      'add',
+      '-q',
+      '-B',
+      'fleet/onboard',
+      worktree,
+      'origin/main',
+    ]);
+    const scaffold = calls.find(has('fleet-onboard.mjs scaffold'));
+    expect(scaffold?.args).toEqual(
+      expect.arrayContaining(['--target', worktree]),
+    );
+    for (const verb of ['add', 'commit', 'push'])
+      expect(
+        calls.find((call) => call.command === 'git' && call.args[0] === verb)
+          ?.cwd,
+      ).toBe(worktree);
+  });
+
   it.each([
     ['pnpm-lock.yaml', 'pnpm'],
     ['yarn.lock', 'yarn'],
@@ -328,7 +386,7 @@ describe('apply path', () => {
     'updates %s before committing a new Husky dependency',
     (lockfile, manager) => {
       const ctx = context();
-      const clone = path.join(ctx.workdir, 'project');
+      const clone = path.join(ctx.workdir, 'project-onboard');
       const pkg = path.join(clone, 'package.json');
       writeFileSync(pkg, '{"name":"project"}\n');
       writeFileSync(path.join(clone, lockfile), 'old lock');
@@ -373,7 +431,7 @@ describe('apply path', () => {
 
   it('does not commit or push when installing the scaffold dependency fails', () => {
     const ctx = context();
-    const pkg = path.join(ctx.workdir, 'project', 'package.json');
+    const pkg = path.join(ctx.workdir, 'project-onboard', 'package.json');
     writeFileSync(pkg, '{"name":"project"}\n');
     const { exec, calls } = fakeExec([
       [has('npm install'), { status: 1, stderr: 'registry unavailable' }],
@@ -403,7 +461,7 @@ describe('apply path', () => {
 
   it('does not stage installed dependency files when the target lacks an ignore rule', () => {
     const ctx = context();
-    const clone = path.join(ctx.workdir, 'project');
+    const clone = path.join(ctx.workdir, 'project-onboard');
     const pkg = path.join(clone, 'package.json');
     execFileSync('git', ['init', '--quiet', clone]);
     execFileSync('git', [
@@ -483,5 +541,113 @@ describe('apply path', () => {
     );
     expect(helper?.args).not.toContain('--skip-labels');
     expect(result.human).toEqual([]);
+  });
+
+  // agent-lcars#3799: admit wrote config/github-variables.json, the commit
+  // left it out, and the repository's pre-push hook rejected the push.
+  it('commits every projection admit writes', () => {
+    const ctx = context();
+    mkdirSync(path.join(ctx.workdir, 'agent-lcars-admit-project'));
+    const { exec, calls } = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [has('rev-parse --abbrev-ref HEAD'), { stdout: 'fleet/admit-project\n' }],
+      [has('diff --cached --quiet'), { status: 1 }],
+      [
+        has('pr create'),
+        { stdout: 'https://github.com/jlapenna/agent-lcars/pull/5\n' },
+      ],
+    ]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    expect(stepLcars({ ...ctx, run, log: quiet }).status).toBe('done');
+    const add = calls.find(
+      (call) => call.command === 'git' && call.args[0] === 'add',
+    );
+    expect(add?.args).toEqual(['add', '--', ...ADMIT_FILES]);
+    expect(add?.args).toContain('config/github-variables.json');
+  });
+
+  it('refuses to commit when a generator left a change outside the commit', () => {
+    const ctx = context();
+    mkdirSync(path.join(ctx.workdir, 'agent-lcars-admit-project'));
+    const { exec, calls } = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [has('rev-parse --abbrev-ref HEAD'), { stdout: 'fleet/admit-project\n' }],
+      [has('diff --name-only'), { stdout: 'config/new-projection.json\n' }],
+    ]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    expect(() => stepLcars({ ...ctx, run, log: quiet })).toThrow(
+      /outside the commit: config\/new-projection.json/,
+    );
+    expect(
+      calls.some(
+        (call) =>
+          call.command === 'git' && ['commit', 'push'].includes(call.args[0]),
+      ),
+    ).toBe(false);
+  });
+
+  // agent-lcars#3799: without Homelab's setup script its compose pre-commit
+  // hook failed on a missing .env.
+  it('prepares the Homelab worktree with its setup script before committing', () => {
+    const homelab = mkdtempSync(path.join(tmpdir(), 'homelab-'));
+    mkdirSync(path.join(homelab, '.git'));
+    const ctx = context({ homelab });
+    const worktree = path.join(ctx.workdir, 'homelab-admit-project');
+    mkdirSync(path.join(worktree, 'tools'), { recursive: true });
+    writeFileSync(path.join(worktree, 'tools', 'setup-worktree.sh'), '');
+    const { exec, calls } = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [has('rev-parse --abbrev-ref HEAD'), { stdout: 'fleet/admit-project\n' }],
+      [has('diff --cached --quiet'), { status: 1 }],
+      [
+        has('pr create'),
+        { stdout: 'https://github.com/jlapenna/homelab/pull/8\n' },
+      ],
+    ]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    expect(stepHomelab({ ...ctx, run, log: quiet }).status).toBe('done');
+    const index = (predicate: (call: Call) => boolean) =>
+      calls.findIndex(predicate);
+    const setup = index((call) => call.command === 'tools/setup-worktree.sh');
+    expect(setup).toBeGreaterThanOrEqual(0);
+    expect(calls[setup].cwd).toBe(worktree);
+    expect(setup).toBeLessThan(
+      index((call) => call.command === 'bin/fleet-admit-repo.sh'),
+    );
+    expect(setup).toBeLessThan(
+      index((call) => call.command === 'git' && call.args[0] === 'commit'),
+    );
+  });
+
+  it('passes the fleet token command through and surfaces a pending invitation', () => {
+    const ctx = context();
+    const { exec, calls } = fakeExec([
+      [
+        has('fleet-onboard-github.mjs'),
+        {
+          status: 1,
+          stdout: JSON.stringify({
+            fact: 'collaborator:fleet-login',
+            status: 'FAIL',
+            detail: 'invitation 9 sent; accept it',
+          }),
+        },
+      ],
+    ]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    const result = stepGithub({
+      ...ctx,
+      run,
+      log: quiet,
+      copyFrom: ctx.spec.copyFrom,
+      fleetTokenCommand: 'secrets get FLEET',
+    });
+    expect(calls.find(has('fleet-onboard-github.mjs'))?.args).toEqual(
+      expect.arrayContaining(['--fleet-token-command', 'secrets get FLEET']),
+    );
+    expect(result.status).toBe('attention');
+    expect(result.human[0]).toBe(
+      'collaborator:fleet-login: invitation 9 sent; accept it',
+    );
   });
 });

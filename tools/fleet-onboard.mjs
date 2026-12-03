@@ -38,6 +38,11 @@ const AGENTS_END = '<!-- fleet-onboard:end -->';
 const REPO_TOOLS_URL = 'https://github.com/jlapenna/repo-tools';
 const REPO_TOOLS_PACKAGE = '@jlapenna/repo-tools';
 const REPO_TOOLS_TAG_SPEC = /^github:jlapenna\/repo-tools#v\d+\.\d+\.\d+$/;
+// A Husky target gets the same Husky range this repository uses, so Renovate
+// here keeps the scaffold current instead of a second hard-coded version.
+export const HUSKY_RANGE =
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    .devDependencies?.husky ?? '^9';
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 const CHECKOUT_PIN = '3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1';
 const GITLEAKS_PIN = 'e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0';
@@ -607,6 +612,39 @@ export function mergeRepoToolsDependency(existingText, rev) {
     text: `${JSON.stringify(pkg, null, indent)}\n`,
     note: null,
   };
+}
+
+/**
+ * Wire Husky itself: without the `husky` devDependency and a `prepare`
+ * script, the generated .husky hooks are never installed (filament#18 had
+ * to add both by hand). An existing `prepare` is the repository's own and is
+ * kept; the caller reports when it does not mention Husky.
+ */
+export function mergeHuskyWiring(existingText) {
+  let pkg;
+  try {
+    pkg = JSON.parse(existingText);
+  } catch {
+    return existingText;
+  }
+  const hasHusky =
+    pkg.devDependencies?.husky !== undefined ||
+    pkg.dependencies?.husky !== undefined;
+  const hasPrepare = Boolean(pkg.scripts?.prepare);
+  if (hasHusky && hasPrepare) return existingText;
+  const indent = existingText.match(/^[ \t]+(?=")/m)?.[0] ?? '  ';
+  if (!hasPrepare) pkg.scripts = { ...pkg.scripts, prepare: 'husky' };
+  if (!hasHusky) {
+    const keys = Object.keys(pkg.devDependencies ?? {});
+    const sorted = keys.every((key, i) => i === 0 || keys[i - 1] <= key);
+    const next = { ...pkg.devDependencies, husky: HUSKY_RANGE };
+    pkg.devDependencies = sorted
+      ? Object.fromEntries(
+          Object.entries(next).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        )
+      : next;
+  }
+  return `${JSON.stringify(pkg, null, indent)}\n`;
 }
 
 export function renderAgentsSection() {
@@ -1222,7 +1260,8 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
       files.push({
         file: 'package.json',
         kind: 'merge',
-        render: (text) => mergeRepoToolsDependency(text, rev).text,
+        render: (text) =>
+          mergeHuskyWiring(mergeRepoToolsDependency(text, rev).text),
       });
       if (needsRev)
         notes.push(
@@ -1232,17 +1271,19 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
       notes.push(
         `No package.json; Husky hooks need ${REPO_TOOLS_PACKAGE} as a devDependency (github:jlapenna/repo-tools#<release tag>) to find repo-require-worktree.`,
       );
-    let hasPrepare;
+    let prepare;
     try {
-      hasPrepare = Boolean(
-        JSON.parse(read('package.json') ?? '{}')?.scripts?.prepare,
-      );
+      prepare = JSON.parse(pkgText ?? '{}')?.scripts?.prepare ?? null;
     } catch {
-      hasPrepare = false;
+      prepare = null;
     }
-    if (!hasPrepare)
+    if (pkgText === null)
       notes.push(
         'Wire Husky through package.json `prepare` and run `repo-install-husky-hooks` so linked worktrees keep the hooks.',
+      );
+    else if (prepare && !/husky/.test(prepare))
+      notes.push(
+        `package.json \`prepare\` (${JSON.stringify(prepare)}) does not run Husky; make it install the .husky hooks and run \`repo-install-husky-hooks\` so linked worktrees keep them.`,
       );
   }
 
@@ -1299,6 +1340,8 @@ const PROJECTIONS = {
   audit: '.github/workflows/label-contract-audit.yml',
   variables: 'config/github-variables.json',
 };
+/** Every file `admit` may write; a caller committing its edits stages these. */
+export const ADMIT_FILES = Object.freeze(Object.values(PROJECTIONS));
 
 function envValue(text, variable) {
   const env = parseYaml(text).env ?? [];
@@ -1626,6 +1669,10 @@ export function renderPlan(spec, plan = null) {
     `  gh secret set AGENT_LCARS_PRIVATE_KEY -R ${spec.repo.full} < <private key file>`,
     '  ```',
     '',
+    '  `tools/fleet-onboard-github.mjs` sets these and also gives the fleet',
+    '  login write access (a collaborator invitation the fleet account accepts;',
+    '  pass `--fleet-token-command` to accept it in the same run).',
+    '',
     '## 2. GitHub App installations (maintainer, GitHub UI)',
     '',
     `- Add ${spec.repo.full} to the fleet App installation and the autoscaler`,
@@ -1633,12 +1680,10 @@ export function renderPlan(spec, plan = null) {
     '',
     '## 3. Homelab pull request (jlapenna/homelab)',
     '',
-    `- \`bin/plan-fleet-github-ruleset.sh\`: add a \`${spec.repo.name})\` case with`,
-    `  repository \`${spec.repo.full}\`, root \`infra/github-ruleset\`, and state`,
-    `  prefix \`terraform/fleet-github-rulesets/${spec.repo.owner}-${spec.repo.name}\`.`,
-    `- \`bin/check-drift.sh\`: add \`${spec.repo.name}\` to the fleet ruleset loop.`,
-    `- \`observability/docker-compose.yml\`: append \`${spec.repo.full}\` to`,
-    '  `GITHUB_REPOSITORIES` for the GitHub Actions exporter.',
+    '- In a worktree prepared by `tools/setup-worktree.sh`, run',
+    `  \`bin/fleet-admit-repo.sh ${spec.repo.full}${lane ? ` --lane ${lane}` : ''}\`. It adds the`,
+    '  repository to `fleet/repositories.tsv` (ruleset planner and drift check)',
+    "  and to the GitHub Actions exporter's `GITHUB_REPOSITORIES`.",
   );
   if (lane)
     parts.push(
