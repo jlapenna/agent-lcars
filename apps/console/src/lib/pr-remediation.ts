@@ -24,6 +24,8 @@ import {
 import { workPayloadSchema } from '@agent-lcars/work';
 import { z } from 'zod';
 
+import { sessionReferencesItemNumber } from './claimed-idle';
+import type { CliSessionsResult } from './cli-sessions';
 import { isAdminGithubLogin, isControlPlaneRepository } from './deployment';
 import type { DispatchTokenProvider } from './github-app-tokens';
 import { dismissGithubReview } from './github-review-dismissal';
@@ -136,6 +138,12 @@ export interface PrRemediationDeps {
   githubApiBaseUrl?: string;
   now?: () => string;
   sleepMs?: (ms: number) => Promise<void>;
+  /** CLI session telemetry for one repository, as `lcars work owner` reads
+   * it. Absent in tests and E2E: remediation then sees no interactive owner. */
+  cliSessions?: (repo: {
+    owner: string;
+    name: string;
+  }) => Promise<CliSessionsResult>;
 }
 
 export type PrRemediationResult =
@@ -1381,6 +1389,50 @@ export async function reconcilePullRequestRemediation(
   return result;
 }
 
+/**
+ * A live or idle interactive CLI session working this pull request, matched
+ * as `lcars work owner` matches an anchor (recorded PR, or the number in its
+ * branch) or by the PR's own head branch in the same repository. Automatic
+ * remediation defers to it: the author is already answering the review, and
+ * a fleet push onto the branch it is editing races its commits (#3804).
+ * Reviews still run. A failed telemetry read finds no owner, so remediation
+ * keeps working when telemetry is down.
+ */
+async function interactiveSessionOnPullRequest(
+  deps: Pick<PrRemediationDeps, 'cliSessions'>,
+  anchor: GithubAnchor,
+  headRefName: string,
+): Promise<string | undefined> {
+  if (deps.cliSessions === undefined) return undefined;
+  const [owner = '', name = ''] = anchor.repo.split('/');
+  const repo = { owner, name };
+  let sessions: CliSessionsResult['sessions'];
+  try {
+    ({ sessions } = await deps.cliSessions(repo));
+  } catch (error) {
+    logger.warn(
+      'agent-lcars: CLI session read failed for %s#%s remediation:',
+      anchor.repo,
+      anchor.issue,
+      error,
+    );
+    return undefined;
+  }
+  const sameRepo = (session: CliSessionsResult['sessions'][number]) =>
+    session.repo !== undefined &&
+    `${session.repo.owner}/${session.repo.name}`.toLowerCase() ===
+      anchor.repo.toLowerCase();
+  return sessions.find(
+    (session) =>
+      (session.liveness === 'live' || session.liveness === 'idle') &&
+      (sessionReferencesItemNumber(session, {
+        repo,
+        number: anchor.issue,
+      }) ||
+        (sameRepo(session) && session.branch === headRefName)),
+  )?.sessionId;
+}
+
 export interface PrRemediationOptions {
   afterRun?: Run;
   /** Route a push through the delivery-owned recovery fences, when applicable. */
@@ -1750,6 +1802,20 @@ async function reconcilePullRequestRemediationOnce(
   ) {
     if (deliveryOwned) {
       return { action: 'ignored', reason: 'delivery-owned' };
+    }
+    const owner = await interactiveSessionOnPullRequest(
+      deps,
+      anchor,
+      snapshot.headRefName,
+    );
+    if (owner !== undefined) {
+      logger.info(
+        'agent-lcars: deferring automatic PR remediation on %s#%s to live interactive session %s',
+        anchor.repo,
+        anchor.issue,
+        owner,
+      );
+      return { action: 'ignored', reason: 'interactive-owner' };
     }
     if (newestRemediationRoundWasNoOp(runs, snapshot.headRefOid)) {
       await applyNeedsHumanLabel(deps, anchor);
