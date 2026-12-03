@@ -74,6 +74,9 @@ jobs:
           - full_name: jlapenna/bambu-service
             owner: jlapenna
             repository: bambu-service
+          - full_name: jlapenna/calibre-inbox
+            owner: jlapenna
+            repository: calibre-inbox
 
     steps:
       - uses: actions/checkout@v7
