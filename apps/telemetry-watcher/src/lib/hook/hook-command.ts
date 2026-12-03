@@ -670,7 +670,15 @@ async function handleRuntimeHook(
       return { action: 'ignored', detail: 'fenced' };
     }
     const state = readHookSessionState(stateDirectory, payload.sessionId);
-    if (!config.runner && !repo && state?.repoScoped) {
+    // A session that shipped under a repository and then moved to a
+    // workspace root still reports that it is alive, or Console ages it out
+    // and refuses its event subscriptions while it works (#3805). The event
+    // carries no summary, so the flusher applies it on top of the stored doc
+    // and the repository evidence that doc holds stays as it was.
+    // Subagent children keep the skip: their events need a verified child
+    // transcript.
+    const livenessOnly = !config.runner && !repo && state?.repoScoped === true;
+    if (livenessOnly && payload.isSubagent) {
       log(
         'skipped-unlisted',
         `session=${sessionTag} event=${payload.hookEventName} repo-scoped`,
@@ -693,27 +701,29 @@ async function handleRuntimeHook(
     }
 
     const transcriptPath = resolveTranscriptPath(deps, runtime, payload);
-    const reduced = payload.isSubagent
-      ? claudeSubagent
-        ? reduceClaudeChildTranscript(
+    const reduced = livenessOnly
+      ? undefined
+      : payload.isSubagent
+        ? claudeSubagent
+          ? reduceClaudeChildTranscript(
+              deps,
+              transcriptPath,
+              claudeSubagent.childSessionId,
+              claudeSubagent.parentId,
+              claudeSubagent.agentId,
+            )
+          : reduceCodexChildTranscript(
+              () =>
+                transcriptPath ? deps.readTranscriptLines(transcriptPath) : [],
+              payload.sessionId,
+              codexParentId,
+            )
+        : reduceTranscript(
             deps,
+            profile.adapter,
             transcriptPath,
-            claudeSubagent.childSessionId,
-            claudeSubagent.parentId,
-            claudeSubagent.agentId,
-          )
-        : reduceCodexChildTranscript(
-            () =>
-              transcriptPath ? deps.readTranscriptLines(transcriptPath) : [],
             payload.sessionId,
-            codexParentId,
-          )
-      : reduceTranscript(
-          deps,
-          profile.adapter,
-          transcriptPath,
-          payload.sessionId,
-        );
+          );
     if (payload.isSubagent && !reduced) {
       log(
         'skipped-subagent',
@@ -726,7 +736,7 @@ async function handleRuntimeHook(
     }
     const herdrPane = applyHerdrPaneLookup(state, herdrPaneLookup, kind, now);
     let summary: SessionSummary | undefined;
-    if (reduced || kind !== 'end') {
+    if (!livenessOnly && (reduced || kind !== 'end')) {
       const base =
         reduced ?? zeroSummary(profile.agent, payload.sessionId, now, payload);
       const withHost: SessionSummary = {
@@ -837,7 +847,10 @@ async function handleRuntimeHook(
       ...herdrPane,
       updatedAt: now,
     });
-    log('spooled', `session=${sessionTag} kind=${kind} seq=${seq}`);
+    log(
+      'spooled',
+      `session=${sessionTag} kind=${kind} seq=${seq}${livenessOnly ? ' liveness-only' : ''}`,
+    );
     // The flusher marks delivery under this same lock; release it first so
     // an inline flush cannot wait on its own hook.
     releaseFileLock(lockPath);

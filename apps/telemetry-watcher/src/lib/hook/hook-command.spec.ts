@@ -282,7 +282,7 @@ describe('lcars hook claude', () => {
       expect(event.summary?.deliverables.branch).toBeUndefined();
     });
 
-    it('never reverts a session that shipped under a repository', async () => {
+    it('never reverts a session that shipped under a repository, but keeps reporting it alive (#3805)', async () => {
       const home = workspaceHome(['~/p']);
       const inRepo = deps(
         home,
@@ -297,19 +297,33 @@ describe('lcars hook claude', () => {
         outsideGit,
       );
       expect((await executeHookCommand(['claude'], atRoot)).action).toBe(
-        'skipped-unlisted',
+        'spooled',
       );
-      expect(spooledEvents(home).map((e) => e.summary?.repo)).toEqual([
-        { owner: 'jlapenna', name: 'agent-lcars' },
+      // The workspace-root event carries no summary: the flusher applies it
+      // on top of the stored doc, so its repository evidence stays intact
+      // while its liveness advances.
+      const events = spooledEvents(home);
+      expect(events.map((e) => [e.kind, e.summary?.repo])).toEqual([
+        ['stop', { owner: 'jlapenna', name: 'agent-lcars' }],
+        ['stop', undefined],
       ]);
+      expect(events[1]).not.toHaveProperty('summary');
       // A throttled event keeps the marker too.
       const throttled = deps(home, payload('PostToolUse'));
       expect((await executeHookCommand(['claude'], throttled)).action).toBe(
         'throttled',
       );
-      expect((await executeHookCommand(['claude'], atRoot)).action).toBe(
-        'skipped-unlisted',
+      const promptAtRoot = deps(
+        home,
+        payload('UserPromptSubmit', { cwd: path.join(home, 'p') }),
+        outsideGit,
       );
+      expect((await executeHookCommand(['claude'], promptAtRoot)).action).toBe(
+        'spooled',
+      );
+      const last = spooledEvents(home).at(-1);
+      expect(last?.kind).toBe('prompt');
+      expect(last).not.toHaveProperty('summary');
     });
 
     it('ships only PR evidence from allowlisted repositories', async () => {

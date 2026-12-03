@@ -214,7 +214,11 @@ always exits 0. Every decision is one line in
    is the cwd: a session started inside a checkout still needs a `repos`
    match, even under a workspace root, and a relative root is ignored. Its
    title, tokens and tool counts ship; of its PR and commit evidence, only
-   PRs in a `repos`-matching repository are kept. `LCARS_TELEMETRY_WORKSPACES` (comma-separated)
+   PRs in a `repos`-matching repository are kept. A session that already
+   shipped under a repository and then moves to a workspace root sends only
+   liveness: its events carry no summary, so Console keeps the repository
+   evidence it stored and still sees the session as live, which event
+   subscriptions require. `LCARS_TELEMETRY_WORKSPACES` (comma-separated)
    overrides the file:
 
    ```json

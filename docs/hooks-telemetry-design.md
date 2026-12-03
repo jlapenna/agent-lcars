@@ -141,7 +141,9 @@ Pipeline per invocation, target under 300 ms for the hot path:
    and match `owner/name` against `~/.config/agent-lcars/config.json`
    `repos: ["jlapenna/*", ...]`. No match → exit 0 and write nothing. A cwd
    outside every checkout ships without a repo only when it is at or below a
-   configured `workspaces` root; otherwise it is dropped the same way. This replaces the checkout-root path allowlist with the same
+   configured `workspaces` root; otherwise it is dropped the same way. A
+   session that shipped under a repository and then moved to a workspace
+   root ships summary-less liveness events applied on top of its stored doc. This replaces the checkout-root path allowlist with the same
    identity the daemon already resolves per tick (`SessionSummary.repo`).
    Runner mode (`LCARS_RUN_ID` set) bypasses the gate, exactly as
    `runnerWatchRoots` allowlists `['*']` today.
