@@ -1792,30 +1792,34 @@ async function reconcilePullRequestRemediationOnce(
     return derived;
   };
 
-  if (
+  const needsRemediation =
     mayRemediate &&
     (hasMergeConflict ||
       unresolvedThreadIds.length > 0 ||
       blockingReviewKeys.length > 0 ||
       // The delivery monitor evaluates failures against branch protection.
-      (!deliveryOwned && failingChecks.length > 0))
-  ) {
+      (!deliveryOwned && failingChecks.length > 0));
+  // An interactive author answering the PR gets no fleet push racing its
+  // commits (#3804); the head's review recovery below still runs for it.
+  const interactiveOwner =
+    needsRemediation && !deliveryOwned
+      ? await interactiveSessionOnPullRequest(
+          deps,
+          anchor,
+          snapshot.headRefName,
+        )
+      : undefined;
+  if (interactiveOwner !== undefined) {
+    logger.info(
+      'agent-lcars: deferring automatic PR remediation on %s#%s to live interactive session %s',
+      anchor.repo,
+      anchor.issue,
+      interactiveOwner,
+    );
+  }
+  if (needsRemediation && interactiveOwner === undefined) {
     if (deliveryOwned) {
       return { action: 'ignored', reason: 'delivery-owned' };
-    }
-    const owner = await interactiveSessionOnPullRequest(
-      deps,
-      anchor,
-      snapshot.headRefName,
-    );
-    if (owner !== undefined) {
-      logger.info(
-        'agent-lcars: deferring automatic PR remediation on %s#%s to live interactive session %s',
-        anchor.repo,
-        anchor.issue,
-        owner,
-      );
-      return { action: 'ignored', reason: 'interactive-owner' };
     }
     if (newestRemediationRoundWasNoOp(runs, snapshot.headRefOid)) {
       await applyNeedsHumanLabel(deps, anchor);
@@ -1978,6 +1982,9 @@ async function reconcilePullRequestRemediationOnce(
 
   if (!mayRemediate) {
     return { action: 'ignored', reason: 'untrusted-author' };
+  }
+  if (interactiveOwner !== undefined) {
+    return { action: 'ignored', reason: 'interactive-owner' };
   }
 
   // Every enrolled ruleset requires conversation resolution, so a thread

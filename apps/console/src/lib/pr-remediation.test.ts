@@ -1061,6 +1061,31 @@ describe('automatic pull-request review & conflict remediation', () => {
       expect(runs).toEqual([]);
     }
 
+    // The head's missing review is still recovered for the author: a
+    // conflicting new head the sweep finds unreviewed gets a review run, not
+    // a remediation round.
+    {
+      const f = createFixture();
+      f.setPr(LCARS_REPO, 3501, {
+        headRepository: { nameWithOwner: LCARS_REPO },
+        author: { login: 'agent-lcars[bot]' },
+        headRefName: 'feat/service-container',
+        headRefOid: HEAD_1,
+        mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY',
+        reviewDecision: 'REVIEW_REQUIRED',
+      });
+      const result = await reconcilePullRequestRemediation(
+        { ...f.remediationDeps, cliSessions: sessions(session()) },
+        anchor,
+        { trigger: 'open-sweep' },
+      );
+      expect(result).toMatchObject({ action: 'rereviewed' });
+      expect(
+        (await f.store.listRuns(anchor)).map((run) => run.params?.['mode']),
+      ).toEqual(['review']);
+    }
+
     // An ended session, another branch, or a failed read leaves remediation on.
     for (const read of [
       sessions(session({ liveness: 'ended' })),
