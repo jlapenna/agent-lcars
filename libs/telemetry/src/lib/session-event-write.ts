@@ -66,6 +66,10 @@ function lifecycleSummary(
   event: SessionEventV1,
 ): SessionSummary {
   const summary = summaryFromSessionDoc(doc);
+  if (event.herdrPane && doc.source === 'cli') {
+    delete summary.herdrPaneId;
+    if (event.herdrPane.paneId) summary.herdrPaneId = event.herdrPane.paneId;
+  }
   if (
     event.kind === 'end' ||
     Date.parse(event.occurredAt) <= Date.parse(summary.lastActivityAt)

@@ -194,6 +194,41 @@ describe('sessionWriteForEvent', () => {
     expect(sessionWriteForEvent(lifecycle, undefined, NOW)).toBeUndefined();
   });
 
+  it('applies the terminal a liveness-only event observed (#3805)', () => {
+    const stored = {
+      sessionId: 'sess-1',
+      source: 'cli',
+      agent: 'claude-code',
+      liveness: 'ended',
+      host: 'laforge',
+      startedAt: summary.startedAt,
+      lastActivityAt: '2026-10-12T09:00:00.000Z',
+      turns: 7,
+      toolCallCounts: {},
+      tokens: summary.tokens,
+      deliverables: { prNumbers: [], commitShas: [] },
+      repo: REPO,
+      herdrPaneId: 't1',
+    } as SessionDoc;
+    const { summary: _omit, ...base } = { ...event({ kind: 'start' }) };
+    const moved = sessionWriteForEvent(
+      { ...base, herdrPane: { paneId: 't2' } },
+      stored,
+      NOW,
+    );
+    expect(moved?.doc).toMatchObject({ herdrPaneId: 't2', repo: REPO });
+    const cleared = sessionWriteForEvent(
+      { ...base, herdrPane: {} },
+      stored,
+      NOW,
+    );
+    expect(cleared?.doc).not.toHaveProperty('herdrPaneId');
+    expect(cleared?.clearFields).toContain('herdrPaneId');
+    expect(sessionWriteForEvent(base, stored, NOW)?.doc).toMatchObject({
+      herdrPaneId: 't1',
+    });
+  });
+
   it('advances activity for a liveness-only event and keeps the stored repository (#3805)', () => {
     const stored = {
       sessionId: 'sess-1',

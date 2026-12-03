@@ -326,6 +326,36 @@ describe('lcars hook claude', () => {
       expect(last).not.toHaveProperty('summary');
     });
 
+    it('carries the fresh terminal observation on a liveness-only start', async () => {
+      const home = workspaceHome(['~/p']);
+      await executeHookCommand(
+        ['claude'],
+        deps(home, payload('Stop', { cwd: path.join(home, 'p/agent-lcars') })),
+      );
+      const start = (
+        resolveHerdrPane: () => ReturnType<
+          NonNullable<HookCommandDependencies['resolveHerdrPane']>
+        >,
+      ) =>
+        executeHookCommand(
+          ['claude'],
+          deps(home, payload('SessionStart', { cwd: path.join(home, 'p') }), {
+            ...outsideGit,
+            resolveHerdrPane,
+          }),
+        );
+      await start(async () => ({ status: 'found', paneId: 't9' }));
+      await start(async () => ({ status: 'none' }));
+      await start(async () => ({ status: 'unknown' }));
+      const events = spooledEvents(home).slice(1);
+      expect(events.map((e) => e.herdrPane)).toEqual([
+        { paneId: 't9' },
+        {},
+        undefined,
+      ]);
+      for (const e of events) expect(e).not.toHaveProperty('summary');
+    });
+
     it('ships only PR evidence from allowlisted repositories', async () => {
       const home = workspaceHome(['~/p']);
       const at = '2026-10-10T11:59:00.000Z';

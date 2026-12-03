@@ -834,6 +834,15 @@ async function handleRuntimeHook(
         clientVersion: HOOK_CLIENT_VERSION,
       },
       ...(summary && { summary }),
+      // A liveness-only event has no summary to carry the terminal, so a
+      // session resumed in another pane would keep the stored one.
+      ...(livenessOnly &&
+        herdrPaneLookup &&
+        herdrPaneLookup.status !== 'unknown' && {
+          herdrPane: {
+            ...(herdrPane.herdrPaneId && { paneId: herdrPane.herdrPaneId }),
+          },
+        }),
       ...(config.runner && { runner: config.runner }),
     };
     appendToSpool(spoolPath(stateDirectory), event);

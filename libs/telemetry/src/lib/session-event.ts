@@ -61,6 +61,10 @@ export interface SessionEventV1 {
    * lifecycle-only event (an `end` after the transcript is gone) can still
    * be applied on top of the stored doc. */
   summary?: SessionSummary;
+  /** A definite terminal observation carried by a summary-less event, which
+   * has no summary to hold it: `paneId` replaces the stored pane, absent
+   * clears it. Omitted when the hook observed nothing. */
+  herdrPane?: { paneId?: string };
   runner?: SessionEventRunnerContext;
 }
 
