@@ -234,10 +234,12 @@ export function stepTarget(ctx) {
     cwd: clone,
     allowFailure: true,
   }).stdout.trim();
-  const originRepo = /[:/]([^/:]+\/[^/:]+?)(?:\.git)?\/?$/.exec(originUrl)?.[1];
+  const originRepo = /[:/]([^/:@]+\/[^/:@]+?)(?:\.git)?\/?$/.exec(
+    originUrl,
+  )?.[1];
   if (originRepo?.toLowerCase() !== repo.full.toLowerCase())
     throw new RunError(
-      `${clone} is not a clone of ${repo.full} (origin is ${originUrl || 'unset'}); move it aside or use another --workdir`,
+      `${clone} is not a clone of ${repo.full} (its origin names a different repository or is unset); move it aside or use another --workdir`,
     );
   const base = defaultBranch(run, repo.full);
   run('git', ['fetch', '-q', 'origin', base], { cwd: clone });
@@ -358,10 +360,14 @@ export function stepTarget(ctx) {
   // Husky leaves them inactive and the scaffold would land unguarded. Check
   // on every attempt: a retry can leave package.json unchanged.
   if (read('.husky/pre-commit') !== null) {
-    const hooksPath = run('git', ['config', '--get', 'core.hooksPath'], {
-      cwd: target,
-      allowFailure: true,
-    }).stdout.trim();
+    const hooksPath = run(
+      'git',
+      ['config', '--path', '--get', 'core.hooksPath'],
+      {
+        cwd: target,
+        allowFailure: true,
+      },
+    ).stdout.trim();
     const entry = hooksPath && path.resolve(target, hooksPath, 'pre-commit');
     if (!entry || !isExecutable(entry))
       return {

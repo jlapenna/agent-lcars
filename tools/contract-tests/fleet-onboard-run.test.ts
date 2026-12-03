@@ -406,7 +406,7 @@ describe('apply path', () => {
     writeFileSync(pkg, '{"name":"project"}\n');
     const { exec, calls } = fakeExec([
       [has('pr list'), { stdout: '[]' }],
-      [has('config --get core.hooksPath'), { stdout: hooksPath }],
+      [has('config --path --get core.hooksPath'), { stdout: hooksPath }],
       [has('diff --cached --quiet'), { status: 1 }],
       [has('pr create'), { stdout: 'https://x/pull/1\n' }],
     ]);
@@ -463,6 +463,23 @@ describe('apply path', () => {
       /is not a clone of example\/project/,
     );
     expect(calls.some(has('fetch'))).toBe(false);
+  });
+
+  it('keeps an origin credential out of the clone mismatch error', () => {
+    const ctx = context();
+    const { exec } = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [
+        has('remote get-url'),
+        { stdout: 'https://user:s3cret-token@github.com/example/other.git\n' },
+      ],
+    ]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    expect(() => stepTarget({ ...ctx, run, log: quiet })).toThrow(
+      expect.not.objectContaining({
+        message: expect.stringContaining('s3cret'),
+      }),
+    );
   });
 
   // Once the install wires Husky, the scaffolded repo-require-worktree hook
