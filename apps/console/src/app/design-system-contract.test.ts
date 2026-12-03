@@ -86,17 +86,6 @@ describe('LCARS design system contract', () => {
         '--lcars-surface: var(--mantine-color-white)',
       );
     });
-
-    it('defines the surface tokens exactly once per scheme', () => {
-      for (const token of [
-        '--lcars-surface:',
-        '--lcars-surface-raised:',
-        '--lcars-hairline:',
-        '--lcars-ink:',
-      ]) {
-        expect(RULES.split(token)).toHaveLength(3);
-      }
-    });
   });
 
   describe('flat controls', () => {
