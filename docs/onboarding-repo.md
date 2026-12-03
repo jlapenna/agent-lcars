@@ -161,8 +161,15 @@ node tools/fleet-onboard.mjs scaffold --repo OWNER/NAME --target ../NAME \
   [--runner-label NAME-default] \
   [--ci-workflow ci.yml --ci-checks "Check A,Check B" [--ci-workflow-name CI]] \
   [--hooks auto|pre-commit|husky|none] [--repo-tools-rev TAG] \
-  [--default-branch BRANCH] [--check] [--force]
+  [--default-branch BRANCH] [--check] [--force] \
+  [--profile service --image NS/NAME [--deploy-target T] [--publish-lane L] \
+   [--dockerfile F] [--image-context D] [--build-arg K=V] [--image-check SCRIPT] \
+   [--publish-inline]]
 ```
+
+The flags are recorded in `.github/fleet-onboard.json`; a later
+`scaffold --target ../NAME` without them regenerates from that file, and
+flags given again override it.
 
 `--default-branch` (default `main`) sets the `push` branch filter of the
 generated `validate`, `gitleaks`, `ruleset` and `agent-automerge.yml`
@@ -204,6 +211,25 @@ than restating it.
   existing file.
 - `.github/actionlint.yaml`: only with `--runner-label`, declaring that
   label under `self-hosted-runner.labels`.
+- `.github/fleet-onboard.json`: the scaffold inputs. Its presence makes the
+  published `repo-validation.yml` run `scaffold --target . --check` from this
+  repository's `main` in the required `validate / repository validation`
+  check, so a hand edit of a managed file, or a generator change not yet
+  re-scaffolded, fails the member's CI.
+- With `--profile service` (a Homelab service repository, the service-repo
+  convention): `.github/workflows/image.yml`, which builds the production
+  image with `SOURCE_REVISION` on GitHub-hosted Docker for every PR and runs
+  the repository's `--image-check SCRIPT <tag> <sha>`; and
+  `.github/workflows/publish.yml`, a thin caller of Homelab's reusable
+  `service-publish.yml` that publishes on the `<repo>-publish` lane after the
+  first `--ci-workflow` succeeds on `main`, then requests the
+  `--deploy-target` deploy. Homelab is private, so a public service
+  repository passes `--publish-inline` and gets the same jobs inline.
+
+Generated workflows name actions only by major tag or `@main` and pin no
+tool versions: each member's Renovate would otherwise bump its own copy into
+drift. Exact versions live once in this repository (Gitleaks through
+`setup-repo-checks`' shared pins).
 
 Ownership rule: a generated file carries a `fleet-onboard: managed` line and
 is refreshed on re-run. A file without that line is reported as locally
@@ -234,8 +260,10 @@ than re-deriving them by hand.
   `self-hosted` paired with a scale-set label. App-enabled `agent-automerge`
   callers get event triggers and at most a daily backstop.
 - `.github/workflows/gitleaks.yml` must exist before the `gitleaks` context
-  is made required. It follows homelab's pinned, full-history scanner shape:
-  read-only `contents` and `pull-requests` permissions, `fetch-depth: 0`, a
+  is made required. It installs the fleet's one Gitleaks pin with
+  `setup-repo-checks` (baked on the repository's lane, installed on
+  GitHub-hosted runners) and scans the PR's commits, the pushed range, or
+  (manual run) the full history: read-only `contents`, `fetch-depth: 0`, a
   named `gitleaks` job, and a bounded timeout. Its workflow must run on pull
   requests and pushes to `main`; retain every `main` scan while cancelling
   superseded pull-request scans. Use the repository's approved runner and

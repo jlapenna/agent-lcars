@@ -16,6 +16,7 @@ import {
   applyAdmit,
   applyScaffold,
   BASELINE_CHECKS,
+  CONFIG_FILE,
   ensureRepoToolsHookIds,
   GENERATED_WORKFLOW_NAMES,
   GUARDRAIL_COMMAND,
@@ -1048,5 +1049,202 @@ describe('review follow-ups', () => {
     expect(
       parseYaml(ensureRepoToolsHookIds(empty)).repos[0].hooks,
     ).toHaveLength(2);
+  });
+});
+
+describe('service profile and committed configuration', () => {
+  const SERVICE = [
+    'scaffold',
+    '--repo',
+    'example/svc',
+    '--runner-label',
+    'svc-ci',
+    '--ci-workflow',
+    'ci.yml',
+    '--ci-checks',
+    'Unit tests',
+    '--profile',
+    'service',
+    '--image',
+    'svc/svc',
+    '--deploy-target',
+    'svc',
+    '--image-check',
+    'test/check-image.sh',
+    '--repo-tools-rev',
+    REV,
+  ];
+
+  function serviceTarget(extra: string[] = []) {
+    const target = scratch('fleet-onboard-service');
+    write(
+      target,
+      '.github/workflows/ci.yml',
+      'name: CI\non: [push]\njobs:\n  unit:\n    name: Unit tests\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n',
+    );
+    expect(run([...SERVICE, '--target', target, ...extra]).code).toBe(0);
+    return target;
+  }
+
+  it('records its inputs so a bare --check regenerates the same files', () => {
+    const target = serviceTarget();
+    expect(JSON.parse(read(target, CONFIG_FILE))).toEqual({
+      repo: 'example/svc',
+      'runner-label': 'svc-ci',
+      'ci-workflow': ['ci.yml'],
+      'ci-workflow-name': ['CI'],
+      'ci-checks': ['Unit tests'],
+      profile: 'service',
+      image: 'svc/svc',
+      'deploy-target': 'svc',
+      'image-check': 'test/check-image.sh',
+    });
+    const clean = run(['scaffold', '--target', target, '--check']);
+    expect(clean.code).toBe(0);
+    expect(clean.log.filter((line) => /^(update|create)\t/.test(line))).toEqual(
+      [],
+    );
+
+    // A hand edit of a managed file is drift; so is a config the files were
+    // not generated from.
+    const gitleaks = path.join(target, '.github/workflows/gitleaks.yml');
+    writeFileSync(
+      gitleaks,
+      `${read(target, '.github/workflows/gitleaks.yml')}# edited\n`,
+    );
+    const drifted = run(['scaffold', '--target', target, '--check']);
+    expect(drifted.code).toBe(1);
+    expect(drifted.log).toContain('update\t.github/workflows/gitleaks.yml');
+    expect(run(['scaffold', '--target', target]).code).toBe(0);
+    expect(run(['scaffold', '--target', target, '--check']).code).toBe(0);
+    expect(() =>
+      run([
+        'scaffold',
+        '--target',
+        target,
+        '--repo',
+        'example/other',
+        '--check',
+      ]),
+    ).toThrow(/is for example\/svc/);
+  });
+
+  it('generates the image check and a thin caller of the Homelab publish workflow', () => {
+    const target = serviceTarget();
+    const automerge = parseYaml(
+      read(target, '.github/workflows/agent-automerge.yml'),
+    );
+    expect(automerge.on.workflow_run.workflows).toContain('image');
+    const image = parseYaml(read(target, '.github/workflows/image.yml'));
+    expect(image.name).toBe('image');
+    const steps = image.jobs.image.steps.map(
+      (step: { run?: string }) => step.run ?? '',
+    );
+    expect(steps.join('\n')).toContain(
+      'docker build --build-arg "SOURCE_REVISION=${GITHUB_SHA}" -f Dockerfile -t svc:verify .',
+    );
+    expect(steps.join('\n')).toContain(
+      'bash test/check-image.sh svc:verify "$GITHUB_SHA"',
+    );
+
+    const publish = parseYaml(read(target, '.github/workflows/publish.yml'));
+    expect(publish.on.workflow_run).toEqual({
+      workflows: ['CI'],
+      types: ['completed'],
+      branches: ['main'],
+    });
+    expect(publish.jobs.publish.uses).toBe(
+      'jlapenna/homelab/.github/workflows/service-publish.yml@main',
+    );
+    expect(publish.jobs.publish.with).toMatchObject({
+      image: 'svc/svc',
+      lane: 'svc-publish',
+      'deploy-target': 'svc',
+    });
+    expect(publish.jobs.publish.secrets['app-private-key']).toBe(
+      '${{ secrets.AGENT_LCARS_PRIVATE_KEY }}',
+    );
+  });
+
+  it('inlines the publish jobs for a public repository', () => {
+    const target = serviceTarget([
+      '--publish-inline',
+      '--dockerfile',
+      'svc/Dockerfile',
+      '--build-arg',
+      'FLAVOR=prod',
+    ]);
+    const publish = parseYaml(read(target, '.github/workflows/publish.yml'));
+    expect(publish.jobs.publish['runs-on']).toEqual(['svc-publish']);
+    expect(publish.jobs.publish.steps[1].run).toBe(
+      'bash /etc/homelab-runner-hooks/service-image-publisher.sh --image svc/svc --dockerfile svc/Dockerfile --build-arg FLAVOR=prod',
+    );
+    expect(publish.jobs.deploy.steps[1].env.TARGET).toBe('svc');
+    expect(JSON.parse(read(target, CONFIG_FILE))['publish-inline']).toBe(true);
+  });
+
+  it('pins no versions a member repository Renovate would bump', () => {
+    const target = serviceTarget();
+    for (const file of [
+      'validate.yml',
+      'gitleaks.yml',
+      'ruleset.yml',
+      'agent-automerge.yml',
+      'image.yml',
+      'publish.yml',
+    ]) {
+      const text = read(target, `.github/workflows/${file}`);
+      expect({ file, sha: /@[0-9a-f]{40}/.test(text) }).toEqual({
+        file,
+        sha: false,
+      });
+      expect({
+        file,
+        version: /_VERSION|terraform_version/.test(text),
+      }).toEqual({ file, version: false });
+      const refs = [...text.matchAll(/uses: [^@\s]+@(\S+)/g)].map((m) => m[1]);
+      expect(refs.filter((ref) => !/^(v\d+|main)$/.test(ref))).toEqual([]);
+    }
+    const gitleaks = parseYaml(read(target, '.github/workflows/gitleaks.yml'));
+    expect(gitleaks.jobs.gitleaks.steps[1]).toMatchObject({
+      uses: 'jlapenna/agent-lcars/.github/actions/setup-repo-checks@main',
+      with: { tool: 'gitleaks' },
+    });
+  });
+
+  it('rejects service options outside the service profile and bad values', () => {
+    expect(() => spec({ image: 'svc/svc' })).toThrow(
+      /requires --profile service/,
+    );
+    expect(() =>
+      spec({ profile: 'service', 'ci-workflow': 'ci.yml', image: 'Svc' }),
+    ).toThrow(/NAMESPACE\/NAME/);
+    expect(() => spec({ profile: 'service', image: 'svc/svc' })).toThrow(
+      /needs --ci-workflow/,
+    );
+    expect(() =>
+      spec({
+        profile: 'service',
+        'ci-workflow': 'ci.yml',
+        image: 'svc/svc',
+        dockerfile: '../Dockerfile',
+      }),
+    ).toThrow(/relative path/);
+  });
+
+  it('accepts a ruleset root whose contexts Terraform aligned', () => {
+    const target = scratch('fleet-onboard-target');
+    write(
+      target,
+      'infra/github-ruleset/main.tf',
+      BASELINE_CHECKS.map(
+        (context) =>
+          `      required_check {\n        context        = "${context}"\n        integration_id = 15368\n      }\n`,
+      ).join(''),
+    );
+    const { results } = scaffold(target);
+    const tf = results.find((r) => r.file === 'infra/github-ruleset/main.tf');
+    expect(tf?.action).toBe('locally-owned');
+    expect(tf?.conflict).toBeNull();
   });
 });

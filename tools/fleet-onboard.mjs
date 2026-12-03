@@ -39,10 +39,20 @@ const REPO_TOOLS_URL = 'https://github.com/jlapenna/repo-tools';
 const REPO_TOOLS_PACKAGE = '@jlapenna/repo-tools';
 const REPO_TOOLS_TAG_SPEC = /^github:jlapenna\/repo-tools#v\d+\.\d+\.\d+$/;
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
-const CHECKOUT_PIN = '3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1';
-const GITLEAKS_PIN = 'e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0';
-const SETUP_TERRAFORM_PIN = 'dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1';
-const TERRAFORM_VERSION = 'v1.16.5';
+// Generated files name actions by major tag or @main only, and carry no tool
+// versions: Renovate in each member repository would otherwise bump its copy
+// and `scaffold --check` would report that bump as drift. Exact tool versions
+// live once, in this repository (the setup-repo-checks pins, Renovate-tracked
+// through the shared preset), and reach members through @main.
+const CHECKOUT_REF = 'v7';
+const SETUP_TERRAFORM_REF = 'v4';
+// The scaffold's inputs, committed in the target so `scaffold --check` (run by
+// repo-validation.yml) regenerates exactly what the last scaffold wrote.
+export const CONFIG_FILE = '.github/fleet-onboard.json';
+// Homelab's one reusable publish workflow (private: callers must be private
+// repositories of the same owner, per Homelab's Actions access setting).
+const SERVICE_PUBLISH_WORKFLOW =
+  'jlapenna/homelab/.github/workflows/service-publish.yml@main';
 
 export class OnboardError extends Error {}
 
@@ -93,6 +103,99 @@ function validateRunnerLabel(label) {
   return label;
 }
 
+const SERVICE_OPTIONS = Object.freeze([
+  'image',
+  'publish-lane',
+  'deploy-target',
+  'dockerfile',
+  'image-context',
+  'build-arg',
+  'image-check',
+  'publish-inline',
+]);
+
+// A relative path inside the target, safe to embed in YAML and a shell word.
+function validateRelativePath(flag, value) {
+  const text = String(value);
+  if (
+    !/^[\w./-]+$/.test(text) ||
+    text.startsWith('/') ||
+    text.split('/').includes('..')
+  )
+    throw new OnboardError(
+      `--${flag} must be a relative path of [A-Za-z0-9_./-], got ${text}`,
+    );
+  return text;
+}
+
+/**
+ * The `service` profile (a Homelab service repository, the service-repo
+ * convention): its PR image build and its publish caller. Null for the base
+ * profile.
+ */
+function resolveService(options, repo, ciWorkflows) {
+  const profile = options.profile ?? 'base';
+  if (!['base', 'service'].includes(profile))
+    throw new OnboardError(`Unknown --profile ${profile}`);
+  if (profile === 'base') {
+    const stray = SERVICE_OPTIONS.filter(
+      (key) => options[key] !== undefined && options[key] !== false,
+    );
+    if (stray.length)
+      throw new OnboardError(
+        `${stray.map((key) => `--${key}`).join(', ')} requires --profile service`,
+      );
+    return null;
+  }
+  const image = options.image;
+  if (!image || !/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(image))
+    throw new OnboardError(
+      `--profile service needs --image NAMESPACE/NAME (lowercase), got ${image ?? ''}`,
+    );
+  if (!ciWorkflows.length || !ciWorkflows[0].name)
+    throw new OnboardError(
+      '--profile service needs --ci-workflow: publication follows its first workflow',
+    );
+  const lane = options['publish-lane'] || `${repo.name}-publish`;
+  validateRunnerLabel(lane);
+  const deployTarget = options['deploy-target'] || null;
+  if (deployTarget && !/^[a-z0-9][a-z0-9-]*$/.test(deployTarget))
+    throw new OnboardError(
+      `--deploy-target must be a Homelab service-deploy target, got ${deployTarget}`,
+    );
+  const buildArgs = []
+    .concat(options['build-arg'] ?? [])
+    .map(String)
+    .map((arg) => {
+      if (
+        !/^[A-Z_][A-Z0-9_]*=[\w./:@-]*$/.test(arg) ||
+        arg.startsWith('SOURCE_REVISION=')
+      )
+        throw new OnboardError(
+          `--build-arg must be KEY=VALUE (values of [A-Za-z0-9_./:@-]; SOURCE_REVISION is set by the publisher), got ${arg}`,
+        );
+      return arg;
+    });
+  return {
+    image,
+    lane,
+    deployTarget,
+    dockerfile: validateRelativePath(
+      'dockerfile',
+      options.dockerfile || 'Dockerfile',
+    ),
+    context: validateRelativePath(
+      'image-context',
+      options['image-context'] || '.',
+    ),
+    buildArgs,
+    imageCheck: options['image-check']
+      ? validateRelativePath('image-check', options['image-check'])
+      : null,
+    inline: Boolean(options['publish-inline']),
+  };
+}
+
 /** Resolve the repository shape the generated files depend on. */
 export function resolveSpec(options) {
   const repo = parseRepo(options.repo);
@@ -131,6 +234,7 @@ export function resolveSpec(options) {
     throw new OnboardError(
       `--default-branch must be a branch name, got ${defaultBranch}`,
     );
+  const service = resolveService(options, repo, ciWorkflows);
   return {
     repo,
     alias: options.alias || repo.name,
@@ -138,6 +242,7 @@ export function resolveSpec(options) {
     ciWorkflows,
     ciChecks,
     requiredChecks,
+    service,
     hooks,
     repoToolsRev: options['repo-tools-rev'] || null,
     defaultBranch,
@@ -159,6 +264,9 @@ export const GENERATED_WORKFLOW_NAMES = Object.freeze([
   'ruleset',
 ]);
 
+// The service profile's PR image build also posts a check on the PR head.
+export const SERVICE_IMAGE_WORKFLOW_NAME = 'image';
+
 export function workflowRunNames(spec) {
   const names = spec.ciWorkflows.map((workflow) => {
     if (!workflow.name)
@@ -167,7 +275,10 @@ export function workflowRunNames(spec) {
       );
     return workflow.name;
   });
-  return [...new Set([...names, ...GENERATED_WORKFLOW_NAMES])];
+  const generated = spec.service
+    ? [...GENERATED_WORKFLOW_NAMES, SERVICE_IMAGE_WORKFLOW_NAME]
+    : GENERATED_WORKFLOW_NAMES;
+  return [...new Set([...names, ...generated])];
 }
 
 function workflowRunList(spec) {
@@ -210,6 +321,14 @@ jobs:
 `;
 }
 
+// Baked scanners exist only in the shared runner image a member lane runs;
+// GitHub-hosted runners (no lane, or a fork pull request) install the same
+// pinned release.
+function toolSource(spec) {
+  if (!spec.runnerLabel) return 'install';
+  return `\${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'install' || 'baked' }}`;
+}
+
 export function renderGitleaksWorkflow(spec) {
   return `# ${MANAGED_NOTE}
 name: gitleaks
@@ -222,27 +341,44 @@ on:
 
 concurrency:
   group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
-  # PR revisions supersede each other, but every main revision must retain a
-  # full-history scan: cancelling an earlier main run can leave a secret from
-  # that commit outside the replacement run's diff range.
+  # PR revisions supersede each other, but every main revision keeps its own
+  # scan: cancelling an earlier main run would leave that push's commits
+  # outside the replacement run's range.
   cancel-in-progress: \${{ github.ref != 'refs/heads/${spec.defaultBranch}' }}
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
   gitleaks:
     runs-on: ${glueRunsOn(spec)}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@${CHECKOUT_PIN}
+      - uses: actions/checkout@${CHECKOUT_REF}
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@${GITLEAKS_PIN}
+          persist-credentials: false
+      # The fleet's one Gitleaks pin (jlapenna/agent-lcars
+      # docs/published-actions.md, "Native repository checks").
+      - uses: jlapenna/agent-lcars/.github/actions/setup-repo-checks@main
+        with:
+          tool: gitleaks
+          tool-source: ${toolSource(spec)}
+      # Pull requests scan their own commits, pushes the pushed range, and a
+      # manual run the whole history. Gitleaks reads .gitleaks.toml itself.
+      - name: Scan for secrets
         env:
-          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_VERSION: '8.30.1'
+          EVENT: \${{ github.event_name }}
+          BASE_SHA: \${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: \${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          range=()
+          if [[ "$EVENT" != workflow_dispatch && -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]] &&
+            git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            range=(--log-opts="$BASE_SHA..$HEAD_SHA")
+          fi
+          gitleaks detect --source . "\${range[@]}" --no-banner --redact
 `;
 }
 
@@ -269,11 +405,13 @@ jobs:
     runs-on: ${glueRunsOn(spec)}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: hashicorp/setup-terraform@${SETUP_TERRAFORM_PIN}
+      - uses: actions/checkout@${CHECKOUT_REF}
         with:
-          terraform_version: ${TERRAFORM_VERSION}
+          persist-credentials: false
+
+      # No Terraform version: a pin here would drift from every member's
+      # Renovate bump; the committed provider lock fixes what matters.
+      - uses: hashicorp/setup-terraform@${SETUP_TERRAFORM_REF}
 
       - name: Verify repository-owned Terraform
         run: |
@@ -351,6 +489,258 @@ jobs:
     secrets:
       APP_PRIVATE_KEY: \${{ secrets.AGENT_LCARS_PRIVATE_KEY }}
 `;
+}
+
+/**
+ * The scaffold inputs, as the options `scaffold` accepts. Defaults are
+ * omitted so a later default change reaches every member through @main.
+ */
+export function renderConfig(spec) {
+  const config = { repo: spec.repo.full };
+  if (spec.runnerLabel) config['runner-label'] = spec.runnerLabel;
+  if (spec.ciWorkflows.length) {
+    config['ci-workflow'] = spec.ciWorkflows.map((w) => w.file);
+    if (spec.ciWorkflows.every((w) => w.name))
+      config['ci-workflow-name'] = spec.ciWorkflows.map((w) => w.name);
+  }
+  if (spec.ciChecks.length) config['ci-checks'] = spec.ciChecks;
+  if (spec.hooks !== 'auto') config.hooks = spec.hooks;
+  if (spec.defaultBranch !== 'main')
+    config['default-branch'] = spec.defaultBranch;
+  const { service } = spec;
+  if (service) {
+    config.profile = 'service';
+    config.image = service.image;
+    if (service.lane !== `${spec.repo.name}-publish`)
+      config['publish-lane'] = service.lane;
+    if (service.deployTarget) config['deploy-target'] = service.deployTarget;
+    if (service.dockerfile !== 'Dockerfile')
+      config.dockerfile = service.dockerfile;
+    if (service.context !== '.') config['image-context'] = service.context;
+    if (service.buildArgs.length) config['build-arg'] = service.buildArgs;
+    if (service.imageCheck) config['image-check'] = service.imageCheck;
+    if (service.inline) config['publish-inline'] = true;
+  }
+  return `${JSON.stringify(config, null, 2)}\n`;
+}
+
+/** Options committed in the target's CONFIG_FILE, or {} when it has none. */
+export function readConfig(target) {
+  const file = path.join(target, CONFIG_FILE);
+  if (!existsSync(file)) return {};
+  let config;
+  try {
+    config = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new OnboardError(
+      `${CONFIG_FILE} is not valid JSON: ${error.message}`,
+    );
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config))
+    throw new OnboardError(`${CONFIG_FILE} must hold a JSON object`);
+  const allowed = new Set([
+    ...Object.keys(SCAFFOLD_OPTIONS),
+    ...SERVICE_OPTIONS,
+  ]);
+  const unknown = Object.keys(config).filter((key) => !allowed.has(key));
+  if (unknown.length)
+    throw new OnboardError(
+      `${CONFIG_FILE} has unknown keys ${JSON.stringify(unknown)}`,
+    );
+  return config;
+}
+
+// --- service profile --------------------------------------------------------
+
+function buildArgFlags(service) {
+  return service.buildArgs.map((arg) => ` --build-arg ${arg}`).join('');
+}
+
+export function renderImageWorkflow(spec) {
+  const { service } = spec;
+  const tag = `${service.image.split('/')[1]}:verify`;
+  const check = service.imageCheck
+    ? `
+      # Repository-owned image contract: called with the tag and the commit
+      # the image must report.
+      - name: Verify the image
+        run: bash ${service.imageCheck} ${tag} "$GITHUB_SHA"`
+    : '';
+  return `# ${MANAGED_NOTE}
+name: ${SERVICE_IMAGE_WORKFLOW_NAME}
+
+# Builds the production image on every pull request and main push, so a
+# Dockerfile break fails before merge rather than at publication. It pushes
+# nothing: publish.yml builds main on the ${service.lane} lane.
+
+on:
+  push:
+    branches: [${spec.defaultBranch}]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: \${{ github.ref != 'refs/heads/${spec.defaultBranch}' }}
+
+jobs:
+  image:
+    name: Build service image
+    # Homelab CI lanes have no Docker daemon; GitHub-hosted runners do.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@${CHECKOUT_REF}
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build --build-arg "SOURCE_REVISION=\${GITHUB_SHA}"${buildArgFlags(service)} -f ${service.dockerfile} -t ${tag} ${service.context}${check}
+`;
+}
+
+function publishHeader(spec) {
+  return `# ${MANAGED_NOTE}
+name: publish
+
+# After CI succeeds on a push to ${spec.defaultBranch}, build that commit on this repository's
+# ${spec.service.lane} lane with Homelab's service-image-publisher.sh, push
+# docker-registry.lan.jlapenna.net/${spec.service.image}:sha-<12> and promote it
+# to :latest${
+    spec.service.deployTarget
+      ? `, then request Homelab's service-deploy.yml for
+# ${spec.service.deployTarget}`
+      : ''
+  }. The lane's job-started hook admits only this file on
+# ${spec.defaultBranch} (Homelab docs/service-containers.md).
+
+on:
+  workflow_run:
+    workflows: [${JSON.stringify(spec.ciWorkflows[0].name)}]
+    types: [completed]
+    branches: [${spec.defaultBranch}]
+  # Re-publish and re-deploy the current ${spec.defaultBranch} by hand.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+`;
+}
+
+export function renderPublishWorkflow(spec) {
+  const { service } = spec;
+  if (service.inline) return renderInlinePublishWorkflow(spec);
+  const optional = [
+    service.deployTarget && `      deploy-target: ${service.deployTarget}`,
+    service.dockerfile !== 'Dockerfile' &&
+      `      dockerfile: ${service.dockerfile}`,
+    service.context !== '.' && `      context: ${service.context}`,
+    service.buildArgs.length &&
+      `      build-args: ${yamlSingleQuoted(service.buildArgs.join(' '))}`,
+  ].filter(Boolean);
+  return `${publishHeader(spec)}
+jobs:
+  publish:
+    # Homelab's one service publish workflow: the eligibility rule, the
+    # publisher invocation and the deploy request live there.
+    uses: ${SERVICE_PUBLISH_WORKFLOW} # latest
+    with:
+      image: ${service.image}
+      lane: ${service.lane}
+${optional.map((line) => `${line}\n`).join('')}      app-client-id: \${{ vars.AGENT_LCARS_CLIENT_ID }}
+    secrets:
+      app-private-key: \${{ secrets.AGENT_LCARS_PRIVATE_KEY }}
+`;
+}
+
+/**
+ * A public repository cannot call Homelab's private reusable workflow, so it
+ * gets the same two jobs inline. Keep this in step with Homelab's
+ * .github/workflows/service-publish.yml.
+ */
+function renderInlinePublishWorkflow(spec) {
+  const { service } = spec;
+  const deploy = service.deployTarget
+    ? `
+  deploy:
+    name: Request the deployment
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mint a Homelab dispatch token
+        id: token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: \${{ vars.AGENT_LCARS_CLIENT_ID }}
+          private-key: \${{ secrets.AGENT_LCARS_PRIVATE_KEY }}
+          owner: jlapenna
+          repositories: homelab
+          permission-actions: write
+      - name: Request the deployment
+        env:
+          GH_TOKEN: \${{ steps.token.outputs.token }}
+          TARGET: ${service.deployTarget}
+          REVISION: \${{ needs.publish.outputs.revision }}
+          REQUEST_ID: ${service.deployTarget}-\${{ github.run_id }}-\${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          gh workflow run service-deploy.yml -R jlapenna/homelab --ref main \\
+            -f target="$TARGET" -f request_id="$REQUEST_ID"
+          for _ in $(seq 24); do
+            id="$(gh run list -R jlapenna/homelab -w service-deploy.yml -e workflow_dispatch -L 30 \\
+              --json databaseId,displayTitle \\
+              --jq "map(select(.displayTitle | endswith(\\" request=\${REQUEST_ID}\\"))) | .[0].databaseId // empty")"
+            if [ -n "$id" ]; then
+              echo "Requested the deploy of \${REVISION}: https://github.com/jlapenna/homelab/actions/runs/\${id}" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The service-deploy.yml run for request=\${REQUEST_ID} did not appear in jlapenna/homelab within 120s."
+          exit 1
+`
+    : '';
+  const extra = [
+    service.dockerfile !== 'Dockerfile' && `--dockerfile ${service.dockerfile}`,
+    service.context !== '.' && `--context ${service.context}`,
+    ...service.buildArgs.map((arg) => `--build-arg ${arg}`),
+  ].filter(Boolean);
+  return `${publishHeader(spec)}
+jobs:
+  # Public repository: Homelab's private service-publish.yml cannot be called
+  # from here, so its jobs are generated inline.
+  publish:
+    name: Publish ${service.image}
+    # workflow_run runs on the default-branch tip, which may be newer than the
+    # commit CI verified; publish only when both are the same revision.
+    if: >-
+      github.ref == 'refs/heads/${spec.defaultBranch}' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_sha == github.sha))
+    # Job-scoped, so a skipped run never displaces a queued eligible one.
+    concurrency:
+      group: service-image-publication
+      cancel-in-progress: false
+    runs-on: [${service.lane}]
+    timeout-minutes: 120
+    outputs:
+      revision: \${{ steps.publish.outputs.revision }}
+      digest: \${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@${CHECKOUT_REF}
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - name: Build, scan and promote the image
+        id: publish
+        run: bash /etc/homelab-runner-hooks/service-image-publisher.sh --image ${service.image}${extra.map((flag) => ` ${flag}`).join('')}
+${deploy}`;
 }
 
 export function renderActionlintConfig(spec) {
@@ -1002,8 +1392,12 @@ function automergeConflict(text, spec) {
 }
 
 function rulesetMainConflict(text, spec) {
+  // Terraform aligns `=` across a block, so the spacing varies.
+  const declared = new Set(
+    [...text.matchAll(/^\s*context\s*=\s*"([^"]*)"/gm)].map((m) => m[1]),
+  );
   const missing = spec.requiredChecks.filter(
-    (context) => !text.includes(`context = "${context}"`),
+    (context) => !declared.has(context),
   );
   return missing.length
     ? `does not require ${JSON.stringify(missing)}, which agent-automerge expects`
@@ -1051,6 +1445,10 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
     return { ...workflow, name: actual };
   });
   spec = { ...spec, ciWorkflows };
+  if (spec.service && !spec.ciWorkflows[0].name)
+    throw new OnboardError(
+      `--profile service publishes after ${spec.ciWorkflows[0].file}; it needs a name:`,
+    );
   if (sawCiFile) {
     const ciFiles = spec.ciWorkflows.map((w) => w.file).join(', ');
     for (const check of spec.ciChecks)
@@ -1067,6 +1465,7 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
         );
   }
   const files = [
+    { file: CONFIG_FILE, kind: 'config', render: () => renderConfig(spec) },
     {
       file: '.claude/settings.json',
       kind: 'merge',
@@ -1146,6 +1545,21 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
       render: (text) => mergeAgentsSection(text, renderAgentsSection()),
     },
   ];
+  if (spec.service)
+    files.push(
+      {
+        file: '.github/workflows/image.yml',
+        kind: 'managed',
+        render: () => renderImageWorkflow(spec),
+        conflict: (text) =>
+          workflowConflict(text, SERVICE_IMAGE_WORKFLOW_NAME, null),
+      },
+      {
+        file: '.github/workflows/publish.yml',
+        kind: 'managed',
+        render: () => renderPublishWorkflow(spec),
+      },
+    );
   if (spec.runnerLabel)
     files.push({
       file: '.github/actionlint.yaml',
@@ -1254,7 +1668,8 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
     if (existing === null) action = 'create';
     else if (existing === desired) action = 'unchanged';
     else if (entry.kind === 'seed') action = 'keep';
-    else if (entry.kind === 'merge') action = 'update';
+    else if (entry.kind === 'merge' || entry.kind === 'config')
+      action = 'update';
     else if (existing.includes(MANAGED_MARKER)) action = 'update';
     else action = 'locally-owned';
     const conflict =
@@ -1651,6 +2066,15 @@ export function renderPlan(spec, plan = null) {
       '- No dedicated ARC lane: glue and validation jobs run GitHub-hosted. Add',
       '  a lane later only when measured workload demands it.',
     );
+  if (spec.service)
+    parts.push(
+      `- Service: the \`${spec.service.lane}\` publish lane (\`service_publisher\` in`,
+      '  `ansible/deploy_k3s.yml`) and its registry publisher account, so the',
+      `  generated publish.yml can publish \`${spec.service.image}\``,
+      spec.service.deployTarget
+        ? `  and request \`service-deploy.yml\` target \`${spec.service.deployTarget}\` (docs/service-containers.md).`
+        : '  (no --deploy-target: publication only).',
+    );
   parts.push(
     '- After merge, the executor imports the live ruleset id into the isolated',
     '  state (or creates it) and applies the reviewed plan; record the id in',
@@ -1682,6 +2106,11 @@ const USAGE = `usage:
       [--ci-workflow FILE[,FILE] [--ci-workflow-name NAME[,NAME]] --ci-checks "A,B"]
       [--hooks auto|pre-commit|husky|none] [--repo-tools-rev TAG]
       [--default-branch NAME] [--check] [--force]
+      [--profile service --image NS/NAME [--deploy-target T] [--publish-lane L]
+       [--dockerfile F] [--image-context D] [--build-arg K=V] [--image-check S]
+       [--publish-inline]]
+      Inputs are recorded in .github/fleet-onboard.json; \`scaffold --target DIR
+      --check\` alone regenerates from it (repo-validation.yml runs that).
   fleet-onboard.mjs admit --repo OWNER/NAME [--alias NAME] [--like OWNER/NAME] [--check]
   fleet-onboard.mjs plan --repo OWNER/NAME [--runner-label L]
       [--ci-workflow FILE --ci-workflow-name NAME --ci-checks "A,B"]
@@ -1692,22 +2121,36 @@ agent-automerge's workflow_run list (scaffold reads it from the target when
 the file exists). Exit codes: 0 ok, 1 drift (--check) or conflicts, 2 usage
 or input error, 64 unknown command.`;
 
+// Options a CONFIG_FILE may carry (with SERVICE_OPTIONS).
+const SCAFFOLD_OPTIONS = Object.freeze({
+  repo: { type: 'string' },
+  'runner-label': { type: 'string' },
+  'ci-workflow': { type: 'string', multiple: true },
+  'ci-workflow-name': { type: 'string', multiple: true },
+  'ci-checks': { type: 'string' },
+  hooks: { type: 'string' },
+  'default-branch': { type: 'string' },
+  profile: { type: 'string' },
+});
+
 export function parseCli(argv) {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
     options: {
-      repo: { type: 'string' },
+      ...SCAFFOLD_OPTIONS,
+      image: { type: 'string' },
+      'publish-lane': { type: 'string' },
+      'deploy-target': { type: 'string' },
+      dockerfile: { type: 'string' },
+      'image-context': { type: 'string' },
+      'build-arg': { type: 'string', multiple: true },
+      'image-check': { type: 'string' },
+      'publish-inline': { type: 'boolean' },
       target: { type: 'string' },
       alias: { type: 'string' },
       like: { type: 'string', default: 'jlapenna/sync-padd' },
-      'runner-label': { type: 'string' },
-      'ci-workflow': { type: 'string', multiple: true },
-      'ci-workflow-name': { type: 'string', multiple: true },
-      'ci-checks': { type: 'string' },
-      hooks: { type: 'string' },
       'repo-tools-rev': { type: 'string' },
-      'default-branch': { type: 'string' },
       check: { type: 'boolean', default: false },
       force: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -1732,12 +2175,19 @@ export function main(argv, { root, log = console.log } = {}) {
       log(`MISSING\t${projection}\t${repos.join(',')}`);
     return 1;
   }
-  const spec = resolveSpec(options);
   if (command === 'scaffold') {
     if (!options.target) throw new OnboardError('--target is required');
     const target = path.resolve(options.target);
     if (!existsSync(target))
       throw new OnboardError(`target directory does not exist: ${target}`);
+    // Flags override the committed inputs; `scaffold --target . --check`
+    // alone regenerates from them.
+    const config = readConfig(target);
+    if (config.repo && options.repo && config.repo !== options.repo)
+      throw new OnboardError(
+        `${CONFIG_FILE} is for ${config.repo}, not ${options.repo}`,
+      );
+    const spec = resolveSpec({ ...config, ...options });
     const plan = planScaffold(target, spec, { check: options.check });
     const results = applyScaffold(target, plan, options);
     for (const result of results) {
@@ -1751,6 +2201,7 @@ export function main(argv, { root, log = console.log } = {}) {
     log(`\n${renderPlan(plan.spec, plan)}`);
     return conflicts ? 1 : 0;
   }
+  const spec = resolveSpec(options);
   if (command === 'admit') {
     const edits = planAdmit(root, spec, options.like);
     for (const file of applyAdmit(root, edits, options))
