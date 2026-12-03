@@ -211,7 +211,7 @@ test(
             '--offline',
             '--frozen-lockfile',
             '--ignore-scripts',
-            '--config.minimum-release-age=0',
+            '--config.minimum-release-age=1',
             '--store-dir',
             store,
             `--config.cache-dir=${cache}`,

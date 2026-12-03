@@ -23,7 +23,7 @@ case "${1:-}" in
     fi
 
     cd /opt/pnpm-hit
-    pnpm --config.minimum-release-age=0 install --frozen-lockfile --ignore-scripts | tee /tmp/pnpm-hit.log
+    pnpm --config.minimum-release-age=1 install --frozen-lockfile --ignore-scripts | tee /tmp/pnpm-hit.log
     grep -Eq 'reused 1, downloaded 0' /tmp/pnpm-hit.log
     test -f node_modules/typescript/lib/typescript.js
     rm -rf node_modules
