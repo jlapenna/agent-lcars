@@ -8,6 +8,8 @@
 // repository to the two App installations and the reviewed Terraform apply.
 import { spawnSync } from 'node:child_process';
 import {
+  accessSync,
+  constants,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -168,6 +170,15 @@ function createDraft(run, { repo, cwd, title, body, workdir, slug }) {
   return result.stdout.trim().split('\n').at(-1) || '(dry-run)';
 }
 
+function isExecutable(file) {
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function ensureWorktree(run, { primary, worktree, branch, base }) {
   run('git', ['fetch', 'origin', base], { cwd: primary });
   if (existsSync(worktree)) {
@@ -217,6 +228,17 @@ export function stepTarget(ctx) {
     });
   if (!existsSync(clone))
     return { status: 'planned', detail: `clone ${repo.full} into ${clone}` };
+  // A shared --workdir can hold another repository's clone at this path;
+  // never fetch into, reset or push from a clone of something else.
+  const originUrl = run('git', ['remote', 'get-url', 'origin'], {
+    cwd: clone,
+    allowFailure: true,
+  }).stdout.trim();
+  const originRepo = /[:/]([^/:]+\/[^/:]+?)(?:\.git)?\/?$/.exec(originUrl)?.[1];
+  if (originRepo?.toLowerCase() !== repo.full.toLowerCase())
+    throw new RunError(
+      `${clone} is not a clone of ${repo.full} (origin is ${originUrl || 'unset'}); move it aside or use another --workdir`,
+    );
   const base = defaultBranch(run, repo.full);
   run('git', ['fetch', '-q', 'origin', base], { cwd: clone });
   // Commit from a linked feature worktree, never the clone's primary
@@ -330,19 +352,21 @@ export function stepTarget(ctx) {
       throw new RunError(
         'Dependency installation left unignored node_modules files; add dependency directories to .gitignore before committing the target scaffold.',
       );
-    // Husky installs the generated hooks from `prepare`; an older Husky or a
-    // package manager that skips lifecycle scripts leaves them inactive, and
-    // the scaffold would land unguarded.
-    if (
-      read('.husky/pre-commit') !== null &&
-      !run('git', ['config', '--get', 'core.hooksPath'], {
-        cwd: target,
-        allowFailure: true,
-      }).stdout.trim()
-    )
+  }
+  // Husky installs the generated hooks from `prepare`; an older Husky, a
+  // package manager that skips lifecycle scripts, or a `prepare` that omits
+  // Husky leaves them inactive and the scaffold would land unguarded. Check
+  // on every attempt: a retry can leave package.json unchanged.
+  if (read('.husky/pre-commit') !== null) {
+    const hooksPath = run('git', ['config', '--get', 'core.hooksPath'], {
+      cwd: target,
+      allowFailure: true,
+    }).stdout.trim();
+    const entry = hooksPath && path.resolve(target, hooksPath, 'pre-commit');
+    if (!entry || !isExecutable(entry))
       return {
         status: 'blocked',
-        detail: `dependency installation did not activate the .husky hooks (core.hooksPath is unset in ${target}); wire package.json \`prepare\` for this repository's Husky version and package manager, then re-run`,
+        detail: `the .husky hooks are not active in ${target} (core.hooksPath is ${hooksPath ? `${hooksPath}, with no executable pre-commit` : 'unset'}); wire package.json \`prepare\` for this repository's Husky version and package manager, install dependencies, then re-run`,
       };
   }
   const changed = commitAndPush(run, target, {

@@ -42,7 +42,15 @@ function fakeExec(rules: Array<[(call: Call) => boolean, Reply]> = []) {
     const rule = rules.find(([match]) => match(call));
     // Every checkout shares one repository unless a test says otherwise.
     const common = args.includes('--git-common-dir') ? tmpdir() : '';
-    return { status: 0, stdout: common, stderr: '', ...(rule?.[1] ?? {}) };
+    const origin = args.includes('get-url')
+      ? 'https://github.com/example/project.git'
+      : '';
+    return {
+      status: 0,
+      stdout: common || origin,
+      stderr: '',
+      ...(rule?.[1] ?? {}),
+    };
   };
   return { exec, calls };
 }
@@ -382,9 +390,16 @@ describe('apply path', () => {
   });
 
   it.each([
-    ['blocks when the install leaves Husky inactive', '', 'blocked', false],
-    ['commits once Husky is active', '.husky/_\n', 'done', true],
-  ])('%s', (_name, hooksPath, expectedStatus, expectedCommit) => {
+    ['blocks when the install leaves Husky inactive', '', false, 'blocked'],
+    [
+      'blocks when the hooks path has no pre-commit',
+      '.husky/_\n',
+      false,
+      'blocked',
+    ],
+    ['commits once Husky is active', '.husky/_\n', true, 'done'],
+  ])('%s', (_name, hooksPath, withEntry, expectedStatus) => {
+    const expectedCommit = expectedStatus === 'done';
     const ctx = context();
     const clone = path.join(ctx.workdir, 'project-onboard');
     const pkg = path.join(clone, 'package.json');
@@ -406,6 +421,12 @@ describe('apply path', () => {
           );
           mkdirSync(path.join(clone, '.husky'));
           writeFileSync(path.join(clone, '.husky', 'pre-commit'), '');
+          if (withEntry) {
+            mkdirSync(path.join(clone, '.husky', '_'));
+            writeFileSync(path.join(clone, '.husky', '_', 'pre-commit'), '', {
+              mode: 0o755,
+            });
+          }
         }
         return exec(command, args, options);
       },
@@ -416,9 +437,32 @@ describe('apply path', () => {
     );
     expect(result.status).toBe(expectedStatus);
     expect(committed).toBe(expectedCommit);
-    expect(result.detail ?? '').toContain(
-      expectedCommit ? '' : 'core.hooksPath is unset',
+    expect(result.detail ?? '').toContain(expectedCommit ? '' : 'not active');
+  });
+
+  it('checks the hooks even when a retry leaves package.json unchanged', () => {
+    const ctx = context();
+    const clone = path.join(ctx.workdir, 'project-onboard');
+    mkdirSync(path.join(clone, '.husky'));
+    writeFileSync(path.join(clone, '.husky', 'pre-commit'), '');
+    const { exec, calls } = fakeExec([[has('pr list'), { stdout: '[]' }]]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    const result = stepTarget({ ...ctx, run, log: quiet });
+    expect(result.status).toBe('blocked');
+    expect(calls.some((call) => call.args[0] === 'commit')).toBe(false);
+  });
+
+  it('refuses a reused clone whose origin is another repository', () => {
+    const ctx = context();
+    const { exec, calls } = fakeExec([
+      [has('pr list'), { stdout: '[]' }],
+      [has('remote get-url'), { stdout: 'git@github.com:example/other.git\n' }],
+    ]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    expect(() => stepTarget({ ...ctx, run, log: quiet })).toThrow(
+      /is not a clone of example\/project/,
     );
+    expect(calls.some(has('fetch'))).toBe(false);
   });
 
   // Once the install wires Husky, the scaffolded repo-require-worktree hook
