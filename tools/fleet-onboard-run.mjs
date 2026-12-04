@@ -335,7 +335,22 @@ export function stepTarget(ctx) {
     };
   // A Husky scaffold can add repo-tools to package.json. Install before
   // staging so its lockfile and the command invoked by the hooks both exist.
-  if (read('package.json') !== packageBefore) {
+  // An unchanged manifest can still need an install (a fresh worktree, or a
+  // retry after a failed one) when the generated hooks are not active yet.
+  const hooksGenerated = read('.husky/pre-commit') !== null;
+  const hooksActive = () => {
+    const hooksPath = run(
+      'git',
+      ['config', '--path', '--get', 'core.hooksPath'],
+      { cwd: target, allowFailure: true },
+    ).stdout.trim();
+    const entry = hooksPath && path.resolve(target, hooksPath, 'pre-commit');
+    return { hooksPath, active: Boolean(entry) && isExecutable(entry) };
+  };
+  if (
+    read('package.json') !== packageBefore ||
+    (hooksGenerated && !hooksActive().active)
+  ) {
     const [command, ...args] = dependencyInstallArgs(read);
     run(command, args, { cwd: target, mutate: true });
     const unignored = run(
@@ -355,24 +370,15 @@ export function stepTarget(ctx) {
         'Dependency installation left unignored node_modules files; add dependency directories to .gitignore before committing the target scaffold.',
       );
   }
-  // Husky installs the generated hooks from `prepare`; an older Husky, a
-  // package manager that skips lifecycle scripts, or a `prepare` that omits
-  // Husky leaves them inactive and the scaffold would land unguarded. Check
-  // on every attempt: a retry can leave package.json unchanged.
-  if (read('.husky/pre-commit') !== null) {
-    const hooksPath = run(
-      'git',
-      ['config', '--path', '--get', 'core.hooksPath'],
-      {
-        cwd: target,
-        allowFailure: true,
-      },
-    ).stdout.trim();
-    const entry = hooksPath && path.resolve(target, hooksPath, 'pre-commit');
-    if (!entry || !isExecutable(entry))
+  // An older Husky, a package manager that skips the lifecycle script, or a
+  // script that omits Husky leaves the hooks inactive and the scaffold would
+  // land unguarded.
+  if (hooksGenerated) {
+    const { hooksPath, active } = hooksActive();
+    if (!active)
       return {
         status: 'blocked',
-        detail: `the .husky hooks are not active in ${target} (core.hooksPath is ${hooksPath ? `${hooksPath}, with no executable pre-commit` : 'unset'}); wire package.json \`prepare\` for this repository's Husky version and package manager, install dependencies, then re-run`,
+        detail: `the .husky hooks are not active in ${target} (core.hooksPath is ${hooksPath ? `${hooksPath}, with no executable pre-commit` : 'unset'}); wire the package.json lifecycle script that installs Husky (\`prepare\`, or \`postinstall\` under Yarn 2+) for this repository's Husky version and package manager, install dependencies, then re-run`,
       };
   }
   const changed = commitAndPush(run, target, {

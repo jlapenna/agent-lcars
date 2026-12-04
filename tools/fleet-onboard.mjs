@@ -621,12 +621,21 @@ export function huskyInstallsBare(range) {
 }
 
 /**
+ * The root lifecycle script that installs Husky hooks. Yarn 2+ does not run
+ * `prepare` on `yarn install`, so its lockfile (marked by `__metadata`) gets
+ * `postinstall`; every other package manager uses `prepare`.
+ */
+export function huskyLifecycle(read) {
+  return read('yarn.lock')?.includes('__metadata:') ? 'postinstall' : 'prepare';
+}
+
+/**
  * Wire Husky itself: without the `husky` devDependency and a `prepare`
  * script, the generated .husky hooks are never installed (filament#18 had
  * to add both by hand). An existing `prepare` is the repository's own and is
  * kept; the caller reports when it does not mention Husky.
  */
-export function mergeHuskyWiring(existingText) {
+export function mergeHuskyWiring(existingText, lifecycle = 'prepare') {
   let pkg;
   try {
     pkg = JSON.parse(existingText);
@@ -635,13 +644,13 @@ export function mergeHuskyWiring(existingText) {
   }
   const current = pkg.devDependencies?.husky ?? pkg.dependencies?.husky;
   const hasHusky = current !== undefined;
-  const hasPrepare = Boolean(pkg.scripts?.prepare);
+  const hasPrepare = Boolean(pkg.scripts?.[lifecycle]);
   // `husky` with no arguments installs hooks only from Husky 9; an older
   // Husky is left for the operator (reported by the caller).
   if (hasHusky && (hasPrepare || !huskyInstallsBare(current)))
     return existingText;
   const indent = existingText.match(/^[ \t]+(?=")/m)?.[0] ?? '  ';
-  if (!hasPrepare) pkg.scripts = { ...pkg.scripts, prepare: 'husky' };
+  if (!hasPrepare) pkg.scripts = { ...pkg.scripts, [lifecycle]: 'husky' };
   if (!hasHusky) {
     const keys = Object.keys(pkg.devDependencies ?? {});
     const sorted = keys.every((key, i) => i === 0 || keys[i - 1] <= key);
@@ -1269,7 +1278,10 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
         file: 'package.json',
         kind: 'merge',
         render: (text) =>
-          mergeHuskyWiring(mergeRepoToolsDependency(text, rev).text),
+          mergeHuskyWiring(
+            mergeRepoToolsDependency(text, rev).text,
+            huskyLifecycle(read),
+          ),
       });
       if (needsRev)
         notes.push(
@@ -1279,9 +1291,10 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
       notes.push(
         `No package.json; Husky hooks need ${REPO_TOOLS_PACKAGE} as a devDependency (github:jlapenna/repo-tools#<release tag>) to find repo-require-worktree.`,
       );
+    const lifecycle = huskyLifecycle(read);
     let prepare;
     try {
-      prepare = JSON.parse(pkgText ?? '{}')?.scripts?.prepare ?? null;
+      prepare = JSON.parse(pkgText ?? '{}')?.scripts?.[lifecycle] ?? null;
     } catch {
       prepare = null;
     }
@@ -1294,7 +1307,7 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
     }
     if (pkgText !== null && !prepare && husky && !huskyInstallsBare(husky))
       notes.push(
-        `package.json pins husky ${JSON.stringify(husky)}, whose bare \`husky\` command does not install hooks; upgrade to Husky 9 or add a \`prepare\` script that installs the .husky hooks.`,
+        `package.json pins husky ${JSON.stringify(husky)}, whose bare \`husky\` command does not install hooks; upgrade to Husky 9 or add a \`${lifecycle}\` script that installs the .husky hooks.`,
       );
     if (pkgText === null)
       notes.push(
@@ -1302,7 +1315,7 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
       );
     else if (prepare && !/husky/.test(prepare))
       notes.push(
-        `package.json \`prepare\` (${JSON.stringify(prepare)}) does not run Husky; make it install the .husky hooks and run \`repo-install-husky-hooks\` so linked worktrees keep them.`,
+        `package.json \`${lifecycle}\` (${JSON.stringify(prepare)}) does not run Husky; make it install the .husky hooks and run \`repo-install-husky-hooks\` so linked worktrees keep them.`,
       );
   }
 

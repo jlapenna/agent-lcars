@@ -509,6 +509,36 @@ describe('scaffold', () => {
 
   // filament#18 needed a hand-written follow-up commit: the generated .husky
   // hooks never ran because nothing installed Husky.
+  it('wires Husky through postinstall for Yarn 2+, which skips prepare', () => {
+    const target = scratch('fleet-onboard-target');
+    write(target, 'package.json', '{"name":"x","scripts":{"test":"t"}}\n');
+    write(target, 'yarn.lock', '__metadata:\n  version: 8\n');
+    const { plan } = scaffold(target);
+    const pkg = JSON.parse(read(target, 'package.json'));
+    expect(pkg.scripts).toEqual({ test: 't', postinstall: 'husky' });
+    expect(plan.notes.join('\n')).not.toContain('does not run Husky');
+
+    // Yarn 1 still runs prepare, and an existing postinstall is kept.
+    const classic = scratch('fleet-onboard-target');
+    write(classic, 'package.json', '{"name":"x"}\n');
+    write(classic, 'yarn.lock', '# yarn lockfile v1\n');
+    scaffold(classic);
+    expect(JSON.parse(read(classic, 'package.json')).scripts).toEqual({
+      prepare: 'husky',
+    });
+    const own = scratch('fleet-onboard-target');
+    write(
+      own,
+      'package.json',
+      '{"name":"x","scripts":{"postinstall":"node a.js"}}\n',
+    );
+    write(own, 'yarn.lock', '__metadata:\n');
+    scaffold(own);
+    expect(JSON.parse(read(own, 'package.json')).scripts.postinstall).toBe(
+      'node a.js',
+    );
+  });
+
   it('wires Husky itself so the generated hooks are installed', () => {
     const target = scratch('fleet-onboard-target');
     write(target, 'package.json', '{"name":"x","scripts":{"test":"t"}}\n');

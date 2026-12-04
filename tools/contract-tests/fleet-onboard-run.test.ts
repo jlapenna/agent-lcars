@@ -440,7 +440,7 @@ describe('apply path', () => {
     expect(result.detail ?? '').toContain(expectedCommit ? '' : 'not active');
   });
 
-  it('checks the hooks even when a retry leaves package.json unchanged', () => {
+  it('installs dependencies for inactive hooks even when package.json is unchanged', () => {
     const ctx = context();
     const clone = path.join(ctx.workdir, 'project-onboard');
     mkdirSync(path.join(clone, '.husky'));
@@ -448,6 +448,11 @@ describe('apply path', () => {
     const { exec, calls } = fakeExec([[has('pr list'), { stdout: '[]' }]]);
     const run = createRunner({ exec, dryRun: false, log: quiet });
     const result = stepTarget({ ...ctx, run, log: quiet });
+    expect(
+      calls.some(
+        (call) => call.command === 'npm' && call.args[0] === 'install',
+      ),
+    ).toBe(true);
     expect(result.status).toBe('blocked');
     expect(calls.some((call) => call.args[0] === 'commit')).toBe(false);
   });
