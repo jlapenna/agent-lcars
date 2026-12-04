@@ -131,9 +131,11 @@ env:
   #
   # svc:work-reader (#2502) is the interactive-session identity for the
   # Work CLI and Costs budget queries. It carries work.reader, costs.reader
-  # and work.operator for the four coding pipelines and goose, so it can
-  # also operate repository jobs on the built-in repository profile (an
-  # operator profile still has to list it); only the maintainer's
+  # and work.operator for the four coding pipelines and goose. It can run
+  # repository jobs on the built-in repository profile; an operator
+  # profile still has to list it. Like every Jobs operator it can disable
+  # or cancel any job in a repository, including one on a profile it
+  # cannot run (maintainer-confirmed on #3836). Only the maintainer's
   # Google account may impersonate it
   # (infra/terraform/main.tf, work_reader_token_creator).
   #
