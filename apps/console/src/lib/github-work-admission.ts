@@ -1,7 +1,11 @@
 import 'server-only';
 
 import type { TrackerIssue } from '@agent-lcars/dispatch-contracts';
-import { AGENT_LABELS, REVIEW_LABELS } from '@agent-lcars/dispatch-contracts';
+import {
+  AGENT_LABELS,
+  isDispatchPipeline,
+  REVIEW_LABELS,
+} from '@agent-lcars/dispatch-contracts';
 import { logger } from '@agent-lcars/logging';
 import {
   decidedRun,
@@ -26,7 +30,10 @@ import {
   type RoutingLabelConflict,
 } from './github-routing-labels';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
-import { UNIFIED_REVIEW_LABEL } from './pr-review-routing';
+import {
+  selectCrossModelReviewer,
+  UNIFIED_REVIEW_LABEL,
+} from './pr-review-routing';
 import { repositoryForbiddenReason } from './work-authorization';
 import { normalizeWorkPayload } from './work-from-github';
 import { forbiddenReason, type GrantsPrincipal, sameSpec } from './work-mint';
@@ -113,11 +120,21 @@ function previousReviewAlternatives(
   params: GithubWorkRedispatchInput['params'],
   previous: Run | undefined,
   pipeline: string,
+  repo: string,
 ): readonly string[] | undefined {
-  if (params['mode'] !== 'review' || previous?.params?.['mode'] !== 'review')
-    return undefined;
-  const policy = previous.providerFallback;
-  if (policy === undefined) return undefined;
+  if (params['mode'] !== 'review') return undefined;
+  const policy =
+    previous?.params?.['mode'] === 'review'
+      ? previous.providerFallback
+      : undefined;
+  // Without a prior review itinerary (the latest run was remediation, or the
+  // last review had none), use the webhook reviewer order. A review with no
+  // fallback waits out a provider's quota hold, which can last days.
+  if (policy === undefined)
+    return selectCrossModelReviewer({
+      repo,
+      ...(isDispatchPipeline(pipeline) ? { requestedPipeline: pipeline } : {}),
+    }).fallbackPipelines.filter((candidate) => candidate !== pipeline);
   // The effective provider can differ from the last review's first choice.
   // Keep the whole prior itinerary, minus the primary for this request.
   return [
@@ -434,7 +451,12 @@ export async function redispatchGithubWork(
           work.spec.fallbackPipelines ??
           // Webhook review policy is stored on the run. Retrying the review
           // under the current operator must keep that intent.
-          previousReviewAlternatives(input.params, latestRun, pipeline),
+          previousReviewAlternatives(
+            input.params,
+            latestRun,
+            pipeline,
+            anchor.repo,
+          ),
       ),
     params: input.params,
   });
