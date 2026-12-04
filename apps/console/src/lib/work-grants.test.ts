@@ -145,7 +145,7 @@ describe('grant scopes', () => {
     ).toThrow();
   });
 
-  it('grants interactive CLI coding-work operations and cost reads to work-reader', () => {
+  it('grants interactive CLI coding-work and repository-job operations and cost reads to work-reader', () => {
     const config = parseYaml(
       readFileSync(
         path.join(import.meta.dirname, '../../apphosting.yaml'),
@@ -160,7 +160,7 @@ describe('grant scopes', () => {
     expect(resolvePrincipal(subject, grants)).toMatchObject({
       principal: 'svc:work-reader',
       subjects: [subject],
-      pipelines: ['claude', 'codex', 'opencode', 'agy'],
+      pipelines: ['claude', 'codex', 'opencode', 'agy', 'goose'],
       scopes: ['work.reader', 'costs.reader', 'work.operator'],
     });
     // No other grant names the reader, and no other grant uses its scope.

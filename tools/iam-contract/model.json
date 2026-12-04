@@ -257,7 +257,7 @@
     {
       "project": "agent-lcars",
       "serviceAccount": "work-reader@agent-lcars.iam.gserviceaccount.com",
-      "rationale": "The Work API identity for interactive maintainer sessions (jlapenna/agent-lcars#2502), retaining its historical work-reader name. Its Console grant carries work.reader, costs.reader and work.operator for the four coding pipelines, and it holds no project role. Exactly one principal - the maintainer's Google account - may mint its tokens; another member would extend Work operator access to that principal. Declared by google_service_account_iam_member.work_reader_token_creator in infra/terraform/main.tf.",
+      "rationale": "The Work API identity for interactive maintainer sessions (jlapenna/agent-lcars#2502), retaining its historical work-reader name. Its Console grant carries work.reader, costs.reader and work.operator for the four coding pipelines and goose (repository jobs), and it holds no project role. Exactly one principal - the maintainer's Google account - may mint its tokens; another member would extend Work operator access to that principal. Declared by google_service_account_iam_member.work_reader_token_creator in infra/terraform/main.tf.",
       "bindings": {
         "roles/iam.serviceAccountTokenCreator": ["user:jlapenna@gmail.com"]
       }

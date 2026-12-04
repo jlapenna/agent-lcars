@@ -701,7 +701,8 @@ resource "google_service_account_iam_member" "codex_agent_impersonation" {
 # Work API identity for interactive maintainer sessions (#2502).
 # The historical work-reader name remains stable. It holds no project role;
 # Google ID tokens resolve to the Console's svc:work-reader grant, which
-# carries work.reader, costs.reader and work.operator for coding pipelines.
+# carries work.reader, costs.reader and work.operator for coding pipelines
+# and goose (repository jobs).
 # Work authority is declared in apps/console/apphosting.yaml, not by IAM.
 resource "google_service_account" "work_reader" {
   account_id   = "work-reader"

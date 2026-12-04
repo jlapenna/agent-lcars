@@ -52,8 +52,10 @@ lcars work owner jlapenna/agent-lcars#2502 --json
 ```
 
 Its grant carries `work.reader`, `costs.reader` and `work.operator` for the
-four coding pipelines. The same identity can inspect issues, dispatch
-authorized work, and use `work list` and `work status`. The historical account
+four coding pipelines and `goose`. The same identity can inspect issues,
+dispatch authorized work, use `work list` and `work status`, and run
+repository jobs on the built-in `repository` profile with `work job invoke`.
+The historical account
 name is retained; only the maintainer's Google account may impersonate it. See
 [fleet credentials](../../docs/fleet-credentials.md#work-reader-interactive-work-owner-query).
 

@@ -14,7 +14,8 @@ const workScopeSchema = z.enum([
   /** Read-only: the GitHub anchor-owner query (`anchorOwner`) and nothing
    *  else. Not `list`/`get` -- item reads are `work.operator`/`work.reaper`
    *  -- and nothing that mutates. The interactive `svc:work-reader` grant
-   *  (#2502) also carries work.operator for coding-work operations. */
+   *  (#2502) also carries work.operator for coding-work and repository-job
+   *  operations. */
   'work.reader',
   'work.executor',
   'work.cron',

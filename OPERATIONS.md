@@ -39,8 +39,9 @@ an explicit `days` selection (for example `?days=1h`; a bare request returns
 400; see [cost ledger](docs/cost-ledger.md)). Interactive Claude and Codex
 sessions use `LCARS_SERVICE_ACCOUNT=work-reader@agent-lcars.iam.gserviceaccount.com`.
 Despite its historical name, that identity also holds `work.operator` for
-`claude`, `codex`, `opencode` and `agy`, enabling issue inspection, dispatch,
-item reads and Work management. Only the maintainer's Google account may
+`claude`, `codex`, `opencode`, `agy` and `goose`, enabling issue inspection,
+dispatch, item reads, Work management and repository jobs on the built-in
+`repository` profile. Only the maintainer's Google account may
 impersonate it. Operations still require authorization within the user's task.
 
 Grant changes go through a PR, required checks, merge, and the normal
@@ -86,7 +87,8 @@ grant revalidation and platform-specific execution/profile validation in place.
   (default `agent-lcars-work`). Google impersonation requires IAM permission
   as well as an application Work grant. Interactive sessions on the
   maintainer's hosts use `work-reader` for ownership queries and authorized
-  coding-work operations. Its grant includes `work.operator`; impersonating
+  coding-work and repository-job operations. Its grant includes
+  `work.operator`; impersonating
   the workflow's `codex-agent` identity is unnecessary.
 
 A failed bearer token does not fall back to session cookies. Use one valid
