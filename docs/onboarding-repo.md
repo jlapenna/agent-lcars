@@ -4,14 +4,12 @@ Use this runbook to add a repository to Agent LCARS. It is the entry point
 for the whole process: console discovery, QueueExecutor capacity, GitHub Apps,
 repository integration, and an end-to-end dispatch.
 
-`tools/fleet-onboard.mjs` owns the repetitive file edits this runbook used to
-prescribe by hand. It edits files in a checkout and prints the remaining
-operator steps with the repository's values filled in; it never touches
-GitHub, credentials, Homelab, or Terraform state. Homelab-side and GitHub-side
-helpers for those remaining steps are being added in parallel; until they
-land, follow the procedures in steps 2 and 3 below and, for the Homelab half,
-"Onboarding or changing a repository" in `jlapenna/homelab`'s
-`terraform/README.md`.
+`tools/fleet-onboard.mjs` prepares the target's Agent PR Auto-Merge caller
+and this repository's membership projections. The GitHub helper handles
+App installation checks, repository variables, the App key and labels.
+For service repositories, [service-template](https://github.com/jlapenna/service-template)
+and Copier own the shared files. Homelab owns deployment and the ruleset
+executor.
 
 This runbook deliberately coordinates the focused runbooks rather than
 copying them. Those documents own their domains and should be updated there
@@ -32,8 +30,7 @@ One command runs the repository-change steps end to end:
 node tools/fleet-onboard-run.mjs --repo OWNER/NAME \
   [--runner-label NAME-default] \
   [--ci-workflow ci.yml --ci-checks "A,B" [--ci-workflow-name NAME]] \
-  [--hooks auto|pre-commit|husky|none] \
-  [--repo-tools-rev TAG] [--alias NAME] [--copy-from OWNER/MEMBER] \
+  [--alias NAME] [--copy-from OWNER/MEMBER] \
   [--private-key-command CMD] [--fleet-token-command CMD] \
   [--homelab ../homelab-dev] [--workdir DIR] \
   [--dry-run] [--skip target|lcars|homelab|github]...
@@ -41,7 +38,7 @@ node tools/fleet-onboard-run.mjs --repo OWNER/NAME \
 
 `--ci-workflow-name`, when given, needs one name per `--ci-workflow`, in order.
 `--skip` is repeatable (or comma-separated) and names the steps to leave out:
-`target` (scaffold PR), `lcars` (admission PR), `homelab` (membership PR), and
+`target` (auto-merge caller PR), `lcars` (admission PR), `homelab` (membership PR), and
 `github` (variables, secret, installations, labels). `--workdir` holds the
 clones and worktrees (default: a `fleet-onboard-NAME` directory under the
 system temp directory). `--homelab` names the Homelab clone its worktree is
@@ -49,9 +46,8 @@ created from (default: a sibling `homelab-dev`, Homelab's authoring clone, else
 a sibling `homelab`). `--alias` is passed to `admit`. `--private-key-command`
 and `--fleet-token-command` are passed to the GitHub helper (see
 [fleet credentials](fleet-credentials.md#provisioning-them-with-toolsfleet-onboard-githubmjs)).
-`--hooks` and `--repo-tools-rev` are passed to the scaffolder (step 1).
 
-It scaffolds the target repository and opens its draft PR, opens this
+It adds the target's auto-merge caller if missing, opens this
 repository's admission PR and Homelab's membership PR, then runs the
 GitHub-side helper (`tools/fleet-onboard-github.mjs`) for variables, the
 secret, the fleet login's write access, the App-installation check, and
@@ -65,11 +61,11 @@ them. The numbered steps below are what it does, and how to do each by hand.
 Run the commands from a dedicated worktree of this repository. Each step
 links to the section that owns its policy and evidence.
 
-1. **Scaffold** the target repository's fleet surface —
+1. **Prepare** the target repository's auto-merge caller —
    `node tools/fleet-onboard.mjs scaffold --repo OWNER/NAME --target ../NAME`
    ([step 1](#1-bootstrap-the-target-repository)).
-2. **Target PR merges** — review the generated files, open the target
-   repository PR, and confirm its `main` carries the merged contract
+2. **Target PR merges** — review the auto-merge caller and confirm the target's
+   `main` carries the enrollment prerequisites
    ([step 1](#1-bootstrap-the-target-repository)).
 3. **Homelab PR** — in a Homelab worktree prepared by its
    `tools/setup-worktree.sh`, `bin/fleet-admit-repo.sh OWNER/NAME` makes the
@@ -94,8 +90,8 @@ links to the section that owns its policy and evidence.
 
 ### Operations beyond the scaffolder
 
-The scaffolder edits files only. A repository-onboarding request also authorizes
-the necessary account, credential and infrastructure operations below; do not
+The scaffold command prepares the auto-merge caller locally. A
+repository-onboarding request also authorizes the necessary account, credential and infrastructure operations below; do not
 ask for a separate maintainer approval. Use the owning workflows and preserve
 unrelated access and resources:
 
@@ -145,7 +141,7 @@ This work normally spans three independent changes:
 | ----------------- | ------------------ | ---------------------------------------------------------- |
 | Agent LCARS       | this repository    | Console discovery, labels, and QueueExecutor authorization |
 | Homelab           | `jlapenna/homelab` | QueueExecutor capacity and any approved infrastructure     |
-| Target repository | new repository     | Labels, hooks, configuration, and validation               |
+| Target repository | new repository     | Auto-merge caller, application CI and ruleset              |
 
 Use a dedicated worktree for every repository change. Complete the operational
 steps needed for the requested onboarding through their owning workflows;
@@ -155,162 +151,45 @@ terminal log, or chat.
 
 **Order matters: configure the target repository (step 1) before admitting it
 to the control plane (step 4).** Admission lets the Console turn the
-repository's webhook events into QueueExecutor work. There are no target
-repository agent workflow callers.
+repository's webhook events into QueueExecutor work. The target uses the published auto-merge workflow.
 
 ## 1. Bootstrap the target repository
 
-Generate the repository's fleet surface with the scaffolder instead of
-copying files from the last onboarded repository:
+For a Homelab service repository, use [service-template](https://github.com/jlapenna/service-template#existing-repository)
+with Copier to generate the shared callers and guide. The template includes
+`agent-automerge.yml`.
+
+If a repository lacks the caller, generate it for admission:
 
 ```sh
 node tools/fleet-onboard.mjs scaffold --repo OWNER/NAME --target ../NAME \
-  [--runner-label NAME-default] \
-  [--ci-workflow ci.yml --ci-checks "Check A,Check B" [--ci-workflow-name CI]] \
-  [--hooks auto|pre-commit|husky|none] [--repo-tools-rev TAG] \
-  [--default-branch BRANCH] [--check] [--force] \
-  [--profile service --image NS/NAME [--deploy-target T] [--publish-lane L] \
-   [--dockerfile F] [--image-context D] [--build-arg K=V] [--image-check SCRIPT] \
-   [--image-called] [--image-job-name NAME] [--publish-inline]]
+  [--runner-label NAME-ci] \
+  [--ci-workflow ci.yml [--ci-workflow-name CI]] \
+  [--default-branch BRANCH] [--check]
 ```
 
-The flags are recorded in `.github/fleet-onboard.json`; a later
-`scaffold --target ../NAME` without them regenerates from that file, and
-flags given again override it.
+The command creates only `.github/workflows/agent-automerge.yml` and reports
+missing subscriptions in an existing caller. `--ci-workflow` names an
+additional workflow whose required check runs on the PR head. Repeat it for
+each workflow and supply its `name:` using `--ci-workflow-name` if its file
+does not exist yet. The command discovers the standard validation, Gitleaks,
+ruleset and image workflows when those files run on pull requests.
+`--runner-label` selects the admitted lane for auto-merge. The default is
+`ubuntu-slim`. `--check` reports whether the caller would need to be added.
 
-`--default-branch` (default `main`) sets the `push` branch filter of the
-generated `validate`, `gitleaks`, `ruleset` and `agent-automerge.yml`
-workflows, and disables `cancel-in-progress` on that ref for `validate`,
-`gitleaks` and `ruleset`. The generated `agent-automerge.yml` concurrency keys
-on event and pull-request identity and does not use it.
+Before opening the target PR, verify that the repo-owned Terraform root
+requires only observed check contexts. Verify the chosen workflows provide
+Gitleaks, repository validation and Terraform validation under the exact names
+required on the default branch. Use the [published workflow contracts](published-actions.md)
+for any caller the target repository configures directly. Keep GitHub-hosted
+fallbacks for forks and declare ARC labels in `.github/actionlint.yaml`.
 
-Use `--image-job-name` to preserve the image check required by branch protection.
-Use `--gitleaks-verbose` for redacted finding locations. Use `--gitleaks-full-history`
-when the repository scans every ref on every event.
+Verify the target's guide links to the shared fleet protocol, and use the
+repo-tools hooks and Renovate preset according to the target repository's
+workflow. Provider telemetry follows [console and telemetry onboarding](onboarding-console-and-telemetry.md).
 
-### What the scaffolder generates
-
-This is the one list of generated files; later steps refer back to it rather
-than restating it.
-
-- `.claude/settings.json` and `.codex/hooks.json`: the issue-workflow
-  guardrail hook, merged into any existing hook configuration.
-- `.github/workflows/validate.yml`, `gitleaks.yml`, `ruleset.yml`, and
-  `agent-automerge.yml`: thin callers of the published reusable workflows
-  (`repo-validation` and App-token `agent-automerge`), plus the repository's
-  secret scan and ruleset plan.
-- `infra/github-ruleset/main.tf`: the repository-owned ruleset root carrying
-  the baseline required checks (`gitleaks`,
-  `validate / repository validation`, `repository-owned Terraform`) plus any
-  `--ci-checks`; `infra/github-ruleset/README.md` and
-  `.terraform.lock.hcl` are seeded once.
-- `repo-require-worktree` wiring: a `.pre-commit-config.yaml` block
-  pinned to `--repo-tools-rev` (the latest `jlapenna/repo-tools` `vX.Y.Z`
-  release tag when omitted), or, for Node repositories, `.husky/pre-commit`
-  and `.husky/pre-push` hooks plus a `@jlapenna/repo-tools` devDependency
-  pinned to that tag and a `husky` devDependency. The scaffold wires Husky through
-  `prepare`, or `postinstall` on Yarn 2+. Existing lifecycle scripts are kept.
-  On modern Yarn the guard package is unpacked so Bash can run its executable. The hooks call the guard unconditionally, so a checkout
-  without the devDependency installed fails closed; run the package manager
-  install after scaffolding. Renovate updates both pins by tag. `--hooks`
-  overrides the auto-detection; the tool prints the install note for the
-  mechanism it chose.
-  Existing pre-commit revisions are preserved; branch/SHA revisions are reported
-  for manual migration to release tags. The automated onboarding wrapper runs
-  the detected package manager when the manifest changes or a Husky worktree
-  lacks its guard or active hooks. It reuses an existing target worktree only
-  when it is on the onboarding branch.
-- `renovate.json`: seeded once, extending the repo-tools preset.
-- `AGENTS.md`: a marker-delimited fleet-membership section merged into the
-  existing file.
-- `.github/actionlint.yaml`: only with `--runner-label`, declaring that
-  label under `self-hosted-runner.labels`.
-- `.github/fleet-onboard.json`: the scaffold inputs. Its presence makes the
-  published `repo-validation.yml` run `scaffold --target . --check` from this
-  repository's `main` in the required `validate / repository validation`
-  check, so a hand edit of a managed file, or a generator change not yet
-  re-scaffolded, fails the member's CI.
-- With `--profile service` (a Homelab service repository, the service-repo
-  convention): `.github/workflows/image.yml`, which builds the production
-  image with `SOURCE_REVISION` on GitHub-hosted Docker for every PR and runs
-  the repository's `--image-check SCRIPT <tag> <sha>` (with `--image-called`
-  it runs only when the repository's CI calls it, as a job its required check
-  needs); and
-  `.github/workflows/publish.yml`, a thin caller of Homelab's reusable
-  `service-publish.yml` that publishes on the `<repo>-publish` lane after the
-  first `--ci-workflow` succeeds on `main`, then requests the
-  `--deploy-target` deploy. Homelab is private, so a public service
-  repository passes `--publish-inline` and gets the same jobs inline.
-
-Generated workflows SHA-pin every third-party action from
-`tools/fleet-onboard-actions.yml`, the one Renovate-tracked list of those pins,
-and take first-party `jlapenna/*` actions and reusables at `@main`.
-`--check` compares managed workflows with SHA pins normalized, so a member's
-own Renovate digest bump is not drift. A re-scaffold keeps a member's
-differing pin and says so; `--refresh-pins` applies the central pins. A
-profile change that drops `--profile service` plans the removal of the
-managed `image.yml` and `publish.yml`, so `--check` fails until they are gone.
-No tool version is written into a member file: Gitleaks comes from
-`setup-repo-checks`' shared pin, and the ruleset check uses the latest
-Terraform against the committed provider lock.
-
-Ownership rule: a generated file carries a `fleet-onboard: managed` line and
-is refreshed on re-run. A file without that line is reported as locally
-owned and left alone unless `--force` is given; delete the line to own a
-file locally. Seeded files are created once and then kept; merged files are
-updated in place. `--check` reports drift without writing and exits nonzero
-when any file would change. Without `--runner-label`, glue and validation
-jobs run GitHub-hosted and no Homelab lane is needed.
-
-After writing, the tool prints the `plan` output for this repository: the
-remaining operator steps with its values filled in. Keep that output for
-steps 2 through 5.
-
-### Review the generated files before opening the PR
-
-Open a target-repository PR for its label, hook, validation, and local
-instruction contract; do not vendor fleet execution implementation. The
-scaffolder covers the items below; review its output against them rather
-than re-deriving them by hand.
-
-- The thin `agent-automerge` and `repo-validation` callers. Keep repository
-  validation on GitHub-hosted runners (no `--runner-label`) until the
-  repository's lane is registered and healthy; with `--runner-label` the
-  required `validate / repository validation` check runs on that lane, which
-  must run the shared runner image (curl, tar, xz, Python 3 and pip). The repository's runner
-  scale-set labels must be declared under `self-hosted-runner.labels` in
-  `.github/actionlint.yaml`; repository validation uses that list to reject
-  `self-hosted` paired with a scale-set label. App-enabled `agent-automerge`
-  callers get event triggers and at most a daily backstop.
-- `.github/workflows/gitleaks.yml` must exist before the `gitleaks` context
-  is made required. It installs the fleet's one Gitleaks pin with
-  `setup-repo-checks` (baked on the repository's lane, installed on
-  GitHub-hosted runners) and scans the PR's commits, the pushed range, or
-  (manual run) the full history: read-only `contents`, `fetch-depth: 0`, a
-  named `gitleaks` job, and a bounded timeout. Its workflow must run on pull
-  requests and pushes to `main`; retain every `main` scan while cancelling
-  superseded pull-request scans. Use the repository's approved runner and
-  scanner integration, then prove the check appears on this bootstrap PR.
-- The issue-workflow guardrail hook in `.claude/settings.json` and
-  `.codex/hooks.json`, and the `repo-require-worktree` check in the
-  repository's Git hook mechanism. The published workflow documentation owns
-  the exact supported caller shapes.
-- `AGENTS.md` links to the shared fleet protocol and distinguishes
-  fleet-specific commands from public `repo-tools` commands; it must not
-  copy either instruction set into the repository.
-- Add the repository's own CI checks to the ruleset only once they emit
-  stably, using the exact, case-sensitive contexts observed on successful
-  default-branch runs (`--ci-workflow`/`--ci-checks`, or edit the managed
-  root and re-run `--check`).
-- Do not add a project `opencode.json` unless a setting is genuinely local to
-  that repository. The shared runner image already supplies its fleet-wide
-  OpenCode configuration.
-
-For provider telemetry and its evidence, follow the separate [console and
-telemetry onboarding](onboarding-console-and-telemetry.md) runbook.
-
-Merge this PR — and confirm the target repository's `main` branch carries the
-merged label and instruction contract — before admitting it to the Console.
+Merge the prerequisite changes in the target repository and read back its
+default branch before admitting the repository to the Console.
 
 ## 2. Give it runner capacity
 
@@ -334,7 +213,7 @@ shared runner pool has capacity for the target repository's work, and provision
 a dedicated ARC lane in `jlapenna/homelab` only when measured workload
 duration or isolation demands it. Register the repository's ruleset with
 homelab's `protect-main` policy as well: new repositories carry the
-scaffolded repository-owned root and are added to the central executor's
+repository-owned root and are added to the central executor's
 allowlist. Every repository starts with required `gitleaks` and
 `validate / repository validation` checks: secret scanning is the fleet's
 minimum security baseline, and a reusable validation workflow has no consumer

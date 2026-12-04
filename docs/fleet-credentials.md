@@ -534,9 +534,8 @@ outstanding.
 
 ### Provisioning them with `tools/fleet-onboard-github.mjs`
 
-After `tools/fleet-onboard.mjs scaffold` has generated a repository's fleet
-surface, one command performs the GitHub-side steps the runbook otherwise
-leaves to hand-typed `gh` calls:
+After the repository has its Agent PR Auto-Merge caller, use this command
+to provision the GitHub-side enrollment settings:
 
 ```bash
 node tools/fleet-onboard-github.mjs --repo OWNER/NAME \

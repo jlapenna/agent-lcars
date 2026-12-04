@@ -319,8 +319,8 @@ into baked mode per job; supersprinklesracing/www's secret scan uses it, and
 other callers use install mode.
 
 `repo-validation.yml` uses this action, so registered consumer repositories can
-set its `runs-on` input to their socketless fleet pool; `tools/fleet-onboard.mjs`
-sets it to the `--runner-label` lane, which must run the shared runner image. It forwards optional
+set its `runs-on` input to their socketless fleet pool, which must run the
+shared runner image. It forwards optional
 `tool-source` (default `install`) to the setup action. Both modes require xz
 already on PATH and validate the mode before checking that prerequisite. The
 workflow does not invoke sudo or a system package manager. Keep
@@ -349,9 +349,8 @@ full inventory of sub-hourly schedules. `check-schedules: false` turns it off.
 
 Both checks share the validation job, so validation starts exactly one job on
 whichever runner the caller chose and none on GitHub unless the caller routes
-it there. `tools/fleet-onboard.mjs` routes validate, gitleaks, ruleset and
-automerge to a member's Homelab lane when it has one (`--runner-label`), with
-GitHub-hosted runners only for fork pull requests. Each GitHub-hosted job bills
+it there. Use the repository's configured lane and keep the GitHub-hosted
+fallback for fork pull requests. Each GitHub-hosted job bills
 at least one minute in a private repository, so `agent-automerge-reusable.yml` starts its `validate-configuration`
 job only for a misconfigured caller; every other job gates on
 `app-token-enabled` itself.
