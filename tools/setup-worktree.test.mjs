@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-test('linked setup refuses the primary checkout and scopes the agent identity to the worktree', () => {
+test('linked setup preserves sibling hooks and scopes the agent identity', () => {
   const temporary = mkdtempSync(join(tmpdir(), 'lcars-worktree-setup-'));
   try {
     const bin = join(temporary, 'bin');
@@ -21,9 +21,12 @@ test('linked setup refuses the primary checkout and scopes the agent identity to
       '#!/bin/sh\necho "$PWD" >> "$PNPM_LOG"\n',
       { mode: 0o700 },
     );
+    writeFileSync(join(bin, 'git-lfs'), '#!/bin/sh\ntest "$1" = version\n', {
+      mode: 0o700,
+    });
     const pnpmLog = join(temporary, 'pnpm.log');
     // Only setup's Git behavior is under test. No package downloads, user
-    // configuration, installed hooks or network repositories are used.
+    // configuration, Git LFS binary or network repositories are used.
     const env = {
       PATH: bin + ':' + process.env.PATH,
       HOME: process.env.HOME,
@@ -45,21 +48,49 @@ test('linked setup refuses the primary checkout and scopes the agent identity to
       });
       assert.equal(result.error, undefined);
       assert.equal(result.status, expected, result.stderr);
-      return result.stdout.trim();
+      // Git sends hook output to stderr.
+      return (result.stdout + result.stderr).trim();
     };
     const git = (cwd, ...args) => command('git', args, cwd);
 
     const primary = join(temporary, 'primary');
     mkdirSync(join(primary, 'tools'), { recursive: true });
     git(primary, 'init', '-q', '--initial-branch=main');
-    copyFileSync(
-      new URL('./setup-worktree.sh', import.meta.url),
-      join(primary, 'tools/setup-worktree.sh'),
-    );
-    for (const name of ['setup-nx-native-file-cache.sh', 'setup-git-hooks.sh'])
-      writeFileSync(join(primary, 'tools', name), '#!/bin/sh\nexit 0\n', {
+    for (const name of [
+      'setup-worktree.sh',
+      'setup-git-hooks.sh',
+      'assert-git-hooks-installed.sh',
+    ]) {
+      copyFileSync(
+        new URL(`./${name}`, import.meta.url),
+        join(primary, 'tools', name),
+      );
+    }
+    writeFileSync(
+      join(primary, 'tools/setup-nx-native-file-cache.sh'),
+      '#!/bin/sh\nexit 0\n',
+      {
         mode: 0o700,
-      });
+      },
+    );
+    const legacyHooks = join(primary, '.git/repo-tools-husky');
+    const trackedHooks = join(primary, '.githooks');
+    for (const [directory, layout] of [
+      [legacyHooks, 'legacy'],
+      [trackedHooks, 'tracked'],
+    ]) {
+      mkdirSync(directory);
+      for (const hook of ['pre-commit', 'pre-push']) {
+        writeFileSync(
+          join(directory, hook),
+          `#!/bin/sh\necho ${layout}-${hook}\n`,
+          {
+            mode: 0o700,
+          },
+        );
+      }
+    }
+    git(primary, 'config', '--local', 'core.hooksPath', legacyHooks);
     git(primary, 'add', '.');
     git(primary, 'commit', '-qm', 'fixture');
 
@@ -76,8 +107,22 @@ test('linked setup refuses the primary checkout and scopes the agent identity to
       1,
     );
 
+    const legacy = join(temporary, 'legacy');
+    git(primary, 'worktree', 'add', '-q', '--detach', legacy);
     const linked = join(temporary, 'linked');
     git(primary, 'worktree', 'add', '-q', '-b', 'linked', linked);
+    command('./tools/setup-git-hooks.sh', [], linked);
+    for (const hook of ['pre-commit', 'pre-push']) {
+      assert.equal(git(primary, 'hook', 'run', hook), `legacy-${hook}`);
+      assert.equal(git(legacy, 'hook', 'run', hook), `legacy-${hook}`);
+      assert.equal(git(linked, 'hook', 'run', hook), `tracked-${hook}`);
+    }
+
+    // Old Husky setup writes to the shared config again.
+    git(legacy, 'config', '--local', 'core.hooksPath', legacyHooks);
+    for (const hook of ['pre-commit', 'pre-push']) {
+      assert.equal(git(linked, 'hook', 'run', hook), `tracked-${hook}`);
+    }
     command('/bin/bash', [join(linked, 'tools/setup-worktree.sh')], linked);
     command('/bin/bash', ['-c', `grep -qx '${linked}' '${pnpmLog}'`], linked);
     assert.equal(

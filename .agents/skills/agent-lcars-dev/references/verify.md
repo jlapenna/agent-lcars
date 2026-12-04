@@ -139,11 +139,11 @@ helpers or inventing another Vitest configuration.
    separate, and reuse an already successful frozen install when unchanged.
 
    Do not run `setup-worktree.sh`, `setup-git-hooks.sh` or the workspace
-   `prepare` script from the frozen review. Git stores `core.hooksPath` in
-   the shared common directory; an older reviewed installer can replace that
-   policy for every active sibling worktree. Record the configured hook path
-   before and after the install and require it to remain `.githooks`.
-   Existing commit/push hooks
+   `prepare` script from the frozen review. Older hook installers can rewrite
+   the shared `core.hooksPath` used by legacy sibling worktrees. Normal setup
+   sets `.githooks` in the current worktree's config. Record the effective and
+   shared hook paths before and after a frozen install and verify both values
+   are preserved. Existing commit/push hooks
    stay enabled; author feature worktrees still use normal worktree setup.
    Retain the normal project config and shared test setup. If an ignored
    dependency build script is required by the selected tests, treat that as

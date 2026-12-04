@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Point Git at the tracked .githooks directory. A relative core.hooksPath
-# resolves in each worktree, so every linked worktree runs its own tracked
-# hooks with no generated bootstrap or per-worktree install.
+# Use tracked hooks in this checkout while older siblings keep their Husky
+# bootstrap from the shared config.
 set -euo pipefail
 
 # CI runners do not need local commit/push hooks.
@@ -12,5 +11,7 @@ fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-git config --local core.hooksPath .githooks
+# Without the extension, --worktree writes to the shared config.
+git config --local extensions.worktreeConfig true
+git config --worktree core.hooksPath .githooks
 ./tools/assert-git-hooks-installed.sh
