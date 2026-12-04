@@ -780,16 +780,22 @@ jobs:
 ${deploy}`;
 }
 
+/** The repository's own ARC scale sets: its CI lane and its publish lane. */
+export function runnerLabels(spec) {
+  return [spec.runnerLabel, spec.service?.lane].filter(Boolean);
+}
+
 export function renderActionlintConfig(spec) {
   return `# ${MANAGED_NOTE}
-# This repository's Homelab runner scale-set label. Declaring it lets
-# actionlint accept it, and makes agent-lcars' repo-validation.yml reject any
-# job that pairs it with \`self-hosted\`: a scale set matches only its own
+# This repository's Homelab runner scale-set labels. Declaring them lets
+# actionlint accept them, and makes agent-lcars' repo-validation.yml reject any
+# job that pairs one with \`self-hosted\`: a scale set matches only its own
 # name, so that combination never schedules.
 self-hosted-runner:
   labels:
-    - ${spec.runnerLabel}
-`;
+${runnerLabels(spec)
+  .map((label) => `    - ${label}\n`)
+  .join('')}`;
 }
 
 export function renderRulesetMain(spec) {
@@ -1597,17 +1603,19 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
         render: () => renderPublishWorkflow(spec),
       },
     );
-  if (spec.runnerLabel)
+  if (runnerLabels(spec).length)
     files.push({
       file: '.github/actionlint.yaml',
       kind: 'managed',
       render: () => renderActionlintConfig(spec),
-      conflict: (text) =>
-        (parseWorkflow(text)?.['self-hosted-runner']?.labels ?? []).includes(
-          spec.runnerLabel,
-        )
-          ? null
-          : `self-hosted-runner.labels does not declare ${spec.runnerLabel}`,
+      conflict: (text) => {
+        const declared =
+          parseWorkflow(text)?.['self-hosted-runner']?.labels ?? [];
+        const missing = runnerLabels(spec).filter((l) => !declared.includes(l));
+        return missing.length
+          ? `self-hosted-runner.labels does not declare ${missing.join(', ')}`
+          : null;
+      },
     });
   const hooks = detectHooks(target, spec);
   if (hooks === 'pre-commit') {

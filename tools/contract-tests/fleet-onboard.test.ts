@@ -1183,6 +1183,10 @@ describe('service profile and committed configuration', () => {
     );
     expect(publish.jobs.deploy.steps[1].env.TARGET).toBe('svc');
     expect(JSON.parse(read(target, CONFIG_FILE))['publish-inline']).toBe(true);
+    expect(
+      parseYaml(read(target, '.github/actionlint.yaml'))['self-hosted-runner']
+        .labels,
+    ).toEqual(['svc-ci', 'svc-publish']);
   });
 
   it('SHA-pins third-party actions from the one tracked list and ignores pin-only drift', () => {
