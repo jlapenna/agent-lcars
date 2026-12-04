@@ -1977,11 +1977,13 @@ async function reconcilePullRequestRemediationOnce(
     }
     return { action: 'ignored', reason: 'delivery-owned' };
   }
+  // A verified refresh matches the latest dedicated review's dismissal.
+  // Historical self-review markers must only fence ordinary recovery.
   if (
-    !hasCurrentHeadLcarsReview &&
-    (staleApprovalRefresh !== undefined ||
-      ((deliveryOwned || sweepFoundMissingReview || settledRunNeedsReview) &&
-        !headReviews.hasDismissedCurrentHeadLcarsReview))
+    staleApprovalRefresh !== undefined ||
+    (!hasCurrentHeadLcarsReview &&
+      !headReviews.hasDismissedCurrentHeadLcarsReview &&
+      (deliveryOwned || sweepFoundMissingReview || settledRunNeedsReview))
   ) {
     const failedAttempts = failedHeadReviews(runs, snapshot.headRefOid);
     if (

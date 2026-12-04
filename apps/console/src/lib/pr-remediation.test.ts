@@ -3167,16 +3167,25 @@ describe('review recovery gaps', () => {
     { __typename: 'User', login: 'jlapenna' },
     { __typename: 'Bot', login: 'renovate' },
     { __typename: 'Bot', login: 'dependabot' },
+    { __typename: 'Bot', login: 'agent-lcars' },
   ])(
     'admits only one same-head review after refreshing a $login PR',
     async (author) => {
       const f = createFixture();
       const anchor = { repo: REPO, issue: 4201 };
+      const legacyPass = {
+        databaseId: 41,
+        state: 'COMMENTED',
+        author,
+        commit: { oid: HEAD_1 },
+        body: 'Reviewed this revision.\n<!-- lcars-review:pass -->',
+      };
       f.setPr(REPO, anchor.issue, {
         author,
         labels: author.login === 'renovate' ? ['bot:renovate'] : [],
         reviewDecision: 'REVIEW_REQUIRED',
         reviews: [
+          ...(author.login === 'agent-lcars' ? [legacyPass] : []),
           {
             databaseId: 42,
             state: 'DISMISSED',
