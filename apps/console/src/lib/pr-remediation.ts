@@ -1719,6 +1719,9 @@ async function reconcilePullRequestRemediationOnce(
     return { action: 'ignored', reason: 'parked-or-excluded-label' };
   }
 
+  const staleApprovalRefresh = headReviews.hasDismissedCurrentHeadLcarsReview
+    ? await staleApprovalRefreshForSnapshot(deps, anchor, snapshot)
+    : undefined;
   const [existingTask, runs] = await Promise.all([
     deps.store.readTask(anchor),
     deliveryOwnedRuns ?? deps.store.listRuns(anchor),
@@ -1732,7 +1735,11 @@ async function reconcilePullRequestRemediationOnce(
     headReviews.hasIneffectiveLcarsApproval;
   // Intake reviews every other author class, github-actions[bot] included, so
   // recovery must too (docs/published-actions.md: every author class alike).
-  if (isDependencyBotLogin(author) && !fleetQualified) {
+  if (
+    dependencyBotAuthor &&
+    !fleetQualified &&
+    staleApprovalRefresh === undefined
+  ) {
     return {
       action: 'ignored',
       reason: ineffectiveDependencyApproval
@@ -1740,7 +1747,11 @@ async function reconcilePullRequestRemediationOnce(
         : 'excluded-author',
     };
   }
-  if (labels.includes('bot:renovate') && !fleetQualified) {
+  if (
+    labels.includes('bot:renovate') &&
+    !fleetQualified &&
+    !(dependencyBotAuthor && staleApprovalRefresh !== undefined)
+  ) {
     return { action: 'ignored', reason: 'parked-or-excluded-label' };
   }
   if (newestNonReviewRun(runs)?.result?.summary === 'park') {
@@ -1764,7 +1775,10 @@ async function reconcilePullRequestRemediationOnce(
     );
   // Only a trusted or fleet-claimed PR is remediated. Any author's PR is
   // reviewed, as intake reviews it, so the review recovery below still runs.
-  const mayRemediate = trustedAuthor || fleetClaimed;
+  // A verified stale-base receipt can recover a dependency bot's review
+  // while the bot retains ownership of its branch and merge.
+  const mayRemediate =
+    (!dependencyBotAuthor || fleetQualified) && (trustedAuthor || fleetClaimed);
 
   if (
     snapshot.reviews.pageInfo.hasPreviousPage ||
@@ -1963,9 +1977,6 @@ async function reconcilePullRequestRemediationOnce(
     }
     return { action: 'ignored', reason: 'delivery-owned' };
   }
-  const staleApprovalRefresh = headReviews.hasDismissedCurrentHeadLcarsReview
-    ? await staleApprovalRefreshForSnapshot(deps, anchor, snapshot)
-    : undefined;
   if (
     !hasCurrentHeadLcarsReview &&
     (staleApprovalRefresh !== undefined ||

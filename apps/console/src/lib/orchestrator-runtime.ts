@@ -135,8 +135,8 @@ async function reconcileStaleApproval(
         }),
       readAttempt: async () =>
         staleApprovalAttempt((await receipt.get()).data()),
-      recordRefresh: async () => {
-        await receipt.update({ refreshed: true });
+      recordRefresh: async (mergeBase) => {
+        await receipt.update({ mergeBase, refreshed: true });
       },
     },
     input,
@@ -164,7 +164,9 @@ async function readStaleApprovalRefresh(
     },
     'open-sweep',
   ))
-    ? attempt
+    ? staleApprovalAttempt(
+        (await approvalRecoveryReceipt(repo, number, head).get()).data(),
+      )
     : undefined;
 }
 

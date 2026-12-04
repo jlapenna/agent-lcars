@@ -130,7 +130,7 @@ interface RecoveryDeps {
   /** Atomically reserve at most one compensating write for this refresh. */
   claimRestore: () => Promise<boolean>;
   readAttempt: () => Promise<StaleApprovalAttempt | undefined>;
-  recordRefresh: () => Promise<void>;
+  recordRefresh: (mergeBase: string) => Promise<void>;
   githubApiBaseUrl?: string;
   fetchImpl?: typeof fetch;
 }
@@ -375,13 +375,13 @@ export async function recoverStaleLcarsApproval(
       after.base.ref === base &&
       state.baseRefName === base &&
       foreign.currentRefName !== base &&
-      after.state === 'open' &&
-      (await deps.claimRestore())
+      after.state === 'open'
     ) {
       const latest = await readReviewState();
       if (
         latest.baseRefName === base &&
-        latest.retargets.nodes.at(-1)?.id === lastChange.id
+        latest.retargets.nodes.at(-1)?.id === lastChange.id &&
+        (await deps.claimRestore())
       ) {
         try {
           await setBase(foreign.currentRefName);
@@ -409,9 +409,8 @@ export async function recoverStaleLcarsApproval(
   if (!stillEligible(after) || !dismissalStillCurrent(state)) return false;
   const current = await compare();
   if (
-    current.merge_base_commit.sha !== reservation.mergeBase ||
-    (after.base.sha !== current.base_commit.sha &&
-      after.base.sha !== current.merge_base_commit.sha)
+    after.base.sha !== current.base_commit.sha &&
+    after.base.sha !== current.merge_base_commit.sha
   ) {
     return markFallback(after, 'refresh-unverified');
   }
@@ -425,7 +424,7 @@ export async function recoverStaleLcarsApproval(
       );
     }
   }
-  await deps.recordRefresh();
+  await deps.recordRefresh(current.merge_base_commit.sha);
   logOutcome('base-refreshed');
   return true;
 }

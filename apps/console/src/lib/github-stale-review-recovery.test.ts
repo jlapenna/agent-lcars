@@ -31,8 +31,11 @@ function github({
   retargetBeforeWrite = false,
   retargetAfterWrite = false,
   historicalRetarget = false,
+  advanceBaseOnWrite = false,
 } = {}) {
   let stored = storedBase;
+  let currentTip = tip;
+  let currentMergeBase = mergeBase;
   let liveBase = 'main';
   const liveHead = moved ? 'd'.repeat(40) : head;
   let restoreAttempted = false;
@@ -67,8 +70,11 @@ function github({
       return true;
     },
   );
-  const recordRefresh = vi.fn(async () => {
-    if (attempt !== undefined) attempt.refreshed = true;
+  const recordRefresh = vi.fn(async (verifiedMergeBase: string) => {
+    if (attempt !== undefined) {
+      attempt.mergeBase = verifiedMergeBase;
+      attempt.refreshed = true;
+    }
   });
   const fetchImpl: typeof fetch = async (url, init) => {
     const { pathname: path } = new URL(String(url));
@@ -117,8 +123,8 @@ function github({
     if (path.includes('/compare/')) {
       expect(path).toBe(`/repos/${input.repo}/compare/main...${head}`);
       return Response.json({
-        base_commit: { sha: tip },
-        merge_base_commit: { sha: mergeBase },
+        base_commit: { sha: currentTip },
+        merge_base_commit: { sha: currentMergeBase },
       });
     }
     if (path.endsWith('/pulls/4201')) {
@@ -128,7 +134,11 @@ function github({
         writes.push({ method, path, body });
         if (isFirstWrite && retargetBeforeWrite) retarget('release');
         if (body.base !== liveBase) retarget(body.base, true);
-        if (!keepStale) stored = tip;
+        if (isFirstWrite && advanceBaseOnWrite) {
+          currentTip = 'e'.repeat(40);
+          currentMergeBase = currentTip;
+        }
+        if (!keepStale) stored = currentTip;
         if (isFirstWrite && retargetAfterWrite) retarget('release');
         if (isFirstWrite && loseWriteResponse)
           throw new Error('GitHub applied the write before connection loss');
@@ -220,6 +230,13 @@ describe('recovering an LCARS approval after a stale stored base', () => {
     await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
     expect(writes).toEqual([]);
     expect(deps.claim).not.toHaveBeenCalled();
+  });
+
+  it('records the verified merge base after the same target advances', async () => {
+    const { deps, writes } = github({ advanceBaseOnWrite: true });
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(true);
+    expect(writes.filter((write) => write.method === 'PATCH')).toHaveLength(1);
+    expect(deps.recordRefresh).toHaveBeenCalledExactlyOnceWith('e'.repeat(40));
   });
 
   it('ignores target changes that preceded the reserved refresh', async () => {

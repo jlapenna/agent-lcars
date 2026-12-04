@@ -17,6 +17,8 @@ respective artifact facts.
   `status:ledger` marks an anchor kept open on purpose as a durable ledger or
   dashboard (an E2E failure ledger, an observation log); it is never a work
   item, so no surface counts it as pending or stale.
+- `merge:*` identifies a pull request blocked by stale GitHub base data or
+  a missing workflow permission on the merge App.
 - `agent:*` requests the canonical executor to take the anchor over -- on an
   issue, implement it and open a PR; on a pull request, take the PR over and
   keep pushing commits to its branch. Apply one of `agent:claude`,
