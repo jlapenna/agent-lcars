@@ -1358,39 +1358,6 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     );
   });
 
-  it('limits the interactive CLI veto to built-in jobs while preserving the full operator stop control', async () => {
-    const cli = 'svc:work-reader';
-    const named = fixture();
-    const before = named.store.jobs.get(named.id);
-    await expect(
-      named.jobs.enable(named.id, named.definition.digest, cli, false),
-    ).rejects.toThrow('Built-in repository profile required');
-    expect(named.store.jobs.get(named.id)).toEqual(before);
-    // A full operator can still stop a job whose execution profile has been retired.
-    await named.jobs.enable(
-      named.id,
-      named.definition.digest,
-      'user:other',
-      false,
-    );
-    expect(named.store.jobs.get(named.id)).toMatchObject({
-      enabled: false,
-      vetoedBy: 'user:other',
-    });
-
-    const builtIn = fixture([], 'repository');
-    await builtIn.jobs.enable(
-      builtIn.id,
-      builtIn.definition.digest,
-      cli,
-      false,
-    );
-    expect(builtIn.store.jobs.get(builtIn.id)).toMatchObject({
-      enabled: false,
-      vetoedBy: cli,
-    });
-  });
-
   it('admits unvetoed manual-only jobs without enabling a schedule, while honoring vetoes', async () => {
     const f = fixture([
       {

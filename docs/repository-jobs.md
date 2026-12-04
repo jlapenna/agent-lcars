@@ -374,9 +374,7 @@ lcars work job get OCCURRENCE_ID
 The CLI reuses normal Work authentication and identity refresh. GitHub Actions
 reuse the existing OIDC POST action. A caller needs a `work.operator`/`goose`
 grant and an approved job profile; the interactive CLI identity
-`svc:work-reader` can invoke jobs with the built-in `repository` profile, disable jobs that
-declare it, and cancel occurrences that pinned it. Full Jobs operators retain
-repository-wide stop authority. GitHub OIDC calls remain bound to their source
+`svc:work-reader` holds that grant for the built-in `repository` profile. GitHub OIDC calls remain bound to their source
 repository. No new shared bearer-token scheme is introduced.
 
 Named-event replay resolves against the first accepted occurrence's pinned

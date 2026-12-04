@@ -45,8 +45,6 @@ import {
   agentProfiles,
 } from './repository-agent-runs';
 import { repositoryAgentStore } from './repository-agents-runtime';
-import { repositoryProfileOnly } from './repository-job-definition';
-import { repositoryJobStore } from './repository-jobs-runtime';
 import { scheduleRouter } from './schedule-router';
 import { recordLinearWebhookHealth } from './webhook-observability';
 import type { WorkPrincipal } from './work-auth';
@@ -102,20 +100,6 @@ const cron = os.use(async ({ context, next }) => {
   return next({ context });
 });
 
-/** For restricted operators, prove the pinned occurrence belongs to this
- * Work item and ran under the built-in profile, even after a catalog refresh. */
-async function isRepositoryProfileOccurrence(
-  workId: string,
-  occurrenceId: unknown,
-): Promise<boolean> {
-  if (typeof occurrenceId !== 'string' || !/^[a-f0-9]{64}$/u.test(occurrenceId))
-    return false;
-  const occurrence = await repositoryJobStore().readOccurrence(occurrenceId);
-  return (
-    occurrence?.workId === workId && occurrence.profile.name === 'repository'
-  );
-}
-
 /** An operator acts on an outbox entry only through its run: the run's
  *  pipeline must be in the principal's grant, and its stored Work within the
  *  principal's repository binding, as cancel and redispatch require. */
@@ -125,16 +109,6 @@ async function mayOperateOutboxRun(
 ): Promise<boolean> {
   const run = await context.runtime.store.readRun(runId);
   if (run === undefined || !context.principal.pipelines.includes(run.pipeline))
-    return false;
-  if (
-    repositoryProfileOnly(context.principal.principal) &&
-    (run.pipeline === 'goose' || run.params?.['jobOccurrence'] !== undefined) &&
-    (!isWorkAnchor(run.task) ||
-      !(await isRepositoryProfileOccurrence(
-        run.task.workId,
-        run.params?.['jobOccurrence'],
-      )))
-  )
     return false;
   const task = await context.runtime.store.readTask(run.task);
   return (
@@ -637,30 +611,13 @@ export const workRouter = os.router({
         live?.pipeline ?? readStoredWorkSpec(task.task.work['spec'])?.pipeline;
       if (pipeline === undefined || !principal.pipelines.includes(pipeline))
         throw errors.FORBIDDEN();
-      // Recipes also pin their occurrence on the spec. Harness jobs pin it
-      // on the runs, which remain readable after a run parks.
-      const recipe = recipeWorkSpecSchema.safeParse(task.task.work['spec']);
-      const occurrenceIds = new Set(
-        runs.flatMap((run) =>
-          run.params?.['jobOccurrence'] === undefined
-            ? []
-            : [run.params['jobOccurrence']],
-        ),
-      );
-      if (recipe.success) occurrenceIds.add(recipe.data.jobOccurrence);
-      if (occurrenceIds.size > 0 && !principal.pipelines.includes('goose'))
-        throw errors.FORBIDDEN();
+      // Harness-backed jobs record their occurrence on the run, including
+      // after it settles. Canceling them also requires Jobs authority.
       if (
-        repositoryProfileOnly(principal.principal) &&
-        (pipeline === 'goose' || occurrenceIds.size > 0)
-      ) {
-        const [occurrenceId] = occurrenceIds;
-        if (
-          occurrenceIds.size !== 1 ||
-          !(await isRepositoryProfileOccurrence(input.id, occurrenceId))
-        )
-          throw errors.FORBIDDEN();
-      }
+        !principal.pipelines.includes('goose') &&
+        runs.some((run) => Boolean(run.params?.['jobOccurrence']))
+      )
+        throw errors.FORBIDDEN();
     }
     const state = deriveItemState(task.task, runs);
     if (state === 'done' || state === 'canceled') {

@@ -28,14 +28,6 @@ vi.mock('./lifecycle-cost-metrics', () => ({
 }));
 import { controlPlaneRepository } from './deployment';
 import { drainOutbox } from './orchestrator-dispatch';
-const { readJobOccurrence } = vi.hoisted(() => ({
-  readJobOccurrence: vi.fn(),
-}));
-vi.mock('./repository-jobs-runtime', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./repository-jobs-runtime')>()),
-  repositoryJobStore: () => ({ readOccurrence: readJobOccurrence }),
-}));
-
 import { createWorkHandler, type WorkContext } from './work-router';
 
 const ID = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
@@ -3704,49 +3696,6 @@ it.each([
       status: 200,
       json: { state: 'canceled' },
     });
-  },
-);
-
-it.each([
-  ['goose', 'repository', 200],
-  ['goose', 'skill-evals', 403],
-  ['claude', 'repository', 200],
-  ['claude', 'skill-evals', 403],
-  ['claude', undefined, 403],
-] as const)(
-  'limits interactive CLI cancellation on %s to a pinned built-in profile (%s)',
-  async (pipeline, profile, status) => {
-    const occurrenceId = 'a'.repeat(64);
-    readJobOccurrence.mockResolvedValueOnce(
-      profile === undefined
-        ? undefined
-        : { workId: ID, profile: { name: profile } },
-    );
-    const ctx = context({
-      principal: {
-        ...readerOnly,
-        scopes: new Set(['work.operator']),
-        pipelines: [...codingPipelines, 'goose'],
-      },
-    });
-    await ctx.runtime.orchestrator.request({
-      taskId: { workId: ID },
-      requestId: occurrenceId,
-      pipeline,
-      params: { jobOccurrence: occurrenceId },
-      work: {
-        origin: { principal: operator.principal, channel: 'api' },
-        spec: {
-          ...spec,
-          pipeline,
-          priority: 'background',
-          ...(pipeline === 'goose' ? { jobOccurrence: occurrenceId } : {}),
-        },
-      },
-    });
-    expect((await call(ctx, 'POST', `/items/${ID}/cancel`)).status).toBe(
-      status,
-    );
   },
 );
 
