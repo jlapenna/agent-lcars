@@ -5,6 +5,16 @@ set -e
 export NX_TUI=false
 export NX_DAEMON=false
 
+# core.hooksPath is the tracked .githooks directory, so every worktree runs
+# these hooks straight from its own checkout, before any install. Git runs
+# them from the worktree root; put the workspace's own bins first, as Husky
+# did, and fail with the fix when the shared guard is missing entirely.
+export PATH="$PWD/node_modules/.bin:$PATH"
+if ! command -v repo-require-worktree >/dev/null 2>&1; then
+  echo "repo-require-worktree is missing: run ./tools/setup-worktree.sh (or pnpm install) in this worktree." >&2
+  exit 1
+fi
+
 # Git feeds pre-push one line per ref on stdin:
 #   <local ref> <local sha> <remote ref> <remote sha>
 # Capture it once and replay a copy to each consumer: the worktree guard
@@ -13,7 +23,7 @@ export NX_DAEMON=false
 # stream to know which refs to upload for.
 refs="$(cat)"
 
-# core.hooksPath points at Husky, so Git LFS's generated .git/hooks/pre-push
+# core.hooksPath points at .githooks, so Git LFS's generated .git/hooks/pre-push
 # is never invoked on its own. Replay Git's untouched ref stream and forward
 # the remote arguments.
 if [ -n "$refs" ]; then

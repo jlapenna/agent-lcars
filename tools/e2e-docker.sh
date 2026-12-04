@@ -426,7 +426,6 @@ DOCKER_ARGS=(
   -e NX_CACHE_DIRECTORY=/e2e-cache/nx-cache
   -e NX_MAX_PARALLEL="${NX_MAX_PARALLEL:-2}"
   -e NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=3072}"
-  -e HUSKY=0
   -e CI=1
   -e E2E_GREP="${E2E_GREP:-}"
   -e E2E_HERMETIC=1

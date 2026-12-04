@@ -1,0 +1,20 @@
+#!/bin/bash
+
+set -e
+
+export NX_TUI=false
+export NX_DAEMON=false
+
+# core.hooksPath is the tracked .githooks directory, so every worktree runs
+# these hooks straight from its own checkout, before any install. Git runs
+# them from the worktree root; put the workspace's own bins first, as Husky
+# did, and fail with the fix when the shared guard is missing entirely.
+export PATH="$PWD/node_modules/.bin:$PATH"
+if ! command -v repo-require-worktree >/dev/null 2>&1; then
+  echo "repo-require-worktree is missing: run ./tools/setup-worktree.sh (or pnpm install) in this worktree." >&2
+  exit 1
+fi
+
+repo-require-worktree
+
+pnpm exec lint-staged

@@ -139,11 +139,11 @@ helpers or inventing another Vitest configuration.
    separate, and reuse an already successful frozen install when unchanged.
 
    Do not run `setup-worktree.sh`, `setup-git-hooks.sh` or the workspace
-   `prepare` script from the frozen review. Git stores the Husky bootstrap
-   and hook path in the shared common directory; an older reviewed installer
-   can replace that policy for every active sibling worktree. Record the
-   configured hook path and shared bootstrap hashes before and after the
-   install and require them to remain unchanged. Existing commit/push hooks
+   `prepare` script from the frozen review. Git stores `core.hooksPath` in
+   the shared common directory; an older reviewed installer can replace that
+   policy for every active sibling worktree. Record the configured hook path
+   before and after the install and require it to remain `.githooks`.
+   Existing commit/push hooks
    stay enabled; author feature worktrees still use normal worktree setup.
    Retain the normal project config and shared test setup. If an ignored
    dependency build script is required by the selected tests, treat that as

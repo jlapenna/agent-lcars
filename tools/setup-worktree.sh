@@ -25,14 +25,10 @@ git config extensions.worktreeConfig true
 echo "==> Installing dependencies"
 pnpm install --frozen-lockfile
 
-# Every worktree has its own ignored .husky/_ bootstrap directory. The install
-# above only runs `prepare` (which generates it) when it changed something; an
-# "Already up to date" rerun skips lifecycle scripts. Regenerating explicitly
-# keeps a repeated setup a safe, idempotent repair (#2033).
 echo "==> Preparing native binding cache"
 bash tools/setup-nx-native-file-cache.sh
 
-echo "==> Regenerating git hooks"
+echo "==> Pointing Git at the tracked hooks"
 ./tools/setup-git-hooks.sh
 
 # One-time migration: remove the modern-web-guidance copy that the retired

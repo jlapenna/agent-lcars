@@ -13,7 +13,7 @@ import { expect, it } from 'vitest';
 
 it('forwards LFS refs and checks dependencies only after dependency inputs change', () => {
   const repo = mkdtempSync(path.join(os.tmpdir(), 'lcars-push-'));
-  const hook = readFileSync('.husky/pre-push', 'utf8');
+  const hook = readFileSync('.githooks/pre-push', 'utf8');
   const refs = 'refs/heads/topic 1234 refs/heads/topic 5678\n';
   const run = (command: string, args: string[], input?: string) => {
     const result = spawnSync(command, args, {
