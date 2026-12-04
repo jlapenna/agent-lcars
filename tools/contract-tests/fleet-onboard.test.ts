@@ -1236,6 +1236,26 @@ describe('service profile and committed configuration', () => {
     expect(run(['scaffold', '--target', target, '--check']).code).toBe(1);
   });
 
+  it('preserves a required job name and full-history redacted finding locations', () => {
+    const name = "Image: team's check";
+    const target = serviceTarget([
+      '--image-job-name',
+      name,
+      '--gitleaks-full-history',
+      '--gitleaks-verbose',
+    ]);
+    expect(
+      parseYaml(read(target, '.github/workflows/image.yml')).jobs.image.name,
+    ).toBe(name);
+    const scan = parseYaml(
+      read(target, '.github/workflows/gitleaks.yml'),
+    ).jobs.gitleaks.steps.at(-1);
+    expect(scan.run).toBe(
+      'gitleaks detect --source . --log-opts=--all --no-banner --redact --verbose',
+    );
+    expect(run(['scaffold', '--target', target, '--check']).code).toBe(0);
+  });
+
   it('generates a called image workflow for CI to gate on', () => {
     const target = serviceTarget(['--image-called']);
     const image = parseYaml(read(target, '.github/workflows/image.yml'));
