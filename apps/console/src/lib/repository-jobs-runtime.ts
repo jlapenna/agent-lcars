@@ -29,15 +29,18 @@ export function jobAutomationPrincipal(): string | undefined {
 }
 
 let store: FirestoreJobStore | undefined;
-export function repositoryJobs(runtime: OrchestratorRouteDeps): RepositoryJobs {
-  store ??= new FirestoreJobStore(
+export function repositoryJobStore(): FirestoreJobStore {
+  return (store ??= new FirestoreJobStore(
     new Firestore({
       projectId: required('PROJECT_ID'),
       databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
     }),
-  );
+  ));
+}
+
+export function repositoryJobs(runtime: OrchestratorRouteDeps): RepositoryJobs {
   return new RepositoryJobs({
-    store,
+    store: repositoryJobStore(),
     runtime,
     now: () => new Date(),
     secrets: jobSecrets(),

@@ -19,6 +19,11 @@ import {
 } from './firestore-document-size';
 import { fileParameterRecipe } from './repository-job-recipe';
 
+/** The shared interactive CLI identity has authority on the built-in lane only. */
+export function repositoryProfileOnly(principal: string): boolean {
+  return principal === 'svc:work-reader';
+}
+
 const name = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
 const repository = z.string().regex(/^[\w.-]+\/[\w.-]+$/u);
 // Every complete allocation fits the per-Job k3s ceiling of 2 CPU, 6 GiB and

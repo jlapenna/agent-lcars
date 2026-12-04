@@ -21,6 +21,7 @@ import {
   jobKey,
   type JobProfile,
   renderHarnessJobPrompt,
+  repositoryProfileOnly,
   resolveJobParameters,
 } from './repository-job-definition';
 import type {
@@ -116,6 +117,8 @@ export class RepositoryJobs {
       : 'goose';
     if (!this.deps.granted(principal, definition.repository, pipeline))
       throw new Error('Goose operator grant required');
+    if (repositoryProfileOnly(principal) && profileName !== 'repository')
+      throw new Error('Built-in repository profile required');
     const profile = authorizeJob(
       definition,
       // The reviewed repository definition supplies fixed inputs, while the
@@ -196,6 +199,11 @@ export class RepositoryJobs {
       if (!enabled) {
         if (!job || !this.deps.granted(principal, job.repository))
           throw new Error('Goose operator grant required');
+        if (
+          repositoryProfileOnly(principal) &&
+          job.definition?.job.execution.profile !== 'repository'
+        )
+          throw new Error('Built-in repository profile required');
         // An explicit disable is the operator's per-job veto: it survives
         // definition changes until an explicit enable clears it.
         return { job: { ...job, enabled: false, vetoedBy: principal } };
