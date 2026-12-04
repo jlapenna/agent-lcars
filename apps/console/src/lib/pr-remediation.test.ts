@@ -10,6 +10,7 @@ import {
 } from '@agent-lcars/orchestrator';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CliSession } from './cli-sessions';
 import type { DispatchTokenProvider } from './github-app-tokens';
 import { drainOutbox } from './orchestrator-dispatch';
 import {
@@ -991,6 +992,114 @@ describe('automatic pull-request review & conflict remediation', () => {
       action: 'remediated',
       outcome: { kind: 'accepted' },
     });
+  });
+
+  it('defers remediation to a live interactive session working the PR branch (#3804)', async () => {
+    const anchor = { repo: LCARS_REPO, issue: 3501 };
+    const [owner, name] = LCARS_REPO.split('/') as [string, string];
+    const session = (overrides: Partial<CliSession> = {}): CliSession => ({
+      sessionId: 'author-session',
+      liveness: 'live',
+      agent: 'codex',
+      turns: 4,
+      totalTokens: 0,
+      startedAt: T0,
+      lastActivityAt: T0,
+      repo: { owner, name },
+      branch: 'feat/service-container',
+      ...overrides,
+    });
+    const reconcileWith = async (
+      cliSessions: () => Promise<{ sessions: CliSession[]; warnings: [] }>,
+    ) => {
+      const f = createFixture();
+      f.setPr(LCARS_REPO, 3501, {
+        headRepository: { nameWithOwner: LCARS_REPO },
+        author: { login: 'agent-lcars[bot]' },
+        headRefName: 'feat/service-container',
+        headRefOid: HEAD_1,
+        mergeable: 'MERGEABLE',
+        mergeStateStatus: 'BLOCKED',
+        reviews: [
+          {
+            databaseId: 20,
+            state: 'CHANGES_REQUESTED',
+            body: 'Blocking issue',
+            author: { login: 'agent-lcars-reviewer[bot]' },
+            commit: { oid: HEAD_1 },
+          },
+        ],
+      });
+      const result = await reconcilePullRequestRemediation(
+        { ...f.remediationDeps, cliSessions },
+        anchor,
+      );
+      return { result, runs: await f.store.listRuns(anchor) };
+    };
+    const sessions =
+      (...list: CliSession[]) =>
+      async () => ({
+        sessions: list,
+        warnings: [] as [],
+      });
+
+    // The author is live on the PR's branch, or idle with the PR recorded:
+    // no fleet push races its commits.
+    for (const owned of [
+      session(),
+      session({
+        liveness: 'idle',
+        branch: 'main',
+        pr: { number: 3501, url: 'https://example.test/pull/3501' },
+      }),
+    ]) {
+      const { result, runs } = await reconcileWith(sessions(owned));
+      expect(result).toEqual({
+        action: 'ignored',
+        reason: 'interactive-owner',
+      });
+      expect(runs).toEqual([]);
+    }
+
+    // The head's missing review is still recovered for the author: a
+    // conflicting new head the sweep finds unreviewed gets a review run, not
+    // a remediation round.
+    {
+      const f = createFixture();
+      f.setPr(LCARS_REPO, 3501, {
+        headRepository: { nameWithOwner: LCARS_REPO },
+        author: { login: 'agent-lcars[bot]' },
+        headRefName: 'feat/service-container',
+        headRefOid: HEAD_1,
+        mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY',
+        reviewDecision: 'REVIEW_REQUIRED',
+      });
+      const result = await reconcilePullRequestRemediation(
+        { ...f.remediationDeps, cliSessions: sessions(session()) },
+        anchor,
+        { trigger: 'open-sweep' },
+      );
+      expect(result).toMatchObject({ action: 'rereviewed' });
+      expect(
+        (await f.store.listRuns(anchor)).map((run) => run.params?.['mode']),
+      ).toEqual(['review']);
+    }
+
+    // An ended session, another branch, or a failed read leaves remediation on.
+    for (const read of [
+      sessions(session({ liveness: 'ended' })),
+      sessions(session({ branch: 'feat/other' })),
+      async () => {
+        throw new Error('telemetry down');
+      },
+    ]) {
+      const { result } = await reconcileWith(read);
+      expect(result).toMatchObject({
+        action: 'remediated',
+        outcome: { kind: 'accepted' },
+      });
+    }
   });
 
   it.each([

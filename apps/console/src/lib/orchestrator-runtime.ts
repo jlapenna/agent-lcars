@@ -11,6 +11,7 @@ import {
 import { isE2eTesting, required } from '@agent-lcars/util-server';
 
 import { dispatchAutomergeReconcile } from '@/lib/automerge-dispatch';
+import { getCliSessions } from '@/lib/cli-sessions';
 import { codexAuthStore } from '@/lib/codex-auth-store';
 import { recoverCodexCredentialOperations } from '@/lib/codex-credential-operations';
 import {
@@ -142,6 +143,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 store,
                 orchestrator,
                 drain: runtime.drain,
+                cliSessions: (repo) => getCliSessions({ repo }),
                 ...github,
               },
               anchor,
@@ -156,6 +158,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 store,
                 orchestrator,
                 drain: runtime.drain,
+                cliSessions: (repo) => getCliSessions({ repo }),
                 ...github,
               },
               input,
@@ -174,6 +177,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 store,
                 orchestrator,
                 drain: runtime.drain,
+                cliSessions: (repo) => getCliSessions({ repo }),
                 ...github,
               },
               deadline,

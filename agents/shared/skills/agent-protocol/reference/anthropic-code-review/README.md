@@ -161,6 +161,16 @@ review and comment-quality guidance applies.
      characters, extreme IEEE-754 `NaN`/`Infinity`/subnormal payloads on bounded
      internal state, or pre-existing behavior outside the change).
      Zero validated findings is a normal, valid outcome.
+   - **Recovery-path findings do not block by default (#3804).** A defect
+     reachable only in a contingency path (a revert, rollback, first-cutover
+     recovery, or restore that runs only after another failure or by operator
+     choice) blocks only when it risks data loss, two writers on the same
+     state, a credential or security exposure, or leaves the primary path
+     broken. Otherwise approve and list it under `Follow-ups (non-blocking)`
+     in the review body for the author to file as an issue. On re-review, hold
+     machinery added only to answer an earlier recovery-path finding to the
+     same bar, and when a fix would need new bespoke recovery logic, name the
+     repository's existing shared mechanism instead of asking for more.
 
 5. **Tools and failures.** The dedicated reviewer App has Actions read
    access. If an infrastructure check needs a rerun that the review credential

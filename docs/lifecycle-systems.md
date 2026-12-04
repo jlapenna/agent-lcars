@@ -614,7 +614,9 @@ pipeline with cross-provider quota fallback, and requests a cross-model
 `review` after a remediation push. `pull_request`, `pull_request_review` and
 `pull_request_review_thread` webhooks wake it; a merged PR sweeps the open PRs
 on its base. It defers to a live run on the PR anchor or on any linked closing
-issue, to a waiting delivery binding (which keeps its same-provider correction
+issue, to a live or idle interactive CLI session working the PR (matched as
+`lcars work owner` matches it, or by the PR's head branch; a fleet push would
+race the author's commits, #3804), to a waiting delivery binding (which keeps its same-provider correction
 above), to an agent `PARK`, and to `status:needs-human`, `status:blocked` and
 Renovate PRs. Fork PRs are never remediated. After
 `MAX_AUTO_PR_REMEDIATION_ROUNDS` consecutive rounds it applies
