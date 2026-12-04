@@ -95,6 +95,22 @@
       "sha256": "324a7e89de8fa2aed0d0c28f3dab59cf84c6d74264022c00c22af665ed1a09bb",
       "architecture": "arm64",
       "member": "shellcheck-v{version}/shellcheck"
+    },
+    {
+      "repository": "google/go-containerregistry",
+      "version": "v0.22.1",
+      "asset": "go-containerregistry_Linux_x86_64.tar.gz",
+      "sha256": "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0",
+      "architecture": "amd64",
+      "member": "crane"
+    },
+    {
+      "repository": "google/go-containerregistry",
+      "version": "v0.22.1",
+      "asset": "go-containerregistry_Linux_arm64.tar.gz",
+      "sha256": "898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110",
+      "architecture": "arm64",
+      "member": "crane"
     }
   ]
 }
