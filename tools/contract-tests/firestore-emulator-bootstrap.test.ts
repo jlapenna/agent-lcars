@@ -69,6 +69,7 @@ function runGate(
       cwd: repoRoot,
       env: {
         ...process.env,
+        FIRESTORE_EMULATOR_VERSION: '',
         FIRESTORE_GATE_DOWNLOAD_ATTEMPTS: '3',
         FIRESTORE_GATE_RETRY_DELAY_MS: '0',
         ...env,
@@ -111,7 +112,10 @@ function fixture(name: string, failFirst = 0) {
   fs.writeFileSync(
     infoPath,
     JSON.stringify({
-      firestore: { downloadPathRelativeToCacheDir: JAR_NAME },
+      firestore: {
+        version: '9.9.9-test',
+        downloadPathRelativeToCacheDir: JAR_NAME,
+      },
     }),
   );
   return {
@@ -202,6 +206,27 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
     expect(warm.status).toBe(0);
     expect(warm.combined).toContain('status=cached');
     expect(f.calls()).toBe(2);
+  });
+
+  it('runs contracts with a cached nondefault version when setup would fail', async () => {
+    const f = fixture('version-override', 99);
+    const version = '9.9.8-test';
+    const selectedJar = path.join(
+      path.dirname(f.jar),
+      `cloud-firestore-emulator-v${version}.jar`,
+    );
+    fs.mkdirSync(path.dirname(selectedJar), { recursive: true });
+    fs.writeFileSync(selectedJar, 'jar');
+    const run = await runGate(['run'], {
+      ...f.env,
+      FIRESTORE_EMULATOR_VERSION: version,
+      FIRESTORE_GATE_EXEC_CMD:
+        'test -f "$FIREBASE_EMULATORS_PATH/cloud-firestore-emulator-v$FIRESTORE_EMULATOR_VERSION.jar"',
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.combined).toContain('reason=operator-version-override');
+    expect(f.calls()).toBe(0);
   });
 
   it('uses the installed firebase-tools setup command, which validates size and checksum itself', () => {

@@ -236,8 +236,8 @@ function classifyFailure({ exitCode, log = '' }) {
   };
 }
 
-// The jar the installed firebase-tools will run, from its own declaration.
-function cachedJarPath(env) {
+// Read the default artifact from the installed firebase-tools declaration.
+function firestoreDeclaration(env) {
   const infoPath = env.FIRESTORE_GATE_INFO_JSON || DEFAULT_INFO_JSON;
   const declared = JSON.parse(fs.readFileSync(infoPath, 'utf8')).firestore;
   if (!declared?.downloadPathRelativeToCacheDir) {
@@ -245,10 +245,7 @@ function cachedJarPath(env) {
       `firestore emulator declaration is incomplete in ${infoPath}`,
     );
   }
-  return path.join(
-    emulatorCacheDir(env),
-    declared.downloadPathRelativeToCacheDir,
-  );
+  return declared;
 }
 
 function diagnosticBlock({
@@ -303,7 +300,19 @@ async function preflight({
     );
     return { ok: true, status: 'skipped' };
   }
-  const jar = cachedJarPath(env);
+  const declared = firestoreDeclaration(env);
+  const versionOverride = env.FIRESTORE_EMULATOR_VERSION;
+  if (versionOverride && versionOverride !== declared.version) {
+    // Let Firebase resolve the selected artifact and reuse its own cache entry.
+    log(
+      `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=skipped reason=operator-version-override\n`,
+    );
+    return { ok: true, status: 'skipped' };
+  }
+  const jar = path.join(
+    emulatorCacheDir(env),
+    declared.downloadPathRelativeToCacheDir,
+  );
   if (fs.existsSync(jar)) {
     log(`[firestore-gate] stage=${STAGE_BOOTSTRAP} status=cached jar=${jar}\n`);
     return { ok: true, status: 'cached' };
