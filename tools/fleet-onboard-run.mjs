@@ -21,7 +21,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { ADMIT_FILES, dependencyInstallArgs } from './fleet-onboard.mjs';
+import {
+  ADMIT_FILES,
+  dependencyInstallArgs,
+  detectHooks,
+} from './fleet-onboard.mjs';
 
 export const STEPS = Object.freeze(['target', 'lcars', 'homelab', 'github']);
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
@@ -302,6 +306,7 @@ export function stepTarget(ctx) {
     const full = path.join(target, file);
     return existsSync(full) ? readFileSync(full, 'utf8') : null;
   };
+  const useHusky = detectHooks(target, spec) === 'husky';
   const packageBefore = read('package.json');
   const scaffold = run(
     'node',
@@ -337,7 +342,6 @@ export function stepTarget(ctx) {
   // staging so its lockfile and the command invoked by the hooks both exist.
   // An unchanged manifest can still need an install (a fresh worktree, or a
   // retry after a failed one) when the generated hooks are not active yet.
-  const hooksGenerated = read('.husky/pre-commit') !== null;
   const hooksActive = () => {
     const hooksPath = run(
       'git',
@@ -349,7 +353,7 @@ export function stepTarget(ctx) {
   };
   if (
     read('package.json') !== packageBefore ||
-    (hooksGenerated && !hooksActive().active)
+    (useHusky && !hooksActive().active)
   ) {
     const [command, ...args] = dependencyInstallArgs(read);
     run(command, args, { cwd: target, mutate: true });
@@ -373,7 +377,7 @@ export function stepTarget(ctx) {
   // An older Husky, a package manager that skips the lifecycle script, or a
   // script that omits Husky leaves the hooks inactive and the scaffold would
   // land unguarded.
-  if (hooksGenerated) {
+  if (useHusky) {
     const { hooksPath, active } = hooksActive();
     if (!active)
       return {

@@ -859,6 +859,31 @@ describe('fleet login write access', () => {
     ...extra,
   });
 
+  it.each(['apply', 'dry-run', 'verify'])(
+    'uses a target-only login solely for verification (%s)',
+    async (mode) => {
+      const fixture = fakeGh(
+        {},
+        {
+          targetVariables: SECRET_VALUES,
+          secrets: [SECRET_NAME],
+          permissions: ['write'],
+        },
+      );
+      const facts = await runOnboarding({
+        repo,
+        mode,
+        ...deps(fixture.gh, { env: {} }),
+      });
+      expect(fact(facts)?.status).toBe(mode === 'verify' ? 'PASS' : 'FAIL');
+      expect(
+        fixture.calls.some((call) =>
+          call.args.includes(collaborator + '/permission'),
+        ),
+      ).toBe(mode === 'verify');
+    },
+  );
+
   it('invites the fleet login and accepts with the fleet token through the environment', async () => {
     const fixture = fakeGh(
       {

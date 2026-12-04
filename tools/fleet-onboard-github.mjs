@@ -455,7 +455,8 @@ export async function runOnboarding({
 
   // (a) the fleet login's write access
   const fleetLogin =
-    desired.AGENT_FLEET_LOGIN?.value ?? current?.get('AGENT_FLEET_LOGIN');
+    desired.AGENT_FLEET_LOGIN?.value ??
+    (mode === 'verify' ? current?.get('AGENT_FLEET_LOGIN') : undefined);
   if (!fleetLogin?.trim())
     report(
       'collaborator:fleet-login',

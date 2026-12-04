@@ -6,6 +6,9 @@
     "monorepo:nextjs",
     "monorepo:react"
   ],
+  "github-actions": {
+    "managerFilePatterns": ["/^tools\\/fleet-onboard-actions\\.yml$/"]
+  },
   "customManagers": [
     {
       "customType": "regex",

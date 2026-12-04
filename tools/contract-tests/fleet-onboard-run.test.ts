@@ -440,22 +440,30 @@ describe('apply path', () => {
     expect(result.detail ?? '').toContain(expectedCommit ? '' : 'not active');
   });
 
-  it('installs dependencies for inactive hooks even when package.json is unchanged', () => {
-    const ctx = context();
-    const clone = path.join(ctx.workdir, 'project-onboard');
-    mkdirSync(path.join(clone, '.husky'));
-    writeFileSync(path.join(clone, '.husky', 'pre-commit'), '');
-    const { exec, calls } = fakeExec([[has('pr list'), { stdout: '[]' }]]);
-    const run = createRunner({ exec, dryRun: false, log: quiet });
-    const result = stepTarget({ ...ctx, run, log: quiet });
-    expect(
-      calls.some(
-        (call) => call.command === 'npm' && call.args[0] === 'install',
-      ),
-    ).toBe(true);
-    expect(result.status).toBe('blocked');
-    expect(calls.some((call) => call.args[0] === 'commit')).toBe(false);
-  });
+  it.each([
+    ['husky', true],
+    ['none', false],
+    ['pre-commit', false],
+  ])(
+    'checks inactive hooks with unchanged package.json only in Husky mode (%s)',
+    (hooks, shouldInstall) => {
+      const ctx = context({ options: { hooks } });
+      const clone = path.join(ctx.workdir, 'project-onboard');
+      writeFileSync(path.join(clone, 'package.json'), '{}');
+      mkdirSync(path.join(clone, '.husky'));
+      writeFileSync(path.join(clone, '.husky', 'pre-commit'), '');
+      const { exec, calls } = fakeExec([[has('pr list'), { stdout: '[]' }]]);
+      const run = createRunner({ exec, dryRun: false, log: quiet });
+      const result = stepTarget({ ...ctx, run, log: quiet });
+      expect(
+        calls.some(
+          (call) => call.command === 'npm' && call.args[0] === 'install',
+        ),
+      ).toBe(shouldInstall);
+      expect(result.status).toBe(shouldInstall ? 'blocked' : 'unchanged');
+      expect(calls.some((call) => call.args[0] === 'commit')).toBe(false);
+    },
+  );
 
   it('refuses a reused clone whose origin is another repository', () => {
     const ctx = context();
@@ -549,6 +557,7 @@ describe('apply path', () => {
       writeFileSync(path.join(clone, lockfile), 'old lock');
       const { exec, calls } = fakeExec([
         [has('diff --cached --quiet'), { status: 1 }],
+        [has('config --path --get core.hooksPath'), { stdout: '.husky/_' }],
         [
           has('pr create'),
           { stdout: 'https://github.com/example/project/pull/3\n' },
@@ -564,11 +573,16 @@ describe('apply path', () => {
               pkg,
               '{"name":"project","devDependencies":{"@jlapenna/repo-tools":"github:jlapenna/repo-tools#v2.0.8"}}\n',
             );
-          if (command === manager && args[0] === 'install')
+          if (command === manager && args[0] === 'install') {
+            mkdirSync(path.join(clone, '.husky', '_'), { recursive: true });
+            writeFileSync(path.join(clone, '.husky', '_', 'pre-commit'), '', {
+              mode: 0o755,
+            });
             writeFileSync(
               path.join(clone, lockfile),
               'lock includes repo-tools',
             );
+          }
           if (command === 'git' && args[0] === 'commit')
             committedLocks.push(
               readFileSync(path.join(clone, lockfile), 'utf8'),
