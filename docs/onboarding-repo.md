@@ -164,7 +164,7 @@ node tools/fleet-onboard.mjs scaffold --repo OWNER/NAME --target ../NAME \
   [--default-branch BRANCH] [--check] [--force] \
   [--profile service --image NS/NAME [--deploy-target T] [--publish-lane L] \
    [--dockerfile F] [--image-context D] [--build-arg K=V] [--image-check SCRIPT] \
-   [--image-called] [--publish-inline]]
+   [--image-called] [--image-job-name NAME] [--publish-inline]]
 ```
 
 The flags are recorded in `.github/fleet-onboard.json`; a later
@@ -176,6 +176,10 @@ generated `validate`, `gitleaks`, `ruleset` and `agent-automerge.yml`
 workflows, and disables `cancel-in-progress` on that ref for `validate`,
 `gitleaks` and `ruleset`. The generated `agent-automerge.yml` concurrency keys
 on event and pull-request identity and does not use it.
+
+Use `--image-job-name` to preserve the image check required by branch protection.
+Use `--gitleaks-verbose` for redacted finding locations. Use `--gitleaks-full-history`
+when the repository scans every ref on every event.
 
 ### What the scaffolder generates
 

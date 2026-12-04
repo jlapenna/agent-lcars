@@ -151,6 +151,7 @@ const SERVICE_OPTIONS = Object.freeze([
   'build-arg',
   'image-check',
   'image-called',
+  'image-job-name',
   'publish-inline',
 ]);
 
@@ -229,6 +230,9 @@ function resolveService(options, repo, ciWorkflows) {
       options['image-context'] || '.',
     ),
     buildArgs,
+    imageJobName: options['image-job-name']
+      ? validateContext(options['image-job-name'])
+      : null,
     imageCheck: options['image-check']
       ? validateRelativePath('image-check', options['image-check'])
       : null,
@@ -282,6 +286,8 @@ export function resolveSpec(options) {
     repo,
     alias: options.alias || repo.name,
     runnerLabel,
+    gitleaksVerbose: Boolean(options['gitleaks-verbose']),
+    gitleaksFullHistory: Boolean(options['gitleaks-full-history']),
     ciWorkflows,
     ciChecks,
     requiredChecks,
@@ -374,6 +380,27 @@ function toolSource(spec) {
 }
 
 export function renderGitleaksWorkflow(spec) {
+  const scanFlags = spec.gitleaksVerbose
+    ? '--no-banner --redact --verbose'
+    : '--no-banner --redact';
+  const scanStep = spec.gitleaksFullHistory
+    ? `      - name: Scan for secrets
+        run: gitleaks detect --source . --log-opts=--all ${scanFlags}`
+    : `      # Pull requests scan their own commits, pushes the pushed range, and a
+      # manual run the whole history. Gitleaks reads .gitleaks.toml itself.
+      - name: Scan for secrets
+        env:
+          EVENT: \${{ github.event_name }}
+          BASE_SHA: \${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: \${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          range=()
+          if [[ "$EVENT" != workflow_dispatch && -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]] &&
+            git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            range=(--log-opts="$BASE_SHA..$HEAD_SHA")
+          fi
+          gitleaks detect --source . "\${range[@]}" ${scanFlags}`;
   return `# ${MANAGED_NOTE}
 name: gitleaks
 
@@ -408,21 +435,7 @@ jobs:
         with:
           tool: gitleaks
           tool-source: ${toolSource(spec)}
-      # Pull requests scan their own commits, pushes the pushed range, and a
-      # manual run the whole history. Gitleaks reads .gitleaks.toml itself.
-      - name: Scan for secrets
-        env:
-          EVENT: \${{ github.event_name }}
-          BASE_SHA: \${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: \${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          range=()
-          if [[ "$EVENT" != workflow_dispatch && -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]] &&
-            git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            range=(--log-opts="$BASE_SHA..$HEAD_SHA")
-          fi
-          gitleaks detect --source . "\${range[@]}" --no-banner --redact
+${scanStep}
 `;
 }
 
@@ -549,6 +562,8 @@ export function renderConfig(spec) {
     if (spec.ciWorkflows.every((w) => w.explicit))
       config['ci-workflow-name'] = spec.ciWorkflows.map((w) => w.name);
   }
+  if (spec.gitleaksVerbose) config['gitleaks-verbose'] = true;
+  if (spec.gitleaksFullHistory) config['gitleaks-full-history'] = true;
   if (spec.ciChecks.length) config['ci-checks'] = spec.ciChecks;
   if (spec.hooks !== 'auto') config.hooks = spec.hooks;
   if (spec.defaultBranch !== 'main')
@@ -564,6 +579,7 @@ export function renderConfig(spec) {
       config.dockerfile = service.dockerfile;
     if (service.context !== '.') config['image-context'] = service.context;
     if (service.buildArgs.length) config['build-arg'] = service.buildArgs;
+    if (service.imageJobName) config['image-job-name'] = service.imageJobName;
     if (service.imageCheck) config['image-check'] = service.imageCheck;
     if (service.inline) config['publish-inline'] = true;
     if (service.called) config['image-called'] = true;
@@ -646,7 +662,7 @@ concurrency:
 }
 jobs:
   image:
-    name: Build service image
+    name: ${service.imageJobName ? yamlSingleQuoted(service.imageJobName) : 'Build service image'}
     # Homelab CI lanes have no Docker daemon; GitHub-hosted runners do.
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -2190,10 +2206,11 @@ const USAGE = `usage:
   fleet-onboard.mjs scaffold --repo OWNER/NAME --target DIR [--runner-label L]
       [--ci-workflow FILE[,FILE] [--ci-workflow-name NAME[,NAME]] --ci-checks "A,B"]
       [--hooks auto|pre-commit|husky|none] [--repo-tools-rev TAG]
+      [--gitleaks-verbose] [--gitleaks-full-history]
       [--default-branch NAME] [--check] [--force] [--refresh-pins]
       [--profile service --image NS/NAME [--deploy-target T] [--publish-lane L]
        [--dockerfile F] [--image-context D] [--build-arg K=V] [--image-check S] [--image-called]
-       [--publish-inline]]
+       [--image-job-name NAME] [--publish-inline]]
       Inputs are recorded in .github/fleet-onboard.json; \`scaffold --target DIR
       --check\` alone regenerates from it (repo-validation.yml runs that).
   fleet-onboard.mjs admit --repo OWNER/NAME [--alias NAME] [--like OWNER/NAME] [--check]
@@ -2213,6 +2230,8 @@ const SCAFFOLD_OPTIONS = Object.freeze({
   'ci-workflow': { type: 'string', multiple: true },
   'ci-workflow-name': { type: 'string', multiple: true },
   'ci-checks': { type: 'string' },
+  'gitleaks-verbose': { type: 'boolean' },
+  'gitleaks-full-history': { type: 'boolean' },
   hooks: { type: 'string' },
   'default-branch': { type: 'string' },
   profile: { type: 'string' },
@@ -2232,6 +2251,7 @@ export function parseCli(argv) {
       'build-arg': { type: 'string', multiple: true },
       'image-check': { type: 'string' },
       'image-called': { type: 'boolean' },
+      'image-job-name': { type: 'string' },
       'publish-inline': { type: 'boolean' },
       'refresh-pins': { type: 'boolean', default: false },
       target: { type: 'string' },
