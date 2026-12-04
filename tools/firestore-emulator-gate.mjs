@@ -9,13 +9,11 @@
 //
 // This gate keeps the failing stage identifiable without weakening the check.
 //
-//   1. Preflight resolves the jar the installed firebase-tools itself declares
-//      (version, remote URL, size, checksums) and makes it present in Firebase's
-//      own emulator cache directory, which the CLI already skips downloading when
-//      the file exists. A cold download is retried a bounded number of times and
-//      every candidate is verified against the declared size and checksum before
-//      it is moved into place, so a truncated or corrupt artifact can never become
-//      the emulator the contracts run against.
+//   1. Preflight checks Firebase's own emulator cache for the jar the installed
+//      firebase-tools declares. When it is missing, it runs
+//      `firebase setup:emulators:firestore` a bounded number of times. That
+//      command validates the download's size and checksum before it writes the
+//      jar, so a truncated or corrupt artifact never becomes the emulator.
 //   2. The unchanged emulator and contract command then runs, streamed live to the
 //      CI log and into a bounded buffer kept for the failure path.
 //   3. Any non-zero exit prints exactly one bounded, sanitized, classified block
@@ -26,14 +24,11 @@
 // contract run is never reported as a passed one, and a classified
 // `artifact-bootstrap` failure is still a failed required check -- the original
 // failed log stays the evidence.
-import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -43,6 +38,9 @@ const DEFAULT_INFO_JSON = path.join(
   REPO_ROOT,
   'node_modules/firebase-tools/lib/emulator/downloadableEmulatorInfo.json',
 );
+// firebase-tools downloads only when asked and checks size and checksum itself.
+const DEFAULT_SETUP_CMD =
+  'timeout 300 pnpm exec firebase setup:emulators:firestore';
 const DEFAULT_EXEC_CMD =
   'pnpm exec firebase emulators:exec --only firestore --project=demo-no-project ' +
   '"FIRESTORE_EMULATOR_HOST=localhost:4002 ./tools/test-firestore-contracts.sh"';
@@ -58,7 +56,6 @@ const DIAGNOSTIC_LINE_MAX_CHARS = 400;
 const BUFFER_MAX_BYTES = 512 * 1024;
 const LIVE_MAX_BYTES = 48 * 1024;
 const DOWNLOAD_ATTEMPTS = 3;
-const DOWNLOAD_TIMEOUT_MS = 300_000;
 const RETRY_DELAY_MS = 10_000;
 
 // Signatures taken from the installed firebase-tools, not invented: apiv2 raises
@@ -239,180 +236,19 @@ function classifyFailure({ exitCode, log = '' }) {
   };
 }
 
-// The jar the installed firebase-tools will run, resolved from its own declaration
-// rather than a version duplicated here. Operator overrides that change which
-// artifact Firebase runs are left entirely to the operator.
-function resolveExpectations({
-  env = process.env,
-  infoPath = env.FIRESTORE_GATE_INFO_JSON || DEFAULT_INFO_JSON,
-  cacheDir = emulatorCacheDir(env),
-} = {}) {
-  if (env.FIRESTORE_EMULATOR_BINARY_PATH) {
-    return { seedable: false, reason: 'operator-binary-override', cacheDir };
-  }
-
-  const declaration = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
-  const declared = declaration.firestore;
-  if (!declared?.remoteUrl || !declared?.downloadPathRelativeToCacheDir) {
+// The jar the installed firebase-tools will run, from its own declaration.
+function cachedJarPath(env) {
+  const infoPath = env.FIRESTORE_GATE_INFO_JSON || DEFAULT_INFO_JSON;
+  const declared = JSON.parse(fs.readFileSync(infoPath, 'utf8')).firestore;
+  if (!declared?.downloadPathRelativeToCacheDir) {
     throw new Error(
       `firestore emulator declaration is incomplete in ${infoPath}`,
     );
   }
-
-  const versionOverride = env.FIRESTORE_EMULATOR_VERSION;
-  if (versionOverride && versionOverride !== declared.version) {
-    return {
-      seedable: false,
-      reason: 'operator-version-override',
-      cacheDir,
-      version: versionOverride,
-    };
-  }
-
-  return {
-    seedable: true,
-    version: declared.version,
-    remoteUrl: declared.remoteUrl,
-    cacheDir,
-    destPath: path.join(cacheDir, declared.downloadPathRelativeToCacheDir),
-    expectedSize: Number.isInteger(declared.expectedSize)
-      ? declared.expectedSize
-      : null,
-    expectedSha256: declared.expectedChecksumSHA256 || null,
-    expectedMd5: declared.expectedChecksum || null,
-  };
-}
-
-function digestOf(filePath, algorithm) {
-  const hash = createHash(algorithm);
-  const fd = fs.openSync(filePath, 'r');
-  const chunk = Buffer.alloc(1024 * 1024);
-  try {
-    for (
-      let read = fs.readSync(fd, chunk, 0, chunk.length, null);
-      read > 0;
-      read = fs.readSync(fd, chunk, 0, chunk.length, null)
-    ) {
-      hash.update(chunk.subarray(0, read));
-    }
-  } finally {
-    fs.closeSync(fd);
-  }
-  return hash.digest('hex');
-}
-
-// A cache entry is only trusted when it matches what Firebase expects to run. A
-// half-written jar left behind by an earlier killed run is reported invalid so the
-// download path replaces it instead of the JVM failing on a corrupt archive.
-function inspectJar({ destPath, expectedSize, expectedSha256, expectedMd5 }) {
-  if (!fs.existsSync(destPath)) return { state: 'missing', destPath };
-  let stat;
-  try {
-    stat = fs.statSync(destPath);
-  } catch (err) {
-    return {
-      state: 'invalid',
-      destPath,
-      detail: `stat failed: ${err.code || err.message}`,
-    };
-  }
-  if (expectedSize !== null && stat.size !== expectedSize) {
-    return {
-      state: 'invalid',
-      destPath,
-      detail: `size ${stat.size} != declared ${expectedSize}`,
-    };
-  }
-  if (expectedSha256) {
-    const actual = digestOf(destPath, 'sha256');
-    if (actual !== expectedSha256) {
-      return {
-        state: 'invalid',
-        destPath,
-        detail: `sha256 ${actual} != declared ${expectedSha256}`,
-      };
-    }
-  } else if (expectedMd5) {
-    const actual = digestOf(destPath, 'md5');
-    if (actual !== expectedMd5) {
-      return {
-        state: 'invalid',
-        destPath,
-        detail: `md5 ${actual} != declared ${expectedMd5}`,
-      };
-    }
-  }
-  return { state: 'ready', destPath, size: stat.size };
-}
-
-async function seedJar(
-  expectations,
-  {
-    attempts = DOWNLOAD_ATTEMPTS,
-    timeoutMs = DOWNLOAD_TIMEOUT_MS,
-    retryDelayMs = RETRY_DELAY_MS,
-    fetchImpl = fetch,
-    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  } = {},
-) {
-  const { remoteUrl, destPath, expectedSize, expectedSha256 } = expectations;
-  fs.mkdirSync(path.dirname(destPath), { recursive: true });
-  const algorithm = expectedSha256 ? 'sha256' : 'md5';
-  const expectedDigest = expectedSha256 || expectations.expectedMd5;
-  const failures = [];
-
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const partial = `${destPath}.partial-${process.pid}-${attempt}`;
-    try {
-      const res = await fetchImpl(remoteUrl, {
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!res.ok || !res.body) {
-        throw new Error(`download failed, status ${res.status}`);
-      }
-      await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(partial));
-      if (expectedSize !== null && fs.statSync(partial).size !== expectedSize) {
-        throw new Error(
-          `download failed, expected ${expectedSize} bytes but got ${fs.statSync(partial).size}`,
-        );
-      }
-      if (expectedDigest) {
-        const actual = digestOf(partial, algorithm);
-        if (actual !== expectedDigest) {
-          throw new Error(
-            `download failed, expected checksum ${expectedDigest} but got ${actual}`,
-          );
-        }
-      }
-      fs.renameSync(partial, destPath);
-      return {
-        ok: true,
-        attempt,
-        attempts: attempt,
-        destPath,
-        verifiedBy: expectedDigest ? algorithm : 'size-only',
-      };
-    } catch (err) {
-      fs.rmSync(partial, { force: true });
-      failures.push(`attempt ${attempt}: ${redactedLine(errMessage(err))}`);
-      if (attempt < attempts) await sleep(retryDelayMs);
-    }
-  }
-
-  return { ok: false, attempt: attempts, attempts, failures };
-}
-
-function errMessage(err) {
-  const parts = [];
-  for (
-    let current = err;
-    current && parts.length < 3;
-    current = current.cause
-  ) {
-    const part = current.code || current.message || String(current);
-    if (!parts.includes(part)) parts.push(String(part));
-  }
-  return parts.join(': ').replace(/\?.*$/, '?query-stripped').slice(0, 300);
+  return path.join(
+    emulatorCacheDir(env),
+    declared.downloadPathRelativeToCacheDir,
+  );
 }
 
 function diagnosticBlock({
@@ -456,47 +292,55 @@ function diagnosticBlock({
 async function preflight({
   env = process.env,
   log = (line) => process.stdout.write(line),
-  ...seedOptions
+  attempts = DOWNLOAD_ATTEMPTS,
+  retryDelayMs = RETRY_DELAY_MS,
+  command = env.FIRESTORE_GATE_SETUP_CMD || DEFAULT_SETUP_CMD,
 } = {}) {
-  const expectations = resolveExpectations({ env });
-  if (!expectations.seedable) {
+  // An operator-supplied binary is the operator's: firebase skips the download.
+  if (env.FIRESTORE_EMULATOR_BINARY_PATH) {
     log(
-      `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=skipped reason=${expectations.reason}\n`,
+      `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=skipped reason=operator-binary-override\n`,
     );
     return { ok: true, status: 'skipped' };
   }
-
-  const declared = `version=${expectations.version} cacheDir=${expectations.cacheDir}`;
-  const inspection = inspectJar(expectations);
-  if (inspection.state === 'ready') {
-    log(
-      `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=cached ${declared} bytes=${inspection.size}\n`,
-    );
+  const jar = cachedJarPath(env);
+  if (fs.existsSync(jar)) {
+    log(`[firestore-gate] stage=${STAGE_BOOTSTRAP} status=cached jar=${jar}\n`);
     return { ok: true, status: 'cached' };
-  }
-  if (inspection.state === 'invalid') {
-    log(
-      `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=invalid detail=${redactedLine(inspection.detail)}\n`,
-    );
   }
 
   const startedAt = Date.now();
   log(
-    `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=fetching ${declared} attempts=${seedOptions.attempts ?? DOWNLOAD_ATTEMPTS}\n`,
+    `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=fetching jar=${jar} attempts=${attempts}\n`,
   );
-  const seeded = await seedJar(expectations, seedOptions);
-  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
-  if (seeded.ok) {
-    log(
-      `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=seeded attempt=${seeded.attempt} elapsedS=${seconds} verifiedBy=${seeded.verifiedBy}\n`,
-    );
-    return { ok: true, status: 'seeded', seeded };
+  const failures = [];
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const output = new BoundedBuffer(64 * 1024);
+    const { exitCode } = await runCommand(command, {
+      env,
+      onChunk: (chunk) => output.push(chunk),
+    });
+    if (exitCode === 0) {
+      const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+      log(
+        `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=seeded attempt=${attempt} elapsedS=${seconds}\n`,
+      );
+      return { ok: true, status: 'seeded' };
+    }
+    const reason =
+      firstMatches(output.text(), BOOTSTRAP_FAILURE_PATTERNS)[0] ??
+      `exit ${exitCode}`;
+    failures.push(`attempt ${attempt}: ${redactedLine(reason)}`);
+    if (attempt < attempts) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    }
   }
 
+  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
   log(
-    `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=failed elapsedS=${seconds} attempts=${seeded.attempts}\n`,
+    `[firestore-gate] stage=${STAGE_BOOTSTRAP} status=failed elapsedS=${seconds} attempts=${attempts}\n`,
   );
-  return { ok: false, status: 'failed', failures: seeded.failures };
+  return { ok: false, status: 'failed', failures };
 }
 
 class BoundedBuffer {
@@ -619,10 +463,6 @@ function retryPolicy(env) {
       intFromEnv(env.FIRESTORE_GATE_DOWNLOAD_ATTEMPTS, DOWNLOAD_ATTEMPTS),
     ),
     retryDelayMs: intFromEnv(env.FIRESTORE_GATE_RETRY_DELAY_MS, RETRY_DELAY_MS),
-    timeoutMs: intFromEnv(
-      env.FIRESTORE_GATE_DOWNLOAD_TIMEOUT_MS,
-      DOWNLOAD_TIMEOUT_MS,
-    ),
   };
 }
 
