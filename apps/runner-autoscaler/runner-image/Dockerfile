@@ -927,8 +927,12 @@ RUN claude plugin marketplace add GoogleChrome/modern-web-guidance && \
 # through /home/runner/.config/opencode/hindsight/. Leave coding-agent.json
 # disabled without a token in the published image; runtime/hindsight-bootstrap.sh
 # enables per-repo agent-lcars::<repo> memory when HINDSIGHT_API_TOKEN is mounted.
+# That helper also starts the staged engine (dist/deepen.js) to seed git
+# history; fail the build if a client update moves it, because at run time a
+# missing engine only skips the seed.
 RUN hindsight-coding-agents install claude-code codex antigravity-cli \
       --server self-hosted --api-url https://memory.lan.jlapenna.net </dev/null && \
+    test -f /home/runner/.hindsight/coding-agents/dist/deepen.js && \
     mkdir -p /home/runner/.gemini/antigravity-cli/skills && \
     cp -R /home/runner/.gemini/config/skills/hindsight-coding-agent \
       /home/runner/.gemini/antigravity-cli/skills/hindsight-coding-agent && \
