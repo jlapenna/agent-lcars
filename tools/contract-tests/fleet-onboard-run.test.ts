@@ -315,7 +315,7 @@ describe('summary and CLI', () => {
 });
 
 describe('apply path', () => {
-  it('stages with git add -A, bases on the real default branch, and opens the PR', () => {
+  it('stages only the auto-merge caller on the real default branch and opens the PR', () => {
     const ctx = context();
     const { exec, calls } = fakeExec([
       [has('pr list'), { stdout: '[]' }],
@@ -336,7 +336,11 @@ describe('apply path', () => {
     const add = calls.find(
       (call) => call.command === 'git' && call.args[0] === 'add',
     );
-    expect(add?.args).toEqual(['add', '-A']);
+    expect(add?.args).toEqual([
+      'add',
+      '--',
+      '.github/workflows/agent-automerge.yml',
+    ]);
     expect(calls.find(has('checkout -q -B'))?.args).toContain('origin/trunk');
     const scaffold = calls.find(has('fleet-onboard.mjs scaffold'));
     expect(scaffold?.args).toEqual(
@@ -381,23 +385,6 @@ describe('apply path', () => {
     },
   );
 
-  it('installs local guard dependencies when a shared dispatcher is already active', () => {
-    const ctx = context();
-    const target = path.join(ctx.workdir, 'project-onboard');
-    writeFileSync(path.join(target, 'package.json'), '{}');
-    const hooks = path.join(ctx.workdir, 'shared-hooks');
-    mkdirSync(hooks);
-    writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh', { mode: 0o755 });
-    const { exec, calls } = fakeExec([
-      [has('config --path --get core.hooksPath'), { stdout: hooks }],
-    ]);
-    const run = createRunner({ exec, dryRun: false, log: quiet });
-    stepTarget({ ...ctx, run, log: quiet });
-    expect(calls.some((c) => c.cwd === target && has('npm install')(c))).toBe(
-      true,
-    );
-  });
-
   it('moves a clone left on the branch by an earlier run back to the base', () => {
     const ctx = context();
     rmSync(path.join(ctx.workdir, 'project-onboard'), { recursive: true });
@@ -428,82 +415,6 @@ describe('apply path', () => {
       dirty.calls.some(has('--detach')) || dirty.calls.some(has('worktree')),
     ).toBe(false);
   });
-
-  it.each([
-    ['blocks when the install leaves Husky inactive', '', false, 'blocked'],
-    [
-      'blocks when the hooks path has no pre-commit',
-      '.husky/_\n',
-      false,
-      'blocked',
-    ],
-    ['commits once Husky is active', '.husky/_\n', true, 'done'],
-  ])('%s', (_name, hooksPath, withEntry, expectedStatus) => {
-    const expectedCommit = expectedStatus === 'done';
-    const ctx = context();
-    const clone = path.join(ctx.workdir, 'project-onboard');
-    const pkg = path.join(clone, 'package.json');
-    writeFileSync(pkg, '{"name":"project"}\n');
-    const { exec, calls } = fakeExec([
-      [has('pr list'), { stdout: '[]' }],
-      [has('config --path --get core.hooksPath'), { stdout: hooksPath }],
-      [has('diff --cached --quiet'), { status: 1 }],
-      [has('pr create'), { stdout: 'https://x/pull/1\n' }],
-    ]);
-    const run = createRunner({
-      dryRun: false,
-      log: quiet,
-      exec: (command, args, options) => {
-        if (has('fleet-onboard.mjs scaffold')({ command, args })) {
-          writeFileSync(
-            pkg,
-            '{"name":"project","scripts":{"prepare":"husky"},"devDependencies":{"husky":"^9.1.7"}}\n',
-          );
-          mkdirSync(path.join(clone, '.husky'));
-          writeFileSync(path.join(clone, '.husky', 'pre-commit'), '');
-          if (withEntry) {
-            mkdirSync(path.join(clone, '.husky', '_'));
-            writeFileSync(path.join(clone, '.husky', '_', 'pre-commit'), '', {
-              mode: 0o755,
-            });
-          }
-        }
-        return exec(command, args, options);
-      },
-    });
-    const result = stepTarget({ ...ctx, run, log: quiet });
-    const committed = calls.some(
-      (call) => call.command === 'git' && call.args[0] === 'commit',
-    );
-    expect(result.status).toBe(expectedStatus);
-    expect(committed).toBe(expectedCommit);
-    expect(result.detail ?? '').toContain(expectedCommit ? '' : 'not active');
-  });
-
-  it.each([
-    ['husky', true],
-    ['none', false],
-    ['pre-commit', false],
-  ])(
-    'checks inactive hooks with unchanged package.json only in Husky mode (%s)',
-    (hooks, shouldInstall) => {
-      const ctx = context({ options: { hooks } });
-      const clone = path.join(ctx.workdir, 'project-onboard');
-      writeFileSync(path.join(clone, 'package.json'), '{}');
-      mkdirSync(path.join(clone, '.husky'));
-      writeFileSync(path.join(clone, '.husky', 'pre-commit'), '');
-      const { exec, calls } = fakeExec([[has('pr list'), { stdout: '[]' }]]);
-      const run = createRunner({ exec, dryRun: false, log: quiet });
-      const result = stepTarget({ ...ctx, run, log: quiet });
-      expect(
-        calls.some(
-          (call) => call.command === 'npm' && call.args[0] === 'install',
-        ),
-      ).toBe(shouldInstall);
-      expect(result.status).toBe(shouldInstall ? 'blocked' : 'unchanged');
-      expect(calls.some((call) => call.args[0] === 'commit')).toBe(false);
-    },
-  );
 
   it('refuses a reused clone whose origin is another repository', () => {
     const ctx = context();
@@ -581,153 +492,6 @@ describe('apply path', () => {
           ?.cwd,
       ).toBe(worktree);
   });
-
-  it.each([
-    ['pnpm-lock.yaml', 'pnpm'],
-    ['yarn.lock', 'yarn'],
-    ['bun.lock', 'bun'],
-    ['package-lock.json', 'npm'],
-  ])(
-    'updates %s before committing a new Husky dependency',
-    (lockfile, manager) => {
-      const ctx = context();
-      const clone = path.join(ctx.workdir, 'project-onboard');
-      const pkg = path.join(clone, 'package.json');
-      writeFileSync(pkg, '{"name":"project"}\n');
-      writeFileSync(path.join(clone, lockfile), 'old lock');
-      const { exec, calls } = fakeExec([
-        [has('diff --cached --quiet'), { status: 1 }],
-        [has('config --path --get core.hooksPath'), { stdout: '.husky/_' }],
-        [
-          has('pr create'),
-          { stdout: 'https://github.com/example/project/pull/3\n' },
-        ],
-      ]);
-      const committedLocks: string[] = [];
-      const run = createRunner({
-        dryRun: false,
-        log: quiet,
-        exec: (command, args, options) => {
-          if (has('fleet-onboard.mjs scaffold')({ command, args }))
-            writeFileSync(
-              pkg,
-              '{"name":"project","devDependencies":{"@jlapenna/repo-tools":"github:jlapenna/repo-tools#v2.0.8"}}\n',
-            );
-          if (command === manager && args[0] === 'install') {
-            mkdirSync(path.join(clone, '.husky', '_'), { recursive: true });
-            writeFileSync(path.join(clone, '.husky', '_', 'pre-commit'), '', {
-              mode: 0o755,
-            });
-            writeFileSync(
-              path.join(clone, lockfile),
-              'lock includes repo-tools',
-            );
-          }
-          if (command === 'git' && args[0] === 'commit')
-            committedLocks.push(
-              readFileSync(path.join(clone, lockfile), 'utf8'),
-            );
-          return exec(command, args, options);
-        },
-      });
-      expect(stepTarget({ ...ctx, run, log: quiet }).status).toBe('done');
-      expect(committedLocks).toEqual(['lock includes repo-tools']);
-      expect(
-        calls
-          .filter((call) => call.command === manager)
-          .map((call) => call.args),
-      ).toEqual([['install']]);
-    },
-  );
-
-  it('does not commit or push when installing the scaffold dependency fails', () => {
-    const ctx = context();
-    const pkg = path.join(ctx.workdir, 'project-onboard', 'package.json');
-    writeFileSync(pkg, '{"name":"project"}\n');
-    const { exec, calls } = fakeExec([
-      [has('npm install'), { status: 1, stderr: 'registry unavailable' }],
-    ]);
-    const run = createRunner({
-      dryRun: false,
-      log: quiet,
-      exec: (command, args, options) => {
-        if (has('fleet-onboard.mjs scaffold')({ command, args }))
-          writeFileSync(
-            pkg,
-            '{"name":"project","devDependencies":{"@jlapenna/repo-tools":"github:jlapenna/repo-tools#v2.0.8"}}\n',
-          );
-        return exec(command, args, options);
-      },
-    });
-    expect(() => stepTarget({ ...ctx, run, log: quiet })).toThrow(
-      /npm install exited 1/,
-    );
-    expect(
-      calls.some(
-        (call) =>
-          call.command === 'git' && ['commit', 'push'].includes(call.args[0]),
-      ),
-    ).toBe(false);
-  });
-
-  it.each(['node_modules', '.yarn/unplugged'])(
-    'does not stage %s when the target lacks an ignore rule',
-    (directory) => {
-      const ctx = context();
-      const clone = path.join(ctx.workdir, 'project-onboard');
-      const pkg = path.join(clone, 'package.json');
-      execFileSync('git', ['init', '--quiet', clone]);
-      execFileSync('git', [
-        '-C',
-        clone,
-        'config',
-        'core.excludesFile',
-        '/dev/null',
-      ]);
-      writeFileSync(pkg, '{"name":"project"}\n');
-      const { exec, calls } = fakeExec();
-      const run = createRunner({
-        dryRun: false,
-        log: quiet,
-        exec: (command, args, options) => {
-          if (has('fleet-onboard.mjs scaffold')({ command, args }))
-            writeFileSync(
-              pkg,
-              '{"name":"project","devDependencies":{"@jlapenna/repo-tools":"github:jlapenna/repo-tools#v2.0.8"}}\n',
-            );
-          if (command === 'npm' && args[0] === 'install') {
-            mkdirSync(path.join(clone, directory, 'installed'), {
-              recursive: true,
-            });
-            writeFileSync(
-              path.join(clone, directory, 'installed', 'package.json'),
-              '{}',
-            );
-          }
-          const result = exec(command, args, options);
-          if (command === 'git' && args[0] === 'ls-files')
-            return {
-              ...result,
-              stdout: execFileSync(command, args, {
-                cwd: clone,
-                encoding: 'utf8',
-              }),
-            };
-          return result;
-        },
-      });
-      expect(() => stepTarget({ ...ctx, run, log: quiet })).toThrow(
-        /unignored node_modules/,
-      );
-      expect(
-        calls.some(
-          (call) =>
-            call.command === 'git' &&
-            ['add', 'commit', 'push'].includes(call.args[0]),
-        ),
-      ).toBe(false);
-    },
-  );
 
   it('runs the GitHub helper from the admission worktree once it lists the repo', () => {
     const ctx = context();

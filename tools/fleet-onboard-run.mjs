@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // One command for the whole fleet onboarding sequence. It drives the three
-// repository changes (target scaffold, Agent LCARS admission, Homelab
+// repository changes (target auto-merge caller, Agent LCARS admission, Homelab
 // admission) as draft pull requests and then runs the GitHub-side helper.
 // Each step is idempotent and resumable: an existing pull request for the
 // step's branch means the step is already done. The only steps it cannot
@@ -8,8 +8,6 @@
 // repository to the two App installations and the reviewed Terraform apply.
 import { spawnSync } from 'node:child_process';
 import {
-  accessSync,
-  constants,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -21,12 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import {
-  ADMIT_FILES,
-  dependencyInstallArgs,
-  detectHooks,
-  isModernYarn,
-} from './fleet-onboard.mjs';
+import { ADMIT_FILES, AUTOMERGE_CALLER } from './fleet-onboard.mjs';
 
 export const STEPS = Object.freeze(['target', 'lcars', 'homelab', 'github']);
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
@@ -119,30 +112,26 @@ function defaultBranch(run, repo) {
   return result.stdout.trim() || 'main';
 }
 
-function commitAndPush(run, cwd, { branch, message, paths, all = false }) {
-  // `-A` is an option, so it must precede `--`; a pathspec list goes after.
-  run('git', all ? ['add', '-A'] : ['add', '--', ...paths], {
+function commitAndPush(run, cwd, { branch, message, paths }) {
+  run('git', ['add', '--', ...paths], {
     cwd,
     mutate: true,
   });
   // A generator that writes a file outside the staged list would otherwise
   // leave it behind, and the repository's own hooks reject the push
   // (agent-lcars#3799: admit wrote config/github-variables.json unstaged).
-  if (!all) {
-    const leftover = [
-      run('git', ['diff', '--name-only'], { cwd }).stdout,
-      run('git', ['ls-files', '--others', '--exclude-standard'], { cwd })
-        .stdout,
-    ]
-      .join('\n')
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
-    if (leftover.length)
-      throw new RunError(
-        `generated changes outside the commit: ${leftover.join(', ')}`,
-      );
-  }
+  const leftover = [
+    run('git', ['diff', '--name-only'], { cwd }).stdout,
+    run('git', ['ls-files', '--others', '--exclude-standard'], { cwd }).stdout,
+  ]
+    .join('\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (leftover.length)
+    throw new RunError(
+      `generated changes outside the commit: ${leftover.join(', ')}`,
+    );
   const staged = run('git', ['diff', '--cached', '--quiet'], {
     cwd,
     allowFailure: true,
@@ -175,15 +164,6 @@ function createDraft(run, { repo, cwd, title, body, workdir, slug }) {
   return result.stdout.trim().split('\n').at(-1) || '(dry-run)';
 }
 
-function isExecutable(file) {
-  try {
-    accessSync(file, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function ensureWorktree(run, { primary, worktree, branch, base }) {
   run('git', ['fetch', 'origin', base], { cwd: primary });
   if (existsSync(worktree)) {
@@ -214,8 +194,6 @@ function scaffoldArgs(spec, extra = []) {
   for (const name of spec.ciWorkflowNames)
     args.push('--ci-workflow-name', name);
   if (spec.ciChecks) args.push('--ci-checks', spec.ciChecks);
-  if (spec.hooks) args.push('--hooks', spec.hooks);
-  if (spec.repoToolsRev) args.push('--repo-tools-rev', spec.repoToolsRev);
   return [...args, ...extra];
 }
 
@@ -248,9 +226,7 @@ export function stepTarget(ctx) {
     );
   const base = defaultBranch(run, repo.full);
   run('git', ['fetch', '-q', 'origin', base], { cwd: clone });
-  // Commit from a linked feature worktree, never the clone's primary
-  // checkout: the scaffolded repo-require-worktree hooks reject commits
-  // there once the dependency install wires Husky. -B restarts the branch
+  // Commit from a linked feature worktree. -B starts the branch
   // from the current base on every run.
   const worktree = path.join(workdir, `${repo.name}-onboard`);
   const commonDir = (cwd) =>
@@ -316,12 +292,6 @@ export function stepTarget(ctx) {
     );
   // A dry run creates no worktree; check the scaffold against the clone.
   const target = existsSync(worktree) ? worktree : clone;
-  const read = (file) => {
-    const full = path.join(target, file);
-    return existsSync(full) ? readFileSync(full, 'utf8') : null;
-  };
-  const useHusky = detectHooks(target, spec) === 'husky';
-  const packageBefore = read('package.json');
   const scaffold = run(
     'node',
     [
@@ -342,84 +312,25 @@ export function stepTarget(ctx) {
     return {
       status: 'blocked',
       detail:
-        'scaffold reported conflicts with locally owned files; resolve them (or pass --force through a manual scaffold run) and re-run',
+        'the existing agent-automerge caller is missing workflow subscriptions; correct it in the repository and re-run',
     };
   if (run.dryRun)
     return {
       status: scaffold.status === 0 ? 'unchanged' : 'planned',
       detail:
         scaffold.status === 0
-          ? 'target already carries the scaffold'
-          : `scaffold would write files and open a draft PR on ${branch}`,
+          ? 'target already carries the agent-automerge caller'
+          : `scaffold would add the agent-automerge caller and open a draft PR on ${branch}`,
     };
-  // A Husky scaffold can add repo-tools to package.json. Install before
-  // staging so its lockfile and the command invoked by the hooks both exist.
-  // An unchanged manifest can still need an install (a fresh worktree, or a
-  // retry after a failed one) when the generated hooks are not active yet.
-  const hooksActive = () => {
-    const hooksPath = run(
-      'git',
-      ['config', '--path', '--get', 'core.hooksPath'],
-      { cwd: target, allowFailure: true },
-    ).stdout.trim();
-    const entry = hooksPath && path.resolve(target, hooksPath, 'pre-commit');
-    return { hooksPath, active: Boolean(entry) && isExecutable(entry) };
-  };
-  const guardInstalled = () => {
-    if (!isModernYarn(read))
-      return isExecutable(
-        path.join(target, 'node_modules', '.bin', 'repo-require-worktree'),
-      );
-    const result = run('yarn', ['bin', 'repo-require-worktree'], {
-      cwd: target,
-      allowFailure: true,
-    });
-    return result.status === 0 && isExecutable(result.stdout.trim());
-  };
-  if (
-    read('package.json') !== packageBefore ||
-    (useHusky && (!hooksActive().active || !guardInstalled()))
-  ) {
-    const [command, ...args] = dependencyInstallArgs(read);
-    run(command, args, { cwd: target, mutate: true });
-    const unignored = run(
-      'git',
-      [
-        'ls-files',
-        '--others',
-        '--exclude-standard',
-        '--directory',
-        '--',
-        ':(glob)**/node_modules/**',
-        ':(glob)**/.yarn/unplugged/**',
-      ],
-      { cwd: target },
-    ).stdout.trim();
-    if (unignored)
-      throw new RunError(
-        'Dependency installation left unignored node_modules or .yarn/unplugged files; add dependency directories to .gitignore before committing the target scaffold.',
-      );
-  }
-  // An older Husky, a package manager that skips the lifecycle script, or a
-  // script that omits Husky leaves the hooks inactive and the scaffold would
-  // land unguarded.
-  if (useHusky) {
-    const { hooksPath, active } = hooksActive();
-    if (!active)
-      return {
-        status: 'blocked',
-        detail: `the .husky hooks are not active in ${target} (core.hooksPath is ${hooksPath ? `${hooksPath}, with no executable pre-commit` : 'unset'}); wire the package.json lifecycle script that installs Husky (\`prepare\`, or \`postinstall\` under Yarn 2+) for this repository's Husky version and package manager, install dependencies, then re-run`,
-      };
-  }
   const changed = commitAndPush(run, target, {
     branch,
     message: 'chore: join the Agent LCARS fleet',
-    all: true,
+    paths: [AUTOMERGE_CALLER],
   });
   if (!changed)
     return {
       status: 'unchanged',
-      detail: 'target already carries the scaffold',
+      detail: 'target already carries the agent-automerge caller',
     };
   const plan = run(
     'node',
@@ -716,8 +627,6 @@ export function resolveRunSpec(options) {
     ciWorkflows: split(options['ci-workflow']),
     ciWorkflowNames: split(options['ci-workflow-name']),
     ciChecks: options['ci-checks'] || null,
-    hooks: options.hooks || null,
-    repoToolsRev: options['repo-tools-rev'] || null,
     copyFrom: parseRepo(
       options['copy-from'] ?? 'jlapenna/sync-padd',
       '--copy-from',
@@ -770,7 +679,7 @@ export function runAll({
 const USAGE = `usage:
   fleet-onboard-run.mjs --repo OWNER/NAME [--runner-label L]
       [--ci-workflow FILE]... [--ci-workflow-name NAME]... [--ci-checks "A,B"]
-      [--hooks auto|pre-commit|husky|none] [--repo-tools-rev TAG] [--alias NAME]
+      [--alias NAME]
       [--copy-from OWNER/NAME] [--private-key-command CMD]
       [--fleet-token-command CMD]
       [--homelab DIR] [--workdir DIR] [--dry-run] [--skip STEP]...
@@ -791,8 +700,6 @@ export function parseCli(argv) {
       'ci-workflow': { type: 'string', multiple: true },
       'ci-workflow-name': { type: 'string', multiple: true },
       'ci-checks': { type: 'string' },
-      hooks: { type: 'string' },
-      'repo-tools-rev': { type: 'string' },
       'copy-from': { type: 'string' },
       'private-key-command': { type: 'string' },
       'fleet-token-command': { type: 'string' },
