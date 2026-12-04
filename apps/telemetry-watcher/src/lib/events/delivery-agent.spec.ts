@@ -940,22 +940,32 @@ describe('DeliveryAgent', () => {
       );
     });
 
-    it('caps a digest at maxDigest and types the rest next turn', async () => {
-      const { h, release } = gated({ maxDigest: 2 });
-      const msgs = [1, 2, 3].map((m) =>
-        makeMsg(`sub-${m}`, `e${m}`, 'review', m),
+    it('types every waiting notice in one digest, however many', async () => {
+      const { h, release } = gated();
+      const msgs = Array.from({ length: 25 }, (_, i) =>
+        makeMsg(`sub-${i}`, `e${i}`, 'review', i),
       );
       const results = msgs.map((m) => h.agent.handle(m));
       release();
-      expect(await Promise.all(results)).toEqual([
-        'delivered',
-        'delivered',
-        'delivered',
-      ]);
-      expect(h.sent).toHaveLength(2);
-      expect(h.sent[0]).toContain('2 notices arrived');
-      expect(h.sent[1]).toContain('[lcars-event] github:pr:');
-      expect(h.sent[1]).toContain('sub-3');
+      expect(await Promise.all(results)).toEqual(msgs.map(() => 'delivered'));
+      expect(h.sent).toHaveLength(1);
+      expect(h.sent[0]).toContain('25 notices arrived');
+      expect(h.sent[0]).toContain('25. github:pr:');
+    });
+
+    it('types what does not fit one hc send in a later digest', async () => {
+      const { h, release } = gated({ maxDigestBytes: 1_500 });
+      const msgs = Array.from({ length: 6 }, (_, i) =>
+        makeMsg(`sub-${i}`, `e${i}`, 'review', i),
+      );
+      const results = msgs.map((m) => h.agent.handle(m));
+      release();
+      expect(await Promise.all(results)).toEqual(msgs.map(() => 'delivered'));
+      expect(h.sent.length).toBeGreaterThan(1);
+      for (const text of h.sent) {
+        expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1_500);
+      }
+      expect(h.sent.join('\n')).toContain('sub-5');
     });
 
     it('returns companions to the queue in order when the digest is not delivered', async () => {

@@ -54,8 +54,8 @@ export interface DeliveryAgentOptions {
   /** How long a typed notice has to start a turn. */
   readonly confirmMs: number;
   readonly confirmPollMs: number;
-  /** The most notices typed together when several wait for one session. */
-  readonly maxDigest: number;
+  /** The most text typed as one digest; see `takeCompanions`. */
+  readonly maxDigestBytes: number;
 }
 
 export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
@@ -64,7 +64,7 @@ export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
   maxBackoffMs: 30_000,
   confirmMs: 15_000,
   confirmPollMs: 1_000,
-  maxDigest: 10,
+  maxDigestBytes: 64 * 1024,
 };
 
 export interface DeliveryAgentDependencies {
@@ -195,7 +195,7 @@ function isTerminalDelivery(delivery: AgentEventDelivery): boolean {
  * prompt; type the notice with `hc send`; confirm a turn started within
  * `confirmMs`, typing once more if it did not; then ack. When several
  * notices wait for the session once it is ready, they are typed as one
- * digest, oldest first (up to `maxDigest`), so the session catches up in
+ * digest, oldest first, all of them that fit one `hc send`, so the session catches up in
  * one turn instead of one turn per notice.
  *
  * Deliveries to one session are serialized, so two notices are never typed
@@ -852,17 +852,25 @@ export class DeliveryAgent {
 
   /** Takes the later notices that can be typed with `item` from the pending
    * queue: not canceled, not finished, their subscription still live. */
+  /**
+   * Every waiting notice joins the digest, up to a size `hc send` can take:
+   * the text travels as one argv string, which Linux caps at 128 KiB, and a
+   * digest that can never be sent would be released and redelivered forever.
+   * Whatever does not fit is typed next turn.
+   */
   private takeCompanions(item: PendingItem, state: SessionQueueState): void {
     // A send the session refused leaves companions taken: start over.
     this.restoreCompanions(item, state);
     this.safeCollapseSessionQueue(item.delivery.sessionId, state);
     const companions: PendingItem[] = [];
     const kept: PendingItem[] = [];
+    let bytes = Buffer.byteLength(this.noticeFor(item));
     for (const pending of state.pending) {
-      if (
-        companions.length + 1 < this.options.maxDigest &&
-        this.canJoinDigest(pending)
-      ) {
+      const size = this.canJoinDigest(pending)
+        ? Buffer.byteLength(this.noticeFor(pending))
+        : undefined;
+      if (size !== undefined && bytes + size <= this.options.maxDigestBytes) {
+        bytes += size;
         companions.push(pending);
       } else {
         kept.push(pending);
