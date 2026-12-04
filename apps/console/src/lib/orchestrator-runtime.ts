@@ -32,6 +32,7 @@ import { sessionDocsForRuns } from '@/lib/work-sessions';
 import { reconcileFleetTriage } from './fleet-triage-work';
 import { withdrawApprovalOrBlock } from './github-review-dismissal';
 import {
+  type DismissedLcarsApproval,
   recoverStaleLcarsApproval,
   type StaleApprovalAttempt,
 } from './github-stale-review-recovery';
@@ -97,16 +98,55 @@ function staleApprovalAttempt(
     : undefined;
 }
 
+async function reconcileStaleApproval(input: DismissedLcarsApproval) {
+  const receipt = approvalRecoveryReceipt(input.repo, input.number, input.head);
+  return recoverStaleLcarsApproval(
+    {
+      ...orchestratorGithubRuntimeDeps(process.env),
+      claim: async (refresh) => {
+        try {
+          await receipt.create(refresh);
+          return true;
+        } catch (error) {
+          if (
+            typeof error === 'object' &&
+            error !== null &&
+            'code' in error &&
+            error.code === 6
+          )
+            return false;
+          throw error;
+        }
+      },
+      readAttempt: async () =>
+        staleApprovalAttempt((await receipt.get()).data()),
+      recordRefresh: async () => {
+        await receipt.update({ refreshed: true });
+      },
+    },
+    input,
+  );
+}
+
 async function readStaleApprovalRefresh(
   repo: string,
   number: number,
   head: string,
 ) {
-  const receipt = (
-    await approvalRecoveryReceipt(repo, number, head).get()
-  ).data();
-  return receipt?.['refreshed'] === true
-    ? staleApprovalAttempt(receipt)
+  const attempt = staleApprovalAttempt(
+    (await approvalRecoveryReceipt(repo, number, head).get()).data(),
+  );
+  if (attempt === undefined || attempt.refreshed) return attempt;
+  // A same-base edit can be silent. This existing periodic review check
+  // also verifies the stored base once an operator has refreshed it.
+  return (await reconcileStaleApproval({
+    repo,
+    number,
+    head,
+    reviewId: attempt.reviewId,
+    base: attempt.base,
+  }))
+    ? attempt
     : undefined;
 }
 
@@ -180,41 +220,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
       ? {}
       : {
           recoverStaleLcarsApproval: async (input) => {
-            const receipt = approvalRecoveryReceipt(
-              input.repo,
-              input.number,
-              input.head,
-            );
-            const refreshed = await recoverStaleLcarsApproval(
-              {
-                ...orchestratorGithubRuntimeDeps(process.env),
-                claim: async (refresh) => {
-                  // Atomic across Console instances, including GitHub redelivery.
-                  try {
-                    await receipt.create(refresh);
-                    return true;
-                  } catch (error) {
-                    if (
-                      typeof error === 'object' &&
-                      error !== null &&
-                      'code' in error &&
-                      error.code === 6
-                    )
-                      return false;
-                    throw error;
-                  }
-                },
-                readAttempt: async () =>
-                  staleApprovalAttempt((await receipt.get()).data()),
-                recordRefresh: async () => {
-                  await receipt.update({ refreshed: true });
-                },
-              },
-              input,
-            );
-            if (refreshed) {
-              // If the original review is still settling, the run-settled check
-              // or open-PR sweep sees the durable receipt and admits the review.
+            if (await reconcileStaleApproval(input)) {
               await cached?.reconcilePullRequestRemediation?.({
                 repo: input.repo,
                 issue: input.number,

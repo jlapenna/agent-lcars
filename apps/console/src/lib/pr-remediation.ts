@@ -2036,7 +2036,7 @@ async function reconcilePullRequestRemediationOnce(
         ...(staleApprovalRefresh === undefined
           ? {}
           : {
-              context: `GitHub dismissed LCARS review ${staleApprovalRefresh.reviewId} after using a stale stored base. LCARS refreshed ${staleApprovalRefresh.base} at merge base ${staleApprovalRefresh.mergeBase} without changing the PR head. Read the prior review and the current base and use the incremental re-review procedure when its evidence holds.`,
+              context: `GitHub dismissed LCARS review ${staleApprovalRefresh.reviewId} after using a stale stored base. GitHub now reports a refreshed ${staleApprovalRefresh.base} at merge base ${staleApprovalRefresh.mergeBase} without changing the PR head. Read the prior review and the current base and use the incremental re-review procedure when its evidence holds.`,
             }),
         ...crossRepo,
       },

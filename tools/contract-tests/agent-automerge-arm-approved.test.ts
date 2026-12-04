@@ -74,8 +74,8 @@ case "$args" in
     else
       out='{"state":"OPEN","autoMergeRequest":null}'
     fi
-    out=$(jq --arg head "head-$3" --arg actor "$APP_ARM_ACTOR" \
-      '.headRefOid = $head | .reviewDecision = "APPROVED" | .mergeStateStatus = "CLEAN" | if .autoMergeRequest then .autoMergeRequest.enabledBy.login = $actor else . end' <<<"$out")
+    out=$(jq --arg head "head-$3" --arg actor "$APP_ARM_ACTOR" --arg merge_state "$MERGE_STATE" \
+      '.headRefOid = $head | .reviewDecision = "APPROVED" | .mergeStateStatus = $merge_state | if .autoMergeRequest then .autoMergeRequest.enabledBy.login = $actor else . end' <<<"$out")
     if [ -n "$jq_prog" ]; then jq -e "$jq_prog" <<<"$out"; else echo "$out"; fi ;;
   "api repos/o/r/pulls/"*"/requested_reviewers"*)
     pr="$(sed -E 's#.*/pulls/([0-9]+)/.*#\1#' <<<"$2")"
@@ -111,6 +111,7 @@ function runArm(
   refusal?: { pr: number; output: string },
   workflowFiles: Record<string, string[]> = {},
   armedActor = 'app/agent-lcars',
+  mergeState = 'CLEAN',
 ) {
   const state = mkdtempSync(path.join(tmpdir(), 'automerge-arm-'));
   const bin = path.join(state, 'bin');
@@ -136,6 +137,7 @@ function runArm(
       REPO: 'o/r',
       APP_LOGIN: 'app/agent-lcars',
       APP_ARM_ACTOR: armedActor,
+      MERGE_STATE: mergeState,
       REFUSED_PR: String(refusal?.pr ?? ''),
       REFUSAL: refusal?.output ?? '',
       AGENT_BOT_LOGINS: '["claude[bot]","agent-lcars[bot]"]',
@@ -230,26 +232,30 @@ describe('reconcile-automerge arm admission', () => {
     ]);
   });
 
-  it('surfaces a refused App-owned ready queue and preserves another actor’s queue', () => {
-    const refusal = {
-      pr: 1,
-      output:
-        'GraphQL: refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission (mergePullRequest)',
-    };
-    const execute = (actor: string) =>
-      runArm(
-        [pull(1, 'jlapenna')],
-        { '1': 'APPROVED' },
-        [1],
-        refusal,
-        { '1': ['.github/workflows/ci.yml'] },
-        actor,
-      );
-    expect(execute('app/agent-lcars').labeled).toEqual([
-      'repos/o/r/issues/1/labels',
-    ]);
-    const human = execute('jlapenna');
-    expect(human.result.status).toBe(0);
-    expect(human.labeled).toEqual([]);
-  });
+  it.each(['CLEAN', 'UNSTABLE', 'HAS_HOOKS'])(
+    'surfaces a refused App-owned %s queue and preserves another actor’s queue',
+    (mergeState) => {
+      const refusal = {
+        pr: 1,
+        output:
+          'GraphQL: refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission (mergePullRequest)',
+      };
+      const execute = (actor: string) =>
+        runArm(
+          [pull(1, 'jlapenna')],
+          { '1': 'APPROVED' },
+          [1],
+          refusal,
+          { '1': ['.github/workflows/ci.yml'] },
+          actor,
+          mergeState,
+        );
+      expect(execute('app/agent-lcars').labeled).toEqual([
+        'repos/o/r/issues/1/labels',
+      ]);
+      const human = execute('jlapenna');
+      expect(human.result.status).toBe(0);
+      expect(human.labeled).toEqual([]);
+    },
+  );
 });

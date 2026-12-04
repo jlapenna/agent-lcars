@@ -645,11 +645,14 @@ round pushed and then failed is labeled too (`reason=qualification-incomplete`).
 
 When GitHub dismisses the dedicated reviewer's approval of the unchanged PR
 head because its merge base changed, the Console checks the live base ref and
-merge base. If both differ from the stored base SHA, it re-sets the same target
-once per head. A verified refresh lets the existing recovery path request one
-incremental review of that head, including after the original review settles.
-GitHub still requires a new reviewer verdict. The Console logs the attempt
-and its outcome under `lcars-stale-approval-recovery`.
+merge base. If both differ from the stored base SHA, it records the observation
+once per head and labels the PR `merge:stale-base-detected`. After checking the
+current head and target, an operator can refresh the stored SHA with
+`gh pr edit <number> --repo <owner/repo> --base <current-base-ref>`. GitHub's
+API offers no conditional base edit, so the Console leaves the branch choice
+to the operator. The existing review sweep confirms the refreshed SHA and
+requests one incremental review of the same head and target. The Console
+logs outcomes under `lcars-stale-approval-recovery`.
 
 Review runs hold no credential that can approve (#3595). A runner that sends
 `X-LCARS-Reviewer-Checkout: v2` is bound to the reviewer App with a read-only

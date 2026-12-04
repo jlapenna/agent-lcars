@@ -13,7 +13,6 @@ import {
 const sha = z.string().regex(/^[a-f0-9]{40}$/u);
 const repository = z.object({ full_name: z.string() });
 const pullSchema = z.object({
-  node_id: z.string().min(1),
   state: z.string(),
   merged: z.boolean(),
   draft: z.boolean(),
@@ -80,19 +79,7 @@ const REVIEW_STATE_QUERY = `
   }
 `;
 
-// Use the same mutation as `gh pr edit --base`, the observed repair.
-const REFRESH_BASE_MUTATION = `
-  mutation($id: ID!, $base: String!) {
-    updatePullRequest(input: {pullRequestId: $id, baseRefName: $base}) {
-      pullRequest { id }
-    }
-  }
-`;
-const refreshSchema = z.object({
-  data: z.object({
-    updatePullRequest: z.object({ pullRequest: z.object({ id: z.string() }) }),
-  }),
-});
+const STALE_BASE_LABEL = 'merge:stale-base-detected';
 
 export interface DismissedLcarsApproval {
   repo: string;
@@ -114,7 +101,7 @@ export interface StaleApprovalAttempt extends StaleApprovalRefresh {
 
 interface RecoveryDeps {
   tokens: DispatchTokenProvider;
-  /** Atomically reserve one repair attempt for the repository, PR and head. */
+  /** Atomically record the stale base once for the repository, PR and head. */
   claim: (refresh: StaleApprovalRefresh) => Promise<boolean>;
   readAttempt: () => Promise<StaleApprovalAttempt | undefined>;
   recordRefresh: () => Promise<void>;
@@ -122,8 +109,8 @@ interface RecoveryDeps {
   fetchImpl?: typeof fetch;
 }
 
-/** Repair GitHub's stored base and leave review publication to the existing
- * reviewer. The refresh receipt makes the same head eligible for one new review. */
+/** Report a stale stored base and verify a refresh before requesting a new review.
+ * GitHub has no conditional base update. The operator owns that write. */
 export async function recoverStaleLcarsApproval(
   deps: RecoveryDeps,
   input: DismissedLcarsApproval,
@@ -134,14 +121,12 @@ export async function recoverStaleLcarsApproval(
   const pullPath = `/repos/${repo}/pulls/${number}`;
   const token = await deps.tokens.tokenFor(repo);
   const fetchImpl = deps.fetchImpl ?? fetch;
-  async function request<T>(
-    schema: z.ZodType<T>,
+  function github(
     path: string,
     options: { method?: string; body?: unknown } = {},
-  ): Promise<T> {
-    const method = options.method ?? 'GET';
-    const response = await fetchImpl(`${apiBaseUrl}${path}`, {
-      method,
+  ) {
+    return fetchImpl(`${apiBaseUrl}${path}`, {
+      method: options.method ?? 'GET',
       headers: {
         authorization: `Bearer ${token}`,
         accept: 'application/vnd.github+json',
@@ -154,9 +139,16 @@ export async function recoverStaleLcarsApproval(
         ? {}
         : { body: JSON.stringify(options.body) }),
     });
+  }
+  async function request<T>(
+    schema: z.ZodType<T>,
+    path: string,
+    options?: { method?: string; body?: unknown },
+  ): Promise<T> {
+    const response = await github(path, options);
     if (!response.ok) {
       throw new Error(
-        `GitHub stale approval recovery ${method} returned ${response.status}`,
+        `GitHub stale approval recovery ${options?.method ?? 'GET'} returned ${response.status}`,
       );
     }
     return schema.parse(await response.json());
@@ -225,63 +217,75 @@ export async function recoverStaleLcarsApproval(
       },
       { enrich: false },
     );
-  const refresh = { reviewId, base, mergeBase };
-  const currentAttempt = async () => {
-    const attempt = await deps.readAttempt();
-    return attempt?.reviewId === reviewId &&
-      attempt.base === base &&
-      attempt.mergeBase === mergeBase
-      ? attempt
-      : undefined;
-  };
+  const labelsPath = `/repos/${repo}/issues/${number}/labels`;
+  const labelName = encodeURIComponent(STALE_BASE_LABEL);
+  const hasLabel = initial.labels.some(
+    (label) => label.name === STALE_BASE_LABEL,
+  );
+  const attempt = await deps.readAttempt();
+  const sameAttempt =
+    attempt?.reviewId === reviewId &&
+    attempt.base === base &&
+    attempt.mergeBase === mergeBase;
   if (isCurrentBase(initial.base.sha)) {
-    // The mutation may have succeeded even if its response or the receipt
-    // update was lost. Verify the receipt without repeating the mutation.
-    const attempt = await currentAttempt();
-    if (attempt === undefined) return false;
+    if (!sameAttempt) return false;
     if (!attempt.refreshed) {
+      if (hasLabel) {
+        const removed = await github(`${labelsPath}/${labelName}`, {
+          method: 'DELETE',
+        });
+        if (!removed.ok && removed.status !== 404) {
+          throw new Error(
+            `GitHub could not clear the stale base label (${removed.status})`,
+          );
+        }
+      }
       await deps.recordRefresh();
       logOutcome('base-refreshed');
     }
     return true;
   }
-  if (!(await deps.claim(refresh))) {
-    if ((await currentAttempt())?.refreshed === false) {
-      throw new Error('GitHub still reports the stale pull request base');
-    }
-    return false;
-  }
-  const before = await readPull();
-  if (!stillEligible(before) || before.base.sha !== initial.base.sha)
-    return false;
 
-  logOutcome('refreshing-base');
-  try {
-    await request(refreshSchema, '/graphql', {
-      method: 'POST',
-      body: {
-        query: REFRESH_BASE_MUTATION,
-        variables: { id: before.node_id, base },
-      },
-    });
-    const [after, current] = await Promise.all([readPull(), compare()]);
-    if (!stillEligible(after) || current.merge_base_commit.sha !== mergeBase) {
-      logOutcome('refresh-unverified', 'warn');
-      return false;
-    }
-    if (
-      after.base.sha !== current.base_commit.sha &&
-      after.base.sha !== mergeBase
-    ) {
-      // Let the existing webhook retry read the result again. The reservation
-      // remains in place, so the delayed readback never repeats the mutation.
-      throw new Error('GitHub still reports the stale pull request base');
-    }
-    await deps.recordRefresh();
-    logOutcome('base-refreshed');
-    return true;
-  } catch (error) {
-    logOutcome('recovery-failed', 'warn');
-    throw error;
+  if (attempt?.refreshed === true || (attempt !== undefined && !sameAttempt))
+    return false;
+  if (attempt === undefined) {
+    if (!(await deps.claim({ reviewId, base, mergeBase }))) return false;
+    logOutcome('operator-refresh-required', 'warn');
   }
+  // A replay after an interrupted label write can finish labeling; there is
+  // no base mutation or replay of the dismissed verdict in either case.
+  if (!hasLabel) {
+    const latest = await readPull();
+    if (!stillEligible(latest) || isCurrentBase(latest.base.sha)) return false;
+    const repoLabelPath = `/repos/${repo}/labels/${labelName}`;
+    const label = await github(repoLabelPath);
+    if (label.status === 404) {
+      const created = await github(`/repos/${repo}/labels`, {
+        method: 'POST',
+        body: {
+          name: STALE_BASE_LABEL,
+          color: 'D93F0B',
+          description:
+            'Verify the current head and reselect the same base branch if it is still stale',
+        },
+      });
+      if (
+        !created.ok &&
+        !(created.status === 422 && (await github(repoLabelPath)).ok)
+      ) {
+        throw new Error(
+          `GitHub could not create the stale base label (${created.status})`,
+        );
+      }
+    } else if (!label.ok) {
+      throw new Error(
+        `GitHub could not read the stale base label (${label.status})`,
+      );
+    }
+    await request(z.array(z.object({ name: z.string() })), labelsPath, {
+      method: 'POST',
+      body: { labels: [STALE_BASE_LABEL] },
+    });
+  }
+  return false;
 }

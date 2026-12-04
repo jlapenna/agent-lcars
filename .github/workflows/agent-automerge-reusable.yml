@@ -441,7 +441,7 @@ jobs:
               # A token without workflow access can queue an App-owned merge.
               # If GitHub still shows it open and eligible, check the protected
               # direct path with the current grant. Leave ordinary queues alone.
-              if ! jq -e '.mergeStateStatus == "CLEAN" and .reviewDecision == "APPROVED"' <<<"$VIEW" >/dev/null; then
+              if ! jq -e '(.mergeStateStatus == "CLEAN" or .mergeStateStatus == "UNSTABLE" or .mergeStateStatus == "HAS_HOOKS") and .reviewDecision == "APPROVED"' <<<"$VIEW" >/dev/null; then
                 continue
               fi
               if ! WORKFLOW_FILES=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
@@ -457,7 +457,7 @@ jobs:
 
             HEAD=$(jq -er .headRefOid <<<"$VIEW")
             if ! MERGE_OUTPUT=$(gh pr merge "$PR" --repo "$REPO" --auto --squash --match-head-commit "$HEAD" 2>&1); then
-              if [[ "$MERGE_OUTPUT" == *'refusing to allow a GitHub App to create or update workflow'*'without `workflows` permission'* ]]; then
+              if [[ "$MERGE_OUTPUT" == *'refusing to allow a GitHub App to create or update workflow'*"without \`workflows\` permission"* ]]; then
                 echo "::error title=Workflow merge requires operator action::https://github.com/$REPO/pull/$PR needs the Agent LCARS installation workflows grant or a protected operator merge of the reviewed head $HEAD."
                 if [ "$WORKFLOW_BLOCKED" != true ] && ! mark_workflow_blocked "$PR"; then
                   echo "::error::Could not mark PR #$PR with $WORKFLOW_BLOCKED_LABEL."

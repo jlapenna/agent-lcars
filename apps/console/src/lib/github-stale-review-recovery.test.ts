@@ -18,23 +18,21 @@ const input = {
 };
 const automaticDismissal = 'The merge-base changed after approval.';
 
+const label = 'merge:stale-base-detected';
+const labelsPath = '/repos/jlapenna/homelab/issues/4201/labels';
+
 function github({
   storedBase = stale,
   mergeBase = tip,
   reason = automaticDismissal,
   moved = false,
-  moveDuringRefresh = false,
-  keepStale = false,
-  loseMutationResponse = false,
+  failLabelOnce = false,
 } = {}) {
   let stored = storedBase;
-  let liveHead = moved ? 'd'.repeat(40) : head;
-  const writes: {
-    method: string;
-    path: string;
-    body: unknown;
-    auth: string | null;
-  }[] = [];
+  let liveBase = 'main';
+  const liveHead = moved ? 'd'.repeat(40) : head;
+  const labels: { name: string }[] = [];
+  const writes: { method: string; path: string; body?: unknown }[] = [];
   let attempt: StaleApprovalAttempt | undefined;
   const claim = vi.fn(async (refresh: StaleApprovalRefresh) => {
     if (attempt !== undefined) return false;
@@ -44,34 +42,11 @@ function github({
   const recordRefresh = vi.fn(async () => {
     if (attempt !== undefined) attempt.refreshed = true;
   });
-  const pull = () => ({
-    node_id: 'PR_4201',
-    state: 'open',
-    draft: false,
-    merged: false,
-    base: { ref: 'main', sha: stored },
-    head: { sha: liveHead, repo: { full_name: input.repo } },
-    labels: [],
-  });
   const fetchImpl: typeof fetch = async (url, init) => {
     const { pathname: path } = new URL(String(url));
     const method = init?.method ?? 'GET';
     if (path === '/graphql') {
-      const body = JSON.parse(String(init?.body));
-      if (String(body.query).includes('updatePullRequest')) {
-        writes.push({
-          method,
-          path,
-          body: body.variables,
-          auth: new Headers(init?.headers).get('authorization'),
-        });
-        if (!keepStale) stored = tip;
-        if (moveDuringRefresh) liveHead = 'd'.repeat(40);
-        if (loseMutationResponse) throw new Error('Lost mutation response');
-        return Response.json({
-          data: { updatePullRequest: { pullRequest: { id: 'PR_4201' } } },
-        });
-      }
+      expect(JSON.parse(String(init?.body)).query).toMatch(/^\s*query\b/u);
       return Response.json({
         data: {
           repository: {
@@ -113,8 +88,39 @@ function github({
         merge_base_commit: { sha: mergeBase },
       });
     }
-    if (path.endsWith('/pulls/4201') && method === 'GET')
-      return Response.json(pull());
+    if (path.endsWith('/pulls/4201') && method === 'GET') {
+      return Response.json({
+        state: 'open',
+        draft: false,
+        merged: false,
+        base: { ref: liveBase, sha: stored },
+        head: { sha: liveHead, repo: { full_name: input.repo } },
+        labels,
+      });
+    }
+    if (
+      path === `/repos/${input.repo}/labels/${encodeURIComponent(label)}` &&
+      method === 'GET'
+    ) {
+      return Response.json({ name: label });
+    }
+    if (path === labelsPath && method === 'POST') {
+      writes.push({ method, path, body: JSON.parse(String(init?.body)) });
+      if (failLabelOnce) {
+        failLabelOnce = false;
+        return new Response(null, { status: 502 });
+      }
+      labels.push({ name: label });
+      return Response.json(labels);
+    }
+    if (
+      path === `${labelsPath}/${encodeURIComponent(label)}` &&
+      method === 'DELETE'
+    ) {
+      writes.push({ method, path });
+      labels.length = 0;
+      return Response.json([]);
+    }
     throw new Error(`Unexpected GitHub request ${method} ${path}`);
   };
   return {
@@ -126,32 +132,38 @@ function github({
       fetchImpl,
     },
     writes,
+    operatorRefresh: () => {
+      stored = tip;
+    },
+    operatorRetarget: () => {
+      liveBase = 'release';
+    },
   };
 }
 
 describe('recovering an LCARS approval after a stale stored base', () => {
-  it('refreshes the same target once and records the exact head for incremental review', async () => {
-    const { deps, writes } = github();
-    const concurrent = await Promise.allSettled([
-      recoverStaleLcarsApproval(deps, input),
-      recoverStaleLcarsApproval(deps, input),
-    ]);
-    expect(concurrent).toContainEqual({ status: 'fulfilled', value: true });
-    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(true);
-    expect(writes).toEqual([
-      {
-        method: 'POST',
-        path: '/graphql',
-        body: { id: 'PR_4201', base: 'main' },
-        auth: 'Bearer fleet',
-      },
-    ]);
-    expect(deps.claim).toHaveBeenCalledWith({
+  it('labels the stalled PR once and makes the exact head eligible after an operator refresh', async () => {
+    const { deps, writes, operatorRefresh } = github();
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
+    expect(deps.claim).toHaveBeenCalledExactlyOnceWith({
       reviewId: 123,
       base: 'main',
       mergeBase: tip,
     });
+    expect(deps.recordRefresh).not.toHaveBeenCalled();
+    expect(writes).toEqual([
+      { method: 'POST', path: labelsPath, body: { labels: [label] } },
+    ]);
+
+    operatorRefresh();
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(true);
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(true);
     expect(deps.recordRefresh).toHaveBeenCalledOnce();
+    expect(writes.at(-1)).toEqual({
+      method: 'DELETE',
+      path: `${labelsPath}/${encodeURIComponent(label)}`,
+    });
   });
 
   it.each([
@@ -161,37 +173,25 @@ describe('recovering an LCARS approval after a stale stored base', () => {
     ['a stored base that matches the true merge base', { mergeBase: stale }],
   ] as const)('leaves %s alone', async (_scenario, options) => {
     const { deps, writes } = github(options);
-    await recoverStaleLcarsApproval(deps, input);
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
     expect(writes).toEqual([]);
     expect(deps.claim).not.toHaveBeenCalled();
   });
 
-  it('attempts an ineffective refresh only once per head without publishing an approval', async () => {
-    const { deps, writes } = github({ keepStale: true });
-    await expect(recoverStaleLcarsApproval(deps, input)).rejects.toThrow(
-      'still reports the stale',
-    );
-    await expect(recoverStaleLcarsApproval(deps, input)).rejects.toThrow(
-      'still reports the stale',
-    );
-    expect(writes.map(({ method }) => method)).toEqual(['POST']);
-    expect(deps.recordRefresh).not.toHaveBeenCalled();
-  });
-
-  it('keeps a head that moved during the refresh out of recovery review', async () => {
-    const { deps, writes } = github({ moveDuringRefresh: true });
+  it('does not verify a refreshed receipt after a maintainer retargets the PR', async () => {
+    const { deps, operatorRefresh, operatorRetarget } = github();
     await recoverStaleLcarsApproval(deps, input);
-    expect(writes.map(({ method }) => method)).toEqual(['POST']);
+    operatorRefresh();
+    operatorRetarget();
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
     expect(deps.recordRefresh).not.toHaveBeenCalled();
   });
 
-  it('recovers the verified receipt after GitHub applies a mutation with a lost response', async () => {
-    const { deps, writes } = github({ loseMutationResponse: true });
-    await expect(recoverStaleLcarsApproval(deps, input)).rejects.toThrow(
-      'Lost mutation response',
-    );
-    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(true);
-    expect(writes.map(({ method }) => method)).toEqual(['POST']);
-    expect(deps.recordRefresh).toHaveBeenCalledOnce();
+  it('retries a transient labeling failure without reserving another attempt', async () => {
+    const { deps, writes } = github({ failLabelOnce: true });
+    await expect(recoverStaleLcarsApproval(deps, input)).rejects.toThrow('502');
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
+    expect(deps.claim).toHaveBeenCalledOnce();
+    expect(writes).toHaveLength(2);
   });
 });
