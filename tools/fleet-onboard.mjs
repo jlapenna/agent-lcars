@@ -39,11 +39,20 @@ const AGENTS_END = '<!-- fleet-onboard:end -->';
 const REPO_TOOLS_URL = 'https://github.com/jlapenna/repo-tools';
 const REPO_TOOLS_PACKAGE = '@jlapenna/repo-tools';
 const REPO_TOOLS_TAG_SPEC = /^github:jlapenna\/repo-tools#v\d+\.\d+\.\d+$/;
-// A Husky target gets the same Husky range this repository uses, so Renovate
-// here keeps the scaffold current instead of a second hard-coded version.
-export const HUSKY_RANGE =
-  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-    .devDependencies?.husky ?? '^9';
+function loadHuskyRange() {
+  // Renovate keeps the full checkout's range current. Repository validation
+  // downloads this script and its action pins without the workspace manifest.
+  try {
+    const manifest = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    );
+    return manifest.devDependencies?.husky ?? '^9';
+  } catch (error) {
+    if (error?.code === 'ENOENT') return '^9';
+    throw error;
+  }
+}
+export const HUSKY_RANGE = loadHuskyRange();
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 // Third-party actions are SHA-pinned from tools/fleet-onboard-actions.yml,
 // the one Renovate-tracked place for them; `scaffold --check` compares

@@ -4,11 +4,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
@@ -1070,6 +1072,46 @@ describe('scaffold', () => {
     expect(read(target, '.husky/pre-commit')).toBe(
       '#!/bin/sh\nrepo-require-worktree commits\n',
     );
+  });
+
+  it('checks a scaffold as a standalone download without a parent package.json', () => {
+    const root = scratch('fleet-onboard-download');
+    try {
+      const target = path.join(root, 'target');
+      mkdirSync(target);
+      expect(
+        run([
+          'scaffold',
+          '--target',
+          target,
+          '--repo',
+          'example/project',
+          '--repo-tools-rev',
+          REV,
+        ]).code,
+      ).toBe(0);
+
+      const tool = path.join(root, 'fleet-onboard');
+      const script = path.join(tool, 'fleet-onboard.mjs');
+      for (const file of ['fleet-onboard.mjs', ACTION_PINS_FILE])
+        write(tool, file, read(repoRoot, `tools/${file}`));
+      mkdirSync(path.join(tool, 'node_modules'));
+      symlinkSync(
+        path.dirname(fileURLToPath(import.meta.resolve('yaml/package.json'))),
+        path.join(tool, 'node_modules/yaml'),
+      );
+
+      execFileSync(
+        process.execPath,
+        [script, 'scaffold', '--target', '.', '--check'],
+        {
+          cwd: target,
+          stdio: 'pipe',
+        },
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('runs as a CLI through a symlink', { timeout: 60_000 }, () => {
