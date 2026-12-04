@@ -139,8 +139,10 @@ jobs:
           set -euo pipefail
           tool="$RUNNER_TEMP/fleet-onboard"
           mkdir -p "$tool"
-          curl -fsSL --retry 3 -o "$tool/fleet-onboard.mjs" \
-            "https://raw.githubusercontent.com/jlapenna/agent-lcars/main/tools/fleet-onboard.mjs"
+          for file in fleet-onboard.mjs fleet-onboard-actions.yml; do
+            curl -fsSL --retry 3 -o "$tool/$file" \
+              "https://raw.githubusercontent.com/jlapenna/agent-lcars/main/tools/$file"
+          done
           npm install --silent --no-save --no-audit --no-fund --ignore-scripts \
             --prefix "$tool" "yaml@$YAML_VERSION"
           if ! node "$tool/fleet-onboard.mjs" scaffold --target . --check; then

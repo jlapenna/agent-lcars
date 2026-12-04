@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
 import {
+  ACTION_PINS_FILE,
   applyAdmit,
   applyScaffold,
   BASELINE_CHECKS,
@@ -29,6 +30,7 @@ import {
   mergeGuardrailHooks,
   mergePreCommitConfig,
   mergeRepoToolsDependency,
+  normalizePins,
   OnboardError,
   parseCli,
   planAdmit,
@@ -1183,8 +1185,9 @@ describe('service profile and committed configuration', () => {
     expect(JSON.parse(read(target, CONFIG_FILE))['publish-inline']).toBe(true);
   });
 
-  it('pins no versions a member repository Renovate would bump', () => {
-    const target = serviceTarget();
+  it('SHA-pins third-party actions from the one tracked list and ignores pin-only drift', () => {
+    const pins = read(path.join(repoRoot, 'tools'), ACTION_PINS_FILE);
+    const target = serviceTarget(['--publish-inline']);
     for (const file of [
       'validate.yml',
       'gitleaks.yml',
@@ -1194,22 +1197,39 @@ describe('service profile and committed configuration', () => {
       'publish.yml',
     ]) {
       const text = read(target, `.github/workflows/${file}`);
-      expect({ file, sha: /@[0-9a-f]{40}/.test(text) }).toEqual({
-        file,
-        sha: false,
-      });
       expect({
         file,
         version: /_VERSION|terraform_version/.test(text),
       }).toEqual({ file, version: false });
-      const refs = [...text.matchAll(/uses: [^@\s]+@(\S+)/g)].map((m) => m[1]);
-      expect(refs.filter((ref) => !/^(v\d+|main)$/.test(ref))).toEqual([]);
+      const unpinned = [...text.matchAll(/uses: (\S+)@(\S+)(.*)/g)].filter(
+        ([, action, ref, comment]) =>
+          action.startsWith('jlapenna/')
+            ? ref !== 'main'
+            : !/^[0-9a-f]{40}$/.test(ref) ||
+              !pins.includes(`${action}@${ref}${comment}`),
+      );
+      expect({ file, unpinned }).toEqual({ file, unpinned: [] });
     }
     const gitleaks = parseYaml(read(target, '.github/workflows/gitleaks.yml'));
     expect(gitleaks.jobs.gitleaks.steps[1]).toMatchObject({
       uses: 'jlapenna/agent-lcars/.github/actions/setup-repo-checks@main',
       with: { tool: 'gitleaks' },
     });
+
+    // A member's Renovate digest bump is not drift; a real edit still is.
+    const file = path.join(target, '.github/workflows/image.yml');
+    const bumped = read(target, '.github/workflows/image.yml').replace(
+      /actions\/checkout@[0-9a-f]{40} # v\S+/,
+      `actions/checkout@${'a'.repeat(40)} # v7.9.9`,
+    );
+    writeFileSync(file, bumped);
+    expect(normalizePins(bumped)).not.toBe(bumped);
+    expect(run(['scaffold', '--target', target, '--check']).code).toBe(0);
+    writeFileSync(
+      file,
+      bumped.replace('timeout-minutes: 30', 'timeout-minutes: 31'),
+    );
+    expect(run(['scaffold', '--target', target, '--check']).code).toBe(1);
   });
 
   it('rejects service options outside the service profile and bad values', () => {

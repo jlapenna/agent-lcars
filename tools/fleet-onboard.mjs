@@ -39,13 +39,43 @@ const REPO_TOOLS_URL = 'https://github.com/jlapenna/repo-tools';
 const REPO_TOOLS_PACKAGE = '@jlapenna/repo-tools';
 const REPO_TOOLS_TAG_SPEC = /^github:jlapenna\/repo-tools#v\d+\.\d+\.\d+$/;
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
-// Generated files name actions by major tag or @main only, and carry no tool
-// versions: Renovate in each member repository would otherwise bump its copy
-// and `scaffold --check` would report that bump as drift. Exact tool versions
-// live once, in this repository (the setup-repo-checks pins, Renovate-tracked
-// through the shared preset), and reach members through @main.
-const CHECKOUT_REF = 'v7';
-const SETUP_TERRAFORM_REF = 'v4';
+// Third-party actions are SHA-pinned from tools/fleet-onboard-actions.yml,
+// the one Renovate-tracked place for them; `scaffold --check` compares
+// workflows with pins normalized, so a member's own Renovate bump is not
+// drift. First-party jlapenna actions and reusables are taken at @main. No
+// tool version (Gitleaks, Terraform) is written into a member file: Gitleaks
+// comes from setup-repo-checks' shared pin.
+export const ACTION_PINS_FILE = 'fleet-onboard-actions.yml';
+function loadActionPins() {
+  const text = readFileSync(
+    new URL(`./${ACTION_PINS_FILE}`, import.meta.url),
+    'utf8',
+  );
+  const pins = {};
+  for (const [, action, ref] of text.matchAll(
+    /^\s*-\s*uses:\s*([\w.-]+\/[\w./-]+)@([0-9a-f]{40}\s*#\s*\S+)\s*$/gm,
+  ))
+    pins[action] = ref.replace(/\s*#\s*/, ' # ');
+  return pins;
+}
+const ACTION_PINS = loadActionPins();
+function pinned(action) {
+  const ref = ACTION_PINS[action];
+  if (!ref) throw new Error(`${ACTION_PINS_FILE} does not pin ${action}`);
+  return `${action}@${ref}`;
+}
+const CHECKOUT = pinned('actions/checkout');
+const SETUP_TERRAFORM = pinned('hashicorp/setup-terraform');
+const CREATE_APP_TOKEN = pinned('actions/create-github-app-token');
+
+/** A workflow with every SHA pin (and its version comment) made equal. */
+export function normalizePins(text) {
+  return text.replace(
+    /(uses:\s*[\w.-]+\/[\w./-]+)@[0-9a-f]{40}(?:[ \t]*#[ \t]*\S+)?/g,
+    '$1@<pinned>',
+  );
+}
+
 // The scaffold's inputs, committed in the target so `scaffold --check` (run by
 // repo-validation.yml) regenerates exactly what the last scaffold wrote.
 export const CONFIG_FILE = '.github/fleet-onboard.json';
@@ -354,7 +384,7 @@ jobs:
     runs-on: ${glueRunsOn(spec)}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@${CHECKOUT_REF}
+      - uses: ${CHECKOUT}
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -405,13 +435,13 @@ jobs:
     runs-on: ${glueRunsOn(spec)}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@${CHECKOUT_REF}
+      - uses: ${CHECKOUT}
         with:
           persist-credentials: false
 
       # No Terraform version: a pin here would drift from every member's
       # Renovate bump; the committed provider lock fixes what matters.
-      - uses: hashicorp/setup-terraform@${SETUP_TERRAFORM_REF}
+      - uses: ${SETUP_TERRAFORM}
 
       - name: Verify repository-owned Terraform
         run: |
@@ -593,7 +623,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@${CHECKOUT_REF}
+      - uses: ${CHECKOUT}
         with:
           persist-credentials: false
       - name: Build the image
@@ -672,7 +702,7 @@ function renderInlinePublishWorkflow(spec) {
     steps:
       - name: Mint a Homelab dispatch token
         id: token
-        uses: actions/create-github-app-token@v3
+        uses: ${CREATE_APP_TOKEN}
         with:
           client-id: \${{ vars.AGENT_LCARS_CLIENT_ID }}
           private-key: \${{ secrets.AGENT_LCARS_PRIVATE_KEY }}
@@ -733,7 +763,7 @@ jobs:
       revision: \${{ steps.publish.outputs.revision }}
       digest: \${{ steps.publish.outputs.digest }}
     steps:
-      - uses: actions/checkout@${CHECKOUT_REF}
+      - uses: ${CHECKOUT}
         with:
           ref: \${{ github.sha }}
           persist-credentials: false
@@ -1667,6 +1697,13 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
     let action;
     if (existing === null) action = 'create';
     else if (existing === desired) action = 'unchanged';
+    // Only the pins differ (a member's Renovate digest bump): keep its file.
+    else if (
+      entry.kind === 'managed' &&
+      existing.includes(MANAGED_MARKER) &&
+      normalizePins(existing) === normalizePins(desired)
+    )
+      action = 'unchanged';
     else if (entry.kind === 'seed') action = 'keep';
     else if (entry.kind === 'merge' || entry.kind === 'config')
       action = 'update';

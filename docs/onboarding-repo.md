@@ -226,10 +226,14 @@ than restating it.
   `--deploy-target` deploy. Homelab is private, so a public service
   repository passes `--publish-inline` and gets the same jobs inline.
 
-Generated workflows name actions only by major tag or `@main` and pin no
-tool versions: each member's Renovate would otherwise bump its own copy into
-drift. Exact versions live once in this repository (Gitleaks through
-`setup-repo-checks`' shared pins).
+Generated workflows SHA-pin every third-party action from
+`tools/fleet-onboard-actions.yml`, the one Renovate-tracked list of those pins,
+and take first-party `jlapenna/*` actions and reusables at `@main`.
+`--check` compares managed workflows with SHA pins normalized, so a member's
+own Renovate digest bump is not drift (a re-scaffold keeps the member's pin).
+No tool version is written into a member file: Gitleaks comes from
+`setup-repo-checks`' shared pin, and the ruleset check uses the latest
+Terraform against the committed provider lock.
 
 Ownership rule: a generated file carries a `fleet-onboard: managed` line and
 is refreshed on re-run. A file without that line is reported as locally
