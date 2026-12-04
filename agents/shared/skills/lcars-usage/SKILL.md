@@ -154,7 +154,14 @@ state read before reporting success. Supported kinds are `review`, `merged`,
 `closed`, `reopened`, `checks-finished`, and `conflict`; explicit unsupported
 kinds are refused. Issue and Actions-run sources still require App coverage.
 Preview access/quota errors are source failures, not successful waits. Native
-Work cannot use a host preview stream. Read the PR state once after registering.
+Work cannot use a host preview stream.
+
+The initial preview snapshot can emit `checks-finished` for checks already
+completed on the current head and end the one-shot wait. For a specific rerun,
+confirm on GitHub that the intended attempt is visible as queued or in progress
+before relying on this subscription. A rerun request alone may still leave the
+previous result visible. Read the PR state once after registering and verify
+that any completion notice corresponds to the intended attempt.
 
 Check `lcars session subscriptions` for an existing wait. A different filter
 creates a separate subscription on the same key. When narrowing a wait, register
