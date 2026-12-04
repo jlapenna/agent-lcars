@@ -315,7 +315,9 @@ export class DeliveryAgent {
             !companion.released,
         ) ||
         existingState.pending.some(
-          (pending) => pending.delivery.deliveryId === delivery.deliveryId,
+          (pending) =>
+            pending.delivery.deliveryId === delivery.deliveryId &&
+            !pending.released,
         ))
     ) {
       this.deps.log({
@@ -883,6 +885,7 @@ export class DeliveryAgent {
 
   /** Hands a message back to Pub/Sub for a later attempt. */
   private async release(item: PendingItem): Promise<void> {
+    item.settling = true;
     item.released = true;
     await settle(item.message.nack, this.deps.log, 'nack');
   }

@@ -1203,5 +1203,204 @@ describe('DeliveryAgent', () => {
       expect(a.nack).toHaveBeenCalledOnce();
       expect(h.metrics.inFlight).toBe(0);
     });
+
+    it('re-queues a redelivered turn-not-started companion nacked when onUndeliverable fails while a later companion is settling', async () => {
+      let cFallbackStarted!: () => void;
+      const cFallbackInFlight = new Promise<void>((resolve) => {
+        cFallbackStarted = resolve;
+      });
+      let releaseCFallback!: () => void;
+      const cFallbackGate = new Promise<void>((resolve) => {
+        releaseCFallback = resolve;
+      });
+      let bFallbackCalls = 0;
+
+      const { h, release } = gated({}, [{ kind: 'sent', started: false }]);
+      vi.mocked(h.deps.onUndeliverable).mockImplementation(async (delivery) => {
+        if (delivery.deliveryId === 'sub-b:e2') {
+          bFallbackCalls += 1;
+          if (bFallbackCalls === 1) throw new Error('console 503');
+          return;
+        }
+        if (delivery.deliveryId === 'sub-c:e3') {
+          cFallbackStarted();
+          await cFallbackGate;
+        }
+      });
+
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'thread', 2);
+      const c = makeMsg('sub-c', 'e3', 'comment', 3);
+      const pa = h.agent.handle(a);
+      const pb = h.agent.handle(b);
+      const pc = h.agent.handle(c);
+      release();
+
+      await cFallbackInFlight;
+      expect(b.nack).toHaveBeenCalledOnce();
+      expect(b.ack).not.toHaveBeenCalled();
+      const bRedelivered = makeMsg('sub-b', 'e2', 'thread', 2);
+      const pbRedelivered = h.agent.handle(bRedelivered);
+      // An unprocessed companion is still deduplicated while settling.
+      const dupC = makeMsg('sub-c', 'e3', 'comment', 3);
+      expect(await h.agent.handle(dupC)).toBe('duplicate');
+      expect(dupC.ack).toHaveBeenCalledOnce();
+
+      releaseCFallback();
+      expect(await Promise.all([pa, pb, pc, pbRedelivered])).toEqual([
+        'undeliverable',
+        'retried',
+        'undeliverable',
+        'undeliverable',
+      ]);
+      expect(a.ack).toHaveBeenCalledOnce();
+      expect(c.ack).toHaveBeenCalledOnce();
+      expect(bRedelivered.ack).toHaveBeenCalledOnce();
+      expect(bRedelivered.nack).not.toHaveBeenCalled();
+      expect(bFallbackCalls).toBe(2);
+      expect(h.recorded.has('sub-b:e2')).toBe(true);
+      expect(h.metrics.deliveries.get('duplicate')).toBe(1);
+      expect(h.metrics.inFlight).toBe(0);
+    });
+
+    it('re-queues a redelivered companion nacked by failItem while a later companion ack is in flight', async () => {
+      let cAckStarted!: () => void;
+      const cAckInFlight = new Promise<void>((resolve) => {
+        cAckStarted = resolve;
+      });
+      let releaseCAck!: () => void;
+      const cAckGate = new Promise<void>((resolve) => {
+        releaseCAck = resolve;
+      });
+
+      const { h, release } = gated();
+      let bRecordAttempts = 0;
+      const origRecord = h.deps.delivered.record.bind(h.deps.delivered);
+      Object.assign(h.deps.delivered, {
+        record: (id: string, at: number) => {
+          if (id === 'sub-b:e2') {
+            bRecordAttempts += 1;
+            if (bRecordAttempts === 1) throw new Error('disk full');
+          }
+          origRecord(id, at);
+        },
+      });
+
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'thread', 2);
+      const c = makeMsg('sub-c', 'e3', 'comment', 3);
+      c.ack.mockImplementation(async () => {
+        cAckStarted();
+        await cAckGate;
+      });
+
+      const pa = h.agent.handle(a);
+      const pb = h.agent.handle(b);
+      const pc = h.agent.handle(c);
+      release();
+
+      await cAckInFlight;
+      expect(b.nack).toHaveBeenCalledOnce();
+      expect(b.ack).not.toHaveBeenCalled();
+      const bRedelivered = makeMsg('sub-b', 'e2', 'thread', 2);
+      const pbRedelivered = h.agent.handle(bRedelivered);
+
+      releaseCAck();
+      expect(await Promise.all([pa, pb, pc, pbRedelivered])).toEqual([
+        'delivered',
+        'retried',
+        'delivered',
+        'delivered',
+      ]);
+      expect(bRedelivered.ack).toHaveBeenCalledOnce();
+      expect(bRedelivered.nack).not.toHaveBeenCalled();
+      expect(h.recorded.has('sub-b:e2')).toBe(true);
+      expect(h.metrics.deliveries.get('duplicate')).toBe(0);
+      expect(h.metrics.inFlight).toBe(0);
+    });
+
+    it('keeps a nacking retry head out of coalescing and unsubscribe counts while nack is in flight', async () => {
+      let nackStarted!: () => void;
+      const nackInFlight = new Promise<void>((resolve) => {
+        nackStarted = resolve;
+      });
+      let releaseNack!: () => void;
+      const nackGate = new Promise<void>((resolve) => {
+        releaseNack = resolve;
+      });
+
+      const { h, release } = gated({}, [
+        { kind: 'failed', error: 'exit' },
+        { kind: 'sent', started: true },
+      ]);
+      const a = makeMsg('sub-a', 'e1', 'pushed', 1);
+      a.nack.mockImplementation(async () => {
+        nackStarted();
+        await nackGate;
+      });
+
+      const pa = h.agent.handle(a);
+      release();
+      await nackInFlight;
+
+      // While a's nack is still awaiting, a terminal event arriving for sub-a
+      // must not supersede the already-nacked head (which would double-count
+      // supersededCount when Pub/Sub redelivers a).
+      const terminal = inbound(
+        deliveryMessage(
+          deliveryBody({
+            deliveryId: 'sub-a:e2',
+            subscriptionId: 'sub-a',
+            ended: true,
+            event: {
+              id: 'e2',
+              key: prKey,
+              kind: 'merged',
+              occurredAt: '2026-11-29T19:02:00.000Z',
+              actor: 'jlapenna',
+            },
+          }),
+          { host: HOST, delivery_id: 'sub-a:e2' },
+        ),
+      );
+      const pTerm = h.agent.handle(terminal);
+      const cancel = h.agent.cancelSubscription('sub-a');
+      expect(cancel.canceled).toBe(1);
+      expect(cancel.ended).toMatchObject({
+        reason: 'ended',
+        supersededCount: 0,
+      });
+
+      releaseNack();
+      expect(await Promise.all([pa, pTerm])).toEqual(['retried', 'dropped']);
+      expect(h.metrics.inFlight).toBe(0);
+    });
+
+    it('does not count a nacking retry head as canceled when unsubscribed while nack is in flight', async () => {
+      let nackStarted!: () => void;
+      const nackInFlight = new Promise<void>((resolve) => {
+        nackStarted = resolve;
+      });
+      let releaseNack!: () => void;
+      const nackGate = new Promise<void>((resolve) => {
+        releaseNack = resolve;
+      });
+
+      const { h, release } = gated({}, [{ kind: 'failed', error: 'exit' }]);
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      a.nack.mockImplementation(async () => {
+        nackStarted();
+        await nackGate;
+      });
+
+      const pa = h.agent.handle(a);
+      release();
+      await nackInFlight;
+
+      expect(h.agent.cancelSubscription('sub-a').canceled).toBe(0);
+      releaseNack();
+      expect(await pa).toBe('retried');
+      expect(h.metrics.inFlight).toBe(0);
+    });
   });
 });
