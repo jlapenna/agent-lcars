@@ -132,6 +132,10 @@ interface PendingItem {
    * keeping duplicate detection active while blocking late cancellation or
    * coalescing mutations. */
   settling?: boolean;
+  /** Set once the message is nacked back to Pub/Sub. Its redelivery is a
+   * new attempt, not a duplicate of this one, even while this item is still
+   * referenced by a digest that is settling. */
+  released?: boolean;
   readonly resolve: (outcome: DeliveryOutcome) => void;
 }
 
@@ -303,9 +307,12 @@ export class DeliveryAgent {
     const existingState = this.sessions.get(delivery.sessionId);
     if (
       existingState &&
-      (existingState.active?.delivery.deliveryId === delivery.deliveryId ||
+      ((existingState.active?.delivery.deliveryId === delivery.deliveryId &&
+        !existingState.active.released) ||
         existingState.active?.companions?.some(
-          (companion) => companion.delivery.deliveryId === delivery.deliveryId,
+          (companion) =>
+            companion.delivery.deliveryId === delivery.deliveryId &&
+            !companion.released,
         ) ||
         existingState.pending.some(
           (pending) => pending.delivery.deliveryId === delivery.deliveryId,
@@ -530,7 +537,7 @@ export class DeliveryAgent {
         ...fields(pending.delivery),
       });
       this.deps.metrics.count('retried');
-      await settle(pending.message.nack, this.deps.log, 'nack');
+      await this.release(pending);
       pending.resolve('retried');
     }
   }
@@ -547,7 +554,7 @@ export class DeliveryAgent {
       ...fields(item.delivery),
     });
     this.deps.metrics.count('retried');
-    await settle(item.message.nack, this.deps.log, 'nack');
+    await this.release(item);
     return 'retried';
   }
 
@@ -657,7 +664,7 @@ export class DeliveryAgent {
         ...fields(delivery),
       });
       deps.metrics.count('retried');
-      await settle(message.nack, deps.log, 'nack');
+      await this.release(item);
       return 'retried';
     }
 
@@ -750,7 +757,7 @@ export class DeliveryAgent {
         ...fields(delivery),
       });
       deps.metrics.count('retried');
-      await settle(message.nack, deps.log, 'nack');
+      await this.release(item);
       return 'retried';
     }
     deps.delivered.record(delivery.deliveryId, deps.now());
@@ -872,6 +879,12 @@ export class DeliveryAgent {
       ledgerEntry?.reason === 'ended' &&
       item.delivery.deliveryId !== ledgerEntry.terminalDeliveryId
     );
+  }
+
+  /** Hands a message back to Pub/Sub for a later attempt. */
+  private async release(item: PendingItem): Promise<void> {
+    item.released = true;
+    await settle(item.message.nack, this.deps.log, 'nack');
   }
 
   private pruneCompanions(item: PendingItem, state: SessionQueueState): void {

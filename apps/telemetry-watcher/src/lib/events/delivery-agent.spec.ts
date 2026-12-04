@@ -1024,6 +1024,39 @@ describe('DeliveryAgent', () => {
       expect(h.sent[1]).not.toContain('sub-b');
     });
 
+    it('treats a nacked digest notice that comes straight back as a new attempt, not a duplicate', async () => {
+      const { h, release } = gated({}, [{ kind: 'sent', started: false }]);
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'thread', 2);
+      let redelivered: Promise<string> | undefined;
+      const again = makeMsg('sub-a', 'e1', 'review', 1);
+      let calls = 0;
+      h.onUndeliverable.mockImplementation(async () => {
+        calls += 1;
+        // The head's fallback fails, so it is nacked ...
+        if (calls === 1) throw new Error('fallback 503');
+        // ... and Pub/Sub redelivers it while the companion still settles.
+        if (calls === 2) redelivered = h.agent.handle(again);
+      });
+      const pa = h.agent.handle(a);
+      const pb = h.agent.handle(b);
+      release();
+      expect(await Promise.all([pa, pb])).toEqual(['retried', 'undeliverable']);
+      expect(a.nack).toHaveBeenCalledOnce();
+      // Queued behind the failed head, it is released with it (order is
+      // kept), never acked away as a duplicate of the attempt that failed.
+      expect(await redelivered).toBe('retried');
+      expect(again.nack).toHaveBeenCalledOnce();
+      expect(again.ack).not.toHaveBeenCalled();
+      expect(h.onUndeliverable).toHaveBeenCalledTimes(2);
+      expect(h.logs).not.toContainEqual(
+        expect.objectContaining({
+          msg: 'duplicate delivery',
+          deliveryId: 'sub-a:e1',
+        }),
+      );
+    });
+
     it('leaves out a notice for a subscription unsubscribed meanwhile', async () => {
       const { h, release } = gated();
       const a = makeMsg('sub-a', 'e1', 'review', 1);
