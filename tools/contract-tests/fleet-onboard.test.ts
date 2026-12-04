@@ -62,6 +62,22 @@ function run(argv: string[], root = repoRoot) {
   return { code, log };
 }
 
+describe('plan', () => {
+  it.each([
+    { runner: [], suffix: '' },
+    { runner: ['--runner-label', 'project-ci'], suffix: ' --lane project-ci' },
+  ])(
+    'uses the Homelab membership helper with lane suffix "$suffix"',
+    ({ runner, suffix }) => {
+      const result = run(['plan', '--repo', 'example/project', ...runner]);
+      expect(result.code).toBe(0);
+      expect(result.log.join('\n')).toContain(
+        `\`bin/fleet-admit-repo.sh example/project${suffix}\``,
+      );
+    },
+  );
+});
+
 describe('fleet membership projections', () => {
   // docs/onboarding-repo.md: a manifest entry without a matrix entry is never
   // reconciled, and the console fails closed when its two lists disagree.

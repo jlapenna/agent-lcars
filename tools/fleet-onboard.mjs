@@ -595,12 +595,10 @@ export function renderPlan(spec) {
     '',
     '## 3. Homelab pull request (jlapenna/homelab)',
     '',
-    `- \`bin/plan-fleet-github-ruleset.sh\`: add a \`${spec.repo.name})\` case with`,
-    `  repository \`${spec.repo.full}\`, root \`infra/github-ruleset\`, and state`,
-    `  prefix \`terraform/fleet-github-rulesets/${spec.repo.owner}-${spec.repo.name}\`.`,
-    `- \`bin/check-drift.sh\`: add \`${spec.repo.name}\` to the fleet ruleset loop.`,
-    `- \`observability/docker-compose.yml\`: append \`${spec.repo.full}\` to`,
-    '  `GITHUB_REPOSITORIES` for the GitHub Actions exporter.',
+    '- In a worktree prepared by `tools/setup-worktree.sh`, run',
+    `  \`bin/fleet-admit-repo.sh ${spec.repo.full}${lane ? ` --lane ${lane}` : ''}\`. It adds the`,
+    '  repository to `fleet/repositories.tsv` for the ruleset planner and drift check',
+    "  and to the GitHub Actions exporter's `GITHUB_REPOSITORIES`.",
   );
   if (lane)
     parts.push(
