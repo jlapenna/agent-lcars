@@ -58,15 +58,17 @@ jobs:
           # These reads are idempotent GETs. GitHub's Actions API answers
           # some with a transient 5xx; retry those before failing the gate.
           gh() {
-            local attempt status err
+            local attempt status err out
             err=$(mktemp)
+            out=$(mktemp)
             for attempt in 1 2 3 4; do
               status=0
-              command gh "$@" 2>"$err" || status=$?
+              command gh "$@" >"$out" 2>"$err" || status=$?
               cat "$err" >&2
               if [ "$status" = 0 ] || [ "$attempt" = 4 ] ||
                  ! grep -q 'HTTP 5[0-9][0-9]' "$err"; then
-                rm -f "$err"
+                if [ "$status" = 0 ]; then cat "$out"; fi
+                rm -f "$out" "$err"
                 return "$status"
               fi
               sleep $((attempt * 5))
