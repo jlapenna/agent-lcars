@@ -1,8 +1,5 @@
 import { spawn } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -15,61 +12,31 @@ const ciWorkflow = path.join(repoRoot, '.github/workflows/ci.yml');
 const JAR_NAME = 'cloud-firestore-emulator-v9.9.9-test.jar';
 
 let scratch: string;
-let payload: Buffer;
-let expectations: { size: number; sha256: string; md5: string };
-const openServers: (http.Server | net.Server)[] = [];
 
-function sha(buffer: Buffer, algorithm: 'sha256' | 'md5') {
-  return crypto.createHash(algorithm).update(buffer).digest('hex');
-}
-
-async function listen<T extends net.Server>(server: T): Promise<number> {
-  openServers.push(server);
-  await new Promise<void>((resolve) =>
-    server.listen(0, '127.0.0.1', () => resolve()),
+// Stands in for `firebase setup:emulators:firestore`: fails the first
+// SETUP_FAIL_FIRST calls (counted in SETUP_COUNTER) the way a cold-cache
+// download blip does, then writes the jar into Firebase's cache.
+function writeSetupStub(name: string) {
+  const stub = path.join(scratch, name);
+  fs.writeFileSync(
+    stub,
+    `#!/usr/bin/env bash
+set -uo pipefail
+count=$(( $(cat "$SETUP_COUNTER" 2>/dev/null || echo 0) + 1 ))
+printf '%s' "$count" > "$SETUP_COUNTER"
+if [ "$count" -le "\${SETUP_FAIL_FIRST:-0}" ]; then
+  echo 'Error: Failed to make request to https://storage.googleapis.com/emulator.jar?token=abc'
+  exit 1
+fi
+mkdir -p "$FIREBASE_EMULATORS_PATH"
+printf jar > "$FIREBASE_EMULATORS_PATH/${JAR_NAME}"
+`,
   );
-  const address = server.address();
-  if (address === null || typeof address === 'string')
-    throw new Error('no test port');
-  return address.port;
+  return `bash ${stub}`;
 }
 
-// Reproduces the measured shape: the request dies before the body arrives, which is
-// what a cold-cache provider blip looks like from inside the gate.
-async function unreachableArtifactHost(): Promise<string> {
-  const server = net.createServer((socket) => socket.destroy());
-  const port = await listen(server);
-  return `http://127.0.0.1:${port}/emulator/${JAR_NAME}`;
-}
-
-interface ArtifactHostOptions {
-  failFirst?: number;
-  truncate?: boolean;
-}
-
-async function artifactHost({
-  failFirst = 0,
-  truncate = false,
-}: ArtifactHostOptions = {}) {
-  const state = { requests: 0, failures: failFirst };
-  const server = http.createServer((req, res) => {
-    state.requests += 1;
-    if (state.failures > 0) {
-      state.failures -= 1;
-      req.socket.destroy();
-      return;
-    }
-    const body = truncate
-      ? payload.subarray(0, Math.floor(payload.length / 2))
-      : payload;
-    res.writeHead(200, { 'content-length': String(body.length) });
-    res.end(body);
-  });
-  const port = await listen(server);
-  return {
-    url: `http://127.0.0.1:${port}/emulator/${JAR_NAME}`,
-    requests: () => state.requests,
-  };
+function setupCalls(counter: string) {
+  return fs.existsSync(counter) ? Number(fs.readFileSync(counter, 'utf8')) : 0;
 }
 
 function writeStub(name: string) {
@@ -102,9 +69,9 @@ function runGate(
       cwd: repoRoot,
       env: {
         ...process.env,
+        FIRESTORE_EMULATOR_VERSION: '',
         FIRESTORE_GATE_DOWNLOAD_ATTEMPTS: '3',
         FIRESTORE_GATE_RETRY_DELAY_MS: '0',
-        FIRESTORE_GATE_DOWNLOAD_TIMEOUT_MS: '5000',
         ...env,
       },
     });
@@ -138,50 +105,37 @@ function runGate(
   });
 }
 
-function fixtureEnv(infoPath: string, cacheDir: string) {
-  return {
-    FIRESTORE_GATE_INFO_JSON: infoPath,
-    FIREBASE_EMULATORS_PATH: cacheDir,
-  };
-}
-
-function writeDeclaration(
-  infoPath: string,
-  remoteUrl: string,
-  verify: boolean,
-) {
+function fixture(name: string, failFirst = 0) {
+  const cacheDir = path.join(scratch, `cache-${name}`);
+  const infoPath = path.join(scratch, `declaration-${name}.json`);
+  const counter = path.join(scratch, `setup-calls-${name}`);
   fs.writeFileSync(
     infoPath,
     JSON.stringify({
       firestore: {
         version: '9.9.9-test',
-        expectedSize: verify ? expectations.size : -1,
-        expectedChecksum: verify ? expectations.md5 : '',
-        expectedChecksumSHA256: verify ? expectations.sha256 : '',
-        remoteUrl,
         downloadPathRelativeToCacheDir: JAR_NAME,
       },
     }),
   );
-}
-
-function jarPathIn(cacheDir: string) {
-  return path.join(cacheDir, JAR_NAME);
+  return {
+    jar: path.join(cacheDir, JAR_NAME),
+    calls: () => setupCalls(counter),
+    env: {
+      FIRESTORE_GATE_INFO_JSON: infoPath,
+      FIREBASE_EMULATORS_PATH: cacheDir,
+      FIRESTORE_GATE_SETUP_CMD: writeSetupStub(`setup-${name}.sh`),
+      SETUP_COUNTER: counter,
+      SETUP_FAIL_FIRST: String(failFirst),
+    },
+  };
 }
 
 beforeAll(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-lcars-2592-'));
-  payload = Buffer.alloc(8192, 0);
-  for (let i = 0; i < payload.length; i += 1) payload[i] = (i * 31) % 251;
-  expectations = {
-    size: payload.length,
-    sha256: sha(payload, 'sha256'),
-    md5: sha(payload, 'md5'),
-  };
 });
 
 afterAll(() => {
-  for (const server of openServers) server.close();
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -204,14 +158,11 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
   });
 
   it('classifies a cold-cache download failure as artifact bootstrap and never starts the contracts', async () => {
-    const url = await unreachableArtifactHost();
-    const cacheDir = path.join(scratch, 'cache-unreachable');
-    const infoPath = path.join(scratch, 'declaration-unreachable.json');
+    const f = fixture('unreachable', 99);
     const sentinel = path.join(scratch, 'contracts-ran-unreachable');
-    writeDeclaration(infoPath, url, true);
 
     const run = await runGate(['run'], {
-      ...fixtureEnv(infoPath, cacheDir),
+      ...f.env,
       FIRESTORE_GATE_EXEC_CMD: writeStub('stub-unreachable.sh'),
       STUB_SENTINEL: sentinel,
       STUB_EVIDENCE: ' Test Files  5 passed',
@@ -224,20 +175,21 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
     expect(run.combined).toContain(
       'stage=artifact-bootstrap exit=1 assertionsEvaluated=no',
     );
-    expect(run.combined).toContain('bootstrap-attempt=attempt 1:');
+    expect(run.combined).toContain(
+      'bootstrap-attempt=attempt 1: Failed to make request',
+    );
     expect(run.combined).toContain('bootstrap-attempt=attempt 3:');
+    expect(run.combined).not.toContain('token=abc');
+    expect(f.calls()).toBe(3);
     expect(fs.existsSync(sentinel)).toBe(false);
-    expect(fs.existsSync(jarPathIn(cacheDir))).toBe(false);
+    expect(fs.existsSync(f.jar)).toBe(false);
     expect(run.combined).toContain('no contract assertion was evaluated');
   });
 
-  it('qualifies the cold-cache bootstrap: bounded retry seeds Firebase’s own cache and the second run reuses it', async () => {
-    const host = await artifactHost({ failFirst: 1 });
-    const cacheDir = path.join(scratch, 'cache-recovered');
-    const infoPath = path.join(scratch, 'declaration-recovered.json');
-    writeDeclaration(infoPath, host.url, true);
+  it('retries firebase setup:emulators:firestore within the bound and reuses Firebase’s cache on the next run', async () => {
+    const f = fixture('recovered', 1);
     const env = {
-      ...fixtureEnv(infoPath, cacheDir),
+      ...f.env,
       FIRESTORE_GATE_EXEC_CMD: writeStub('stub-recovered.sh'),
       STUB_EVIDENCE: ' Test Files  5 passed',
     };
@@ -247,46 +199,55 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
     expect(cold.combined).toContain('status=seeded attempt=2');
     expect(cold.status).toBe(0);
     expect(cold.combined).toContain('status=passed');
-    expect(sha(fs.readFileSync(jarPathIn(cacheDir)), 'sha256')).toBe(
-      expectations.sha256,
-    );
-    expect(host.requests()).toBe(2);
+    expect(fs.existsSync(f.jar)).toBe(true);
+    expect(f.calls()).toBe(2);
 
     const warm = await runGate(['run'], env);
     expect(warm.status).toBe(0);
     expect(warm.combined).toContain('status=cached');
-    expect(host.requests()).toBe(2);
+    expect(f.calls()).toBe(2);
   });
 
-  it('never lets a truncated artifact become the emulator the contracts run against', async () => {
-    const host = await artifactHost({ truncate: true });
-    const cacheDir = path.join(scratch, 'cache-truncated');
-    const infoPath = path.join(scratch, 'declaration-truncated.json');
-    const sentinel = path.join(scratch, 'contracts-ran-truncated');
-    writeDeclaration(infoPath, host.url, true);
-
+  it('runs contracts with a cached nondefault version when setup would fail', async () => {
+    const f = fixture('version-override', 99);
+    const version = '9.9.8-test';
+    const selectedJar = path.join(
+      path.dirname(f.jar),
+      `cloud-firestore-emulator-v${version}.jar`,
+    );
+    fs.mkdirSync(path.dirname(selectedJar), { recursive: true });
+    fs.writeFileSync(selectedJar, 'jar');
     const run = await runGate(['run'], {
-      ...fixtureEnv(infoPath, cacheDir),
-      FIRESTORE_GATE_EXEC_CMD: writeStub('stub-truncated.sh'),
-      STUB_SENTINEL: sentinel,
+      ...f.env,
+      FIRESTORE_EMULATOR_VERSION: version,
+      FIRESTORE_GATE_EXEC_CMD:
+        'test -f "$FIREBASE_EMULATORS_PATH/cloud-firestore-emulator-v$FIRESTORE_EMULATOR_VERSION.jar"',
     });
 
-    expect(run.status).not.toBe(0);
-    expect(run.combined).toContain('stage=artifact-bootstrap');
-    expect(run.combined).toContain('download failed, expected');
-    expect(fs.existsSync(jarPathIn(cacheDir))).toBe(false);
-    expect(fs.existsSync(sentinel)).toBe(false);
-    expect(host.requests()).toBe(3);
+    expect(run.status).toBe(0);
+    expect(run.combined).toContain('reason=operator-version-override');
+    expect(f.calls()).toBe(0);
+  });
+
+  it('uses the installed firebase-tools setup command, which validates size and checksum itself', () => {
+    const source = fs.readFileSync(gate, 'utf8');
+    expect(source).toContain('pnpm exec firebase setup:emulators:firestore');
+    const download = fs.readFileSync(
+      path.join(
+        repoRoot,
+        'node_modules/firebase-tools/lib/emulator/download.js',
+      ),
+      'utf8',
+    );
+    expect(download).toContain('validateSize(tmpfile');
+    expect(download).toContain('validateChecksum(tmpfile');
   });
 
   it('fails closed on an evaluated contract failure and does not retry it as infrastructure', async () => {
-    const host = await artifactHost();
-    const cacheDir = path.join(scratch, 'cache-contract');
-    const infoPath = path.join(scratch, 'declaration-contract.json');
-    writeDeclaration(infoPath, host.url, true);
+    const f = fixture('contract');
 
     const run = await runGate(['run'], {
-      ...fixtureEnv(infoPath, cacheDir),
+      ...f.env,
       FIRESTORE_GATE_EXEC_CMD: writeStub('stub-contract.sh'),
       STUB_EXIT: '1',
       STUB_EVIDENCE: ' ❯ store-contract.spec.ts  FAIL',
@@ -297,8 +258,8 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
       'stage=contract-execution exit=1 assertionsEvaluated=yes',
     );
     expect(run.combined).toContain('must not be retried into green');
-    expect(run.combined).not.toContain('bootstrap-attempt=attempt 2:');
-    expect(host.requests()).toBe(1);
+    expect(run.combined).not.toContain('bootstrap-attempt=');
+    expect(f.calls()).toBe(1);
   });
 
   it('reports the deepest stage with evidence, so bootstrap blips and assertions stay separate', async () => {
@@ -346,13 +307,10 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
   });
 
   it('keeps the preserved diagnostic bounded and sanitized', async () => {
-    const host = await artifactHost();
-    const cacheDir = path.join(scratch, 'cache-sanitized');
-    const infoPath = path.join(scratch, 'declaration-sanitized.json');
-    writeDeclaration(infoPath, host.url, true);
+    const f = fixture('sanitized');
 
     const run = await runGate(['run'], {
-      ...fixtureEnv(infoPath, cacheDir),
+      ...f.env,
       FIRESTORE_GATE_EXEC_CMD: writeStub('stub-sanitized.sh'),
       STUB_EXIT: '1',
       STUB_NOISE: '1',
@@ -371,15 +329,12 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
   });
 
   it('leaves an operator-supplied emulator binary to the operator instead of seeding a second artifact', async () => {
-    const host = await artifactHost();
-    const cacheDir = path.join(scratch, 'cache-override');
-    const infoPath = path.join(scratch, 'declaration-override.json');
-    writeDeclaration(infoPath, host.url, true);
+    const f = fixture('override');
     const binary = path.join(scratch, 'operator-owned.jar');
-    fs.writeFileSync(binary, payload);
+    fs.writeFileSync(binary, 'jar');
 
     const run = await runGate(['run'], {
-      ...fixtureEnv(infoPath, cacheDir),
+      ...f.env,
       FIRESTORE_EMULATOR_BINARY_PATH: binary,
       FIRESTORE_GATE_EXEC_CMD: writeStub('stub-override.sh'),
     });
@@ -388,6 +343,6 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
     expect(run.combined).toContain(
       'status=skipped reason=operator-binary-override',
     );
-    expect(host.requests()).toBe(0);
+    expect(f.calls()).toBe(0);
   });
 });
