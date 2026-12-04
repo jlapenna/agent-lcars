@@ -95,7 +95,13 @@ type Attempt =
       /** Notices typed with this one in a single digest. */
       readonly companions: readonly PendingItem[];
     }
-  | { readonly kind: 'undeliverable'; readonly reason: UndeliverableReason }
+  | {
+      readonly kind: 'undeliverable';
+      readonly reason: UndeliverableReason;
+      /** Notices typed (twice) with this one in a digest that started no
+       * turn: settled with it, never typed again. */
+      readonly companions?: readonly PendingItem[];
+    }
   | { readonly kind: 'retry'; readonly why: string }
   | { readonly kind: 'yield' }
   | {
@@ -642,14 +648,29 @@ export class DeliveryAgent {
       try {
         return await this.finishDelivered(item, result);
       } finally {
-        item.companions = undefined;
+        // Kept on the head until each is settled, so a redelivery meanwhile
+        // is still recognized as in flight.
         for (const companion of result.companions) {
           await this.finishCompanion(companion, item, result.attempt);
         }
+        item.companions = undefined;
       }
     }
 
-    return this.finishUndeliverable(item, result.reason);
+    try {
+      return await this.finishUndeliverable(item, result.reason);
+    } finally {
+      for (const companion of result.companions ?? []) {
+        try {
+          companion.resolve(
+            await this.finishUndeliverable(companion, result.reason),
+          );
+        } catch (error) {
+          companion.resolve(await this.failItem(companion, error));
+        }
+      }
+      item.companions = undefined;
+    }
   }
 
   private async finishDelivered(
@@ -777,7 +798,10 @@ export class DeliveryAgent {
       result = await this.attemptLoop(item, state);
       return result;
     } finally {
-      if (result?.kind !== 'delivered') this.restoreCompanions(item, state);
+      const settledWithHead =
+        result?.kind === 'delivered' ||
+        (result?.kind === 'undeliverable' && result.companions !== undefined);
+      if (!settledWithHead) this.restoreCompanions(item, state);
     }
   }
 
@@ -812,6 +836,17 @@ export class DeliveryAgent {
       ledgerEntry?.reason === 'ended' &&
       item.delivery.deliveryId !== ledgerEntry.terminalDeliveryId
     );
+  }
+
+  private pruneCompanions(item: PendingItem, state: SessionQueueState): void {
+    const companions = item.companions ?? [];
+    const kept = companions.filter((companion) =>
+      this.canJoinDigest(companion),
+    );
+    for (const companion of companions) {
+      if (!kept.includes(companion)) this.enqueuePending(state, companion);
+    }
+    item.companions = kept;
   }
 
   private restoreCompanions(item: PendingItem, state: SessionQueueState): void {
@@ -892,8 +927,10 @@ export class DeliveryAgent {
         ) {
           return { kind: 'yield' };
         }
-        // The first typing decides the digest; a retype repeats it.
+        // The first typing decides the digest; a retype repeats it, less
+        // any notice canceled or ended meanwhile.
         if (typed === 0) this.takeCompanions(item, state);
+        else this.pruneCompanions(item, state);
         const companions = item.companions ?? [];
         const text =
           companions.length > 0
@@ -919,11 +956,18 @@ export class DeliveryAgent {
           });
           // A duplicate notice beats a lost one: type it once more.
           if (typed >= 2) {
-            return { kind: 'undeliverable', reason: 'turn-not-started' };
+            return {
+              kind: 'undeliverable',
+              reason: 'turn-not-started',
+              ...(companions.length > 0 ? { companions } : {}),
+            };
           }
           continue;
         }
         // Refused: the session went busy between the check and the send.
+        // Nothing was typed, so the companions go back to the queue, where
+        // cancellation and coalescing see them while the session works.
+        if (typed === 0) this.restoreCompanions(item, state);
       }
       // Busy, refused, or herdr-core did not answer: wait and look again.
       if (deps.now() + backoff > deadline) {

@@ -975,6 +975,55 @@ describe('DeliveryAgent', () => {
       expect(b.ack).not.toHaveBeenCalled();
     });
 
+    it('settles a digest that starts no turn as one, typing it only twice', async () => {
+      const { h, release } = gated({}, [{ kind: 'sent', started: false }]);
+      const msgs = [1, 2, 3].map((m) =>
+        makeMsg(`sub-${m}`, `e${m}`, 'review', m),
+      );
+      const results = msgs.map((m) => h.agent.handle(m));
+      release();
+      expect(await Promise.all(results)).toEqual([
+        'undeliverable',
+        'undeliverable',
+        'undeliverable',
+      ]);
+      // The same three-notice digest twice, never a shrinking re-type.
+      expect(h.sent).toHaveLength(2);
+      expect(h.sent[1]).toBe(h.sent[0]);
+      expect(h.sent[0]).toContain('3 notices arrived');
+      expect(h.onUndeliverable).toHaveBeenCalledTimes(3);
+      for (const m of msgs) expect(m.ack).toHaveBeenCalledOnce();
+    });
+
+    it('returns companions to the queue while a refusing session works, so an unsubscribe reaches them', async () => {
+      let canceled: number | undefined;
+      let slept = 0;
+      const { h, release } = gated({}, [
+        { kind: 'refused', error: 'status_mismatch' },
+        { kind: 'sent', started: true },
+      ]);
+      const sleep = h.deps.sleep;
+      Object.assign(h.deps, {
+        sleep: async (ms: number) => {
+          slept += 1;
+          if (slept === 1) {
+            canceled = h.agent.cancelSubscription('sub-b').canceled;
+          }
+          await sleep(ms);
+        },
+      });
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'thread', 2);
+      const pa = h.agent.handle(a);
+      const pb = h.agent.handle(b);
+      release();
+      expect(await Promise.all([pa, pb])).toEqual(['delivered', 'dropped']);
+      expect(canceled).toBe(1);
+      expect(h.sent).toHaveLength(2);
+      expect(h.sent[0]).toContain('2 notices arrived');
+      expect(h.sent[1]).not.toContain('sub-b');
+    });
+
     it('leaves out a notice for a subscription unsubscribed meanwhile', async () => {
       const { h, release } = gated();
       const a = makeMsg('sub-a', 'e1', 'review', 1);
