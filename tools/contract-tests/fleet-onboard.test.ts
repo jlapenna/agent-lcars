@@ -1247,6 +1247,13 @@ describe('service profile and committed configuration', () => {
     expect(JSON.parse(read(target, CONFIG_FILE))['image-called']).toBe(true);
   });
 
+  it('keeps a configured check name that contains a comma', () => {
+    expect(
+      spec({ 'ci-workflow': 'ci.yml', 'ci-checks': ['Scan, tests'] as never })
+        .ciChecks,
+    ).toEqual(['Scan, tests']);
+  });
+
   it('rejects service options outside the service profile and bad values', () => {
     expect(() => spec({ image: 'svc/svc' })).toThrow(
       /requires --profile service/,

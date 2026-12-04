@@ -238,7 +238,13 @@ export function resolveSpec(options) {
     : null;
   const ciFiles = splitList(options['ci-workflow']);
   const ciNames = splitList(options['ci-workflow-name']);
-  const ciChecks = splitList(options['ci-checks']).map(validateContext);
+  // A committed config lists each check as its own string, so a check name
+  // may contain a comma there; the --ci-checks flag is a comma list.
+  const ciChecks = (
+    Array.isArray(options['ci-checks'])
+      ? options['ci-checks'].map(String).filter(Boolean)
+      : splitList(options['ci-checks'])
+  ).map(validateContext);
   if (ciChecks.length && !ciFiles.length)
     throw new OnboardError('--ci-checks requires --ci-workflow');
   if (ciNames.length && !ciFiles.length)
