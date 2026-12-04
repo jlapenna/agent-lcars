@@ -164,7 +164,7 @@ node tools/fleet-onboard.mjs scaffold --repo OWNER/NAME --target ../NAME \
   [--default-branch BRANCH] [--check] [--force] \
   [--profile service --image NS/NAME [--deploy-target T] [--publish-lane L] \
    [--dockerfile F] [--image-context D] [--build-arg K=V] [--image-check SCRIPT] \
-   [--publish-inline]]
+   [--image-called] [--publish-inline]]
 ```
 
 The flags are recorded in `.github/fleet-onboard.json`; a later
