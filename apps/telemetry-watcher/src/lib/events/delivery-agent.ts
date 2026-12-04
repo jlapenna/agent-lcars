@@ -1,6 +1,7 @@
 import {
   isTerminalAgentEventKind,
   partitionCoalescedAgentEvents,
+  renderAgentEventDigest,
   renderAgentEventNotice,
 } from '@agent-lcars/work';
 
@@ -53,6 +54,8 @@ export interface DeliveryAgentOptions {
   /** How long a typed notice has to start a turn. */
   readonly confirmMs: number;
   readonly confirmPollMs: number;
+  /** The most notices typed together when several wait for one session. */
+  readonly maxDigest: number;
 }
 
 export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
@@ -61,6 +64,7 @@ export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
   maxBackoffMs: 30_000,
   confirmMs: 15_000,
   confirmPollMs: 1_000,
+  maxDigest: 10,
 };
 
 export interface DeliveryAgentDependencies {
@@ -85,8 +89,19 @@ type Cancellation = {
 };
 
 type Attempt =
-  | { readonly kind: 'delivered'; readonly attempt: number }
-  | { readonly kind: 'undeliverable'; readonly reason: UndeliverableReason }
+  | {
+      readonly kind: 'delivered';
+      readonly attempt: number;
+      /** Notices typed with this one in a single digest. */
+      readonly companions: readonly PendingItem[];
+    }
+  | {
+      readonly kind: 'undeliverable';
+      readonly reason: UndeliverableReason;
+      /** Notices typed (twice) with this one in a digest that started no
+       * turn: settled with it, never typed again. */
+      readonly companions?: readonly PendingItem[];
+    }
   | { readonly kind: 'retry'; readonly why: string }
   | { readonly kind: 'yield' }
   | {
@@ -110,6 +125,17 @@ interface PendingItem {
   readonly seq: number;
   supersededCount: number;
   canceled?: Cancellation;
+  /** While this item is typed as a digest's head: the later notices typed
+   * with it, out of the pending queue until the digest settles. */
+  companions?: PendingItem[];
+  /** Set once the item's outcome is final and only bookkeeping/acks remain,
+   * keeping duplicate detection active while blocking late cancellation or
+   * coalescing mutations. */
+  settling?: boolean;
+  /** Set once the message is nacked back to Pub/Sub. Its redelivery is a
+   * new attempt, not a duplicate of this one, even while this item is still
+   * referenced by a digest that is settling. */
+  released?: boolean;
   readonly resolve: (outcome: DeliveryOutcome) => void;
 }
 
@@ -167,7 +193,10 @@ function isTerminalDelivery(delivery: AgentEventDelivery): boolean {
  * any event before a terminal one); wait, holding the message, until the target
  * terminal still runs the subscribing session and that session is at its
  * prompt; type the notice with `hc send`; confirm a turn started within
- * `confirmMs`, typing once more if it did not; then ack.
+ * `confirmMs`, typing once more if it did not; then ack. When several
+ * notices wait for the session once it is ready, they are typed as one
+ * digest, oldest first (up to `maxDigest`), so the session catches up in
+ * one turn instead of one turn per notice.
  *
  * Deliveries to one session are serialized, so two notices are never typed
  * over each other; deliveries to different sessions run concurrently.
@@ -195,16 +224,29 @@ export class DeliveryAgent {
     }
     let canceled = 0;
     for (const state of this.sessions.values()) {
-      if (
-        state.active &&
-        state.active.subscriptionId === subscriptionId &&
-        !state.active.canceled
-      ) {
-        state.active.canceled = {
-          outcome: 'dropped',
-          reason: 'unsubscribed',
-        };
-        canceled += 1;
+      if (state.active && !state.active.settling) {
+        if (
+          state.active.subscriptionId === subscriptionId &&
+          !state.active.canceled
+        ) {
+          state.active.canceled = {
+            outcome: 'dropped',
+            reason: 'unsubscribed',
+          };
+          canceled += 1;
+        }
+        for (const companion of state.active.companions ?? []) {
+          if (
+            companion.subscriptionId === subscriptionId &&
+            !companion.canceled
+          ) {
+            companion.canceled = {
+              outcome: 'dropped',
+              reason: 'unsubscribed',
+            };
+            canceled += 1;
+          }
+        }
       }
       const kept: PendingItem[] = [];
       for (const item of state.pending) {
@@ -265,9 +307,17 @@ export class DeliveryAgent {
     const existingState = this.sessions.get(delivery.sessionId);
     if (
       existingState &&
-      (existingState.active?.delivery.deliveryId === delivery.deliveryId ||
+      ((existingState.active?.delivery.deliveryId === delivery.deliveryId &&
+        !existingState.active.released) ||
+        existingState.active?.companions?.some(
+          (companion) =>
+            companion.delivery.deliveryId === delivery.deliveryId &&
+            !companion.released,
+        ) ||
         existingState.pending.some(
-          (pending) => pending.delivery.deliveryId === delivery.deliveryId,
+          (pending) =>
+            pending.delivery.deliveryId === delivery.deliveryId &&
+            !pending.released,
         ))
     ) {
       this.deps.log({
@@ -379,7 +429,9 @@ export class DeliveryAgent {
 
   private collapseSessionQueue(state: SessionQueueState): void {
     const active =
-      state.active && !state.active.canceled ? state.active : undefined;
+      state.active && !state.active.canceled && !state.active.settling
+        ? state.active
+        : undefined;
     const combined = active ? [active, ...state.pending] : [...state.pending];
     if (combined.length < 2) return;
     combined.sort(comparePendingItems);
@@ -487,7 +539,7 @@ export class DeliveryAgent {
         ...fields(pending.delivery),
       });
       this.deps.metrics.count('retried');
-      await settle(pending.message.nack, this.deps.log, 'nack');
+      await this.release(pending);
       pending.resolve('retried');
     }
   }
@@ -504,7 +556,7 @@ export class DeliveryAgent {
       ...fields(item.delivery),
     });
     this.deps.metrics.count('retried');
-    await settle(item.message.nack, this.deps.log, 'nack');
+    await this.release(item);
     return 'retried';
   }
 
@@ -614,39 +666,91 @@ export class DeliveryAgent {
         ...fields(delivery),
       });
       deps.metrics.count('retried');
-      await settle(message.nack, deps.log, 'nack');
+      await this.release(item);
       return 'retried';
     }
 
     if (result.kind === 'delivered') {
-      deps.delivered.record(delivery.deliveryId, deps.now());
-      const latencySeconds =
-        (deps.now() - message.publishTime.getTime()) / 1000;
-      deps.metrics.observeLatency(latencySeconds);
-      deps.log({
-        level: 'info',
-        msg: 'delivered',
-        outcome: 'delivered',
-        attempt: result.attempt,
-        latencySeconds,
-        ...(item.supersededCount > 0
-          ? { supersededCount: item.supersededCount }
-          : {}),
-        ...fields(delivery),
-      });
-      return this.finish(message, 'delivered');
+      // Every notice in a digest was typed: settle the companions whatever
+      // happens to the head's own bookkeeping below.
+      item.settling = true;
+      try {
+        return await this.finishDelivered(item, result);
+      } finally {
+        // Kept on the head until each is settled, so a redelivery meanwhile
+        // is still recognized as in flight.
+        try {
+          for (const companion of result.companions) {
+            await this.finishCompanion(companion, item, result.attempt);
+          }
+        } finally {
+          item.companions = undefined;
+        }
+      }
     }
 
-    deps.metrics.countUndeliverable(result.reason);
+    item.settling = true;
+    try {
+      return await this.finishUndeliverable(item, result.reason);
+    } finally {
+      try {
+        for (const companion of result.companions ?? []) {
+          try {
+            companion.resolve(
+              await this.finishUndeliverable(companion, result.reason),
+            );
+          } catch (error) {
+            companion.resolve(await this.failItem(companion, error));
+          }
+        }
+      } finally {
+        item.companions = undefined;
+      }
+    }
+  }
+
+  private async finishDelivered(
+    item: PendingItem,
+    result: Extract<Attempt, { kind: 'delivered' }>,
+  ): Promise<DeliveryOutcome> {
+    const { deps } = this;
+    const { message, delivery } = item;
+    deps.delivered.record(delivery.deliveryId, deps.now());
+    const latencySeconds = (deps.now() - message.publishTime.getTime()) / 1000;
+    deps.metrics.observeLatency(latencySeconds);
+    deps.log({
+      level: 'info',
+      msg: 'delivered',
+      outcome: 'delivered',
+      attempt: result.attempt,
+      latencySeconds,
+      ...(item.supersededCount > 0
+        ? { supersededCount: item.supersededCount }
+        : {}),
+      ...(result.companions.length > 0
+        ? { digestSize: 1 + result.companions.length }
+        : {}),
+      ...fields(delivery),
+    });
+    return this.finish(message, 'delivered');
+  }
+
+  private async finishUndeliverable(
+    item: PendingItem,
+    reason: UndeliverableReason,
+  ): Promise<DeliveryOutcome> {
+    const { deps } = this;
+    const { message, delivery } = item;
+    deps.metrics.countUndeliverable(reason);
     deps.log({
       level: 'info',
       msg: 'undeliverable',
       outcome: 'undeliverable',
-      reason: result.reason,
+      reason: reason,
       ...fields(delivery),
     });
     try {
-      await deps.onUndeliverable(delivery, result.reason);
+      await deps.onUndeliverable(delivery, reason);
     } catch (error) {
       deps.log({
         level: 'error',
@@ -655,7 +759,7 @@ export class DeliveryAgent {
         ...fields(delivery),
       });
       deps.metrics.count('retried');
-      await settle(message.nack, deps.log, 'nack');
+      await this.release(item);
       return 'retried';
     }
     deps.delivered.record(delivery.deliveryId, deps.now());
@@ -704,10 +808,19 @@ export class DeliveryAgent {
       ledgerEntry?.reason === 'ended' &&
       item.delivery.deliveryId !== ledgerEntry.terminalDeliveryId
     ) {
-      this.subscriptions.addSuperseded(
-        item.subscriptionId,
-        1 + item.supersededCount,
-      );
+      try {
+        this.subscriptions.addSuperseded(
+          item.subscriptionId,
+          1 + item.supersededCount,
+        );
+      } catch (error) {
+        this.deps.log({
+          level: 'warn',
+          msg: 'failed to persist superseded count',
+          subscriptionId: item.subscriptionId,
+          error: error instanceof Error ? error.name : 'error',
+        });
+      }
       return {
         kind: 'canceled',
         outcome: 'superseded',
@@ -718,8 +831,178 @@ export class DeliveryAgent {
     return undefined;
   }
 
-  /** Waits for the session, types the notice and confirms the turn. */
+  /** Waits for the session, types the notice (or a digest) and confirms the
+   * turn. Companions taken for a digest that was not delivered go back to
+   * the pending queue in order. */
   private async attempt(
+    item: PendingItem,
+    state: SessionQueueState,
+  ): Promise<Attempt> {
+    let result: Attempt | undefined;
+    try {
+      result = await this.attemptLoop(item, state);
+      return result;
+    } finally {
+      const settledWithHead =
+        result?.kind === 'delivered' ||
+        (result?.kind === 'undeliverable' && result.companions !== undefined);
+      if (!settledWithHead) this.restoreCompanions(item, state);
+    }
+  }
+
+  /** Takes the later notices that can be typed with `item` from the pending
+   * queue: not canceled, not finished, their subscription still live. */
+  private takeCompanions(item: PendingItem, state: SessionQueueState): void {
+    // A send the session refused leaves companions taken: start over.
+    this.restoreCompanions(item, state);
+    this.safeCollapseSessionQueue(item.delivery.sessionId, state);
+    const companions: PendingItem[] = [];
+    const kept: PendingItem[] = [];
+    for (const pending of state.pending) {
+      if (
+        companions.length + 1 < this.options.maxDigest &&
+        this.canJoinDigest(pending)
+      ) {
+        companions.push(pending);
+      } else {
+        kept.push(pending);
+      }
+    }
+    state.pending = kept;
+    item.companions = companions;
+  }
+
+  private canJoinDigest(item: PendingItem): boolean {
+    if (item.canceled) return false;
+    if (this.deps.delivered.has(item.delivery.deliveryId)) return false;
+    const ledgerEntry = this.subscriptions.get(item.subscriptionId);
+    if (ledgerEntry?.reason === 'unsubscribed') return false;
+    return !(
+      ledgerEntry?.reason === 'ended' &&
+      item.delivery.deliveryId !== ledgerEntry.terminalDeliveryId
+    );
+  }
+
+  /** Hands a message back to Pub/Sub for a later attempt. */
+  private async release(item: PendingItem): Promise<void> {
+    item.settling = true;
+    item.released = true;
+    await settle(item.message.nack, this.deps.log, 'nack');
+  }
+
+  private pruneCompanions(item: PendingItem, state: SessionQueueState): void {
+    const companions = item.companions;
+    if (!companions || companions.length === 0) return;
+    const kept: PendingItem[] = [];
+    for (const companion of companions) {
+      const canceled = this.checkCanceled(companion);
+      if (canceled?.kind === 'canceled') {
+        void this.finishCanceled(companion, {
+          outcome: canceled.outcome,
+          reason: canceled.reason,
+          ...(canceled.supersededBy
+            ? { supersededBy: canceled.supersededBy }
+            : {}),
+        });
+      } else if (this.canJoinDigest(companion)) {
+        kept.push(companion);
+      } else {
+        this.enqueuePending(state, companion);
+      }
+    }
+    item.companions = kept;
+  }
+
+  private restoreCompanions(item: PendingItem, state: SessionQueueState): void {
+    const companions = item.companions ?? [];
+    item.companions = undefined;
+    if (companions.length === 0) return;
+    const restored = new Set<PendingItem>();
+    for (const companion of companions) {
+      if (companion.canceled) {
+        void this.finishCanceled(companion, companion.canceled);
+        continue;
+      }
+      const ledgerEntry = this.subscriptions.get(companion.subscriptionId);
+      if (ledgerEntry?.reason === 'unsubscribed') {
+        void this.finishCanceled(companion, {
+          outcome: 'dropped',
+          reason: 'unsubscribed',
+        });
+        continue;
+      }
+      restored.add(companion);
+      this.enqueuePending(state, companion);
+    }
+    if (restored.size === 0) return;
+    this.safeCollapseSessionQueue(item.delivery.sessionId, state);
+    const kept: PendingItem[] = [];
+    for (const pending of state.pending) {
+      if (!restored.has(pending)) {
+        kept.push(pending);
+        continue;
+      }
+      const canceled = this.checkCanceled(pending);
+      if (canceled?.kind === 'canceled') {
+        void this.finishCanceled(pending, {
+          outcome: canceled.outcome,
+          reason: canceled.reason,
+          ...(canceled.supersededBy
+            ? { supersededBy: canceled.supersededBy }
+            : {}),
+        });
+      } else {
+        kept.push(pending);
+      }
+    }
+    state.pending = kept;
+  }
+
+  /** Acks a notice that was typed inside another one's digest. */
+  private async finishCompanion(
+    companion: PendingItem,
+    head: PendingItem,
+    attempt: number,
+  ): Promise<void> {
+    const { deps } = this;
+    try {
+      deps.delivered.record(companion.delivery.deliveryId, deps.now());
+      const latencySeconds =
+        (deps.now() - companion.message.publishTime.getTime()) / 1000;
+      deps.metrics.observeLatency(latencySeconds);
+      deps.log({
+        level: 'info',
+        msg: 'delivered',
+        outcome: 'delivered',
+        attempt,
+        latencySeconds,
+        digestOf: head.delivery.deliveryId,
+        ...(companion.supersededCount > 0
+          ? { supersededCount: companion.supersededCount }
+          : {}),
+        ...fields(companion.delivery),
+      });
+      companion.resolve(await this.finish(companion.message, 'delivered'));
+    } catch (error) {
+      companion.resolve(await this.failItem(companion, error));
+    }
+  }
+
+  private digestFor(item: PendingItem, companions: readonly PendingItem[]) {
+    return renderAgentEventDigest(
+      [item, ...companions].map((entry) => {
+        this.noticeFor(entry);
+        return {
+          event: entry.delivery.event,
+          subscription: { id: entry.delivery.subscriptionId },
+          ended: entry.delivery.ended,
+          supersededCount: entry.supersededCount,
+        };
+      }),
+    );
+  }
+
+  private async attemptLoop(
     item: PendingItem,
     state: SessionQueueState,
   ): Promise<Attempt> {
@@ -747,7 +1030,16 @@ export class DeliveryAgent {
         ) {
           return { kind: 'yield' };
         }
-        const sent = await deps.send(check.address, this.noticeFor(item));
+        // The first typing decides the digest; a retype repeats it, less
+        // any notice canceled or ended meanwhile.
+        if (typed === 0) this.takeCompanions(item, state);
+        else this.pruneCompanions(item, state);
+        const companions = item.companions ?? [];
+        const text =
+          companions.length > 0
+            ? this.digestFor(item, companions)
+            : this.noticeFor(item);
+        const sent = await deps.send(check.address, text);
         if (sent.kind === 'gone') {
           return { kind: 'undeliverable', reason: 'terminal-gone' };
         }
@@ -757,7 +1049,7 @@ export class DeliveryAgent {
         if (sent.kind === 'sent') {
           typed += 1;
           if (await this.confirmTurn(delivery.sessionId, check.turn, sent)) {
-            return { kind: 'delivered', attempt: typed };
+            return { kind: 'delivered', attempt: typed, companions };
           }
           deps.log({
             level: 'warn',
@@ -767,11 +1059,18 @@ export class DeliveryAgent {
           });
           // A duplicate notice beats a lost one: type it once more.
           if (typed >= 2) {
-            return { kind: 'undeliverable', reason: 'turn-not-started' };
+            return {
+              kind: 'undeliverable',
+              reason: 'turn-not-started',
+              ...(companions.length > 0 ? { companions } : {}),
+            };
           }
           continue;
         }
         // Refused: the session went busy between the check and the send.
+        // Nothing was typed, so the companions go back to the queue, where
+        // cancellation and coalescing see them while the session works.
+        if (typed === 0) this.restoreCompanions(item, state);
       }
       // Busy, refused, or herdr-core did not answer: wait and look again.
       if (deps.now() + backoff > deadline) {
