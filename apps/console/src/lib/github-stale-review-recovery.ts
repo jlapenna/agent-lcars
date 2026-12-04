@@ -99,6 +99,7 @@ const REVIEW_STATE_QUERY = `
 `;
 
 const STALE_BASE_LABEL = 'merge:stale-base-detected';
+const MAX_RETARGET_RESTORES = 2;
 
 export interface DismissedLcarsApproval {
   repo: string;
@@ -120,6 +121,7 @@ interface StaleApprovalReservation extends StaleApprovalRefresh {
 
 export interface StaleApprovalAttempt extends StaleApprovalReservation {
   refreshed: boolean;
+  restoreTargets: string[];
 }
 
 interface RecoveryDeps {
@@ -127,8 +129,11 @@ interface RecoveryDeps {
   trigger?: PrRemediationTrigger;
   /** Atomically reserve one refresh per repository, PR and head. */
   claim: (refresh: StaleApprovalReservation) => Promise<boolean>;
-  /** Atomically reserve at most one compensating write for this refresh. */
-  claimRestore: () => Promise<boolean>;
+  /** Record the next compensating target before calling GitHub. */
+  claimRestore: (
+    previous: readonly string[],
+    target: string,
+  ) => Promise<boolean>;
   readAttempt: () => Promise<StaleApprovalAttempt | undefined>;
   recordRefresh: (mergeBase: string) => Promise<void>;
   githubApiBaseUrl?: string;
@@ -254,7 +259,11 @@ export async function recoverStaleLcarsApproval(
       stillEligible(initial)
     );
   }
-  const logOutcome = (outcome: string, level: 'info' | 'warn' = 'info') =>
+  const logOutcome = (
+    outcome: string,
+    level: 'info' | 'warn' = 'info',
+    targets: { currentBase?: string; maintainerBase?: string } = {},
+  ) =>
     logger.structured(
       level,
       'LCARS stale approval recovery',
@@ -264,6 +273,7 @@ export async function recoverStaleLcarsApproval(
         number,
         head,
         outcome,
+        ...targets,
       },
       { enrich: false },
     );
@@ -276,9 +286,13 @@ export async function recoverStaleLcarsApproval(
   async function markFallback(
     pull: z.infer<typeof pullSchema>,
     reason: string,
+    maintainerBase?: string,
   ): Promise<false> {
     if (pull.state !== 'open' || hasLabel(pull)) return false;
-    logOutcome(reason, 'warn');
+    logOutcome(reason, 'warn', {
+      currentBase: pull.base.ref,
+      ...(maintainerBase === undefined ? {} : { maintainerBase }),
+    });
     const repoLabelPath = `/repos/${repo}/labels/${labelName}`;
     const label = await github(repoLabelPath);
     if (label.status === 404) {
@@ -288,7 +302,7 @@ export async function recoverStaleLcarsApproval(
           name: STALE_BASE_LABEL,
           color: 'D93F0B',
           description:
-            'Verify the current head and reselect the same base branch if it is still stale',
+            'Inspect the intended pull request target and refresh a stale GitHub base',
         },
       });
       if (
@@ -335,12 +349,13 @@ export async function recoverStaleLcarsApproval(
     // Take the audit baseline immediately before the single permitted refresh.
     state = await readReviewState();
     if (!dismissalStillCurrent(state)) return false;
-    const claimed = {
+    const claimed: StaleApprovalAttempt = {
       reviewId,
       base,
       mergeBase: comparison.merge_base_commit.sha,
       previousRetargetId: state.retargets.nodes.at(-1)?.id ?? null,
       refreshed: false,
+      restoreTargets: [],
     };
     if (!(await deps.claim(claimed))) return false;
     reservation = claimed;
@@ -356,54 +371,71 @@ export async function recoverStaleLcarsApproval(
     [after, state] = await Promise.all([readPull(), readReviewState()]);
   }
 
-  const { nodes, pageInfo } = state.retargets;
+  const restores = [...reservation.restoreTargets];
   const baseline = reservation.previousRetargetId;
-  const index = nodes.findIndex((event) => event.id === baseline);
-  if (index < 0 && (baseline !== null || pageInfo.hasPreviousPage)) {
-    return markFallback(after, 'retarget-history-incomplete');
-  }
-  const changes = nodes.slice(index + 1);
-  if (changes.length > 0) {
-    const lastChange = changes.at(-1);
-    const foreign = changes.findLast((event) => !isFleetRetarget(event));
-    if (
-      foreign !== undefined &&
-      lastChange !== undefined &&
-      isFleetRetarget(lastChange) &&
-      lastChange.previousRefName === foreign.currentRefName &&
-      lastChange.currentRefName === base &&
-      after.base.ref === base &&
-      state.baseRefName === base &&
-      foreign.currentRefName !== base &&
-      after.state === 'open'
-    ) {
-      const latest = await readReviewState();
-      if (
-        latest.baseRefName === base &&
-        latest.retargets.nodes.at(-1)?.id === lastChange.id &&
-        (await deps.claimRestore())
-      ) {
-        try {
-          await setBase(foreign.currentRefName);
-          const [restored, audited] = await Promise.all([
-            readPull(),
-            readReviewState(),
-          ]);
-          after = restored;
-          if (
-            restored.base.ref === foreign.currentRefName &&
-            audited.baseRefName === foreign.currentRefName
-          ) {
-            logOutcome('retarget-restored', 'warn');
-          } else {
-            logOutcome('retarget-restore-unconfirmed', 'warn');
-          }
-        } catch {
-          logOutcome('retarget-restore-unconfirmed', 'warn');
-        }
-      }
+  // A compensation can encounter a newer retarget too. Use the same timeline
+  // proof for the next write and leave further collisions for inspection.
+  for (;;) {
+    const { nodes, pageInfo } = state.retargets;
+    const index = nodes.findIndex((event) => event.id === baseline);
+    if (index < 0 && (baseline !== null || pageInfo.hasPreviousPage)) {
+      return markFallback(after, 'retarget-history-incomplete');
     }
-    return markFallback(after, 'retarget-during-refresh');
+    const changes = nodes.slice(index + 1);
+    const last = changes.at(-1);
+    if (last === undefined && restores.length === 0) break;
+    if (changes.some((event) => event.actor === null)) {
+      return markFallback(after, 'retarget-actor-unconfirmed');
+    }
+
+    const maintainer = changes.findLast((event) => !isFleetRetarget(event));
+    const intended = maintainer?.currentRefName;
+    const attempted = restores.at(-1) ?? base;
+    if (
+      intended !== undefined &&
+      restores.length > 0 &&
+      last !== undefined &&
+      last.currentRefName === intended &&
+      after.base.ref === intended &&
+      state.baseRefName === intended
+    ) {
+      return markFallback(after, 'retarget-restored', intended);
+    }
+    if (
+      intended === undefined ||
+      last === undefined ||
+      !isFleetRetarget(last) ||
+      last.previousRefName !== intended ||
+      last.currentRefName !== attempted ||
+      after.base.ref !== attempted ||
+      state.baseRefName !== attempted ||
+      intended === attempted ||
+      after.state !== 'open' ||
+      restores.length >= MAX_RETARGET_RESTORES
+    ) {
+      return markFallback(after, 'retarget-during-refresh', intended);
+    }
+    const latest = await readReviewState();
+    if (
+      latest.baseRefName !== attempted ||
+      latest.retargets.nodes.at(-1)?.id !== last.id
+    ) {
+      return markFallback(
+        await readPull(),
+        'retarget-during-refresh',
+        intended,
+      );
+    }
+    if (!(await deps.claimRestore(restores, intended))) return false;
+    restores.push(intended);
+    try {
+      await setBase(intended);
+    } catch {
+      logOutcome('retarget-restore-write-unconfirmed', 'warn', {
+        maintainerBase: intended,
+      });
+    }
+    [after, state] = await Promise.all([readPull(), readReviewState()]);
   }
 
   if (!stillEligible(after) || !dismissalStillCurrent(state)) return false;

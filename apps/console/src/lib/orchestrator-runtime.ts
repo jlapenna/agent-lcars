@@ -86,6 +86,7 @@ function approvalRecoveryReceipt(repo: string, number: number, head: string) {
 function staleApprovalAttempt(
   data: DocumentData | undefined,
 ): StaleApprovalAttempt | undefined {
+  const restoreTargets = data?.['restoreTargets'];
   return typeof data?.['reviewId'] === 'number' &&
     typeof data['base'] === 'string' &&
     typeof data['mergeBase'] === 'string' &&
@@ -97,6 +98,11 @@ function staleApprovalAttempt(
         mergeBase: data['mergeBase'],
         previousRetargetId: data['previousRetargetId'],
         refreshed: data['refreshed'] === true,
+        restoreTargets: Array.isArray(restoreTargets)
+          ? restoreTargets.filter(
+              (target): target is string => typeof target === 'string',
+            )
+          : [],
       }
     : undefined;
 }
@@ -125,12 +131,24 @@ async function reconcileStaleApproval(
           throw error;
         }
       },
-      claimRestore: () =>
+      claimRestore: (previous, target) =>
         receipt.firestore.runTransaction(async (transaction) => {
-          const snapshot = await transaction.get(receipt);
-          if (!snapshot.exists || snapshot.get('restoreAttempted') === true)
+          const snapshot = staleApprovalAttempt(
+            (await transaction.get(receipt)).data(),
+          );
+          if (
+            snapshot === undefined ||
+            snapshot.refreshed ||
+            snapshot.restoreTargets.length !== previous.length ||
+            snapshot.restoreTargets.some(
+              (base, index) => base !== previous[index],
+            )
+          ) {
             return false;
-          transaction.update(receipt, { restoreAttempted: true });
+          }
+          transaction.update(receipt, {
+            restoreTargets: [...previous, target],
+          });
           return true;
         }),
       readAttempt: async () =>

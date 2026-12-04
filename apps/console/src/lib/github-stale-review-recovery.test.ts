@@ -1,3 +1,4 @@
+import { logger } from '@agent-lcars/logging';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -29,6 +30,7 @@ function github({
   keepStale = false,
   loseWriteResponse = false,
   retargetBeforeWrite = false,
+  retargetDuringRestores = [] as string[],
   retargetAfterWrite = false,
   historicalRetarget = false,
   advanceBaseOnWrite = false,
@@ -38,7 +40,6 @@ function github({
   let currentMergeBase = mergeBase;
   let liveBase = 'main';
   const liveHead = moved ? 'd'.repeat(40) : head;
-  let restoreAttempted = false;
   const retargets: {
     id: string;
     actor: { __typename: string; login: string };
@@ -64,9 +65,11 @@ function github({
   const writes: { method: string; path: string; body?: unknown }[] = [];
   let attempt: StaleApprovalAttempt | undefined;
   const claim = vi.fn(
-    async (refresh: Omit<StaleApprovalAttempt, 'refreshed'>) => {
+    async (
+      refresh: Omit<StaleApprovalAttempt, 'refreshed' | 'restoreTargets'>,
+    ) => {
       if (attempt !== undefined) return false;
-      attempt = { ...refresh, refreshed: false };
+      attempt = { ...refresh, refreshed: false, restoreTargets: [] };
       return true;
     },
   );
@@ -130,9 +133,14 @@ function github({
     if (path.endsWith('/pulls/4201')) {
       if (method === 'PATCH') {
         const body = JSON.parse(String(init?.body)) as { base: string };
-        const isFirstWrite = !writes.some((write) => write.method === 'PATCH');
+        const writeIndex = writes.filter(
+          (write) => write.method === 'PATCH',
+        ).length;
+        const isFirstWrite = writeIndex === 0;
         writes.push({ method, path, body });
         if (isFirstWrite && retargetBeforeWrite) retarget('release');
+        const newerTarget = retargetDuringRestores[writeIndex - 1];
+        if (newerTarget !== undefined) retarget(newerTarget);
         if (body.base !== liveBase) retarget(body.base, true);
         if (isFirstWrite && advanceBaseOnWrite) {
           currentTip = 'e'.repeat(40);
@@ -185,9 +193,14 @@ function github({
       recordRefresh,
       readAttempt: async () => attempt,
       claim,
-      claimRestore: async () => {
-        if (restoreAttempted) return false;
-        restoreAttempted = true;
+      claimRestore: async (previous: readonly string[], target: string) => {
+        if (
+          attempt === undefined ||
+          attempt.restoreTargets.length !== previous.length ||
+          attempt.restoreTargets.some((base, index) => base !== previous[index])
+        )
+          return false;
+        attempt.restoreTargets = [...previous, target];
         return true;
       },
       fetchImpl,
@@ -262,6 +275,54 @@ describe('recovering an LCARS approval after a stale stored base', () => {
       body: { labels: [label] },
     });
     expect(deps.recordRefresh).not.toHaveBeenCalled();
+  });
+
+  it('restores the newest maintainer target when the first compensation displaced it', async () => {
+    const { deps, writes, liveBase } = github({
+      retargetBeforeWrite: true,
+      retargetDuringRestores: ['release-next'],
+    });
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
+    expect(liveBase()).toBe('release-next');
+    expect(
+      writes
+        .filter((write) => write.method === 'PATCH')
+        .map((write) => write.body),
+    ).toEqual([
+      { base: 'main' },
+      { base: 'release' },
+      { base: 'release-next' },
+    ]);
+    expect(deps.recordRefresh).not.toHaveBeenCalled();
+  });
+
+  it('reports the competing targets when two restores exhaust the budget', async () => {
+    const { deps, writes, liveBase } = github({
+      retargetBeforeWrite: true,
+      retargetDuringRestores: ['release-next', 'release-latest'],
+    });
+    const logs = vi.spyOn(logger, 'structured');
+    try {
+      await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
+      await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
+      expect(writes.filter((write) => write.method === 'PATCH')).toHaveLength(
+        3,
+      );
+      expect(liveBase()).toBe('release-next');
+      expect(logs).toHaveBeenCalledWith(
+        'warn',
+        'LCARS stale approval recovery',
+        expect.objectContaining({
+          outcome: 'retarget-during-refresh',
+          currentBase: 'release-next',
+          maintainerBase: 'release-latest',
+        }),
+        { enrich: false },
+      );
+      expect(deps.recordRefresh).not.toHaveBeenCalled();
+    } finally {
+      logs.mockRestore();
+    }
   });
 
   it('preserves a maintainer retarget that wins after the refresh', async () => {

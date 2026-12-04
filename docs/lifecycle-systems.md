@@ -648,8 +648,10 @@ head because its merge base changed, the Console compares the stored SHA
 with the live base tip and merge base. If both differ and the target is
 unchanged, it reselects the same base once per head. It checks the base-change
 timeline after the edit. When the timeline shows the refresh displaced an
-intervening retarget, the Console attempts to restore that target once and
-leaves the PR for inspection. Unverified repairs carry
+intervening retarget, the Console attempts to restore it and audits the
+result. A newer retarget can receive one additional repair before the
+Console leaves the PR for inspection with the observed targets in its logs.
+Unverified repairs carry
 `merge:stale-base-detected`. An operator can check the current head and
 target with `gh pr view` and refresh a still-stale target with
 `gh pr edit <number> --repo <owner/repo> --base <current-base-ref>`.

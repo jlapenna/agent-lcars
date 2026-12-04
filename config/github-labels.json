@@ -47,7 +47,7 @@
     },
     "merge:stale-base-detected": {
       "color": "d93f0b",
-      "description": "Verify the current head and reselect the same base branch if it is still stale"
+      "description": "Inspect the intended pull request target and refresh a stale GitHub base"
     },
     "merge:workflow-permission-required": {
       "color": "d93f0b",
