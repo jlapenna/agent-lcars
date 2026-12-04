@@ -571,7 +571,10 @@ executor is working an issue; a human assignee owns it regardless.
   starts the client's engine once against a commit-only snapshot of it and
   logs `hindsight-seed: started head=<sha> repo=<snapshot>`. A review, which
   is detached at a pull request head, logs
-  `hindsight-seed: skipped reason=off-default-branch` and sends no history.
+  `hindsight-seed: configure-only reason=off-default-branch` and provisions
+  Knowledge Pages without importing history or sessions. Full replacements
+  share an operation ID for the same bank, document, and commit, so async
+  retries or concurrent runs can reuse a pending extraction.
   The stored history is therefore only ever tagged with a default-branch
   commit, which a later fresh clone holds, so a run sends the commits merged
   since the last seed rather than the whole log. A `hindsight-dream` run and

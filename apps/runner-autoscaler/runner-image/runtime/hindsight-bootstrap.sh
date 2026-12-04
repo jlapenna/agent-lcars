@@ -22,9 +22,8 @@
 # (#3832). The config always carries `autoSeed: false`; an enabled run then
 # reports one more stderr line with a different prefix:
 #   hindsight-seed: started head=<sha> repo=<snapshot>
-#   hindsight-seed: skipped reason=<not-retaining|engine-missing|no-checkout|
-#                                   no-default-branch|off-default-branch|
-#                                   snapshot-failed>
+#   hindsight-seed: configure-only reason=<no-default-branch|off-default-branch|snapshot-failed>
+#   hindsight-seed: skipped reason=<not-retaining|engine-missing|no-checkout>
 
 hindsight_report() {
   printf 'hindsight: %s\n' "$*" >&2
@@ -55,13 +54,28 @@ write_disabled_hindsight_config() {
 # So the hooks never seed, and the engine runs here against a snapshot whose
 # HEAD cannot move: only default-branch commits are ever tagged, a later fresh
 # clone has the tagged commit, and submissions follow new commits instead of
-# runs. A clone older than the tag still sends the whole log once (a reused
-# checkout, or a run that started before a merge and seeds after a newer run's
-# write was stored); the next run appends from there. The snapshot keeps the
+# runs. Full replacements use a shared operation ID for the bank, document
+# and head so concurrent runs can reuse the pending extraction. The snapshot keeps the
 # checkout's directory name because the client names the document after it
 # (`gitlog:checkout`).
 hindsight_seed_report() {
   printf 'hindsight-seed: %s\n' "$*" >&2
+}
+
+# Detach the engine so it can finish independently of agent startup.
+hindsight_start_engine() {
+  local engine="$1" log_dir="$2"
+  shift 2
+  (
+    node "$engine" "$@" </dev/null >"$log_dir/engine.log" 2>&1 &
+  ) || true
+}
+
+hindsight_configure_pages() {
+  local engine="$1" config_file="$2" repo="$3" reason="$4"
+  hindsight_start_engine "$engine" "$(dirname "$config_file")" \
+    --repo "$repo" --config "$config_file" --configure-only
+  hindsight_seed_report "configure-only reason=$reason"
 }
 
 hindsight_seed_git_history() {
@@ -79,11 +93,11 @@ hindsight_seed_git_history() {
   fi
   if ! default_ref="$(git -C "$repo" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" ||
     ! default_tip="$(git -C "$repo" rev-parse --verify --quiet "${default_ref}^{commit}" 2>/dev/null)"; then
-    hindsight_seed_report "skipped reason=no-default-branch"
+    hindsight_configure_pages "$engine" "$config_file" "$repo" no-default-branch
     return 0
   fi
   if [ "$head" != "$default_tip" ]; then
-    hindsight_seed_report "skipped reason=off-default-branch"
+    hindsight_configure_pages "$engine" "$config_file" "$repo" off-default-branch
     return 0
   fi
   snapshot_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/hindsight-seed"
@@ -95,15 +109,11 @@ hindsight_seed_git_history() {
     ! git clone --quiet --no-checkout --local "$repo" "$snapshot" >/dev/null 2>&1 ||
     [ "$(git -C "$snapshot" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null)" != "$head" ]; then
     rm -rf -- "$snapshot_root" 2>/dev/null || true
-    hindsight_seed_report "skipped reason=snapshot-failed"
+    hindsight_configure_pages "$engine" "$config_file" "$repo" snapshot-failed
     return 0
   fi
-  # A subshell so the engine is not a job of the runner: it waits for the
-  # server to extract what it sent, and nothing here waits for it.
-  (
-    node "$engine" --repo "$snapshot" --config "$config_file" --git-ingest message \
-      </dev/null >"$snapshot_root/engine.log" 2>&1 &
-  ) || true
+  hindsight_start_engine "$engine" "$snapshot_root" \
+    --repo "$snapshot" --config "$config_file" --git-ingest message
   hindsight_seed_report "started head=$head repo=$snapshot"
   return 0
 }

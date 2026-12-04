@@ -72,9 +72,7 @@ jq -e '.retainSessions == false and .autoInject == "none" and .autoSeed == false
 
 # Git-history seeding (#3832). The runner starts the client's engine once, and
 # only from a checkout at the default branch tip, against a snapshot whose HEAD
-# cannot move. A checkout anywhere else never seeds: it would tag the stored
-# history with a commit no later clone has, and every run after it would
-# resubmit the whole log.
+# cannot move. Other checkouts only provision Knowledge Pages.
 git_t() { git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
 git init -q -b main "$tmp/origin"
 git_t -C "$tmp/origin" commit -q --allow-empty -m one
@@ -122,13 +120,28 @@ seed_never_started() {
   [ ! -e "$tmp/$1/runner-temp/hindsight-seed" ] || fail "$1: a snapshot was left behind"
 }
 
+wait_for_engine() {
+  local probe="$tmp/$1/probe.json"
+  for _ in $(seq 50); do
+    [ -s "$probe" ] && return 0
+    sleep 0.1
+  done
+  fail "$1: engine did not run"
+}
+
+assert_configure_only() {
+  local name="$1" repo="$2"
+  wait_for_engine "$name"
+  jq -e --arg repo "$repo" --arg config "$tmp/$name/.hindsight/coding-agent.json" '
+    .argv == ["--repo", $repo, "--config", $config, "--configure-only"]
+  ' "$tmp/$name/probe.json" >/dev/null || fail "$name: expected page provisioning only"
+  [ ! -e "$tmp/$name/runner-temp/hindsight-seed" ] || fail "$name: unexpected seed snapshot"
+}
+
 git clone -q "$tmp/origin" "$tmp/implement/checkout"
 snapshot="$tmp/seed-default-tip/runner-temp/hindsight-seed/checkout"
 seed_case seed-default-tip "started head=$default_tip repo=$snapshot" "$tmp/implement/checkout"
-for _ in $(seq 50); do
-  [ -s "$tmp/seed-default-tip/probe.json" ] && break
-  sleep 0.1
-done
+wait_for_engine seed-default-tip
 jq -e --arg repo "$snapshot" --arg head "$default_tip" \
   --arg config "$tmp/seed-default-tip/.hindsight/coding-agent.json" '
   .head == $head and
@@ -145,15 +158,15 @@ git_t -C "$tmp/implement/checkout" commit -q --allow-empty -m "agent work"
 
 # The same checkout reused after the agent committed. direct-runner.sh clones
 # fresh, so this is the guard for a checkout that outlived its run.
-seed_case seed-own-branch "skipped reason=off-default-branch" "$tmp/implement/checkout"
-seed_never_started seed-own-branch
+seed_case seed-own-branch "configure-only reason=off-default-branch" "$tmp/implement/checkout"
+assert_configure_only seed-own-branch "$tmp/implement/checkout"
 
 # A review run: direct-runner.sh detaches at the pull request head.
 git clone -q "$tmp/origin" "$tmp/review/checkout"
 git_t -C "$tmp/review/checkout" checkout -q --detach
 git_t -C "$tmp/review/checkout" commit -q --allow-empty -m "pull request head"
-seed_case seed-review-head "skipped reason=off-default-branch" "$tmp/review/checkout"
-seed_never_started seed-review-head
+seed_case seed-review-head "configure-only reason=off-default-branch" "$tmp/review/checkout"
+assert_configure_only seed-review-head "$tmp/review/checkout"
 
 git clone -q "$tmp/origin" "$tmp/dream/checkout"
 seed_case seed-dream "skipped reason=not-retaining" "$tmp/dream/checkout" HINDSIGHT_RETAIN_SESSIONS=false
@@ -163,7 +176,8 @@ mkdir -p "$tmp/no-git"
 seed_case seed-no-checkout "skipped reason=no-checkout" "$tmp/no-git"
 git init -q -b main "$tmp/no-remote"
 git_t -C "$tmp/no-remote" commit -q --allow-empty -m one
-seed_case seed-no-default-branch "skipped reason=no-default-branch" "$tmp/no-remote"
+seed_case seed-no-default-branch "configure-only reason=no-default-branch" "$tmp/no-remote"
+assert_configure_only seed-no-default-branch "$tmp/no-remote"
 git clone -q "$tmp/origin" "$tmp/no-engine/checkout"
 seed_case seed-engine-missing "skipped reason=engine-missing" "$tmp/no-engine/checkout" \
   HINDSIGHT_SEED_ENGINE="$tmp/absent.js"
