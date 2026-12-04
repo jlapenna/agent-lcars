@@ -1,6 +1,7 @@
 import {
   isTerminalAgentEventKind,
   partitionCoalescedAgentEvents,
+  renderAgentEventDigest,
   renderAgentEventNotice,
 } from '@agent-lcars/work';
 
@@ -53,6 +54,8 @@ export interface DeliveryAgentOptions {
   /** How long a typed notice has to start a turn. */
   readonly confirmMs: number;
   readonly confirmPollMs: number;
+  /** The most notices typed together when several wait for one session. */
+  readonly maxDigest: number;
 }
 
 export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
@@ -61,6 +64,7 @@ export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
   maxBackoffMs: 30_000,
   confirmMs: 15_000,
   confirmPollMs: 1_000,
+  maxDigest: 10,
 };
 
 export interface DeliveryAgentDependencies {
@@ -85,7 +89,12 @@ type Cancellation = {
 };
 
 type Attempt =
-  | { readonly kind: 'delivered'; readonly attempt: number }
+  | {
+      readonly kind: 'delivered';
+      readonly attempt: number;
+      /** Notices typed with this one in a single digest. */
+      readonly companions: readonly PendingItem[];
+    }
   | { readonly kind: 'undeliverable'; readonly reason: UndeliverableReason }
   | { readonly kind: 'retry'; readonly why: string }
   | { readonly kind: 'yield' }
@@ -110,6 +119,9 @@ interface PendingItem {
   readonly seq: number;
   supersededCount: number;
   canceled?: Cancellation;
+  /** While this item is typed as a digest's head: the later notices typed
+   * with it, out of the pending queue until the digest settles. */
+  companions?: PendingItem[];
   readonly resolve: (outcome: DeliveryOutcome) => void;
 }
 
@@ -167,7 +179,10 @@ function isTerminalDelivery(delivery: AgentEventDelivery): boolean {
  * any event before a terminal one); wait, holding the message, until the target
  * terminal still runs the subscribing session and that session is at its
  * prompt; type the notice with `hc send`; confirm a turn started within
- * `confirmMs`, typing once more if it did not; then ack.
+ * `confirmMs`, typing once more if it did not; then ack. When several
+ * notices wait for the session once it is ready, they are typed as one
+ * digest, oldest first (up to `maxDigest`), so the session catches up in
+ * one turn instead of one turn per notice.
  *
  * Deliveries to one session are serialized, so two notices are never typed
  * over each other; deliveries to different sessions run concurrently.
@@ -266,6 +281,9 @@ export class DeliveryAgent {
     if (
       existingState &&
       (existingState.active?.delivery.deliveryId === delivery.deliveryId ||
+        existingState.active?.companions?.some(
+          (companion) => companion.delivery.deliveryId === delivery.deliveryId,
+        ) ||
         existingState.pending.some(
           (pending) => pending.delivery.deliveryId === delivery.deliveryId,
         ))
@@ -619,34 +637,63 @@ export class DeliveryAgent {
     }
 
     if (result.kind === 'delivered') {
-      deps.delivered.record(delivery.deliveryId, deps.now());
-      const latencySeconds =
-        (deps.now() - message.publishTime.getTime()) / 1000;
-      deps.metrics.observeLatency(latencySeconds);
-      deps.log({
-        level: 'info',
-        msg: 'delivered',
-        outcome: 'delivered',
-        attempt: result.attempt,
-        latencySeconds,
-        ...(item.supersededCount > 0
-          ? { supersededCount: item.supersededCount }
-          : {}),
-        ...fields(delivery),
-      });
-      return this.finish(message, 'delivered');
+      // Every notice in a digest was typed: settle the companions whatever
+      // happens to the head's own bookkeeping below.
+      try {
+        return await this.finishDelivered(item, result);
+      } finally {
+        item.companions = undefined;
+        for (const companion of result.companions) {
+          await this.finishCompanion(companion, item, result.attempt);
+        }
+      }
     }
 
-    deps.metrics.countUndeliverable(result.reason);
+    return this.finishUndeliverable(item, result.reason);
+  }
+
+  private async finishDelivered(
+    item: PendingItem,
+    result: Extract<Attempt, { kind: 'delivered' }>,
+  ): Promise<DeliveryOutcome> {
+    const { deps } = this;
+    const { message, delivery } = item;
+    deps.delivered.record(delivery.deliveryId, deps.now());
+    const latencySeconds = (deps.now() - message.publishTime.getTime()) / 1000;
+    deps.metrics.observeLatency(latencySeconds);
+    deps.log({
+      level: 'info',
+      msg: 'delivered',
+      outcome: 'delivered',
+      attempt: result.attempt,
+      latencySeconds,
+      ...(item.supersededCount > 0
+        ? { supersededCount: item.supersededCount }
+        : {}),
+      ...(result.companions.length > 0
+        ? { digestSize: 1 + result.companions.length }
+        : {}),
+      ...fields(delivery),
+    });
+    return this.finish(message, 'delivered');
+  }
+
+  private async finishUndeliverable(
+    item: PendingItem,
+    reason: UndeliverableReason,
+  ): Promise<DeliveryOutcome> {
+    const { deps } = this;
+    const { message, delivery } = item;
+    deps.metrics.countUndeliverable(reason);
     deps.log({
       level: 'info',
       msg: 'undeliverable',
       outcome: 'undeliverable',
-      reason: result.reason,
+      reason: reason,
       ...fields(delivery),
     });
     try {
-      await deps.onUndeliverable(delivery, result.reason);
+      await deps.onUndeliverable(delivery, reason);
     } catch (error) {
       deps.log({
         level: 'error',
@@ -718,8 +765,106 @@ export class DeliveryAgent {
     return undefined;
   }
 
-  /** Waits for the session, types the notice and confirms the turn. */
+  /** Waits for the session, types the notice (or a digest) and confirms the
+   * turn. Companions taken for a digest that was not delivered go back to
+   * the pending queue in order. */
   private async attempt(
+    item: PendingItem,
+    state: SessionQueueState,
+  ): Promise<Attempt> {
+    let result: Attempt | undefined;
+    try {
+      result = await this.attemptLoop(item, state);
+      return result;
+    } finally {
+      if (result?.kind !== 'delivered') this.restoreCompanions(item, state);
+    }
+  }
+
+  /** Takes the later notices that can be typed with `item` from the pending
+   * queue: not canceled, not finished, their subscription still live. */
+  private takeCompanions(item: PendingItem, state: SessionQueueState): void {
+    // A send the session refused leaves companions taken: start over.
+    this.restoreCompanions(item, state);
+    this.safeCollapseSessionQueue(item.delivery.sessionId, state);
+    const companions: PendingItem[] = [];
+    const kept: PendingItem[] = [];
+    for (const pending of state.pending) {
+      if (
+        companions.length + 1 < this.options.maxDigest &&
+        this.canJoinDigest(pending)
+      ) {
+        companions.push(pending);
+      } else {
+        kept.push(pending);
+      }
+    }
+    state.pending = kept;
+    item.companions = companions;
+  }
+
+  private canJoinDigest(item: PendingItem): boolean {
+    if (item.canceled) return false;
+    if (this.deps.delivered.has(item.delivery.deliveryId)) return false;
+    const ledgerEntry = this.subscriptions.get(item.subscriptionId);
+    if (ledgerEntry?.reason === 'unsubscribed') return false;
+    return !(
+      ledgerEntry?.reason === 'ended' &&
+      item.delivery.deliveryId !== ledgerEntry.terminalDeliveryId
+    );
+  }
+
+  private restoreCompanions(item: PendingItem, state: SessionQueueState): void {
+    const companions = item.companions ?? [];
+    item.companions = undefined;
+    for (const companion of companions) this.enqueuePending(state, companion);
+  }
+
+  /** Acks a notice that was typed inside another one's digest. */
+  private async finishCompanion(
+    companion: PendingItem,
+    head: PendingItem,
+    attempt: number,
+  ): Promise<void> {
+    const { deps } = this;
+    try {
+      deps.delivered.record(companion.delivery.deliveryId, deps.now());
+      const latencySeconds =
+        (deps.now() - companion.message.publishTime.getTime()) / 1000;
+      deps.metrics.observeLatency(latencySeconds);
+      deps.log({
+        level: 'info',
+        msg: 'delivered',
+        outcome: 'delivered',
+        attempt,
+        latencySeconds,
+        digestOf: head.delivery.deliveryId,
+        ...(companion.supersededCount > 0
+          ? { supersededCount: companion.supersededCount }
+          : {}),
+        ...fields(companion.delivery),
+      });
+      companion.resolve(await this.finish(companion.message, 'delivered'));
+    } catch (error) {
+      companion.resolve(await this.failItem(companion, error));
+    }
+  }
+
+  private digestFor(item: PendingItem, companions: readonly PendingItem[]) {
+    return renderAgentEventDigest(
+      [item, ...companions].map((entry) => {
+        this.noticeFor(entry);
+        return {
+          event: entry.delivery.event,
+          subscription: { id: entry.delivery.subscriptionId },
+          ended: entry.delivery.ended,
+          supersededCount: entry.supersededCount,
+        };
+      }),
+    );
+  }
+
+  private async attemptLoop(
     item: PendingItem,
     state: SessionQueueState,
   ): Promise<Attempt> {
@@ -747,7 +892,14 @@ export class DeliveryAgent {
         ) {
           return { kind: 'yield' };
         }
-        const sent = await deps.send(check.address, this.noticeFor(item));
+        // The first typing decides the digest; a retype repeats it.
+        if (typed === 0) this.takeCompanions(item, state);
+        const companions = item.companions ?? [];
+        const text =
+          companions.length > 0
+            ? this.digestFor(item, companions)
+            : this.noticeFor(item);
+        const sent = await deps.send(check.address, text);
         if (sent.kind === 'gone') {
           return { kind: 'undeliverable', reason: 'terminal-gone' };
         }
@@ -757,7 +909,7 @@ export class DeliveryAgent {
         if (sent.kind === 'sent') {
           typed += 1;
           if (await this.confirmTurn(delivery.sessionId, check.turn, sent)) {
-            return { kind: 'delivered', attempt: typed };
+            return { kind: 'delivered', attempt: typed, companions };
           }
           deps.log({
             level: 'warn',

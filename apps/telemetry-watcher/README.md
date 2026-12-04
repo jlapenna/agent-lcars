@@ -380,6 +380,11 @@ launcher sends `lcars events ...` to its own bundle
   notice is typed once more if it did not. Otherwise, or when the session or
   terminal is gone, the delivery is acked as `undeliverable` and handed to
   the source fallback hook (`events-agent-command.ts`).
+- **Digest:** when the session reaches its prompt with several notices
+  waiting, they are typed as one digest, oldest first (up to ten), and each
+  is acked once that turn starts. A busy session therefore catches up in one
+  turn instead of one turn per notice. Each entry keeps its own subscription
+  line; a digest that is not delivered returns its notices to the queue.
 - **Observability:** Prometheus metrics on `127.0.0.1:9478/metrics`
   (`LCARS_EVENTS_METRICS_PORT`), `/healthz`, and JSON log lines on stdout that
   never carry notice text.

@@ -696,10 +696,17 @@ describe('DeliveryAgent', () => {
       'delivered',
       'delivered',
     ]);
-    expect(h.sent).toHaveLength(3);
-    expect(h.sent[0]).toContain(`${prKey} review`);
-    expect(h.sent[1]).toContain(`${prKey} thread`);
-    expect(h.sent[2]).toContain(`${prKey} comment`);
+    // One digest, oldest first, instead of one turn per notice.
+    expect(h.sent).toHaveLength(1);
+    const digest = h.sent[0];
+    expect(digest).toContain('3 notices arrived while this session was busy');
+    expect(digest.indexOf(`1. ${prKey} review`)).toBeGreaterThan(0);
+    expect(digest.indexOf(`2. ${prKey} thread`)).toBeGreaterThan(
+      digest.indexOf(`1. ${prKey} review`),
+    );
+    expect(digest.indexOf(`3. ${prKey} comment`)).toBeGreaterThan(
+      digest.indexOf(`2. ${prKey} thread`),
+    );
     expect(newer.nack).not.toHaveBeenCalled();
     expect(middle.nack).not.toHaveBeenCalled();
     expect(oldest.nack).not.toHaveBeenCalled();
@@ -848,9 +855,137 @@ describe('DeliveryAgent', () => {
     releaseRedeliveryCheck();
 
     expect(await Promise.all([p2, p1])).toEqual(['delivered', 'delivered']);
-    expect(h.sent).toHaveLength(2);
-    expect(h.sent[0]).toContain(`${prKey} review`);
-    expect(h.sent[1]).toContain(`${prKey} comment`);
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toContain(`1. ${prKey} review`);
+    expect(h.sent[0]).toContain(`2. ${prKey} comment`);
     expect(h.metrics.inFlight).toBe(0);
+  });
+
+  describe('digest', () => {
+    const prKey = 'github:pr:jlapenna/homelab#4020';
+    const makeMsg = (sub: string, id: string, kind: string, minute: number) => {
+      const deliveryId = `${sub}:${id}`;
+      return inbound(
+        deliveryMessage(
+          deliveryBody({
+            deliveryId,
+            subscriptionId: sub,
+            ended: false,
+            event: {
+              id,
+              key: prKey,
+              kind,
+              occurredAt: `2026-11-29T19:${String(minute).padStart(2, '0')}:00.000Z`,
+              actor: 'jlapenna',
+            },
+          }),
+          { host: HOST, delivery_id: deliveryId },
+        ),
+      );
+    };
+
+    /** Holds every check until released, so all messages queue first. */
+    function gated(
+      options: Record<string, number> = {},
+      sends?: HerdrSendResult[],
+    ) {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const h = harness([], sends ?? [{ kind: 'sent', started: true }], {
+        checkTarget: vi.fn(async () => {
+          await gate;
+          return READY;
+        }),
+        options,
+      });
+      return { h, release };
+    }
+
+    it('types every waiting notice as one, keeping each subscription line, then acks each', async () => {
+      const { h, release } = gated();
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'thread', 2);
+      const pa = h.agent.handle(a);
+      const pb = h.agent.handle(b);
+      release();
+      expect(await Promise.all([pa, pb])).toEqual(['delivered', 'delivered']);
+      expect(h.sent).toHaveLength(1);
+      const [digest] = h.sent;
+      expect(digest.split('\n')[0]).toBe(
+        '[lcars-event] 2 notices arrived while this session was busy, oldest first:',
+      );
+      expect(digest).toContain(`1. ${prKey} review by jlapenna`);
+      expect(digest).toContain(
+        '   Subscription sub-a; stop it with: lcars session unsubscribe sub-a',
+      );
+      expect(digest).toContain(`2. ${prKey} thread by jlapenna`);
+      expect(digest).toContain('   Subscription sub-b;');
+      expect(digest.match(/This is a notice about/gu)).toHaveLength(1);
+      expect(a.ack).toHaveBeenCalledOnce();
+      expect(b.ack).toHaveBeenCalledOnce();
+      expect(h.recorded.has('sub-a:e1')).toBe(true);
+      expect(h.recorded.has('sub-b:e2')).toBe(true);
+      expect(h.metrics.deliveries.get('delivered')).toBe(2);
+      expect(h.logs).toContainEqual(
+        expect.objectContaining({
+          msg: 'delivered',
+          deliveryId: 'sub-b:e2',
+          digestOf: 'sub-a:e1',
+        }),
+      );
+      expect(h.logs).toContainEqual(
+        expect.objectContaining({ deliveryId: 'sub-a:e1', digestSize: 2 }),
+      );
+    });
+
+    it('caps a digest at maxDigest and types the rest next turn', async () => {
+      const { h, release } = gated({ maxDigest: 2 });
+      const msgs = [1, 2, 3].map((m) =>
+        makeMsg(`sub-${m}`, `e${m}`, 'review', m),
+      );
+      const results = msgs.map((m) => h.agent.handle(m));
+      release();
+      expect(await Promise.all(results)).toEqual([
+        'delivered',
+        'delivered',
+        'delivered',
+      ]);
+      expect(h.sent).toHaveLength(2);
+      expect(h.sent[0]).toContain('2 notices arrived');
+      expect(h.sent[1]).toContain('[lcars-event] github:pr:');
+      expect(h.sent[1]).toContain('sub-3');
+    });
+
+    it('returns companions to the queue in order when the digest is not delivered', async () => {
+      const { h, release } = gated({}, [
+        { kind: 'failed', error: 'exit' } as HerdrSendResult,
+      ]);
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'thread', 2);
+      const pa = h.agent.handle(a);
+      const pb = h.agent.handle(b);
+      release();
+      // The head is released to Pub/Sub, and so is the companion behind it.
+      expect(await Promise.all([pa, pb])).toEqual(['retried', 'retried']);
+      expect(a.nack).toHaveBeenCalledOnce();
+      expect(b.nack).toHaveBeenCalledOnce();
+      expect(a.ack).not.toHaveBeenCalled();
+      expect(b.ack).not.toHaveBeenCalled();
+    });
+
+    it('leaves out a notice for a subscription unsubscribed meanwhile', async () => {
+      const { h, release } = gated();
+      const a = makeMsg('sub-a', 'e1', 'review', 1);
+      const b = makeMsg('sub-b', 'e2', 'thread', 2);
+      const pa = h.agent.handle(a);
+      const pb = h.agent.handle(b);
+      h.agent.cancelSubscription('sub-b');
+      release();
+      expect(await Promise.all([pa, pb])).toEqual(['delivered', 'dropped']);
+      expect(h.sent).toHaveLength(1);
+      expect(h.sent[0]).not.toContain('sub-b');
+    });
   });
 });
