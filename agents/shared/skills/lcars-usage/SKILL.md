@@ -118,25 +118,35 @@ is a live provider conversation and is refused. The anchor stays open.
 
 On a workstation where the LCARS delivery agent runs, a session can subscribe
 to an event and get a notice typed into its own terminal when the session is
-idle. Do this instead of a `sleep` loop, a polling script or a long-running
-watcher process:
+idle. Choose the event that changes your next action. `--kinds` filters
+deliveries. Omitting it subscribes to every kind on the source, even with
+`--until`. Use `--until` for a one-time wait on a nonterminal kind, and
+include that kind in the filter.
+
+Choose the example that fits your wait and substitute the actual identifiers:
 
 ```bash
-lcars session subscribe github:pr:<owner>/<repo>#<n> --until merged
-lcars session subscribe github:pr:<owner>/<repo>#<n> --kinds checks-finished,review
-lcars session subscribe github:run:<owner>/<repo>/<run-id>
-lcars session subscribe lcars:session:<other-session-id> --until ended
-lcars session subscribe lcars:work:<work-id> --until done
-lcars session subscriptions          # this session's subscriptions
-lcars session unsubscribe <id>
+# Only the next submitted PR review
+lcars session subscribe 'github:pr:example-org/widget#71' --kinds review --until review
+
+# Only the next aggregate checks result (all passed or a failure count)
+lcars session subscribe 'github:pr:example-org/widget#71' --kinds checks-finished --until checks-finished
+
+# Only the merge
+lcars session subscribe 'github:pr:example-org/widget#71' --kinds merged
+
+# Completion of a specific Actions run, session, or Work item
+lcars session subscribe 'github:run:example-org/widget/12345' --kinds completed
+lcars session subscribe 'lcars:session:<other-session-id>' --kinds ended
+lcars session subscribe 'lcars:work:<work-id>' --kinds done
 ```
 
-GitHub events arrive for repositories LCARS watches. A pull request notice
-covers reviews, review threads, comments, pushes, auto-merge changes, checks
-finishing (`all passed` or `<n> failed`, counting the newest run of each
-check), merging or closing, merge conflicts (`conflict`), and falling behind
-the base branch (`behind`). The App source checks mergeability after a base
-branch push or a trusted PR head or base change.
+Each completion kind above ends its subscription automatically. When several
+outcomes require action, use one subscription on that source. For example,
+`--kinds merged,closed --until closed` wakes once when a PR merges or closes
+unmerged. Add kinds such as `conflict` or `needs-reply` only when that event
+on the chosen source needs your attention. See `lcars session subscribe --help`
+for the kinds supported by each source.
 
 For PRs outside App coverage, an updated host agent uses GitHub's preview
 stream with that host's existing `gh` identity. It confirms attachment and a
@@ -144,12 +154,19 @@ state read before reporting success. Supported kinds are `review`, `merged`,
 `closed`, `reopened`, `checks-finished`, and `conflict`; explicit unsupported
 kinds are refused. Issue and Actions-run sources still require App coverage.
 Preview access/quota errors are source failures, not successful waits. Native
-Work cannot use a host preview stream. Read the PR state once after registering.
+Work cannot use a host preview stream.
 
-`lcars session subscribe --help` lists every source, its kinds and what a
-notice looks like. Use `--kinds` to receive only some kinds and `--until` to
-end the subscription on one; a terminal kind (a session `ended`, Work
-`done`) ends it anyway.
+The initial preview snapshot can emit `checks-finished` for checks already
+completed on the current head and end the one-shot wait. For a specific rerun,
+confirm on GitHub that the intended attempt is visible as queued or in progress
+before relying on this subscription. A rerun request alone may still leave the
+previous result visible. Read the PR state once after registering and verify
+that any completion notice corresponds to the intended attempt.
+
+Check `lcars session subscriptions` for an existing wait. A different filter
+creates a separate subscription on the same key. When narrowing a wait, register
+the desired filter and remove the superseded subscription by ID with
+`lcars session unsubscribe <id>`.
 
 - End your turn after subscribing. The notice starts your next turn; there
   is nothing to wait on and no process to keep alive.

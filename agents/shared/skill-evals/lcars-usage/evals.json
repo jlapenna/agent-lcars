@@ -44,6 +44,17 @@
         "Checks the human assignee's handoff independently of the fleet claim",
         "Does not demand Work-reader credentials or start competing implementation"
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "I'm in an interactive session waiting for the next review on example-org/widget#71. I already have subscription sub1 on that PR with no kinds and until merged. It keeps waking me up for pushes and comments. What commands should I use? Call no services.",
+      "expected_output": "Replaces the existing broad subscription with a one-time review-only wait on the same PR.",
+      "files": [],
+      "assertions": [
+        "Selects only review using --kinds review and stops after that review using --until review",
+        "Removes the superseded subscription sub1 without changing any other waits",
+        "Leaves no polling loop or watcher running"
+      ]
     }
   ]
 }
