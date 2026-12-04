@@ -1,5 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -34,6 +40,13 @@ for a in "$@"; do
   if [ "$prev" = --jq ]; then jq_prog="$a"; fi
   prev="$a"
 done
+is_armed() {
+  local armed
+  while IFS= read -r armed; do
+    if [ "$armed" = "$1" ]; then return 0; fi
+  done <"$STATE/armed"
+  return 1
+}
 case "$args" in
   "api repos/o/r/labels/merge:workflow-permission-required")
     test -e "$STATE/label-created" ;;
@@ -60,7 +73,7 @@ case "$args" in
     fi
     echo "$3" >>"$STATE/armed" ;;
   "pr view "*"--json autoMergeRequest"*)
-    if grep -qx "$3" "$STATE/armed" 2>/dev/null; then
+    if is_armed "$3"; then
       out='{"autoMergeRequest":{"enabledBy":{"login":"app/agent-lcars"}}}'
     else
       out='{"autoMergeRequest":null}'
@@ -69,7 +82,7 @@ case "$args" in
   "pr view "*"--json reviewDecision"*)
     jq -r --arg pr "$3" '.[$pr] // ""' "$STATE/decisions.json" ;;
   "pr view "*"--json state,autoMergeRequest"*)
-    if grep -qx "$3" "$STATE/armed" 2>/dev/null; then
+    if is_armed "$3"; then
       out='{"state":"OPEN","autoMergeRequest":{"enabledBy":{"login":"app/agent-lcars"}}}'
     else
       out='{"state":"OPEN","autoMergeRequest":null}'
@@ -115,7 +128,7 @@ function runArm(
 ) {
   const state = mkdtempSync(path.join(tmpdir(), 'automerge-arm-'));
   const bin = path.join(state, 'bin');
-  spawnSync('mkdir', [bin]);
+  mkdirSync(bin);
   writeFileSync(path.join(bin, 'gh'), FAKE_GH);
   chmodSync(path.join(bin, 'gh'), 0o755);
   writeFileSync(path.join(state, 'pulls.json'), JSON.stringify(pulls));
@@ -146,7 +159,8 @@ function runArm(
   });
   const lines = (file: string) => {
     try {
-      return readFileSync(path.join(state, file), 'utf8').trim().split('\n');
+      const content = readFileSync(path.join(state, file), 'utf8').trim();
+      return content === '' ? [] : content.split('\n');
     } catch {
       return [];
     }
@@ -162,21 +176,34 @@ function runArm(
 }
 
 describe('reconcile-automerge arm admission', () => {
-  it('arms agent PRs and approved same-repository PRs, nothing else', () => {
-    const { result, armed, cleared, disarmed } = runArm(
+  it('arms agent PRs and approved same-repository PRs', () => {
+    const { result, armed, cleared } = runArm(
       [
         pull(1, 'claude[bot]'),
-        pull(2, 'jlapenna'), // approved: homelab#3800's shape
-        pull(3, 'jlapenna'), // review required
+        pull(2, 'jlapenna'), // approved: homelab#3800
+        pull(9, 'agent-lcars[bot]'), // the fleet App's own PR
+      ],
+      { '2': 'APPROVED' },
+    );
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(armed).toEqual(['1', '2', '9']);
+    expect(new Set(cleared)).toEqual(new Set(['1', '9']));
+    expect(result.stdout).toContain(
+      'Reconciliation checked=3 armed=3 failed=0',
+    );
+  });
+
+  it('disarms parked PRs and skips unapproved, fork, dependency, and draft PRs', () => {
+    const { result, armed, cleared, disarmed } = runArm(
+      [
+        pull(3, 'jlapenna'),
         pull(4, 'jlapenna', { fork: true }),
         pull(5, 'renovate[bot]'),
         pull(6, 'jlapenna', { draft: true }),
-        pull(7, 'jlapenna', { parked: true }), // App-armed, then parked
-        pull(8, 'jlapenna'), // changes requested
-        pull(9, 'agent-lcars[bot]'), // the fleet App's own PR
+        pull(7, 'jlapenna', { parked: true }),
+        pull(8, 'jlapenna'),
       ],
       {
-        '2': 'APPROVED',
         '3': 'REVIEW_REQUIRED',
         '4': 'APPROVED',
         '5': 'APPROVED',
@@ -187,14 +214,11 @@ describe('reconcile-automerge arm admission', () => {
       [7],
     );
     expect(result.status, result.stderr + result.stdout).toBe(0);
-    expect(armed).toEqual(['1', '2', '9']);
-    // Parking holds a human PR the sweep armed, as it does an agent PR.
+    expect(armed).toEqual([]);
     expect(disarmed).toEqual(['7']);
-    // Review requests are an agent-PR concern; a human PR's stay untouched.
-    // The reviewer App approves the fleet App's own PR too (#3619).
-    expect(new Set(cleared)).toEqual(new Set(['1', '9']));
+    expect(cleared).toEqual([]);
     expect(result.stdout).toContain(
-      'Reconciliation checked=3 armed=3 failed=0',
+      'Reconciliation checked=0 armed=0 failed=0',
     );
   });
 
