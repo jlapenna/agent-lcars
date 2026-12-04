@@ -209,10 +209,15 @@ starting work (#2502) with `lcars work owner <owner/repo>#<n>`. They
 authenticate as `work-reader@agent-lcars.iam.gserviceaccount.com`, a dedicated
 identity with no stored key and no project role. Its Console Work grant,
 `svc:work-reader`, carries `work.reader`, `costs.reader` and `work.operator`
-for `claude`, `codex`, `opencode` and `agy`. Despite its historical name,
-it permits issue inspection, dispatch, item reads and Work management for
-authorized interactive tasks. It does not grant secret administration,
-executor claims or schedule ticks.
+for `claude`, `codex`, `opencode`, `agy` and `goose`. Despite its historical
+name, it permits issue inspection, dispatch, item reads, Work management and
+repository jobs on the built-in `repository` profile
+(`lcars work job invoke`) for authorized interactive tasks. It cannot run a job
+on an operator profile that does not list it. Like every Jobs operator it can
+disable or cancel any repository job, including one on such a profile; a
+disable is a per-job veto that only an operator authorized on that profile can
+clear. It does not grant secret administration, executor claims or schedule
+ticks.
 
 Only `user:jlapenna@gmail.com`, the Google account interactive hosts sign in
 as, holds `roles/iam.serviceAccountTokenCreator` on it. Do not instead grant
