@@ -2208,6 +2208,7 @@ export const agentEventSubscriptionViewSchema = z.strictObject({
   ),
   kinds: z.array(z.string()).optional(),
   until: z.string().optional(),
+  excludeActors: z.array(z.string()).optional(),
   target: agentEventTargetSchema,
   createdAt: z.iso.datetime(),
 });
@@ -2303,13 +2304,15 @@ export const agentEventsContract = {
           'Work (a workId naming any other Work is refused), and a matching ' +
           'event starts a resume run of that Work with the event notice as ' +
           'its input. Sources without an available producer are refused. ' +
-          'Idempotent: the same target, key, kinds and until ' +
+          'Events caused by an excludeActors login are not delivered, ' +
+          'unless the event ends the subscription. ' +
+          'Idempotent: the same target, key, kinds, until and excludeActors ' +
           'return the existing subscription.',
         successStatus: 201,
       }),
     )
     .errors({
-      BAD_REQUEST: { message: 'Malformed key, kinds or until' },
+      BAD_REQUEST: { message: 'Malformed key, kinds, until or excludeActors' },
       FORBIDDEN: {
         message:
           'No live session on the calling host, not the run’s own resumable Work, or source unavailable',

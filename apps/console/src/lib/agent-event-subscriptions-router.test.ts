@@ -360,6 +360,28 @@ describe('POST /events/subscriptions', () => {
     expect(await ctx.store.countForSession('session-a')).toBe(1);
   });
 
+  it('gives excluded actors their own subscription id', async () => {
+    const ctx = context();
+    const plain = await subscribe(ctx, {
+      sessionId: 'session-a',
+      key: 'github:pr:jlapenna/homelab#3827',
+    });
+    const excluded = await subscribe(ctx, {
+      sessionId: 'session-a',
+      key: 'github:pr:jlapenna/homelab#3827',
+      excludeActors: ['JLaPenna'],
+    });
+    expect(excluded.status).toBe(201);
+    expect(excluded.json['id']).not.toBe(plain.json['id']);
+    expect(excluded.json['excludeActors']).toEqual(['jlapenna']);
+    const again = await subscribe(ctx, {
+      sessionId: 'session-a',
+      key: 'github:pr:jlapenna/homelab#3827',
+      excludeActors: ['jlapenna'],
+    });
+    expect(again.json['id']).toBe(excluded.json['id']);
+  });
+
   it('subscribes a live session on the calling host', async () => {
     const ctx = context();
     const { status, json } = await subscribe(ctx, {

@@ -184,10 +184,18 @@ export const agentEventTargetSchema = z.discriminatedUnion('type', [
 ]);
 export type AgentEventTarget = z.infer<typeof agentEventTargetSchema>;
 
+/** A login or account name as an event's `actor` carries it. */
+export const agentEventActorSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_.@[\]-]{0,99}$/u);
+
 export const agentEventSubscriptionRequestSchema = z.strictObject({
   key: z.string().min(1).max(256),
   kinds: z.array(z.string().min(1).max(64)).min(1).max(16).optional(),
   until: z.string().min(1).max(64).optional(),
+  /** Skip events these actors caused, such as the subscriber's own actions;
+   * never one that ends the subscription. */
+  excludeActors: z.array(agentEventActorSchema).min(1).max(8).optional(),
 });
 export type AgentEventSubscriptionRequest = z.infer<
   typeof agentEventSubscriptionRequestSchema
@@ -205,6 +213,9 @@ export interface AgentEventSubscription {
   /** Absent means every kind the source has. */
   readonly kinds?: readonly string[];
   readonly until?: string;
+  /** Lowercase logins whose events are not delivered, except one that ends
+   * the subscription (see {@link subscriptionMatches}). */
+  readonly excludeActors?: readonly string[];
   readonly target: AgentEventTarget;
   readonly createdAt: string;
 }
@@ -245,6 +256,9 @@ export function validateSubscriptionRequest(
       error: `--until ${request.until} is not one of the subscribed kinds (${kinds.join(', ')})`,
     };
   }
+  const excludeActors = request.excludeActors
+    ? [...new Set(request.excludeActors.map((a) => a.toLowerCase()))].sort()
+    : undefined;
   return {
     ok: true,
     value: {
@@ -252,6 +266,7 @@ export function validateSubscriptionRequest(
       source,
       ...(kinds ? { kinds } : {}),
       ...(request.until ? { until: request.until } : {}),
+      ...(excludeActors ? { excludeActors } : {}),
     },
   };
 }
@@ -268,10 +283,7 @@ export const agentEventSchema = z
     kind: z.string().regex(/^[a-z][a-z-]{0,63}$/u),
     occurredAt: z.iso.datetime(),
     /** Login or account name of whoever caused it, when the source names one. */
-    actor: z
-      .string()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9_.@[\]-]{0,99}$/u)
-      .optional(),
+    actor: agentEventActorSchema.optional(),
     /** Where the agent reads the details with its own tools: printable
      * characters only, so it cannot carry a line break into a notice. */
     link: z
@@ -307,12 +319,30 @@ export const agentEventSchema = z
   });
 export type AgentEvent = z.infer<typeof agentEventSchema>;
 
+/**
+ * Whether a subscription receives an event: same key, a subscribed kind, and
+ * not caused by an excluded actor. An event that ends the subscription (its
+ * `until` kind or a terminal kind) is delivered whoever caused it, so a wait
+ * on a merge the subscriber armed itself still ends.
+ */
 export function subscriptionMatches(
-  subscription: Pick<AgentEventSubscription, 'key' | 'kinds'>,
-  event: Pick<AgentEvent, 'key' | 'kind'>,
+  subscription: Pick<AgentEventSubscription, 'key' | 'kinds'> &
+    Partial<Pick<AgentEventSubscription, 'until' | 'excludeActors'>>,
+  event: Pick<AgentEvent, 'key' | 'kind'> & Partial<Pick<AgentEvent, 'actor'>>,
 ): boolean {
   if (subscription.key !== event.key) return false;
-  return !subscription.kinds || subscription.kinds.includes(event.kind);
+  if (subscription.kinds && !subscription.kinds.includes(event.kind)) {
+    return false;
+  }
+  if (
+    event.actor &&
+    subscription.excludeActors?.includes(event.actor.toLowerCase()) &&
+    subscription.until !== event.kind &&
+    !isTerminalAgentEventKind(event.key, event.kind)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /** Whether delivering this event ends the subscription: its `until` kind,

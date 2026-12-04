@@ -83,6 +83,9 @@ function toDocument(
       ? {}
       : { kinds: [...subscription.kinds] }),
     ...(subscription.until === undefined ? {} : { until: subscription.until }),
+    ...(subscription.excludeActors === undefined
+      ? {}
+      : { excludeActors: [...subscription.excludeActors] }),
     target: { ...subscription.target },
     createdAt: subscription.createdAt,
   };

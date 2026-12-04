@@ -74,6 +74,19 @@ describe('lcars session subscribe', () => {
     expect(r.out()).toContain(`lcars session unsubscribe ${VIEW.id}`);
   });
 
+  it('sends excluded actors, lowercased', async () => {
+    const r = run([
+      'subscribe',
+      'github:pr:jlapenna/homelab#1',
+      '--exclude-actors',
+      'JLaPenna, agent-lcars[bot]',
+    ]);
+    expect(await r.exit).toBe(0);
+    expect(r.call.mock.calls[0][1]).toMatchObject({
+      excludeActors: ['agent-lcars[bot]', 'jlapenna'],
+    });
+  });
+
   it('normalizes a GitHub key and prints JSON on request', async () => {
     const r = run(['subscribe', 'github:pr:JLapenna/Homelab#3827', '--json']);
     expect(await r.exit).toBe(0);
