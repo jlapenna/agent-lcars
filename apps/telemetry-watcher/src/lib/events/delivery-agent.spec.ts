@@ -953,6 +953,21 @@ describe('DeliveryAgent', () => {
       expect(h.sent[0]).toContain('25. github:pr:');
     });
 
+    it('types what does not fit one hc send in a later digest', async () => {
+      const { h, release } = gated({ maxDigestBytes: 1_500 });
+      const msgs = Array.from({ length: 6 }, (_, i) =>
+        makeMsg(`sub-${i}`, `e${i}`, 'review', i),
+      );
+      const results = msgs.map((m) => h.agent.handle(m));
+      release();
+      expect(await Promise.all(results)).toEqual(msgs.map(() => 'delivered'));
+      expect(h.sent.length).toBeGreaterThan(1);
+      for (const text of h.sent) {
+        expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1_500);
+      }
+      expect(h.sent.join('\n')).toContain('sub-5');
+    });
+
     it('returns companions to the queue in order when the digest is not delivered', async () => {
       const { h, release } = gated({}, [
         { kind: 'failed', error: 'exit' } as HerdrSendResult,
