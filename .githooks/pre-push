@@ -1,0 +1,44 @@
+#!/bin/bash
+
+set -e
+
+export NX_TUI=false
+export NX_DAEMON=false
+
+# Git runs hooks from the worktree root. Put the workspace's own bins first
+# and fail with the setup command when the shared guard is missing.
+export PATH="$PWD/node_modules/.bin:$PATH"
+if ! command -v repo-require-worktree >/dev/null 2>&1; then
+  echo "repo-require-worktree is missing: run ./tools/setup-worktree.sh (or pnpm install) in this worktree." >&2
+  exit 1
+fi
+
+# Git feeds pre-push one line per ref on stdin:
+#   <local ref> <local sha> <remote ref> <remote sha>
+# Capture it once and replay a copy to each consumer: the worktree guard
+# reads it to exempt deletion-only pushes (all-zero local shas -- see the
+# guard's own header, sprinkles#4296), and git lfs pre-push needs the same
+# stream to know which refs to upload for.
+refs="$(cat)"
+
+# The shared hook path takes precedence over Git LFS's .git/hooks/pre-push
+# is never invoked on its own. Replay Git's untouched ref stream and forward
+# the remote arguments.
+if [ -n "$refs" ]; then
+  printf '%s\n' "$refs" | git lfs pre-push "$@"
+else
+  git lfs pre-push "$@" </dev/null
+fi
+
+printf '%s\n' "$refs" | repo-require-worktree pushes
+
+# Full dependency health still runs in CI. Compare to the same base as the
+# affected gate, including working-tree edits, so code-only pushes stay cheap.
+if ! git diff --quiet origin/main -- package.json '**/package.json' \
+  pnpm-lock.yaml pnpm-workspace.yaml .npmrc .pnpmfile.cjs patches \
+  tools/check-dependencies.sh; then
+  ./tools/check-dependencies.sh
+fi
+./tools/nx format:check --base=origin/main
+./tools/nx affected -t lint typecheck --base=origin/main
+./tools/console-build-smoke.sh

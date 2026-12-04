@@ -325,29 +325,34 @@ describe('serveEventsSocket and callEventsAgent', () => {
     });
   });
 
-  it('times out and rejects answers that are not responses', async () => {
-    fs.mkdirSync(path.dirname(socketPath), { mode: 0o700 });
-    let reply: string | undefined;
-    const fake = net.createServer((socket) => {
-      socket.on('data', () => {
-        if (reply !== undefined) socket.end(reply);
+  it.each([
+    { reason: 'timeout', reply: undefined, options: { timeoutMs: 50 } },
+    {
+      reason: 'bad-response',
+      reply: '{"ok":true,"something":1}\n',
+      options: undefined,
+    },
+  ])(
+    'reports $reason for an unusable reply',
+    async ({ reason, reply, options }) => {
+      fs.mkdirSync(path.dirname(socketPath), { mode: 0o700 });
+      const fake = net.createServer((socket) => {
+        socket.once('data', () => {
+          if (reply !== undefined) socket.end(reply);
+        });
       });
-    });
-    await new Promise<void>((resolve) => fake.listen(socketPath, resolve));
-    try {
-      expect(
-        await callEventsAgent(
-          socketPath,
-          { version: 1, op: 'list' },
-          { timeoutMs: 50 },
-        ),
-      ).toEqual({ ok: false, reason: 'timeout' });
-      reply = '{"ok":true,"something":1}\n';
-      expect(
-        await callEventsAgent(socketPath, { version: 1, op: 'list' }),
-      ).toEqual({ ok: false, reason: 'bad-response' });
-    } finally {
-      await new Promise<void>((resolve) => fake.close(() => resolve()));
-    }
-  });
+      await new Promise<void>((resolve) => fake.listen(socketPath, resolve));
+      try {
+        expect(
+          await callEventsAgent(
+            socketPath,
+            { version: 1, op: 'list' },
+            options,
+          ),
+        ).toEqual({ ok: false, reason });
+      } finally {
+        await new Promise<void>((resolve) => fake.close(() => resolve()));
+      }
+    },
+  );
 });

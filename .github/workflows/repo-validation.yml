@@ -54,7 +54,7 @@ on:
           Runner labels as a JSON array string, passed straight to
           fromJSON(). Defaults to GitHub-hosted ubuntu-slim so a new repo
           can validate before its lane is healthy; route to the repo's lane
-          once it is. Linux x64/arm64 runners need curl, tar, xz,
+          once it is. Linux x64/arm64 runners need curl, jq, tar, xz,
           Python 3 and pip. Both modes require xz already present; no privilege
           escalation or Docker daemon is required.
         required: false
@@ -93,7 +93,7 @@ jobs:
     permissions:
       contents: read
     env:
-      REPO_TOOLS_SHA: e392cb8d1a415fcfe2e1c0402f907adf4402ce2b # v4.14.0
+      REPO_TOOLS_SHA: ae02196f53e5be6e60ac8fd3120c194c22c1416c # v4.15.1
     steps:
       - uses: actions/checkout@v7
 

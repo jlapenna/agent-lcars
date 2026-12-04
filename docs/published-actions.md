@@ -311,7 +311,11 @@ immediately, but a new image only after Homelab republishes it, so a pin bump
 would otherwise fail every baked caller until then (#3120). Install mode uses
 the downloaded action's siblings
 `apps/runner-autoscaler/runner-image/repo-checks.env` and `actionlint-version`,
-the shared scanner pin owners.
+the shared scanner pin owners. It installs Gitleaks and ShellCheck with the
+image's `install-github-release.sh`, which verifies the reviewed SHA-256 in
+`runtime-releases.json` (so it needs `jq`, present on GitHub-hosted runners
+including ubuntu-slim); actionlint, whose version a caller may choose, is
+verified against that release's checksums file.
 
 The runner image source bakes these scanners, with Pyflakes in the root-owned
 `/opt/runner-python-tools` venv and executables on ordinary PATH. Callers opt
