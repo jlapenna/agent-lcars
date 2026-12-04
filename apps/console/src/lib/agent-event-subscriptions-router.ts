@@ -133,15 +133,20 @@ export function sessionEventId(
   return `session.${sessionId}.${kind}.${occurredAt}`;
 }
 
-/** The same session, key, kinds and until always get the same id, so a
- * retried subscribe returns what the first one created. */
+/** The same session, key, kinds, until and excluded actors always get the
+ * same id, so a retried subscribe returns what the first one created. A
+ * subscription without excluded actors keeps the id it had before they
+ * existed. */
 export function agentEventSubscriptionId(
   subscription: Pick<
     AgentEventSubscription,
-    'key' | 'kinds' | 'until' | 'target'
+    'key' | 'kinds' | 'until' | 'target' | 'excludeActors'
   >,
 ): string {
   const kinds = subscription.kinds ? [...subscription.kinds].sort() : null;
+  const excluded = subscription.excludeActors
+    ? [[...subscription.excludeActors].sort()]
+    : [];
   return createHash('sha256')
     .update(
       JSON.stringify([
@@ -149,6 +154,7 @@ export function agentEventSubscriptionId(
         subscription.key,
         kinds,
         subscription.until ?? null,
+        ...excluded,
       ]),
     )
     .digest('hex')
@@ -172,6 +178,9 @@ function view(
     source: subscription.source,
     ...(kinds === undefined ? {} : { kinds: [...kinds] }),
     ...(subscription.until === undefined ? {} : { until: subscription.until }),
+    ...(subscription.excludeActors === undefined
+      ? {}
+      : { excludeActors: [...subscription.excludeActors] }),
     target: subscription.target,
     createdAt: subscription.createdAt,
   };
@@ -392,6 +401,9 @@ export const agentEventsRouter = os.router({
         key: input.key,
         ...(input.kinds === undefined ? {} : { kinds: input.kinds }),
         ...(input.until === undefined ? {} : { until: input.until }),
+        ...(input.excludeActors === undefined
+          ? {}
+          : { excludeActors: input.excludeActors }),
       });
       const now = context.now();
       if (context.caller.kind === 'run') {

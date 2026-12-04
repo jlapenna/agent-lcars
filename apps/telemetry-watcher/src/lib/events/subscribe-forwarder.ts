@@ -216,6 +216,9 @@ export function workApiSubscriptionForwarder(
               key: request.key,
               ...(request.kinds === undefined ? {} : { kinds: request.kinds }),
               ...(request.until === undefined ? {} : { until: request.until }),
+              ...(request.excludeActors === undefined
+                ? {}
+                : { excludeActors: request.excludeActors }),
             },
             { signal },
           ),

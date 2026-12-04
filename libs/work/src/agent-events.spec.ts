@@ -124,6 +124,32 @@ describe('validateSubscriptionRequest', () => {
     );
   });
 
+  it('lowercases, dedupes and sorts excluded actors', () => {
+    expect(
+      validateSubscriptionRequest({
+        key: 'github:pr:jlapenna/homelab#1',
+        excludeActors: ['JLaPenna', 'agent-lcars[bot]', 'jlapenna'],
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { excludeActors: ['agent-lcars[bot]', 'jlapenna'] },
+    });
+  });
+
+  it.each([
+    [['@jlapenna'], 'plain logins'],
+    [['jl apenna'], 'plain logins'],
+    [[], 'at least one login'],
+    [['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'], 'at most 8'],
+  ])('rejects excluded actors %j', (excludeActors, message) => {
+    expect(
+      validateSubscriptionRequest({
+        key: 'github:pr:jlapenna/homelab#1',
+        excludeActors,
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining(message) });
+  });
+
   it('accepts a conversation comment on a pull request', () => {
     expect(
       validateSubscriptionRequest({
@@ -149,6 +175,57 @@ describe('subscriptionMatches', () => {
     expect(subscriptionMatches(subscription, { key, kind: 'review' })).toBe(
       false,
     );
+  });
+
+  describe('excluded actors', () => {
+    const subscription = {
+      key,
+      kinds: ['thread', 'review', 'merged', 'checks-finished'],
+      excludeActors: ['jlapenna'],
+    };
+
+    it('skips an event an excluded actor caused, in any case', () => {
+      expect(
+        subscriptionMatches(subscription, {
+          key,
+          kind: 'thread',
+          actor: 'JLaPenna',
+        }),
+      ).toBe(false);
+    });
+
+    it('keeps events by others and events with no actor', () => {
+      expect(
+        subscriptionMatches(subscription, {
+          key,
+          kind: 'review',
+          actor: 'agent-lcars-reviewer[bot]',
+        }),
+      ).toBe(true);
+      expect(
+        subscriptionMatches(subscription, { key, kind: 'checks-finished' }),
+      ).toBe(true);
+    });
+
+    it('still delivers a terminal event the excluded actor caused', () => {
+      // Auto-merge records whoever armed it, so a wait on the merge must end.
+      expect(
+        subscriptionMatches(subscription, {
+          key,
+          kind: 'merged',
+          actor: 'jlapenna',
+        }),
+      ).toBe(true);
+    });
+
+    it('still delivers the until kind the excluded actor caused', () => {
+      expect(
+        subscriptionMatches(
+          { ...subscription, until: 'review' },
+          { key, kind: 'review', actor: 'jlapenna' },
+        ),
+      ).toBe(true);
+    });
   });
 
   it('never matches another key', () => {

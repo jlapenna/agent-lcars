@@ -163,6 +163,15 @@ before relying on this subscription. A rerun request alone may still leave the
 previous result visible. Read the PR state once after registering and verify
 that any completion notice corresponds to the intended attempt.
 
+A session that acts through `gh` acts as that account, so its own pushes,
+thread resolutions and comments come back as notices. Add
+`--exclude-actors "$(gh api user --jq .login)"` to skip them. That also skips
+anything the person does under the same login. An event that ends the
+subscription (its `--until` kind, or a kind that ends its source such as
+`merged`) is delivered whoever caused it, so a wait on a merge the session
+armed still ends. `closed` does not end a PR wait by itself: pass
+`--until closed` to have your own close end it.
+
 Check `lcars session subscriptions` for an existing wait. A different filter
 creates a separate subscription on the same key. When narrowing a wait, register
 the desired filter and remove the superseded subscription by ID with

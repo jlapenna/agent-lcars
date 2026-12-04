@@ -82,7 +82,8 @@ function exampleNotice(): string {
 
 export function sessionEventsUsage(): string {
   return `Usage:
-  lcars session subscribe <key> [--kinds <a,b>] [--until <kind>] [--json]
+  lcars session subscribe <key> [--kinds <a,b>] [--until <kind>]
+                          [--exclude-actors <login,...>] [--json]
   lcars session subscriptions [--all] [--json]
   lcars session unsubscribe <id> [--json]
 
@@ -105,6 +106,12 @@ require an App source.
                   it must be one of --kinds when both are given. A
                   subscription also ends with this session, and after a kind
                   that ends its source (above).
+  --exclude-actors a,b
+                  skip events these logins caused, such as your own pushes,
+                  thread resolutions and comments (a session acting through
+                  gh acts as that account). An event that ends the
+                  subscription is delivered whoever caused it. Skips the
+                  person's own actions under that login too.
   --all           subscriptions lists every session's on this host, not
                   only this session's
   --json          print the result as JSON
@@ -112,7 +119,8 @@ require an App source.
 A notice looks like:
 ${exampleNotice()}
 
-Subscribing again with the same key, kinds and --until returns the same
+Subscribing again with the same key, kinds, --until and --exclude-actors
+returns the same
 subscription. The session is the one named by LCARS_SESSION_ID,
 CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID.
 
@@ -170,6 +178,7 @@ type Parsed =
       readonly key: string;
       readonly kinds?: string[];
       readonly until?: string;
+      readonly excludeActors?: string[];
       readonly json: boolean;
     }
   | {
@@ -194,6 +203,7 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
       options: {
         kinds: { type: 'string' },
         until: { type: 'string' },
+        'exclude-actors': { type: 'string' },
         all: { type: 'boolean' },
         json: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
@@ -210,7 +220,7 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
     Object.keys(values).find((name) => !allowed.includes(name));
   switch (command) {
     case 'subscribe': {
-      const extra = only(['kinds', 'until', 'json']);
+      const extra = only(['kinds', 'until', 'exclude-actors', 'json']);
       if (extra) return { error: `subscribe takes no --${extra}` };
       if (positionals.length !== 1) {
         return { error: 'subscribe takes exactly one <key>' };
@@ -227,11 +237,23 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
         return { error: '--kinds needs at least one kind' };
       }
       const until = values['until'];
+      const rawExcluded = values['exclude-actors'];
+      const excludeActors =
+        typeof rawExcluded === 'string'
+          ? rawExcluded
+              .split(',')
+              .map((login) => login.trim())
+              .filter((login) => login.length > 0)
+          : undefined;
+      if (excludeActors !== undefined && excludeActors.length === 0) {
+        return { error: '--exclude-actors needs at least one login' };
+      }
       return {
         command,
         key: positionals[0],
         ...(kinds && { kinds }),
         ...(typeof until === 'string' && { until }),
+        ...(excludeActors && { excludeActors }),
         json,
       };
     }
@@ -262,6 +284,9 @@ function subscriptionLine(subscription: AgentEventSubscriptionView): string {
     subscription.kinds ? `kinds=${subscription.kinds.join(',')}` : 'kinds=all',
   );
   if (subscription.until) parts.push(`until=${subscription.until}`);
+  if (subscription.excludeActors) {
+    parts.push(`exclude=${subscription.excludeActors.join(',')}`);
+  }
   if (subscription.target.type === 'session') {
     parts.push(`session=${subscription.target.sessionId}`);
   } else {
@@ -343,6 +368,7 @@ export async function executeSessionEventsCommand(
         key: parsed.key,
         ...(parsed.kinds && { kinds: parsed.kinds }),
         ...(parsed.until !== undefined && { until: parsed.until }),
+        ...(parsed.excludeActors && { excludeActors: parsed.excludeActors }),
       });
       if (!validated.ok) return fail(validated.error, USAGE_EXIT);
       request = {
@@ -353,6 +379,9 @@ export async function executeSessionEventsCommand(
         ...(validated.value.kinds && { kinds: [...validated.value.kinds] }),
         ...(validated.value.until !== undefined && {
           until: validated.value.until,
+        }),
+        ...(validated.value.excludeActors && {
+          excludeActors: [...validated.value.excludeActors],
         }),
       };
     }
@@ -382,7 +411,7 @@ export async function executeSessionEventsCommand(
     } else {
       deps.stdout(`Subscribed ${subscription.id} to ${subscription.key}`);
       deps.stdout(
-        `  kinds ${subscription.kinds?.join(', ') ?? 'all'}${subscription.until ? `; ends after ${subscription.until}` : ''}`,
+        `  kinds ${subscription.kinds?.join(', ') ?? 'all'}${subscription.until ? `; ends after ${subscription.until}` : ''}${subscription.excludeActors ? `; skips events by ${subscription.excludeActors.join(', ')}` : ''}`,
       );
       deps.stdout(
         '  Notices arrive in this terminal while this session is idle; end your turn to wait.',
@@ -451,6 +480,7 @@ async function executeForRun(
           key: parsed.key,
           ...(parsed.kinds && { kinds: parsed.kinds }),
           ...(parsed.until !== undefined && { until: parsed.until }),
+          ...(parsed.excludeActors && { excludeActors: parsed.excludeActors }),
         });
         if (!validated.ok) return fail(validated.error, USAGE_EXIT);
         const subscription = await client.subscribe(
@@ -462,6 +492,9 @@ async function executeForRun(
             }),
             ...(validated.value.until !== undefined && {
               until: validated.value.until,
+            }),
+            ...(validated.value.excludeActors && {
+              excludeActors: [...validated.value.excludeActors],
             }),
           },
           options,
@@ -476,7 +509,7 @@ async function executeForRun(
           `Subscribed ${subscription.id} to ${subscription.key} for Work ${workId}`,
         );
         deps.stdout(
-          `  kinds ${subscription.kinds?.join(', ') ?? 'all'}${subscription.until ? `; ends after ${subscription.until}` : ''}`,
+          `  kinds ${subscription.kinds?.join(', ') ?? 'all'}${subscription.until ? `; ends after ${subscription.until}` : ''}${subscription.excludeActors ? `; skips events by ${subscription.excludeActors.join(', ')}` : ''}`,
         );
         deps.stdout(
           '  A matching event starts a new run of this Work with the notice as its input. Do not wait for it: end your turn with the waiting deliverable the agent protocol describes.',
