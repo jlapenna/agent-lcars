@@ -732,22 +732,12 @@ function renderInlinePublishWorkflow(spec) {
           TARGET: ${service.deployTarget}
           REVISION: \${{ needs.publish.outputs.revision }}
           REQUEST_ID: ${service.deployTarget}-\${{ github.run_id }}-\${{ github.run_attempt }}
+        # gh prints the created run's URL, so no polling for it.
         run: |
           set -euo pipefail
-          gh workflow run service-deploy.yml -R jlapenna/homelab --ref main \\
-            -f target="$TARGET" -f request_id="$REQUEST_ID"
-          for _ in $(seq 24); do
-            id="$(gh run list -R jlapenna/homelab -w service-deploy.yml -e workflow_dispatch -L 30 \\
-              --json databaseId,displayTitle \\
-              --jq "map(select(.displayTitle | endswith(\\" request=\${REQUEST_ID}\\"))) | .[0].databaseId // empty")"
-            if [ -n "$id" ]; then
-              echo "Requested the deploy of \${REVISION}: https://github.com/jlapenna/homelab/actions/runs/\${id}" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::The service-deploy.yml run for request=\${REQUEST_ID} did not appear in jlapenna/homelab within 120s."
-          exit 1
+          url="$(gh workflow run service-deploy.yml -R jlapenna/homelab --ref main \\
+            -f target="$TARGET" -f request_id="$REQUEST_ID")"
+          echo "Requested the deploy of \${REVISION}: \${url}" | tee -a "$GITHUB_STEP_SUMMARY"
 `
     : '';
   const extra = [
