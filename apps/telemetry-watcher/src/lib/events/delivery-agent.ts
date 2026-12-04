@@ -54,8 +54,6 @@ export interface DeliveryAgentOptions {
   /** How long a typed notice has to start a turn. */
   readonly confirmMs: number;
   readonly confirmPollMs: number;
-  /** The most notices typed together when several wait for one session. */
-  readonly maxDigest: number;
 }
 
 export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
@@ -64,7 +62,6 @@ export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
   maxBackoffMs: 30_000,
   confirmMs: 15_000,
   confirmPollMs: 1_000,
-  maxDigest: 10,
 };
 
 export interface DeliveryAgentDependencies {
@@ -195,7 +192,7 @@ function isTerminalDelivery(delivery: AgentEventDelivery): boolean {
  * prompt; type the notice with `hc send`; confirm a turn started within
  * `confirmMs`, typing once more if it did not; then ack. When several
  * notices wait for the session once it is ready, they are typed as one
- * digest, oldest first (up to `maxDigest`), so the session catches up in
+ * digest, oldest first, all of them, so the session catches up in
  * one turn instead of one turn per notice.
  *
  * Deliveries to one session are serialized, so two notices are never typed
@@ -859,10 +856,7 @@ export class DeliveryAgent {
     const companions: PendingItem[] = [];
     const kept: PendingItem[] = [];
     for (const pending of state.pending) {
-      if (
-        companions.length + 1 < this.options.maxDigest &&
-        this.canJoinDigest(pending)
-      ) {
+      if (this.canJoinDigest(pending)) {
         companions.push(pending);
       } else {
         kept.push(pending);

@@ -381,7 +381,7 @@ launcher sends `lcars events ...` to its own bundle
   terminal is gone, the delivery is acked as `undeliverable` and handed to
   the source fallback hook (`events-agent-command.ts`).
 - **Digest:** when the session reaches its prompt with several notices
-  waiting, they are typed as one digest, oldest first (up to ten), and each
+  waiting, they are typed as one digest, oldest first (all of them), and each
   is acked once that turn starts. A busy session therefore catches up in one
   turn instead of one turn per notice. Each entry keeps its own subscription
   line; a digest that is not delivered returns its notices to the queue.
