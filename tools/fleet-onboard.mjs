@@ -141,6 +141,7 @@ const SERVICE_OPTIONS = Object.freeze([
   'image-context',
   'build-arg',
   'image-check',
+  'image-called',
   'publish-inline',
 ]);
 
@@ -223,6 +224,9 @@ function resolveService(options, repo, ciWorkflows) {
       ? validateRelativePath('image-check', options['image-check'])
       : null,
     inline: Boolean(options['publish-inline']),
+    // The repository's CI calls image.yml (a job its required check needs)
+    // instead of image.yml running on its own.
+    called: Boolean(options['image-called']),
   };
 }
 
@@ -305,9 +309,10 @@ export function workflowRunNames(spec) {
       );
     return workflow.name;
   });
-  const generated = spec.service
-    ? [...GENERATED_WORKFLOW_NAMES, SERVICE_IMAGE_WORKFLOW_NAME]
-    : GENERATED_WORKFLOW_NAMES;
+  const generated =
+    spec.service && !spec.service.called
+      ? [...GENERATED_WORKFLOW_NAMES, SERVICE_IMAGE_WORKFLOW_NAME]
+      : GENERATED_WORKFLOW_NAMES;
   return [...new Set([...names, ...generated])];
 }
 
@@ -550,6 +555,7 @@ export function renderConfig(spec) {
     if (service.buildArgs.length) config['build-arg'] = service.buildArgs;
     if (service.imageCheck) config['image-check'] = service.imageCheck;
     if (service.inline) config['publish-inline'] = true;
+    if (service.called) config['image-called'] = true;
   }
   return `${JSON.stringify(config, null, 2)}\n`;
 }
@@ -603,7 +609,17 @@ name: ${SERVICE_IMAGE_WORKFLOW_NAME}
 # Dockerfile break fails before merge rather than at publication. It pushes
 # nothing: publish.yml builds main on the ${service.lane} lane.
 
+${
+  service.called
+    ? `# Called by this repository's CI (\`uses: ./.github/workflows/image.yml\`),
+# whose required check needs it.
 on:
+  workflow_call:
+
+permissions:
+  contents: read
+`
+    : `on:
   push:
     branches: [${spec.defaultBranch}]
   pull_request:
@@ -615,7 +631,8 @@ permissions:
 concurrency:
   group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: \${{ github.ref != 'refs/heads/${spec.defaultBranch}' }}
-
+`
+}
 jobs:
   image:
     name: Build service image
@@ -2144,7 +2161,7 @@ const USAGE = `usage:
       [--hooks auto|pre-commit|husky|none] [--repo-tools-rev TAG]
       [--default-branch NAME] [--check] [--force]
       [--profile service --image NS/NAME [--deploy-target T] [--publish-lane L]
-       [--dockerfile F] [--image-context D] [--build-arg K=V] [--image-check S]
+       [--dockerfile F] [--image-context D] [--build-arg K=V] [--image-check S] [--image-called]
        [--publish-inline]]
       Inputs are recorded in .github/fleet-onboard.json; \`scaffold --target DIR
       --check\` alone regenerates from it (repo-validation.yml runs that).
@@ -2183,6 +2200,7 @@ export function parseCli(argv) {
       'image-context': { type: 'string' },
       'build-arg': { type: 'string', multiple: true },
       'image-check': { type: 'string' },
+      'image-called': { type: 'boolean' },
       'publish-inline': { type: 'boolean' },
       target: { type: 'string' },
       alias: { type: 'string' },

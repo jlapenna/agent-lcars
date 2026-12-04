@@ -219,7 +219,9 @@ than restating it.
 - With `--profile service` (a Homelab service repository, the service-repo
   convention): `.github/workflows/image.yml`, which builds the production
   image with `SOURCE_REVISION` on GitHub-hosted Docker for every PR and runs
-  the repository's `--image-check SCRIPT <tag> <sha>`; and
+  the repository's `--image-check SCRIPT <tag> <sha>` (with `--image-called`
+  it runs only when the repository's CI calls it, as a job its required check
+  needs); and
   `.github/workflows/publish.yml`, a thin caller of Homelab's reusable
   `service-publish.yml` that publishes on the `<repo>-publish` lane after the
   first `--ci-workflow` succeeds on `main`, then requests the

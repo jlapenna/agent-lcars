@@ -1232,6 +1232,17 @@ describe('service profile and committed configuration', () => {
     expect(run(['scaffold', '--target', target, '--check']).code).toBe(1);
   });
 
+  it('generates a called image workflow for CI to gate on', () => {
+    const target = serviceTarget(['--image-called']);
+    const image = parseYaml(read(target, '.github/workflows/image.yml'));
+    expect(Object.keys(image.on)).toEqual(['workflow_call']);
+    const automerge = parseYaml(
+      read(target, '.github/workflows/agent-automerge.yml'),
+    );
+    expect(automerge.on.workflow_run.workflows).not.toContain('image');
+    expect(JSON.parse(read(target, CONFIG_FILE))['image-called']).toBe(true);
+  });
+
   it('rejects service options outside the service profile and bad values', () => {
     expect(() => spec({ image: 'svc/svc' })).toThrow(
       /requires --profile service/,
