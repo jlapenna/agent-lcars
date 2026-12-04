@@ -386,6 +386,39 @@ it.each([
   },
 );
 
+it('gives a review redispatch the reviewer order after a remediation run', async () => {
+  // homegit#415: a review redispatched after a remediation run had no
+  // fallback and waited on claude's multi-day quota hold.
+  const runtime = fixture();
+  const first = await admitGithubWork(runtime, {
+    anchor: ANCHOR,
+    requestId: 'remediation',
+    params: { mode: 'implement' },
+    work: work('claude'),
+  });
+  if (first.kind !== 'accepted') throw new Error('first admission failed');
+  await runtime.orchestrator.report(first.runId, { ok: true });
+  const review = await redispatchGithubWork(runtime, {
+    anchor: ANCHOR,
+    requestId: 'review-after-remediation',
+    params: { mode: 'review' },
+    authorization: {
+      grantsPrincipal: {
+        principal: 'operator',
+        pipelines: ['claude', 'codex', 'opencode'],
+      },
+    },
+  });
+  if (review.kind !== 'accepted') throw new Error('redispatch failed');
+  expect(await runtime.store.readRun(review.runId)).toMatchObject({
+    pipeline: 'claude',
+    providerFallback: {
+      principal: 'operator',
+      allowedPipelines: ['codex', 'opencode'],
+    },
+  });
+});
+
 it('keeps the previous review primary as a fallback when redispatch uses the stored provider', async () => {
   const runtime = fixture();
   const first = await admitGithubWork(runtime, {

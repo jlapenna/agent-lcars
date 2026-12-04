@@ -145,7 +145,10 @@ and remains visible as stale backlog.
 
 A GitHub review redispatch takes fallback alternatives from the explicit
 request, the stored Work policy, or the latest review's policy, in that order.
-The current caller's grant still applies. `--fallback-pipelines none` opts out.
+When none of these exists, for example after a remediation run, it uses the
+PR reviewer order without the primary, so a provider's quota hold cannot leave
+the review queued until the reset. The current caller's grant still applies.
+`--fallback-pipelines none` opts out.
 
 A GitHub PR review (`mode: review`) whose authorized alternatives are all
 exhausted by quota or capacity failures backs off instead of failing (#3300),
