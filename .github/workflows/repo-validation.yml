@@ -146,7 +146,7 @@ jobs:
           npm install --silent --no-save --no-audit --no-fund --ignore-scripts \
             --prefix "$tool" "yaml@$YAML_VERSION"
           if ! node "$tool/fleet-onboard.mjs" scaffold --target . --check; then
-            echo '::error::Generated fleet files drifted from jlapenna/agent-lcars tools/fleet-onboard.mjs. Re-run `node tools/fleet-onboard.mjs scaffold --target <this checkout>` from agent-lcars main and commit the result (docs/onboarding-repo.md).'
+            echo "::error::Generated fleet files drifted from jlapenna/agent-lcars tools/fleet-onboard.mjs. Re-run: node tools/fleet-onboard.mjs scaffold --target <this checkout> (from agent-lcars main) and commit the result (docs/onboarding-repo.md)."
             exit 1
           fi
 
