@@ -300,6 +300,14 @@ test('setup-repo-checks baked tools validate exact versions without installation
 });
 
 test('setup-repo-checks default install verifies the reviewed release lock and extracts it on x64 and arm64', async () => {
+  const pins = await fs.readFile(
+    'apps/runner-autoscaler/runner-image/repo-checks.env',
+    'utf8',
+  );
+  const gitleaksPin = pins.match(/^GITLEAKS_VERSION=([0-9.]+)$/m);
+  assert.ok(gitleaksPin, 'missing Gitleaks version pin');
+  const [, version] = gitleaksPin;
+  const assetName = (arch) => `gitleaks_${version}_linux_${arch}.tar.gz`;
   const scratch = await fs.mkdtemp(
     path.join(os.tmpdir(), 'install-repo-checks-'),
   );
@@ -312,14 +320,11 @@ test('setup-repo-checks default install verifies the reviewed release lock and e
   try {
     await fs.writeFile(
       path.join(assets, 'gitleaks'),
-      '#!/bin/sh\necho 8.30.1\n',
+      `#!/bin/sh\necho ${version}\n`,
       { mode: 0o755 },
     );
-    for (const [_machine, arch] of [
-      ['x86_64', 'x64'],
-      ['aarch64', 'arm64'],
-    ]) {
-      const asset = `gitleaks_8.30.1_linux_${arch}.tar.gz`;
+    for (const arch of ['x64', 'arm64']) {
+      const asset = assetName(arch);
       assert.equal(
         spawnSync('tar', [
           '-czf',
@@ -346,9 +351,9 @@ test('setup-repo-checks default install verifies the reviewed release lock and e
           ['arm64', 'arm64'],
         ].map(([architecture, arch]) => ({
           repository: 'gitleaks/gitleaks',
-          version: 'v8.30.1',
+          version: `v${version}`,
           asset: `gitleaks_{version}_linux_${arch}.tar.gz`,
-          sha256: digest(`gitleaks_8.30.1_linux_${arch}.tar.gz`),
+          sha256: digest(assetName(arch)),
           architecture,
           member: 'gitleaks',
         })),
@@ -361,7 +366,7 @@ test('setup-repo-checks default install verifies the reviewed release lock and e
     await write(
       'curl',
       `for argument do case "$argument" in https://*) url="$argument";; esac; done
-case "$url" in https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/*) ;; *) exit 96;; esac
+case "$url" in https://github.com/gitleaks/gitleaks/releases/download/v${version}/*) ;; *) exit 96;; esac
 while [ "$1" != -o ] && [ "$1" != --output ]; do shift; done
 cp "$ASSETS/$(basename "$url")" "$2"`,
     );
@@ -390,15 +395,12 @@ cp "$ASSETS/$(basename "$url")" "$2"`,
           spawnSync(path.join(installedBin, 'gitleaks'), ['version'], {
             encoding: 'utf8',
           }).stdout.trim(),
-          '8.30.1',
+          version,
         );
       }
     }
     // A tampered release must be rejected by the real sha256sum before extraction.
-    await fs.appendFile(
-      path.join(assets, 'gitleaks_8.30.1_linux_x64.tar.gz'),
-      'tampered',
-    );
+    await fs.appendFile(path.join(assets, assetName('x64')), 'tampered');
     const result = spawnSync(
       '/bin/bash',
       [path.join(actionsDirectory, 'setup-repo-checks/install.sh')],

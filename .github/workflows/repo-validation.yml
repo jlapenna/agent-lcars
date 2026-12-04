@@ -32,6 +32,12 @@ name: Repo Validation
 # or Kubernetes CronJob in the caller's tracked files needs an adjacent
 # `# schedule-justification: <reason>` comment, so
 # `git grep schedule-justification` is the caller's inventory.
+#
+# A caller that commits .github/fleet-onboard.json (written by
+# tools/fleet-onboard.mjs scaffold) also gets `scaffold --check` from this
+# repository's main: any generated workflow, ruleset root or config that no
+# longer matches the generator fails validation, so member repositories stay
+# consistent through the generator instead of hand-maintained copies.
 
 on:
   workflow_call:
@@ -101,7 +107,7 @@ jobs:
       # repo-tools push cannot change what runs here. Node is provisioned without package-manager caching so caller-selected Linux
       # runners (jlapenna/homelab#3284) always have a compatible runtime
       # regardless of preinstalled Node versions or repo lockfiles.
-      - if: inputs.check-schedules || inputs.check-runner-labels
+      - if: inputs.check-schedules || inputs.check-runner-labels || hashFiles('.github/fleet-onboard.json') != ''
         uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -122,6 +128,27 @@ jobs:
           # --list prints the caller's whole inventory, justified or not, and
           # fails when any entry is missing its justification.
           node "$RUNNER_TEMP/check-schedules.mjs" --list
+
+      - name: Reject drift from the fleet-onboard generator
+        if: hashFiles('.github/fleet-onboard.json') != ''
+        env:
+          # tools/fleet-onboard.mjs's only dependency, at this repository's
+          # locked version.
+          YAML_VERSION: '2.9.1'
+        run: |
+          set -euo pipefail
+          tool="$RUNNER_TEMP/fleet-onboard"
+          mkdir -p "$tool"
+          for file in fleet-onboard.mjs fleet-onboard-actions.yml; do
+            curl -fsSL --retry 3 -o "$tool/$file" \
+              "https://raw.githubusercontent.com/jlapenna/agent-lcars/main/tools/$file"
+          done
+          npm install --silent --no-save --no-audit --no-fund --ignore-scripts \
+            --prefix "$tool" "yaml@$YAML_VERSION"
+          if ! node "$tool/fleet-onboard.mjs" scaffold --target . --check; then
+            echo "::error::Generated fleet files drifted from jlapenna/agent-lcars tools/fleet-onboard.mjs. Re-run: node tools/fleet-onboard.mjs scaffold --target <this checkout> (from agent-lcars main) and commit the result (docs/onboarding-repo.md)."
+            exit 1
+          fi
 
       - name: Validate tool source and xz
         env:

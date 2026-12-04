@@ -1,0 +1,10 @@
+# Third-party action pins that tools/fleet-onboard.mjs writes into member
+# repositories' generated workflows. This file is the one place they are
+# kept: renovate.json adds it to the github-actions manager, so a Renovate PR
+# here moves every member on its next scaffold. `scaffold --check` ignores
+# pin-only differences, so a member's own Renovate bump is not drift.
+# Not a workflow; only the `uses:` lines are read.
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+  - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

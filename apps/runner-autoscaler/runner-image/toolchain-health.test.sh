@@ -299,10 +299,12 @@ scanner() {
   printf '#!/bin/sh\nprintf "%%s\\n" "%s"\n' "$2" > "$tmp/scanners/$1"
   chmod +x "$tmp/scanners/$1"
 }
-scanner gitleaks 8.30.1
+# shellcheck source=repo-checks.env
+source "$here/repo-checks.env"
+scanner gitleaks "$GITLEAKS_VERSION"
 scanner actionlint "v$actionlint_version"
-scanner shellcheck 'version: 0.10.0'
-scanner pyflakes '3.2.0 Python 3.12 on Linux'
+scanner shellcheck "version: $SHELLCHECK_VERSION"
+scanner pyflakes "$PYFLAKES_VERSION Python 3.12 on Linux"
 scanners_run() {
   AGENT_LCARS_REPO_CHECKS_PINS="$here/repo-checks.env" \
     AGENT_LCARS_ACTIONLINT_PIN="${1:-$here/actionlint-version}" PATH="$tmp/scanners" repo_checks_run

@@ -47,10 +47,12 @@ write_exe "$bin/pnpm" 'v="$(sed -nE "s/.*\"pnpm@([0-9.]+)[^\"]*\".*/\1/p" packag
 printf '{"packageManager": "pnpm@11.28.5"}\n' > "$tmp/corepack/package.json"
 printf '%s\n' pnpm@11.28.2 pnpm@11.28.5 > "$tmp/corepack/fleet-pnpm-pins"
 printf '%s\n' 11.28.2 11.28.5 > "$tmp/corepack/cached"
-write_exe "$bin/gitleaks" 'echo 8.30.1'
+# shellcheck source=repo-checks.env
+source "$here/repo-checks.env"
+write_exe "$bin/gitleaks" "echo $GITLEAKS_VERSION"
 write_exe "$bin/actionlint" 'echo v1.7.12'
-write_exe "$bin/shellcheck" 'echo "version: 0.10.0"'
-write_exe "$bin/pyflakes" 'echo "3.2.0 Python 3.12 on Linux"'
+write_exe "$bin/shellcheck" "echo \"version: $SHELLCHECK_VERSION\""
+write_exe "$bin/pyflakes" "echo \"$PYFLAKES_VERSION Python 3.12 on Linux\""
 write_exe "$bin/terraform" 'exit 0'
 write_exe "$bin/python314" 'exit 0'
 write_exe "$bin/uv" 'command -v python314'
@@ -130,7 +132,7 @@ expect_failure() {
 
 write_exe "$bin/pyflakes" 'echo "2.0.0 Python 3.12 on Linux"'
 expect_failure "scanner mismatch" "pinned repository scanners run as runner"
-write_exe "$bin/pyflakes" 'echo "3.2.0 Python 3.12 on Linux"'
+write_exe "$bin/pyflakes" "echo \"$PYFLAKES_VERSION Python 3.12 on Linux\""
 
 export IMAGE_TEST_REPO_TOOLS_FAILURE=1
 expect_failure "repo-tools" "repo-tools commands are installed and the worktree guard executes"
