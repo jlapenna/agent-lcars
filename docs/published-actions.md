@@ -290,14 +290,18 @@ callers must not pre-truncate it.
 
 ## Native repository checks
 
-`setup-repo-checks` is Published. Set `tool: gitleaks` for Gitleaks 8.30.1,
-or `tool: actionlint` for actionlint (optional `actionlint-version`; empty
-selects the fleet pin in `runner-image/actionlint-version`), ShellCheck 0.10.0 and Pyflakes 3.2.0. It adds the executables to PATH
-on Linux x64/arm64. `tool-source: install` remains the default: it uses a
-temporary directory and verified release archives, preserving GitHub-hosted
-and fork support and custom actionlint releases. The actionlint toolchain
-requires xz to unpack ShellCheck, plus Python 3 and pip. These prerequisites
-are installed in the fleet runner image.
+`setup-repo-checks` is Published. Set `tool: gitleaks` to add Gitleaks to PATH,
+or `tool: actionlint` to add actionlint, ShellCheck and Pyflakes. The
+[shared scanner pins](../apps/runner-autoscaler/runner-image/repo-checks.env)
+set the Gitleaks, ShellCheck and Pyflakes versions. Leave the optional
+`actionlint-version` empty to use the
+[fleet actionlint pin](../apps/runner-autoscaler/runner-image/actionlint-version).
+
+On Linux x64/arm64, the default `tool-source: install` uses a temporary
+directory and verified release archives, preserving GitHub-hosted and fork
+support and custom actionlint releases. The actionlint toolchain requires
+xz to unpack ShellCheck and Python 3.11 or newer with pip to install Pyflakes.
+The fleet runner image includes these prerequisites.
 
 `tool-source: baked` validates the selected tools already on PATH: Gitleaks,
 or actionlint plus ShellCheck and Pyflakes. Every version must match the
