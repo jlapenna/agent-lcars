@@ -4,17 +4,20 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
 import {
   ACTION_PINS_FILE,
+  ADMIT_FILES,
   applyAdmit,
   applyScaffold,
   BASELINE_CHECKS,
@@ -22,6 +25,7 @@ import {
   ensureRepoToolsHookIds,
   GENERATED_WORKFLOW_NAMES,
   GUARDRAIL_COMMAND,
+  HUSKY_RANGE,
   latestReleaseTag,
   main,
   MANAGED_MARKER,
@@ -131,6 +135,18 @@ describe('admit', () => {
     for (const file of PROJECTIONS) write(root, file, read(repoRoot, file));
     return root;
   }
+
+  it('names every projection it may write in ADMIT_FILES', () => {
+    expect([...ADMIT_FILES].sort()).toEqual([...PROJECTIONS].sort());
+    const root = copyProjections();
+    const written = applyAdmit(
+      root,
+      planAdmit(root, spec(), 'jlapenna/sync-padd'),
+      {},
+    );
+    for (const file of written) expect(ADMIT_FILES).toContain(file);
+    expect(written).toContain('config/github-variables.json');
+  });
 
   it('admits a repository that the onboarding audit recognizes, once', async () => {
     const root = copyProjections();
@@ -345,6 +361,11 @@ describe('scaffold', () => {
     expect(tf).toContain('repository  = "project"');
     // docs/published-actions.md "The review gate": one approving review.
     expect(tf).toMatch(/required_approving_review_count\s+= 1\n/);
+    // Fleet convention: every service ruleset keeps history linear and
+    // forbids force pushes and deletion of main.
+    expect(tf).toMatch(/required_linear_history\s+= true\n/);
+    expect(tf).toMatch(/non_fast_forward\s+= true\n/);
+    expect(tf).toMatch(/deletion\s+= true\n/);
     for (const context of [...BASELINE_CHECKS, 'Unit tests', 'Build'])
       expect(tf).toContain(`context = "${context}"`);
     expect(read(target, '.pre-commit-config.yaml')).toContain(`rev: ${REV}`);
@@ -492,6 +513,82 @@ describe('scaffold', () => {
     expect(plan.notes.join('\n')).toContain('run `npm install`');
   });
 
+  // filament#18 needed a hand-written follow-up commit: the generated .husky
+  // hooks never ran because nothing installed Husky.
+  it('wires Husky through postinstall for Yarn 2+, which skips prepare', () => {
+    const target = scratch('fleet-onboard-target');
+    write(target, 'package.json', '{"name":"x","scripts":{"test":"t"}}\n');
+    write(target, 'yarn.lock', '__metadata:\n  version: 8\n');
+    const { plan } = scaffold(target);
+    const pkg = JSON.parse(read(target, 'package.json'));
+    expect(pkg.scripts).toEqual({ test: 't', postinstall: 'husky' });
+    expect(pkg.dependenciesMeta['@jlapenna/repo-tools'].unplugged).toBe(true);
+    expect(read(target, '.husky/pre-commit')).toContain(
+      'bash "$(yarn bin repo-require-worktree)" commits',
+    );
+    expect(read(target, '.husky/pre-push')).toContain(
+      '| bash "$(yarn bin repo-require-worktree)" pushes',
+    );
+    expect(plan.notes.join('\n')).not.toContain('does not run Husky');
+
+    // Yarn 1 still runs prepare, and an existing postinstall is kept.
+    const classic = scratch('fleet-onboard-target');
+    write(classic, 'package.json', '{"name":"x"}\n');
+    write(classic, 'yarn.lock', '# yarn lockfile v1\n');
+    scaffold(classic);
+    expect(JSON.parse(read(classic, 'package.json')).scripts).toEqual({
+      prepare: 'husky',
+    });
+    const own = scratch('fleet-onboard-target');
+    write(
+      own,
+      'package.json',
+      '{"name":"x","scripts":{"postinstall":"node a.js"}}\n',
+    );
+    write(own, 'yarn.lock', '__metadata:\n');
+    scaffold(own);
+    expect(JSON.parse(read(own, 'package.json')).scripts.postinstall).toBe(
+      'node a.js',
+    );
+  });
+
+  it('wires Husky itself so the generated hooks are installed', () => {
+    const target = scratch('fleet-onboard-target');
+    write(target, 'package.json', '{"name":"x","scripts":{"test":"t"}}\n');
+    const { plan } = scaffold(target);
+    const pkg = JSON.parse(read(target, 'package.json'));
+    expect(pkg.scripts).toEqual({ test: 't', prepare: 'husky' });
+    expect(pkg.devDependencies.husky).toBe(HUSKY_RANGE);
+    expect(HUSKY_RANGE).toBe(
+      JSON.parse(read(repoRoot, 'package.json')).devDependencies.husky,
+    );
+    expect(plan.notes.join('\n')).not.toContain('prepare');
+
+    // A repository's own prepare script and Husky version are kept.
+    const own = scratch('fleet-onboard-target');
+    write(
+      own,
+      'package.json',
+      '{"name":"x","scripts":{"prepare":"node setup.js"},"devDependencies":{"husky":"^8.0.0"}}\n',
+    );
+    const owned = scaffold(own);
+    const ownPkg = JSON.parse(read(own, 'package.json'));
+    expect(ownPkg.scripts.prepare).toBe('node setup.js');
+    expect(ownPkg.devDependencies.husky).toBe('^8.0.0');
+    expect(owned.plan.notes.join('\n')).toContain('does not run Husky');
+
+    // Husky 8's bare command installs nothing, so no prepare is invented.
+    const old = scratch('fleet-onboard-target');
+    write(
+      old,
+      'package.json',
+      '{"name":"x","devDependencies":{"husky":"^8.0.3"}}\n',
+    );
+    const legacy = scaffold(old);
+    expect(JSON.parse(read(old, 'package.json')).scripts).toBeUndefined();
+    expect(legacy.plan.notes.join('\n')).toContain('upgrade to Husky 9');
+  });
+
   it('refreshes managed Husky hooks so they fail closed', () => {
     const target = scratch('fleet-onboard-target');
     write(target, 'package.json', '{"name":"x"}\n');
@@ -544,7 +641,11 @@ describe('scaffold', () => {
     ]);
 
     const target = scratch('fleet-onboard-target');
-    write(target, 'package.json', branch);
+    // Husky is already wired, so only the repo-tools pin is in question.
+    const wired = JSON.parse(branch);
+    wired.scripts = { prepare: 'husky' };
+    wired.devDependencies.husky = '^9.0.0';
+    write(target, 'package.json', `${JSON.stringify(wired, null, 2)}\n`);
     const { plan, results } = scaffold(target);
     expect(results.find((r) => r.file === 'package.json')?.action).toBe(
       'unchanged',
@@ -902,6 +1003,13 @@ describe('scaffold', () => {
     expect(renderPlan(spec(), null)).toContain(
       "add the repository's own CI checks",
     );
+    // Homelab membership is one helper over fleet/repositories.tsv, not
+    // hand-edited planner cases.
+    const homelab = renderPlan(spec(), null);
+    expect(homelab).toContain('bin/fleet-admit-repo.sh example/project');
+    expect(homelab).toContain('tools/setup-worktree.sh');
+    expect(homelab).not.toContain('plan-fleet-github-ruleset.sh');
+    expect(homelab).not.toContain('check-drift.sh');
 
     expect(() =>
       scaffold(target, { 'ci-workflow': 'ci.yml', 'ci-workflow-name': 'CI' }),
@@ -964,6 +1072,46 @@ describe('scaffold', () => {
     expect(read(target, '.husky/pre-commit')).toBe(
       '#!/bin/sh\nrepo-require-worktree commits\n',
     );
+  });
+
+  it('checks a scaffold as a standalone download without a parent package.json', () => {
+    const root = scratch('fleet-onboard-download');
+    try {
+      const target = path.join(root, 'target');
+      mkdirSync(target);
+      expect(
+        run([
+          'scaffold',
+          '--target',
+          target,
+          '--repo',
+          'example/project',
+          '--repo-tools-rev',
+          REV,
+        ]).code,
+      ).toBe(0);
+
+      const tool = path.join(root, 'fleet-onboard');
+      const script = path.join(tool, 'fleet-onboard.mjs');
+      for (const file of ['fleet-onboard.mjs', ACTION_PINS_FILE])
+        write(tool, file, read(repoRoot, `tools/${file}`));
+      mkdirSync(path.join(tool, 'node_modules'));
+      symlinkSync(
+        path.dirname(fileURLToPath(import.meta.resolve('yaml/package.json'))),
+        path.join(tool, 'node_modules/yaml'),
+      );
+
+      execFileSync(
+        process.execPath,
+        [script, 'scaffold', '--target', '.', '--check'],
+        {
+          cwd: target,
+          stdio: 'pipe',
+        },
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('runs as a CLI through a symlink', { timeout: 60_000 }, () => {

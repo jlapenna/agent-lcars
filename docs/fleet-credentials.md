@@ -542,11 +542,15 @@ leaves to hand-typed `gh` calls:
 node tools/fleet-onboard-github.mjs --repo OWNER/NAME \
   --copy-from jlapenna/sync-padd \
   --private-key-command 'gcloud secrets versions access latest --secret=AGENT_LCARS_APP_PRIVATE_KEY --project=agent-lcars' \
+  [--fleet-token-command 'secrets get AGENT_LCARS_BOT_GITHUB_TOKEN'] \
   [--dry-run | --verify] [--rotate-secret] [--skip-labels] [--skip-installations]
 ```
 
 It sets `AGENT_BOT_LOGINS`, `AGENT_FLEET_LOGIN`, and `AGENT_LCARS_CLIENT_ID`,
-sets the `AGENT_LCARS_PRIVATE_KEY` secret, checks that the fleet and
+sets the `AGENT_LCARS_PRIVATE_KEY` secret, gives the fleet login push access
+(a collaborator invitation, accepted with the fleet account's token from
+`--fleet-token-command`, which reaches `gh` through its environment only;
+without it the invitation is reported for that account to accept), checks that the fleet and
 autoscaler App installations include the repository, and runs
 `tools/sync-github-labels.mjs --apply` for it. Its secrecy guarantees:
 

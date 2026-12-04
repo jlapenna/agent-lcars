@@ -8,6 +8,8 @@
 // repository to the two App installations and the reviewed Terraform apply.
 import { spawnSync } from 'node:child_process';
 import {
+  accessSync,
+  constants,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -19,7 +21,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { dependencyInstallArgs } from './fleet-onboard.mjs';
+import {
+  ADMIT_FILES,
+  dependencyInstallArgs,
+  detectHooks,
+  isModernYarn,
+} from './fleet-onboard.mjs';
 
 export const STEPS = Object.freeze(['target', 'lcars', 'homelab', 'github']);
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
@@ -118,6 +125,24 @@ function commitAndPush(run, cwd, { branch, message, paths, all = false }) {
     cwd,
     mutate: true,
   });
+  // A generator that writes a file outside the staged list would otherwise
+  // leave it behind, and the repository's own hooks reject the push
+  // (agent-lcars#3799: admit wrote config/github-variables.json unstaged).
+  if (!all) {
+    const leftover = [
+      run('git', ['diff', '--name-only'], { cwd }).stdout,
+      run('git', ['ls-files', '--others', '--exclude-standard'], { cwd })
+        .stdout,
+    ]
+      .join('\n')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (leftover.length)
+      throw new RunError(
+        `generated changes outside the commit: ${leftover.join(', ')}`,
+      );
+  }
   const staged = run('git', ['diff', '--cached', '--quiet'], {
     cwd,
     allowFailure: true,
@@ -148,6 +173,15 @@ function createDraft(run, { repo, cwd, title, body, workdir, slug }) {
     { cwd, mutate: true },
   );
   return result.stdout.trim().split('\n').at(-1) || '(dry-run)';
+}
+
+function isExecutable(file) {
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function ensureWorktree(run, { primary, worktree, branch, base }) {
@@ -199,16 +233,94 @@ export function stepTarget(ctx) {
     });
   if (!existsSync(clone))
     return { status: 'planned', detail: `clone ${repo.full} into ${clone}` };
+  // A shared --workdir can hold another repository's clone at this path;
+  // never fetch into, reset or push from a clone of something else.
+  const originUrl = run('git', ['remote', 'get-url', 'origin'], {
+    cwd: clone,
+    allowFailure: true,
+  }).stdout.trim();
+  const originRepo = /[:/]([^/:@]+\/[^/:@]+?)(?:\.git)?\/?$/.exec(
+    originUrl,
+  )?.[1];
+  if (originRepo?.toLowerCase() !== repo.full.toLowerCase())
+    throw new RunError(
+      `${clone} is not a clone of ${repo.full} (its origin names a different repository or is unset); move it aside or use another --workdir`,
+    );
   const base = defaultBranch(run, repo.full);
   run('git', ['fetch', '-q', 'origin', base], { cwd: clone });
-  run('git', ['checkout', '-q', '-B', branch, `origin/${base}`], {
+  // Commit from a linked feature worktree, never the clone's primary
+  // checkout: the scaffolded repo-require-worktree hooks reject commits
+  // there once the dependency install wires Husky. -B restarts the branch
+  // from the current base on every run.
+  const worktree = path.join(workdir, `${repo.name}-onboard`);
+  const commonDir = (cwd) =>
+    realpathSync(
+      path.resolve(
+        cwd,
+        run(
+          'git',
+          ['rev-parse', '--path-format=absolute', '--git-common-dir'],
+          {
+            cwd,
+          },
+        ).stdout.trim(),
+      ),
+    );
+  // A run before this layout checked the branch out in the clone itself;
+  // move the clone back to the base so the worktree can take the branch, but
+  // never discard edits such a run left behind.
+  const cloneHead = run('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], {
     cwd: clone,
-    mutate: true,
-  });
+    allowFailure: true,
+  }).stdout.trim();
+  if (cloneHead === branch) {
+    if (run('git', ['status', '--porcelain'], { cwd: clone }).stdout.trim())
+      return {
+        status: 'blocked',
+        detail: `${clone} has ${branch} checked out with uncommitted changes from an earlier run; commit or remove them (or use a fresh --workdir) and re-run`,
+      };
+    run('git', ['checkout', '-q', '--detach', `origin/${base}`], {
+      cwd: clone,
+      mutate: true,
+    });
+  }
+  if (existsSync(worktree)) {
+    // A shared --workdir can hold another repository's clone at this path
+    // (an enrollment of OWNER/NAME-onboard); never reset or push it.
+    if (commonDir(worktree) !== commonDir(clone))
+      throw new RunError(
+        `${worktree} is not a worktree of ${clone}; move it aside or use another --workdir`,
+      );
+    const currentBranch = run(
+      'git',
+      ['symbolic-ref', '--quiet', '--short', 'HEAD'],
+      {
+        cwd: worktree,
+        allowFailure: true,
+      },
+    ).stdout.trim();
+    if (currentBranch !== branch)
+      return {
+        status: 'blocked',
+        detail: `${worktree} is on ${currentBranch || 'a detached HEAD'}; expected ${branch}. Use a fresh --workdir.`,
+      };
+    run('git', ['checkout', '-q', '-B', branch, `origin/${base}`], {
+      cwd: worktree,
+      mutate: true,
+    });
+  } else
+    run(
+      'git',
+      ['worktree', 'add', '-q', '-B', branch, worktree, `origin/${base}`],
+      { cwd: clone, mutate: true },
+    );
+  // A dry run creates no worktree; check the scaffold against the clone.
+  const target = existsSync(worktree) ? worktree : clone;
   const read = (file) => {
-    const full = path.join(clone, file);
+    const full = path.join(target, file);
     return existsSync(full) ? readFileSync(full, 'utf8') : null;
   };
+  const useHusky = detectHooks(target, spec) === 'husky';
   const packageBefore = read('package.json');
   const scaffold = run(
     'node',
@@ -217,10 +329,10 @@ export function stepTarget(ctx) {
       'scaffold',
       ...scaffoldArgs(spec, ['--default-branch', base]),
       '--target',
-      clone,
+      target,
       ...(run.dryRun ? ['--check'] : []),
     ],
-    { cwd: clone, allowFailure: true },
+    { cwd: target, allowFailure: true },
   );
   for (const line of scaffold.stdout.split('\n'))
     if (/^(conflict|note)\t/.test(line)) log(`target\t${line}`);
@@ -242,9 +354,34 @@ export function stepTarget(ctx) {
     };
   // A Husky scaffold can add repo-tools to package.json. Install before
   // staging so its lockfile and the command invoked by the hooks both exist.
-  if (read('package.json') !== packageBefore) {
+  // An unchanged manifest can still need an install (a fresh worktree, or a
+  // retry after a failed one) when the generated hooks are not active yet.
+  const hooksActive = () => {
+    const hooksPath = run(
+      'git',
+      ['config', '--path', '--get', 'core.hooksPath'],
+      { cwd: target, allowFailure: true },
+    ).stdout.trim();
+    const entry = hooksPath && path.resolve(target, hooksPath, 'pre-commit');
+    return { hooksPath, active: Boolean(entry) && isExecutable(entry) };
+  };
+  const guardInstalled = () => {
+    if (!isModernYarn(read))
+      return isExecutable(
+        path.join(target, 'node_modules', '.bin', 'repo-require-worktree'),
+      );
+    const result = run('yarn', ['bin', 'repo-require-worktree'], {
+      cwd: target,
+      allowFailure: true,
+    });
+    return result.status === 0 && isExecutable(result.stdout.trim());
+  };
+  if (
+    read('package.json') !== packageBefore ||
+    (useHusky && (!hooksActive().active || !guardInstalled()))
+  ) {
     const [command, ...args] = dependencyInstallArgs(read);
-    run(command, args, { cwd: clone, mutate: true });
+    run(command, args, { cwd: target, mutate: true });
     const unignored = run(
       'git',
       [
@@ -254,15 +391,27 @@ export function stepTarget(ctx) {
         '--directory',
         '--',
         ':(glob)**/node_modules/**',
+        ':(glob)**/.yarn/unplugged/**',
       ],
-      { cwd: clone },
+      { cwd: target },
     ).stdout.trim();
     if (unignored)
       throw new RunError(
-        'Dependency installation left unignored node_modules files; add dependency directories to .gitignore before committing the target scaffold.',
+        'Dependency installation left unignored node_modules or .yarn/unplugged files; add dependency directories to .gitignore before committing the target scaffold.',
       );
   }
-  const changed = commitAndPush(run, clone, {
+  // An older Husky, a package manager that skips the lifecycle script, or a
+  // script that omits Husky leaves the hooks inactive and the scaffold would
+  // land unguarded.
+  if (useHusky) {
+    const { hooksPath, active } = hooksActive();
+    if (!active)
+      return {
+        status: 'blocked',
+        detail: `the .husky hooks are not active in ${target} (core.hooksPath is ${hooksPath ? `${hooksPath}, with no executable pre-commit` : 'unset'}); wire the package.json lifecycle script that installs Husky (\`prepare\`, or \`postinstall\` under Yarn 2+) for this repository's Husky version and package manager, install dependencies, then re-run`,
+      };
+  }
+  const changed = commitAndPush(run, target, {
     branch,
     message: 'chore: join the Agent LCARS fleet',
     all: true,
@@ -283,7 +432,7 @@ export function stepTarget(ctx) {
   ).stdout;
   const url = createDraft(run, {
     repo: repo.full,
-    cwd: clone,
+    cwd: target,
     title: 'chore: join the Agent LCARS fleet',
     body: `Generated by jlapenna/agent-lcars tools/fleet-onboard-run.mjs.\n\nMerge this before the Agent LCARS admission PR; the control plane must only watch a repository whose main already carries this contract.\n\n${plan}`,
     workdir,
@@ -346,11 +495,7 @@ function stepLcarsInner(ctx) {
   const changed = commitAndPush(run, worktree, {
     branch,
     message: `feat(fleet): admit ${spec.repo.full} to the control plane`,
-    paths: [
-      'config/github-labels.json',
-      'apps/console/apphosting.yaml',
-      '.github/workflows/label-contract-audit.yml',
-    ],
+    paths: ADMIT_FILES,
   });
   if (!changed)
     return { status: 'unchanged', detail: 'already admitted on main' };
@@ -393,8 +538,14 @@ export function stepHomelab(ctx) {
   if (!existsSync(worktree))
     return {
       status: 'planned',
-      detail: `worktree ${worktree} on ${branch}, fleet-admit-repo.sh, draft PR`,
+      detail: `worktree ${worktree} on ${branch}, tools/setup-worktree.sh, fleet-admit-repo.sh, draft PR`,
     };
+  // Homelab's hooks validate compose files against the ignored runtime files
+  // its setup script copies in; without it pre-commit fails on a missing
+  // .env (agent-lcars#3799). The script is idempotent, so a reused worktree
+  // from an earlier run is prepared too.
+  if (existsSync(path.join(worktree, 'tools', 'setup-worktree.sh')))
+    run('tools/setup-worktree.sh', [], { cwd: worktree, mutate: true });
   const laneArgs = spec.runnerLabel ? ['--lane', spec.runnerLabel] : [];
   const admit = run(
     'bin/fleet-admit-repo.sh',
@@ -455,28 +606,33 @@ export function stepGithub(ctx) {
     log,
     copyFrom,
     privateKeyCommand,
+    fleetTokenCommand,
     lcarsWorktree,
   } = ctx;
-  // The helper syncs labels from the manifest beside its own module. Until
+  // Always run this revision's helper so its flags match the runner. Until
   // the admission PR merges, only the admission worktree's manifest lists
-  // the repository, so run the helper from there; with neither, defer the
+  // the repository, so point the label sync at it; with neither, defer the
   // label sync to a human instead of reporting a guaranteed failure.
-  const helperDir = lcarsWorktree
-    ? path.join(lcarsWorktree, 'tools')
-    : toolsDir;
-  const admitted = manifestLists(
-    path.join(helperDir, '..', 'config', 'github-labels.json'),
-    spec.repo.full,
-  );
+  const worktreeManifest = lcarsWorktree
+    ? path.join(lcarsWorktree, 'config', 'github-labels.json')
+    : null;
+  const manifest =
+    worktreeManifest && manifestLists(worktreeManifest, spec.repo.full)
+      ? worktreeManifest
+      : path.join(toolsDir, '..', 'config', 'github-labels.json');
+  const admitted = manifestLists(manifest, spec.repo.full);
   const args = [
-    path.join(helperDir, 'fleet-onboard-github.mjs'),
+    path.join(toolsDir, 'fleet-onboard-github.mjs'),
     '--repo',
     spec.repo.full,
     '--copy-from',
     copyFrom,
   ];
   if (!admitted) args.push('--skip-labels');
+  else if (manifest === worktreeManifest)
+    args.push('--label-manifest', manifest);
   if (privateKeyCommand) args.push('--private-key-command', privateKeyCommand);
+  if (fleetTokenCommand) args.push('--fleet-token-command', fleetTokenCommand);
   if (run.dryRun) args.push('--dry-run');
   const result = run('node', args, { allowFailure: true });
   const facts = [];
@@ -491,7 +647,7 @@ export function stepGithub(ctx) {
   }
   const human = facts.filter(
     (fact) =>
-      String(fact.fact).startsWith('installation:') &&
+      /^(installation|collaborator):/.test(String(fact.fact)) &&
       fact.status !== 'PASS' &&
       fact.status !== 'PLAN',
   );
@@ -579,6 +735,7 @@ export function runAll({
   homelab,
   log,
   privateKeyCommand,
+  fleetTokenCommand,
 }) {
   const results = {};
   for (const step of STEPS) {
@@ -598,6 +755,7 @@ export function runAll({
         log,
         copyFrom: spec.copyFrom,
         privateKeyCommand,
+        fleetTokenCommand,
         lcarsWorktree: results.lcars?.worktree,
       });
     } catch (error) {
@@ -614,6 +772,7 @@ const USAGE = `usage:
       [--ci-workflow FILE]... [--ci-workflow-name NAME]... [--ci-checks "A,B"]
       [--hooks auto|pre-commit|husky|none] [--repo-tools-rev TAG] [--alias NAME]
       [--copy-from OWNER/NAME] [--private-key-command CMD]
+      [--fleet-token-command CMD]
       [--homelab DIR] [--workdir DIR] [--dry-run] [--skip STEP]...
 
 Steps: ${STEPS.join(', ')}. Each is idempotent: an open pull request on the
@@ -636,6 +795,7 @@ export function parseCli(argv) {
       'repo-tools-rev': { type: 'string' },
       'copy-from': { type: 'string' },
       'private-key-command': { type: 'string' },
+      'fleet-token-command': { type: 'string' },
       homelab: { type: 'string' },
       workdir: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
@@ -644,6 +804,18 @@ export function parseCli(argv) {
     },
   });
   return values;
+}
+
+/**
+ * Homelab authors from its independent personal clone, `homelab-dev`, never
+ * a worktree of the deployment checkout (homelab-dev skill); fall back to a
+ * sibling `homelab` clone where that is the only one.
+ */
+export function defaultHomelab(root) {
+  const dev = path.join(root, '..', 'homelab-dev');
+  return existsSync(path.join(dev, '.git'))
+    ? dev
+    : path.join(root, '..', 'homelab');
 }
 
 export function main(
@@ -661,9 +833,7 @@ export function main(
     options.workdir ?? path.join(tmpdir(), `fleet-onboard-${spec.repo.name}`),
   );
   if (!options['dry-run']) mkdirSync(workdir, { recursive: true });
-  const homelab = path.resolve(
-    options.homelab ?? path.join(root, '..', 'homelab'),
-  );
+  const homelab = path.resolve(options.homelab ?? defaultHomelab(root));
   const run = createRunner({ exec, dryRun: options['dry-run'], log });
   const results = runAll({
     spec,
@@ -674,6 +844,7 @@ export function main(
     homelab,
     log,
     privateKeyCommand: options['private-key-command'],
+    fleetTokenCommand: options['fleet-token-command'],
   });
   log(`\n${renderSummary(spec, results)}`);
   const bad = Object.values(results).some((result) =>

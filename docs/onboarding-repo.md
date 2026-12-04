@@ -34,7 +34,8 @@ node tools/fleet-onboard-run.mjs --repo OWNER/NAME \
   [--ci-workflow ci.yml --ci-checks "A,B" [--ci-workflow-name NAME]] \
   [--hooks auto|pre-commit|husky|none] \
   [--repo-tools-rev TAG] [--alias NAME] [--copy-from OWNER/MEMBER] \
-  [--private-key-command CMD] [--homelab ../homelab] [--workdir DIR] \
+  [--private-key-command CMD] [--fleet-token-command CMD] \
+  [--homelab ../homelab-dev] [--workdir DIR] \
   [--dry-run] [--skip target|lcars|homelab|github]...
 ```
 
@@ -43,15 +44,20 @@ node tools/fleet-onboard-run.mjs --repo OWNER/NAME \
 `target` (scaffold PR), `lcars` (admission PR), `homelab` (membership PR), and
 `github` (variables, secret, installations, labels). `--workdir` holds the
 clones and worktrees (default: a `fleet-onboard-NAME` directory under the
-system temp directory). `--alias` is passed to `admit`. `--private-key-command`
-is passed to the GitHub helper (see
+system temp directory). `--homelab` names the Homelab clone its worktree is
+created from (default: a sibling `homelab-dev`, Homelab's authoring clone, else
+a sibling `homelab`). `--alias` is passed to `admit`. `--private-key-command`
+and `--fleet-token-command` are passed to the GitHub helper (see
 [fleet credentials](fleet-credentials.md#provisioning-them-with-toolsfleet-onboard-githubmjs)).
 `--hooks` and `--repo-tools-rev` are passed to the scaffolder (step 1).
 
 It scaffolds the target repository and opens its draft PR, opens this
 repository's admission PR and Homelab's membership PR, then runs the
 GitHub-side helper (`tools/fleet-onboard-github.mjs`) for variables, the
-secret, the App-installation check, and labels. Every step is idempotent: an
+secret, the fleet login's write access, the App-installation check, and
+labels. Each PR commits every file its generator wrote (a change left outside
+the commit fails the step), and the Homelab worktree is prepared with
+Homelab's `tools/setup-worktree.sh` so its hooks pass. Every step is idempotent: an
 open PR on the step's branch counts as done, so a rerun resumes. It leaves
 the App installations and the Homelab Terraform apply to a human and prints
 them. The numbered steps below are what it does, and how to do each by hand.
@@ -65,8 +71,9 @@ links to the section that owns its policy and evidence.
 2. **Target PR merges** — review the generated files, open the target
    repository PR, and confirm its `main` carries the merged contract
    ([step 1](#1-bootstrap-the-target-repository)).
-3. **Homelab PR** — `node tools/fleet-onboard.mjs plan --repo OWNER/NAME`
-   lists the Homelab edits; capacity and ruleset execution stay with
+3. **Homelab PR** — in a Homelab worktree prepared by its
+   `tools/setup-worktree.sh`, `bin/fleet-admit-repo.sh OWNER/NAME` makes the
+   membership edits; capacity and ruleset execution stay with
    `jlapenna/homelab` ([step 2](#2-give-it-runner-capacity)).
 4. **App installations and variables** — maintainer adds the repository to
    both GitHub App installations in the GitHub UI and provisions the
@@ -201,15 +208,18 @@ than restating it.
   pinned to `--repo-tools-rev` (the latest `jlapenna/repo-tools` `vX.Y.Z`
   release tag when omitted), or, for Node repositories, `.husky/pre-commit`
   and `.husky/pre-push` hooks plus a `@jlapenna/repo-tools` devDependency
-  pinned to that tag. The hooks call the guard unconditionally, so a checkout
+  pinned to that tag and a `husky` devDependency. The scaffold wires Husky through
+  `prepare`, or `postinstall` on Yarn 2+. Existing lifecycle scripts are kept.
+  On modern Yarn the guard package is unpacked so Bash can run its executable. The hooks call the guard unconditionally, so a checkout
   without the devDependency installed fails closed; run the package manager
   install after scaffolding. Renovate updates both pins by tag. `--hooks`
   overrides the auto-detection; the tool prints the install note for the
   mechanism it chose.
   Existing pre-commit revisions are preserved; branch/SHA revisions are reported
   for manual migration to release tags. The automated onboarding wrapper runs
-  the detected package manager before committing a changed package manifest,
-  and stops before commit/push when installation fails.
+  the detected package manager when the manifest changes or a Husky worktree
+  lacks its guard or active hooks. It reuses an existing target worktree only
+  when it is on the onboarding branch.
 - `renovate.json`: seeded once, extending the repo-tools preset.
 - `AGENTS.md`: a marker-delimited fleet-membership section merged into the
   existing file.
@@ -304,12 +314,14 @@ merged label and instruction contract — before admitting it to the Console.
 
 ## 2. Give it runner capacity
 
-`node tools/fleet-onboard.mjs plan --repo OWNER/NAME [--runner-label L]`
-prints the Homelab edits for this repository: the
-`bin/plan-fleet-github-ruleset.sh` allowlist case with its repository-owned
-root and isolated state prefix, the `bin/check-drift.sh` fleet ruleset loop,
-the GitHub Actions exporter's `GITHUB_REPOSITORIES` list, and whether a
-dedicated lane is requested. Open one `jlapenna/homelab` PR with those edits.
+In a `jlapenna/homelab` worktree prepared by its `tools/setup-worktree.sh`
+(Homelab's hooks need the ignored runtime files it copies in), run
+`bin/fleet-admit-repo.sh OWNER/NAME [--lane L]`. It adds the repository to
+`fleet/repositories.tsv`, which the ruleset planner and drift check read, and
+to the GitHub Actions exporter's `GITHUB_REPOSITORIES` list, and prints any
+lane edits for a capacity decision. Open one `jlapenna/homelab` PR with those
+edits. `node tools/fleet-onboard.mjs plan --repo OWNER/NAME` prints the same
+steps with this repository's values.
 The import, plan review, apply, and post-apply verification procedure for the
 ruleset is owned by "Onboarding or changing a repository" in that
 repository's `terraform/README.md`.

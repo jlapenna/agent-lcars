@@ -19,6 +19,11 @@
 //   write it would make. Writes compare before set, so re-running is a no-op.
 // - Installations are never modified: a missing membership prints the exact
 //   maintainer UI step instead.
+// - The fleet login gets write access through a collaborator invitation. The
+//   login is a public account name and appears in API paths, never in the
+//   report. Accepting the invitation needs the fleet account's own token,
+//   which comes only from --fleet-token-command and reaches gh through its
+//   environment, never argv.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -65,10 +70,11 @@ export function installationSettingsUrl(installation) {
 // gh(args, { input }) -> stdout. Values travel through `input` (stdin), never
 // through args. Failures report the subcommand and exit code only.
 export function createGh(spawn = spawnSync) {
-  return (args, { input } = {}) => {
+  return (args, { input, token } = {}) => {
     const result = spawn('gh', args, {
       encoding: 'utf8',
       input: input ?? '',
+      ...(token ? { env: { ...process.env, GH_TOKEN: token } } : {}),
       stdio: ['pipe', 'pipe', 'pipe'],
       maxBuffer: 16 * 1024 * 1024,
     });
@@ -85,14 +91,14 @@ export function createGh(spawn = spawnSync) {
 // Runs the operator's key command through the shell and returns stdout. The
 // output is never logged; a failure reports only that the command failed.
 export function createKeyCommandRunner(spawn = spawnSync) {
-  return (command) => {
+  return (command, flag = '--private-key-command') => {
     const result = spawn('/bin/sh', ['-c', command], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 1024 * 1024,
     });
     if (result.error || result.status !== 0)
-      throw new ToolError('--private-key-command failed');
+      throw new ToolError(`${flag} failed`);
     return result.stdout;
   };
 }
@@ -104,10 +110,15 @@ export function createLabelSync(spawn = spawnSync) {
   const script = fileURLToPath(
     new URL('./sync-github-labels.mjs', import.meta.url),
   );
-  return ({ repo, apply }) => {
+  return ({ repo, apply, manifest }) => {
     const result = spawn(
       process.execPath,
-      [script, `--repo=${repo}`, ...(apply ? ['--apply'] : [])],
+      [
+        script,
+        `--repo=${repo}`,
+        ...(manifest ? [`--manifest=${manifest}`] : []),
+        ...(apply ? ['--apply'] : []),
+      ],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     );
     if (result.error) throw new ToolError('label sync could not start');
@@ -216,6 +227,51 @@ export function planSecret({ present, keySource, mode, rotate }) {
   return { status: 'PASS', detail: `set from ${keySource}`, write: true };
 }
 
+const WRITE_PERMISSIONS = new Set(['write', 'maintain', 'admin']);
+
+// Decides what to do about the fleet login's repository access. verify-
+// onboarding requires push permission; x1c, jclaw and bambu-service were all
+// enrolled without it (agent-lcars#3799). `invitation` is a pending
+// invitation for the login ({id, role}); one with any role but write is
+// retargeted to write before it is accepted, never accepted as it stands.
+export function planCollaborator({ permission, invitation, mode, canAccept }) {
+  if (WRITE_PERMISSIONS.has(permission))
+    return { status: 'PASS', detail: `fleet login has ${permission} access` };
+  const retarget = Boolean(invitation) && invitation.role !== 'write';
+  if (mode === 'verify')
+    return {
+      status: 'FAIL',
+      detail: invitation
+        ? `fleet login invitation ${invitation.id} (${invitation.role}) is not accepted yet`
+        : 'fleet login lacks push permission',
+    };
+  const steps = [
+    invitation ? null : 'invite',
+    retarget
+      ? `change invitation ${invitation.id} from ${invitation.role} to write for`
+      : null,
+    canAccept ? 'accept' : null,
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  if (mode === 'dry-run')
+    return {
+      status: 'PLAN',
+      detail: steps
+        ? `would ${steps} the fleet login with push permission`
+        : `invitation ${invitation.id} awaits the fleet account`,
+    };
+  return {
+    status: 'PASS',
+    invite: !invitation,
+    retarget,
+    accept: canAccept,
+  };
+}
+
+const ACCEPT_HINT =
+  'accept it as the fleet account (re-run with --fleet-token-command) or from that account';
+
 export function hasFailure(facts) {
   return facts.some((fact) => fact.status === 'FAIL');
 }
@@ -302,12 +358,14 @@ export async function runOnboarding({
   skipLabels = false,
   skipInstallations = false,
   privateKeyCommand,
+  fleetTokenCommand,
   env = process.env,
   gh = createGh(),
   api = createApi(),
   runCommand = createKeyCommandRunner(),
   labelSync = createLabelSync(),
   labelManifest,
+  labelManifestPath,
 }) {
   parseRepo(repo);
   if (copyFrom) parseRepo(copyFrom, '--copy-from');
@@ -395,6 +453,121 @@ export async function runOnboarding({
     report(`secret:${SECRET_NAME}`, 'FAIL', safeMessage(error));
   }
 
+  // (a) the fleet login's write access
+  const fleetLogin =
+    desired.AGENT_FLEET_LOGIN?.value ??
+    (mode === 'verify' ? current?.get('AGENT_FLEET_LOGIN') : undefined);
+  if (!fleetLogin?.trim())
+    report(
+      'collaborator:fleet-login',
+      'FAIL',
+      'no fleet login; set AGENT_FLEET_LOGIN or pass --copy-from',
+    );
+  else {
+    const collaboratorPath = `repos/${repo}/collaborators/${fleetLogin}`;
+    const permission = () =>
+      gh([
+        'api',
+        `${collaboratorPath}/permission`,
+        '--jq',
+        '.permission',
+      ]).trim();
+    const pendingInvitation = () => {
+      const rows = JSON.parse(
+        gh(['api', `repos/${repo}/invitations`, '--paginate', '--slurp']),
+      ).flat();
+      const row = rows.find(
+        (item) =>
+          item.invitee?.login?.toLowerCase() === fleetLogin.toLowerCase(),
+      );
+      return row ? { id: String(row.id), role: row.permissions } : null;
+    };
+    try {
+      const now = permission();
+      const invitation = WRITE_PERMISSIONS.has(now)
+        ? null
+        : pendingInvitation();
+      const plan = planCollaborator({
+        permission: now,
+        invitation,
+        mode,
+        canAccept: Boolean(fleetTokenCommand),
+      });
+      if (plan.status !== 'PASS' || WRITE_PERMISSIONS.has(now))
+        report('collaborator:fleet-login', plan.status, plan.detail);
+      else {
+        let id = invitation?.id ?? null;
+        if (id && !/^\d+$/.test(id))
+          throw new ToolError('unexpected invitation response');
+        if (plan.retarget) {
+          if (mode !== 'apply')
+            throw new ToolError(`refusing to write in ${mode} mode`);
+          gh([
+            'api',
+            '--method',
+            'PATCH',
+            `repos/${repo}/invitations/${id}`,
+            '-f',
+            'permissions=write',
+            '--silent',
+          ]);
+        }
+        if (plan.invite) {
+          if (mode !== 'apply')
+            throw new ToolError(`refusing to write in ${mode} mode`);
+          id =
+            gh([
+              'api',
+              '--method',
+              'PUT',
+              collaboratorPath,
+              '-f',
+              'permission=push',
+              '--jq',
+              '.id // empty',
+            ]).trim() || null;
+        }
+        if (id && !/^\d+$/.test(id))
+          throw new ToolError('unexpected invitation response');
+        if (id && plan.accept) {
+          const token = runCommand(
+            fleetTokenCommand,
+            '--fleet-token-command',
+          )?.trim();
+          if (!token)
+            throw new ToolError('--fleet-token-command produced no output');
+          gh(
+            [
+              'api',
+              '--method',
+              'PATCH',
+              `user/repository_invitations/${id}`,
+              '--silent',
+            ],
+            { token },
+          );
+        }
+        const after = permission();
+        if (WRITE_PERMISSIONS.has(after))
+          report(
+            'collaborator:fleet-login',
+            'PASS',
+            `fleet login granted ${after} access`,
+          );
+        else
+          report(
+            'collaborator:fleet-login',
+            'FAIL',
+            id
+              ? `invitation ${id} sent; ${ACCEPT_HINT}`
+              : 'fleet login still lacks push permission',
+          );
+      }
+    } catch (error) {
+      report('collaborator:fleet-login', 'FAIL', safeMessage(error));
+    }
+  }
+
   // (b) App installation membership, read-only
   const apps = [
     {
@@ -459,7 +632,8 @@ export async function runOnboarding({
         labelManifest ??
         JSON.parse(
           readFileSync(
-            new URL('../config/github-labels.json', import.meta.url),
+            labelManifestPath ??
+              new URL('../config/github-labels.json', import.meta.url),
             'utf8',
           ),
         );
@@ -467,7 +641,11 @@ export async function runOnboarding({
         throw new ToolError(
           'repository not declared in config/github-labels.json; run fleet-onboard.mjs admit first',
         );
-      const result = labelSync({ repo, apply: mode === 'apply' });
+      const result = labelSync({
+        repo,
+        apply: mode === 'apply',
+        manifest: labelManifestPath,
+      });
       if (mode === 'apply') {
         if (result.status !== 0) throw new ToolError('label sync failed');
         report(
@@ -497,7 +675,9 @@ export async function runOnboarding({
 
 const USAGE = `usage:
   fleet-onboard-github.mjs --repo OWNER/NAME [--copy-from OWNER/NAME]
-      [--private-key-command CMD] [--dry-run | --verify] [--rotate-secret]
+      [--private-key-command CMD] [--fleet-token-command CMD]
+      [--label-manifest PATH]
+      [--dry-run | --verify] [--rotate-secret]
       [--skip-labels] [--skip-installations]
 
 Sets ${VARIABLE_NAMES.join(', ')} and the ${SECRET_NAME}
@@ -505,7 +685,10 @@ secret on the target repository, checks that the fleet and autoscaler App
 installations include it, and runs the label sync. Values come only from
 same-named environment variables or \`gh variable get\` on --copy-from; the
 private key comes only from APP_PRIVATE_KEY, GITHUB_APP_PRIVATE_KEY, or
---private-key-command. Installation checks use APP_CLIENT_ID/APP_PRIVATE_KEY
+--private-key-command. The fleet login (AGENT_FLEET_LOGIN) is invited with
+push permission; --fleet-token-command prints the fleet account's token so
+the invitation is accepted in the same run. --label-manifest reads the label
+contract from another checkout (default: this one's). Installation checks use APP_CLIENT_ID/APP_PRIVATE_KEY
 and RUNNER_APP_CLIENT_ID/RUNNER_APP_PRIVATE_KEY (UNVERIFIED when absent).
 Output is one JSON line per fact; no value is ever printed.`;
 
@@ -519,6 +702,8 @@ export function parseCli(argv) {
         repo: { type: 'string' },
         'copy-from': { type: 'string' },
         'private-key-command': { type: 'string' },
+        'fleet-token-command': { type: 'string' },
+        'label-manifest': { type: 'string' },
         'dry-run': { type: 'boolean', default: false },
         verify: { type: 'boolean', default: false },
         'rotate-secret': { type: 'boolean', default: false },
@@ -537,6 +722,8 @@ export function parseCli(argv) {
     repo: parseRepo(values.repo),
     copyFrom: values['copy-from'],
     privateKeyCommand: values['private-key-command'],
+    fleetTokenCommand: values['fleet-token-command'],
+    labelManifestPath: values['label-manifest'],
     mode: values.verify ? 'verify' : values['dry-run'] ? 'dry-run' : 'apply',
     rotateSecret: values['rotate-secret'],
     skipLabels: values['skip-labels'],

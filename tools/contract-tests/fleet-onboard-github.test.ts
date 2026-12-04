@@ -1,4 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -8,6 +11,7 @@ import {
   installationSettingsUrl,
   main,
   parseCli,
+  planCollaborator,
   planSecret,
   planVariable,
   resolveDesiredVariables,
@@ -32,7 +36,7 @@ const labelManifest = {
   repositories: { [repo]: { labels: [] } },
 };
 
-type GhCall = { args: string[]; input?: string };
+type GhCall = { args: string[]; input?: string; token?: string };
 
 // A gh double keyed by the joined argument list, mirroring the path-keyed
 // fixture in onboarding-audit.test.ts. Unknown commands throw so a test
@@ -42,14 +46,29 @@ function fakeGh(
   options: {
     targetVariables?: Record<string, string>;
     secrets?: string[];
+    // The fleet login's repository permission, in the order it is read.
+    permissions?: string[];
+    invitations?: Array<{
+      id: number;
+      permissions: string;
+      invitee: { login: string };
+    }>;
   } = {},
 ) {
   const calls: GhCall[] = [];
   const target = { ...(options.targetVariables ?? {}) };
   const secrets = new Set(options.secrets ?? []);
-  const gh = (args: string[], { input }: { input?: string } = {}) => {
-    calls.push({ args, input });
+  const permissions = [...(options.permissions ?? ['write'])];
+  const gh = (
+    args: string[],
+    { input, token }: { input?: string; token?: string } = {},
+  ) => {
+    calls.push({ args, input, ...(token ? { token } : {}) });
     const key = args.join(' ');
+    if (/^api repos\/[^ ]+\/collaborators\/[^ ]+\/permission /.test(key))
+      return `${permissions.length > 1 ? permissions.shift() : permissions[0]}\n`;
+    if (key === `api repos/${repo}/invitations --paginate --slurp`)
+      return JSON.stringify([options.invitations ?? []]);
     if (key in responses) {
       const response = responses[key];
       if (response instanceof Error) throw response;
@@ -798,7 +817,7 @@ describe('main', () => {
       log: (line: string) => lines.push(line),
     };
     expect(await main(['--repo', repo, '--verify'], deps)).toBe(0);
-    expect(lines).toHaveLength(3 + 1 + 2 + 1);
+    expect(lines).toHaveLength(3 + 1 + 1 + 2 + 1);
     for (const line of lines) {
       const fact = JSON.parse(line);
       expect(Object.keys(fact).sort()).toEqual([
@@ -821,5 +840,220 @@ describe('main', () => {
     lines.length = 0;
     expect(await main(['--help'], deps)).toBe(0);
     expect(lines[0]).toContain('usage');
+  });
+});
+
+// x1c, jclaw and bambu-service were all enrolled without the fleet login's
+// write access, which verify-onboarding requires (agent-lcars#3799).
+describe('fleet login write access', () => {
+  const login = SECRET_VALUES.AGENT_FLEET_LOGIN;
+  const collaborator = `repos/${repo}/collaborators/${login}`;
+  const fact = (facts: Array<{ fact: string }>) =>
+    facts.find((item) => item.fact === 'collaborator:fleet-login');
+  const deps = (gh: unknown, extra: Record<string, unknown> = {}) => ({
+    env: SECRET_VALUES,
+    gh,
+    skipInstallations: true,
+    labelManifest,
+    labelSync: () => ({ status: 0, changes: 0 }),
+    ...extra,
+  });
+
+  it.each(['apply', 'dry-run', 'verify'])(
+    'uses a target-only login solely for verification (%s)',
+    async (mode) => {
+      const fixture = fakeGh(
+        {},
+        {
+          targetVariables: SECRET_VALUES,
+          secrets: [SECRET_NAME],
+          permissions: ['write'],
+        },
+      );
+      const facts = await runOnboarding({
+        repo,
+        mode,
+        ...deps(fixture.gh, { env: {} }),
+      });
+      expect(fact(facts)?.status).toBe(mode === 'verify' ? 'PASS' : 'FAIL');
+      expect(
+        fixture.calls.some((call) =>
+          call.args.includes(collaborator + '/permission'),
+        ),
+      ).toBe(mode === 'verify');
+    },
+  );
+
+  it('invites the fleet login and accepts with the fleet token through the environment', async () => {
+    const fixture = fakeGh(
+      {
+        [`api --method PUT ${collaborator} -f permission=push --jq .id // empty`]:
+          '4242\n',
+        'api --method PATCH user/repository_invitations/4242 --silent': '',
+      },
+      {
+        targetVariables: SECRET_VALUES,
+        secrets: [SECRET_NAME],
+        permissions: ['none', 'write'],
+      },
+    );
+    const commands: string[] = [];
+    const facts = await runOnboarding({
+      repo,
+      ...deps(fixture.gh, {
+        fleetTokenCommand: 'secrets get FLEET',
+        runCommand: (command: string, flag: string) => {
+          commands.push(`${flag} ${command}`);
+          return 'fleet-token-value\n';
+        },
+      }),
+    });
+    expect(fact(facts)).toMatchObject({
+      status: 'PASS',
+      detail: 'fleet login granted write access',
+    });
+    expect(commands).toEqual(['--fleet-token-command secrets get FLEET']);
+    const accept = fixture.calls.find((call) => call.args[2] === 'PATCH');
+    expect(accept?.token).toBe('fleet-token-value');
+    for (const call of fixture.calls)
+      expect(call.args.join(' ')).not.toContain('fleet-token-value');
+    expect(JSON.stringify(facts)).not.toContain(login);
+    expect(JSON.stringify(facts)).not.toContain('fleet-token-value');
+    expect(facts.filter((item) => item.status === 'FAIL')).toEqual([]);
+  });
+
+  it('reports an invitation it cannot accept as a failure for the fleet account', async () => {
+    const fixture = fakeGh(
+      {},
+      {
+        targetVariables: SECRET_VALUES,
+        secrets: [SECRET_NAME],
+        permissions: ['none'],
+        invitations: [{ id: 77, permissions: 'write', invitee: { login } }],
+      },
+    );
+    const facts = await runOnboarding({ repo, ...deps(fixture.gh) });
+    expect(fact(facts)).toMatchObject({
+      status: 'FAIL',
+      detail: expect.stringContaining('invitation 77 sent'),
+    });
+    // The pending invitation is reused, not re-sent.
+    expect(fixture.calls.some((call) => call.args.includes('PUT'))).toBe(false);
+  });
+
+  it('retargets a pending invitation with another role before accepting it', async () => {
+    for (const role of ['read', 'admin']) {
+      const fixture = fakeGh(
+        {
+          [`api --method PATCH repos/${repo}/invitations/31 -f permissions=write --silent`]:
+            '',
+          'api --method PATCH user/repository_invitations/31 --silent': '',
+        },
+        {
+          targetVariables: SECRET_VALUES,
+          secrets: [SECRET_NAME],
+          permissions: ['none', 'write'],
+          invitations: [{ id: 31, permissions: role, invitee: { login } }],
+        },
+      );
+      const facts = await runOnboarding({
+        repo,
+        ...deps(fixture.gh, {
+          fleetTokenCommand: 'secrets get FLEET',
+          runCommand: () => 'fleet-token-value',
+        }),
+      });
+      expect(fact(facts)?.status).toBe('PASS');
+      const patches = fixture.calls
+        .filter((call) => call.args[2] === 'PATCH')
+        .map((call) => call.args[3]);
+      // The role is corrected first; only then is the invitation accepted.
+      expect(patches).toEqual([
+        `repos/${repo}/invitations/31`,
+        'user/repository_invitations/31',
+      ]);
+      expect(fixture.calls.some((call) => call.args.includes('PUT'))).toBe(
+        false,
+      );
+    }
+    expect(
+      planCollaborator({
+        permission: 'none',
+        invitation: { id: '31', role: 'read' },
+        mode: 'dry-run',
+        canAccept: false,
+      }).detail,
+    ).toContain('from read to write');
+  });
+
+  it("reads another checkout's label manifest and hands it to the label sync", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'label-manifest-'));
+    const manifestPath = path.join(dir, 'github-labels.json');
+    writeFileSync(manifestPath, JSON.stringify(labelManifest));
+    const manifests: Array<string | undefined> = [];
+    const fixture = fakeGh(
+      {},
+      { targetVariables: SECRET_VALUES, secrets: [SECRET_NAME] },
+    );
+    const facts = await runOnboarding({
+      repo,
+      ...deps(fixture.gh, {
+        labelManifest: undefined,
+        labelManifestPath: manifestPath,
+        labelSync: ({ manifest }: { manifest?: string }) => {
+          manifests.push(manifest);
+          return { status: 0, changes: 0 };
+        },
+      }),
+    });
+    expect(manifests).toEqual([manifestPath]);
+    expect(facts.find((item) => item.fact === 'labels')?.status).toBe('PASS');
+    expect(
+      parseCli(['--repo', repo, '--label-manifest', '/m.json']),
+    ).toMatchObject({ labelManifestPath: '/m.json' });
+  });
+
+  it('never writes in dry-run or verify mode', async () => {
+    for (const mode of ['dry-run', 'verify'] as const) {
+      const fixture = fakeGh(
+        {},
+        {
+          targetVariables: SECRET_VALUES,
+          secrets: [SECRET_NAME],
+          permissions: ['read'],
+        },
+      );
+      const facts = await runOnboarding({
+        repo,
+        mode,
+        ...deps(fixture.gh),
+      });
+      expect(fact(facts)?.status).toBe(mode === 'verify' ? 'FAIL' : 'PLAN');
+      expect(
+        fixture.calls.some((call) =>
+          ['PUT', 'PATCH'].some((verb) => call.args.includes(verb)),
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('plans from the live permission', () => {
+    expect(
+      planCollaborator({ permission: 'admin', mode: 'verify' }),
+    ).toMatchObject({ status: 'PASS' });
+    expect(
+      planCollaborator({ permission: 'none', mode: 'apply', canAccept: false }),
+    ).toMatchObject({ status: 'PASS', invite: true, accept: false });
+    expect(
+      planCollaborator({
+        permission: 'none',
+        invitation: { id: '5', role: 'write' },
+        mode: 'dry-run',
+        canAccept: false,
+      }),
+    ).toMatchObject({
+      status: 'PLAN',
+      detail: 'invitation 5 awaits the fleet account',
+    });
   });
 });
