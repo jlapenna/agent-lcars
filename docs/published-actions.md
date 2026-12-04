@@ -166,6 +166,18 @@ used by its arm or reconcile job. GitHub then performs the merge as the Agent
 LCARS App, preserving the normal `push` and `workflow_run` event chain, native
 `Closes` handling, and repository branch deletion.
 
+The sweep requests `workflows: write` on its merge token. If the installation
+cannot grant it, ordinary merges continue under the standard App token. A
+workflow-specific merge refusal adds `merge:workflow-permission-required` to
+the pull request and fails the run after independent maintenance steps finish.
+The existing Homelab `GitHubActionsMainWorkflowFailing` alert covers repeated
+failures. This also covers an App-owned queue that is still open, approved,
+and eligible for a protected merge with a workflow change. Other actors keep
+ownership of their queue.
+Check the pending permission request in the account's installation settings
+or use the protected operator merge for the independently reviewed exact head.
+A subsequent successful App arm or merge clears the label.
+
 An App-enabled caller must use `pull_request_target`, not `pull_request` or
 `pull_request_review`, and must never check out or execute PR-head content in
 that workflow. This keeps the private key in workflow code loaded from the

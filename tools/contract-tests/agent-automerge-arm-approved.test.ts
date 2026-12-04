@@ -1,5 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -34,7 +40,25 @@ for a in "$@"; do
   if [ "$prev" = --jq ]; then jq_prog="$a"; fi
   prev="$a"
 done
+is_armed() {
+  local armed
+  while IFS= read -r armed; do
+    if [ "$armed" = "$1" ]; then return 0; fi
+  done <"$STATE/armed"
+  return 1
+}
 case "$args" in
+  "api repos/o/r/labels/merge:workflow-permission-required")
+    test -e "$STATE/label-created" ;;
+  "api repos/o/r/labels --method POST"*)
+    touch "$STATE/label-created" ;;
+  "api repos/o/r/issues/"*"/labels --method POST"*)
+    printf '%s\n' "$2" >>"$STATE/labeled" ;;
+  "api repos/o/r/issues/"*"/labels/merge:workflow-permission-required --method DELETE")
+    printf '%s\n' "$2" >>"$STATE/unlabeled" ;;
+  "api --paginate repos/o/r/pulls/"*"/files?"*)
+    pr="$(sed -E 's#.*/pulls/([0-9]+)/.*#\1#' <<<"$3")"
+    jq -r --arg pr "$pr" '.[$pr] // [] | .[]' "$STATE/workflow-files.json" ;;
   "api --paginate repos/o/r/pulls?"*)
     jq -r "$jq_prog" "$STATE/pulls.json" ;;
   "pr merge "*"--disable-auto"*)
@@ -42,9 +66,14 @@ case "$args" in
     grep -vx "$3" "$STATE/armed" >"$STATE/armed.next" || true
     mv "$STATE/armed.next" "$STATE/armed" ;;
   "pr merge "*)
+    [[ "$args" == *"--match-head-commit head-$3" ]] || exit 95
+    if [ "$3" = "$REFUSED_PR" ]; then
+      printf '%s\n' "$REFUSAL" >&2
+      exit 1
+    fi
     echo "$3" >>"$STATE/armed" ;;
   "pr view "*"--json autoMergeRequest"*)
-    if grep -qx "$3" "$STATE/armed" 2>/dev/null; then
+    if is_armed "$3"; then
       out='{"autoMergeRequest":{"enabledBy":{"login":"app/agent-lcars"}}}'
     else
       out='{"autoMergeRequest":null}'
@@ -53,11 +82,13 @@ case "$args" in
   "pr view "*"--json reviewDecision"*)
     jq -r --arg pr "$3" '.[$pr] // ""' "$STATE/decisions.json" ;;
   "pr view "*"--json state,autoMergeRequest"*)
-    if grep -qx "$3" "$STATE/armed" 2>/dev/null; then
+    if is_armed "$3"; then
       out='{"state":"OPEN","autoMergeRequest":{"enabledBy":{"login":"app/agent-lcars"}}}'
     else
       out='{"state":"OPEN","autoMergeRequest":null}'
     fi
+    out=$(jq --arg head "head-$3" --arg actor "$APP_ARM_ACTOR" --arg merge_state "$MERGE_STATE" \
+      '.headRefOid = $head | .reviewDecision = "APPROVED" | .mergeStateStatus = $merge_state | if .autoMergeRequest then .autoMergeRequest.enabledBy.login = $actor else . end' <<<"$out")
     if [ -n "$jq_prog" ]; then jq -e "$jq_prog" <<<"$out"; else echo "$out"; fi ;;
   "api repos/o/r/pulls/"*"/requested_reviewers"*)
     pr="$(sed -E 's#.*/pulls/([0-9]+)/.*#\1#' <<<"$2")"
@@ -71,12 +102,17 @@ esac
 const pull = (
   number: number,
   login: string,
-  { draft = false, parked = false, fork = false } = {},
+  { draft = false, parked = false, fork = false, workflowBlocked = false } = {},
 ) => ({
   number,
   user: { login },
   draft,
-  labels: parked ? [{ name: 'status:needs-human' }] : [],
+  labels: [
+    ...(parked ? [{ name: 'status:needs-human' }] : []),
+    ...(workflowBlocked
+      ? [{ name: 'merge:workflow-permission-required' }]
+      : []),
+  ],
   head: { repo: { full_name: fork ? 'someone/r' : 'o/r' } },
   base: { repo: { full_name: 'o/r' } },
 });
@@ -85,14 +121,22 @@ function runArm(
   pulls: unknown[],
   decisions: Record<string, string>,
   prearmed: number[] = [],
+  refusal?: { pr: number; output: string },
+  workflowFiles: Record<string, string[]> = {},
+  armedActor = 'app/agent-lcars',
+  mergeState = 'CLEAN',
 ) {
   const state = mkdtempSync(path.join(tmpdir(), 'automerge-arm-'));
   const bin = path.join(state, 'bin');
-  spawnSync('mkdir', [bin]);
+  mkdirSync(bin);
   writeFileSync(path.join(bin, 'gh'), FAKE_GH);
   chmodSync(path.join(bin, 'gh'), 0o755);
   writeFileSync(path.join(state, 'pulls.json'), JSON.stringify(pulls));
   writeFileSync(path.join(state, 'decisions.json'), JSON.stringify(decisions));
+  writeFileSync(
+    path.join(state, 'workflow-files.json'),
+    JSON.stringify(workflowFiles),
+  );
   writeFileSync(
     path.join(state, 'armed'),
     prearmed.map((pr) => `${pr}\n`).join(''),
@@ -105,13 +149,18 @@ function runArm(
       RUNNER_TEMP: state,
       REPO: 'o/r',
       APP_LOGIN: 'app/agent-lcars',
+      APP_ARM_ACTOR: armedActor,
+      MERGE_STATE: mergeState,
+      REFUSED_PR: String(refusal?.pr ?? ''),
+      REFUSAL: refusal?.output ?? '',
       AGENT_BOT_LOGINS: '["claude[bot]","agent-lcars[bot]"]',
     },
     encoding: 'utf8',
   });
   const lines = (file: string) => {
     try {
-      return readFileSync(path.join(state, file), 'utf8').trim().split('\n');
+      const content = readFileSync(path.join(state, file), 'utf8').trim();
+      return content === '' ? [] : content.split('\n');
     } catch {
       return [];
     }
@@ -121,25 +170,40 @@ function runArm(
     armed: lines('armed'),
     cleared: lines('cleared'),
     disarmed: lines('disarmed'),
+    labeled: lines('labeled'),
+    unlabeled: lines('unlabeled'),
   };
 }
 
 describe('reconcile-automerge arm admission', () => {
-  it('arms agent PRs and approved same-repository PRs, nothing else', () => {
-    const { result, armed, cleared, disarmed } = runArm(
+  it('arms agent PRs and approved same-repository PRs', () => {
+    const { result, armed, cleared } = runArm(
       [
         pull(1, 'claude[bot]'),
-        pull(2, 'jlapenna'), // approved: homelab#3800's shape
-        pull(3, 'jlapenna'), // review required
+        pull(2, 'jlapenna'), // approved: homelab#3800
+        pull(9, 'agent-lcars[bot]'), // the fleet App's own PR
+      ],
+      { '2': 'APPROVED' },
+    );
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(armed).toEqual(['1', '2', '9']);
+    expect(new Set(cleared)).toEqual(new Set(['1', '9']));
+    expect(result.stdout).toContain(
+      'Reconciliation checked=3 armed=3 failed=0',
+    );
+  });
+
+  it('disarms parked PRs and skips unapproved, fork, dependency, and draft PRs', () => {
+    const { result, armed, cleared, disarmed } = runArm(
+      [
+        pull(3, 'jlapenna'),
         pull(4, 'jlapenna', { fork: true }),
         pull(5, 'renovate[bot]'),
         pull(6, 'jlapenna', { draft: true }),
-        pull(7, 'jlapenna', { parked: true }), // App-armed, then parked
-        pull(8, 'jlapenna'), // changes requested
-        pull(9, 'agent-lcars[bot]'), // the fleet App's own PR
+        pull(7, 'jlapenna', { parked: true }),
+        pull(8, 'jlapenna'),
       ],
       {
-        '2': 'APPROVED',
         '3': 'REVIEW_REQUIRED',
         '4': 'APPROVED',
         '5': 'APPROVED',
@@ -150,14 +214,72 @@ describe('reconcile-automerge arm admission', () => {
       [7],
     );
     expect(result.status, result.stderr + result.stdout).toBe(0);
-    expect(armed).toEqual(['1', '2', '9']);
-    // Parking holds a human PR the sweep armed, as it does an agent PR.
+    expect(armed).toEqual([]);
     expect(disarmed).toEqual(['7']);
-    // Review requests are an agent-PR concern; a human PR's stay untouched.
-    // The reviewer App approves the fleet App's own PR too (#3619).
-    expect(new Set(cleared)).toEqual(new Set(['1', '9']));
+    expect(cleared).toEqual([]);
     expect(result.stdout).toContain(
-      'Reconciliation checked=3 armed=3 failed=0',
+      'Reconciliation checked=0 armed=0 failed=0',
     );
   });
+
+  it('labels a workflow permission refusal, fails for alerting, and still arms other PRs', () => {
+    const { result, armed, labeled } = runArm(
+      [pull(1, 'jlapenna'), pull(2, 'jlapenna')],
+      { '1': 'APPROVED', '2': 'APPROVED' },
+      [],
+      {
+        pr: 1,
+        output:
+          'GraphQL: refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission (mergePullRequest)',
+      },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(
+      'Workflow merge requires operator action::https://github.com/o/r/pull/1',
+    );
+    expect(labeled).toEqual(['repos/o/r/issues/1/labels']);
+    expect(armed).toEqual(['2']);
+  });
+
+  it('leaves an unrelated arm failure unlabeled and clears an old permission label after recovery', () => {
+    const { result, labeled, unlabeled } = runArm(
+      [pull(1, 'jlapenna'), pull(2, 'jlapenna', { workflowBlocked: true })],
+      { '1': 'APPROVED', '2': 'APPROVED' },
+      [],
+      { pr: 1, output: 'GraphQL: Pull request head has changed' },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Pull request head has changed');
+    expect(labeled).toEqual([]);
+    expect(unlabeled).toEqual([
+      'repos/o/r/issues/2/labels/merge:workflow-permission-required',
+    ]);
+  });
+
+  it.each(['CLEAN', 'UNSTABLE', 'HAS_HOOKS'])(
+    'surfaces a refused App-owned %s queue and preserves another actor’s queue',
+    (mergeState) => {
+      const refusal = {
+        pr: 1,
+        output:
+          'GraphQL: refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission (mergePullRequest)',
+      };
+      const execute = (actor: string) =>
+        runArm(
+          [pull(1, 'jlapenna')],
+          { '1': 'APPROVED' },
+          [1],
+          refusal,
+          { '1': ['.github/workflows/ci.yml'] },
+          actor,
+          mergeState,
+        );
+      expect(execute('app/agent-lcars').labeled).toEqual([
+        'repos/o/r/issues/1/labels',
+      ]);
+      const human = execute('jlapenna');
+      expect(human.result.status).toBe(0);
+      expect(human.labeled).toEqual([]);
+    },
+  );
 });

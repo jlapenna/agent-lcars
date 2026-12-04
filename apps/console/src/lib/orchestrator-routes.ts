@@ -31,6 +31,7 @@ import {
   githubAnchorProjectionFromDelivery,
 } from '@/lib/github-anchor-projection';
 import { refreshCurrentGithubAnchorProjection } from '@/lib/github-anchor-refresh';
+import type { DismissedLcarsApproval } from '@/lib/github-stale-review-recovery';
 import {
   admitGithubWork,
   type GithubWorkAdmissionOutcome,
@@ -109,6 +110,7 @@ export interface OrchestratorRouteDeps {
    * next push, CI completion or daily run. The workflow decides what to arm.
    * May reject; the caller logs and continues. */
   reconcileAutomerge?: (repo: string, ref: string) => Promise<void>;
+  recoverStaleLcarsApproval?: (input: DismissedLcarsApproval) => Promise<void>;
   /** Withdraws one review as the LCARS reviewer App. */
   dismissPullRequestReview?: (input: {
     repo: string;
@@ -320,6 +322,53 @@ const approvalSchema = z.object({
     }),
   }),
 });
+
+const dismissedApprovalSchema = z.object({
+  action: z.literal('dismissed'),
+  repository: z.object({ full_name: z.string() }),
+  review: z.object({
+    id: z.number().int().positive(),
+    commit_id: z.string().regex(/^[a-f0-9]{40}$/u),
+    user: z.object({ login: z.string() }).nullable(),
+  }),
+  pull_request: z.object({
+    number: z.number().int().positive(),
+    state: z.literal('open'),
+    draft: z.boolean(),
+    head: z.object({
+      sha: z.string(),
+      repo: z.object({ full_name: z.string() }).nullable(),
+    }),
+    base: z.object({ ref: z.string().min(1) }),
+  }),
+});
+
+async function recoverStaleApprovalOnDismissal(
+  deps: OrchestratorRouteDeps,
+  input: { event: string; payload: unknown },
+): Promise<void> {
+  if (input.event !== 'pull_request_review' || !deps.recoverStaleLcarsApproval)
+    return;
+  const parsed = dismissedApprovalSchema.safeParse(input.payload);
+  if (!parsed.success) return;
+  const { repository, review, pull_request: pr } = parsed.data;
+  const repo = repository.full_name;
+  if (
+    !isControlPlaneRepository(repo) ||
+    pr.draft ||
+    pr.head.repo?.full_name !== repo ||
+    pr.head.sha !== review.commit_id ||
+    review.user?.login.toLowerCase() !== REVIEWER_BOT_LOGIN
+  )
+    return;
+  await deps.recoverStaleLcarsApproval({
+    repo,
+    number: pr.number,
+    reviewId: review.id,
+    head: pr.head.sha,
+    base: pr.base.ref,
+  });
+}
 
 /** Only an approval GitHub's rule could count wakes the sweep: anyone can
  * review a public repository, and each dispatch runs privileged workflow code
@@ -539,6 +588,7 @@ export async function handleWebhookDelivery(
     if (!(await withdrawFleetApproval(deps, input))) {
       await reconcileAutomergeOnApproval(deps, input);
     }
+    await recoverStaleApprovalOnDismissal(deps, input);
     let interpreted = interpretDelivery(input);
     // A `/review` comment's payload names no head and no head repository.
     // Read both, so the run is bound to the head it reviews and a fork's

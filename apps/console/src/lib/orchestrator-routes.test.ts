@@ -670,6 +670,45 @@ describe('handleWebhookDelivery', () => {
     expect(refresh).toHaveBeenCalledWith(ISSUE);
   });
 
+  it('routes only a same-head dismissal of the dedicated LCARS reviewer to base recovery', async () => {
+    const { deps } = fixture();
+    const recover = vi.fn(async () => undefined);
+    deps.recoverStaleLcarsApproval = recover;
+    const head = 'a'.repeat(40);
+    const payload = {
+      action: 'dismissed',
+      repository: { full_name: REPO },
+      review: {
+        id: 123,
+        commit_id: head,
+        user: { login: 'agent-lcars-reviewer[bot]' },
+      },
+      pull_request: {
+        state: 'open',
+        number: 99,
+        draft: false,
+        head: { sha: head, repo: { full_name: REPO } },
+        base: { ref: 'main' },
+      },
+    };
+    await handleWebhookDelivery(deps, {
+      event: 'pull_request_review',
+      deliveryId: 'eligible-dismissal',
+      payload,
+    });
+    await handleWebhookDelivery(deps, {
+      event: 'pull_request_review',
+      deliveryId: 'old-head-dismissal',
+      payload: {
+        ...payload,
+        review: { ...payload.review, commit_id: 'b'.repeat(40) },
+      },
+    });
+    expect(recover.mock.calls).toEqual([
+      [{ repo: REPO, number: 99, reviewId: 123, head, base: 'main' }],
+    ]);
+  });
+
   describe('auto-merge sweep on approval', () => {
     const review = (
       state: string,

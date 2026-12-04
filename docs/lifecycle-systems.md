@@ -643,6 +643,22 @@ retries the PR is labeled `status:needs-human`
 (`reason=review-recovery-exhausted`). A dependency draft whose qualification
 round pushed and then failed is labeled too (`reason=qualification-incomplete`).
 
+When GitHub dismisses the dedicated reviewer's approval of the unchanged PR
+head because its merge base changed, the Console compares the stored SHA
+with the live base tip and merge base. If both differ and the target is
+unchanged, it reselects the same base once per head. It checks the base-change
+timeline after the edit. When the timeline shows the refresh displaced an
+intervening retarget, the Console attempts to restore it and audits the
+result. A newer retarget can receive one additional repair before the
+Console leaves the PR for inspection with the observed targets in its logs.
+Unverified repairs carry
+`merge:stale-base-detected`. An operator can check the current head and
+target with `gh pr view` and refresh a still-stale target with
+`gh pr edit <number> --repo <owner/repo> --base <current-base-ref>`.
+A verified refresh lets the existing review path request one incremental
+review of the same head. Outcomes are logged under
+`lcars-stale-approval-recovery`.
+
 Review runs hold no credential that can approve (#3595). A runner that sends
 `X-LCARS-Reviewer-Checkout: v2` is bound to the reviewer App with a read-only
 checkout (`REVIEWER_RUN_PERMISSIONS`), and publishes through run-token Console
