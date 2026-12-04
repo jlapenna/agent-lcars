@@ -73,6 +73,40 @@ describe('native runtime dependency declarations', () => {
     },
   );
 
+  it.each([
+    ['aaif-goose/goose', 'goose-version', /(v[0-9.]+)/],
+    ['twpayne/chezmoi', 'chezmoi-version', /([0-9.]+)/],
+    ['gitleaks/gitleaks', 'repo-checks.env', /GITLEAKS_VERSION=([0-9.]+)/],
+    ['koalaman/shellcheck', 'repo-checks.env', /SHELLCHECK_VERSION=([0-9.]+)/],
+  ])(
+    'tracks %s from its version selector and both platform locks with the updater',
+    (repository, selector, pattern) => {
+      const version = pattern.exec(read(image + selector))![1];
+      expect(extracted(image + selector)).toContainEqual({
+        depName: repository,
+        currentValue: version,
+      });
+      const platforms = releases.filter(
+        (release) => release.repository === repository,
+      );
+      expect(platforms.map((release) => release.architecture).sort()).toEqual([
+        'amd64',
+        'arm64',
+      ]);
+      const locks = extracted(image + 'runtime-releases.json');
+      for (const release of platforms) {
+        expect(release.version.replace(/^v/, '')).toBe(
+          version.replace(/^v/, ''),
+        );
+        expect(locks).toContainEqual({
+          depName: release.repository,
+          currentValue: release.version,
+          currentDigest: release.sha256,
+        });
+      }
+    },
+  );
+
   it('keeps the npm CLI manifest and lock usable on both fleet architectures', () => {
     const manifest = json(image + 'runtime-clis/package.json');
     const lock = json(image + 'runtime-clis/package-lock.json');

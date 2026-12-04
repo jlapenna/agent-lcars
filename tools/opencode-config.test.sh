@@ -384,7 +384,7 @@ grep -Fq 'https://github.com/jlapenna/repo-tools.git' "$runner_dockerfile" ||
   fail "runner image no longer clones repo-tools for OpenCode"
 grep -Fq 'git init /opt/repo-tools' "$runner_dockerfile" ||
   fail "runner image no longer checks out repo-tools at /opt/repo-tools for OpenCode"
-grep -Fq '/usr/local/lib/agent-lcars/install-opencode-release.sh' "$runner_dockerfile" ||
+grep -Fq 'install_release anomalyco/opencode opencode-version opencode' "$runner_dockerfile" ||
   fail "runner image must use its reviewed OpenCode release installer"
 if grep -Fq 'https://opencode.ai/install' "$runner_dockerfile"; then
   fail "runner image must not use a mutable action installer as root"

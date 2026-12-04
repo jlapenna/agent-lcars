@@ -319,11 +319,14 @@ ARG TARGETARCH
 # provenance exceeds 2 MiB, every final-stage layer is listed again under
 # each later step, and three added layers cost 90 KB of the 73 KB that was
 # left (publish run 43562186039). This placement adds no layer.
-COPY repo-checks.env install-repo-checks.sh chezmoi-version install-chezmoi-release.sh /tmp/repo-checks/
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates xz-utils \
-    && bash /tmp/repo-checks/install-repo-checks.sh \
-    && CHEZMOI_VERSION="$(tr -d '\r\n' < /tmp/repo-checks/chezmoi-version)" \
-       CHEZMOI_INSTALL_DIR=/out bash /tmp/repo-checks/install-chezmoi-release.sh \
+COPY repo-checks.env chezmoi-version runtime-releases.json install-github-release.sh /tmp/repo-checks/
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates jq xz-utils \
+    && . /tmp/repo-checks/repo-checks.env \
+    && install_release() { bash /tmp/repo-checks/install-github-release.sh "$@" /out; } \
+    && install_release gitleaks/gitleaks "$GITLEAKS_VERSION" gitleaks \
+    && install_release koalaman/shellcheck "$SHELLCHECK_VERSION" shellcheck \
+    && install_release twpayne/chezmoi "$(tr -d '\r\n' < /tmp/repo-checks/chezmoi-version)" chezmoi \
+    && chown 0:0 /out/gitleaks /out/shellcheck /out/chezmoi \
     && rm -rf /var/lib/apt/lists/*
 COPY actionlint-version /tmp/actionlint-version
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -399,30 +402,22 @@ COPY --from=ci-tooling-build /out/ /usr/local/bin/
 COPY actionlint-version /usr/local/share/agent-lcars-tooling/actionlint-version
 ENV PATH=/usr/local/go/bin:${PATH}
 
-# The root-owned OpenCode binary must not come from OpenCode's mutable
-# installer. Fetch the exact GitHub release artifact selected for TARGETARCH
-# and verify its reviewed SHA-256 before extraction. The consumer setup action
-# remains separately nonprivileged and may use OpenCode's supported installer.
-COPY opencode-version /usr/local/share/agent-lcars-tooling/opencode-version
-COPY runtime-releases.json /usr/local/lib/agent-lcars/runtime-releases.json
-COPY install-opencode-release.sh /usr/local/lib/agent-lcars/install-opencode-release.sh
+# The root-owned runtime CLIs must not come from mutable installers. Fetch the
+# exact GitHub release artifact selected for TARGETARCH and verify its reviewed
+# SHA-256 from runtime-releases.json before extraction. The consumer setup
+# action remains separately nonprivileged and may use OpenCode's supported
+# installer. One COPY and one RUN keep the final stage's layer count (and the
+# publisher's provenance budget) down.
+COPY opencode-version goose-version agy-version /usr/local/share/agent-lcars-tooling/
+COPY runtime-releases.json install-github-release.sh /usr/local/lib/agent-lcars/
 RUN set -eux; \
-    OPENCODE_VERSION="$(tr -d '\r\n' < /usr/local/share/agent-lcars-tooling/opencode-version)"; \
-    printf '%s\n' "$OPENCODE_VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; \
-    OPENCODE_VERSION="$OPENCODE_VERSION" TARGETARCH="$TARGETARCH" \
-      bash /usr/local/lib/agent-lcars/install-opencode-release.sh
-
-# Goose is a supported runtime in the same image and publication lifecycle.
-COPY goose-version /usr/local/share/agent-lcars-tooling/goose-version
-COPY install-goose-release.sh /usr/local/lib/agent-lcars/install-goose-release.sh
-RUN GOOSE_VERSION="$(cat /usr/local/share/agent-lcars-tooling/goose-version)" \
-    TARGETARCH="$TARGETARCH" bash /usr/local/lib/agent-lcars/install-goose-release.sh
-
-# Antigravity CLI (agy) is a supported runtime in the same image and publication lifecycle.
-COPY agy-version /usr/local/share/agent-lcars-tooling/agy-version
-COPY install-agy-release.sh /usr/local/lib/agent-lcars/install-agy-release.sh
-RUN AGY_VERSION="$(tr -d '\r\n' < /usr/local/share/agent-lcars-tooling/agy-version)" \
-    TARGETARCH="$TARGETARCH" bash /usr/local/lib/agent-lcars/install-agy-release.sh
+    pins=/usr/local/share/agent-lcars-tooling; \
+    install_release() { TARGETARCH="$TARGETARCH" bash /usr/local/lib/agent-lcars/install-github-release.sh "$1" "$(tr -d '\r\n' < "$pins/$2")" "$3" /usr/local/bin; }; \
+    install_release anomalyco/opencode opencode-version opencode; \
+    install_release aaif-goose/goose goose-version goose; \
+    install_release google-antigravity/antigravity-cli agy-version agy; \
+    test "$(goose --version | awk '{$1=$1; print}')" = "$(tr -d 'v\r\n' < "$pins/goose-version")"; \
+    test "$(agy --version | awk '{$1=$1; print}')" = "$(tr -d '\r\n' < "$pins/agy-version")"
 
 # Forward-looking hook (homelab#97): lets a future registration-specific
 # build add extra tooling without forking this Dockerfile. Empty by

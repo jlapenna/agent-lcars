@@ -299,7 +299,7 @@ test('setup-repo-checks baked tools validate exact versions without installation
   }
 });
 
-test('setup-repo-checks default install verifies and extracts the selected release on x64 and arm64', async () => {
+test('setup-repo-checks default install verifies the reviewed release lock and extracts it on x64 and arm64', async () => {
   const scratch = await fs.mkdtemp(
     path.join(os.tmpdir(), 'install-repo-checks-'),
   );
@@ -331,15 +331,28 @@ test('setup-repo-checks default install verifies and extracts the selected relea
         0,
       );
     }
-    const checksums = spawnSync(
-      '/bin/sh',
-      ['-c', 'sha256sum gitleaks_*.tar.gz'],
-      { cwd: assets, encoding: 'utf8' },
-    );
-    assert.equal(checksums.status, 0);
+    // Gitleaks installs from reviewed runtime-releases.json locks; point the
+    // shared installer at a fixture manifest for the fake release archives.
+    const manifest = path.join(scratch, 'runtime-releases.json');
+    const digest = (name) =>
+      spawnSync('sha256sum', [path.join(assets, name)], {
+        encoding: 'utf8',
+      }).stdout.split(' ')[0];
     await fs.writeFile(
-      path.join(assets, 'gitleaks_8.30.1_checksums.txt'),
-      checksums.stdout,
+      manifest,
+      JSON.stringify({
+        releases: [
+          ['amd64', 'x64'],
+          ['arm64', 'arm64'],
+        ].map(([architecture, arch]) => ({
+          repository: 'gitleaks/gitleaks',
+          version: 'v8.30.1',
+          asset: `gitleaks_{version}_linux_${arch}.tar.gz`,
+          sha256: digest(`gitleaks_8.30.1_linux_${arch}.tar.gz`),
+          architecture,
+          member: 'gitleaks',
+        })),
+      }),
     );
     await write(
       'uname',
@@ -349,7 +362,7 @@ test('setup-repo-checks default install verifies and extracts the selected relea
       'curl',
       `for argument do case "$argument" in https://*) url="$argument";; esac; done
 case "$url" in https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/*) ;; *) exit 96;; esac
-while [ "$1" != -o ]; do shift; done
+while [ "$1" != -o ] && [ "$1" != --output ]; do shift; done
 cp "$ASSETS/$(basename "$url")" "$2"`,
     );
     for (const mode of [undefined, 'install']) {
@@ -363,6 +376,7 @@ cp "$ASSETS/$(basename "$url")" "$2"`,
           GITHUB_PATH: githubPath,
           MACHINE: machine,
           ASSETS: assets,
+          RUNTIME_RELEASES: manifest,
         };
         if (mode) env.TOOL_SOURCE = mode;
         const result = spawnSync(
@@ -371,7 +385,6 @@ cp "$ASSETS/$(basename "$url")" "$2"`,
           { env, encoding: 'utf8' },
         );
         assert.equal(result.status, 0, result.stderr);
-        assert.match(result.stdout, /OK/);
         const installedBin = (await fs.readFile(githubPath, 'utf8')).trim();
         assert.equal(
           spawnSync(path.join(installedBin, 'gitleaks'), ['version'], {
@@ -397,12 +410,13 @@ cp "$ASSETS/$(basename "$url")" "$2"`,
           GITHUB_PATH: path.join(scratch, 'rejected-path'),
           MACHINE: 'x86_64',
           ASSETS: assets,
+          RUNTIME_RELEASES: manifest,
         },
         encoding: 'utf8',
       },
     );
     assert.notEqual(result.status, 0);
-    assert.match(result.stdout, /FAILED/);
+    assert.match(result.stderr, /SHA-256 does not match/);
     await assert.rejects(fs.access(path.join(scratch, 'rejected-path')));
     // An empty actionlint-version downloads the fleet pin, not a literal.
     const pin = (

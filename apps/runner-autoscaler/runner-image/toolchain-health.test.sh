@@ -30,10 +30,9 @@ if ! [[ "$opencode_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 if ! grep -Fqx 'ARG TARGETARCH' "$dockerfile" ||
-  ! grep -Fqx 'COPY opencode-version /usr/local/share/agent-lcars-tooling/opencode-version' "$dockerfile" ||
-  ! grep -Fqx 'COPY install-opencode-release.sh /usr/local/lib/agent-lcars/install-opencode-release.sh' "$dockerfile" ||
-  ! grep -Fq 'OPENCODE_VERSION="$OPENCODE_VERSION" TARGETARCH="$TARGETARCH"' "$dockerfile" ||
-  ! grep -Fq 'bash /usr/local/lib/agent-lcars/install-opencode-release.sh' "$dockerfile" ||
+  ! grep -Fqx 'COPY opencode-version goose-version agy-version /usr/local/share/agent-lcars-tooling/' "$dockerfile" ||
+  ! grep -Fqx 'COPY runtime-releases.json install-github-release.sh /usr/local/lib/agent-lcars/' "$dockerfile" ||
+  ! grep -Fq 'install_release anomalyco/opencode opencode-version opencode' "$dockerfile" ||
   ! grep -Fq '/usr/local/bin/opencode --version' "$dockerfile"; then
   echo "runner image must install and smoke-check a reviewed root-owned OpenCode CLI" >&2
   exit 1
@@ -43,9 +42,7 @@ if ! [[ "$agy_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "agy-version must contain an exact semantic version" >&2
   exit 1
 fi
-if ! grep -Fqx 'COPY agy-version /usr/local/share/agent-lcars-tooling/agy-version' "$dockerfile" ||
-  ! grep -Fqx 'COPY install-agy-release.sh /usr/local/lib/agent-lcars/install-agy-release.sh' "$dockerfile" ||
-  ! grep -Fq 'bash /usr/local/lib/agent-lcars/install-agy-release.sh' "$dockerfile"; then
+if ! grep -Fq 'install_release google-antigravity/antigravity-cli agy-version agy' "$dockerfile"; then
   echo "runner image must install a reviewed root-owned Antigravity CLI" >&2
   exit 1
 fi

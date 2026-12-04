@@ -272,7 +272,7 @@ Do not add model credentials to repository recipes. The image publication lifecy
 is the existing supported stack lifecycle; source merging does not bypass its publication or activation holds.
 
 To qualify a candidate runtime, install the pinned Goose release with
-`install-goose-release.sh`, then run `node --test runtime/goose-job.integration.test.mjs`
+`TARGETARCH=amd64 install-github-release.sh aaif-goose/goose "$(cat goose-version)" goose <dir>`, then run `node --test runtime/goose-job.integration.test.mjs`
 from the runner-image directory inside the supported worker allocation with the
 fixture credentials mounted as documented by that test. The fixture exercises the
 real CLI and bootstrap without contacting a paid provider or scanning a network.

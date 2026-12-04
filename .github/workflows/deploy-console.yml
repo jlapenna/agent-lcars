@@ -107,10 +107,9 @@ jobs:
         with:
           ref: ${{ inputs.source_sha || github.event.workflow_run.head_sha || github.sha }}
       - uses: ./.github/actions/setup-node-pnpm
-      - name: Install pinned OCI tooling
-        run: |
-          bash tools/install-crane.sh "$RUNNER_TEMP/console-bin"
-          echo "$RUNNER_TEMP/console-bin" >> "$GITHUB_PATH"
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+        with:
+          version: v0.22.1
       - name: Build and verify the Console image
         id: package
         run: |
@@ -139,7 +138,7 @@ jobs:
       # freshness is checked again after this FIFO queue grants the lock.
       queue: max
     # Import and rollout only: the independent build job owns construction.
-    # Architecture-neutral (install-crane.sh and setup-gcloud pick the host
+    # Architecture-neutral (setup-crane and setup-gcloud pick the host
     # arch), so it runs on the repository's own lane; setup-gcloud needs the
     # shared runner image's Python, which the control image lacks.
     runs-on: agent-lcars-ci
@@ -367,8 +366,11 @@ jobs:
           test "$(jq -r .commit .console-deploy/image.json)" = "$SOURCE_SHA"
           test "$(jq -r .imageDigest .console-deploy/image.json)" = "$IMAGE_DIGEST"
           cmp tools/deploy-console-prebuilt.mjs .console-deploy/deploy-console-prebuilt.mjs
-          bash tools/install-crane.sh "$RUNNER_TEMP/console-bin"
-          echo "$RUNNER_TEMP/console-bin" >> "$GITHUB_PATH"
+
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+        if: steps.source.outputs.deploy_current == 'true'
+        with:
+          version: v0.22.1
 
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         if: steps.source.outputs.deploy_current == 'true'
