@@ -7,6 +7,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/../../.." && pwd)"
 dockerfile="$here/Dockerfile"
 real_node="$(command -v node)"
+# Each scenario prepends its fake git, node and provider binaries to PATH.
+real_path="$PATH"
 
 # The image artifact must carry the native helpers that direct-runner uses.
 # This is a focused packaging contract: the direct scenarios below exercise
@@ -3281,7 +3283,8 @@ echo "scenario hindsight-per-repo-bootstrap: OK"
   fail "a scenario started the retired live polling sidecar (runner sidecar)"
 # Exact-reference verification is part of this required runner contract gate.
 bash "$(dirname "$0")/runtime/verify-outcome.test.sh"
-bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
+# Its seeding cases build real repositories and start a real engine process.
+PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-process.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-executor.test.mjs"

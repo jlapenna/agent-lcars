@@ -17,6 +17,13 @@
 # readable token was mounted or supplied, `no-repo` that TARGET_REPO named no
 # repository, and `config-error` that the config could not be written. The
 # QueueExecutor's launch metric reports whether the token was configured.
+#
+# Git history is seeded by this helper, not by the client's session hooks
+# (#3832). The config always carries `autoSeed: false`; an enabled run then
+# reports one more stderr line with a different prefix:
+#   hindsight-seed: started head=<sha> repo=<snapshot>
+#   hindsight-seed: configure-only reason=<no-default-branch|off-default-branch|snapshot-failed>
+#   hindsight-seed: skipped reason=<not-retaining|engine-missing|no-checkout>
 
 hindsight_report() {
   printf 'hindsight: %s\n' "$*" >&2
@@ -29,6 +36,86 @@ write_disabled_hindsight_config() {
   # home must not abort a dispatch that runs under errexit.
   mkdir -m 700 -p "$(dirname "$config_file")" 2>/dev/null || true
   (umask 077; printf '{"disabled":true}\n' >"$config_file") 2>/dev/null || true
+}
+
+# Seeds the bank's commit-message history once per run, and only from a
+# checkout at the default branch tip (#3832).
+#
+# The client decides what to send by comparing HEAD with a `gitlog-head:<sha>`
+# tag on the stored document: nothing when they match, the new commits when the
+# tagged commit is in this clone, the whole 300-commit log otherwise. Its
+# session hooks start that on every prompt, in whatever the checkout is by
+# then. A review run sits on a pull request head and an implement run on its
+# own branch, so the tag kept naming a commit the next pod's clone did not
+# have and every run resubmitted the whole log: on 2026-12-04, 158 queued
+# copies of about 140 KB each, 22 MB of the 25.6 MB waiting for extraction
+# fleet-wide.
+#
+# So the hooks never seed, and the engine runs here against a snapshot whose
+# HEAD cannot move: only default-branch commits are ever tagged, a later fresh
+# clone has the tagged commit, and submissions follow new commits instead of
+# runs. Full replacements use a shared operation ID for the bank, document
+# and head so concurrent runs can reuse the pending extraction. The snapshot keeps the
+# checkout's directory name because the client names the document after it
+# (`gitlog:checkout`).
+hindsight_seed_report() {
+  printf 'hindsight-seed: %s\n' "$*" >&2
+}
+
+# Detach the engine so it can finish independently of agent startup.
+hindsight_start_engine() {
+  local engine="$1" log_dir="$2"
+  shift 2
+  (
+    node "$engine" "$@" </dev/null >"$log_dir/engine.log" 2>&1 &
+  ) || true
+}
+
+hindsight_configure_pages() {
+  local engine="$1" config_file="$2" repo="$3" reason="$4"
+  hindsight_start_engine "$engine" "$(dirname "$config_file")" \
+    --repo "$repo" --config "$config_file" --configure-only
+  hindsight_seed_report "configure-only reason=$reason"
+}
+
+hindsight_seed_git_history() {
+  local config_file="$1"
+  local engine="${HINDSIGHT_SEED_ENGINE:-$HOME/.hindsight/coding-agents/dist/deepen.js}"
+  local repo head default_ref default_tip snapshot_root snapshot
+  if [ ! -f "$engine" ]; then
+    hindsight_seed_report "skipped reason=engine-missing"
+    return 0
+  fi
+  if ! repo="$(git rev-parse --show-toplevel 2>/dev/null)" ||
+    ! head="$(git -C "$repo" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null)"; then
+    hindsight_seed_report "skipped reason=no-checkout"
+    return 0
+  fi
+  if ! default_ref="$(git -C "$repo" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" ||
+    ! default_tip="$(git -C "$repo" rev-parse --verify --quiet "${default_ref}^{commit}" 2>/dev/null)"; then
+    hindsight_configure_pages "$engine" "$config_file" "$repo" no-default-branch
+    return 0
+  fi
+  if [ "$head" != "$default_tip" ]; then
+    hindsight_configure_pages "$engine" "$config_file" "$repo" off-default-branch
+    return 0
+  fi
+  snapshot_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/hindsight-seed"
+  snapshot="$snapshot_root/$(basename "$repo")"
+  # Commits only: a local clone links the object store and --no-checkout reads
+  # no blobs, so a blob-less partial clone costs nothing to snapshot.
+  if ! rm -rf -- "$snapshot_root" 2>/dev/null ||
+    ! mkdir -m 700 -p "$snapshot_root" 2>/dev/null ||
+    ! git clone --quiet --no-checkout --local "$repo" "$snapshot" >/dev/null 2>&1 ||
+    [ "$(git -C "$snapshot" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null)" != "$head" ]; then
+    rm -rf -- "$snapshot_root" 2>/dev/null || true
+    hindsight_configure_pages "$engine" "$config_file" "$repo" snapshot-failed
+    return 0
+  fi
+  hindsight_start_engine "$engine" "$snapshot_root" \
+    --repo "$snapshot" --config "$config_file" --git-ingest message
+  hindsight_seed_report "started head=$head repo=$snapshot"
+  return 0
 }
 
 hindsight_bootstrap() {
@@ -67,12 +154,12 @@ hindsight_bootstrap() {
   local tmp_file="$config_file.$$"
   local retain_sessions=true
   local auto_inject="recall"
-  local auto_seed=true
+  local seed_git_history=true
 
   if [ "${HINDSIGHT_RETAIN_SESSIONS:-}" = "false" ] || [ "${HINDSIGHT_RETAIN_SESSIONS:-}" = "0" ]; then
     retain_sessions=false
     auto_inject="none"
-    auto_seed=false
+    seed_git_history=false
   elif [ -n "${WORK_FILE:-}" ] && [ -f "$WORK_FILE" ] && [ -r "$WORK_FILE" ] &&
     jq -e '
       (.spec.title | type == "string" and startswith("hindsight-dream · ")) or
@@ -80,7 +167,7 @@ hindsight_bootstrap() {
     ' "$WORK_FILE" >/dev/null 2>&1; then
     retain_sessions=false
     auto_inject="none"
-    auto_seed=false
+    seed_git_history=false
   fi
 
   if ! mkdir -m 700 -p "$(dirname "$config_file")" 2>/dev/null || ! (
@@ -94,7 +181,6 @@ hindsight_bootstrap() {
       --arg runId "${LCARS_RUN_ID:-}" \
       --arg attemptId "${ATTEMPT_ID:-}" \
       --arg autoInject "$auto_inject" \
-      --argjson autoSeed "$auto_seed" \
       --argjson retainSessions "$retain_sessions" \
       '{
         serverMode: "self-hosted",
@@ -105,7 +191,8 @@ hindsight_bootstrap() {
         manageBankConfig: true,
         autoUpdate: false,
         codebaseSurvey: false,
-        autoSeed: $autoSeed,
+        # Never the session hooks: hindsight_seed_git_history owns seeding.
+        autoSeed: false,
         # Same value as the workstation config (homegit
         # modify_private_coding-agent.json): the client re-syncs every page it
         # created to this schedule, so differing writers would flip pages
@@ -143,5 +230,10 @@ hindsight_bootstrap() {
     return 0
   fi
   hindsight_report "enabled bank=$bank_id api=$api_url"
+  if [ "$seed_git_history" = true ]; then
+    hindsight_seed_git_history "$config_file"
+  else
+    hindsight_seed_report "skipped reason=not-retaining"
+  fi
   return 0
 }

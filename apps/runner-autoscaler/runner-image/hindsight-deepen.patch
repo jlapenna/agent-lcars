@@ -1,0 +1,22 @@
+--- a/deepen.js
++++ b/deepen.js
+@@ -2138,7 +2138,10 @@
+       timestamp: gitLogNewestAuthorDate(repo) ?? void 0,
+       // `retain` only sets metadata when it is truthy, so an empty stamp sends none.
+       metadata: Object.keys(stamp?.metadata ?? {}).length ? stamp?.metadata : void 0,
+-      ...append ? { updateMode: "append", operationId: append.operationId } : {}
++      updateMode: append ? "append" : void 0,
++      operationId: append?.operationId ?? (head
++        ? uuidV5(JSON.stringify([client.bank, `gitlog:${repoName}`, "replace", head]))
++        : void 0)
+     }
+   );
+ }
+@@ -2565,6 +2568,7 @@
+       extractionMode: cfg.retainExtractionMode,
+       defaults: cfg.defaultBankConfig
+     });
++    if (process.argv.includes("--configure-only")) return;
+     if (client.pagesSupported === false) {
+       diag(harness.name, "pages_unavailable", {
+         bank: FINAL_BANK,

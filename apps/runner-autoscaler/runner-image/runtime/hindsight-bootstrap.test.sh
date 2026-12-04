@@ -52,9 +52,10 @@ expect no-token "disabled reason=no-token" true TARGET_REPO=octo/example
 expect no-repo "disabled reason=no-repo" true HINDSIGHT_TOKEN_FILE="$tmp/token" TARGET_REPO=
 expect no-repo-slug "disabled reason=no-repo" true HINDSIGHT_TOKEN_FILE="$tmp/token" TARGET_REPO=octo/
 
-jq -e '.retainSessions == true and .autoInject == "recall" and .autoSeed == true and .pageTriggerCron == "H H * * *"' \
+# The session hooks never seed (#3832): the runner owns it, below.
+jq -e '.retainSessions == true and .autoInject == "recall" and .autoSeed == false and .pageTriggerCron == "H H * * *"' \
   "$tmp/enabled/.hindsight/coding-agent.json" >/dev/null ||
-  fail "enabled: expected default retainSessions=true, autoInject=recall, autoSeed=true, daily pageTriggerCron"
+  fail "enabled: expected default retainSessions=true, autoInject=recall, autoSeed=false, daily pageTriggerCron"
 
 expect dream-env "enabled bank=agent-lcars::example api=https://memory.lan.jlapenna.net" false \
   HINDSIGHT_TOKEN_FILE="$tmp/token" TARGET_REPO=octo/example HINDSIGHT_RETAIN_SESSIONS=false
@@ -68,6 +69,118 @@ expect dream-work "enabled bank=agent-lcars::example api=https://memory.lan.jlap
 jq -e '.retainSessions == false and .autoInject == "none" and .autoSeed == false' \
   "$tmp/dream-work/.hindsight/coding-agent.json" >/dev/null ||
   fail "dream-work: expected retainSessions=false, autoInject=none, autoSeed=false"
+
+# Git-history seeding (#3832). The runner starts the client's engine once, and
+# only from a checkout at the default branch tip, against a snapshot whose HEAD
+# cannot move. Other checkouts only provision Knowledge Pages.
+git_t() { git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
+git init -q -b main "$tmp/origin"
+git_t -C "$tmp/origin" commit -q --allow-empty -m one
+git_t -C "$tmp/origin" commit -q --allow-empty -m two
+default_tip="$(git -C "$tmp/origin" rev-parse HEAD)"
+cat > "$tmp/engine.js" <<'JS'
+const { execFileSync } = require('node:child_process');
+const { writeFileSync } = require('node:fs');
+const argv = process.argv.slice(2);
+const repo = argv[argv.indexOf('--repo') + 1];
+const head = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+writeFileSync(process.env.SEED_PROBE, JSON.stringify({ argv, head }));
+JS
+
+# Runs the bootstrap from the given directory and asserts its one seed line.
+seed_case() {
+  local name="$1" want_line="$2" cwd="$3"
+  shift 3
+  local home="$tmp/$name"
+  mkdir -p "$home"
+  (
+    unset HINDSIGHT_DISABLED HINDSIGHT_API_TOKEN HINDSIGHT_BANK_ID HINDSIGHT_API_URL HINDSIGHT_CONFIG HINDSIGHT_RETAIN_SESSIONS WORK_FILE
+    export HOME="$home" HINDSIGHT_TOKEN_FILE="$tmp/token" TARGET_REPO=octo/example
+    export RUNNER_TEMP="$home/runner-temp" SEED_PROBE="$home/probe.json" HINDSIGHT_SEED_ENGINE="$tmp/engine.js"
+    [ "$#" -eq 0 ] || export "$@"
+    cd "$cwd"
+    # shellcheck source=hindsight-bootstrap.sh
+    source "$here/hindsight-bootstrap.sh"
+    hindsight_bootstrap
+  ) 2> "$home/stderr" || fail "$name: bootstrap returned nonzero"
+  [ "$(grep -c '^hindsight: ' "$home/stderr" || true)" = 1 ] ||
+    fail "$name: expected one outcome line: $(cat "$home/stderr")"
+  [ "$(grep -c '^hindsight-seed: ' "$home/stderr" || true)" = 1 ] ||
+    fail "$name: expected one seed line: $(cat "$home/stderr")"
+  grep -qxF "hindsight-seed: $want_line" "$home/stderr" ||
+    fail "$name: expected 'hindsight-seed: $want_line', got: $(cat "$home/stderr")"
+  ! grep -qF "$token" "$home/stderr" || fail "$name: token leaked to stderr"
+  echo "ok: $name"
+}
+# The engine is detached, so a skipped case can only show it never ran by
+# giving it the time a started one needs.
+seed_never_started() {
+  sleep 1
+  [ ! -e "$tmp/$1/probe.json" ] || fail "$1: the engine ran: $(cat "$tmp/$1/probe.json")"
+  [ ! -e "$tmp/$1/runner-temp/hindsight-seed" ] || fail "$1: a snapshot was left behind"
+}
+
+wait_for_engine() {
+  local probe="$tmp/$1/probe.json"
+  for _ in $(seq 50); do
+    [ -s "$probe" ] && return 0
+    sleep 0.1
+  done
+  fail "$1: engine did not run"
+}
+
+assert_configure_only() {
+  local name="$1" repo="$2"
+  wait_for_engine "$name"
+  jq -e --arg repo "$repo" --arg config "$tmp/$name/.hindsight/coding-agent.json" '
+    .argv == ["--repo", $repo, "--config", $config, "--configure-only"]
+  ' "$tmp/$name/probe.json" >/dev/null || fail "$name: expected page provisioning only"
+  [ ! -e "$tmp/$name/runner-temp/hindsight-seed" ] || fail "$name: unexpected seed snapshot"
+}
+
+git clone -q "$tmp/origin" "$tmp/implement/checkout"
+snapshot="$tmp/seed-default-tip/runner-temp/hindsight-seed/checkout"
+seed_case seed-default-tip "started head=$default_tip repo=$snapshot" "$tmp/implement/checkout"
+wait_for_engine seed-default-tip
+jq -e --arg repo "$snapshot" --arg head "$default_tip" \
+  --arg config "$tmp/seed-default-tip/.hindsight/coding-agent.json" '
+  .head == $head and
+  .argv == ["--repo", $repo, "--config", $config, "--git-ingest", "message"]
+' "$tmp/seed-default-tip/probe.json" >/dev/null ||
+  fail "seed-default-tip: engine ran with $(cat "$tmp/seed-default-tip/probe.json" 2>/dev/null || echo nothing)"
+# The agent commits on its own branch while the engine is still running.
+git_t -C "$tmp/implement/checkout" checkout -q -b work
+git_t -C "$tmp/implement/checkout" commit -q --allow-empty -m "agent work"
+[ "$(git -C "$snapshot" rev-parse HEAD)" = "$default_tip" ] ||
+  fail "seed-default-tip: the snapshot followed the agent's commit"
+[ "$(git -C "$snapshot" log --format=%s | wc -l)" = 2 ] ||
+  fail "seed-default-tip: the snapshot does not hold the default branch history"
+
+# The same checkout reused after the agent committed. direct-runner.sh clones
+# fresh, so this is the guard for a checkout that outlived its run.
+seed_case seed-own-branch "configure-only reason=off-default-branch" "$tmp/implement/checkout"
+assert_configure_only seed-own-branch "$tmp/implement/checkout"
+
+# A review run: direct-runner.sh detaches at the pull request head.
+git clone -q "$tmp/origin" "$tmp/review/checkout"
+git_t -C "$tmp/review/checkout" checkout -q --detach
+git_t -C "$tmp/review/checkout" commit -q --allow-empty -m "pull request head"
+seed_case seed-review-head "configure-only reason=off-default-branch" "$tmp/review/checkout"
+assert_configure_only seed-review-head "$tmp/review/checkout"
+
+git clone -q "$tmp/origin" "$tmp/dream/checkout"
+seed_case seed-dream "skipped reason=not-retaining" "$tmp/dream/checkout" HINDSIGHT_RETAIN_SESSIONS=false
+seed_never_started seed-dream
+
+mkdir -p "$tmp/no-git"
+seed_case seed-no-checkout "skipped reason=no-checkout" "$tmp/no-git"
+git init -q -b main "$tmp/no-remote"
+git_t -C "$tmp/no-remote" commit -q --allow-empty -m one
+seed_case seed-no-default-branch "configure-only reason=no-default-branch" "$tmp/no-remote"
+assert_configure_only seed-no-default-branch "$tmp/no-remote"
+git clone -q "$tmp/origin" "$tmp/no-engine/checkout"
+seed_case seed-engine-missing "skipped reason=engine-missing" "$tmp/no-engine/checkout" \
+  HINDSIGHT_SEED_ENGINE="$tmp/absent.js"
 
 # A config directory (including an unsearchable mode-000 parent) must still
 # return 0 under errexit and report exactly one config-error outcome line.

@@ -927,8 +927,13 @@ RUN claude plugin marketplace add GoogleChrome/modern-web-guidance && \
 # through /home/runner/.config/opencode/hindsight/. Leave coding-agent.json
 # disabled without a token in the published image; runtime/hindsight-bootstrap.sh
 # enables per-repo agent-lcars::<repo> memory when HINDSIGHT_API_TOKEN is mounted.
-RUN hindsight-coding-agents install claude-code codex antigravity-cli \
+# Patch the pinned engine to deduplicate full Git log submissions and expose
+# bank/page setup without ingestion. Applying the patch also checks the
+# installed engine path and the affected vendor code at build time.
+RUN --mount=type=bind,source=hindsight-deepen.patch,target=/tmp/hindsight-deepen.patch \
+    hindsight-coding-agents install claude-code codex antigravity-cli \
       --server self-hosted --api-url https://memory.lan.jlapenna.net </dev/null && \
+    git -C /home/runner/.hindsight/coding-agents/dist apply /tmp/hindsight-deepen.patch && \
     mkdir -p /home/runner/.gemini/antigravity-cli/skills && \
     cp -R /home/runner/.gemini/config/skills/hindsight-coding-agent \
       /home/runner/.gemini/antigravity-cli/skills/hindsight-coding-agent && \
