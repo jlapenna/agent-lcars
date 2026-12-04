@@ -128,6 +128,10 @@ interface PendingItem {
   /** While this item is typed as a digest's head: the later notices typed
    * with it, out of the pending queue until the digest settles. */
   companions?: PendingItem[];
+  /** Set once the item's outcome is final and only bookkeeping/acks remain,
+   * keeping duplicate detection active while blocking late cancellation or
+   * coalescing mutations. */
+  settling?: boolean;
   readonly resolve: (outcome: DeliveryOutcome) => void;
 }
 
@@ -216,16 +220,29 @@ export class DeliveryAgent {
     }
     let canceled = 0;
     for (const state of this.sessions.values()) {
-      if (
-        state.active &&
-        state.active.subscriptionId === subscriptionId &&
-        !state.active.canceled
-      ) {
-        state.active.canceled = {
-          outcome: 'dropped',
-          reason: 'unsubscribed',
-        };
-        canceled += 1;
+      if (state.active && !state.active.settling) {
+        if (
+          state.active.subscriptionId === subscriptionId &&
+          !state.active.canceled
+        ) {
+          state.active.canceled = {
+            outcome: 'dropped',
+            reason: 'unsubscribed',
+          };
+          canceled += 1;
+        }
+        for (const companion of state.active.companions ?? []) {
+          if (
+            companion.subscriptionId === subscriptionId &&
+            !companion.canceled
+          ) {
+            companion.canceled = {
+              outcome: 'dropped',
+              reason: 'unsubscribed',
+            };
+            canceled += 1;
+          }
+        }
       }
       const kept: PendingItem[] = [];
       for (const item of state.pending) {
@@ -403,7 +420,9 @@ export class DeliveryAgent {
 
   private collapseSessionQueue(state: SessionQueueState): void {
     const active =
-      state.active && !state.active.canceled ? state.active : undefined;
+      state.active && !state.active.canceled && !state.active.settling
+        ? state.active
+        : undefined;
     const combined = active ? [active, ...state.pending] : [...state.pending];
     if (combined.length < 2) return;
     combined.sort(comparePendingItems);
@@ -645,31 +664,39 @@ export class DeliveryAgent {
     if (result.kind === 'delivered') {
       // Every notice in a digest was typed: settle the companions whatever
       // happens to the head's own bookkeeping below.
+      item.settling = true;
       try {
         return await this.finishDelivered(item, result);
       } finally {
         // Kept on the head until each is settled, so a redelivery meanwhile
         // is still recognized as in flight.
-        for (const companion of result.companions) {
-          await this.finishCompanion(companion, item, result.attempt);
+        try {
+          for (const companion of result.companions) {
+            await this.finishCompanion(companion, item, result.attempt);
+          }
+        } finally {
+          item.companions = undefined;
         }
-        item.companions = undefined;
       }
     }
 
+    item.settling = true;
     try {
       return await this.finishUndeliverable(item, result.reason);
     } finally {
-      for (const companion of result.companions ?? []) {
-        try {
-          companion.resolve(
-            await this.finishUndeliverable(companion, result.reason),
-          );
-        } catch (error) {
-          companion.resolve(await this.failItem(companion, error));
+      try {
+        for (const companion of result.companions ?? []) {
+          try {
+            companion.resolve(
+              await this.finishUndeliverable(companion, result.reason),
+            );
+          } catch (error) {
+            companion.resolve(await this.failItem(companion, error));
+          }
         }
+      } finally {
+        item.companions = undefined;
       }
-      item.companions = undefined;
     }
   }
 
@@ -772,10 +799,19 @@ export class DeliveryAgent {
       ledgerEntry?.reason === 'ended' &&
       item.delivery.deliveryId !== ledgerEntry.terminalDeliveryId
     ) {
-      this.subscriptions.addSuperseded(
-        item.subscriptionId,
-        1 + item.supersededCount,
-      );
+      try {
+        this.subscriptions.addSuperseded(
+          item.subscriptionId,
+          1 + item.supersededCount,
+        );
+      } catch (error) {
+        this.deps.log({
+          level: 'warn',
+          msg: 'failed to persist superseded count',
+          subscriptionId: item.subscriptionId,
+          error: error instanceof Error ? error.name : 'error',
+        });
+      }
       return {
         kind: 'canceled',
         outcome: 'superseded',
@@ -839,12 +875,24 @@ export class DeliveryAgent {
   }
 
   private pruneCompanions(item: PendingItem, state: SessionQueueState): void {
-    const companions = item.companions ?? [];
-    const kept = companions.filter((companion) =>
-      this.canJoinDigest(companion),
-    );
+    const companions = item.companions;
+    if (!companions || companions.length === 0) return;
+    const kept: PendingItem[] = [];
     for (const companion of companions) {
-      if (!kept.includes(companion)) this.enqueuePending(state, companion);
+      const canceled = this.checkCanceled(companion);
+      if (canceled?.kind === 'canceled') {
+        void this.finishCanceled(companion, {
+          outcome: canceled.outcome,
+          reason: canceled.reason,
+          ...(canceled.supersededBy
+            ? { supersededBy: canceled.supersededBy }
+            : {}),
+        });
+      } else if (this.canJoinDigest(companion)) {
+        kept.push(companion);
+      } else {
+        this.enqueuePending(state, companion);
+      }
     }
     item.companions = kept;
   }
@@ -852,7 +900,46 @@ export class DeliveryAgent {
   private restoreCompanions(item: PendingItem, state: SessionQueueState): void {
     const companions = item.companions ?? [];
     item.companions = undefined;
-    for (const companion of companions) this.enqueuePending(state, companion);
+    if (companions.length === 0) return;
+    const restored = new Set<PendingItem>();
+    for (const companion of companions) {
+      if (companion.canceled) {
+        void this.finishCanceled(companion, companion.canceled);
+        continue;
+      }
+      const ledgerEntry = this.subscriptions.get(companion.subscriptionId);
+      if (ledgerEntry?.reason === 'unsubscribed') {
+        void this.finishCanceled(companion, {
+          outcome: 'dropped',
+          reason: 'unsubscribed',
+        });
+        continue;
+      }
+      restored.add(companion);
+      this.enqueuePending(state, companion);
+    }
+    if (restored.size === 0) return;
+    this.safeCollapseSessionQueue(item.delivery.sessionId, state);
+    const kept: PendingItem[] = [];
+    for (const pending of state.pending) {
+      if (!restored.has(pending)) {
+        kept.push(pending);
+        continue;
+      }
+      const canceled = this.checkCanceled(pending);
+      if (canceled?.kind === 'canceled') {
+        void this.finishCanceled(pending, {
+          outcome: canceled.outcome,
+          reason: canceled.reason,
+          ...(canceled.supersededBy
+            ? { supersededBy: canceled.supersededBy }
+            : {}),
+        });
+      } else {
+        kept.push(pending);
+      }
+    }
+    state.pending = kept;
   }
 
   /** Acks a notice that was typed inside another one's digest. */
