@@ -50,17 +50,17 @@
     },
     {
       "repository": "twpayne/chezmoi",
-      "version": "v2.72.0",
+      "version": "v2.74.2",
       "asset": "chezmoi_{version}_linux_amd64.tar.gz",
-      "sha256": "0d6665b96c527d57fdc562bf19e808f80f48c2d977062c03e3e65c6b09eafbce",
+      "sha256": "5f2024119a1860f18f2243b892dd43a79f0fefe2ebef9786ee143f4d5fd69ccb",
       "architecture": "amd64",
       "member": "chezmoi"
     },
     {
       "repository": "twpayne/chezmoi",
-      "version": "v2.72.0",
+      "version": "v2.74.2",
       "asset": "chezmoi_{version}_linux_arm64.tar.gz",
-      "sha256": "e79a27621256390f03166d3965e6a1946f983a096c4d90f02c43d2aa5b563728",
+      "sha256": "bb1521dd02aff3967d61937213110e79ddd6e181e0856cf51e80dba01fda245f",
       "architecture": "arm64",
       "member": "chezmoi"
     },
@@ -82,17 +82,17 @@
     },
     {
       "repository": "koalaman/shellcheck",
-      "version": "v0.10.0",
+      "version": "v0.12.0",
       "asset": "shellcheck-v{version}.linux.x86_64.tar.xz",
-      "sha256": "6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87",
+      "sha256": "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754",
       "architecture": "amd64",
       "member": "shellcheck-v{version}/shellcheck"
     },
     {
       "repository": "koalaman/shellcheck",
-      "version": "v0.10.0",
+      "version": "v0.12.0",
       "asset": "shellcheck-v{version}.linux.aarch64.tar.xz",
-      "sha256": "324a7e89de8fa2aed0d0c28f3dab59cf84c6d74264022c00c22af665ed1a09bb",
+      "sha256": "ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491",
       "architecture": "arm64",
       "member": "shellcheck-v{version}/shellcheck"
     },

@@ -134,8 +134,8 @@ importers:
         specifier: ^9.0.0
         version: 9.0.0(supports-color@7.2.0)
       '@jlapenna/repo-tools':
-        specifier: github:jlapenna/repo-tools#v4.15.1
-        version: https://codeload.github.com/jlapenna/repo-tools/tar.gz/ae02196f53e5be6e60ac8fd3120c194c22c1416c(eslint@10.16.0(supports-color@7.2.0))(nx@24.1.0(@swc-node/register@1.12.1(@swc/core@1.16.22(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.22(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@7.2.0)(typescript@6.0.3)
+        specifier: github:jlapenna/repo-tools#v4.17.0
+        version: https://codeload.github.com/jlapenna/repo-tools/tar.gz/f7392e8bd6f9584b6c9f8f4e5fd4501b22607557(eslint@10.16.0(supports-color@7.2.0))(nx@24.1.0(@swc-node/register@1.12.1(@swc/core@1.16.22(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.22(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@7.2.0)(typescript@6.0.3)
       '@naxodev/gonx':
         specifier: 5.0.2
         version: 5.0.2(@nx/devkit@24.1.0(nx@24.1.0(@swc-node/register@1.12.1(@swc/core@1.16.22(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.22(@swc/helpers@0.5.24))(typescript@6.0.3)))(nx@24.1.0(@swc-node/register@1.12.1(@swc/core@1.16.22(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.22(@swc/helpers@0.5.24))(typescript@6.0.3))
@@ -264,7 +264,7 @@ importers:
         version: 8.0.1
       prettier:
         specifier: ^3.9.6
-        version: 3.10.1
+        version: 3.10.2
       tslib:
         specifier: ^2.8.1
         version: 2.9.1
@@ -1799,9 +1799,9 @@ packages:
       vitest:
         optional: true
 
-  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/ae02196f53e5be6e60ac8fd3120c194c22c1416c':
-    resolution: {gitHosted: true, integrity: sha512-KXzK5XqH8pFlzXZnvD82ju0tO1h9RlANoJHeP96K2t7tx3JjzSGvmuclUJvH8OKRcnZFQoPnqRq0hs+hGrVN5g==, tarball: https://codeload.github.com/jlapenna/repo-tools/tar.gz/ae02196f53e5be6e60ac8fd3120c194c22c1416c}
-    version: 4.15.1
+  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/f7392e8bd6f9584b6c9f8f4e5fd4501b22607557':
+    resolution: {gitHosted: true, integrity: sha512-JPD6yGflZ3cxrYCHNMLvx0A0pCRCFFHkRdWh2uxd0svLrgO3xYkFx2i8FPgJ4s8iPZmkCwMAgpN6ryXcbP2nbA==, tarball: https://codeload.github.com/jlapenna/repo-tools/tar.gz/f7392e8bd6f9584b6c9f8f4e5fd4501b22607557}
+    version: 4.17.0
     engines: {node: '>=24.22.1 <25 || >=26.12.1 <27', pnpm: 11.29.0}
     hasBin: true
 
@@ -6473,8 +6473,8 @@ packages:
     resolution: {integrity: sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==}
     engines: {node: '>= 0.8.0'}
 
-  prettier@3.10.1:
-    resolution: {integrity: sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==}
+  prettier@3.10.2:
+    resolution: {integrity: sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -9475,7 +9475,7 @@ snapshots:
       '@testing-library/react': 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
 
-  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/ae02196f53e5be6e60ac8fd3120c194c22c1416c(eslint@10.16.0(supports-color@7.2.0))(nx@24.1.0(@swc-node/register@1.12.1(@swc/core@1.16.22(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.22(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@7.2.0)(typescript@6.0.3)':
+  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/f7392e8bd6f9584b6c9f8f4e5fd4501b22607557(eslint@10.16.0(supports-color@7.2.0))(nx@24.1.0(@swc-node/register@1.12.1(@swc/core@1.16.22(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.22(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:
       '@agentclientprotocol/sdk': 2.12.0(@modelcontextprotocol/server@2.4.0)(zod@4.6.7)
       '@modelcontextprotocol/server': 2.4.0
@@ -15007,7 +15007,7 @@ snapshots:
 
   prelude-ls@1.2.1: {}
 
-  prettier@3.10.1: {}
+  prettier@3.10.2: {}
 
   pretty-format@27.5.1:
     dependencies:
