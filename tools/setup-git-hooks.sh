@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Use tracked hooks in this checkout while older siblings keep their Husky
-# bootstrap from the shared config.
+# Install the generated Husky bootstrap for this checkout.
 set -euo pipefail
 
-# CI runners do not need local commit/push hooks.
+# CI runners do not need local commit/push hooks, and some CI installs disable
+# lifecycle scripts. Local installs must always regenerate the ignored Husky
+# directory before anyone relies on the checkout's Git guards.
 if [ -n "${CI:-}" ]; then
   exit 0
 fi
@@ -11,7 +12,8 @@ fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-# Without the extension, --worktree writes to the shared config.
-git config --local extensions.worktreeConfig true
-git config --worktree core.hooksPath .githooks
+# Remove any inherited HUSKY=0 so this explicit initialization step cannot
+# silently skip hook generation.
+env -u HUSKY pnpm exec husky
+pnpm exec repo-install-husky-hooks
 ./tools/assert-git-hooks-installed.sh

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keep the shared Husky entry point during the tracked-hook migration.
+exec "./.githooks/pre-commit" "$@"

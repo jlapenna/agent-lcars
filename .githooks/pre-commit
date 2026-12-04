@@ -5,7 +5,6 @@ set -e
 export NX_TUI=false
 export NX_DAEMON=false
 
-# Worktree setup points core.hooksPath at the tracked .githooks directory.
 # Git runs hooks from the worktree root. Put the workspace's own bins first
 # and fail with the setup command when the shared guard is missing.
 export PATH="$PWD/node_modules/.bin:$PATH"
