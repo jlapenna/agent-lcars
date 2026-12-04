@@ -643,6 +643,14 @@ retries the PR is labeled `status:needs-human`
 (`reason=review-recovery-exhausted`). A dependency draft whose qualification
 round pushed and then failed is labeled too (`reason=qualification-incomplete`).
 
+When GitHub dismisses the dedicated reviewer's approval of the unchanged PR
+head because its merge base changed, the Console checks the live base ref and
+merge base. If both differ from the stored base SHA, it re-sets the same target
+once per head. A verified refresh lets the existing recovery path request one
+incremental review of that head, including after the original review settles.
+GitHub still requires a new reviewer verdict. The Console logs the attempt
+and its outcome under `lcars-stale-approval-recovery`.
+
 Review runs hold no credential that can approve (#3595). A runner that sends
 `X-LCARS-Reviewer-Checkout: v2` is bound to the reviewer App with a read-only
 checkout (`REVIEWER_RUN_PERMISSIONS`), and publishes through run-token Console

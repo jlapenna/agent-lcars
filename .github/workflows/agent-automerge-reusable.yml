@@ -301,18 +301,49 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # A pending installation grant must not stop ordinary PRs from landing.
+      - name: Mint repository-scoped Agent LCARS workflow merge token
+        id: mint-workflow-merge-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+          permission-checks: read
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
       - name: Arm ready open agent PRs and approved PRs missed by event delivery
+        id: arm-ready
+        continue-on-error: true
         env:
           AGENT_BOT_LOGINS: ${{ inputs.bot-logins }}
-          APP_LOGIN: ${{ steps.mint-app-token.outputs.app-slug && format('app/{0}', steps.mint-app-token.outputs.app-slug) || '' }}
-          GH_TOKEN: ${{ steps.mint-app-token.outputs.token }}
+          APP_LOGIN: ${{ format('app/{0}', steps.mint-workflow-merge-token.outputs.app-slug || steps.mint-app-token.outputs.app-slug) }}
+          GH_TOKEN: ${{ steps.mint-workflow-merge-token.outputs.token || steps.mint-app-token.outputs.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
 
+          WORKFLOW_BLOCKED_LABEL="merge:workflow-permission-required"
+          mark_workflow_blocked() {
+            local repo_labels="repos/$REPO/labels"
+            if ! gh api "$repo_labels/$WORKFLOW_BLOCKED_LABEL" >/dev/null 2>&1 &&
+              ! gh api "$repo_labels" --method POST \
+                -f "name=$WORKFLOW_BLOCKED_LABEL" -f color=D93F0B \
+                -f 'description=Workflow merge requires the App grant or a protected operator merge' >/dev/null &&
+              ! gh api "$repo_labels/$WORKFLOW_BLOCKED_LABEL" >/dev/null; then
+              return 1
+            fi
+            gh api "repos/$REPO/issues/$1/labels" --method POST \
+              -f "labels[]=$WORKFLOW_BLOCKED_LABEL" >/dev/null
+          }
           OPEN_PRS_FILE="$RUNNER_TEMP/agent-automerge-open-prs.tsv"
           gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
-            --jq '.[] | [.number, .user.login, .draft, ([.labels[].name] | index("status:needs-human") != null), (.head.repo.full_name == .base.repo.full_name)] | @tsv' \
+            --jq '.[] | [.number, .user.login, .draft, ([.labels[].name] | index("status:needs-human") != null), (.head.repo.full_name == .base.repo.full_name), ([.labels[].name] | index("merge:workflow-permission-required") != null)] | @tsv' \
             >"$OPEN_PRS_FILE"
           mapfile -t OPEN_PRS <"$OPEN_PRS_FILE"
 
@@ -320,7 +351,7 @@ jobs:
           ARMED=0
           FAILED=0
           for ROW in "${OPEN_PRS[@]}"; do
-            IFS=$'\t' read -r PR AUTHOR DRAFT PARKED SAME_REPO <<<"$ROW"
+            IFS=$'\t' read -r PR AUTHOR DRAFT PARKED SAME_REPO WORKFLOW_BLOCKED <<<"$ROW"
             if [ "$DRAFT" = true ]; then
               continue
             fi
@@ -395,26 +426,46 @@ jobs:
               fi
             fi
 
-            VIEW=$(gh pr view "$PR" --repo "$REPO" --json state,autoMergeRequest)
-            if jq -e '.state == "MERGED"' <<<"$VIEW" >/dev/null; then
-              echo "PR #$PR merged while reconciliation was inspecting it."
+            VIEW=$(gh pr view "$PR" --repo "$REPO" \
+              --json state,autoMergeRequest,headRefOid,reviewDecision,mergeStateStatus)
+            if jq -e '.state != "OPEN"' <<<"$VIEW" >/dev/null; then
+              echo "PR #$PR closed while reconciliation was inspecting it."
               continue
             fi
             if jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
-              if jq -e --arg login "$APP_LOGIN" \
-                   '.autoMergeRequest.enabledBy.login == $login' \
-                   <<<"$VIEW" >/dev/null; then
-                echo "PR #$PR is already armed by the expected identity."
+              ACTOR=$(jq -r '.autoMergeRequest.enabledBy.login // "unknown"' <<<"$VIEW")
+              if [ "$ACTOR" != "$APP_LOGIN" ]; then
+                echo "PR #$PR is already armed by $ACTOR; preserving that explicit actor."
                 continue
               fi
-
-              ACTOR=$(jq -r '.autoMergeRequest.enabledBy.login // "unknown"' <<<"$VIEW")
-              echo "PR #$PR is already armed by $ACTOR; preserving that explicit actor."
-              continue
+              # A token without workflow access can queue an App-owned merge.
+              # If GitHub still shows it open and eligible, check the protected
+              # direct path with the current grant. Leave ordinary queues alone.
+              if ! jq -e '.mergeStateStatus == "CLEAN" and .reviewDecision == "APPROVED"' <<<"$VIEW" >/dev/null; then
+                continue
+              fi
+              if ! WORKFLOW_FILES=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+                --jq '.[] | select((.filename | startswith(".github/workflows/")) or ((.previous_filename // "") | startswith(".github/workflows/"))) | .filename'); then
+                echo "::error::Could not check workflow changes on App-armed PR #$PR."
+                FAILED=$((FAILED + 1))
+                continue
+              fi
+              if [ -z "$WORKFLOW_FILES" ]; then
+                continue
+              fi
             fi
 
-            if ! gh pr merge "$PR" --repo "$REPO" --auto --squash; then
-              echo "::error::Could not arm auto-merge for PR #$PR."
+            HEAD=$(jq -er .headRefOid <<<"$VIEW")
+            if ! MERGE_OUTPUT=$(gh pr merge "$PR" --repo "$REPO" --auto --squash --match-head-commit "$HEAD" 2>&1); then
+              if [[ "$MERGE_OUTPUT" == *'refusing to allow a GitHub App to create or update workflow'*'without `workflows` permission'* ]]; then
+                echo "::error title=Workflow merge requires operator action::https://github.com/$REPO/pull/$PR needs the Agent LCARS installation workflows grant or a protected operator merge of the reviewed head $HEAD."
+                if [ "$WORKFLOW_BLOCKED" != true ] && ! mark_workflow_blocked "$PR"; then
+                  echo "::error::Could not mark PR #$PR with $WORKFLOW_BLOCKED_LABEL."
+                fi
+              else
+                printf '%s\n' "$MERGE_OUTPUT" >&2
+                echo "::error::Could not arm auto-merge for PR #$PR."
+              fi
               FAILED=$((FAILED + 1))
               continue
             fi
@@ -426,6 +477,11 @@ jobs:
             ' <<<"$VIEW" >/dev/null; then
               echo "Armed squash auto-merge for PR #$PR (author $AUTHOR)."
               ARMED=$((ARMED + 1))
+              if [ "$WORKFLOW_BLOCKED" = true ] &&
+                ! gh api "repos/$REPO/issues/$PR/labels/$WORKFLOW_BLOCKED_LABEL" --method DELETE >/dev/null; then
+                echo "::error::Could not clear $WORKFLOW_BLOCKED_LABEL on PR #$PR after restoring auto-merge."
+                FAILED=$((FAILED + 1))
+              fi
             else
               echo "::error::PR #$PR remained open without auto-merge after the arm command."
               FAILED=$((FAILED + 1))
@@ -731,3 +787,9 @@ jobs:
 
           echo "Behind-branch update sweep: candidates=$CANDIDATES updated=$UPDATED failed=$FAILED (cap=$MAX_UPDATES)"
           [ "$FAILED" -eq 0 ]
+
+      # Keep independent maintenance running when one PR needs an operator,
+      # then fail the sweep so the existing workflow failure alert sees it.
+      - name: Report auto-merge arm failures
+        if: ${{ !cancelled() && steps.arm-ready.outcome == 'failure' }}
+        run: exit 1

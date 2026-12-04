@@ -3163,6 +3163,54 @@ describe('review recovery gaps', () => {
           String(init.body).includes('status:needs-human'),
       );
 
+  it('admits exactly one incremental review for a refreshed same-head dismissal', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4201 };
+    f.setPr(REPO, anchor.issue, {
+      reviewDecision: 'REVIEW_REQUIRED',
+      reviews: [
+        {
+          databaseId: 42,
+          state: 'DISMISSED',
+          author: { __typename: 'Bot', login: 'agent-lcars-reviewer' },
+          commit: { oid: HEAD_1 },
+        },
+      ],
+    });
+    await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+      trigger: 'open-sweep',
+    });
+    expect(await f.store.listRuns(anchor)).toHaveLength(0);
+
+    const deps = {
+      ...f.remediationDeps,
+      readStaleApprovalRefresh: async (
+        _repo: string,
+        _number: number,
+        head: string,
+      ) =>
+        head === HEAD_1
+          ? { reviewId: 42, base: 'main', mergeBase: HEAD_2 }
+          : undefined,
+    };
+    expect(await reconcilePullRequestRemediation(deps, anchor)).toMatchObject({
+      action: 'rereviewed',
+      outcome: { kind: 'accepted' },
+    });
+    const run = await f.store.readActiveRun(anchor);
+    if (run === undefined) throw new Error('missing incremental review');
+    expect(run.params).toMatchObject({
+      mode: 'review',
+      reviewHead: HEAD_1,
+      context: expect.stringContaining('incremental re-review'),
+    });
+    await f.orchestrator.report(run.runId, { ok: false, summary: 'failed' });
+    await reconcilePullRequestRemediation(deps, anchor, {
+      trigger: 'open-sweep',
+    });
+    expect(await f.store.listRuns(anchor)).toHaveLength(1);
+  });
+
   it('retries a head review that settled without a verdict, then hands the head to a human', async () => {
     const f = createFixture();
     const anchor = { repo: REPO, issue: 4100 };

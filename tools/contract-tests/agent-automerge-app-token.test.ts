@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
 interface Step {
+  id?: string;
+  'continue-on-error'?: boolean;
   name?: string;
   env?: Record<string, string>;
   run?: string;
@@ -62,13 +64,32 @@ describe('agent auto-merge App identity trust boundary', () => {
         '${{ secrets.APP_PRIVATE_KEY }}',
       );
       for (const step of workflow.jobs[name].steps ?? []) {
-        if (step.env?.GH_TOKEN !== undefined) {
-          expect(step.env.GH_TOKEN).toBe(
-            '${{ steps.mint-app-token.outputs.token }}',
-          );
-        }
+        if (step.env?.GH_TOKEN === undefined) continue;
+        expect(step.env.GH_TOKEN).toBe(
+          name === 'reconcile-automerge' && step.name?.startsWith('Arm ready')
+            ? '${{ steps.mint-workflow-merge-token.outputs.token || steps.mint-app-token.outputs.token }}'
+            : '${{ steps.mint-app-token.outputs.token }}',
+        );
       }
     }
+  });
+
+  it('requests the workflow grant for the arm, with the existing App token as fallback', async () => {
+    const steps = (await readReusable()).jobs['reconcile-automerge'].steps;
+    const elevated = steps?.find(
+      (step) => step.id === 'mint-workflow-merge-token',
+    );
+    expect(elevated?.with).toMatchObject({
+      'private-key': '${{ secrets.APP_PRIVATE_KEY }}',
+      repositories: '${{ github.event.repository.name }}',
+      'permission-workflows': 'write',
+    });
+    expect(elevated?.['continue-on-error']).toBe(true);
+    expect(
+      steps?.find((step) => step.id === 'mint-app-token')?.with?.[
+        'permission-workflows'
+      ],
+    ).toBeUndefined();
   });
 
   it('admits only successful same-repository PR runs to the App private key', async () => {

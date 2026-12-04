@@ -29,6 +29,7 @@ import type { CliSessionsResult } from './cli-sessions';
 import { isAdminGithubLogin, isControlPlaneRepository } from './deployment';
 import type { DispatchTokenProvider } from './github-app-tokens';
 import { dismissGithubReview } from './github-review-dismissal';
+import type { StaleApprovalRefresh } from './github-stale-review-recovery';
 import {
   admitGithubWork,
   type GithubWorkAdmissionOutcome,
@@ -138,6 +139,11 @@ export interface PrRemediationDeps {
   githubApiBaseUrl?: string;
   now?: () => string;
   sleepMs?: (ms: number) => Promise<void>;
+  readStaleApprovalRefresh?: (
+    repo: string,
+    number: number,
+    head: string,
+  ) => Promise<StaleApprovalRefresh | undefined>;
   /** CLI session telemetry for one repository, as `lcars work owner` reads
    * it. Absent in tests and E2E: remediation then sees no interactive owner. */
   cliSessions?: (repo: {
@@ -1433,6 +1439,36 @@ async function interactiveSessionOnPullRequest(
   )?.sessionId;
 }
 
+async function staleApprovalRefreshForSnapshot(
+  deps: PrRemediationDeps,
+  anchor: GithubAnchor,
+  snapshot: PullRequestSnapshot,
+) {
+  if (snapshot.reviewDecision !== 'REVIEW_REQUIRED') return undefined;
+  const review = snapshot.reviews.nodes.findLast(
+    (node) =>
+      node !== null &&
+      normalizeGraphqlActorLogin(node.author)?.toLowerCase() ===
+        REVIEWER_BOT_LOGIN &&
+      ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(node.state),
+  );
+  if (
+    review?.state !== 'DISMISSED' ||
+    review.commit?.oid !== snapshot.headRefOid ||
+    typeof review.databaseId !== 'number'
+  )
+    return undefined;
+  const refresh = await deps.readStaleApprovalRefresh?.(
+    anchor.repo,
+    anchor.issue,
+    snapshot.headRefOid,
+  );
+  return refresh?.base === snapshot.baseRefName &&
+    refresh.reviewId === review.databaseId
+    ? refresh
+    : undefined;
+}
+
 export interface PrRemediationOptions {
   afterRun?: Run;
   /** Route a push through the delivery-owned recovery fences, when applicable. */
@@ -1475,6 +1511,7 @@ async function reconcilePullRequestRemediationOnce(
     return { action: 'ignored', reason: 'ordinary-synchronize' };
   }
   let deliveryOwnedRuns: Run[] | undefined;
+  let snapshot: PullRequestSnapshot | null = null;
   if (deliveryOwned) {
     if (options?.wakeDelivery !== false && synchronizeHead === undefined) {
       const woken = await wakeDeliveryMonitor(deps, deliveryBinding);
@@ -1497,32 +1534,38 @@ async function reconcilePullRequestRemediationOnce(
     if (synchronizeHead !== undefined && !successfulRemediation) {
       return { action: 'ignored', reason: 'ordinary-synchronize' };
     }
-    if (
-      waitingDeliveries.some(({ task }) => task.activeRunId !== undefined) ||
-      !successfulRemediation
-    ) {
+    const deliveryCorrectionActive = waitingDeliveries.some(
+      ({ task }) => task.activeRunId !== undefined,
+    );
+    if (deliveryCorrectionActive || !successfulRemediation) {
       // The delivery monitor corrects trusted feedback only. A thread nobody
       // trusted opened still blocks the merge (every enrolled ruleset requires
       // conversation resolution), and the monitor would wait on it forever.
       if (synchronizeHead === undefined) {
-        const owned = await readPullRequestSnapshot(deps, anchor);
+        snapshot = await readPullRequestSnapshot(deps, anchor);
         if (
-          owned !== null &&
-          owned.state === 'OPEN' &&
-          !owned.labels.nodes.some(
+          snapshot !== null &&
+          snapshot.state === 'OPEN' &&
+          !snapshot.labels.nodes.some(
             (label) => label?.name === 'status:needs-human',
           ) &&
-          hasUntrustedUnresolvedThread(owned)
+          hasUntrustedUnresolvedThread(snapshot)
         ) {
           await applyNeedsHumanLabel(deps, anchor);
           return { action: 'ignored', reason: 'untrusted-threads' };
         }
       }
-      return { action: 'ignored', reason: 'delivery-owned' };
+      if (
+        deliveryCorrectionActive ||
+        snapshot === null ||
+        (await staleApprovalRefreshForSnapshot(deps, anchor, snapshot)) ===
+          undefined
+      )
+        return { action: 'ignored', reason: 'delivery-owned' };
     }
   }
 
-  let snapshot = await readPullRequestSnapshot(deps, anchor);
+  snapshot ??= await readPullRequestSnapshot(deps, anchor);
   if (snapshot === null) {
     return { action: 'ignored', reason: 'not-pull-request' };
   }
@@ -1920,13 +1963,20 @@ async function reconcilePullRequestRemediationOnce(
     }
     return { action: 'ignored', reason: 'delivery-owned' };
   }
+  const staleApprovalRefresh = headReviews.hasDismissedCurrentHeadLcarsReview
+    ? await staleApprovalRefreshForSnapshot(deps, anchor, snapshot)
+    : undefined;
   if (
-    (deliveryOwned || sweepFoundMissingReview || settledRunNeedsReview) &&
     !hasCurrentHeadLcarsReview &&
-    !headReviews.hasDismissedCurrentHeadLcarsReview
+    (staleApprovalRefresh !== undefined ||
+      ((deliveryOwned || sweepFoundMissingReview || settledRunNeedsReview) &&
+        !headReviews.hasDismissedCurrentHeadLcarsReview))
   ) {
     const failedAttempts = failedHeadReviews(runs, snapshot.headRefOid);
-    if (failedAttempts > MAX_REVIEW_RECOVERY_ATTEMPTS) {
+    if (
+      staleApprovalRefresh === undefined &&
+      failedAttempts > MAX_REVIEW_RECOVERY_ATTEMPTS
+    ) {
       logger.warn(
         'agent-lcars: %s review attempts of %s#%s at %s settled without a verdict; handing the head to a human',
         failedAttempts,
@@ -1960,17 +2010,34 @@ async function reconcilePullRequestRemediationOnce(
         return { action: 'ignored', reason: 'delivery-owned' };
       }
     }
-    const requestId = headReviewRecoveryRequestId(
-      anchor.issue,
-      snapshot.headRefOid,
-      failedAttempts,
-    );
+    const requestId =
+      staleApprovalRefresh === undefined
+        ? headReviewRecoveryRequestId(
+            anchor.issue,
+            snapshot.headRefOid,
+            failedAttempts,
+          )
+        : `pr-stale-base-review:${anchor.issue}:${snapshot.headRefOid}`;
+    if (
+      staleApprovalRefresh !== undefined &&
+      runs.some((run) => run.requestId === requestId)
+    ) {
+      return {
+        action: 'ignored',
+        reason: 'stale-base-review-already-requested',
+      };
+    }
     const outcome = await admitGithubWork(deps, {
       anchor,
       requestId,
       params: {
         mode: 'review',
         reviewHead: snapshot.headRefOid,
+        ...(staleApprovalRefresh === undefined
+          ? {}
+          : {
+              context: `GitHub dismissed LCARS review ${staleApprovalRefresh.reviewId} after using a stale stored base. LCARS refreshed ${staleApprovalRefresh.base} at merge base ${staleApprovalRefresh.mergeBase} without changing the PR head. Read the prior review and the current base and use the incremental re-review procedure when its evidence holds.`,
+            }),
         ...crossRepo,
       },
       work: buildAnchorWork(selection.pipeline),
@@ -2273,6 +2340,15 @@ export async function reconcileOpenPullRequestRemediations(
           waiting.length > 0 &&
           (waiting.some(({ task }) => task.activeRunId !== undefined) ||
             ((projection.unresolvedReviewThreadCount ?? 0) === 0 &&
+              !(
+                projection.reviewRequirement === 'required' &&
+                projection.headSha !== undefined &&
+                (await deps.readStaleApprovalRefresh?.(
+                  projection.anchor.repo,
+                  projection.anchor.issue,
+                  projection.headSha,
+                )) !== undefined
+              ) &&
               !isSuccessfulPrRemediation(
                 newestNonReviewRun(
                   await deps.store.listRuns(projection.anchor),

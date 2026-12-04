@@ -9,6 +9,7 @@ import {
   type ScheduleStore,
 } from '@agent-lcars/orchestrator';
 import { isE2eTesting, required } from '@agent-lcars/util-server';
+import { type DocumentData, Firestore } from '@google-cloud/firestore';
 
 import { dispatchAutomergeReconcile } from '@/lib/automerge-dispatch';
 import { getCliSessions } from '@/lib/cli-sessions';
@@ -30,6 +31,10 @@ import { sessionDocsForRuns } from '@/lib/work-sessions';
 
 import { reconcileFleetTriage } from './fleet-triage-work';
 import { withdrawApprovalOrBlock } from './github-review-dismissal';
+import {
+  recoverStaleLcarsApproval,
+  type StaleApprovalAttempt,
+} from './github-stale-review-recovery';
 import { executeSummaries } from './inbox-summary-work';
 import { observeJobCredentials } from './job-secrets-runtime';
 import {
@@ -65,6 +70,45 @@ const utcClock: Clock = { now: () => new Date().toISOString() };
 
 let cached: OrchestratorRouteDeps | undefined;
 let cachedScheduleStore: ScheduleStore | undefined;
+let approvalRecoveryReceipts: Firestore | undefined;
+
+function approvalRecoveryReceipt(repo: string, number: number, head: string) {
+  approvalRecoveryReceipts ??= new Firestore({
+    projectId: required('PROJECT_ID'),
+    databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
+  });
+  return approvalRecoveryReceipts
+    .collection('github-stale-approval-recoveries')
+    .doc(encodeURIComponent(`${repo.toLowerCase()}#${number}:${head}`));
+}
+
+function staleApprovalAttempt(
+  data: DocumentData | undefined,
+): StaleApprovalAttempt | undefined {
+  return typeof data?.['reviewId'] === 'number' &&
+    typeof data['base'] === 'string' &&
+    typeof data['mergeBase'] === 'string'
+    ? {
+        reviewId: data['reviewId'],
+        base: data['base'],
+        mergeBase: data['mergeBase'],
+        refreshed: data['refreshed'] === true,
+      }
+    : undefined;
+}
+
+async function readStaleApprovalRefresh(
+  repo: string,
+  number: number,
+  head: string,
+) {
+  const receipt = (
+    await approvalRecoveryReceipt(repo, number, head).get()
+  ).data();
+  return receipt?.['refreshed'] === true
+    ? staleApprovalAttempt(receipt)
+    : undefined;
+}
 
 /** Same memoization pattern as {@link createOrchestratorRuntime}: one
  *  Firestore-backed schedule store per running server instance. A separate
@@ -135,6 +179,48 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
     ...(isE2eTesting()
       ? {}
       : {
+          recoverStaleLcarsApproval: async (input) => {
+            const receipt = approvalRecoveryReceipt(
+              input.repo,
+              input.number,
+              input.head,
+            );
+            const refreshed = await recoverStaleLcarsApproval(
+              {
+                ...orchestratorGithubRuntimeDeps(process.env),
+                claim: async (refresh) => {
+                  // Atomic across Console instances, including GitHub redelivery.
+                  try {
+                    await receipt.create(refresh);
+                    return true;
+                  } catch (error) {
+                    if (
+                      typeof error === 'object' &&
+                      error !== null &&
+                      'code' in error &&
+                      error.code === 6
+                    )
+                      return false;
+                    throw error;
+                  }
+                },
+                readAttempt: async () =>
+                  staleApprovalAttempt((await receipt.get()).data()),
+                recordRefresh: async () => {
+                  await receipt.update({ refreshed: true });
+                },
+              },
+              input,
+            );
+            if (refreshed) {
+              // If the original review is still settling, the run-settled check
+              // or open-PR sweep sees the durable receipt and admits the review.
+              await cached?.reconcilePullRequestRemediation?.({
+                repo: input.repo,
+                issue: input.number,
+              });
+            }
+          },
           reconcilePullRequestRemediation: (anchor, options) => {
             const runtime = createOrchestratorRuntime();
             const github = orchestratorGithubRuntimeDeps(process.env);
@@ -144,6 +230,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 orchestrator,
                 drain: runtime.drain,
                 cliSessions: (repo) => getCliSessions({ repo }),
+                readStaleApprovalRefresh,
                 ...github,
               },
               anchor,
@@ -159,6 +246,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 orchestrator,
                 drain: runtime.drain,
                 cliSessions: (repo) => getCliSessions({ repo }),
+                readStaleApprovalRefresh,
                 ...github,
               },
               input,
@@ -178,6 +266,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 orchestrator,
                 drain: runtime.drain,
                 cliSessions: (repo) => getCliSessions({ repo }),
+                readStaleApprovalRefresh,
                 ...github,
               },
               deadline,
