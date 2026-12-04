@@ -53,10 +53,13 @@ write_disabled_hindsight_config() {
 # fleet-wide.
 #
 # So the hooks never seed, and the engine runs here against a snapshot whose
-# HEAD cannot move: only default-branch commits are ever tagged, each later
+# HEAD cannot move: only default-branch commits are ever tagged, a later fresh
 # clone has the tagged commit, and submissions follow new commits instead of
-# runs. The snapshot keeps the checkout's directory name because the client
-# names the document after it (`gitlog:checkout`).
+# runs. A clone older than the tag still sends the whole log once (a reused
+# checkout, or a run that started before a merge and seeds after a newer run's
+# write was stored); the next run appends from there. The snapshot keeps the
+# checkout's directory name because the client names the document after it
+# (`gitlog:checkout`).
 hindsight_seed_report() {
   printf 'hindsight-seed: %s\n' "$*" >&2
 }

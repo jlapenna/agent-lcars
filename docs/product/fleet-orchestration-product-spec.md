@@ -567,15 +567,15 @@ executor is working an issue; a human assignee owns it regardless.
 
   The runner, not the memory client's session hooks, seeds a bank's git
   history (#3832). The config sets `autoSeed: false`. When the checkout is at
-  the default branch tip, the bootstrap starts the client's engine once
-  against a commit-only snapshot of it and logs
-  `hindsight-seed: started head=<sha> repo=<snapshot>`. Any other run, such as
-  a review on a pull request head or a resumed implementation on its branch,
-  logs `hindsight-seed: skipped reason=off-default-branch` and sends no
-  history. The stored history is therefore only ever tagged with a
-  default-branch commit, which every later clone holds, so a run sends the
-  commits merged since the last seed rather than the whole log. A
-  `hindsight-dream` run and one with `HINDSIGHT_RETAIN_SESSIONS=false` log
+  the default branch tip, which is every run except a review, the bootstrap
+  starts the client's engine once against a commit-only snapshot of it and
+  logs `hindsight-seed: started head=<sha> repo=<snapshot>`. A review, which
+  is detached at a pull request head, logs
+  `hindsight-seed: skipped reason=off-default-branch` and sends no history.
+  The stored history is therefore only ever tagged with a default-branch
+  commit, which a later fresh clone holds, so a run sends the commits merged
+  since the last seed rather than the whole log. A `hindsight-dream` run and
+  one with `HINDSIGHT_RETAIN_SESSIONS=false` log
   `skipped reason=not-retaining`.
 
   `claw-*` pipelines do not use the direct runner. Their runtime Jobs run the

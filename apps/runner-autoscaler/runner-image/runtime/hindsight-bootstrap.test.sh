@@ -72,9 +72,9 @@ jq -e '.retainSessions == false and .autoInject == "none" and .autoSeed == false
 
 # Git-history seeding (#3832). The runner starts the client's engine once, and
 # only from a checkout at the default branch tip, against a snapshot whose HEAD
-# cannot move. A run on a pull request head or on its own branch never seeds:
-# it would tag the stored history with a commit no later clone has, and every
-# run after it would resubmit the whole log.
+# cannot move. A checkout anywhere else never seeds: it would tag the stored
+# history with a commit no later clone has, and every run after it would
+# resubmit the whole log.
 git_t() { git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
 git init -q -b main "$tmp/origin"
 git_t -C "$tmp/origin" commit -q --allow-empty -m one
@@ -143,7 +143,8 @@ git_t -C "$tmp/implement/checkout" commit -q --allow-empty -m "agent work"
 [ "$(git -C "$snapshot" log --format=%s | wc -l)" = 2 ] ||
   fail "seed-default-tip: the snapshot does not hold the default branch history"
 
-# The same checkout, now an implement run resumed on its own branch.
+# The same checkout reused after the agent committed. direct-runner.sh clones
+# fresh, so this is the guard for a checkout that outlived its run.
 seed_case seed-own-branch "skipped reason=off-default-branch" "$tmp/implement/checkout"
 seed_never_started seed-own-branch
 
