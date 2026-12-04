@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   recoverStaleLcarsApproval,
   type StaleApprovalAttempt,
-  type StaleApprovalRefresh,
 } from './github-stale-review-recovery';
 
 const head = 'a'.repeat(40);
@@ -27,18 +26,47 @@ function github({
   reason = automaticDismissal,
   moved = false,
   failLabelOnce = false,
+  keepStale = false,
+  loseWriteResponse = false,
+  retargetBeforeWrite = false,
+  retargetAfterWrite = false,
+  historicalRetarget = false,
 } = {}) {
   let stored = storedBase;
   let liveBase = 'main';
   const liveHead = moved ? 'd'.repeat(40) : head;
+  let restoreAttempted = false;
+  const retargets: {
+    id: string;
+    actor: { __typename: string; login: string };
+    previousRefName: string;
+    currentRefName: string;
+  }[] = [];
+  const retarget = (target: string, bot = false) => {
+    retargets.push({
+      id: String(retargets.length + 1),
+      previousRefName: liveBase,
+      currentRefName: target,
+      actor: bot
+        ? { __typename: 'Bot', login: 'agent-lcars' }
+        : { __typename: 'User', login: 'maintainer' },
+    });
+    liveBase = target;
+  };
+  if (historicalRetarget) {
+    retarget('release');
+    retarget('main');
+  }
   const labels: { name: string }[] = [];
   const writes: { method: string; path: string; body?: unknown }[] = [];
   let attempt: StaleApprovalAttempt | undefined;
-  const claim = vi.fn(async (refresh: StaleApprovalRefresh) => {
-    if (attempt !== undefined) return false;
-    attempt = { ...refresh, refreshed: false };
-    return true;
-  });
+  const claim = vi.fn(
+    async (refresh: Omit<StaleApprovalAttempt, 'refreshed'>) => {
+      if (attempt !== undefined) return false;
+      attempt = { ...refresh, refreshed: false };
+      return true;
+    },
+  );
   const recordRefresh = vi.fn(async () => {
     if (attempt !== undefined) attempt.refreshed = true;
   });
@@ -52,6 +80,11 @@ function github({
           repository: {
             pullRequest: {
               headRefOid: liveHead,
+              baseRefName: liveBase,
+              retargets: {
+                pageInfo: { hasPreviousPage: false },
+                nodes: retargets,
+              },
               reviewDecision: 'REVIEW_REQUIRED',
               reviews: {
                 nodes: [
@@ -88,7 +121,20 @@ function github({
         merge_base_commit: { sha: mergeBase },
       });
     }
-    if (path.endsWith('/pulls/4201') && method === 'GET') {
+    if (path.endsWith('/pulls/4201')) {
+      if (method === 'PATCH') {
+        const body = JSON.parse(String(init?.body)) as { base: string };
+        const isFirstWrite = !writes.some((write) => write.method === 'PATCH');
+        writes.push({ method, path, body });
+        if (isFirstWrite && retargetBeforeWrite) retarget('release');
+        if (body.base !== liveBase) retarget(body.base, true);
+        if (!keepStale) stored = tip;
+        if (isFirstWrite && retargetAfterWrite) retarget('release');
+        if (isFirstWrite && loseWriteResponse)
+          throw new Error('GitHub applied the write before connection loss');
+      } else if (method !== 'GET') {
+        throw new Error(`Unexpected GitHub request ${method} ${path}`);
+      }
       return Response.json({
         state: 'open',
         draft: false,
@@ -129,41 +175,39 @@ function github({
       recordRefresh,
       readAttempt: async () => attempt,
       claim,
+      claimRestore: async () => {
+        if (restoreAttempted) return false;
+        restoreAttempted = true;
+        return true;
+      },
       fetchImpl,
     },
     writes,
-    operatorRefresh: () => {
-      stored = tip;
-    },
-    operatorRetarget: () => {
-      liveBase = 'release';
-    },
+    liveBase: () => liveBase,
   };
 }
 
 describe('recovering an LCARS approval after a stale stored base', () => {
-  it('labels the stalled PR once and makes the exact head eligible after an operator refresh', async () => {
-    const { deps, writes, operatorRefresh } = github();
-    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
-    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
-    expect(deps.claim).toHaveBeenCalledExactlyOnceWith({
-      reviewId: 123,
-      base: 'main',
-      mergeBase: tip,
-    });
-    expect(deps.recordRefresh).not.toHaveBeenCalled();
-    expect(writes).toEqual([
-      { method: 'POST', path: labelsPath, body: { labels: [label] } },
-    ]);
-
-    operatorRefresh();
+  it('reselects the same base once and records the exact head for incremental review', async () => {
+    const { deps, writes } = github();
     await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(true);
     await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(true);
+    expect(deps.claim).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        reviewId: 123,
+        base: 'main',
+        mergeBase: tip,
+        previousRetargetId: null,
+      }),
+    );
     expect(deps.recordRefresh).toHaveBeenCalledOnce();
-    expect(writes.at(-1)).toEqual({
-      method: 'DELETE',
-      path: `${labelsPath}/${encodeURIComponent(label)}`,
-    });
+    expect(writes).toEqual([
+      {
+        method: 'PATCH',
+        path: '/repos/jlapenna/homelab/pulls/4201',
+        body: { base: 'main' },
+      },
+    ]);
   });
 
   it.each([
@@ -178,20 +222,57 @@ describe('recovering an LCARS approval after a stale stored base', () => {
     expect(deps.claim).not.toHaveBeenCalled();
   });
 
-  it('does not verify a refreshed receipt after a maintainer retargets the PR', async () => {
-    const { deps, operatorRefresh, operatorRetarget } = github();
-    await recoverStaleLcarsApproval(deps, input);
-    operatorRefresh();
-    operatorRetarget();
+  it('ignores target changes that preceded the reserved refresh', async () => {
+    const { deps, writes } = github({ historicalRetarget: true });
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(true);
+    expect(writes.filter((write) => write.method === 'PATCH')).toHaveLength(1);
+    expect(deps.recordRefresh).toHaveBeenCalledOnce();
+  });
+
+  it('restores a maintainer retarget that the refresh displaced and leaves a fallback label', async () => {
+    const { deps, writes, liveBase } = github({ retargetBeforeWrite: true });
     await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
+    expect(liveBase()).toBe('release');
+    expect(
+      writes
+        .filter((write) => write.method === 'PATCH')
+        .map((write) => write.body),
+    ).toEqual([{ base: 'main' }, { base: 'release' }]);
+    expect(writes.at(-1)).toEqual({
+      method: 'POST',
+      path: labelsPath,
+      body: { labels: [label] },
+    });
     expect(deps.recordRefresh).not.toHaveBeenCalled();
   });
 
-  it('retries a transient labeling failure without reserving another attempt', async () => {
-    const { deps, writes } = github({ failLabelOnce: true });
+  it('preserves a maintainer retarget that wins after the refresh', async () => {
+    const { deps, writes, liveBase } = github({ retargetAfterWrite: true });
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
+    expect(writes.filter((write) => write.method === 'PATCH')).toHaveLength(1);
+    expect(liveBase()).toBe('release');
+    expect(deps.recordRefresh).not.toHaveBeenCalled();
+  });
+
+  it('verifies a successful refresh after losing its response', async () => {
+    const { deps, writes } = github({ loseWriteResponse: true });
+    await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(true);
+    expect(writes.filter((write) => write.method === 'PATCH')).toHaveLength(1);
+    expect(deps.recordRefresh).toHaveBeenCalledOnce();
+  });
+
+  it('retries a transient fallback label failure without repeating the refresh', async () => {
+    const { deps, writes } = github({ keepStale: true, failLabelOnce: true });
     await expect(recoverStaleLcarsApproval(deps, input)).rejects.toThrow('502');
     await expect(recoverStaleLcarsApproval(deps, input)).resolves.toBe(false);
     expect(deps.claim).toHaveBeenCalledOnce();
-    expect(writes).toHaveLength(2);
+    expect(writes.filter((write) => write.method === 'PATCH')).toHaveLength(1);
+    expect(writes.at(-1)).toEqual({
+      method: 'POST',
+      path: labelsPath,
+      body: { labels: [label] },
+    });
+    expect(deps.recordRefresh).not.toHaveBeenCalled();
   });
 });

@@ -142,7 +142,7 @@ jobs:
               process.stdout.write(s + x);
             ')"
           fi
-          if [[ ! "$ITEM_ID" =~ ^[0-9A-HJKMNP-TV-Z]{26}$ ]]; then
+          if ! grep -Eq '^[0-9A-HJKMNP-TV-Z]{26}$' <<<"$ITEM_ID"; then
             echo "::error::id must be a 26-character Crockford ULID"; exit 1
           fi
           case "$ACTION" in

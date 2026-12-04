@@ -88,21 +88,28 @@ function staleApprovalAttempt(
 ): StaleApprovalAttempt | undefined {
   return typeof data?.['reviewId'] === 'number' &&
     typeof data['base'] === 'string' &&
-    typeof data['mergeBase'] === 'string'
+    typeof data['mergeBase'] === 'string' &&
+    (typeof data['previousRetargetId'] === 'string' ||
+      data['previousRetargetId'] === null)
     ? {
         reviewId: data['reviewId'],
         base: data['base'],
         mergeBase: data['mergeBase'],
+        previousRetargetId: data['previousRetargetId'],
         refreshed: data['refreshed'] === true,
       }
     : undefined;
 }
 
-async function reconcileStaleApproval(input: DismissedLcarsApproval) {
+async function reconcileStaleApproval(
+  input: DismissedLcarsApproval,
+  trigger: 'webhook' | 'open-sweep' = 'webhook',
+) {
   const receipt = approvalRecoveryReceipt(input.repo, input.number, input.head);
   return recoverStaleLcarsApproval(
     {
       ...orchestratorGithubRuntimeDeps(process.env),
+      trigger,
       claim: async (refresh) => {
         try {
           await receipt.create(refresh);
@@ -118,6 +125,14 @@ async function reconcileStaleApproval(input: DismissedLcarsApproval) {
           throw error;
         }
       },
+      claimRestore: () =>
+        receipt.firestore.runTransaction(async (transaction) => {
+          const snapshot = await transaction.get(receipt);
+          if (!snapshot.exists || snapshot.get('restoreAttempted') === true)
+            return false;
+          transaction.update(receipt, { restoreAttempted: true });
+          return true;
+        }),
       readAttempt: async () =>
         staleApprovalAttempt((await receipt.get()).data()),
       recordRefresh: async () => {
@@ -137,15 +152,18 @@ async function readStaleApprovalRefresh(
     (await approvalRecoveryReceipt(repo, number, head).get()).data(),
   );
   if (attempt === undefined || attempt.refreshed) return attempt;
-  // A same-base edit can be silent. This existing periodic review check
-  // also verifies the stored base once an operator has refreshed it.
-  return (await reconcileStaleApproval({
-    repo,
-    number,
-    head,
-    reviewId: attempt.reviewId,
-    base: attempt.base,
-  }))
+  // A write can succeed without a response or show stale readback briefly.
+  // Reconcile persisted attempts in the existing periodic review check.
+  return (await reconcileStaleApproval(
+    {
+      repo,
+      number,
+      head,
+      reviewId: attempt.reviewId,
+      base: attempt.base,
+    },
+    'open-sweep',
+  ))
     ? attempt
     : undefined;
 }

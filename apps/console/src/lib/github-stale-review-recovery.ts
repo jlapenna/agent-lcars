@@ -9,6 +9,10 @@ import {
   graphqlActorSchema,
   normalizeGraphqlActorLogin,
 } from './graphql-actor';
+import {
+  type PrRemediationTrigger,
+  recordPrRemediationOutcome,
+} from './pr-remediation-observability';
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/u);
 const repository = z.object({ full_name: z.string() });
@@ -30,11 +34,22 @@ const reviewSchema = z.object({
   author: graphqlActorSchema.nullable(),
   commit: z.object({ oid: sha }).nullable(),
 });
+const retargetSchema = z.object({
+  id: z.string().min(1),
+  actor: graphqlActorSchema.nullable(),
+  previousRefName: z.string().min(1),
+  currentRefName: z.string().min(1),
+});
 const reviewStateSchema = z.object({
   data: z.object({
     repository: z.object({
       pullRequest: z.object({
         headRefOid: sha,
+        baseRefName: z.string().min(1),
+        retargets: z.object({
+          pageInfo: z.object({ hasPreviousPage: z.boolean() }),
+          nodes: z.array(retargetSchema),
+        }),
         reviewDecision: z.string().nullable(),
         reviews: z.object({ nodes: z.array(reviewSchema.nullable()) }),
         timelineItems: z.object({
@@ -62,7 +77,11 @@ const REVIEW_STATE_QUERY = `
   query($owner: String!, $name: String!, $number: Int!) {
     repository(owner: $owner, name: $name) {
       pullRequest(number: $number) {
-        headRefOid reviewDecision
+        headRefOid baseRefName reviewDecision
+        retargets: timelineItems(last: 20, itemTypes: [BASE_REF_CHANGED_EVENT]) {
+          pageInfo { hasPreviousPage }
+          nodes { ... on BaseRefChangedEvent { id actor { __typename login } previousRefName currentRefName } }
+        }
         reviews(last: 20) {
           nodes { databaseId state author { __typename login } commit { oid } }
         }
@@ -95,22 +114,32 @@ export interface StaleApprovalRefresh {
   mergeBase: string;
 }
 
-export interface StaleApprovalAttempt extends StaleApprovalRefresh {
+interface StaleApprovalReservation extends StaleApprovalRefresh {
+  previousRetargetId: string | null;
+}
+
+export interface StaleApprovalAttempt extends StaleApprovalReservation {
   refreshed: boolean;
 }
 
 interface RecoveryDeps {
   tokens: DispatchTokenProvider;
-  /** Atomically record the stale base once for the repository, PR and head. */
-  claim: (refresh: StaleApprovalRefresh) => Promise<boolean>;
+  trigger?: PrRemediationTrigger;
+  /** Atomically reserve one refresh per repository, PR and head. */
+  claim: (refresh: StaleApprovalReservation) => Promise<boolean>;
+  /** Atomically reserve at most one compensating write for this refresh. */
+  claimRestore: () => Promise<boolean>;
   readAttempt: () => Promise<StaleApprovalAttempt | undefined>;
   recordRefresh: () => Promise<void>;
   githubApiBaseUrl?: string;
   fetchImpl?: typeof fetch;
 }
 
-/** Report a stale stored base and verify a refresh before requesting a new review.
- * GitHub has no conditional base update. The operator owns that write. */
+const isFleetRetarget = (event: z.infer<typeof retargetSchema>) =>
+  normalizeGraphqlActorLogin(event.actor)?.toLowerCase() === 'agent-lcars[bot]';
+
+/** Refresh a stale base once per head and verify GitHub's target history before
+ * an incremental review. Compensate when the refresh displaced a retarget. */
 export async function recoverStaleLcarsApproval(
   deps: RecoveryDeps,
   input: DismissedLcarsApproval,
@@ -169,12 +198,16 @@ export async function recoverStaleLcarsApproval(
     !pull.labels.some(
       ({ name }) => name === 'status:needs-human' || name === 'status:blocked',
     );
-  const dismissalStillCurrent = async () => {
+  const readReviewState = async () => {
     const { data } = await request(reviewStateSchema, '/graphql', {
       method: 'POST',
       body: { query: REVIEW_STATE_QUERY, variables: { owner, name, number } },
     });
-    const pr = data.repository.pullRequest;
+    return data.repository.pullRequest;
+  };
+  const dismissalStillCurrent = (
+    pr: Awaited<ReturnType<typeof readReviewState>>,
+  ) => {
     const latest = pr.reviews.nodes.findLast(
       (review) =>
         review !== null &&
@@ -184,6 +217,7 @@ export async function recoverStaleLcarsApproval(
     );
     return (
       pr.headRefOid === head &&
+      pr.baseRefName === base &&
       pr.reviewDecision === 'REVIEW_REQUIRED' &&
       latest?.databaseId === reviewId &&
       latest.state === 'DISMISSED' &&
@@ -197,13 +231,29 @@ export async function recoverStaleLcarsApproval(
       )
     );
   };
-  const initial = await readPull();
-  if (!stillEligible(initial) || !(await dismissalStillCurrent())) return false;
-  const comparison = await compare();
-  const tip = comparison.base_commit.sha;
-  const mergeBase = comparison.merge_base_commit.sha;
-  const isCurrentBase = (stored: string) =>
-    stored === tip || stored === mergeBase;
+  const [initial, existing] = await Promise.all([
+    readPull(),
+    deps.readAttempt(),
+  ]);
+  if (
+    initial.merged ||
+    initial.state !== 'open' ||
+    initial.head.repo?.full_name.toLowerCase() !== repo.toLowerCase()
+  )
+    return false;
+  if (
+    existing !== undefined &&
+    (existing.reviewId !== reviewId ||
+      existing.base !== base ||
+      existing.refreshed)
+  ) {
+    return (
+      existing.reviewId === reviewId &&
+      existing.base === base &&
+      existing.refreshed &&
+      stillEligible(initial)
+    );
+  }
   const logOutcome = (outcome: string, level: 'info' | 'warn' = 'info') =>
     logger.structured(
       level,
@@ -219,44 +269,16 @@ export async function recoverStaleLcarsApproval(
     );
   const labelsPath = `/repos/${repo}/issues/${number}/labels`;
   const labelName = encodeURIComponent(STALE_BASE_LABEL);
-  const hasLabel = initial.labels.some(
-    (label) => label.name === STALE_BASE_LABEL,
-  );
-  const attempt = await deps.readAttempt();
-  const sameAttempt =
-    attempt?.reviewId === reviewId &&
-    attempt.base === base &&
-    attempt.mergeBase === mergeBase;
-  if (isCurrentBase(initial.base.sha)) {
-    if (!sameAttempt) return false;
-    if (!attempt.refreshed) {
-      if (hasLabel) {
-        const removed = await github(`${labelsPath}/${labelName}`, {
-          method: 'DELETE',
-        });
-        if (!removed.ok && removed.status !== 404) {
-          throw new Error(
-            `GitHub could not clear the stale base label (${removed.status})`,
-          );
-        }
-      }
-      await deps.recordRefresh();
-      logOutcome('base-refreshed');
-    }
-    return true;
-  }
-
-  if (attempt?.refreshed === true || (attempt !== undefined && !sameAttempt))
-    return false;
-  if (attempt === undefined) {
-    if (!(await deps.claim({ reviewId, base, mergeBase }))) return false;
-    logOutcome('operator-refresh-required', 'warn');
-  }
-  // A replay after an interrupted label write can finish labeling; there is
-  // no base mutation or replay of the dismissed verdict in either case.
-  if (!hasLabel) {
-    const latest = await readPull();
-    if (!stillEligible(latest) || isCurrentBase(latest.base.sha)) return false;
+  const setBase = (target: string) =>
+    request(pullSchema, pullPath, { method: 'PATCH', body: { base: target } });
+  const hasLabel = (pull: z.infer<typeof pullSchema>) =>
+    pull.labels.some((label) => label.name === STALE_BASE_LABEL);
+  async function markFallback(
+    pull: z.infer<typeof pullSchema>,
+    reason: string,
+  ): Promise<false> {
+    if (pull.state !== 'open' || hasLabel(pull)) return false;
+    logOutcome(reason, 'warn');
     const repoLabelPath = `/repos/${repo}/labels/${labelName}`;
     const label = await github(repoLabelPath);
     if (label.status === 404) {
@@ -286,6 +308,124 @@ export async function recoverStaleLcarsApproval(
       method: 'POST',
       body: { labels: [STALE_BASE_LABEL] },
     });
+    recordPrRemediationOutcome({
+      trigger: deps.trigger ?? 'webhook',
+      outcome: 'error',
+      reason,
+      repo,
+      number,
+    });
+    return false;
   }
-  return false;
+
+  let reservation = existing;
+  let after = initial;
+  let state = await readReviewState();
+  if (reservation === undefined) {
+    if (!stillEligible(initial) || !dismissalStillCurrent(state)) return false;
+    const comparison = await compare();
+    if (
+      initial.base.sha === comparison.base_commit.sha ||
+      initial.base.sha === comparison.merge_base_commit.sha
+    )
+      return false;
+    const before = await readPull();
+    if (!stillEligible(before) || before.base.sha !== initial.base.sha)
+      return false;
+    // Take the audit baseline immediately before the single permitted refresh.
+    state = await readReviewState();
+    if (!dismissalStillCurrent(state)) return false;
+    const claimed = {
+      reviewId,
+      base,
+      mergeBase: comparison.merge_base_commit.sha,
+      previousRetargetId: state.retargets.nodes.at(-1)?.id ?? null,
+      refreshed: false,
+    };
+    if (!(await deps.claim(claimed))) return false;
+    reservation = claimed;
+
+    logOutcome('refreshing-base');
+    try {
+      await setBase(base);
+    } catch {
+      // A lost response can still have applied the edit. Inspect GitHub and
+      // leave the reservation in place so redelivery never repeats the write.
+      logOutcome('refresh-write-unconfirmed', 'warn');
+    }
+    [after, state] = await Promise.all([readPull(), readReviewState()]);
+  }
+
+  const { nodes, pageInfo } = state.retargets;
+  const baseline = reservation.previousRetargetId;
+  const index = nodes.findIndex((event) => event.id === baseline);
+  if (index < 0 && (baseline !== null || pageInfo.hasPreviousPage)) {
+    return markFallback(after, 'retarget-history-incomplete');
+  }
+  const changes = nodes.slice(index + 1);
+  if (changes.length > 0) {
+    const lastChange = changes.at(-1);
+    const foreign = changes.findLast((event) => !isFleetRetarget(event));
+    if (
+      foreign !== undefined &&
+      lastChange !== undefined &&
+      isFleetRetarget(lastChange) &&
+      lastChange.previousRefName === foreign.currentRefName &&
+      lastChange.currentRefName === base &&
+      after.base.ref === base &&
+      state.baseRefName === base &&
+      foreign.currentRefName !== base &&
+      after.state === 'open' &&
+      (await deps.claimRestore())
+    ) {
+      const latest = await readReviewState();
+      if (
+        latest.baseRefName === base &&
+        latest.retargets.nodes.at(-1)?.id === lastChange.id
+      ) {
+        try {
+          await setBase(foreign.currentRefName);
+          const [restored, audited] = await Promise.all([
+            readPull(),
+            readReviewState(),
+          ]);
+          after = restored;
+          if (
+            restored.base.ref === foreign.currentRefName &&
+            audited.baseRefName === foreign.currentRefName
+          ) {
+            logOutcome('retarget-restored', 'warn');
+          } else {
+            logOutcome('retarget-restore-unconfirmed', 'warn');
+          }
+        } catch {
+          logOutcome('retarget-restore-unconfirmed', 'warn');
+        }
+      }
+    }
+    return markFallback(after, 'retarget-during-refresh');
+  }
+
+  if (!stillEligible(after) || !dismissalStillCurrent(state)) return false;
+  const current = await compare();
+  if (
+    current.merge_base_commit.sha !== reservation.mergeBase ||
+    (after.base.sha !== current.base_commit.sha &&
+      after.base.sha !== current.merge_base_commit.sha)
+  ) {
+    return markFallback(after, 'refresh-unverified');
+  }
+  if (hasLabel(after)) {
+    const removed = await github(`${labelsPath}/${labelName}`, {
+      method: 'DELETE',
+    });
+    if (!removed.ok && removed.status !== 404) {
+      throw new Error(
+        `GitHub could not clear the stale base label (${removed.status})`,
+      );
+    }
+  }
+  await deps.recordRefresh();
+  logOutcome('base-refreshed');
+  return true;
 }
