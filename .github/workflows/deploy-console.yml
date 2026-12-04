@@ -55,6 +55,26 @@ jobs:
             exit 0
           fi
 
+          # These reads are idempotent GETs. GitHub's Actions API answers
+          # some with a transient 5xx; retry those before failing the gate.
+          gh() {
+            local attempt status err out
+            err=$(mktemp)
+            out=$(mktemp)
+            for attempt in 1 2 3 4; do
+              status=0
+              command gh "$@" >"$out" 2>"$err" || status=$?
+              cat "$err" >&2
+              if [ "$status" = 0 ] || [ "$attempt" = 4 ] ||
+                 ! grep -q 'HTTP 5[0-9][0-9]' "$err"; then
+                if [ "$status" = 0 ]; then cat "$out"; fi
+                rm -f "$out" "$err"
+                return "$status"
+              fi
+              sleep $((attempt * 5))
+            done
+          }
+
           CONCLUSION=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" \
             --jq '.jobs[] | select(.name == "Verify") | .conclusion')
           echo "Verify job conclusion for run $RUN_ID: '$CONCLUSION'"
@@ -162,7 +182,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY_SOURCE'
-          import datetime, json, math, os, re, subprocess, time, urllib.parse
+          import datetime, json, math, os, re, subprocess, sys, time, urllib.parse
           from email.utils import parsedate_to_datetime
           from concurrent.futures import ThreadPoolExecutor
 
@@ -181,8 +201,16 @@ jobs:
 
           def api(route, pages=False):
               def read(page_route):
-                  result = subprocess.check_output(['gh', 'api', f'repos/{repo}/{page_route}'], text=True, timeout=30)
-                  return json.loads(result)
+                  # An idempotent GET; GitHub answers some with a transient
+                  # 5xx. Retry only those; any other failure stands.
+                  for attempt in range(1, 5):
+                      answer = subprocess.run(['gh', 'api', f'repos/{repo}/{page_route}'], text=True, timeout=30, capture_output=True)
+                      if answer.returncode == 0:
+                          return json.loads(answer.stdout)
+                      sys.stderr.write(answer.stderr)
+                      if attempt == 4 or not re.search(r'HTTP 5\d\d', answer.stderr):
+                          raise subprocess.CalledProcessError(answer.returncode, answer.args, answer.stdout, answer.stderr)
+                      time.sleep(attempt * 5)
               first = read(route)
               if not pages:
                   return first

@@ -32,6 +32,8 @@ function gate(opts: {
   verify?: string;
   latest?: string;
   compare?: string;
+  /** Answer this many leading `gh` calls with GitHub's transient 502. */
+  serverErrors?: number;
 }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'deploy-gate-'));
   try {
@@ -55,12 +57,22 @@ function gate(opts: {
       gh,
       `#!/usr/bin/env bash
 set -euo pipefail
+calls=$(( $(cat "${dir}/calls" 2>/dev/null || echo 0) + 1 ))
+echo "$calls" > "${dir}/calls"
+if [ "$calls" -le ${opts.serverErrors ?? 0} ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
 [ "$1" = api ] && [ "$3" = --jq ] || { echo "unexpected gh $*" >&2; exit 2; }
 jq -e --arg r "$2" 'has($r)' "${dir}/routes.json" >/dev/null || { echo "no route $2" >&2; exit 2; }
 jq -r --arg r "$2" ".[\\$r] | $4" "${dir}/routes.json"
 `,
     );
     chmodSync(gh, 0o755);
+    // The gate backs off between retries; record instead of waiting.
+    const sleep = path.join(dir, 'sleep');
+    writeFileSync(
+      sleep,
+      `#!/usr/bin/env bash\necho "sleep $*" >> "${dir}/slept"\n`,
+    );
+    chmodSync(sleep, 0o755);
     const output = path.join(dir, 'output');
     writeFileSync(output, '');
     const result = spawnSync('bash', ['-c', script], {
@@ -79,6 +91,7 @@ jq -r --arg r "$2" ".[\\$r] | $4" "${dir}/routes.json"
       status: result.status,
       passed: readFileSync(output, 'utf8').trim(),
       log: result.stdout + result.stderr,
+      calls: Number(readFileSync(path.join(dir, 'calls'), 'utf8')),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -90,6 +103,20 @@ describe('deploy-console Verify gate', () => {
     expect(gate({ runConclusion: 'success', verify: 'success' })).toMatchObject(
       { status: 0, passed: 'verify_passed=true' },
     );
+  });
+
+  it('retries a transient GitHub server error before deciding', () => {
+    expect(
+      gate({ runConclusion: 'success', verify: 'success', serverErrors: 2 }),
+    ).toMatchObject({ status: 0, passed: 'verify_passed=true', calls: 3 });
+    // A persistent failure still fails the gate after a bounded retry.
+    const down = gate({
+      runConclusion: 'success',
+      verify: 'success',
+      serverErrors: 99,
+    });
+    expect(down).toMatchObject({ status: 1, calls: 4 });
+    expect(down.passed).toBe('');
   });
 
   it('skips without failing when a newer main CI run superseded the source', () => {
