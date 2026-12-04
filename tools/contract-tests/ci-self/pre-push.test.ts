@@ -13,7 +13,7 @@ import { expect, it } from 'vitest';
 
 it('forwards LFS refs and checks dependencies only after dependency inputs change', () => {
   const repo = mkdtempSync(path.join(os.tmpdir(), 'lcars-push-'));
-  const hook = readFileSync('.husky/pre-push', 'utf8');
+  const hook = readFileSync('.githooks/pre-push', 'utf8');
   const refs = 'refs/heads/topic 1234 refs/heads/topic 5678\n';
   const run = (command: string, args: string[], input?: string) => {
     const result = spawnSync(command, args, {
@@ -32,7 +32,13 @@ it('forwards LFS refs and checks dependencies only after dependency inputs chang
     mkdirSync(path.join(repo, 'bin'));
     mkdirSync(path.join(repo, 'tools'));
     mkdirSync(path.join(repo, 'apps/demo'), { recursive: true });
-    writeFileSync(path.join(repo, 'hook'), hook);
+    mkdirSync(path.join(repo, '.husky'));
+    mkdirSync(path.join(repo, '.githooks'));
+    writeFileSync(
+      path.join(repo, '.husky/pre-push'),
+      readFileSync('.husky/pre-push'),
+    );
+    writeFileSync(path.join(repo, '.githooks/pre-push'), hook, { mode: 0o755 });
     script('bin/git-lfs', 'printf "%s\\n" "$@" > lfs-args; cat > lfs-refs');
     script('bin/repo-require-worktree', 'cat > guard-refs');
     script('tools/check-dependencies.sh', 'echo checked >> dependencies');
@@ -49,7 +55,7 @@ it('forwards LFS refs and checks dependencies only after dependency inputs chang
     run('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
     writeFileSync(path.join(repo, 'code.ts'), 'code change\n');
     writeFileSync(path.join(repo, 'dependencies'), '');
-    run('bash', ['hook', 'origin', 'fixture-remote'], refs);
+    run('sh', ['.husky/pre-push', 'origin', 'fixture-remote'], refs);
     expect(readFileSync(path.join(repo, 'dependencies'), 'utf8')).toBe('');
     expect(readFileSync(path.join(repo, 'lfs-args'), 'utf8')).toBe(
       'pre-push\norigin\nfixture-remote\n',
@@ -60,7 +66,7 @@ it('forwards LFS refs and checks dependencies only after dependency inputs chang
       path.join(repo, 'apps/demo/package.json'),
       '{"changed":true}\n',
     );
-    run('bash', ['hook', 'origin', 'fixture-remote'], refs);
+    run('sh', ['.husky/pre-push', 'origin', 'fixture-remote'], refs);
     expect(readFileSync(path.join(repo, 'dependencies'), 'utf8')).toBe(
       'checked\n',
     );

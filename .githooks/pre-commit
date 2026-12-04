@@ -1,0 +1,18 @@
+#!/bin/bash
+
+set -e
+
+export NX_TUI=false
+export NX_DAEMON=false
+
+# Git runs hooks from the worktree root. Put the workspace's own bins first
+# and fail with the setup command when the shared guard is missing.
+export PATH="$PWD/node_modules/.bin:$PATH"
+if ! command -v repo-require-worktree >/dev/null 2>&1; then
+  echo "repo-require-worktree is missing: run ./tools/setup-worktree.sh (or pnpm install) in this worktree." >&2
+  exit 1
+fi
+
+repo-require-worktree
+
+pnpm exec lint-staged

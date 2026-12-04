@@ -1,10 +1,3 @@
-#!/bin/bash
-
-set -e
-
-export NX_TUI=false
-export NX_DAEMON=false
-
-repo-require-worktree
-
-pnpm exec lint-staged
+#!/bin/sh
+# Keep the shared Husky entry point during the tracked-hook migration.
+exec "./.githooks/pre-commit" "$@"
