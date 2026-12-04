@@ -14,10 +14,8 @@ esac
 
 [[ "$(uname -s)" == Linux ]] || { echo 'Only Linux runners are supported.' >&2; exit 1; }
 case "$(uname -m)" in
-  x86_64) arch=amd64; gitleaks_arch=x64; shellcheck_arch=x86_64
-    shellcheck_sha="$SHELLCHECK_SHA_AMD64" ;;
-  aarch64|arm64) arch=arm64; gitleaks_arch=arm64; shellcheck_arch=aarch64
-    shellcheck_sha="$SHELLCHECK_SHA_ARM64" ;;
+  x86_64) arch=amd64 ;;
+  aarch64|arm64) arch=arm64 ;;
   *) echo 'Unsupported runner architecture.' >&2; exit 1 ;;
 esac
 case "${CHECK_TOOL:?}" in
@@ -72,31 +70,28 @@ install_dir="$(mktemp -d "${RUNNER_TEMP:?}/repo-checks.XXXXXX")"
 mkdir "$install_dir/bin"
 cd "$install_dir"
 
-# Verify the selected release asset before extracting just its executable.
-release_binary() {
-  local repository="$1" version="$2" asset="$3" checksums="$4" binary="$5"
-  local url="https://github.com/$repository/releases/download/v$version"
-  curl --fail --silent --show-error --location --retry 3 "$url/$asset" -o "$asset"
-  curl --fail --silent --show-error --location --retry 3 "$url/$checksums" -o checksums.txt
-  awk -v asset="$asset" '$2 == asset { print }' checksums.txt > selected.sha256
-  [[ "$(wc -l < selected.sha256)" -eq 1 ]]
-  sha256sum --check selected.sha256
-  tar -xzf "$asset" -C bin "$binary"
-}
+# gitleaks and ShellCheck come from the image's reviewed release locks
+# (runtime-releases.json). actionlint accepts a caller-selected version, so
+# it is verified against that release's own checksums file instead.
+# shellcheck source=../../../apps/runner-autoscaler/runner-image/install-github-release.sh
+source "$here/../../../apps/runner-autoscaler/runner-image/install-github-release.sh"
+export TARGETARCH="$arch"
 
 if [[ "$CHECK_TOOL" == gitleaks ]]; then
-  release_binary gitleaks/gitleaks "$GITLEAKS_VERSION" \
-    "gitleaks_${GITLEAKS_VERSION}_linux_${gitleaks_arch}.tar.gz" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" gitleaks
+  install_release gitleaks/gitleaks "$GITLEAKS_VERSION" gitleaks bin
   bin/gitleaks version
 else
   version="${ACTIONLINT_VERSION:-$(<"$here/../../../apps/runner-autoscaler/runner-image/actionlint-version")}"
-  release_binary rhysd/actionlint "$version" \
-    "actionlint_${version}_linux_${arch}.tar.gz" "actionlint_${version}_checksums.txt" actionlint
-  asset="shellcheck-v${SHELLCHECK_VERSION}.linux.${shellcheck_arch}.tar.xz"
+  url="https://github.com/rhysd/actionlint/releases/download/v$version"
+  asset="actionlint_${version}_linux_${arch}.tar.gz"
+  curl --fail --silent --show-error --location --retry 3 "$url/$asset" -o "$asset"
   curl --fail --silent --show-error --location --retry 3 \
-    "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/$asset" -o "$asset"
-  printf '%s  %s\n' "$shellcheck_sha" "$asset" | sha256sum --check
-  tar -xJf "$asset" --strip-components=1 -C bin shellcheck-v${SHELLCHECK_VERSION}/shellcheck
+    "$url/actionlint_${version}_checksums.txt" -o checksums.txt
+  awk -v asset="$asset" '$2 == asset { print }' checksums.txt > selected.sha256
+  [[ "$(wc -l < selected.sha256)" -eq 1 ]]
+  sha256sum --check selected.sha256
+  tar -xzf "$asset" -C bin actionlint
+  install_release koalaman/shellcheck "$SHELLCHECK_VERSION" shellcheck bin
   # Keep both embedded-script analyzers from the former actionlint image.
   # --target works with externally-managed Python and needs no sudo/venv.
   python3 -m pip install --disable-pip-version-check --no-compile \

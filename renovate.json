@@ -34,6 +34,66 @@
     },
     {
       "customType": "regex",
+      "description": "Native Goose version selector; its platform SHA-256 locks in runtime-releases.json share the depName, so they move in the same branch.",
+      "managerFilePatterns": [
+        "/^apps\\/runner-autoscaler\\/runner-image\\/goose-version$/"
+      ],
+      "matchStrings": ["(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "aaif-goose/goose",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "chezmoi for homegit's validate job; its platform SHA-256 locks in runtime-releases.json share the depName, so they move in the same branch.",
+      "managerFilePatterns": [
+        "/^apps\\/runner-autoscaler\\/runner-image\\/chezmoi-version$/"
+      ],
+      "matchStrings": ["(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "twpayne/chezmoi",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "gitleaks pin shared by the runner image and setup-repo-checks; its platform locks in runtime-releases.json share the depName.",
+      "managerFilePatterns": [
+        "/^apps\\/runner-autoscaler\\/runner-image\\/repo-checks\\.env$/"
+      ],
+      "matchStrings": [
+        "GITLEAKS_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"
+      ],
+      "depNameTemplate": "gitleaks/gitleaks",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "ShellCheck pin shared by the runner image and setup-repo-checks; its platform locks in runtime-releases.json share the depName.",
+      "managerFilePatterns": [
+        "/^apps\\/runner-autoscaler\\/runner-image\\/repo-checks\\.env$/"
+      ],
+      "matchStrings": [
+        "SHELLCHECK_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"
+      ],
+      "depNameTemplate": "koalaman/shellcheck",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Pyflakes pin shared by the runner image and setup-repo-checks.",
+      "managerFilePatterns": [
+        "/^apps\\/runner-autoscaler\\/runner-image\\/repo-checks\\.env$/"
+      ],
+      "matchStrings": [
+        "PYFLAKES_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"
+      ],
+      "depNameTemplate": "pyflakes",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
       "description": "Native per-platform GitHub release locks. The attachment datasource updates the matching artifact digest with its release version.",
       "managerFilePatterns": [
         "/^apps\\/runner-autoscaler\\/runner-image\\/runtime-releases\\.json$/"
@@ -105,6 +165,7 @@
         "anomalyco/opencode",
         "@opencode/plugin",
         "google-antigravity/antigravity-cli",
+        "aaif-goose/goose",
         "@openai/codex",
         "@anthropic-ai/claude-code"
       ],

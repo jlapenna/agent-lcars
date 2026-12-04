@@ -271,11 +271,18 @@ profile, as described below; credential sets do not change Goose tools.
 Do not add model credentials to repository recipes. The image publication lifecycle
 is the existing supported stack lifecycle; source merging does not bypass its publication or activation holds.
 
-To qualify a candidate runtime, install the pinned Goose release with
-`install-goose-release.sh`, then run `node --test runtime/goose-job.integration.test.mjs`
-from the runner-image directory inside the supported worker allocation with the
-fixture credentials mounted as documented by that test. The fixture exercises the
-real CLI and bootstrap without contacting a paid provider or scanning a network.
+To qualify a candidate runtime, mount the fixture credentials described in
+`runtime/goose-job.integration.test.mjs` inside the supported worker allocation.
+Run this from `apps/runner-autoscaler/runner-image` so the integration test
+finds the newly installed Goose first on its executable search path.
+
+```sh
+candidate_bin=$(mktemp -d) &&
+  TARGETARCH=amd64 bash ./install-github-release.sh aaif-goose/goose "$(cat goose-version)" goose "$candidate_bin" &&
+  PATH="$candidate_bin:$PATH" node --test runtime/goose-job.integration.test.mjs
+```
+
+The fixture exercises the real CLI and bootstrap against a local provider.
 A real audit and schedule cutover remain deployment acceptance, not a claim made by
 the transport fixture.
 

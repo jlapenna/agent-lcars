@@ -9,7 +9,8 @@ The four native CLI versions are image dependencies too. Renovate updates
 `runner-image/runtime-clis/package.json` and its npm lock for Codex and Claude,
 and the `opencode-version`, `agy-version` and `runtime-releases.json` platform
 locks for the standalone releases. The attachment datasource resolves updated
-SHA-256 values. Installers reject a selector without a matching platform lock.
+SHA-256 values. `install-github-release.sh`, the image's one release
+installer, rejects a selector without a matching platform lock.
 These inputs invalidate the image layers when a release changes. Runtime and
 upstream-procedure updates arrive as draft PRs outside unattended auto-merge;
 the maintainer completing an update runs qualification before making it ready.

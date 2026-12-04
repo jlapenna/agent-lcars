@@ -129,7 +129,15 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       - name: Install pinned OCI tooling
         run: |
-          bash tools/install-crane.sh "$RUNNER_TEMP/console-bin"
+          if [ -f tools/install-crane.sh ]; then
+            # Older deploy sources carry their own checksum-pinned installer.
+            bash tools/install-crane.sh "$RUNNER_TEMP/console-bin"
+          else
+            case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; esac
+            image=apps/runner-autoscaler/runner-image
+            version="$(jq -r '[.releases[] | select(.repository == "google/go-containerregistry")][0].version' "$image/runtime-releases.json")"
+            TARGETARCH="$arch" bash "$image/install-github-release.sh" google/go-containerregistry "$version" crane "$RUNNER_TEMP/console-bin"
+          fi
           echo "$RUNNER_TEMP/console-bin" >> "$GITHUB_PATH"
       - name: Build and verify the Console image
         id: package
@@ -159,7 +167,7 @@ jobs:
       # freshness is checked again after this FIFO queue grants the lock.
       queue: max
     # Import and rollout only: the independent build job owns construction.
-    # Architecture-neutral (install-crane.sh and setup-gcloud pick the host
+    # Architecture-neutral (the crane install and setup-gcloud pick the host
     # arch), so it runs on the repository's own lane; setup-gcloud needs the
     # shared runner image's Python, which the control image lacks.
     runs-on: agent-lcars-ci
@@ -395,7 +403,19 @@ jobs:
           test "$(jq -r .commit .console-deploy/image.json)" = "$SOURCE_SHA"
           test "$(jq -r .imageDigest .console-deploy/image.json)" = "$IMAGE_DIGEST"
           cmp tools/deploy-console-prebuilt.mjs .console-deploy/deploy-console-prebuilt.mjs
-          bash tools/install-crane.sh "$RUNNER_TEMP/console-bin"
+
+      - name: Install pinned OCI tooling
+        if: steps.source.outputs.deploy_current == 'true'
+        run: |
+          if [ -f tools/install-crane.sh ]; then
+            # Older deploy sources carry their own checksum-pinned installer.
+            bash tools/install-crane.sh "$RUNNER_TEMP/console-bin"
+          else
+            case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; esac
+            image=apps/runner-autoscaler/runner-image
+            version="$(jq -r '[.releases[] | select(.repository == "google/go-containerregistry")][0].version' "$image/runtime-releases.json")"
+            TARGETARCH="$arch" bash "$image/install-github-release.sh" google/go-containerregistry "$version" crane "$RUNNER_TEMP/console-bin"
+          fi
           echo "$RUNNER_TEMP/console-bin" >> "$GITHUB_PATH"
 
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
