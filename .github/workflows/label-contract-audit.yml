@@ -77,6 +77,9 @@ jobs:
           - full_name: jlapenna/calibre-inbox
             owner: jlapenna
             repository: calibre-inbox
+          - full_name: jlapenna/service-template
+            owner: jlapenna
+            repository: service-template
 
     steps:
       - uses: actions/checkout@v7
