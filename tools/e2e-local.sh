@@ -21,19 +21,15 @@
 #      and Auth.js reads AUTH_SECRET during server init, so leaving these to
 #      the file alone silently bakes in empty values.
 #
-# `tools/e2e-docker.sh` already solves both for the container path; CI solves
-# both in its own workflow step. This is the missing third case: the plain
-# host run. Values come from tools/e2e/ci.env in both places rather than
-# being hardcoded here, so there is no second copy to drift.
+# `tools/e2e-docker.sh` solves both for the container path and this script
+# for every other run. Values come from tools/e2e/ci.env in both places rather
+# than being hardcoded here, so there is no second copy to drift.
 #
-# Still CI's own entrypoint after #908 (which containerized the local-dev
-# path, tools/e2e-docker.sh) -- not dead code kept by oversight. #908 found
-# that moving ci.yml's `e2e` job into the same pinned container needs a
-# dedicated runner pool whose own image IS that container (sprinkles'
-# model), which doesn't exist for this repo yet and means infrastructure
-# changes outside this repo (see #920). Until that lands, this script -- and
-# tools/kill-e2e-ports.sh's fixed-port cleanup, which only this host-direct
-# path needs -- remain CI's real path, not a leftover.
+# This is the one e2e entrypoint for every environment: developer machines,
+# fork PRs on ubuntu-slim, and trusted CI, which since #920 runs it inside the
+# agent-lcars-e2e pool whose runner image is the pinned sandbox
+# (console-browser-ci.yml). Host runs bind fixed ports, so they still need
+# tools/kill-e2e-ports.sh's cleanup; inside the pool container it is a no-op.
 #
 # Usage:
 #   tools/e2e-local.sh                   # emulator, whole suite
