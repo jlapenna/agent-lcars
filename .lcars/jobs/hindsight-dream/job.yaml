@@ -9,7 +9,7 @@ execution:
   harness: opencode
   prompt: ./prompt.md
   profile: repository
-  timeout: 60m
+  timeout: 80m
   maxAttempts: 2
   resources:
     requests: { cpu: 2, memory: 6Gi, storage: 24Gi }
