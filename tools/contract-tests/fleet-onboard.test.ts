@@ -520,11 +520,12 @@ describe('scaffold', () => {
     const { plan } = scaffold(target);
     const pkg = JSON.parse(read(target, 'package.json'));
     expect(pkg.scripts).toEqual({ test: 't', postinstall: 'husky' });
+    expect(pkg.dependenciesMeta['@jlapenna/repo-tools'].unplugged).toBe(true);
     expect(read(target, '.husky/pre-commit')).toContain(
-      'yarn run -B repo-require-worktree commits',
+      'bash "$(yarn bin repo-require-worktree)" commits',
     );
     expect(read(target, '.husky/pre-push')).toContain(
-      '| yarn run -B repo-require-worktree pushes',
+      '| bash "$(yarn bin repo-require-worktree)" pushes',
     );
     expect(plan.notes.join('\n')).not.toContain('does not run Husky');
 

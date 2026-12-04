@@ -992,7 +992,7 @@ printf '%s\\n' "$refs" | ${guardCommand} pushes`
 }
 
 export function renderHuskyHook(stage, guardCommand = 'repo-require-worktree') {
-  const instructions = guardCommand.startsWith('yarn ')
+  const instructions = guardCommand.includes('yarn bin')
     ? '# Resolve the repo-tools worktree guard through the Yarn workspace.'
     : `# The public repo-tools worktree guard. Husky puts node_modules/.bin on PATH,
 # and the ${REPO_TOOLS_PACKAGE} devDependency installs the command there, so a
@@ -1067,7 +1067,7 @@ export function huskyInstallsBare(range) {
   return Number.isFinite(major) && major >= 9;
 }
 
-function isModernYarn(read) {
+export function isModernYarn(read) {
   return read('yarn.lock')?.includes('__metadata:') ?? false;
 }
 
@@ -1098,10 +1098,22 @@ export function mergeHuskyWiring(existingText, lifecycle = 'prepare') {
   const hasPrepare = Boolean(pkg.scripts?.[lifecycle]);
   // `husky` with no arguments installs hooks only from Husky 9; an older
   // Husky is left for the operator (reported by the caller).
-  if (hasHusky && (hasPrepare || !huskyInstallsBare(current)))
-    return existingText;
+  const wireHusky = !hasHusky || (!hasPrepare && huskyInstallsBare(current));
+  // Bash cannot execute a script inside a Yarn Plug'n'Play zip archive.
+  const unplugGuard =
+    lifecycle === 'postinstall' &&
+    pkg.dependenciesMeta?.[REPO_TOOLS_PACKAGE]?.unplugged !== true;
+  if (!wireHusky && !unplugGuard) return existingText;
+  if (unplugGuard) {
+    pkg.dependenciesMeta ??= {};
+    pkg.dependenciesMeta[REPO_TOOLS_PACKAGE] = {
+      ...pkg.dependenciesMeta[REPO_TOOLS_PACKAGE],
+      unplugged: true,
+    };
+  }
   const indent = existingText.match(/^[ \t]+(?=")/m)?.[0] ?? '  ';
-  if (!hasPrepare) pkg.scripts = { ...pkg.scripts, [lifecycle]: 'husky' };
+  if (wireHusky && !hasPrepare)
+    pkg.scripts = { ...pkg.scripts, [lifecycle]: 'husky' };
   if (!hasHusky) {
     const keys = Object.keys(pkg.devDependencies ?? {});
     const sorted = keys.every((key, i) => i === 0 || keys[i - 1] <= key);
@@ -1733,7 +1745,7 @@ export function planScaffold(
     );
   } else if (hooks === 'husky') {
     const guardCommand = isModernYarn(read)
-      ? 'yarn run -B repo-require-worktree'
+      ? 'bash "$(yarn bin repo-require-worktree)"'
       : 'repo-require-worktree';
     for (const stage of ['pre-commit', 'pre-push']) {
       const existing = read(`.husky/${stage}`);

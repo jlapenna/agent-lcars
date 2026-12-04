@@ -204,16 +204,18 @@ than restating it.
   pinned to `--repo-tools-rev` (the latest `jlapenna/repo-tools` `vX.Y.Z`
   release tag when omitted), or, for Node repositories, `.husky/pre-commit`
   and `.husky/pre-push` hooks plus a `@jlapenna/repo-tools` devDependency
-  pinned to that tag, a `husky` devDependency and a `prepare: husky` script
-  (an existing `prepare` is kept). The hooks call the guard unconditionally, so a checkout
+  pinned to that tag and a `husky` devDependency. The scaffold wires Husky through
+  `prepare`, or `postinstall` on Yarn 2+. Existing lifecycle scripts are kept.
+  On modern Yarn the guard package is unpacked so Bash can run its executable. The hooks call the guard unconditionally, so a checkout
   without the devDependency installed fails closed; run the package manager
   install after scaffolding. Renovate updates both pins by tag. `--hooks`
   overrides the auto-detection; the tool prints the install note for the
   mechanism it chose.
   Existing pre-commit revisions are preserved; branch/SHA revisions are reported
   for manual migration to release tags. The automated onboarding wrapper runs
-  the detected package manager before committing a changed package manifest,
-  and stops before commit/push when installation fails.
+  the detected package manager when the manifest changes or a Husky worktree
+  lacks its guard or active hooks. It reuses an existing target worktree only
+  when it is on the onboarding branch.
 - `renovate.json`: seeded once, extending the repo-tools preset.
 - `AGENTS.md`: a marker-delimited fleet-membership section merged into the
   existing file.

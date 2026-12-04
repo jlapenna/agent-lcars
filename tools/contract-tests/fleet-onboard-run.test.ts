@@ -47,7 +47,12 @@ function fakeExec(rules: Array<[(call: Call) => boolean, Reply]> = []) {
       : '';
     return {
       status: 0,
-      stdout: common || origin,
+      stdout:
+        common ||
+        origin ||
+        (args[0] === 'symbolic-ref' && cwd?.endsWith('project-onboard')
+          ? 'fleet/onboard'
+          : ''),
       stderr: '',
       ...(rule?.[1] ?? {}),
     };
@@ -358,6 +363,41 @@ describe('apply path', () => {
     expect(calls.some(has('checkout -q -B'))).toBe(false);
   });
 
+  it.each(['manual-edits', ''])(
+    'preserves a reused worktree on another branch or detached HEAD (%s)',
+    (branch) => {
+      const ctx = context();
+      const worktree = path.join(ctx.workdir, 'project-onboard');
+      const { exec, calls } = fakeExec([
+        [
+          (call) => call.cwd === worktree && call.args[0] === 'symbolic-ref',
+          { stdout: branch },
+        ],
+      ]);
+      const run = createRunner({ exec, dryRun: false, log: quiet });
+      expect(stepTarget({ ...ctx, run, log: quiet }).status).toBe('blocked');
+      expect(calls.some(has('checkout -q -B'))).toBe(false);
+      expect(calls.some(has('fleet-onboard.mjs scaffold'))).toBe(false);
+    },
+  );
+
+  it('installs local guard dependencies when a shared dispatcher is already active', () => {
+    const ctx = context();
+    const target = path.join(ctx.workdir, 'project-onboard');
+    writeFileSync(path.join(target, 'package.json'), '{}');
+    const hooks = path.join(ctx.workdir, 'shared-hooks');
+    mkdirSync(hooks);
+    writeFileSync(path.join(hooks, 'pre-commit'), '#!/bin/sh', { mode: 0o755 });
+    const { exec, calls } = fakeExec([
+      [has('config --path --get core.hooksPath'), { stdout: hooks }],
+    ]);
+    const run = createRunner({ exec, dryRun: false, log: quiet });
+    stepTarget({ ...ctx, run, log: quiet });
+    expect(calls.some((c) => c.cwd === target && has('npm install')(c))).toBe(
+      true,
+    );
+  });
+
   it('moves a clone left on the branch by an earlier run back to the base', () => {
     const ctx = context();
     rmSync(path.join(ctx.workdir, 'project-onboard'), { recursive: true });
@@ -630,61 +670,64 @@ describe('apply path', () => {
     ).toBe(false);
   });
 
-  it('does not stage installed dependency files when the target lacks an ignore rule', () => {
-    const ctx = context();
-    const clone = path.join(ctx.workdir, 'project-onboard');
-    const pkg = path.join(clone, 'package.json');
-    execFileSync('git', ['init', '--quiet', clone]);
-    execFileSync('git', [
-      '-C',
-      clone,
-      'config',
-      'core.excludesFile',
-      '/dev/null',
-    ]);
-    writeFileSync(pkg, '{"name":"project"}\n');
-    const { exec, calls } = fakeExec();
-    const run = createRunner({
-      dryRun: false,
-      log: quiet,
-      exec: (command, args, options) => {
-        if (has('fleet-onboard.mjs scaffold')({ command, args }))
-          writeFileSync(
-            pkg,
-            '{"name":"project","devDependencies":{"@jlapenna/repo-tools":"github:jlapenna/repo-tools#v2.0.8"}}\n',
-          );
-        if (command === 'npm' && args[0] === 'install') {
-          mkdirSync(path.join(clone, 'node_modules', 'installed'), {
-            recursive: true,
-          });
-          writeFileSync(
-            path.join(clone, 'node_modules', 'installed', 'package.json'),
-            '{}',
-          );
-        }
-        const result = exec(command, args, options);
-        if (command === 'git' && args[0] === 'ls-files')
-          return {
-            ...result,
-            stdout: execFileSync(command, args, {
-              cwd: clone,
-              encoding: 'utf8',
-            }),
-          };
-        return result;
-      },
-    });
-    expect(() => stepTarget({ ...ctx, run, log: quiet })).toThrow(
-      /unignored node_modules/,
-    );
-    expect(
-      calls.some(
-        (call) =>
-          call.command === 'git' &&
-          ['add', 'commit', 'push'].includes(call.args[0]),
-      ),
-    ).toBe(false);
-  });
+  it.each(['node_modules', '.yarn/unplugged'])(
+    'does not stage %s when the target lacks an ignore rule',
+    (directory) => {
+      const ctx = context();
+      const clone = path.join(ctx.workdir, 'project-onboard');
+      const pkg = path.join(clone, 'package.json');
+      execFileSync('git', ['init', '--quiet', clone]);
+      execFileSync('git', [
+        '-C',
+        clone,
+        'config',
+        'core.excludesFile',
+        '/dev/null',
+      ]);
+      writeFileSync(pkg, '{"name":"project"}\n');
+      const { exec, calls } = fakeExec();
+      const run = createRunner({
+        dryRun: false,
+        log: quiet,
+        exec: (command, args, options) => {
+          if (has('fleet-onboard.mjs scaffold')({ command, args }))
+            writeFileSync(
+              pkg,
+              '{"name":"project","devDependencies":{"@jlapenna/repo-tools":"github:jlapenna/repo-tools#v2.0.8"}}\n',
+            );
+          if (command === 'npm' && args[0] === 'install') {
+            mkdirSync(path.join(clone, directory, 'installed'), {
+              recursive: true,
+            });
+            writeFileSync(
+              path.join(clone, directory, 'installed', 'package.json'),
+              '{}',
+            );
+          }
+          const result = exec(command, args, options);
+          if (command === 'git' && args[0] === 'ls-files')
+            return {
+              ...result,
+              stdout: execFileSync(command, args, {
+                cwd: clone,
+                encoding: 'utf8',
+              }),
+            };
+          return result;
+        },
+      });
+      expect(() => stepTarget({ ...ctx, run, log: quiet })).toThrow(
+        /unignored node_modules/,
+      );
+      expect(
+        calls.some(
+          (call) =>
+            call.command === 'git' &&
+            ['add', 'commit', 'push'].includes(call.args[0]),
+        ),
+      ).toBe(false);
+    },
+  );
 
   it('runs the GitHub helper from the admission worktree once it lists the repo', () => {
     const ctx = context();

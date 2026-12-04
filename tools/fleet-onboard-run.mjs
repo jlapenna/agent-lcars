@@ -25,6 +25,7 @@ import {
   ADMIT_FILES,
   dependencyInstallArgs,
   detectHooks,
+  isModernYarn,
 } from './fleet-onboard.mjs';
 
 export const STEPS = Object.freeze(['target', 'lcars', 'homelab', 'github']);
@@ -290,6 +291,19 @@ export function stepTarget(ctx) {
       throw new RunError(
         `${worktree} is not a worktree of ${clone}; move it aside or use another --workdir`,
       );
+    const currentBranch = run(
+      'git',
+      ['symbolic-ref', '--quiet', '--short', 'HEAD'],
+      {
+        cwd: worktree,
+        allowFailure: true,
+      },
+    ).stdout.trim();
+    if (currentBranch !== branch)
+      return {
+        status: 'blocked',
+        detail: `${worktree} is on ${currentBranch || 'a detached HEAD'}; expected ${branch}. Use a fresh --workdir.`,
+      };
     run('git', ['checkout', '-q', '-B', branch, `origin/${base}`], {
       cwd: worktree,
       mutate: true,
@@ -351,9 +365,20 @@ export function stepTarget(ctx) {
     const entry = hooksPath && path.resolve(target, hooksPath, 'pre-commit');
     return { hooksPath, active: Boolean(entry) && isExecutable(entry) };
   };
+  const guardInstalled = () => {
+    if (!isModernYarn(read))
+      return isExecutable(
+        path.join(target, 'node_modules', '.bin', 'repo-require-worktree'),
+      );
+    const result = run('yarn', ['bin', 'repo-require-worktree'], {
+      cwd: target,
+      allowFailure: true,
+    });
+    return result.status === 0 && isExecutable(result.stdout.trim());
+  };
   if (
     read('package.json') !== packageBefore ||
-    (useHusky && !hooksActive().active)
+    (useHusky && (!hooksActive().active || !guardInstalled()))
   ) {
     const [command, ...args] = dependencyInstallArgs(read);
     run(command, args, { cwd: target, mutate: true });
@@ -366,12 +391,13 @@ export function stepTarget(ctx) {
         '--directory',
         '--',
         ':(glob)**/node_modules/**',
+        ':(glob)**/.yarn/unplugged/**',
       ],
       { cwd: target },
     ).stdout.trim();
     if (unignored)
       throw new RunError(
-        'Dependency installation left unignored node_modules files; add dependency directories to .gitignore before committing the target scaffold.',
+        'Dependency installation left unignored node_modules or .yarn/unplugged files; add dependency directories to .gitignore before committing the target scaffold.',
       );
   }
   // An older Husky, a package manager that skips the lifecycle script, or a
