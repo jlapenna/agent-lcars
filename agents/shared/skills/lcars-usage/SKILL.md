@@ -167,8 +167,10 @@ A session that acts through `gh` acts as that account, so its own pushes,
 thread resolutions and comments come back as notices. Add
 `--exclude-actors "$(gh api user --jq .login)"` to skip them. That also skips
 anything the person does under the same login. An event that ends the
-subscription (its `--until` kind, a merge or a close) is delivered whoever
-caused it, so a wait on a merge the session armed still ends.
+subscription (its `--until` kind, or a kind that ends its source such as
+`merged`) is delivered whoever caused it, so a wait on a merge the session
+armed still ends. `closed` does not end a PR wait by itself: pass
+`--until closed` to have your own close end it.
 
 Check `lcars session subscriptions` for an existing wait. A different filter
 creates a separate subscription on the same key. When narrowing a wait, register

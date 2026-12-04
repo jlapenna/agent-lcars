@@ -106,6 +106,15 @@ describe('lcars session subscribe', () => {
       ['subscribe', 'lcars:session:x', '--kinds', 'idle', '--until', 'ended'],
       'is not one of the subscribed kinds',
     ],
+    [
+      [
+        'subscribe',
+        'github:pr:jlapenna/homelab#1',
+        '--exclude-actors',
+        '@jlapenna',
+      ],
+      'plain logins',
+    ],
   ])('refuses %j locally with exit 2', async (argv, message) => {
     const r = run(argv);
     expect(await r.exit).toBe(2);

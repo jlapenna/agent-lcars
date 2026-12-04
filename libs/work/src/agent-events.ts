@@ -256,9 +256,26 @@ export function validateSubscriptionRequest(
       error: `--until ${request.until} is not one of the subscribed kinds (${kinds.join(', ')})`,
     };
   }
+  if (request.excludeActors !== undefined) {
+    const invalid = request.excludeActors.filter(
+      (actor) => !agentEventActorSchema.safeParse(actor).success,
+    );
+    if (invalid.length > 0) {
+      return {
+        ok: false,
+        error: `--exclude-actors takes plain logins (no @ or spaces); not ${invalid.join(', ')}`,
+      };
+    }
+  }
   const excludeActors = request.excludeActors
     ? [...new Set(request.excludeActors.map((a) => a.toLowerCase()))].sort()
     : undefined;
+  if (excludeActors !== undefined && excludeActors.length === 0) {
+    return { ok: false, error: '--exclude-actors needs at least one login' };
+  }
+  if (excludeActors !== undefined && excludeActors.length > 8) {
+    return { ok: false, error: '--exclude-actors takes at most 8 logins' };
+  }
   return {
     ok: true,
     value: {

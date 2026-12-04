@@ -136,6 +136,20 @@ describe('validateSubscriptionRequest', () => {
     });
   });
 
+  it.each([
+    [['@jlapenna'], 'plain logins'],
+    [['jl apenna'], 'plain logins'],
+    [[], 'at least one login'],
+    [['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'], 'at most 8'],
+  ])('rejects excluded actors %j', (excludeActors, message) => {
+    expect(
+      validateSubscriptionRequest({
+        key: 'github:pr:jlapenna/homelab#1',
+        excludeActors,
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining(message) });
+  });
+
   it('accepts a conversation comment on a pull request', () => {
     expect(
       validateSubscriptionRequest({
