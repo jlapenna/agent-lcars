@@ -232,7 +232,10 @@ Generated workflows SHA-pin every third-party action from
 `tools/fleet-onboard-actions.yml`, the one Renovate-tracked list of those pins,
 and take first-party `jlapenna/*` actions and reusables at `@main`.
 `--check` compares managed workflows with SHA pins normalized, so a member's
-own Renovate digest bump is not drift (a re-scaffold keeps the member's pin).
+own Renovate digest bump is not drift. A re-scaffold keeps a member's
+differing pin and says so; `--refresh-pins` applies the central pins. A
+profile change that drops `--profile service` plans the removal of the
+managed `image.yml` and `publish.yml`, so `--check` fails until they are gone.
 No tool version is written into a member file: Gitleaks comes from
 `setup-repo-checks`' shared pin, and the ruleset check uses the latest
 Terraform against the committed provider lock.

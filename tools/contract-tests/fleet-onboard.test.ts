@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -1094,7 +1095,6 @@ describe('service profile and committed configuration', () => {
       repo: 'example/svc',
       'runner-label': 'svc-ci',
       'ci-workflow': ['ci.yml'],
-      'ci-workflow-name': ['CI'],
       'ci-checks': ['Unit tests'],
       profile: 'service',
       image: 'svc/svc',
@@ -1252,6 +1252,79 @@ describe('service profile and committed configuration', () => {
       spec({ 'ci-workflow': 'ci.yml', 'ci-checks': ['Scan, tests'] as never })
         .ciChecks,
     ).toEqual(['Scan, tests']);
+  });
+
+  it('keeps inferred workflow names out of the config and reloads array items whole', () => {
+    const target = scratch('fleet-onboard-names');
+    write(
+      target,
+      '.github/workflows/ci.yml',
+      'name: Build, Test\non: [push]\njobs:\n  unit:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n',
+    );
+    expect(
+      run([
+        'scaffold',
+        '--repo',
+        'example/names',
+        '--target',
+        target,
+        '--ci-workflow',
+        'ci.yml',
+        '--repo-tools-rev',
+        REV,
+      ]).code,
+    ).toBe(0);
+    expect(JSON.parse(read(target, CONFIG_FILE))['ci-workflow-name']).toBe(
+      undefined,
+    );
+    expect(run(['scaffold', '--target', target, '--check']).code).toBe(0);
+    // Renaming the workflow regenerates instead of failing.
+    write(
+      target,
+      '.github/workflows/ci.yml',
+      read(target, '.github/workflows/ci.yml').replace('Build, Test', 'CI'),
+    );
+    expect(run(['scaffold', '--target', target]).code).toBe(0);
+    expect(run(['scaffold', '--target', target, '--check']).code).toBe(0);
+  });
+
+  it('applies central pins to existing members only on request', () => {
+    const target = serviceTarget();
+    const file = '.github/workflows/image.yml';
+    const old = read(target, file).replace(
+      /actions\/checkout@[0-9a-f]{40} # v\S+/,
+      `actions/checkout@${'b'.repeat(40)} # v7.0.0`,
+    );
+    write(target, file, old);
+    const plain = run(['scaffold', '--target', target]);
+    expect(plain.log.join('\n')).toMatch(/--refresh-pins/);
+    expect(read(target, file)).toBe(old);
+    expect(run(['scaffold', '--target', target, '--refresh-pins']).code).toBe(
+      0,
+    );
+    expect(read(target, file)).not.toContain('b'.repeat(40));
+  });
+
+  it('plans removal of managed service workflows after a profile change', () => {
+    const target = serviceTarget(['--publish-inline']);
+    const config = JSON.parse(read(target, CONFIG_FILE));
+    for (const key of [
+      'profile',
+      'image',
+      'deploy-target',
+      'image-check',
+      'publish-inline',
+    ])
+      delete config[key];
+    write(target, CONFIG_FILE, `${JSON.stringify(config, null, 2)}\n`);
+    const check = run(['scaffold', '--target', target, '--check']);
+    expect(check.code).toBe(1);
+    expect(check.log).toContain('remove\t.github/workflows/publish.yml');
+    expect(run(['scaffold', '--target', target]).code).toBe(0);
+    expect(existsSync(path.join(target, '.github/workflows/publish.yml'))).toBe(
+      false,
+    );
+    expect(run(['scaffold', '--target', target, '--check']).code).toBe(0);
   });
 
   it('rejects service options outside the service profile and bad values', () => {

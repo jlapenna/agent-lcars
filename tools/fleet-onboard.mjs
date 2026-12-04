@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -91,6 +92,14 @@ function parseRepo(value) {
     throw new OnboardError(`--repo must be OWNER/NAME, got ${value ?? ''}`);
   const [owner, name] = value.split('/');
   return { full: value, owner, name };
+}
+
+// An item list (a JSON array from the committed config, or a flag already
+// split by main) or a comma-separated string.
+function listOption(value) {
+  return Array.isArray(value)
+    ? value.map((item) => String(item).trim()).filter(Boolean)
+    : splitList(value);
 }
 
 // A comma list, a repeated option (array), or nothing.
@@ -236,15 +245,9 @@ export function resolveSpec(options) {
   const runnerLabel = options['runner-label']
     ? validateRunnerLabel(options['runner-label'])
     : null;
-  const ciFiles = splitList(options['ci-workflow']);
-  const ciNames = splitList(options['ci-workflow-name']);
-  // A committed config lists each check as its own string, so a check name
-  // may contain a comma there; the --ci-checks flag is a comma list.
-  const ciChecks = (
-    Array.isArray(options['ci-checks'])
-      ? options['ci-checks'].map(String).filter(Boolean)
-      : splitList(options['ci-checks'])
-  ).map(validateContext);
+  const ciFiles = listOption(options['ci-workflow']);
+  const ciNames = listOption(options['ci-workflow-name']);
+  const ciChecks = listOption(options['ci-checks']).map(validateContext);
   if (ciChecks.length && !ciFiles.length)
     throw new OnboardError('--ci-checks requires --ci-workflow');
   if (ciNames.length && !ciFiles.length)
@@ -541,7 +544,9 @@ export function renderConfig(spec) {
   if (spec.runnerLabel) config['runner-label'] = spec.runnerLabel;
   if (spec.ciWorkflows.length) {
     config['ci-workflow'] = spec.ciWorkflows.map((w) => w.file);
-    if (spec.ciWorkflows.every((w) => w.name))
+    // Only names given explicitly: an inferred name is re-read from the
+    // workflow each run, so renaming the workflow is not a config change.
+    if (spec.ciWorkflows.every((w) => w.explicit))
       config['ci-workflow-name'] = spec.ciWorkflows.map((w) => w.name);
   }
   if (spec.ciChecks.length) config['ci-checks'] = spec.ciChecks;
@@ -1457,7 +1462,11 @@ function rulesetMainConflict(text, spec) {
 // whatever the revision would be, so no lookup is needed to decide.
 const UNRESOLVED_REV = '<unresolved: --check does not resolve repo-tools>';
 
-export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
+export function planScaffold(
+  target,
+  spec,
+  { resolveRev, check = false, refreshPins = false } = {},
+) {
   const read = (file) => {
     const full = path.join(target, file);
     return existsSync(full) ? readFileSync(full, 'utf8') : null;
@@ -1594,6 +1603,13 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
       render: (text) => mergeAgentsSection(text, renderAgentsSection()),
     },
   ];
+  // Generator-owned service workflows left behind by a profile change would
+  // keep publishing; plan their removal.
+  if (!spec.service)
+    files.push(
+      { file: '.github/workflows/image.yml', kind: 'obsolete' },
+      { file: '.github/workflows/publish.yml', kind: 'obsolete' },
+    );
   if (spec.service)
     files.push(
       {
@@ -1712,20 +1728,26 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
   }
 
   const actions = [];
+  const pinsDiffer = [];
   for (const entry of files) {
     const existing = read(entry.file);
-    const desired = entry.render(existing);
+    if (entry.kind === 'obsolete' && existing === null) continue;
+    const desired = entry.kind === 'obsolete' ? null : entry.render(existing);
     let action;
     if (existing === null) action = 'create';
     else if (existing === desired) action = 'unchanged';
-    // Only the pins differ (a member's Renovate digest bump): keep its file.
+    else if (entry.kind === 'obsolete')
+      action = existing.includes(MANAGED_MARKER) ? 'remove' : 'unchanged';
+    // Only the pins differ: a member's Renovate digest bump or an older
+    // central pin. Not drift; --refresh-pins applies the central pins.
     else if (
       entry.kind === 'managed' &&
       existing.includes(MANAGED_MARKER) &&
       normalizePins(existing) === normalizePins(desired)
-    )
-      action = 'unchanged';
-    else if (entry.kind === 'seed') action = 'keep';
+    ) {
+      action = refreshPins ? 'update' : 'unchanged';
+      if (!refreshPins) pinsDiffer.push(entry.file);
+    } else if (entry.kind === 'seed') action = 'keep';
     else if (entry.kind === 'merge' || entry.kind === 'config')
       action = 'update';
     else if (existing.includes(MANAGED_MARKER)) action = 'update';
@@ -1736,6 +1758,10 @@ export function planScaffold(target, spec, { resolveRev, check = false } = {}) {
         : null;
     actions.push({ ...entry, existing, desired, action, conflict });
   }
+  if (pinsDiffer.length)
+    notes.push(
+      `Action pins differ from ${ACTION_PINS_FILE} (not drift) in ${pinsDiffer.join(', ')}; re-run with --refresh-pins to apply the central pins.`,
+    );
   return { actions, notes, hooks, spec };
 }
 
@@ -1745,6 +1771,7 @@ export function applyScaffold(target, plan, { force = false, check = false }) {
     let action = entry.action;
     if (action === 'locally-owned' && force) action = 'force-update';
     const writes = ['create', 'update', 'force-update'].includes(action);
+    if (action === 'remove' && !check) rmSync(path.join(target, entry.file));
     if (writes && !check) {
       const full = path.join(target, entry.file);
       mkdirSync(path.dirname(full), { recursive: true });
@@ -1756,7 +1783,7 @@ export function applyScaffold(target, plan, { force = false, check = false }) {
     results.push({
       file: entry.file,
       action,
-      drift: writes,
+      drift: writes || action === 'remove',
       // --force rewrites the file, which resolves the conflict.
       conflict: writes ? null : (entry.conflict ?? null),
     });
@@ -2163,7 +2190,7 @@ const USAGE = `usage:
   fleet-onboard.mjs scaffold --repo OWNER/NAME --target DIR [--runner-label L]
       [--ci-workflow FILE[,FILE] [--ci-workflow-name NAME[,NAME]] --ci-checks "A,B"]
       [--hooks auto|pre-commit|husky|none] [--repo-tools-rev TAG]
-      [--default-branch NAME] [--check] [--force]
+      [--default-branch NAME] [--check] [--force] [--refresh-pins]
       [--profile service --image NS/NAME [--deploy-target T] [--publish-lane L]
        [--dockerfile F] [--image-context D] [--build-arg K=V] [--image-check S] [--image-called]
        [--publish-inline]]
@@ -2206,6 +2233,7 @@ export function parseCli(argv) {
       'image-check': { type: 'string' },
       'image-called': { type: 'boolean' },
       'publish-inline': { type: 'boolean' },
+      'refresh-pins': { type: 'boolean', default: false },
       target: { type: 'string' },
       alias: { type: 'string' },
       like: { type: 'string', default: 'jlapenna/sync-padd' },
@@ -2242,12 +2270,18 @@ export function main(argv, { root, log = console.log } = {}) {
     // Flags override the committed inputs; `scaffold --target . --check`
     // alone regenerates from them.
     const config = readConfig(target);
+    const cli = { ...options };
+    for (const key of ['ci-workflow', 'ci-workflow-name', 'ci-checks'])
+      if (cli[key] !== undefined) cli[key] = splitList(cli[key]);
     if (config.repo && options.repo && config.repo !== options.repo)
       throw new OnboardError(
         `${CONFIG_FILE} is for ${config.repo}, not ${options.repo}`,
       );
-    const spec = resolveSpec({ ...config, ...options });
-    const plan = planScaffold(target, spec, { check: options.check });
+    const spec = resolveSpec({ ...config, ...cli });
+    const plan = planScaffold(target, spec, {
+      check: options.check,
+      refreshPins: options['refresh-pins'],
+    });
     const results = applyScaffold(target, plan, options);
     for (const result of results) {
       log(`${result.action}\t${result.file}`);
