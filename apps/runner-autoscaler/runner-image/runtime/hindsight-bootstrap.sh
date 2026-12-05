@@ -62,15 +62,22 @@ write_disabled_hindsight_config() {
 # The engine is told which repository the bank belongs to (`--page-project`).
 # Every standard page's question ends with a scope sentence, and the client
 # rewrites a page whose stored question differs from the one it would write;
-# the server queues a refresh for each rewrite. A workstation session derives
-# the repository name from its checkout and writes "Scope this page to <repo>
-# ITSELF". The engine here has an explicit `bankId` and a checkout directory
-# named `checkout`, so it derived no name and wrote "This bank is shared by
-# several projects" instead. Each run and each workstation session start then
-# rewrote the other's wording: about 100 queued page refreshes a day from
-# 2026-11-29 to 2026-12-05, each holding a Hindsight worker slot for 17 to 40
-# minutes. A bank named by HINDSIGHT_BANK_ID is not the repository's own and
-# keeps the shared wording, as the client's own rule does.
+# the server queues a refresh for each rewrite. A workstation session whose
+# bank comes from `bankIdTemplate` derives the repository name from its
+# checkout and writes "Scope this page to <repo> ITSELF". The engine here has
+# an explicit `bankId` and a checkout directory named `checkout`, so it
+# derived no name and wrote "This bank is shared by several projects"
+# instead. Each run and each workstation session start then rewrote the
+# other's wording: about 100 queued page refreshes a day from 2026-11-29 to
+# 2026-12-05, each holding a Hindsight worker slot for 17 to 40 minutes. A
+# bank named by HINDSIGHT_BANK_ID is not the repository's own and keeps the
+# shared wording, as the client's own rule does.
+#
+# The client derives no name for a workstation checkout listed in its
+# `mapPathToBank` either. Such a checkout must set the same sentence as the
+# bank's `pageScope` in the workstation config (homegit
+# modify_private_coding-agent.json), or its sessions and these runs rewrite
+# each other's wording again.
 hindsight_seed_report() {
   printf 'hindsight-seed: %s\n' "$*" >&2
 }
@@ -93,7 +100,7 @@ hindsight_configure_pages() {
 }
 
 hindsight_seed_git_history() {
-  local config_file="$1" page_project="$2"
+  local config_file="$1" page_project="${2:-}"
   local engine="${HINDSIGHT_SEED_ENGINE:-$HOME/.hindsight/coding-agents/dist/deepen.js}"
   local repo head default_ref default_tip snapshot_root snapshot
   local -a scope_args=()
