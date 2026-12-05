@@ -195,15 +195,14 @@ LCARS_SCHEDULER_CREDENTIALS=/secrets/lcars/scheduler-key.json
 LCARS_QUEUE_RUNNER_IMAGE=registry.example.com/homelab-runner:jit-node24
 ```
 
-The trusted autoscaler environment may set `LCARS_WORKER_POLICY_PROVIDERS` to a
-comma-separated subset of `claude,codex,opencode,agy`, only after artifact-matched
-qualification and specific activation approval. Empty or unset is disabled.
-The executor validates and snapshots this selector before startup, then
-explicitly forwards it to every worker Job, including the empty value so image
-defaults cannot enable it. Run content cannot choose it. Changes require
-restarting the executor and affect newly created Jobs; existing attempts retain
-their launch configuration. See
-[worker policy rollout](../../docs/worker-policy-rollout.md) for gates and rollback.
+A process exit is not a deliverable. `runtime/worker-completion.sh` gives a
+worker at most one same-session correction round: only after an exit-zero
+round whose exact-marker lookup reports no deliverable, after the runner
+rechecks its live lease, and within the round's original deadline (kernel
+monotonic uptime, not wall-clock time). Provider errors, lookup failures,
+terminal Work records and missing session identity never earn a correction.
+Claude resumes its preallocated session ID, Codex the CLI's `thread.started`
+thread, and OpenCode and Antigravity their discovered session.
 
 Every pipeline reports live telemetry through provider hooks
 ([design](../../docs/hooks-telemetry-design.md), phase 3); there is no
@@ -482,16 +481,14 @@ image again. An executor from before this field refuses the key at startup,
 because its configuration decoder is strict: deploy the executor first.
 
 No runtime Job receives `telemetry-writer.json`, a provider key, the Hindsight
-token, the Codex volatile volume or `LCARS_WORKER_POLICY_PROVIDERS`. Its memory
-launch metric reads `isolated`, and claim and launch metrics carry the runtime
-name as their `pipeline` label.
+token or the Codex volatile volume. Its memory launch metric reads `isolated`,
+and claim and launch metrics carry the runtime name as their `pipeline` label.
 
 **Zone executors.** `runtimes_only: true` makes an executor serve only its
 declared runtimes. It must not set `credentials_secret`, `requests` or
 `limits`, and needs at least one runtime. It does not read
-`LCARS_QUEUE_RUNNER_IMAGE` or `LCARS_WORKER_POLICY_PROVIDERS`, does not require
-the legacy provider keys, and refuses (and settles) any claim for a pipeline
-without a runtime entry. Its environment is `LCARS_CONSOLE_URL`,
+`LCARS_QUEUE_RUNNER_IMAGE`, does not require the legacy provider keys, and
+refuses (and settles) any claim for a pipeline without a runtime entry. Its environment is `LCARS_CONSOLE_URL`,
 `LCARS_WORK_AUDIENCE` and `GOOGLE_APPLICATION_CREDENTIALS` (the zone executor
 principal's own key, whose `work.executor` grant admits only the zone's
 pipelines). It runs no schedule or maintenance ticker, which belongs to the

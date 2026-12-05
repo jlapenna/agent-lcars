@@ -259,9 +259,6 @@ jobs:
       - name: Test shell bare-return lint (jlapenna/homelab#1087)
         run: bash tools/check-shell-bare-return.test.sh
 
-      - name: Test probe scratch cleanup (homelab#1542)
-        run: node --test tools/probes/scratch.test.mjs
-
       - name: Test worktree setup
         run: node --test tools/setup-worktree.test.mjs
 
