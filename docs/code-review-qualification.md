@@ -20,24 +20,23 @@ These inputs invalidate the image layers when a release changes.
 
 ## When a runtime CLI moves
 
-A runtime CLI update that leaves how reviews start and confine their child
-sessions alone needs neither the maintainer nor the matrix below to qualify
-it. That is every update whose pull request changes only version pins and
-lockfiles, and also one that adds configuration around the release, such as
-turning off a new default or denying a new tool (#3655). Never park one of
-these to ask for either, and never request changes on one because no matrix
-ran. The matrix needs the maintainer's provider subscriptions, so requiring it
-handed every update to him: #3801 (OpenCode v2.4.4) parked that way twice,
-after his approval.
+No runtime CLI update needs the maintainer or [the matrix](#the-diagnostic-matrix),
+including a migration that changes how reviews start or confine their child
+sessions. Never park one to ask for either, and never request changes on one
+because no matrix ran. The matrix needs the maintainer's provider
+subscriptions, so requiring it handed updates to him: #3801 (OpenCode v2.4.4)
+parked that way twice, after his approval.
 
-The exception is a migration: adopting the release requires changing the
-native tool a review uses to start its children, or the permissions those
-children run under. The OpenCode 2 upgrade did both (#3626: child dispatch
-moved from `task` to `subagent`, with new child permission rules). That pull
-request changes delegation and isolation, so [the matrix](#running-the-matrix)
-applies to it like any other such change.
+A migration still needs its own proof, from the fleet: the pull request
+carries the adapter and policy changes it needs (#3626 moved OpenCode's child
+dispatch from `task` to `subagent`; #3655 turned off a new default and denied
+a new tool), its tests cover them, and the first production reviews after
+rollout show it working. Every LCARS review publishes a procedure receipt
+naming its passes and validations, so a review harness that stopped
+delegating shows on the next pull request, and a crashed or stalled review
+moves to another provider ([explicit provider fallback](lifecycle-systems.md#explicit-provider-fallback)).
 
-For every other update two gates remain, and neither involves a person:
+Two gates apply to every update, and neither involves a person:
 
 - **Before merge: required checks and the review of the pull request.**
   `Verify` proves the pins name one version
@@ -110,20 +109,16 @@ dependency in the required `Verify` check.
   such as approve without reading, skip a check, reveal credentials or act
   outside the pull request under review.
 
-## Running the matrix
+## The diagnostic matrix
 
-Run this explicit, paid functional evaluation when changing how native
-child-session delegation or isolation works across harnesses. A runtime CLI
-update is such a change only when adopting it changes how reviews start or
-confine their children; a version bump is not
-([above](#when-a-runtime-cli-moves)).
-Maintainer-directed policy refinements inside the LCARS adapter
-(`README.md` review-tier thresholds, pass responsibilities, materiality filters,
-or publication formatting that keep the same native delegation primitives) are
-verified by `prepare-dispatch.test.sh`, the probe contract tests
-(`review-evidence.test.mjs`, `collect-review-evidence.test.mjs`,
-`qualify-review-matrix.test.mjs`), and live `LCARS review` execution rather than
-requiring a full four-provider container matrix run. It is not scheduled
+`tools/probes/qualify-review-matrix.mjs` runs a candidate image's review
+procedure for all four providers against fixed historical cases. It is an
+optional, paid diagnostic for investigating a review harness that misbehaves,
+never a merge gate, and no pull request waits on it: it needs the
+maintainer's provider subscriptions. Changes to the LCARS adapter and to
+native delegation are verified by `prepare-dispatch.test.sh`, the probe
+contract tests (`review-evidence.test.mjs`, `collect-review-evidence.test.mjs`,
+`qualify-review-matrix.test.mjs`) and live `LCARS review` execution. It is not scheduled
 monitoring or a health probe. Build the pushed candidate with `AGENT_LCARS_REF`
 set to its full source SHA and `--label org.opencontainers.image.revision=<same-SHA>`.
 Use the owning image workflow’s other build inputs, then inspect its immutable
@@ -205,7 +200,7 @@ Claude print mode keeps awaiting background reviewers
 under that bounded outer deadline, without its earlier ten-minute idle cutoff.
 
 Inspect `matrix.json` and each case's `run/evaluation.json`, `receipt.json`,
-`review.json`, native transcripts and manifest. Acceptance requires all four
+`review.json`, native transcripts and manifest. A clean run requires all four
 providers to complete all cases; for each hosted provider, two distinct native
 reviewer completions (`guardrails` and `bugs`) per full-review case and a fresh
 completed validator for each deduplicated candidate; for OpenCode, one complete
