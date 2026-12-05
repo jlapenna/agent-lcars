@@ -207,10 +207,12 @@ review and comment-quality guidance applies.
      configuration, apply the materiality gate (step 4), and record
      `confirmed` or `rejected` with that evidence. Zero candidates means zero
      validations.
-   - **Budget.** Spend at most the first two thirds of the deadline reviewing;
-     reserve the final third for validation and publication. When that point
-     arrives, stop tracing, validate what you have and publish, naming any
-     callers or areas you did not trace as verification limits in the body.
+   - **Budget.** Read every changed hunk first, then trace. Spend at most the
+     first two thirds of the deadline reviewing; reserve the final third for
+     validation and publication. When that point arrives and every changed
+     hunk has been read, stop tracing, validate what you have and publish,
+     naming any callers you did not trace as verification limits in the body.
+     If any changed hunk is still unread, publish no verdict (see below).
 
    **Always finish with a verdict.** Never end a turn waiting on a pass, a
    validator or any other session: every turn ends after you submit the
@@ -321,20 +323,23 @@ review and comment-quality guidance applies.
    - Never switch credentials to evade GitHub's self-review rule, and never
      publish an approval or completed receipt for an incomplete procedure.
 
-Keep the review body concise: verdict, blocking findings (if any), reviewed SHA,
-material verification limits, and a short procedure receipt naming the packaged
 <!-- provider:hosted -->
 
+Keep the review body concise: verdict, blocking findings (if any), reviewed SHA,
+material verification limits, and a short procedure receipt naming the packaged
 Anthropic revision, executed tier (`coordinator fast-path` or `2-pass review:
 bugs + guardrails`), validation counts, and any resolved `agent-lcars-reviewer[bot]`
-threads.
+threads. End with `REVIEW <url>` or the shared protocol's
+`PARK <blocker and resume trigger>`.
+
 <!-- provider:end -->
 <!-- provider:opencode -->
 
+Keep the review body concise: verdict, blocking findings (if any), reviewed SHA,
+material verification limits, and a short procedure receipt naming the packaged
 Anthropic revision, executed tier (`coordinator fast-path` or `single-pass
 review: bugs + guardrails`), coordinator validation counts, and any resolved
-`agent-lcars-reviewer[bot]` threads.
-<!-- provider:end -->
+`agent-lcars-reviewer[bot]` threads. End with `REVIEW <url>` or the shared
+protocol's `PARK <blocker and resume trigger>`.
 
-End with `REVIEW <url>` or the shared protocol's
-`PARK <blocker and resume trigger>`.
+<!-- provider:end -->

@@ -2534,7 +2534,7 @@ unset FIXTURE_OPENCODE_PIN FAKE_OPENCODE_VERSION OPENCODE_CONFIG_CONTENT
 jq -e '.automations == false' "$OPENCODE_ENV_LOG.config" >/dev/null ||
   fail "implement delegation policy: OpenCode inline config must force automations off"
 [ "$rc" -eq 0 ] || fail "implement delegation policy: expected exit 0, got $rc"
-jq -e '.agent["lcars-review"] == null' "$OPENCODE_ENV_LOG.config" >/dev/null ||
+jq -e '.agents["lcars-review-coordinator"] == null and .default_agent == null' "$OPENCODE_ENV_LOG.config" >/dev/null ||
   fail "implement delegation policy: review-only inline agent settings leaked into implementation"
 jq -e '.permission.task == "deny" and .permission.subagent == "deny" and .permission.execute == "deny"' "$scenario_runner_temp/opencode-proxy/config/opencode.json" >/dev/null ||
   fail "implement delegation policy: review-only task permission leaked into implementation"

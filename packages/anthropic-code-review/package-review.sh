@@ -60,7 +60,8 @@ render_adapter() {
     echo "Malformed provider blocks in $adapter" >&2
     exit 1
   }
-  sed "s/@ANTHROPIC_REVIEW_REVISION@/$revision/g" "$output.tmp" > "$output"
+  # Prettier pads each marker with blank lines; squeeze the runs that leaves.
+  sed "s/@ANTHROPIC_REVIEW_REVISION@/$revision/g" "$output.tmp" | cat -s > "$output"
   rm -f "$output.tmp"
 }
 render_adapter hosted "$destination/README.md"

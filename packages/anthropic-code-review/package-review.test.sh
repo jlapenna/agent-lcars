@@ -64,7 +64,8 @@ for hosted_text in '**Full 2-pass review (`bugs` + `guardrails`):**' \
   if grep -Fq "$hosted_text" "$out/opencode.md"; then fail "OpenCode adapter carries hosted text: $hosted_text"; fi
 done
 for opencode_text in 'Single-pass review' 'One combined pass and coordinator validation' \
-  'Never end a turn waiting on a pass, a' '`single-pass'; do
+  'Never end a turn waiting on a pass, a' '`single-pass' \
+  'If any changed hunk is still unread, publish no verdict'; do
   grep -Fq "$opencode_text" "$out/opencode.md" || fail "OpenCode adapter lost: $opencode_text"
   if grep -Fq "$opencode_text" "$out/README.md"; then fail "hosted adapter carries OpenCode text: $opencode_text"; fi
 done

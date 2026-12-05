@@ -19,10 +19,12 @@ pass, then validate each deduplicated candidate yourself against its cited hunk
 and caller. Start no child session, and never end a turn waiting on one: no
 child can report back. Plan from the changed-file inventory, read every changed
 hunk, and batch related hunks and exact-head source reads into a few parallel
-tool calls or one read-only shell command. Reserve the final third of the time
-for validation and publication; when it arrives, stop tracing and publish,
-naming what you did not trace. Every review turn ends with a submitted review,
-a park, or a stated execution failure.
+tool calls or one read-only shell command. Read every changed hunk before
+tracing callers. Reserve the final third of the time for validation and
+publication. When it arrives with every changed hunk read, stop tracing and
+publish, naming the callers you did not trace; with any changed hunk unread,
+publish no verdict and end the run as an execution failure. Every review turn
+ends with a submitted review, a park, or a stated execution failure.
 
 When publishing, cite the packaged upstream revision from the adapter used
 for the review. The gitlink in the reviewed source can identify a different
