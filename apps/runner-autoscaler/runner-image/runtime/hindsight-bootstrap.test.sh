@@ -133,7 +133,7 @@ assert_configure_only() {
   local name="$1" repo="$2"
   wait_for_engine "$name"
   jq -e --arg repo "$repo" --arg config "$tmp/$name/.hindsight/coding-agent.json" '
-    .argv == ["--repo", $repo, "--config", $config, "--configure-only"]
+    .argv == ["--repo", $repo, "--config", $config, "--page-project", "example", "--configure-only"]
   ' "$tmp/$name/probe.json" >/dev/null || fail "$name: expected page provisioning only"
   [ ! -e "$tmp/$name/runner-temp/hindsight-seed" ] || fail "$name: unexpected seed snapshot"
 }
@@ -145,7 +145,7 @@ wait_for_engine seed-default-tip
 jq -e --arg repo "$snapshot" --arg head "$default_tip" \
   --arg config "$tmp/seed-default-tip/.hindsight/coding-agent.json" '
   .head == $head and
-  .argv == ["--repo", $repo, "--config", $config, "--git-ingest", "message"]
+  .argv == ["--repo", $repo, "--config", $config, "--page-project", "example", "--git-ingest", "message"]
 ' "$tmp/seed-default-tip/probe.json" >/dev/null ||
   fail "seed-default-tip: engine ran with $(cat "$tmp/seed-default-tip/probe.json" 2>/dev/null || echo nothing)"
 # The agent commits on its own branch while the engine is still running.
@@ -167,6 +167,19 @@ git_t -C "$tmp/review/checkout" checkout -q --detach
 git_t -C "$tmp/review/checkout" commit -q --allow-empty -m "pull request head"
 seed_case seed-review-head "configure-only reason=off-default-branch" "$tmp/review/checkout"
 assert_configure_only seed-review-head "$tmp/review/checkout"
+
+# A bank named by HINDSIGHT_BANK_ID is not the repository's own, so the engine
+# gets no project name and keeps the shared-bank page wording.
+git clone -q "$tmp/origin" "$tmp/shared/checkout"
+git_t -C "$tmp/shared/checkout" checkout -q --detach
+git_t -C "$tmp/shared/checkout" commit -q --allow-empty -m "pull request head"
+seed_case seed-shared-bank "configure-only reason=off-default-branch" "$tmp/shared/checkout" \
+  HINDSIGHT_BANK_ID=shared-bank
+wait_for_engine seed-shared-bank
+jq -e --arg repo "$tmp/shared/checkout" --arg config "$tmp/seed-shared-bank/.hindsight/coding-agent.json" '
+  .argv == ["--repo", $repo, "--config", $config, "--configure-only"]
+' "$tmp/seed-shared-bank/probe.json" >/dev/null ||
+  fail "seed-shared-bank: expected no project name, got $(cat "$tmp/seed-shared-bank/probe.json")"
 
 git clone -q "$tmp/origin" "$tmp/dream/checkout"
 seed_case seed-dream "skipped reason=not-retaining" "$tmp/dream/checkout" HINDSIGHT_RETAIN_SESSIONS=false

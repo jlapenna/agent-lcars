@@ -1,6 +1,6 @@
 --- a/deepen.js
 +++ b/deepen.js
-@@ -2138,7 +2138,10 @@
+@@ -2137,7 +2137,10 @@ async function retainGitLog(client, repo, content, opts, head, append) {
        timestamp: gitLogNewestAuthorDate(repo) ?? void 0,
        // `retain` only sets metadata when it is truthy, so an empty stamp sends none.
        metadata: Object.keys(stamp?.metadata ?? {}).length ? stamp?.metadata : void 0,
@@ -12,7 +12,16 @@
      }
    );
  }
-@@ -2565,6 +2568,7 @@
+@@ -2495,7 +2498,7 @@ if (cfg.disabled) {
+   process.exit(0);
+ }
+ var HARNESS = arg("harness") ?? cfg0.harness;
+-var PAGE_PROJECT = REPO && resolved0.bankId === BANK ? bankProjectName(cfg, REPO) : void 0;
++var PAGE_PROJECT = REPO && resolved0.bankId === BANK ? arg("page-project") ?? bankProjectName(cfg, REPO) : void 0;
+ var API_URL = arg("api-url") ?? cfg.apiUrl;
+ var API_TOKEN = arg("api-token") ?? cfg.apiToken;
+ var CONV = arg("conversations");
+@@ -2564,6 +2567,7 @@ async function main() {
        extractionMode: cfg.retainExtractionMode,
        defaults: cfg.defaultBankConfig
      });

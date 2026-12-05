@@ -581,6 +581,17 @@ executor is working an issue; a human assignee owns it regardless.
   one with `HINDSIGHT_RETAIN_SESSIONS=false` log
   `skipped reason=not-retaining`.
 
+  Both engine modes name the repository the bank belongs to
+  (`--page-project <repo>`), so the scope sentence the engine writes at the
+  end of each standard page's question is the one a workstation session
+  writes when its bank comes from the `agent-lcars::{gitProject}` template.
+  The server queues a page refresh whenever a client rewrites a page's
+  question, so differing writers refresh every page on each run and each
+  session start. A bank set with `HINDSIGHT_BANK_ID` is not the repository's
+  own and gets no name. A workstation checkout mapped to its bank by path
+  gets no name from the client, so the workstation config sets that bank's
+  `pageScope` to the same sentence.
+
   `claw-*` pipelines do not use the direct runner. Their runtime Jobs run the
   claw runner image's launcher instead (FL-RA-3).
 

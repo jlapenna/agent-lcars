@@ -58,6 +58,26 @@ write_disabled_hindsight_config() {
 # and head so concurrent runs can reuse the pending extraction. The snapshot keeps the
 # checkout's directory name because the client names the document after it
 # (`gitlog:checkout`).
+#
+# The engine is told which repository the bank belongs to (`--page-project`).
+# Every standard page's question ends with a scope sentence, and the client
+# rewrites a page whose stored question differs from the one it would write;
+# the server queues a refresh for each rewrite. A workstation session whose
+# bank comes from `bankIdTemplate` derives the repository name from its
+# checkout and writes "Scope this page to <repo> ITSELF". The engine here has
+# an explicit `bankId` and a checkout directory named `checkout`, so it
+# derived no name and wrote "This bank is shared by several projects"
+# instead. Each run and each workstation session start then rewrote the
+# other's wording: about 100 queued page refreshes a day from 2026-11-29 to
+# 2026-12-05, each holding a Hindsight worker slot for 17 to 40 minutes. A
+# bank named by HINDSIGHT_BANK_ID is not the repository's own and keeps the
+# shared wording, as the client's own rule does.
+#
+# The client derives no name for a workstation checkout listed in its
+# `mapPathToBank` either. Such a checkout must set the same sentence as the
+# bank's `pageScope` in the workstation config (homegit
+# modify_private_coding-agent.json), or its sessions and these runs rewrite
+# each other's wording again.
 hindsight_seed_report() {
   printf 'hindsight-seed: %s\n' "$*" >&2
 }
@@ -73,15 +93,18 @@ hindsight_start_engine() {
 
 hindsight_configure_pages() {
   local engine="$1" config_file="$2" repo="$3" reason="$4"
+  shift 4
   hindsight_start_engine "$engine" "$(dirname "$config_file")" \
-    --repo "$repo" --config "$config_file" --configure-only
+    --repo "$repo" --config "$config_file" "$@" --configure-only
   hindsight_seed_report "configure-only reason=$reason"
 }
 
 hindsight_seed_git_history() {
-  local config_file="$1"
+  local config_file="$1" page_project="${2:-}"
   local engine="${HINDSIGHT_SEED_ENGINE:-$HOME/.hindsight/coding-agents/dist/deepen.js}"
   local repo head default_ref default_tip snapshot_root snapshot
+  local -a scope_args=()
+  [ -z "$page_project" ] || scope_args=(--page-project "$page_project")
   if [ ! -f "$engine" ]; then
     hindsight_seed_report "skipped reason=engine-missing"
     return 0
@@ -93,11 +116,11 @@ hindsight_seed_git_history() {
   fi
   if ! default_ref="$(git -C "$repo" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" ||
     ! default_tip="$(git -C "$repo" rev-parse --verify --quiet "${default_ref}^{commit}" 2>/dev/null)"; then
-    hindsight_configure_pages "$engine" "$config_file" "$repo" no-default-branch
+    hindsight_configure_pages "$engine" "$config_file" "$repo" no-default-branch "${scope_args[@]}"
     return 0
   fi
   if [ "$head" != "$default_tip" ]; then
-    hindsight_configure_pages "$engine" "$config_file" "$repo" off-default-branch
+    hindsight_configure_pages "$engine" "$config_file" "$repo" off-default-branch "${scope_args[@]}"
     return 0
   fi
   snapshot_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/hindsight-seed"
@@ -109,11 +132,11 @@ hindsight_seed_git_history() {
     ! git clone --quiet --no-checkout --local "$repo" "$snapshot" >/dev/null 2>&1 ||
     [ "$(git -C "$snapshot" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null)" != "$head" ]; then
     rm -rf -- "$snapshot_root" 2>/dev/null || true
-    hindsight_configure_pages "$engine" "$config_file" "$repo" snapshot-failed
+    hindsight_configure_pages "$engine" "$config_file" "$repo" snapshot-failed "${scope_args[@]}"
     return 0
   fi
   hindsight_start_engine "$engine" "$snapshot_root" \
-    --repo "$snapshot" --config "$config_file" --git-ingest message
+    --repo "$snapshot" --config "$config_file" "${scope_args[@]}" --git-ingest message
   hindsight_seed_report "started head=$head repo=$snapshot"
   return 0
 }
@@ -148,6 +171,8 @@ hindsight_bootstrap() {
   fi
 
   local bank_id="${HINDSIGHT_BANK_ID:-agent-lcars::${repo_slug}}"
+  local page_project=""
+  [ "$bank_id" != "agent-lcars::${repo_slug}" ] || page_project="$repo_slug"
   local api_url="${HINDSIGHT_API_URL:-https://memory.lan.jlapenna.net}"
   local hindsight_dir="$HOME/.hindsight"
   local config_file="${HINDSIGHT_CONFIG:-$hindsight_dir/coding-agent.json}"
@@ -231,7 +256,7 @@ hindsight_bootstrap() {
   fi
   hindsight_report "enabled bank=$bank_id api=$api_url"
   if [ "$seed_git_history" = true ]; then
-    hindsight_seed_git_history "$config_file"
+    hindsight_seed_git_history "$config_file" "$page_project"
   else
     hindsight_seed_report "skipped reason=not-retaining"
   fi
