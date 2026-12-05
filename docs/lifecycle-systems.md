@@ -123,24 +123,29 @@ records: `usage_limit_reached`, `insufficient_quota`,
 `ResourceExhausted`, `RESOURCE_EXHAUSTED`; a typographic `’` matches as `'`), keeping ordinary `report` prose distinct from provider quota stops.
 It prefers an available authorized alternative. When all remaining alternatives
 are temporarily occupied or cooling down, the first authorized unattempted
-alternative remains a fresh queued intent; ordinary claim ceilings and cooldowns
-hold it until it can run. Missing opt-in or revoked authority settle without a
+alternative that is only occupied, otherwise the first one cooling down,
+remains a fresh queued intent; ordinary claim ceilings and cooldowns hold it
+until it can run. Missing opt-in or revoked authority settle without a
 successor, as do exhausted alternatives for native Work and non-review runs.
 
 A GitHub PR review that times out (`agent-timeout`) or whose agent exits
 non-zero (`agent-failed`, such as a model gateway returning 502) moves to the
-next authorized unattempted provider, preferring one free now and otherwise
-queueing behind a busy one; it settles failed only when every allowed provider
+next authorized unattempted provider, preferring one free now, then queueing
+behind a busy one, and behind a cooling-down one only when no other remains; it settles failed only when every allowed provider
 has timed out or failed. Remediation's head-review recovery then starts a new
 round only after that. Production review budgets are 20 minutes for hosted providers
 and 40 for OpenCode (`direct-runner.sh`).
 
 A GitHub PR review left unclaimed on its provider for `REVIEW_QUEUE_STALL_MS`
 (30 minutes from admission or the end of a deferral) moves to an authorized,
-unattempted provider (`queue-stall`), preferring one that can claim now. The
+unattempted provider (`queue-stall`), preferring one that can claim now and
+otherwise one that is busy but not cooling down. It never moves to a provider
+that is cooling down. When its own provider is the only one of its round that
+is not cooling down, it stays queued there and keeps its place. The
 five-minute maintenance pass handles both stalls and cooldowns. A review that
 exhausts its providers enters the same bounded provider backoff as a quota
-failure. When the wait budget runs out, the attempt stays queued for claiming
+failure; that new round starts on its first provider, or on the first provider
+of its policy that is not cooling down when the first one is. When the wait budget runs out, the attempt stays queued for claiming
 and remains visible as stale backlog.
 
 A GitHub review redispatch takes fallback alternatives from the explicit

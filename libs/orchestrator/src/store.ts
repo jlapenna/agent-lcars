@@ -104,6 +104,18 @@ export function availableQueuePipelines(input: {
   });
 }
 
+/** Pipelines whose provider is not cooling down, whatever their occupancy:
+ * a queued run there is claimed once a lane frees. */
+export function uncooledQueuePipelines(input: {
+  pipelines: readonly string[];
+  cooldowns: Readonly<Record<string, unknown>>;
+  now: string;
+}): string[] {
+  return [...new Set(input.pipelines)].filter(
+    (pipeline) => !providerIsCoolingDown(input.cooldowns[pipeline], input.now),
+  );
+}
+
 export interface QueueEligibilitySnapshot {
   readonly cooldowns: Readonly<Record<string, unknown>>;
   /** Shared-login refresh windows (pipelineLiveClaimCeiling). */

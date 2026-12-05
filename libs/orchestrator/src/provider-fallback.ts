@@ -44,6 +44,36 @@ export function selectFallbackPipeline(
   );
 }
 
+/** A free alternative first; otherwise queue behind a busy one that can
+ * claim once its lane frees, and only then behind one that is cooling down
+ * (it cannot claim until its cooldown ends, possibly days away). */
+function selectQueueingFallback(
+  run: Run,
+  input: {
+    authorizedPipelines: readonly string[];
+    availablePipelines: readonly string[];
+    uncooledPipelines: readonly string[];
+  },
+): string | undefined {
+  return (
+    selectFallbackPipeline(
+      run,
+      input.authorizedPipelines,
+      input.availablePipelines,
+    ) ??
+    selectFallbackPipeline(
+      run,
+      input.authorizedPipelines,
+      input.uncooledPipelines,
+    ) ??
+    selectFallbackPipeline(
+      run,
+      input.authorizedPipelines,
+      input.authorizedPipelines,
+    )
+  );
+}
+
 /** Resume artifacts belong to the original provider; fresh alternatives retain
  * the human request/context, never the provider's archived conversation. */
 function freshParams(params: Run['params']): Run['params'] {
@@ -140,6 +170,7 @@ export function reportResultWithFallback(input: {
   claimFingerprint?: string;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
+  uncooledPipelines: readonly string[];
 }): Decision | Refusal {
   const settled = reportResult(input);
   if (isRefusal(settled)) return settled;
@@ -154,6 +185,8 @@ export function settleProviderFallback(input: {
   settled: Decision;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
+  /** Pipelines not cooling down, whatever their occupancy. */
+  uncooledPipelines: readonly string[];
 }): Decision | Refusal {
   const { settled } = input;
   const previous = decidedRun(settled);
@@ -165,17 +198,7 @@ export function settleProviderFallback(input: {
     // this round already attempted. Prefer one that is free now; otherwise queue
     // behind a busy one, as a provider-limited round does. Codex and OpenCode
     // run one review at a time, so "free now" alone often leaves nobody.
-    const pipeline =
-      selectFallbackPipeline(
-        previous,
-        input.authorizedPipelines,
-        input.availablePipelines,
-      ) ??
-      selectFallbackPipeline(
-        previous,
-        input.authorizedPipelines,
-        input.authorizedPipelines,
-      );
+    const pipeline = selectQueueingFallback(previous, input);
     if (pipeline === undefined) return settled;
     return successor({
       now: input.now,
@@ -190,22 +213,13 @@ export function settleProviderFallback(input: {
   // Prefer an available alternative; otherwise queue the first still-authorized
   // unattempted provider. Its ordinary claim retains the same capacity/cooldown
   // fences, and its deterministic successor owns the task while it waits.
-  const pipeline =
-    selectFallbackPipeline(
-      previous,
-      input.authorizedPipelines,
-      input.availablePipelines,
-    ) ??
-    selectFallbackPipeline(
-      previous,
-      input.authorizedPipelines,
-      input.authorizedPipelines,
-    );
+  const pipeline = selectQueueingFallback(previous, input);
   if (pipeline === undefined)
     return waitForProvider({
       now: input.now,
       settled,
       authorizedPipelines: input.authorizedPipelines,
+      uncooledPipelines: input.uncooledPipelines,
     });
   return successor({
     now: input.now,
@@ -282,6 +296,7 @@ function waitForProvider(input: {
   now: string;
   settled: Decision;
   authorizedPipelines: readonly string[];
+  uncooledPipelines: readonly string[];
   reason?: 'queue-stall';
 }): Decision | Refusal {
   const previous = decidedRun(input.settled);
@@ -291,9 +306,19 @@ function waitForProvider(input: {
   if (attempt > MAX_PROVIDER_WAITS) return input.settled;
   // Current authority must still back the fallback policy (repository and
   // review scope); an empty list means it was withdrawn.
-  const pipeline = policy.attemptedPipelines[0];
-  if (pipeline === undefined || !input.authorizedPipelines.includes(pipeline))
+  const first = policy.attemptedPipelines[0];
+  if (first === undefined || !input.authorizedPipelines.includes(first))
     return input.settled;
+  // Restart on the first provider unless it is cooling down and another
+  // authorized one in policy order is not: a round restarted on a cooling
+  // provider only waits out the deferral to be rerouted again.
+  const pipeline = input.uncooledPipelines.includes(first)
+    ? first
+    : ([first, ...policy.allowedPipelines].find(
+        (candidate) =>
+          input.authorizedPipelines.includes(candidate) &&
+          input.uncooledPipelines.includes(candidate),
+      ) ?? first);
   const retryAt = new Date(
     Date.parse(input.now) +
       Math.min(
@@ -399,6 +424,8 @@ export function rerouteStalledReview(input: {
   run: Run;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
+  /** Pipelines not cooling down, whatever their occupancy. */
+  uncooledPipelines: readonly string[];
 }): Decision | Refusal {
   const { now, task, run } = input;
   if (task.activeRunId !== run.runId) return refused('stale-lease');
@@ -410,6 +437,8 @@ export function rerouteStalledReview(input: {
   )
     return refused('run-not-live');
   if (!isStalledGithubReview(run, now)) return refused('work-spec-mismatch');
+  // Never move a stalled review onto a provider that is cooling down: it
+  // cannot claim there, and the move costs the review its queue position.
   const pipeline =
     selectFallbackPipeline(
       run,
@@ -419,8 +448,22 @@ export function rerouteStalledReview(input: {
     selectFallbackPipeline(
       run,
       input.authorizedPipelines,
-      input.authorizedPipelines,
+      input.uncooledPipelines,
     );
+  // When its own provider is the only one of its round that can still claim,
+  // the review keeps its place in that provider's queue. Restarting the round
+  // would only move it to a cooling provider or to the back of this queue.
+  if (
+    pipeline === undefined &&
+    input.uncooledPipelines.includes(run.pipeline) &&
+    roundPipelines(run).every(
+      (candidate) =>
+        candidate === run.pipeline ||
+        !input.authorizedPipelines.includes(candidate) ||
+        !input.uncooledPipelines.includes(candidate),
+    )
+  )
+    return refused('work-spec-mismatch');
   const { activeRunId: _activeRunId, ...released } = task;
   const settled: Decision = {
     task: { ...released, updatedAt: now },
@@ -453,6 +496,14 @@ export function rerouteStalledReview(input: {
     reason: 'queue-stall',
     failureRunId: run.runId,
   });
+}
+
+/** Every provider the run's fallback round may use. */
+function roundPipelines(run: Run): string[] {
+  const policy = run.providerFallback;
+  return policy === undefined
+    ? []
+    : [...new Set([...policy.attemptedPipelines, ...policy.allowedPipelines])];
 }
 
 /** A GitHub review run that has waited unclaimed past the stall window. */
