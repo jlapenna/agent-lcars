@@ -41,8 +41,6 @@ SIDECAR_LIFECYCLE="${SIDECAR_LIFECYCLE:-/usr/local/lib/agent-lcars/sidecar-lifec
 # shellcheck source=runtime/worker-completion.sh
 # shellcheck source-path=SCRIPTDIR
 source "${WORKER_COMPLETION_HELPER:-$RUNTIME_HELPERS_DIR/worker-completion.sh}"
-# shellcheck source=runtime/worker-policy-bootstrap.sh
-source "${WORKER_POLICY_BOOTSTRAP_HELPER:-$RUNTIME_HELPERS_DIR/worker-policy-bootstrap.sh}"
 CODEX_HOOK_ARGS=()
 # shellcheck source=runtime/hook-telemetry-bootstrap.sh
 source "${HOOK_TELEMETRY_HELPER:-$RUNTIME_HELPERS_DIR/hook-telemetry-bootstrap.sh}"
@@ -1055,13 +1053,12 @@ if [ "$PIPELINE" = "codex" ]; then
   if [ -d "$HOME/.codex" ]; then
     cp -a "$HOME/.codex/." "$CODEX_HOME/"
   fi
-  worker_policy_bootstrap "$CODEX_HOME/hooks.json"
 fi
 
 # Every pipeline reports live telemetry through its provider's own hooks
 # (docs/hooks-telemetry-design.md, phase 3). The hooks install after the
-# provider's own config (worker policy included) exists. A failed install
-# only loses live telemetry: there is no polling fallback, and the
+# provider's own config exists. A failed install only loses live
+# telemetry: there is no polling fallback, and the
 # `"$SIDECAR_LIFECYCLE" finalize` pass below still writes the authoritative
 # final session doc either way. Telemetry never fails a dispatch.
 HOOK_TELEMETRY_STATE=pending
@@ -1103,8 +1100,6 @@ if [ "$PIPELINE" = "claude" ]; then
     CLAUDE_WORKER_SESSION="$(cat /proc/sys/kernel/random/uuid)"
     RESUME_FLAG=(--session-id "$CLAUDE_WORKER_SESSION")
   fi
-  export LCARS_WORKER_SESSION_ID="$CLAUDE_WORKER_SESSION"
-  worker_policy_bootstrap "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
   activate_hook_telemetry
   # The Claude CLI reads its long-lived subscription credential straight
   # from its own process environment. The executor mounts the value as a
@@ -1443,7 +1438,6 @@ elif [ "$PIPELINE" = "agy" ]; then
   mkdir -m 700 -p "$HOME/.gemini/antigravity-cli"
   cp "$AGY_TOKEN_FILE" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
   chmod 600 "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
-  worker_policy_bootstrap "${ANTIGRAVITY_CONFIG_DIR:-$HOME/.gemini/config}/hooks.json"
   activate_hook_telemetry
 
   AGY_RESUME_ARGS=()
@@ -1628,7 +1622,6 @@ stated execution failure."
     end
   ' <<< "${OPENCODE_CONFIG_CONTENT:-null}")
   export OPENCODE_CONFIG_CONTENT
-  worker_policy_bootstrap "$OPENCODE_CONFIG"
   activate_hook_telemetry
   # OpenCode has
   # no max-elapsed-time switch, so bound the trusted executable itself and
@@ -2066,15 +2059,6 @@ if [[ "$OUTCOME" = agent-failed || "$OUTCOME" = agent-timeout ]] && [ -z "$AGENT
 
 ${provider_output:-(none)}"
   AGENT_MESSAGE="${AGENT_MESSAGE:0:16384}"
-fi
-if worker_control_failed; then
-  case "$OUTCOME" in
-    pull-request | comment | review) ;;
-    *)
-      OUTCOME=worker-control-failed
-      AGENT_MESSAGE="Worker policy control failed without successful recovery. Infrastructure failure; preserve the session and unpublished work. No human decision is requested."
-      ;;
-  esac
 fi
 # A file, not --arg: a long message would overflow the kernel's per-argument
 # limit (MAX_ARG_STRLEN, 128 KiB).
