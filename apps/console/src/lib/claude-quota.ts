@@ -38,8 +38,7 @@ export interface ClaudeQuotaLoginStore {
   read(): Promise<{ login: unknown; generation: string }>;
   /** Writes the renewed login only over the generation it was read at. */
   replace(login: unknown, expectedGeneration: string): Promise<void>;
-  /** Claims the renewal of one login generation. Undefined while a lease
-   * names that generation: its refresh token may already have been sent. */
+  /** Claims renewal of the current login generation if it is unclaimed. */
   takeLease(loginGeneration: string, now: number): Promise<string | undefined>;
   releaseLease(generation: string): Promise<void>;
 }
@@ -190,7 +189,9 @@ class GcsClaudeQuotaLoginStore implements ClaudeQuotaLoginStore {
     const lease = this.bucket.file(CLAUDE_QUOTA_LEASE_OBJECT);
     let ifGenerationMatch = '0';
     try {
-      const [metadata] = await lease.getMetadata();
+      const [metadata] = await this.bucket
+        .file(CLAUDE_QUOTA_LEASE_OBJECT)
+        .getMetadata();
       const [bytes] = await this.bucket
         .file(CLAUDE_QUOTA_LEASE_OBJECT, { generation: metadata.generation })
         .download();
@@ -208,11 +209,17 @@ class GcsClaudeQuotaLoginStore implements ClaudeQuotaLoginStore {
           );
         return undefined;
       }
-      // A lease for an older login generation outlived its renewal.
       ifGenerationMatch = String(metadata.generation);
     } catch (error) {
       if (storageCode(error) !== 404) throw error;
     }
+    // Read the live login after observing the lease. A stale caller must
+    // never replace a lease for a newer login. If the lease changes after
+    // this read, the generation precondition prevents overwriting it.
+    const [login] = await this.bucket
+      .file(CLAUDE_QUOTA_LOGIN_OBJECT)
+      .getMetadata();
+    if (String(login.generation) !== loginGeneration) return undefined;
     try {
       await lease.save(JSON.stringify({ loginGeneration, takenAt: now }), {
         contentType: 'application/json',
@@ -224,9 +231,8 @@ class GcsClaudeQuotaLoginStore implements ClaudeQuotaLoginStore {
       throw error;
     }
     const generation = lease.metadata.generation;
-    return generation === undefined
-      ? String((await lease.getMetadata())[0].generation)
-      : String(generation);
+    // Only the generation from our own write can be used to release a lease.
+    return generation === undefined ? undefined : String(generation);
   }
 
   async releaseLease(generation: string): Promise<void> {

@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { type Bucket, Storage } from '@google-cloud/storage';
+import { describe, expect, it, vi } from 'vitest';
 
-import { claudeHasQuota, type ClaudeQuotaLoginStore } from './claude-quota';
+import {
+  CLAUDE_QUOTA_LEASE_OBJECT,
+  claudeHasQuota,
+  type ClaudeQuotaLoginStore,
+  claudeQuotaLoginStore,
+} from './claude-quota';
 
 const NOW = Date.parse('2026-12-05T20:00:00Z');
 
@@ -135,5 +141,32 @@ describe('claudeHasQuota', () => {
       new Response('{}', { status: 400 })) as unknown as typeof fetch;
     expect(await claudeHasQuota(store, refused, () => NOW)).toBe(false);
     expect(state.leaseFor).toBe('1');
+  });
+});
+
+describe('Claude quota login storage', () => {
+  it('preserves a newer renewal claim when a stale caller tries to take the lease', async () => {
+    const save = vi.fn();
+    const lease = {
+      getMetadata: async () => [{ generation: '10' }],
+      download: async () => [
+        Buffer.from(JSON.stringify({ loginGeneration: '2', takenAt: NOW })),
+      ],
+      save,
+      metadata: { generation: '11' },
+    };
+    const login = { getMetadata: async () => [{ generation: '2' }] };
+    const bucket = {
+      file: (name: string) =>
+        name === CLAUDE_QUOTA_LEASE_OBJECT ? lease : login,
+    } as unknown as Bucket;
+    const mock = vi.spyOn(Storage.prototype, 'bucket').mockReturnValue(bucket);
+    try {
+      const store = claudeQuotaLoginStore('test-bucket');
+      expect(await store.takeLease('1', NOW)).toBeUndefined();
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      mock.mockRestore();
+    }
   });
 });
