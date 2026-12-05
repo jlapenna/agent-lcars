@@ -18,6 +18,9 @@ on:
   # needs without evaluating the PR head; no job in this workflow checks out or
   # executes PR content. A same-repository pull_request trigger would expose the
   # fleet private key to workflow YAML changed on that branch.
+  # This repository is public, so GitHub runs this trigger only under the
+  # Actions event policy in infra/github-actions-policy; keep its allowed
+  # events equal to this `on:` block (contract-tested).
   pull_request_target:
     # `synchronize` and `reopened` are recovery triggers: if the opening event
     # was missed while Actions was unavailable, the next normal PR mutation
