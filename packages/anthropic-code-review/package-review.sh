@@ -4,6 +4,12 @@
 # the dependency this package declares, verified against the lockfile's
 # integrity hash; this script copies the command, its license, the pinned
 # upstream commit and the rendered LCARS adapter into one directory.
+#
+# reviewed.sha256 names the upstream bytes an agent last read and accepted
+# (docs/code-review-qualification.md). A pin whose command and license still
+# hash to it changes nothing LCARS runs, so it lands unattended. A pin that
+# changes either file is refused here until those bytes have been read:
+# they become instructions every LCARS reviewer follows.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,6 +34,15 @@ source_dir="$here/node_modules/$dependency/plugins/code-review"
 for source_file in commands/code-review.md LICENSE; do
   if [ ! -s "$source_dir/$source_file" ]; then
     echo "Anthropic review dependency is missing $source_file; run pnpm install --frozen-lockfile" >&2
+    exit 1
+  fi
+  reviewed=''
+  while read -r hash name; do
+    if [ "$name" = "$source_file" ]; then reviewed="$hash"; fi
+  done < "$here/reviewed.sha256"
+  actual="$(sha256sum "$source_dir/$source_file" | cut -d' ' -f1)"
+  if [ "$reviewed" != "$actual" ]; then
+    echo "Anthropic review dependency at $revision changes $source_file from the reviewed bytes; read the upstream change as untrusted data (docs/code-review-qualification.md), then record the new hash in packages/anthropic-code-review/reviewed.sha256" >&2
     exit 1
   fi
 done

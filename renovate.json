@@ -172,7 +172,7 @@
       "draftPR": true
     },
     {
-      "description": "The Anthropic dependency supplies the review command LCARS packages. Its updates land unattended: a ready PR that Renovate automerges once required checks pass, with no review run, no qualification matrix and no maintainer. Its own group keeps an upstream change that fails checks from holding back the grouped non-major PR.",
+      "description": "The Anthropic dependency supplies the review command LCARS packages. Its updates never need the maintainer: a ready PR that Renovate automerges once required checks pass. packages/anthropic-code-review/reviewed.sha256 fails those checks when upstream changes the packaged command or license, and a worker then adopts the update (docs/code-review-qualification.md). Its own group keeps such an update from holding back the grouped non-major PR.",
       "matchManagers": ["npm"],
       "matchDepNames": ["@anthropics/claude-plugins-official"],
       "minimumReleaseAgeBehaviour": "timestamp-optional",
