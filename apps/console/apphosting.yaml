@@ -238,9 +238,7 @@ env:
       - RUNTIME
   # Repositories the orchestrator admits (webhook, ingest,
   # task-state). The home repo stays the reconcile caller. Dispatch tokens
-  # are minted per repository from the fleet App (#1197/#1287); the ambient
-  # PAT this flip was originally probe-verified against (#1190) has been
-  # retired.
+  # are minted per repository from the fleet App (#1197/#1287).
   - variable: AGENT_LCARS_CONTROL_PLANE_REPOSITORIES
     value: 'jlapenna/agent-lcars,supersprinklesracing/sprinkles,jlapenna/homelab,jlapenna/nx-cache-server,jlapenna/sync-padd,jlapenna/messages-control,jlapenna/labels,jlapenna/jclaw,jlapenna/home-assistant-config,jlapenna/sparkstack-registry,jlapenna/homegit,jlapenna/dev,jlapenna/repo-tools,jlapenna/fleet-runtime,jlapenna/ebayclaw,jlapenna/wedding,jlapenna/filament,jlapenna/x1c,jlapenna/bambu-service,jlapenna/calibre-inbox,jlapenna/service-template'
     availability:
@@ -343,15 +341,11 @@ env:
     secret: AGENT_LCARS_WEBHOOK_SECRET
     availability:
       - RUNTIME
-  # #1284: both of these are now required, everywhere the console calls
-  # GitHub - the singleton Octokit client (getGithubClient() in
-  # github-client.ts) and the outbox drain's dispatch provider
-  # (createDispatchTokenProvider in github-app-tokens.ts). Every request,
-  # home repo included, mints a short-lived per-repo GitHub App installation
-  # token; there is no more ambient long-lived PAT fallback
-  # (AGENT_LCARS_GITHUB_TOKEN, formerly wired here, is retired - the
-  # Terraform secret container and its Secret Manager value are the
-  # maintainer's own post-merge cleanup, see infra/terraform/main.tf).
+  # Both are required everywhere the console calls GitHub - the singleton
+  # Octokit client (getGithubClient() in github-client.ts) and the outbox
+  # drain's dispatch provider (createDispatchTokenProvider in
+  # github-app-tokens.ts). Every request, home repo included, mints a
+  # short-lived per-repo GitHub App installation token.
   - variable: AGENT_LCARS_APP_CLIENT_ID
     value: 'Iv23liO6X8pLJLcTFzyv'
     availability:

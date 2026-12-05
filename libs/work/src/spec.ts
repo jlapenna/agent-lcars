@@ -58,8 +58,8 @@ export const workSpecSchema = z
     /** Trusted immutable intake for read-only work whose result is findings,
      * not a change: the worker's final message is the report and the item
      * settles `done`. Omitted keeps PR/park/no-op as the only outcomes, so
-     * implement work can never substitute a report. Temporary bridge to the
-     * unified-dataflow `intent: report` (#2810), removed with its phase 2. */
+     * implement work can never substitute a report. A supported deliverable
+     * (#2845). */
     deliverable: z.enum(['report']).optional(),
     target: workTargetSchema,
   })
@@ -162,7 +162,6 @@ export const agentWorkSpecSchema = z.strictObject({
   agent: z.string().regex(/^[\w.-]+\/[\w.-]+\/[a-z][a-z0-9-]*$/u),
   sourceKey: z.string().min(1),
 });
-export type AgentWorkSpec = z.infer<typeof agentWorkSpecSchema>;
 /** Every claw run shape: target-less, executed as one k3s Job per attempt.
  * Only repository-owned agents remain (docs/repository-agents.md). */
 export const clawWorkSpecSchema = agentWorkSpecSchema;

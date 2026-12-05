@@ -7,10 +7,10 @@ import {
   agentEventOutcome,
   agentEventSchema,
   agentEventTargetSchema,
-  coalesceAgentEvents,
   eventEndsSubscription,
   GITHUB_STREAM_KINDS,
   parseAgentEventKey,
+  partitionCoalescedAgentEvents,
   renderAgentEventDigest,
   renderAgentEventNotice,
   subscriptionMatches,
@@ -267,7 +267,9 @@ describe('eventEndsSubscription', () => {
   });
 });
 
-describe('coalesceAgentEvents', () => {
+describe('partitionCoalescedAgentEvents', () => {
+  const kept = <E extends { key: string; kind: string }>(events: E[]) =>
+    partitionCoalescedAgentEvents(events).kept.map((entry) => entry.event);
   const pr = 'github:pr:jlapenna/homelab#1';
   const doc = `outline:doc:${DOC}`;
 
@@ -281,14 +283,12 @@ describe('coalesceAgentEvents', () => {
       { key: pr, kind: 'pushed', n: 6 },
       { key: doc, kind: 'comment', n: 7 },
     ];
-    expect(coalesceAgentEvents(events).map((event) => event.n)).toEqual([
-      2, 3, 5, 6, 7,
-    ]);
+    expect(kept(events).map((event) => event.n)).toEqual([2, 3, 5, 6, 7]);
   });
 
   it('keeps events whose key it cannot parse', () => {
     const events = [{ key: 'bogus', kind: 'edit' }];
-    expect(coalesceAgentEvents(events)).toEqual(events);
+    expect(kept(events)).toEqual(events);
   });
 
   it('supersedes all earlier events on the same subscription and key when a terminal event arrives', () => {
@@ -301,7 +301,7 @@ describe('coalesceAgentEvents', () => {
       { key: pr, kind: 'review', subscriptionId: 'sub-2', n: 6 },
       { key: pr, kind: 'merged', subscriptionId: 'sub-1', ended: true, n: 7 },
     ];
-    const reduced = coalesceAgentEvents(events);
+    const reduced = kept(events);
     expect(reduced.map((event) => event.n)).toEqual([6, 7]);
   });
 

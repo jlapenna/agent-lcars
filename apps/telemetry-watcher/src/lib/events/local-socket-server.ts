@@ -17,9 +17,6 @@ import type { EndedSubscriptionRecord } from './subscription-ledger';
 /** A request that has not finished arriving by then is dropped. */
 const REQUEST_READ_TIMEOUT_MS = 5_000;
 
-export type LocalRequestOutcome = 'ok' | LocalResponseError;
-type LocalResponseError = Extract<LocalResponse, { ok: false }>['error'];
-
 export type UnsubscribeHook = (id: string) => {
   readonly canceled?: number;
   readonly ended?: EndedSubscriptionRecord;

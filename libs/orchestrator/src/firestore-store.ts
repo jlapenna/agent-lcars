@@ -1337,38 +1337,26 @@ export class FirestoreStore implements OrchestratorStore {
         limit ?? 200,
       );
     if (state !== undefined) {
-      try {
-        const snapshot = await this.#firestore.runTransaction(
-          async (tx) => {
-            // An older writer can replace a task document without its derived
-            // fields even after backfill. Counting the tasks with the ordered
-            // field checks coverage using only index entries. Use the same
-            // snapshot for both counts and the page so a concurrent replacement
-            // cannot invalidate the coverage decision.
-            const total = await tx.get(this.#tasks.count());
-            const projected = await tx.get(
-              this.#tasks.orderBy('derived.state').count(),
-            );
-            return tx.get(
-              total.data().count === projected.data().count
-                ? page(native.where('derived.state', '==', state))
-                : page(native),
-            );
-          },
-          { readOnly: true },
-        );
-        return snapshot.docs.map((doc) => taskDocSchema.parse(doc.data()));
-      } catch (error) {
-        // The source and the production composite index roll out separately.
-        // Keep serving the raw page until Firestore can execute the query.
-        if (
-          !(error instanceof Error) ||
-          !('code' in error) ||
-          error.code !== 9 ||
-          !error.message.includes('requires an index')
-        )
-          throw error;
-      }
+      const snapshot = await this.#firestore.runTransaction(
+        async (tx) => {
+          // An older writer can replace a task document without its derived
+          // fields even after backfill. Counting the tasks with the ordered
+          // field checks coverage using only index entries. Use the same
+          // snapshot for both counts and the page so a concurrent replacement
+          // cannot invalidate the coverage decision.
+          const total = await tx.get(this.#tasks.count());
+          const projected = await tx.get(
+            this.#tasks.orderBy('derived.state').count(),
+          );
+          return tx.get(
+            total.data().count === projected.data().count
+              ? page(native.where('derived.state', '==', state))
+              : page(native),
+          );
+        },
+        { readOnly: true },
+      );
+      return snapshot.docs.map((doc) => taskDocSchema.parse(doc.data()));
     }
     const snapshot = await page(native).get();
     return snapshot.docs.map((doc) => taskDocSchema.parse(doc.data()));

@@ -337,7 +337,6 @@ const context = {
     baseRef: 'main',
     head: 'a'.repeat(40),
     state: 'waiting' as const,
-    runtimeGate: 'none' as const,
     observedAt: input.now,
   }),
   tokens: { tokenFor: async () => 'ambient-token' },
@@ -1588,7 +1587,7 @@ describe('claim -> brief -> heartbeat -> complete', () => {
     expect(deriveItemState(task!.task, runs)).toBe('parked');
   });
 
-  // #2845: temporary bridge to #2810's `intent: report`. Only the stored,
+  // #2845: declared report deliverable. Only the stored,
   // immutable opt-in makes a report a success; it is never a park.
   it.each([
     { deliverable: 'report', message: '# Findings', ok: true, state: 'done' },
@@ -7519,7 +7518,6 @@ describe('merged delivery corrections cross the authenticated PR gate', () => {
         head: 'a'.repeat(40),
         mergeCommit: 'b'.repeat(40),
         state: 'complete' as const,
-        runtimeGate: 'none' as const,
         observedAt: input.now,
       }),
     );
@@ -7638,7 +7636,6 @@ describe('reply recovery preserves incomplete delivery output requirements', () 
         baseRef: 'main',
         head: 'a'.repeat(40),
         state: completed ? ('complete' as const) : ('waiting' as const),
-        runtimeGate: 'none' as const,
         observedAt: input.now,
         ...(completed ? { mergeCommit: 'b'.repeat(40) } : {}),
       }),
