@@ -126,6 +126,14 @@
       "draftPR": true
     },
     {
+      "description": "The Hindsight coding-agent client's hooks run in every agent session, and the runner image patches its deepen.js (runner-image/hindsight-deepen.patch). Keep each release in its own draft PR, as for the runner CLI runtimes: a worker adopts it, regenerates the patch when a release no longer fits it, and the LCARS review and required checks gate the merge. Its own group keeps a patch that no longer applies from failing the image build of any other update.",
+      "matchDepNames": ["@vectorize-io/hindsight-coding-agents"],
+      "groupName": "Hindsight coding-agent client",
+      "groupSlug": "hindsight-coding-agents",
+      "automerge": false,
+      "draftPR": true
+    },
+    {
       "description": "OpenCode updates never need the maintainer or an agent: an ordinary dependency update in its own group, so a ready non-major PR automerges once required checks pass and a major opens as a draft, as the shared preset decides for every dependency. tools/contract-tests/runtime-cli-dependencies.test.ts fails Verify unless the release selector, both platform locks and the @opencode/plugin npm twin name one version, so Renovate must always move the four together. The preset ages npm packages 1 day but not GitHub releases, so the release was proposed at once and the plugin a day later (#3746 and #3801 each opened without the plugin and needed an agent push, which also stopped Renovate rebasing the branch). minimumReleaseAge gives the release the same day, and the rule below reads the plugin's versions from the same GitHub releases, so all four pins become ready at one instant. minimumGroupSize creates the branch only when it holds all four (Renovate counts each pinned occurrence, and the contract test keeps the number equal to them), which covers a release whose platform digests cannot be resolved.",
       "matchDepNames": ["anomalyco/opencode", "@opencode/plugin"],
       "groupName": "OpenCode runtime",
