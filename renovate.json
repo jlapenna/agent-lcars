@@ -126,6 +126,14 @@
       "draftPR": true
     },
     {
+      "description": "The Hindsight coding-agent client's hooks run in every agent session, and the runner image patches its deepen.js (runner-image/hindsight-deepen.patch). Keep each release in its own draft PR, as for the runner CLI runtimes: a worker adopts it, regenerates the patch when a release no longer fits it, and the LCARS review and required checks gate the merge. Its own group keeps a patch that no longer applies from failing the image build of any other update.",
+      "matchDepNames": ["@vectorize-io/hindsight-coding-agents"],
+      "groupName": "Hindsight coding-agent client",
+      "groupSlug": "hindsight-coding-agents",
+      "automerge": false,
+      "draftPR": true
+    },
+    {
       "description": "OpenCode updates never need the maintainer or an agent: runner-image/runtime-clis/package.json is OpenCode's only version pin, and its lock carries every platform binary's integrity hash. An ordinary dependency update in its own group, so a ready non-major PR automerges once required checks pass and a major opens as a draft, as the shared preset decides for every dependency.",
       "matchDepNames": ["@opencode/cli"],
       "groupName": "OpenCode runtime",

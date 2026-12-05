@@ -277,6 +277,11 @@ jobs:
           node --test apps/runner-autoscaler/runner-image/repo-tools-bins.test.mjs
           bash apps/runner-autoscaler/runner-image/verify-image-invariants.test.sh
 
+      # PR checks never build the image, so a Hindsight release the image's
+      # deepen.js patch no longer fits would otherwise first fail after merge.
+      - name: Check the Hindsight deepen patch applies to the locked client
+        run: bash apps/runner-autoscaler/runner-image/hindsight-deepen-patch.test.sh
+
       - name: Test reviewed OpenCode release installation
         run: bash apps/runner-autoscaler/runner-image/install-github-release.test.sh
 
