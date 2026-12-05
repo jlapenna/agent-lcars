@@ -552,7 +552,6 @@ describe('requestReply', () => {
       baseRef: 'main',
       head: '0'.repeat(40),
       state: 'waiting' as const,
-      runtimeGate: 'none' as const,
       observedAt: NOW,
     };
     await store.apply({

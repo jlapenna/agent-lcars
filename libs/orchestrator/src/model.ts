@@ -694,7 +694,6 @@ export const pendingEventResumeSchema = z.strictObject({
   notice: z.string().min(1).max(EVENT_RESUME_NOTICE_MAX),
   receivedAt: isoUtc,
 });
-export type PendingEventResume = z.infer<typeof pendingEventResumeSchema>;
 
 export const eventResumeStateSchema = z.strictObject({
   /** Events ever accepted for this Work; the next one's `seq` is this + 1. */

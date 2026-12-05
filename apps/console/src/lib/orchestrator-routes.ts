@@ -16,6 +16,7 @@ import {
   type TaskId,
 } from '@agent-lcars/orchestrator';
 import {
+  isTrustedGitHubActor,
   type JobCredentialObservation,
   type RepositoryAgentObservation,
   repositoryAgentObservationSchema,
@@ -23,7 +24,6 @@ import {
 import { z } from 'zod';
 
 import { isControlPlaneRepository } from '@/lib/deployment';
-import { isTrustedGitHubActor } from '@/lib/github-actor-trust';
 import type { GithubAnchorLifecycle } from '@/lib/github-anchor-lifecycle';
 import {
   githubAnchorProjectionAnchorsFromDelivery,

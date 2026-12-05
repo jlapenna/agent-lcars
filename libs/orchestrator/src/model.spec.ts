@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  deliveryBindingSchema,
   GITHUB_REPO_MAX_LENGTH,
   isWorkAnchor,
   outboxEntrySchema,
@@ -212,6 +213,27 @@ describe('strict persisted-shape fixtures', () => {
       work,
     });
     expect(parsed.work).toEqual(work);
+  });
+});
+
+describe('deliveryBindingSchema', () => {
+  it('drops the retired runtime gate from a stored binding', () => {
+    const binding = {
+      runId: 'r1',
+      repo: 'octo/example',
+      number: 9,
+      baseRef: 'main',
+      head: 'a'.repeat(40),
+      state: 'waiting',
+      observedAt: '2026-10-01T00:00:00.000Z',
+    };
+    expect(
+      deliveryBindingSchema.parse({
+        ...binding,
+        runtimeGate: 'none',
+        runtimeEvidence: {},
+      }),
+    ).toEqual(binding);
   });
 });
 

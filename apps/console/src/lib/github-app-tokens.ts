@@ -10,21 +10,10 @@ import { SignJWT } from 'jose';
  * (`orchestrator-dispatch.ts`) and the console's own singleton Octokit
  * client (`github-client.ts`'s `getGithubClient()`).
  *
- * Through #1245 every GitHub effect either caller performed rode one
- * long-lived ambient token (`AGENT_LCARS_GITHUB_TOKEN`, a classic PAT
- * scoped `repo` against the whole `jlapenna` account) -- installed only
- * against the home repo for the drain, and used unconditionally by
- * `getGithubClient()`. #1190 generalized outbox dispatch to foreign repos
- * (the `supersprinklesracing` fleet, `jlapenna/homelab`); an ambient PAT
- * cannot act there. #1284 finishes the retirement the 2026-08-16 PAT audit
- * (#1204) deferred: `AGENT_LCARS_GITHUB_TOKEN` is gone from both call
- * sites, every repo (home included) now mints a short-lived, per-repo
- * GitHub App installation token, and `AmbientTokenProvider` /
- * `CompositeTokenProvider` -- the byte-identical-fallback and home/foreign
- * routing machinery that made the cutover gradual and reversible -- are
- * deleted now that nothing selects the ambient path anymore.
+ * Every repo, the home repo included, mints a short-lived, per-repo GitHub
+ * App installation token; there is no ambient long-lived token.
  *
- * `DispatchTokenProvider` remains the seam that lets a caller ask for "a
+ * `DispatchTokenProvider` is the seam that lets a caller ask for "a
  * token good for this repo" without caring how it's minted.
  * `createDispatchTokenProvider` (below) builds the drain's own narrowly
  * scoped (`actions:write`, `issues:write`) provider;
@@ -325,9 +314,7 @@ export class AppInstallationTokenProvider implements ExpiringDispatchTokenProvid
  * configuration: `AGENT_LCARS_APP_CLIENT_ID` and `AGENT_LCARS_APP_PRIVATE_KEY`
  * must both be set -- every repo, including the home repo
  * (`controlPlaneRepository()`), mints a scoped GitHub App installation
- * token. There is no more ambient-token fallback (see this file's top
- * comment): #1284 retired `AmbientTokenProvider`/`CompositeTokenProvider`
- * once nothing selected the ambient path in production anymore.
+ * token. There is no ambient-token fallback.
  *
  * Startup configuration validation constructs a provider to parse-check the
  * deployment's App key before accepting traffic. Each outbox drain still
