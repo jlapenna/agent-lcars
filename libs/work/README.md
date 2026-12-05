@@ -42,6 +42,17 @@ runs, plus recent CLI session telemetry. It is read-only and records no
 claim; Console remains the claim source of truth. It accepts `work.operator`
 or `work.reader` and answers only for control-plane repositories.
 
+The verdict is `fleet-run` while the anchor's task is `running` (a live run,
+or a lost run still within its retry budget), `interactive-session` when a
+`live` or `idle` CLI session from the last 72 hours references the anchor by
+repository plus branch or recorded PR, and `none` otherwise. A failed session
+read makes the answer incomplete (`lcars work owner` exits 1), so `none` is
+then unproven, not free. The verdict does not report human assignment: a
+human assignee owns the issue regardless, so check assignees too. Nothing
+outside this state establishes or ends ownership; takeover comments, local
+worktrees, draft PRs, assignment age and removing the GitHub assignee are
+not claims, and an executor never overrides a live claim on its own judgment.
+
 Interactive Claude and Codex sessions call it before starting work, through
 the `work-reader` identity:
 

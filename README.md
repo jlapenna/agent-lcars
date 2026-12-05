@@ -54,9 +54,6 @@ working on a specific part of the fleet.
 | `apps/github-actions-exporter`              | GitHub Actions metrics                                |
 | `infra/terraform`                           | GCP services, IAM, storage, secrets, and budget       |
 
-The [Console product spec](docs/product/console-product-spec.md) describes each
-view in detail.
-
 ## Console views
 
 The console keeps the active fleet, its decision queue, and its session

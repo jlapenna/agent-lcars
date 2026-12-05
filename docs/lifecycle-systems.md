@@ -247,9 +247,9 @@ and attempted providers. Within one fallback round, alternatives are tried
 deterministically without cycles, and cross-provider successors drop session/transcript resume artifacts
 while retaining the human request and context. Work/task/conversation views
 and outcome delivery identify fresh fallback attempts. A real provider-limit
-journey has completed in production; R7 in the
-[fleet orchestration spec](product/fleet-orchestration-product-spec.md#12-gaps-and-roadmap)
-records the run history.
+journey has completed in production: the review of Claude-authored
+jlapenna/agent-lcars#3292 went Codex, then Antigravity (`provider-limit`), then
+Claude, which posted the review on 2026-11-10.
 
 ## Console acknowledgement and maintenance
 

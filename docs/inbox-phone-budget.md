@@ -1,6 +1,6 @@
 # Inbox phone interaction budget
 
-FE-NF-7 sets a p95 ceiling for each case: below 2,000 ms browser-warm and below
+The budget sets a p95 ceiling for each case: below 2,000 ms browser-warm and below
 3,500 ms browser-cold. A controlled lab result is not production qualification.
 
 ## Accepted baseline
@@ -161,7 +161,7 @@ telemetry permission. Physical-device/real-network evidence and server-cold
 behavior remain separate from this software-throttled, warm-server lab.
 
 No RUM collector, new infrastructure, external notification or production
-mutation is activated by this measurement tool. Keep FE-NF-7 unqualified until
+mutation is activated by this measurement tool. Keep the budget unqualified until
 the actual target and production acceptance have evidence; preserve dated
 baseline/after observations in the issue and PR rather than treating them as
 live policy.

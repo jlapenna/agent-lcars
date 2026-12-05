@@ -209,7 +209,7 @@ function SessionRef({ row }: { row: SessionRow }) {
 /**
  * The archive table as design/fleet-console.html#sessions draws it:
  * Session · Issue · Agent · Outcome · Duration · Tokens · Started. Model,
- * route, backend, turns and cost are the session's detail (FE-SE-3), one
+ * route, backend, turns and cost are the session's detail, one
  * click away on its row title. Below `sm` the same rows become cards.
  */
 export function SessionTable({

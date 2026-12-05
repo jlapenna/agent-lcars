@@ -22,6 +22,8 @@ Use this index to retrieve the smallest current contract for a task.
 | Linear issue tracker and operator workflows                            | [`linear.md`](linear.md)                                       |
 | Repository-owned jobs                                                  | [`repository-jobs.md`](repository-jobs.md)                     |
 | Repository-owned claw agents                                           | [`repository-agents.md`](repository-agents.md)                 |
+| Session spend and cost ledger accounting                               | [`cost-ledger.md`](cost-ledger.md)                             |
+| Inbox notifications and delivery handoff                               | [`inbox-notifications.md`](inbox-notifications.md)             |
 
 ## Identity, credentials, and security
 
@@ -72,16 +74,6 @@ with the [local console/control-plane SUT](playbooks/local-console-sut.md).
 | Environment-variable accessors                      | [`libs/env-vars/README.md`](../libs/env-vars/README.md)                                         |
 | Session transcript telemetry                        | [`libs/telemetry/README.md`](../libs/telemetry/README.md)                                       |
 | Server environment helpers                          | [`libs/util-server/README.md`](../libs/util-server/README.md)                                   |
-
-## Product specification
-
-| Need                                        | Document                                                                                     |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Product spec overview and status vocabulary | [`product/README.md`](product/README.md)                                                     |
-| Console product spec (part 1)               | [`product/console-product-spec.md`](product/console-product-spec.md)                         |
-| Session spend and cost ledger accounting    | [`cost-ledger.md`](cost-ledger.md)                                                           |
-| Inbox notifications and delivery handoff    | [`inbox-notifications.md`](inbox-notifications.md)                                           |
-| Fleet orchestration product spec (part 2)   | [`product/fleet-orchestration-product-spec.md`](product/fleet-orchestration-product-spec.md) |
 
 ## Designs, evidence, and generated contracts
 
