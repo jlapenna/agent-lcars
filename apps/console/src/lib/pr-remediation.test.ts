@@ -1838,6 +1838,36 @@ describe('automatic pull-request review & conflict remediation', () => {
       );
     });
 
+    // #3763: a merge of main reached the branch before Renovate opened the
+    // PR, so intake skipped it, the unattended approval refused the head and
+    // the sweep excluded the author for a week.
+    it("reviews a ready dependency PR that carries someone else's commit, without implementing", async () => {
+      const f = createFixture();
+      f.setPr(REPO, 4040, {
+        author: RENOVATE,
+        isDraft: false,
+        headRefName: 'renovate/lock-file-maintenance',
+        labels: ['type:dependency-update', 'bot:renovate'],
+        headRefOid: HEAD_2,
+        reviewDecision: 'REVIEW_REQUIRED',
+        commits: [
+          { oid: HEAD_1, author: 'renovate[bot]', signedByGitHub: true },
+          { oid: HEAD_2, author: 'agent-lcars[bot]', signedByGitHub: true },
+        ],
+      });
+
+      expect(
+        await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+          trigger: 'open-sweep',
+        }),
+      ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+      const runs = await f.store.listRuns(anchor);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({
+        params: { mode: 'review', reviewHead: HEAD_2 },
+      });
+    });
+
     it('remediates a qualified dependency PR like any fleet PR, but not an unqualified one', async () => {
       const f = createFixture();
       const conflicted = {
@@ -1851,11 +1881,12 @@ describe('automatic pull-request review & conflict remediation', () => {
         ],
       };
 
-      // No qualification run yet: the bot still owns the branch.
+      // No qualification run yet: the bot still owns the branch, so the
+      // foreign commit earns a review but no implementation round.
       f.setPr(REPO, 4040, draft(conflicted));
       expect(
         await reconcilePullRequestRemediation(f.remediationDeps, anchor),
-      ).toEqual({ action: 'ignored', reason: 'excluded-author' });
+      ).toEqual({ action: 'ignored', reason: 'untrusted-author' });
 
       f.setPr(REPO, 4040, draft());
       await reconcilePullRequestRemediation(f.remediationDeps, anchor);
