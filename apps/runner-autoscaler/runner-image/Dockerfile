@@ -772,10 +772,12 @@ RUN npm ci --prefix /opt/runner-clis --omit=dev --ignore-scripts && \
 # Native Codex protocol and read-only eval tooling are publication contracts.
 RUN --network=none REPO_EVAL_NATIVE_CODEX=1 node --test /opt/repo-tools/bin/skill-evals-codex.test.mjs
 
-# NodeSource's system npm uses the /usr global prefix, so package binaries land
-# in /usr/bin (not /usr/local/bin, where this image's hand-installed CLIs live).
-RUN npm install -g --ignore-scripts @vectorize-io/hindsight-coding-agents@0.8.8 && \
-    test "$(npm prefix -g)" = /usr && \
+# The Hindsight coding-agent client comes from the same Renovate-managed
+# manifest, so a new release reaches the image through a Renovate PR. Its
+# installer copies the runtime to ~/.hindsight below, where
+# hindsight-deepen.patch applies; a release the patch no longer fits fails
+# that PR's image build, not main.
+RUN ln -s /opt/runner-clis/node_modules/.bin/hindsight-coding-agents /usr/bin/hindsight-coding-agents && \
     test -x /usr/bin/hindsight-coding-agents
 
 # The retained Actions Node runtime carries npm independently of NodeSource.
