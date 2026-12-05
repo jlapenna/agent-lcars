@@ -30,6 +30,11 @@ export interface ProviderCooldown {
   cause?: 'provider-limit' | 'provider-capacity';
 }
 
+export interface ProviderCooldownRecord extends ProviderCooldown {
+  probeQuota?: true;
+  expiryOnly?: ProviderCooldown;
+}
+
 /** Only the CLI's explicit UTC reset format supplies a longer hold. */
 function claudeReset(message: string, now: number): number | undefined {
   const match =
@@ -60,6 +65,15 @@ function claudeReset(message: string, now: number): number | undefined {
   return reset > now && reset - now <= MAX_RESET_MS ? reset : undefined;
 }
 
+function codexFailureEvents(message: string): string[] {
+  if (!message.startsWith(PROVIDER_FAILURE_PREFIX)) return [];
+  return message
+    .slice(PROVIDER_FAILURE_PREFIX.length)
+    .split('\n')
+    .filter((line) => !line.startsWith(CODEX_RETRY_NOTICE_PREFIX))
+    .filter(Boolean);
+}
+
 /** Only a runner-captured CLI failure event or stderr quota banner with a
  * runner-pinned `(UTC)` full calendar date supplies a longer Codex hold; an
  * assistant final message alone (`LAST_MESSAGE_FILE`) never carries the
@@ -67,15 +81,12 @@ function claudeReset(message: string, now: number): number | undefined {
  * retains one line per event; Codex's retry notices
  * (`Reconnecting... N/M (<err>)`) are transient diagnostics, so a retry hint
  * quoted there never supplies the reset. */
-function codexReset(message: string, now: number): number | undefined {
-  if (!message.startsWith(PROVIDER_FAILURE_PREFIX)) return undefined;
-  const events = message
-    .slice(PROVIDER_FAILURE_PREFIX.length)
-    .split('\n')
-    .filter((line) => !line.startsWith(CODEX_RETRY_NOTICE_PREFIX))
-    .join('\n');
+function codexReset(
+  events: readonly string[],
+  now: number,
+): number | undefined {
   let reset: number | undefined;
-  for (const match of events.matchAll(CODEX_RESET_PATTERN)) {
+  for (const match of events.join('\n').matchAll(CODEX_RESET_PATTERN)) {
     if (
       match[1] === undefined ||
       match[2] === undefined ||
@@ -152,7 +163,7 @@ function agyReset(message: string, now: number): number | undefined {
 /** Derived from a failed execution report, never from queued task text. */
 export function providerCooldownForRun(
   run: Pick<Run, 'runId' | 'state' | 'pipeline' | 'updatedAt' | 'result'>,
-): ProviderCooldown | undefined {
+): ProviderCooldownRecord | undefined {
   if (run.state !== 'finished' || run.result?.ok !== false) return undefined;
   const message = run.result.message?.trim() ?? '';
   // Only the runner's own classification opens a cooldown: the direct runner
@@ -167,18 +178,27 @@ export function providerCooldownForRun(
   if (!Number.isFinite(now)) return undefined;
   // A capacity stop has no reported reset window, so it can only ever get the
   // bounded probe below.
+  const events = run.pipeline === 'codex' ? codexFailureEvents(message) : [];
   const reset =
     run.result.summary === 'provider-capacity'
       ? undefined
       : run.pipeline === 'claude'
         ? claudeReset(message, now)
         : run.pipeline === 'codex'
-          ? codexReset(message, now)
+          ? codexReset(events, now)
           : run.pipeline === 'agy'
             ? agyReset(message, now)
             : undefined;
+  // The primary bucket can only prove recovery from the generic CLI
+  // limit banner. Named limits and ambiguous failure text keep their expiry.
+  const probeQuota =
+    run.pipeline === 'codex' &&
+    run.result.summary === 'provider-limit' &&
+    events.length > 0 &&
+    events.every((event) => /^You['’]ve hit your usage limit\./u.test(event));
   return {
     pipeline: run.pipeline,
+    ...(probeQuota ? { probeQuota: true } : {}),
     runId: run.runId,
     cause: run.result.summary,
     observedAt: run.updatedAt,
@@ -209,4 +229,77 @@ export function shouldWriteProviderCooldown(
   )
     return true;
   return Date.parse(next.expiresAt) >= Date.parse(current.expiresAt);
+}
+
+/** A bad durable record cannot support a healthy-provider claim in the UI. */
+export function parseProviderCooldown(
+  value: unknown,
+  pipeline: string,
+): ProviderCooldown | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== 'object')
+    throw new Error('Invalid provider cooldown');
+  const record = value as Record<string, unknown>;
+  if (
+    record['pipeline'] !== pipeline ||
+    typeof record['runId'] !== 'string' ||
+    !record['runId'] ||
+    typeof record['observedAt'] !== 'string' ||
+    !Number.isFinite(Date.parse(record['observedAt'])) ||
+    typeof record['expiresAt'] !== 'string' ||
+    !Number.isFinite(Date.parse(record['expiresAt']))
+  )
+    throw new Error('Invalid provider cooldown');
+  return {
+    pipeline,
+    runId: record['runId'],
+    observedAt: record['observedAt'],
+    expiresAt: record['expiresAt'],
+    ...(record['cause'] === 'provider-limit' ||
+    record['cause'] === 'provider-capacity'
+      ? { cause: record['cause'] }
+      : {}),
+  };
+}
+
+/** Keep an independently expiring stop under a longer, probeable quota
+ * hold. The top-level expiry is still the latest expiry used by claims. */
+export function mergeProviderCooldown(
+  current: ProviderCooldownRecord | undefined,
+  next: ProviderCooldownRecord,
+): ProviderCooldownRecord | undefined {
+  const replace = shouldWriteProviderCooldown(current, next);
+  if (current === undefined) return next;
+  if (replace && next.probeQuota !== true) return next;
+  if (!replace && current.probeQuota !== true) return undefined;
+
+  const expiryOnly = current.probeQuota === true ? current.expiryOnly : current;
+  if (replace) {
+    return expiryOnly !== undefined &&
+      providerIsCoolingDown(expiryOnly, next.observedAt)
+      ? { ...next, expiryOnly }
+      : next;
+  }
+  if (
+    next.probeQuota === true ||
+    !shouldWriteProviderCooldown(expiryOnly, next)
+  )
+    return undefined;
+  return { ...current, expiryOnly: next };
+}
+
+export function parseProviderCooldownRecord(
+  value: unknown,
+  pipeline: string,
+): ProviderCooldownRecord | undefined {
+  const cooldown = parseProviderCooldown(value, pipeline);
+  if (cooldown === undefined) return undefined;
+  const record = value as Record<string, unknown>;
+  if (record['probeQuota'] !== true) return cooldown;
+  const expiryOnly = parseProviderCooldown(record['expiryOnly'], pipeline);
+  return {
+    ...cooldown,
+    probeQuota: true,
+    ...(expiryOnly === undefined ? {} : { expiryOnly }),
+  };
 }

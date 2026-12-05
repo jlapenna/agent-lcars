@@ -598,6 +598,10 @@ async function drainAndRerouteCooledProvider(
     // A hold can outlive the provider's own reset (#3850), so ask before
     // moving the review off a provider that may have quota again.
     await runtime.endReturnedProviderHolds?.();
+  } catch (error) {
+    logger.warn('agent-lcars: quota probe failed for %s:', run.runId, error);
+  }
+  try {
     const rerouted = await runtime.orchestrator.rerouteQueued();
     if (rerouted.some((entry) => entry.fromRunId === run.runId)) {
       await runtime.drain();

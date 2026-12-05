@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import type { CodexAuthSnapshot } from './codex-auth-store';
 import { codexHasQuota } from './codex-quota';
 
 const auth = {
@@ -31,6 +32,46 @@ describe('codexHasQuota', () => {
         usage(200, { rate_limit: { allowed: false, limit_reached: true } }),
       ),
     ).toBe(false);
+  });
+
+  it('keeps the hold when an additional quota bucket is exhausted', async () => {
+    expect(
+      await codexHasQuota(
+        auth,
+        usage(200, {
+          rate_limit: { allowed: true, limit_reached: false },
+          additional_rate_limits: [
+            {
+              limit_name: 'codex_other',
+              rate_limit: { allowed: false, limit_reached: true },
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('returns within the probe budget even if the credential read stalls', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchUsage = vi.fn(
+        usage(200, {
+          rate_limit: { allowed: true, limit_reached: false },
+        }),
+      );
+      const credential = Promise.withResolvers<CodexAuthSnapshot>();
+      const available = codexHasQuota(
+        { read: () => credential.promise },
+        fetchUsage,
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await available).toBe(false);
+      credential.resolve(await auth.read());
+      await credential.promise;
+      expect(fetchUsage).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('treats every unknown as no quota, so a hold is kept', async () => {

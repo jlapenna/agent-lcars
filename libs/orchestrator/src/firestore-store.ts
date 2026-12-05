@@ -70,15 +70,16 @@ import {
   workRevisionSchema,
 } from './model';
 import {
+  mergeProviderCooldown,
+  parseProviderCooldownRecord,
   type ProviderCooldown,
   providerCooldownForRun,
+  type ProviderCooldownRecord,
   providerIsCoolingDown,
-  shouldWriteProviderCooldown,
 } from './provider-cooldown';
 import { retainsPhysicalClaim } from './provider-routing';
 import {
   parseCredentialWindow,
-  parseProviderCooldown,
   projectQueueAdmissionStatus,
   type ProviderCredentialWindow,
 } from './queue-admission-status';
@@ -259,8 +260,8 @@ export class FirestoreStore implements OrchestratorStore {
   async #prepareProviderCooldownWrites(
     tx: Transaction,
     runs: readonly (Run | undefined)[],
-  ): Promise<ProviderCooldown[]> {
-    const candidates: ProviderCooldown[] = [];
+  ): Promise<ProviderCooldownRecord[]> {
+    const candidates: ProviderCooldownRecord[] = [];
     for (const run of runs) {
       if (run === undefined) continue;
       const cooldown = providerCooldownForRun(run);
@@ -273,19 +274,21 @@ export class FirestoreStore implements OrchestratorStore {
         tx.get(this.#providerCooldowns.doc(encodeURIComponent(pipeline))),
       ),
     );
-    const effective = new Map<string, unknown>(
-      pipelines.map((pipeline, index) => [pipeline, snapshots[index]?.data()]),
+    const effective = new Map(
+      pipelines.map((pipeline, index) => [
+        pipeline,
+        parseProviderCooldownRecord(snapshots[index]?.data(), pipeline),
+      ]),
     );
-    const writes = new Map<string, ProviderCooldown>();
+    const writes = new Map<string, ProviderCooldownRecord>();
     for (const candidate of candidates) {
-      if (
-        shouldWriteProviderCooldown(
-          effective.get(candidate.pipeline),
-          candidate,
-        )
-      ) {
-        effective.set(candidate.pipeline, candidate);
-        writes.set(candidate.pipeline, candidate);
+      const merged = mergeProviderCooldown(
+        effective.get(candidate.pipeline),
+        candidate,
+      );
+      if (merged !== undefined) {
+        effective.set(candidate.pipeline, merged);
+        writes.set(candidate.pipeline, merged);
       }
     }
     return [...writes.values()];
@@ -293,7 +296,7 @@ export class FirestoreStore implements OrchestratorStore {
 
   #commitProviderCooldownWrites(
     tx: Transaction,
-    writes: readonly ProviderCooldown[],
+    writes: readonly ProviderCooldownRecord[],
   ): void {
     for (const cooldown of writes) {
       tx.set(
@@ -1493,14 +1496,12 @@ export class FirestoreStore implements OrchestratorStore {
               ),
             ),
           ]);
-        const cooldowns = new Map();
-        for (const [index, pipeline] of pipelines.entries()) {
-          const cooldown = parseProviderCooldown(
-            cooldownSnapshots[index]?.data(),
+        const cooldowns = new Map(
+          pipelines.map((pipeline, index) => [
             pipeline,
-          );
-          if (cooldown !== undefined) cooldowns.set(pipeline, cooldown);
-        }
+            cooldownSnapshots[index]?.data(),
+          ]),
+        );
         return projectQueueAdmissionStatus(
           liveRunDocs.flatMap((docs) =>
             docs.map((doc) => runSchema.parse(doc.data())),
@@ -1771,16 +1772,26 @@ export class FirestoreStore implements OrchestratorStore {
   async clearProviderCooldown(
     pipeline: string,
     observed: Pick<ProviderCooldown, 'runId' | 'observedAt'>,
+    now: string,
   ): Promise<boolean> {
     const ref = this.#providerCooldowns.doc(encodeURIComponent(pipeline));
     return this.#firestore.runTransaction(async (tx) => {
-      const current = (await tx.get(ref)).data();
+      const current = parseProviderCooldownRecord(
+        (await tx.get(ref)).data(),
+        pipeline,
+      );
       if (
-        current?.['runId'] !== observed.runId ||
-        current['observedAt'] !== observed.observedAt
+        current?.probeQuota !== true ||
+        current.runId !== observed.runId ||
+        current.observedAt !== observed.observedAt
       )
         return false;
-      tx.delete(ref);
+      if (
+        current.expiryOnly !== undefined &&
+        providerIsCoolingDown(current.expiryOnly, now)
+      )
+        tx.set(ref, current.expiryOnly);
+      else tx.delete(ref);
       return true;
     });
   }

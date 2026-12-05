@@ -419,7 +419,6 @@ export function runOrchestratorStoreContract(
       }
 
       // First in-flight run completes with a 3-day Codex CLI UTC reset.
-      const reportedReset = '2026-08-18T12:00:00.000Z';
       const doneFirst = await orchestrator.report(
         first.runId,
         {
@@ -436,42 +435,51 @@ export function runOrchestratorStoreContract(
       // Second in-flight run completes 1 minute later with a capacity stop
       // (15-minute probe); it must not shorten the active 3-day hold.
       clock.advanceMinutes(1);
-      const doneSecond = await orchestrator.report(
-        second.runId,
-        {
-          ok: false,
-          summary: 'provider-capacity',
-          message: 'Selected model is at capacity.',
-        },
-        'b'.repeat(64),
-      );
-      if (isRefusal(doneSecond)) throw new Error(doneSecond.reason);
-
-      const statusAfterShort = await store.readQueueAdmissionStatus({
-        pipelines: ['codex'],
-        now: '2026-08-15T12:20:00.000Z',
-      });
-      expect(statusAfterShort.providers[0]?.cooldown).toEqual({
-        pipeline: 'codex',
-        runId: first.runId,
-        cause: 'provider-limit',
-        observedAt: T0,
-        expiresAt: reportedReset,
-      });
-      expect(
-        await store.claimQueuedRun({
+      const claimThird = (now: string) =>
+        store.claimQueuedRun({
           pipelines: ['codex'],
-          now: '2026-08-18T11:59:59.000Z',
+          now,
           claimedBy: 'runner-c',
           claimedBySubject: 'executor@example.com',
           tokenHash: 'c'.repeat(64),
-        }),
-      ).toBeUndefined();
+        });
+      expect(
+        await orchestrator.endProviderHoldWhenQuotaReturns(
+          'codex',
+          async () => {
+            const result = await orchestrator.report(
+              second.runId,
+              {
+                ok: false,
+                summary: 'provider-capacity',
+                message: 'Selected model is at capacity.',
+              },
+              'b'.repeat(64),
+            );
+            if (isRefusal(result)) throw new Error(result.reason);
+            expect(
+              await claimThird('2026-08-18T11:59:59.000Z'),
+            ).toBeUndefined();
+            return true;
+          },
+        ),
+      ).toBe(true);
+      expect(await claimThird('2026-08-15T12:15:59.000Z')).toBeUndefined();
+      const capacity = await store.readQueueAdmissionStatus({
+        pipelines: ['codex'],
+        now: clock.now(),
+      });
+      expect(capacity.providers[0]?.cooldown).toEqual({
+        pipeline: 'codex',
+        runId: second.runId,
+        cause: 'provider-capacity',
+        observedAt: '2026-08-15T12:01:00.000Z',
+        expiresAt: '2026-08-15T12:16:00.000Z',
+      });
 
-      // Once the 3-day reset expires, admission reopens, a new shorter probe
-      // replaces the expired hold, and a later reset extends an active probe.
-      clock.advanceMinutes(3 * 24 * 60 - 1);
-      expect(clock.now()).toBe(reportedReset);
+      // At the capacity boundary, admission reopens even though the original
+      // quota hold's reset is still days away.
+      clock.advanceMinutes(15);
       const fourth = await enqueueCodex('01J5Z3K9QX8F0N2B4V6C8D1E5D');
       const claimedThird = await store.claimQueuedRun({
         pipelines: ['codex'],
@@ -500,7 +508,7 @@ export function runOrchestratorStoreContract(
         now: clock.now(),
       });
       expect(statusProbe.providers[0]?.cooldown?.expiresAt).toBe(
-        '2026-08-18T12:15:00.000Z',
+        '2026-08-15T12:31:00.000Z',
       );
 
       const hasQuota = vi.fn(async () => true);
@@ -527,6 +535,16 @@ export function runOrchestratorStoreContract(
       });
       expect(statusExtended.providers[0]?.cooldown?.expiresAt).toBe(
         '2026-08-19T06:30:00.000Z',
+      );
+      expect(
+        await orchestrator.endProviderHoldWhenQuotaReturns('codex', hasQuota),
+      ).toBe(true);
+      const remaining = await store.readQueueAdmissionStatus({
+        pipelines: ['codex'],
+        now: clock.now(),
+      });
+      expect(remaining.providers[0]?.cooldown?.expiresAt).toBe(
+        '2026-08-15T12:31:00.000Z',
       );
     });
 
@@ -619,6 +637,28 @@ export function runOrchestratorStoreContract(
         ),
       ).toBe(true);
       expect((await claim('c'))?.runId).toBe(waiting.runId);
+
+      const named = await orchestrator.report(
+        waiting.runId,
+        {
+          ok: false,
+          summary: 'provider-limit',
+          message:
+            'Provider quota or usage limit reached. The provider stopped this round before its final message; retained provider failure events: ' +
+            'You’ve hit your usage limit for codex_other. Switch to another model now, or try again at Aug 19th, 2026 12:00 PM (UTC).',
+        },
+        'c'.repeat(64),
+      );
+      if (isRefusal(named)) throw new Error(named.reason);
+      const hasQuota = vi.fn(async () => true);
+      expect(
+        await orchestrator.endProviderHoldWhenQuotaReturns('codex', hasQuota),
+      ).toBe(false);
+      expect(hasQuota).not.toHaveBeenCalled();
+      const next = await enqueueCodex('01J5Z3K9QX8F0N2B4V6C8D1E6D');
+      expect(await claim('d')).toBeUndefined();
+      clock.advanceMinutes(4 * 24 * 60);
+      expect((await claim('d'))?.runId).toBe(next.runId);
     });
 
     it('keeps the newest credential window observation', async () => {

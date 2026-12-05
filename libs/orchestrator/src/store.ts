@@ -683,10 +683,11 @@ export interface OrchestratorStore extends IssueSnapshotReader {
   readProviderCooldowns(
     pipelines: readonly string[],
   ): Promise<Readonly<Record<string, unknown>>>;
-  /** Clears the hold only if the source run and observation time still match. */
+  /** Clears the observed quota hold while preserving an overlapping expiry-only hold. */
   clearProviderCooldown(
     pipeline: string,
     observed: Pick<ProviderCooldown, 'runId' | 'observedAt'>,
+    now: string,
   ): Promise<boolean>;
   /** Record when a provider's shared login next refreshes. Newer
    * observations replace older ones; an older one is ignored. */

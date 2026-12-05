@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { CodexAuthStore } from '@/lib/codex-auth-store';
 
+const CODEX_USAGE_TIMEOUT_MS = 5_000;
 const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage';
 
 const authSchema = z.object({
@@ -11,8 +12,15 @@ const authSchema = z.object({
   }),
 });
 
+const limitSchema = z.object({
+  allowed: z.boolean(),
+  limit_reached: z.boolean(),
+});
 const usageSchema = z.object({
-  rate_limit: z.object({ allowed: z.boolean(), limit_reached: z.boolean() }),
+  rate_limit: limitSchema,
+  additional_rate_limits: z
+    .array(z.object({ rate_limit: limitSchema }))
+    .nullish(),
 });
 
 /**
@@ -25,8 +33,18 @@ export async function codexHasQuota(
   auth: Pick<CodexAuthStore, 'read'>,
   fetchUsage: typeof fetch = fetch,
 ): Promise<boolean> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { authBase64 } = await auth.read();
+    const { authBase64 } = await Promise.race([
+      auth.read(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(controller.signal.reason);
+        }, CODEX_USAGE_TIMEOUT_MS);
+      }),
+    ]);
     const { tokens } = authSchema.parse(
       JSON.parse(Buffer.from(authBase64, 'base64').toString('utf8')),
     );
@@ -38,12 +56,21 @@ export async function codexHasQuota(
           ? {}
           : { 'ChatGPT-Account-Id': tokens.account_id }),
       },
-      signal: AbortSignal.timeout(5_000),
+      signal: controller.signal,
     });
     if (!response.ok) return false;
-    const { rate_limit: limit } = usageSchema.parse(await response.json());
-    return limit.allowed && !limit.limit_reached;
+    const { rate_limit: primary, additional_rate_limits: additional } =
+      usageSchema.parse(await response.json());
+    return (
+      primary.allowed &&
+      !primary.limit_reached &&
+      (additional ?? []).every(
+        ({ rate_limit }) => rate_limit.allowed && !rate_limit.limit_reached,
+      )
+    );
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }

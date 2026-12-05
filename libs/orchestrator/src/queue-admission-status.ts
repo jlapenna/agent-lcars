@@ -1,5 +1,6 @@
 import { isLive, type Run } from './model';
 import {
+  parseProviderCooldown,
   type ProviderCooldown,
   providerIsCoolingDown,
 } from './provider-cooldown';
@@ -114,40 +115,9 @@ export function isQueueAdmissionCandidate(run: Run, now?: string): boolean {
   );
 }
 
-/** A bad durable record cannot support a healthy-provider claim in the UI. */
-export function parseProviderCooldown(
-  value: unknown,
-  pipeline: string,
-): ProviderCooldown | undefined {
-  if (value === undefined) return undefined;
-  if (value === null || typeof value !== 'object')
-    throw new Error('Invalid provider cooldown');
-  const record = value as Record<string, unknown>;
-  if (
-    record['pipeline'] !== pipeline ||
-    typeof record['runId'] !== 'string' ||
-    !record['runId'] ||
-    typeof record['observedAt'] !== 'string' ||
-    !Number.isFinite(Date.parse(record['observedAt'])) ||
-    typeof record['expiresAt'] !== 'string' ||
-    !Number.isFinite(Date.parse(record['expiresAt']))
-  )
-    throw new Error('Invalid provider cooldown');
-  return {
-    pipeline,
-    runId: record['runId'],
-    observedAt: record['observedAt'],
-    expiresAt: record['expiresAt'],
-    ...(record['cause'] === 'provider-limit' ||
-    record['cause'] === 'provider-capacity'
-      ? { cause: record['cause'] }
-      : {}),
-  };
-}
-
 export function projectQueueAdmissionStatus(
   runs: readonly Run[],
-  cooldowns: ReadonlyMap<string, ProviderCooldown>,
+  cooldowns: ReadonlyMap<string, unknown>,
   pipelines: readonly string[],
   now: string,
   credentialWindows: Readonly<Record<string, unknown>> = {},
@@ -173,7 +143,7 @@ export function projectQueueAdmissionStatus(
         now,
         credentialWindows[pipeline],
       );
-      const cooldown = cooldowns.get(pipeline);
+      const cooldown = parseProviderCooldown(cooldowns.get(pipeline), pipeline);
       return {
         pipeline,
         queued: queued.length,
