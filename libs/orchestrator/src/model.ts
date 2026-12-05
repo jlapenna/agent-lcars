@@ -489,7 +489,8 @@ export const providerFallbackSchema = z
     principal: z.string().min(1).max(128),
     /** Retain the signed OIDC repository boundary when present at admission. */
     sourceRepository: githubAnchorSchema.shape.repo.optional(),
-    allowedPipelines: uniquePipelineList.min(1).max(8),
+    // A restarted round can retain the admission lane alongside eight alternatives.
+    allowedPipelines: uniquePipelineList.min(1).max(9),
     attemptedPipelines: uniquePipelineList.min(1).max(9),
     originalRunId: z.string().min(1).max(RUN_ID_MAX_LENGTH),
     fromRunId: z.string().min(1).max(RUN_ID_MAX_LENGTH).optional(),

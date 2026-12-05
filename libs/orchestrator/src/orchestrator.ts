@@ -68,6 +68,7 @@ import {
   type RequestBinding,
   type RunTransactionState,
   StoreConflict,
+  uncooledQueuePipelines,
   type VersionedTask,
 } from './store';
 
@@ -487,6 +488,14 @@ export class Orchestrator {
                     pipelines: this.fallbackAuthority?.pipelines ?? [],
                     now: decisionNow,
                   }),
+            uncooledPipelines:
+              queueEligibility === undefined
+                ? []
+                : uncooledQueuePipelines({
+                    ...queueEligibility,
+                    pipelines: this.fallbackAuthority?.pipelines ?? [],
+                    now: decisionNow,
+                  }),
           });
         },
         credentialCleanupId,
@@ -617,6 +626,14 @@ export class Orchestrator {
                   pipelines: authority.pipelines,
                   now,
                 }),
+          uncooledPipelines:
+            queueEligibility === undefined
+              ? []
+              : uncooledQueuePipelines({
+                  ...queueEligibility,
+                  pipelines: authority.pipelines,
+                  now,
+                }),
         });
       },
     });
@@ -691,6 +708,11 @@ export class Orchestrator {
             run,
             authorizedPipelines,
             availablePipelines,
+            uncooledPipelines: uncooledQueuePipelines({
+              ...queueEligibility,
+              pipelines: authority.pipelines,
+              now,
+            }),
           };
           if (providerIsCoolingDown(cooldown, now)) {
             const reroute = rerouteQueuedRun({ ...routing, cooldown });

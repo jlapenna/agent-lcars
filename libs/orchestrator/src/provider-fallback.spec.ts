@@ -146,6 +146,221 @@ function runFallbackContract(
       expect((await f.store.readActiveRun(TASK))?.pipeline).toBe('codex');
     });
 
+    // Live 2026-12-05: claude, codex and agy were all cooling down for days
+    // while OpenCode's single lane was busy. Every 30 minutes each stalled
+    // review left OpenCode for a cooling provider, then bounced back to the
+    // end of OpenCode's queue whenever its lane was momentarily free.
+    async function coolClaude(f: ReturnType<typeof fixture>) {
+      const limited = await f.request({
+        task: { repo: 'octo/example', issue: 9001 },
+        pipeline: 'claude',
+      });
+      await f.orchestrator.report(limited.runId, {
+        ok: false,
+        summary: 'provider-limit',
+        message: "You've hit your weekly limit · resets Oct 14, 12am (UTC)",
+      });
+    }
+    async function occupy(
+      f: ReturnType<typeof fixture>,
+      pipeline: string,
+      issue = 9002,
+    ) {
+      const busy = await f.request({
+        task: { repo: 'octo/example', issue },
+        pipeline,
+      });
+      await f.store.enqueueRun({ runId: busy.runId, now: f.now() });
+      const claimed = await f.store.claimQueuedRun({
+        pipelines: [pipeline],
+        now: f.now(),
+        claimedBy: 'busy-executor',
+        claimedBySubject: 'executor@example.com',
+        tokenHash: 'a'.repeat(64),
+      });
+      expect(claimed?.runId).toBe(busy.runId);
+    }
+
+    it('queues a stalled review behind a busy provider rather than a cooling one', async () => {
+      const f = fixture();
+      await coolClaude(f);
+      await occupy(f, 'opencode');
+      const original = await f.request({
+        pipeline: 'codex',
+        params: { mode: 'review' },
+        alternatives: ['claude', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: f.now() });
+      f.advanceMinutes(30);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'opencode',
+        providerFallback: { attemptedPipelines: ['codex', 'opencode'] },
+      });
+    });
+
+    it('keeps a stalled review in place when every other provider of its round is cooling down', async () => {
+      const f = fixture();
+      await coolClaude(f);
+      await occupy(f, 'opencode');
+      const original = await f.request({
+        pipeline: 'opencode',
+        params: { mode: 'review' },
+        alternatives: ['claude'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: f.now() });
+      for (const minutes of [30, 30, 60]) {
+        f.advanceMinutes(minutes);
+        expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      }
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        runId: original.runId,
+        pipeline: 'opencode',
+        queue: { state: 'queued' },
+      });
+    });
+
+    it('keeps the same queued run until one of its cooling lanes recovers', async () => {
+      const f = fixture();
+      await coolClaude(f);
+      const original = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: NOW });
+      f.advanceMinutes(25);
+      const limited = await f.request({
+        task: { repo: 'octo/example', issue: 9004 },
+        pipeline: 'codex',
+      });
+      await f.limit(limited);
+      const queued = await f.store.readActiveRun(TASK);
+
+      f.advanceMinutes(5);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      expect(await f.store.readActiveRun(TASK)).toEqual(queued);
+
+      f.advanceMinutes(10);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([
+        { fromRunId: original.runId, newRunId: expect.any(String) },
+      ]);
+      const successor = await f.store.readActiveRun(TASK);
+      expect(successor?.pipeline).toBe('codex');
+      expect(successor?.providerFallback?.providerWait).toBeUndefined();
+    });
+
+    it('restarts an exhausted round on a provider that can claim, not its cooling first provider', async () => {
+      const f = fixture();
+      await coolClaude(f);
+      await occupy(f, 'opencode');
+      await occupy(f, 'codex', 9003);
+      // Round claude -> opencode -> codex with both lanes busy; claude (the
+      // round's first) is still cooling down when the round is exhausted.
+      const original = await f.request({
+        pipeline: 'claude',
+        params: { mode: 'review' },
+        alternatives: ['opencode', 'codex'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: f.now() });
+      f.advanceMinutes(30);
+      await f.orchestrator.rerouteQueued();
+      const second = (await f.store.readActiveRun(TASK))!;
+      expect(second.pipeline).toBe('opencode');
+      await f.store.enqueueRun({ runId: second.runId, now: f.now() });
+      f.advanceMinutes(30);
+      await f.orchestrator.rerouteQueued();
+      const third = (await f.store.readActiveRun(TASK))!;
+      expect(third.pipeline).toBe('codex');
+      await f.store.enqueueRun({ runId: third.runId, now: f.now() });
+      f.advanceMinutes(30);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'opencode',
+        providerFallback: {
+          allowedPipelines: ['claude', 'opencode', 'codex'],
+          attemptedPipelines: ['opencode'],
+          providerWait: { attempt: 1 },
+          trigger: { reason: 'queue-stall' },
+        },
+      });
+      // Claude's cooldown has expired by the next maintenance pass.
+      f.advanceMinutes(4 * 24 * 60);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'claude',
+        providerFallback: {
+          attemptedPipelines: ['opencode', 'claude'],
+          providerWait: { attempt: 1 },
+        },
+      });
+    });
+
+    it('starts later rounds on the admission provider once it recovers', async () => {
+      const f = fixture();
+      await coolClaude(f);
+      await occupy(f, 'opencode');
+      await occupy(f, 'codex', 9003);
+      const original = await f.request({
+        pipeline: 'claude',
+        params: { mode: 'review' },
+        alternatives: ['opencode', 'codex'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: f.now() });
+      // Exhaust claude -> opencode -> codex while Claude cools: the new round
+      // starts on OpenCode and still carries Claude in its policy.
+      const stall = async () => {
+        f.advanceMinutes(30);
+        expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+        const next = (await f.store.readActiveRun(TASK))!;
+        if (next.queue?.state !== 'queued')
+          await f.store.enqueueRun({ runId: next.runId, now: f.now() });
+        return next;
+      };
+      await stall();
+      await stall();
+      await stall();
+      const restarted = (await f.store.readActiveRun(TASK))!;
+      expect(restarted.pipeline).toBe('opencode');
+      expect(restarted.providerFallback?.attemptedPipelines).toEqual([
+        'opencode',
+      ]);
+      // Claude recovers but is busy; the round moves through Claude and Codex.
+      f.advanceMinutes(4 * 24 * 60);
+      await occupy(f, 'claude', 9005);
+      expect((await stall()).pipeline).toBe('claude');
+      expect((await stall()).pipeline).toBe('codex');
+      // The exhausted round restarts on Claude, the admission provider, not
+      // on OpenCode, the previous round's first provider.
+      await stall();
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'claude',
+        providerFallback: {
+          allowedPipelines: ['claude', 'opencode', 'codex'],
+          attemptedPipelines: ['claude'],
+          providerWait: { attempt: 2 },
+        },
+      });
+    });
+
+    it('queues a crashed review behind a busy provider rather than a cooling one', async () => {
+      const f = fixture();
+      await coolClaude(f);
+      await occupy(f, 'opencode');
+      const original = await f.request({
+        pipeline: 'codex',
+        params: { mode: 'review' },
+        alternatives: ['claude', 'opencode'],
+      });
+      await f.orchestrator.report(original.runId, {
+        ok: false,
+        summary: 'agent-failed',
+      });
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'opencode',
+        providerFallback: { trigger: { reason: 'agent-failed' } },
+      });
+    });
+
     it('leaves non-review work queued however long it waits', async () => {
       const f = fixture();
       const original = await f.request({
