@@ -180,7 +180,7 @@ they are not label-triggered admission.
   and not the Renovate-maintained Dependency Dashboard (`bot:renovate`). A
   human never has to unassign the bot to make the console read correctly.
 - A `<!-- agent-lcars:observe-until <ISO-8601 UTC instant> -->` marker (e.g.
-  `<!-- agent-lcars:observe-until 2026-09-24T14:40:00Z -->`) in an anchor's
+  `<!-- agent-lcars:observe-until YYYY-MM-DDTHH:MM:SSZ -->`) in an anchor's
   body or a comment says the anchor is legitimately idle while it waits on a
   scheduled event - a systemd timer, a future check-in - rather than
   because nobody has looked at it. While that instant is still in the

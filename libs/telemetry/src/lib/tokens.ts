@@ -196,9 +196,8 @@ const MODEL_RATES: Record<string, ModelRates> = {
   },
   // Google Gemini 4 standard-tier API pricing (Antigravity CLI).
   // Longest-prefix match resolves effort-suffixed ids (`gemini-4-neon-high`,
-  // `gemini-4-argon-medium`, `gemini-4-carbon-medium`). Argon and Carbon carry
-  // Google's introductory $2/$0.10/$10 rate through 2026-11-30 (scheduled to
-  // move to $4/$0.20/$20 on 2026-12-01).
+  // `gemini-4-argon-medium`, `gemini-4-carbon-medium`). Google routes Argon API
+  // requests to Carbon at Carbon's rate.
   'gemini-4-neon': {
     inputPerMillion: 3,
     cacheWritePerMillion: 3,
@@ -206,16 +205,16 @@ const MODEL_RATES: Record<string, ModelRates> = {
     outputPerMillion: 15,
   },
   'gemini-4-argon': {
-    inputPerMillion: 2,
-    cacheWritePerMillion: 2,
-    cacheReadPerMillion: 0.1,
-    outputPerMillion: 10,
+    inputPerMillion: 4,
+    cacheWritePerMillion: 4,
+    cacheReadPerMillion: 0.2,
+    outputPerMillion: 20,
   },
   'gemini-4-carbon': {
-    inputPerMillion: 2,
-    cacheWritePerMillion: 2,
-    cacheReadPerMillion: 0.1,
-    outputPerMillion: 10,
+    inputPerMillion: 4,
+    cacheWritePerMillion: 4,
+    cacheReadPerMillion: 0.2,
+    outputPerMillion: 20,
   },
   'gemini-4-hydrogen': {
     inputPerMillion: 1.5,

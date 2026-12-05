@@ -119,13 +119,13 @@ describe('estimateCostUsd', () => {
       3 + 15 + 3 + 0.15,
       6,
     );
-    // gemini-4-argon-medium and gemini-4-carbon-medium ($2/$10, $0.10 cached)
+    // gemini-4-argon-medium and gemini-4-carbon-medium ($4/$20, $0.20 cached)
     expect(estimateCostUsd('gemini-4-argon-medium', usage)).toBeCloseTo(
-      2 + 10 + 2 + 0.1,
+      4 + 20 + 4 + 0.2,
       6,
     );
     expect(estimateCostUsd('gemini-4-carbon-medium', usage)).toBeCloseTo(
-      2 + 10 + 2 + 0.1,
+      4 + 20 + 4 + 0.2,
       6,
     );
     expect(estimateCostUsd('homelab/default', usage)).toBeUndefined();
