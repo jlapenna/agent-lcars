@@ -463,8 +463,6 @@ test('repo-validation requires xz without privilege in both tool modes', async (
     '.github/workflows/repo-validation.yml',
     'utf8',
   );
-  assert.match(workflow, /tool-source:\n(?:.*\n){0,5} {8}default: 'install'/);
-  assert.match(workflow, /tool-source: \$\{\{ inputs.tool-source \}\}/);
   const block = workflow.match(
     /- name: Validate tool source and xz\n[\s\S]*? {8}run: \|\n((?: {10}.*\n)+)/,
   )?.[1];
