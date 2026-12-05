@@ -51,7 +51,7 @@ Two gates apply to every update, and neither involves a person:
 - **After merge: the candidate image's own build gates.** Homelab's publisher
   builds the image from `main`. That build downloads the release, checks each
   archive against its pinned digest and expected contents, and runs the new
-  CLI for the first time: the plugin SDK version match, the baked store,
+  CLI for the first time: the installed version, the baked store,
   concurrent readers and the hook telemetry run in the runner `Dockerfile`. A
   failure stops promotion ([image publishing](image-publish-routing.md)), so
   the fleet keeps running the previous image, as when the arm64

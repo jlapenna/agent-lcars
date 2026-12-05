@@ -761,13 +761,16 @@ RUN chmod +x /usr/local/bin/lcars
 # lockfile, so external releases change a declared input and invalidate this
 # layer rather than waiting for an unrelated rebuild to rerun npm install.
 # That manifest is OpenCode's only version pin. Its lock carries every
-# platform binary's integrity hash; link the one for TARGETARCH (the x64
+# platform binary's integrity hash; install the one for TARGETARCH (the x64
 # baseline build runs on hosts without AVX2) instead of running the package's
 # postinstall, which probes the build host and may install unlocked packages.
-# Record the version for the scripts that check it at run time.
+# The telemetry watcher trusts only a root-owned regular file at
+# /usr/local/bin/opencode, never a symlink. npm also unpacks the unused musl
+# and AVX2 variants (about 800 MB on amd64), so the OpenCode packages and
+# npm's download cache leave the layer once the version is recorded.
 ENV FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true
 COPY runtime-clis/package.json runtime-clis/package-lock.json /opt/runner-clis/
-RUN npm ci --prefix /opt/runner-clis --omit=dev --ignore-scripts && \
+RUN npm ci --prefix /opt/runner-clis --omit=dev --ignore-scripts --cache /tmp/runner-clis-npm-cache && \
     node /opt/runner-clis/node_modules/@anthropic-ai/claude-code/install.cjs && \
     ln -s /opt/runner-clis/node_modules/.bin/codex /usr/bin/codex && \
     ln -s /opt/runner-clis/node_modules/.bin/claude /usr/bin/claude && \
@@ -776,9 +779,12 @@ RUN npm ci --prefix /opt/runner-clis --omit=dev --ignore-scripts && \
       arm64) opencode_package=cli-linux-arm64 ;; \
       *) echo "no OpenCode binary for $TARGETARCH" >&2; exit 1 ;; \
     esac && \
-    ln -s "/opt/runner-clis/node_modules/@opencode/$opencode_package/bin/opencode" /usr/local/bin/opencode && \
+    install -o root -g root -m 0755 \
+      "/opt/runner-clis/node_modules/@opencode/$opencode_package/bin/opencode" /usr/local/bin/opencode && \
     printf 'v%s\n' "$(jq -r .version /opt/runner-clis/node_modules/@opencode/cli/package.json)" \
       > /usr/local/share/agent-lcars-tooling/opencode-version && \
+    rm -rf /opt/runner-clis/node_modules/@opencode /tmp/runner-clis-npm-cache && \
+    test -f /usr/local/bin/opencode && test ! -L /usr/local/bin/opencode && \
     codex --version && claude --version
 # Native Codex protocol and read-only eval tooling are publication contracts.
 RUN --network=none REPO_EVAL_NATIVE_CODEX=1 node --test /opt/repo-tools/bin/skill-evals-codex.test.mjs

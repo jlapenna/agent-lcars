@@ -31,7 +31,7 @@ if ! [[ "$opencode_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 if ! grep -Fqx 'ARG TARGETARCH' "$dockerfile" ||
   ! grep -Fqx 'COPY runtime-releases.json install-github-release.sh /usr/local/lib/agent-lcars/' "$dockerfile" ||
-  ! grep -Fq 'ln -s "/opt/runner-clis/node_modules/@opencode/$opencode_package/bin/opencode" /usr/local/bin/opencode' "$dockerfile" ||
+  ! grep -Fq '"/opt/runner-clis/node_modules/@opencode/$opencode_package/bin/opencode" /usr/local/bin/opencode' "$dockerfile" ||
   ! grep -Fq '/usr/local/bin/opencode --version' "$dockerfile"; then
   echo "runner image must install and smoke-check a reviewed root-owned OpenCode CLI" >&2
   exit 1
