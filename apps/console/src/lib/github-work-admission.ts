@@ -154,7 +154,10 @@ function previousReviewAlternatives(
  * second HTTP/auth boundary or drift from the public API's durable decision.
  */
 export async function admitGithubWork(
-  runtime: Pick<OrchestratorRouteDeps, 'orchestrator' | 'drain'>,
+  runtime: Pick<
+    OrchestratorRouteDeps,
+    'orchestrator' | 'drain' | 'endReturnedProviderHolds'
+  >,
   input: GithubWorkAdmissionInput,
 ): Promise<GithubWorkAdmissionOutcome> {
   const parsedAnchor = taskIdSchema.safeParse(input.anchor);
@@ -390,7 +393,10 @@ export async function admitGithubWork(
 
 /** Requests another run without accepting a replacement Work specification. */
 export async function redispatchGithubWork(
-  runtime: Pick<OrchestratorRouteDeps, 'orchestrator' | 'store' | 'drain'>,
+  runtime: Pick<
+    OrchestratorRouteDeps,
+    'orchestrator' | 'store' | 'drain' | 'endReturnedProviderHolds'
+  >,
   input: GithubWorkRedispatchInput,
 ): Promise<GithubWorkRedispatchOutcome> {
   const parsedAnchor = taskIdSchema.safeParse(input.anchor);
@@ -578,7 +584,10 @@ export async function cancelGithubAttempt(
  * five-minute maintenance pass. It is the same audited reroute that pass runs;
  * a provider that is not cooling down is untouched. */
 async function drainAndRerouteCooledProvider(
-  runtime: Pick<OrchestratorRouteDeps, 'orchestrator' | 'drain'>,
+  runtime: Pick<
+    OrchestratorRouteDeps,
+    'orchestrator' | 'drain' | 'endReturnedProviderHolds'
+  >,
   run: Run,
 ): Promise<Awaited<ReturnType<OrchestratorRouteDeps['drain']>>> {
   const drained = await runtime.drain();
@@ -586,6 +595,9 @@ async function drainAndRerouteCooledProvider(
   // Admission is already committed. A failed eager reroute is logged and left
   // to the maintenance pass; it never fails the admission.
   try {
+    // A hold can outlive the provider's own reset (#3850), so ask before
+    // moving the review off a provider that may have quota again.
+    await runtime.endReturnedProviderHolds?.();
     const rerouted = await runtime.orchestrator.rerouteQueued();
     if (rerouted.some((entry) => entry.fromRunId === run.runId)) {
       await runtime.drain();

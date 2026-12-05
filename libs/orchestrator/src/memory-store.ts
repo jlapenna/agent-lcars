@@ -1088,6 +1088,15 @@ export class MemoryStore implements OrchestratorStore {
       ]),
     );
   }
+
+  async clearProviderCooldown(
+    pipeline: string,
+    observedAt: string,
+  ): Promise<boolean> {
+    if (this.#providerCooldowns.get(pipeline)?.observedAt !== observedAt)
+      return false;
+    return this.#providerCooldowns.delete(pipeline);
+  }
 }
 import {
   type IssueReference,

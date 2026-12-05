@@ -1768,6 +1768,19 @@ export class FirestoreStore implements OrchestratorStore {
     );
   }
 
+  async clearProviderCooldown(
+    pipeline: string,
+    observedAt: string,
+  ): Promise<boolean> {
+    const ref = this.#providerCooldowns.doc(encodeURIComponent(pipeline));
+    return this.#firestore.runTransaction(async (tx) => {
+      const snapshot = await tx.get(ref);
+      if (snapshot.data()?.['observedAt'] !== observedAt) return false;
+      tx.delete(ref);
+      return true;
+    });
+  }
+
   async releaseQueuedRunClaim(input: {
     runId: string;
     claimedBy: string;

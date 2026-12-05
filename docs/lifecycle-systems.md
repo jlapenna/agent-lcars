@@ -227,6 +227,17 @@ once right after their drain, so a fresh review or remediation whose provider
 is already in a provider-reported cooldown moves to its fallback at once
 instead of waiting up to five minutes for the next maintenance tick.
 
+A recorded cooldown can outlive the provider's own reset. Before that
+admission-time batch, the Console asks the usage API of each provider that has
+one whether quota is available, using the fleet's own login for that provider,
+and deletes the cooldown when the answer is yes. It asks only while that
+provider has a cooldown and only at admission; nothing polls. Any other answer,
+including a failed request, leaves the cooldown to expire as recorded. Codex
+is the only provider asked today (`codex-quota.ts`): the Console already holds
+the fleet's Codex login. Claude's usage API refuses the fleet's
+`claude setup-token` credential (it needs the `user:profile` scope), and
+Antigravity has no usage API in use.
+
 Run provenance records the original intent, predecessor, triggering failure
 and attempted providers. Within one fallback round, alternatives are tried
 deterministically without cycles, and cross-provider successors drop session/transcript resume artifacts

@@ -523,6 +523,80 @@ export function runOrchestratorStoreContract(
       );
     });
 
+    it('ends a provider hold early only when the provider reports quota again', async () => {
+      const store = await makeStore();
+      const clock = new TestClock(T0);
+      const orchestrator = new Orchestrator(store, clock);
+      await store.recordCredentialWindow({
+        pipeline: 'codex',
+        refreshDueAt: new Date(
+          Date.parse(T0) + 8 * 24 * 60 * 60_000,
+        ).toISOString(),
+        observedAt: T0,
+      });
+      const enqueueCodex = async (workId: string) => {
+        const requested = await orchestrator.request({
+          taskId: { workId },
+          requestId: workId,
+          pipeline: 'codex',
+          work: TASK_WORK,
+        });
+        if (isRefusal(requested)) throw new Error(requested.reason);
+        const run = decidedRun(requested);
+        await store.enqueueRun({ runId: run.runId, now: clock.now() });
+        await orchestrator.confirmDispatch(run.runId);
+        return run;
+      };
+      const claim = (hash: string) =>
+        store.claimQueuedRun({
+          pipelines: ['codex'],
+          now: clock.now(),
+          claimedBy: `runner-${hash}`,
+          claimedBySubject: 'executor@example.com',
+          tokenHash: hash.repeat(64),
+        });
+      const limited = await enqueueCodex('01J5Z3K9QX8F0N2B4V6C8D1E6A');
+      const waiting = await enqueueCodex('01J5Z3K9QX8F0N2B4V6C8D1E6B');
+      expect((await claim('a'))?.runId).toBe(limited.runId);
+      const reported = await orchestrator.report(
+        limited.runId,
+        {
+          ok: false,
+          summary: 'provider-limit',
+          message:
+            'Provider quota or usage limit reached. The provider stopped this round before its final message; retained provider failure events: ' +
+            "You've hit your usage limit. Try again at Aug 18th, 2026 12:00 PM (UTC).",
+        },
+        'a'.repeat(64),
+      );
+      if (isRefusal(reported)) throw new Error(reported.reason);
+      clock.advanceMinutes(30);
+
+      // The provider still reports no quota: the hold stands.
+      expect(
+        await orchestrator.endProviderHoldWhenQuotaReturns(
+          'codex',
+          async () => false,
+        ),
+      ).toBe(false);
+      expect(await claim('b')).toBeUndefined();
+
+      // A hold other than the one the caller observed is not ended.
+      expect(
+        await store.clearProviderCooldown('codex', '2026-01-01T00:00:00.000Z'),
+      ).toBe(false);
+      expect(await claim('b')).toBeUndefined();
+
+      // The provider reports quota two days before the recorded reset.
+      expect(
+        await orchestrator.endProviderHoldWhenQuotaReturns(
+          'codex',
+          async () => true,
+        ),
+      ).toBe(true);
+      expect((await claim('b'))?.runId).toBe(waiting.runId);
+    });
+
     it('keeps the newest credential window observation', async () => {
       const store = await makeStore();
       const window = (observedAt: string, refreshDueAt: string) => ({

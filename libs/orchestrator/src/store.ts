@@ -680,6 +680,9 @@ export interface OrchestratorStore extends IssueSnapshotReader {
   readProviderCooldowns(
     pipelines: readonly string[],
   ): Promise<Readonly<Record<string, unknown>>>;
+  /** Ends `pipeline`'s hold if it is still the one observed at `observedAt`.
+   * A hold recorded since then stays, and the result is false. */
+  clearProviderCooldown(pipeline: string, observedAt: string): Promise<boolean>;
   /** Record when a provider's shared login next refreshes. Newer
    * observations replace older ones; an older one is ignored. */
   recordCredentialWindow(window: ProviderCredentialWindow): Promise<void>;
