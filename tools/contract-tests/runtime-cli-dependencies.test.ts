@@ -146,6 +146,7 @@ describe('native runtime dependency declarations', () => {
       matchDepNames?: string[];
       minimumGroupSize?: number;
       minimumReleaseAge?: string;
+      additionalBranchPrefix?: string;
       automerge?: boolean;
       draftPR?: boolean;
     };
@@ -164,6 +165,13 @@ describe('native runtime dependency declarations', () => {
     // The shared preset ages npm packages a day. The GitHub release needs the
     // same age, or it is proposed a version ahead of the plugin.
     expect(group.minimumReleaseAge).toBe('1 day');
+    // The plugin still matures minutes before the release. A branch per
+    // target version (the release tag without its v, the plugin's own form)
+    // keeps pins aimed at different versions apart, so neither part reaches
+    // the size below.
+    expect(group.additionalBranchPrefix).toBe(
+      "{{replace '^v' '' newVersion}}-",
+    );
     // Renovate creates the branch only when it holds this many updates, and it
     // counts each pinned occurrence: the selector, every platform lock and the
     // plugin. Fewer would open a pull request that fails the pin test above;
