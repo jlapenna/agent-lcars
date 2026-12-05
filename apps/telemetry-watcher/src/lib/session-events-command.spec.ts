@@ -220,6 +220,16 @@ describe('lcars session watch', () => {
     });
   });
 
+  it('requests idle-only delivery and rejects unknown delivery modes', async () => {
+    const args = ['github:pr:jlapenna/homelab#1', '--deliver'];
+    const idle = watch([...args, 'idle']);
+    expect(await idle.exit).toBe(0);
+    expect(idle.call.mock.calls[0][1]).toMatchObject({ deliver: 'idle' });
+    const invalid = watch([...args, 'blocked']);
+    expect(await invalid.exit).toBe(2);
+    expect(invalid.call).not.toHaveBeenCalled();
+  });
+
   it('ends a run watch on its terminal kind alone', async () => {
     const r = watch(['https://github.com/jlapenna/homelab/actions/runs/42']);
     expect(await r.exit).toBe(0);
@@ -405,7 +415,7 @@ describe('help', () => {
     expect(help).toContain(
       '[lcars-event] github:pr:jlapenna/homelab#3827 review by jlapenna',
     );
-    expect(help).toContain('when the session is idle');
+    expect(help).toContain('--deliver running|idle');
   });
 });
 

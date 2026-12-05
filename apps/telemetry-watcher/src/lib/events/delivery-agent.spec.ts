@@ -123,6 +123,23 @@ describe('DeliveryAgent', () => {
     expect(h.metrics.inFlight).toBe(0);
   });
 
+  it('settles overlapping receipts after one submission to a running turn', async () => {
+    const h = harness(
+      [{ ...WORKING, acceptsRunning: true }],
+      [{ kind: 'sent', started: false }],
+    );
+    const a = inbound(),
+      b = inbound();
+    expect(await Promise.all([h.agent.handle(a), h.agent.handle(b)])).toEqual([
+      'delivered',
+      'duplicate',
+    ]);
+    expect(h.sent).toHaveLength(1);
+    expect(h.deps.send).toHaveBeenCalledWith('t36', h.sent[0], 'working');
+    expect(a.ack).toHaveBeenCalledOnce();
+    expect(b.ack).toHaveBeenCalledOnce();
+  });
+
   it('never logs the notice', async () => {
     const h = harness([READY]);
     await h.agent.handle(inbound());
@@ -886,13 +903,20 @@ describe('DeliveryAgent', () => {
 
   describe('digest', () => {
     const prKey = 'github:pr:jlapenna/homelab#4020';
-    const makeMsg = (sub: string, id: string, kind: string, minute: number) => {
+    const makeMsg = (
+      sub: string,
+      id: string,
+      kind: string,
+      minute: number,
+      deliver?: 'idle',
+    ) => {
       const deliveryId = `${sub}:${id}`;
       return inbound(
         deliveryMessage(
           deliveryBody({
             deliveryId,
             subscriptionId: sub,
+            deliver,
             ended: false,
             event: {
               id,
@@ -906,6 +930,22 @@ describe('DeliveryAgent', () => {
         ),
       );
     };
+
+    it('passes an idle-only watch while working and excludes it from the running digest', async () => {
+      const running: TargetCheck = { ...WORKING, acceptsRunning: true };
+      const h = harness([running, running, READY]);
+      const idle = makeMsg('sub-idle', 'a', 'review', 1, 'idle');
+      const later = makeMsg('sub-later', 'b', 'comment', 2);
+      const last = makeMsg('sub-last', 'c', 'thread', 3);
+      expect(
+        await Promise.all([idle, later, last].map((m) => h.agent.handle(m))),
+      ).toEqual(['delivered', 'delivered', 'delivered']);
+      expect(h.sent).toHaveLength(2);
+      expect(h.sent[0]).toContain('sub-later');
+      expect(h.sent[0]).toContain('sub-last');
+      expect(h.sent[0]).not.toContain('sub-idle');
+      expect(h.sent[1]).toContain('sub-idle');
+    });
 
     /** Holds every check until released, so all messages queue first. */
     function gated(

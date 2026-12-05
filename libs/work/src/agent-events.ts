@@ -336,6 +336,11 @@ export const agentEventActorSchema = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9_.@[\]-]{0,99}$/u);
 
+export const agentEventDeliveryModeSchema = z.enum(['running', 'idle']);
+export type AgentEventDeliveryMode = z.infer<
+  typeof agentEventDeliveryModeSchema
+>;
+
 export const agentEventSubscriptionRequestSchema = z.strictObject({
   /** A key, or a GitHub pull request, issue or Actions run URL. */
   key: z.string().min(1).max(256),
@@ -346,6 +351,8 @@ export const agentEventSubscriptionRequestSchema = z.strictObject({
   /** Skip events these actors caused, such as the subscriber's own actions;
    * never one that ends the subscription. */
   excludeActors: z.array(agentEventActorSchema).min(1).max(8).optional(),
+  /** Terminal watches default to running delivery on supported harnesses. */
+  deliver: agentEventDeliveryModeSchema.optional(),
 });
 export type AgentEventSubscriptionRequest = z.infer<
   typeof agentEventSubscriptionRequestSchema
@@ -368,6 +375,7 @@ export interface AgentEventSubscription {
   /** Lowercase logins whose events are not delivered, except one that ends
    * the subscription (see {@link subscriptionMatches}). */
   readonly excludeActors?: readonly string[];
+  readonly deliver?: AgentEventDeliveryMode;
   readonly target: AgentEventTarget;
   readonly createdAt: string;
 }
@@ -484,6 +492,7 @@ export function validateSubscriptionRequest(
       key,
       source,
       ...(kinds ? { kinds } : {}),
+      ...(request.deliver === 'idle' && { deliver: request.deliver }),
       ...(request.until ? { until: request.until } : {}),
       ...(excludeActors ? { excludeActors } : {}),
     },
@@ -804,6 +813,7 @@ export function renderAgentEventDigest(
 export const agentEventDeliverySchema = z.strictObject({
   deliveryId: z.string().min(1).max(400),
   subscriptionId: agentEventSubscriptionIdSchema,
+  deliver: agentEventDeliveryModeSchema.optional(),
   target: agentEventTargetSchema,
   event: agentEventSchema,
   /** Whether this event ended the subscription; the router has removed it. */

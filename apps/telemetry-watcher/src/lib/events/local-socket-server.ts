@@ -74,6 +74,7 @@ export async function handleLocalRequest(
         key: request.key,
         ...(request.kinds === undefined ? {} : { kinds: request.kinds }),
         ...(request.until === undefined ? {} : { until: request.until }),
+        ...(request.deliver && { deliver: request.deliver }),
         ...(request.excludeActors === undefined
           ? {}
           : { excludeActors: request.excludeActors }),

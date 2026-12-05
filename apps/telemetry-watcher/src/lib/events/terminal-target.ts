@@ -13,17 +13,23 @@ import type { HookSessionState } from '../hook/hook-state';
  * current foreground process is trusted: it must be exactly that process.
  *
  * - `ready`: the terminal runs the session, which waits at its prompt.
- * - `busy`: it runs the session, which is mid-turn or on an approval prompt.
+ * - `busy`: mid-turn or blocked; only verified working harnesses accept input.
  * - `unavailable`: herdr-core did not answer this time; ask again.
  * - `gone`: the notice cannot reach this session in this terminal, ever.
  */
 export type TargetCheck =
-  | { readonly kind: 'ready'; readonly address: string; readonly turn: number }
+  | {
+      readonly kind: 'ready';
+      readonly address: string;
+      readonly turn: number;
+      readonly condition?: 'idle';
+    }
   | {
       readonly kind: 'busy';
       readonly address: string;
       readonly turn: number;
       readonly status: string;
+      readonly acceptsRunning?: true;
     }
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'gone'; readonly reason: UndeliverableReason };
@@ -106,7 +112,23 @@ export async function checkTerminalTarget(
   const rawTurn = terminal['turn'];
   const turn =
     typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) ? rawTurn : 0;
+  const app = asRecord(terminal['status'])?.['app'];
+  const acceptsRunning =
+    status === 'working' && (app === 'claude-code' || app === 'codex');
+  // hc cannot express an exact done/error predicate. Keep the existing
+  // prompt path for those states, including hc's submission-time dialog check.
   return AT_PROMPT.has(status)
-    ? { kind: 'ready', address, turn }
-    : { kind: 'busy', address, turn, status };
+    ? {
+        kind: 'ready',
+        address,
+        turn,
+        ...(status === 'idle' && { condition: 'idle' as const }),
+      }
+    : {
+        kind: 'busy',
+        address,
+        turn,
+        status,
+        ...(acceptsRunning && { acceptsRunning: true as const }),
+      };
 }

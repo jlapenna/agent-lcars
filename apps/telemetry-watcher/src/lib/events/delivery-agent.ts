@@ -70,7 +70,11 @@ export const DEFAULT_DELIVERY_OPTIONS: DeliveryAgentOptions = {
 export interface DeliveryAgentDependencies {
   readonly host: string;
   readonly checkTarget: (sessionId: string) => Promise<TargetCheck>;
-  readonly send: (address: string, text: string) => Promise<HerdrSendResult>;
+  readonly send: (
+    address: string,
+    text: string,
+    condition?: 'working' | 'idle',
+  ) => Promise<HerdrSendResult>;
   readonly delivered: DeliveredStore;
   /** Persisted ledger of ended and unsubscribed subscriptions on this host. */
   readonly subscriptions?: SubscriptionLedger;
@@ -123,6 +127,7 @@ interface PendingItem {
   readonly occurredAtMs: number;
   readonly publishTimeMs: number;
   readonly seq: number;
+  readonly holdUntil: number;
   supersededCount: number;
   canceled?: Cancellation;
   /** While this item is typed as a digest's head: the later notices typed
@@ -137,6 +142,8 @@ interface PendingItem {
 
 interface SessionQueueState {
   active?: PendingItem;
+  /** An eligible notice to try before an older idle-only notice. */
+  next?: PendingItem;
   pending: PendingItem[];
   draining: boolean;
 }
@@ -188,7 +195,8 @@ function isTerminalDelivery(delivery: AgentEventDelivery): boolean {
  * same session and subscription (superseding earlier coalesced-kind events and
  * any event before a terminal one); wait, holding the message, until the target
  * terminal still runs the subscribing session and that session is at its
- * prompt; type the notice with `hc send`; confirm a turn started within
+ * prompt or accepts a notice in its running turn; submit with `hc send`.
+ * For a prompt send, confirm a turn started within
  * `confirmMs`, typing once more if it did not; then ack. When several
  * notices wait for the session once it is ready, they are typed as one
  * digest, oldest first, all of them that fit one `hc send`, so the session catches up in
@@ -372,6 +380,7 @@ export class DeliveryAgent {
         ),
         publishTimeMs,
         seq: (this.nextSeq += 1),
+        holdUntil: this.deps.now() + this.options.holdMs,
         supersededCount: 0,
         resolve,
       };
@@ -489,7 +498,10 @@ export class DeliveryAgent {
     try {
       while (state.pending.length > 0) {
         this.safeCollapseSessionQueue(sessionId, state);
-        const item = state.pending.shift();
+        const index = state.next ? state.pending.indexOf(state.next) : -1;
+        state.next = undefined;
+        const item =
+          index < 0 ? state.pending.shift() : state.pending.splice(index, 1)[0];
         if (!item) break;
         state.active = item;
         let shouldReleasePending = false;
@@ -854,7 +866,11 @@ export class DeliveryAgent {
    * digest that can never be sent would be released and redelivered forever.
    * Whatever does not fit is typed next turn.
    */
-  private takeCompanions(item: PendingItem, state: SessionQueueState): void {
+  private takeCompanions(
+    item: PendingItem,
+    state: SessionQueueState,
+    running: boolean,
+  ): void {
     // A send the session refused leaves companions taken: start over.
     this.restoreCompanions(item, state);
     this.safeCollapseSessionQueue(item.delivery.sessionId, state);
@@ -862,9 +878,11 @@ export class DeliveryAgent {
     const kept: PendingItem[] = [];
     let bytes = Buffer.byteLength(this.noticeFor(item));
     for (const pending of state.pending) {
-      const size = this.canJoinDigest(pending)
-        ? Buffer.byteLength(this.noticeFor(pending))
-        : undefined;
+      const size =
+        (!running || pending.delivery.deliver !== 'idle') &&
+        this.canJoinDigest(pending)
+          ? Buffer.byteLength(this.noticeFor(pending))
+          : undefined;
       if (size !== undefined && bytes + size <= this.options.maxDigestBytes) {
         bytes += size;
         companions.push(pending);
@@ -1012,7 +1030,7 @@ export class DeliveryAgent {
   ): Promise<Attempt> {
     const { deps, options } = this;
     const { delivery } = item;
-    const deadline = deps.now() + options.holdMs;
+    const deadline = item.holdUntil;
     let backoff = options.initialBackoffMs;
     let typed = 0;
     for (;;) {
@@ -1026,24 +1044,41 @@ export class DeliveryAgent {
       if (check.kind === 'gone') {
         return { kind: 'undeliverable', reason: check.reason };
       }
-      if (check.kind === 'ready') {
+      const running = check.kind === 'busy' && check.acceptsRunning === true;
+      if (check.kind === 'ready' || running) {
+        const eligible = !running || delivery.deliver !== 'idle';
+        if (!eligible && deps.now() >= deadline)
+          return { kind: 'retry', why: 'busy-working' };
+        const first = running
+          ? state.pending.find((p) => p.delivery.deliver !== 'idle')
+          : state.pending[0];
         if (
           typed === 0 &&
-          state.pending.length > 0 &&
-          comparePendingItems(state.pending[0], item) < 0
+          first &&
+          (!eligible || comparePendingItems(first, item) < 0)
         ) {
+          state.next = first;
           return { kind: 'yield' };
         }
+      }
+      if (
+        check.kind === 'ready' ||
+        (running && delivery.deliver !== 'idle' && typed === 0)
+      ) {
         // The first typing decides the digest; a retype repeats it, less
         // any notice canceled or ended meanwhile.
-        if (typed === 0) this.takeCompanions(item, state);
+        if (typed === 0) this.takeCompanions(item, state, running);
         else this.pruneCompanions(item, state);
         const companions = item.companions ?? [];
         const text =
           companions.length > 0
             ? this.digestFor(item, companions)
             : this.noticeFor(item);
-        const sent = await deps.send(check.address, text);
+        const sent = await deps.send(
+          check.address,
+          text,
+          check.kind === 'ready' ? check.condition : 'working',
+        );
         if (sent.kind === 'gone') {
           return { kind: 'undeliverable', reason: 'terminal-gone' };
         }
@@ -1052,7 +1087,12 @@ export class DeliveryAgent {
         }
         if (sent.kind === 'sent') {
           typed += 1;
-          if (await this.confirmTurn(delivery.sessionId, check.turn, sent)) {
+          // A guarded send submitted to an existing turn. Waiting for a new
+          // turn here could type the same notice twice.
+          if (
+            running ||
+            (await this.confirmTurn(delivery.sessionId, check.turn, sent))
+          ) {
             return { kind: 'delivered', attempt: typed, companions };
           }
           deps.log({

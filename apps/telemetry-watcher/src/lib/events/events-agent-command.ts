@@ -64,8 +64,9 @@ export const EVENTS_AGENT_USAGE = `Usage: lcars events agent
 
 Runs this host's event delivery agent (#3538): pulls the host's Pub/Sub
 subscription agent-events-<host>, waits until the subscribing session's
-herdr-core terminal still runs that session and is at its prompt, types the
-notice with \`hc send\`, confirms a turn started, then acks. It serves
+herdr-core terminal still runs that session and can receive a notice.
+At a prompt it submits the notice and confirms a turn started. During a
+supported running turn it acknowledges a successful guarded submission. It serves
 \`lcars session subscribe|subscriptions|unsubscribe\` on a Unix socket only
 this user can open, forwarding each request to the LCARS Work API as this
 host's agent-events identity, and reports this host's sessions going idle
@@ -593,8 +594,8 @@ export async function executeEventsAgentCommand(
     const agent = new DeliveryAgent({
       host: config.host,
       checkTarget,
-      send: (address, text) =>
-        herdrCoreSend(defaultRunFile, config.hc, address, text),
+      send: (address, text, condition) =>
+        herdrCoreSend(defaultRunFile, config.hc, address, text, condition),
       delivered: fileDeliveredStore(eventsState),
       subscriptions: fileSubscriptionLedger(eventsState),
       onUndeliverable: async (delivery, reason) => {

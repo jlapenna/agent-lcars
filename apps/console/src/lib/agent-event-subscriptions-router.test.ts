@@ -360,6 +360,22 @@ describe('POST /events/subscriptions', () => {
     expect(await ctx.store.countForSession('session-a')).toBe(1);
   });
 
+  it('keeps existing watch IDs for running delivery and stores idle-only watches separately', async () => {
+    const ctx = context();
+    const request = {
+      key: 'github:pr:jlapenna/homelab#3827',
+      sessionId: 'session-a',
+    };
+    const plain = await subscribe(ctx, request);
+    const running = await subscribe(ctx, { ...request, deliver: 'running' });
+    const idle = await subscribe(ctx, { ...request, deliver: 'idle' });
+    expect(running.status).toBe(201);
+    expect(running.json['id']).toBe(plain.json['id']);
+    expect(idle.status).toBe(201);
+    expect(idle.json['deliver']).toBe('idle');
+    expect(idle.json['id']).not.toBe(plain.json['id']);
+  });
+
   it('gives excluded actors their own subscription id', async () => {
     const ctx = context();
     const plain = await subscribe(ctx, {

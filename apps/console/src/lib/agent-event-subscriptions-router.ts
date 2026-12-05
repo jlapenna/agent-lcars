@@ -141,7 +141,7 @@ export function sessionEventId(
 export function agentEventSubscriptionId(
   subscription: Pick<
     AgentEventSubscription,
-    'key' | 'kinds' | 'until' | 'target' | 'excludeActors'
+    'key' | 'kinds' | 'until' | 'target' | 'excludeActors' | 'deliver'
   >,
 ): string {
   const kinds = subscription.kinds ? [...subscription.kinds].sort() : null;
@@ -156,6 +156,7 @@ export function agentEventSubscriptionId(
         kinds,
         subscription.until ?? null,
         ...excluded,
+        ...(subscription.deliver === 'idle' ? ['idle'] : []),
       ]),
     )
     .digest('hex')
@@ -179,6 +180,7 @@ function view(
     source: subscription.source,
     ...(kinds === undefined ? {} : { kinds: [...kinds] }),
     ...(subscription.until === undefined ? {} : { until: subscription.until }),
+    ...(subscription.deliver && { deliver: subscription.deliver }),
     ...(subscription.excludeActors === undefined
       ? {}
       : { excludeActors: [...subscription.excludeActors] }),
@@ -404,6 +406,7 @@ export const agentEventsRouter = os.router({
         key: input.key,
         ...(input.kinds === undefined ? {} : { kinds: input.kinds }),
         ...(input.until === undefined ? {} : { until: input.until }),
+        ...(input.deliver && { deliver: input.deliver }),
         ...(input.excludeActors === undefined
           ? {}
           : { excludeActors: input.excludeActors }),
@@ -424,6 +427,10 @@ export const agentEventsRouter = os.router({
       const now = context.now();
       if (context.caller.kind === 'run') {
         const run = await runCaller(context, input.runId);
+        if (input.deliver !== undefined)
+          throw errors.BAD_REQUEST({
+            message: 'Delivery mode applies only to terminal sessions',
+          });
         if (input.githubStream)
           throw errors.BAD_REQUEST({
             message: 'Native Work cannot use a host GitHub stream',

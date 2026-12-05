@@ -117,8 +117,10 @@ is a live provider conversation and is refused. The anchor stays open.
 ## Wait for events instead of polling
 
 On a workstation where the LCARS delivery agent runs, a session can subscribe
-to an event and get a notice typed into its own terminal when the session is
-idle. To wait on a pull request, issue, Actions run, session or Work item,
+to an event and get a notice typed into its own terminal at the prompt. Claude Code
+and Codex also accept notices during a running turn. Use `--deliver idle` to
+wait for the prompt on a particular watch. Delivery waits through blocked
+dialogs. To wait on a pull request, issue, Actions run, session or Work item,
 watch it, passing the URL you already have or its key:
 
 ```bash

@@ -73,12 +73,24 @@ export async function herdrCoreSend(
   hc: string,
   address: string,
   text: string,
+  condition?: 'working' | 'idle',
 ): Promise<HerdrSendResult> {
   // A local address only: never an option, never another machine.
   if (!isHerdrPaneId(address)) return { kind: 'gone', error: 'bad_address' };
-  const result = await run(hc, ['send', '--json', '--', address, text], {
-    timeoutMs: SEND_TIMEOUT_MS,
-  });
+  const result = await run(
+    hc,
+    [
+      'send',
+      '--json',
+      ...(condition ? ['--if', condition] : []),
+      '--',
+      address,
+      text,
+    ],
+    {
+      timeoutMs: SEND_TIMEOUT_MS,
+    },
+  );
   const answer = parseJson(result.stdout) ?? parseJson(result.stderr);
   const error = answer?.['error'];
   if (result.code === 0 && answer && error === undefined) {

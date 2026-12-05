@@ -57,11 +57,32 @@ describe('checkTerminalTarget', () => {
       const d = deps(state(), terminal({ status: { state: status } }));
       expect(await checkTerminalTarget(d, SESSION)).toEqual({
         kind: 'ready',
+        ...(status === 'idle' && { condition: 'idle' }),
         address: 't36',
         turn: 4,
       });
       expect(d.getTerminal).toHaveBeenCalledWith('t36');
       expect(d.processStart).toHaveBeenCalledWith(800);
+    },
+  );
+
+  it.each([
+    ['claude-code', 'working', true],
+    ['codex', 'working', true],
+    ['opencode', 'working', false],
+    ['antigravity', 'working', false],
+    ['claude-code', 'blocked', false],
+    ['codex', 'unknown', false],
+  ] as const)(
+    'classifies %s in %s for running delivery',
+    async (app, status, accepts) => {
+      const result = await checkTerminalTarget(
+        deps(state(), terminal({ status: { app, state: status } })),
+        SESSION,
+      );
+      expect(result.kind === 'busy' && result.acceptsRunning === true).toBe(
+        accepts,
+      );
     },
   );
 
