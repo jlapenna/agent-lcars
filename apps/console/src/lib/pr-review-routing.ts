@@ -28,12 +28,14 @@ const AUTOMATED_BOT_LOGINS = new Set([
 ]);
 
 /**
- * Renovate groups in `jlapenna/agent-lcars` whose updates change executable
- * review/runtime pins and require explicit review + qualification. The fleet
+ * The Renovate group in `jlapenna/agent-lcars` whose updates change the native
+ * runtime CLI pins and require explicit review + qualification. The fleet
  * qualifies the draft, then marks it ready for review (`renovate.json`).
+ * Updates of the Anthropic review dependency are not in it: they land
+ * unattended like any other dependency update.
  */
 const QUALIFICATION_REQUIRED_RENOVATE_REF_RE =
-  /^renovate\/(?:major-)?(?:runner-cli-runtimes|anthropic-review-workflow)$/iu;
+  /^renovate\/(?:major-)?runner-cli-runtimes$/iu;
 
 const ATTEMPT_CLAIM_RE = /<!--\s*attempt-claim:g\d+:([^\s>]+)\s*-->/gu;
 

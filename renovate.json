@@ -172,14 +172,15 @@
       "draftPR": true
     },
     {
-      "description": "The Anthropic dependency supplies executable review instructions. Qualify upstream changes against the LCARS adapter and a real PR before making the update ready; keep them out of the unattended digest-update group. Drafts also prevent the fleet bot auto-merge workflow from arming them.",
+      "description": "The Anthropic dependency supplies the review command LCARS packages. Its updates never need the maintainer: a ready PR that Renovate automerges once required checks pass. packages/anthropic-code-review/reviewed.sha256 fails those checks when upstream changes the packaged command or license, and a worker then adopts the update (docs/code-review-qualification.md). Its own group keeps such an update from holding back the grouped non-major PR.",
       "matchManagers": ["npm"],
       "matchDepNames": ["@anthropics/claude-plugins-official"],
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "groupName": "Anthropic review workflow",
       "groupSlug": "anthropic-review-workflow",
-      "automerge": false,
-      "draftPR": true
+      "automerge": true,
+      "automergeType": "pr",
+      "draftPR": false
     },
     {
       "description": "@types/node must track the Node major the repo runs on (engines `<27`, CI/runner image/deploy pinned to 26.x), not the newest Node: a newer major types APIs the runtime lacks, so typecheck would pass code that fails in production. Move it together with the Node pins in a deliberate runtime upgrade (#3101 closed #3053 for this reason).",

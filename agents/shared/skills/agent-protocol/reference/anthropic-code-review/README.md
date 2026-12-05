@@ -11,9 +11,10 @@ Anthropic's `code-review` plugin is a pnpm dependency of the
 `packages/anthropic-code-review` workspace package. Its manifest pins
 `github:anthropics/claude-plugins-official` to a full upstream commit, and
 `pnpm-lock.yaml` records that tarball's integrity hash; `pnpm install` installs
-it with every other dependency. Renovate proposes commit updates as separate
-draft PRs with auto-merge disabled. Review upstream changes against this
-adapter and qualify them on a real PR before making an update ready.
+it with every other dependency. Renovate proposes commit updates as their own
+ready PRs. One that leaves the packaged command and license byte-identical
+merges unattended; one that changes them fails `package-review.test.sh` until
+a worker has read the change and recorded its hashes in `reviewed.sha256`.
 
 The runner build packages the unmodified
 `plugins/code-review/commands/code-review.md` and its Apache-2.0 `LICENSE`
