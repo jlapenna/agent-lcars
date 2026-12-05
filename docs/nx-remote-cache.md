@@ -78,12 +78,10 @@ project.
 
 ### A source must authenticate, not merely exist
 
-Resolution takes the first source whose token the server actually accepts, not
-the first that returns a non-empty string. This matters because Nx fails
-**open** on a rejected token: every cache request 403s and the build silently
-falls back to local recomputation, with no error surfaced anywhere. A stale
-value in an earlier source would otherwise mask a working value in a later
-one, and the only symptom would be builds that are mysteriously slow.
+Resolution takes the first source whose token the server accepts. A stale
+token in an earlier source would otherwise mask a working token in a later
+one. In Nx 24.1.1, a rejected cache read can fail a task that needs to fetch
+its result from the remote cache.
 
 The probe is a `GET` for an absent hash — `404` means the bearer token was
 accepted. Only `404` verifies a candidate: `403`, redirects, server errors and
@@ -147,6 +145,12 @@ branch, merge-queue, and manual runs. Contributors opening those PRs already
 have repository write access, and PRs are the predominant cache workload; a
 read-only policy there would prevent most useful cache warming. Fork PRs are
 routed off the private network and receive neither cache variable.
+
+As part of token rotation, update the `NX_CACHE_TOKEN` CI secret that supplies
+`NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN`. Verify the new token with the same
+absent-hash GET above from the CI network, then start a fresh run so it receives
+the updated secret. The local file setup and its authentication probe do not
+validate or replace an explicitly exported CI token.
 
 The E2E targets are explicitly `cache: false`, so a prior green test run can
 never be replayed while Nx still restores cached deterministic dependency
