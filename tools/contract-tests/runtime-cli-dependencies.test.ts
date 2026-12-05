@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -37,19 +37,8 @@ function extracted(path: string) {
   );
 }
 
-function openCodeTag(): string {
-  const versions = new Set(
-    releases
-      .filter((release) => release.repository === 'anomalyco/opencode')
-      .map((release) => release.version),
-  );
-  expect(versions.size).toBe(1);
-  return [...versions][0];
-}
-
 describe('native runtime dependency declarations', () => {
   it.each([
-    'anomalyco/opencode',
     'google-antigravity/antigravity-cli',
     'aaif-goose/goose',
     'twpayne/chezmoi',
@@ -133,69 +122,44 @@ describe('native runtime dependency declarations', () => {
     }
   });
 
-  it('pins @opencode/plugin in agents/opencode to the locked OpenCode release with SHA-512 integrity', () => {
-    const expectedVersion = openCodeTag().replace(/^v/, '');
-    const manifest = json('agents/opencode/package.json');
-    const lock = json('agents/opencode/package-lock.json');
-    expect(manifest.dependencies).toEqual({
-      '@opencode/plugin': expectedVersion,
-    });
-    expect(lock.packages[''].dependencies).toEqual(manifest.dependencies);
-    const entry = lock.packages['node_modules/@opencode/plugin'];
-    expect(entry.version).toBe(expectedVersion);
-    expect(entry.integrity).toMatch(/^sha512-/);
+  it('pins OpenCode in exactly one place: the runner CLI manifest, with both fleet binaries locked', () => {
+    const manifest = json(image + 'runtime-clis/package.json');
+    const lock = json(image + 'runtime-clis/package-lock.json');
+    const version = manifest.dependencies['@opencode/cli'];
+    expect(version).toMatch(/^[0-9]+\.[0-9]+\.[0-9]+$/);
+    // The Dockerfile links these two: the x64 baseline build runs on hosts
+    // without AVX2, and arm64 is the other fleet architecture.
+    for (const name of ['cli-linux-x64-baseline', 'cli-linux-arm64']) {
+      const binary = lock.packages['node_modules/@opencode/' + name];
+      expect(binary.version).toBe(version);
+      expect(binary.os).toEqual(['linux']);
+      expect(binary.integrity).toMatch(/^sha512-/);
+    }
+    expect(
+      releases.some((release) => release.repository === 'anomalyco/opencode'),
+    ).toBe(false);
+    expect(existsSync('agents/opencode/package.json')).toBe(false);
   });
 
-  it('lands OpenCode updates unattended, in one pull request holding every pin', () => {
+  it('lands OpenCode updates unattended in their own pull request', () => {
     type Rule = {
       groupSlug?: string;
-      matchManagers?: string[];
       matchDepNames?: string[];
-      minimumGroupSize?: number;
-      minimumReleaseAge?: string;
-      overrideDatasource?: string;
-      overridePackageName?: string;
-      extractVersion?: string;
       automerge?: boolean;
       draftPR?: boolean;
     };
-    const openCode = ['anomalyco/opencode', '@opencode/plugin'];
     const rules = (config.packageRules as Rule[]).filter((rule) =>
-      rule.matchDepNames?.some((name) => openCode.includes(name)),
+      rule.matchDepNames?.some((name) => name.includes('opencode')),
     );
     // No rule may hold OpenCode back as a draft or turn its automerge off,
     // which is what parked #3801 on the maintainer.
-    for (const rule of rules) {
-      expect(rule.automerge).toBeUndefined();
-      expect(rule.draftPR).toBeUndefined();
-    }
-    expect(rules).toHaveLength(2);
-    const [group, plugin] = rules;
-    expect(group.groupSlug).toBe('opencode-runtime');
-    expect(group.matchDepNames).toEqual(openCode);
-    // The shared preset ages npm packages a day; the release waits as long.
-    expect(group.minimumReleaseAge).toBe('1 day');
-    // The plugin reads its versions from the releases the platform locks
-    // read, so one lookup decides every pin. Read from npm, it matured
-    // minutes before the release and Renovate planned it alone.
-    expect(plugin).toMatchObject({
-      matchManagers: ['npm'],
-      matchDepNames: ['@opencode/plugin'],
-      overrideDatasource: 'github-releases',
-      overridePackageName: 'anomalyco/opencode',
-    });
-    expect(
-      openCodeTag().match(new RegExp(plugin.extractVersion!))?.groups?.version,
-    ).toBe(
-      json('agents/opencode/package.json').dependencies['@opencode/plugin'],
-    );
-    // Renovate creates the branch only when it holds this many updates, and it
-    // counts each pinned occurrence: every platform lock and the plugin.
-    // Fewer would open a pull request that fails the pin test above; more
-    // would never open one.
-    const platformLocks = releases.filter(
-      (release) => release.repository === 'anomalyco/opencode',
-    );
-    expect(group.minimumGroupSize).toBe(platformLocks.length + 1);
+    expect(rules).toEqual([
+      expect.objectContaining({
+        matchDepNames: ['@opencode/cli'],
+        groupSlug: 'opencode-runtime',
+      }),
+    ]);
+    expect(rules[0].automerge).toBeUndefined();
+    expect(rules[0].draftPR).toBeUndefined();
   });
 });

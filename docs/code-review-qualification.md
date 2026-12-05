@@ -11,8 +11,9 @@ candidates. That OpenCode-only exception to #3727 and its evidence are recorded
 in the adapter's "Provider variants" section.
 
 The four native CLI versions are image dependencies too. Renovate updates
-`runner-image/runtime-clis/package.json` and its npm lock for Codex and Claude,
-and the `runtime-releases.json` platform locks for the standalone releases.
+`runner-image/runtime-clis/package.json` and its npm lock for Codex, Claude and
+OpenCode, and the `runtime-releases.json` platform locks for the standalone
+releases.
 Those locks are the only record of each release's version; the image reads it
 with `install-github-release.sh --version-of`. The attachment datasource
 resolves updated SHA-256 values, and the installer rejects platform locks that
@@ -59,11 +60,9 @@ Two gates apply to every update, and neither involves a person:
 
 How an update arrives depends on the runtime:
 
-- **OpenCode** (`anomalyco/opencode` and its `@opencode/plugin` npm twin) is
-  an ordinary dependency update in its own Renovate group. Renovate reads all
-  four pins (the release selector, both platform locks and the plugin) from
-  the same GitHub release, so they become ready together, and opens the pull
-  request ready. The control
+- **OpenCode** (`@opencode/cli` in `runtime-clis/package.json`, its only pin)
+  is an ordinary dependency update in its own Renovate group, opened ready.
+  The control
   plane approves it like any other dependency update and it merges once
   required checks pass, with no agent run. A major opens as a draft, as every
   major does, and a worker adopts it.

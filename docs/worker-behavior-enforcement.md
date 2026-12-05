@@ -364,9 +364,8 @@ Run the real executable against a deterministic localhost model:
 node tools/probes/opencode-hook-boundary.mjs /absolute/path/to/opencode 1.19.5
 ```
 
-The version must match exactly. The runner's pin is the `anomalyco/opencode`
-entry in `apps/runner-autoscaler/runner-image/runtime-releases.json`
-(`install-github-release.sh --version-of anomalyco/opencode`); local results from
+The version must match exactly. The runner's pin is `@opencode/cli` in
+`apps/runner-autoscaler/runner-image/runtime-clis/package.json`; local results from
 another version are diagnostic only. The probe creates isolated temporary
 homes/workspaces and uses an allowlisted environment without real credentials.
 It writes stdout, stderr, hook receipts and observations under the printed

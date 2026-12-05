@@ -36,25 +36,20 @@ cp dist/apps/telemetry-watcher-session-title-cli/lcars-session-title.cjs \
   dist/apps/telemetry-watcher-hook/lcars-hook.cjs \
   dist/apps/telemetry-watcher-hook-flush/lcars-hook-flush.cjs "$lib_dir/"
 
-# This checkout's OpenCode plugin beside the runner's baked plugin SDK.
+# This checkout's OpenCode plugins and configuration.
 opencode_config="$lib_dir/opencode"
 mkdir -p "$opencode_config"
-cp -R "$HOME/.config/opencode/package.json" "$HOME/.config/opencode/package-lock.json" \
-  "$HOME/.config/opencode/node_modules" "$opencode_config/"
 cp agents/opencode/opencode.json agents/opencode/instructions.md "$opencode_config/"
 cp -R agents/opencode/context-lifecycle agents/opencode/lcars-session \
   agents/opencode/lcars-telemetry agents/opencode/hindsight "$opencode_config/"
 
-# CI exercises the installed CLI/SDK pair with this checkout's plugins and
+# CI exercises the installed CLI with this checkout's plugins and
 # assertions. A future image-pin update must not require its new image before
 # source CI can pass. Image publication still checks the source tooling pin.
 cp apps/runner-autoscaler/runner-image/{hook-telemetry.test.sh,hook-telemetry-assertions.sh,opencode-continuation.test.sh,opencode-continuation.test.py,drain-hook-test-clients.py} "$lib_dir/"
-# OpenCode 2 images bake `@opencode/plugin`; OpenCode 1 images baked
-# `@opencode-ai/plugin`. Source CI runs on whichever image is current.
-opencode_sdk="$opencode_config/node_modules/@opencode/plugin/package.json"
-[ -f "$opencode_sdk" ] ||
-  opencode_sdk="$opencode_config/node_modules/@opencode-ai/plugin/package.json"
-node -p 'require(process.argv[1]).version' "$opencode_sdk" > "$lib_dir/opencode-version"
+# The runner image records the OpenCode version it installed.
+cp "${OPENCODE_VERSION_FILE:-/usr/local/share/agent-lcars-tooling/opencode-version}" \
+  "$lib_dir/opencode-version"
 
 OPENCODE_VERSION_FILE="$lib_dir/opencode-version" \
 HOOK_TEST_LIB_DIR="$lib_dir" \

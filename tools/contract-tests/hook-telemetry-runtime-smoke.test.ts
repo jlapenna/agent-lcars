@@ -15,22 +15,14 @@ import { join, resolve } from 'node:path';
 
 import { expect, it } from 'vitest';
 
-// The version runtime-releases.json locks for OpenCode, without its `v`.
+// The OpenCode version runtime-clis/package.json pins.
 function lockedOpenCodeVersion(): string {
-  const versions = new Set(
-    (
-      JSON.parse(
-        readFileSync(
-          resolve('apps/runner-autoscaler/runner-image/runtime-releases.json'),
-          'utf8',
-        ),
-      ).releases as Array<{ repository: string; version: string }>
-    )
-      .filter((release) => release.repository === 'anomalyco/opencode')
-      .map((release) => release.version.replace(/^v/, '')),
-  );
-  expect(versions.size).toBe(1);
-  return [...versions][0];
+  return JSON.parse(
+    readFileSync(
+      resolve('apps/runner-autoscaler/runner-image/runtime-clis/package.json'),
+      'utf8',
+    ),
+  ).dependencies['@opencode/cli'];
 }
 
 // Execute the real smoke's missing-event branch with owned CLI fixtures. The
@@ -185,19 +177,6 @@ response.resume();response.on('end',resolve);
       ];
       for (const target of targets)
         mkdirSync(join(project, target), { recursive: true });
-      const installedPlugin = join(
-        sourceSdk,
-        'node_modules/@opencode-ai/plugin',
-      );
-      mkdirSync(installedPlugin, { recursive: true });
-      writeFileSync(
-        join(installedPlugin, 'package.json'),
-        JSON.stringify({
-          version: lockedOpenCodeVersion(),
-        }),
-      );
-      for (const file of ['package.json', 'package-lock.json'])
-        writeFileSync(join(sourceSdk, file), '{}');
       for (const file of ['opencode.json', 'instructions.md'])
         writeFileSync(join(project, 'agents/opencode', file), '{}');
       for (const dir of [
@@ -525,16 +504,11 @@ it('degrades a process drain deadline to a warning after running all three CLI l
     'dist/apps/telemetry-watcher-hook',
   ])
     mkdirSync(join(project, target), { recursive: true });
-  const installedPlugin = join(sourceSdk, 'node_modules/@opencode-ai/plugin');
-  mkdirSync(installedPlugin, { recursive: true });
-  // This fixture models source CI still running on the v1 image.
+  // This fixture models source CI still running on the v1 image, which
+  // records its own installed OpenCode version.
   const opencodeVersion = '1.19.6';
-  writeFileSync(
-    join(installedPlugin, 'package.json'),
-    JSON.stringify({ version: opencodeVersion }),
-  );
-  for (const file of ['package.json', 'package-lock.json'])
-    writeFileSync(join(sourceSdk, file), '{}');
+  const versionFile = join(root, 'opencode-version');
+  writeFileSync(versionFile, `v${opencodeVersion}\n`);
   for (const file of ['opencode.json', 'instructions.md'])
     writeFileSync(join(project, 'agents/opencode', file), '{}');
   for (const dir of [
@@ -727,6 +701,7 @@ process.exit(res.status ?? 1);
           CLAUDE_BIN: join(bin, 'claude'),
           CODEX_BIN: join(bin, 'codex'),
           OPENCODE_BIN: join(bin, 'opencode'),
+          OPENCODE_VERSION_FILE: versionFile,
           HOOK_DRAIN_DEADLINE_SECONDS: '0.8',
         },
         encoding: 'utf8',
@@ -830,6 +805,7 @@ except (ProcessLookupError,FileNotFoundError):pass`,
           CLAUDE_BIN: join(bin, 'claude'),
           CODEX_BIN: join(bin, 'codex'),
           OPENCODE_BIN: join(bin, 'opencode'),
+          OPENCODE_VERSION_FILE: versionFile,
         },
         encoding: 'utf8',
         timeout: 60_000,
@@ -860,6 +836,7 @@ except (ProcessLookupError,FileNotFoundError):pass`,
           CLAUDE_BIN: join(bin, 'claude'),
           CODEX_BIN: join(bin, 'codex'),
           OPENCODE_BIN: join(bin, 'opencode'),
+          OPENCODE_VERSION_FILE: versionFile,
           HOOK_DRAIN_DEADLINE_SECONDS: '0.8',
         },
         encoding: 'utf8',

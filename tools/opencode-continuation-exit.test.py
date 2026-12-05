@@ -19,13 +19,9 @@ class ContinuationExitTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="opencode-exit-test-")
         self.addCleanup(self.temporary.cleanup)
         self.scratch = Path(self.temporary.name)
-        (self.version,) = {
-            release["version"]
-            for release in json.loads(
-                (self.fixture / "runtime-releases.json").read_text()
-            )["releases"]
-            if release["repository"] == "anomalyco/opencode"
-        }
+        self.version = "v" + json.loads(
+            (self.fixture / "runtime-clis/package.json").read_text()
+        )["dependencies"]["@opencode/cli"]
         self.version_file = self.scratch / "opencode-version"
         self.version_file.write_text(self.version + "\n")
         self.home = self.scratch / "home"
