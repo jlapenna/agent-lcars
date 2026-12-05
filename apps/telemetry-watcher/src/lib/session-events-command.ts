@@ -1,12 +1,16 @@
+import { execFile } from 'node:child_process';
 import { parseArgs } from 'node:util';
 
 import {
   AGENT_EVENT_SOURCES,
+  agentEventKeyFromUrl,
   agentEventsContract,
   type AgentEventSource,
   agentEventSubscriptionIdSchema,
   type AgentEventSubscriptionView,
+  ATTENTION_PRESET,
   GITHUB_STREAM_KINDS,
+  parseAgentEventKey,
   renderAgentEventNotice,
   validateSubscriptionRequest,
 } from '@agent-lcars/work';
@@ -34,7 +38,17 @@ import { resolveSessionId } from './session-id';
  * token, and the subscription belongs to the run's Work. A matching event
  * starts a new run of that Work with the notice as its input.
  */
+/** The top-level commands (`lcars watch|watches|unwatch`) and the
+ * `lcars session` subcommands they stand for: a watch is on any event source,
+ * not only on sessions, and the `session` forms remain for existing callers. */
+export const WATCH_COMMANDS: Readonly<Record<string, string>> = {
+  watch: 'watch',
+  watches: 'subscriptions',
+  unwatch: 'unsubscribe',
+};
+
 export const SESSION_EVENT_SUBCOMMANDS = [
+  'watch',
   'subscribe',
   'subscriptions',
   'unsubscribe',
@@ -50,14 +64,25 @@ const KEY_FORMS: Record<AgentEventSource, string> = {
 };
 
 function sourceLines(): string[] {
-  return (Object.keys(AGENT_EVENT_SOURCES) as AgentEventSource[]).map(
+  return (Object.keys(AGENT_EVENT_SOURCES) as AgentEventSource[]).flatMap(
     (source) => {
-      const definition = AGENT_EVENT_SOURCES[source];
+      const definition: (typeof AGENT_EVENT_SOURCES)[AgentEventSource] =
+        AGENT_EVENT_SOURCES[source];
       const ending =
         definition.terminal.length > 0
           ? `; ends on ${definition.terminal.join(', ')}`
           : '';
-      return `  ${KEY_FORMS[source].padEnd(38)} ${definition.kinds.join(', ')}${ending}`;
+      const outcomes = Object.entries(
+        definition.outcomes as Record<string, readonly string[]>,
+      ).map(([kind, values]) => `${kind}:${values.join('|')}`);
+      return [
+        `  ${KEY_FORMS[source]}`,
+        `      kinds      ${definition.kinds.join(', ')}${ending}`,
+        ...(outcomes.length > 0
+          ? [`      outcomes   ${outcomes.join('  ')}`]
+          : []),
+        `      attention  ${definition.attention.join(', ')}`,
+      ];
     },
   );
 }
@@ -82,10 +107,14 @@ function exampleNotice(): string {
 
 export function sessionEventsUsage(): string {
   return `Usage:
-  lcars session subscribe <key> [--kinds <a,b>] [--until <kind>]
-                          [--exclude-actors <login,...>] [--json]
-  lcars session subscriptions [--all] [--json]
-  lcars session unsubscribe <id> [--json]
+  lcars watch <key|url> [--kinds <selector,...>] [--until <selector>]
+              [--exclude-actors <login|me,...>] [--json]
+  lcars watches [--all] [--json]
+  lcars unwatch <id> [--json]
+
+The older forms still work: lcars session subscribe (watch, but every kind
+unless --kinds narrows it), lcars session watch, lcars session subscriptions
+(watches) and lcars session unsubscribe (unwatch).
 
 Routes events about <key> to this session. Notices are typed into this
 terminal by this host's LCARS events agent when the session is idle at its
@@ -93,7 +122,19 @@ prompt, so do not poll or keep a process running to wait: end your turn and
 the notice arrives as your next prompt. Only sessions running in a herdr-core
 terminal can receive notices.
 
-Keys and their kinds:
+lcars watch is the way to wait on something: it subscribes to the events
+you have to act on (the source's attention preset below) and ends when the
+object is finished (merged or closed for a pull request or issue). For
+example:
+  lcars watch https://github.com/jlapenna/homelab/pull/3827
+delivers a change request, a commenting review, a comment, a reopened
+thread, failed checks, a conflict, and the merge or close; it skips
+approvals, passing checks, pushes, resolved threads and auto-merge toggles.
+--kinds all delivers every kind.
+
+<key> is a key below, or a GitHub pull request, issue or Actions run URL.
+
+Keys, kinds, outcomes and the attention preset:
 ${sourceLines().join('\n')}
 
 App repositories use webhooks. Other PRs use this host's GitHub preview
@@ -101,27 +142,31 @@ stream (requires gh preview access); its kinds are ${GITHUB_STREAM_KINDS.join(',
 Explicit unsupported kinds are refused. Issues/runs and native Work still
 require an App source.
 
-  --kinds a,b     only these kinds (default: every kind of the source)
-  --until <kind>  end the subscription after the first event of this kind;
-                  it must be one of --kinds when both are given. A
+  --kinds a,b     only these selectors: a kind (review), a kind narrowed to
+                  one outcome (review:changes_requested,
+                  checks-finished:failed), the attention preset, or all.
+                  Default: attention for watch, all for session subscribe.
+  --until <sel>   end the subscription after the first event matching this
+                  kind or kind:outcome (--until checks-finished:passed); it
+                  must be covered by --kinds when both are given. A
                   subscription also ends with this session, and after a kind
                   that ends its source (above).
   --exclude-actors a,b
                   skip events these logins caused, such as your own pushes,
                   thread resolutions and comments (a session acting through
-                  gh acts as that account). An event that ends the
-                  subscription is delivered whoever caused it. Skips the
-                  person's own actions under that login too.
-  --all           subscriptions lists every session's on this host, not
-                  only this session's
+                  gh acts as that account); me is the login gh is signed in
+                  as. An event that ends the subscription is delivered
+                  whoever caused it. Skips the person's own actions under
+                  that login too.
+  --all           watches lists every session's on this host, not only
+                  this session's
   --json          print the result as JSON
 
 A notice looks like:
 ${exampleNotice()}
 
 Subscribing again with the same key, kinds, --until and --exclude-actors
-returns the same
-subscription. The session is the one named by LCARS_SESSION_ID,
+returns the same subscription; a watch with the same flags does too. The session is the one named by LCARS_SESSION_ID,
 CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID.
 
 Inside a dispatched LCARS run (LCARS_RUN_ID and LCARS_RUN_TOKEN set), the
@@ -141,6 +186,22 @@ export interface SessionEventsCommandDeps {
   ) => Promise<LocalCallResult>;
   /** The Work API's fetch, for a dispatched run calling LCARS directly. */
   readonly fetch?: typeof fetch;
+  /** The login gh is signed in as, for `--exclude-actors me`. */
+  readonly selfLogin?: () => Promise<string | undefined>;
+}
+
+function ghLogin(env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile(
+      'gh',
+      ['api', 'user', '--jq', '.login'],
+      { env, timeout: 15_000 },
+      (error, stdout) => {
+        const login = stdout.trim();
+        resolve(error || login.length === 0 ? undefined : login);
+      },
+    );
+  });
 }
 
 export function defaultSessionEventsCommandDeps(
@@ -152,6 +213,7 @@ export function defaultSessionEventsCommandDeps(
     stderr: (line) => process.stderr.write(`${line}\n`),
     call: (socketPath, request) => callEventsAgent(socketPath, request),
     fetch: globalThis.fetch,
+    selfLogin: () => ghLogin(env),
   };
 }
 
@@ -175,6 +237,8 @@ const USAGE_EXIT = 2;
 type Parsed =
   | {
       readonly command: 'subscribe';
+      /** Started as `watch`, whose defaults are applied before validation. */
+      readonly watch: boolean;
       readonly key: string;
       readonly kinds?: string[];
       readonly until?: string;
@@ -219,11 +283,12 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
   const only = (allowed: readonly string[]) =>
     Object.keys(values).find((name) => !allowed.includes(name));
   switch (command) {
+    case 'watch':
     case 'subscribe': {
       const extra = only(['kinds', 'until', 'exclude-actors', 'json']);
-      if (extra) return { error: `subscribe takes no --${extra}` };
+      if (extra) return { error: `${command} takes no --${extra}` };
       if (positionals.length !== 1) {
-        return { error: 'subscribe takes exactly one <key>' };
+        return { error: `${command} takes exactly one <key>` };
       }
       const rawKinds = values['kinds'];
       const kinds =
@@ -249,7 +314,8 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
         return { error: '--exclude-actors needs at least one login' };
       }
       return {
-        command,
+        command: 'subscribe',
+        watch: command === 'watch',
         key: positionals[0],
         ...(kinds && { kinds }),
         ...(typeof until === 'string' && { until }),
@@ -323,8 +389,85 @@ function refused(response: Extract<LocalResponse, { ok: false }>): string {
   }
 }
 
-/** Runs one `session subscribe|subscriptions|unsubscribe`; resolves the exit
- * code: 0 done, 1 refused or unreachable, 2 usage. */
+/** `--kinds all`: every kind of the source, the same as no `--kinds` on
+ * `session subscribe`. */
+const ALL_KINDS = 'all';
+
+/** The subscription a `watch` or `subscribe` asks for: `watch` defaults to
+ * the attention preset and to ending when the object is finished, and
+ * `--exclude-actors me` becomes the login gh is signed in as. */
+async function subscriptionRequest(
+  parsed: Extract<Parsed, { command: 'subscribe' }>,
+  deps: SessionEventsCommandDeps,
+): Promise<
+  { ok: true; value: ValidatedRequest } | { ok: false; error: string }
+> {
+  let { kinds, until } = parsed;
+  if (kinds?.includes(ALL_KINDS)) kinds = undefined;
+  else if (parsed.watch && kinds === undefined) kinds = [ATTENTION_PRESET];
+  if (parsed.watch && until === undefined) {
+    // A watch ends when its object is finished whenever the chosen filter
+    // delivers that event; `--kinds merged` keeps only its own lifetime.
+    const key = parseAgentEventKey(agentEventKeyFromUrl(parsed.key));
+    const source = key.ok
+      ? (AGENT_EVENT_SOURCES[key.value.source] as {
+          watchUntil?: string;
+          attention?: readonly string[];
+        })
+      : undefined;
+    const watchUntil = source?.watchUntil;
+    const covered = (entry: string) =>
+      entry === watchUntil ||
+      (entry === ATTENTION_PRESET &&
+        source?.attention?.includes(watchUntil ?? '') === true);
+    if (watchUntil && (kinds === undefined || kinds.some(covered)))
+      until = watchUntil;
+  }
+  let excludeActors = parsed.excludeActors;
+  if (excludeActors?.some((login) => login.toLowerCase() === 'me')) {
+    const self = await deps.selfLogin?.();
+    if (self === undefined) {
+      return {
+        ok: false,
+        error:
+          '--exclude-actors me needs gh signed in (gh api user); name the login instead',
+      };
+    }
+    excludeActors = excludeActors.map((login) =>
+      login.toLowerCase() === 'me' ? self : login,
+    );
+  }
+  const validated = validateSubscriptionRequest({
+    key: parsed.key,
+    ...(kinds && { kinds }),
+    ...(until !== undefined && { until }),
+    ...(excludeActors && { excludeActors }),
+  });
+  if (!validated.ok) return validated;
+  return {
+    ok: true,
+    value: {
+      key: validated.value.key,
+      // Sent unexpanded, so the router can fit the preset to the source
+      // that delivers (a preview stream covers fewer kinds).
+      ...(kinds && { kinds }),
+      ...(until !== undefined && { until }),
+      ...(validated.value.excludeActors && {
+        excludeActors: [...validated.value.excludeActors],
+      }),
+    },
+  };
+}
+
+interface ValidatedRequest {
+  readonly key: string;
+  readonly kinds?: string[];
+  readonly until?: string;
+  readonly excludeActors?: string[];
+}
+
+/** Runs one `session watch|subscribe|subscriptions|unsubscribe`; resolves the
+ * exit code: 0 done, 1 refused or unreachable, 2 usage. */
 export async function executeSessionEventsCommand(
   argv: readonly string[],
   deps: SessionEventsCommandDeps,
@@ -364,25 +507,13 @@ export async function executeSessionEventsCommand(
     if (parsed.command === 'subscriptions') {
       request = { version: 1, op: 'list', sessionId: session.sessionId };
     } else {
-      const validated = validateSubscriptionRequest({
-        key: parsed.key,
-        ...(parsed.kinds && { kinds: parsed.kinds }),
-        ...(parsed.until !== undefined && { until: parsed.until }),
-        ...(parsed.excludeActors && { excludeActors: parsed.excludeActors }),
-      });
+      const validated = await subscriptionRequest(parsed, deps);
       if (!validated.ok) return fail(validated.error, USAGE_EXIT);
       request = {
         version: 1,
         op: 'subscribe',
         sessionId: session.sessionId,
-        key: validated.value.key,
-        ...(validated.value.kinds && { kinds: [...validated.value.kinds] }),
-        ...(validated.value.until !== undefined && {
-          until: validated.value.until,
-        }),
-        ...(validated.value.excludeActors && {
-          excludeActors: [...validated.value.excludeActors],
-        }),
+        ...validated.value,
       };
     }
   }
@@ -416,7 +547,7 @@ export async function executeSessionEventsCommand(
       deps.stdout(
         '  Notices arrive in this terminal while this session is idle; end your turn to wait.',
       );
-      deps.stdout(`  Stop with: lcars session unsubscribe ${subscription.id}`);
+      deps.stdout(`  Stop with: lcars unwatch ${subscription.id}`);
     }
     return 0;
   }
@@ -476,27 +607,10 @@ async function executeForRun(
   try {
     switch (parsed.command) {
       case 'subscribe': {
-        const validated = validateSubscriptionRequest({
-          key: parsed.key,
-          ...(parsed.kinds && { kinds: parsed.kinds }),
-          ...(parsed.until !== undefined && { until: parsed.until }),
-          ...(parsed.excludeActors && { excludeActors: parsed.excludeActors }),
-        });
+        const validated = await subscriptionRequest(parsed, deps);
         if (!validated.ok) return fail(validated.error, USAGE_EXIT);
         const subscription = await client.subscribe(
-          {
-            runId: run.runId,
-            key: validated.value.key,
-            ...(validated.value.kinds && {
-              kinds: [...validated.value.kinds],
-            }),
-            ...(validated.value.until !== undefined && {
-              until: validated.value.until,
-            }),
-            ...(validated.value.excludeActors && {
-              excludeActors: [...validated.value.excludeActors],
-            }),
-          },
+          { runId: run.runId, ...validated.value },
           options,
         );
         if (parsed.json) {
@@ -514,9 +628,7 @@ async function executeForRun(
         deps.stdout(
           '  A matching event starts a new run of this Work with the notice as its input. Do not wait for it: end your turn with the waiting deliverable the agent protocol describes.',
         );
-        deps.stdout(
-          `  Stop with: lcars session unsubscribe ${subscription.id}`,
-        );
+        deps.stdout(`  Stop with: lcars unwatch ${subscription.id}`);
         return 0;
       }
       case 'subscriptions': {

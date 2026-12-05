@@ -52,7 +52,12 @@ export async function readNativeEventWait(
   const subscribed =
     subscription?.target.type === 'work' &&
     subscription.target.workId === work.anchor.workId &&
-    subscriptionMatches(subscription, { key: validated.value.key, kind });
+    // The header names the kind only, so an outcome cannot rule it out.
+    subscriptionMatches(
+      subscription,
+      { key: validated.value.key, kind },
+      { outcomePending: true },
+    );
   // An `until` event removes its subscription after accepting the resume.
   // Keep that durable handoff out of the human queue while the outbox drains.
   const accepted = current.task.eventResumes?.pending.some((event) =>

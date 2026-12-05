@@ -118,43 +118,51 @@ is a live provider conversation and is refused. The anchor stays open.
 
 On a workstation where the LCARS delivery agent runs, a session can subscribe
 to an event and get a notice typed into its own terminal when the session is
-idle. Choose the event that changes your next action. `--kinds` filters
-deliveries. Omitting it subscribes to every kind on the source, even with
-`--until`. Use `--until` for a one-time wait on a nonterminal kind, and
-include that kind in the filter.
-
-Choose the example that fits your wait and substitute the actual identifiers:
+idle. To wait on a pull request, issue, Actions run, session or Work item,
+watch it, passing the URL you already have or its key:
 
 ```bash
-# Only the next submitted PR review
-lcars session subscribe 'github:pr:example-org/widget#71' --kinds review --until review
-
-# Only the next aggregate checks result (all passed or a failure count)
-lcars session subscribe 'github:pr:example-org/widget#71' --kinds checks-finished --until checks-finished
-
-# Only the merge
-lcars session subscribe 'github:pr:example-org/widget#71' --kinds merged
-
-# Completion of a specific Actions run, session, or Work item
-lcars session subscribe 'github:run:example-org/widget/12345' --kinds completed
-lcars session subscribe 'lcars:session:<other-session-id>' --kinds ended
-lcars session subscribe 'lcars:work:<work-id>' --kinds done
+lcars watch https://github.com/example-org/widget/pull/71
 ```
 
-Each completion kind above ends its subscription automatically. When several
-outcomes require action, use one subscription on that source. For example,
-`--kinds merged,closed --until closed` wakes once when a PR merges or closes
-unmerged. Add kinds such as `conflict` or `needs-reply` only when that event
-on the chosen source needs your attention. See `lcars session subscribe --help`
-for the kinds supported by each source.
+`watch` delivers only the events you have to act on (the source's `attention`
+preset) and ends when the object is finished. For a pull request that is a
+change request, a commenting review, a conversation comment, a reopened
+thread, failed checks, a conflict, and the merge or an unmerged close.
+Approvals, passing checks, pushes, resolved threads and auto-merge toggles are
+progress, not notices. An Actions run, session or Work item ends on
+`completed`, `ended` or `done`. Use one watch per object for its whole life:
+after you fix a change request or a failure, end your turn and the same watch
+wakes you for the next one.
+
+Narrow a wait with selectors when only one result changes your next action.
+A selector is a kind, or a kind narrowed to one outcome:
+
+```bash
+# Only the next submitted review, whatever it says
+lcars watch 'github:pr:example-org/widget#71' --kinds review --until review
+
+# Wake on a failure; end when the checks pass
+lcars watch 'github:pr:example-org/widget#71' \
+  --kinds checks-finished --until checks-finished:passed
+
+# Only the merge
+lcars watch 'github:pr:example-org/widget#71' --kinds merged
+```
+
+`lcars watch --help` lists each source's kinds, outcomes and
+`attention` preset; `--kinds all` delivers every kind. `lcars watches` lists
+this session's watches and `lcars unwatch <id>` stops one. The older
+`lcars session subscribe|subscriptions|unsubscribe` forms still work.
 
 For PRs outside App coverage, an updated host agent uses GitHub's preview
 stream with that host's existing `gh` identity. It confirms attachment and a
 state read before reporting success. Supported kinds are `review`, `merged`,
-`closed`, `reopened`, `checks-finished`, and `conflict`; explicit unsupported
-kinds are refused. Issue and Actions-run sources still require App coverage.
-Preview access/quota errors are source failures, not successful waits. Native
-Work cannot use a host preview stream.
+`closed`, `reopened`, `checks-finished`, and `conflict`; the `attention`
+preset keeps only those, and explicit unsupported kinds are refused. Issue and
+Actions-run sources still require App coverage. Preview access/quota errors
+are source failures, not successful waits. Native Work cannot use a host
+preview stream.
 
 The initial preview snapshot can emit `checks-finished` for checks already
 completed on the current head and end the one-shot wait. For a specific rerun,
@@ -163,19 +171,18 @@ before relying on this subscription. A rerun request alone may still leave the
 previous result visible. Read the PR state once after registering and verify
 that any completion notice corresponds to the intended attempt.
 
-A session that acts through `gh` acts as that account, so its own pushes,
-thread resolutions and comments come back as notices. Add
-`--exclude-actors "$(gh api user --jq .login)"` to skip them. That also skips
-anything the person does under the same login. An event that ends the
-subscription (its `--until` kind, or a kind that ends its source such as
-`merged`) is delivered whoever caused it, so a wait on a merge the session
-armed still ends. `closed` does not end a PR wait by itself: pass
-`--until closed` to have your own close end it.
+A session that acts through `gh` acts as that account, so its own comments
+come back as notices. Add `--exclude-actors me` to skip what the `gh` login
+does. That also skips anything the person does under the same login, such as
+a comment asking for another change. An event that ends the subscription (its
+`--until` selector, or a kind that ends its source such as `merged`) is
+delivered whoever caused it, so a wait on a merge the session armed still
+ends.
 
-Check `lcars session subscriptions` for an existing wait. A different filter
+Check `lcars watches` for an existing wait. A different filter
 creates a separate subscription on the same key. When narrowing a wait, register
 the desired filter and remove the superseded subscription by ID with
-`lcars session unsubscribe <id>`.
+`lcars unwatch <id>`.
 
 - End your turn after subscribing. The notice starts your next turn; there
   is nothing to wait on and no process to keep alive.

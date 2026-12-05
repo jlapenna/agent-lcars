@@ -14,6 +14,7 @@ import {
   defaultSessionEventsCommandDeps,
   executeSessionEventsCommand,
   SESSION_EVENT_SUBCOMMANDS,
+  WATCH_COMMANDS,
 } from './lib/session-events-command';
 import { executeSessionTitleAnnotationCommand } from './lib/session-title-annotation-command';
 import { defaultWorkCommandDeps, executeWorkCommand } from './lib/work-command';
@@ -34,6 +35,13 @@ void (async () => {
       },
     );
     process.exitCode = child.status === 0 ? 0 : 1;
+    return;
+  }
+  if (argv[0] !== undefined && Object.hasOwn(WATCH_COMMANDS, argv[0])) {
+    process.exitCode = await executeSessionEventsCommand(
+      [WATCH_COMMANDS[argv[0]], ...argv.slice(1)],
+      defaultSessionEventsCommandDeps(process.env),
+    );
     return;
   }
   if (

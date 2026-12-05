@@ -378,6 +378,30 @@ describe('routeGithubAgentEvents', () => {
       expect(notices(publish)[0]).not.toHaveProperty('actor');
     });
 
+    it('reads the outcome before a checks-finished:failed selector decides', async () => {
+      const runs = (conclusion: string) => async () => [
+        { id: 11, name: 'check-11', status: 'completed', conclusion },
+      ];
+      const failedOnly = subscription('a', {
+        kinds: ['checks-finished:failed'],
+      });
+      const passed = await setup([failedOnly], {
+        checkRuns: runs('success'),
+      });
+      await routeGithubAgentEvents(checkRun(), passed.deps);
+      expect(passed.checkRuns).toHaveBeenCalled();
+      expect(passed.publish).not.toHaveBeenCalled();
+
+      const failed = await setup([failedOnly], { checkRuns: runs('failure') });
+      await routeGithubAgentEvents(checkRun(), failed.deps);
+      expect(notices(failed.publish)).toEqual([
+        expect.objectContaining({
+          kind: 'checks-finished',
+          detail: '1 failed',
+        }),
+      ]);
+    });
+
     it('coalesces completions that see the same finished set into one notice', async () => {
       const { deps, publish } = await setup([subscription('a')], {
         checkRuns: async () => [

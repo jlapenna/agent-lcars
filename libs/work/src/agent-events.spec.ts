@@ -4,10 +4,12 @@ import {
   type AgentEvent,
   agentEventDeliveryId,
   agentEventDeliverySchema,
+  agentEventOutcome,
   agentEventSchema,
   agentEventTargetSchema,
   coalesceAgentEvents,
   eventEndsSubscription,
+  GITHUB_STREAM_KINDS,
   parseAgentEventKey,
   renderAgentEventDigest,
   renderAgentEventNotice,
@@ -509,5 +511,187 @@ describe('renderAgentEventDigest', () => {
         },
       ]),
     ).toThrow();
+  });
+});
+
+describe('outcome selectors', () => {
+  const key = 'github:pr:jlapenna/homelab#1';
+
+  it.each([
+    ['review', 'changes_requested', 'changes_requested'],
+    // A preview stream writes review states with a space.
+    ['review', 'changes requested', 'changes_requested'],
+    ['checks-finished', 'all passed', 'passed'],
+    ['checks-finished', '3 failed', 'failed'],
+    ['thread', 'unresolved', 'unresolved'],
+    ['pushed', 'head abc1234', undefined],
+    ['review', 'lgtm', undefined],
+  ])('reads %s (%s) as %s', (kind, detail, outcome) => {
+    expect(agentEventOutcome({ key, kind, detail })).toBe(outcome);
+  });
+
+  it('reads an Actions run conclusion as passed or failed', () => {
+    const run = 'github:run:jlapenna/homelab/7';
+    expect(
+      agentEventOutcome({ key: run, kind: 'completed', detail: 'skipped' }),
+    ).toBe('passed');
+    expect(
+      agentEventOutcome({ key: run, kind: 'completed', detail: 'timed_out' }),
+    ).toBe('failed');
+  });
+
+  it('matches a kind:outcome selector only on that outcome', () => {
+    const subscription = { key, kinds: ['checks-finished:failed'] };
+    expect(
+      subscriptionMatches(subscription, {
+        key,
+        kind: 'checks-finished',
+        detail: '1 failed',
+      }),
+    ).toBe(true);
+    expect(
+      subscriptionMatches(subscription, {
+        key,
+        kind: 'checks-finished',
+        detail: 'all passed',
+      }),
+    ).toBe(false);
+    expect(
+      subscriptionMatches(subscription, { key, kind: 'checks-finished' }),
+    ).toBe(false);
+  });
+
+  it('lets an outcome that is not read yet through', () => {
+    expect(
+      subscriptionMatches(
+        { key, kinds: ['checks-finished:failed'] },
+        { key, kind: 'checks-finished' },
+        { outcomePending: true },
+      ),
+    ).toBe(true);
+  });
+
+  it('ends on an until outcome, and delivers it whoever caused it', () => {
+    const subscription = {
+      key,
+      source: 'github:pr' as const,
+      kinds: ['review'],
+      until: 'review:approved',
+      excludeActors: ['jlapenna'],
+    };
+    const approved = {
+      key,
+      kind: 'review',
+      detail: 'approved',
+      actor: 'jlapenna',
+    };
+    const commented = { ...approved, detail: 'commented' };
+    expect(eventEndsSubscription(subscription, approved)).toBe(true);
+    expect(subscriptionMatches(subscription, approved)).toBe(true);
+    expect(eventEndsSubscription(subscription, commented)).toBe(false);
+    expect(subscriptionMatches(subscription, commented)).toBe(false);
+  });
+});
+
+describe('the attention preset and watch keys', () => {
+  it('expands to the events a waiting agent acts on', () => {
+    const validated = validateSubscriptionRequest({
+      key: 'github:pr:jlapenna/homelab#1',
+      kinds: ['attention'],
+      until: 'closed',
+    });
+    expect(validated).toEqual({
+      ok: true,
+      value: {
+        key: 'github:pr:jlapenna/homelab#1',
+        source: 'github:pr',
+        kinds: [
+          'review:changes_requested',
+          'review:commented',
+          'comment',
+          'thread:unresolved',
+          'checks-finished:failed',
+          'conflict',
+          'closed',
+          'merged',
+        ],
+        until: 'closed',
+      },
+    });
+  });
+
+  it('keeps only the kinds a preview stream supports', () => {
+    const validated = validateSubscriptionRequest(
+      { key: 'github:pr:jlapenna/homelab#1', kinds: ['attention'] },
+      { supportedKinds: GITHUB_STREAM_KINDS },
+    );
+    expect(validated).toMatchObject({
+      ok: true,
+      value: {
+        kinds: [
+          'review:changes_requested',
+          'review:commented',
+          'checks-finished:failed',
+          'conflict',
+          'closed',
+          'merged',
+        ],
+      },
+    });
+  });
+
+  it.each([
+    [
+      'https://github.com/JLapenna/Homelab/pull/12#discussion_r1',
+      'github:pr:jlapenna/homelab#12',
+    ],
+    [
+      'https://github.com/jlapenna/homelab/issues/9',
+      'github:issue:jlapenna/homelab#9',
+    ],
+    [
+      'https://github.com/jlapenna/homelab/actions/runs/123/job/4',
+      'github:run:jlapenna/homelab/123',
+    ],
+  ])('takes the URL %s as %s', (url, key) => {
+    expect(validateSubscriptionRequest({ key: url })).toMatchObject({
+      ok: true,
+      value: { key },
+    });
+  });
+
+  it('refuses an until the selectors do not cover', () => {
+    expect(
+      validateSubscriptionRequest({
+        key: 'github:pr:jlapenna/homelab#1',
+        kinds: ['checks-finished:failed'],
+        until: 'checks-finished:passed',
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('not covered'),
+    });
+  });
+
+  it('refuses an outcome on a kind without outcomes', () => {
+    expect(
+      validateSubscriptionRequest({
+        key: 'github:pr:jlapenna/homelab#1',
+        kinds: ['merged:yes'],
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: 'github:pr merged has no outcomes to select; use merged alone',
+    });
+  });
+
+  it('refuses a review dismissal, which no source delivers', () => {
+    expect(
+      validateSubscriptionRequest({
+        key: 'github:pr:jlapenna/homelab#1',
+        kinds: ['review:dismissed'],
+        until: 'review:dismissed',
+      }),
+    ).toMatchObject({ ok: false });
   });
 });
