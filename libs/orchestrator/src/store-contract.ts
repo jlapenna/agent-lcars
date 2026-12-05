@@ -30,6 +30,7 @@ import { taskDerivedFrom } from './item-state';
 import { lifecycleMetricSnapshot } from './lifecycle-metrics';
 import {
   type LeasedOutboxEntry,
+  MAX_PROVIDER_WAITS,
   type QueuePriority,
   runSchema,
   type TaskId,
@@ -4693,6 +4694,35 @@ export function runOrchestratorStoreContract(
           await orchestrator.report(limited.runId, weeklyLimit);
           const waiting = await queuedRun(orchestrator, 'q952');
           await store.enqueueRun({ runId: waiting.runId, now: clock.now() });
+          const finalAttempt = requestRun({
+            now: clock.now(),
+            task: undefined,
+            activeRun: undefined,
+            taskId: { repo: 'octo/example', issue: 950 },
+            requestId: 'review-950',
+            pipeline: 'claude',
+            work: TASK_WORK,
+            params: { mode: 'review' },
+            providerFallback: {
+              principal: 'user:operator',
+              allowedPipelines: ['opencode'],
+              attemptedPipelines: ['opencode', 'claude'],
+              originalRunId: 'review-950-original',
+              providerWait: {
+                attempt: MAX_PROVIDER_WAITS,
+                afterRunId: 'review-950-original',
+                retryAt: clock.now(),
+              },
+            },
+          });
+          if (isRefusal(finalAttempt)) throw new Error(finalAttempt.reason);
+          const exhausted = decidedRun(finalAttempt);
+          await store.apply({
+            decision: finalAttempt,
+            expectedRevision: undefined,
+          });
+          await store.enqueueRun({ runId: exhausted.runId, now: clock.now() });
+
           const reviews = [];
           for (const issue of [951, 952]) {
             clock.advanceMinutes(1);
@@ -4712,11 +4742,12 @@ export function runOrchestratorStoreContract(
             await store.enqueueRun({ runId: review.runId, now: clock.now() });
             reviews.push(review);
           }
-          return { store, orchestrator, clock, waiting, reviews };
+          return { store, orchestrator, clock, waiting, exhausted, reviews };
         }
 
         it('claims one review an hour after the report and keeps other queued work waiting', async () => {
-          const { store, clock, waiting, reviews } = await heldProvider();
+          const { store, clock, waiting, exhausted, reviews } =
+            await heldProvider();
           clock.advanceMinutes(57);
           expect(
             await store.claimQueuedRun({ ...claim, now: clock.now() }),
@@ -4726,6 +4757,9 @@ export function runOrchestratorStoreContract(
           expect(
             (await store.claimQueuedRun({ ...claim, now: probedAt }))?.runId,
           ).toBe(reviews[0]?.runId);
+          expect((await store.readRun(exhausted.runId))?.queue?.state).toBe(
+            'queued',
+          );
           expect(
             (await store.readProviderCooldowns(['claude']))['claude'],
           ).toMatchObject({
@@ -4748,7 +4782,7 @@ export function runOrchestratorStoreContract(
         });
 
         it('ends the hold when the probe finishes without a limit', async () => {
-          const { store, orchestrator, clock, waiting, reviews } =
+          const { store, orchestrator, clock, waiting, exhausted, reviews } =
             await heldProvider();
           clock.advanceMinutes(58);
           await store.claimQueuedRun({ ...claim, now: clock.now() });
@@ -4757,9 +4791,19 @@ export function runOrchestratorStoreContract(
           expect(
             (await store.readProviderCooldowns(['claude']))['claude'],
           ).toBeUndefined();
-          expect(
-            (await store.claimQueuedRun({ ...claim, now: clock.now() }))?.runId,
-          ).toBe(waiting.runId);
+          const released = [];
+          for (const _ of [waiting, exhausted]) {
+            const run = await store.claimQueuedRun({
+              ...claim,
+              now: clock.now(),
+            });
+            assert.ok(run);
+            released.push(run.runId);
+            await orchestrator.report(run.runId, { ok: true });
+          }
+          expect(released.sort()).toEqual(
+            [waiting.runId, exhausted.runId].sort(),
+          );
         });
 
         it('keeps the hold for another hour when the probe is still limited', async () => {

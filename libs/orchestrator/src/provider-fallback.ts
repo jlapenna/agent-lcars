@@ -257,13 +257,14 @@ export function isFallbackFailure(
 }
 
 /** GitHub PR reviews and remediations keep their intent through a provider
- * outage by restarting the round on its first provider (#3300); native Work
- * and other runs settle when their alternatives are exhausted. */
+ * outage by restarting the round on its first provider while waits remain
+ * (#3300). A final round must wait out a hold instead of probing it. */
 export function mayRestartRound(
   run: Pick<Run, 'task' | 'params' | 'providerFallback'>,
 ): boolean {
   return (
     run.providerFallback !== undefined &&
+    (run.providerFallback.providerWait?.attempt ?? 0) < MAX_PROVIDER_WAITS &&
     !isWorkAnchor(run.task) &&
     (run.params?.['mode'] === 'review' ||
       run.providerFallback.principal === 'svc:github-pr-remediation')
@@ -288,7 +289,6 @@ function waitForProvider(input: {
   const policy = previous.providerFallback;
   if (policy === undefined || !mayRestartRound(previous)) return input.settled;
   const attempt = (policy.providerWait?.attempt ?? 0) + 1;
-  if (attempt > MAX_PROVIDER_WAITS) return input.settled;
   // Current authority must still back the fallback policy (repository and
   // review scope); an empty list means it was withdrawn.
   const pipeline = policy.attemptedPipelines[0];
@@ -487,7 +487,6 @@ function recoveredRoundRestart(input: {
   // Withdrawn fallback authority withdraws the restart as well.
   if (input.authorizedPipelines.length === 0) return undefined;
   const attempt = (policy.providerWait?.attempt ?? 0) + 1;
-  if (attempt > MAX_PROVIDER_WAITS) return undefined;
   const first = policy.attemptedPipelines[0];
   if (
     first === undefined ||
