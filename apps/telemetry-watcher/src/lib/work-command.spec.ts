@@ -536,6 +536,8 @@ describe('lcars work', () => {
   describe('reply', () => {
     const id = item('parked').id;
     const replyUrl = `POST /api/work/v1/items/${id}/reply`;
+    // A whole 65,536-character GitHub comment must reach the server unclipped.
+    const longReply = 'Continue with the selected design.'.padEnd(65_536, '.');
 
     it.each([true, false])(
       'sends a bounded authenticated reply and prints the admitted run (resumed=%s)',
@@ -543,7 +545,7 @@ describe('lcars work', () => {
         const d = deps({
           [replyUrl]: (init) => {
             expect(JSON.parse(String(init.body))).toEqual({
-              text: 'Continue with the selected design.',
+              text: longReply,
               pipeline: 'codex',
               requestId: 'operator-turn-2',
               resume: false,
@@ -570,7 +572,7 @@ describe('lcars work', () => {
               'reply',
               id,
               '--text',
-              'Continue with the selected design.',
+              longReply,
               '--pipeline',
               'codex',
               '--request-id',
@@ -587,24 +589,6 @@ describe('lcars work', () => {
         expect(d.err.join('\n')).toContain('reuse --request-id');
       },
     );
-
-    it('sends a reply past the retired 16,384-character cap whole', async () => {
-      // A complete 65,536-character GitHub comment, under the byte budget.
-      const text = 'x'.repeat(65_536);
-      const d = deps({
-        [replyUrl]: (init) => {
-          expect(JSON.parse(String(init.body)).text).toBe(text);
-          return { ...item('running'), admittedRunId: 'r2', resumed: true };
-        },
-      });
-      expect(
-        await executeWorkCommand(
-          ['reply', id, '--text', text, '--request-id', 'long-turn'],
-          d,
-        ),
-      ).toEqual({ ok: true });
-      expect(d.calls).toEqual([replyUrl]);
-    });
 
     it('reads a real UTF-8 file and generates a retry key before HTTP', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'lcars-reply-'));

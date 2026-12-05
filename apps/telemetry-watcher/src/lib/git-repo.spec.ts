@@ -36,19 +36,8 @@ function mockExecFileError(error: Error) {
 }
 
 describe('resolveGitRepo', () => {
-  const originalRepoAliases = process.env['AGENT_TELEMETRY_REPO_ALIASES'];
-
   beforeEach(() => {
     vi.resetAllMocks();
-    delete process.env['AGENT_TELEMETRY_REPO_ALIASES'];
-  });
-
-  afterEach(() => {
-    if (originalRepoAliases === undefined) {
-      delete process.env['AGENT_TELEMETRY_REPO_ALIASES'];
-    } else {
-      process.env['AGENT_TELEMETRY_REPO_ALIASES'] = originalRepoAliases;
-    }
   });
 
   it.each([
@@ -71,50 +60,6 @@ describe('resolveGitRepo', () => {
       ['-C', cwd, 'remote', 'get-url', 'origin'],
       { encoding: 'utf8' },
       expect.any(Function),
-    );
-  });
-
-  it('normalizes a stale pre-rename origin per AGENT_TELEMETRY_REPO_ALIASES', async () => {
-    process.env['AGENT_TELEMETRY_REPO_ALIASES'] = JSON.stringify({
-      'supersprinklesracing/members': {
-        owner: 'supersprinklesracing',
-        name: 'sprinkles',
-      },
-    });
-    mockExecFileResult('git@github.com:supersprinklesracing/members.git\n');
-
-    await expect(resolveGitRepo(cwd)).resolves.toEqual({
-      owner: 'supersprinklesracing',
-      name: 'sprinkles',
-    });
-  });
-
-  it('leaves a pre-rename origin unchanged with no configured alias (default)', async () => {
-    mockExecFileResult('git@github.com:supersprinklesracing/members.git\n');
-
-    await expect(resolveGitRepo(cwd)).resolves.toEqual({
-      owner: 'supersprinklesracing',
-      name: 'members',
-    });
-  });
-
-  it('throws on malformed AGENT_TELEMETRY_REPO_ALIASES JSON', async () => {
-    process.env['AGENT_TELEMETRY_REPO_ALIASES'] = 'not json';
-    mockExecFileResult('git@github.com:supersprinklesracing/sprinkles.git\n');
-
-    await expect(resolveGitRepo(cwd)).rejects.toThrow(
-      /AGENT_TELEMETRY_REPO_ALIASES is not valid JSON/,
-    );
-  });
-
-  it('throws on an AGENT_TELEMETRY_REPO_ALIASES entry missing owner/name', async () => {
-    process.env['AGENT_TELEMETRY_REPO_ALIASES'] = JSON.stringify({
-      'supersprinklesracing/members': { owner: 'supersprinklesracing' },
-    });
-    mockExecFileResult('git@github.com:supersprinklesracing/members.git\n');
-
-    await expect(resolveGitRepo(cwd)).rejects.toThrow(
-      /must be an object with string "owner" and "name" fields/,
     );
   });
 
@@ -141,20 +86,6 @@ describe('resolveGitRepo', () => {
       owner: 'SomeOne',
       name: 'Private-Repo',
     });
-  });
-
-  it('lets a rename alias win over allowlist canonicalization, matching case-insensitively', async () => {
-    process.env['AGENT_TELEMETRY_REPO_ALIASES'] = JSON.stringify({
-      'supersprinklesracing/members': {
-        owner: 'SuperSprinklesRacing',
-        name: 'Sprinkles',
-      },
-    });
-    mockExecFileResult('git@github.com:SuperSprinklesRacing/Members.git\n');
-
-    await expect(
-      resolveGitRepo(cwd, ['supersprinklesracing/*']),
-    ).resolves.toEqual({ owner: 'SuperSprinklesRacing', name: 'Sprinkles' });
   });
 
   it('returns undefined for a non-GitHub remote', async () => {

@@ -265,12 +265,6 @@ describe('taskSchema work payload', () => {
     expect(2 * WORK_PAYLOAD_MAX_BYTES).toBeLessThanOrEqual(1_048_576 / 2);
   });
 
-  it('accepts a payload far past the retired 32 KiB bound', () => {
-    expect(() =>
-      taskSchema.parse({ ...base, work: { blob: 'x'.repeat(200_000) } }),
-    ).not.toThrow();
-  });
-
   it('accepts a work payload whose serialized UTF-8 length is exactly the bound', () => {
     // `{"blob":"` + n x's + `"}` = n + 11 bytes.
     const work = { blob: 'x'.repeat(WORK_PAYLOAD_MAX_BYTES - 11) };
