@@ -102,12 +102,13 @@ run_gate() {
     XDG_CONFIG_HOME="$tmp/real-config" REAL_CONFIG_HOME="$tmp/real-config" \
     OPENCODE_BIN="$tmp/opencode" \
     OPENCODE_STORE_CHECK="$here/check-opencode-store.sh" \
-    OPENCODE_VERSION_FILE="$here/opencode-version" \
+    OPENCODE_VERSION_FILE="$tmp/opencode-version" \
     FAKE_STATE="$tmp/$name/state" FAKE_CONCURRENT_READERS=3 "$@" \
     bash "$here/check-opencode-concurrent-readers.sh" >"$tmp/$name/out" 2>&1
 }
 
-pinned_version="$(tr -d '\r\n' < "$here/opencode-version")"
+pinned_version="$(bash "$here/install-github-release.sh" --version-of anomalyco/opencode)"
+printf '%s\n' "$pinned_version" > "$tmp/opencode-version"
 
 make_store healthy
 run_gate healthy || {

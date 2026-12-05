@@ -9,50 +9,6 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Native OpenCode version selector; platform SHA-256 locks below move in the same qualified runtime PR.",
-      "managerFilePatterns": [
-        "/^apps\\/runner-autoscaler\\/runner-image\\/opencode-version$/"
-      ],
-      "matchStrings": ["(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"],
-      "depNameTemplate": "anomalyco/opencode",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver-coerced"
-    },
-    {
-      "customType": "regex",
-      "description": "Native Antigravity version selector; platform SHA-256 locks below move in the same qualified runtime PR.",
-      "managerFilePatterns": [
-        "/^apps\\/runner-autoscaler\\/runner-image\\/agy-version$/"
-      ],
-      "matchStrings": ["(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
-      "depNameTemplate": "google-antigravity/antigravity-cli",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver-coerced"
-    },
-    {
-      "customType": "regex",
-      "description": "Native Goose version selector; its platform SHA-256 locks in runtime-releases.json share the depName, so they move in the same branch.",
-      "managerFilePatterns": [
-        "/^apps\\/runner-autoscaler\\/runner-image\\/goose-version$/"
-      ],
-      "matchStrings": ["(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"],
-      "depNameTemplate": "aaif-goose/goose",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver-coerced"
-    },
-    {
-      "customType": "regex",
-      "description": "chezmoi for homegit's validate job; its platform SHA-256 locks in runtime-releases.json share the depName, so they move in the same branch.",
-      "managerFilePatterns": [
-        "/^apps\\/runner-autoscaler\\/runner-image\\/chezmoi-version$/"
-      ],
-      "matchStrings": ["(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
-      "depNameTemplate": "twpayne/chezmoi",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v(?<version>.*)$"
-    },
-    {
-      "customType": "regex",
       "description": "gitleaks pin shared by the runner image and setup-repo-checks; its platform locks in runtime-releases.json share the depName.",
       "managerFilePatterns": [
         "/^apps\\/runner-autoscaler\\/runner-image\\/repo-checks\\.env$/"
@@ -91,7 +47,7 @@
     },
     {
       "customType": "regex",
-      "description": "Native per-platform GitHub release locks. The attachment datasource updates the matching artifact digest with its release version.",
+      "description": "Native per-platform GitHub release locks, the only record of each tool's version: the image and setup-repo-checks read it from here (install-github-release.sh --version-of). The attachment datasource updates the matching artifact digest with its release version.",
       "managerFilePatterns": [
         "/^apps\\/runner-autoscaler\\/runner-image\\/runtime-releases\\.json$/"
       ],
@@ -175,7 +131,7 @@
       "groupName": "OpenCode runtime",
       "groupSlug": "opencode-runtime",
       "minimumReleaseAge": "1 day",
-      "minimumGroupSize": 4
+      "minimumGroupSize": 3
     },
     {
       "description": "Look @opencode/plugin's versions up in OpenCode's GitHub releases, not the npm registry. The plugin is published with every release under the same number, about 15 minutes earlier, so two registries meant two release-age clocks: for those minutes each day Renovate could plan plugin N beside release N-1, opening a mismatched PR or, on a later run, dropping the plugin from an open one. One lookup gives one version and one timestamp for all four pins. The npm manager still writes package.json and regenerates package-lock.json from the registry, where that version is already more than a day old.",

@@ -128,7 +128,7 @@ descendants, credentials, image layers, caches, scratch and artifacts are counte
 together. No accelerator or second host contributes capacity.
 
 Goose is installed, versioned and published in the normal LCARS runner image,
-using `goose-version` and checksum-verified Linux release artifacts for amd64
+using the `runtime-releases.json` lock's checksum-verified Linux release artifacts for amd64
 and arm64. Native QueueExecutor launches the same single direct-runner container
 and normal resource envelope used by the supported stack. There is no separate
 Goose image, bootstrap container or scheduler.
@@ -278,7 +278,7 @@ finds the newly installed Goose first on its executable search path.
 
 ```sh
 candidate_bin=$(mktemp -d) &&
-  TARGETARCH=amd64 bash ./install-github-release.sh aaif-goose/goose "$(cat goose-version)" goose "$candidate_bin" &&
+  TARGETARCH=amd64 bash ./install-github-release.sh aaif-goose/goose "$(bash ./install-github-release.sh --version-of aaif-goose/goose)" goose "$candidate_bin" &&
   PATH="$candidate_bin:$PATH" node --test runtime/goose-job.integration.test.mjs
 ```
 

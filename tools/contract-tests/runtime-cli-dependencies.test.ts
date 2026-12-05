@@ -37,14 +37,25 @@ function extracted(path: string) {
   );
 }
 
+function openCodeTag(): string {
+  const versions = new Set(
+    releases
+      .filter((release) => release.repository === 'anomalyco/opencode')
+      .map((release) => release.version),
+  );
+  expect(versions.size).toBe(1);
+  return [...versions][0];
+}
+
 describe('native runtime dependency declarations', () => {
   it.each([
-    ['anomalyco/opencode', 'opencode-version'],
-    ['google-antigravity/antigravity-cli', 'agy-version'],
+    'anomalyco/opencode',
+    'google-antigravity/antigravity-cli',
+    'aaif-goose/goose',
+    'twpayne/chezmoi',
   ])(
-    'registers %s and both platform locks with the updater',
-    (repository, selector) => {
-      const version = read(image + selector).trim();
+    'locks %s on both platforms in runtime-releases.json alone, where the updater moves it',
+    (repository) => {
       const platforms = releases.filter(
         (release) => release.repository === repository,
       );
@@ -52,30 +63,27 @@ describe('native runtime dependency declarations', () => {
         'amd64',
         'arm64',
       ]);
-      expect(
-        platforms.every(
-          (release) =>
-            release.version === version &&
-            /^[a-f0-9]{64}$/.test(release.sha256),
-        ),
-      ).toBe(true);
-      expect(extracted(image + selector)).toEqual([
-        { depName: repository, currentValue: version },
-      ]);
+      expect(new Set(platforms.map((release) => release.version)).size).toBe(1);
       const locks = extracted(image + 'runtime-releases.json');
       for (const release of platforms) {
+        expect(release.sha256).toMatch(/^[a-f0-9]{64}$/);
         expect(locks).toContainEqual({
           depName: repository,
-          currentValue: version,
+          currentValue: release.version,
           currentDigest: release.sha256,
         });
+      }
+      // No second file records the version: every custom manager that
+      // reports this tool reads the lock.
+      for (const manager of config.customManagers) {
+        if (manager.depNameTemplate === repository) {
+          throw new Error(`${repository} has a second version selector`);
+        }
       }
     },
   );
 
   it.each([
-    ['aaif-goose/goose', 'goose-version', /(v[0-9.]+)/],
-    ['twpayne/chezmoi', 'chezmoi-version', /([0-9.]+)/],
     ['gitleaks/gitleaks', 'repo-checks.env', /GITLEAKS_VERSION=([0-9.]+)/],
     ['koalaman/shellcheck', 'repo-checks.env', /SHELLCHECK_VERSION=([0-9.]+)/],
   ])(
@@ -125,10 +133,8 @@ describe('native runtime dependency declarations', () => {
     }
   });
 
-  it('pins @opencode/plugin in agents/opencode to the reviewed opencode-version with SHA-512 integrity', () => {
-    const expectedVersion = read(image + 'opencode-version')
-      .trim()
-      .replace(/^v/, '');
+  it('pins @opencode/plugin in agents/opencode to the locked OpenCode release with SHA-512 integrity', () => {
+    const expectedVersion = openCodeTag().replace(/^v/, '');
     const manifest = json('agents/opencode/package.json');
     const lock = json('agents/opencode/package-lock.json');
     expect(manifest.dependencies).toEqual({
@@ -169,30 +175,27 @@ describe('native runtime dependency declarations', () => {
     expect(group.matchDepNames).toEqual(openCode);
     // The shared preset ages npm packages a day; the release waits as long.
     expect(group.minimumReleaseAge).toBe('1 day');
-    // The plugin reads its versions from the release the selector and the
-    // platform locks read, so one lookup decides all four pins. Read from npm,
-    // it matured minutes before the release and Renovate planned it alone.
-    const selector = config.customManagers.find(
-      (manager: { depNameTemplate?: string }) =>
-        manager.depNameTemplate === 'anomalyco/opencode',
-    );
+    // The plugin reads its versions from the releases the platform locks
+    // read, so one lookup decides every pin. Read from npm, it matured
+    // minutes before the release and Renovate planned it alone.
     expect(plugin).toMatchObject({
       matchManagers: ['npm'],
       matchDepNames: ['@opencode/plugin'],
-      overrideDatasource: selector.datasourceTemplate,
-      overridePackageName: selector.depNameTemplate,
+      overrideDatasource: 'github-releases',
+      overridePackageName: 'anomalyco/opencode',
     });
-    const tag = read(image + 'opencode-version').trim();
-    expect(tag.match(new RegExp(plugin.extractVersion!))?.groups?.version).toBe(
+    expect(
+      openCodeTag().match(new RegExp(plugin.extractVersion!))?.groups?.version,
+    ).toBe(
       json('agents/opencode/package.json').dependencies['@opencode/plugin'],
     );
     // Renovate creates the branch only when it holds this many updates, and it
-    // counts each pinned occurrence: the selector, every platform lock and the
-    // plugin. Fewer would open a pull request that fails the pin test above;
-    // more would never open one.
+    // counts each pinned occurrence: every platform lock and the plugin.
+    // Fewer would open a pull request that fails the pin test above; more
+    // would never open one.
     const platformLocks = releases.filter(
       (release) => release.repository === 'anomalyco/opencode',
     );
-    expect(group.minimumGroupSize).toBe(1 + platformLocks.length + 1);
+    expect(group.minimumGroupSize).toBe(platformLocks.length + 1);
   });
 });

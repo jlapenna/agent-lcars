@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real artifact wrapper's failure paths with a failing CLI shim."""
 
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -18,6 +19,15 @@ class ContinuationExitTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="opencode-exit-test-")
         self.addCleanup(self.temporary.cleanup)
         self.scratch = Path(self.temporary.name)
+        (self.version,) = {
+            release["version"]
+            for release in json.loads(
+                (self.fixture / "runtime-releases.json").read_text()
+            )["releases"]
+            if release["repository"] == "anomalyco/opencode"
+        }
+        self.version_file = self.scratch / "opencode-version"
+        self.version_file.write_text(self.version + "\n")
         self.home = self.scratch / "home"
         config = self.home / ".config/opencode"
         config.mkdir(parents=True)
@@ -63,10 +73,8 @@ class ContinuationExitTest(unittest.TestCase):
             "TMPDIR": str(self.scratch),
             "XDG_DATA_HOME": str(self.home / ".local/share"),
             "OPENCODE_BIN": str(self.cli),
-            "FIXTURE_VERSION": (self.fixture / "opencode-version")
-            .read_text()
-            .strip()
-            .removeprefix("v"),
+            "FIXTURE_VERSION": self.version.removeprefix("v"),
+            "OPENCODE_VERSION_FILE": str(self.version_file),
             "FIXTURE_RUN_EXIT": "37",
             **overrides,
         }

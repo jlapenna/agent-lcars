@@ -56,6 +56,7 @@ opencode_sdk="$opencode_config/node_modules/@opencode/plugin/package.json"
   opencode_sdk="$opencode_config/node_modules/@opencode-ai/plugin/package.json"
 node -p 'require(process.argv[1]).version' "$opencode_sdk" > "$lib_dir/opencode-version"
 
+OPENCODE_VERSION_FILE="$lib_dir/opencode-version" \
 HOOK_TEST_LIB_DIR="$lib_dir" \
 HOOK_TEST_OPENCODE_CONFIG_DIR="$opencode_config" \
 HOOK_SMOKE_DEGRADE_DEADLINE="${HOOK_SMOKE_DEGRADE_DEADLINE:-1}" \

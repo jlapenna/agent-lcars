@@ -319,13 +319,13 @@ ARG TARGETARCH
 # provenance exceeds 2 MiB, every final-stage layer is listed again under
 # each later step, and three added layers cost 90 KB of the 73 KB that was
 # left (publish run 43562186039). This placement adds no layer.
-COPY repo-checks.env chezmoi-version runtime-releases.json install-github-release.sh /tmp/repo-checks/
+COPY repo-checks.env runtime-releases.json install-github-release.sh /tmp/repo-checks/
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates jq xz-utils \
     && . /tmp/repo-checks/repo-checks.env \
     && install_release() { bash /tmp/repo-checks/install-github-release.sh "$@" /out; } \
     && install_release gitleaks/gitleaks "$GITLEAKS_VERSION" gitleaks \
     && install_release koalaman/shellcheck "$SHELLCHECK_VERSION" shellcheck \
-    && install_release twpayne/chezmoi "$(tr -d '\r\n' < /tmp/repo-checks/chezmoi-version)" chezmoi \
+    && install_release twpayne/chezmoi "$(bash /tmp/repo-checks/install-github-release.sh --version-of twpayne/chezmoi)" chezmoi \
     && chown 0:0 /out/gitleaks /out/shellcheck /out/chezmoi \
     && rm -rf /var/lib/apt/lists/*
 COPY actionlint-version /tmp/actionlint-version
@@ -407,15 +407,17 @@ ENV PATH=/usr/local/go/bin:${PATH}
 # SHA-256 from runtime-releases.json before extraction. The consumer setup
 # action remains separately nonprivileged and may use OpenCode's supported
 # installer. One COPY and one RUN keep the final stage's layer count (and the
-# publisher's provenance budget) down.
-COPY opencode-version goose-version agy-version /usr/local/share/agent-lcars-tooling/
+# publisher's provenance budget) down. Each version comes from the lock and is
+# recorded under agent-lcars-tooling for the scripts that check it at run time.
 COPY runtime-releases.json install-github-release.sh /usr/local/lib/agent-lcars/
 RUN set -eux; \
     pins=/usr/local/share/agent-lcars-tooling; \
-    install_release() { TARGETARCH="$TARGETARCH" bash /usr/local/lib/agent-lcars/install-github-release.sh "$1" "$(tr -d '\r\n' < "$pins/$2")" "$3" /usr/local/bin; }; \
-    install_release anomalyco/opencode opencode-version opencode; \
-    install_release aaif-goose/goose goose-version goose; \
-    install_release google-antigravity/antigravity-cli agy-version agy; \
+    installer=/usr/local/lib/agent-lcars/install-github-release.sh; \
+    mkdir -p "$pins"; \
+    install_release() { bash "$installer" --version-of "$1" > "$pins/$2-version"; TARGETARCH="$TARGETARCH" bash "$installer" "$1" "$(cat "$pins/$2-version")" "$3" /usr/local/bin; }; \
+    install_release anomalyco/opencode opencode opencode; \
+    install_release aaif-goose/goose goose goose; \
+    install_release google-antigravity/antigravity-cli agy agy; \
     test "$(goose --version | awk '{$1=$1; print}')" = "$(tr -d 'v\r\n' < "$pins/goose-version")"; \
     test "$(agy --version | awk '{$1=$1; print}')" = "$(tr -d '\r\n' < "$pins/agy-version")"
 
@@ -829,7 +831,6 @@ COPY --from=telemetry-watcher-build \
     /repo/apps/runner-autoscaler/runner-image/hook-telemetry-assertions.sh \
     /repo/apps/runner-autoscaler/runner-image/opencode-continuation.test.sh \
     /repo/apps/runner-autoscaler/runner-image/opencode-continuation.test.py \
-    /repo/apps/runner-autoscaler/runner-image/opencode-version \
     /usr/local/lib/agent-lcars/
 
 USER runner
