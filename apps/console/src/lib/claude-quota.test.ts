@@ -180,4 +180,38 @@ describe('Claude quota login storage', () => {
       await claudeHasQuota(stalled, provider(room).fetchImpl, () => NOW, 10),
     ).toBe(false);
   });
+
+  it('does not send the refresh token once admission has stopped waiting', async () => {
+    const { state, store } = memoryStore(NOW - 1);
+    let grant: () => void = () => undefined;
+    const slowLease = {
+      ...store,
+      takeLease: async (generation: string, at: number) => {
+        await new Promise<void>((resolve) => (grant = resolve));
+        return store.takeLease(generation, at);
+      },
+    };
+    const { calls, fetchImpl } = provider(room);
+    expect(await claudeHasQuota(slowLease, fetchImpl, () => NOW, 10)).toBe(
+      false,
+    );
+    grant();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(calls).toHaveLength(0);
+    expect(state.leaseFor).toBeUndefined();
+  });
+
+  it('waits for a renewal already sent to be saved', async () => {
+    const { state, store } = memoryStore(NOW - 1);
+    const { fetchImpl } = provider(room);
+    const slowRenewal = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/v1/oauth/token'))
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      return fetchImpl(url, init);
+    }) as typeof fetch;
+    expect(await claudeHasQuota(store, slowRenewal, () => NOW, 10)).toBe(true);
+    expect(state.login).toMatchObject({
+      claudeAiOauth: { refreshToken: 'new-refresh' },
+    });
+  });
 });

@@ -62,10 +62,17 @@ function usageHasRoom(body: unknown): boolean {
   return used.length > 0 && used.every((percent) => percent < 100);
 }
 
+interface Deadline {
+  passed: boolean;
+  /** Set once the refresh token is sent: admission then awaits the save. */
+  rotating: boolean;
+}
+
 async function accessToken(
   store: ClaudeQuotaLoginStore,
   fetchImpl: typeof fetch,
   now: () => number,
+  deadline: Deadline,
 ): Promise<string | undefined> {
   const seen = await store.read();
   const seenOauth = loginSchema.parse(seen.login).claudeAiOauth;
@@ -88,6 +95,13 @@ async function accessToken(
   }
   const login = loginSchema.parse(current.login);
   const oauth = login.claudeAiOauth;
+  // Past the deadline nothing awaits this renewal any more, so the refresh
+  // token is not sent; the lease is released for the next admission.
+  if (deadline.passed) {
+    await store.releaseLease(lease).catch(() => undefined);
+    return undefined;
+  }
+  deadline.rotating = true;
   const response = await fetchImpl(TOKEN_URL, {
     method: 'POST',
     headers: {
@@ -137,8 +151,9 @@ export async function claudeHasQuota(
   now: () => number = Date.now,
   deadlineMs: number = CHECK_DEADLINE_MS,
 ): Promise<boolean> {
+  const deadline: Deadline = { passed: false, rotating: false };
   const check = (async () => {
-    const token = await accessToken(store, fetchImpl, now);
+    const token = await accessToken(store, fetchImpl, now, deadline);
     if (token === undefined) return false;
     const response = await fetchImpl(USAGE_URL, {
       headers: {
@@ -151,14 +166,18 @@ export async function claudeHasQuota(
     if (!response.ok) return false;
     return usageHasRoom(await response.json());
   })().catch(() => false);
-  // Admission never waits past the deadline. A renewal already sent keeps
-  // running and saves the rotated login under its lease.
+  // Admission waits at most the deadline, except for a renewal whose refresh
+  // token was already sent: it awaits the rotated login's save, so the request
+  // keeps the instance alive until the new token is stored.
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       check,
       new Promise<false>((resolve) => {
-        timer = setTimeout(() => resolve(false), deadlineMs);
+        timer = setTimeout(() => {
+          deadline.passed = true;
+          if (!deadline.rotating) resolve(false);
+        }, deadlineMs);
       }),
     ]);
   } finally {
