@@ -138,6 +138,10 @@ export function parseProviderCooldown(
     runId: record['runId'],
     observedAt: record['observedAt'],
     expiresAt: record['expiresAt'],
+    ...(record['cause'] === 'provider-limit' ||
+    record['cause'] === 'provider-capacity'
+      ? { cause: record['cause'] }
+      : {}),
   };
 }
 

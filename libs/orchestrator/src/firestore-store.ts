@@ -1770,12 +1770,16 @@ export class FirestoreStore implements OrchestratorStore {
 
   async clearProviderCooldown(
     pipeline: string,
-    observedAt: string,
+    observed: Pick<ProviderCooldown, 'runId' | 'observedAt'>,
   ): Promise<boolean> {
     const ref = this.#providerCooldowns.doc(encodeURIComponent(pipeline));
     return this.#firestore.runTransaction(async (tx) => {
-      const snapshot = await tx.get(ref);
-      if (snapshot.data()?.['observedAt'] !== observedAt) return false;
+      const current = (await tx.get(ref)).data();
+      if (
+        current?.['runId'] !== observed.runId ||
+        current['observedAt'] !== observed.observedAt
+      )
+        return false;
       tx.delete(ref);
       return true;
     });

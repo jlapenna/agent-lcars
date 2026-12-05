@@ -651,12 +651,19 @@ export class Orchestrator {
       !providerIsCoolingDown(held, this.clock.now()) ||
       typeof held !== 'object' ||
       held === null ||
+      !('cause' in held) ||
+      held.cause !== 'provider-limit' ||
+      !('runId' in held) ||
+      typeof held.runId !== 'string' ||
       !('observedAt' in held) ||
       typeof held.observedAt !== 'string'
     )
       return false;
     if (!(await hasQuota())) return false;
-    return this.store.clearProviderCooldown(pipeline, held.observedAt);
+    return this.store.clearProviderCooldown(pipeline, {
+      runId: held.runId,
+      observedAt: held.observedAt,
+    });
   }
 
   /** Only fresh unclaimed attempts can be rerouted, never a live provider

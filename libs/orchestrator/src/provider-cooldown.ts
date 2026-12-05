@@ -27,6 +27,7 @@ export interface ProviderCooldown {
   runId: string;
   observedAt: string;
   expiresAt: string;
+  cause?: 'provider-limit' | 'provider-capacity';
 }
 
 /** Only the CLI's explicit UTC reset format supplies a longer hold. */
@@ -179,6 +180,7 @@ export function providerCooldownForRun(
   return {
     pipeline: run.pipeline,
     runId: run.runId,
+    cause: run.result.summary,
     observedAt: run.updatedAt,
     expiresAt: new Date(reset ?? now + PROVIDER_LIMIT_PROBE_MS).toISOString(),
   };

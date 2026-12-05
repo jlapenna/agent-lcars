@@ -1091,9 +1091,13 @@ export class MemoryStore implements OrchestratorStore {
 
   async clearProviderCooldown(
     pipeline: string,
-    observedAt: string,
+    observed: Pick<ProviderCooldown, 'runId' | 'observedAt'>,
   ): Promise<boolean> {
-    if (this.#providerCooldowns.get(pipeline)?.observedAt !== observedAt)
+    const current = this.#providerCooldowns.get(pipeline);
+    if (
+      current?.runId !== observed.runId ||
+      current.observedAt !== observed.observedAt
+    )
       return false;
     return this.#providerCooldowns.delete(pipeline);
   }

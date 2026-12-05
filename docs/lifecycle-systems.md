@@ -230,9 +230,11 @@ instead of waiting up to five minutes for the next maintenance tick.
 A recorded cooldown can outlive the provider's own reset. Before that
 admission-time batch, the Console asks the usage API of each provider that has
 one whether quota is available, using the fleet's own login for that provider,
-and deletes the cooldown when the answer is yes. It asks only while that
-provider has a cooldown and only at admission; nothing polls. Any other answer,
-including a failed request, leaves the cooldown to expire as recorded. Codex
+and deletes the observed quota cooldown when the answer is yes. It asks only
+at fallback-enabled admission and only for active holds recorded as quota
+failures. Capacity holds, holds without a recorded cause, and holds that
+replace the observed one follow their recorded expiry. Any other answer,
+including a failed request, leaves the cooldown in place. Codex
 is the only provider asked today (`codex-quota.ts`): the Console already holds
 the fleet's Codex login. Claude's usage API refuses the fleet's
 `claude setup-token` credential (it needs the `user:profile` scope), and
