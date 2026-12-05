@@ -31,7 +31,7 @@ cp -R "$repo_root/agents/shared/skills" "$lib/agents/shared/skills"
 # packager, and the image build packages the real locked dependency.
 review_fixture="$lib/agents/shared/skills/agent-protocol/reference/anthropic-code-review"
 mkdir -p "$review_fixture"
-for review_file in README.md upstream.md LICENSE; do
+for review_file in README.md opencode.md upstream.md LICENSE; do
   printf 'fixture %s\n' "$review_file" > "$review_fixture/$review_file"
 done
 printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$review_fixture/revision"
@@ -106,7 +106,7 @@ install_skills || fail "installer rejected the real layer-1 skills ($(cat "$tmp/
 gate || fail "healthy image was rejected ($(cat "$tmp/out"))"
 
 review_dir="$lib/agents/shared/skills/agent-protocol/reference/anthropic-code-review"
-for review_file in upstream.md LICENSE revision; do
+for review_file in opencode.md upstream.md LICENSE revision; do
   mv "$review_dir/$review_file" "$tmp/review-file"
   if gate; then fail "image without review dependency $review_file was accepted"; fi
   grep -Fq "FAIL: Anthropic review dependency contains $review_file" "$tmp/out" ||

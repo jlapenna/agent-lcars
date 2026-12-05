@@ -16,12 +16,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  readReviewEvidence,
-  completedOpenCodeChild,
-  completedOpenCode2Child,
-  antigravityChildIds,
-} from './review-evidence.mjs';
+import { readReviewEvidence, antigravityChildIds } from './review-evidence.mjs';
 
 const directory = resolve(process.argv[2] ?? '');
 if (!process.argv[2])
@@ -264,6 +259,8 @@ if (manifest.provider === 'agy') {
     for (const event of child ?? []) if (event.model) models.add(event.model);
   }
 }
+let openCodeRoot;
+const openCodeChildren = new Set();
 if (manifest.provider === 'opencode') {
   const rootId = trace.find(
     (event) => typeof event.sessionID === 'string',
@@ -305,44 +302,24 @@ if (manifest.provider === 'opencode') {
   };
   try {
     const root = exported(rootId);
+    openCodeRoot = root.info.id;
+    if (root.info?.model) models.add(JSON.stringify(root.info.model));
+    // OpenCode reviews in one session (the adapter's single-pass variant).
+    // Any child it starts is recorded, and exported as evidence, so the
+    // evaluation can refuse it.
     for (const message of root.messages ?? []) {
       for (const part of message.parts ?? []) {
-        if (part.tool !== 'task' || part.state?.status !== 'completed')
-          continue;
-        const child = exported(part.state.metadata?.sessionId);
-        if (completedOpenCodeChild(root, part, child))
-          completed.add(child.info.id);
-        else
-          errors.push(
-            'OpenCode child lacks native parent/completion proof: ' +
-              child.info?.id,
-          );
-        if (child.info?.model) models.add(JSON.stringify(child.info.model));
+        if (part.tool !== 'task') continue;
+        const id = part.state?.metadata?.sessionId;
+        openCodeChildren.add(id ?? 'unidentified-task');
+        if (id) exported(id);
       }
       // OpenCode 2: flat typed messages whose `content` holds tool calls.
       for (const call of message.content ?? []) {
-        if (
-          call?.type !== 'tool' ||
-          call.name !== 'subagent' ||
-          call.state?.status !== 'completed'
-        )
-          continue;
-        const child = exported(call.state.metadata?.sessionID);
-        if (
-          completedOpenCode2Child(
-            root,
-            call,
-            child,
-            manifest.openCodeChildSteps,
-          )
-        )
-          completed.add(child.info.id);
-        else
-          errors.push(
-            'OpenCode child lacks native parent/completion proof: ' +
-              child.info?.id,
-          );
-        if (child.info?.model) models.add(JSON.stringify(child.info.model));
+        if (call?.type !== 'tool' || call.name !== 'subagent') continue;
+        const id = call.state?.metadata?.sessionID;
+        openCodeChildren.add(id ?? 'unidentified-subagent');
+        if (id) exported(id);
       }
     }
     for (const event of trace)
@@ -360,6 +337,9 @@ writeFileSync(
       isolatedChildren: [...isolated].map((id) => canonicalIds[id] ?? id),
       completedChildren: [...completed].map((id) => canonicalIds[id] ?? id),
       canonicalIds,
+      ...(manifest.provider === 'opencode'
+        ? { rootSessionId: openCodeRoot, childSessions: [...openCodeChildren] }
+        : {}),
       models: [...models],
       artifacts,
       errors,

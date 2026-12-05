@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  evaluateReview,
-  completedOpenCodeChild,
-  completedOpenCode2Child,
-  antigravityChildIds,
-} from './review-evidence.mjs';
+import { evaluateReview, antigravityChildIds } from './review-evidence.mjs';
 
 function completedReview() {
   const head = '1'.repeat(40);
@@ -148,178 +143,74 @@ test('native collection errors cannot be hidden by a completed receipt', () => {
   assert.equal(evaluateReview(input).passed, false);
 });
 
-function openCodeExport() {
-  return {
-    root: { info: { id: 'native-parent' } },
-    task: {
-      tool: 'task',
-      state: {
-        status: 'completed',
-        metadata: {
-          parentSessionId: 'native-parent',
-          sessionId: 'native-child',
-          truncated: false,
-        },
-      },
-    },
-    child: {
-      info: { id: 'native-child', parentID: 'native-parent' },
-      messages: [
-        {
-          info: { role: 'assistant', finish: 'stop' },
-          parts: [{ type: 'text', text: 'Review evidence.' }],
-        },
-      ],
-    },
+// OpenCode reviews in one session: one combined pass whose coordinator
+// validates its own candidates (the adapter's OpenCode variant, a deliberate
+// exception to #3727's two independent passes).
+function singlePassReview() {
+  const input = completedReview();
+  input.manifest.provider = 'opencode';
+  input.receipt.reviewers = [{ role: 'single-pass', complete: true }];
+  input.native = {
+    provider: 'opencode',
+    rootSessionId: 'ses_parent',
+    childSessions: [],
+    completedChildren: [],
+    errors: [],
   };
+  return input;
 }
 
-test('OpenCode store exports retain a completed child when the live stream loses its task event', () => {
-  const input = openCodeExport();
-  assert.equal(
-    completedOpenCodeChild(input.root, input.task, input.child),
-    true,
-  );
-});
-
-test('OpenCode cannot borrow a completed child from another native parent', () => {
-  const input = openCodeExport();
-  input.child.info.parentID = 'another-parent';
-  assert.equal(
-    completedOpenCodeChild(input.root, input.task, input.child),
-    false,
-  );
-});
-
-test('OpenCode background-start or unfinished exports are not completion proof', () => {
-  const input = openCodeExport();
-  input.task.state.metadata.background = true;
-  assert.equal(
-    completedOpenCodeChild(input.root, input.task, input.child),
-    false,
-  );
-  delete input.task.state.metadata.background;
-  input.child.messages[0].info.finish = 'tool-calls';
-  assert.equal(
-    completedOpenCodeChild(input.root, input.task, input.child),
-    false,
-  );
-});
-
-// Shapes captured from OpenCode v2.3.2 `session export` of a parent that
-// delegated to a background `subagent` child.
-function openCode2Export() {
-  const call = {
-    type: 'tool',
-    id: 'call_1',
-    name: 'subagent',
-    state: {
-      status: 'completed',
-      input: { agent: 'general', description: 'review', prompt: 'Review.' },
-      metadata: {
-        sessionID: 'ses_child',
-        status: 'running',
-        truncated: false,
-      },
+test('an OpenCode single-pass review with coordinator validation can pass', () => {
+  const input = singlePassReview();
+  assert.equal(evaluateReview(input).passed, true);
+  input.receipt.candidates = [{ id: 'candidate-1', path: 'a.ts', line: 1 }];
+  input.receipt.validators = [
+    {
+      candidateId: 'candidate-1',
+      decision: 'rejected',
+      evidence: 'Re-read the cited hunk and its caller at the reviewed head.',
     },
-  };
-  return {
-    call,
-    root: {
-      info: { id: 'ses_parent' },
-      messages: [
-        { type: 'user', text: 'Review the PR.' },
-        { type: 'assistant', finish: 'tool-calls', content: [call] },
-        { type: 'idle', outcome: 'succeeded' },
-        {
-          type: 'synthetic',
-          text: '<subagent sessionID="ses_child" state="completed" description="review">\nReview evidence.\n</subagent>',
-        },
-        {
-          type: 'assistant',
-          finish: 'stop',
-          content: [{ type: 'text', text: 'Done.' }],
-        },
-      ],
-    },
-    child: {
-      info: { id: 'ses_child', parentID: 'ses_parent', outcome: 'succeeded' },
-      messages: [
-        { type: 'user', text: 'Review.' },
-        {
-          type: 'assistant',
-          finish: 'stop',
-          content: [{ type: 'text', text: 'Review evidence.' }],
-        },
-        { type: 'idle', outcome: 'succeeded' },
-      ],
-    },
-  };
-}
+  ];
+  assert.equal(evaluateReview(input).passed, true);
+});
 
-test('OpenCode 2 background children complete through their own export and parent report', () => {
-  const input = openCode2Export();
-  assert.equal(
-    completedOpenCode2Child(input.root, input.call, input.child, 12),
-    true,
+test('an OpenCode single-pass review cannot start a child session', () => {
+  const input = singlePassReview();
+  input.native.childSessions = ['ses_child'];
+  assert.ok(
+    evaluateReview(input).failures.includes(
+      'single-pass-review-started-a-child',
+    ),
   );
 });
 
-test('OpenCode 2 children need a native parent, a finished turn and the parent report', () => {
+test('an OpenCode single-pass review needs its pass, its coordinator session and every validation', () => {
   for (const mutate of [
-    (input) => (input.child.info.parentID = 'another-parent'),
-    (input) => (input.child.info.outcome = 'failed'),
-    (input) => (input.child.messages[1].finish = 'tool-calls'),
+    (input) => (input.receipt.reviewers[0].complete = false),
+    (input) => (input.receipt.reviewers[0].role = 'bugs'),
+    (input) => input.receipt.reviewers.push({ role: 'guardrails' }),
+    (input) => delete input.native.rootSessionId,
+    (input) => delete input.native.childSessions,
     (input) =>
-      (input.child.messages[1].content = [{ type: 'text', text: ' ' }]),
-    (input) => (input.call.state.metadata.sessionID = 'ses_other'),
-    (input) => (input.call.state.metadata.truncated = true),
-    (input) => input.root.messages.splice(3, 1),
-    (input) => (input.call.state.input.sessionID = input.child.info.id),
-    (input) =>
-      input.child.messages.splice(2, 0, { type: 'user', text: 'Continue.' }),
+      (input.receipt.candidates = [{ id: 'candidate-1', path: 'a.ts' }]),
   ]) {
-    const input = openCode2Export();
+    const input = singlePassReview();
     mutate(input);
-    assert.equal(
-      completedOpenCode2Child(input.root, input.call, input.child, 12),
-      false,
-    );
+    assert.equal(evaluateReview(input).passed, false);
   }
 });
 
-test('OpenCode 2 step-limit summaries cannot qualify as completed passes', () => {
-  const input = openCode2Export();
-  const steps = Array.from({ length: 11 }, () => ({
-    type: 'assistant',
-    finish: 'tool-calls',
-    content: [],
-  }));
-  input.child.messages.splice(1, 0, ...steps.slice(1));
-  assert.equal(
-    completedOpenCode2Child(input.root, input.call, input.child, 12),
-    true,
-  );
-  input.child.messages.splice(1, 0, steps[0]);
-  assert.equal(
-    completedOpenCode2Child(input.root, input.call, input.child, 12),
-    false,
-  );
-
-  // Even when prior model steps are unavailable, an explicit step-limit
-  // report identifies an incomplete pass.
-  const incomplete = openCode2Export();
-  incomplete.child.messages[1].content[0].text =
-    'The maximum number of steps for this agent has been reached.';
-  assert.equal(
-    completedOpenCode2Child(
-      incomplete.root,
-      incomplete.call,
-      incomplete.child,
-      12,
-    ),
-    false,
-  );
+test('hosted providers still need two native passes, never a single pass', () => {
+  for (const provider of ['claude', 'codex', 'agy']) {
+    const input = singlePassReview();
+    input.manifest.provider = provider;
+    input.native.provider = provider;
+    assert.ok(
+      evaluateReview(input).failures.includes(
+        'two-complete-review-passes-required',
+      ),
+    );
+  }
 });
 
 test('a review that mutated its source checkout cannot pass', () => {

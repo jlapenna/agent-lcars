@@ -37,4 +37,31 @@ cp "$source_dir/commands/code-review.md" "$destination/upstream.md"
 cp "$source_dir/LICENSE" "$destination/LICENSE"
 printf '%s\n' "$revision" > "$destination/revision"
 adapter="$repo_root/agents/shared/skills/agent-protocol/reference/anthropic-code-review/README.md"
-sed "s/@ANTHROPIC_REVIEW_REVISION@/$revision/g" "$adapter" > "$destination/README.md"
+# Render one adapter per provider variant: README.md for the hosted providers
+# and opencode.md for OpenCode. A `<!-- provider:<variant> -->` line (indented to
+# sit inside a list item if need be) opens a
+# block kept only in that variant's copy; `<!-- provider:end -->` closes it.
+render_adapter() {
+  local variant="$1" output="$2"
+  awk -v variant="$variant" '
+    /^ *<!-- provider:(hosted|opencode) -->$/ {
+      if (block != "") { print "nested provider block at line " NR > "/dev/stderr"; exit 1 }
+      block = $0; sub(/^ *<!-- provider:/, "", block); sub(/ -->$/, "", block); next
+    }
+    /^ *<!-- provider:end -->$/ {
+      if (block == "") { print "unopened provider block at line " NR > "/dev/stderr"; exit 1 }
+      block = ""; next
+    }
+    /^ *<!-- provider:/ { print "unknown provider marker at line " NR > "/dev/stderr"; exit 1 }
+    block == "" || block == variant { print }
+    END { if (block != "") { print "unclosed provider block" > "/dev/stderr"; exit 1 } }
+  ' "$adapter" > "$output.tmp" || {
+    rm -f "$output.tmp"
+    echo "Malformed provider blocks in $adapter" >&2
+    exit 1
+  }
+  sed "s/@ANTHROPIC_REVIEW_REVISION@/$revision/g" "$output.tmp" > "$output"
+  rm -f "$output.tmp"
+}
+render_adapter hosted "$destination/README.md"
+render_adapter opencode "$destination/opencode.md"

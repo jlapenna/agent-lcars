@@ -477,7 +477,8 @@ automatic review-comment or merge-conflict remediation):
 
 Review dispatches follow the trusted [Anthropic review procedure](anthropic-code-review/README.md)
 at `$AGENT_REVIEW_PATH`: independent review passes, separate finding validation,
-and a review bound to the exact head. Its pinned source, license and LCARS
+and a review bound to the exact head. OpenCode's copy runs one combined pass
+that its coordinator validates itself. Its pinned source, license and LCARS
 adaptations ship beside this protocol. Read it only for review work.
 
 Reply dispatches recognize `@claude`, the generic `@agent` alias for Claude,

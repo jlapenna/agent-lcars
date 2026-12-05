@@ -33,6 +33,25 @@ reconcile these adaptations. The runner publisher tracks
 `packages/anthropic-code-review` as a Dockerfile COPY input, so a
 dependency-only update rebuilds the image.
 
+## Provider variants
+
+`package-review.sh` renders this adapter twice. `README.md` is the hosted
+providers' copy (Claude, Codex, Antigravity) and `opencode.md` is OpenCode's;
+`prepare-dispatch.sh` hands each run its own copy as `$AGENT_REVIEW_PATH`.
+Text between `<!-- provider:hosted -->` and `<!-- provider:end -->` appears
+only in the hosted copy; text between `<!-- provider:opencode -->` and
+`<!-- provider:end -->` only in OpenCode's. Everything else is shared.
+
+OpenCode runs a single combined review pass and validates its own findings
+instead of the hosted two independent passes and one validator per finding.
+That is a deliberate, OpenCode-only exception to the two-pass rule (#3727),
+authorized by the maintainer on 2026-12-05. OpenCode reviews on the local
+serial model with delegation disabled, so its passes and validators ran one
+after another: a full review took 45–55 model turns at 40–75 s each, 12 of
+23 consecutive runs reached the 40-minute review budget, and two runs
+(homelab#4198 round 11, homelab#4284 round 6) ended their turn waiting on a
+child that could never report and published no verdict.
+
 ## LCARS adaptations
 
 These replace the corresponding upstream instructions. All other upstream
@@ -76,12 +95,26 @@ review and comment-quality guidance applies.
        auth/credential/secret, `runner-image`, or `claw-image` paths.
        Complete the review directly in the coordinator session with 0 child
        subagents.
+
+   <!-- provider:hosted -->
    - **Full 2-pass review (`bugs` + `guardrails`):** Use for all other Round 1
      reviews, whenever `prev_reviewed_sha` is unreachable or the base branch
      changed, or when an incremental delta exceeds 200 lines or touches
      `.github/`, `infra/`, `agents/`, `.agents/`, `third_party/`,
      `renovate.json`, auth/credentials/secrets, `runner-image`, or `claw-image`
      paths.
+
+   <!-- provider:end -->
+   <!-- provider:opencode -->
+   - **Single-pass review (`bugs` + `guardrails` in this session):** Use for
+     all other Round 1 reviews, whenever `prev_reviewed_sha` is unreachable or
+     the base branch changed, or when an incremental delta exceeds 200 lines or
+     touches `.github/`, `infra/`, `agents/`, `.agents/`, `third_party/`,
+     `renovate.json`, auth/credentials/secrets, `runner-image`, or `claw-image`
+     paths. It covers both roles in one pass, and the coordinator validates
+     its own candidates (step 3).
+
+   <!-- provider:end -->
 
    **Resolving fixed bot threads on re-review (both tiers):** Whenever unresolved
    review threads authored by `agent-lcars-reviewer[bot]` (or `agent-lcars-reviewer`) exist on the
@@ -112,11 +145,12 @@ review and comment-quality guidance applies.
      findings that merely restate a deterministic CI check (`Verify`, `lint`,
      `typecheck`, `test`) already failing on this head.
 
+<!-- provider:hosted -->
+
 3. **Independent agents and deduplicated validation.** When the **Full 2-pass
    review** tier applies, use the dispatched provider's native delegation tools
    with its configured model and effort instead of upstream's named
-   Haiku/Sonnet/Opus tiers. Run **two** fresh review agents in parallel (one at
-   a time on OpenCode's serial inference lane):
+   Haiku/Sonnet/Opus tiers. Run **two** fresh review agents in parallel:
    - **`bugs`:** changed logic, state transitions, error handling, relevant
      callers, effective inherited configuration/presets, and runtime or delivery
      integration failures.
@@ -148,6 +182,49 @@ review and comment-quality guidance applies.
    and hands the pull request to a human after repeated failures. An approval
    whose own body says the required review did not complete still opens the
    merge gate (#3727).
+
+<!-- provider:end -->
+<!-- provider:opencode -->
+
+3. **One combined pass and coordinator validation.** When the
+   **Single-pass review** tier applies, complete the whole review yourself in
+   this coordinator session. Start no child session for a pass or a
+   validation; delegation is disabled on this runner, and a child's report
+   cannot reach you. Use the configured model and effort instead of
+   upstream's named Haiku/Sonnet/Opus tiers.
+   - **Review once, covering both roles.** `bugs`: changed logic, state
+     transitions, error handling, relevant callers, effective inherited
+     configuration/presets, and runtime or delivery integration failures.
+     `guardrails`: security boundaries, credentials/secrets, IAM/permissions,
+     rulesets, dependency/packaging/qualification locks, and mandatory hard
+     limits in scoped `AGENTS.md`/`CLAUDE.md`. Plan from the changed-file
+     inventory, read every changed hunk, and batch related hunks and
+     exact-head source reads into a few tool calls. Review generated locks
+     through their declared inputs, resolved changes and integrity.
+   - **Deduplicate, then validate each candidate yourself.** Merge candidates
+     that share one root cause. For each surviving candidate, re-read its cited
+     hunk at the reviewed head and its direct caller or effective
+     configuration, apply the materiality gate (step 4), and record
+     `confirmed` or `rejected` with that evidence. Zero candidates means zero
+     validations.
+   - **Budget.** Spend at most the first two thirds of the deadline reviewing;
+     reserve the final third for validation and publication. When that point
+     arrives, stop tracing, validate what you have and publish, naming any
+     callers or areas you did not trace as verification limits in the body.
+
+   **Always finish with a verdict.** Never end a turn waiting on a pass, a
+   validator or any other session: every turn ends after you submit the
+   review, park, or state an execution failure. The tier rules above decide
+   the tier; a small data-only, version or checksum diff on a listed path
+   still requires the Single-pass review. The review is incomplete only when
+   you could not read every changed hunk within the budget. Then submit no
+   verdict: neither `APPROVE` nor a `COMMENT` that stands in for one. End the
+   run as an execution failure stating the limitation. LCARS retries the
+   head's review and hands the pull request to a human after repeated
+   failures. An approval whose own body says the required review did not
+   complete still opens the merge gate (#3727).
+
+<!-- provider:end -->
 
 4. **Materiality gate for conditional bugs.** Reviewers may trace callers,
    configuration, tests, and deployment contracts beyond the diff. Report and
@@ -246,7 +323,18 @@ review and comment-quality guidance applies.
 
 Keep the review body concise: verdict, blocking findings (if any), reviewed SHA,
 material verification limits, and a short procedure receipt naming the packaged
+<!-- provider:hosted -->
+
 Anthropic revision, executed tier (`coordinator fast-path` or `2-pass review:
 bugs + guardrails`), validation counts, and any resolved `agent-lcars-reviewer[bot]`
-threads. End with `REVIEW <url>` or the shared protocol's
+threads.
+<!-- provider:end -->
+<!-- provider:opencode -->
+
+Anthropic revision, executed tier (`coordinator fast-path` or `single-pass
+review: bugs + guardrails`), coordinator validation counts, and any resolved
+`agent-lcars-reviewer[bot]` threads.
+<!-- provider:end -->
+
+End with `REVIEW <url>` or the shared protocol's
 `PARK <blocker and resume trigger>`.
