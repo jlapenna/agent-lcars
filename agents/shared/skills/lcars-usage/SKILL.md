@@ -59,7 +59,7 @@ lcars work owner '<owner/repo>#<number>'
   inspection-only. Agents only add assignees unless explicitly authorized
   otherwise and repository policy permits it.
 
-[The fleet ownership contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/product/fleet-orchestration-product-spec.md)
+[The issue-owner query](https://github.com/jlapenna/agent-lcars/blob/main/libs/work/README.md#issue-owner-query)
 owns verdict semantics. After the ownership check, use the installed generic
 `github-issue-workflow` for repository policy, worktree isolation, duplicate-work
 checks and normal delivery. Recheck live ownership and issue/PR state when

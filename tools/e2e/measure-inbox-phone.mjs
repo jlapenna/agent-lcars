@@ -19,7 +19,7 @@ const PROFILE = {
   downloadBytesPerSecond: (1.6 * 1_000_000) / 8,
   uploadBytesPerSecond: 750_000 / 8,
 };
-// FE-NF-7 p95 ceilings per cache case; see docs/inbox-phone-budget.md.
+// Inbox phone budget p95 ceilings per cache case; see docs/inbox-phone-budget.md.
 const TARGET_MS = { cold: 3_500, warm: 2_000 };
 const SAMPLE_TIMEOUT_MS = 30_000;
 const RUN_TIMEOUT_MS = 15 * 60_000;

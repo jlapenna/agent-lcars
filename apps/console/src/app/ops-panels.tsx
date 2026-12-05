@@ -712,7 +712,7 @@ function HiddenHostSessionsNote({
   );
 }
 
-/** Interactive sessions in flight (FE-BR-3), in the same panel language. */
+/** Interactive sessions in flight, in the same panel language. */
 export function CliSessionsPanel({
   sessions,
   footer,

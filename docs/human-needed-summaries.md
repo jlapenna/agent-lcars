@@ -47,8 +47,7 @@ the description is unavailable. It does not compare or merge generated text.
 Neither summary is authoritative. If they overlap or disagree, use the latest
 original issue/comment/handoff and its explicit constraints, not whichever
 generated wording is more convenient. Full source context and controls remain
-available when either summary fails. The product requirement is
-[FE-IN-8](product/console-product-spec.md#62-decision-inbox-inbox).
+available when either summary fails.
 
 ## Server configuration
 

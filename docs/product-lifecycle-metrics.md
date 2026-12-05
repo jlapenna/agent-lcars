@@ -1,6 +1,6 @@
 # Product lifecycle observations
 
-This is the measurement contract and operator handoff for FL-OB-5 / issue
+This is the measurement contract and operator handoff for issue
 #2200. It does not install monitoring or declare proposed SLOs achieved.
 Homelab owns collection, Prometheus/Alertmanager configuration and paging.
 

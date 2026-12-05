@@ -67,7 +67,7 @@ describe('qualified publication → retained session → spend boundary (#2301)'
     'gh pr create -dh',
     'gh pr create -dw',
     'printf "%s" "gh pr create"',
-    "rg 'gh pr create' docs/product",
+    "rg 'gh pr create' docs",
     'gh pr view 42 --json body --jq "gh pr create"',
   ])('keeps non-creating invocation unqualified: %s', (command) => {
     const doc = session([
