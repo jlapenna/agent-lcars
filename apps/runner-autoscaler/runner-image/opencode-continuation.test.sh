@@ -103,10 +103,6 @@ cp -R \
   "$source_config_dir/lcars-telemetry" \
   "$source_config_dir/hindsight" \
   "$tmp/home/.config/opencode/"
-# Match the runner's configuration copy, including build-installed SDK deps.
-# Missing preparation fails here rather than being repaired over the network.
-cp -R "$source_config_dir/package.json" "$source_config_dir/package-lock.json" \
-  "$source_config_dir/node_modules" "$tmp/home/.config/opencode/"
 mkdir -p "$tmp/workspace/.claude/worktrees/task/app"
 python3 - "$tmp/workspace" <<'PY'
 import sys
@@ -224,6 +220,13 @@ if [ "$framework_status" -ne 0 ]; then
   fi
   fail "real OpenCode continuation run failed (exit $framework_status)" "$framework_status"
 fi
+# The image bakes no plugin SDK (OpenCode 2 loads the fleet plugins without
+# one). The image build runs this offline; CI's smoke runs it online. Either
+# way the run must not install packages into the configuration directory.
+for installed in node_modules package.json package-lock.json bun.lock bun.lockb; do
+  [ ! -e "$tmp/home/.config/opencode/$installed" ] ||
+    fail "OpenCode installed $installed into its configuration directory during the run"
+done
 
 python3 - "$tmp/observations.ndjson" "$tmp/data/opencode/opencode.db" <<'PY'
 import json

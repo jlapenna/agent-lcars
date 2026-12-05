@@ -24,14 +24,14 @@ fi
 
 dockerfile="$here/Dockerfile"
 entrypoint="$here/entrypoint.sh"
-opencode_version="$(bash "$here/install-github-release.sh" --version-of anomalyco/opencode)"
-if ! [[ "$opencode_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "runtime-releases.json must lock OpenCode at an exact v-prefixed semantic version" >&2
+opencode_version="$(jq -r '.dependencies["@opencode/cli"]' "$here/runtime-clis/package.json")"
+if ! [[ "$opencode_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "runtime-clis/package.json must pin @opencode/cli at an exact semantic version" >&2
   exit 1
 fi
 if ! grep -Fqx 'ARG TARGETARCH' "$dockerfile" ||
   ! grep -Fqx 'COPY runtime-releases.json install-github-release.sh /usr/local/lib/agent-lcars/' "$dockerfile" ||
-  ! grep -Fq 'install_release anomalyco/opencode opencode opencode' "$dockerfile" ||
+  ! grep -Fq '"/opt/runner-clis/node_modules/@opencode/$opencode_package/bin/opencode" /usr/local/bin/opencode' "$dockerfile" ||
   ! grep -Fq '/usr/local/bin/opencode --version' "$dockerfile"; then
   echo "runner image must install and smoke-check a reviewed root-owned OpenCode CLI" >&2
   exit 1

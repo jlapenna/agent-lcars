@@ -39,8 +39,8 @@ jq '.releases[1].version = "v9.8.8"' "$tmp/releases.json" > "$tmp/half-moved.jso
   fail_test 'a lock whose platforms disagree on the version was accepted'
 (locked_release_version o/missing "$tmp/releases.json") >/dev/null 2>&1 &&
   fail_test 'an unlocked repository reported a version'
-[[ "$(bash "$here/install-github-release.sh" --version-of anomalyco/opencode)" == \
-  "$(locked_release_version anomalyco/opencode)" ]] ||
+[[ "$(bash "$here/install-github-release.sh" --version-of aaif-goose/goose)" == \
+  "$(locked_release_version aaif-goose/goose)" ]] ||
   fail_test '--version-of does not print the locked version'
 
 # Every tool the image and setup-repo-checks install has exactly one reviewed
@@ -48,8 +48,7 @@ jq '.releases[1].version = "v9.8.8"' "$tmp/releases.json" > "$tmp/half-moved.jso
 # shellcheck source=repo-checks.env
 source "$here/repo-checks.env"
 for arch in amd64 arm64; do
-  for pin in "anomalyco/opencode $(locked_release_version anomalyco/opencode)" \
-    "google-antigravity/antigravity-cli $(locked_release_version google-antigravity/antigravity-cli)" \
+  for pin in "google-antigravity/antigravity-cli $(locked_release_version google-antigravity/antigravity-cli)" \
     "aaif-goose/goose $(locked_release_version aaif-goose/goose)" \
     "twpayne/chezmoi $(locked_release_version twpayne/chezmoi)" \
     "gitleaks/gitleaks $GITLEAKS_VERSION" \
