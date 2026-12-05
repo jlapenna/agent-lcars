@@ -536,6 +536,8 @@ describe('lcars work', () => {
   describe('reply', () => {
     const id = item('parked').id;
     const replyUrl = `POST /api/work/v1/items/${id}/reply`;
+    // A whole 65,536-character GitHub comment must reach the server unclipped.
+    const longReply = 'Continue with the selected design.'.padEnd(65_536, '.');
 
     it.each([true, false])(
       'sends a bounded authenticated reply and prints the admitted run (resumed=%s)',
@@ -543,7 +545,7 @@ describe('lcars work', () => {
         const d = deps({
           [replyUrl]: (init) => {
             expect(JSON.parse(String(init.body))).toEqual({
-              text: 'Continue with the selected design.',
+              text: longReply,
               pipeline: 'codex',
               requestId: 'operator-turn-2',
               resume: false,
@@ -570,7 +572,7 @@ describe('lcars work', () => {
               'reply',
               id,
               '--text',
-              'Continue with the selected design.',
+              longReply,
               '--pipeline',
               'codex',
               '--request-id',
