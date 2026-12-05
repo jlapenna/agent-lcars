@@ -20,11 +20,10 @@ const REQUEST_TIMEOUT_MS = 5_000;
 const RENEW_BEFORE_MS = 60_000;
 const STUCK_RENEWAL_MS = 5 * 60_000;
 const CHECK_DEADLINE_MS = 10_000;
-// Bounds every Cloud Storage call, including the rotated login's save, which
-// admission awaits past its deadline. A save that fails or times out keeps
-// the lease, so a possibly spent refresh token is never sent again.
-const STORAGE_REQUEST_TIMEOUT_MS = 5_000;
-const STORAGE_RETRY = { maxRetries: 2, totalTimeout: 15 };
+// Admission's wait for a rotated login's save ends here even if the save is
+// still pending; the lease is kept until the save succeeds, so a possibly
+// spent refresh token is never sent again.
+const SAVE_GRACE_MS = 20_000;
 
 const oauthSchema = z
   .object({
@@ -166,6 +165,7 @@ export async function claudeHasQuota(
   fetchImpl: typeof fetch = fetch,
   now: () => number = Date.now,
   deadlineMs: number = CHECK_DEADLINE_MS,
+  saveGraceMs: number = SAVE_GRACE_MS,
 ): Promise<boolean> {
   const deadline: Deadline = {
     passed: false,
@@ -174,14 +174,20 @@ export async function claudeHasQuota(
   };
   // Admission waits at most the deadline, except while a renewal whose refresh
   // token was already sent is saving the rotated login: the request keeps the
-  // instance alive until the new token is stored.
+  // instance alive until the new token is stored, for at most SAVE_GRACE_MS
+  // more.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<false>((resolve) => {
     deadline.expire = () => resolve(false);
     timer = setTimeout(() => {
       deadline.passed = true;
       if (!deadline.rotating) resolve(false);
     }, deadlineMs);
+    saveTimer = setTimeout(() => {
+      deadline.passed = true;
+      resolve(false);
+    }, deadlineMs + saveGraceMs);
   });
   const check = (async () => {
     const token = await accessToken(store, fetchImpl, now, deadline);
@@ -201,6 +207,7 @@ export async function claudeHasQuota(
     return await Promise.race([check, expired]);
   } finally {
     clearTimeout(timer);
+    clearTimeout(saveTimer);
   }
 }
 
@@ -229,7 +236,6 @@ class GcsClaudeQuotaLoginStore implements ClaudeQuotaLoginStore {
       .save(JSON.stringify(login), {
         contentType: 'application/json',
         resumable: false,
-        timeout: STORAGE_REQUEST_TIMEOUT_MS,
         preconditionOpts: { ifGenerationMatch: expectedGeneration },
       });
   }
@@ -297,10 +303,5 @@ class GcsClaudeQuotaLoginStore implements ClaudeQuotaLoginStore {
 export function claudeQuotaLoginStore(
   bucketName: string,
 ): ClaudeQuotaLoginStore {
-  return new GcsClaudeQuotaLoginStore(
-    new Storage({
-      retryOptions: STORAGE_RETRY,
-      timeout: STORAGE_REQUEST_TIMEOUT_MS,
-    }).bucket(bucketName),
-  );
+  return new GcsClaudeQuotaLoginStore(new Storage().bucket(bucketName));
 }

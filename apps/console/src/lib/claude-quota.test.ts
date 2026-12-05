@@ -237,6 +237,25 @@ describe('Claude quota login storage', () => {
     );
   });
 
+  it('stops waiting for a stalled save and never resends its refresh token', async () => {
+    const { state, store } = memoryStore(NOW - 1);
+    const stalledSave = {
+      ...store,
+      replace: () => new Promise<never>(() => undefined),
+    };
+    const { calls, fetchImpl } = provider(room);
+    expect(
+      await claudeHasQuota(stalledSave, fetchImpl, () => NOW, 10, 20),
+    ).toBe(false);
+    expect(
+      await claudeHasQuota(stalledSave, fetchImpl, () => NOW, 10, 20),
+    ).toBe(false);
+    expect(
+      calls.filter((call) => call.url.endsWith('/v1/oauth/token')),
+    ).toHaveLength(1);
+    expect(state.leaseFor).toBe('1');
+  });
+
   it('answers at the deadline when lease cleanup stalls after the save', async () => {
     const { state, store } = memoryStore(NOW - 1);
     const stalledRelease = {

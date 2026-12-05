@@ -252,7 +252,9 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
   );
 
   const endReturnedProviderHolds = async () => {
-    await Promise.all([
+    // Settle both before rerouting: a Codex failure must not end the request
+    // while Claude is still saving a rotated login.
+    const results = await Promise.allSettled([
       orchestrator.endProviderHoldWhenQuotaReturns('codex', () =>
         codexHasQuota(codexAuthStore('agent-lcars-codex-auth')),
       ),
@@ -260,6 +262,8 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
         claudeHasQuota(claudeQuotaLoginStore('agent-lcars-codex-auth')),
       ),
     ]);
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
   };
 
   cached = {
