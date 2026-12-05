@@ -1,6 +1,10 @@
 import type { Run } from './model';
 
 export const PROVIDER_LIMIT_PROBE_MS = 15 * 60_000;
+/** A reported reset is the provider's forecast, and providers also reset
+ * early. A hold never runs longer than this before the next claim probes the
+ * provider again; a probe that is still limited restores the hold. */
+export const PROVIDER_RESET_PROBE_MS = 60 * 60_000;
 const MAX_RESET_MS = 7 * 24 * 60 * 60_000;
 const MONTHS = [
   'Jan',
@@ -26,7 +30,10 @@ export interface ProviderCooldown {
   pipeline: string;
   runId: string;
   observedAt: string;
+  /** When claims may probe the provider again. */
   expiresAt: string;
+  /** The provider's reported reset, when it is later than `expiresAt`. */
+  resetAt?: string;
 }
 
 /** Only the CLI's explicit UTC reset format supplies a longer hold. */
@@ -176,11 +183,18 @@ export function providerCooldownForRun(
           : run.pipeline === 'agy'
             ? agyReset(message, now)
             : undefined;
+  const expires =
+    reset === undefined
+      ? now + PROVIDER_LIMIT_PROBE_MS
+      : Math.min(reset, now + PROVIDER_RESET_PROBE_MS);
   return {
     pipeline: run.pipeline,
     runId: run.runId,
     observedAt: run.updatedAt,
-    expiresAt: new Date(reset ?? now + PROVIDER_LIMIT_PROBE_MS).toISOString(),
+    expiresAt: new Date(expires).toISOString(),
+    ...(reset !== undefined && reset > expires
+      ? { resetAt: new Date(reset).toISOString() }
+      : {}),
   };
 }
 

@@ -200,9 +200,15 @@ function ProviderAdmissionRows({
                 </Text>
                 {cooling && (
                   <Text size="xs">
-                    Provider limit: cooling down, clears{' '}
-                    <RelativeTime iso={cooldown.expiresAt} />. Retry/reset
-                    deadline from run {cooldown.runId}; reported{' '}
+                    Provider limit: cooling down, next claim probes{' '}
+                    <RelativeTime iso={cooldown.expiresAt} />
+                    {cooldown.resetAt !== undefined && (
+                      <>
+                        ; provider reported reset{' '}
+                        <RelativeTime iso={cooldown.resetAt} />
+                      </>
+                    )}
+                    . From run {cooldown.runId}; reported{' '}
                     <RelativeTime iso={cooldown.observedAt} />.
                   </Text>
                 )}

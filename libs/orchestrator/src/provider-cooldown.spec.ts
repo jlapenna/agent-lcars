@@ -18,6 +18,11 @@ const run = {
   },
 };
 
+/** The provider's reported reset: `resetAt` when the hold is capped at the
+ * reset probe, otherwise the hold's own deadline. */
+const reportedReset = (cooldown: ReturnType<typeof providerCooldownForRun>) =>
+  cooldown?.resetAt ?? cooldown?.expiresAt;
+
 const PROVIDER_FAILURE_PREFIX =
   'Provider quota or usage limit reached. The provider stopped this round before its final message; retained provider failure events: ';
 
@@ -41,28 +46,59 @@ describe('provider quota holds', () => {
     ['Sep 30, 12am', '2026-09-12T01:15:00.000Z'],
     ['Feb 30, 12am', '2026-09-12T01:15:00.000Z'],
     ['25am', '2026-09-12T01:15:00.000Z'],
-  ])('bounds the reported UTC reset %s', (reset, expiresAt) => {
+  ])('bounds the reported UTC reset %s', (reset, expected) => {
+    expect(
+      reportedReset(
+        providerCooldownForRun({
+          ...run,
+          result: {
+            ...run.result,
+            message: `You've hit your weekly limit · resets ${reset} (UTC)`,
+          },
+        }),
+      ),
+    ).toBe(expected);
+  });
+
+  it('caps a long hold at the reset probe and keeps the reported reset', () => {
+    expect(providerCooldownForRun(run)).toEqual({
+      pipeline: 'claude',
+      runId: 'work:quota/r1',
+      observedAt: '2026-09-12T01:00:00.000Z',
+      expiresAt: '2026-09-12T02:00:00.000Z',
+      resetAt: '2026-09-13T00:00:00.000Z',
+    });
+  });
+
+  it('holds until a reported reset that is nearer than the reset probe', () => {
     expect(
       providerCooldownForRun({
         ...run,
         result: {
           ...run.result,
-          message: `You've hit your weekly limit · resets ${reset} (UTC)`,
+          message: "You've hit your session limit · resets 1:30am (UTC)",
         },
-      })?.expiresAt,
-    ).toBe(expiresAt);
+      }),
+    ).toEqual({
+      pipeline: 'claude',
+      runId: 'work:quota/r1',
+      observedAt: '2026-09-12T01:00:00.000Z',
+      expiresAt: '2026-09-12T01:30:00.000Z',
+    });
   });
 
   it('resolves a reset across the year boundary', () => {
     expect(
-      providerCooldownForRun({
-        ...run,
-        updatedAt: '2026-12-31T22:00:00.000Z',
-        result: {
-          ...run.result,
-          message: "You've hit your weekly limit · resets Jan 1, 12am (UTC)",
-        },
-      })?.expiresAt,
+      reportedReset(
+        providerCooldownForRun({
+          ...run,
+          updatedAt: '2026-12-31T22:00:00.000Z',
+          result: {
+            ...run.result,
+            message: "You've hit your weekly limit · resets Jan 1, 12am (UTC)",
+          },
+        }),
+      ),
     ).toBe('2027-01-01T00:00:00.000Z');
   });
 
@@ -104,15 +140,17 @@ describe('provider quota holds', () => {
     ],
   ])(
     'uses a runner-captured Codex CLI UTC reset (%s)',
-    (message, updatedAt, expiresAt) => {
+    (message, updatedAt, expected) => {
       expect(
-        providerCooldownForRun({
-          ...run,
-          pipeline: 'codex',
-          updatedAt,
-          result: { ok: false, summary: 'provider-limit', message },
-        })?.expiresAt,
-      ).toBe(expiresAt);
+        reportedReset(
+          providerCooldownForRun({
+            ...run,
+            pipeline: 'codex',
+            updatedAt,
+            result: { ok: false, summary: 'provider-limit', message },
+          }),
+        ),
+      ).toBe(expected);
     },
   );
 
@@ -240,21 +278,25 @@ describe('provider quota holds', () => {
       ['104h8m21s', '2026-09-16T09:08:21.000Z'],
       ['45m', '2026-09-12T01:45:00.000Z'],
       ['30s', '2026-09-12T01:00:30.000Z'],
-    ])('holds agy until the reported reset %s', (reset, expiresAt) => {
+    ])('reads the agy reported reset %s', (reset, expected) => {
       expect(
-        providerCooldownForRun(
-          agyRun(`${PROVIDER_FAILURE_PREFIX}${agyEvent(reset)}`),
-        )?.expiresAt,
-      ).toBe(expiresAt);
+        reportedReset(
+          providerCooldownForRun(
+            agyRun(`${PROVIDER_FAILURE_PREFIX}${agyEvent(reset)}`),
+          ),
+        ),
+      ).toBe(expected);
     });
 
     it('accepts repeated events that agree on the reset', () => {
       expect(
-        providerCooldownForRun(
-          agyRun(
-            `${PROVIDER_FAILURE_PREFIX}${agyEvent('2h')}\n${agyEvent('2h')}`,
+        reportedReset(
+          providerCooldownForRun(
+            agyRun(
+              `${PROVIDER_FAILURE_PREFIX}${agyEvent('2h')}\n${agyEvent('2h')}`,
+            ),
           ),
-        )?.expiresAt,
+        ),
       ).toBe('2026-09-12T03:00:00.000Z');
     });
 
@@ -298,7 +340,10 @@ describe('provider quota holds', () => {
   it('expires at the deadline and fails open on malformed hold metadata', () => {
     const cooldown = providerCooldownForRun(run);
     expect(providerIsCoolingDown(cooldown, run.updatedAt)).toBe(true);
-    expect(providerIsCoolingDown(cooldown, '2026-09-13T00:00:00.000Z')).toBe(
+    expect(providerIsCoolingDown(cooldown, '2026-09-12T01:59:59.999Z')).toBe(
+      true,
+    );
+    expect(providerIsCoolingDown(cooldown, '2026-09-12T02:00:00.000Z')).toBe(
       false,
     );
     expect(providerIsCoolingDown({ expiresAt: 'invalid' }, run.updatedAt)).toBe(

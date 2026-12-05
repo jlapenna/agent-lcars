@@ -418,8 +418,10 @@ export function runOrchestratorStoreContract(
         expect(claimed?.runId).toBe(expected);
       }
 
-      // First in-flight run completes with a 3-day Codex CLI UTC reset.
+      // First in-flight run completes with a 3-day Codex CLI UTC reset. The
+      // hold runs to the one-hour reset probe, not to the reported reset.
       const reportedReset = '2026-08-18T12:00:00.000Z';
+      const resetProbe = '2026-08-15T13:00:00.000Z';
       const doneFirst = await orchestrator.report(
         first.runId,
         {
@@ -434,7 +436,7 @@ export function runOrchestratorStoreContract(
       if (isRefusal(doneFirst)) throw new Error(doneFirst.reason);
 
       // Second in-flight run completes 1 minute later with a capacity stop
-      // (15-minute probe); it must not shorten the active 3-day hold.
+      // (15-minute probe); it must not shorten the active one-hour hold.
       clock.advanceMinutes(1);
       const doneSecond = await orchestrator.report(
         second.runId,
@@ -455,22 +457,24 @@ export function runOrchestratorStoreContract(
         pipeline: 'codex',
         runId: first.runId,
         observedAt: T0,
-        expiresAt: reportedReset,
+        expiresAt: resetProbe,
+        resetAt: reportedReset,
       });
       expect(
         await store.claimQueuedRun({
           pipelines: ['codex'],
-          now: '2026-08-18T11:59:59.000Z',
+          now: '2026-08-15T12:59:59.000Z',
           claimedBy: 'runner-c',
           claimedBySubject: 'executor@example.com',
           tokenHash: 'c'.repeat(64),
         }),
       ).toBeUndefined();
 
-      // Once the 3-day reset expires, admission reopens, a new shorter probe
-      // replaces the expired hold, and a later reset extends an active probe.
-      clock.advanceMinutes(3 * 24 * 60 - 1);
-      expect(clock.now()).toBe(reportedReset);
+      // At the reset probe, days before the reported reset, admission
+      // reopens. A new shorter probe replaces the expired hold, and a still
+      // limited provider restores a hold that extends the active probe.
+      clock.advanceMinutes(59);
+      expect(clock.now()).toBe(resetProbe);
       const fourth = await enqueueCodex('01J5Z3K9QX8F0N2B4V6C8D1E5D');
       const claimedThird = await store.claimQueuedRun({
         pipelines: ['codex'],
@@ -499,7 +503,7 @@ export function runOrchestratorStoreContract(
         now: clock.now(),
       });
       expect(statusProbe.providers[0]?.cooldown?.expiresAt).toBe(
-        '2026-08-18T12:15:00.000Z',
+        '2026-08-15T13:15:00.000Z',
       );
 
       clock.advanceMinutes(1);
@@ -518,9 +522,11 @@ export function runOrchestratorStoreContract(
         pipelines: ['codex'],
         now: clock.now(),
       });
-      expect(statusExtended.providers[0]?.cooldown?.expiresAt).toBe(
-        '2026-08-19T06:30:00.000Z',
-      );
+      expect(statusExtended.providers[0]?.cooldown).toMatchObject({
+        runId: fourth.runId,
+        expiresAt: '2026-08-15T14:01:00.000Z',
+        resetAt: '2026-08-19T06:30:00.000Z',
+      });
     });
 
     it('keeps the newest credential window observation', async () => {
@@ -4616,8 +4622,14 @@ export function runOrchestratorStoreContract(
         },
         {
           summary: 'provider-limit',
+          message: "You've hit your session limit · resets 12:30pm (UTC)",
+          minutes: 30,
+        },
+        {
+          // Twelve hours to the reported reset: the reset probe ends the hold.
+          summary: 'provider-limit',
           message: "You've hit your weekly limit · resets 12am (UTC)",
-          minutes: 720,
+          minutes: 60,
         },
       ])(
         'holds only the quota-limited provider after $summary ($message) until its deadline',
