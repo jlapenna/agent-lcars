@@ -71,7 +71,7 @@ describe('lcars session subscribe', () => {
     );
     expect(r.out()).toContain(`Subscribed ${VIEW.id} to lcars:session:other`);
     expect(r.out()).toContain('Notices arrive in this terminal');
-    expect(r.out()).toContain(`lcars session unsubscribe ${VIEW.id}`);
+    expect(r.out()).toContain(`lcars unwatch ${VIEW.id}`);
   });
 
   it('sends excluded actors, lowercased', async () => {
@@ -245,6 +245,13 @@ describe('lcars session watch', () => {
     });
   });
 
+  it('delivers every kind for --kinds all', async () => {
+    const r = watch(['github:pr:jlapenna/homelab#1', '--kinds', 'all']);
+    expect(await r.exit).toBe(0);
+    expect(r.call.mock.calls[0][1]).not.toHaveProperty('kinds');
+    expect(r.call.mock.calls[0][1]).not.toHaveProperty('until');
+  });
+
   it('refuses an outcome the kind does not have', async () => {
     const r = watch(['github:pr:jlapenna/homelab#1', '--kinds', 'review:lgtm']);
     expect(await r.exit).toBe(2);
@@ -376,7 +383,7 @@ describe('help', () => {
     expect(help).toContain('idle, ended; ends on ended');
     expect(help).toContain('github:pr:<owner>/<repo>#<number>');
     expect(help).toContain('--until <sel>');
-    expect(help).toContain('lcars session watch <key|url>');
+    expect(help).toContain('lcars watch <key|url>');
     expect(help).toContain(
       'review:approved|changes_requested|commented|dismissed',
     );

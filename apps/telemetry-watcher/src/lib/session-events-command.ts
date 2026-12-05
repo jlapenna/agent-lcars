@@ -38,6 +38,15 @@ import { resolveSessionId } from './session-id';
  * token, and the subscription belongs to the run's Work. A matching event
  * starts a new run of that Work with the notice as its input.
  */
+/** The top-level commands (`lcars watch|watches|unwatch`) and the
+ * `lcars session` subcommands they stand for: a watch is on any event source,
+ * not only on sessions, and the `session` forms remain for existing callers. */
+export const WATCH_COMMANDS: Readonly<Record<string, string>> = {
+  watch: 'watch',
+  watches: 'subscriptions',
+  unwatch: 'unsubscribe',
+};
+
 export const SESSION_EVENT_SUBCOMMANDS = [
   'watch',
   'subscribe',
@@ -98,13 +107,14 @@ function exampleNotice(): string {
 
 export function sessionEventsUsage(): string {
   return `Usage:
-  lcars session watch <key|url> [--kinds <selector,...>] [--until <selector>]
-                      [--exclude-actors <login|me,...>] [--json]
-  lcars session subscribe <key|url> [--kinds <selector,...>]
-                      [--until <selector>] [--exclude-actors <login|me,...>]
-                      [--json]
-  lcars session subscriptions [--all] [--json]
-  lcars session unsubscribe <id> [--json]
+  lcars watch <key|url> [--kinds <selector,...>] [--until <selector>]
+              [--exclude-actors <login|me,...>] [--json]
+  lcars watches [--all] [--json]
+  lcars unwatch <id> [--json]
+
+The older forms still work: lcars session subscribe (watch, but every kind
+unless --kinds narrows it), lcars session watch, lcars session subscriptions
+(watches) and lcars session unsubscribe (unwatch).
 
 Routes events about <key> to this session. Notices are typed into this
 terminal by this host's LCARS events agent when the session is idle at its
@@ -112,15 +122,15 @@ prompt, so do not poll or keep a process running to wait: end your turn and
 the notice arrives as your next prompt. Only sessions running in a herdr-core
 terminal can receive notices.
 
-watch is the usual way to wait on something: it subscribes to the events
+lcars watch is the way to wait on something: it subscribes to the events
 you have to act on (the source's attention preset below) and ends when the
 object is finished (merged or closed for a pull request or issue). For
 example:
-  lcars session watch https://github.com/jlapenna/homelab/pull/3827
+  lcars watch https://github.com/jlapenna/homelab/pull/3827
 delivers a change request, a commenting review, a comment, a reopened
 thread, failed checks, a conflict, and the merge or close; it skips
 approvals, passing checks, pushes, resolved threads and auto-merge toggles.
-subscribe delivers every kind unless --kinds narrows it.
+--kinds all delivers every kind.
 
 <key> is a key below, or a GitHub pull request, issue or Actions run URL.
 
@@ -134,8 +144,8 @@ require an App source.
 
   --kinds a,b     only these selectors: a kind (review), a kind narrowed to
                   one outcome (review:changes_requested,
-                  checks-finished:failed), or the attention preset. Default:
-                  attention for watch, every kind for subscribe.
+                  checks-finished:failed), the attention preset, or all.
+                  Default: attention for watch, all for session subscribe.
   --until <sel>   end the subscription after the first event matching this
                   kind or kind:outcome (--until checks-finished:passed); it
                   must be covered by --kinds when both are given. A
@@ -148,15 +158,15 @@ require an App source.
                   as. An event that ends the subscription is delivered
                   whoever caused it. Skips the person's own actions under
                   that login too.
-  --all           subscriptions lists every session's on this host, not
-                  only this session's
+  --all           watches lists every session's on this host, not only
+                  this session's
   --json          print the result as JSON
 
 A notice looks like:
 ${exampleNotice()}
 
 Subscribing again with the same key, kinds, --until and --exclude-actors
-returns the same subscription; watch with the same flags does too. The session is the one named by LCARS_SESSION_ID,
+returns the same subscription; a watch with the same flags does too. The session is the one named by LCARS_SESSION_ID,
 CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID.
 
 Inside a dispatched LCARS run (LCARS_RUN_ID and LCARS_RUN_TOKEN set), the
@@ -379,6 +389,10 @@ function refused(response: Extract<LocalResponse, { ok: false }>): string {
   }
 }
 
+/** `--kinds all`: every kind of the source, the same as no `--kinds` on
+ * `session subscribe`. */
+const ALL_KINDS = 'all';
+
 /** The subscription a `watch` or `subscribe` asks for: `watch` defaults to
  * the attention preset and to ending when the object is finished, and
  * `--exclude-actors me` becomes the login gh is signed in as. */
@@ -389,7 +403,8 @@ async function subscriptionRequest(
   { ok: true; value: ValidatedRequest } | { ok: false; error: string }
 > {
   let { kinds, until } = parsed;
-  if (parsed.watch && kinds === undefined) {
+  if (kinds?.includes(ALL_KINDS)) kinds = undefined;
+  else if (parsed.watch && kinds === undefined) {
     kinds = [ATTENTION_PRESET];
     const key = parseAgentEventKey(agentEventKeyFromUrl(parsed.key));
     const watchUntil: string | undefined = key.ok
@@ -522,7 +537,7 @@ export async function executeSessionEventsCommand(
       deps.stdout(
         '  Notices arrive in this terminal while this session is idle; end your turn to wait.',
       );
-      deps.stdout(`  Stop with: lcars session unsubscribe ${subscription.id}`);
+      deps.stdout(`  Stop with: lcars unwatch ${subscription.id}`);
     }
     return 0;
   }
@@ -603,9 +618,7 @@ async function executeForRun(
         deps.stdout(
           '  A matching event starts a new run of this Work with the notice as its input. Do not wait for it: end your turn with the waiting deliverable the agent protocol describes.',
         );
-        deps.stdout(
-          `  Stop with: lcars session unsubscribe ${subscription.id}`,
-        );
+        deps.stdout(`  Stop with: lcars unwatch ${subscription.id}`);
         return 0;
       }
       case 'subscriptions': {

@@ -122,7 +122,7 @@ idle. To wait on a pull request, issue, Actions run, session or Work item,
 watch it, passing the URL you already have or its key:
 
 ```bash
-lcars session watch https://github.com/example-org/widget/pull/71
+lcars watch https://github.com/example-org/widget/pull/71
 ```
 
 `watch` delivers only the events you have to act on (the source's `attention`
@@ -140,19 +140,20 @@ A selector is a kind, or a kind narrowed to one outcome:
 
 ```bash
 # Only the next submitted review, whatever it says
-lcars session watch 'github:pr:example-org/widget#71' --kinds review --until review
+lcars watch 'github:pr:example-org/widget#71' --kinds review --until review
 
 # Wake on a failure; end when the checks pass
-lcars session watch 'github:pr:example-org/widget#71' \
+lcars watch 'github:pr:example-org/widget#71' \
   --kinds checks-finished --until checks-finished:passed
 
 # Only the merge
-lcars session watch 'github:pr:example-org/widget#71' --kinds merged
+lcars watch 'github:pr:example-org/widget#71' --kinds merged
 ```
 
-`lcars session watch --help` lists each source's kinds, outcomes and
-`attention` preset. `subscribe` takes the same flags but delivers every kind
-unless `--kinds` narrows it.
+`lcars watch --help` lists each source's kinds, outcomes and
+`attention` preset; `--kinds all` delivers every kind. `lcars watches` lists
+this session's watches and `lcars unwatch <id>` stops one. The older
+`lcars session subscribe|subscriptions|unsubscribe` forms still work.
 
 For PRs outside App coverage, an updated host agent uses GitHub's preview
 stream with that host's existing `gh` identity. It confirms attachment and a
@@ -178,10 +179,10 @@ a comment asking for another change. An event that ends the subscription (its
 delivered whoever caused it, so a wait on a merge the session armed still
 ends.
 
-Check `lcars session subscriptions` for an existing wait. A different filter
+Check `lcars watches` for an existing wait. A different filter
 creates a separate subscription on the same key. When narrowing a wait, register
 the desired filter and remove the superseded subscription by ID with
-`lcars session unsubscribe <id>`.
+`lcars unwatch <id>`.
 
 - End your turn after subscribing. The notice starts your next turn; there
   is nothing to wait on and no process to keep alive.
