@@ -1,6 +1,6 @@
 # Inbox phone interaction budget
 
-FE-NF-7 sets a p95 ceiling for each case: below 2,000 ms browser-warm and below
+The budget sets a p95 ceiling for each case: below 2,000 ms browser-warm and below
 3,500 ms browser-cold, measured from a direct `/inbox?item=…` navigation until
 the loaded decision's primary action opens its confirmation dialog. The
 maintainer accepted the lab baseline on 2026-11-02 (#3163): p95 3,476 ms cold
@@ -75,7 +75,7 @@ credentials, full URLs and identifiers. Do not assume console-admin auth grants
 telemetry permission. Physical-device/real-network evidence and server-cold
 behavior remain separate from the software-throttled, warm-server lab baseline.
 
-No RUM collector exists today. Keep FE-NF-7 unqualified until
+No RUM collector exists today. Keep the budget unqualified until
 the actual target and production acceptance have evidence; preserve dated
 baseline/after observations in the issue and PR rather than treating them as
 live policy.
