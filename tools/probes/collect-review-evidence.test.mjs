@@ -214,7 +214,7 @@ for (const format of ['v1', 'v2']) {
 
 // Reproduces the native 1.19.5 large-export boundary: stdout must be a regular
 // file because the CLI can exit before a pipe drains. No inference is used.
-function collectOpenCode(childCall) {
+function collectOpenCode({ childCall, mutateCoordinator } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'lcars-review-opencode-export-'));
   try {
     const json = (path, value) => writeFileSync(path, JSON.stringify(value));
@@ -247,6 +247,11 @@ function collectOpenCode(childCall) {
         messages: [],
       };
     }
+    mutateCoordinator?.(exports[parent]);
+    exports[parent].messages?.unshift({
+      type: 'user',
+      text: 'Review this change.',
+    });
     json(join(root, 'exports.json'), exports);
     const bin = join(root, 'bin');
     mkdirSync(bin);
@@ -327,7 +332,7 @@ process.exit(0);
 }
 
 test('retains a large native OpenCode export of a single-pass review', () => {
-  const { status, result, native, parentExport } = collectOpenCode(false);
+  const { status, result, native, parentExport } = collectOpenCode();
   assert.equal(status, 0, JSON.stringify(result));
   assert.equal(result.passed, true);
   assert.equal(native.rootSessionId, 'ses_parent');
@@ -336,11 +341,28 @@ test('retains a large native OpenCode export of a single-pass review', () => {
 });
 
 test('an OpenCode review that starts a child session cannot qualify', () => {
-  const { status, result, native } = collectOpenCode(true);
+  const { status, result, native } = collectOpenCode({ childCall: true });
   assert.notEqual(status, 0);
   assert.equal(result.passed, false);
   assert.deepEqual(native.childSessions, ['ses_child']);
   assert.ok(result.failures.includes('single-pass-review-started-a-child'));
+});
+
+test('OpenCode requires observable coordinator assistant history to qualify', () => {
+  for (const mutateCoordinator of [
+    (root) => delete root.messages,
+    (root) => (root.messages = []),
+    (root) => delete root.messages[0].content,
+    (root) => root.messages.push({ type: 'assistant' }),
+  ]) {
+    const { status, result, native } = collectOpenCode({ mutateCoordinator });
+    assert.notEqual(status, 0);
+    assert.equal(result.passed, false);
+    assert.ok(result.failures.includes('native-evidence-incomplete'));
+    assert.ok(
+      native.errors.some((error) => error.includes('coordinator transcript')),
+    );
+  }
 });
 
 // Native Claude project directories can have truncated/hashed opaque names.

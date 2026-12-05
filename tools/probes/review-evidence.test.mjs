@@ -174,6 +174,24 @@ test('an OpenCode single-pass review with coordinator validation can pass', () =
   assert.equal(evaluateReview(input).passed, true);
 });
 
+test('an OpenCode candidate cannot have a second decision without evidence', () => {
+  const input = singlePassReview();
+  input.receipt.candidates = [{ id: 'candidate-1', path: 'a.ts', line: 1 }];
+  input.receipt.validators = [
+    {
+      candidateId: 'candidate-1',
+      decision: 'rejected',
+      evidence: 'The caller already checks the value.',
+    },
+    { candidateId: 'candidate-1', decision: 'confirmed' },
+  ];
+  assert.ok(
+    evaluateReview(input).failures.includes(
+      'every-candidate-needs-one-coordinator-validation',
+    ),
+  );
+});
+
 test('an OpenCode single-pass review cannot start a child session', () => {
   const input = singlePassReview();
   input.native.childSessions = ['ses_child'];

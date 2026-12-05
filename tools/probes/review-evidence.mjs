@@ -49,14 +49,16 @@ export function evaluateReview({
       native.rootSessionId.length > 0, 'coordinator-session-not-observed');
     require(Array.isArray(native.childSessions) &&
       native.childSessions.length === 0, 'single-pass-review-started-a-child');
-    require(candidates.every(
-      (candidate) =>
+    require(candidates.every((candidate) => {
+      const decisions = validators.filter(
+        (validator) => validator.candidateId === candidate.id,
+      );
+      return (
         typeof candidate.id === 'string' &&
-        validators.filter(
-          (validator) =>
-            validator.candidateId === candidate.id && decided(validator),
-        ).length === 1,
-    ), 'every-candidate-needs-one-coordinator-validation');
+        decisions.length === 1 &&
+        decided(decisions[0])
+      );
+    }), 'every-candidate-needs-one-coordinator-validation');
   } else {
     const roles = ['guardrails', 'bugs'];
     require(reviewers.length === 2 &&

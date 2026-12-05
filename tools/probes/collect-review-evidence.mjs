@@ -302,26 +302,46 @@ if (manifest.provider === 'opencode') {
   };
   try {
     const root = exported(rootId);
-    openCodeRoot = root.info.id;
+    if (!Array.isArray(root.messages))
+      throw new Error('Missing OpenCode coordinator transcript messages');
+    let hasAssistantHistory = false;
     if (root.info?.model) models.add(JSON.stringify(root.info.model));
     // OpenCode reviews in one session (the adapter's single-pass variant).
     // Any child it starts is recorded, and exported as evidence, so the
     // evaluation can refuse it.
-    for (const message of root.messages ?? []) {
-      for (const part of message.parts ?? []) {
-        if (part.tool !== 'task') continue;
-        const id = part.state?.metadata?.sessionId;
-        openCodeChildren.add(id ?? 'unidentified-task');
-        if (id) exported(id);
-      }
-      // OpenCode 2: flat typed messages whose `content` holds tool calls.
-      for (const call of message.content ?? []) {
-        if (call?.type !== 'tool' || call.name !== 'subagent') continue;
-        const id = call.state?.metadata?.sessionID;
-        openCodeChildren.add(id ?? 'unidentified-subagent');
-        if (id) exported(id);
+    for (const message of root.messages) {
+      // OpenCode 1 uses nested message info and parts. OpenCode 2
+      // uses flat typed messages with tool calls in content.
+      const legacy = typeof message?.info?.role === 'string';
+      const role = legacy ? message.info.role : message?.type;
+      if (typeof role !== 'string')
+        throw new Error('Unsupported OpenCode coordinator transcript message');
+      if (role !== 'assistant') continue;
+      const parts = legacy ? message.parts : message.content;
+      if (
+        !Array.isArray(parts) ||
+        parts.some((part) => typeof part?.type !== 'string')
+      )
+        throw new Error('Unsupported OpenCode coordinator transcript message');
+      if (parts.length > 0) hasAssistantHistory = true;
+      for (const part of parts) {
+        if (legacy && part.type === 'tool' && part.tool === 'task') {
+          const id = part.state?.metadata?.sessionId;
+          openCodeChildren.add(id ?? 'unidentified-task');
+          if (id) exported(id);
+        }
+        if (!legacy && part.type === 'tool' && part.name === 'subagent') {
+          const id = part.state?.metadata?.sessionID;
+          openCodeChildren.add(id ?? 'unidentified-subagent');
+          if (id) exported(id);
+        }
       }
     }
+    if (!hasAssistantHistory)
+      throw new Error(
+        'Missing assistant history in OpenCode coordinator transcript',
+      );
+    openCodeRoot = root.info.id;
     for (const event of trace)
       if (event.type === 'error') errors.push('OpenCode native provider error');
   } catch (error) {
