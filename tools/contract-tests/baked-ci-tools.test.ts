@@ -133,6 +133,53 @@ describe('baked CI tool selection', () => {
     );
   });
 
+  it.each([
+    ['go', 'go1.27.3', 'self-hosted', true],
+    ['go', 'go1.27.2', 'self-hosted', false],
+    ['go', 'go1.27.3', 'github-hosted', false],
+    ['java', '21.0.9', 'self-hosted', true],
+    ['java', '25.0.1', 'self-hosted', true],
+    ['java', '17.0.16', 'self-hosted', false],
+    ['java', '21.0.9', 'github-hosted', false],
+  ])('%s version %s on %s: %s', (tool, version, runner, ready) => {
+    const f = fixture();
+    mkdirSync(`${f.dir}/.github/workflows`, { recursive: true });
+    writeFileSync(
+      `${f.dir}/.github/workflows/ci.yml`,
+      JSON.stringify({
+        jobs: {
+          check: {
+            steps: [
+              {
+                uses: 'actions/setup-go@pin',
+                with: { 'go-version-file': 'go.mod' },
+              },
+              {
+                uses: 'actions/setup-java@pin',
+                with: { distribution: 'temurin', 'java-version': '21' },
+              },
+            ],
+          },
+        },
+      }),
+    );
+    writeFileSync(`${f.dir}/go.mod`, 'module example\n\ngo 1.27.3\n');
+    f.binary('go', `[ "$1 $2" = 'env GOVERSION' ]\necho ${version}`);
+    f.binary(
+      'java',
+      `echo 'openjdk version "${version}" 2026-10-20' >&2\necho noise`,
+    );
+    execFileSync(
+      'python3',
+      [path.join(root, 'tools/detect-baked-ci-tools.py'), tool],
+      {
+        cwd: f.dir,
+        env: { ...f.env, GITHUB_JOB: 'check', RUNNER_ENVIRONMENT: runner },
+      },
+    );
+    expect(f.output()).toBe(`ready=${ready}\n`);
+  });
+
   it('never evaluates hashFiles() on a fleet-image lane', () => {
     // Fleet runner images ship only Node 24 (#2980); the runner's
     // `hashFiles()` runs on its internal Node 20 and fails the job.

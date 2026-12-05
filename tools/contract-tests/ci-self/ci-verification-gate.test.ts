@@ -152,22 +152,21 @@ exit ${status}
   });
 
   it.each([
-    ['success', 'success', 'success', 'success', true],
-    ['skipped', 'success', 'success', 'success', false],
-    ['failure', 'success', 'success', 'success', false],
-    ['cancelled', 'success', 'success', 'success', false],
-    ['', 'success', 'success', 'success', false],
-    ['success', 'skipped', 'success', 'success', false],
-    ['success', 'failure', 'success', 'success', false],
-    ['success', 'cancelled', 'success', 'success', false],
-    ['success', '', 'success', 'success', false],
-    ['success', 'success', 'failure', 'success', false],
-    ['success', 'success', 'skipped', 'success', false],
-    ['success', 'success', 'success', 'failure', false],
-    ['success', 'success', 'success', 'cancelled', false],
+    ['success', 'success', 'success', true],
+    ['skipped', 'success', 'success', false],
+    ['failure', 'success', 'success', false],
+    ['cancelled', 'success', 'success', false],
+    ['', 'success', 'success', false],
+    ['success', 'skipped', 'success', false],
+    ['success', 'failure', 'success', false],
+    ['success', 'cancelled', 'success', false],
+    ['success', '', 'success', false],
+    ['success', 'success', 'failure', false],
+    ['success', 'success', 'skipped', false],
+    ['success', 'success', 'cancelled', false],
   ])(
-    'consumes full=%s console=%s labels=%s schedules=%s as pass=%s',
-    (full, consoleShard, labels, schedules, pass) => {
+    'consumes full=%s console=%s validation=%s as pass=%s',
+    (full, consoleShard, validation, pass) => {
       const gates = verify.steps?.filter((step) => step.env && step.run) ?? [];
       const fullGate = gates.find((step) => step.env?.VERIFY_FULL_RESULT);
       expect(fullGate).toBeDefined();
@@ -176,8 +175,7 @@ exit ${status}
       const results: Record<string, string> = {
         'needs.verify-full.result': full as string,
         'needs.verify-full-console.result': consoleShard as string,
-        'needs.runner-labels.result': labels as string,
-        'needs.schedules.result': schedules as string,
+        'needs.validation.result': validation as string,
       };
       let passed = true;
       for (const step of gates) {
