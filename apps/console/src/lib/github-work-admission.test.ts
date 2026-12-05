@@ -1,10 +1,11 @@
-import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
+import { MemoryStore, Orchestrator, type Run } from '@agent-lcars/orchestrator';
 import type { WorkPayload } from '@agent-lcars/work';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
   admitGithubWork,
   cancelGithubAttempt,
+  previousReviewAlternatives,
   redispatchGithubWork,
 } from './github-work-admission';
 
@@ -455,6 +456,23 @@ it('keeps the previous review primary as a fallback when redispatch uses the sto
     pipeline: 'codex',
     providerFallback: { allowedPipelines: ['claude'] },
   });
+});
+
+it('orders review redispatch alternatives admission provider first after a round restarted on another lane', () => {
+  // Admitted on claude; the restarted round ran on codex and carries the full
+  // policy order in allowedPipelines. The orchestrator restarts on claude once
+  // it recovers, so a redispatch must not put codex ahead of it.
+  const previous = {
+    params: { mode: 'review' },
+    providerFallback: {
+      principal: 'operator',
+      allowedPipelines: ['claude', 'codex', 'opencode'],
+      attemptedPipelines: ['codex'],
+    },
+  } as unknown as Run;
+  expect(
+    previousReviewAlternatives({ mode: 'review' }, previous, 'opencode', REPO),
+  ).toEqual(['claude', 'codex']);
 });
 
 it('filters explicit redispatch fallback against the effective handoff provider', async () => {

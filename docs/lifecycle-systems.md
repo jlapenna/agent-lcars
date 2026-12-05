@@ -152,7 +152,9 @@ attempt stays queued for claiming and remains visible as stale backlog.
 
 A GitHub review redispatch takes fallback alternatives from the explicit
 request, the stored Work policy, or the latest review's policy, in that order.
-When none of these exists, for example after a remediation run, it uses the
+The latest review's policy keeps the orchestrator's policy order (admission
+provider first, even after a round restarted on another lane), minus the
+redispatch's own provider. When none of these exists, for example after a remediation run, it uses the
 PR reviewer order without the primary, so a provider's quota hold cannot leave
 the review queued until the reset. The current caller's grant still applies.
 `--fallback-pipelines none` opts out.

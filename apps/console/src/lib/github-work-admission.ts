@@ -11,6 +11,7 @@ import {
   decidedRun,
   isRefusal,
   isWorkAnchor,
+  policyOrder,
   type RequestBinding,
   type Run,
   type TaskId,
@@ -116,7 +117,10 @@ export type GithubWorkRedispatchOutcome =
   | { kind: 'not-found' }
   | { kind: 'conflict'; message: string };
 
-function previousReviewAlternatives(
+/** A review redispatch's fallback alternatives from the latest run: its
+ * review policy in the orchestrator's policy order, or the webhook reviewer
+ * order when it has none. Exported for tests. */
+export function previousReviewAlternatives(
   params: GithubWorkRedispatchInput['params'],
   previous: Run | undefined,
   pipeline: string,
@@ -136,12 +140,11 @@ function previousReviewAlternatives(
       ...(isDispatchPipeline(pipeline) ? { requestedPipeline: pipeline } : {}),
     }).fallbackPipelines.filter((candidate) => candidate !== pipeline);
   // The effective provider can differ from the last review's first choice.
-  // Keep the whole prior itinerary, minus the primary for this request.
-  return [
-    ...new Set([policy.attemptedPipelines[0], ...policy.allowedPipelines]),
-  ].filter(
-    (candidate): candidate is string =>
-      candidate !== undefined &&
+  // Keep the whole prior itinerary in the orchestrator's policy order
+  // (admission provider first, even after a round restarted on another lane),
+  // minus the primary for this request.
+  return policyOrder(policy).filter(
+    (candidate) =>
       candidate !== pipeline &&
       PIPELINES.some((provider) => provider === candidate),
   );

@@ -508,8 +508,9 @@ export function rerouteStalledReview(input: {
 /** The admission policy order: the admitted provider, then its alternatives.
  * Admission keeps its own lane out of allowedPipelines and records it only as
  * the first attempt; a round restarted on another lane carries the full order
- * in allowedPipelines instead (see successor). */
-function policyOrder(
+ * in allowedPipelines instead (see successor). Console redispatch reuses this
+ * order so a retried review keeps the same provider preference. */
+export function policyOrder(
   policy: Pick<ProviderFallback, 'allowedPipelines' | 'attemptedPipelines'>,
 ): string[] {
   const first = policy.attemptedPipelines[0];
