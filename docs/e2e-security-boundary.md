@@ -60,7 +60,7 @@ tooling when that boundary is absent. The preflight receives only `PATH` and
 the selected mode in an empty environment, so ambient `NODE_OPTIONS` and
 provider credentials cannot configure it. The helper does not create a
 namespace or change host networking. Use the supported external
-`PrivateNetwork` launch in [the phone lab guide](inbox-phone-budget.md#hosts-with-unrelated-network-interface-turnover)
+`PrivateNetwork` launch in [the network-isolation guide](inbox-phone-budget.md#hosts-with-unrelated-network-interface-turnover)
 to place the app, emulators, and browser in the same namespace.
 
 Playwright's browser cache is also derived from the caller's home using the

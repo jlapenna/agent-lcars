@@ -95,9 +95,6 @@
       "dependsOn": ["^build"],
       "inputs": ["production", "^production"]
     },
-    "e2e": {
-      "cache": false
-    },
     "e2e-run": {
       "cache": false
     }

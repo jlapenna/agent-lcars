@@ -20,22 +20,6 @@
         "command": "./tools/kill-e2e-ports.sh"
       }
     },
-    "e2e": {
-      "executor": "nx:run-commands",
-      "defaultConfiguration": "emulator",
-      "configurations": {
-        "emulator": {},
-        "live": {
-          "command": "./tools/e2e/reject-live.sh"
-        }
-      },
-      "options": {
-        "command": "./tools/e2e-local.sh",
-        "env": {
-          "E2E_PROJECT": "@agent-lcars/console-e2e"
-        }
-      }
-    },
     "e2e-implementation": {
       "executor": "nx:run-commands",
       "cache": false,

@@ -26,6 +26,3 @@ apps/runner-autoscaler/runner-image/pnpm-seed/fleet/
 # OpenDesign-generated HTML mockups; promoted as generated snapshots.
 design/*.html
 
-# Upstream source is managed by Git, outside our formatting policy.
-/third_party/
-

@@ -536,7 +536,7 @@ test('public and internal Nx targets explicitly reject live configuration', () =
   const project = JSON.parse(
     fs.readFileSync(path.join(root, 'apps/console-e2e/project.json'), 'utf8'),
   );
-  const e2e = project.targets.e2e;
+  const e2e = project.targets['e2e-local'];
   const rejectionCommand = './tools/e2e/reject-live.sh';
 
   assert.equal(e2e.defaultConfiguration, 'emulator');
@@ -546,10 +546,6 @@ test('public and internal Nx targets explicitly reject live configuration', () =
   assert.equal(project.targets['e2e-build-hermetic'].cache, false);
   assert.equal(
     project.targets['e2e-implementation'].configurations.live.command,
-    rejectionCommand,
-  );
-  assert.equal(
-    project.targets['e2e-local'].configurations.live.command,
     rejectionCommand,
   );
 });

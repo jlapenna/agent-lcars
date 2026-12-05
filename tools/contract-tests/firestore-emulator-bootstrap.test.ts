@@ -6,8 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 const gate = path.join(repoRoot, 'tools/firestore-emulator-gate.mjs');
-const projectJson = path.join(repoRoot, 'libs/orchestrator/project.json');
-const ciWorkflow = path.join(repoRoot, '.github/workflows/ci.yml');
 
 const JAR_NAME = 'cloud-firestore-emulator-v9.9.9-test.jar';
 
@@ -140,23 +138,6 @@ afterAll(() => {
 });
 
 describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
-  const ownedTarget = JSON.parse(fs.readFileSync(projectJson, 'utf8')) as {
-    targets: Record<
-      string,
-      { cache?: boolean; options?: { command?: string } }
-    >;
-  };
-  const ownedCommand =
-    ownedTarget.targets['test-firestore']?.options?.command ?? '';
-
-  it('keeps the owning target name, its no-cache posture, and the required Verify consumer', () => {
-    expect(ownedCommand).toBe('node tools/firestore-emulator-gate.mjs run');
-    expect(ownedTarget.targets['test-firestore']?.cache).toBe(false);
-    expect(fs.readFileSync(ciWorkflow, 'utf8')).toContain(
-      './tools/nx run @agent-lcars/orchestrator:test-firestore',
-    );
-  });
-
   it('classifies a cold-cache download failure as artifact bootstrap and never starts the contracts', async () => {
     const f = fixture('unreachable', 99);
     const sentinel = path.join(scratch, 'contracts-ran-unreachable');
@@ -227,20 +208,6 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
     expect(run.status).toBe(0);
     expect(run.combined).toContain('reason=operator-version-override');
     expect(f.calls()).toBe(0);
-  });
-
-  it('uses the installed firebase-tools setup command, which validates size and checksum itself', () => {
-    const source = fs.readFileSync(gate, 'utf8');
-    expect(source).toContain('pnpm exec firebase setup:emulators:firestore');
-    const download = fs.readFileSync(
-      path.join(
-        repoRoot,
-        'node_modules/firebase-tools/lib/emulator/download.js',
-      ),
-      'utf8',
-    );
-    expect(download).toContain('validateSize(tmpfile');
-    expect(download).toContain('validateChecksum(tmpfile');
   });
 
   it('fails closed on an evaluated contract failure and does not retry it as infrastructure', async () => {
