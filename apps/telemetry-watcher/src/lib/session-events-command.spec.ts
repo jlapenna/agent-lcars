@@ -245,10 +245,27 @@ describe('lcars session watch', () => {
     });
   });
 
-  it('delivers every kind for --kinds all', async () => {
+  it('delivers every kind for --kinds all and still ends on close', async () => {
     const r = watch(['github:pr:jlapenna/homelab#1', '--kinds', 'all']);
     expect(await r.exit).toBe(0);
     expect(r.call.mock.calls[0][1]).not.toHaveProperty('kinds');
+    expect(r.call.mock.calls[0][1]).toMatchObject({ until: 'closed' });
+  });
+
+  it.each([
+    ['github:pr:jlapenna/homelab#1', 'attention'],
+    ['github:issue:jlapenna/homelab#1', 'attention'],
+    ['github:issue:jlapenna/homelab#1', 'comment,closed'],
+  ])('keeps the default close for %s with --kinds %s', async (key, kinds) => {
+    const r = watch([key, '--kinds', kinds]);
+    expect(await r.exit).toBe(0);
+    expect(r.call.mock.calls[0][1]).toMatchObject({ until: 'closed' });
+  });
+
+  it('leaves a filter without close to its own lifetime', async () => {
+    const r = watch(['github:pr:jlapenna/homelab#1', '--kinds', 'merged']);
+    expect(await r.exit).toBe(0);
+    expect(r.call.mock.calls[0][1]).toMatchObject({ kinds: ['merged'] });
     expect(r.call.mock.calls[0][1]).not.toHaveProperty('until');
   });
 
@@ -256,7 +273,7 @@ describe('lcars session watch', () => {
     const r = watch(['github:pr:jlapenna/homelab#1', '--kinds', 'review:lgtm']);
     expect(await r.exit).toBe(2);
     expect(r.err()).toContain(
-      'review has no outcome lgtm; its outcomes are approved, changes_requested, commented, dismissed',
+      'review has no outcome lgtm; its outcomes are approved, changes_requested, commented',
     );
     expect(r.call).not.toHaveBeenCalled();
   });
@@ -384,9 +401,7 @@ describe('help', () => {
     expect(help).toContain('github:pr:<owner>/<repo>#<number>');
     expect(help).toContain('--until <sel>');
     expect(help).toContain('lcars watch <key|url>');
-    expect(help).toContain(
-      'review:approved|changes_requested|commented|dismissed',
-    );
+    expect(help).toContain('review:approved|changes_requested|commented');
     expect(help).toContain(
       '[lcars-event] github:pr:jlapenna/homelab#3827 review by jlapenna',
     );

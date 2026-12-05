@@ -684,4 +684,14 @@ describe('the attention preset and watch keys', () => {
       error: 'github:pr merged has no outcomes to select; use merged alone',
     });
   });
+
+  it('refuses a review dismissal, which no source delivers', () => {
+    expect(
+      validateSubscriptionRequest({
+        key: 'github:pr:jlapenna/homelab#1',
+        kinds: ['review:dismissed'],
+        until: 'review:dismissed',
+      }),
+    ).toMatchObject({ ok: false });
+  });
 });

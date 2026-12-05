@@ -1161,6 +1161,27 @@ describe('host GitHub preview admission', () => {
     });
   });
 
+  it.each([
+    [
+      'github:pr:jlapenna/agent-lcars#1',
+      expect.arrayContaining(['comment', 'thread:unresolved']),
+    ],
+    ['github:run:jlapenna/agent-lcars/1', ['completed']],
+  ])(
+    'keeps the full preset for %s when the App, not a preview stream, serves it',
+    async (key, kinds) => {
+      const registered = await subscribe(context(), {
+        sessionId: 'session-a',
+        key,
+        kinds: ['attention'],
+        githubStream: true,
+      });
+      expect(registered.status).toBe(201);
+      expect(registered.json.githubStream).toBeUndefined();
+      expect(registered.json.kinds).toEqual(kinds);
+    },
+  );
+
   it('never opts an issue or run into a PR stream', async () => {
     for (const key of [
       'github:issue:outside/upstream#1',

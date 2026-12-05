@@ -400,18 +400,27 @@ export const agentEventsRouter = os.router({
   ),
   subscribe: authenticated.subscribe.handler(
     async ({ input, context, errors }) => {
-      const validated = validateSubscriptionRequest(
-        {
-          key: input.key,
-          ...(input.kinds === undefined ? {} : { kinds: input.kinds }),
-          ...(input.until === undefined ? {} : { until: input.until }),
-          ...(input.excludeActors === undefined
-            ? {}
-            : { excludeActors: input.excludeActors }),
-        },
-        // A preview stream covers fewer kinds, so a preset keeps only those.
-        input.githubStream ? { supportedKinds: GITHUB_STREAM_KINDS } : {},
-      );
+      const request = {
+        key: input.key,
+        ...(input.kinds === undefined ? {} : { kinds: input.kinds }),
+        ...(input.until === undefined ? {} : { until: input.until }),
+        ...(input.excludeActors === undefined
+          ? {}
+          : { excludeActors: input.excludeActors }),
+      };
+      let validated = validateSubscriptionRequest(request);
+      // A preview stream covers fewer kinds, so a preset keeps only those,
+      // but only when one will actually serve this subscription: an offer
+      // from the host does not clip an App-backed PR or another source.
+      if (
+        input.githubStream &&
+        validated.ok &&
+        validated.value.source === 'github:pr' &&
+        !isAppRepository(validated.value.key, validated.value.source, context)
+      )
+        validated = validateSubscriptionRequest(request, {
+          supportedKinds: GITHUB_STREAM_KINDS,
+        });
       const now = context.now();
       if (context.caller.kind === 'run') {
         const run = await runCaller(context, input.runId);

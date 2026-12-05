@@ -99,7 +99,9 @@ export const AGENT_EVENT_SOURCES = {
     ],
     caseInsensitive: true,
     outcomes: {
-      review: ['approved', 'changes_requested', 'commented', 'dismissed'],
+      // Not `dismissed`: no producer delivers a dismissal as an event (the
+      // App maps only submitted reviews), so a wait on one would never end.
+      review: ['approved', 'changes_requested', 'commented'],
       thread: ['resolved', 'unresolved'],
       'checks-finished': ['passed', 'failed'],
       'auto-merge': ['enabled', 'disabled'],

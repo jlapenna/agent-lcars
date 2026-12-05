@@ -404,14 +404,24 @@ async function subscriptionRequest(
 > {
   let { kinds, until } = parsed;
   if (kinds?.includes(ALL_KINDS)) kinds = undefined;
-  else if (parsed.watch && kinds === undefined) {
-    kinds = [ATTENTION_PRESET];
+  else if (parsed.watch && kinds === undefined) kinds = [ATTENTION_PRESET];
+  if (parsed.watch && until === undefined) {
+    // A watch ends when its object is finished whenever the chosen filter
+    // delivers that event; `--kinds merged` keeps only its own lifetime.
     const key = parseAgentEventKey(agentEventKeyFromUrl(parsed.key));
-    const watchUntil: string | undefined = key.ok
-      ? (AGENT_EVENT_SOURCES[key.value.source] as { watchUntil?: string })
-          .watchUntil
+    const source = key.ok
+      ? (AGENT_EVENT_SOURCES[key.value.source] as {
+          watchUntil?: string;
+          attention?: readonly string[];
+        })
       : undefined;
-    until ??= watchUntil;
+    const watchUntil = source?.watchUntil;
+    const covered = (entry: string) =>
+      entry === watchUntil ||
+      (entry === ATTENTION_PRESET &&
+        source?.attention?.includes(watchUntil ?? '') === true);
+    if (watchUntil && (kinds === undefined || kinds.some(covered)))
+      until = watchUntil;
   }
   let excludeActors = parsed.excludeActors;
   if (excludeActors?.some((login) => login.toLowerCase() === 'me')) {
