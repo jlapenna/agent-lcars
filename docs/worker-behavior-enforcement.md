@@ -247,10 +247,9 @@ receipts; they still do not claim full delegated-agent or image qualification.
 After verification, `session_id` carries the bound root for shared policy and
 recovery, while `native_session_id` retains the actual child ID. The same
 mode/worktree/ownership/marker/hold policy still applies to child actions.
-The provider contract follows the plugin SDK
-(`packages/plugin/src/index.ts`) and native task parent relationship
-(`packages/opencode/src/tool/task.ts`) of the runner's pinned OpenCode version
-in [anomalyco/opencode](https://github.com/anomalyco/opencode).
+The provider contract follows the
+[plugin SDK](https://opencode.ai/docs/plugins/) and native task parent
+relationship of the runner's pinned OpenCode version.
 
 The `bootstrap-lineage` probe uses real native API-created empty child,
 grandchild, and unrelated session records, then exercises the actual adapter
