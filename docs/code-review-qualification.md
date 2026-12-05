@@ -20,33 +20,37 @@ These inputs invalidate the image layers when a release changes.
 
 ## When a runtime CLI moves
 
-No runtime CLI update needs the maintainer or the matrix below. Never park one
-to ask for either, and never request changes on one because no matrix ran. The
-matrix needs the maintainer's provider subscriptions, so requiring it handed
-every update to him: #3801 (OpenCode v2.4.4) parked that way twice, after his
-approval. Two gates remain, and neither involves a person:
+No runtime CLI update needs the maintainer or the matrix below to qualify it.
+Never park one to ask for either, and never request changes on one because no
+matrix ran. The matrix needs the maintainer's provider subscriptions, so
+requiring it handed every update to him: #3801 (OpenCode v2.4.4) parked that
+way twice, after his approval. Two gates remain, and neither involves a person:
 
 - **Before merge: required checks and the review of the pull request.**
-  `Verify` proves the pins agree (`runtime-cli-dependencies.test.ts`), that
-  the release installer accepts them, and that the image's gate scripts work
-  against fixtures. Its real-CLI smoke runs the binary already baked into the
-  CI runner, not the new release. A green pull request therefore establishes
-  that the update is consistent and installable, not that the new CLI works.
+  `Verify` proves the pins name one version
+  (`runtime-cli-dependencies.test.ts`), that each architecture selects its
+  platform lock, and that the release installer and the image's gate scripts
+  behave against fixtures. It downloads no release, and its real-CLI smoke
+  runs the binary already baked into the CI runner. A green pull request
+  therefore establishes that the update is consistent, not that the new CLI
+  works.
 - **After merge: the candidate image's own build gates.** Homelab's publisher
-  builds the image from `main` and runs the new CLI for the first time there:
-  the plugin SDK version match, the baked store, concurrent readers and the
-  hook telemetry run in the runner `Dockerfile`. A failure stops promotion
-  ([image publishing](image-publish-routing.md)), so the fleet keeps running
-  the previous image, as when the arm64 concurrent-reader gate failed (#2071).
-  Homelab reports the stalled publication as delivery lag. Fix it forward or
-  revert the pin on `main`.
+  builds the image from `main`. That build downloads the release, checks each
+  archive against its pinned digest and expected contents, and runs the new
+  CLI for the first time: the plugin SDK version match, the baked store,
+  concurrent readers and the hook telemetry run in the runner `Dockerfile`. A
+  failure stops promotion ([image publishing](image-publish-routing.md)), so
+  the fleet keeps running the previous image, as when the arm64
+  concurrent-reader gate failed (#2071). Homelab reports the stalled
+  publication as delivery lag. Fix it forward or revert the pin on `main`.
 
 How an update arrives depends on the runtime:
 
 - **OpenCode** (`anomalyco/opencode` and its `@opencode/plugin` npm twin) is
-  an ordinary dependency update in its own Renovate group. Renovate creates
-  the branch only when the release selector, both platform locks and the
-  plugin are all ready for one version, then opens it ready. The control
+  an ordinary dependency update in its own Renovate group. Renovate reads all
+  four pins (the release selector, both platform locks and the plugin) from
+  the same GitHub release, so they become ready together, and opens the pull
+  request ready. The control
   plane approves it like any other dependency update and it merges once
   required checks pass, with no agent run. A major opens as a draft, as every
   major does, and a worker adopts it.
@@ -57,7 +61,10 @@ How an update arrives depends on the runtime:
 
 When required checks fail on either kind, a worker adopts the update the same
 way. It parks only for a decision that is the maintainer's to make, such as a
-product behavior change, never for qualification evidence.
+product behavior change, never for qualification evidence. The Console still
+hands a pull request to the maintainer when adoption itself breaks down: a
+draft left carrying a failed round's commits, or the round limit reached
+(`qualifyDependencyUpdate` in `pr-remediation.ts`).
 
 ## When the review dependency pin moves
 
