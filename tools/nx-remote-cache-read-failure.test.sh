@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# Regression test for the patches/nx+24.1.0.patch fix (issue #942,
-# sprinkles#4255): a transient network failure reading the self-hosted Nx
-# remote cache must not crash an otherwise fully-green nx run. Runs the real
-# installed (patched) nx binary against a scratch fixture workspace and a
-# TCP server that accepts a connection then resets it mid-request -- what a
-# reachable-but-flaky remote-cache server looks like, as opposed to a fully
-# unreachable port (which Nx already tolerates).
+# Regression test for issue #942 and sprinkles#4255: a transient network
+# failure reading the self-hosted Nx remote cache must not crash an
+# otherwise fully-green Nx run. Run the installed Nx binary against a
+# scratch workspace and a TCP server that resets connections mid-request.
 #
 # Invoked via a plain subshell, not Node's child_process: a `spawnSync`-based
 # version of this same repro intermittently hung waiting on the process tree
@@ -82,8 +79,8 @@ if [ "$status" -ne 0 ]; then
 fi
 
 grep -q 'Successfully ran target echo' "$RUN_LOG"
-grep -Eq 'Failed to (read|write) remote cache entry' "$RUN_LOG" || {
-  echo "expected the patched warning to fire, proving the failure genuinely happened and was tolerated:" >&2
+grep -Fq 'Failed to read from the remote cache for a:echo' "$RUN_LOG" || {
+  echo "expected Nx to report the remote cache read failure, proving the failure genuinely happened and was tolerated:" >&2
   cat "$RUN_LOG" >&2
   exit 1
 }
