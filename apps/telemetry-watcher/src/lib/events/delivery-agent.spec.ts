@@ -300,6 +300,29 @@ describe('DeliveryAgent', () => {
     expect(h.sent).toHaveLength(1);
   });
 
+  it('keeps a redelivery retryable when the original times out waiting for the terminal', async () => {
+    const h = harness([WORKING], [], { options: { holdMs: 0 } });
+    const original = inbound();
+    const repeat = inbound();
+    const results = await Promise.all([
+      h.agent.handle(original),
+      h.agent.handle(repeat),
+    ]);
+    expect(results).toEqual(['retried', 'retried']);
+    for (const message of [original, repeat]) {
+      expect(message.ack).not.toHaveBeenCalled();
+      expect(message.nack).toHaveBeenCalledOnce();
+    }
+    expect(h.sent).toHaveLength(0);
+
+    vi.mocked(h.deps.checkTarget).mockResolvedValue(READY);
+    vi.mocked(h.deps.send).mockResolvedValue({ kind: 'sent', started: true });
+    const later = inbound();
+    expect(await h.agent.handle(later)).toBe('delivered');
+    expect(later.ack).toHaveBeenCalledOnce();
+    expect(h.deps.send).toHaveBeenCalledOnce();
+  });
+
   it('collapses a busy-session PR backlog past holdMs into only the terminal merged notice (#3745)', async () => {
     const prKey = 'github:pr:jlapenna/homelab#3971';
     let sessionIdle = false;
@@ -1159,10 +1182,12 @@ describe('DeliveryAgent', () => {
 
       await bAckInFlight;
       const dupC = makeMsg('sub-c', 'e3', 'comment', 3);
-      expect(await h.agent.handle(dupC)).toBe('duplicate');
-      expect(dupC.ack).toHaveBeenCalledOnce();
+      const repeated = h.agent.handle(dupC);
+      expect(dupC.ack).not.toHaveBeenCalled();
 
       releaseBAck();
+      expect(await repeated).toBe('duplicate');
+      expect(dupC.ack).toHaveBeenCalledOnce();
       expect(await Promise.all([pa, pb, pc])).toEqual([
         'delivered',
         'delivered',
@@ -1253,10 +1278,12 @@ describe('DeliveryAgent', () => {
       const pbRedelivered = h.agent.handle(bRedelivered);
       // An unprocessed companion is still deduplicated while settling.
       const dupC = makeMsg('sub-c', 'e3', 'comment', 3);
-      expect(await h.agent.handle(dupC)).toBe('duplicate');
-      expect(dupC.ack).toHaveBeenCalledOnce();
+      const repeated = h.agent.handle(dupC);
+      expect(dupC.ack).not.toHaveBeenCalled();
 
       releaseCFallback();
+      expect(await repeated).toBe('duplicate');
+      expect(dupC.ack).toHaveBeenCalledOnce();
       expect(await Promise.all([pa, pb, pc, pbRedelivered])).toEqual([
         'undeliverable',
         'retried',
