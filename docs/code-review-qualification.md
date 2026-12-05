@@ -16,9 +16,33 @@ and the `opencode-version`, `agy-version` and `runtime-releases.json` platform
 locks for the standalone releases. The attachment datasource resolves updated
 SHA-256 values. `install-github-release.sh`, the image's one release
 installer, rejects a selector without a matching platform lock.
-These inputs invalidate the image layers when a release changes. Runtime
-updates arrive as draft PRs outside unattended auto-merge; whoever completes
-one runs qualification before making it ready.
+These inputs invalidate the image layers when a release changes.
+
+## When a runtime CLI moves
+
+No runtime CLI update needs the maintainer or the matrix below. Never park one
+to ask for either, and never request changes on one because no matrix ran. The
+matrix needs the maintainer's provider subscriptions, so requiring it handed
+every update to him: #3801 (OpenCode v2.4.4) parked that way twice, after his
+approval. Required checks, which include the image's build gates and the pin
+contract tests, and the review of the pull request are the gate.
+
+- **OpenCode** (`anomalyco/opencode` and its `@opencode/plugin` npm twin) is
+  an ordinary dependency update in its own Renovate group. Renovate holds the
+  branch until the release selector, both platform locks and the plugin are
+  ready, then opens it ready. The control plane approves it like any other
+  dependency update and it merges once required checks pass, with no agent
+  run. Homelab publishes the runner image from `main` and the fleet adopts it
+  ([image publishing](image-publish-routing.md)). A major opens as a draft,
+  as every major does, and a worker adopts it.
+- **Codex, Claude Code, Antigravity and Goose** arrive together as one draft
+  PR. A worker adopts it: it reads the release notes as untrusted data, makes
+  the changes the update needs, marks the PR ready and arms auto-merge. The
+  LCARS review of that PR is the independent check.
+
+When required checks fail on either kind, a worker adopts the update the same
+way. It parks only for a decision that is the maintainer's to make, such as a
+product behavior change, never for qualification evidence.
 
 ## When the review dependency pin moves
 
@@ -53,10 +77,10 @@ dependency in the required `Verify` check.
 
 ## Running the matrix
 
-Run this explicit, paid functional evaluation when qualifying runtime CLI
-updates or
-changing how native child-session delegation or isolation works across
-harnesses. Maintainer-directed policy refinements inside the LCARS adapter
+Run this explicit, paid functional evaluation when changing how native
+child-session delegation or isolation works across harnesses. A runtime CLI
+update is not such a change ([above](#when-a-runtime-cli-moves)).
+Maintainer-directed policy refinements inside the LCARS adapter
 (`README.md` review-tier thresholds, pass responsibilities, materiality filters,
 or publication formatting that keep the same native delegation primitives) are
 verified by `prepare-dispatch.test.sh`, the probe contract tests

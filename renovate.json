@@ -157,10 +157,8 @@
       "groupSlug": "repo-tools"
     },
     {
-      "description": "Native runtime updates require candidate-image qualification. Keep version selectors, platform digests and npm CLI locks in one draft PR, outside unattended non-major updates.",
+      "description": "Codex, Claude Code, Antigravity and Goose updates change the agents the fleet runs. Keep their version selectors, platform digests and npm CLI locks in one draft PR, outside unattended non-major updates: a worker adopts it and the LCARS review and required checks gate the merge. Never the maintainer (docs/code-review-qualification.md).",
       "matchDepNames": [
-        "anomalyco/opencode",
-        "@opencode/plugin",
         "google-antigravity/antigravity-cli",
         "aaif-goose/goose",
         "@openai/codex",
@@ -170,6 +168,14 @@
       "groupSlug": "runner-cli-runtimes",
       "automerge": false,
       "draftPR": true
+    },
+    {
+      "description": "OpenCode updates never need the maintainer or an agent: an ordinary dependency update in its own group, so a ready non-major PR automerges once required checks pass and a major opens as a draft, as the shared preset decides for every dependency. tools/contract-tests/runtime-cli-dependencies.test.ts fails Verify unless the release selector, both platform locks and the @opencode/plugin npm twin name one version, and two settings make Renovate propose them that way. The preset ages npm packages 1 day but not GitHub releases, so the release was proposed at once and the plugin a day later (#3746 and #3801 each opened without the plugin and needed an agent push, which also stopped Renovate rebasing the branch), and by then a newer release could already be out; minimumReleaseAge gives the release the same age, so both sides choose the newest version a day old. The plugin is published about 15 minutes before the release, so it matures first; minimumGroupSize holds the branch until all four pins are ready. Renovate counts each pinned occurrence, and the contract test keeps the number equal to them.",
+      "matchDepNames": ["anomalyco/opencode", "@opencode/plugin"],
+      "groupName": "OpenCode runtime",
+      "groupSlug": "opencode-runtime",
+      "minimumReleaseAge": "1 day",
+      "minimumGroupSize": 4
     },
     {
       "description": "The Anthropic dependency supplies the review command LCARS packages. Its updates never need the maintainer: a ready PR that Renovate automerges once required checks pass. packages/anthropic-code-review/reviewed.sha256 fails those checks when upstream changes the packaged command or license, and a worker then adopts the update (docs/code-review-qualification.md). Its own group keeps such an update from holding back the grouped non-major PR.",

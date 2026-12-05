@@ -138,10 +138,39 @@ describe('native runtime dependency declarations', () => {
     const entry = lock.packages['node_modules/@opencode/plugin'];
     expect(entry.version).toBe(expectedVersion);
     expect(entry.integrity).toMatch(/^sha512-/);
-    const runtimeGroup = config.packageRules.find(
-      (rule: { groupSlug?: string }) =>
-        rule.groupSlug === 'runner-cli-runtimes',
+  });
+
+  it('lands OpenCode updates unattended, in one pull request holding every pin', () => {
+    type Rule = {
+      groupSlug?: string;
+      matchDepNames?: string[];
+      minimumGroupSize?: number;
+      minimumReleaseAge?: string;
+      automerge?: boolean;
+      draftPR?: boolean;
+    };
+    const openCode = ['anomalyco/opencode', '@opencode/plugin'];
+    const rules = (config.packageRules as Rule[]).filter((rule) =>
+      rule.matchDepNames?.some((name) => openCode.includes(name)),
     );
-    expect(runtimeGroup.matchDepNames).toContain('@opencode/plugin');
+    // One rule: no other rule may hold OpenCode back as a draft or turn its
+    // automerge off, which is what parked #3801 on the maintainer.
+    expect(rules).toHaveLength(1);
+    const [group] = rules;
+    expect(group.groupSlug).toBe('opencode-runtime');
+    expect(group.matchDepNames).toEqual(openCode);
+    expect(group.automerge).toBeUndefined();
+    expect(group.draftPR).toBeUndefined();
+    // The shared preset ages npm packages a day. The GitHub release needs the
+    // same age, or it is proposed a version ahead of the plugin.
+    expect(group.minimumReleaseAge).toBe('1 day');
+    // Renovate creates the branch only when it holds this many updates, and it
+    // counts each pinned occurrence: the selector, every platform lock and the
+    // plugin. Fewer would open a pull request that fails the pin test above;
+    // more would never open one.
+    const platformLocks = releases.filter(
+      (release) => release.repository === 'anomalyco/opencode',
+    );
+    expect(group.minimumGroupSize).toBe(1 + platformLocks.length + 1);
   });
 });
