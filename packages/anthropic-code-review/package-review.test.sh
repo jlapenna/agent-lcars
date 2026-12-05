@@ -51,7 +51,39 @@ cmp "$installed/commands/code-review.md" "$out/upstream.md" || fail 'upstream co
 cmp "$installed/LICENSE" "$out/LICENSE" || fail 'license differs'
 [ "$(cat "$out/revision")" = "$revision" ] || fail 'revision was not recorded'
 grep -Fq "$revision" "$out/README.md" || fail 'adapter does not name the revision'
-if grep -Fq '@ANTHROPIC_REVIEW_REVISION@' "$out/README.md"; then fail 'adapter placeholder was left unrendered'; fi
+if grep -Fq '@ANTHROPIC_REVIEW_REVISION@' "$out/README.md" "$out/opencode.md"; then fail 'adapter placeholder was left unrendered'; fi
+grep -Fq "$revision" "$out/opencode.md" || fail 'OpenCode adapter does not name the revision'
+if grep -q '^ *<!-- provider:' "$out/README.md" "$out/opencode.md"; then fail 'provider markers leaked into a rendered adapter'; fi
+
+# Hosted providers (Claude, Codex, Antigravity) keep the two independent passes
+# and one fresh validator per candidate (#3727); none of OpenCode's single-pass
+# text reaches them.
+for hosted_text in '**Full 2-pass review (`bugs` + `guardrails`):**' \
+  'Run **two** fresh review agents in parallel:' \
+  'Spawn one separate fresh validator session per' \
+  'Wait for all spawned children before' \
+  '`2-pass review:'; do
+  grep -Fq "$hosted_text" "$out/README.md" || fail "hosted adapter lost: $hosted_text"
+  if grep -Fq "$hosted_text" "$out/opencode.md"; then fail "OpenCode adapter carries hosted text: $hosted_text"; fi
+done
+for opencode_text in 'Single-pass review' 'One combined pass and coordinator validation' \
+  'Never end a turn waiting on a pass, a' '`single-pass' \
+  'If any changed hunk is still unread, publish no verdict'; do
+  grep -Fq "$opencode_text" "$out/opencode.md" || fail "OpenCode adapter lost: $opencode_text"
+  if grep -Fq "$opencode_text" "$out/README.md"; then fail "hosted adapter carries OpenCode text: $opencode_text"; fi
+done
+# OpenCode's review runs with delegation disabled, so a turn that waits on a
+# child never resumes (homelab#4198, homelab#4284). Its adapter must never
+# tell it to start, yield to or wait for a child session.
+if grep -Eiq 'wait (for|on) (all|the|each|every|spawned)|yield the coordinator|spawn (one|a|two|the|each)|native delegation tools|fresh review agents|fresh validator' "$out/opencode.md"; then
+  fail "OpenCode adapter instructs delegating to or waiting on a child: $(grep -Ein 'wait (for|on) (all|the|each|every|spawned)|yield the coordinator|spawn (one|a|two|the|each)|native delegation tools|fresh review agents|fresh validator' "$out/opencode.md")"
+fi
+
+# Unbalanced provider blocks never package.
+malformed="$tmp/malformed"
+make_fixture "$malformed" "github:anthropics/claude-plugins-official#$revision" "$revision"
+printf '<!-- provider:opencode -->\nunclosed\n' >> "$malformed/$adapter_relpath"
+expect_refusal malformed "$malformed" 'Malformed provider blocks'
 
 # The manifest must pin a full commit, never a branch, tag or short hash.
 for spec in 'github:anthropics/claude-plugins-official#main' \

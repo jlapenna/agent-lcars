@@ -157,7 +157,7 @@ cp -R "$repo_root/agents/shared/skills/." "$baked/agents/shared/skills/"
 # the image build packages the real locked dependency.
 review_package="$baked/agents/shared/skills/agent-protocol/reference/anthropic-code-review"
 mkdir -p "$review_package"
-for review_file in README.md upstream.md LICENSE revision; do
+for review_file in README.md opencode.md upstream.md LICENSE revision; do
   printf 'fixture %s\n' "$review_file" > "$review_package/$review_file"
 done
 
@@ -2456,12 +2456,22 @@ grep -Fq 'the Anthropic review procedure at $AGENT_REVIEW_PATH' "$OPENCODE_ARGS_
 expected_revision=$(cat "$baked/agents/shared/skills/agent-protocol/reference/anthropic-code-review/revision")
 grep -Fq "cite the packaged upstream revision $expected_revision." "$OPENCODE_ARGS_LOG" ||
   fail "github review: missing packaged revision in the coordinator prompt"
-jq -e '.agents["lcars-review"].steps == 12 and .agents["lcars-review"].mode == "subagent"' "$OPENCODE_ENV_LOG.config" >/dev/null ||
-  fail "github review: missing inline general-agent finish reminder"
-jq -e '.default_agent == "lcars-review-coordinator" and .experimental.subagent_depth == 1 and
-  (.agents[.default_agent].permissions | any(.action == "subagent" and .resource == "lcars-review" and .effect == "allow")) and
-  (.agents["lcars-review"].permissions | any(.action == "edit" and .effect == "deny"))' "$OPENCODE_ENV_LOG.config" >/dev/null ||
-  fail "github review: OpenCode independent reviewers remain disabled"
+# OpenCode reviews in one session (the adapter's single-pass variant): its
+# coordinator may start no child, and nothing in its brief may tell it to wait
+# on one -- such a turn never resumes and publishes no verdict
+# (homelab#4198, homelab#4284).
+jq -e '.default_agent == "lcars-review-coordinator" and (.agents | keys) == ["lcars-review-coordinator"] and
+  ((.experimental.subagent_depth // 0) == 0) and
+  (.agents[.default_agent].permissions | any(.action == "subagent" and .resource == "*" and .effect == "deny")) and
+  (.agents[.default_agent].permissions | all(.effect == "deny"))' "$OPENCODE_ENV_LOG.config" >/dev/null ||
+  fail "github review: OpenCode review coordinator can still delegate to a child ($(cat "$OPENCODE_ENV_LOG.config"))"
+grep -Fxq "AGENT_REVIEW_PATH=$review_package/opencode.md" "$scenario_runner_temp/runtime-env" ||
+  fail "github review: OpenCode did not receive its single-pass review procedure"
+grep -Fq 'start no child session and' "$OPENCODE_ARGS_LOG" ||
+  fail "github review: OpenCode prompt did not keep the review in one session"
+if grep -Eiq 'wait (for|on) (all|the|each|every|spawned)|yield the coordinator|subagent' "$OPENCODE_ARGS_LOG" "$repo_root/agents/opencode/instructions.md"; then
+  fail "github review: OpenCode brief instructs waiting on or delegating to a child"
+fi
 jq -e '.provider.homelab.models.default.options.reasoningEffort == "medium"' "$scenario_runner_temp/opencode-proxy/config/opencode.json" >/dev/null ||
   fail "github review: OpenCode review reasoning budget was not configured"
 jq -e '.outcome == "review" and .outcomeReference == {kind:"review",number:42,id:100,url:"https://github.com/octo/example/pull/42#pullrequestreview-100"}' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
@@ -2524,7 +2534,7 @@ unset FIXTURE_OPENCODE_PIN FAKE_OPENCODE_VERSION OPENCODE_CONFIG_CONTENT
 jq -e '.automations == false' "$OPENCODE_ENV_LOG.config" >/dev/null ||
   fail "implement delegation policy: OpenCode inline config must force automations off"
 [ "$rc" -eq 0 ] || fail "implement delegation policy: expected exit 0, got $rc"
-jq -e '.agent["lcars-review"] == null' "$OPENCODE_ENV_LOG.config" >/dev/null ||
+jq -e '.agents["lcars-review-coordinator"] == null and .default_agent == null' "$OPENCODE_ENV_LOG.config" >/dev/null ||
   fail "implement delegation policy: review-only inline agent settings leaked into implementation"
 jq -e '.permission.task == "deny" and .permission.subagent == "deny" and .permission.execute == "deny"' "$scenario_runner_temp/opencode-proxy/config/opencode.json" >/dev/null ||
   fail "implement delegation policy: review-only task permission leaked into implementation"

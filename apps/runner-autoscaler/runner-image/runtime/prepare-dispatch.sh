@@ -49,7 +49,13 @@ fi
 
 review_path=""
 if [ "${MODE:-implement}" = review ]; then
-  review_path="$(dirname "$protocol_path")/anthropic-code-review/README.md"
+  # OpenCode gets its single-pass variant of the adapter; the hosted
+  # providers keep README.md (package-review.sh renders both).
+  review_adapter=README.md
+  if [ "$AGENT" = OpenCode ]; then
+    review_adapter=opencode.md
+  fi
+  review_path="$(dirname "$protocol_path")/anthropic-code-review/$review_adapter"
   for review_file in "$review_path" "$(dirname "$review_path")/upstream.md" "$(dirname "$review_path")/LICENSE" "$(dirname "$review_path")/revision"; do
     if [ ! -s "$review_file" ]; then
       echo "::error::Anthropic review procedure is missing or empty at $review_file" >&2

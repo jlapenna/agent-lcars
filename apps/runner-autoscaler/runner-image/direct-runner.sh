@@ -691,9 +691,9 @@ if [ "$ANCHOR_TYPE" = github ] && [ "$MODE" = review ]; then
   # hand the review to another provider while the Pod is still alive.
   BUDGET_MINUTES=20
   if [ "$PIPELINE" = opencode ]; then
-    # OpenCode runs its review children one after another on the shared local
-    # model, and it is the last cross-model reviewer: a timeout there leaves
-    # no hosted provider to hand to. Give it twice the hosted budget.
+    # OpenCode reviews in one serial session on the shared local model, and it
+    # is the last cross-model reviewer: a timeout there leaves no hosted
+    # provider to hand to. Give it twice the hosted budget.
     BUDGET_MINUTES=40
   fi
 fi
@@ -1610,8 +1610,15 @@ else
       <(printf '%s' "${OPENCODE_CONFIG_CONTENT:-null}") "$OPENCODE_CONFIG_DIR/review-overlay-v2.json")
     export OPENCODE_CONFIG_CONTENT="$opencode_review_config"
     review_revision=$(cat "$(dirname "$AGENT_REVIEW_PATH")/revision")
+    # OpenCode's adapter variant replaces the hosted two-pass review with one
+    # combined pass the coordinator validates itself (README.md "Provider
+    # variants"). Delegation is disabled here, so a turn that waits on a child
+    # never resumes and publishes no verdict (homelab#4198, homelab#4284).
     AGENT_PROMPT="$AGENT_PROMPT
-In the procedure receipt, cite the packaged upstream revision $review_revision."
+In the procedure receipt, cite the packaged upstream revision $review_revision.
+Complete the review yourself in this one session: start no child session and
+never end a turn waiting on one. End with a submitted review, a park, or a
+stated execution failure."
   fi
   # Inline config takes precedence over the checked-out project's config.
   OPENCODE_CONFIG_CONTENT=$(jq -ces '

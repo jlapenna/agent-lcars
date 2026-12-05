@@ -20,7 +20,7 @@ cp -R "$repo_root/agents/shared/skills/." "$baked/agents/shared/skills/"
 # packages/anthropic-code-review/package-review.test.sh covers packaging.
 review_package="$baked/agents/shared/skills/agent-protocol/reference/anthropic-code-review"
 mkdir -p "$review_package"
-for review_file in README.md upstream.md LICENSE revision; do
+for review_file in README.md opencode.md upstream.md LICENSE revision; do
   printf 'fixture %s\n' "$review_file" > "$review_package/$review_file"
 done
 
@@ -45,7 +45,7 @@ run_prepare_dispatch() {
   export REPOSITORY="octo/example"
   export GH_TOKEN="fake-gh-token"
   export CONSOLE_URL="https://lcars.test"
-  export AGENT="Claude"
+  export AGENT="${TEST_AGENT:-Claude}"
   export BUDGET_MINUTES=80
   : > "$RUNTIME_ENV"
   # Production hands the Work payload over as a file (direct-runner.sh), not
@@ -138,6 +138,25 @@ for artifact in README.md upstream.md LICENSE revision; do
   export MODE='review'
 done
 echo "scenario review-procedure: OK"
+
+# OpenCode reviews with its single-pass variant of the adapter, and only
+# OpenCode does: every hosted provider keeps the two-pass README.md.
+for hosted in Claude Codex Antigravity; do
+  TEST_AGENT="$hosted" run_prepare_dispatch "review-procedure-$hosted"
+  grep -Fxq "AGENT_REVIEW_PATH=$review_dir/README.md" "$RUNTIME_ENV" ||
+    fail "review: $hosted did not receive the hosted review procedure"
+done
+TEST_AGENT=OpenCode run_prepare_dispatch review-procedure-opencode
+grep -Fxq "AGENT_REVIEW_PATH=$review_dir/opencode.md" "$RUNTIME_ENV" ||
+  fail "review: OpenCode did not receive its single-pass review procedure"
+mv "$review_dir/opencode.md" "$tmp/review-artifact"
+if TEST_AGENT=OpenCode run_prepare_dispatch review-missing-opencode > "$tmp/review-error" 2>&1; then
+  fail "review: a missing OpenCode procedure did not stop dispatch preparation"
+fi
+grep -Fq "Anthropic review procedure is missing or empty at $review_dir/opencode.md" "$tmp/review-error" ||
+  fail "review: a missing OpenCode procedure was not named"
+mv "$tmp/review-artifact" "$review_dir/opencode.md"
+echo "scenario review-procedure-variants: OK"
 
 # Linear source identity stays distinct from the native Work/checkout anchor.
 WORK='{"id":"01PREPAREDISPATCHTESTFIX1","spec":{"title":"SPR-84: Fix source","description":"Current admitted issue body","pipeline":"claude","target":{"repo":"octo/example"}},"issue":{"reference":{"tracker":"linear","organizationId":"11111111-1111-4111-8111-111111111111","issueId":"44444444-4444-4444-8444-444444444444"},"identifier":"SPR-84","url":"https://linear.app/example/issue/SPR-84","title":"Fix source","state":"open","updatedAt":"2026-11-04T10:00:00Z"}}'

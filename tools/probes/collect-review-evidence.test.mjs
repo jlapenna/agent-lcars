@@ -214,55 +214,44 @@ for (const format of ['v1', 'v2']) {
 
 // Reproduces the native 1.19.5 large-export boundary: stdout must be a regular
 // file because the CLI can exit before a pipe drains. No inference is used.
-test('retains large native OpenCode exports and repeated child task references', () => {
+function collectOpenCode({ childCall, mutateCoordinator } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'lcars-review-opencode-export-'));
   try {
     const json = (path, value) => writeFileSync(path, JSON.stringify(value));
-    const roles = ['guardrails', 'bugs'];
-    const reviewers = roles.map((role, i) => ({
-      role,
-      nativeSessionId: 'ses_child' + i,
-      complete: true,
-    }));
+    const reviewers = [{ role: 'single-pass', complete: true }];
     const head = '1'.repeat(40),
       upstream = '2'.repeat(40),
       marker = '<!-- native export -->';
     const parent = 'ses_parent';
     const exports = {
       [parent]: {
-        info: { id: parent },
+        info: { id: parent, model: { id: 'default' } },
         padding: 'x'.repeat(500000),
         messages: [
           {
-            parts: reviewers.map((child) => ({
-              tool: 'task',
-              state: {
-                status: 'completed',
-                metadata: {
-                  parentSessionId: parent,
-                  sessionId: child.nativeSessionId,
-                  truncated: false,
-                },
-              },
-            })),
+            type: 'assistant',
+            finish: 'stop',
+            content: [{ type: 'text', text: 'Reviewed in one pass.' }],
           },
         ],
       },
     };
-    for (const child of reviewers)
-      exports[child.nativeSessionId] = {
-        info: { id: child.nativeSessionId, parentID: parent },
-        messages: [
-          {
-            info: { role: 'assistant', finish: 'stop' },
-            parts: [{ type: 'text', text: 'Completed review.' }],
-          },
-        ],
+    if (childCall) {
+      exports[parent].messages[0].content.push({
+        type: 'tool',
+        name: 'subagent',
+        state: { status: 'completed', metadata: { sessionID: 'ses_child' } },
+      });
+      exports.ses_child = {
+        info: { id: 'ses_child', parentID: parent },
+        messages: [],
       };
-    // A coordinator may continue a reviewer task: export its native session once.
-    exports[parent].messages[0].parts.push(
-      exports[parent].messages[0].parts[0],
-    );
+    }
+    mutateCoordinator?.(exports[parent]);
+    exports[parent].messages?.unshift({
+      type: 'user',
+      text: 'Review this change.',
+    });
     json(join(root, 'exports.json'), exports);
     const bin = join(root, 'bin');
     mkdirSync(bin);
@@ -327,19 +316,52 @@ process.exit(0);
       },
     );
     assert.equal(execution.error, undefined);
-    const result = JSON.parse(
-      readFileSync(join(root, 'evaluation.json'), 'utf8'),
-    );
-    assert.equal(execution.status, 0, JSON.stringify(result));
-    assert.equal(result.passed, true);
-    assert.equal(
-      JSON.parse(
+    return {
+      status: execution.status,
+      result: JSON.parse(readFileSync(join(root, 'evaluation.json'), 'utf8')),
+      native: JSON.parse(
+        readFileSync(join(root, 'native-evidence.json'), 'utf8'),
+      ),
+      parentExport: JSON.parse(
         readFileSync(join(root, 'native/opencode-' + parent + '.json'), 'utf8'),
-      ).padding.length,
-      500000,
-    );
+      ),
+    };
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('retains a large native OpenCode export of a single-pass review', () => {
+  const { status, result, native, parentExport } = collectOpenCode();
+  assert.equal(status, 0, JSON.stringify(result));
+  assert.equal(result.passed, true);
+  assert.equal(native.rootSessionId, 'ses_parent');
+  assert.deepEqual(native.childSessions, []);
+  assert.equal(parentExport.padding.length, 500000);
+});
+
+test('an OpenCode review that starts a child session cannot qualify', () => {
+  const { status, result, native } = collectOpenCode({ childCall: true });
+  assert.notEqual(status, 0);
+  assert.equal(result.passed, false);
+  assert.deepEqual(native.childSessions, ['ses_child']);
+  assert.ok(result.failures.includes('single-pass-review-started-a-child'));
+});
+
+test('OpenCode requires observable coordinator assistant history to qualify', () => {
+  for (const mutateCoordinator of [
+    (root) => delete root.messages,
+    (root) => (root.messages = []),
+    (root) => delete root.messages[0].content,
+    (root) => root.messages.push({ type: 'assistant' }),
+  ]) {
+    const { status, result, native } = collectOpenCode({ mutateCoordinator });
+    assert.notEqual(status, 0);
+    assert.equal(result.passed, false);
+    assert.ok(result.failures.includes('native-evidence-incomplete'));
+    assert.ok(
+      native.errors.some((error) => error.includes('coordinator transcript')),
+    );
   }
 });
 

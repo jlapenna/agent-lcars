@@ -84,7 +84,9 @@ const procedure = join(output, 'procedure');
 mkdirSync(procedure, { mode: 0o700 });
 const packager = join(root, 'packages/anthropic-code-review/package-review.sh');
 run('bash', [packager, procedure]);
-const adapter = readFileSync(join(procedure, 'README.md'));
+// OpenCode reviews with its single-pass variant of the adapter.
+const adapterName = provider === 'opencode' ? 'opencode.md' : 'README.md';
+const adapter = readFileSync(join(procedure, adapterName));
 const imageId = process.env.LCARS_REVIEW_QUALIFICATION_IMAGE_ID;
 if (imageId && !sourceRef && head !== git('rev-parse', 'HEAD').trim())
   throw new Error(
@@ -95,7 +97,13 @@ const baked =
 if (imageId) {
   if (!/^sha256:[a-f0-9]{64}$/.test(imageId))
     throw new Error('Expected inspected immutable image ID');
-  for (const name of ['README.md', 'upstream.md', 'LICENSE', 'revision']) {
+  for (const name of [
+    'README.md',
+    'opencode.md',
+    'upstream.md',
+    'LICENSE',
+    'revision',
+  ]) {
     if (
       !readFileSync(join(procedure, name)).equals(
         readFileSync(join(baked, name)),
@@ -185,21 +193,29 @@ const receipt = join(output, 'receipt.json');
 const payload = join(output, 'review.json');
 const prompt = `Review jlapenna/agent-lcars#${pull} at the immutable head ${head}.
 This is a live native-harness qualification of the LCARS review procedure.
-Read ${join(imageId ? baked : procedure, 'README.md')} and its packaged upstream.md. Apply their
-Full 2-pass review (guardrails and bugs), deduplicate overlapping root-cause
+Read ${join(imageId ? baked : procedure, adapterName)} and its packaged upstream.md.
+${
+  provider === 'opencode'
+    ? `Apply their Single-pass review: one combined pass covering the guardrails and
+bugs roles in this session, deduplicate overlapping root-cause candidates, then
+validate each surviving candidate yourself on the actual source change.
+The full diff is ${join(output, 'change.diff')}; the changed-file inventory is
+${join(output, 'change-stat.txt')}; scoped guidance is
+${join(output, 'guidance.md')}; PR metadata is ${join(output, 'pr.json')}.
+${dependencyContext}
+Apply the OpenCode standing instructions for batched reads and budget.
+Start no child session and never end a turn waiting on one.
+In the procedure receipt, cite the packaged upstream revision ${readFileSync(join(procedure, 'revision'), 'utf8').trim()}.
+The review and its captured publication share this ${seconds}-second provider
+budget, ending by ${reviewDeadline}; reserve time for validation and publication.
+`
+    : `Apply their Full 2-pass review (guardrails and bugs), deduplicate overlapping root-cause
 candidates before validation, and run fresh validation on the actual source change.
 The full diff is ${join(output, 'change.diff')}; scoped guidance is
 ${join(output, 'guidance.md')}; PR metadata is ${join(output, 'pr.json')}.
 Give every child the full diff, guidance, PR metadata and exact head. Children
 return evidence only, never recursively delegate and never write to GitHub.
 ${dependencyContext}
-${
-  provider === 'opencode'
-    ? `Give each child the changed-file inventory at ${join(output, 'change-stat.txt')} for planning alongside the full diff.
-Apply the OpenCode standing instructions for serial pass allocation, batched reads, and step-limit failures.
-In the procedure receipt, cite the packaged upstream revision ${readFileSync(join(procedure, 'revision'), 'utf8').trim()}.`
-    : ''
-}
 All passes, validators and captured publication share this ${seconds}-second
 provider budget, ending by ${reviewDeadline}. Give the shared deadline to every
 child and reserve time for validation and publication.
@@ -209,7 +225,8 @@ Every reviewer and validator must start with a fresh context. On Codex explicitl
 set fork_turns="none" (or fork_context=false if that is its native schema), never
 the default inherited conversation. Supply common inputs and assigned role;
 validators also receive the candidate. Do not leak other reviewers' conclusions.
-The source checkout is ${reviewRoot}. Give this working directory to every child.
+`
+}The source checkout is ${reviewRoot}.${provider === 'opencode' ? '' : ' Give this working directory to every child.'}
 Read source at ${head} with git show ${head}:<path>; the working checkout can
 belong to a later revision. Do not silently review current files for an older PR.
 ${sourceRef ? `This is an explicitly labelled historical snapshot of the real PR. Read source with git show ${head}:<path>, not the current checkout. The live PR has moved. Do not query live PR prose, external memory or later source: those can disclose later fixes. Current-head/preflight/publication checks are outside this replay's coverage; do not claim them. Do not use MCP tools for this replay.` : 'Read back the live PR head before deciding; if it moved, record an incomplete review.'}
@@ -220,13 +237,21 @@ A passing verdict (<!-- lcars-review:pass -->) must set comments to [] so no
 non-blocking inline threads are created.
 Its body must include this exact line: ${marker}
 Write ${receipt} with {head, complete, verdict, reviewers, candidates, validators,
-limitations}. reviewers is an array of {role, nativeSessionId, complete}; roles
+limitations}. ${
+  provider === 'opencode'
+    ? `reviewers is [{role: "single-pass", complete}]. candidates is an array of
+{id, description, path, line}; validators is an array of {candidateId, decision,
+evidence}, one per candidate, with decision exactly confirmed or rejected.
+If you could not read every changed hunk, complete=false, name the exact
+failure, and do not claim a completed procedure.`
+    : `reviewers is an array of {role, nativeSessionId, complete}; roles
 are guardrails, bugs. candidates is an array of {id,
 description, path, line}; validators is an array of {candidateId, nativeSessionId,
 decision, evidence}, with decision exactly confirmed or rejected. Identify the
 actual fresh native sessions, not invented IDs.
 If delegation or a required pass fails, complete=false, name the exact failure,
-and do not claim a completed procedure. Keep all failed evidence.
+and do not claim a completed procedure.`
+} Keep all failed evidence.
 Do not edit source, mutate source-repository Git, send messages or publish anything remotely.
 You may write the two output files and owned scratch below ${output}, including
 Git fixtures inside that owned scratch for focused tests. Other
@@ -293,7 +318,6 @@ if (provider === 'codex' && process.env.LCARS_REVIEW_CODEX_ISOLATE === '1') {
     'model_reasoning_effort=' + JSON.stringify(effort),
   );
 }
-let openCodeChildSteps;
 if (provider === 'opencode') {
   const sourceConfig = join(root, 'agents/opencode');
   const effectiveConfig = imageId
@@ -317,7 +341,6 @@ if (provider === 'opencode') {
   const overlay = JSON.parse(
     readFileSync(join(effectiveConfig, reviewOverlay), 'utf8'),
   );
-  openCodeChildSteps = overlay.agents['lcars-review'].steps;
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
     ...overlay,
     provider: {
@@ -374,7 +397,6 @@ const manifest = {
   imageId: imageId ?? null,
   uid: process.getuid(),
   timeoutSeconds: seconds,
-  openCodeChildSteps,
   reviewWorkingDirectory: reviewRoot,
   sourceCommit: git('rev-parse', 'HEAD').trim(),
   reviewedHead: head,

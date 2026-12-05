@@ -4,6 +4,11 @@ The runner packages Anthropic's immutable `code-review` command and the LCARS
 adapter for Claude Code, Codex, OpenCode and Antigravity. The
 `packages/anthropic-code-review` pnpm dependency is its lock. The adapter lives at
 `agents/shared/skills/agent-protocol/reference/anthropic-code-review/README.md`.
+The packager renders it twice: `README.md` for the hosted providers, which run
+two independent passes and one fresh validator per candidate, and
+`opencode.md` for OpenCode, which runs one combined pass and validates its own
+candidates. That OpenCode-only exception to #3727 and its evidence are recorded
+in the adapter's "Provider variants" section.
 
 The four native CLI versions are image dependencies too. Renovate updates
 `runner-image/runtime-clis/package.json` and its npm lock for Codex and Claude,
@@ -129,9 +134,9 @@ Qualification gives each provider the 80-minute execution budget. Production
 review runs are shorter so a stalled review can still be handed to another
 provider while its Pod is alive: 20 minutes for the hosted providers and 40 for
 OpenCode (`direct-runner.sh`). A qualified case that needs longer than its
-production budget is a finding, not a pass. OpenCode runs children sequentially
-with the same local model and an explicit `medium` reasoning budget in review
-mode. The native OpenAI-compatible request must carry
+production budget is a finding, not a pass. OpenCode reviews in one session
+on the local model, with no child sessions, and an explicit `medium` reasoning
+budget in review mode. The native OpenAI-compatible request must carry
 `reasoning_effort: "medium"`; a CLI variant without a declared model variant is
 not sufficient. Other worker modes send no effort, so the lane applies the
 model's default.
@@ -140,9 +145,11 @@ under that bounded outer deadline, without its earlier ten-minute idle cutoff.
 
 Inspect `matrix.json` and each case's `run/evaluation.json`, `receipt.json`,
 `review.json`, native transcripts and manifest. Acceptance requires all four
-providers to complete all cases, two distinct native reviewer completions
-(`guardrails` and `bugs`) per full-review case, a fresh completed validator for
-each deduplicated candidate, zero inline review comments on passing verdicts,
+providers to complete all cases; for each hosted provider, two distinct native
+reviewer completions (`guardrails` and `bugs`) per full-review case and a fresh
+completed validator for each deduplicated candidate; for OpenCode, one complete
+`single-pass` review in an observed coordinator session that started no child,
+with one coordinator validation per deduplicated candidate; zero inline review comments on passing verdicts,
 the known defect found and independently confirmed, and source-bound publication
 payloads. The native collector checks parent/session identity rather than
 trusting model-authored receipts. Its regression keyword check is only a minimum
