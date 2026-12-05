@@ -29,5 +29,3 @@ design/*.html
 # Upstream source is managed by Git, outside our formatting policy.
 /third_party/
 
-# Recorded upstream preset bytes are verified by the replay SHA-256.
-tools/probes/review-fixtures/repo-tools-renovate-preset.json
