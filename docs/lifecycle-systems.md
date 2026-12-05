@@ -144,10 +144,10 @@ that is cooling down. When no other authorized provider is out of cooldown,
 the review keeps its queue position and remaining wait budget. The five-minute
 maintenance pass handles both stalls and cooldowns. A review that
 exhausts its providers enters the same bounded provider backoff as a quota
-failure; that new round starts on its first provider, or on the first provider
-of its policy that is not cooling down when the first one is. Starting on a
-different provider resets the attempt history and keeps the admission provider
-in the policy, subject to current authority. When the wait budget runs out, the
+failure; that new round starts on its admission provider, or on the first
+provider of its policy that is not cooling down when that one is. A new round
+resets only the attempt history: the full policy order, admission provider
+first, carries into every later round, subject to current authority. When the wait budget runs out, the
 attempt stays queued for claiming and remains visible as stale backlog.
 
 A GitHub review redispatch takes fallback alternatives from the explicit

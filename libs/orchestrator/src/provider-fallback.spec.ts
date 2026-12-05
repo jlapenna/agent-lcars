@@ -295,6 +295,53 @@ function runFallbackContract(
       });
     });
 
+    it('starts later rounds on the admission provider once it recovers', async () => {
+      const f = fixture();
+      await coolClaude(f);
+      await occupy(f, 'opencode');
+      await occupy(f, 'codex', 9003);
+      const original = await f.request({
+        pipeline: 'claude',
+        params: { mode: 'review' },
+        alternatives: ['opencode', 'codex'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: f.now() });
+      // Exhaust claude -> opencode -> codex while Claude cools: the new round
+      // starts on OpenCode and still carries Claude in its policy.
+      const stall = async () => {
+        f.advanceMinutes(30);
+        expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+        const next = (await f.store.readActiveRun(TASK))!;
+        if (next.queue?.state !== 'queued')
+          await f.store.enqueueRun({ runId: next.runId, now: f.now() });
+        return next;
+      };
+      await stall();
+      await stall();
+      await stall();
+      const restarted = (await f.store.readActiveRun(TASK))!;
+      expect(restarted.pipeline).toBe('opencode');
+      expect(restarted.providerFallback?.attemptedPipelines).toEqual([
+        'opencode',
+      ]);
+      // Claude recovers but is busy; the round moves through Claude and Codex.
+      f.advanceMinutes(4 * 24 * 60);
+      await occupy(f, 'claude', 9005);
+      expect((await stall()).pipeline).toBe('claude');
+      expect((await stall()).pipeline).toBe('codex');
+      // The exhausted round restarts on Claude, the admission provider, not
+      // on OpenCode, the previous round's first provider.
+      await stall();
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'claude',
+        providerFallback: {
+          allowedPipelines: ['claude', 'opencode', 'codex'],
+          attemptedPipelines: ['claude'],
+          providerWait: { attempt: 2 },
+        },
+      });
+    });
+
     it('queues a crashed review behind a busy provider rather than a cooling one', async () => {
       const f = fixture();
       await coolClaude(f);

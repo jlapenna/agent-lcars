@@ -11,6 +11,7 @@ import {
 import {
   isWorkAnchor,
   MAX_PROVIDER_WAITS,
+  type ProviderFallback,
   type Run,
   RUN_ID_MAX_LENGTH,
   type RunResult,
@@ -102,7 +103,7 @@ function successor(input: {
   const policy = previous.providerFallback;
   if (policy === undefined) return refused('work-spec-mismatch');
   const params = freshParams(previous.params);
-  const first = policy.attemptedPipelines[0];
+  const order = policyOrder(policy);
   const next = requestRun({
     now: input.now,
     task: input.settled.task,
@@ -118,15 +119,13 @@ function successor(input: {
     ...(params === undefined ? {} : { params }),
     providerFallback: {
       ...policy,
-      // The first lane may only be recorded in the outgoing round's history.
-      // Retain it in the policy when a new round starts on a different lane.
+      // Admission records its lane only in the first round's history. A new
+      // round resets that history, so carry the whole policy order forward
+      // in allowedPipelines; current authority still narrows it per decision.
       allowedPipelines:
-        input.wait !== undefined &&
-        first !== undefined &&
-        first !== input.pipeline &&
-        !policy.allowedPipelines.includes(first)
-          ? [first, ...policy.allowedPipelines]
-          : policy.allowedPipelines,
+        input.wait === undefined || order[0] === input.pipeline
+          ? policy.allowedPipelines
+          : order,
       // A wait starts a fresh round: after it, every authorized provider may
       // be tried again in policy order.
       attemptedPipelines:
@@ -316,19 +315,19 @@ function waitForProvider(input: {
   if (attempt > MAX_PROVIDER_WAITS) return input.settled;
   // Current authority must still back the fallback policy (repository and
   // review scope); an empty list means it was withdrawn.
-  const first = policy.attemptedPipelines[0];
+  const order = policyOrder(policy);
+  const first = order[0];
   if (first === undefined || !input.authorizedPipelines.includes(first))
     return input.settled;
-  // Restart on the first provider unless it is cooling down and another
+  // Restart on the admission provider unless it is cooling down and another
   // authorized one in policy order is not: a round restarted on a cooling
   // provider only waits out the deferral to be rerouted again.
-  const pipeline = input.uncooledPipelines.includes(first)
-    ? first
-    : ([first, ...policy.allowedPipelines].find(
-        (candidate) =>
-          input.authorizedPipelines.includes(candidate) &&
-          input.uncooledPipelines.includes(candidate),
-      ) ?? first);
+  const pipeline =
+    order.find(
+      (candidate) =>
+        input.authorizedPipelines.includes(candidate) &&
+        input.uncooledPipelines.includes(candidate),
+    ) ?? first;
   const retryAt = new Date(
     Date.parse(input.now) +
       Math.min(
@@ -506,6 +505,19 @@ export function rerouteStalledReview(input: {
   });
 }
 
+/** The admission policy order: the admitted provider, then its alternatives.
+ * Admission keeps its own lane out of allowedPipelines and records it only as
+ * the first attempt; a round restarted on another lane carries the full order
+ * in allowedPipelines instead (see successor). */
+function policyOrder(
+  policy: Pick<ProviderFallback, 'allowedPipelines' | 'attemptedPipelines'>,
+): string[] {
+  const first = policy.attemptedPipelines[0];
+  return first === undefined || policy.allowedPipelines.includes(first)
+    ? [...policy.allowedPipelines]
+    : [first, ...policy.allowedPipelines];
+}
+
 /** Every provider the run's fallback round may use. */
 function roundPipelines(run: Run): string[] {
   const policy = run.providerFallback;
@@ -547,7 +559,7 @@ function recoveredRoundRestart(input: {
   if (input.authorizedPipelines.length === 0) return undefined;
   const attempt = (policy.providerWait?.attempt ?? 0) + 1;
   if (attempt > MAX_PROVIDER_WAITS) return undefined;
-  const first = policy.attemptedPipelines[0];
+  const first = policyOrder(policy)[0];
   if (
     first === undefined ||
     first === run.pipeline ||
