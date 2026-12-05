@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# package-review.sh packages only the dependency revision the lockfile pins.
-# Fixtures stand in for the installed dependency and lockfile, so this runs in
-# any checkout without network access or `pnpm install`.
+# package-review.sh packages only the dependency revision the lockfile pins,
+# and only while its command and license are the qualified bytes. Fixtures
+# stand in for the installed dependency and lockfile in every refusal case.
+# The last case packages the dependency this checkout installed, so it needs
+# `pnpm install --frozen-lockfile` and no network access.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,6 +31,7 @@ make_fixture() {
   printf "    resolution: {gitHosted: true, tarball: https://codeload.github.com/anthropics/claude-plugins-official/tar.gz/%s}\n" "$locked" > "$fixture/pnpm-lock.yaml"
   printf '%s\n' '# fixture code-review command' > "$installed/commands/code-review.md"
   printf '%s\n' 'fixture license' > "$installed/LICENSE"
+  (cd "$installed" && sha256sum commands/code-review.md LICENSE) > "$package/qualified.sha256"
 }
 
 expect_refusal() {
@@ -69,5 +72,25 @@ missing="$tmp/missing"
 make_fixture "$missing" "github:anthropics/claude-plugins-official#$revision" "$revision"
 rm "$missing/packages/anthropic-code-review/node_modules/@anthropics/claude-plugins-official/plugins/code-review/LICENSE"
 expect_refusal missing "$missing" 'missing LICENSE'
+
+# Upstream bytes the matrix has not qualified must never package, whichever
+# of the two files changed and however the recorded hashes went missing.
+for changed in commands/code-review.md LICENSE; do
+  label="unqualified-$(basename "$changed")"
+  unqualified="$tmp/$label"
+  make_fixture "$unqualified" "github:anthropics/claude-plugins-official#$revision" "$revision"
+  printf '%s\n' 'an upstream edit' >> "$unqualified/packages/anthropic-code-review/node_modules/@anthropics/claude-plugins-official/plugins/code-review/$changed"
+  expect_refusal "$label" "$unqualified" "changes $changed from the qualified bytes"
+done
+unrecorded="$tmp/unrecorded"
+make_fixture "$unrecorded" "github:anthropics/claude-plugins-official#$revision" "$revision"
+sed -i '/LICENSE$/d' "$unrecorded/packages/anthropic-code-review/qualified.sha256"
+expect_refusal unrecorded "$unrecorded" 'changes LICENSE from the qualified bytes'
+
+# The dependency this checkout installed is the qualified one. This is the
+# check that decides whether a pin update needs the paid matrix: green means
+# the update leaves the packaged procedure byte-identical.
+bash "$here/package-review.sh" "$tmp/installed-out" ||
+  fail 'the installed dependency is not the qualified review procedure'
 
 echo 'package-review.test.sh: all cases passed'
