@@ -194,8 +194,37 @@ waits in `lcars work metrics` with the shared executor's claim rate and logs.
 The protected maintenance response supplies these same queue gauges to the
 executor's Prometheus exporter. Check the provider cooldown and run history
 before assuming an executor is down. A provider-reported quota reset stays in
-force until its recorded expiry. Queued runs in deliberate provider backoff
-are excluded from stale queue age.
+force until its recorded expiry, unless the provider's usage API reports
+quota at the next review admission (`docs/lifecycle-systems.md`). Queued runs
+in deliberate provider backoff are excluded from stale queue age.
+
+### Seed or re-seed the Console's Claude quota login
+
+The Console checks a Claude quota hold with its own Claude login. Seed it once,
+and again when the Console logs that its Claude quota login renewal failed or
+was interrupted. Run this as the maintainer on a Linux host: macOS keeps the
+login in the Keychain, not in the directory. The login completes in the
+browser through Anthropic's own flow, and no CLI keeps the login afterwards,
+so the Console is its only renewer. Sign in with the same Claude account and
+organization that issued the runners' `claude setup-token` credential
+(`docs/fleet-credentials.md`): the Console ends a hold for the whole fleet on
+this login's quota, so a different subscription would release reviews into an
+exhausted one. Re-seed whenever the fleet's Claude subscription changes. The
+block prints the signed-in account and asks before uploading:
+
+```bash
+(
+  set -euo pipefail
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  CLAUDE_CONFIG_DIR="$dir" claude auth login
+  CLAUDE_CONFIG_DIR="$dir" claude auth status
+  read -rp 'Same account and organization as the fleet token? [y/N] ' same
+  [ "$same" = y ]
+  gcloud storage cp "$dir/.credentials.json" \
+    gs://agent-lcars-codex-auth/claude/quota-login.json
+)
+```
 
 ## Retire an outbox delivery that can never succeed
 

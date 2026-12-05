@@ -14,19 +14,20 @@ succeeds. Never echo a secret value into terminal output, chat, or shell
 history — move values with pipes, `read -rs`, or files created under
 `umask 077`, and delete temporaries when done.
 
-| Credential                | Consumed by                                                                                     | Canonical home                                                                           | Mintable by                        |
-| ------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------- |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Console QueueExecutor (run time)                                                                | Secret Manager `CLAUDE_CODE_OAUTH_TOKEN` (project `agent-lcars`)                         | maintainer only (browser OAuth)    |
-| Codex `auth.json` lineage | Console QueueExecutor (run time)                                                                | GCS `gs://agent-lcars-codex-auth/jlapenna/agent-lcars/auth.json`, one LCARS-owned object | maintainer only (`codex login`)    |
-| `OPENCODE_LLM_API_KEY`    | Console QueueExecutor (run time)                                                                | age store + homelab vault (`lcars-runner-credentials`)                                   | anyone with the LiteLLM master key |
-| `antigravity-oauth-token` | Console QueueExecutor (run time)                                                                | homelab vault `agent_lcars_antigravity_oauth_token` (`lcars-runner-credentials`)         | maintainer only (`agy auth login`) |
-| `hindsight-api-token`     | Console QueueExecutor (run time, per-repo `agent-lcars::<repo>` memory)                         | homelab vault `hindsight_api_token` + age store `HINDSIGHT_API_TOKEN`                    | maintainer (homelab secrets)       |
-| `AGENT_LCARS_PRIVATE_KEY` | every pipeline's token mint; console                                                            | Secret Manager `AGENT_LCARS_APP_PRIVATE_KEY` (project `agent-lcars`)                     | maintainer (App settings UI)       |
-| Autoscaler App key        | runner registration (homelab autoscaler)                                                        | homelab vault `github_autoscaler_lcars_app_private_key`                                  | maintainer (App settings UI)       |
-| Actions exporter key      | github-actions-exporter (homelab) Pub/Sub subscriber                                            | homelab vault `github_actions_exporter_key_json`                                         | maintainer (`gcloud` keys create)  |
-| Agent event delivery keys | `lcars events agent` on pike and laforge: Pub/Sub subscriber and `events.deliver` Work grant    | homelab vault `agent_events_<host>_key_json`                                             | maintainer (`gcloud` keys create)  |
-| `work-reader` ID token    | interactive sessions' authorized Work CLI operations (Console Work API)                         | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only     |
-| `claw-operator` ID token  | interactive claw admission (`POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`, cancel) | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only     |
+| Credential                | Consumed by                                                                                     | Canonical home                                                                           | Mintable by                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Console QueueExecutor (run time)                                                                | Secret Manager `CLAUDE_CODE_OAUTH_TOKEN` (project `agent-lcars`)                         | maintainer only (browser OAuth)       |
+| Codex `auth.json` lineage | Console QueueExecutor (run time)                                                                | GCS `gs://agent-lcars-codex-auth/jlapenna/agent-lcars/auth.json`, one LCARS-owned object | maintainer only (`codex login`)       |
+| Claude quota login        | Console review admission (usage read only, never inference)                                     | GCS `gs://agent-lcars-codex-auth/claude/quota-login.json`, one LCARS-owned object        | maintainer only (`claude auth login`) |
+| `OPENCODE_LLM_API_KEY`    | Console QueueExecutor (run time)                                                                | age store + homelab vault (`lcars-runner-credentials`)                                   | anyone with the LiteLLM master key    |
+| `antigravity-oauth-token` | Console QueueExecutor (run time)                                                                | homelab vault `agent_lcars_antigravity_oauth_token` (`lcars-runner-credentials`)         | maintainer only (`agy auth login`)    |
+| `hindsight-api-token`     | Console QueueExecutor (run time, per-repo `agent-lcars::<repo>` memory)                         | homelab vault `hindsight_api_token` + age store `HINDSIGHT_API_TOKEN`                    | maintainer (homelab secrets)          |
+| `AGENT_LCARS_PRIVATE_KEY` | every pipeline's token mint; console                                                            | Secret Manager `AGENT_LCARS_APP_PRIVATE_KEY` (project `agent-lcars`)                     | maintainer (App settings UI)          |
+| Autoscaler App key        | runner registration (homelab autoscaler)                                                        | homelab vault `github_autoscaler_lcars_app_private_key`                                  | maintainer (App settings UI)          |
+| Actions exporter key      | github-actions-exporter (homelab) Pub/Sub subscriber                                            | homelab vault `github_actions_exporter_key_json`                                         | maintainer (`gcloud` keys create)     |
+| Agent event delivery keys | `lcars events agent` on pike and laforge: Pub/Sub subscriber and `events.deliver` Work grant    | homelab vault `agent_events_<host>_key_json`                                             | maintainer (`gcloud` keys create)     |
+| `work-reader` ID token    | interactive sessions' authorized Work CLI operations (Console Work API)                         | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
+| `claw-operator` ID token  | interactive claw admission (`POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`, cancel) | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
 
 Three GitHub Apps serve separate roles:
 
@@ -424,6 +425,33 @@ The central activation contract is:
    repository's normal checkout authorization, a central auth restore, and a
    generation-CAS persistence (or an explicit byte-identical no-op).
 
+## Claude quota login (Console review admission)
+
+The Console holds one Claude login at
+`gs://agent-lcars-codex-auth/claude/quota-login.json`, used only to read the
+fleet subscription's usage while a Claude limit hold is active
+([lifecycle](lifecycle-systems.md)). The runners' `CLAUDE_CODE_OAUTH_TOKEN`
+lacks the `user:profile` scope that the usage API requires.
+
+It is provider session state like the Codex lineage, not a static secret, and
+lives in GCS for the same reason: Anthropic rotates its refresh token with
+reuse detection, so each renewal must replace exactly the generation it read.
+Secret Manager version adds are not conditional.
+
+- **Fencing:** the Console writes the renewed login with
+  `ifGenerationMatch` on the generation it read, under the lease
+  `_leases/claude-quota-login.json`, which names that generation and is
+  released only after the save. A failed or ambiguous save keeps the lease, so
+  a possibly spent refresh token is never sent again; a re-seed clears it.
+- **Access:** the Console service account's object-scoped condition
+  (`codex_auth_broker_objects` in `infra/terraform/main.tf`) covers exactly the
+  login and its lease. No runner or job receives it.
+- **Retention:** the bucket keeps noncurrent generations for 7 days. A
+  noncurrent generation's refresh token has already been rotated away; its
+  access token expires within hours of the renewal that replaced it.
+- **Seeding:** maintainer only, per OPERATIONS.md "Seed or re-seed the
+  Console's Claude quota login".
+
 ## `OPENCODE_LLM_API_KEY` (opencode lane)
 
 A **LiteLLM virtual key** (`sk-…`) for the homelab LiteLLM proxy
@@ -610,7 +638,7 @@ owned by [`infra/terraform/main.tf`](../infra/terraform/main.tf).
 These declarations identify consumers and references; they do not prove live
 value availability or qualify a rotation. They need no project move to follow
 the shared-backend decision. Provider session state, including the Codex auth
-lineage and lease described above, retains its existing refresh and concurrency
+lineage, the Claude quota login and their leases described above, retains its existing refresh and concurrency
 protocol rather than becoming an interchangeable static job secret.
 
 ## Job-specific application credentials
