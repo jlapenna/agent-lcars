@@ -15,6 +15,7 @@ import { dispatchAutomergeReconcile } from '@/lib/automerge-dispatch';
 import { getCliSessions } from '@/lib/cli-sessions';
 import { codexAuthStore } from '@/lib/codex-auth-store';
 import { recoverCodexCredentialOperations } from '@/lib/codex-credential-operations';
+import { codexHasQuota } from '@/lib/codex-quota';
 import {
   createDispatchTokenProvider,
   createReviewerTokenProvider,
@@ -249,6 +250,12 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
     providerFallbackAuthority,
   );
 
+  const endReturnedProviderHolds = async () => {
+    await orchestrator.endProviderHoldWhenQuotaReturns('codex', () =>
+      codexHasQuota(codexAuthStore('agent-lcars-codex-auth')),
+    );
+  };
+
   cached = {
     store,
     orchestrator,
@@ -273,6 +280,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 store,
                 orchestrator,
                 drain: runtime.drain,
+                endReturnedProviderHolds,
                 cliSessions: (repo) => getCliSessions({ repo }),
                 readStaleApprovalRefresh,
                 ...github,
@@ -289,6 +297,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 store,
                 orchestrator,
                 drain: runtime.drain,
+                endReturnedProviderHolds,
                 cliSessions: (repo) => getCliSessions({ repo }),
                 readStaleApprovalRefresh,
                 ...github,
@@ -309,6 +318,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 store,
                 orchestrator,
                 drain: runtime.drain,
+                endReturnedProviderHolds,
                 cliSessions: (repo) => getCliSessions({ repo }),
                 readStaleApprovalRefresh,
                 ...github,
@@ -324,6 +334,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
     observeRepositoryAgents,
     executeModelWork: (deadline) =>
       executeSummaries(createOrchestratorRuntime(), undefined, deadline),
+    endReturnedProviderHolds,
     recoverCredentialOperations: () =>
       recoverCodexCredentialOperations({
         store,

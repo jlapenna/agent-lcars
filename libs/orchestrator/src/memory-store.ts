@@ -40,10 +40,11 @@ import {
   wakeOutboxEntry,
 } from './model';
 import {
+  mergeProviderCooldown,
   type ProviderCooldown,
   providerCooldownForRun,
+  type ProviderCooldownRecord,
   providerIsCoolingDown,
-  shouldWriteProviderCooldown,
 } from './provider-cooldown';
 import { retainsPhysicalClaim } from './provider-routing';
 import {
@@ -131,7 +132,7 @@ export class MemoryStore implements OrchestratorStore {
     };
   }
   readonly #tasks = new Map<string, VersionedTask>();
-  readonly #providerCooldowns = new Map<string, ProviderCooldown>();
+  readonly #providerCooldowns = new Map<string, ProviderCooldownRecord>();
   readonly #credentialWindows = new Map<string, ProviderCredentialWindow>();
   readonly #priorityPositions = new Map<string, number>();
   readonly #runs = new Map<string, Run>();
@@ -517,14 +518,13 @@ export class MemoryStore implements OrchestratorStore {
     for (const run of [decision.run, ...(decision.additionalRuns ?? [])]) {
       if (run === undefined) continue;
       const cooldown = providerCooldownForRun(run);
-      if (
-        cooldown !== undefined &&
-        shouldWriteProviderCooldown(
-          this.#providerCooldowns.get(cooldown.pipeline),
-          cooldown,
-        )
-      )
-        this.#providerCooldowns.set(cooldown.pipeline, cooldown);
+      if (cooldown === undefined) continue;
+      const merged = mergeProviderCooldown(
+        this.#providerCooldowns.get(cooldown.pipeline),
+        cooldown,
+      );
+      if (merged !== undefined)
+        this.#providerCooldowns.set(cooldown.pipeline, merged);
     }
     for (const entry of [
       ...decision.outbox,
@@ -1087,6 +1087,27 @@ export class MemoryStore implements OrchestratorStore {
         structuredClone(this.#providerCooldowns.get(pipeline)),
       ]),
     );
+  }
+
+  async clearProviderCooldown(
+    pipeline: string,
+    observed: Pick<ProviderCooldown, 'runId' | 'observedAt'>,
+    now: string,
+  ): Promise<boolean> {
+    const current = this.#providerCooldowns.get(pipeline);
+    if (
+      current?.probeQuota !== true ||
+      current.runId !== observed.runId ||
+      current.observedAt !== observed.observedAt
+    )
+      return false;
+    if (
+      current.expiryOnly !== undefined &&
+      providerIsCoolingDown(current.expiryOnly, now)
+    )
+      this.#providerCooldowns.set(pipeline, current.expiryOnly);
+    else this.#providerCooldowns.delete(pipeline);
+    return true;
   }
 }
 import {

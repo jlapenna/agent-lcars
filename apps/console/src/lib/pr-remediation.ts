@@ -133,6 +133,7 @@ export interface PrRemediationDeps {
   store: OrchestratorStore;
   orchestrator: Orchestrator;
   drain: (limit?: number) => Promise<DrainOutboxResult>;
+  endReturnedProviderHolds?: () => Promise<void>;
   tokens: DispatchTokenProvider;
   reviewerTokens?: DispatchTokenProvider;
   fetchImpl?: typeof fetch;

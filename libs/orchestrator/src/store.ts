@@ -27,7 +27,10 @@ import type {
   WorkRevision,
 } from './model';
 import { queueOrderAt, taskKey } from './model';
-import { providerIsCoolingDown } from './provider-cooldown';
+import {
+  type ProviderCooldown,
+  providerIsCoolingDown,
+} from './provider-cooldown';
 import {
   isQueueAdmissionCandidate,
   pipelineLiveClaimCeiling,
@@ -680,6 +683,12 @@ export interface OrchestratorStore extends IssueSnapshotReader {
   readProviderCooldowns(
     pipelines: readonly string[],
   ): Promise<Readonly<Record<string, unknown>>>;
+  /** Clears the observed quota hold while preserving an overlapping expiry-only hold. */
+  clearProviderCooldown(
+    pipeline: string,
+    observed: Pick<ProviderCooldown, 'runId' | 'observedAt'>,
+    now: string,
+  ): Promise<boolean>;
   /** Record when a provider's shared login next refreshes. Newer
    * observations replace older ones; an older one is ignored. */
   recordCredentialWindow(window: ProviderCredentialWindow): Promise<void>;

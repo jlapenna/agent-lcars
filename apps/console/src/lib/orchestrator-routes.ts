@@ -100,6 +100,10 @@ export interface OrchestratorRouteDeps {
   }>;
   orchestrator: Orchestrator;
   drain: (limit?: number) => Promise<DrainOutboxResult>;
+  /** Asks each provider that has a usage API whether its quota is back, and
+   * ends that provider's hold if so. Runs when a review is admitted, never
+   * on a timer; a provider with no hold is not asked. */
+  endReturnedProviderHolds?: () => Promise<void>;
   /** Dispatches `work-session-expiry.yml` for a native item whose open/
    * closed state changed outside the outbox: a parked item's close (no run
    * settles) or a closed item's reopen. The workflow applies whatever state

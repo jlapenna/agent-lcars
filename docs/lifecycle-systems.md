@@ -227,6 +227,21 @@ once right after their drain, so a fresh review or remediation whose provider
 is already in a provider-reported cooldown moves to its fallback at once
 instead of waiting up to five minutes for the next maintenance tick.
 
+A recorded cooldown can outlive the provider's own reset. Before that
+admission-time batch, the Console asks the usage API of each provider that has
+one whether quota is available, using the fleet's own login for that provider,
+and clears the observed quota cooldown when the answer is yes. At
+fallback-enabled admission, Codex probes active holds opened by the generic CLI
+usage-limit banner. The response must show quota available in the primary
+bucket and every additional bucket it reports. Named model limits, ambiguous quota failures, capacity stops and legacy holds follow
+their recorded expiry. Clearing quota preserves any overlapping backoff that
+still has time left. A replacement quota hold needs its own successful probe.
+A failed or inconclusive probe leaves the cooldown in place and eager fallback
+still runs. Codex is the only provider asked today (`codex-quota.ts`): the Console already holds
+the fleet's Codex login. Claude's usage API refuses the fleet's
+`claude setup-token` credential (it needs the `user:profile` scope), and
+Antigravity has no usage API in use.
+
 Run provenance records the original intent, predecessor, triggering failure
 and attempted providers. Within one fallback round, alternatives are tried
 deterministically without cycles, and cross-provider successors drop session/transcript resume artifacts

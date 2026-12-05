@@ -639,6 +639,37 @@ export class Orchestrator {
     });
   }
 
+  /** Ends a provider's quota hold early when the provider itself reports
+   * quota again (#3850). `hasQuota` is asked only while a hold is active; an
+   * answer other than true keeps the hold until it expires. */
+  async endProviderHoldWhenQuotaReturns(
+    pipeline: string,
+    hasQuota: () => Promise<boolean>,
+  ): Promise<boolean> {
+    const held = (await this.store.readProviderCooldowns([pipeline]))[pipeline];
+    if (
+      !providerIsCoolingDown(held, this.clock.now()) ||
+      typeof held !== 'object' ||
+      held === null ||
+      !('probeQuota' in held) ||
+      held.probeQuota !== true ||
+      !('runId' in held) ||
+      typeof held.runId !== 'string' ||
+      !('observedAt' in held) ||
+      typeof held.observedAt !== 'string'
+    )
+      return false;
+    if (!(await hasQuota())) return false;
+    return this.store.clearProviderCooldown(
+      pipeline,
+      {
+        runId: held.runId,
+        observedAt: held.observedAt,
+      },
+      this.clock.now(),
+    );
+  }
+
   /** Only fresh unclaimed attempts can be rerouted, never a live provider
    * conversation. Each target stays within the deployment's fallback
    * pipelines and the requester's grant; an executor claims only the
