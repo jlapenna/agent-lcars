@@ -270,10 +270,11 @@ leave this exact marker in the issue body or a comment so the console reads
 the anchor as an open observation window instead of a stale claim:
 
 ```text
-<!-- agent-lcars:observe-until 2026-09-24T14:40:00Z -->
+<!-- agent-lcars:observe-until YYYY-MM-DDTHH:MM:SSZ -->
 ```
 
-Use a full-precision, `Z`-suffixed ISO-8601 UTC instant. Nothing clears the
+Replace the placeholder with the window's end as a full-precision, `Z`-suffixed
+ISO-8601 UTC instant in the future; a past instant is ignored. Nothing clears the
 marker for you — update or remove it once the window resolves.
 
 ### Waiting for an admitted investigator
