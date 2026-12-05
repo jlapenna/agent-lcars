@@ -79,11 +79,14 @@ qualification and must not be retried into green.
 
 ### Failure consumer
 
-Run the actual native-to-runner-to-Work-API failure consumer per provider using
-that bundle's full native report. For example:
+CI runs the failure consumer automatically. To replay it manually, download
+and extract the worker-policy qualification artifact for the provider, then
+point the consumer at the artifact's full native report, `native.stdout.txt`.
+Check out the source revision that produced the artifact so the consumer can
+verify its recorded hashes. From the repository root, run:
 
 ```bash
-LCARS_NATIVE_FAILURE_REPORTS='["/tmp/policy-codex-candidate/native/image-observations.json"]' \
+LCARS_NATIVE_FAILURE_REPORTS='["/path/to/extracted-artifact/native.stdout.txt"]' \
   pnpm exec vitest run --config tools/probes/failure-qualification.config.mts
 ```
 
