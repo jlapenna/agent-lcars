@@ -45,7 +45,7 @@ ARG GO_VERSION=1.27.4
 ARG NODE_BUILD_BASE=node:26-slim
 # Node 25+ no longer bundles Corepack (neither the node image nor NodeSource's
 # nodejs package), and every pnpm here resolves through it from packageManager.
-ARG COREPACK_VERSION=0.36.0
+ARG COREPACK_VERSION=0.37.0
 ARG GO_BUILD_BASE=golang:${GO_VERSION}-bookworm
 
 # One pin feeds the source image and both runtime-user build assertions.
