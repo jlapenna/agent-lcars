@@ -59,11 +59,12 @@ const version = await run(
   { PATH: process.env.PATH, HOME: root },
   10000,
 );
-// OpenCode 2 prints `opencode v2.3.2`; OpenCode 1 printed a bare version.
+// OpenCode prints `opencode v2.4.4`; accept the expected version with or
+// without the release tag's leading `v`.
 const normalizedExpectedVersion = expectedVersion
   .trim()
-  .replace(/^opencode v/, '');
-const reportedVersion = version.stdout.trim().replace(/^opencode v/, '');
+  .replace(/^(opencode )?v/, '');
+const reportedVersion = version.stdout.trim().replace(/^(opencode )?v/, '');
 if (version.code !== 0 || reportedVersion !== normalizedExpectedVersion) {
   throw new Error(
     `version mismatch: expected ${normalizedExpectedVersion}, got ${reportedVersion}`,

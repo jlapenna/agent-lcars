@@ -302,7 +302,8 @@ Run the real executable against a deterministic localhost model:
 node tools/probes/opencode-hook-boundary.mjs /absolute/path/to/opencode <version>
 ```
 
-The version must match exactly. The runner's pin is `@opencode/cli` in
+The version must match exactly (`2.4.4` and `v2.4.4` are both accepted). The
+runner's pin is `@opencode/cli` in
 `apps/runner-autoscaler/runner-image/runtime-clis/package.json`; local results from
 another version are diagnostic only. The probe creates isolated temporary
 homes/workspaces and uses an allowlisted environment without real credentials.
