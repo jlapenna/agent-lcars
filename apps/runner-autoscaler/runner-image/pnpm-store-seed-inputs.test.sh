@@ -70,4 +70,17 @@ if grep -Eq 'type: git([},]|$)' "$seed_dir"/fleet/*/pnpm-lock.yaml &&
   exit 1
 fi
 
+# The lightweight required CI job checks the artifact's production copy
+# routing. The final image build checks that the destinations contain data.
+final_stage="$(awk '/^FROM / { stage = "" } { stage = stage $0 ORS } END { printf "%s", stage }' "$dockerfile")"
+for mapping in \
+  '/pnpm-store/ /home/runner/.local/share/pnpm/store/' \
+  '/pnpm-cache/ /home/runner/.cache/pnpm/'; do
+  if ! grep -Fx -A1 'COPY --from=pnpm-store-seed --chown=runner:runner \' <<<"$final_stage" |
+    grep -Fqx "    $mapping"; then
+    echo "Final runner image must copy the production seed: $mapping" >&2
+    exit 1
+  fi
+done
+
 echo "pnpm-store-seed-inputs.test.sh: pnpm 11 seed input contracts passed; full proof gates image builds"
