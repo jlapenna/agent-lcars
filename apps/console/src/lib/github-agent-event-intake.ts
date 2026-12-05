@@ -256,7 +256,12 @@ export async function routeGithubAgentEvents(
   for (const candidate of candidates) {
     const { key, kind } = candidate;
     const subscriptions = (subscriptionsByKey.get(key) ?? []).filter(
-      (subscription) => subscriptionMatches(subscription, candidate),
+      // A derived event's outcome is read below, so a `kind:outcome`
+      // selector cannot rule it out yet; routing checks it once read.
+      (subscription) =>
+        subscriptionMatches(subscription, candidate, {
+          outcomePending: candidate.derive !== undefined,
+        }),
     );
     if (subscriptions.length === 0) {
       events.push({ key, kind, outcome: 'no-subscriber' });

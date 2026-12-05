@@ -470,7 +470,7 @@ describe('POST /events/subscriptions', () => {
     [{ key: 'lcars:session:other', kinds: ['merged'] }, 'has no kind merged'],
     [
       { key: 'lcars:session:other', kinds: ['idle'], until: 'ended' },
-      'is not one of the subscribed kinds',
+      'is not covered by the subscribed kinds',
     ],
   ])('refuses a malformed request %j', async (request, message) => {
     const ctx = context();
@@ -1134,6 +1134,31 @@ describe('host GitHub preview admission', () => {
       ).status,
     ).toBe(403);
     expect(await ctx.store.countForSession('session-a')).toBe(0);
+  });
+
+  it('fits the attention preset to the kinds a preview stream supports', async () => {
+    const ctx = context();
+    const registered = await subscribe(ctx, {
+      sessionId: 'session-a',
+      key: 'https://github.com/outside/upstream/pull/1',
+      kinds: ['attention'],
+      until: 'closed',
+      githubStream: true,
+    });
+    expect(registered.status).toBe(201);
+    expect(registered.json).toMatchObject({
+      githubStream: true,
+      key: 'github:pr:outside/upstream#1',
+      kinds: [
+        'review:changes_requested',
+        'review:commented',
+        'checks-finished:failed',
+        'conflict',
+        'closed',
+        'merged',
+      ],
+      until: 'closed',
+    });
   });
 
   it('never opts an issue or run into a PR stream', async () => {

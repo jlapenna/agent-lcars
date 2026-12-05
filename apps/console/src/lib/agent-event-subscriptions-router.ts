@@ -17,6 +17,7 @@ import {
   GITHUB_STREAM_KINDS,
   MAX_AGENT_EVENT_CLOCK_SKEW_MS,
   parseAgentEventKey,
+  parseAgentEventSelector,
   validateSubscriptionRequest,
 } from '@agent-lcars/work';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
@@ -330,9 +331,11 @@ async function requireAvailableSource(
       if (githubStream && value.source === 'github:pr') {
         const supported: readonly string[] = GITHUB_STREAM_KINDS;
         const requested = value.kinds ?? supported;
+        const kindOf = (selector: string) =>
+          parseAgentEventSelector(selector).kind;
         if (
-          requested.every((kind) => supported.includes(kind)) &&
-          (!value.until || supported.includes(value.until))
+          requested.every((selector) => supported.includes(kindOf(selector))) &&
+          (!value.until || supported.includes(kindOf(value.until)))
         )
           return;
         throw new ORPCError('FORBIDDEN', {
@@ -397,14 +400,18 @@ export const agentEventsRouter = os.router({
   ),
   subscribe: authenticated.subscribe.handler(
     async ({ input, context, errors }) => {
-      const validated = validateSubscriptionRequest({
-        key: input.key,
-        ...(input.kinds === undefined ? {} : { kinds: input.kinds }),
-        ...(input.until === undefined ? {} : { until: input.until }),
-        ...(input.excludeActors === undefined
-          ? {}
-          : { excludeActors: input.excludeActors }),
-      });
+      const validated = validateSubscriptionRequest(
+        {
+          key: input.key,
+          ...(input.kinds === undefined ? {} : { kinds: input.kinds }),
+          ...(input.until === undefined ? {} : { until: input.until }),
+          ...(input.excludeActors === undefined
+            ? {}
+            : { excludeActors: input.excludeActors }),
+        },
+        // A preview stream covers fewer kinds, so a preset keeps only those.
+        input.githubStream ? { supportedKinds: GITHUB_STREAM_KINDS } : {},
+      );
       const now = context.now();
       if (context.caller.kind === 'run') {
         const run = await runCaller(context, input.runId);

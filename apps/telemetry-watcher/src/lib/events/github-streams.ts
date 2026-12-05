@@ -1,5 +1,6 @@
 import {
   type AgentEventSubscriptionView,
+  eventEndsSubscription,
   MAX_AGENT_EVENT_CLOCK_SKEW_MS,
   parseAgentEventKey,
   subscriptionMatches,
@@ -315,7 +316,7 @@ export class GithubStreams {
           for (const s of [...stream.subscriptions.values()]) {
             if (
               subscriptionMatches(s, event) &&
-              (s.until === event.kind || event.kind === 'merged')
+              eventEndsSubscription(s, event)
             )
               this.remove(s.id);
           }

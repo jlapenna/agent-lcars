@@ -104,7 +104,7 @@ describe('lcars session subscribe', () => {
     ],
     [
       ['subscribe', 'lcars:session:x', '--kinds', 'idle', '--until', 'ended'],
-      'is not one of the subscribed kinds',
+      'is not covered by the subscribed kinds',
     ],
     [
       [
@@ -178,6 +178,101 @@ describe('lcars session subscribe', () => {
     expect(await r.exit).toBe(1);
     expect(r.err()).toContain('session s1 is not a live session');
     expect(r.err()).toContain('lcars hook is installed');
+  });
+});
+
+describe('lcars session watch', () => {
+  function watch(
+    argv: string[],
+    selfLogin?: () => Promise<string | undefined>,
+  ) {
+    const err: string[] = [];
+    const call = vi.fn(
+      async (
+        _socket: string,
+        _request: LocalRequest,
+      ): Promise<LocalCallResult> => ({
+        ok: true,
+        response: { ok: true, subscription: VIEW },
+      }),
+    );
+    const exit = executeSessionEventsCommand(['watch', ...argv], {
+      env: ENV,
+      stdout: () => undefined,
+      stderr: (line) => err.push(line),
+      call,
+      ...(selfLogin && { selfLogin }),
+    });
+    return { exit, call, err: () => err.join('\n') };
+  }
+
+  it('watches a pasted pull request URL for attention events until it closes', async () => {
+    const r = watch(['https://github.com/JLapenna/Homelab/pull/3827/files']);
+    expect(await r.exit).toBe(0);
+    expect(r.call.mock.calls[0][1]).toEqual({
+      version: 1,
+      op: 'subscribe',
+      sessionId: 's1',
+      key: 'github:pr:jlapenna/homelab#3827',
+      // Sent unexpanded so the router fits it to the delivering source.
+      kinds: ['attention'],
+      until: 'closed',
+    });
+  });
+
+  it('ends a run watch on its terminal kind alone', async () => {
+    const r = watch(['https://github.com/jlapenna/homelab/actions/runs/42']);
+    expect(await r.exit).toBe(0);
+    expect(r.call.mock.calls[0][1]).toMatchObject({
+      key: 'github:run:jlapenna/homelab/42',
+      kinds: ['attention'],
+    });
+    expect(r.call.mock.calls[0][1]).not.toHaveProperty('until');
+  });
+
+  it('takes outcome selectors in place of the preset', async () => {
+    const r = watch([
+      'github:pr:jlapenna/homelab#1',
+      '--kinds',
+      'review:changes_requested,checks-finished',
+      '--until',
+      'checks-finished:passed',
+    ]);
+    expect(await r.exit).toBe(0);
+    expect(r.call.mock.calls[0][1]).toMatchObject({
+      kinds: ['review:changes_requested', 'checks-finished'],
+      until: 'checks-finished:passed',
+    });
+  });
+
+  it('refuses an outcome the kind does not have', async () => {
+    const r = watch(['github:pr:jlapenna/homelab#1', '--kinds', 'review:lgtm']);
+    expect(await r.exit).toBe(2);
+    expect(r.err()).toContain(
+      'review has no outcome lgtm; its outcomes are approved, changes_requested, commented, dismissed',
+    );
+    expect(r.call).not.toHaveBeenCalled();
+  });
+
+  it('excludes the gh login for me', async () => {
+    const r = watch(
+      ['github:pr:jlapenna/homelab#1', '--exclude-actors', 'me,Renovate[bot]'],
+      async () => 'JLaPenna',
+    );
+    expect(await r.exit).toBe(0);
+    expect(r.call.mock.calls[0][1]).toMatchObject({
+      excludeActors: ['jlapenna', 'renovate[bot]'],
+    });
+  });
+
+  it('refuses me when gh is not signed in', async () => {
+    const r = watch(
+      ['github:pr:jlapenna/homelab#1', '--exclude-actors', 'me'],
+      async () => undefined,
+    );
+    expect(await r.exit).toBe(2);
+    expect(r.err()).toContain('--exclude-actors me needs gh signed in');
+    expect(r.call).not.toHaveBeenCalled();
   });
 });
 
@@ -280,7 +375,11 @@ describe('help', () => {
     expect(help).toContain('lcars:session:<session-id>');
     expect(help).toContain('idle, ended; ends on ended');
     expect(help).toContain('github:pr:<owner>/<repo>#<number>');
-    expect(help).toContain('--until <kind>');
+    expect(help).toContain('--until <sel>');
+    expect(help).toContain('lcars session watch <key|url>');
+    expect(help).toContain(
+      'review:approved|changes_requested|commented|dismissed',
+    );
     expect(help).toContain(
       '[lcars-event] github:pr:jlapenna/homelab#3827 review by jlapenna',
     );

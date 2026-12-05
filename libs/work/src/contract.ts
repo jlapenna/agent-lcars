@@ -2304,6 +2304,11 @@ export const agentEventsContract = {
           'Work (a workId naming any other Work is refused), and a matching ' +
           'event starts a resume run of that Work with the event notice as ' +
           'its input. Sources without an available producer are refused. ' +
+          'key may be a GitHub pull request, issue or Actions run URL. ' +
+          'kinds entries are kinds, kind:outcome selectors such as ' +
+          'review:changes_requested or checks-finished:failed, or the ' +
+          'attention preset, stored expanded (for a host GitHub stream, to ' +
+          'the kinds it supports); until is a kind or kind:outcome selector. ' +
           'Events caused by an excludeActors login are not delivered, ' +
           'unless the event ends the subscription. ' +
           'Idempotent: the same target, key, kinds, until and excludeActors ' +

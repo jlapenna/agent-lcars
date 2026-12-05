@@ -25,6 +25,16 @@ interface SourceDefinition {
   readonly coalesced: readonly string[];
   /** GitHub names are case-insensitive, so their keys are lowercased. */
   readonly caseInsensitive?: boolean;
+  /** The finite outcomes of a kind, which a selector such as
+   * `review:changes_requested` can narrow it to (see
+   * {@link agentEventOutcome}). */
+  readonly outcomes: Readonly<Record<string, readonly string[]>>;
+  /** The `attention` preset: the events a waiting agent has to act on,
+   * plus the ones that finish the object. */
+  readonly attention: readonly string[];
+  /** The kind `lcars session watch` ends on by default, besides the
+   * terminal kinds. */
+  readonly watchUntil?: string;
 }
 
 /** Maximum future skew accepted for a host event report. Native stream
@@ -49,12 +59,16 @@ export const AGENT_EVENT_SOURCES = {
     kinds: ['idle', 'ended'],
     terminal: ['ended'],
     coalesced: ['idle'],
+    outcomes: {},
+    attention: ['ended'],
   },
   'lcars:work': {
     id: /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u,
     kinds: ['state', 'needs-reply', 'done'],
     terminal: ['done'],
     coalesced: ['state'],
+    outcomes: {},
+    attention: ['needs-reply', 'done'],
   },
   'github:pr': {
     id: new RegExp(`^${githubRepository}#[1-9][0-9]{0,9}$`, 'u'),
@@ -84,6 +98,26 @@ export const AGENT_EVENT_SOURCES = {
       'checks-finished',
     ],
     caseInsensitive: true,
+    outcomes: {
+      review: ['approved', 'changes_requested', 'commented', 'dismissed'],
+      thread: ['resolved', 'unresolved'],
+      'checks-finished': ['passed', 'failed'],
+      'auto-merge': ['enabled', 'disabled'],
+    },
+    // Approvals, passing checks, pushes, resolved threads and auto-merge
+    // toggles are progress, not something to act on; the merge itself and
+    // an unmerged close are delivered.
+    attention: [
+      'review:changes_requested',
+      'review:commented',
+      'comment',
+      'thread:unresolved',
+      'checks-finished:failed',
+      'conflict',
+      'closed',
+      'merged',
+    ],
+    watchUntil: 'closed',
   },
   'github:issue': {
     id: new RegExp(`^${githubRepository}#[1-9][0-9]{0,9}$`, 'u'),
@@ -91,6 +125,11 @@ export const AGENT_EVENT_SOURCES = {
     terminal: [],
     coalesced: [],
     caseInsensitive: true,
+    outcomes: {
+      closed: ['completed', 'not_planned', 'duplicate'],
+    },
+    attention: ['comment', 'closed', 'reopened'],
+    watchUntil: 'closed',
   },
   'github:run': {
     id: new RegExp(`^${githubRepository}/[1-9][0-9]{0,19}$`, 'u'),
@@ -98,12 +137,16 @@ export const AGENT_EVENT_SOURCES = {
     terminal: ['completed'],
     coalesced: [],
     caseInsensitive: true,
+    outcomes: { completed: ['passed', 'failed'] },
+    attention: ['completed'],
   },
   'outline:doc': {
     id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
     kinds: ['comment', 'edit'],
     terminal: [],
     coalesced: ['edit'],
+    outcomes: {},
+    attention: ['comment'],
   },
 } as const satisfies Record<string, SourceDefinition>;
 
@@ -129,6 +172,36 @@ function definition(source: AgentEventSource): SourceDefinition {
 
 function isSource(value: string): value is AgentEventSource {
   return Object.hasOwn(AGENT_EVENT_SOURCES, value);
+}
+
+const GITHUB_URL_KEYS: readonly (readonly [RegExp, AgentEventSource])[] = [
+  [
+    /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)(?:[/?#].*)?$/u,
+    'github:pr',
+  ],
+  [
+    /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)(?:[/?#].*)?$/u,
+    'github:issue',
+  ],
+  [
+    /^https:\/\/github\.com\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)(?:[/?#].*)?$/u,
+    'github:run',
+  ],
+];
+
+/** The key a GitHub pull request, issue or Actions run URL names, so a
+ * subscriber can paste the link it already has; any other text is returned
+ * unchanged. */
+export function agentEventKeyFromUrl(raw: string): string {
+  const text = raw.trim();
+  for (const [pattern, source] of GITHUB_URL_KEYS) {
+    const match = pattern.exec(text);
+    if (match) {
+      const [, repository, number] = match;
+      return `${source}:${repository}${source === 'github:run' ? '/' : '#'}${number}`;
+    }
+  }
+  return text;
 }
 
 /** Parses and normalizes a key such as `github:pr:jlapenna/homelab#3827`. */
@@ -162,6 +235,78 @@ export function isAgentEventKind(
   return definition(source).kinds.includes(kind);
 }
 
+/** The preset that expands to a source's {@link SourceDefinition.attention}
+ * selectors. */
+export const ATTENTION_PRESET = 'attention';
+
+/** A subscription filter entry: a kind, optionally narrowed to one outcome,
+ * written `kind` or `kind:outcome` (`review:changes_requested`,
+ * `checks-finished:failed`). */
+export interface AgentEventSelector {
+  readonly kind: string;
+  readonly outcome?: string;
+}
+
+export function parseAgentEventSelector(raw: string): AgentEventSelector {
+  const at = raw.indexOf(':');
+  return at < 0
+    ? { kind: raw }
+    : { kind: raw.slice(0, at), outcome: raw.slice(at + 1) };
+}
+
+const PASSED_CONCLUSIONS: ReadonlySet<string> = new Set([
+  'success',
+  'neutral',
+  'skipped',
+]);
+
+/**
+ * An event's outcome in its kind's finite vocabulary
+ * ({@link SourceDefinition.outcomes}), read from its LCARS-generated
+ * `detail`: a review's state, `passed`/`failed` for checks and Actions runs,
+ * a thread's action, an issue's close reason. Undefined when the kind has no
+ * outcomes or the event carries none.
+ */
+export function agentEventOutcome(
+  event: Pick<AgentEvent, 'key' | 'kind'> & Partial<Pick<AgentEvent, 'detail'>>,
+): string | undefined {
+  const parsed = parseAgentEventKey(event.key);
+  if (!parsed.ok) return undefined;
+  const known = definition(parsed.value.source).outcomes[event.kind];
+  const detail = event.detail?.trim().toLowerCase();
+  if (known === undefined || !detail) return undefined;
+  let outcome: string;
+  if (event.kind === 'checks-finished') {
+    if (detail === 'all passed') outcome = 'passed';
+    else if (/^[0-9]+ failed$/u.test(detail)) outcome = 'failed';
+    else return undefined;
+  } else if (parsed.value.source === 'github:run') {
+    outcome = PASSED_CONCLUSIONS.has(detail) ? 'passed' : 'failed';
+  } else {
+    // A preview stream writes a review state with a space, a webhook with an
+    // underscore.
+    outcome = detail.replaceAll(' ', '_');
+  }
+  return known.includes(outcome) ? outcome : undefined;
+}
+
+interface SelectorMatchOptions {
+  /** The event's detail is not read yet (a derived GitHub event before its
+   * read), so an outcome cannot rule it out. */
+  readonly outcomePending?: boolean;
+}
+
+function selectorMatches(
+  raw: string,
+  event: Pick<AgentEvent, 'key' | 'kind'> & Partial<Pick<AgentEvent, 'detail'>>,
+  options: SelectorMatchOptions = {},
+): boolean {
+  const selector = parseAgentEventSelector(raw);
+  if (selector.kind !== event.kind) return false;
+  if (selector.outcome === undefined || options.outcomePending) return true;
+  return agentEventOutcome(event) === selector.outcome;
+}
+
 /** Who receives deliveries for a subscription. A session is addressed on the
  * host its telemetry reports; a dispatched run's subscription belongs to its
  * Work, which a later event resumes. */
@@ -190,8 +335,11 @@ export const agentEventActorSchema = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9_.@[\]-]{0,99}$/u);
 
 export const agentEventSubscriptionRequestSchema = z.strictObject({
+  /** A key, or a GitHub pull request, issue or Actions run URL. */
   key: z.string().min(1).max(256),
+  /** Kinds or `kind:outcome` selectors, or the `attention` preset. */
   kinds: z.array(z.string().min(1).max(64)).min(1).max(16).optional(),
+  /** A kind or `kind:outcome` selector that ends the subscription. */
   until: z.string().min(1).max(64).optional(),
   /** Skip events these actors caused, such as the subscriber's own actions;
    * never one that ends the subscription. */
@@ -210,8 +358,10 @@ export interface AgentEventSubscription {
   readonly id: string;
   readonly key: string;
   readonly source: AgentEventSource;
-  /** Absent means every kind the source has. */
+  /** Kinds or `kind:outcome` selectors; absent means every kind the source
+   * has. A preset is stored expanded. */
   readonly kinds?: readonly string[];
+  /** A kind or `kind:outcome` selector. */
   readonly until?: string;
   /** Lowercase logins whose events are not delivered, except one that ends
    * the subscription (see {@link subscriptionMatches}). */
@@ -230,30 +380,80 @@ export type ValidatedSubscription =
     }
   | { readonly ok: false; readonly error: string };
 
-/** Checks a request against its source: known kinds, and an `until` the
- * subscription can actually receive. */
+function selectorError(
+  source: AgentEventSource,
+  raw: string,
+): string | undefined {
+  const def = definition(source);
+  const { kind, outcome } = parseAgentEventSelector(raw);
+  if (!def.kinds.includes(kind)) {
+    return `${source} has no kind ${kind}; its kinds are ${def.kinds.join(', ')}`;
+  }
+  if (outcome === undefined) return undefined;
+  const outcomes = def.outcomes[kind];
+  if (outcomes === undefined) {
+    return `${source} ${kind} has no outcomes to select; use ${kind} alone`;
+  }
+  return outcomes.includes(outcome)
+    ? undefined
+    : `${source} ${kind} has no outcome ${outcome}; its outcomes are ${outcomes.join(', ')}`;
+}
+
+export interface SubscriptionValidationOptions {
+  /** The kinds the delivering source supports (a host GitHub preview
+   * stream's); the `attention` preset keeps only these. A kind asked for by
+   * name is left for the caller to refuse. */
+  readonly supportedKinds?: readonly string[];
+}
+
+/** Checks a request against its source: known kinds and outcomes, the
+ * `attention` preset expanded, and an `until` the subscription can actually
+ * receive. */
 export function validateSubscriptionRequest(
   request: AgentEventSubscriptionRequest,
+  options: SubscriptionValidationOptions = {},
 ): ValidatedSubscription {
-  const parsed = parseAgentEventKey(request.key);
+  const parsed = parseAgentEventKey(agentEventKeyFromUrl(request.key));
   if (!parsed.ok) return parsed;
   const { source, key } = parsed.value;
-  const known = definition(source).kinds;
-  const unknown = [
-    ...(request.kinds ?? []),
+  const expanded = request.kinds?.flatMap((entry) =>
+    entry === ATTENTION_PRESET
+      ? definition(source).attention.filter(
+          (selector) =>
+            options.supportedKinds === undefined ||
+            options.supportedKinds.includes(
+              parseAgentEventSelector(selector).kind,
+            ),
+        )
+      : [entry],
+  );
+  for (const raw of [
+    ...(expanded ?? []),
     ...(request.until ? [request.until] : []),
-  ].filter((kind) => !known.includes(kind));
-  if (unknown.length > 0) {
-    return {
-      ok: false,
-      error: `${source} has no kind ${unknown.join(', ')}; its kinds are ${known.join(', ')}`,
-    };
+  ]) {
+    const error = selectorError(source, raw);
+    if (error) return { ok: false, error };
   }
-  const kinds = request.kinds ? [...new Set(request.kinds)] : undefined;
-  if (request.until && kinds && !kinds.includes(request.until)) {
+  const kinds = expanded ? [...new Set(expanded)] : undefined;
+  if (kinds !== undefined && kinds.length > 16) {
+    return { ok: false, error: '--kinds takes at most 16 selectors' };
+  }
+  if (
+    request.until &&
+    kinds &&
+    !kinds.some((raw) => {
+      const subscribed = parseAgentEventSelector(raw);
+      const until = parseAgentEventSelector(request.until ?? '');
+      return (
+        subscribed.kind === until.kind &&
+        (subscribed.outcome === undefined ||
+          subscribed.outcome === until.outcome)
+      );
+    })
+  ) {
     return {
       ok: false,
-      error: `--until ${request.until} is not one of the subscribed kinds (${kinds.join(', ')})`,
+      error: `--until ${request.until} is not covered by the subscribed kinds (${kinds.join(', ')})`,
     };
   }
   if (request.excludeActors !== undefined) {
@@ -337,24 +537,33 @@ export const agentEventSchema = z
 export type AgentEvent = z.infer<typeof agentEventSchema>;
 
 /**
- * Whether a subscription receives an event: same key, a subscribed kind, and
- * not caused by an excluded actor. An event that ends the subscription (its
- * `until` kind or a terminal kind) is delivered whoever caused it, so a wait
- * on a merge the subscriber armed itself still ends.
+ * Whether a subscription receives an event: same key, a subscribed kind or
+ * `kind:outcome` selector, and not caused by an excluded actor. An event
+ * that ends the subscription (its `until` selector or a terminal kind) is
+ * delivered whoever caused it, so a wait on a merge the subscriber armed
+ * itself still ends.
  */
 export function subscriptionMatches(
   subscription: Pick<AgentEventSubscription, 'key' | 'kinds'> &
     Partial<Pick<AgentEventSubscription, 'until' | 'excludeActors'>>,
-  event: Pick<AgentEvent, 'key' | 'kind'> & Partial<Pick<AgentEvent, 'actor'>>,
+  event: Pick<AgentEvent, 'key' | 'kind'> &
+    Partial<Pick<AgentEvent, 'actor' | 'detail'>>,
+  options: SelectorMatchOptions = {},
 ): boolean {
   if (subscription.key !== event.key) return false;
-  if (subscription.kinds && !subscription.kinds.includes(event.kind)) {
+  if (
+    subscription.kinds &&
+    !subscription.kinds.some((raw) => selectorMatches(raw, event, options))
+  ) {
     return false;
   }
   if (
     event.actor &&
     subscription.excludeActors?.includes(event.actor.toLowerCase()) &&
-    subscription.until !== event.kind &&
+    !(
+      subscription.until !== undefined &&
+      selectorMatches(subscription.until, event, options)
+    ) &&
     !isTerminalAgentEventKind(event.key, event.kind)
   ) {
     return false;
@@ -362,14 +571,23 @@ export function subscriptionMatches(
   return true;
 }
 
-/** Whether delivering this event ends the subscription: its `until` kind,
- * or a kind after which nothing more can happen to the object. */
+/** Whether delivering this event ends the subscription: its `until`
+ * selector, or a kind after which nothing more can happen to the object. */
 export function eventEndsSubscription(
   subscription: Pick<AgentEventSubscription, 'source' | 'until'>,
-  event: Pick<AgentEvent, 'kind'>,
+  event: Pick<AgentEvent, 'kind'> & Partial<Pick<AgentEvent, 'key' | 'detail'>>,
 ): boolean {
-  if (subscription.until === event.kind) return true;
-  return definition(subscription.source).terminal.includes(event.kind);
+  if (definition(subscription.source).terminal.includes(event.kind)) {
+    return true;
+  }
+  if (subscription.until === undefined) return false;
+  const until = parseAgentEventSelector(subscription.until);
+  if (until.kind !== event.kind) return false;
+  if (until.outcome === undefined) return true;
+  return (
+    event.key !== undefined &&
+    agentEventOutcome({ ...event, key: event.key }) === until.outcome
+  );
 }
 
 /** One delivery per (event, subscription). Reusing the id lets the router and
