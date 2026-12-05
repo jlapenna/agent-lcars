@@ -132,10 +132,6 @@ interface PendingItem {
    * keeping duplicate detection active while blocking late cancellation or
    * coalescing mutations. */
   settling?: boolean;
-  /** Set once the message is nacked back to Pub/Sub. Its redelivery is a
-   * new attempt, not a duplicate of this one, even while this item is still
-   * referenced by a digest that is settling. */
-  released?: boolean;
   readonly resolve: (outcome: DeliveryOutcome) => void;
 }
 
@@ -205,6 +201,7 @@ export class DeliveryAgent {
   private readonly options: DeliveryAgentOptions;
   private readonly subscriptions: SubscriptionLedger;
   private readonly sessions = new Map<string, SessionQueueState>();
+  private readonly inFlight = new Map<string, Promise<DeliveryOutcome>>();
   private nextSeq = 0;
 
   constructor(private readonly deps: DeliveryAgentDependencies) {
@@ -294,32 +291,22 @@ export class DeliveryAgent {
         ...fields(delivery),
       });
     }
-    if (this.deps.delivered.has(delivery.deliveryId)) {
-      this.deps.log({
-        level: 'info',
-        msg: 'duplicate delivery',
-        outcome: 'duplicate',
-        ...fields(delivery),
-      });
-      return this.finish(message, 'duplicate');
-    }
-
-    const existingState = this.sessions.get(delivery.sessionId);
-    if (
-      existingState &&
-      ((existingState.active?.delivery.deliveryId === delivery.deliveryId &&
-        !existingState.active.released) ||
-        existingState.active?.companions?.some(
-          (companion) =>
-            companion.delivery.deliveryId === delivery.deliveryId &&
-            !companion.released,
-        ) ||
-        existingState.pending.some(
-          (pending) =>
-            pending.delivery.deliveryId === delivery.deliveryId &&
-            !pending.released,
-        ))
-    ) {
+    const owner = this.inFlight.get(delivery.deliveryId);
+    if (this.deps.delivered.has(delivery.deliveryId) || owner) {
+      // A redelivery may hold Pub/Sub's only valid acknowledgement ID.
+      // Keep it retryable if the attempt already handling the notice retries.
+      if (owner && (await owner) === 'retried') {
+        this.deps.log({
+          level: 'info',
+          msg: 'released for a later attempt',
+          outcome: 'retried',
+          reason: 'in-flight-retried',
+          ...fields(delivery),
+        });
+        this.deps.metrics.count('retried');
+        await settle(message.nack, this.deps.log, 'nack');
+        return 'retried';
+      }
       this.deps.log({
         level: 'info',
         msg: 'duplicate delivery',
@@ -369,7 +356,7 @@ export class DeliveryAgent {
       });
     }
 
-    return new Promise<DeliveryOutcome>((resolve) => {
+    const completion = new Promise<DeliveryOutcome>((resolve) => {
       const state = this.sessionState(delivery.sessionId);
       const publishTimeMs = message.publishTime.getTime();
       const item: PendingItem = {
@@ -395,6 +382,15 @@ export class DeliveryAgent {
         void this.drainSession(delivery.sessionId, state);
       }
     });
+    this.inFlight.set(delivery.deliveryId, completion);
+    try {
+      return await completion;
+    } finally {
+      // A release may already have admitted the next attempt for this id.
+      if (this.inFlight.get(delivery.deliveryId) === completion) {
+        this.inFlight.delete(delivery.deliveryId);
+      }
+    }
   }
 
   private enqueuePending(state: SessionQueueState, item: PendingItem): void {
@@ -894,7 +890,7 @@ export class DeliveryAgent {
   /** Hands a message back to Pub/Sub for a later attempt. */
   private async release(item: PendingItem): Promise<void> {
     item.settling = true;
-    item.released = true;
+    this.inFlight.delete(item.delivery.deliveryId);
     await settle(item.message.nack, this.deps.log, 'nack');
   }
 
