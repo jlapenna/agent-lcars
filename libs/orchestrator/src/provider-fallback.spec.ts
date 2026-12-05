@@ -220,6 +220,35 @@ function runFallbackContract(
       });
     });
 
+    it('keeps the same queued run until one of its cooling lanes recovers', async () => {
+      const f = fixture();
+      await coolClaude(f);
+      const original = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: NOW });
+      f.advanceMinutes(25);
+      const limited = await f.request({
+        task: { repo: 'octo/example', issue: 9004 },
+        pipeline: 'codex',
+      });
+      await f.limit(limited);
+      const queued = await f.store.readActiveRun(TASK);
+
+      f.advanceMinutes(5);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      expect(await f.store.readActiveRun(TASK)).toEqual(queued);
+
+      f.advanceMinutes(10);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([
+        { fromRunId: original.runId, newRunId: expect.any(String) },
+      ]);
+      const successor = await f.store.readActiveRun(TASK);
+      expect(successor?.pipeline).toBe('codex');
+      expect(successor?.providerFallback?.providerWait).toBeUndefined();
+    });
+
     it('restarts an exhausted round on a provider that can claim, not its cooling first provider', async () => {
       const f = fixture();
       await coolClaude(f);
@@ -248,9 +277,20 @@ function runFallbackContract(
       expect(await f.store.readActiveRun(TASK)).toMatchObject({
         pipeline: 'opencode',
         providerFallback: {
+          allowedPipelines: ['claude', 'opencode', 'codex'],
           attemptedPipelines: ['opencode'],
           providerWait: { attempt: 1 },
           trigger: { reason: 'queue-stall' },
+        },
+      });
+      // Claude's cooldown has expired by the next maintenance pass.
+      f.advanceMinutes(4 * 24 * 60);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        pipeline: 'claude',
+        providerFallback: {
+          attemptedPipelines: ['opencode', 'claude'],
+          providerWait: { attempt: 1 },
         },
       });
     });

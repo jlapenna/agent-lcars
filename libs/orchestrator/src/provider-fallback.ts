@@ -102,6 +102,7 @@ function successor(input: {
   const policy = previous.providerFallback;
   if (policy === undefined) return refused('work-spec-mismatch');
   const params = freshParams(previous.params);
+  const first = policy.attemptedPipelines[0];
   const next = requestRun({
     now: input.now,
     task: input.settled.task,
@@ -117,6 +118,15 @@ function successor(input: {
     ...(params === undefined ? {} : { params }),
     providerFallback: {
       ...policy,
+      // The first lane may only be recorded in the outgoing round's history.
+      // Retain it in the policy when a new round starts on a different lane.
+      allowedPipelines:
+        input.wait !== undefined &&
+        first !== undefined &&
+        first !== input.pipeline &&
+        !policy.allowedPipelines.includes(first)
+          ? [first, ...policy.allowedPipelines]
+          : policy.allowedPipelines,
       // A wait starts a fresh round: after it, every authorized provider may
       // be tried again in policy order.
       attemptedPipelines:
@@ -450,12 +460,10 @@ export function rerouteStalledReview(input: {
       input.authorizedPipelines,
       input.uncooledPipelines,
     );
-  // When its own provider is the only one of its round that can still claim,
-  // the review keeps its place in that provider's queue. Restarting the round
-  // would only move it to a cooling provider or to the back of this queue.
+  // Without another authorized lane out of cooldown, keep the queue position
+  // and wait budget. Maintenance can revisit the run as soon as a lane recovers.
   if (
     pipeline === undefined &&
-    input.uncooledPipelines.includes(run.pipeline) &&
     roundPipelines(run).every(
       (candidate) =>
         candidate === run.pipeline ||
