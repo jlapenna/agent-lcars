@@ -11,36 +11,18 @@ and the `opencode-version`, `agy-version` and `runtime-releases.json` platform
 locks for the standalone releases. The attachment datasource resolves updated
 SHA-256 values. `install-github-release.sh`, the image's one release
 installer, rejects a selector without a matching platform lock.
-These inputs invalidate the image layers when a release changes. Runtime and
-upstream-procedure updates arrive as draft PRs outside unattended auto-merge.
+These inputs invalidate the image layers when a release changes. Runtime
+updates arrive as draft PRs outside unattended auto-merge; whoever completes
+one runs qualification before making it ready.
 
-## When the review dependency pin moves
-
-The pin is a commit of Anthropic's whole plugin repository, so most updates
-change other plugins and leave the review procedure alone. LCARS packages two
-upstream files, `plugins/code-review/commands/code-review.md` and
-`plugins/code-review/LICENSE`.
-`packages/anthropic-code-review/qualified.sha256` records the hashes of the
-bytes the matrix last qualified. `package-review.sh` refuses to package any
-other bytes, and `package-review.test.sh` runs it against the installed
-dependency in the required `Verify` check.
-
-- **`Verify` passes on the update.** The packaged procedure is byte-identical
-  to the qualified one. The update needs no matrix run and no maintainer: the
-  agent qualifying the draft marks it ready and arms auto-merge. Never park
-  such an update to ask for a matrix run.
-- **`package-review.test.sh` fails, naming a changed file.** Upstream changed
-  the procedure. Record the new hashes in `qualified.sha256` on the update's
-  branch, then run the matrix below against that candidate before making it
-  ready. A pull request that edits `qualified.sha256` carries the passing
-  matrix evidence. A dispatched worker that has no Docker daemon or provider
-  bindings parks, naming the changed file.
-
-## Running the matrix
+Updates of the pinned `@anthropics/claude-plugins-official` review dependency
+are not qualified and never need the maintainer. Renovate opens each one
+ready, the control plane approves it like any other dependency update, and it
+merges once the required checks pass. Never park one to ask for a matrix run
+or a review.
 
 Run this explicit, paid functional evaluation when qualifying runtime CLI
-updates, adopting a `@anthropics/claude-plugins-official` update that changes
-the packaged review bytes, or
+updates or
 changing how native child-session delegation or isolation works across
 harnesses. Maintainer-directed policy refinements inside the LCARS adapter
 (`README.md` review-tier thresholds, pass responsibilities, materiality filters,

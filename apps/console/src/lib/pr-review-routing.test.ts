@@ -282,6 +282,15 @@ describe('isVerifiedDependencyUpdate', () => {
     ).toBe(true);
   });
 
+  it('accepts an Anthropic review dependency update, which needs no qualification', () => {
+    expect(
+      isVerifiedDependencyUpdate({
+        ...base,
+        headRef: 'renovate/anthropic-review-workflow',
+      }),
+    ).toBe(true);
+  });
+
   it.each([
     ['another author', { authorLogin: 'jlapenna' }],
     [

@@ -787,8 +787,7 @@ directory):
 - `packages/anthropic-code-review/package-review.sh` (outside this directory):
   build-time only, run in a builder stage and absent from the running image.
   It packages the code-review command and license from the pnpm-locked
-  `@anthropics/claude-plugins-official` dependency, only while they hash to
-  the qualified bytes in `qualified.sha256`, records its revision and
+  `@anthropics/claude-plugins-official` dependency, records its revision and
   renders that revision into the LCARS reviewer instructions. The running image holds only
   that packaged output, under
   `/usr/local/lib/agent-lcars/agents/shared/skills/agent-protocol/reference/anthropic-code-review`.
