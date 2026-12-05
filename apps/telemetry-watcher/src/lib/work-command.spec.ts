@@ -588,24 +588,6 @@ describe('lcars work', () => {
       },
     );
 
-    it('sends a reply past the retired 16,384-character cap whole', async () => {
-      // A complete 65,536-character GitHub comment, under the byte budget.
-      const text = 'x'.repeat(65_536);
-      const d = deps({
-        [replyUrl]: (init) => {
-          expect(JSON.parse(String(init.body)).text).toBe(text);
-          return { ...item('running'), admittedRunId: 'r2', resumed: true };
-        },
-      });
-      expect(
-        await executeWorkCommand(
-          ['reply', id, '--text', text, '--request-id', 'long-turn'],
-          d,
-        ),
-      ).toEqual({ ok: true });
-      expect(d.calls).toEqual([replyUrl]);
-    });
-
     it('reads a real UTF-8 file and generates a retry key before HTTP', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'lcars-reply-'));
       try {

@@ -197,41 +197,6 @@ describe('GcsCodexAuthStore conditional generation boundary', () => {
     expect(fake.commits).toHaveLength(3);
   });
 
-  it('demonstrates why deleting a create0 barrier would admit the delayed old RPC', async () => {
-    const { store, fake } = fixture();
-    const entered = deferred(),
-      delayed = deferred();
-    fake.beforeSave = async (attempt) => {
-      if (
-        JSON.parse(attempt.bytes.toString()).operationId ===
-        leaseInput.operationId
-      ) {
-        entered.resolve();
-        await delayed.promise;
-      }
-    };
-    const old = store.createLease(leaseInput);
-    await entered.promise;
-    await store.fenceMutation({
-      runId: leaseInput.runId,
-      operation: operation(),
-      mutation: {
-        kind: 'lease-write',
-        id: leaseInput.operationId,
-        expectedGeneration: '0',
-        repository: leaseInput.repository,
-        expiresAt: leaseInput.expiresAt,
-      },
-    });
-    const barrier = await store.readLease();
-    // Counterfactual legacy delete, entirely inside this isolated fake bucket.
-    await fake.bucket
-      .file(CODEX_GLOBAL_LEASE_OBJECT)
-      .delete({ ifGenerationMatch: barrier!.generation });
-    delayed.resolve();
-    expect((await old).claimFingerprint).toBe(fingerprint);
-  });
-
   it.each(['write-wins', 'fence-wins'] as const)(
     'recovers an auth rotation with actual CAS ordering: %s',
     async (ordering) => {

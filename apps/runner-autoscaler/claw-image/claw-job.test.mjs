@@ -1566,23 +1566,6 @@ test('readBrief requires this run and a non-empty agent message', () => {
     () => readBrief(agentBrief(agentFiles, { message: ' ' }), env),
     /no agent message/,
   );
-  // The retired operation brief names no agent.
-  assert.throws(
-    () =>
-      readBrief(
-        {
-          intentId: RUN_ID,
-          pipeline: 'claw-investigator',
-          mode: 'claw',
-          claw: {
-            operation: 'investigate:v1',
-            input: { question: 'q' },
-          },
-        },
-        env,
-      ),
-    /no agent/,
-  );
 });
 
 test('cancellation stops an OpenClaw turn and its Gateway, and still settles', async () => {

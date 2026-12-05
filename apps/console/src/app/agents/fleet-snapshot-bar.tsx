@@ -53,7 +53,7 @@ export function FleetSnapshotBar({
 }: {
   activity: AgentActivity;
   activeCliSessionCount: number;
-  metrics?: ActivityMetrics;
+  metrics: ActivityMetrics;
 }) {
   const { liveRuns, fleet, queue } = activity;
   // Fixed pipelines in their declared order, then each live claw runtime.
@@ -98,22 +98,20 @@ export function FleetSnapshotBar({
             'unavailable'
           )}
         </Readout>
-        {metrics && (
-          <Readout
-            label="Logical tasks"
-            value={
-              <span data-testid="metric-logical-tasks">
-                {metrics.logicalTaskCount}
-                <VisuallyHidden>
-                  {' '}
-                  logical task{metrics.logicalTaskCount === 1 ? '' : 's'}
-                </VisuallyHidden>
-              </span>
-            }
-          >
-            <MetricsRow metrics={metrics} />
-          </Readout>
-        )}
+        <Readout
+          label="Logical tasks"
+          value={
+            <span data-testid="metric-logical-tasks">
+              {metrics.logicalTaskCount}
+              <VisuallyHidden>
+                {' '}
+                logical task{metrics.logicalTaskCount === 1 ? '' : 's'}
+              </VisuallyHidden>
+            </span>
+          }
+        >
+          <MetricsRow metrics={metrics} />
+        </Readout>
       </section>
       <QueueHealthAlert liveRuns={liveRuns} />
     </div>

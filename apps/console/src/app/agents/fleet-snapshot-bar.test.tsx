@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentActivity, AgentRun } from '../../lib/agent-activity';
+import type { ActivityMetrics } from '../../lib/logical-work';
 import { FleetSnapshotBar } from './fleet-snapshot-bar';
 
 // Reuse the same isolation strategy as agent-activity-panel.test.tsx: keep
@@ -51,12 +52,10 @@ const EMPTY_ACTIVITY: AgentActivity = {
 function renderBar(
   activity: AgentActivity = EMPTY_ACTIVITY,
   activeCliSessionCount = 0,
-  metrics?: {
-    logicalTaskCount: number;
-    queuedRuns: number;
-    runningRuns: number;
-    onlineRunners?: number;
-    busyRunners?: number;
+  metrics: ActivityMetrics = {
+    logicalTaskCount: 0,
+    queuedRuns: 0,
+    runningRuns: 0,
   },
 ) {
   render(
@@ -142,11 +141,6 @@ describe('FleetSnapshotBar', () => {
   it('renders no queue alert when nothing is stalled', () => {
     renderBar(EMPTY_ACTIVITY);
     expect(screen.queryByTestId('queue-alert')).toBeNull();
-  });
-
-  it('renders no metrics row at all when no metrics are supplied (back-compat)', () => {
-    renderBar(EMPTY_ACTIVITY);
-    expect(screen.queryByTestId('activity-metrics-row')).toBeNull();
   });
 
   it('renders logical-task, queued-run, and running-run counts as visibly distinct numbers', () => {

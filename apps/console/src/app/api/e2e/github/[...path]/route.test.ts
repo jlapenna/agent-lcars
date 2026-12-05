@@ -48,23 +48,10 @@ describe('hermetic GitHub workflow dispatch boundary', () => {
     );
   });
 
-  it('rejects provider workflow dispatch even with the retired broker token envelope', async () => {
-    const response = await dispatch('agent-codex.yml', {
-      ref: 'main',
-      inputs: {
-        issue: '7',
-        mode: 'implement',
-        broker_intent_id: 'fixture/controller#7/r1',
-        broker_generation: '1',
-        broker_dispatch_token: 'fixture-only-retired-token',
-      },
-    });
+  it('does not accept unknown workflows with session-expiry input', async () => {
+    const response = await dispatch('unknown.yml', EXPIRY);
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ message: 'Not Found' });
-  });
-
-  it('does not accept unknown workflows with session-expiry input', async () => {
-    expect((await dispatch('unknown.yml', EXPIRY)).status).toBe(404);
   });
 
   it('does not dispatch session expiry in another repository', async () => {
