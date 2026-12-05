@@ -69,9 +69,8 @@ in their own name, remains free to review or merge.
 
 Non-draft Renovate and Dependabot PRs whose commits are all authored by the
 bot and signed by GitHub (excluding LCARS's qualification-gated
-`renovate/runner-cli-runtimes`, `renovate/major-runner-cli-runtimes`,
-`renovate/anthropic-review-workflow`, and
-`renovate/major-anthropic-review-workflow` branches) get an approving review
+`renovate/runner-cli-runtimes` and `renovate/major-runner-cli-runtimes`
+branches) get an approving review
 from the control plane, as `agent-lcars-reviewer[bot]`, without a review run. It does
 not approve a head that carries `status:needs-human` or `status:blocked`, a
 change request, an open trusted review thread, or a dismissed LCARS review.
