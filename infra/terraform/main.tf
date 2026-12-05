@@ -767,9 +767,15 @@ resource "google_service_account_iam_member" "claw_operator_token_creator" {
 locals {
   codex_central_auth_object = "projects/_/buckets/${google_storage_bucket.codex_auth.name}/objects/jlapenna/agent-lcars/auth.json"
   codex_auth_lease_object   = "projects/_/buckets/${google_storage_bucket.codex_auth.name}/objects/_leases/codex-subscription.json"
+  # The Console's own Claude login, read only to check quota at review
+  # admission, and the lease that keeps its renewal to one instance.
+  claude_quota_login_object = "projects/_/buckets/${google_storage_bucket.codex_auth.name}/objects/claude/quota-login.json"
+  claude_quota_lease_object = "projects/_/buckets/${google_storage_bucket.codex_auth.name}/objects/_leases/claude-quota-login.json"
   codex_auth_broker_objects = [
     local.codex_central_auth_object,
     local.codex_auth_lease_object,
+    local.claude_quota_login_object,
+    local.claude_quota_lease_object,
   ]
 }
 
@@ -783,7 +789,7 @@ resource "google_storage_bucket_iam_member" "apphosting_codex_auth_broker" {
   member = "serviceAccount:firebase-app-hosting-compute@${var.project_id}.iam.gserviceaccount.com"
   condition {
     title       = "apphosting-codex-auth-broker"
-    description = "Confines the direct-runner broker to the central auth.json object and shared lease."
+    description = "Confines the Console to the central Codex auth.json, the Claude quota login and their leases."
     expression  = join(" || ", [for object in local.codex_auth_broker_objects : "resource.name == \"${object}\""])
   }
 }

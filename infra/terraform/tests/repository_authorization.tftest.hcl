@@ -85,8 +85,8 @@ run "renders_exact_repository_authorization" {
   }
 
   assert {
-    condition     = google_storage_bucket_iam_member.apphosting_codex_auth_broker.bucket == google_storage_bucket.codex_auth.name && google_storage_bucket_iam_member.apphosting_codex_auth_broker.role == google_project_iam_custom_role.codex_auth_runtime.name && google_storage_bucket_iam_member.apphosting_codex_auth_broker.member == "serviceAccount:firebase-app-hosting-compute@agent-lcars.iam.gserviceaccount.com" && local.codex_auth_broker_objects == [local.codex_central_auth_object, local.codex_auth_lease_object] && google_storage_bucket_iam_member.apphosting_codex_auth_broker.condition[0].expression == join(" || ", [for object in local.codex_auth_broker_objects : "resource.name == \"${object}\""])
-    error_message = "The Console broker must be confined to the one central auth.json object and one shared lease object."
+    condition     = google_storage_bucket_iam_member.apphosting_codex_auth_broker.bucket == google_storage_bucket.codex_auth.name && google_storage_bucket_iam_member.apphosting_codex_auth_broker.role == google_project_iam_custom_role.codex_auth_runtime.name && google_storage_bucket_iam_member.apphosting_codex_auth_broker.member == "serviceAccount:firebase-app-hosting-compute@agent-lcars.iam.gserviceaccount.com" && local.codex_auth_broker_objects == [local.codex_central_auth_object, local.codex_auth_lease_object, local.claude_quota_login_object, local.claude_quota_lease_object] && google_storage_bucket_iam_member.apphosting_codex_auth_broker.condition[0].expression == join(" || ", [for object in local.codex_auth_broker_objects : "resource.name == \"${object}\""])
+    error_message = "The Console must be confined to the central Codex auth.json, the Claude quota login and their two lease objects."
   }
 
   assert {

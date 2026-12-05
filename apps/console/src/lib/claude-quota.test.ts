@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+
+import { claudeHasQuota, type ClaudeQuotaLoginStore } from './claude-quota';
+
+const NOW = Date.parse('2026-12-05T20:00:00Z');
+
+function memoryStore(expiresAt: number, leaseHeld = false) {
+  const state = {
+    login: {
+      claudeAiOauth: {
+        accessToken: 'old-access',
+        refreshToken: 'old-refresh',
+        expiresAt,
+        scopes: ['user:inference', 'user:profile'],
+      },
+    } as unknown,
+    generation: 1,
+    leaseHeld,
+  };
+  const store: ClaudeQuotaLoginStore = {
+    read: async () => ({
+      login: structuredClone(state.login),
+      generation: String(state.generation),
+    }),
+    replace: async (login, expected) => {
+      if (expected !== String(state.generation)) throw new Error('412');
+      state.login = login;
+      state.generation += 1;
+    },
+    takeLease: async () => {
+      if (state.leaseHeld) return undefined;
+      state.leaseHeld = true;
+      return 'lease';
+    },
+    releaseLease: async () => {
+      state.leaseHeld = false;
+    },
+  };
+  return { state, store };
+}
+
+function provider(usage: unknown, usageStatus = 200) {
+  const calls: { url: string; authorization?: string; body?: string }[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    calls.push({
+      url,
+      authorization: headers.get('Authorization') ?? undefined,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+    if (url.endsWith('/v1/oauth/token'))
+      return Response.json({
+        access_token: 'new-access',
+        refresh_token: 'new-refresh',
+        expires_in: 28_800,
+      });
+    return Response.json(usage, { status: usageStatus });
+  }) as typeof fetch;
+  return { calls, fetchImpl };
+}
+
+const room = {
+  five_hour: { utilization: 12, resets_at: '2026-12-05T23:00:00Z' },
+  seven_day: { utilization: 66, resets_at: '2026-12-06T00:00:00Z' },
+  seven_day_fable: { utilization: 97, resets_at: '2026-12-06T00:00:00Z' },
+  extra_usage: { utilization: 100 },
+};
+
+describe('claudeHasQuota', () => {
+  it('is true only while every window, including model-scoped caps, is under its limit', async () => {
+    const fresh = () => memoryStore(NOW + 3_600_000).store;
+    expect(
+      await claudeHasQuota(fresh(), provider(room).fetchImpl, () => NOW),
+    ).toBe(true);
+    expect(
+      await claudeHasQuota(
+        fresh(),
+        provider({
+          ...room,
+          seven_day_fable: { utilization: 100, resets_at: null },
+        }).fetchImpl,
+        () => NOW,
+      ),
+    ).toBe(false);
+    expect(
+      await claudeHasQuota(
+        fresh(),
+        provider({
+          ...room,
+          limits: [{ kind: 'weekly_scoped', percent: 100 }],
+        }).fetchImpl,
+        () => NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it('keeps the hold for a refused request or an unrecognised body', async () => {
+    const fresh = () => memoryStore(NOW + 3_600_000).store;
+    for (const answer of [provider(room, 401), provider({ error: 'x' })])
+      expect(await claudeHasQuota(fresh(), answer.fetchImpl, () => NOW)).toBe(
+        false,
+      );
+  });
+
+  it('renews an expired login once and keeps the rotated refresh token', async () => {
+    const { state, store } = memoryStore(NOW - 1);
+    const { calls, fetchImpl } = provider(room);
+    expect(await claudeHasQuota(store, fetchImpl, () => NOW)).toBe(true);
+    expect(
+      calls.filter((call) => call.url.endsWith('/oauth/token')),
+    ).toHaveLength(1);
+    expect(calls.at(-1)?.authorization).toBe('Bearer new-access');
+    expect(state.login).toMatchObject({
+      claudeAiOauth: {
+        accessToken: 'new-access',
+        refreshToken: 'new-refresh',
+        expiresAt: NOW + 28_800_000,
+        scopes: ['user:inference', 'user:profile'],
+      },
+    });
+    expect(state.leaseHeld).toBe(false);
+  });
+
+  it('never spends the refresh token while another instance is renewing it', async () => {
+    const { store } = memoryStore(NOW - 1, true);
+    const { calls, fetchImpl } = provider(room);
+    expect(await claudeHasQuota(store, fetchImpl, () => NOW)).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+});

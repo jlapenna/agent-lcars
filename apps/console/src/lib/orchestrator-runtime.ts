@@ -12,6 +12,7 @@ import { isE2eTesting, required } from '@agent-lcars/util-server';
 import { type DocumentData, Firestore } from '@google-cloud/firestore';
 
 import { dispatchAutomergeReconcile } from '@/lib/automerge-dispatch';
+import { claudeHasQuota, claudeQuotaLoginStore } from '@/lib/claude-quota';
 import { getCliSessions } from '@/lib/cli-sessions';
 import { codexAuthStore } from '@/lib/codex-auth-store';
 import { recoverCodexCredentialOperations } from '@/lib/codex-credential-operations';
@@ -251,9 +252,14 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
   );
 
   const endReturnedProviderHolds = async () => {
-    await orchestrator.endProviderHoldWhenQuotaReturns('codex', () =>
-      codexHasQuota(codexAuthStore('agent-lcars-codex-auth')),
-    );
+    await Promise.all([
+      orchestrator.endProviderHoldWhenQuotaReturns('codex', () =>
+        codexHasQuota(codexAuthStore('agent-lcars-codex-auth')),
+      ),
+      orchestrator.endProviderHoldWhenQuotaReturns('claude', () =>
+        claudeHasQuota(claudeQuotaLoginStore('agent-lcars-codex-auth')),
+      ),
+    ]);
   };
 
   cached = {

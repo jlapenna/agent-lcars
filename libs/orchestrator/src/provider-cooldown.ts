@@ -189,13 +189,18 @@ export function providerCooldownForRun(
           : run.pipeline === 'agy'
             ? agyReset(message, now)
             : undefined;
-  // The primary bucket can only prove recovery from the generic CLI
+  // Codex's primary bucket can only prove recovery from the generic CLI
   // limit banner. Named limits and ambiguous failure text keep their expiry.
+  // Claude's usage API reports every window, including model-scoped ones, so
+  // any Claude limit banner with a reset can be checked.
   const probeQuota =
-    run.pipeline === 'codex' &&
     run.result.summary === 'provider-limit' &&
-    events.length > 0 &&
-    events.every((event) => /^You['’]ve hit your usage limit\./u.test(event));
+    (run.pipeline === 'codex'
+      ? events.length > 0 &&
+        events.every((event) =>
+          /^You['’]ve hit your usage limit\./u.test(event),
+        )
+      : run.pipeline === 'claude' && reset !== undefined);
   return {
     pipeline: run.pipeline,
     ...(probeQuota ? { probeQuota: true } : {}),

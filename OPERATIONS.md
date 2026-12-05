@@ -194,8 +194,25 @@ waits in `lcars work metrics` with the shared executor's claim rate and logs.
 The protected maintenance response supplies these same queue gauges to the
 executor's Prometheus exporter. Check the provider cooldown and run history
 before assuming an executor is down. A provider-reported quota reset stays in
-force until its recorded expiry. Queued runs in deliberate provider backoff
-are excluded from stale queue age.
+force until its recorded expiry, unless the provider's usage API reports
+quota at the next review admission (`docs/lifecycle-systems.md`). Queued runs
+in deliberate provider backoff are excluded from stale queue age.
+
+### Seed or re-seed the Console's Claude quota login
+
+The Console checks a Claude quota hold with its own Claude login. Seed it once,
+and again when the Console logs `Claude quota login renewal failed`. Run this
+as the maintainer; the login completes in the browser through Anthropic's own
+flow, and no CLI keeps the login afterwards, so the Console is its only
+renewer:
+
+```bash
+dir=$(mktemp -d)
+CLAUDE_CONFIG_DIR="$dir" claude auth login
+gcloud storage cp "$dir/.credentials.json" \
+  gs://agent-lcars-codex-auth/claude/quota-login.json
+rm -rf "$dir"
+```
 
 ## Retire an outbox delivery that can never succeed
 
