@@ -70,11 +70,13 @@ import {
   workRevisionSchema,
 } from './model';
 import {
+  providerAdmitsProbe,
   type ProviderCooldown,
+  providerCooldownAfterRun,
   providerCooldownForRun,
   providerIsCoolingDown,
-  shouldWriteProviderCooldown,
 } from './provider-cooldown';
+import { mayRestartRound } from './provider-fallback';
 import { retainsPhysicalClaim } from './provider-routing';
 import {
   parseCredentialWindow,
@@ -259,15 +261,20 @@ export class FirestoreStore implements OrchestratorStore {
   async #prepareProviderCooldownWrites(
     tx: Transaction,
     runs: readonly (Run | undefined)[],
-  ): Promise<ProviderCooldown[]> {
-    const candidates: ProviderCooldown[] = [];
-    for (const run of runs) {
-      if (run === undefined) continue;
-      const cooldown = providerCooldownForRun(run);
-      if (cooldown !== undefined) candidates.push(cooldown);
-    }
-    if (candidates.length === 0) return [];
-    const pipelines = [...new Set(candidates.map((c) => c.pipeline))];
+  ): Promise<Map<string, ProviderCooldown | null>> {
+    // Only a limit report or a run that finished after its claim can change a
+    // hold, so every other commit skips the read.
+    const candidates = runs.filter(
+      (run): run is Run =>
+        run !== undefined &&
+        (providerCooldownForRun(run) !== undefined ||
+          (run.state === 'finished' &&
+            run.result?.ok === true &&
+            run.queue?.claimedAt !== undefined)),
+    );
+    const writes = new Map<string, ProviderCooldown | null>();
+    if (candidates.length === 0) return writes;
+    const pipelines = [...new Set(candidates.map((run) => run.pipeline))];
     const snapshots = await Promise.all(
       pipelines.map((pipeline) =>
         tx.get(this.#providerCooldowns.doc(encodeURIComponent(pipeline))),
@@ -276,30 +283,26 @@ export class FirestoreStore implements OrchestratorStore {
     const effective = new Map<string, unknown>(
       pipelines.map((pipeline, index) => [pipeline, snapshots[index]?.data()]),
     );
-    const writes = new Map<string, ProviderCooldown>();
-    for (const candidate of candidates) {
-      if (
-        shouldWriteProviderCooldown(
-          effective.get(candidate.pipeline),
-          candidate,
-        )
-      ) {
-        effective.set(candidate.pipeline, candidate);
-        writes.set(candidate.pipeline, candidate);
-      }
+    for (const run of candidates) {
+      const cooldown = providerCooldownAfterRun(
+        effective.get(run.pipeline),
+        run,
+      );
+      if (cooldown === undefined) continue;
+      effective.set(run.pipeline, cooldown ?? undefined);
+      writes.set(run.pipeline, cooldown);
     }
-    return [...writes.values()];
+    return writes;
   }
 
   #commitProviderCooldownWrites(
     tx: Transaction,
-    writes: readonly ProviderCooldown[],
+    writes: ReadonlyMap<string, ProviderCooldown | null>,
   ): void {
-    for (const cooldown of writes) {
-      tx.set(
-        this.#providerCooldowns.doc(encodeURIComponent(cooldown.pipeline)),
-        cooldown,
-      );
+    for (const [pipeline, cooldown] of writes) {
+      const ref = this.#providerCooldowns.doc(encodeURIComponent(pipeline));
+      if (cooldown === null) tx.delete(ref);
+      else tx.set(ref, cooldown);
     }
   }
 
@@ -710,7 +713,7 @@ export class FirestoreStore implements OrchestratorStore {
         ? undefined
         : await this.#taskRunsIn(tx, outcome.task.task);
       const cooldownWrites = isRefusal(outcome)
-        ? []
+        ? new Map<string, ProviderCooldown | null>()
         : await this.#prepareProviderCooldownWrites(tx, [
             outcome.run,
             ...(outcome.additionalRuns ?? []),
@@ -1591,8 +1594,18 @@ export class FirestoreStore implements OrchestratorStore {
           tx.get(this.#providerCooldowns.doc(encodeURIComponent(pipeline))),
         ),
       );
-      const grantedIndexes = requested.flatMap((_, index) =>
-        providerIsCoolingDown(cooldowns[index]?.data(), input.now)
+      // A provider held past its probe time admits one run that survives a
+      // still-limited provider; every other run waits for the hold to end.
+      const probing = new Map(
+        requested.flatMap((pipeline, index) =>
+          providerAdmitsProbe(cooldowns[index]?.data(), input.now)
+            ? [[pipeline, cooldowns[index]!] as const]
+            : [],
+        ),
+      );
+      const grantedIndexes = requested.flatMap((pipeline, index) =>
+        providerIsCoolingDown(cooldowns[index]?.data(), input.now) &&
+        !probing.has(pipeline)
           ? []
           : [index],
       );
@@ -1637,7 +1650,10 @@ export class FirestoreStore implements OrchestratorStore {
       );
       const queued = queuedSnapshots
         .flat()
-        .map((doc) => ({ doc, run: runSchema.parse(doc.data()) }));
+        .map((doc) => ({ doc, run: runSchema.parse(doc.data()) }))
+        .filter(
+          ({ run }) => !probing.has(run.pipeline) || mayRestartRound(run),
+        );
       const live = liveSnapshots
         .flatMap((snapshots) => snapshots)
         .flatMap((snapshot) => snapshot.docs)
@@ -1660,6 +1676,8 @@ export class FirestoreStore implements OrchestratorStore {
       if (first === undefined) return undefined;
       const claimed = claimQueuedRun(first.run, input);
       tx.set(first.doc.ref, claimed);
+      const probed = probing.get(claimed.pipeline);
+      if (probed !== undefined) tx.update(probed.ref, { probedAt: input.now });
       tx.set(
         this.#priorityPositions.doc(encodeURIComponent(claimed.pipeline)),
         {

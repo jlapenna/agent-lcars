@@ -571,9 +571,8 @@ deploy waits, and live fleet status.
   administrator to reapply after it clears. Original admitted Work remains
   historical intent; each run shows its own provider.
 - **FE-SB-4 [Shipped]** Shuttlebay shows claim throughput and provider
-  cooldowns (#2291): pipeline X is cooling down until its next probe at T
-  after a `provider-limit` failure, with the provider's reported reset when
-  that is later. It includes the authoritative provider queue, deferred and live-claim counts,
+  cooldowns (#2291): pipeline X is cooling down until T after a
+  `provider-limit` failure. It includes the authoritative provider queue, deferred and live-claim counts,
   server-owned provider ceilings, and eligible depth after fresh executor
   readiness/drain/capacity checks. Claim metrics name their exact observed
   interval (up to 15 minutes), timestamp and provenance; a restart, missing

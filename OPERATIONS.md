@@ -193,11 +193,13 @@ For a stale provider queue, compare the pipeline's queue age and provider
 waits in `lcars work metrics` with the shared executor's claim rate and logs.
 The protected maintenance response supplies these same queue gauges to the
 executor's Prometheus exporter. Check the provider cooldown and run history
-before assuming an executor is down. A provider-limit hold lasts until the
-provider's reported reset or one hour, whichever is sooner. The next claim
-then probes the provider, and a probe that is still limited restores the hold,
-so a hold ends by itself after an early reset and is never released by hand.
-Queued runs in deliberate provider backoff are excluded from stale queue age.
+before assuming an executor is down. A provider-reported quota reset stays in
+force until its recorded expiry, and the queue checks it by itself: once an
+hour it claims one queued PR review on the held provider as a probe. A probe
+that is still limited restores the hold and falls back; one that finishes
+without a limit deletes the hold, so an early provider reset needs no operator
+step. The hold record's `probedAt` is the last probe claim. Queued runs in
+deliberate provider backoff are excluded from stale queue age.
 
 ## Retire an outbox delivery that can never succeed
 

@@ -133,18 +133,11 @@ export function parseProviderCooldown(
     !Number.isFinite(Date.parse(record['expiresAt']))
   )
     throw new Error('Invalid provider cooldown');
-  const resetAt = record['resetAt'];
-  if (
-    resetAt !== undefined &&
-    (typeof resetAt !== 'string' || !Number.isFinite(Date.parse(resetAt)))
-  )
-    throw new Error('Invalid provider cooldown');
   return {
     pipeline,
     runId: record['runId'],
     observedAt: record['observedAt'],
     expiresAt: record['expiresAt'],
-    ...(resetAt === undefined ? {} : { resetAt }),
   };
 }
 

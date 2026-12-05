@@ -259,7 +259,7 @@ export function isFallbackFailure(
 /** GitHub PR reviews and remediations keep their intent through a provider
  * outage by restarting the round on its first provider (#3300); native Work
  * and other runs settle when their alternatives are exhausted. */
-function mayRestartRound(
+export function mayRestartRound(
   run: Pick<Run, 'task' | 'params' | 'providerFallback'>,
 ): boolean {
   return (

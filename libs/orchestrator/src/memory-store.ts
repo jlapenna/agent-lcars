@@ -40,11 +40,12 @@ import {
   wakeOutboxEntry,
 } from './model';
 import {
+  providerAdmitsProbe,
   type ProviderCooldown,
-  providerCooldownForRun,
+  providerCooldownAfterRun,
   providerIsCoolingDown,
-  shouldWriteProviderCooldown,
 } from './provider-cooldown';
+import { mayRestartRound } from './provider-fallback';
 import { retainsPhysicalClaim } from './provider-routing';
 import {
   projectQueueAdmissionStatus,
@@ -516,14 +517,12 @@ export class MemoryStore implements OrchestratorStore {
     });
     for (const run of [decision.run, ...(decision.additionalRuns ?? [])]) {
       if (run === undefined) continue;
-      const cooldown = providerCooldownForRun(run);
-      if (
-        cooldown !== undefined &&
-        shouldWriteProviderCooldown(
-          this.#providerCooldowns.get(cooldown.pipeline),
-          cooldown,
-        )
-      )
+      const cooldown = providerCooldownAfterRun(
+        this.#providerCooldowns.get(run.pipeline),
+        run,
+      );
+      if (cooldown === null) this.#providerCooldowns.delete(run.pipeline);
+      else if (cooldown !== undefined)
         this.#providerCooldowns.set(cooldown.pipeline, cooldown);
     }
     for (const entry of [
@@ -992,15 +991,23 @@ export class MemoryStore implements OrchestratorStore {
     reviewOnly?: boolean;
   }): Promise<Run | undefined> {
     const runs = [...this.#runs.values()];
+    // A provider held past its probe time admits one run that survives a
+    // still-limited provider; every other run waits for the hold to end.
+    const probing = new Set(
+      input.pipelines.filter((pipeline) =>
+        providerAdmitsProbe(this.#providerCooldowns.get(pipeline), input.now),
+      ),
+    );
     const eligible = input.pipelines.filter(
       (pipeline) =>
+        probing.has(pipeline) ||
         !providerIsCoolingDown(
           this.#providerCooldowns.get(pipeline),
           input.now,
         ),
     );
     const candidate = selectFairQueuedRun(
-      runs,
+      runs.filter((run) => !probing.has(run.pipeline) || mayRestartRound(run)),
       runs,
       eligible,
       input.now,
@@ -1011,6 +1018,12 @@ export class MemoryStore implements OrchestratorStore {
     if (candidate === undefined) return undefined;
     const claimed = claimQueuedRun(candidate, input);
     this.#runs.set(candidate.runId, claimed);
+    const probed = this.#providerCooldowns.get(candidate.pipeline);
+    if (probing.has(candidate.pipeline) && probed !== undefined)
+      this.#providerCooldowns.set(candidate.pipeline, {
+        ...probed,
+        probedAt: input.now,
+      });
     this.#priorityPositions.set(
       candidate.pipeline,
       queuePriorityTurnAfter(

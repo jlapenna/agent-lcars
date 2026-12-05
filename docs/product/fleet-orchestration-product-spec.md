@@ -623,15 +623,17 @@ executor is working an issue; a human assignee owns it regardless.
   container during preemption shutdown, so no attempt is provably unexecuted
   (#2520).
 - **FL-RT-3 [Shipped]** A `provider-limit` failure writes a cooldown that lasts
-  until Claude's reported `(UTC)` reset, a runner-captured Codex CLI `(UTC)`
-  reset or Antigravity's reported relative reset (if within 7 days), and never
-  longer than one hour (`PROVIDER_RESET_PROBE_MS`). The reported reset is a
-  forecast and providers also reset early, so the next claim after the hold
-  probes the provider; a probe that is still limited restores the hold and the
-  record keeps the reported reset as `resetAt` (#3850). Without a parsed reset
-  it re-probes after 15 minutes; assistant final-message-only Codex text,
-  zone-less text, or unparseable reset text never extends the hold. A
-  `provider-capacity` failure always re-probes after 15 minutes. Without a fallback policy, nothing reroutes to another provider.
+  until Claude's reported `(UTC)` reset or a runner-captured Codex CLI `(UTC)`
+  reset (if within 7 days), or re-probes after 15 minutes; assistant
+  final-message-only Codex text, zone-less text, or unparseable reset text never
+  extends the hold. A `provider-capacity` failure always re-probes
+  after 15 minutes. A reported reset is a forecast and providers also reset
+  early, so a hold that runs past one hour (`PROVIDER_RESET_PROBE_MS`) admits
+  one probe an hour: the next claim on that provider takes a single GitHub PR
+  review or remediation, the runs that keep their intent through a provider
+  limit. A probe that is still limited restores the hold and moves to its
+  fallback; a probe that finishes without a limit deletes the hold. Every
+  other queued run keeps waiting for the reported reset (#3850). Without a fallback policy, nothing reroutes to another provider.
   With an opt-in `fallbackPipelines` order, intersected with the principal's
   pipeline grant, a `provider-limit` or `provider-capacity` failure atomically
   settles the attempt and mints a successor on an authorized alternative, and

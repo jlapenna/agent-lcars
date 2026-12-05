@@ -111,12 +111,14 @@ live-claim ceilings in `queue-admission-status.ts`).
 Admission intersects the list with the authenticated principal's pipeline
 grant. A failed `provider-limit` report can atomically settle its attempt,
 retain the limited provider's cooldown and mint a fresh authorized successor.
-The cooldown ends at the provider's reported reset or after one hour
-(`PROVIDER_RESET_PROBE_MS` in `libs/orchestrator/src/provider-cooldown.ts`),
-whichever is sooner. The next claim on that provider is then a probe: when the
-provider is still limited it fails within seconds, restores the cooldown and
-moves to its fallback like any other limit report; when the provider reset
-early it runs normally. The record keeps the reported reset as `resetAt`.
+A cooldown that runs to a reported reset is probed once an hour
+(`PROVIDER_RESET_PROBE_MS` in `libs/orchestrator/src/provider-cooldown.ts`):
+the claim transaction takes one queued GitHub PR review or remediation on the
+held provider and records `probedAt`. That run keeps its intent either way. A
+still-limited provider fails it within seconds, which restores the cooldown
+and moves it to its fallback; a run that finishes without a limit deletes the
+cooldown in the same transaction as its report. Runs that would settle failed
+on a limit are never used as probes and wait for the cooldown to end.
 `direct-runner.sh` classifies `provider-limit` from anchored CLI limit banners
 at the start of `$AGENT_MESSAGE` (`You've hit your weekly limit`,
 `You've hit your usage limit`, `Credit balance is too low`, `You've hit your monthly spend limit`,

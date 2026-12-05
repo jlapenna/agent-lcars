@@ -418,10 +418,8 @@ export function runOrchestratorStoreContract(
         expect(claimed?.runId).toBe(expected);
       }
 
-      // First in-flight run completes with a 3-day Codex CLI UTC reset. The
-      // hold runs to the one-hour reset probe, not to the reported reset.
+      // First in-flight run completes with a 3-day Codex CLI UTC reset.
       const reportedReset = '2026-08-18T12:00:00.000Z';
-      const resetProbe = '2026-08-15T13:00:00.000Z';
       const doneFirst = await orchestrator.report(
         first.runId,
         {
@@ -436,7 +434,7 @@ export function runOrchestratorStoreContract(
       if (isRefusal(doneFirst)) throw new Error(doneFirst.reason);
 
       // Second in-flight run completes 1 minute later with a capacity stop
-      // (15-minute probe); it must not shorten the active one-hour hold.
+      // (15-minute probe); it must not shorten the active 3-day hold.
       clock.advanceMinutes(1);
       const doneSecond = await orchestrator.report(
         second.runId,
@@ -457,24 +455,22 @@ export function runOrchestratorStoreContract(
         pipeline: 'codex',
         runId: first.runId,
         observedAt: T0,
-        expiresAt: resetProbe,
-        resetAt: reportedReset,
+        expiresAt: reportedReset,
       });
       expect(
         await store.claimQueuedRun({
           pipelines: ['codex'],
-          now: '2026-08-15T12:59:59.000Z',
+          now: '2026-08-18T11:59:59.000Z',
           claimedBy: 'runner-c',
           claimedBySubject: 'executor@example.com',
           tokenHash: 'c'.repeat(64),
         }),
       ).toBeUndefined();
 
-      // At the reset probe, days before the reported reset, admission
-      // reopens. A new shorter probe replaces the expired hold, and a still
-      // limited provider restores a hold that extends the active probe.
-      clock.advanceMinutes(59);
-      expect(clock.now()).toBe(resetProbe);
+      // Once the 3-day reset expires, admission reopens, a new shorter probe
+      // replaces the expired hold, and a later reset extends an active probe.
+      clock.advanceMinutes(3 * 24 * 60 - 1);
+      expect(clock.now()).toBe(reportedReset);
       const fourth = await enqueueCodex('01J5Z3K9QX8F0N2B4V6C8D1E5D');
       const claimedThird = await store.claimQueuedRun({
         pipelines: ['codex'],
@@ -503,7 +499,7 @@ export function runOrchestratorStoreContract(
         now: clock.now(),
       });
       expect(statusProbe.providers[0]?.cooldown?.expiresAt).toBe(
-        '2026-08-15T13:15:00.000Z',
+        '2026-08-18T12:15:00.000Z',
       );
 
       clock.advanceMinutes(1);
@@ -522,11 +518,9 @@ export function runOrchestratorStoreContract(
         pipelines: ['codex'],
         now: clock.now(),
       });
-      expect(statusExtended.providers[0]?.cooldown).toMatchObject({
-        runId: fourth.runId,
-        expiresAt: '2026-08-15T14:01:00.000Z',
-        resetAt: '2026-08-19T06:30:00.000Z',
-      });
+      expect(statusExtended.providers[0]?.cooldown?.expiresAt).toBe(
+        '2026-08-19T06:30:00.000Z',
+      );
     });
 
     it('keeps the newest credential window observation', async () => {
@@ -4622,14 +4616,8 @@ export function runOrchestratorStoreContract(
         },
         {
           summary: 'provider-limit',
-          message: "You've hit your session limit · resets 12:30pm (UTC)",
-          minutes: 30,
-        },
-        {
-          // Twelve hours to the reported reset: the reset probe ends the hold.
-          summary: 'provider-limit',
           message: "You've hit your weekly limit · resets 12am (UTC)",
-          minutes: 60,
+          minutes: 720,
         },
       ])(
         'holds only the quota-limited provider after $summary ($message) until its deadline',
@@ -4681,6 +4669,146 @@ export function runOrchestratorStoreContract(
           ).toBe(held.runId);
         },
       );
+
+      describe('probing a provider held to a reported reset', () => {
+        const claim = {
+          pipelines: ['claude'],
+          claimedBy: 'probe-test',
+          claimedBySubject: 'executor@example.com',
+          tokenHash: 'a'.repeat(64),
+        };
+        const weeklyLimit = {
+          ok: false,
+          summary: 'provider-limit',
+          message: "You've hit your weekly limit · resets 12am (UTC)",
+        };
+
+        /** A PR review keeps its intent through a provider limit, so it can
+         * probe; the plain queued run beside it would settle failed. */
+        async function heldProvider() {
+          const { store, orchestrator, clock } = await fixture();
+          const limited = await queuedRun(orchestrator, 'q951');
+          await store.enqueueRun({ runId: limited.runId, now: clock.now() });
+          await store.claimQueuedRun({ ...claim, now: clock.now() });
+          await orchestrator.report(limited.runId, weeklyLimit);
+          const waiting = await queuedRun(orchestrator, 'q952');
+          await store.enqueueRun({ runId: waiting.runId, now: clock.now() });
+          const reviews = [];
+          for (const issue of [951, 952]) {
+            clock.advanceMinutes(1);
+            const outcome = await orchestrator.request({
+              taskId: { repo: 'octo/example', issue },
+              requestId: `review-${issue}`,
+              pipeline: 'claude',
+              work: TASK_WORK,
+              params: { mode: 'review' },
+              providerFallback: {
+                principal: 'user:operator',
+                allowedPipelines: ['opencode'],
+              },
+            });
+            if (isRefusal(outcome)) throw new Error(outcome.reason);
+            const review = decidedRun(outcome);
+            await store.enqueueRun({ runId: review.runId, now: clock.now() });
+            reviews.push(review);
+          }
+          return { store, orchestrator, clock, waiting, reviews };
+        }
+
+        it('claims one review an hour after the report and keeps other queued work waiting', async () => {
+          const { store, clock, waiting, reviews } = await heldProvider();
+          clock.advanceMinutes(57);
+          expect(
+            await store.claimQueuedRun({ ...claim, now: clock.now() }),
+          ).toBeUndefined();
+          clock.advanceMinutes(1);
+          const probedAt = clock.now();
+          expect(
+            (await store.claimQueuedRun({ ...claim, now: probedAt }))?.runId,
+          ).toBe(reviews[0]?.runId);
+          expect(
+            (await store.readProviderCooldowns(['claude']))['claude'],
+          ).toMatchObject({
+            expiresAt: '2026-08-16T00:00:00.000Z',
+            probedAt,
+          });
+          // One probe at a time: neither the second review nor the older
+          // plain run is claimed until the next probe is due.
+          clock.advanceMinutes(59);
+          expect(
+            await store.claimQueuedRun({ ...claim, now: clock.now() }),
+          ).toBeUndefined();
+          expect((await store.readRun(waiting.runId))?.queue?.state).toBe(
+            'queued',
+          );
+          clock.advanceMinutes(1);
+          expect(
+            (await store.claimQueuedRun({ ...claim, now: clock.now() }))?.runId,
+          ).toBe(reviews[1]?.runId);
+        });
+
+        it('ends the hold when the probe finishes without a limit', async () => {
+          const { store, orchestrator, clock, waiting, reviews } =
+            await heldProvider();
+          clock.advanceMinutes(58);
+          await store.claimQueuedRun({ ...claim, now: clock.now() });
+          clock.advanceMinutes(5);
+          await orchestrator.report(reviews[0]!.runId, { ok: true });
+          expect(
+            (await store.readProviderCooldowns(['claude']))['claude'],
+          ).toBeUndefined();
+          expect(
+            (await store.claimQueuedRun({ ...claim, now: clock.now() }))?.runId,
+          ).toBe(waiting.runId);
+        });
+
+        it('keeps the hold for another hour when the probe is still limited', async () => {
+          const { store, orchestrator, clock, waiting, reviews } =
+            await heldProvider();
+          clock.advanceMinutes(58);
+          await store.claimQueuedRun({ ...claim, now: clock.now() });
+          clock.advanceMinutes(1);
+          const reportedAt = clock.now();
+          await orchestrator.report(reviews[0]!.runId, weeklyLimit);
+          expect(
+            (await store.readProviderCooldowns(['claude']))['claude'],
+          ).toMatchObject({
+            runId: reviews[0]!.runId,
+            observedAt: reportedAt,
+            expiresAt: '2026-08-16T00:00:00.000Z',
+          });
+          clock.advanceMinutes(59);
+          expect(
+            await store.claimQueuedRun({ ...claim, now: clock.now() }),
+          ).toBeUndefined();
+          expect((await store.readRun(waiting.runId))?.queue?.state).toBe(
+            'queued',
+          );
+          clock.advanceMinutes(1);
+          expect(
+            (await store.claimQueuedRun({ ...claim, now: clock.now() }))?.runId,
+          ).toBe(reviews[1]?.runId);
+        });
+
+        it('keeps the hold when a run claimed before the limit finishes', async () => {
+          const { store, orchestrator, clock } = await fixture();
+          const [earlier, limited] = [
+            await queuedRun(orchestrator, 'q961'),
+            await queuedRun(orchestrator, 'q962'),
+          ];
+          for (const run of [earlier, limited]) {
+            await store.enqueueRun({ runId: run.runId, now: clock.now() });
+            await store.claimQueuedRun({ ...claim, now: clock.now() });
+          }
+          clock.advanceMinutes(1);
+          await orchestrator.report(limited.runId, weeklyLimit);
+          clock.advanceMinutes(1);
+          await orchestrator.report(earlier.runId, { ok: true });
+          expect(
+            (await store.readProviderCooldowns(['claude']))['claude'],
+          ).toMatchObject({ runId: limited.runId });
+        });
+      });
 
       it('reports priority queue eligibility without bypassing provider ceilings or deferral', async () => {
         const { store, orchestrator, clock } = await fixture();

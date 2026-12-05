@@ -105,9 +105,6 @@ describe('RunnerAutoscalerStatus', () => {
   it('renders quota provenance, exact recent claims, drain and unavailable updates', () => {
     const now = new Date(Date.now()).toISOString();
     const reset = new Date(Date.now() + 90_000).toISOString();
-    const reportedReset = new Date(
-      Date.now() + 2 * 24 * 60 * 60_000 + 90_000,
-    ).toISOString();
     const executor = {
       schemaVersion: 2 as const,
       kind: 'queue-executor' as const,
@@ -139,7 +136,6 @@ describe('RunnerAutoscalerStatus', () => {
             runId: 'quota/r1',
             observedAt: now,
             expiresAt: reset,
-            resetAt: reportedReset,
           },
         },
         {
@@ -166,13 +162,8 @@ describe('RunnerAutoscalerStatus', () => {
     const codex = screen.getByTestId('provider-admission-codex');
     expect(claude).toHaveTextContent('cooling down');
     // Readable, with the exact instant kept machine-readable.
-    expect(claude).toHaveTextContent('next claim probes in 1 minute');
+    expect(claude).toHaveTextContent('clears in 1 minute');
     expect(claude.querySelector(`time[datetime="${reset}"]`)).not.toBeNull();
-    // The provider's own forecast stays visible beside the probe time.
-    expect(claude).toHaveTextContent('provider reported reset in 2 days');
-    expect(
-      claude.querySelector(`time[datetime="${reportedReset}"]`),
-    ).not.toBeNull();
     expect(claude).toHaveTextContent('quota/r1');
     expect(claude).toHaveTextContent('3 claims in the 1m 0s to');
     expect(codex).toHaveTextContent('1 eligible queued');

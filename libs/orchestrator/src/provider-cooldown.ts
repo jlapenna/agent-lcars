@@ -2,8 +2,8 @@ import type { Run } from './model';
 
 export const PROVIDER_LIMIT_PROBE_MS = 15 * 60_000;
 /** A reported reset is the provider's forecast, and providers also reset
- * early. A hold never runs longer than this before the next claim probes the
- * provider again; a probe that is still limited restores the hold. */
+ * early. During a longer hold one review an hour is claimed to probe the
+ * provider; everything else keeps waiting for the reported reset. */
 export const PROVIDER_RESET_PROBE_MS = 60 * 60_000;
 const MAX_RESET_MS = 7 * 24 * 60 * 60_000;
 const MONTHS = [
@@ -30,10 +30,9 @@ export interface ProviderCooldown {
   pipeline: string;
   runId: string;
   observedAt: string;
-  /** When claims may probe the provider again. */
   expiresAt: string;
-  /** The provider's reported reset, when it is later than `expiresAt`. */
-  resetAt?: string;
+  /** When a claim last probed the provider during this hold. */
+  probedAt?: string;
 }
 
 /** Only the CLI's explicit UTC reset format supplies a longer hold. */
@@ -183,18 +182,11 @@ export function providerCooldownForRun(
           : run.pipeline === 'agy'
             ? agyReset(message, now)
             : undefined;
-  const expires =
-    reset === undefined
-      ? now + PROVIDER_LIMIT_PROBE_MS
-      : Math.min(reset, now + PROVIDER_RESET_PROBE_MS);
   return {
     pipeline: run.pipeline,
     runId: run.runId,
     observedAt: run.updatedAt,
-    expiresAt: new Date(expires).toISOString(),
-    ...(reset !== undefined && reset > expires
-      ? { resetAt: new Date(reset).toISOString() }
-      : {}),
+    expiresAt: new Date(reset ?? now + PROVIDER_LIMIT_PROBE_MS).toISOString(),
   };
 }
 
@@ -205,6 +197,51 @@ export function providerIsCoolingDown(value: unknown, now: string): boolean {
     typeof value.expiresAt === 'string' &&
     Date.parse(value.expiresAt) > Date.parse(now)
   );
+}
+
+/** Whether a held provider is due its next probe: the hold is active and
+ * `PROVIDER_RESET_PROBE_MS` has passed since it was reported or last probed. */
+export function providerAdmitsProbe(value: unknown, now: string): boolean {
+  if (!providerIsCoolingDown(value, now)) return false;
+  const record = value as { observedAt?: unknown; probedAt?: unknown };
+  const last = Math.max(
+    ...[record.observedAt, record.probedAt]
+      .map((at) => (typeof at === 'string' ? Date.parse(at) : Number.NaN))
+      .filter(Number.isFinite),
+  );
+  return (
+    Number.isFinite(last) && Date.parse(now) >= last + PROVIDER_RESET_PROBE_MS
+  );
+}
+
+/** What a committed run does to its provider's hold: a limit report opens or
+ * extends it, and a run claimed during the hold that finished without a
+ * limit proves the provider reset early and ends it (`null`). `undefined`
+ * leaves the record as it is. */
+export function providerCooldownAfterRun(
+  current: unknown,
+  run: Pick<
+    Run,
+    'runId' | 'state' | 'pipeline' | 'updatedAt' | 'result' | 'queue'
+  >,
+): ProviderCooldown | null | undefined {
+  const reported = providerCooldownForRun(run);
+  if (reported !== undefined)
+    return shouldWriteProviderCooldown(current, reported)
+      ? reported
+      : undefined;
+  if (
+    run.state !== 'finished' ||
+    run.result?.ok !== true ||
+    run.queue?.claimedAt === undefined ||
+    !providerIsCoolingDown(current, run.updatedAt)
+  )
+    return undefined;
+  const observedAt = (current as { observedAt?: unknown }).observedAt;
+  return typeof observedAt === 'string' &&
+    Date.parse(run.queue.claimedAt) > Date.parse(observedAt)
+    ? null
+    : undefined;
 }
 
 /** Keeps an already-active hold when a later completion would shorten it. */
