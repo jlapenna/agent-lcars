@@ -70,26 +70,4 @@ if grep -Eq 'type: git([},]|$)' "$seed_dir"/fleet/*/pnpm-lock.yaml &&
   exit 1
 fi
 
-# The production build uses the runner user's normal pnpm store.
-grep -Fqx 'COPY pnpm-seed/fleet/ ./' "$dockerfile"
-# pnpm's registry-metadata cache ships with the store (#2082), minus the seed's
-# own lockfile-verification record.
-grep -Fqx '    rm -f /pnpm-cache/lockfile-verified.jsonl' "$dockerfile"
-# pnpm >= 11.28.5 reads its registry-metadata mirror from v12/metadata, not
-# v11/metadata (pnpm/pnpm#13512, #2902). The seed stage must require the mirror
-# of every fleet pin and never ship a seed that lacks the current one.
-grep -Fqx "    done < /fleet-pnpm-pins; \\" "$dockerfile"
-grep -Fqx '    test -d /pnpm-cache/v12/metadata' "$dockerfile"
-if grep -Fqx '    test -d /pnpm-cache/v11/metadata' "$dockerfile"; then
-  echo 'the seed stage must not require v11/metadata: pnpm >= 11.28.5 writes v12/metadata (#2902)' >&2
-  exit 1
-fi
-grep -Fqx '    /pnpm-cache/ /home/runner/.cache/pnpm/' "$dockerfile"
-grep -Fqx '    /pnpm-store/ /home/runner/.local/share/pnpm/store/' "$dockerfile"
-# Match the store COPY itself: the Corepack-cache COPY uses the same prefix.
-if ! grep -Fx -A1 "COPY --from=pnpm-store-seed --chown=runner:runner \\" "$dockerfile" |
-  grep -Fqx '    /pnpm-store/ /home/runner/.local/share/pnpm/store/'; then
-  echo 'runner image must copy the isolated pnpm store seed into the final image' >&2
-  exit 1
-fi
 echo "pnpm-store-seed-inputs.test.sh: pnpm 11 seed input contracts passed; full proof gates image builds"

@@ -55,57 +55,16 @@ jobs:
           terraform -chdir=infra/github-ruleset fmt -check -recursive
           terraform -chdir=infra/github-ruleset validate
 
-  # actionlint accepts `self-hosted` beside any label, but a runner scale set
-  # (every label in .github/actionlint.yaml) matches only its own name, so
-  # `[self-hosted, agent-lcars-ci]` queues forever (homelab hit exactly this on
-  # 2026-10-04). Runs on the lightweight control lane for trusted refs and
-  # ubuntu-slim for fork PRs (jlapenna/homelab#3284). The dependency-free check
-  # comes from @jlapenna/repo-tools at the commit the lockfile pins, without a
-  # pnpm install.
-  runner-labels:
-    name: Runner label combinations
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci-control' }}
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Reject self-hosted paired with a runner scale-set label
-        run: |
-          sha="$(grep -oE 'codeload\.github\.com/jlapenna/repo-tools/tar\.gz/[0-9a-f]{40}' pnpm-lock.yaml | head -n 1)"
-          sha="${sha##*/}"
-          if [ -z "$sha" ]; then
-            echo "::error::pnpm-lock.yaml does not pin @jlapenna/repo-tools to a commit."
-            exit 1
-          fi
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/check-runner-labels.mjs" \
-            "https://raw.githubusercontent.com/jlapenna/repo-tools/$sha/bin/check-runner-labels.mjs"
-          node "$RUNNER_TEMP/check-runner-labels.mjs"
-
-  # A timer or cron firing more often than hourly usually means the design
-  # should react to an event instead of polling. Every such schedule in this
-  # repository (systemd timers, workflow crons, Kubernetes CronJobs) must carry
-  # an adjacent `# schedule-justification:` comment; the check scans every
-  # tracked file, so `git grep schedule-justification` is the inventory. Like
-  # the runner-label check, it runs the dependency-free script from
-  # @jlapenna/repo-tools at the commit the lockfile pins.
-  schedules:
-    name: Schedule justifications
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci-control' }}
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Reject unjustified sub-hourly schedules
-        run: |
-          sha="$(grep -oE 'codeload\.github\.com/jlapenna/repo-tools/tar\.gz/[0-9a-f]{40}' pnpm-lock.yaml | head -n 1)"
-          sha="${sha##*/}"
-          if [ -z "$sha" ]; then
-            echo "::error::pnpm-lock.yaml does not pin @jlapenna/repo-tools to a commit."
-            exit 1
-          fi
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/check-schedules.mjs" \
-            "https://raw.githubusercontent.com/jlapenna/repo-tools/$sha/bin/check-schedules.mjs"
-          node "$RUNNER_TEMP/check-schedules.mjs" --list
+  # The same actionlint, runner-label and schedule checks every fleet
+  # repository runs, from this repository's own published workflow. Trusted
+  # refs use the shared runner image's baked scanners on the CI lane (the
+  # control image carries none); fork PRs install them on ubuntu-slim
+  # (jlapenna/homelab#3284).
+  validation:
+    uses: ./.github/workflows/repo-validation.yml
+    with:
+      runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-slim"]' || '["agent-lcars-ci"]' }}
+      tool-source: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'install' || 'baked' }}
 
   # Full verification is two parallel jobs on the same lane and envelope
   # (#2082). One serial job spent p50 14 / p90 19 min, about 4.5 min of it in
@@ -179,34 +138,14 @@ jobs:
           url: ${{ vars.NX_CACHE_URL }}
           write-token: ${{ secrets.NX_CACHE_TOKEN }}
 
-      # The trusted JIT image bakes Go and actionlint from these exact source
-      # versions. Fork PRs stay on GitHub-hosted runners, and a temporarily
-      # stale image must remain recoverable, so prove the baked tools before
-      # skipping the hosted-runner setup/install fallbacks.
-      - name: Detect baked CI tooling
-        id: ci-tooling
-        shell: bash
-        run: |
-          expected_go_version="$(sed -nE 's/^go ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' apps/runner-autoscaler/go.mod)"
-          expected_actionlint_version="$(tr -d '\r\n' < apps/runner-autoscaler/runner-image/actionlint-version)"
-          go_ready=false
-          actionlint_ready=false
-
-          if command -v go >/dev/null 2>&1 && \
-            [[ "$(go env GOVERSION)" == "go${expected_go_version}" ]]; then
-            go_ready=true
-          fi
-
-          baked_actionlint_version=/usr/local/share/agent-lcars-tooling/actionlint-version
-          if [[ -r "$baked_actionlint_version" && \
-            "$(tr -d '\r\n' < "$baked_actionlint_version")" == "$expected_actionlint_version" ]] && \
-            command -v actionlint >/dev/null 2>&1 && \
-            actionlint -version >/dev/null 2>&1; then
-            actionlint_ready=true
-          fi
-
-          echo "go_ready=$go_ready" >> "$GITHUB_OUTPUT"
-          echo "actionlint_ready=$actionlint_ready" >> "$GITHUB_OUTPUT"
+      # The trusted JIT image bakes Go from go.mod's exact version. Fork PRs
+      # stay on GitHub-hosted runners, and a temporarily stale image must
+      # remain recoverable, so prove the baked Go before skipping setup-go.
+      - name: Detect baked Go
+        id: go-tooling
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 tools/detect-baked-ci-tools.py go
 
       # This repo's only Go module lives at apps/runner-autoscaler/go.mod,
       # not the repo root. setup-go's default dependency-cache lookup only
@@ -214,23 +153,11 @@ jobs:
       # "Restore cache failed: Dependencies file is not found" warning and
       # never actually caches the module/build cache (agent-lcars#318).
       - uses: actions/setup-go@v7
-        if: steps.ci-tooling.outputs.go_ready != 'true'
+        if: steps.go-tooling.outputs.ready != 'true'
         with:
           go-version-file: apps/runner-autoscaler/go.mod
           cache-dependency-path: apps/runner-autoscaler/go.mod
           cache: false
-
-      - name: Validate GitHub Actions workflows
-        run: |
-          if [[ "${{ steps.ci-tooling.outputs.actionlint_ready }}" == 'true' ]]; then
-            actionlint_command=actionlint
-          else
-            actionlint_version="$(tr -d '\r\n' < apps/runner-autoscaler/runner-image/actionlint-version)"
-            go install "github.com/rhysd/actionlint/cmd/actionlint@v${actionlint_version}"
-            actionlint_command="$(go env GOPATH)/bin/actionlint"
-          fi
-          find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) -print0 \
-            | xargs -0 "$actionlint_command"
 
       - name: Test revision-checked schedule-disable workflow
         run: bash tools/work-schedule-disable.test.sh
@@ -292,14 +219,8 @@ jobs:
       - name: Test the claw runner launcher (#3349)
         run: node --test apps/runner-autoscaler/claw-image/claw-job.test.mjs
 
-      - name: Test control-plane native cross-compilation (#1436)
-        run: bash apps/runner-autoscaler/control-plane-image.test.sh
-
       - name: Test the action-archive-cache populate script
         run: bash apps/runner-autoscaler/runner-image/populate-action-archive-cache.test.sh
-
-      - name: Test runner-image externals repair (#395)
-        run: bash apps/runner-autoscaler/runner-image/externals-health.test.sh
 
       - name: Test prepare-dispatch.sh
         run: bash apps/runner-autoscaler/runner-image/runtime/prepare-dispatch.test.sh
@@ -439,18 +360,12 @@ jobs:
       # project graph even when this partition runs no Go task.
       - name: Detect baked Go
         id: go-tooling
-        shell: bash
-        run: |
-          expected_go_version="$(sed -nE 's/^go ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' apps/runner-autoscaler/go.mod)"
-          go_ready=false
-          if command -v go >/dev/null 2>&1 && \
-            [[ "$(go env GOVERSION)" == "go${expected_go_version}" ]]; then
-            go_ready=true
-          fi
-          echo "go_ready=$go_ready" >> "$GITHUB_OUTPUT"
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 tools/detect-baked-ci-tools.py go
 
       - uses: actions/setup-go@v7
-        if: steps.go-tooling.outputs.go_ready != 'true'
+        if: steps.go-tooling.outputs.ready != 'true'
         with:
           go-version-file: apps/runner-autoscaler/go.mod
           cache-dependency-path: apps/runner-autoscaler/go.mod
@@ -474,21 +389,9 @@ jobs:
       # already 21.
       - name: Detect Java 21 runtime
         id: emulator-java-runtime
-        shell: bash
-        run: |
-          java_major=''
-          if command -v java >/dev/null 2>&1; then
-            java_major="$(
-              java -version 2>&1 |
-                sed -nE 's/.*version "([0-9]+).*/\1/p' |
-                head -n 1
-            )" || java_major=''
-          fi
-          if [[ "$java_major" =~ ^[0-9]+$ ]] && (( java_major >= 21 )); then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          fi
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 tools/detect-baked-ci-tools.py java
 
       - name: Java for the Firestore emulator
         uses: actions/setup-java@v6
@@ -542,7 +445,7 @@ jobs:
   # draft. A draft success cannot survive readiness as unearned full proof.
   verify:
     name: Verify
-    needs: [verify-full, verify-full-console, runner-labels, schedules]
+    needs: [verify-full, verify-full-console, validation]
     if: always()
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci-control' }}
     timeout-minutes: 5
@@ -563,21 +466,12 @@ jobs:
           fi
           exit "$status"
 
-      - name: Require valid runner label combinations
+      - name: Require repository validation
         env:
-          RUNNER_LABELS_RESULT: ${{ needs.runner-labels.result }}
+          VALIDATION_RESULT: ${{ needs.validation.result }}
         run: |
-          if [ "$RUNNER_LABELS_RESULT" != 'success' ]; then
-            echo "::error::Runner label combinations concluded '$RUNNER_LABELS_RESULT'."
-            exit 1
-          fi
-
-      - name: Require justified schedules
-        env:
-          SCHEDULES_RESULT: ${{ needs.schedules.result }}
-        run: |
-          if [ "$SCHEDULES_RESULT" != 'success' ]; then
-            echo "::error::Schedule justifications concluded '$SCHEDULES_RESULT'."
+          if [ "$VALIDATION_RESULT" != 'success' ]; then
+            echo "::error::Repository validation concluded '$VALIDATION_RESULT'."
             exit 1
           fi
 

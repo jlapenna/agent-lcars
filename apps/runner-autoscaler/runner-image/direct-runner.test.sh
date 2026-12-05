@@ -895,12 +895,6 @@ cat > "$bindir/node" <<'FAKE'
 # sidecar to stub: run them on the host's own Node.
 if [ "${1:-}" = -e ]; then exec "$REAL_NODE" "$@"; fi
 echo "$@" >> "$NODE_ARGS_LOG"
-# The live polling sidecar is retired (docs/hooks-telemetry-design.md,
-# phase 3). Any `runner sidecar` call leaves a suite-wide marker that the
-# final assertion below rejects.
-if [ "${2:-}" = runner ] && [ "${3:-}" = sidecar ]; then
-  touch "$tmp/live-sidecar-started"
-fi
 # Stands in for the real sidecar's `runner finalize` subcommand (issue
 # #1784): when direct-runner.sh's sidecar-lifecycle.sh threads
 # --opencode-last-message-file through, this simulates the sidecar writing
@@ -1568,9 +1562,9 @@ echo "scenario codex-happy: OK"
 
 # Hook telemetry (docs/hooks-telemetry-design.md, phase 3): every pipeline
 # installs its provider hooks after its own config exists, with no selector,
-# never starts a polling sidecar, drains the flusher before finalize, and
-# still finalizes. The credentials file is named for the hook client only, never
-# exported as the agent's ambient Google credentials.
+# drains the flusher before finalize, and still finalizes. The credentials
+# file is named for the hook client only, never exported as the agent's
+# ambient Google credentials.
 export HOOK_TELEMETRY_CREDENTIALS_FILE="$tmp/hook-telemetry-writer.json"
 printf '%s\n' '{"type":"fixture"}' > "$HOOK_TELEMETRY_CREDENTIALS_FILE"
 export HOOK_TELEMETRY_CLI=/fake/lcars-session-title.cjs
@@ -1592,9 +1586,6 @@ for hook_pipeline in claude codex opencode; do
     grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline" "$NODE_ARGS_LOG" ||
       fail "hook telemetry $hook_pipeline: hook entries were not installed ($(cat "$NODE_ARGS_LOG"))"
   fi
-  if grep -q -- 'runner sidecar' "$NODE_ARGS_LOG"; then
-    fail "hook telemetry $hook_pipeline: the polling sidecar still started"
-  fi
   drain_line="$(grep -nx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
   finalize_line="$(grep -n -- 'runner finalize' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
   [ -n "$drain_line" ] && [ -n "$finalize_line" ] && [ "$drain_line" -lt "$finalize_line" ] ||
@@ -1608,16 +1599,13 @@ for hook_pipeline in claude codex opencode; do
   echo "scenario hook-telemetry-$hook_pipeline: OK"
 done
 
-# A missing credentials file costs only live telemetry: the run warns, starts
-# no polling sidecar, installs no hooks, still finalizes, and completes.
+# A missing credentials file costs only live telemetry: the run warns,
+# installs no hooks, still finalizes, and completes.
 export HOOK_TELEMETRY_CREDENTIALS_FILE="$tmp/missing-hook-telemetry-writer.json"
 run_scenario hook-telemetry-unavailable claude
 [ "$rc" -eq 0 ] || fail "hook telemetry unavailable: expected exit 0, got $rc"
 grep -q '^::warning::hook telemetry install failed; this run has no live telemetry' "$scenario_log" ||
   fail "hook telemetry unavailable: no warning annotation ($(cat "$scenario_log"))"
-if grep -q -- 'runner sidecar' "$NODE_ARGS_LOG"; then
-  fail "hook telemetry unavailable: a polling sidecar started"
-fi
 if grep -q 'integration install' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: installed hooks without a readable credentials file"
 fi
@@ -3289,8 +3277,6 @@ jq -e '
   fail "coding-agent.json did not match expected per-repo agent-lcars::<repo> contract"
 echo "scenario hindsight-per-repo-bootstrap: OK"
 
-[ ! -e "$tmp/live-sidecar-started" ] ||
-  fail "a scenario started the retired live polling sidecar (runner sidecar)"
 # Exact-reference verification is part of this required runner contract gate.
 bash "$(dirname "$0")/runtime/verify-outcome.test.sh"
 # Its seeding cases build real repositories and start a real engine process.

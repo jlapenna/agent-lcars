@@ -60,9 +60,11 @@ writing anything. The required `Runner image pnpm-store seed` CI check runs
 `pnpm-store-seed-inputs.test.sh` on the capped hosted lane. The full real-fetch,
 CPU-selection, lower-layer hit/miss and separate-work-filesystem proof is a
 mandatory dependency of the production Dockerfile: a rejected seed or failed
-proof blocks the image build and publication. `pnpm-store-seed.test.sh` runs
-that complete `pnpm-store-proof` target on an admitted Docker/BuildKit worker;
-the native input check alone is not full-proof evidence. The production fetch
+proof blocks the image build and publication. To run that complete target
+alone on an admitted Docker/BuildKit worker, build it with
+`docker buildx build --target pnpm-store-proof --output type=cacheonly .`
+from the runner-image directory; the native input check alone is not
+full-proof evidence. The production fetch
 stage carries git because a consumer may lock a public git-hosted package
 (`type: git`), which pnpm clones anonymously.
 Every listed repository must use pnpm 11 (the `v11` content-store layout);

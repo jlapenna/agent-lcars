@@ -35,12 +35,24 @@ def detect(tool):
 
     workflow = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())
     steps = workflow["jobs"][os.environ["GITHUB_JOB"]]["steps"]
-    action = (
-        "hashicorp/setup-terraform@"
-        if tool == "terraform"
-        else "astral-sh/setup-uv@"
-    )
+    action = {
+        "terraform": "hashicorp/setup-terraform@",
+        "python": "astral-sh/setup-uv@",
+        "go": "actions/setup-go@",
+        "java": "actions/setup-java@",
+    }[tool]
     pins = next(step["with"] for step in steps if step.get("uses", "").startswith(action))
+    if tool == "go":
+        go_mod = Path(pins["go-version-file"]).read_text()
+        expected = re.search(r"^go (\d+\.\d+\.\d+)$", go_mod, re.MULTILINE)[1]
+        return command("go", "env", "GOVERSION") == f"go{expected}"
+    if tool == "java":
+        # `java -version` reports on stderr; a newer baked major also serves.
+        version = subprocess.run(
+            ["java", "-version"], capture_output=True, text=True, timeout=5, check=True
+        ).stderr
+        actual = re.search(r'version "(\d+)', version)[1]
+        return int(actual) >= int(pins["java-version"])
     if tool == "terraform":
         expected = str(pins["terraform_version"]).removeprefix("v")
         actual = json.loads(command("terraform", "version", "-json"))
@@ -73,8 +85,8 @@ def detect(tool):
 
 if __name__ == "__main__":
     tool = sys.argv[1]
-    if tool not in ("terraform", "python"):
-        raise SystemExit("Expected terraform or python")
+    if tool not in ("terraform", "python", "go", "java"):
+        raise SystemExit("Expected terraform, python, go or java")
     try:
         ready = detect(tool)
     except (
