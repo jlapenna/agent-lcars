@@ -64,8 +64,11 @@ function usageHasRoom(body: unknown): boolean {
 
 interface Deadline {
   passed: boolean;
-  /** Set once the refresh token is sent: admission then awaits the save. */
+  /** True from sending the refresh token until the rotated login is saved:
+   * only that span outlasts admission's deadline. */
   rotating: boolean;
+  /** Answers admission with false; called when the save lands late. */
+  expire: () => void;
 }
 
 async function accessToken(
@@ -134,6 +137,10 @@ async function accessToken(
     },
     current.generation,
   );
+  // The rotated login is durable: lease cleanup and the usage read are back
+  // under admission's deadline.
+  deadline.rotating = false;
+  if (deadline.passed) deadline.expire();
   await store.releaseLease(lease).catch(() => undefined);
   return renewed.access_token;
 }
@@ -151,7 +158,22 @@ export async function claudeHasQuota(
   now: () => number = Date.now,
   deadlineMs: number = CHECK_DEADLINE_MS,
 ): Promise<boolean> {
-  const deadline: Deadline = { passed: false, rotating: false };
+  const deadline: Deadline = {
+    passed: false,
+    rotating: false,
+    expire: () => undefined,
+  };
+  // Admission waits at most the deadline, except while a renewal whose refresh
+  // token was already sent is saving the rotated login: the request keeps the
+  // instance alive until the new token is stored.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<false>((resolve) => {
+    deadline.expire = () => resolve(false);
+    timer = setTimeout(() => {
+      deadline.passed = true;
+      if (!deadline.rotating) resolve(false);
+    }, deadlineMs);
+  });
   const check = (async () => {
     const token = await accessToken(store, fetchImpl, now, deadline);
     if (token === undefined) return false;
@@ -166,20 +188,8 @@ export async function claudeHasQuota(
     if (!response.ok) return false;
     return usageHasRoom(await response.json());
   })().catch(() => false);
-  // Admission waits at most the deadline, except for a renewal whose refresh
-  // token was already sent: it awaits the rotated login's save, so the request
-  // keeps the instance alive until the new token is stored.
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
-      check,
-      new Promise<false>((resolve) => {
-        timer = setTimeout(() => {
-          deadline.passed = true;
-          if (!deadline.rotating) resolve(false);
-        }, deadlineMs);
-      }),
-    ]);
+    return await Promise.race([check, expired]);
   } finally {
     clearTimeout(timer);
   }

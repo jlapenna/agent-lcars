@@ -201,15 +201,37 @@ describe('Claude quota login storage', () => {
     expect(state.leaseFor).toBeUndefined();
   });
 
-  it('waits for a renewal already sent to be saved', async () => {
+  it('waits for a renewal already sent to be saved, and no longer', async () => {
     const { state, store } = memoryStore(NOW - 1);
-    const { fetchImpl } = provider(room);
+    const { calls, fetchImpl } = provider(room);
     const slowRenewal = (async (url: string, init?: RequestInit) => {
       if (url.endsWith('/v1/oauth/token'))
         await new Promise((resolve) => setTimeout(resolve, 30));
       return fetchImpl(url, init);
     }) as typeof fetch;
-    expect(await claudeHasQuota(store, slowRenewal, () => NOW, 10)).toBe(true);
+    expect(await claudeHasQuota(store, slowRenewal, () => NOW, 10)).toBe(false);
+    expect(state.login).toMatchObject({
+      claudeAiOauth: { refreshToken: 'new-refresh' },
+    });
+    expect(calls.map((call) => call.url)).not.toContain(
+      'https://api.anthropic.com/api/oauth/usage',
+    );
+  });
+
+  it('answers at the deadline when lease cleanup stalls after the save', async () => {
+    const { state, store } = memoryStore(NOW - 1);
+    const stalledRelease = {
+      ...store,
+      releaseLease: () => new Promise<never>(() => undefined),
+    };
+    expect(
+      await claudeHasQuota(
+        stalledRelease,
+        provider(room).fetchImpl,
+        () => NOW,
+        10,
+      ),
+    ).toBe(false);
     expect(state.login).toMatchObject({
       claudeAiOauth: { refreshToken: 'new-refresh' },
     });
