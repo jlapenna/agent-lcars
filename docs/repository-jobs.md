@@ -189,9 +189,11 @@ GitHub tokens;
 this is the same trusted single-container execution boundary as other runtimes.
 The adapter copies configuration into a private `GOOSE_PATH_ROOT` and removes that
 private state after completion. Profiles must configure the intended tools and model;
-their names alone grant no capabilities.
+their names alone grant no capabilities. One shared Goose runtime environment
+does not provide per-profile tool isolation; operator tools must enforce their
+own repository/owner boundaries.
 
-## Operator surface and rollout
+## Operator surface
 
 The authenticated Jobs surface lists definitions, source errors, enabled state,
 schedule/timezone, resources, latest occurrence and baseline. Operators can
@@ -199,25 +201,7 @@ refresh a repository now, disable (veto) or re-enable a job, invoke a manual occ
 artifacts and follow the native Work link for cancellation and execution detail.
 API authorization is enforced server-side independently of the UI.
 
-The first consumer is jclaw's report-only weekly security audit. Its existing
-OpenClaw schedule remains authoritative until a separate activation procedure:
-qualify a real manual run, cancellation, worker loss/recovery and a scheduled
-occurrence; verify artifacts and baseline behavior; disable the old named audit;
-enable the reviewed LCARS definition. Rollback disables new LCARS admission,
-retires active allocations and restores the previous scheduler only after
-termination is established. Source implementation does not assert deployed
-qualification.
-
-## Local acceptance
-
-Protect transactional replay and overlap, interrupted-mint recovery, current
-grant checks, immutable snapshots, exact-success baseline advancement, invalid
-source removal, timezone boundaries, canceled/lost completion fencing and real
-Goose envelope parsing. Exercise the production service with deterministic
-in-memory ports and the Firestore transaction adapter against its emulator.
-Typecheck/build the console and verify the worker/QueueExecutor contract under
-enforced local caps. Live scans and schedule cutover require separate runtime qualification;
-source verification does not establish deployed tool access.
+Member repositories own their job definitions and caller cutover controls.
 
 ## Configuration and operation
 
@@ -393,30 +377,7 @@ An admission response is not completion. External consumers must wait for
 The success field is recorded only after native outcome/digest checks and
 physical worker retirement.
 
-### Migration set
-
-| Repository | Recipe                                   | Existing owner retained                                                                 |
-| ---------- | ---------------------------------------- | --------------------------------------------------------------------------------------- |
-| jclaw      | weekly-security-audit                    | Report-only pilot; old audit stays active until explicit cutover                        |
-| ebayclaw   | judge-listings-joe / judge-listings-katy | Existing event outbox, re-nudges, owner checks, gateway delivery and financial controls |
-| sprinkles  | heal-pr                                  | Workflow eligibility, per-PR attempt ledger, ownership and merge gates                  |
-| sprinkles  | verify-deployment                        | Release selection, issue eligibility, revision proof and dispatch markers               |
-| sync-padd  | refresh-publication                      | Explicit CLI, source checkpoints, PDF review, durable editions and uploader             |
-
-Member repositories own their definitions and caller cutover controls. These
-are opt-in migrations that remain inactive until qualified. Each README names the concrete tools,
-credentials and persistence boundary that must be qualified before enabling it.
-One shared Goose runtime environment does not provide per-profile tool isolation;
-operator tools must enforce their own repository/owner boundaries.
-
-The source inventory did not identify another bounded agent turn to migrate in
-fleet-runtime, labels, nx-cache-server, messages-control, repo-tools, girosf,
-www, home-assistant-config, telegram-sweeper, wedding, x1c or the printer/design
-and storage integrations. Their build/deploy workflows, deterministic checks,
-pollers, device operations, backups and services retain their existing owners.
-Homelab's retired Node-security polling/assessment path is not recreated.
-LCARS's already-native summaries, triage, queue maintenance and delivery remain
-native Work. Fork contribution checkouts are not first-party migration targets.
+### Catalog refresh
 
 Catalog refresh and model summaries start independently within the same bounded
 maintenance window. Every control-plane repository's catalog, plus any

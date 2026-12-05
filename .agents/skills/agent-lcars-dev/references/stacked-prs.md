@@ -13,19 +13,10 @@ squash tax (#534):
   — a plain "Update branch" click produces a merge commit duplicating
   diffs, not a clean rebase. Each dependent needs a manual
   `git rebase --onto`.
-- **The strict-update race (historical unless re-enabled).** When the ruleset
-  required branches to be up to date, multiple auto-merge-armed PRs on a
-  moving `main` restarted each other's required checks every time one merged.
-  Under a busy `main` that starved the oldest PR and multiplied `Verify` runs
-  on the shared `agent-lcars-ci` pool. The current non-strict rule removes that race
-  for independent PRs; this section remains the recovery recipe if strict
-  updates return.
 
 Two recipes below handle the remaining stacked case: a **priority merge
 train** while PRs are separate, and a **chain collapse** for the endgame once
-several are fully reviewed and green. They also recover the historical
-independent-PR race if strict updates are re-enabled. See the note on GitHub's
-native merge queue at the bottom for the structural alternative.
+several are fully reviewed and green.
 
 ## Priority merge train
 
@@ -105,15 +96,6 @@ green, and have zero unresolved review threads, don't run them through the
 train one at a time — collapse the whole chain into the bottom PR and pay
 the CI cost once instead of once per PR.
 
-Worked example from the same sweep: PR
-[#494](https://github.com/jlapenna/agent-lcars/pull/494) was the bottom of
-a four-PR chain (`#494 → #495 → #497 → #498`, inbox search → keyboard nav →
-mute expiry → unified action labels). Each was reviewed and thread-resolved
-individually on its own branch; the chain was then collapsed into #494
-alone, cutting four serial CI cycles to one. #495/#497/#498 were closed
-without merging, pointing back at #494, so their review history stayed
-intact for anyone auditing later.
-
 Recipe:
 
 1. **Confirm every PR in the chain is actually ready** — reviewed, green,
@@ -145,18 +127,3 @@ Recipe:
    ```
 5. **Let the survivor run CI once and auto-merge normally** — it now
    carries the whole chain's diff through a single `Verify` run.
-
-## On GitHub's native merge queue
-
-GitHub's merge queue (a `merge_queue` ruleset rule, supporting `SQUASH` as
-its merge method — compatible with this repo's squash convention) batches
-queued PRs, tests each batch against the latest `main` on a temporary ref,
-and only merges what passes. It provides the strict integration guarantee
-without requiring each PR branch itself to be kept current.
-
-This repo does **not** have the queue enabled. The current non-strict status
-check rule already removes the independent-PR restart race, so enabling the
-queue is now an integration-policy choice rather than the only fix for #534.
-The issue's research records the remaining `restore-main-checks` integration
-question. Changing the live ruleset affects every future merge and remains a
-maintainer decision; until then, use the recipes above for actual stacks.

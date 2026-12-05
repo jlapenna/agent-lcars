@@ -1,60 +1,16 @@
 # Dispatched-worker behavior enforcement
 
-Status: implemented interception and isolated canary harnesses; **no provider is
-graduated and production activation is not authorized**. The source default for
-`LCARS_WORKER_POLICY_PROVIDERS` remains empty. The receipt below is not a
-readback of current production configuration. The folded image qualification ledgers and dated acceptance checkpoints live in
-[#2181 (comment)](https://github.com/jlapenna/agent-lcars/issues/2181#issuecomment-6257748989).
-
 ## Current qualification boundary
 
-Qualification and rollout preparation are complete in [#2181](https://github.com/jlapenna/agent-lcars/issues/2181).
-Track useful policy-enabled dispatch and production rollout in [#2956](https://github.com/jlapenna/agent-lcars/issues/2956).
-The shared policy, provider adapters, setup smoke, attempt/session binding,
-marker repair, review-hold reader, evaluator recovery and runner classification
-exist. Native suites exercise useful edit/commit/push/publication, forbidden
-actions, correction and retained work with a localhost model and local
-transports. Those are isolated runtime observations, not real policy-enabled
-dispatches.
-
-| Evidence level   | Established                                                                                               | Remaining                                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Source/contracts | Shared controls, provider launch integration, explicit disabled Job selector and failure classification   | Ready-head CI and independent review for changed live contracts                                                            |
-| Isolated image   | Claude 78+3, Codex 79+3 and OpenCode 81+3, evaluator and failure consumer at the candidate linked below   | Changed artifacts need fresh provider evidence; offline success does not graduate a provider                               |
-| Real dispatch    | Useful policy-enabled AMD64 deliveries for Claude, Codex and OpenCode, and one Codex ARM64 review (#2956) | ARM64 Claude and OpenCode: no schedulable ARM64 placement while the Spark nodes carry the inference taint                  |
-| Activation       | Default is off; production selection is off                                                               | One executor, no separate candidate scope: qualification of each published runner image, then specific maintainer approval |
-
-The [current ordinary-CI qualification receipt](https://github.com/jlapenna/agent-lcars/issues/2181#issuecomment-6277415491)
-binds all three provider suites to source `987d0f43abcb127e4f1536d8c91883bc30e99983`
-and immutable image index
-`sha256:54760b9bc082868263725fbdcbd07970b5a552f29d9fe059a2ef65fd3e30693e`.
-Each actual runner/Pod image binding was verified on ARM64 as UID 1001. All
-native cases, three setup-negative cases and the typed failure consumer passed
-per provider; normal artifacts and their verified digests are retained. This
-completes isolated qualification for that candidate, not policy-enabled dispatch
-or production activation.
-
-The source inventory contains 78 Claude, 79 Codex and 81 OpenCode native
-observations, plus three setup-negative cases per provider. Inventory lives in
-`tools/probes/qualification-modes.mjs`, consumed by execution and the evidence
-gate; selective passing reports cannot satisfy it. See the
-[qualification and bounded rollout artifact](worker-policy-rollout.md) for
-independent commands, provenance, metrics and approval targets. Earlier
-per-image receipts, partial in-job runs and the source-only evidence record are
-retained in [#2181](https://github.com/jlapenna/agent-lcars/issues/2181)
-comments; none of them qualifies a later candidate image.
-
-The native fixture uses one monotonic budget across initial execution,
-correction, explicit resume and failure finalization, with 30/60-second limits.
-Codex's localhost model fixture supplies an isolated `model_catalog_json` with
-its expected tool metadata because the current CLI's bundled catalog no longer
-includes the fixture's model; this is a fixture correction, not a production
-model configuration change. See the [official config reference](https://learn.chatgpt.com/docs/config-file/config-reference).
-
-The shared provider budget uses monotonic `/proc/uptime` deadlines
-([#2223](https://github.com/jlapenna/agent-lcars/issues/2223)). The production
-policy selector default remains empty. Isolated candidate qualification does not
-establish useful policy-enabled dispatch or approved activation.
+Worker policy is off by default: the source default for
+`LCARS_WORKER_POLICY_PROVIDERS` is empty, no provider is graduated, and
+activation needs specific maintainer approval under the
+[qualification and bounded rollout artifact](worker-policy-rollout.md). The
+qualification inventory lives in `tools/probes/qualification-modes.mjs`. The
+native fixture uses one monotonic `/proc/uptime` budget across execution,
+correction, resume and finalization (30/60-second limits), and its Codex
+localhost model supplies an isolated `model_catalog_json` (a fixture
+correction, not production model configuration).
 
 ## Scope and decisions
 
@@ -291,9 +247,9 @@ receipts; they still do not claim full delegated-agent or image qualification.
 After verification, `session_id` carries the bound root for shared policy and
 recovery, while `native_session_id` retains the actual child ID. The same
 mode/worktree/ownership/marker/hold policy still applies to child actions.
-The provider contract is pinned to OpenCode 1.19.5's
-[plugin SDK](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/plugin/src/index.ts)
-and [native task parent relationship](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/tool/task.ts).
+The provider contract follows the
+[plugin SDK](https://opencode.ai/docs/plugins/) and native task parent
+relationship of the runner's pinned OpenCode version.
 
 The `bootstrap-lineage` probe uses real native API-created empty child,
 grandchild, and unrelated session records, then exercises the actual adapter
@@ -338,33 +294,16 @@ Missing, duplicate, failed, skipped, advisory-only, expired or artifact-mismatch
 evidence refuses qualification. Contract tests run in the existing required
 `check:contracts` lane; no new advisory CI job is introduced.
 
-## Delivery sequence
-
-1. Land source controls and their required contracts, with independent review of
-   live runtime/deployment boundaries. Resolve shared prerequisites such as #2223.
-2. Qualify each candidate provider independently with the complete native and
-   setup-negative image suites and retained immutable artifact identities. Run
-   that provider's native failure-chain consumer; do not graduate it from offline
-   observations alone.
-3. Obtain approval for a bounded window on the fleet's single executor, then prove useful
-   normal policy-enabled dispatch, finalization and remaining interactive/member
-   acceptance. Retain existing skills for uncovered paths and judgment.
-4. Graduate only a provider whose mandatory artifact-matched and live gates have
-   passed. Another provider's failure does not erase its evidence or require
-   weakening a control.
-5. Obtain specific production activation approval and apply the bounded
-   [observation/rollback plan](worker-policy-rollout.md). Remove superseded prose
-   only after the corresponding executable replacement has passed acceptance.
-
 ## Native OpenCode boundary probe
 
 Run the real executable against a deterministic localhost model:
 
 ```sh
-node tools/probes/opencode-hook-boundary.mjs /absolute/path/to/opencode 1.19.5
+node tools/probes/opencode-hook-boundary.mjs /absolute/path/to/opencode <version>
 ```
 
-The version must match exactly. The runner's pin is `@opencode/cli` in
+The version must match exactly (`2.4.4` and `v2.4.4` are both accepted). The
+runner's pin is `@opencode/cli` in
 `apps/runner-autoscaler/runner-image/runtime-clis/package.json`; local results from
 another version are diagnostic only. The probe creates isolated temporary
 homes/workspaces and uses an allowlisted environment without real credentials.
@@ -408,42 +347,15 @@ The hook API comes from the [OpenCode plugin reference](https://opencode.ai/docs
 The missing-hook behavior must be prevented by setup installation and its
 execution smoke, not recurring runtime installation checks.
 
-## Execution-mode and convergence acceptance gates
-
-These are required evidence for the project, not permission to impose worker
-policy on interactive sessions or to claim fleet convergence from an image test.
-
-- [LCARS #2031](https://github.com/jlapenna/agent-lcars/issues/2031): inventory
-  authoritative member repositories, instructions and registrations, starting
-  with available local checkouts. Correct autonomous-policy leakage at the
-  shared source; retain collision checks and shared safety. Record clean
-  results and unavailable coverage. Coordinate overlapping hook work.
-- [Homegit #82](https://github.com/jlapenna/homegit/issues/82): verify declared
-  interactive accounts through canonical reconciliation/package updates.
-  Preserve unrelated hooks, local conflicts, disabled reconciliation and active
-  sessions. Record per-account revisions, relevant effective configuration,
-  offline/gated accounts and no-op repeat verification. Never print secrets.
-- [LCARS #2032](https://github.com/jlapenna/agent-lcars/issues/2032): fresh
-  interactive sessions for each active harness must read unclaimed and closed
-  issues without autonomous refusal or writes, and perform a bounded directly
-  authorized task. Observe a legitimate dispatch through the normal control
-  plane, including console-owned claim, explicit attempt identity and durable
-  deliverables. Record revisions, session identities, hook paths and GitHub
-  state readback. Do not generate unrelated dispatch/comment churn.
-
-Interactive sessions must not acquire fleet claim, takeover, marker, PARK or
-status-cadence obligations. Shared worktree, secrets, verification and operation
-approval rules remain applicable. Provider canaries can run concurrently and
-graduate independently, but cannot substitute for these separate acceptance
-gates. #2033 is a separate LCARS-wide setup/runtime audit, not this project's
-implementation scope.
-
 ## Native Claude/Codex command-hook boundary
 
 ```sh
-node tools/probes/command-hook-boundary.mjs codex /absolute/path/to/codex 'codex-cli 0.155.1'
-node tools/probes/command-hook-boundary.mjs claude /absolute/path/to/claude '2.1.278 (Claude Code)'
+node tools/probes/command-hook-boundary.mjs codex /absolute/path/to/codex 'codex-cli <version>'
+node tools/probes/command-hook-boundary.mjs claude /absolute/path/to/claude '<version> (Claude Code)'
 ```
+
+Pass the versions pinned in
+`apps/runner-autoscaler/runner-image/runtime-clis/package.json`.
 
 Like the OpenCode probe, this uses isolated homes, a deterministic localhost
 model, explicit version matching and an independently observed sentinel write.
@@ -452,9 +364,9 @@ cases measure allowed execution, handler exception, a handler that hangs,
 command rewriting, and the real policy's marker repair before a local
 GitHub-transport fixture receives a comment body.
 
-On the tested Codex 0.155.1 and Claude Code 2.1.278, raw command-hook exceptions
-allowed the requested action. The shared `worker-hook-bridge.cjs` instead
-converted exceptions and its five-second handler timeout into explicit native
+When last measured (on Codex 0.155.1 and Claude Code 2.1.278), raw
+command-hook exceptions allowed the requested action. The shared
+`worker-hook-bridge.cjs` instead converted exceptions and its five-second handler timeout into explicit native
 PreToolUse denials; the actual CLI then prevented both sentinel writes. The
 allowed case still executed. All twenty-two observations passed on each CLI,
 including an exact repaired marker in the independently captured comment body.
