@@ -15,6 +15,24 @@ import { join, resolve } from 'node:path';
 
 import { expect, it } from 'vitest';
 
+// The version runtime-releases.json locks for OpenCode, without its `v`.
+function lockedOpenCodeVersion(): string {
+  const versions = new Set(
+    (
+      JSON.parse(
+        readFileSync(
+          resolve('apps/runner-autoscaler/runner-image/runtime-releases.json'),
+          'utf8',
+        ),
+      ).releases as Array<{ repository: string; version: string }>
+    )
+      .filter((release) => release.repository === 'anomalyco/opencode')
+      .map((release) => release.version.replace(/^v/, '')),
+  );
+  expect(versions.size).toBe(1);
+  return [...versions][0];
+}
+
 // Execute the real smoke's missing-event branch with owned CLI fixtures. The
 // production real-CLI gate remains separate and retains its original budgets.
 it.each([
@@ -89,7 +107,7 @@ process.stdout.write(JSON.stringify({writerConfigured:Boolean(process.env.LCARS_
       `#!/usr/bin/env node
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const command=path.basename(process.argv[1]);
-if(process.argv[2]==='--version'){console.log(${JSON.stringify(readFileSync(resolve('apps/runner-autoscaler/runner-image/opencode-version'), 'utf8').trim().replace(/^v/, ''))});process.exit(0);}
+if(process.argv[2]==='--version'){console.log(${JSON.stringify(lockedOpenCodeVersion())});process.exit(0);}
 const agent=command==='claude'?'claude-code':command;
 const dir=path.join(process.env.HOME,'.local/state/agent-lcars/spool');
 fs.mkdirSync(dir,{recursive:true});
@@ -175,12 +193,7 @@ response.resume();response.on('end',resolve);
       writeFileSync(
         join(installedPlugin, 'package.json'),
         JSON.stringify({
-          version: readFileSync(
-            resolve('apps/runner-autoscaler/runner-image/opencode-version'),
-            'utf8',
-          )
-            .trim()
-            .replace(/^v/, ''),
+          version: lockedOpenCodeVersion(),
         }),
       );
       for (const file of ['package.json', 'package-lock.json'])
@@ -226,16 +239,9 @@ response.resume();response.on('end',resolve);
         'apps/runner-autoscaler/runner-image/hook-telemetry-assertions.sh',
         'apps/runner-autoscaler/runner-image/opencode-continuation.test.sh',
         'apps/runner-autoscaler/runner-image/opencode-continuation.test.py',
-        'apps/runner-autoscaler/runner-image/opencode-version',
         'apps/runner-autoscaler/runner-image/drain-hook-test-clients.py',
       ])
         writeFileSync(join(project, file), readFileSync(resolve(file)));
-      // A source pin update must still test the installed CLI/SDK pair in CI,
-      // without requiring the unpublished future image to validate its source.
-      writeFileSync(
-        join(project, 'apps/runner-autoscaler/runner-image/opencode-version'),
-        'future-version\n',
-      );
       if (refuseDrain)
         // Run the actual helper. Refuse only after it owns a real PIDFD, then
         // observe its finally block closing that descriptor without raw errors.
@@ -296,6 +302,9 @@ process.exit(result.status??1);
       { encoding: 'utf8' },
     );
     expect(store.status).toBe(0);
+    // The image records its installed OpenCode version; this run supplies it.
+    const versionFile = join(root, 'opencode-version');
+    writeFileSync(versionFile, `${lockedOpenCodeVersion()}\n`);
     try {
       const result = spawnSync('bash', [smoke], {
         env: {
@@ -309,6 +318,7 @@ process.exit(result.status??1);
           CLAUDE_BIN: join(bin, 'claude'),
           CODEX_BIN: join(bin, 'codex'),
           OPENCODE_BIN: join(bin, 'opencode'),
+          OPENCODE_VERSION_FILE: versionFile,
         },
         encoding: 'utf8',
         timeout: 100_000,
@@ -573,7 +583,6 @@ SessionEnd:[{hooks:[{type:'command',command:'lcars hook codex',timeout:3}]}]
     'apps/runner-autoscaler/runner-image/hook-telemetry-assertions.sh',
     'apps/runner-autoscaler/runner-image/opencode-continuation.test.sh',
     'apps/runner-autoscaler/runner-image/opencode-continuation.test.py',
-    'apps/runner-autoscaler/runner-image/opencode-version',
     'apps/runner-autoscaler/runner-image/drain-hook-test-clients.py',
   ])
     writeFileSync(join(project, file), readFileSync(resolve(file)));

@@ -6,7 +6,9 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 opencode_bin="${OPENCODE_BIN:-/usr/local/bin/opencode}"
-expected_version="$(tr -d '\r\n' < "$here/opencode-version")"
+# The image records the version it installed from runtime-releases.json;
+# source CI points this at the installed SDK's version instead.
+expected_version="$(tr -d '\r\n' < "${OPENCODE_VERSION_FILE:-/usr/local/share/agent-lcars-tooling/opencode-version}")"
 expected_version="${expected_version#v}"
 lib_dir="${HOOK_TEST_LIB_DIR:-/usr/local/lib/agent-lcars}"
 event_timeout_seconds=30

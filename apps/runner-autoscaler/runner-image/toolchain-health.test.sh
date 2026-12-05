@@ -24,25 +24,24 @@ fi
 
 dockerfile="$here/Dockerfile"
 entrypoint="$here/entrypoint.sh"
-opencode_version="$(tr -d '\r\n' < "$here/opencode-version")"
+opencode_version="$(bash "$here/install-github-release.sh" --version-of anomalyco/opencode)"
 if ! [[ "$opencode_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "opencode-version must contain an exact v-prefixed semantic version" >&2
+  echo "runtime-releases.json must lock OpenCode at an exact v-prefixed semantic version" >&2
   exit 1
 fi
 if ! grep -Fqx 'ARG TARGETARCH' "$dockerfile" ||
-  ! grep -Fqx 'COPY opencode-version goose-version agy-version /usr/local/share/agent-lcars-tooling/' "$dockerfile" ||
   ! grep -Fqx 'COPY runtime-releases.json install-github-release.sh /usr/local/lib/agent-lcars/' "$dockerfile" ||
-  ! grep -Fq 'install_release anomalyco/opencode opencode-version opencode' "$dockerfile" ||
+  ! grep -Fq 'install_release anomalyco/opencode opencode opencode' "$dockerfile" ||
   ! grep -Fq '/usr/local/bin/opencode --version' "$dockerfile"; then
   echo "runner image must install and smoke-check a reviewed root-owned OpenCode CLI" >&2
   exit 1
 fi
-agy_version="$(tr -d '\r\n' < "$here/agy-version")"
+agy_version="$(bash "$here/install-github-release.sh" --version-of google-antigravity/antigravity-cli)"
 if ! [[ "$agy_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "agy-version must contain an exact semantic version" >&2
+  echo "runtime-releases.json must lock Antigravity at an exact semantic version" >&2
   exit 1
 fi
-if ! grep -Fq 'install_release google-antigravity/antigravity-cli agy-version agy' "$dockerfile"; then
+if ! grep -Fq 'install_release google-antigravity/antigravity-cli agy agy' "$dockerfile"; then
   echo "runner image must install a reviewed root-owned Antigravity CLI" >&2
   exit 1
 fi

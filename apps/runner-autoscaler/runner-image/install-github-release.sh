@@ -2,10 +2,12 @@
 # Install one executable from a reviewed GitHub release archive.
 #
 #   TARGETARCH=amd64 install-github-release.sh REPOSITORY VERSION BINARY DEST_DIR
+#   install-github-release.sh --version-of REPOSITORY
 #
 # runtime-releases.json is the only source of release pins: one entry per
 # repository, version and architecture names the asset, its SHA-256 and the
-# archive member to install. Renovate's github-release-attachments manager
+# archive member to install. A tool's version is read from it
+# (`--version-of`), never kept in a second file. Renovate's github-release-attachments manager
 # moves each version and digest together. `{version}` in an asset or member
 # name stands for the version without its leading `v`.
 #
@@ -38,6 +40,17 @@ select_release() {
        .sha256, (.member | gsub("[{]version[}]"; $plain))]
     | @tsv
   ' "$manifest" || release_fail "no reviewed $repository artifact for $version/$arch"
+}
+
+# Prints the one version runtime-releases.json locks for REPOSITORY. Every
+# platform entry must name it, so a half-moved lock fails here.
+locked_release_version() {
+  local repository="$1"
+  local manifest="${2:-${RUNTIME_RELEASES:-$(dirname "${BASH_SOURCE[0]}")/runtime-releases.json}}"
+  jq -er --arg repository "$repository" '
+    [.releases[] | select(.repository == $repository) | .version] | unique
+    | if length == 1 then .[0] else error("expected one locked version") end
+  ' "$manifest" || release_fail "no single locked version for $repository"
 }
 
 # The member must be one regular file: no symlink, hard link, directory or
@@ -80,6 +93,10 @@ install_release() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  [[ $# -eq 4 ]] || release_fail 'usage: install-github-release.sh REPOSITORY VERSION BINARY DEST_DIR'
-  install_release "$@"
+  if [[ $# -eq 2 && "$1" == --version-of ]]; then
+    locked_release_version "$2"
+  else
+    [[ $# -eq 4 ]] || release_fail 'usage: install-github-release.sh REPOSITORY VERSION BINARY DEST_DIR | --version-of REPOSITORY'
+    install_release "$@"
+  fi
 fi

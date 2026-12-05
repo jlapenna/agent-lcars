@@ -126,11 +126,6 @@ if (imageId) {
     ],
     ['runtime-clis/package.json', '/opt/runner-clis/package.json'],
     ['runtime-clis/package-lock.json', '/opt/runner-clis/package-lock.json'],
-    [
-      'opencode-version',
-      '/usr/local/share/agent-lcars-tooling/opencode-version',
-    ],
-    ['agy-version', '/usr/local/share/agent-lcars-tooling/agy-version'],
   ]) {
     if (
       !readFileSync(
