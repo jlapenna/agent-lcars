@@ -1730,6 +1730,28 @@ async function reconcilePullRequestRemediationOnce(
   // A dependency bot's PR stays the bot's until the fleet qualified it; after
   // that the fleet's commits are on the branch and the bot no longer rebases.
   const fleetQualified = runsForApproval.some(isDependencyQualificationRun);
+  // A commit from anyone else ends the unattended exemption, and the pull
+  // request is reviewed normally (docs/published-actions.md). Nothing reviewed
+  // one whose foreign commit predated the PR (#3763 sat a week with a merge
+  // of main pushed before Renovate opened it): intake skips dependency-bot
+  // PRs, the approval needs a bot-only head, and this function excluded the
+  // author. Its review is recovered below; the bot keeps its branch, so no
+  // implementation round runs (`mayRemediate`).
+  const headCommits = snapshotCommits(snapshot);
+  // Only a complete read proves a foreign commit; an unread or truncated
+  // list leaves the PR the bot's, as before.
+  const foreignDependencyHead =
+    dependencyBotAuthor &&
+    !snapshot.isDraft &&
+    !fleetQualified &&
+    headCommits !== undefined &&
+    headCommits.nodes.length === headCommits.totalCount &&
+    headCommits.nodes.some((commit) => commit.oid === snapshot.headRefOid) &&
+    !isDependencyBotOnlyHead({
+      authorLogin: author,
+      headOid: snapshot.headRefOid,
+      commits: headCommits,
+    });
   const ineffectiveDependencyApproval =
     dependencyBotAuthor &&
     !snapshot.reviews.pageInfo.hasPreviousPage &&
@@ -1739,6 +1761,7 @@ async function reconcilePullRequestRemediationOnce(
   if (
     dependencyBotAuthor &&
     !fleetQualified &&
+    !foreignDependencyHead &&
     staleApprovalRefresh === undefined
   ) {
     return {
@@ -1751,6 +1774,7 @@ async function reconcilePullRequestRemediationOnce(
   if (
     labels.includes('bot:renovate') &&
     !fleetQualified &&
+    !foreignDependencyHead &&
     !(dependencyBotAuthor && staleApprovalRefresh !== undefined)
   ) {
     return { action: 'ignored', reason: 'parked-or-excluded-label' };
