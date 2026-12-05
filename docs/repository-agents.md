@@ -1,16 +1,12 @@
 # Repository-owned claw agents
 
-Status: the catalog, admission and the OpenClaw launcher path are in
-production (#3382 through #3410). The ACP launcher that runs agents on
-OpenClaw, Claude Code or Codex (#3411) is implemented, but production still
-runs an earlier `claw-runner` image; it reaches production with a new image
-publish and Homelab pin. [Acceptance](#acceptance) records what production
-has shown. This replaces the per-agent claw code shipped for
-`claw/investigator` (phase 3a of the
-[unified work dataflow design](superpowers/specs/2026-10-15-unified-work-dataflow-design.md#claw)).
-It follows [repository jobs](repository-jobs.md): a repository defines what
-runs, an operator-owned profile grants authority, and LCARS admits, runs and
-records it.
+Production runs whichever `claw-runner` image Homelab pins; the ACP launcher
+that runs agents on OpenClaw, Claude Code or Codex (#3411) needs an image that
+carries it.
+
+Repository agents follow [repository jobs](repository-jobs.md): a repository
+defines what runs, an operator-owned profile grants authority, and LCARS
+admits, runs and records it.
 
 Every rule below protects something specific: reviewed source, credentials, or
 a fail-closed tool policy. Anything else is left to the agent's definition.
@@ -253,7 +249,7 @@ kept on the harness's side, where OpenClaw runs
 
 A harness container needs a claw image that carries the harness host, so it
 is switched on per runtime after that runtime's image is pinned
-([migration](#migration-and-acceptance)).
+([switching runtimes](#switching-runtimes-and-rolling-back)).
 
 ## Catalog
 
@@ -395,7 +391,7 @@ that runtime.
   `harness` whenever the manifest names one (`openclaw` included), the `mode`
   when it names one, and the message. A round that pinned either is
   delivered in the versioned brief and has to finish before a Console
-  downgrade ([rollback](#migration-and-acceptance)). A later merge cannot change a round already admitted. A repeated
+  downgrade ([rollback](#switching-runtimes-and-rolling-back)). A later merge cannot change a round already admitted. A repeated
   `requestId` with the same message is the same round, and `sourceKey`
   coalesces rounds on one subject. Admission needs no reservation transaction:
   claims already bound concurrency.
@@ -468,42 +464,10 @@ existing metrics endpoints; nothing here adds a scrape target.
   route answers a finished run's `ok` for this.
 - Homelab owns the dashboard and alerts (its `docs/claw-zone.md`).
 
-## What this retired
+## Switching runtimes and rolling back
 
-The per-agent investigator path is gone. Every claw run is a repository-owned
-agent round admitted through the generic route.
-
-- `CLAW_PIPELINES` and the claw discriminated spec union: the claw spec is the
-  agent spec, and its pipeline is any `claw-*` runtime.
-- `claw-investigate-work.ts`, `POST /claw/investigations` and the
-  `investigate:v1` operation with its input schema and the run brief's
-  operation member.
-- `EVIDENCE_OPERATIONS`, replaced by the manifest's `requireToolEvidence`.
-- The hard-coded claw entry in `QUEUE_PIPELINE_MAX_LIVE_CLAIMS` (the executor
-  runtime bounds claw concurrency) and the claw names in the grant pipeline
-  enum (grants admit any `claw-*` runtime by pattern).
-- The executor runtime's `agent` ConfigMap block, its subPath mounts and
-  preflight check, and the launcher's `CLAW_AGENT_DIR` mount. The strict
-  executor config decoder now refuses an `agent` block.
-- Homelab's `claw/agents/` directory and its agent ConfigMap (retired in
-  Homelab).
-- Firestore Work records of the old investigator shape, purged before the
-  code was removed.
-
-## Migration and acceptance
-
-1. Homelab moves `claw/agents/investigator/` to
-   `.lcars/agents/investigator/`. It keeps runtime `claw-homelab-ops` (today's
-   investigator Secret), and an operator adds profile `homelab-ops` for
-   `jlapenna/homelab`.
-2. Homelab's zone executor gains runtime `claw-default` with a model key only.
-   `.lcars/agents/smoke/` in this repository is its canary (done). Its
-   `config.json` is deliberately a source config (no Doctor-added plugin or
-   agent entries), so every run also proves the launcher normalizes configs
-   for whichever image runs them.
-3. LCARS ships the catalog extension, the generic route, `/runs/{id}/agent`
-   and the launcher change. It then points `lcars investigate` at the generic
-   route and removes the investigator-specific code (done).
+The executor config decoder refuses the retired per-agent `agent` block; every
+claw run is a repository-owned agent round admitted through the generic route.
 
 Switching a runtime to a harness container
 ([above](#the-harness-container)) is Homelab's change to its zone executor's
@@ -651,28 +615,4 @@ attempt. Before reverting a runtime's image digest:
 3. Revert the image digest. Keep those definitions out, or the fence up,
    for as long as the earlier image is pinned.
 
-## Acceptance
-
-- **Met:** a real investigation ran from `jlapenna/homelab/investigator`
-  through the generic operator route on the OpenClaw launcher (#3402). On
-  2026-11-19, dispatched Work item `01M7T00000W7K2TMVZX7GR17DP` invoked
-  `lcars investigate` with its run token. The investigator read the reboot
-  marker on pike. Child `01M7S3GT4G2YJ4DCWNN3KRK1RR` returned a report
-  on its second attempt, and the calling item finished with that result.
-- **Met:** an agent with no profile, added by a repository PR alone, runs
-  end to end on k3s. The `.lcars/agents/smoke/` canary (#3406) finished on
-  runtime `claw-default` with a report as Work items
-  `01M7M0971YRED8SC4E08KD82Z9` (2026-11-17) and `01M7QNY66GRY4H71BYJ6QRV02J`
-  (2026-11-18, on the #3409 launcher).
-- **Partly met:** a manifest naming a profile that does not list its
-  repository is refused. Admission refuses it with "Profile NAME does not
-  admit REPOSITORY" (`apps/console/src/lib/repository-agent-runs.ts`), and
-  the operator-route test in `apps/console/src/lib/work-router.test.ts`
-  asserts HTTP 403 for it. The catalog test verifies that it stays visible
-  and disabled with the refusal reason until its repository is granted access.
-  A production refusal remains open.
-- **Open:** the ACP launcher (#3411) running a round in production, after its
-  `claw-runner` image is published and pinned.
-
-On-call is not a claw agent and does not depend on LCARS (2026-11-15
-decision).
+On-call is not a claw agent and does not depend on LCARS.

@@ -170,14 +170,6 @@ path, not as one green light:
 Then let normal delivery and cleanup take their course. Do not close useful
 delivery to end the run sooner.
 
-## Narrow synthetic canaries
-
-Fixtures, mocks, deterministic regression tests, and narrowly scoped synthetic
-canaries still belong where they protect a specific contract or safely exercise
-a failure — label their evidence as a supplement, not as real-work acceptance of
-the full workflow. Do not manufacture a production task, delay, retry, cancel,
-or provider event to verify a documentation change such as this one.
-
 ## Current schedule mutation revision gate
 
 Read a schedule's current `revision`, then send it as `expectedRevision` in

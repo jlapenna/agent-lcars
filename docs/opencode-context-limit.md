@@ -1,8 +1,8 @@
 # OpenCode working context and compaction
 
-The shared runner pins OpenCode 2.3.2 against `homelab/default`, currently
-Qwen3.8 Flash Next on the two-Spark SGLang lane. Model capacity and the desired
-working-set size are separate:
+The shared runner runs its pinned OpenCode version against `homelab/default`,
+currently Qwen3.8 Flash Next on the two-Spark SGLang lane. Model capacity and
+the desired working-set size are separate:
 
 | Setting                        | Tokens | Purpose                                           |
 | ------------------------------ | -----: | ------------------------------------------------- |
@@ -16,16 +16,10 @@ working-set size are separate:
 These are runner settings, not workstation or LiteLLM routing changes. The
 agent execution budget remains the runner's 80-minute budget. Nothing changes the task's feature scope.
 
-## Why this changed
+## Sizing the threshold
 
-The September 12 audit found 37 compactions in failed Sprinkles #5473/r4,
-spending 78.3 of its 120 minutes awaiting summaries. The 152 completed assistant
-messages included those summaries: 115 working turns plus 37 compaction turns,
-not 189. Successful #5465/r3 still spent 43.6 minutes awaiting 22 summaries.
-
-On OpenCode 1.19.5, initial requests used about 24,350 tokens. Re-measured on
-OpenCode 2.3.2 (`opencode run --standalone -m homelab/default --auto` inside
-`agent-lcars` with the runner's `instructions.md`, `AGENTS.md`, skills, and
+Measured on OpenCode 2.3.2
+(`opencode run --standalone -m homelab/default --auto` inside `agent-lcars` with the runner's `instructions.md`, `AGENTS.md`, skills, and
 permissions `task: deny`, `subagent: deny`, `execute: deny`, `question: deny`,
 `experimental_image_generate: deny`), the initial working request is **64,575
 bytes** (~16,144–18,450 tokens): **51,539 bytes** in the system message plus
@@ -40,12 +34,10 @@ bytes** (~16,144–18,450 tokens): **51,539 bytes** in the system message plus
 ~61,550–63,850 tokens of working headroom before the 80,000-token compaction
 trigger (`limit.input: 110000` minus `compaction.reserved: 30000`).
 
-The old `context: 60000`, `output: 8192`, no-input configuration actually
-triggered at **51,808**, not 57,000: OpenCode ignores `reserved` in that branch.
-Both the [1.19.5 overflow implementation](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/opencode/src/session/overflow.ts)
-and OpenCode 2.3.2's compaction trigger use `input - reserved` when an explicit
-input limit exists and otherwise `context - maxOutputTokens`. It checks
-completed-response usage; this is not a hard admission ceiling on the next
+OpenCode's compaction trigger uses `input - reserved` when an explicit input
+limit exists and otherwise `context - maxOutputTokens`, ignoring `reserved`
+(last verified on OpenCode 2.3.2), so the input limit is set explicitly. It
+checks completed-response usage; this is not a hard admission ceiling on the next
 request. Large tool batches can overshoot.
 
 The previous 60k justification concerned a DeepSeek `ds4-serve` serial fallback
@@ -97,7 +89,7 @@ The hard 120-line plugin has been removed. Native OpenCode read limits and
 explicit larger ranges work normally. Reducing every read to small slices did
 not control appended instructions and could force additional calls.
 
-## Compaction, continuation, and cutover resume behavior
+## Compaction and continuation
 
 The compaction hook adds a short handoff instruction without replacing the
 native summary prompt. It requests at most 600 words prioritizing objective,
@@ -121,12 +113,6 @@ Standing instructions remain home-relative so they load in every workspace
 (#1947). The agent should use its working note after compaction and continue
 the pending action. Observed summaries retained detailed plans even in failed
 runs; repeated inspection is not proof that all task state was forgotten.
-
-OpenCode 2's `opencode session import --standalone` rejects OpenCode 1 session
-exports (`Failed to import session: Bad Request`). Across the v1-to-v2 runner
-cutover, `resumeTranscript` fails closed (`returns undefined`, cleaning up its
-temporary import file) so `direct-runner.sh` refuses unresumable pre-cutover
-continuations cleanly rather than starting an unanchored session.
 
 ## Verification and runtime acceptance
 

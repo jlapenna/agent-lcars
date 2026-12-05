@@ -92,13 +92,3 @@ build ahead of the check. The same guard validates `.env` files that Next.js
 would auto-load from `apps/console`, closing the file-based path around the
 clean process environment. Validation errors name the unsafe key but never
 echo its value.
-
-## Credential incident follow-up
-
-Before this boundary existed, a local run inherited an ambient OpenCode
-provider credential and a dependency printed it while generic debug mode was
-enabled. The credential value must never be copied into an issue, PR, test, or
-log. A maintainer must rotate it at the provider, update the encrypted homelab
-secret that supplies the runtime, and invalidate the prior value. Rotation is
-tracked separately from this code repair so it cannot be mistaken for an
-automated source change.

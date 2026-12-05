@@ -6,32 +6,6 @@ and responsive layout. Screenshots, traces, and reports remain valuable failure
 diagnostics, but broad pixel equality is not a reliable proxy for those
 contracts.
 
-This policy records the findings and fixes from [#1049](https://github.com/jlapenna/agent-lcars/issues/1049),
-[#1053](https://github.com/jlapenna/agent-lcars/pull/1053), and
-[#1055](https://github.com/jlapenna/agent-lcars/pull/1055).
-
-## What went wrong
-
-The investigation sampled 100 historical E2E jobs: 87 succeeded, 10 failed,
-and 3 were skipped. Most failures after visual baselines were introduced were
-not user-facing regressions. They fell into four distinct classes:
-
-1. **Product regression:** a user-observable behavior is broken. E2E should
-   fail and block delivery.
-2. **Test-contract failure:** the assertion covers incidental output, such as
-   a relative-time label, font rasterization, an intentional style change, or a
-   transitional streaming state.
-3. **Harness failure:** checkout, Git LFS, cache lifetime, environment setup,
-   emulator startup, or another prerequisite fails before the product is
-   exercised.
-4. **Gate-policy failure:** the E2E workflow is red but branch policy does not
-   require it, so the change can merge despite the apparent safety signal.
-
-Treating every class as "refresh the baselines" hid the cause and made the
-suite expensive to trust. A refresh can be correct only after a human has
-confirmed that the rendered change is intentional and the assertion itself is
-worth preserving.
-
 ## The contract we keep
 
 Agent LCARS uses semantic assertions for merge-critical E2E coverage:
@@ -53,6 +27,23 @@ regression it catches that semantic assertions cannot. Such a test must freeze
 time and data, eliminate or mask volatile regions, run in a pinned rendering
 environment, and have an intentional review path for baseline changes. It must
 not become the default assertion for an entire page.
+
+An E2E failure falls into one of four classes:
+
+1. **Product regression:** a user-observable behavior is broken. E2E should
+   fail and block delivery.
+2. **Test-contract failure:** the assertion covers incidental output, such as
+   a relative-time label, font rasterization, an intentional style change, or a
+   transitional streaming state.
+3. **Harness failure:** checkout, Git LFS, cache lifetime, environment setup,
+   emulator startup, or another prerequisite fails before the product is
+   exercised.
+4. **Gate-policy failure:** the E2E workflow is red but branch policy does not
+   require it, so the change can merge despite the apparent safety signal.
+
+Do not treat every class as "refresh the baselines". A baseline refresh can be
+correct only after a human has confirmed that the rendered change is
+intentional and the assertion itself is worth preserving.
 
 ## Harness rules
 

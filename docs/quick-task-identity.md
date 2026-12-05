@@ -126,14 +126,3 @@ fail closed for manual reconciliation instead of choosing one silently. The
 console token therefore needs Issues write and Contents write access to every
 repository whose Quick Task integration is enabled; Contents write is used only
 for the claim tag ledger.
-
-## Compatibility removal checkpoint
-
-The old positional Server Action arguments, implicit primary-repository
-fallback, `{ number, url }` response, and second `addLabels` write were removed
-with issue #303. No compatibility reader remains. Any later compatibility code
-must name its producer, evidence window, and removal issue; the final #307
-migration audit must confirm no pre-#303 caller or marker format is still in
-service before closing the reliability program.
-
-**2026-08-02 — final #307 migration audit.** `createQuickTask` (`apps/console/src/app/actions.ts`) takes a single `QuickTaskRequest` object with an explicit required `repository`, never positional arguments or an implicit primary-repo fallback; no caller constructs or reads a bare `{ number, url }` response; no second `addLabels` write exists anywhere in the create path. No pre-#303 caller or marker format remains in service. Separately, the retired legacy queue hand-off for the next unclaimed Codex item was removed: production run history then confirmed dispatches used the unnamed/v1 broker route. See PR closing #307 for the full evidence trail. (The v1 broker was itself retired in #1199; `apps/console`'s `orchestrator-dispatch.ts` now dispatches through QueueExecutor/direct runners.) The `legacy`/`legacy-title` attribution in `logical-work.ts`/`cli-sessions.ts` is intentionally out of scope — it is permanent graceful degradation for pre-ledger issues, not migration-compat code.
