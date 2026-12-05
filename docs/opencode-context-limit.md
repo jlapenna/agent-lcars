@@ -35,7 +35,7 @@ bytes** (~16,144–18,450 tokens): **51,539 bytes** in the system message plus
 trigger (`limit.input: 110000` minus `compaction.reserved: 30000`).
 
 OpenCode's compaction trigger uses `input - reserved` when an explicit input
-limit exists and otherwise `context - maxOutputTokens`, ignoring `reserved`
+limit exists and otherwise `context - maxOutputTokens` (ignoring `reserved`)
 (last verified on OpenCode 2.3.2), so the input limit is set explicitly. It
 checks completed-response usage; this is not a hard admission ceiling on the next
 request. Large tool batches can overshoot.
