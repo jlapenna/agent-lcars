@@ -20,11 +20,24 @@ These inputs invalidate the image layers when a release changes.
 
 ## When a runtime CLI moves
 
-No runtime CLI update needs the maintainer or the matrix below to qualify it.
-Never park one to ask for either, and never request changes on one because no
-matrix ran. The matrix needs the maintainer's provider subscriptions, so
-requiring it handed every update to him: #3801 (OpenCode v2.4.4) parked that
-way twice, after his approval. Two gates remain, and neither involves a person:
+A runtime CLI update that leaves how reviews start and confine their child
+sessions alone needs neither the maintainer nor the matrix below to qualify
+it. That is every update whose pull request changes only version pins and
+lockfiles, and also one that adds configuration around the release, such as
+turning off a new default or denying a new tool (#3655). Never park one of
+these to ask for either, and never request changes on one because no matrix
+ran. The matrix needs the maintainer's provider subscriptions, so requiring it
+handed every update to him: #3801 (OpenCode v2.4.4) parked that way twice,
+after his approval.
+
+The exception is a migration: adopting the release requires changing the
+native tool a review uses to start its children, or the permissions those
+children run under. The OpenCode 2 upgrade did both (#3626: child dispatch
+moved from `task` to `subagent`, with new child permission rules). That pull
+request changes delegation and isolation, so [the matrix](#running-the-matrix)
+applies to it like any other such change.
+
+For every other update two gates remain, and neither involves a person:
 
 - **Before merge: required checks and the review of the pull request.**
   `Verify` proves the pins name one version
@@ -101,7 +114,9 @@ dependency in the required `Verify` check.
 
 Run this explicit, paid functional evaluation when changing how native
 child-session delegation or isolation works across harnesses. A runtime CLI
-update is not such a change ([above](#when-a-runtime-cli-moves)).
+update is such a change only when adopting it changes how reviews start or
+confine their children; a version bump is not
+([above](#when-a-runtime-cli-moves)).
 Maintainer-directed policy refinements inside the LCARS adapter
 (`README.md` review-tier thresholds, pass responsibilities, materiality filters,
 or publication formatting that keep the same native delegation primitives) are
