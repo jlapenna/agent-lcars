@@ -201,6 +201,25 @@ describe('Claude quota login storage', () => {
     expect(state.leaseFor).toBeUndefined();
   });
 
+  it('releases the renewal claim when the login cannot be re-read before sending', async () => {
+    const { state, store } = memoryStore(NOW - 1);
+    let reads = 0;
+    const flakyRead = {
+      ...store,
+      read: async () => {
+        reads += 1;
+        if (reads === 2) throw new Error('503');
+        return store.read();
+      },
+    };
+    const { calls, fetchImpl } = provider(room);
+    expect(await claudeHasQuota(flakyRead, fetchImpl, () => NOW, 1_000)).toBe(
+      false,
+    );
+    expect(calls).toHaveLength(0);
+    expect(state.leaseFor).toBeUndefined();
+  });
+
   it('waits for a renewal already sent to be saved, and no longer', async () => {
     const { state, store } = memoryStore(NOW - 1);
     const { calls, fetchImpl } = provider(room);

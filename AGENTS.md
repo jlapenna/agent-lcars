@@ -82,6 +82,9 @@ policy; reconcile them against live code and canonical contracts.
   tooling and Nx-aware lint rules come from `@jlapenna/repo-tools`. Do not
   recreate local source copies.
 - Secrets belong in GCP Secret Manager or the encrypted Homelab store.
+  The exception is provider session state whose refresh token rotates and so
+  needs generation-conditional writes: the Codex lineage and the Claude quota
+  login live in GCS as `docs/fleet-credentials.md` declares, and nothing else.
   Terraform owns secret containers, never values. Capability to invoke a tool
   or workflow does not grant authority for deployment, Terraform, or Firestore
   mutation.

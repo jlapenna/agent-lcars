@@ -20,6 +20,11 @@ const REQUEST_TIMEOUT_MS = 5_000;
 const RENEW_BEFORE_MS = 60_000;
 const STUCK_RENEWAL_MS = 5 * 60_000;
 const CHECK_DEADLINE_MS = 10_000;
+// Bounds every Cloud Storage call, including the rotated login's save, which
+// admission awaits past its deadline. A save that fails or times out keeps
+// the lease, so a possibly spent refresh token is never sent again.
+const STORAGE_REQUEST_TIMEOUT_MS = 5_000;
+const STORAGE_RETRY = { maxRetries: 2, totalTimeout: 15 };
 
 const oauthSchema = z
   .object({
@@ -88,7 +93,11 @@ async function accessToken(
   const lease = await store.takeLease(seen.generation, now());
   if (lease === undefined) return undefined;
   // A renewal that finished before this lease was taken saved a newer login.
-  const current = await store.read();
+  // Nothing has been sent yet, so a failed read releases the lease.
+  const current = await store.read().catch(async (error: unknown) => {
+    await store.releaseLease(lease).catch(() => undefined);
+    throw error;
+  });
   if (current.generation !== seen.generation) {
     await store.releaseLease(lease).catch(() => undefined);
     const oauth = loginSchema.parse(current.login).claudeAiOauth;
@@ -220,6 +229,7 @@ class GcsClaudeQuotaLoginStore implements ClaudeQuotaLoginStore {
       .save(JSON.stringify(login), {
         contentType: 'application/json',
         resumable: false,
+        timeout: STORAGE_REQUEST_TIMEOUT_MS,
         preconditionOpts: { ifGenerationMatch: expectedGeneration },
       });
   }
@@ -287,5 +297,10 @@ class GcsClaudeQuotaLoginStore implements ClaudeQuotaLoginStore {
 export function claudeQuotaLoginStore(
   bucketName: string,
 ): ClaudeQuotaLoginStore {
-  return new GcsClaudeQuotaLoginStore(new Storage().bucket(bucketName));
+  return new GcsClaudeQuotaLoginStore(
+    new Storage({
+      retryOptions: STORAGE_RETRY,
+      timeout: STORAGE_REQUEST_TIMEOUT_MS,
+    }).bucket(bucketName),
+  );
 }
