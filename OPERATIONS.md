@@ -201,17 +201,21 @@ in deliberate provider backoff are excluded from stale queue age.
 ### Seed or re-seed the Console's Claude quota login
 
 The Console checks a Claude quota hold with its own Claude login. Seed it once,
-and again when the Console logs `Claude quota login renewal failed`. Run this
-as the maintainer; the login completes in the browser through Anthropic's own
-flow, and no CLI keeps the login afterwards, so the Console is its only
-renewer:
+and again when the Console logs that its Claude quota login renewal failed or
+was interrupted. Run this as the maintainer on a Linux host: macOS keeps the
+login in the Keychain, not in the directory. The login completes in the
+browser through Anthropic's own flow, and no CLI keeps the login afterwards,
+so the Console is its only renewer:
 
 ```bash
-dir=$(mktemp -d)
-CLAUDE_CONFIG_DIR="$dir" claude auth login
-gcloud storage cp "$dir/.credentials.json" \
-  gs://agent-lcars-codex-auth/claude/quota-login.json
-rm -rf "$dir"
+(
+  set -euo pipefail
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  CLAUDE_CONFIG_DIR="$dir" claude auth login
+  gcloud storage cp "$dir/.credentials.json" \
+    gs://agent-lcars-codex-auth/claude/quota-login.json
+)
 ```
 
 ## Retire an outbox delivery that can never succeed

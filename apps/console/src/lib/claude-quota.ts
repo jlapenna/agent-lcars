@@ -18,7 +18,7 @@ const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const OAUTH_BETA = 'oauth-2025-04-20';
 const REQUEST_TIMEOUT_MS = 5_000;
 const RENEW_BEFORE_MS = 60_000;
-const LEASE_MS = 60_000;
+const STUCK_RENEWAL_MS = 5 * 60_000;
 
 const oauthSchema = z
   .object({
@@ -38,8 +38,9 @@ export interface ClaudeQuotaLoginStore {
   read(): Promise<{ login: unknown; generation: string }>;
   /** Writes the renewed login only over the generation it was read at. */
   replace(login: unknown, expectedGeneration: string): Promise<void>;
-  /** The renewal lease, or undefined while another instance holds it. */
-  takeLease(now: number): Promise<string | undefined>;
+  /** Claims the renewal of one login generation. Undefined while a lease
+   * names that generation: its refresh token may already have been sent. */
+  takeLease(loginGeneration: string, now: number): Promise<string | undefined>;
   releaseLease(generation: string): Promise<void>;
 }
 
@@ -66,52 +67,61 @@ async function accessToken(
   fetchImpl: typeof fetch,
   now: () => number,
 ): Promise<string | undefined> {
-  const { claudeAiOauth: held } = loginSchema.parse((await store.read()).login);
-  if (held.expiresAt - RENEW_BEFORE_MS > now()) return held.accessToken;
-  const lease = await store.takeLease(now());
+  const seen = await store.read();
+  const seenOauth = loginSchema.parse(seen.login).claudeAiOauth;
+  if (seenOauth.expiresAt - RENEW_BEFORE_MS > now())
+    return seenOauth.accessToken;
+  // The lease names the login generation being renewed and is released only
+  // after the rotated login is saved. Anthropic rotates refresh tokens with
+  // reuse detection, so a generation whose token may have been sent is never
+  // renewed again; only a newer login (renewed or re-seeded) clears it.
+  const lease = await store.takeLease(seen.generation, now());
   if (lease === undefined) return undefined;
-  try {
-    // Another instance may have renewed it before this lease was taken.
-    const current = await store.read();
-    const login = loginSchema.parse(current.login);
-    const oauth = login.claudeAiOauth;
-    if (oauth.expiresAt - RENEW_BEFORE_MS > now()) return oauth.accessToken;
-    const response = await fetchImpl(TOKEN_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'anthropic-beta': OAUTH_BETA,
-      },
-      body: JSON.stringify({
-        grant_type: 'refresh_token',
-        refresh_token: oauth.refreshToken,
-        client_id: CLIENT_ID,
-      }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      logger.warn(
-        `Claude quota login renewal failed with HTTP ${response.status}; re-seed it (OPERATIONS.md)`,
-      );
-      return undefined;
-    }
-    const renewed = tokenSchema.parse(await response.json());
-    await store.replace(
-      {
-        ...login,
-        claudeAiOauth: {
-          ...oauth,
-          accessToken: renewed.access_token,
-          refreshToken: renewed.refresh_token ?? oauth.refreshToken,
-          expiresAt: now() + renewed.expires_in * 1000,
-        },
-      },
-      current.generation,
-    );
-    return renewed.access_token;
-  } finally {
+  // A renewal that finished before this lease was taken saved a newer login.
+  const current = await store.read();
+  if (current.generation !== seen.generation) {
     await store.releaseLease(lease).catch(() => undefined);
+    const oauth = loginSchema.parse(current.login).claudeAiOauth;
+    return oauth.expiresAt - RENEW_BEFORE_MS > now()
+      ? oauth.accessToken
+      : undefined;
   }
+  const login = loginSchema.parse(current.login);
+  const oauth = login.claudeAiOauth;
+  const response = await fetchImpl(TOKEN_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'anthropic-beta': OAUTH_BETA,
+    },
+    body: JSON.stringify({
+      grant_type: 'refresh_token',
+      refresh_token: oauth.refreshToken,
+      client_id: CLIENT_ID,
+    }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    logger.warn(
+      `Claude quota login renewal failed with HTTP ${response.status}; re-seed it (OPERATIONS.md)`,
+    );
+    return undefined;
+  }
+  const renewed = tokenSchema.parse(await response.json());
+  await store.replace(
+    {
+      ...login,
+      claudeAiOauth: {
+        ...oauth,
+        accessToken: renewed.access_token,
+        refreshToken: renewed.refresh_token ?? oauth.refreshToken,
+        expiresAt: now() + renewed.expires_in * 1000,
+      },
+    },
+    current.generation,
+  );
+  await store.releaseLease(lease).catch(() => undefined);
+  return renewed.access_token;
 }
 
 /**
@@ -173,9 +183,11 @@ class GcsClaudeQuotaLoginStore implements ClaudeQuotaLoginStore {
       });
   }
 
-  async takeLease(now: number): Promise<string | undefined> {
+  async takeLease(
+    loginGeneration: string,
+    now: number,
+  ): Promise<string | undefined> {
     const lease = this.bucket.file(CLAUDE_QUOTA_LEASE_OBJECT);
-    const body = JSON.stringify({ expiresAt: now + LEASE_MS });
     let ifGenerationMatch = '0';
     try {
       const [metadata] = await lease.getMetadata();
@@ -186,17 +198,23 @@ class GcsClaudeQuotaLoginStore implements ClaudeQuotaLoginStore {
       if (
         typeof held === 'object' &&
         held !== null &&
-        'expiresAt' in held &&
-        typeof held.expiresAt === 'number' &&
-        held.expiresAt > now
-      )
+        'loginGeneration' in held &&
+        held.loginGeneration === loginGeneration
+      ) {
+        const takenAt = 'takenAt' in held ? Number(held.takenAt) : now;
+        if (now - takenAt > STUCK_RENEWAL_MS)
+          logger.warn(
+            'Claude quota login renewal was interrupted and its refresh token may be spent; re-seed it (OPERATIONS.md)',
+          );
         return undefined;
+      }
+      // A lease for an older login generation outlived its renewal.
       ifGenerationMatch = String(metadata.generation);
     } catch (error) {
       if (storageCode(error) !== 404) throw error;
     }
     try {
-      await lease.save(body, {
+      await lease.save(JSON.stringify({ loginGeneration, takenAt: now }), {
         contentType: 'application/json',
         resumable: false,
         preconditionOpts: { ifGenerationMatch },

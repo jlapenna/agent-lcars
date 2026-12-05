@@ -4,7 +4,7 @@ import { claudeHasQuota, type ClaudeQuotaLoginStore } from './claude-quota';
 
 const NOW = Date.parse('2026-12-05T20:00:00Z');
 
-function memoryStore(expiresAt: number, leaseHeld = false) {
+function memoryStore(expiresAt: number, leaseFor?: string) {
   const state = {
     login: {
       claudeAiOauth: {
@@ -15,7 +15,7 @@ function memoryStore(expiresAt: number, leaseHeld = false) {
       },
     } as unknown,
     generation: 1,
-    leaseHeld,
+    leaseFor,
   };
   const store: ClaudeQuotaLoginStore = {
     read: async () => ({
@@ -27,13 +27,13 @@ function memoryStore(expiresAt: number, leaseHeld = false) {
       state.login = login;
       state.generation += 1;
     },
-    takeLease: async () => {
-      if (state.leaseHeld) return undefined;
-      state.leaseHeld = true;
+    takeLease: async (loginGeneration) => {
+      if (state.leaseFor === loginGeneration) return undefined;
+      state.leaseFor = loginGeneration;
       return 'lease';
     },
     releaseLease: async () => {
-      state.leaseHeld = false;
+      state.leaseFor = undefined;
     },
   };
   return { state, store };
@@ -118,13 +118,22 @@ describe('claudeHasQuota', () => {
         scopes: ['user:inference', 'user:profile'],
       },
     });
-    expect(state.leaseHeld).toBe(false);
+    expect(state.leaseFor).toBeUndefined();
   });
 
-  it('never spends the refresh token while another instance is renewing it', async () => {
-    const { store } = memoryStore(NOW - 1, true);
+  it('never sends the refresh token of one login generation twice', async () => {
+    // Another instance is renewing it, or a renewal stopped after sending it.
+    const { store } = memoryStore(NOW - 1, '1');
     const { calls, fetchImpl } = provider(room);
     expect(await claudeHasQuota(store, fetchImpl, () => NOW)).toBe(false);
     expect(calls).toHaveLength(0);
+  });
+
+  it('keeps the renewal claimed when the token endpoint refuses', async () => {
+    const { state, store } = memoryStore(NOW - 1);
+    const refused = (async () =>
+      new Response('{}', { status: 400 })) as unknown as typeof fetch;
+    expect(await claudeHasQuota(store, refused, () => NOW)).toBe(false);
+    expect(state.leaseFor).toBe('1');
   });
 });
