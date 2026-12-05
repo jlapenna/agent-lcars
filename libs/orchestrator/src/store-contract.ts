@@ -606,7 +606,8 @@ export function runOrchestratorStoreContract(
       ).toBe(false);
       expect(await claim('c')).toBeUndefined();
 
-      // Another report extends the hold during the probe at the same clock time.
+      // A shorter reset reported during the probe must invalidate it even
+      // when both reports share the same timestamp.
       expect(
         await orchestrator.endProviderHoldWhenQuotaReturns(
           'codex',
@@ -618,7 +619,7 @@ export function runOrchestratorStoreContract(
                 summary: 'provider-limit',
                 message:
                   'Provider quota or usage limit reached. The provider stopped this round before its final message; retained provider failure events: ' +
-                  "You've hit your usage limit. Try again at Aug 19th, 2026 12:00 PM (UTC).",
+                  "You've hit your usage limit. Try again at Aug 17th, 2026 12:00 PM (UTC).",
               },
               'b'.repeat(64),
             );
@@ -628,6 +629,14 @@ export function runOrchestratorStoreContract(
         ),
       ).toBe(false);
       expect(await claim('c')).toBeUndefined();
+
+      const status = await store.readQueueAdmissionStatus({
+        pipelines: ['codex'],
+        now: clock.now(),
+      });
+      expect(status.providers[0]?.cooldown?.expiresAt).toBe(
+        '2026-08-18T12:00:00.000Z',
+      );
 
       // A new probe can clear the replacement hold before it expires.
       expect(

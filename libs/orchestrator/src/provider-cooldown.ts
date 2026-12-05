@@ -280,11 +280,15 @@ export function mergeProviderCooldown(
       ? { ...next, expiryOnly }
       : next;
   }
-  if (
-    next.probeQuota === true ||
-    !shouldWriteProviderCooldown(expiryOnly, next)
-  )
-    return undefined;
+  if (next.probeQuota === true) {
+    // A probe for the prior observation cannot clear this new quota stop.
+    return {
+      ...current,
+      runId: next.runId,
+      observedAt: next.observedAt,
+    };
+  }
+  if (!shouldWriteProviderCooldown(expiryOnly, next)) return undefined;
   return { ...current, expiryOnly: next };
 }
 
