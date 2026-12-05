@@ -16,9 +16,68 @@ and the `opencode-version`, `agy-version` and `runtime-releases.json` platform
 locks for the standalone releases. The attachment datasource resolves updated
 SHA-256 values. `install-github-release.sh`, the image's one release
 installer, rejects a selector without a matching platform lock.
-These inputs invalidate the image layers when a release changes. Runtime
-updates arrive as draft PRs outside unattended auto-merge; whoever completes
-one runs qualification before making it ready.
+These inputs invalidate the image layers when a release changes.
+
+## When a runtime CLI moves
+
+A runtime CLI update that leaves how reviews start and confine their child
+sessions alone needs neither the maintainer nor the matrix below to qualify
+it. That is every update whose pull request changes only version pins and
+lockfiles, and also one that adds configuration around the release, such as
+turning off a new default or denying a new tool (#3655). Never park one of
+these to ask for either, and never request changes on one because no matrix
+ran. The matrix needs the maintainer's provider subscriptions, so requiring it
+handed every update to him: #3801 (OpenCode v2.4.4) parked that way twice,
+after his approval.
+
+The exception is a migration: adopting the release requires changing the
+native tool a review uses to start its children, or the permissions those
+children run under. The OpenCode 2 upgrade did both (#3626: child dispatch
+moved from `task` to `subagent`, with new child permission rules). That pull
+request changes delegation and isolation, so [the matrix](#running-the-matrix)
+applies to it like any other such change.
+
+For every other update two gates remain, and neither involves a person:
+
+- **Before merge: required checks and the review of the pull request.**
+  `Verify` proves the pins name one version
+  (`runtime-cli-dependencies.test.ts`), that each architecture selects its
+  platform lock, and that the release installer and the image's gate scripts
+  behave against fixtures. It downloads no release, and its real-CLI smoke
+  runs the binary already baked into the CI runner. A green pull request
+  therefore establishes that the update is consistent, not that the new CLI
+  works.
+- **After merge: the candidate image's own build gates.** Homelab's publisher
+  builds the image from `main`. That build downloads the release, checks each
+  archive against its pinned digest and expected contents, and runs the new
+  CLI for the first time: the plugin SDK version match, the baked store,
+  concurrent readers and the hook telemetry run in the runner `Dockerfile`. A
+  failure stops promotion ([image publishing](image-publish-routing.md)), so
+  the fleet keeps running the previous image, as when the arm64
+  concurrent-reader gate failed (#2071). Homelab reports the stalled
+  publication as delivery lag. Fix it forward or revert the pin on `main`.
+
+How an update arrives depends on the runtime:
+
+- **OpenCode** (`anomalyco/opencode` and its `@opencode/plugin` npm twin) is
+  an ordinary dependency update in its own Renovate group. Renovate reads all
+  four pins (the release selector, both platform locks and the plugin) from
+  the same GitHub release, so they become ready together, and opens the pull
+  request ready. The control
+  plane approves it like any other dependency update and it merges once
+  required checks pass, with no agent run. A major opens as a draft, as every
+  major does, and a worker adopts it.
+- **Codex, Claude Code, Antigravity and Goose** arrive together as one draft
+  PR. A worker adopts it: it reads the release notes as untrusted data, makes
+  the changes the update needs, marks the PR ready and arms auto-merge. The
+  LCARS review of that PR is the independent check.
+
+When required checks fail on either kind, a worker adopts the update the same
+way. It parks only for a decision that is the maintainer's to make, such as a
+product behavior change, never for qualification evidence. The Console still
+hands a pull request to the maintainer when adoption itself breaks down: a
+draft left carrying a failed round's commits, or the round limit reached
+(`qualifyDependencyUpdate` in `pr-remediation.ts`).
 
 ## When the review dependency pin moves
 
@@ -53,10 +112,12 @@ dependency in the required `Verify` check.
 
 ## Running the matrix
 
-Run this explicit, paid functional evaluation when qualifying runtime CLI
-updates or
-changing how native child-session delegation or isolation works across
-harnesses. Maintainer-directed policy refinements inside the LCARS adapter
+Run this explicit, paid functional evaluation when changing how native
+child-session delegation or isolation works across harnesses. A runtime CLI
+update is such a change only when adopting it changes how reviews start or
+confine their children; a version bump is not
+([above](#when-a-runtime-cli-moves)).
+Maintainer-directed policy refinements inside the LCARS adapter
 (`README.md` review-tier thresholds, pass responsibilities, materiality filters,
 or publication formatting that keep the same native delegation primitives) are
 verified by `prepare-dispatch.test.sh`, the probe contract tests

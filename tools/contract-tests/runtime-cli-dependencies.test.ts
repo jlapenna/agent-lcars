@@ -138,10 +138,61 @@ describe('native runtime dependency declarations', () => {
     const entry = lock.packages['node_modules/@opencode/plugin'];
     expect(entry.version).toBe(expectedVersion);
     expect(entry.integrity).toMatch(/^sha512-/);
-    const runtimeGroup = config.packageRules.find(
-      (rule: { groupSlug?: string }) =>
-        rule.groupSlug === 'runner-cli-runtimes',
+  });
+
+  it('lands OpenCode updates unattended, in one pull request holding every pin', () => {
+    type Rule = {
+      groupSlug?: string;
+      matchManagers?: string[];
+      matchDepNames?: string[];
+      minimumGroupSize?: number;
+      minimumReleaseAge?: string;
+      overrideDatasource?: string;
+      overridePackageName?: string;
+      extractVersion?: string;
+      automerge?: boolean;
+      draftPR?: boolean;
+    };
+    const openCode = ['anomalyco/opencode', '@opencode/plugin'];
+    const rules = (config.packageRules as Rule[]).filter((rule) =>
+      rule.matchDepNames?.some((name) => openCode.includes(name)),
     );
-    expect(runtimeGroup.matchDepNames).toContain('@opencode/plugin');
+    // No rule may hold OpenCode back as a draft or turn its automerge off,
+    // which is what parked #3801 on the maintainer.
+    for (const rule of rules) {
+      expect(rule.automerge).toBeUndefined();
+      expect(rule.draftPR).toBeUndefined();
+    }
+    expect(rules).toHaveLength(2);
+    const [group, plugin] = rules;
+    expect(group.groupSlug).toBe('opencode-runtime');
+    expect(group.matchDepNames).toEqual(openCode);
+    // The shared preset ages npm packages a day; the release waits as long.
+    expect(group.minimumReleaseAge).toBe('1 day');
+    // The plugin reads its versions from the release the selector and the
+    // platform locks read, so one lookup decides all four pins. Read from npm,
+    // it matured minutes before the release and Renovate planned it alone.
+    const selector = config.customManagers.find(
+      (manager: { depNameTemplate?: string }) =>
+        manager.depNameTemplate === 'anomalyco/opencode',
+    );
+    expect(plugin).toMatchObject({
+      matchManagers: ['npm'],
+      matchDepNames: ['@opencode/plugin'],
+      overrideDatasource: selector.datasourceTemplate,
+      overridePackageName: selector.depNameTemplate,
+    });
+    const tag = read(image + 'opencode-version').trim();
+    expect(tag.match(new RegExp(plugin.extractVersion!))?.groups?.version).toBe(
+      json('agents/opencode/package.json').dependencies['@opencode/plugin'],
+    );
+    // Renovate creates the branch only when it holds this many updates, and it
+    // counts each pinned occurrence: the selector, every platform lock and the
+    // plugin. Fewer would open a pull request that fails the pin test above;
+    // more would never open one.
+    const platformLocks = releases.filter(
+      (release) => release.repository === 'anomalyco/opencode',
+    );
+    expect(group.minimumGroupSize).toBe(1 + platformLocks.length + 1);
   });
 });

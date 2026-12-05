@@ -157,10 +157,8 @@
       "groupSlug": "repo-tools"
     },
     {
-      "description": "Native runtime updates require candidate-image qualification. Keep version selectors, platform digests and npm CLI locks in one draft PR, outside unattended non-major updates.",
+      "description": "Codex, Claude Code, Antigravity and Goose updates change the agents the fleet runs. Keep their version selectors, platform digests and npm CLI locks in one draft PR, outside unattended non-major updates: a worker adopts it and the LCARS review and required checks gate the merge. Never the maintainer (docs/code-review-qualification.md).",
       "matchDepNames": [
-        "anomalyco/opencode",
-        "@opencode/plugin",
         "google-antigravity/antigravity-cli",
         "aaif-goose/goose",
         "@openai/codex",
@@ -170,6 +168,22 @@
       "groupSlug": "runner-cli-runtimes",
       "automerge": false,
       "draftPR": true
+    },
+    {
+      "description": "OpenCode updates never need the maintainer or an agent: an ordinary dependency update in its own group, so a ready non-major PR automerges once required checks pass and a major opens as a draft, as the shared preset decides for every dependency. tools/contract-tests/runtime-cli-dependencies.test.ts fails Verify unless the release selector, both platform locks and the @opencode/plugin npm twin name one version, so Renovate must always move the four together. The preset ages npm packages 1 day but not GitHub releases, so the release was proposed at once and the plugin a day later (#3746 and #3801 each opened without the plugin and needed an agent push, which also stopped Renovate rebasing the branch). minimumReleaseAge gives the release the same day, and the rule below reads the plugin's versions from the same GitHub releases, so all four pins become ready at one instant. minimumGroupSize creates the branch only when it holds all four (Renovate counts each pinned occurrence, and the contract test keeps the number equal to them), which covers a release whose platform digests cannot be resolved.",
+      "matchDepNames": ["anomalyco/opencode", "@opencode/plugin"],
+      "groupName": "OpenCode runtime",
+      "groupSlug": "opencode-runtime",
+      "minimumReleaseAge": "1 day",
+      "minimumGroupSize": 4
+    },
+    {
+      "description": "Look @opencode/plugin's versions up in OpenCode's GitHub releases, not the npm registry. The plugin is published with every release under the same number, about 15 minutes earlier, so two registries meant two release-age clocks: for those minutes each day Renovate could plan plugin N beside release N-1, opening a mismatched PR or, on a later run, dropping the plugin from an open one. One lookup gives one version and one timestamp for all four pins. The npm manager still writes package.json and regenerates package-lock.json from the registry, where that version is already more than a day old.",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["@opencode/plugin"],
+      "overrideDatasource": "github-releases",
+      "overridePackageName": "anomalyco/opencode",
+      "extractVersion": "^v(?<version>.*)$"
     },
     {
       "description": "The Anthropic dependency supplies the review command LCARS packages. Its updates never need the maintainer: a ready PR that Renovate automerges once required checks pass. packages/anthropic-code-review/reviewed.sha256 fails those checks when upstream changes the packaged command or license, and a worker then adopts the update (docs/code-review-qualification.md). Its own group keeps such an update from holding back the grouped non-major PR.",
