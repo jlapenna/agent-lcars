@@ -205,7 +205,12 @@ and again when the Console logs that its Claude quota login renewal failed or
 was interrupted. Run this as the maintainer on a Linux host: macOS keeps the
 login in the Keychain, not in the directory. The login completes in the
 browser through Anthropic's own flow, and no CLI keeps the login afterwards,
-so the Console is its only renewer:
+so the Console is its only renewer. Sign in with the same Claude account and
+organization that issued the runners' `claude setup-token` credential
+(`docs/fleet-credentials.md`): the Console ends a hold for the whole fleet on
+this login's quota, so a different subscription would release reviews into an
+exhausted one. Re-seed whenever the fleet's Claude subscription changes. The
+block prints the signed-in account and asks before uploading:
 
 ```bash
 (
@@ -213,6 +218,9 @@ so the Console is its only renewer:
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' EXIT
   CLAUDE_CONFIG_DIR="$dir" claude auth login
+  CLAUDE_CONFIG_DIR="$dir" claude auth status
+  read -rp 'Same account and organization as the fleet token? [y/N] ' same
+  [ "$same" = y ]
   gcloud storage cp "$dir/.credentials.json" \
     gs://agent-lcars-codex-auth/claude/quota-login.json
 )

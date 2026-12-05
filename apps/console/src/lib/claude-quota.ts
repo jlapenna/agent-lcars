@@ -19,6 +19,7 @@ const OAUTH_BETA = 'oauth-2025-04-20';
 const REQUEST_TIMEOUT_MS = 5_000;
 const RENEW_BEFORE_MS = 60_000;
 const STUCK_RENEWAL_MS = 5 * 60_000;
+const CHECK_DEADLINE_MS = 10_000;
 
 const oauthSchema = z
   .object({
@@ -134,8 +135,9 @@ export async function claudeHasQuota(
   store: ClaudeQuotaLoginStore,
   fetchImpl: typeof fetch = fetch,
   now: () => number = Date.now,
+  deadlineMs: number = CHECK_DEADLINE_MS,
 ): Promise<boolean> {
-  try {
+  const check = (async () => {
     const token = await accessToken(store, fetchImpl, now);
     if (token === undefined) return false;
     const response = await fetchImpl(USAGE_URL, {
@@ -148,8 +150,19 @@ export async function claudeHasQuota(
     });
     if (!response.ok) return false;
     return usageHasRoom(await response.json());
-  } catch {
-    return false;
+  })().catch(() => false);
+  // Admission never waits past the deadline. A renewal already sent keeps
+  // running and saves the rotated login under its lease.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      check,
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), deadlineMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

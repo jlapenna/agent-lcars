@@ -169,4 +169,15 @@ describe('Claude quota login storage', () => {
       mock.mockRestore();
     }
   });
+
+  it('answers admission within its deadline while the login store stalls', async () => {
+    const { store } = memoryStore(NOW + 3_600_000);
+    const stalled = {
+      ...store,
+      read: () => new Promise<never>(() => undefined),
+    };
+    expect(
+      await claudeHasQuota(stalled, provider(room).fetchImpl, () => NOW, 10),
+    ).toBe(false);
+  });
 });
