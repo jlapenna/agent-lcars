@@ -23,6 +23,7 @@ const CORE = packageRoot('@mantine/core');
 const STYLE_IMPORT = /^import '@mantine\/core\/styles\/([\w-]+)\.css';$/gm;
 const CORE_IMPORT = /import\s*\{([^}]*)\}\s*from\s*['"]@mantine\/core['"]/g;
 const SHEET_BASE = ['baseline', 'default-css-variables', 'global'];
+const CSS_MODULE_SUFFIX = '.module.css.mjs';
 
 function files(directory: string, suffix: RegExp): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -77,8 +78,8 @@ function requiredSheets(): string[] {
       pending.push(normalize(join(dirname(path), target)));
   }
   return [...seen]
-    .filter((path) => path.endsWith('.module.mjs'))
-    .map((path) => basename(path, '.module.mjs'))
+    .filter((path) => path.endsWith(CSS_MODULE_SUFFIX))
+    .map((path) => basename(path, CSS_MODULE_SUFFIX))
     .filter((name) => existsSync(join(CORE, 'styles', `${name}.css`)));
 }
 
