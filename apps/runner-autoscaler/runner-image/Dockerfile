@@ -404,9 +404,8 @@ ENV PATH=/usr/local/go/bin:${PATH}
 
 # The root-owned runtime CLIs must not come from mutable installers. Fetch the
 # exact GitHub release artifact selected for TARGETARCH and verify its reviewed
-# SHA-256 from runtime-releases.json before extraction. The consumer setup
-# action remains separately nonprivileged and may use OpenCode's supported
-# installer. One COPY and one RUN keep the final stage's layer count (and the
+# SHA-256 from runtime-releases.json before extraction. OpenCode, Codex and
+# Claude come from the locked npm manifest below instead. One COPY and one RUN keep the final stage's layer count (and the
 # publisher's provenance budget) down. Each version comes from the lock and is
 # recorded under agent-lcars-tooling for the scripts that check it at run time.
 COPY runtime-releases.json install-github-release.sh /usr/local/lib/agent-lcars/
@@ -415,7 +414,6 @@ RUN set -eux; \
     installer=/usr/local/lib/agent-lcars/install-github-release.sh; \
     mkdir -p "$pins"; \
     install_release() { bash "$installer" --version-of "$1" > "$pins/$2-version"; TARGETARCH="$TARGETARCH" bash "$installer" "$1" "$(cat "$pins/$2-version")" "$3" /usr/local/bin; }; \
-    install_release anomalyco/opencode opencode opencode; \
     install_release aaif-goose/goose goose goose; \
     install_release google-antigravity/antigravity-cli agy agy; \
     test "$(goose --version | awk '{$1=$1; print}')" = "$(tr -d 'v\r\n' < "$pins/goose-version")"; \
@@ -762,12 +760,31 @@ RUN chmod +x /usr/local/bin/lcars
 # into that user's state below. Renovate owns the image-only npm manifest and
 # lockfile, so external releases change a declared input and invalidate this
 # layer rather than waiting for an unrelated rebuild to rerun npm install.
+# That manifest is OpenCode's only version pin. Its lock carries every
+# platform binary's integrity hash; install the one for TARGETARCH (the x64
+# baseline build runs on hosts without AVX2) instead of running the package's
+# postinstall, which probes the build host and may install unlocked packages.
+# The telemetry watcher trusts only a root-owned regular file at
+# /usr/local/bin/opencode, never a symlink. npm also unpacks the unused musl
+# and AVX2 variants (about 800 MB on amd64), so the OpenCode packages and
+# npm's download cache leave the layer once the version is recorded.
 ENV FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true
 COPY runtime-clis/package.json runtime-clis/package-lock.json /opt/runner-clis/
-RUN npm ci --prefix /opt/runner-clis --omit=dev --ignore-scripts && \
+RUN npm ci --prefix /opt/runner-clis --omit=dev --ignore-scripts --cache /tmp/runner-clis-npm-cache && \
     node /opt/runner-clis/node_modules/@anthropic-ai/claude-code/install.cjs && \
     ln -s /opt/runner-clis/node_modules/.bin/codex /usr/bin/codex && \
     ln -s /opt/runner-clis/node_modules/.bin/claude /usr/bin/claude && \
+    case "$TARGETARCH" in \
+      amd64) opencode_package=cli-linux-x64-baseline ;; \
+      arm64) opencode_package=cli-linux-arm64 ;; \
+      *) echo "no OpenCode binary for $TARGETARCH" >&2; exit 1 ;; \
+    esac && \
+    install -o root -g root -m 0755 \
+      "/opt/runner-clis/node_modules/@opencode/$opencode_package/bin/opencode" /usr/local/bin/opencode && \
+    printf 'v%s\n' "$(jq -r .version /opt/runner-clis/node_modules/@opencode/cli/package.json)" \
+      > /usr/local/share/agent-lcars-tooling/opencode-version && \
+    rm -rf /opt/runner-clis/node_modules/@opencode /tmp/runner-clis-npm-cache && \
+    test -f /usr/local/bin/opencode && test ! -L /usr/local/bin/opencode && \
     codex --version && claude --version
 # Native Codex protocol and read-only eval tooling are publication contracts.
 RUN --network=none REPO_EVAL_NATIVE_CODEX=1 node --test /opt/repo-tools/bin/skill-evals-codex.test.mjs
@@ -801,8 +818,6 @@ COPY --from=telemetry-watcher-build --chown=runner:runner \
     /home/runner/.config/opencode/
 COPY --from=telemetry-watcher-build --chown=runner:runner \
     /repo/agents/opencode/instructions.md \
-    /repo/agents/opencode/package.json \
-    /repo/agents/opencode/package-lock.json \
     /home/runner/.config/opencode/
 COPY --from=telemetry-watcher-build --chown=runner:runner \
     /repo/agents/opencode/lcars-session \
@@ -862,15 +877,6 @@ RUN uv --version && \
     probe="$(mktemp -d "$UV_PYTHON_INSTALL_DIR/runner-write.XXXXXX")" && rmdir "$probe" && \
     terraform version -json | jq -e --arg expected "$TERRAFORM_VERSION" '.terraform_version == $expected'
 RUN bash /usr/local/lib/agent-lcars/python-hooks.test.sh
-
-# Bake the locked plugin SDK matching the reviewed CLI so global plugins can
-# import it without an installation during work. OpenCode 2 publishes it as
-# `@opencode/plugin` (OpenCode 1 used `@opencode-ai/plugin`, which has no 2.x
-# release). direct-runner's existing configuration copy carries package.json,
-# lock, and modules into the attempt configuration.
-RUN OPENCODE_VERSION="$(tr -d '\r\n' < /usr/local/share/agent-lcars-tooling/opencode-version)" && \
-    npm ci --prefix /home/runner/.config/opencode --omit=dev --ignore-scripts && \
-    test "$(jq -r .version /home/runner/.config/opencode/node_modules/@opencode/plugin/package.json)" = "${OPENCODE_VERSION#v}"
 
 # The store is image-owned, version-bound, and contains no sessions. Keep this
 # in its own layer so the next command exercises copy-up from the baked layer.

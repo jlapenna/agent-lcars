@@ -144,7 +144,6 @@ describe('delivery correction loss projection', () => {
     baseRef: 'main',
     head: 'a'.repeat(40),
     state: 'waiting' as const,
-    runtimeGate: 'none' as const,
     observedAt: T,
     correctionRunId: `work:${WORK_ID}/r2`,
   };
@@ -447,7 +446,6 @@ describe('completed delivery is bound to its run', () => {
     head: 'a'.repeat(40),
     mergeCommit: 'b'.repeat(40),
     state: 'complete' as const,
-    runtimeGate: 'none' as const,
     observedAt: T,
   };
   it('completes its bound run and preserves a later successful reply', () => {

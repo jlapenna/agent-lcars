@@ -152,8 +152,10 @@ grep -Fq '/home/runner/.config/opencode/lcars-telemetry' "$runner_dockerfile" ||
   fail "runner image does not install the OpenCode hook telemetry plugin beside opencode.json"
 grep -Fq '/home/runner/.config/opencode/hindsight' "$runner_dockerfile" ||
   fail "runner image does not install the OpenCode Hindsight plugin beside opencode.json"
-grep -Fq 'npm ci --prefix /home/runner/.config/opencode --omit=dev --ignore-scripts' "$runner_dockerfile" ||
-  fail "runner image must install @opencode/plugin from the committed lockfile via npm ci --ignore-scripts"
+if grep -Fq '/home/runner/.config/opencode/node_modules' "$runner_dockerfile" ||
+  [ -e "$repo_root/agents/opencode/package.json" ]; then
+  fail "OpenCode 2 loads the fleet plugins without a baked plugin SDK; pin only the CLI"
+fi
 
 hindsight_v1="$repo_root/agents/opencode/hindsight/v1.js"
 hindsight_v2="$repo_root/agents/opencode/hindsight/index.js"
@@ -384,8 +386,8 @@ grep -Fq 'https://github.com/jlapenna/repo-tools.git' "$runner_dockerfile" ||
   fail "runner image no longer clones repo-tools for OpenCode"
 grep -Fq 'git init /opt/repo-tools' "$runner_dockerfile" ||
   fail "runner image no longer checks out repo-tools at /opt/repo-tools for OpenCode"
-grep -Fq 'install_release anomalyco/opencode opencode opencode' "$runner_dockerfile" ||
-  fail "runner image must use its reviewed OpenCode release installer"
+grep -Fq '/opt/runner-clis/node_modules/@opencode/' "$runner_dockerfile" ||
+  fail "runner image must install OpenCode from its locked npm manifest"
 if grep -Fq 'https://opencode.ai/install' "$runner_dockerfile"; then
   fail "runner image must not use a mutable action installer as root"
 fi

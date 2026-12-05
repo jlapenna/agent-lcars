@@ -88,7 +88,7 @@ export function toRunResult(
   // message is kept whole; `externalizeRunMessage` decides how it is stored.
   const finalMessage =
     typeof message === 'string' && message.length > 0 ? message : undefined;
-  // Temporary bridge to #2810's `intent: report`: a report succeeds only for
+  // Declared report deliverable (#2845): a report succeeds only for
   // an item that opted in, with a nonblank message, and an opted-in
   // read-only item succeeds only as a report, park or no-op -- never as a PR
   // or other artifact. Anything else is a failed round.

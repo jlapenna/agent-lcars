@@ -208,7 +208,7 @@ it('omits GitHub comment metadata for native work without a GitHub anchor', () =
   ).toEqual({ ok: true, summary: 'park' });
 });
 
-describe('declared native report (#2845 bridge to #2810 intent: report)', () => {
+describe('declared native report (#2845)', () => {
   const report = { mode: 'implement', report: true };
 
   it('settles an opted-in report whose message is the deliverable', () => {

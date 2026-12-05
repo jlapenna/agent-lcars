@@ -125,10 +125,10 @@ const ThrottledOctokit = Octokit.plugin(retry, throttling);
  * permission the GitHub App itself was never granted fails EVERY mint for
  * EVERY request, not just the one call site that needed it -- so this
  * deliberately excludes `administration`, the gap #1284's permission audit
- * found. `checks:read` is required solely by the explicitly invoked anchor
- * projection backfill to persist check-run state; it is never a queue-render
- * read. Runner fleet status no longer needs
- * `administration:read`: it comes from the control plane's autoscaler
+ * found. `checks:read` serves ready delivery's check-run reads
+ * (`ready-delivery.ts`) and PR remediation's `statusCheckRollup` CheckRun
+ * contexts (`pr-remediation.ts`); it is never a queue-render read. Runner
+ * fleet status no longer needs `administration:read`: it comes from the control plane's autoscaler
  * telemetry, rather than GitHub's repository-scoped runner endpoint. The
  * Queue discovery no longer requires checks or GraphQL: its data comes from
  * the webhook-backed control-plane projection.

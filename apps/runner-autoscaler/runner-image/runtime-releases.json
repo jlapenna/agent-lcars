@@ -1,22 +1,6 @@
 {
   "releases": [
     {
-      "repository": "anomalyco/opencode",
-      "version": "v2.4.4",
-      "asset": "opencode-linux-x64-baseline.tar.gz",
-      "sha256": "c70a43cb2fbbf9724aaba2c7fa47124f5af434f382083fab01508e08ed51c93c",
-      "architecture": "amd64",
-      "member": "opencode"
-    },
-    {
-      "repository": "anomalyco/opencode",
-      "version": "v2.4.4",
-      "asset": "opencode-linux-arm64.tar.gz",
-      "sha256": "dabc62db332545a43a8fa176fefd99294527ddf44d882772a6a9b527430a2e9a",
-      "architecture": "arm64",
-      "member": "opencode"
-    },
-    {
       "repository": "google-antigravity/antigravity-cli",
       "version": "1.5.25",
       "asset": "agy_cli_linux_x64.tar.gz",

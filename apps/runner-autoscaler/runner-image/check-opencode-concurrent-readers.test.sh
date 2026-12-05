@@ -107,7 +107,7 @@ run_gate() {
     bash "$here/check-opencode-concurrent-readers.sh" >"$tmp/$name/out" 2>&1
 }
 
-pinned_version="$(bash "$here/install-github-release.sh" --version-of anomalyco/opencode)"
+pinned_version="v$(jq -r '.dependencies["@opencode/cli"]' "$here/runtime-clis/package.json")"
 printf '%s\n' "$pinned_version" > "$tmp/opencode-version"
 
 make_store healthy

@@ -5,8 +5,6 @@ export const graphqlActorSchema = z.object({
   login: z.string(),
 });
 
-export type GraphqlActor = z.infer<typeof graphqlActorSchema>;
-
 /**
  * Normalizes a GitHub GraphQL `Actor` (or `gh --json` author) login to the
  * canonical REST `{slug}[bot]` format used across Agent LCARS

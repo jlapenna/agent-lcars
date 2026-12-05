@@ -1982,7 +1982,6 @@ describe('native delivery finalization reuses terminal outcome and session expir
         baseRef: 'main',
         head,
         state: 'waiting',
-        runtimeGate: 'none',
         observedAt: NOW,
       },
     );

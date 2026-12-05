@@ -1,11 +1,10 @@
 import {
   type AgentEvent,
   agentEventSchema,
+  isTrustedGitHubActor,
   parseAgentEventKey,
 } from '@agent-lcars/work';
 import { z } from 'zod';
-
-import { isTrustedGitHubActor } from '@/lib/github-actor-trust';
 
 /**
  * Turns one GitHub App webhook delivery into the `github:pr`, `github:issue`
