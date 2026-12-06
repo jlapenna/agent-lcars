@@ -314,7 +314,7 @@ export function parseTranscriptCursor(
       snapshot: record['snapshot'],
     }),
     ...(record['state'] !== undefined && {
-      state: record['state'] as TranscriptPageParseState,
+      state: record['state'],
     }),
   };
 }

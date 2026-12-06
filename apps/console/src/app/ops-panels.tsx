@@ -3,9 +3,12 @@ import {
   type ExecutionPhase,
   executionPhase,
 } from '@agent-lcars/dispatch-contracts';
-import type { IssueAgentSessionDoc } from '@agent-lcars/telemetry';
+import type {
+  IssueAgentSessionDoc,
+  RunStatusClassification,
+} from '@agent-lcars/telemetry';
 import { Anchor } from '@mantine/core';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 import {
   type AgentRun,
@@ -100,6 +103,9 @@ function PhaseBlocks({ run }: { run: AgentRun }) {
     phase === 'provider-execution'
       ? Math.min(1, run.elapsedSeconds / (RUN_TIMEOUT_MINUTES * 60))
       : 0.5;
+  const phaseStyle: CSSProperties & { '--p': string } = {
+    '--p': `${Math.round(progress * 100)}%`,
+  };
   return (
     <div
       className="ops-phase"
@@ -113,11 +119,7 @@ function PhaseBlocks({ run }: { run: AgentRun }) {
         <i
           key={step}
           data-state={i < index ? 'done' : i === index ? 'current' : undefined}
-          style={
-            i === index
-              ? ({ '--p': `${Math.round(progress * 100)}%` } as never)
-              : undefined
-          }
+          style={i === index ? phaseStyle : undefined}
         />
       ))}
     </div>
@@ -407,7 +409,10 @@ export function ActiveDispatchesPanel({
 
 // ---- Recent completions ----
 
-const OUTCOME_TONE: Record<string, 'ok' | 'fail' | 'warn' | 'neutral'> = {
+const OUTCOME_TONE: Record<
+  RunStatusClassification,
+  'ok' | 'fail' | 'warn' | 'neutral'
+> = {
   succeeded: 'ok',
   failed: 'fail',
   timeout: 'warn',
@@ -488,7 +493,7 @@ export function RecentCompletionsPanel({
             >
               <td>
                 <StateMark
-                  tone={OUTCOME_TONE[classification.status] ?? 'neutral'}
+                  tone={OUTCOME_TONE[classification.status]}
                   data-testid="recent-run-conclusion"
                 >
                   {STATUS_LABELS[classification.status]}

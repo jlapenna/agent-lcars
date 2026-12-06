@@ -68,17 +68,19 @@ export function tokenRate(
       (!filter.repo || session.repo === filter.repo) &&
       (!filter.agent || pipelineOf(session.agent) === filter.agent),
   );
-  const measured = sessions.filter((session) => session.minutes);
+  const measured = sessions
+    .map((session) => session.minutes)
+    .filter((minutes) => minutes !== undefined);
   if (sessions.length > 0 && measured.length === 0) return undefined;
   const end =
     Math.floor(Date.parse(snapshot.observedAt) / MINUTE_MS) * MINUTE_MS;
   const series = Array<number>(TOKEN_RATE_MINUTES).fill(0);
-  for (const session of measured) {
-    for (const { minute, tokens } of session.minutes ?? []) {
+  for (const minutes of measured) {
+    for (const { minute, tokens } of minutes) {
       const age = Math.round((end - Date.parse(minute)) / MINUTE_MS);
       // Age 0 is the minute still in progress.
       const slot = TOKEN_RATE_MINUTES - age;
-      if (age >= 1 && slot >= 0) series[slot] = (series[slot] ?? 0) + tokens;
+      if (age >= 1 && slot >= 0) series[slot] += tokens;
     }
   }
   const recent = series.slice(-TOKEN_RATE_AVERAGE_MINUTES);
