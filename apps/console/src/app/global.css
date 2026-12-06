@@ -1478,8 +1478,8 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .console-toolbar__segmented label:has(input:focus-visible) {
-  outline: 2px solid var(--lcars-amber);
-  outline-offset: 2px;
+  outline: var(--lcars-focus-width) solid var(--lcars-focus);
+  outline-offset: var(--lcars-focus-offset);
 }
 
 .console-toolbar__search {
@@ -1502,8 +1502,8 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .console-toolbar__search:focus-within {
-  outline: 2px solid var(--lcars-amber);
-  outline-offset: 2px;
+  outline: var(--lcars-focus-width) solid var(--lcars-focus);
+  outline-offset: var(--lcars-focus-offset);
 }
 
 .console-toolbar__primary {
@@ -1537,8 +1537,8 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .console-toolbar__toggle:has(.console-toolbar__fold:focus-visible) {
-  outline: 2px solid var(--lcars-amber);
-  outline-offset: 2px;
+  outline: var(--lcars-focus-width) solid var(--lcars-focus);
+  outline-offset: var(--lcars-focus-offset);
 }
 
 @media (max-width: 47.99em) {
@@ -1628,8 +1628,8 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .console-toolbar__more > summary:focus-visible {
-  outline: 2px solid var(--lcars-amber);
-  outline-offset: 2px;
+  outline: var(--lcars-focus-width) solid var(--lcars-focus);
+  outline-offset: var(--lcars-focus-offset);
 }
 
 .console-toolbar__more-panel {

@@ -456,6 +456,7 @@ describe('LCARS design system contract', () => {
       expect(light?.[1]).toContain(
         '--lcars-focus: var(--mantine-color-orange-7)',
       );
+      expect(RULES).not.toMatch(/outline:[^;]*var\(--lcars-amber\)/);
     });
 
     it('declares the shared spacing, type, hairline, tint, and motion token scales', () => {
