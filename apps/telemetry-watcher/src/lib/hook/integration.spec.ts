@@ -838,6 +838,30 @@ describe('lcars integration', () => {
     expect(uninstallIntegration('opencode', home, env).installed).toBe(false);
   });
 
+  it('removes the OpenCode 1 entry points earlier installs wrote, but no foreign file', () => {
+    const home = tempHome();
+    const env = { XDG_CONFIG_HOME: path.join(home, 'xdg') };
+    const pluginDir = opencodePluginDir(home, env);
+    const flatDir = path.join(home, 'xdg/opencode/plugin');
+    const flat = path.join(flatDir, 'lcars-telemetry.js');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.mkdirSync(flatDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'v1.js'), '// v1\n');
+    fs.writeFileSync(
+      flat,
+      'export { default } from "../plugins/lcars-telemetry/v1.js";\n',
+    );
+
+    expect(installIntegration('opencode', home, env).installed).toBe(true);
+    expect(fs.existsSync(path.join(pluginDir, 'v1.js'))).toBe(false);
+    expect(fs.existsSync(flat)).toBe(false);
+
+    fs.writeFileSync(flat, "// someone else's plugin\n");
+    installIntegration('opencode', home, env);
+    uninstallIntegration('opencode', home, env);
+    expect(fs.readFileSync(flat, 'utf8')).toBe("// someone else's plugin\n");
+  });
+
   it('defaults the OpenCode plugin directory to ~/.config', () => {
     const home = tempHome();
     expect(opencodePluginPath(home, {})).toBe(

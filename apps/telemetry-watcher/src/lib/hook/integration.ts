@@ -610,6 +610,22 @@ export function opencodePluginPath(
   return path.join(opencodePluginDir(homeDirectory, env), 'index.js');
 }
 
+// Earlier installs also wrote an OpenCode 1 entry point: `v1.js` in the plugin
+// package and a one-line re-export in the flat `plugin/` directory. OpenCode 2
+// fails to load the flat file and logs a warning on every start, so install
+// and uninstall remove both. The flat file is removed only while it is still
+// that exact re-export, never a file someone else wrote.
+const RETIRED_OPENCODE_FLAT_PLUGIN =
+  'export { default } from "../plugins/lcars-telemetry/v1.js";\n';
+
+function removeRetiredOpencodeFiles(dir: string): void {
+  const flat = path.join(dir, '..', '..', 'plugin', 'lcars-telemetry.js');
+  if (readOptionalUtf8(flat) === RETIRED_OPENCODE_FLAT_PLUGIN) {
+    fs.rmSync(flat, { force: true });
+  }
+  fs.rmSync(path.join(dir, 'v1.js'), { force: true });
+}
+
 function readOptionalUtf8(filePath: string): string | undefined {
   try {
     return fs.readFileSync(filePath, 'utf8');
@@ -668,6 +684,7 @@ export function installIntegration(
     0o600,
   );
   writeAtomically(path.join(dir, 'index.js'), OPENCODE_TELEMETRY_PLUGIN, 0o600);
+  removeRetiredOpencodeFiles(dir);
   return opencodeStatus(homeDirectory, env);
 }
 
@@ -680,6 +697,7 @@ export function uninstallIntegration(
     return settingsUninstallIntegration(runtime, homeDirectory, env);
   }
   const dir = opencodePluginDir(homeDirectory, env);
+  removeRetiredOpencodeFiles(dir);
   for (const file of ['index.js', 'package.json']) {
     try {
       fs.unlinkSync(path.join(dir, file));
