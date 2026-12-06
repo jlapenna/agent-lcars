@@ -5,11 +5,15 @@ import { parse as parseYaml } from 'yaml';
 
 const workflowPath = '.github/workflows/agent-automerge.yml';
 
+// `on:` may be a scalar, a sequence, or a mapping of event names.
 const triggers = async (file: string) => {
   const workflow = parseYaml(await readFile(file, 'utf8')) as {
-    on?: Record<string, unknown>;
+    on?: string | string[] | Record<string, unknown> | null;
   };
-  return Object.keys(workflow.on ?? {}).sort();
+  const on = workflow.on;
+  if (on == null) return [];
+  if (typeof on === 'string') return [on];
+  return (Array.isArray(on) ? on.map(String) : Object.keys(on)).sort();
 };
 
 describe('GitHub Actions event policy', () => {
