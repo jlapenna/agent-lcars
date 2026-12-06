@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "agent-lcars",
+  "name": "Agent LCARS",
+  "createdAt": 1791742898189,
+  "updatedAt": 1796587400000,
+  "skillId": null,
+  "designSystemId": null
+}

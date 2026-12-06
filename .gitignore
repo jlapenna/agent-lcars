@@ -158,8 +158,11 @@ cs_build_full.json
 
 vitest.config.*.timestamp*
 
-# OpenDesign workspace metadata (design prototyping worktree).
+# OpenDesign workspace metadata (keep the committed project manifest only).
 .open-design/
+!design/.open-design/
+design/.open-design/*
+!design/.open-design/project.json
 
 # The global *.txt rule above would otherwise hide the bundled font license text.
 !design/assets/fonts/OFL.txt
