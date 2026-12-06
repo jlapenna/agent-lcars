@@ -204,6 +204,12 @@ jobs:
           node --test apps/runner-autoscaler/runner-image/repo-tools-bins.test.mjs
           bash apps/runner-autoscaler/runner-image/verify-image-invariants.test.sh
 
+      # Static seed-input contracts. The full real-fetch/CLI/layer/mount proof
+      # is an unconditional dependency of the production Dockerfile, gating
+      # image publication.
+      - name: Validate runner-image pnpm-store seed inputs
+        run: bash apps/runner-autoscaler/runner-image/pnpm-store-seed-inputs.test.sh
+
       # PR checks never build the image, so a Hindsight release the image's
       # deepen.js patch no longer fits would otherwise first fail after merge.
       - name: Check the Hindsight deepen patch applies to the locked client
@@ -479,11 +485,10 @@ jobs:
 
   runner-image-pnpm-store-seed:
     name: Runner image pnpm-store seed
-    # Native input checks remain a required merge result on the lightweight
-    # control lane for trusted refs (fork fallback: ubuntu-slim;
-    # jlapenna/homelab#3284). The full real-fetch/CLI/layer/mount proof is an
-    # unconditional dependency of the production Dockerfile, gating artifact
-    # publication.
+    # Retiring: `Verify` (Full verification (workspace)) now runs the same
+    # seed-input check on every revision. This job keeps reporting its context
+    # only until the ruleset apply drops it from the required checks; a later
+    # delivery removes the job (Homelab terraform/README.md "Remove" staging).
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci-control' }}
     timeout-minutes: 15
 
