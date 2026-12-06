@@ -223,14 +223,35 @@ export interface CliSessionsResult {
  * case-insensitive and the writer persists the spelling its git remote
  * reported, so the given spelling and its lowercase form are both read.
  */
-export async function getCliSessions({
-  repo,
-  exhaustive = false,
-}: {
-  repo?: SessionRepository;
-  exhaustive?: boolean;
-} = {}): Promise<CliSessionsResult> {
+export async function getCliSessions(
+  options: { repo?: SessionRepository; exhaustive?: boolean } = {},
+): Promise<CliSessionsResult> {
   const now = new Date();
+  const { docs, warnings } = await listCliSessionDocs(options, now);
+  const nowIso = now.toISOString();
+  const holders = paneHolders(docs);
+  const sessions = docs.map((doc) => {
+    const { herdrPaneId, ...session } = toCliSession(doc, nowIso);
+    const pr = prFromDeliverables(doc);
+    return {
+      ...session,
+      ...(herdrPaneId && holders.has(doc.sessionId) ? { herdrPaneId } : {}),
+      ...(pr === undefined ? {} : { pr }),
+    };
+  });
+
+  sessions.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+  return { sessions, warnings };
+}
+
+/** The docs behind {@link getCliSessions}, newest activity first. */
+async function listCliSessionDocs(
+  {
+    repo,
+    exhaustive = false,
+  }: { repo?: SessionRepository; exhaustive?: boolean },
+  now: Date,
+): Promise<{ docs: CliSessionDoc[]; warnings: string[] }> {
   const windowHours =
     repo === undefined && !exhaustive
       ? ACTIVE_WINDOW_HOURS
@@ -286,23 +307,88 @@ export async function getCliSessions({
   } catch (error) {
     logger.error('agent-lcars: failed to list CLI sessions:', error);
     return {
-      sessions: [],
+      docs: [],
       warnings: ['CLI sessions unavailable (agent-telemetry store failed).'],
     };
   }
+  return { docs, warnings };
+}
 
+/** What a pull request itself records about who wrote it. */
+export interface PullRequestAuthorship {
+  /** `owner/name`. */
+  repo: string;
+  number: number;
+  /** Full SHAs of the pull request's commits. */
+  commits: readonly string[];
+  /** Claude Code sessions named by a `Claude-Session:` trailer on one of
+   * those commits or by the session link in the description. */
+  claudeSessions: readonly string[];
+}
+
+/**
+ * Whether a session wrote a pull request, by evidence both sides record
+ * exactly: the pull request names the session, the session recorded making
+ * one of its commits, or the session recorded publishing it. The session's
+ * working directory and branch play no part, so a session that works from
+ * the primary checkout, a sibling worktree or another repository's checkout
+ * still matches, as does one that has opened other pull requests since.
+ */
+export function sessionAuthoredPullRequest(
+  doc: Pick<CliSessionDoc, 'deliverables'>,
+  pr: PullRequestAuthorship,
+): boolean {
+  const deliverables = doc.deliverables;
+  if (deliverables === undefined) return false;
+  const { claudeSessionId, commitShas } = deliverables;
+  if (
+    claudeSessionId !== undefined &&
+    pr.claudeSessions.includes(claudeSessionId)
+  )
+    return true;
+  if (
+    commitShas?.some((recorded) => {
+      const prefix = recorded.toLowerCase();
+      return pr.commits.some((commit) =>
+        commit.toLowerCase().startsWith(prefix),
+      );
+    })
+  )
+    return true;
+  const key = `${pr.repo}#${pr.number}`.toLowerCase();
+  return [
+    ...(deliverables.qualifiedPRs ?? []),
+    ...(deliverables.publicationCandidates ?? []),
+  ].some(
+    (ref) =>
+      `${ref.repo.owner}/${ref.repo.name}#${ref.number}`.toLowerCase() === key,
+  );
+}
+
+/**
+ * The CLI sessions that wrote a pull request
+ * ({@link sessionAuthoredPullRequest}), newest first, each listed under
+ * that pull request. Every repository's recent sessions are read: the
+ * author's telemetry reports the checkout it runs in, which is often not
+ * the pull request's repository. A failed or possibly truncated read is a
+ * warning, as in {@link getCliSessions}.
+ */
+export async function getPullRequestAuthorSessions(
+  pr: PullRequestAuthorship,
+): Promise<CliSessionsResult> {
+  const now = new Date();
+  const { docs, warnings } = await listCliSessionDocs({}, now);
   const nowIso = now.toISOString();
-  const holders = paneHolders(docs);
-  const sessions = docs.map((doc) => {
-    const { herdrPaneId, ...session } = toCliSession(doc, nowIso);
-    const pr = prFromDeliverables(doc);
-    return {
-      ...session,
-      ...(herdrPaneId && holders.has(doc.sessionId) ? { herdrPaneId } : {}),
-      ...(pr === undefined ? {} : { pr }),
-    };
-  });
-
-  sessions.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
-  return { sessions, warnings };
+  return {
+    sessions: docs
+      .filter((doc) => sessionAuthoredPullRequest(doc, pr))
+      .map((doc) => ({
+        ...toCliSession(doc, nowIso),
+        pr: {
+          number: pr.number,
+          url: `https://github.com/${pr.repo}/pull/${pr.number}`,
+        },
+      })),
+    warnings,
+  };
 }

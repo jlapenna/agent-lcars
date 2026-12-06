@@ -5,7 +5,7 @@ import type { OrchestratorStore } from '@agent-lcars/orchestrator';
 import { z } from 'zod';
 
 import { readTrackerIssueOwner } from './anchor-owner';
-import { getCliSessions } from './cli-sessions';
+import { anchorSessionReads } from './anchor-sessions';
 import { getGithubClient } from './github-client';
 import {
   linearQuery,
@@ -104,7 +104,7 @@ export async function loadLinearTriageSource(
         runtime: { store },
         now: () => new Date(),
         sessionsFor: sessionsForRuns,
-        cliSessions: (repository) => getCliSessions({ repo: repository }),
+        ...anchorSessionReads,
       },
       issue,
       anchor.repo,

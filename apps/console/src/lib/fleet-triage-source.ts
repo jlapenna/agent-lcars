@@ -12,7 +12,7 @@ import type {
 } from '@agent-lcars/orchestrator';
 
 import { readAnchorOwner } from './anchor-owner';
-import { getCliSessions } from './cli-sessions';
+import { anchorSessionReads } from './anchor-sessions';
 import { getGithubClient } from './github-client';
 import { loadLinearTriageSource } from './linear-triage-source';
 import { getWatchedRepos } from './watched-repos-config';
@@ -171,7 +171,7 @@ export async function loadTriageSource(
         runtime: { store },
         now: () => new Date(),
         sessionsFor: sessionsForRuns,
-        cliSessions: (repository) => getCliSessions({ repo: repository }),
+        ...anchorSessionReads,
       },
       anchor,
     ),

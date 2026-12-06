@@ -8,7 +8,7 @@ import {
 } from '@/lib/agent-event-routing';
 import { agentEventSubscriptionStore } from '@/lib/agent-event-store';
 import { createAgentEventsHandler } from '@/lib/agent-event-subscriptions-router';
-import { getCliSessions } from '@/lib/cli-sessions';
+import { anchorSessionReads } from '@/lib/anchor-sessions';
 import { codexAuthStore } from '@/lib/codex-auth-store';
 import { costBudgetResponse } from '@/lib/cost-budget-readout';
 import {
@@ -259,7 +259,7 @@ async function handle(request: Request): Promise<Response> {
       sessionDocsForRuns,
       // Repository-scoped: the anchor-owner query must see every recent
       // session for the anchor's repository.
-      cliSessions: (repo) => getCliSessions({ repo }),
+      ...anchorSessionReads,
       scheduleStore: createScheduleStore(),
       grants: workGrants,
       now: () => new Date(),

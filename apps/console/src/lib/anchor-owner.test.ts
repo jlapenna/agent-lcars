@@ -8,7 +8,7 @@ import {
   type Run,
 } from '@agent-lcars/orchestrator';
 import { anchorOwnerSchema } from '@agent-lcars/work';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { readAnchorOwner } from './anchor-owner';
 import type { CliSession } from './cli-sessions';
@@ -190,6 +190,66 @@ describe('readAnchorOwner', () => {
       expect(owner.pullRequest).toEqual(STATE);
       expect(owner.verdict).toBe('none');
       expect(owner.warnings).toEqual([]);
+    });
+
+    // #3906: the session that wrote the PR runs in another checkout, so its
+    // telemetry names neither the PR nor its branch.
+    it('names the session the pull request says wrote it', async () => {
+      const authorship = {
+        repo: REPO,
+        number: 42,
+        commits: ['7'.repeat(40)],
+        claudeSessions: ['session_01AUTHOR'],
+      };
+      const author = cliSession({
+        sessionId: 'author',
+        branch: 'main',
+        repo: { owner: 'jlapenna', name: 'homelab' },
+        pr: { number: 42, url: `https://github.com/${REPO}/pull/42` },
+      });
+      const { context } = withReviews(async () => ({ ...STATE, authorship }));
+      const pullRequestAuthors = vi.fn(async () => ({
+        sessions: [author],
+        warnings: [] as string[],
+      }));
+      const owner = await readAnchorOwner(
+        { ...context, pullRequestAuthors },
+        ANCHOR,
+      );
+      expect(pullRequestAuthors).toHaveBeenCalledWith(authorship);
+      expect(owner).toMatchObject({
+        verdict: 'interactive-session',
+        complete: true,
+        cliSessions: [{ sessionId: 'author', pr: { number: 42 } }],
+      });
+      expect(owner.pullRequest).toEqual(STATE);
+      expect(anchorOwnerSchema.safeParse(owner).success).toBe(true);
+
+      const ended = await readAnchorOwner(
+        {
+          ...context,
+          pullRequestAuthors: async () => ({
+            sessions: [{ ...author, liveness: 'ended' as const }],
+            warnings: [],
+          }),
+        },
+        ANCHOR,
+      );
+      expect(ended.verdict).toBe('none');
+
+      const unread = await readAnchorOwner(
+        {
+          ...context,
+          pullRequestAuthors: async () => ({
+            sessions: [],
+            warnings: [
+              'CLI sessions unavailable (agent-telemetry store failed).',
+            ],
+          }),
+        },
+        ANCHOR,
+      );
+      expect(unread).toMatchObject({ verdict: 'none', complete: false });
     });
 
     it('reports only the contract fields when the reader returns more', async () => {

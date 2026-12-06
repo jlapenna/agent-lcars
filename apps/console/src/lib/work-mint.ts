@@ -19,7 +19,7 @@ import {
 import { type ItemSessionView, toItemView } from '@agent-lcars/work/derive';
 import { ORPCError } from '@orpc/server';
 
-import type { CliSessionsResult } from './cli-sessions';
+import type { AnchorSessionReads } from './anchor-sessions';
 import { withHandoffActions } from './handoff-summary-work';
 import { withItemRunIssues } from './item-run-issues';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
@@ -55,10 +55,10 @@ export interface WorkContext {
    *  (`getCliSessions({ repo })`) for the read-only anchor-owner query
    *  (`anchor-owner.ts`). A failed or possibly truncated read is reported in
    *  `warnings`. */
-  cliSessions: (repo: {
-    owner: string;
-    name: string;
-  }) => Promise<CliSessionsResult>;
+  cliSessions: AnchorSessionReads['cliSessions'];
+  /** The CLI sessions that wrote a pull request, for the same query
+   *  (`anchor-sessions.ts`). */
+  pullRequestAuthors?: AnchorSessionReads['pullRequestAuthors'];
   /** Schedule storage -- separate from `OrchestratorRouteDeps` on purpose:
    *  a schedule is not a `Task` (see `schedule-store.ts`). */
   scheduleStore: ScheduleStore;
