@@ -266,7 +266,7 @@ client, `src/lib/hook/hook-config.ts`):
 | `AGENT_TELEMETRY_DATABASE_ID`           | `(default)`                             | Firestore database id within that project (`src/lib/store.ts`).                                                                                                                                                                         |
 | `AGENT_TELEMETRY_WRITER_KEY_JSON`       | —                                       | Service-account key JSON for the real store's writer credentials.                                                                                                                                                                       |
 | `FIRESTORE_EMULATOR_HOST`               | —                                       | If set, writes to the emulator instead (takes precedence over the two above).                                                                                                                                                           |
-| `SESSION_EXPIRY_BEARER`                 | required (`bin/session-expiry.ts` only) | GitHub-Actions-OIDC bearer (`work.reaper` scope) the session-expiry script reads the work API with — see `work-session-expiry.yml`. `SESSION_EXPIRY_ITEM` names the closed item; empty clears expiry for every open item.               |
+| `SESSION_EXPIRY_BEARER`                 | required (`bin/session-expiry.ts` only) | GitHub-Actions-OIDC bearer (`work.reaper` scope) the session-expiry script reads the work API with — see `work-session-expiry.yml`. `SESSION_EXPIRY_ITEM` (required) names the closed item.                                             |
 
 `runner finalize` picks its store in this order: the emulator when
 `FIRESTORE_EMULATOR_HOST` is set; the writer key JSON when both

@@ -824,7 +824,7 @@ describe('claw work read and cancel rules', () => {
     expect(foreign).toMatchObject({ status: 404 });
     expect(foreign.json).toEqual(missing.json);
     expect(JSON.stringify(foreign.json)).not.toContain(message);
-    // Listing stays operator and reaper only.
+    // Listing stays operator only.
     expect((await call(ctx, 'GET', '/items')).status).toBe(401);
     // A principal without any reading scope is still refused outright.
     expect(
@@ -1350,12 +1350,12 @@ describe('items routes', () => {
       }
     });
 
-    it('accepts list and get, same as an operator', async () => {
+    it('reads one item but cannot list items', async () => {
       const ctx = context();
       await call(ctx, 'PUT', `/items/${ID}`, { spec });
       const reaperCtx = { ...ctx, principal: reaperOnly };
 
-      expect((await call(reaperCtx, 'GET', '/items')).status).toBe(200);
+      expect((await call(reaperCtx, 'GET', '/items')).status).toBe(401);
       expect((await call(reaperCtx, 'GET', `/items/${ID}`)).status).toBe(200);
     });
   });

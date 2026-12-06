@@ -53,7 +53,7 @@ export const workSpecSchema = z
     priority: z.enum(QUEUE_PRIORITIES).default('normal'),
     fallbackPipelines: fallbackPipelinesSchema.optional(),
     /** Retired runtime-receipt policy; ignored. Still accepted because stored
-     * items and schedules are immutable and some carry it. */
+     * items are immutable and some carry it (no schedule does). */
     deliveryRuntime: z.enum(['none', 'required']).optional(),
     /** Trusted immutable intake for read-only work whose result is findings,
      * not a change: the worker's final message is the report and the item

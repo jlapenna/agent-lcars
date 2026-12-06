@@ -36,9 +36,8 @@ export function executionPhase(
   if (run.queue?.providerProcessStartedAt !== undefined)
     return 'provider-execution';
   if (run.queue?.firstHeartbeatAt !== undefined) return 'bootstrapping';
-  if (run.queue === undefined)
-    return run.state === 'pending' ? 'queued' : 'unavailable';
-  if (run.queue.state === 'queued') return 'queued';
+  // Only a pending run awaiting its queue entry lacks `queue`.
+  if (run.queue === undefined || run.queue.state === 'queued') return 'queued';
   const placement = run.queue.placement;
   if (placement === undefined) return 'claimed';
   const observed = Date.parse(placement.observedAt);

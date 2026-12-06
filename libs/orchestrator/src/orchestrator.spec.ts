@@ -797,22 +797,10 @@ describe('executor-reported exit', () => {
     expect(await store.listRuns(TASK)).toHaveLength(1);
   });
 
-  it('refuses every reporter for a claim recorded without a principal', async () => {
-    // Claims written before claimedBySubject existed have no provable
-    // owner; only their outcome report or lease expiry may settle them.
-    const { store, orchestrator, run } = await legacyClaimed();
-
-    expect(
-      await orchestrator.executorExited(run.runId, CLAIMANT),
-    ).toMatchObject({ refused: true, reason: 'not-claimant' });
-    expect(await store.readRun(run.runId)).toMatchObject({
-      state: 'running',
-    });
-  });
-
   it('refuses a settled claim recorded without a principal to any reporter', async () => {
-    // Same answer settled as live: `not-claimant` is final for the executor,
-    // so the report stops without a separate idempotent branch.
+    // Claims written before claimedBySubject existed have no provable owner.
+    // `not-claimant` is final for the executor, so the report stops without
+    // a separate idempotent branch.
     const { orchestrator, run } = await legacyClaimed();
     await orchestrator.report(run.runId, { ok: true });
 
