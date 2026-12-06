@@ -23,14 +23,18 @@ The whole console paints `--lcars-surface` and nothing else — header, page,
 workspace, `<Card>`, panel. Separation between regions comes from a hairline,
 a gutter, or an accent bar. **Never from a second, slightly different black.**
 
-| token                             | use                                                                                 |
-| --------------------------------- | ----------------------------------------------------------------------------------- |
-| `--lcars-surface`                 | the data plane; the one ground                                                      |
-| `--lcars-surface-raised`          | genuinely floating chrome only: menus, popovers, sticky action bars, zebra striping |
-| `--lcars-hairline`                | structural rules between regions                                                    |
-| `--lcars-ink` / `--lcars-ink-dim` | text on the surface                                                                 |
-| `--lcars-ink-on-accent`           | text on a full-strength accent block (near-black, both schemes)                     |
-| `--lcars-ink-on-muted`            | text on a 52% accent block (scheme-aware)                                           |
+| token                              | use                                                                                 |
+| ---------------------------------- | ----------------------------------------------------------------------------------- |
+| `--lcars-surface`                  | the data plane; the one ground                                                      |
+| `--lcars-surface-raised`           | genuinely floating chrome only: menus, popovers, sticky action bars, zebra striping |
+| `--lcars-surface-tint` / `-strong` | state-only row hover / zebra tint (4% / 8% ink mixed into ground; never a region)   |
+| `--lcars-hairline`                 | structural rules between regions                                                    |
+| `--lcars-hairline-subtle`          | inner row dividers inside a single panel (65% hairline over ground)                 |
+| `--lcars-control-border`           | field and quiet-control edges (`dark-3` 5.26:1 in dark; `gray-5` 4.24:1 in light)   |
+| `--lcars-ink` / `--lcars-ink-dim`  | text on the surface                                                                 |
+| `--lcars-ink-on-accent`            | text on a full-strength accent block (near-black, both schemes)                     |
+| `--lcars-ink-on-muted`             | text on a 52% accent block (scheme-aware)                                           |
+| `--lcars-focus`                    | amber focus ring (`orange-4` 9.88:1 in dark; `orange-7` 4.12:1 in light)            |
 
 A rule that reaches for `var(--mantine-color-dark-9)` directly is a rule that
 will not follow the color scheme and will drift the next time the ramp moves.
@@ -179,6 +183,39 @@ A route that admits ungranted users must not offer Work creation controls.
 `work.operator` scope before enabling `New work`; admin-only routes inherit
 the production admin grant. The modal submits through the same native Work
 procedure and grant checks as every other Work client.
+
+## Token scales (spacing, density, type, focus, motion)
+
+`design/lcars-core.css` and `apps/console/src/app/global.css` mirror the same
+foundational token scales 1:1:
+
+- **Spacing (4px base)**: `--lcars-space-1` (`4px`), `--lcars-space-2` (`8px`),
+  `--lcars-space-3` (`12px`), `--lcars-space-4` (`16px`, also the frame gutter),
+  `--lcars-space-5` (`24px`), `--lcars-space-6` (`32px`).
+- **Density and targets**: `--lcars-row-pad-y` and `--lcars-row-pad-x` (`12px`
+  default; `8px` under `[data-density="compact"]`), `--lcars-control-h` (`36px`),
+  `--lcars-control-h-lg` (`40px`), `--lcars-control-h-sm` (`28px`), and
+  `--lcars-target-min` (`44px` on touch/below `64em`).
+- **Typography and tabular figures**: eight steps from `--lcars-text-xs` (`11px`)
+  through `--lcars-text-display` (`46px`), line heights `--lcars-leading-flat`
+  (`1`) to `--lcars-leading-body` (`1.5`), Antonio tracking
+  `--lcars-tracking-display` (`0.04em`), `--lcars-tracking-eyebrow` (`0.06em`),
+  `--lcars-tracking-figure` (`-0.01em`), and `tabular-nums` on numeric readouts,
+  timestamps, token counts, and costs.
+- **Scheme-aware amber focus ring**: `:focus-visible` uses
+  `outline: var(--lcars-focus-width) solid var(--lcars-focus)` (`2px` width,
+  `2px` offset). `--lcars-focus` stays LCARS amber in both schemes — `orange-4`
+  (`#ff9f45`, 9.88:1) in dark and `orange-7` (`#bc5b00`, 4.12:1) in light —
+  so it clears WCAG 3:1 non-text contrast on `#f4f4f6` (`orange-4` measured
+  1.86:1 on light).
+- **Subtle dividers and state tints**: `--lcars-hairline-subtle` (65% hairline
+  mixed into ground) separates rows inside a panel while `--lcars-hairline`
+  frames regions. `--lcars-surface-tint` (4% ink) and
+  `--lcars-surface-tint-strong` (8% ink) are state-only tints for row hover and
+  zebra striping, never a panel or header ground.
+- **Motion and disabled state**: `--lcars-motion-fast` (`120ms`, matching the
+  nav-wait threshold), `--lcars-motion-flash` (`720ms`), and
+  `--lcars-disabled-opacity` (`0.5`).
 
 ## Shared header and body layout
 

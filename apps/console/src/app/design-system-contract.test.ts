@@ -436,4 +436,44 @@ describe('LCARS design system contract', () => {
       expect(readoutPendingRule?.[1]).not.toContain('animation:');
     });
   });
+
+  describe('focus and scale tokens', () => {
+    it('keeps the focus ring amber in both schemes with >=3:1 contrast on light', () => {
+      // orange-4 (#ff9f45) measures 1.86:1 on the light ground (#f4f4f6),
+      // failing WCAG 3:1 non-text contrast. Dark uses --lcars-amber (9.88:1);
+      // light steps down to orange-7 (#bc5b00, 4.12:1).
+      const focusRule = RULES.match(/:focus-visible\s*\{([^}]*)\}/);
+      expect(focusRule).not.toBeNull();
+      expect(focusRule?.[1]).toContain('var(--lcars-focus)');
+
+      const dark = RULES.match(
+        /:root\[data-mantine-color-scheme='dark'\] \{([^}]*)\}/,
+      );
+      const light = RULES.match(
+        /:root\[data-mantine-color-scheme='light'\] \{([^}]*)\}/,
+      );
+      expect(dark?.[1]).toContain('--lcars-focus: var(--lcars-amber)');
+      expect(light?.[1]).toContain(
+        '--lcars-focus: var(--mantine-color-orange-7)',
+      );
+    });
+
+    it('declares the shared spacing, type, hairline, tint, and motion token scales', () => {
+      for (const token of [
+        '--lcars-space-1:',
+        '--lcars-space-4:',
+        '--lcars-space-6:',
+        '--lcars-row-pad-y:',
+        '--lcars-text-xs:',
+        '--lcars-text-base:',
+        '--lcars-text-display:',
+        '--lcars-motion-fast:',
+        '--lcars-hairline-subtle:',
+        '--lcars-surface-tint:',
+        '--lcars-control-border:',
+      ]) {
+        expect(RULES).toContain(token);
+      }
+    });
+  });
 });
