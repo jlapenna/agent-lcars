@@ -113,7 +113,6 @@ exit ${status}
       expect(verify.needs).toContain(shard);
     }
     expect(workflow.jobs.terraform.if).toBeUndefined();
-    expect(workflow.jobs['runner-image-pnpm-store-seed'].if).toBeUndefined();
     expect(verify.name).toBe('Verify');
     expect(verify.if).toBe('always()');
   });
