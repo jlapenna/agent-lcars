@@ -1,540 +1,953 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Agent LCARS — Console UI Kit</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent LCARS — Console UI kit</title>
+<meta name="description" content="Reference sheet for the Agent LCARS console: tokens, type, the frame, controls, panels, forms and data states as the console draws them.">
+<script>
+/* Apply the saved scheme before first paint; fleet-console.html shares the key. */
+try { document.documentElement.dataset.mantineColorScheme = localStorage.getItem('lcars.scheme') || 'dark'; } catch (e) { document.documentElement.dataset.mantineColorScheme = 'dark'; }
+</script>
+<link rel="stylesheet" href="lcars-core.css">
 <style>
-  @font-face { font-family: "IBM Plex Sans"; src: url(assets/fonts/IBMPlexSans-400-600.woff2) format("woff2"); font-weight: 400 600; font-display: swap; }
-  :root{
-    --bg:#ffffff;
-    --fg:#111111;
-    --accent:#1677ff;
-    --surface:#f7f8fa;
-    --muted:#6b7280;
-    --border:#d9dee7;
-    --r:8px;
-    --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s5:48px;
-  }
-  *{box-sizing:border-box;margin:0;padding:0}
-  html{scroll-behavior:smooth}
-  body{
-    font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;
-    background:var(--bg);color:var(--fg);
-    font-size:16px;line-height:1.55;
-    font-variant-numeric:tabular-nums;
-    -webkit-font-smoothing:antialiased;
-  }
-  ::selection{background:var(--accent);color:var(--bg)}
-  a{color:var(--fg);text-decoration:underline;text-underline-offset:3px}
-  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-  svg{display:block}
+/* Font faces and core tokens (surfaces, ink, accents, status, signal stops,
+   spine, type) live in lcars-core.css, shared with fleet-console.html.
+   Component rules below restate fleet-console.html's; only the sheet's own
+   layout is new. */
+:root {
+  /* the console's frame geometry from 64em */
+  --rail-w: 152px; --arm-h: 24px; --knee-r: 32px; --outer-r: 72px; --gap: 32px;
+  --t: 140ms;
+}
 
-  /* ---------- masthead ---------- */
-  .masthead{border-bottom:1px solid var(--border);background:var(--bg);padding:var(--s4) var(--s4) var(--s3)}
-  .lcars-elbow{display:flex;align-items:flex-end;gap:0;margin-bottom:var(--s2)}
-  .elbow-cap{width:224px;height:64px;background:var(--accent);border-bottom-right-radius:56px;display:flex;align-items:center;padding:0 var(--s3) 10px;color:var(--fg);font-weight:700;font-size:13px;letter-spacing:.22em}
-  .elbow-bar{flex:1;height:24px;background:var(--accent);border-top-left-radius:12px;margin-left:8px}
-  .mast-title{font-size:clamp(32px,4.5vw,48px);font-weight:700;letter-spacing:-0.02em;line-height:1.08}
-  .mast-title small{display:block;font-size:16px;font-weight:500;color:var(--muted);letter-spacing:0;margin-top:var(--s1)}
-  .mast-facts{display:flex;flex-wrap:wrap;gap:var(--s1);margin-top:var(--s2)}
-  .fact{border:1px solid var(--border);border-radius:var(--r);padding:4px 12px;font-size:13px;font-weight:600;color:var(--muted)}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; }
+html, body { margin: 0; background: var(--surface); color: var(--ink); }
+body { font: 400 16px/1.55 var(--f-body); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p, ul, dl, dd { margin: 0; }
+ul { padding: 0; list-style: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+code, .mono { font-family: var(--f-mono); }
+code { font-size: .875em; overflow-wrap: anywhere; }
+.dim { color: var(--ink-dim); }
+.eyebrow { font: 600 12px/1.2 var(--f-display); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-dim); }
+.icon { width: 16px; height: 16px; flex: none; }
+.skip { position: absolute; left: 16px; top: -100px; z-index: 11; background: var(--surface); color: var(--ink); padding: 12px; }
+.skip:focus { top: 12px; }
 
-  /* ---------- shell ---------- */
-  .shell{display:grid;grid-template-columns:264px minmax(0,1fr);gap:var(--s5);max-width:1240px;margin:0 auto;padding:var(--s5) var(--s4) 96px}
-  .toc{position:sticky;top:var(--s3);align-self:start}
-  .toc nav{display:flex;flex-direction:column;gap:2px}
-  .toc a{display:flex;justify-content:space-between;align-items:center;gap:var(--s1);text-decoration:none;padding:10px 12px;border-radius:var(--r);border:1px solid transparent;font-size:14px;font-weight:600;color:var(--muted);min-height:44px}
-  .toc a:hover{background:var(--surface);color:var(--fg)}
-  .toc a.active{color:var(--fg);border-color:var(--border);box-shadow:inset 3px 0 0 var(--accent)}
-  .toc-num{font-size:11px;letter-spacing:.14em;color:var(--muted)}
-  .toc-title{font-size:11px;font-weight:700;letter-spacing:.22em;color:var(--muted);padding:0 12px 8px}
+/* ---- Page grid: elbow rail | header + body ---- */
+.page { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: var(--gap); min-height: 100vh; padding-right: 28px; }
 
-  /* ---------- sections ---------- */
-  .spec{scroll-margin-top:24px;margin-bottom:88px}
-  .spec-head{margin-bottom:var(--s4)}
-  .kicker{font-size:12px;font-weight:700;letter-spacing:.22em;color:var(--muted)}
-  .spec-head h2{font-size:32px;font-weight:700;letter-spacing:-0.01em;margin-top:4px}
-  .spec-head p{color:var(--muted);max-width:64ch;margin-top:var(--s1)}
-  .sub{font-size:13px;font-weight:700;letter-spacing:.16em;color:var(--muted);margin:var(--s4) 0 var(--s2)}
-  .row{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
-  .grid{display:grid;gap:var(--s2)}
-  .grid.two{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
-  .grid.three{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+/* ---- The one elbow: rail turns through the knee into the arm ---- */
+.rail-head { position: relative; grid-row: 1; grid-column: 1; background: var(--accent); border-top-left-radius: var(--outer-r); display: flex; flex-direction: column; justify-content: flex-end; padding: 0 12px 12px; color: var(--ink-on-accent); text-align: right; }
+.rail-head::after { content: ""; position: absolute; left: 100%; top: 0; width: var(--knee-r); height: calc(var(--arm-h) + var(--knee-r)); background: var(--accent);
+  -webkit-mask: radial-gradient(circle at 100% 100%, transparent calc(var(--knee-r) - .5px), #000 var(--knee-r)) 0 var(--arm-h) / var(--knee-r) var(--knee-r) no-repeat, linear-gradient(#000, #000) 0 0 / 100% var(--arm-h) no-repeat;
+          mask: radial-gradient(circle at 100% 100%, transparent calc(var(--knee-r) - .5px), #000 var(--knee-r)) 0 var(--arm-h) / var(--knee-r) var(--knee-r) no-repeat, linear-gradient(#000, #000) 0 0 / 100% var(--arm-h) no-repeat; }
+.rail-brand { font: 700 22px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
+.rail-code { font: 500 11px/1.4 var(--f-mono); margin-top: 8px; text-transform: uppercase; }
 
-  /* ---------- swatches / tokens ---------- */
-  .swatch{border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
-  .swatch .chip{height:72px;border-bottom:1px solid var(--border)}
-  .swatch .meta{padding:12px var(--s2)}
-  .swatch .name{font-weight:700;font-size:14px}
-  .swatch .hex{font-size:13px;color:var(--muted)}
-  .swatch .role{font-size:12px;color:var(--muted);margin-top:4px}
+/* ---- Header ---- */
+.header { grid-row: 1; grid-column: 2; padding-bottom: 16px; min-width: 0; }
+.arm { display: flex; gap: 6px; height: var(--arm-h); }
+.arm i { background: var(--accent); display: block; }
+.arm i:nth-child(1) { flex: 1; }
+.arm i:nth-child(2) { width: 56px; }
+.arm i:nth-child(3) { width: 20px; }
+.title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 24px; padding-top: 16px; }
+.title-block { min-width: 0; }
+h1 { font: 700 46px/.95 var(--f-display); letter-spacing: .04em; text-transform: uppercase; }
+.subtitle { margin-top: 8px; color: var(--ink-dim); font-size: 14px; max-width: 68ch; }
+.utilities { display: flex; align-items: center; gap: 12px; flex: none; }
 
-  table{border-collapse:collapse;width:100%;font-size:14px}
-  th{text-align:left;font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--muted);padding:8px 12px;border-bottom:1px solid var(--border)}
-  td{padding:12px;border-bottom:1px solid var(--border);vertical-align:top}
-  .spec-card{border:1px solid var(--border);border-radius:var(--r);padding:var(--s3);background:var(--bg)}
-  .inset{background:var(--surface);border:1px solid var(--border);border-radius:var(--r)}
+/* The header's segment strip: each segment names its own accent, so the
+   strip previews the destination rail with the rail's own values. */
+.signal { display: flex; gap: 4px; height: 6px; margin: 16px 0 0; }
+.signal i { display: block; flex: none; background: var(--accent); }
+.signal i[data-accent="blue"] { flex: 0 0 34%; }
+.signal i[data-accent="violet"] { flex: 0 0 12%; }
+.signal i[data-accent="gold"] { flex: 0 0 7%; }
+.signal i[data-accent="amber"] { flex: 0 0 3%; }
+.signal i[data-accent="teal"] { flex: 1 1 auto; max-width: 14%; }
 
-  .rule-strip{display:flex;height:56px;border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
-  .rule-strip span{flex:1;border-right:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--muted)}
-  .rule-strip span:last-child{border-right:0}
-  .r8-demo{width:72px;height:72px;border:1px solid var(--fg);border-radius:var(--r);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--muted)}
+/* ---- Rail body: this sheet's sections, as rail blocks ---- */
+.toc { grid-row: 2; grid-column: 1; align-self: start; position: sticky; top: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.toc a { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; gap: 8px; min-height: 64px; padding: 8px 12px; background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; text-align: right; font: 600 15px/1.1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; transition: background-color var(--t); }
+.toc a small { display: block; font: 500 11px/1 var(--f-mono); letter-spacing: 0; }
+.toc a span { display: block; }
+.toc a:hover { background: var(--accent-muted-hover); }
+.toc a[aria-current="location"] { background: var(--accent); color: var(--ink-on-accent); }
+.toc a:active { transform: translateY(1px); }
 
-  /* ---------- type specimens ---------- */
-  .t-display{font-size:48px;font-weight:700;letter-spacing:-0.02em;line-height:1.05}
-  .t-h1{font-size:32px;font-weight:700;letter-spacing:-0.01em}
-  .t-h2{font-size:24px;font-weight:600}
-  .t-body{font-size:16px}
-  .t-meta{font-size:13px;color:var(--muted)}
-  .t-label{font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+/* ---- Workspace frame ---- */
+.body { grid-row: 2; grid-column: 2; padding: 16px 0 48px; min-width: 0; }
+.frame { border: 1px solid var(--hairline); padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 48px; }
+.spec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; scroll-margin-top: 16px; min-width: 0; }
+.spec-head { display: grid; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--hairline); }
+.spec-head h2 { font: 700 28px/1.05 var(--f-display); letter-spacing: .04em; text-transform: uppercase; }
+.spec-head p { max-width: 68ch; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 28px; align-items: start; }
 
-  /* ---------- nav specimens ---------- */
-  .console-nav{display:inline-flex;gap:4px;border:1px solid var(--border);border-radius:var(--r);padding:4px;background:var(--bg)}
-  .cn-item{display:flex;align-items:center;gap:var(--s1);min-height:44px;padding:0 var(--s2);border-radius:6px;font-size:14px;font-weight:600;color:var(--muted);text-decoration:none;border:1px solid transparent;background:transparent;cursor:pointer;font-family:inherit}
-  .cn-item:hover{background:var(--surface);color:var(--fg)}
-  .cn-item.active{background:var(--fg);color:var(--bg)}
-  .count{font-size:12px;font-weight:700;border-radius:8px;padding:2px 8px;background:var(--accent);color:var(--fg)}
-  .cn-item.active .count{background:var(--accent);color:var(--fg)}
-  .crumbs{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:center}
-  .crumbs a{color:var(--muted)}
-  .crumbs strong{color:var(--fg);font-weight:600}
-  .tabs{display:flex;gap:var(--s3);border-bottom:1px solid var(--border)}
-  .tab{appearance:none;background:none;border:0;font-family:inherit;font-size:14px;font-weight:600;color:var(--muted);padding:12px 2px 10px;min-height:44px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
-  .tab:hover{color:var(--fg)}
-  .tab.active{color:var(--fg);border-bottom-color:var(--accent)}
+/* ---- Panels: square spine down the leading edge ---- */
+.panel { display: grid; grid-template-columns: var(--spine) minmax(0, 1fr); column-gap: 16px; min-width: 0; }
+.panel::before { content: ""; background: var(--accent); }
+.panel.signalled { grid-template-columns: var(--spine) minmax(0, 1fr) var(--spine); }
+.panel.signalled::after { content: ""; background: linear-gradient(to bottom, var(--signal-stops)); }
+.panel > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; font-size: 14px; line-height: 1.45; }
+.panel-head { display: flex; align-items: baseline; gap: 4px 12px; padding: 2px 0 12px; border-bottom: 1px solid var(--hairline); flex-wrap: wrap; }
+.panel-head h3 { font: 600 19px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
+.panel-head .count { font: 500 14px var(--f-mono); color: var(--accent-ink); }
+.panel-head .meta { margin-left: auto; font: 400 12px var(--f-mono); color: var(--ink-dim); }
+.note { color: var(--ink-dim); max-width: 68ch; }
+.note code { color: var(--ink); }
 
-  /* ---------- buttons ---------- */
-  .btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s1);min-height:44px;padding:0 var(--s3);border-radius:var(--r);font-family:inherit;font-size:15px;font-weight:600;cursor:pointer;border:1px solid transparent;transition:background-color .15s,transform .15s,filter .15s,border-color .15s;text-decoration:none}
-  .btn:active{transform:translateY(1px)}
-  .btn-primary{background:var(--accent);color:var(--fg)}
-  .btn-primary:hover{filter:brightness(0.92)}
-  .btn-primary:focus-visible{outline-color:var(--fg)}
-  .btn-secondary{background:var(--bg);color:var(--fg);border-color:var(--border)}
-  .btn-secondary:hover{background:var(--surface);border-color:var(--muted)}
-  .btn-ghost{background:transparent;color:var(--fg)}
-  .btn-ghost:hover{background:var(--surface)}
-  .btn-icon{width:44px;height:44px;padding:0}
-  .btn[disabled]{cursor:not-allowed;filter:none;background:var(--surface);color:var(--muted);border-color:var(--border)}
-  .btn-sm{min-height:36px;font-size:13px;padding:0 var(--s2)}
-  .state-grid{display:grid;grid-template-columns:96px repeat(4,minmax(0,auto));gap:var(--s2) var(--s3);align-items:center}
-  .state-grid .lbl{font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--muted)}
-  .forced-hover{filter:brightness(0.92)}
-  .forced-focus{outline:2px solid var(--fg);outline-offset:2px}
-  .forced-press{transform:translateY(1px)}
-  .spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--fg);border-top-color:transparent;animation:spin .7s linear infinite}
-  @keyframes spin{to{transform:rotate(360deg)}}
+/* ---- Foundations: ground and ink, per scheme ---- */
+.schemes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 16px; }
+.scheme { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; padding: 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--hairline); }
+.tokens li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 8px 0; border-top: 1px solid var(--hairline); }
+.chip { display: block; width: 24px; height: 24px; background: var(--c); border: 1px solid var(--ink-dim); }
+.tk code { display: block; font-size: 12px; line-height: 1.5; }
+.tk .role { display: block; font-size: 12px; line-height: 1.4; color: var(--ink-dim); }
+.hex { font: 500 12px/1.5 var(--f-mono); white-space: nowrap; }
+.scheme .row { margin-top: 4px; }
 
-  /* ---------- cards ---------- */
-  .p-card{border:1px solid var(--border);border-radius:var(--r);padding:var(--s3);background:var(--bg);transition:border-color .15s,transform .15s;display:flex;flex-direction:column;gap:12px}
-  .p-card:hover{border-color:var(--fg);transform:translateY(-2px)}
-  .p-card .top{display:flex;justify-content:space-between;align-items:center;gap:var(--s1)}
-  .route{border:1px solid var(--border);border-radius:8px;padding:3px 10px;font-size:12px;font-weight:600;background:var(--surface)}
-  .card-title{font-size:17px;font-weight:600;line-height:1.35}
-  .card-actions{display:flex;gap:var(--s1);flex-wrap:wrap;margin-top:auto}
-  .status{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
-  .dot{width:10px;height:10px;border-radius:50%;flex:none}
-  .dot-run{background:var(--accent)}
-  .dot-queued{border:2px solid var(--fg)}
-  .dot-hold{background:repeating-linear-gradient(45deg,var(--fg) 0 2px,transparent 2px 4px)}
-  .dot-done{background:var(--fg);border-radius:0}
-  .bar{height:6px;background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden}
-  .bar i{display:block;height:100%;background:var(--fg)}
-  .sess-row{display:flex;align-items:center;gap:var(--s2);padding:var(--s2);border:1px solid var(--border);border-radius:var(--r);background:var(--bg);transition:background-color .15s,border-color .15s}
-  .sess-row:hover{background:var(--surface);border-color:var(--muted)}
+/* ---- Foundations: accents ---- */
+.accents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 20px 28px; }
+.acc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.acc-head b { font: 600 16px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
+.acc-head code { font-size: 12px; color: var(--ink-dim); }
+.acc-head .where { margin-left: auto; font-size: 13px; color: var(--ink-dim); }
+.acc-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.acc { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-height: 64px; padding: 8px; }
+.acc .lbl { display: block; font: 600 12px/1.1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
+.acc .ratio { display: block; font: 500 12px/1 var(--f-mono); white-space: nowrap; }
+.acc-full { background: var(--accent); color: var(--ink-on-accent); }
+.acc-muted { background: var(--accent-muted); color: var(--ink-on-muted); }
+.acc-ink { background: var(--surface); color: var(--accent-ink); border: 1px solid var(--hairline); }
 
-  /* ---------- forms ---------- */
-  .field{display:flex;flex-direction:column;gap:6px;max-width:420px}
-  .field label,.field legend{font-size:13px;font-weight:600}
-  .hint{font-size:13px;color:var(--muted)}
-  .req{font-size:13px;font-weight:600;color:var(--fg)}
-  .req .mark{border-bottom:2px solid var(--fg)}
-  .control{min-height:44px;border:1px solid var(--border);border-radius:var(--r);background:var(--bg);color:var(--fg);font-family:inherit;font-size:15px;padding:0 var(--s2)}
-  .control::placeholder{color:var(--muted)}
-  .control:hover{border-color:var(--muted)}
-  .control:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--bg)}
-  .control.invalid{border-color:var(--fg);border-width:2px;padding:0 15px}
-  select.control{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--fg) 50%),linear-gradient(-45deg,transparent 50%,var(--fg) 50%);background-position:calc(100% - 20px) 19px,calc(100% - 14px) 19px;background-size:6px 6px;background-repeat:no-repeat;padding-right:var(--s4)}
-  .search{position:relative;max-width:420px}
-  .search .control{width:100%;padding-left:44px}
-  .search svg{position:absolute;left:14px;top:14px;color:var(--muted)}
-  .check{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer;font-size:15px}
-  .check input{width:22px;height:22px;accent-color:var(--accent);cursor:pointer}
-  .seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r);padding:4px;gap:4px;background:var(--bg)}
-  .seg button{min-height:44px;padding:0 var(--s2);border:1px solid transparent;border-radius:6px;background:transparent;font-family:inherit;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer}
-  .seg button:hover{background:var(--surface);color:var(--fg)}
-  .seg button.active{background:var(--fg);color:var(--bg)}
-  .field.error .req{display:flex;align-items:center;gap:8px}
+/* ---- Foundations: type ---- */
+.type-list { display: grid; }
+.type-list li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }
+.type-list li:last-child { border-bottom: 0; }
+.type-spec { display: block; font: 400 12px/1.4 var(--f-mono); color: var(--ink-dim); }
+.t-display { display: block; font: 700 clamp(30px, 9vw, 46px)/.95 var(--f-display); letter-spacing: .04em; text-transform: uppercase; }
+.t-heading { display: block; font: 600 19px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
+.t-body { display: block; font: 400 14px/1.45 var(--f-body); max-width: 68ch; }
+.t-readout { display: block; font: 500 30px/1.1 var(--f-mono); letter-spacing: -.01em; }
+.t-readout small { font-size: 15px; color: var(--ink-dim); }
+.t-figure { display: block; font: 400 13px/1.45 var(--f-mono); }
 
-  /* ---------- data ---------- */
-  .chart{display:flex;align-items:flex-end;gap:var(--s2);height:160px;padding:var(--s2) var(--s2) 0}
-  .chart .b{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:8px;height:100%}
-  .chart .b i{width:100%;max-width:48px;background:var(--fg)}
-  .chart .b.today i{background:var(--accent)}
-  .chart .b span{font-size:11px;font-weight:600;color:var(--muted)}
-  .skeleton{height:14px;border-radius:8px;background:var(--surface);animation:pulse 1.4s ease-in-out infinite}
-  @keyframes pulse{50%{background:var(--border)}}
-  .empty{border:1px dashed var(--muted);border-radius:var(--r);padding:var(--s5) var(--s3);text-align:center;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:var(--s1)}
+/* ---- Facts ---- */
+.facts { display: grid; }
+.facts > div { display: grid; grid-template-columns: minmax(0, .5fr) minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.facts > div:last-child { border-bottom: 0; }
+.facts dt { color: var(--ink-dim); font-size: 13px; }
+.facts dd { overflow-wrap: anywhere; }
 
-  footer.spec-foot{border-top:1px solid var(--border);max-width:1240px;margin:0 auto;padding:var(--s4);font-size:14px;color:var(--muted)}
-  footer.spec-foot p{margin-bottom:8px}
-  footer.spec-foot strong{color:var(--fg)}
+/* ---- Destination rail: square modules, label docked to the trailing edge ---- */
+.nav { display: flex; gap: 4px; flex-wrap: wrap; }
+.nav a { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; height: 44px; padding: 0 12px 8px; min-width: 6.5rem;
+  background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; font: 600 15px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; transition: background-color var(--t); }
+.nav a small { font: 500 11px/1 var(--f-mono); letter-spacing: 0; align-self: flex-start; padding-top: 8px; }
+.nav a:hover { background: var(--accent-muted-hover); }
+.nav a[aria-current="true"] { background: var(--accent); color: var(--ink-on-accent); }
+.nav a:active { transform: translateY(1px); }
+/* A navigation still loading: the selected module flashes between full and
+   resting signal once the wait outlasts 120 ms, and holds full signal under
+   reduced motion. */
+.nav a[data-pending] { animation: nav-pending 720ms steps(1, end) 120ms infinite; }
+@keyframes nav-pending { 0% { background: var(--accent); color: var(--ink-on-accent); } 50% { background: var(--accent-muted); color: var(--ink-on-muted); } }
 
-  @media (max-width:900px){
-    .shell{grid-template-columns:1fr;gap:var(--s3);padding:var(--s3)}
-    .toc{position:static}
-    .toc nav{flex-direction:row;flex-wrap:wrap}
-    .state-grid{grid-template-columns:repeat(2,minmax(0,auto))}
-    .state-grid .lbl{grid-column:1/-1}
-  }
-  @media (prefers-reduced-motion:reduce){
-    html{scroll-behavior:auto}
-    *,*::before,*::after{animation:none!important;transition:none!important}
-  }
+/* The signal token, both ways. */
+.signal-token { height: 5px; background: linear-gradient(to right, var(--signal-stops)); }
+.signal-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 400 12px/1.5 var(--f-mono); color: var(--ink-dim); }
+.signal-key span { white-space: nowrap; }
+
+/* Section tabs (Jobs detail) */
+.tabs { display: flex; flex-wrap: wrap; gap: 0 16px; border-bottom: 1px solid var(--hairline); }
+.tabs button { min-height: 44px; padding: 8px 0; background: var(--surface); color: var(--ink-dim); border: 0; border-bottom: 2px solid transparent; border-radius: 0; font: 400 13px var(--f-body); cursor: pointer; }
+.tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.tabs button:hover { color: var(--ink); border-bottom-color: var(--ink-dim); }
+
+/* ---- Buttons: flat blocks ---- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 0; border-radius: 0; cursor: pointer; text-decoration: none;
+  font: 600 14px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; transition: background-color var(--t), color var(--t); white-space: nowrap; }
+.btn:hover { text-decoration: none; }
+.btn-primary { background: var(--accent); color: var(--ink-on-accent); height: 40px; padding: 0 20px; }
+.btn-primary:hover, .btn-primary.is-hover { background: var(--accent-hover); }
+.btn-secondary { background: var(--accent-muted); color: var(--ink-on-muted); }
+.btn-secondary:hover, .btn-secondary.is-hover { background: var(--accent); color: var(--ink-on-accent); }
+/* the header's create command keeps the console's amber on every route */
+.btn-create { background: var(--amber); color: var(--ink-on-accent); padding: 0 12px; font-size: 13px; }
+.btn-icon { width: 44px; height: 44px; padding: 0; }
+.btn-sm { height: 30px; padding: 0 12px; font-size: 13px; }
+.btn:active, .btn.is-active { transform: translateY(1px); }
+.btn.is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Disabled stays unfilled and keeps a readable label. */
+.btn:disabled, .btn:disabled:hover { background: var(--surface); color: var(--ink-dim); cursor: not-allowed; transform: none; }
+.kebab { width: 28px; height: 28px; display: inline-grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--ink-dim); cursor: pointer; font: 600 18px/1 var(--f-body); }
+.kebab:hover { color: var(--ink); background: var(--surface-raised); }
+.live-view { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-size: 13px; white-space: nowrap; text-decoration: none; }
+.live-view:hover { text-decoration: underline; }
+
+.cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 16px 12px; align-items: end; }
+.cells.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; justify-items: start; }
+.cell .lbl { font: 400 12px/1.4 var(--f-mono); color: var(--ink-dim); }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+
+/* ---- Tags and states: status colour, never a route accent ---- */
+.tag { display: inline-block; padding: 3px 6px 2px; border: 1px solid var(--hairline); font: 500 11px/1 var(--f-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-dim); }
+.tag.live { background: color-mix(in srgb, var(--ok) 55%, var(--surface)); border-color: transparent; color: var(--ink); }
+.tag.idle { background: color-mix(in srgb, var(--warn) 60%, var(--surface)); border-color: transparent; color: var(--ink); }
+.tag.badge { border-color: var(--ink-dim); color: var(--ink); }
+.state { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13px; }
+.state::before { content: ""; width: 8px; height: 8px; background: currentColor; }
+.state.ok { color: var(--ok); } .state.fail { color: var(--fail-ink); } .state.warn { color: var(--warn-ink); }
+.state.busy { color: var(--ink); } .state.neutral { color: var(--ink-dim); }
+
+/* ---- Tables ---- */
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; padding: 10px 10px 8px 0; font: 600 11px/1 var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-dim); border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--hairline); vertical-align: middle; }
+tbody tr:hover td { background: var(--surface-raised); }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td.num { font-family: var(--f-mono); font-size: 13px; }
+.ref { font: 500 12px var(--f-mono); color: var(--accent-ink); overflow-wrap: anywhere; }
+.item-title { display: block; color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.cell-clip { max-width: 0; width: 40%; }
+.links { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; margin-top: 4px; font-size: 12px; color: var(--ink-dim); }
+
+/* phase readout: five flat blocks */
+.phase { display: flex; gap: 2px; }
+.phase i { display: block; width: 18px; height: 8px; background: var(--track); }
+.phase i.done { background: var(--accent); }
+.phase i.cur { background: linear-gradient(to right, var(--accent) var(--p), var(--accent-muted) var(--p)); }
+.phase-label { font: 500 11px/1 var(--f-mono); color: var(--ink-dim); margin-top: 8px; text-transform: uppercase; white-space: nowrap; }
+.meter { height: 6px; background: var(--track); min-width: 80px; }
+.meter i { display: block; height: 100%; background: var(--spark); width: var(--v); }
+.meter.warn i { background: var(--warn); }
+.meter.fail i { background: var(--fail); }
+.budget { font: 400 12px var(--f-mono); color: var(--ink-dim); margin-top: 8px; }
+.budget b { color: var(--ink); font-weight: 500; }
+.budget.warn b { color: var(--warn-ink); }
+.budget.fail b { color: var(--fail-ink); }
+.meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 16px 28px; }
+.slots { display: flex; gap: 2px; }
+.slots i { width: 12px; height: 12px; background: var(--track); display: block; }
+.slots i.busy { background: var(--ink-dim); }
+.slots i.drain { background: var(--warn); }
+.slots i.off { background: transparent; border: 1px solid var(--fail); }
+.slots i.open { background: transparent; border: 1px solid var(--hairline); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--ink-dim); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+
+/* ---- Decision inbox ---- */
+.inbox li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--hairline); align-items: center; }
+.inbox li:last-child { border-bottom: 0; }
+.inbox li.sel { box-shadow: inset 4px 0 0 var(--accent); padding-left: 12px; }
+.inbox .kind { font: 600 12px/1 var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-ink); }
+.inbox .t { color: var(--ink); margin: 4px 0; }
+.inbox .m { font: 400 12px var(--f-mono); color: var(--ink-dim); display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.inbox .m .late { color: var(--warn-ink); }
+.inbox .acts, .op-row .acts { display: flex; align-items: center; gap: 4px; }
+
+/* ---- Operations rows: content left, the action on a stable right edge ---- */
+.op-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.op-row:last-child { border-bottom: 0; }
+.op-row .t { font-weight: 600; color: var(--ink); }
+.op-row .line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: 12px; color: var(--ink-dim); }
+
+/* ---- Workspace bands ---- */
+.warnband { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 8px 16px; border: 1px solid var(--hairline); border-left: 4px solid var(--warn); color: var(--warn-ink); font-size: 13px; }
+.warnband .eyebrow { color: var(--warn-ink); }
+.warnband a { color: var(--warn-ink); margin-left: auto; white-space: nowrap; }
+.warnband.none { border-left-color: var(--hairline); color: var(--ink-dim); }
+.warnband.none .eyebrow { color: var(--ink-dim); }
+.alert { padding: 12px 16px; background: color-mix(in srgb, var(--fail) 18%, var(--surface)); color: var(--ink); }
+
+/* ---- Fields ---- */
+.toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border: 1px solid var(--hairline); }
+.field { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ink-dim); border-radius: 0; background: var(--surface); color: var(--ink); font: 400 16px var(--f-body); min-width: 0; max-width: 100%; }
+select.field { appearance: none; padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%), linear-gradient(-45deg, transparent 50%, var(--ink-dim) 50%); background-size: 5px 5px; background-position: right 14px center, right 9px center; background-repeat: no-repeat; cursor: pointer; }
+.search { flex: 1 1 12rem; max-width: 22rem; }
+.search input { border: 0; background: transparent; color: var(--ink); font: inherit; width: 100%; outline: none; min-width: 0; }
+.search input::placeholder { color: var(--ink-dim); }
+.search:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--hairline); }
+.seg button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 0; background: transparent; color: var(--ink-dim); font: 500 12px var(--f-mono); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--hairline); }
+.seg button:hover { color: var(--ink); background: var(--surface-raised); }
+.seg button[aria-pressed="true"] { background: var(--accent-muted); color: var(--ink-on-muted); }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 28rem; }
+.form label.stack { display: grid; gap: 8px; font-weight: 500; }
+.form .field { width: 100%; }
+.form .field[aria-invalid="true"] { border-color: var(--fail-ink); }
+.hint { font-size: 12px; font-weight: 400; color: var(--ink-dim); }
+/* The error line keeps its row while empty, so a message appearing on blur
+   never moves the control the pointer is heading for. */
+.issue { display: block; min-height: 20px; font-size: 13px; line-height: 20px; font-weight: 400; color: var(--fail-ink); }
+.review { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 12px 0; cursor: pointer; }
+.review input { width: 20px; height: 20px; flex-shrink: 0; margin: 0; accent-color: var(--accent-ink); }
+
+/* ---- Readouts ---- */
+.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 16px 0; }
+.readout { padding: 2px 16px 2px 0; min-width: 0; }
+.readout .val { font: 500 30px/1.1 var(--f-mono); margin: 12px 0 4px; letter-spacing: -.01em; white-space: nowrap; }
+.readout .val small { font-size: 15px; color: var(--ink-dim); }
+.readout .sub { font-size: 12px; color: var(--ink-dim); }
+.spark { display: block; width: 100%; height: 28px; margin-top: 12px; }
+.spark rect { fill: var(--spark); }
+.spark rect.now { fill: var(--accent); }
+.spark rect.warn { fill: var(--warn); }
+
+/* ---- Loading and empty ---- */
+.skeleton { display: grid; gap: 12px; padding: 20px 0; }
+.skeleton i { display: block; height: 12px; background: var(--hairline); width: 85%; }
+.skeleton i:last-child { width: 52%; }
+.empty { display: grid; gap: 12px; padding: 20px 0; justify-items: start; }
+.empty h4 { font: 600 18px/1.25 var(--f-display); letter-spacing: .01em; }
+
+/* Simulated actions report here; nothing on this sheet reaches a backend. */
+.feedback { position: sticky; bottom: 0; z-index: 2; background: var(--surface-raised); color: var(--ink); border: 1px solid var(--hairline); padding: 12px 16px; font-size: 13px; }
+.feedback:empty { display: none; }
+
+.spec-foot { display: grid; gap: 8px; padding: 20px 0 0; font-size: 14px; color: var(--ink-dim); max-width: 80ch; }
+
+/* ---- Below 64em: the rail folds into a compact elbow around the header ---- */
+@media (max-width: 63.99em) {
+  :root { --arm-h: 16px; }
+  .page { display: block; padding: 0; }
+  .rail-head, .arm { display: none; }
+  .header { position: relative; padding: calc(var(--arm-h) + 12px) 12px 12px 64px; }
+  .header::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 48px; background: var(--accent); border-top-left-radius: 44px; }
+  .header::after { content: ""; position: absolute; left: 48px; top: 0; right: 0; height: var(--arm-h); background: var(--accent); }
+  .title-row { padding: 0; align-items: flex-start; }
+  h1 { font-size: 20px; line-height: 1.1; font-weight: 600; }
+  .toc { position: static; flex-direction: row; flex-wrap: wrap; padding: 12px 12px 0 64px; }
+  .toc a { flex-direction: row; justify-content: space-between; align-items: flex-end; gap: 16px; min-height: 44px; min-width: 6.5rem; padding: 0 12px 8px; text-align: left; }
+  .toc a small { align-self: flex-start; padding-top: 8px; }
+  .body { padding: 12px 12px 32px 64px; }
+  /* touch targets */
+  .btn, .btn-sm { height: auto; min-height: 44px; }
+  .kebab { width: 44px; height: 44px; }
+}
+
+/* ---- Phones: one column, tables reflowed into rows ---- */
+@media (max-width: 47.99em) {
+  :root { --arm-h: 10px; }
+  .header { padding: calc(var(--arm-h) + 12px) 8px 12px 52px; }
+  .header::before { width: 44px; border-top-left-radius: 40px; }
+  .header::after { left: 44px; }
+  .toc { padding: 12px 16px 0; }
+  .body { padding: 16px 16px 32px; }
+  .frame { padding: 16px 0; gap: 40px; }
+  .spec-head, .spec-foot { padding-left: 12px; padding-right: 12px; }
+  .panel { padding-right: 12px; }
+  .panel-head .meta { margin-left: 0; width: 100%; }
+  .feedback { margin: 0 12px; }
+  .scheme { padding: 12px; }
+  .cells.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .inbox li { grid-template-columns: minmax(0, 1fr); }
+  .op-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .op-row .acts .btn { flex: 1; }
+  .toolbar { padding: 12px; }
+  .search { max-width: none; }
+  /* tables reflow into stacked rows */
+  table, tbody, tr, td { display: block; }
+  thead { display: none; }
+  tbody tr { padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+  td { border: 0; padding: 4px 0; }
+  td.num { text-align: left; }
+  .cell-clip { max-width: none; width: auto; }
+  .item-title { white-space: normal; overflow-wrap: anywhere; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; }
+  .nav a[data-pending] { animation: none; background: var(--accent); color: var(--ink-on-accent); }
+}
 </style>
 </head>
-<body>
-
-<header class="masthead" data-od-id="kit-masthead">
-  <div class="lcars-elbow" aria-hidden="true">
-    <div class="elbow-cap">A · LCARS</div>
-    <div class="elbow-bar"></div>
-  </div>
-  <h1 class="mast-title" data-od-id="kit-title">Agent LCARS — Console UI Kit
-    <small>Design system for the operations console: decision inbox, agent fleet, session archive.</small>
-  </h1>
-  <div class="mast-facts">
-    <span class="fact">Registered palette · 6 tokens</span>
-    <span class="fact">IBM Plex Sans · bundled</span>
-    <span class="fact">8px grid · 8px radius · 1px borders</span>
-    <span class="fact">v1 · 2026-10</span>
-  </div>
-</header>
-
-<div class="shell">
-  <aside class="toc" data-od-id="kit-toc">
-    <p class="toc-title">CONTENTS</p>
-    <nav id="toc-nav">
-      <a href="#foundations"><span><span class="toc-num">01 </span>Foundations</span></a>
-      <a href="#navigation"><span><span class="toc-num">02 </span>Navigation</span></a>
-      <a href="#buttons"><span><span class="toc-num">03 </span>Buttons</span></a>
-      <a href="#cards"><span><span class="toc-num">04 </span>Cards</span></a>
-      <a href="#forms"><span><span class="toc-num">05 </span>Forms</span></a>
-      <a href="#data"><span><span class="toc-num">06 </span>Data &amp; state</span></a>
-    </nav>
+<body data-accent="amber">
+<a class="skip" href="#main">Skip to content</a>
+<div class="page" data-od-id="kit-page">
+  <!-- the page's one elbow: rail head + knee + arm -->
+  <aside class="rail-head" aria-label="Agent LCARS" data-od-id="kit-elbow">
+    <div class="rail-brand">Agent<br>LCARS</div>
+    <div class="rail-code">Design reference</div>
   </aside>
 
-  <main>
-
-    <!-- 01 FOUNDATIONS -->
-    <section class="spec" id="foundations" data-od-id="spec-foundations">
-      <div class="spec-head">
-        <p class="kicker">01 · FOUNDATIONS</p>
-        <h2>Tokens, type, rhythm</h2>
-        <p>The console draws from six registered colors only. There are no semantic state colors — status is carried by shape plus a text label, never hue alone.</p>
+  <header class="header" data-od-id="kit-masthead">
+    <div class="arm" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="title-row">
+      <div class="title-block">
+        <h1 data-od-id="kit-title">Console UI kit</h1>
+        <p class="subtitle">Reference sheet for the Agent LCARS console: tokens, type, the frame and its controls, as the console draws them.</p>
       </div>
-
-      <p class="sub">COLOR</p>
-      <div class="grid three" data-od-id="token-swatches">
-        <div class="swatch"><div class="chip" style="background:#ffffff"></div><div class="meta"><p class="name">--bg</p><p class="hex">#ffffff</p><p class="role">Page &amp; card ground</p></div></div>
-        <div class="swatch"><div class="chip" style="background:#111111"></div><div class="meta"><p class="name">--fg</p><p class="hex">#111111</p><p class="role">Text, icons, selected nav · 18.9:1 on bg</p></div></div>
-        <div class="swatch"><div class="chip" style="background:#1677ff"></div><div class="meta"><p class="name">--accent</p><p class="hex">#1677ff</p><p class="role">Primary fills, focus rings, live signal · #111111 label 4.6:1</p></div></div>
-        <div class="swatch"><div class="chip" style="background:#f7f8fa"></div><div class="meta"><p class="name">--surface</p><p class="hex">#f7f8fa</p><p class="role">Hover, inset wells, track fills</p></div></div>
-        <div class="swatch"><div class="chip" style="background:#6b7280"></div><div class="meta"><p class="name">--muted</p><p class="hex">#6b7280</p><p class="role">Secondary text on bg only · 4.8:1</p></div></div>
-        <div class="swatch"><div class="chip" style="background:#d9dee7"></div><div class="meta"><p class="name">--border</p><p class="hex">#d9dee7</p><p class="role">1px structure lines, skeleton peak</p></div></div>
+      <div class="utilities">
+        <button class="btn btn-secondary" id="scheme-toggle" type="button" data-od-id="scheme-toggle" aria-label="Switch to light mode">Light mode</button>
       </div>
+    </div>
+    <div class="signal" aria-hidden="true" data-od-id="signal-bar"><i data-accent="blue"></i><i data-accent="violet"></i><i data-accent="gold"></i><i data-accent="amber"></i><i data-accent="teal"></i></div>
+  </header>
 
-      <p class="sub">TYPOGRAPHY — SINGLE FAMILY, WEIGHT-LED HIERARCHY</p>
-      <div class="spec-card">
-        <p class="t-display" style="margin-bottom:16px">Intake to merge</p>
-        <p class="t-h1" style="margin-bottom:12px">Decision inbox</p>
-        <p class="t-h2" style="margin-bottom:12px">Run 4192 claimed work item #618</p>
-        <p class="t-body" style="margin-bottom:12px;max-width:64ch">Body copy stays at 16px/1.55. Values use tabular figures so issue numbers, durations, and token counts align in columns.</p>
-        <p class="t-meta" style="margin-bottom:12px">Runner spark-07 · QueueExecutor · dispatched 09:14 · duration 6m 22s</p>
-        <p class="t-label" style="margin-bottom:0">Section label · uppercase, letterspaced</p>
-      </div>
+  <nav class="toc" id="toc-nav" aria-label="Sections" data-od-id="kit-toc">
+    <a href="#foundations"><small>01</small><span>Foundations</span></a>
+    <a href="#navigation"><small>02</small><span>Frame</span></a>
+    <a href="#buttons"><small>03</small><span>Controls</span></a>
+    <a href="#cards"><small>04</small><span>Panels</span></a>
+    <a href="#forms"><small>05</small><span>Forms</span></a>
+    <a href="#data"><small>06</small><span>Data</span></a>
+  </nav>
 
-      <p class="sub">GRID, SURFACE TREATMENT</p>
-      <div class="row" style="align-items:stretch">
-        <div class="r8-demo">r = 8</div>
-        <div class="rule-strip" style="flex:1;min-width:280px">
-          <span>8</span><span>16</span><span>24</span><span>32</span><span>48</span>
+  <main class="body" id="main" tabindex="-1">
+    <div class="frame" data-od-id="kit-frame">
+
+      <!-- 01 FOUNDATIONS -->
+      <section class="spec" id="foundations" data-od-id="spec-foundations">
+        <div class="spec-head">
+          <p class="eyebrow">01 · Foundations</p>
+          <h2>Ground, accent, type</h2>
+          <p>The console paints one ground and separates regions with a hairline, a gutter or an accent bar, never a second shade. Each destination owns one accent. Status colour is a separate set and means the same thing everywhere.</p>
         </div>
-      </div>
-      <p class="hint" style="margin-top:12px">All interactive components carry an 8px radius and 1px --border. The masthead elbow is the sole decorative geometry. Touch targets are 44px minimum.</p>
-    </section>
 
-    <!-- 02 NAVIGATION -->
-    <section class="spec" id="navigation" data-od-id="spec-navigation">
-      <div class="spec-head">
-        <p class="kicker">02 · NAVIGATION</p>
-        <h2>Console chrome</h2>
-        <p>Three workspaces map to the live routes: Queue <code>/</code>, Agents <code>/agents</code>, Sessions <code>/sessions</code>. Selection reads as an inverted block, not a tinted one.</p>
-      </div>
-
-      <p class="sub">PRIMARY — ROUTE SWITCH</p>
-      <div class="spec-card" data-od-id="nav-primary">
-        <div class="console-nav">
-          <button class="cn-item active" aria-current="page">Queue <span class="count">3</span></button>
-          <button class="cn-item">Agents <span class="count">5</span></button>
-          <button class="cn-item">Sessions</button>
-        </div>
-        <p class="hint" style="margin-top:12px">Count badges use --accent with an ink label; they mark items needing action, so Queue=3 means three maintainer decisions open.</p>
-      </div>
-
-      <p class="sub">BREADCRUMB</p>
-      <div class="spec-card">
-        <p class="crumbs"><a href="#foundations">Queue</a> <span aria-hidden="true">/</span> <a href="#foundations">jlapenna/agent-lcars</a> <span aria-hidden="true">/</span> <strong>Issue #618</strong></p>
-      </div>
-
-      <p class="sub">TABS — VIEW SECTION</p>
-      <div class="spec-card">
-        <div class="tabs">
-          <button class="tab active" aria-selected="true">Active runs</button>
-          <button class="tab" aria-selected="false">Claimed</button>
-          <button class="tab" aria-selected="false">Recent outcomes</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 03 BUTTONS -->
-    <section class="spec" id="buttons" data-od-id="spec-buttons">
-      <div class="spec-head">
-        <p class="kicker">03 · BUTTONS</p>
-        <h2>One accent fill, two neutrals</h2>
-        <p>Primary is an accent fill with an ink label — the LCARS endcap convention, and the only pairing in this palette that clears AA on the fill (4.6:1). One solid primary per viewport.</p>
-      </div>
-
-      <p class="sub">VARIANTS</p>
-      <div class="spec-card" data-od-id="button-variants">
-        <div class="row">
-          <button class="btn btn-primary">Take over</button>
-          <button class="btn btn-secondary">Open on GitHub</button>
-          <button class="btn btn-ghost">Snooze</button>
-          <button class="btn btn-secondary btn-icon" aria-label="Run details">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 8h10M8 3l5 5-5 5"/></svg>
-          </button>
-          <button class="btn btn-primary" disabled>Dispatching…</button>
-        </div>
-      </div>
-
-      <p class="sub">STATES — PRIMARY</p>
-      <div class="spec-card" data-od-id="button-states">
-        <div class="state-grid">
-          <span class="lbl">STATE</span><span class="lbl">DEFAULT</span><span class="lbl">HOVER</span><span class="lbl">FOCUS</span><span class="lbl">PRESSED</span>
-          <span class="lbl">PRIMARY</span>
-          <button class="btn btn-primary">Take over</button>
-          <button class="btn btn-primary forced-hover">Take over</button>
-          <button class="btn btn-primary forced-focus">Take over</button>
-          <button class="btn btn-primary forced-press">Take over</button>
-        </div>
-        <p class="hint" style="margin-top:16px">Hover shifts the fill darker via brightness, never the label. Focus moves the ring to --fg so it stays visible on the accent. Label stays #111111 in every state.</p>
-      </div>
-
-      <p class="sub">LOADING</p>
-      <div class="spec-card">
-        <div class="row">
-          <button class="btn btn-primary"><span class="spinner" aria-hidden="true"></span>Reconciling</button>
-          <button class="btn btn-secondary"><span class="spinner" aria-hidden="true"></span>Loading sessions</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 04 CARDS -->
-    <section class="spec" id="cards" data-od-id="spec-cards">
-      <div class="spec-head">
-        <p class="kicker">04 · CARDS</p>
-        <h2>Inbox, fleet, archive</h2>
-        <p>Card roles mirror the console's real objects: a decision-inbox item, a live agent run, and a session-archive row.</p>
-      </div>
-
-      <p class="sub">DECISION INBOX ITEM</p>
-      <div class="grid two" data-od-id="inbox-cards">
-        <article class="p-card" data-od-id="inbox-card-618">
-          <div class="top"><span class="route">agent:claude</span><span class="status"><span class="dot dot-run" aria-hidden="true"></span>Awaiting review</span></div>
-          <p class="card-title">#618 · Rebuild token providers on key rotation</p>
-          <p class="t-meta">jlapenna/agent-lcars · run 4192 · patch +128 −41 · 6m 22s</p>
-          <div class="card-actions">
-            <button class="btn btn-primary btn-sm">Take over</button>
-            <button class="btn btn-secondary btn-sm">Open on GitHub</button>
-            <button class="btn btn-ghost btn-sm">Snooze</button>
+        <section class="panel" data-od-id="token-swatches">
+          <div>
+            <div class="panel-head"><h3>Ground and ink</h3><span class="meta">both schemes · values read from lcars-core.css</span></div>
+            <div class="schemes">
+              <div class="scheme" data-scheme="dark">
+                <p class="eyebrow">Dark</p>
+                <ul class="tokens">
+                  <li><i class="chip" style="--c:var(--surface)"></i><span class="tk"><code>--surface</code><span class="role">The one ground</span></span><span class="hex" data-hex>#060709</span></li>
+                  <li><i class="chip" style="--c:var(--surface-raised)"></i><span class="tk"><code>--surface-raised</code><span class="role">Menus, sticky bars, row hover</span></span><span class="hex" data-hex>#08090c</span></li>
+                  <li><i class="chip" style="--c:var(--hairline)"></i><span class="tk"><code>--hairline</code><span class="role">Rules between regions</span></span><span class="hex" data-hex>#212736</span></li>
+                  <li><i class="chip" style="--c:var(--ink)"></i><span class="tk"><code>--ink</code><span class="role">Text on the ground</span></span><span class="hex" data-hex>#eeeff2</span></li>
+                  <li><i class="chip" style="--c:var(--ink-dim)"></i><span class="tk"><code>--ink-dim</code><span class="role">Secondary text</span></span><span class="hex" data-hex>#a5adc0</span></li>
+                  <li><i class="chip" style="--c:var(--ink-on-muted)"></i><span class="tk"><code>--ink-on-muted</code><span class="role">Type on a 52% block</span></span><span class="hex" data-hex>#f4f4f6</span></li>
+                </ul>
+                <div class="row"><button class="btn btn-primary" type="button" data-sim>Respond</button><button class="btn btn-secondary" type="button" data-sim>Open</button></div>
+              </div>
+              <div class="scheme" data-scheme="light">
+                <p class="eyebrow">Light</p>
+                <ul class="tokens">
+                  <li><i class="chip" style="--c:var(--surface)"></i><span class="tk"><code>--surface</code><span class="role">The one ground</span></span><span class="hex" data-hex>#f4f4f6</span></li>
+                  <li><i class="chip" style="--c:var(--surface-raised)"></i><span class="tk"><code>--surface-raised</code><span class="role">Menus, sticky bars, row hover</span></span><span class="hex" data-hex>#ffffff</span></li>
+                  <li><i class="chip" style="--c:var(--hairline)"></i><span class="tk"><code>--hairline</code><span class="role">Rules between regions</span></span><span class="hex" data-hex>#a1aaba</span></li>
+                  <li><i class="chip" style="--c:var(--ink)"></i><span class="tk"><code>--ink</code><span class="role">Text on the ground</span></span><span class="hex" data-hex>#060709</span></li>
+                  <li><i class="chip" style="--c:var(--ink-dim)"></i><span class="tk"><code>--ink-dim</code><span class="role">Secondary text</span></span><span class="hex" data-hex>#4b576c</span></li>
+                  <li><i class="chip" style="--c:var(--ink-on-muted)"></i><span class="tk"><code>--ink-on-muted</code><span class="role">Type on a 52% block</span></span><span class="hex" data-hex>#06070a</span></li>
+                </ul>
+                <div class="row"><button class="btn btn-primary" type="button" data-sim>Respond</button><button class="btn btn-secondary" type="button" data-sim>Open</button></div>
+              </div>
+            </div>
+            <p class="note">The prototypes drop the production prefix: <code>--surface</code> is <code>--lcars-surface</code>. Type on a full-strength accent block is <code>--ink-on-accent</code>, <code>#06070a</code>, in both schemes.</p>
           </div>
-        </article>
-        <article class="p-card" data-od-id="inbox-card-604">
-          <div class="top"><span class="route">agent:codex</span><span class="status"><span class="dot dot-hold" aria-hidden="true"></span>Maintainer follow-up</span></div>
-          <p class="card-title">#604 · Guard DNS rebinding on LAN fixture preview</p>
-          <p class="t-meta">jlapenna/agent-lcars · run 4175 · merged, docs update pending · 2h ago</p>
-          <div class="card-actions">
-            <button class="btn btn-secondary btn-sm">Open on GitHub</button>
-            <button class="btn btn-ghost btn-sm">Snooze</button>
+        </section>
+
+        <section class="panel" data-od-id="token-accents">
+          <div>
+            <div class="panel-head"><h3>Accents</h3><span class="count">6</span><span class="meta">one per destination</span></div>
+            <ul class="accents">
+              <li data-accent="amber">
+                <div class="acc-head"><b>Amber</b><code data-hex>#ff9f45</code><span class="where">Bridge</span></div>
+                <div class="acc-cells"><div class="acc acc-full"><span class="lbl">Block</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-muted"><span class="lbl">52%</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-ink"><span class="lbl">Ink</span><span class="ratio" data-contrast>—</span></div></div>
+              </li>
+              <li data-accent="blue">
+                <div class="acc-head"><b>Blue</b><code data-hex>#6c8fe0</code><span class="where">Inbox · Shuttlebay</span></div>
+                <div class="acc-cells"><div class="acc acc-full"><span class="lbl">Block</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-muted"><span class="lbl">52%</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-ink"><span class="lbl">Ink</span><span class="ratio" data-contrast>—</span></div></div>
+              </li>
+              <li data-accent="periwinkle">
+                <div class="acc-head"><b>Periwinkle</b><code data-hex>#8c8fde</code><span class="where">Agents</span></div>
+                <div class="acc-cells"><div class="acc acc-full"><span class="lbl">Block</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-muted"><span class="lbl">52%</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-ink"><span class="lbl">Ink</span><span class="ratio" data-contrast>—</span></div></div>
+              </li>
+              <li data-accent="violet">
+                <div class="acc-head"><b>Violet</b><code data-hex>#b15fc7</code><span class="where">Work · Jobs</span></div>
+                <div class="acc-cells"><div class="acc acc-full"><span class="lbl">Block</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-muted"><span class="lbl">52%</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-ink"><span class="lbl">Ink</span><span class="ratio" data-contrast>—</span></div></div>
+              </li>
+              <li data-accent="teal">
+                <div class="acc-head"><b>Teal</b><code data-hex>#4fb8c4</code><span class="where">Sessions</span></div>
+                <div class="acc-cells"><div class="acc acc-full"><span class="lbl">Block</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-muted"><span class="lbl">52%</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-ink"><span class="lbl">Ink</span><span class="ratio" data-contrast>—</span></div></div>
+              </li>
+              <li data-accent="gold">
+                <div class="acc-head"><b>Gold</b><code data-hex>#e0b84b</code><span class="where">Costs</span></div>
+                <div class="acc-cells"><div class="acc acc-full"><span class="lbl">Block</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-muted"><span class="lbl">52%</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-ink"><span class="lbl">Ink</span><span class="ratio" data-contrast>—</span></div></div>
+              </li>
+            </ul>
+            <p class="note">Each accent has three uses. <strong>Block</strong> is the full value under near-black type: the primary control and the current destination. <strong>52%</strong> is the accent mixed with the ground: secondary controls and resting modules. <strong>Ink</strong> is accent-coloured text: 80% accent with white in dark, 45% accent with black in light. The figure in each cell is the contrast of its label against what is behind it, measured in this browser for the scheme now showing.</p>
           </div>
-        </article>
-      </div>
+        </section>
 
-      <p class="sub">AGENT RUN CARD</p>
-      <div class="grid two" data-od-id="run-cards">
-        <article class="p-card" data-od-id="run-card-spark07">
-          <div class="top"><span class="route">agent:opencode</span><span class="status"><span class="dot dot-run" aria-hidden="true"></span>Running</span></div>
-          <p class="card-title">spark-07 · session 8c3f</p>
-          <div class="bar" role="img" aria-label="Dispatch progress 64 percent"><i style="width:64%"></i></div>
-          <p class="t-meta">issue #631 · QueueExecutor · 64% · 4m 05s</p>
-        </article>
-        <article class="p-card" data-od-id="run-card-spark02">
-          <div class="top"><span class="route">agent:codex</span><span class="status"><span class="dot dot-queued" aria-hidden="true"></span>Queued</span></div>
-          <p class="card-title">spark-02 · awaiting runner</p>
-          <div class="bar" role="img" aria-label="Dispatch progress 8 percent"><i style="width:8%"></i></div>
-          <p class="t-meta">issue #627 · autoscaler placing · 8%</p>
-        </article>
-      </div>
+        <div class="pair">
+          <section class="panel" data-od-id="token-type">
+            <div>
+              <div class="panel-head"><h3>Type</h3><span class="meta">three bundled faces</span></div>
+              <ul class="type-list">
+                <li><span class="type-spec">Antonio 700 · 46px · uppercase · page title</span><span class="t-display">Decision Inbox</span></li>
+                <li><span class="type-spec">Antonio 600 · 19px · uppercase · panel heading</span><span class="t-heading">Active dispatches</span></li>
+                <li><span class="type-spec">Antonio 600 · 12px · uppercase · eyebrow</span><span class="eyebrow">Fleet online</span></li>
+                <li><span class="type-spec">IBM Plex Sans 400 · 14px / 1.45 · body</span><span class="t-body">Decide whether to approve the proposed capacity policy and identity trust changes before implementation.</span></li>
+                <li><span class="type-spec">IBM Plex Mono 500 · 30px · readout</span><span class="t-readout">11<small> / 12</small></span></li>
+                <li><span class="type-spec">IBM Plex Mono 400 · 13px · table figures</span><span class="t-figure">23m 41s · $2.14 / $8.00 · 1.42M tok</span></li>
+                <li><span class="type-spec">IBM Plex Mono 500 · 12px · reference, in accent ink</span><span class="ref">jlapenna/agent-lcars · user:jlapenna</span></li>
+              </ul>
+            </div>
+          </section>
 
-      <p class="sub">SESSION ARCHIVE ROW — COMPACT CARD</p>
-      <div class="grid" style="gap:8px" data-od-id="session-rows">
-        <div class="sess-row">
-          <span class="status"><span class="dot dot-done" aria-hidden="true"></span>Done</span>
-          <p style="font-size:14px;font-weight:600">Issue #611 · fleet-tools fixtures reset</p>
-          <p class="t-meta" style="margin-left:auto">12 events · 3m 51s</p>
+          <section class="panel" data-od-id="token-geometry">
+            <div>
+              <div class="panel-head"><h3>Geometry</h3><span class="meta">square inside the frame</span></div>
+              <dl class="facts">
+                <div><dt>Corner radius</dt><dd>0 on every control, tag, field and panel. The elbow is the only curve.</dd></div>
+                <div><dt>Panel spine</dt><dd>6px, <code>--spine</code>, square-ended, in the route accent.</dd></div>
+                <div><dt>Hairline</dt><dd>1px, <code>--hairline</code>, between regions on the one ground.</dd></div>
+                <div><dt>Elbow, from 64em</dt><dd>152px rail, 24px arm, 32px knee, 72px outer radius.</dd></div>
+                <div><dt>48em to 64em</dt><dd>Compact elbow around the header; destination modules stay.</dd></div>
+                <div><dt>Below 48em</dt><dd>Destinations move to the ⋯ menu, tables reflow into rows, targets are 44px.</dd></div>
+                <div><dt>Focus</dt><dd>2px amber outline, 2px offset, on every destination.</dd></div>
+                <div><dt>Motion</dt><dd>140ms colour change on controls; a 1px press while the pointer is down.</dd></div>
+              </dl>
+            </div>
+          </section>
         </div>
-        <div class="sess-row">
-          <span class="status"><span class="dot dot-hold" aria-hidden="true"></span>Attention</span>
-          <p style="font-size:14px;font-weight:600">Issue #598 · webhook drain retry at 14:02</p>
-          <p class="t-meta" style="margin-left:auto">41 events · 22m 09s</p>
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- 05 FORMS -->
-    <section class="spec" id="forms" data-od-id="spec-forms">
-      <div class="spec-head">
-        <p class="kicker">05 · FORMS</p>
-        <h2>Controls &amp; validation</h2>
-        <p>Every field is labelled above, min-height 44px, help text muted. Errors use a doubled --fg border plus explicit text — the palette has no red, and hue alone would fail colorblind users anyway.</p>
-      </div>
+      <!-- 02 FRAME & NAVIGATION -->
+      <section class="spec" id="navigation" data-od-id="spec-navigation">
+        <div class="spec-head">
+          <p class="eyebrow">02 · Frame and navigation</p>
+          <h2>One elbow, one rail</h2>
+          <p>The elbow at the top of this sheet is its only curve, as on every console page: a broad rail turning through a concentric knee into a thinner arm. It appears once, in the header. Blocks inside the frame are square bars.</p>
+        </div>
 
-      <div class="grid two">
-        <div class="spec-card field" data-od-id="field-input">
-          <label for="f-repo">Repository</label>
-          <input class="control" id="f-repo" type="text" value="jlapenna/agent-lcars">
-          <p class="hint">Onboarded repositories only.</p>
-        </div>
-        <div class="spec-card field error" data-od-id="field-error">
-          <label for="f-issue" class="req">Issue number <span aria-hidden="true">·</span> <span class="mark">required</span></label>
-          <input class="control invalid" id="f-issue" type="text" aria-invalid="true" aria-describedby="f-issue-msg" placeholder="e.g. 618">
-          <p class="req" id="f-issue-msg">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.6"/><path d="M8 4.8v4M8 11.2v.4"/></svg>
-            Enter the GitHub issue number to dispatch against.
-          </p>
-        </div>
-        <div class="spec-card field" data-od-id="field-select">
-          <label for="f-agent">Route to agent</label>
-          <select class="control" id="f-agent">
-            <option>Claude Code (agent:claude)</option>
-            <option>Codex (agent:codex)</option>
-            <option>OpenCode (agent:opencode)</option>
-          </select>
-          <p class="hint">Exactly one routing label is added to the issue.</p>
-        </div>
-        <div class="spec-card search" data-od-id="field-search">
-          <label for="f-search" class="hint" style="margin-bottom:6px;display:block">Search sessions</label>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg>
-          <input class="control" id="f-search" type="search" placeholder="issue, runner, or session id">
-        </div>
-      </div>
+        <section class="panel" data-od-id="nav-primary">
+          <div>
+            <div class="panel-head"><h3>Destination rail</h3><span class="count">8</span><span class="meta">production order</span></div>
+            <nav class="nav" id="dest-rail" aria-label="Destinations, specimen">
+              <a href="#navigation" data-key="deck" data-accent="amber" aria-current="true"><small>01</small>Bridge</a>
+              <a href="#navigation" data-key="inbox" data-accent="blue"><small>02</small>Inbox</a>
+              <a href="#navigation" data-key="agents" data-accent="periwinkle"><small>03</small>Agents</a>
+              <a href="#navigation" data-key="shuttlebay" data-accent="blue"><small>04</small>Shuttlebay</a>
+              <a href="#navigation" data-key="work" data-accent="violet"><small>05</small>Work</a>
+              <a href="#navigation" data-key="jobs" data-accent="violet"><small>06</small>Jobs</a>
+              <a href="#navigation" data-key="sessions" data-accent="teal"><small>07</small>Sessions</a>
+              <a href="#navigation" data-key="costs" data-accent="gold"><small>08</small>Costs</a>
+            </nav>
+            <p id="dest-readback" role="status" aria-live="polite">Current destination: Bridge · amber</p>
+            <p class="note">Select a destination and this sheet takes its accent, the way a route takes it from the page shell. A resting module is its own accent at 52%; the current one reaches full signal. The selected module carries the wait: it flashes between the two once a navigation outlasts 120 ms, and holds full signal under reduced motion. Below 48em the modules move into the ⋯ menu.</p>
+          </div>
+        </section>
 
-      <p class="sub">SEGMENTED — ROUTING LABEL, SINGLE CHOICE</p>
-      <div class="spec-card" data-od-id="seg-routing">
-        <div class="seg" role="group" aria-label="Routing label">
-          <button class="active" aria-pressed="true">agent:claude</button>
-          <button aria-pressed="false">agent:codex</button>
-          <button aria-pressed="false">agent:opencode</button>
+        <div class="pair">
+          <section class="panel signalled" data-od-id="signal-specimen">
+            <div>
+              <div class="panel-head"><h3>Signal bar</h3><span class="meta">one stop list</span></div>
+              <div class="signal-token" role="img" aria-label="Signal bar, horizontal: blue to 56%, violet to 76%, gold to 100%"></div>
+              <div class="signal-key"><span>blue 0–56%</span><span>violet 56–76%</span><span>gold 76–100%</span></div>
+              <p class="note"><code>--signal-stops</code> is a bare stop list, and the use site states the direction. The bar above runs it left to right; this panel's trailing edge runs the same stops top to bottom. The header strip under the title is a separate device: five segments, each in a destination's own accent.</p>
+            </div>
+          </section>
+
+          <section class="panel" data-od-id="tabs-specimen">
+            <div>
+              <div class="panel-head"><h3>Section tabs</h3><span class="meta">Jobs detail</span></div>
+              <div class="tabs" id="tabs" role="group" aria-label="Selected job sections">
+                <button type="button" aria-pressed="true" data-tab="Schedule, repository and current state of the selected job.">Overview</button>
+                <button type="button" aria-pressed="false" data-tab="The installed definition and its recipe, reviewed before the job is enabled.">Definition &amp; recipe</button>
+                <button type="button" aria-pressed="false" data-tab="The most recent run and the Work it admitted.">Latest run</button>
+              </div>
+              <p id="tab-content">Schedule, repository and current state of the selected job.</p>
+              <p class="note">Tabs are quiet text on the ground with a 2px ink underline for the current section. They never take the accent block; that is reserved for controls.</p>
+            </div>
+          </section>
         </div>
-        <p class="hint" style="margin-top:12px">Selected = inverted block. The three options mirror the repository label contract; a dispatch adds exactly one.</p>
-      </div>
+      </section>
 
-      <p class="sub">CHECKBOX</p>
-      <div class="spec-card" data-od-id="form-checks">
-        <label class="check"><input type="checkbox" checked>Attach session transcript to the PR</label>
-        <label class="check"><input type="checkbox">Page me on merge failure</label>
-      </div>
-    </section>
-
-    <!-- 06 DATA -->
-    <section class="spec" id="data" data-od-id="spec-data">
-      <div class="spec-head">
-        <p class="kicker">06 · DATA &amp; STATE</p>
-        <h2>Charts, status, loading</h2>
-        <p>Charts fill, never outline. Status pairs a shape with its word. Loading states keep their footprint so the inbox doesn't jump.</p>
-      </div>
-
-      <p class="sub">DISPATCHED RUNS — LAST 7 DAYS</p>
-      <div class="spec-card" data-od-id="chart-runs">
-        <div class="chart">
-          <div class="b"><i style="height:34%"></i><span>Wed</span></div>
-          <div class="b"><i style="height:52%"></i><span>Thu</span></div>
-          <div class="b"><i style="height:41%"></i><span>Fri</span></div>
-          <div class="b"><i style="height:18%"></i><span>Sat</span></div>
-          <div class="b"><i style="height:27%"></i><span>Sun</span></div>
-          <div class="b"><i style="height:66%"></i><span>Mon</span></div>
-          <div class="b today"><i style="height:84%"></i><span>Today</span></div>
+      <!-- 03 CONTROLS -->
+      <section class="spec" id="buttons" data-od-id="spec-buttons">
+        <div class="spec-head">
+          <p class="eyebrow">03 · Controls</p>
+          <h2>Flat blocks, two strengths</h2>
+          <p>A control is a flat area of colour: no bevel, no gradient, no shadow, no radius. Primary is the full accent under near-black type, once per context. Secondary is the same block at 52%, for everything else and for anything that repeats per row.</p>
         </div>
-        <p class="hint" style="margin-top:12px">Today highlights in --accent; all other bars use --fg. Values are labeled in tooltips that repeat the number as text.</p>
-      </div>
 
-      <p class="sub">STATUS PATTERNS — SHAPE + WORD, NEVER HUE ALONE</p>
-      <div class="spec-card" data-od-id="status-patterns">
-        <div class="row" style="gap:var(--s4)">
-          <span class="status"><span class="dot dot-run" aria-hidden="true"></span>Running</span>
-          <span class="status"><span class="dot dot-queued" aria-hidden="true"></span>Queued</span>
-          <span class="status"><span class="dot dot-hold" aria-hidden="true"></span>Attention</span>
-          <span class="status"><span class="dot dot-done" aria-hidden="true"></span>Done</span>
-        </div>
-      </div>
+        <section class="panel" data-od-id="button-variants">
+          <div>
+            <div class="panel-head"><h3>Variants</h3><span class="meta">accent follows the destination</span></div>
+            <div class="cells">
+              <div class="cell"><span class="lbl">Primary</span><button class="btn btn-primary" type="button" data-sim>Respond to oldest</button></div>
+              <div class="cell"><span class="lbl">Secondary</span><button class="btn btn-secondary" type="button" data-sim><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 5v3h3M4 13a8 8 0 0 0 14.9 3.9M20 19v-3h-3"/></svg>Refresh</button></div>
+              <div class="cell"><span class="lbl">Header create · amber on every route</span><button class="btn btn-create" type="button" data-sim>New work</button></div>
+              <div class="cell"><span class="lbl">Icon · 44px</span><button class="btn btn-secondary btn-icon" type="button" aria-label="More console options" data-sim><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button></div>
+              <div class="cell"><span class="lbl">Row action</span><button class="btn btn-secondary btn-sm" type="button" data-sim>Open session</button></div>
+              <div class="cell"><span class="lbl">Quiet glyph · unfilled</span><button class="kebab" type="button" aria-label="Item actions" data-sim>⋮</button></div>
+              <div class="cell"><span class="lbl">Disabled</span><button class="btn btn-primary" type="button" disabled>Enable reviewed job</button></div>
+            </div>
+          </div>
+        </section>
 
-      <p class="sub">LOADING &amp; EMPTY</p>
-      <div class="grid two" data-od-id="loading-empty">
-        <div class="spec-card" style="display:flex;flex-direction:column;gap:12px">
-          <div class="skeleton" style="width:40%"></div>
-          <div class="skeleton" style="width:100%"></div>
-          <div class="skeleton" style="width:72%"></div>
-          <div class="skeleton" style="width:56%"></div>
-        </div>
-        <div class="empty">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M3.5 10h17M9 14.5h6"/></svg>
-          <p style="font-weight:600;color:var(--fg)">No items need a decision</p>
-          <p style="font-size:14px">New runs will surface here when a maintainer action is required.</p>
-        </div>
-      </div>
-    </section>
+        <section class="panel" data-od-id="button-states">
+          <div>
+            <div class="panel-head"><h3>States</h3><span class="meta">hover raises signal; it never dims the label</span></div>
+            <div class="cells four">
+              <div class="cell"><span class="lbl">Primary</span><button class="btn btn-primary" type="button" data-sim>Respond</button></div>
+              <div class="cell"><span class="lbl">Hover</span><button class="btn btn-primary is-hover" type="button" data-sim>Respond</button></div>
+              <div class="cell"><span class="lbl">Focus</span><button class="btn btn-primary is-focus" type="button" data-sim>Respond</button></div>
+              <div class="cell"><span class="lbl">Pressed</span><button class="btn btn-primary is-active" type="button" data-sim>Respond</button></div>
+              <div class="cell"><span class="lbl">Secondary</span><button class="btn btn-secondary" type="button" data-sim>Open</button></div>
+              <div class="cell"><span class="lbl">Hover</span><button class="btn btn-secondary is-hover" type="button" data-sim>Open</button></div>
+              <div class="cell"><span class="lbl">Focus</span><button class="btn btn-secondary is-focus" type="button" data-sim>Open</button></div>
+              <div class="cell"><span class="lbl">Pressed</span><button class="btn btn-secondary is-active" type="button" data-sim>Open</button></div>
+            </div>
+            <p class="note">Primary hover mixes the accent 82% with white. Secondary hover reaches the full accent and takes near-black type. The focus ring is amber on every destination, so it stays findable on its own accent. Pressed is a 1px move that exists only while the pointer is down.</p>
+          </div>
+        </section>
+      </section>
 
+      <!-- 04 PANELS & ROWS -->
+      <section class="spec" id="cards" data-od-id="spec-cards">
+        <div class="spec-head">
+          <p class="eyebrow">04 · Panels and rows</p>
+          <h2>Spines, not cards</h2>
+          <p>A panel is a 6px accent spine down its leading edge and a heading on a hairline. It sits on the page ground with no border, fill or radius of its own. Rows inside it keep their action on one stable trailing edge.</p>
+        </div>
+
+        <section class="panel signalled" data-od-id="inbox-cards">
+          <div>
+            <div class="panel-head"><h3>Decision inbox</h3><span class="count">2 decisions</span><span class="meta">1 over SLA · oldest 3h 12m</span></div>
+            <ul class="inbox">
+              <li class="sel">
+                <div><div class="kind">Plan approval</div><div class="t">Plan changes production capacity policy and identity trust roots</div>
+                <div class="m"><span><a href="#cards" class="ref" data-sim>homelab #2245</a></span><span>claude</span><span class="late">waiting 3h 12m · over SLA</span></div></div>
+                <div class="acts"><button class="btn btn-secondary btn-sm" type="button" data-sim>Respond</button><button class="kebab" type="button" aria-label="Decision actions" data-sim>⋮</button></div>
+              </li>
+              <li>
+                <div><div class="kind">Budget extension</div><div class="t">At 89% of its $8.00 cap with review fixes outstanding; asks for +$4.00</div>
+                <div class="m"><span><a href="#cards" class="ref" data-sim>agent-lcars #2473</a></span><span>claude</span><span>waiting 14m</span></div></div>
+                <div class="acts"><button class="btn btn-secondary btn-sm" type="button" data-sim>Respond</button><button class="kebab" type="button" aria-label="Decision actions" data-sim>⋮</button></div>
+              </li>
+            </ul>
+            <p class="note">The Inbox also carries the signal bar down its trailing edge. The selected row is marked by an inset accent bar, not a filled background.</p>
+          </div>
+        </section>
+
+        <section class="panel" data-od-id="run-cards">
+          <div>
+            <div class="panel-head"><h3>Active dispatches</h3><span class="count">2</span><span class="meta">claude 1 · codex 1 · updated 4 s ago</span></div>
+            <table>
+              <thead><tr><th>Agent</th><th>Work item</th><th>Phase</th><th class="num">Elapsed</th><th>Budget</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><span class="tag">claude</span></td>
+                  <td class="cell-clip"><a class="item-title" href="#cards" data-sim>routing: switch executor when an authorized maintainer changes agent labels</a><span class="links"><a class="ref" href="#cards" data-sim>agent-lcars#2479</a></span></td>
+                  <td><div class="phase" role="img" aria-label="Phase 3 of 5: build"><i class="done"></i><i class="done"></i><i class="cur" style="--p:62%"></i><i></i><i></i></div><div class="phase-label">build · 41 files</div></td>
+                  <td class="num">23m 41s</td>
+                  <td><div class="meter"><i style="--v:27%"></i></div><div class="budget"><b>$2.14</b> / $8.00 · 1.42M tok</div></td>
+                </tr>
+                <tr>
+                  <td><span class="tag">codex</span></td>
+                  <td class="cell-clip"><a class="item-title" href="#cards" data-sim>perf(console): expose the cold Inbox interaction breakdown</a><span class="links"><a class="ref" href="#cards" data-sim>agent-lcars#2478</a></span></td>
+                  <td><div class="phase" role="img" aria-label="Phase 4 of 5: verify"><i class="done"></i><i class="done"></i><i class="done"></i><i class="cur" style="--p:40%"></i><i></i></div><div class="phase-label">verify · e2e 2/5</div></td>
+                  <td class="num">41m 09s</td>
+                  <td><div class="meter"><i style="--v:65%"></i></div><div class="budget"><b>$3.90</b> / $6.00 · 2.07M tok</div></td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="note">Table rules are hairlines; the row under the pointer takes <code>--surface-raised</code>. Figures are monospace and right-aligned. Below 48em each row reflows into a stacked block and the header row is dropped.</p>
+          </div>
+        </section>
+
+        <section class="panel" data-od-id="session-rows">
+          <div>
+            <div class="panel-head"><h3>CLI sessions</h3><span class="count">2</span></div>
+            <div>
+              <div class="op-row">
+                <div><div class="t">Console restyle to design mockup</div><div class="line"><span class="tag live">live</span><span class="tag">claude code</span><span class="tag">agent-lcars</span></div></div>
+                <div class="acts"><a class="live-view" href="#cards" data-sim>Open live ↗</a><button class="btn btn-secondary btn-sm" type="button" data-sim>Open session</button></div>
+              </div>
+              <div class="op-row">
+                <div><div class="t">Wedding invite delivery verification</div><div class="line"><span class="tag idle">idle</span><span class="tag">claude code</span><span class="tag">jlapenna/wedding</span></div></div>
+                <div class="acts"><button class="btn btn-secondary btn-sm" type="button" data-sim>Open session</button></div>
+              </div>
+            </div>
+            <p class="note">Tags are square and outlined. A session running in a terminal a host viewer can show also offers Open live; a row without one keeps the single action.</p>
+          </div>
+        </section>
+      </section>
+
+      <!-- 05 FORMS -->
+      <section class="spec" id="forms" data-od-id="spec-forms">
+        <div class="spec-head">
+          <p class="eyebrow">05 · Forms</p>
+          <h2>Square fields on the ground</h2>
+          <p>Fields are bordered boxes on the page ground, 44px tall with 16px text. A label sits above each form field. Toolbar filters apply on change; there is no Apply step.</p>
+        </div>
+
+        <section class="panel" data-od-id="field-search">
+          <div>
+            <div class="panel-head"><h3>Toolbar filters</h3><span class="meta">apply on change</span></div>
+            <div class="toolbar">
+              <select class="field" aria-label="Repository" data-od-id="field-select">
+                <option>All repositories (4)</option><option>jlapenna/agent-lcars</option><option>jlapenna/homelab</option><option>supersprinklesracing/sprinkles</option><option>jlapenna/messages-control</option>
+              </select>
+              <div class="seg" role="group" aria-label="Window" data-od-id="seg-window">
+                <button type="button" aria-pressed="false">1h</button><button type="button" aria-pressed="false">24h</button><button type="button" aria-pressed="false">7d</button><button type="button" aria-pressed="true">all</button>
+              </div>
+              <label class="field search"><span class="eyebrow">Find</span><input type="search" placeholder="issue, PR, session id" aria-label="Find"></label>
+            </div>
+            <p class="note">The segmented control marks its selection with the 52% accent block. Its options are monospace because they are values, not commands.</p>
+          </div>
+        </section>
+
+        <div class="pair">
+          <section class="panel" data-od-id="field-input">
+            <div>
+              <div class="panel-head"><h3>Form field</h3><span class="meta">validates on blur</span></div>
+              <div class="form">
+                <label class="stack" for="f-pr">Pull request number
+                  <input class="field" id="f-pr" name="pull_request" type="text" inputmode="numeric" pattern="[1-9][0-9]*" required aria-describedby="f-pr-hint f-pr-error">
+                  <span class="hint" id="f-pr-hint">Required · positive whole number</span>
+                  <span class="issue" id="f-pr-error" role="alert"></span>
+                </label>
+                <label class="review" data-od-id="form-checks"><input type="checkbox" id="f-reviewed"><span>I reviewed this example definition and recipe.</span></label>
+                <button class="btn btn-primary" id="f-enable" type="button" disabled data-sim>Enable reviewed job</button>
+              </div>
+              <p class="note">Leave the field with something other than a positive whole number to see its error. The primary action stays disabled until the review box is ticked.</p>
+            </div>
+          </section>
+
+          <section class="panel" data-od-id="field-error">
+            <div>
+              <div class="panel-head"><h3>Invalid state</h3><span class="meta">specimen</span></div>
+              <div class="form">
+                <label class="stack" for="f-pr-bad">Pull request number
+                  <input class="field" id="f-pr-bad" type="text" value="six thousand" aria-invalid="true" aria-describedby="f-pr-bad-hint f-pr-bad-error">
+                  <span class="hint" id="f-pr-bad-hint">Required · positive whole number</span>
+                  <span class="issue" id="f-pr-bad-error">Enter a positive pull request number.</span>
+                </label>
+              </div>
+              <p class="note">An invalid field changes its border to the failure ink and says what to enter, next to the field. Colour is never the only signal.</p>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- 06 DATA & STATE -->
+      <section class="spec" id="data" data-od-id="spec-data">
+        <div class="spec-head">
+          <p class="eyebrow">06 · Data and state</p>
+          <h2>Readouts, status, waiting</h2>
+          <p>Figures are monospace. Data marks are quiet steel so the accent can mark the present. A state is a square marker with its word. A figure that could not be read shows as a dash, never as zero.</p>
+        </div>
+
+        <section class="panel" data-od-id="chart-runs">
+          <div>
+            <div class="panel-head"><h3>Readouts</h3><span class="meta">sample data, as fleet-console.html</span></div>
+            <div class="readouts">
+              <div class="readout"><div class="eyebrow">Runners online</div><div class="val">11<small> / 12</small></div><div class="sub">ARC lanes</div><div data-spark="[12,12,12,12,12,12,12,12,12,12,12,12,11,11,11,12,12,12,12,12,12,12,12,12,11,11,11,11,11,11]" data-label="Runners online, last 30 minutes"></div></div>
+              <div class="readout"><div class="eyebrow">Queue depth</div><div class="val">9</div><div class="sub">3 claimed · oldest 18m</div><div data-spark="[7,9,11,12,10,8,6,5,6,8,11,12,11,9,7,5,4,5,7,9,11,12,10,8,6,5,6,8,10,9]" data-warn-above="10" data-label="Queue depth, last 30 minutes"></div></div>
+              <div class="readout"><div class="eyebrow">Fleet tokens</div><div class="val">—</div><div class="sub">could not be read</div></div>
+            </div>
+            <p class="note">Spark bars are steel; the newest bar takes the accent and a bar over its threshold takes the warning colour.</p>
+          </div>
+        </section>
+
+        <section class="panel" data-od-id="status-patterns">
+          <div>
+            <div class="panel-head"><h3>Status</h3><span class="meta">never a route accent</span></div>
+            <div class="row">
+              <span class="state ok">Merged</span><span class="state busy">Running</span><span class="state warn">Parked</span><span class="state fail">Failed</span><span class="state neutral">Canceled</span>
+            </div>
+            <div class="row">
+              <span class="tag live">live</span><span class="tag idle">idle</span><span class="tag badge">Issue</span><span class="tag">agent-lcars</span>
+            </div>
+            <div class="meters">
+              <div><div class="meter"><i style="--v:27%"></i></div><div class="budget"><b>$2.14</b> / $8.00</div></div>
+              <div><div class="meter warn"><i style="--v:89%"></i></div><div class="budget warn"><b>$7.10</b> / $8.00</div></div>
+              <div><div class="meter fail"><i style="--v:100%"></i></div><div class="budget fail"><b>$6.00</b> / $6.00</div></div>
+            </div>
+            <div class="legend" aria-label="Runner slots">
+              <span><span class="slots"><i class="busy"></i></span>Busy</span>
+              <span><span class="slots"><i></i></span>Idle</span>
+              <span><span class="slots"><i class="drain"></i></span>Draining</span>
+              <span><span class="slots"><i class="off"></i></span>Offline</span>
+              <span><span class="slots"><i class="open"></i></span>Open</span>
+            </div>
+            <p class="note">Green, warning yellow and red mean the same thing on every destination and do not follow the accent. A meter turns to the warning colour at 80% of its cap and to red at 100%.</p>
+          </div>
+        </section>
+
+        <section class="panel" data-od-id="band-specimen">
+          <div>
+            <div class="panel-head"><h3>Warning band</h3><span class="meta">owned by the workspace frame</span></div>
+            <div class="warnband" role="group" aria-label="Warning band with warnings"><span class="eyebrow">2 data warnings</span><span>worf NotReady for 12 min · its slot is excluded from admission</span><a href="#data" data-sim>Details</a></div>
+            <div class="warnband none" role="group" aria-label="Warning band, clear"><span class="eyebrow">No data warnings</span><span>All sources reporting</span></div>
+          </div>
+        </section>
+
+        <section class="panel" data-od-id="loading-empty">
+          <div>
+            <div class="panel-head"><h3>Loading, empty, alert</h3><span class="meta">each keeps the panel</span></div>
+            <div class="pair">
+              <div class="skeleton" role="img" aria-label="Loading placeholder"><i></i><i></i><i></i></div>
+              <div class="empty"><h4>No matching jobs</h4><p>No registered job matches this search. Clear it to see every job, including disabled ones.</p><button class="btn btn-secondary" type="button" data-sim>Clear search</button></div>
+            </div>
+            <div class="alert" role="group" aria-label="Alert specimen">A run has been queued for 11m 0s — the runner autoscaler may not be supplying runners.</div>
+            <p class="note">Loading holds the row's footprint with square bars in the hairline colour. An empty state says why it is empty and what to do next. An alert is a red-tinted band on the ground with ordinary ink.</p>
+          </div>
+        </section>
+      </section>
+
+      <div class="feedback" id="feedback" role="status" aria-live="polite" aria-atomic="true"></div>
+    </div>
+
+    <footer class="spec-foot">
+      <p>Sources: <code>apps/console/src/app/theme.ts</code>, <code>global.css</code> and <code>console-navigation.ts</code>; the rules are in <code>DESIGN.md</code>. Tokens and fonts come from <code>lcars-core.css</code>, shared with <code>fleet-console.html</code>.</p>
+      <p>Every figure and name on this sheet is sample data. Controls are specimens: activating one reports a simulated action and reaches no backend.</p>
+    </footer>
   </main>
 </div>
 
-<footer class="spec-foot">
-  <p><strong>Contrast ledger.</strong> #111111 on #ffffff 18.9:1 · #6b7280 on #ffffff 4.8:1 · #111111 on #1677ff 4.6:1 · #ffffff on #111111 18.9:1. --accent is never used for small text on white (4.1:1 would fail AA) — it appears as fills, rings, and large marks only, twice per screen maximum.</p>
-  <p><strong>Focus.</strong> 2px --accent ring, 2px offset, every focusable control; the ring swaps to --fg on accent fills. <strong>Motion.</strong> All transitions respect prefers-reduced-motion. <strong>Geometry.</strong> 8px radius on all components; segments nested inside an 8px container inset to 6px; the masthead elbow is the one decorative exception.</p>
-</footer>
-
 <script>
-  (function(){
-    var seg = document.querySelector('[data-od-id="seg-routing"] .seg');
-    if (seg) {
-      seg.addEventListener('click', function(e){
-        var b = e.target.closest('button'); if(!b) return;
-        seg.querySelectorAll('button').forEach(function(x){
-          x.classList.toggle('active', x===b);
-          x.setAttribute('aria-pressed', x===b ? 'true' : 'false');
-        });
-      });
-    }
-    var links = Array.prototype.slice.call(document.querySelectorAll('#toc-nav a'));
-    var secs = links.map(function(a){ return document.querySelector(a.getAttribute('href')); });
-    function spy(){
-      var y = window.scrollY + 120, cur = 0;
-      secs.forEach(function(s,i){ if(s && s.offsetTop <= y) cur = i; });
-      links.forEach(function(a,i){ a.classList.toggle('active', i===cur); });
-    }
-    window.addEventListener('scroll', spy, {passive:true});
-    spy();
-  })();
+(function () {
+  var root = document.documentElement;
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
+
+  /* ---- Colour readback: hex values and contrast are measured, not typed ---- */
+  // Computed colours come back as rgb(r, g, b) on 0-255, or as
+  // color(srgb r g b) on 0-1 when the value came from color-mix().
+  function parse(str) {
+    var m = /^rgba?\(([^)]+)\)/.exec(str), p;
+    if (m) { p = m[1].split(/[\s,\/]+/).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; }
+    m = /^color\(srgb ([^)]+)\)/.exec(str);
+    if (m) { p = m[1].split(/[\s\/]+/).map(Number); return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p.length > 3 ? p[3] : 1 }; }
+    return null;
+  }
+  function hex(c) { return '#' + [c.r, c.g, c.b].map(function (v) { return ('0' + Math.round(v).toString(16)).slice(-2); }).join(''); }
+  function lum(c) {
+    var f = function (v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+  function opaqueBackground(el) {
+    for (; el; el = el.parentElement) { var c = parse(getComputedStyle(el).backgroundColor); if (c && c.a === 1) return c; }
+    return null;
+  }
+  function measure() {
+    $$('.tokens li').forEach(function (li) {
+      var c = parse(getComputedStyle($('.chip', li)).backgroundColor), out = $('[data-hex]', li);
+      if (c && out) out.textContent = hex(c);
+    });
+    $$('.accents li').forEach(function (li) {
+      var c = parse(getComputedStyle($('.acc-full', li)).backgroundColor), out = $('[data-hex]', li);
+      if (c && out) out.textContent = hex(c);
+    });
+    $$('[data-contrast]').forEach(function (out) {
+      var fg = parse(getComputedStyle(out).color), bg = opaqueBackground(out);
+      if (!fg || !bg) return;
+      var a = lum(fg), b = lum(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      out.textContent = (Math.floor(ratio * 10) / 10).toFixed(1) + ':1';
+    });
+  }
+
+  /* ---- Scheme: shared with fleet-console.html through one storage key ---- */
+  var schemeBtn = $('#scheme-toggle');
+  function setScheme(scheme, persist) {
+    root.dataset.mantineColorScheme = scheme;
+    var next = scheme === 'light' ? 'dark' : 'light';
+    schemeBtn.textContent = next === 'light' ? 'Light mode' : 'Dark mode';
+    schemeBtn.setAttribute('aria-label', 'Switch to ' + next + ' mode');
+    if (persist) { try { localStorage.setItem('lcars.scheme', scheme); } catch (e) {} }
+    measure();
+  }
+  schemeBtn.addEventListener('click', function () { setScheme(root.dataset.mantineColorScheme === 'light' ? 'dark' : 'light', true); });
+
+  /* ---- Destination rail: the sheet takes the selected destination's accent ---- */
+  var rail = $('#dest-rail'), readback = $('#dest-readback'), navTimer, navCue;
+  function clearPending() { clearTimeout(navTimer); if (navCue) { navCue.removeAttribute('data-pending'); navCue = undefined; } }
+  function label(a) { return a.lastChild.textContent.trim(); }
+  rail.addEventListener('click', function (e) {
+    var a = e.target.closest('a[data-key]');
+    if (!a) return;
+    e.preventDefault();
+    clearPending();
+    if (a.getAttribute('aria-current') === 'true') return;
+    // The current page stays until the next is ready; the module carries the
+    // wait (simulated here as 900 ms).
+    navCue = a; a.setAttribute('data-pending', '');
+    readback.textContent = 'Opening ' + label(a) + ' · simulated';
+    navTimer = setTimeout(function () {
+      clearPending();
+      $$('a', rail).forEach(function (x) { if (x === a) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
+      document.body.dataset.accent = a.dataset.accent;
+      readback.textContent = 'Current destination: ' + label(a) + ' · ' + a.dataset.accent;
+      measure();
+    }, 900);
+  });
+
+  /* ---- Single-choice groups ---- */
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.seg button, .tabs button');
+    if (!b) return;
+    $$('button', b.parentElement).forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    if (b.dataset.tab) $('#tab-content').textContent = b.dataset.tab;
+  });
+
+  /* ---- Form specimen: validate on blur; review gates the primary action ---- */
+  var pr = $('#f-pr'), prError = $('#f-pr-error');
+  pr.addEventListener('blur', function () {
+    var valid = pr.checkValidity() && !!pr.value.trim();
+    pr.setAttribute('aria-invalid', String(!valid));
+    prError.textContent = valid ? '' : 'Enter a positive pull request number.';
+  });
+  $('#f-reviewed').addEventListener('change', function (e) { $('#f-enable').disabled = !e.target.checked; });
+
+  /* ---- Specimen actions are simulated and say so ---- */
+  var feedback = $('#feedback');
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-sim]');
+    if (!el) return;
+    if (el.tagName === 'A') e.preventDefault();
+    var name = el.getAttribute('aria-label') || el.textContent.trim();
+    feedback.textContent = name + ' · Simulated';
+  });
+
+  /* ---- Sparklines: the console's bar encoding ---- */
+  var SVG = 'http://www.w3.org/2000/svg';
+  $$('[data-spark]').forEach(function (host) {
+    var vals = JSON.parse(host.dataset.spark), warnAbove = host.dataset.warnAbove ? Number(host.dataset.warnAbove) : Infinity;
+    var max = Math.max.apply(null, vals), n = vals.length, w = 4;
+    var svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', 'spark'); svg.setAttribute('viewBox', '0 0 ' + (n * w - 1) + ' 28');
+    svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', host.dataset.label || '');
+    vals.forEach(function (v, i) {
+      var h = Math.max(1.5, (v / max) * 28), r = document.createElementNS(SVG, 'rect');
+      r.setAttribute('x', i * w); r.setAttribute('y', 28 - h); r.setAttribute('width', w - 1); r.setAttribute('height', h);
+      if (i === n - 1) r.setAttribute('class', 'now'); else if (v > warnAbove) r.setAttribute('class', 'warn');
+      svg.appendChild(r);
+    });
+    host.appendChild(svg);
+  });
+
+  /* ---- Section rail: mark the section in view ---- */
+  var links = $$('#toc-nav a');
+  var secs = links.map(function (a) { return $(a.getAttribute('href')); });
+  function spy() {
+    var y = window.scrollY + 120, cur = 0;
+    secs.forEach(function (s, i) { if (s && s.getBoundingClientRect().top + window.scrollY <= y) cur = i; });
+    links.forEach(function (a, i) { if (i === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
+  }
+  window.addEventListener('scroll', spy, { passive: true });
+  window.addEventListener('resize', spy);
+
+  setScheme(root.dataset.mantineColorScheme === 'light' ? 'light' : 'dark', false);
+  spy();
+})();
 </script>
 </body>
 </html>

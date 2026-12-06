@@ -78,7 +78,7 @@ Decisions the prototype already carries:
   Report permalinks remain readable without changing the list filter.
 - The header carries **New work** (except on Work, whose toolbar owns it),
   Refresh, the ⋯ console menu (preferences and identity, plus the
-  destinations below 64em, where the pills fold away) and the
+  destinations on phones, where the pills fold away) and the
   live status, which reads "Snapshot · loaded …" on routes without a stream.
 - A client navigation keeps the current page on screen until the next one
   is ready; it never swaps in a skeleton or a generic loading frame. The
@@ -99,15 +99,18 @@ Decisions the prototype already carries:
   Stopped work, Waiting on deploy and Blocked; the Costs ledger (spend
   summary, breakdowns, deliverable attribution, by issue and by week).
 
-The written rules are [`../docs/console-design-system.md`](../docs/console-design-system.md)
-and the token source of truth is `apps/console/src/app/theme.ts`.
+The [console design rules](DESIGN.md) apply to both prototypes and the console.
+[`theme.ts`](../apps/console/src/app/theme.ts) defines the palette and type.
+[`global.css`](../apps/console/src/app/global.css) assigns the semantic roles for each color scheme.
 
-| Artifact                                             | Purpose                                              |
-| ---------------------------------------------------- | ---------------------------------------------------- |
-| [`fleet-console.html`](fleet-console.html)           | Full console dashboard / overview mockup             |
-| [`agent-lcars-ui-kit.html`](agent-lcars-ui-kit.html) | Component and pattern reference sheet                |
-| [`brand-spec.md`](brand-spec.md)                     | Design brief: voice, palette direction, constraints  |
-| `assets/fonts/`                                      | Subset webfonts used by the artifacts (see licenses) |
+| Artifact                                             | Purpose                                                     |
+| ---------------------------------------------------- | ----------------------------------------------------------- |
+| [`DESIGN.md`](DESIGN.md)                             | Canonical console design system rules and contrast guidance |
+| [`lcars-core.css`](lcars-core.css)                   | Shared font faces and dark/light tokens for the prototypes  |
+| [`fleet-console.html`](fleet-console.html)           | Full console dashboard / overview mockup                    |
+| [`agent-lcars-ui-kit.html`](agent-lcars-ui-kit.html) | Component and pattern reference sheet                       |
+| [`brand-spec.md`](brand-spec.md)                     | Design brief: voice, palette direction, constraints         |
+| `assets/fonts/`                                      | Subset webfonts used by the artifacts (see licenses)        |
 
 `*.html.artifact.json` sidecars are OpenDesign metadata and can be ignored by
 readers.
