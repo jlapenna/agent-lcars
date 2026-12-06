@@ -739,6 +739,7 @@ describe('generateWorkOpenApi', () => {
         '/dispatches/github',
         '/dispatches/github/cancel',
         '/dispatches/github/redispatch',
+        '/events/comment-receipts',
         '/events/github',
         '/events/outline',
         '/events/outline/fallback',
@@ -952,8 +953,9 @@ describe('generateWorkOpenApi', () => {
       'GET /runs/{runId}/codex-auth': ['200', '401', '404', '409', '500'],
       'PUT /runs/{runId}/codex-auth': ['200', '400', '401', '409', '500'],
       // 201 always, replay included.
+      'POST /events/comment-receipts': ['200', '400', '403', '409'],
       'POST /events/github': ['200', '400', '403'],
-      'POST /events/outline': ['200', '403'],
+      'POST /events/outline': ['200', '403', '503'],
       'POST /events/outline/fallback': ['200', '403', '503'],
       'POST /events/outline/observations': ['200', '403'],
       'POST /events/session': ['200', '400', '403'],
