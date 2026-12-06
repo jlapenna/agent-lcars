@@ -172,9 +172,15 @@ describe('native event waits', () => {
     createdAt: '2026-10-01T00:00:01Z',
   };
   const message = `Waiting on event: ${subscription.key} merged (subscription ${subscription.id})\n\nVerify delivery after the merge.`;
-  async function waitingWork() {
+  async function waitingWork(waitMessage = message) {
     const store = new MemoryStore();
-    await seed(store, { workId: ID }, 'park', '2026-10-01T00:00:00Z', message);
+    await seed(
+      store,
+      { workId: ID },
+      'park',
+      '2026-10-01T00:00:00Z',
+      waitMessage,
+    );
     return store;
   }
 
@@ -198,6 +204,19 @@ describe('native event waits', () => {
         work: { state: 'parked' },
       },
     ]);
+  });
+
+  it('accepts the subscription URI from a parked worker', async () => {
+    const store = await waitingWork(
+      message.replace(
+        subscription.key,
+        'lcars://github/pr/jlapenna/agent-lcars%233608?kinds=merged&exclude-self=true',
+      ),
+    );
+    vi.spyOn(agentEventSubscriptionStore, 'get').mockResolvedValue(
+      subscription,
+    );
+    expect(await getNativeInboxCards(store, operator)).toEqual([]);
   });
 
   it.each([

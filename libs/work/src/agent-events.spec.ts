@@ -10,6 +10,7 @@ import {
   eventEndsSubscription,
   GITHUB_STREAM_KINDS,
   parseAgentEventKey,
+  parseSubscriptionAddress,
   partitionCoalescedAgentEvents,
   renderAgentEventDigest,
   renderAgentEventNotice,
@@ -68,6 +69,78 @@ describe('parseAgentEventKey', () => {
       ok: false,
       error: expect.stringContaining('github:pr'),
     });
+  });
+});
+
+describe('agent attribution', () => {
+  const target = { type: 'session', host: 'pike', sessionId: 'alpha' } as const;
+  const sub = { key: 'github:pr:example/repo#71', target, excludeSelf: true };
+  const event = { key: sub.key, kind: 'comment', actor: 'shared-account' };
+  it('keeps shared-account actions unless the trusted origin matches the entire target', () => {
+    expect(subscriptionMatches(sub, event, { origin: target })).toBe(false);
+    expect(subscriptionMatches(sub, event)).toBe(true);
+    expect(
+      subscriptionMatches(sub, event, { origin: { ...target, host: 'other' } }),
+    ).toBe(true);
+    expect(
+      subscriptionMatches(sub, event, {
+        origin: { ...target, sessionId: 'beta' },
+      }),
+    ).toBe(true);
+    expect(
+      subscriptionMatches({ ...sub, until: 'comment' }, event, {
+        origin: target,
+      }),
+    ).toBe(true);
+  });
+  it('matches Work origins across runs and keeps other Works eligible', () => {
+    const work = { type: 'work', workId: 'w1' } as const;
+    const s = { ...sub, target: work };
+    expect(subscriptionMatches(s, event, { origin: work })).toBe(false);
+    expect(
+      subscriptionMatches(s, event, { origin: { type: 'work', workId: 'w2' } }),
+    ).toBe(true);
+    expect(subscriptionMatches(s, event, { origin: target })).toBe(true);
+  });
+});
+
+describe('subscription URI', () => {
+  it.each([
+    ['github/pr/Joe/repo%2342', 'github:pr:joe/repo#42'],
+    ['github/issue/Joe%2Frepo%231', 'github:issue:joe/repo#1'],
+    ['github/run/Joe/repo/22', 'github:run:joe/repo/22'],
+    ['lcars/session/S%3A9', 'lcars:session:S:9'],
+    ['lcars/work/Work-1', 'lcars:work:Work-1'],
+    [`outline/doc/${DOC}`, `outline:doc:${DOC}`],
+  ])('resolves %s with the source registry', (path, key) => {
+    expect(parseSubscriptionAddress({ key: `lcars://${path}` })).toEqual({
+      ok: true,
+      value: { key },
+    });
+  });
+  it.each([
+    '?bogus=yes',
+    '?kinds=all,comment',
+    '?exclude-actors=Joe,Me',
+    '?kinds=',
+    '?until=ended&until=idle',
+    '?deliver=later',
+    '#fragment',
+    '%GG',
+    '%ff',
+    '?kinds=idle,,ended',
+  ])('refuses malformed URI %s', (suffix) => {
+    expect(
+      parseSubscriptionAddress({ key: `lcars://lcars/session/s1${suffix}` }).ok,
+    ).toBe(false);
+  });
+  it('rejects a filter supplied both ways', () => {
+    expect(
+      parseSubscriptionAddress({
+        key: 'lcars://lcars/session/s1?kinds=idle',
+        kinds: ['ended'],
+      }).ok,
+    ).toBe(false);
   });
 });
 

@@ -2,7 +2,10 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
 
-import { validateSubscriptionRequest } from '@agent-lcars/work';
+import {
+  parseSubscriptionAddress,
+  validateSubscriptionRequest,
+} from '@agent-lcars/work';
 
 import type { DeliveryLog } from './delivery-agent';
 import type { HookNotices } from './hook-notices';
@@ -44,7 +47,7 @@ export async function handleLocalRequest(
       },
     };
   }
-  const request = parsed.data;
+  let request = parsed.data;
   if (request.op === 'hook-notice') {
     const { sessionId, address, receipt } = request;
     if (receipt && !hooks?.confirm(sessionId, address, receipt))
@@ -66,8 +69,12 @@ export async function handleLocalRequest(
   }
   if (request.op === 'subscribe') {
     // Checked again here: the agent is the boundary, not the CLI.
-    const validated = validateSubscriptionRequest(request);
-    if (!validated.ok) {
+    const address = parseSubscriptionAddress(request);
+    if (address.ok) request = { ...request, ...address.value };
+    const validated = address.ok
+      ? validateSubscriptionRequest(request)
+      : address;
+    if (!validated.ok)
       return {
         request,
         response: {
@@ -76,7 +83,6 @@ export async function handleLocalRequest(
           message: validated.error,
         },
       };
-    }
   }
   if (!forwarder) {
     return {
@@ -95,6 +101,7 @@ export async function handleLocalRequest(
         key: request.key,
         ...(request.kinds === undefined ? {} : { kinds: request.kinds }),
         ...(request.until === undefined ? {} : { until: request.until }),
+        ...(request.excludeSelf && { excludeSelf: true }),
         ...(request.deliver && { deliver: request.deliver }),
         ...(request.excludeActors === undefined
           ? {}

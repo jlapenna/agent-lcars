@@ -5,6 +5,7 @@ import {
   type OrchestratorStore,
 } from '@agent-lcars/orchestrator';
 import {
+  parseSubscriptionAddress,
   subscriptionMatches,
   validateSubscriptionRequest,
 } from '@agent-lcars/work';
@@ -35,7 +36,13 @@ export async function readNativeEventWait(
     string,
     string,
   ];
-  const validated = validateSubscriptionRequest({ key, kinds: [kind] });
+  const address = parseSubscriptionAddress({ key });
+  if (!address.ok || !validateSubscriptionRequest(address.value).ok)
+    return undefined;
+  const validated = validateSubscriptionRequest({
+    key: address.value.key,
+    kinds: [kind],
+  });
   if (!validated.ok) return undefined;
   const [subscription, current] = await Promise.all([
     subscriptions.get(subscriptionId),

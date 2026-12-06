@@ -82,6 +82,24 @@ describe('handleLocalRequest', () => {
     expect(f.subscribe).not.toHaveBeenCalled();
   });
 
+  it('forwards a query URI with canonical key and explicit options', async () => {
+    const f = forwarder();
+    await handleLocalRequest(
+      {
+        version: 1,
+        op: 'subscribe',
+        sessionId: 's1',
+        key: 'lcars://lcars/session/other?kinds=idle&exclude-self=true',
+      },
+      f,
+    );
+    expect(f.subscribe).toHaveBeenCalledWith('s1', {
+      key: VIEW.key,
+      kinds: ['idle'],
+      excludeSelf: true,
+    });
+  });
+
   it('validates a subscription against its source before forwarding', async () => {
     const f = forwarder();
     const { response } = await handleLocalRequest(

@@ -167,12 +167,16 @@ async function handle(request: Request): Promise<Response> {
               },
             },
           ),
-        routeEvent: async (event) => {
-          const routed = await routeAgentEvent(event, {
-            store: agentEventSubscriptionStore,
-            publisher: defaultAgentEventPublisher,
-            resumeWork: queueWorkEventResume(runtime.orchestrator),
-          });
+        routeEvent: async (event, origin) => {
+          const routed = await routeAgentEvent(
+            event,
+            {
+              store: agentEventSubscriptionStore,
+              publisher: defaultAgentEventPublisher,
+              resumeWork: queueWorkEventResume(runtime.orchestrator),
+            },
+            origin,
+          );
           // An idle Work resumes now rather than at the next maintenance
           // drain.
           if (
