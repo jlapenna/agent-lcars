@@ -8,9 +8,12 @@
 :focus-visible {
   /* One focus ring for the whole console, deliberately NOT the route accent:
      a focus indicator that changes colour per destination is harder to find,
-     and on the gold route it would land on its own accent-tinted controls. */
-  outline: 2px solid var(--lcars-amber);
-  outline-offset: 2px;
+     and on the gold route it would land on its own accent-tinted controls.
+     `--lcars-focus` stays LCARS amber in both schemes: orange-4 (9.88:1) on
+     the dark ground and orange-7 (4.12:1) on the light ground, clearing WCAG
+     3:1 non-text contrast in both schemes (orange-4 measured 1.86:1 on light). */
+  outline: var(--lcars-focus-width) solid var(--lcars-focus);
+  outline-offset: var(--lcars-focus-offset);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1113,15 +1116,73 @@ a.lcars-readout .lcars-readout__detail {
      Agents columns and the Costs section headings all read as the same
      device rather than three bars that happen to be near each other. */
   --lcars-spine-width: 6px;
+
+  /* Spacing scale (4px base), density, typography, focus geometry, and motion
+     tokens — mirrored 1:1 with design/lcars-core.css. */
+  --lcars-space-1: 4px;
+  --lcars-space-2: 8px;
+  --lcars-space-3: 12px;
+  --lcars-space-4: 16px;
+  --lcars-space-5: 24px;
+  --lcars-space-6: 32px;
+
+  --lcars-row-pad-y: var(--lcars-space-3);
+  --lcars-row-pad-x: var(--lcars-space-3);
+  --lcars-control-h: 36px;
+  --lcars-control-h-lg: 40px;
+  --lcars-control-h-sm: 28px;
+  --lcars-target-min: 44px;
+
+  --lcars-text-xs: 11px;
+  --lcars-text-sm: 12px;
+  --lcars-text-md: 13px;
+  --lcars-text-base: 14px;
+  --lcars-text-lg: 16px;
+  --lcars-text-xl: 20px;
+  --lcars-text-2xl: 30px;
+  --lcars-text-display: 46px;
+
+  --lcars-leading-flat: 1;
+  --lcars-leading-tight: 1.1;
+  --lcars-leading-snug: 1.3;
+  --lcars-leading-body: 1.5;
+
+  --lcars-tracking-display: 0.04em;
+  --lcars-tracking-eyebrow: 0.06em;
+  --lcars-tracking-figure: -0.01em;
+
+  --lcars-focus-width: 2px;
+  --lcars-focus-offset: 2px;
+
+  --lcars-motion-fast: 120ms;
+  --lcars-motion-flash: 720ms;
+  --lcars-disabled-opacity: 0.5;
 }
 
 :root[data-mantine-color-scheme='dark'] {
   --lcars-surface: var(--mantine-color-dark-9);
   --lcars-surface-raised: var(--mantine-color-dark-8);
   --lcars-hairline: var(--mantine-color-dark-6);
+  --lcars-hairline-subtle: color-mix(
+    in srgb,
+    var(--lcars-hairline) 65%,
+    var(--lcars-surface)
+  );
+  --lcars-control-border: var(--mantine-color-dark-3);
   --lcars-ink: var(--mantine-color-gray-0);
   --lcars-ink-dim: var(--mantine-color-dark-2);
   --lcars-ink-on-muted: var(--mantine-color-white);
+  --lcars-surface-tint: color-mix(
+    in srgb,
+    var(--lcars-ink) 4%,
+    var(--lcars-surface)
+  );
+  --lcars-surface-tint-strong: color-mix(
+    in srgb,
+    var(--lcars-ink) 8%,
+    var(--lcars-surface)
+  );
+  --lcars-focus: var(--lcars-amber);
   /* Brighten text ink for raised and tinted dark surfaces as well. */
   --lcars-accent-ink: color-mix(in srgb, var(--lcars-accent) 80%, white);
   /* Links inside rendered Markdown. A stable link colour, deliberately not
@@ -1157,6 +1218,12 @@ a.lcars-readout .lcars-readout__detail {
   --lcars-surface: var(--mantine-color-white);
   --lcars-surface-raised: #ffffff;
   --lcars-hairline: var(--mantine-color-gray-3);
+  --lcars-hairline-subtle: color-mix(
+    in srgb,
+    var(--lcars-hairline) 65%,
+    var(--lcars-surface)
+  );
+  --lcars-control-border: var(--mantine-color-gray-5);
   --lcars-ink: var(--mantine-color-dark-9);
   /* gray-7, not gray-6. gray-6 measured 4.37:1 on the ground and 3.74:1 on
      an accent-tinted panel - under the 4.5:1 AA bar for body text, on 416
@@ -1164,6 +1231,19 @@ a.lcars-readout .lcars-readout__detail {
      (#1843). gray-7 gives 6.64:1 and 5.44:1. */
   --lcars-ink-dim: var(--mantine-color-gray-7);
   --lcars-ink-on-muted: var(--lcars-ink-on-accent);
+  --lcars-surface-tint: color-mix(
+    in srgb,
+    var(--lcars-ink) 4%,
+    var(--lcars-surface)
+  );
+  --lcars-surface-tint-strong: color-mix(
+    in srgb,
+    var(--lcars-ink) 8%,
+    var(--lcars-surface)
+  );
+  /* Still amber, three ramp steps down: orange-4 measures 1.86:1 on this
+     ground, under the 3:1 a focus indicator needs. orange-7 gives 4.12:1. */
+  --lcars-focus: var(--mantine-color-orange-7);
   /* ...but NOT on the light one. The palette anchors are the light end of
      each ramp - which is exactly what makes near-black type work on a
      full-strength block, and exactly what makes them fail as ink on a light

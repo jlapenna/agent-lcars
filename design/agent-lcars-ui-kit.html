@@ -11,61 +11,60 @@ try { document.documentElement.dataset.mantineColorScheme = localStorage.getItem
 </script>
 <link rel="stylesheet" href="lcars-core.css">
 <style>
-/* Font faces and core tokens (surfaces, ink, accents, status, signal stops,
-   spine, type) live in lcars-core.css, shared with fleet-console.html.
-   Component rules below restate fleet-console.html's; only the sheet's own
-   layout is new. */
+/* Font faces, core tokens (surfaces, ink, accents, status, signal stops,
+   spacing, type, focus, motion) and the shared baseline (focus ring, tabular
+   figures, disabled, reduced motion) live in lcars-core.css, shared with
+   fleet-console.html. Component rules below restate fleet-console.html's;
+   only the sheet's own layout is new. */
 :root {
   /* the console's frame geometry from 64em */
   --rail-w: 152px; --arm-h: 24px; --knee-r: 32px; --outer-r: 72px; --gap: 32px;
-  --t: 140ms;
 }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { scroll-behavior: smooth; }
 html, body { margin: 0; background: var(--surface); color: var(--ink); }
-body { font: 400 16px/1.55 var(--f-body); -webkit-font-smoothing: antialiased; }
+body { font: 400 var(--text-lg)/var(--leading-body) var(--f-body); -webkit-font-smoothing: antialiased; }
 h1, h2, h3, h4, p, ul, dl, dd { margin: 0; }
 ul { padding: 0; list-style: none; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
 code, .mono { font-family: var(--f-mono); }
 code { font-size: .875em; overflow-wrap: anywhere; }
 .dim { color: var(--ink-dim); }
-.eyebrow { font: 600 12px/1.2 var(--f-display); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-dim); }
+.eyebrow { font: 600 var(--text-sm)/var(--leading-snug) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--ink-dim); }
 .icon { width: 16px; height: 16px; flex: none; }
-.skip { position: absolute; left: 16px; top: -100px; z-index: 11; background: var(--surface); color: var(--ink); padding: 12px; }
+.skip { position: absolute; left: 16px; top: -100px; z-index: 11; background: var(--surface); color: var(--ink); padding: var(--space-3); }
 .skip:focus { top: 12px; }
 
 /* ---- Page grid: elbow rail | header + body ---- */
-.page { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: var(--gap); min-height: 100vh; padding-right: 28px; }
+.page { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: var(--gap); min-height: 100vh; padding-right: var(--space-5); }
 
 /* ---- The one elbow: rail turns through the knee into the arm ---- */
-.rail-head { position: relative; grid-row: 1; grid-column: 1; background: var(--accent); border-top-left-radius: var(--outer-r); display: flex; flex-direction: column; justify-content: flex-end; padding: 0 12px 12px; color: var(--ink-on-accent); text-align: right; }
+.rail-head { position: relative; grid-row: 1; grid-column: 1; background: var(--accent); border-top-left-radius: var(--outer-r); display: flex; flex-direction: column; justify-content: flex-end; padding: 0 var(--space-3) var(--space-3); color: var(--ink-on-accent); text-align: right; }
 .rail-head::after { content: ""; position: absolute; left: 100%; top: 0; width: var(--knee-r); height: calc(var(--arm-h) + var(--knee-r)); background: var(--accent);
   -webkit-mask: radial-gradient(circle at 100% 100%, transparent calc(var(--knee-r) - .5px), #000 var(--knee-r)) 0 var(--arm-h) / var(--knee-r) var(--knee-r) no-repeat, linear-gradient(#000, #000) 0 0 / 100% var(--arm-h) no-repeat;
           mask: radial-gradient(circle at 100% 100%, transparent calc(var(--knee-r) - .5px), #000 var(--knee-r)) 0 var(--arm-h) / var(--knee-r) var(--knee-r) no-repeat, linear-gradient(#000, #000) 0 0 / 100% var(--arm-h) no-repeat; }
-.rail-brand { font: 700 22px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
-.rail-code { font: 500 11px/1.4 var(--f-mono); margin-top: 8px; text-transform: uppercase; }
+.rail-brand { font: 700 var(--text-xl)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-display); text-transform: uppercase; }
+.rail-code { font: 500 var(--text-xs)/var(--leading-body) var(--f-mono); margin-top: var(--space-2); text-transform: uppercase; }
 
 /* ---- Header ---- */
-.header { grid-row: 1; grid-column: 2; padding-bottom: 16px; min-width: 0; }
-.arm { display: flex; gap: 6px; height: var(--arm-h); }
+.header { grid-row: 1; grid-column: 2; padding-bottom: var(--space-4); min-width: 0; }
+.arm { display: flex; gap: var(--space-2); height: var(--arm-h); }
 .arm i { background: var(--accent); display: block; }
 .arm i:nth-child(1) { flex: 1; }
 .arm i:nth-child(2) { width: 56px; }
 .arm i:nth-child(3) { width: 20px; }
-.title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 24px; padding-top: 16px; }
+.title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3) var(--space-5); padding-top: var(--space-4); }
 .title-block { min-width: 0; }
-h1 { font: 700 46px/.95 var(--f-display); letter-spacing: .04em; text-transform: uppercase; }
-.subtitle { margin-top: 8px; color: var(--ink-dim); font-size: 14px; max-width: 68ch; }
-.utilities { display: flex; align-items: center; gap: 12px; flex: none; }
+h1 { font: 700 var(--text-display)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-display); text-transform: uppercase; }
+.subtitle { margin-top: var(--space-2); color: var(--ink-dim); font-size: var(--text-base); max-width: 68ch; }
+.utilities { display: flex; align-items: center; gap: var(--space-3); flex: none; }
 
 /* The header's segment strip: each segment names its own accent, so the
    strip previews the destination rail with the rail's own values. */
-.signal { display: flex; gap: 4px; height: 6px; margin: 16px 0 0; }
+.signal { display: flex; gap: var(--space-1); height: 6px; margin: var(--space-4) 0 0; }
 .signal i { display: block; flex: none; background: var(--accent); }
 .signal i[data-accent="blue"] { flex: 0 0 34%; }
 .signal i[data-accent="violet"] { flex: 0 0 12%; }
@@ -74,303 +73,367 @@ h1 { font: 700 46px/.95 var(--f-display); letter-spacing: .04em; text-transform:
 .signal i[data-accent="teal"] { flex: 1 1 auto; max-width: 14%; }
 
 /* ---- Rail body: this sheet's sections, as rail blocks ---- */
-.toc { grid-row: 2; grid-column: 1; align-self: start; position: sticky; top: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
-.toc a { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; gap: 8px; min-height: 64px; padding: 8px 12px; background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; text-align: right; font: 600 15px/1.1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; transition: background-color var(--t); }
-.toc a small { display: block; font: 500 11px/1 var(--f-mono); letter-spacing: 0; }
+.toc { grid-row: 2; grid-column: 1; align-self: start; position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--space-1); padding-top: var(--space-1); }
+.toc a { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; gap: var(--space-2); min-height: 64px; padding: var(--space-2) var(--space-3); background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; text-align: right; font: 600 var(--text-lg)/var(--leading-tight) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; transition: background-color var(--motion-fast), color var(--motion-fast); }
+.toc a small { display: block; font: 500 var(--text-xs)/var(--leading-flat) var(--f-mono); letter-spacing: 0; }
 .toc a span { display: block; }
-.toc a:hover { background: var(--accent-muted-hover); }
+.toc a:hover { background: var(--accent); color: var(--ink-on-accent); }
 .toc a[aria-current="location"] { background: var(--accent); color: var(--ink-on-accent); }
 .toc a:active { transform: translateY(1px); }
 
 /* ---- Workspace frame ---- */
-.body { grid-row: 2; grid-column: 2; padding: 16px 0 48px; min-width: 0; }
-.frame { border: 1px solid var(--hairline); padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 48px; }
-.spec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; scroll-margin-top: 16px; min-width: 0; }
-.spec-head { display: grid; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--hairline); }
-.spec-head h2 { font: 700 28px/1.05 var(--f-display); letter-spacing: .04em; text-transform: uppercase; }
+.body { grid-row: 2; grid-column: 2; padding: var(--gutter-frame) 0 calc(var(--space-5) * 2); min-width: 0; }
+.frame { border: 1px solid var(--hairline); padding: var(--gutter-frame); display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--space-5) * 2); }
+.spec { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); scroll-margin-top: 16px; min-width: 0; }
+.spec-head { display: grid; gap: var(--space-2); padding-bottom: var(--space-4); border-bottom: 1px solid var(--hairline); }
+.spec-head h2 { font: 700 var(--text-2xl)/var(--leading-tight) var(--f-display); letter-spacing: var(--tracking-display); text-transform: uppercase; }
 .spec-head p { max-width: 68ch; }
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 28px; align-items: start; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-5); align-items: start; }
 
 /* ---- Panels: square spine down the leading edge ---- */
-.panel { display: grid; grid-template-columns: var(--spine) minmax(0, 1fr); column-gap: 16px; min-width: 0; }
+.panel { display: grid; grid-template-columns: var(--spine) minmax(0, 1fr); column-gap: var(--space-4); min-width: 0; }
 .panel::before { content: ""; background: var(--accent); }
 .panel.signalled { grid-template-columns: var(--spine) minmax(0, 1fr) var(--spine); }
 .panel.signalled::after { content: ""; background: linear-gradient(to bottom, var(--signal-stops)); }
-.panel > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; font-size: 14px; line-height: 1.45; }
-.panel-head { display: flex; align-items: baseline; gap: 4px 12px; padding: 2px 0 12px; border-bottom: 1px solid var(--hairline); flex-wrap: wrap; }
-.panel-head h3 { font: 600 19px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
-.panel-head .count { font: 500 14px var(--f-mono); color: var(--accent-ink); }
-.panel-head .meta { margin-left: auto; font: 400 12px var(--f-mono); color: var(--ink-dim); }
+.panel > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; min-width: 0; font-size: var(--text-base); line-height: var(--leading-body); }
+.panel-head { display: flex; align-items: baseline; gap: var(--space-1) var(--space-3); padding: 0 0 var(--space-3); border-bottom: 1px solid var(--hairline); flex-wrap: wrap; }
+.panel-head :is(h3, h4) { font: 600 var(--text-xl)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-display); text-transform: uppercase; }
+.panel-head .count { font: 500 var(--text-base) var(--f-mono); color: var(--accent-ink); }
+.panel-head .meta { margin-left: auto; font: 400 var(--text-sm) var(--f-mono); color: var(--ink-dim); }
 .note { color: var(--ink-dim); max-width: 68ch; }
 .note code { color: var(--ink); }
 
 /* ---- Foundations: ground and ink, per scheme ---- */
-.schemes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 16px; }
-.scheme { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; padding: 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--hairline); }
-.tokens li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 8px 0; border-top: 1px solid var(--hairline); }
+.schemes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--space-4); }
+.scheme { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; padding: var(--space-4); background: var(--surface); color: var(--ink); border: 1px solid var(--hairline); }
+.tokens li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-2) 0; border-top: 1px solid var(--hairline-subtle); }
 .chip { display: block; width: 24px; height: 24px; background: var(--c); border: 1px solid var(--ink-dim); }
-.tk code { display: block; font-size: 12px; line-height: 1.5; }
-.tk .role { display: block; font-size: 12px; line-height: 1.4; color: var(--ink-dim); }
-.hex { font: 500 12px/1.5 var(--f-mono); white-space: nowrap; }
-.scheme .row { margin-top: 4px; }
+.tk code { display: block; font-size: var(--text-sm); line-height: var(--leading-body); }
+.tk .role { display: block; font-size: var(--text-sm); line-height: var(--leading-body); color: var(--ink-dim); }
+.hex { font: 500 var(--text-sm)/var(--leading-body) var(--f-mono); white-space: nowrap; }
+.scheme .row { margin-top: var(--space-1); }
 
 /* ---- Foundations: accents ---- */
-.accents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 20px 28px; }
-.acc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
-.acc-head b { font: 600 16px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
-.acc-head code { font-size: 12px; color: var(--ink-dim); }
-.acc-head .where { margin-left: auto; font-size: 13px; color: var(--ink-dim); }
-.acc-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-.acc { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-height: 64px; padding: 8px; }
-.acc .lbl { display: block; font: 600 12px/1.1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
-.acc .ratio { display: block; font: 500 12px/1 var(--f-mono); white-space: nowrap; }
+.accents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--space-4) var(--space-5); }
+.acc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin-bottom: var(--space-2); }
+.acc-head b { font: 600 var(--text-lg)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; }
+.acc-head code { font-size: var(--text-sm); color: var(--ink-dim); }
+.acc-head .where { margin-left: auto; font-size: var(--text-md); color: var(--ink-dim); }
+.acc-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+.acc { display: flex; flex-direction: column; justify-content: flex-end; gap: var(--space-1); min-height: 64px; padding: var(--space-2); }
+.acc .lbl { display: block; font: 600 var(--text-sm)/var(--leading-tight) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; }
+.acc .ratio { display: block; font: 500 var(--text-sm)/var(--leading-flat) var(--f-mono); white-space: nowrap; }
 .acc-full { background: var(--accent); color: var(--ink-on-accent); }
 .acc-muted { background: var(--accent-muted); color: var(--ink-on-muted); }
 .acc-ink { background: var(--surface); color: var(--accent-ink); border: 1px solid var(--hairline); }
 
 /* ---- Foundations: type ---- */
-.type-list { display: grid; }
-.type-list li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }
-.type-list li:last-child { border-bottom: 0; }
-.type-spec { display: block; font: 400 12px/1.4 var(--f-mono); color: var(--ink-dim); }
-.t-display { display: block; font: 700 clamp(30px, 9vw, 46px)/.95 var(--f-display); letter-spacing: .04em; text-transform: uppercase; }
-.t-heading { display: block; font: 600 19px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
-.t-body { display: block; font: 400 14px/1.45 var(--f-body); max-width: 68ch; }
-.t-readout { display: block; font: 500 30px/1.1 var(--f-mono); letter-spacing: -.01em; }
-.t-readout small { font-size: 15px; color: var(--ink-dim); }
-.t-figure { display: block; font: 400 13px/1.45 var(--f-mono); }
+/* A scale: the token, its measured value and use, then a sample drawn with it. */
+.scale { display: grid; }
+.scale li { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: center; padding: var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); }
+.scale li:last-child { border-bottom: 0; }
+.scale .tk { display: grid; }
+.scale .px { font: 500 var(--text-sm)/var(--leading-body) var(--f-mono); color: var(--ink); }
+.scale .use { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--ink-dim); }
+.scale .sample { display: block; min-width: 0; overflow-wrap: anywhere; }
+.scale .bar { display: block; width: var(--w); height: var(--space-3); background: var(--accent); }
+.t-display { font: 700 var(--text-display)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-display); text-transform: uppercase; }
+.t-2xl { font: 500 var(--text-2xl)/var(--leading-tight) var(--f-mono); letter-spacing: var(--tracking-figure); }
+.t-2xl small { font-size: var(--text-lg); color: var(--ink-dim); }
+.t-xl { font: 600 var(--text-xl)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-display); text-transform: uppercase; }
+.t-lg { font: 400 var(--text-lg)/var(--leading-body) var(--f-body); }
+.t-base { font: 400 var(--text-base)/var(--leading-body) var(--f-body); }
+.t-md { font: 400 var(--text-md)/var(--leading-body) var(--f-mono); }
+.t-sm { font: 400 var(--text-sm)/var(--leading-body) var(--f-body); color: var(--ink-dim); }
+.t-xs { font: 600 var(--text-xs)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--ink-dim); }
 
 /* ---- Facts ---- */
 .facts { display: grid; }
-.facts > div { display: grid; grid-template-columns: minmax(0, .5fr) minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.facts > div { display: grid; grid-template-columns: minmax(0, .5fr) minmax(0, 1fr); gap: var(--space-4); padding: var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); }
 .facts > div:last-child { border-bottom: 0; }
-.facts dt { color: var(--ink-dim); font-size: 13px; }
+.facts dt { color: var(--ink-dim); font-size: var(--text-md); }
 .facts dd { overflow-wrap: anywhere; }
 
 /* ---- Destination rail: square modules, label docked to the trailing edge ---- */
-.nav { display: flex; gap: 4px; flex-wrap: wrap; }
-.nav a { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; height: 44px; padding: 0 12px 8px; min-width: 6.5rem;
-  background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; font: 600 15px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; transition: background-color var(--t); }
-.nav a small { font: 500 11px/1 var(--f-mono); letter-spacing: 0; align-self: flex-start; padding-top: 8px; }
-.nav a:hover { background: var(--accent-muted-hover); }
+.nav { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+.nav a { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-4); height: var(--target-min); padding: 0 var(--space-3) var(--space-2); min-width: 6.5rem;
+  background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; font: 600 var(--text-lg)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; transition: background-color var(--motion-fast), color var(--motion-fast); }
+.nav a small { font: 500 var(--text-xs)/var(--leading-flat) var(--f-mono); letter-spacing: 0; align-self: flex-start; padding-top: var(--space-2); }
+.nav a:hover { background: var(--accent); color: var(--ink-on-accent); }
 .nav a[aria-current="true"] { background: var(--accent); color: var(--ink-on-accent); }
 .nav a:active { transform: translateY(1px); }
 /* A navigation still loading: the selected module flashes between full and
    resting signal once the wait outlasts 120 ms, and holds full signal under
    reduced motion. */
-.nav a[data-pending] { animation: nav-pending 720ms steps(1, end) 120ms infinite; }
+.nav a[data-pending] { animation: nav-pending var(--motion-flash) steps(1, end) var(--motion-fast) infinite; }
 @keyframes nav-pending { 0% { background: var(--accent); color: var(--ink-on-accent); } 50% { background: var(--accent-muted); color: var(--ink-on-muted); } }
 
 /* The signal token, both ways. */
-.signal-token { height: 5px; background: linear-gradient(to right, var(--signal-stops)); }
-.signal-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 400 12px/1.5 var(--f-mono); color: var(--ink-dim); }
+.signal-token { height: var(--spine); background: linear-gradient(to right, var(--signal-stops)); }
+.signal-key { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font: 400 var(--text-sm)/var(--leading-body) var(--f-mono); color: var(--ink-dim); }
 .signal-key span { white-space: nowrap; }
 
 /* Section tabs (Jobs detail) */
-.tabs { display: flex; flex-wrap: wrap; gap: 0 16px; border-bottom: 1px solid var(--hairline); }
-.tabs button { min-height: 44px; padding: 8px 0; background: var(--surface); color: var(--ink-dim); border: 0; border-bottom: 2px solid transparent; border-radius: 0; font: 400 13px var(--f-body); cursor: pointer; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); border-bottom: 1px solid var(--hairline); }
+.tabs button { min-height: var(--target-min); padding: var(--space-2) 0; background: var(--surface); color: var(--ink-dim); border: 0; border-bottom: 2px solid transparent; border-radius: 0; font: 400 var(--text-md) var(--f-body); cursor: pointer; }
 .tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
 .tabs button:hover { color: var(--ink); border-bottom-color: var(--ink-dim); }
 
 /* ---- Buttons: flat blocks ---- */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 0; border-radius: 0; cursor: pointer; text-decoration: none;
-  font: 600 14px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; transition: background-color var(--t), color var(--t); white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: var(--control-h); padding: 0 var(--space-4); border: 0; border-radius: 0; cursor: pointer; text-decoration: none;
+  font: 600 var(--text-base)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; transition: background-color var(--motion-fast), color var(--motion-fast); white-space: nowrap; }
 .btn:hover { text-decoration: none; }
-.btn-primary { background: var(--accent); color: var(--ink-on-accent); height: 40px; padding: 0 20px; }
-.btn-primary:hover, .btn-primary.is-hover { background: var(--accent-hover); }
+.btn-primary { background: var(--accent); color: var(--ink-on-accent); height: var(--control-h-lg); padding: 0 var(--space-5); }
+.btn-primary:hover:not(:disabled), .btn-primary.is-hover { background: var(--accent-hover); }
 .btn-secondary { background: var(--accent-muted); color: var(--ink-on-muted); }
-.btn-secondary:hover, .btn-secondary.is-hover { background: var(--accent); color: var(--ink-on-accent); }
+.btn-secondary:hover:not(:disabled), .btn-secondary.is-hover { background: var(--accent); color: var(--ink-on-accent); }
 /* the header's create command keeps the console's amber on every route */
-.btn-create { background: var(--amber); color: var(--ink-on-accent); padding: 0 12px; font-size: 13px; }
-.btn-icon { width: 44px; height: 44px; padding: 0; }
-.btn-sm { height: 30px; padding: 0 12px; font-size: 13px; }
+.btn-create { background: var(--amber); color: var(--ink-on-accent); padding: 0 var(--space-3); font-size: var(--text-md); }
+.btn-icon { width: var(--target-min); height: var(--target-min); padding: 0; }
+.btn-sm { height: var(--control-h-sm); padding: 0 var(--space-3); font-size: var(--text-md); }
 .btn:active, .btn.is-active { transform: translateY(1px); }
-.btn.is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
-/* Disabled stays unfilled and keeps a readable label. */
-.btn:disabled, .btn:disabled:hover { background: var(--surface); color: var(--ink-dim); cursor: not-allowed; transform: none; }
-.kebab { width: 28px; height: 28px; display: inline-grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--ink-dim); cursor: pointer; font: 600 18px/1 var(--f-body); }
-.kebab:hover { color: var(--ink); background: var(--surface-raised); }
-.live-view { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-size: 13px; white-space: nowrap; text-decoration: none; }
+.is-focus { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
+/* Disabled fades the whole control (lcars-core.css) and never answers the pointer. */
+.btn:disabled { transform: none; }
+/* The control that started a wait carries it: it flashes between full and
+   resting signal once the wait outlasts --motion-fast, and holds full signal
+   under reduced motion. */
+.btn[data-pending] { animation: btn-pending var(--motion-flash) steps(1, end) var(--motion-fast) infinite; }
+@keyframes btn-pending { 0% { background: var(--accent); color: var(--ink-on-accent); } 50% { background: var(--accent-muted); color: var(--ink-on-muted); } }
+.btn.is-frame-full { background: var(--accent); color: var(--ink-on-accent); }
+.btn.is-frame-rest { background: var(--accent-muted); color: var(--ink-on-muted); }
+.kebab { width: var(--control-h-sm); height: var(--control-h-sm); display: inline-grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--ink-dim); cursor: pointer; font: 600 var(--text-xl)/var(--leading-flat) var(--f-body); }
+.kebab:hover { color: var(--ink); background: var(--surface-tint-strong); }
+.live-view { display: inline-flex; align-items: center; min-height: var(--target-min); padding: 0 var(--space-2); font-size: var(--text-md); white-space: nowrap; text-decoration: none; }
 .live-view:hover { text-decoration: underline; }
 
-.cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 16px 12px; align-items: end; }
-.cells.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.cell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; justify-items: start; }
-.cell .lbl { font: 400 12px/1.4 var(--f-mono); color: var(--ink-dim); }
-.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-4) var(--space-3); align-items: end; }
+.cell { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); justify-items: start; }
+.cell .lbl { font: 400 var(--text-sm)/var(--leading-body) var(--f-mono); color: var(--ink-dim); }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; }
 
 /* ---- Tags and states: status colour, never a route accent ---- */
-.tag { display: inline-block; padding: 3px 6px 2px; border: 1px solid var(--hairline); font: 500 11px/1 var(--f-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-dim); }
+.tag { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--hairline); font: 500 var(--text-xs)/var(--leading-flat) var(--f-mono); text-transform: uppercase; letter-spacing: var(--tracking-display); color: var(--ink-dim); }
 .tag.live { background: color-mix(in srgb, var(--ok) 55%, var(--surface)); border-color: transparent; color: var(--ink); }
 .tag.idle { background: color-mix(in srgb, var(--warn) 60%, var(--surface)); border-color: transparent; color: var(--ink); }
 .tag.badge { border-color: var(--ink-dim); color: var(--ink); }
-.state { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13px; }
+.state { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; font-size: var(--text-md); font-weight: 500; }
 .state::before { content: ""; width: 8px; height: 8px; background: currentColor; }
 .state.ok { color: var(--ok); } .state.fail { color: var(--fail-ink); } .state.warn { color: var(--warn-ink); }
 .state.busy { color: var(--ink); } .state.neutral { color: var(--ink-dim); }
 
 /* ---- Tables ---- */
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; padding: 10px 10px 8px 0; font: 600 11px/1 var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-dim); border-bottom: 1px solid var(--hairline); white-space: nowrap; }
-td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--hairline); vertical-align: middle; }
-tbody tr:hover td { background: var(--surface-raised); }
+th { text-align: left; padding: var(--row-pad-y) var(--row-pad-x) var(--space-2) 0; font: 600 var(--text-xs)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--ink-dim); border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+/* Rows inside a panel divide on the subtle hairline; the head rule above
+   them is structural. The row under the pointer takes the tint. */
+td { padding: var(--row-pad-y) var(--row-pad-x) var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); vertical-align: middle; }
+tbody tr:hover { background: var(--surface-tint); }
+/* Dense tables: compact rows, zebra tint in place of row rules. */
+table[data-density="compact"] td { border-bottom: 0; }
+table[data-density="compact"] tbody tr:nth-child(even) { background: var(--surface-tint); }
+table[data-density="compact"] tbody tr:hover { background: var(--surface-tint-strong); }
+table[data-density="compact"] tbody tr:last-child td { border-bottom: 1px solid var(--hairline-subtle); }
+table[data-density="compact"] :is(th, td):first-child { padding-left: var(--row-pad-x); }
+/* A column head that sorts is a quiet button in the head's own type. */
+th .sort { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control-h-sm); padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+th .sort::after { content: "\2195"; font-family: var(--f-mono); }
+th[aria-sort="ascending"] .sort::after { content: "\2191"; }
+th[aria-sort="descending"] .sort::after { content: "\2193"; }
+th[aria-sort] .sort, th .sort:hover { color: var(--ink); }
 td.num, th.num { text-align: right; white-space: nowrap; }
-td.num { font-family: var(--f-mono); font-size: 13px; }
-.ref { font: 500 12px var(--f-mono); color: var(--accent-ink); overflow-wrap: anywhere; }
-.item-title { display: block; color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+td.num { font-family: var(--f-mono); font-size: var(--text-md); }
+.ref { font: 500 var(--text-sm) var(--f-mono); color: var(--accent-ink); overflow-wrap: anywhere; }
+.item-title { display: block; color: var(--ink); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .cell-clip { max-width: 0; width: 40%; }
-.links { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; margin-top: 4px; font-size: 12px; color: var(--ink-dim); }
+.links { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--space-2); margin-top: var(--space-1); font-size: var(--text-sm); color: var(--ink-dim); }
 
 /* phase readout: five flat blocks */
 .phase { display: flex; gap: 2px; }
 .phase i { display: block; width: 18px; height: 8px; background: var(--track); }
 .phase i.done { background: var(--accent); }
 .phase i.cur { background: linear-gradient(to right, var(--accent) var(--p), var(--accent-muted) var(--p)); }
-.phase-label { font: 500 11px/1 var(--f-mono); color: var(--ink-dim); margin-top: 8px; text-transform: uppercase; white-space: nowrap; }
+.phase-label { font: 500 var(--text-xs)/var(--leading-flat) var(--f-mono); color: var(--ink-dim); margin-top: var(--space-2); text-transform: uppercase; white-space: nowrap; }
 .meter { height: 6px; background: var(--track); min-width: 80px; }
 .meter i { display: block; height: 100%; background: var(--spark); width: var(--v); }
 .meter.warn i { background: var(--warn); }
 .meter.fail i { background: var(--fail); }
-.budget { font: 400 12px var(--f-mono); color: var(--ink-dim); margin-top: 8px; }
+.budget { font: 400 var(--text-sm) var(--f-mono); color: var(--ink-dim); margin-top: var(--space-2); }
 .budget b { color: var(--ink); font-weight: 500; }
 .budget.warn b { color: var(--warn-ink); }
 .budget.fail b { color: var(--fail-ink); }
-.meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 16px 28px; }
+.meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--space-4) var(--space-5); }
 .slots { display: flex; gap: 2px; }
 .slots i { width: 12px; height: 12px; background: var(--track); display: block; }
 .slots i.busy { background: var(--ink-dim); }
 .slots i.drain { background: var(--warn); }
 .slots i.off { background: transparent; border: 1px solid var(--fail); }
 .slots i.open { background: transparent; border: 1px solid var(--hairline); }
-.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--ink-dim); }
-.legend span { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: var(--text-md); color: var(--ink-dim); }
+.legend span { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 
 /* ---- Decision inbox ---- */
-.inbox li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--hairline); align-items: center; }
+.inbox li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4); padding: var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); align-items: center; }
 .inbox li:last-child { border-bottom: 0; }
-.inbox li.sel { box-shadow: inset 4px 0 0 var(--accent); padding-left: 12px; }
-.inbox .kind { font: 600 12px/1 var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-ink); }
-.inbox .t { color: var(--ink); margin: 4px 0; }
-.inbox .m { font: 400 12px var(--f-mono); color: var(--ink-dim); display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.inbox li.sel { box-shadow: inset 4px 0 0 var(--accent); padding-left: var(--space-3); }
+.inbox .kind { font: 600 var(--text-sm)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--accent-ink); }
+.inbox .t { color: var(--ink); font-weight: 600; margin: var(--space-1) 0; }
+.inbox .m { font: 400 var(--text-sm) var(--f-mono); color: var(--ink-dim); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .inbox .m .late { color: var(--warn-ink); }
-.inbox .acts, .op-row .acts { display: flex; align-items: center; gap: 4px; }
+.inbox .acts, .op-row .acts { display: flex; align-items: center; gap: var(--space-1); }
 
 /* ---- Operations rows: content left, the action on a stable right edge ---- */
-.op-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.op-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4); align-items: center; padding: var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); }
 .op-row:last-child { border-bottom: 0; }
 .op-row .t { font-weight: 600; color: var(--ink); }
-.op-row .line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: 12px; color: var(--ink-dim); }
+.op-row .line { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); font-size: var(--text-sm); color: var(--ink-dim); }
 
 /* ---- Workspace bands ---- */
-.warnband { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 8px 16px; border: 1px solid var(--hairline); border-left: 4px solid var(--warn); color: var(--warn-ink); font-size: 13px; }
+.warnband { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4); border: 1px solid var(--hairline); border-left: 4px solid var(--warn); color: var(--warn-ink); font-size: var(--text-md); }
 .warnband .eyebrow { color: var(--warn-ink); }
 .warnband a { color: var(--warn-ink); margin-left: auto; white-space: nowrap; }
 .warnband.none { border-left-color: var(--hairline); color: var(--ink-dim); }
 .warnband.none .eyebrow { color: var(--ink-dim); }
-.alert { padding: 12px 16px; background: color-mix(in srgb, var(--fail) 18%, var(--surface)); color: var(--ink); }
+.alert { padding: var(--space-3) var(--space-4); background: color-mix(in srgb, var(--fail) 18%, var(--surface)); color: var(--ink); }
 
 /* ---- Fields ---- */
-.toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border: 1px solid var(--hairline); }
-.field { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ink-dim); border-radius: 0; background: var(--surface); color: var(--ink); font: 400 16px var(--f-body); min-width: 0; max-width: 100%; }
-select.field { appearance: none; padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%), linear-gradient(-45deg, transparent 50%, var(--ink-dim) 50%); background-size: 5px 5px; background-position: right 14px center, right 9px center; background-repeat: no-repeat; cursor: pointer; }
+.toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); border: 1px solid var(--hairline); }
+.field { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target-min); padding: 0 var(--space-3); border: 1px solid var(--control-border); border-radius: 0; background: var(--surface); color: var(--ink); font: 400 var(--text-lg) var(--f-body); min-width: 0; max-width: 100%; }
+select.field { appearance: none; padding-right: var(--space-5); background-image: linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%), linear-gradient(-45deg, transparent 50%, var(--ink-dim) 50%); background-size: 5px 5px; background-position: right 14px center, right 9px center; background-repeat: no-repeat; cursor: pointer; }
 .search { flex: 1 1 12rem; max-width: 22rem; }
 .search input { border: 0; background: transparent; color: var(--ink); font: inherit; width: 100%; outline: none; min-width: 0; }
 .search input::placeholder { color: var(--ink-dim); }
-.search:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-.seg { display: inline-flex; border: 1px solid var(--hairline); }
-.seg button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 0; background: transparent; color: var(--ink-dim); font: 500 12px var(--f-mono); cursor: pointer; }
+.search:focus-within { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
+.seg { display: inline-flex; border: 1px solid var(--control-border); }
+.seg button { min-height: var(--target-min); padding: 0 var(--space-3); border: 0; border-radius: 0; background: transparent; color: var(--ink-dim); font: 500 var(--text-sm) var(--f-mono); cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--hairline); }
-.seg button:hover { color: var(--ink); background: var(--surface-raised); }
+.seg button:hover { color: var(--ink); background: var(--surface-tint-strong); }
 .seg button[aria-pressed="true"] { background: var(--accent-muted); color: var(--ink-on-muted); }
-.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 28rem; }
-.form label.stack { display: grid; gap: 8px; font-weight: 500; }
+/* The same single choice when its options need to wrap. */
+.choice { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.choice button { min-height: var(--target-min); padding: 0 var(--space-3); border: 1px solid var(--control-border); border-radius: 0; background: transparent; color: var(--ink-dim); font: 500 var(--text-sm) var(--f-mono); cursor: pointer; }
+.choice button:hover { color: var(--ink); background: var(--surface-tint-strong); }
+.choice button[aria-pressed="true"] { background: var(--accent-muted); border-color: var(--accent-muted); color: var(--ink-on-muted); }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-width: 28rem; }
+.form label.stack { display: grid; gap: var(--space-2); font-weight: 500; }
 .form .field { width: 100%; }
-.form .field[aria-invalid="true"] { border-color: var(--fail-ink); }
-.hint { font-size: 12px; font-weight: 400; color: var(--ink-dim); }
+.field[aria-invalid="true"] { border-color: var(--fail-ink); }
+.hint { font-size: var(--text-sm); font-weight: 400; color: var(--ink-dim); }
 /* The error line keeps its row while empty, so a message appearing on blur
    never moves the control the pointer is heading for. */
-.issue { display: block; min-height: 20px; font-size: 13px; line-height: 20px; font-weight: 400; color: var(--fail-ink); }
-.review { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 12px 0; cursor: pointer; }
+.issue { display: block; min-height: calc(var(--text-md) * var(--leading-body)); font-size: var(--text-md); line-height: var(--leading-body); font-weight: 400; color: var(--fail-ink); }
+.review { display: flex; gap: var(--space-3); align-items: flex-start; min-height: var(--target-min); padding: var(--space-3) 0; cursor: pointer; }
 .review input { width: 20px; height: 20px; flex-shrink: 0; margin: 0; accent-color: var(--accent-ink); }
 
 /* ---- Readouts ---- */
-.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 16px 0; }
-.readout { padding: 2px 16px 2px 0; min-width: 0; }
-.readout .val { font: 500 30px/1.1 var(--f-mono); margin: 12px 0 4px; letter-spacing: -.01em; white-space: nowrap; }
-.readout .val small { font-size: 15px; color: var(--ink-dim); }
-.readout .sub { font-size: 12px; color: var(--ink-dim); }
-.spark { display: block; width: 100%; height: 28px; margin-top: 12px; }
+.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: var(--space-4) 0; }
+.readout { padding: 0 var(--space-4) 0 0; min-width: 0; }
+.readout .val { font: 500 var(--text-2xl)/var(--leading-tight) var(--f-mono); margin: var(--space-2) 0 var(--space-1); letter-spacing: var(--tracking-figure); white-space: nowrap; color: var(--ink); }
+.readout .val small { font-size: var(--text-lg); color: var(--ink-dim); }
+.readout .sub { font-size: var(--text-sm); color: var(--ink-dim); }
+.spark { display: block; width: 100%; height: 28px; margin-top: var(--space-3); }
 .spark rect { fill: var(--spark); }
 .spark rect.now { fill: var(--accent); }
 .spark rect.warn { fill: var(--warn); }
 
 /* ---- Loading and empty ---- */
-.skeleton { display: grid; gap: 12px; padding: 20px 0; }
+.skeleton { display: grid; gap: var(--space-3); padding: var(--space-4) 0; }
 .skeleton i { display: block; height: 12px; background: var(--hairline); width: 85%; }
 .skeleton i:last-child { width: 52%; }
-.empty { display: grid; gap: 12px; padding: 20px 0; justify-items: start; }
-.empty h4 { font: 600 18px/1.25 var(--f-display); letter-spacing: .01em; }
+/* A message keeps the panel and replaces only its body: loading, empty,
+   error, not found. One shows at a time. */
+.message { display: grid; gap: var(--space-3); padding: var(--space-4) 0; justify-items: start; align-content: start; min-height: 11rem; }
+.message h4 { font: 600 var(--text-xl)/var(--leading-snug) var(--f-display); letter-spacing: var(--tracking-display); }
+.message p { max-width: 60ch; }
+.message .skeleton { width: 100%; padding: 0; }
 
 /* Simulated actions report here; nothing on this sheet reaches a backend. */
-.feedback { position: sticky; bottom: 0; z-index: 2; background: var(--surface-raised); color: var(--ink); border: 1px solid var(--hairline); padding: 12px 16px; font-size: 13px; }
+.feedback { position: sticky; bottom: 0; z-index: 2; background: var(--surface-raised); color: var(--ink); border: 1px solid var(--hairline); padding: var(--space-3) var(--space-4); font-size: var(--text-md); }
 .feedback:empty { display: none; }
 
-.spec-foot { display: grid; gap: 8px; padding: 20px 0 0; font-size: 14px; color: var(--ink-dim); max-width: 80ch; }
+.spec-foot { display: grid; gap: var(--space-2); padding: var(--space-4) 0 0; font-size: var(--text-base); color: var(--ink-dim); max-width: 80ch; }
+
+/* ---- Specimen layout: states, hierarchy, bands ---- */
+.states { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.state-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.state-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); gap: var(--space-3) var(--space-2); align-items: end; }
+.state-cells .field { width: 100%; }
+.state-cells .ratio { display: block; font: 500 var(--text-sm)/var(--leading-body) var(--f-mono); color: var(--ink); }
+.readback { font: 400 var(--text-sm)/var(--leading-body) var(--f-mono); color: var(--ink-dim); min-height: calc(var(--text-sm) * var(--leading-body)); }
+.field.is-hover { border-color: var(--ink); }
+.field:hover:not(:disabled) { border-color: var(--ink); }
+/* The role picked in the list is ringed in the specimen. A dashed ink line,
+   so it cannot be mistaken for the focus ring. */
+.hier { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.hier [data-role] { outline: 1px dashed transparent; outline-offset: 2px; }
+.hier[data-show="hero"] [data-role="hero"], .hier[data-show="head"] [data-role="head"], .hier[data-show="id"] [data-role="id"],
+.hier[data-show="meta"] [data-role="meta"], .hier[data-show="status"] [data-role="status"], .hier[data-show="figure"] [data-role="figure"] { outline-color: var(--ink); }
+.bands { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.bands > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.bands .lbl, .state-row > .lbl { font: 400 var(--text-sm)/var(--leading-body) var(--f-mono); color: var(--ink-dim); }
+.host-spec { display: block; margin-top: var(--space-1); font: 400 var(--text-xs)/var(--leading-body) var(--f-mono); color: var(--ink-dim); }
+/* While the sheet measures colours, they change at once. */
+.measuring *, .measuring *::before, .measuring *::after { transition: none !important; }
+.row-id { font-weight: 600; color: var(--ink); }
+.mono.row-id { font-weight: 500; font-size: var(--text-md); }
 
 /* ---- Below 64em: the rail folds into a compact elbow around the header ---- */
 @media (max-width: 63.99em) {
   :root { --arm-h: 16px; }
   .page { display: block; padding: 0; }
   .rail-head, .arm { display: none; }
-  .header { position: relative; padding: calc(var(--arm-h) + 12px) 12px 12px 64px; }
+  .header { position: relative; padding: calc(var(--arm-h) + var(--space-3)) var(--space-3) var(--space-3) 64px; }
   .header::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 48px; background: var(--accent); border-top-left-radius: 44px; }
   .header::after { content: ""; position: absolute; left: 48px; top: 0; right: 0; height: var(--arm-h); background: var(--accent); }
   .title-row { padding: 0; align-items: flex-start; }
-  h1 { font-size: 20px; line-height: 1.1; font-weight: 600; }
-  .toc { position: static; flex-direction: row; flex-wrap: wrap; padding: 12px 12px 0 64px; }
-  .toc a { flex-direction: row; justify-content: space-between; align-items: flex-end; gap: 16px; min-height: 44px; min-width: 6.5rem; padding: 0 12px 8px; text-align: left; }
-  .toc a small { align-self: flex-start; padding-top: 8px; }
-  .body { padding: 12px 12px 32px 64px; }
+  h1 { font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: 600; }
+  .toc { position: static; flex-direction: row; flex-wrap: wrap; padding: var(--space-3) var(--space-3) 0 64px; }
+  .toc a { flex-direction: row; justify-content: space-between; align-items: flex-end; gap: var(--space-4); min-height: var(--target-min); min-width: 6.5rem; padding: 0 var(--space-3) var(--space-2); text-align: left; }
+  .toc a small { align-self: flex-start; padding-top: var(--space-2); }
+  .body { padding: var(--space-3) var(--space-3) var(--space-6) 64px; }
   /* touch targets */
-  .btn, .btn-sm { height: auto; min-height: 44px; }
-  .kebab { width: 44px; height: 44px; }
+  .btn, .btn-sm { height: auto; min-height: var(--target-min); }
+  .kebab { width: var(--target-min); height: var(--target-min); }
 }
 
 /* ---- Phones: one column, tables reflowed into rows ---- */
 @media (max-width: 47.99em) {
   :root { --arm-h: 10px; }
-  .header { padding: calc(var(--arm-h) + 12px) 8px 12px 52px; }
+  .header { padding: calc(var(--arm-h) + var(--space-3)) var(--space-2) var(--space-3) 52px; }
   .header::before { width: 44px; border-top-left-radius: 40px; }
   .header::after { left: 44px; }
-  .toc { padding: 12px 16px 0; }
-  .body { padding: 16px 16px 32px; }
-  .frame { padding: 16px 0; gap: 40px; }
-  .spec-head, .spec-foot { padding-left: 12px; padding-right: 12px; }
-  .panel { padding-right: 12px; }
+  .toc { padding: var(--space-3) var(--space-4) 0; }
+  .body { padding: var(--space-4) var(--space-4) var(--space-6); }
+  .frame { padding: var(--space-4) 0; gap: var(--space-6); }
+  .spec-head, .spec-foot { padding-left: var(--space-3); padding-right: var(--space-3); }
+  .panel { padding-right: var(--space-3); }
   .panel-head .meta { margin-left: 0; width: 100%; }
-  .feedback { margin: 0 12px; }
-  .scheme { padding: 12px; }
-  .cells.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .facts > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .feedback { margin: 0 var(--space-3); }
+  .scheme { padding: var(--space-3); }
+  .facts > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   .inbox li { grid-template-columns: minmax(0, 1fr); }
-  .op-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .op-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .op-row .acts .btn { flex: 1; }
-  .toolbar { padding: 12px; }
+  .toolbar { padding: var(--space-3); }
   .search { max-width: none; }
   /* tables reflow into stacked rows */
   table, tbody, tr, td { display: block; }
   thead { display: none; }
-  tbody tr { padding: 12px 0; border-bottom: 1px solid var(--hairline); }
-  td { border: 0; padding: 4px 0; }
+  tbody tr { padding: var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); }
+  td { border: 0; padding: 0 0 var(--space-1); }
+  table[data-density="compact"] tbody tr { padding-inline: var(--row-pad-x); }
+  table[data-density="compact"] :is(th, td):first-child { padding-left: 0; }
+  table[data-density="compact"] tbody tr:last-child td { border-bottom: 0; }
+  .scale li { grid-template-columns: minmax(0, 1fr); }
   td.num { text-align: left; }
   .cell-clip { max-width: none; width: auto; }
   .item-title { white-space: normal; overflow-wrap: anywhere; }
 }
 
+/* lcars-core.css ends transitions and animations at once under reduced
+   motion; a wait cue then holds its full-signal frame. */
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { transition: none !important; }
-  .nav a[data-pending] { animation: none; background: var(--accent); color: var(--ink-on-accent); }
+  .nav a[data-pending], .btn[data-pending] { animation: none; background: var(--accent); color: var(--ink-on-accent); }
 }
 </style>
 </head>
@@ -413,8 +476,8 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
       <section class="spec" id="foundations" data-od-id="spec-foundations">
         <div class="spec-head">
           <p class="eyebrow">01 · Foundations</p>
-          <h2>Ground, accent, type</h2>
-          <p>The console paints one ground and separates regions with a hairline, a gutter or an accent bar, never a second shade. Each destination owns one accent. Status colour is a separate set and means the same thing everywhere.</p>
+          <h2>Ground, accent, scale</h2>
+          <p>The console paints one ground and separates regions with a hairline, a gutter or an accent bar, never a second shade. Each destination owns one accent. Status colour is a separate set and means the same thing everywhere. Spacing, type, focus and motion each come from one short scale.</p>
         </div>
 
         <section class="panel" data-od-id="token-swatches">
@@ -425,11 +488,15 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
                 <p class="eyebrow">Dark</p>
                 <ul class="tokens">
                   <li><i class="chip" style="--c:var(--surface)"></i><span class="tk"><code>--surface</code><span class="role">The one ground</span></span><span class="hex" data-hex>#060709</span></li>
-                  <li><i class="chip" style="--c:var(--surface-raised)"></i><span class="tk"><code>--surface-raised</code><span class="role">Menus, sticky bars, row hover</span></span><span class="hex" data-hex>#08090c</span></li>
-                  <li><i class="chip" style="--c:var(--hairline)"></i><span class="tk"><code>--hairline</code><span class="role">Rules between regions</span></span><span class="hex" data-hex>#212736</span></li>
+                  <li><i class="chip" style="--c:var(--surface-raised)"></i><span class="tk"><code>--surface-raised</code><span class="role">Menus and sticky bars only</span></span><span class="hex" data-hex>#08090c</span></li>
+                  <li><i class="chip" style="--c:var(--hairline)"></i><span class="tk"><code>--hairline</code><span class="role">Rules around regions</span></span><span class="hex" data-hex>#212736</span></li>
                   <li><i class="chip" style="--c:var(--ink)"></i><span class="tk"><code>--ink</code><span class="role">Text on the ground</span></span><span class="hex" data-hex>#eeeff2</span></li>
                   <li><i class="chip" style="--c:var(--ink-dim)"></i><span class="tk"><code>--ink-dim</code><span class="role">Secondary text</span></span><span class="hex" data-hex>#a5adc0</span></li>
                   <li><i class="chip" style="--c:var(--ink-on-muted)"></i><span class="tk"><code>--ink-on-muted</code><span class="role">Type on a 52% block</span></span><span class="hex" data-hex>#f4f4f6</span></li>
+                  <li><i class="chip" style="--c:var(--hairline-subtle)"></i><span class="tk"><code>--hairline-subtle</code><span class="role">Rules between rows in a panel</span></span><span class="hex" data-hex>#171c26</span></li>
+                  <li><i class="chip" style="--c:var(--control-border)"></i><span class="tk"><code>--control-border</code><span class="role">Field and segment edges</span></span><span class="hex" data-hex>#7582a3</span></li>
+                  <li><i class="chip" style="--c:var(--surface-tint)"></i><span class="tk"><code>--surface-tint</code><span class="role">Row under the pointer, zebra rows</span></span><span class="hex" data-hex>#0f1012</span></li>
+                  <li><i class="chip" style="--c:var(--focus)"></i><span class="tk"><code>--focus</code><span class="role">Focus ring, every destination</span></span><span class="hex" data-hex>#ff9f45</span></li>
                 </ul>
                 <div class="row"><button class="btn btn-primary" type="button" data-sim>Respond</button><button class="btn btn-secondary" type="button" data-sim>Open</button></div>
               </div>
@@ -437,16 +504,20 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
                 <p class="eyebrow">Light</p>
                 <ul class="tokens">
                   <li><i class="chip" style="--c:var(--surface)"></i><span class="tk"><code>--surface</code><span class="role">The one ground</span></span><span class="hex" data-hex>#f4f4f6</span></li>
-                  <li><i class="chip" style="--c:var(--surface-raised)"></i><span class="tk"><code>--surface-raised</code><span class="role">Menus, sticky bars, row hover</span></span><span class="hex" data-hex>#ffffff</span></li>
-                  <li><i class="chip" style="--c:var(--hairline)"></i><span class="tk"><code>--hairline</code><span class="role">Rules between regions</span></span><span class="hex" data-hex>#a1aaba</span></li>
+                  <li><i class="chip" style="--c:var(--surface-raised)"></i><span class="tk"><code>--surface-raised</code><span class="role">Menus and sticky bars only</span></span><span class="hex" data-hex>#ffffff</span></li>
+                  <li><i class="chip" style="--c:var(--hairline)"></i><span class="tk"><code>--hairline</code><span class="role">Rules around regions</span></span><span class="hex" data-hex>#a1aaba</span></li>
                   <li><i class="chip" style="--c:var(--ink)"></i><span class="tk"><code>--ink</code><span class="role">Text on the ground</span></span><span class="hex" data-hex>#060709</span></li>
                   <li><i class="chip" style="--c:var(--ink-dim)"></i><span class="tk"><code>--ink-dim</code><span class="role">Secondary text</span></span><span class="hex" data-hex>#4b576c</span></li>
                   <li><i class="chip" style="--c:var(--ink-on-muted)"></i><span class="tk"><code>--ink-on-muted</code><span class="role">Type on a 52% block</span></span><span class="hex" data-hex>#06070a</span></li>
+                  <li><i class="chip" style="--c:var(--hairline-subtle)"></i><span class="tk"><code>--hairline-subtle</code><span class="role">Rules between rows in a panel</span></span><span class="hex" data-hex>#bec4cf</span></li>
+                  <li><i class="chip" style="--c:var(--control-border)"></i><span class="tk"><code>--control-border</code><span class="role">Field and segment edges</span></span><span class="hex" data-hex>#66758f</span></li>
+                  <li><i class="chip" style="--c:var(--surface-tint)"></i><span class="tk"><code>--surface-tint</code><span class="role">Row under the pointer, zebra rows</span></span><span class="hex" data-hex>#eaebed</span></li>
+                  <li><i class="chip" style="--c:var(--focus)"></i><span class="tk"><code>--focus</code><span class="role">Focus ring, every destination</span></span><span class="hex" data-hex>#bc5b00</span></li>
                 </ul>
                 <div class="row"><button class="btn btn-primary" type="button" data-sim>Respond</button><button class="btn btn-secondary" type="button" data-sim>Open</button></div>
               </div>
             </div>
-            <p class="note">The prototypes drop the production prefix: <code>--surface</code> is <code>--lcars-surface</code>. Type on a full-strength accent block is <code>--ink-on-accent</code>, <code>#06070a</code>, in both schemes.</p>
+            <p class="note">The prototypes drop the production prefix: <code>--surface</code> is <code>--lcars-surface</code>. Type on a full-strength accent block is <code>--ink-on-accent</code>, <code>#06070a</code>, in both schemes. The subtle hairline and the row tint are mixed from the tokens above them, so they follow the scheme without a second table.</p>
           </div>
         </section>
 
@@ -483,38 +554,108 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
           </div>
         </section>
 
-        <div class="pair">
-          <section class="panel" data-od-id="token-type">
-            <div>
-              <div class="panel-head"><h3>Type</h3><span class="meta">three bundled faces</span></div>
-              <ul class="type-list">
-                <li><span class="type-spec">Antonio 700 · 46px · uppercase · page title</span><span class="t-display">Decision Inbox</span></li>
-                <li><span class="type-spec">Antonio 600 · 19px · uppercase · panel heading</span><span class="t-heading">Active dispatches</span></li>
-                <li><span class="type-spec">Antonio 600 · 12px · uppercase · eyebrow</span><span class="eyebrow">Fleet online</span></li>
-                <li><span class="type-spec">IBM Plex Sans 400 · 14px / 1.45 · body</span><span class="t-body">Decide whether to approve the proposed capacity policy and identity trust changes before implementation.</span></li>
-                <li><span class="type-spec">IBM Plex Mono 500 · 30px · readout</span><span class="t-readout">11<small> / 12</small></span></li>
-                <li><span class="type-spec">IBM Plex Mono 400 · 13px · table figures</span><span class="t-figure">23m 41s · $2.14 / $8.00 · 1.42M tok</span></li>
-                <li><span class="type-spec">IBM Plex Mono 500 · 12px · reference, in accent ink</span><span class="ref">jlapenna/agent-lcars · user:jlapenna</span></li>
-              </ul>
+        <section class="panel" data-od-id="token-spacing">
+          <div>
+            <div class="panel-head"><h3>Spacing and density</h3><span class="count">6 steps</span><span class="meta">4px base · measured in this browser</span></div>
+            <ul class="scale">
+              <li><span class="tk"><code>--space-1</code><span class="px" data-px="width">4px</span></span><span class="sample"><i class="bar" data-sample style="--w:var(--space-1)"></i><span class="use">Tag insets, a reference under its title</span></span></li>
+              <li><span class="tk"><code>--space-2</code><span class="px" data-px="width">8px</span></span><span class="sample"><i class="bar" data-sample style="--w:var(--space-2)"></i><span class="use">Label to value, gaps between controls, compact rows</span></span></li>
+              <li><span class="tk"><code>--space-3</code><span class="px" data-px="width">12px</span></span><span class="sample"><i class="bar" data-sample style="--w:var(--space-3)"></i><span class="use">Rows, toolbar gaps, heading to its rule</span></span></li>
+              <li><span class="tk"><code>--space-4</code><span class="px" data-px="width">16px</span></span><span class="sample"><i class="bar" data-sample style="--w:var(--space-4)"></i><span class="use">The frame gutter, spine to content</span></span></li>
+              <li><span class="tk"><code>--space-5</code><span class="px" data-px="width">24px</span></span><span class="sample"><i class="bar" data-sample style="--w:var(--space-5)"></i><span class="use">Between panels</span></span></li>
+              <li><span class="tk"><code>--space-6</code><span class="px" data-px="width">32px</span></span><span class="sample"><i class="bar" data-sample style="--w:var(--space-6)"></i><span class="use">Rail to workspace, foot of the page</span></span></li>
+            </ul>
+            <div class="row">
+              <span class="eyebrow" id="density-label">Row density</span>
+              <div class="seg" role="group" aria-labelledby="density-label" data-density-for="density-rows" data-od-id="density-toggle">
+                <button type="button" aria-pressed="true" data-value="">Comfortable</button><button type="button" aria-pressed="false" data-value="compact">Compact</button>
+              </div>
+              <span class="readback" id="density-rows-readback" role="status" aria-live="polite"></span>
             </div>
-          </section>
+            <div id="density-rows">
+              <div class="op-row"><div><div class="t">Console restyle to design mockup</div><div class="line"><span class="tag live">live</span><span class="tag">claude code</span><span class="tag">agent-lcars</span></div></div></div>
+              <div class="op-row"><div><div class="t">Wedding invite delivery verification</div><div class="line"><span class="tag idle">idle</span><span class="tag">claude code</span><span class="tag">jlapenna/wedding</span></div></div></div>
+              <div class="op-row"><div><div class="t">Decide the retention window for archived agent transcripts</div><div class="line"><span class="tag">opencode</span><span class="tag">sprinkles</span></div></div></div>
+            </div>
+            <div class="cells">
+              <div class="cell"><span class="lbl"><code>--control-h-sm</code> · <span data-px="height">28px</span></span><button class="btn btn-secondary btn-sm" type="button" data-sample data-sim>Open session</button></div>
+              <div class="cell"><span class="lbl"><code>--control-h</code> · <span data-px="height">36px</span></span><button class="btn btn-secondary" type="button" data-sample data-sim>Refresh</button></div>
+              <div class="cell"><span class="lbl"><code>--control-h-lg</code> · <span data-px="height">40px</span></span><button class="btn btn-primary" type="button" data-sample data-sim>Respond to oldest</button></div>
+              <div class="cell"><span class="lbl"><code>--target-min</code> · <span data-px="height">44px</span></span><button class="btn btn-secondary btn-icon" type="button" aria-label="More console options" data-sample data-sim><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button></div>
+            </div>
+            <p class="note">Every gap, inset and margin is one of the six steps. A row's padding is <code>--row-pad-y</code> and <code>--row-pad-x</code>: 12px, or 8px under <code>data-density="compact"</code>. The frame's bands and content share one leading edge at <code>--gutter-frame</code>, 16px. Below 64em every control is at least <code>--target-min</code> tall, so the three control heights read 44px on this sheet at tablet and phone widths. The 2px gaps inside a phase readout or a slot row are part of a drawn mark and take no step.</p>
+          </div>
+        </section>
 
-          <section class="panel" data-od-id="token-geometry">
-            <div>
-              <div class="panel-head"><h3>Geometry</h3><span class="meta">square inside the frame</span></div>
-              <dl class="facts">
-                <div><dt>Corner radius</dt><dd>0 on every control, tag, field and panel. The elbow is the only curve.</dd></div>
-                <div><dt>Panel spine</dt><dd>6px, <code>--spine</code>, square-ended, in the route accent.</dd></div>
-                <div><dt>Hairline</dt><dd>1px, <code>--hairline</code>, between regions on the one ground.</dd></div>
-                <div><dt>Elbow, from 64em</dt><dd>152px rail, 24px arm, 32px knee, 72px outer radius.</dd></div>
-                <div><dt>48em to 64em</dt><dd>Compact elbow around the header; destination modules stay.</dd></div>
-                <div><dt>Below 48em</dt><dd>Destinations move to the ⋯ menu, tables reflow into rows, targets are 44px.</dd></div>
-                <div><dt>Focus</dt><dd>2px amber outline, 2px offset, on every destination.</dd></div>
-                <div><dt>Motion</dt><dd>140ms colour change on controls; a 1px press while the pointer is down.</dd></div>
-              </dl>
+        <section class="panel" data-od-id="token-type">
+          <div>
+            <div class="panel-head"><h3>Type scale</h3><span class="count">8 sizes</span><span class="meta">three bundled faces</span></div>
+            <ul class="scale">
+              <li><span class="tk"><code>--text-display</code><span class="px" data-px="font-size">46px</span><span class="use">Antonio 700 · page title from 64em</span></span><span class="sample t-display" data-sample>Bridge</span></li>
+              <li><span class="tk"><code>--text-2xl</code><span class="px" data-px="font-size">30px</span><span class="use">Plex Mono 500 · hero readout</span></span><span class="sample t-2xl" data-sample>11<small> / 12</small></span></li>
+              <li><span class="tk"><code>--text-xl</code><span class="px" data-px="font-size">20px</span><span class="use">Antonio 600 · panel heading</span></span><span class="sample t-xl" data-sample>Active dispatches</span></li>
+              <li><span class="tk"><code>--text-lg</code><span class="px" data-px="font-size">16px</span><span class="use">Plex Sans 400 · form input</span></span><span class="sample t-lg" data-sample>Pull request number</span></li>
+              <li><span class="tk"><code>--text-base</code><span class="px" data-px="font-size">14px</span><span class="use">Plex Sans 400 and 600 · body, row identifier</span></span><span class="sample t-base" data-sample>Decide whether to approve the proposed capacity policy before implementation.</span></li>
+              <li><span class="tk"><code>--text-md</code><span class="px" data-px="font-size">13px</span><span class="use">Plex Mono 400 · table figures</span></span><span class="sample t-md" data-sample>23m 41s · $2.14 / $8.00 · 1.42M tok</span></li>
+              <li><span class="tk"><code>--text-sm</code><span class="px" data-px="font-size">12px</span><span class="use">Plex Sans or Mono 400 · dim metadata</span></span><span class="sample t-sm" data-sample>claude 4 · codex 2 · updated 4 s ago</span></li>
+              <li><span class="tk"><code>--text-xs</code><span class="px" data-px="font-size">11px</span><span class="use">Antonio 600 · column head, tag</span></span><span class="sample t-xs" data-sample>Cost-weighted tokens</span></li>
+            </ul>
+            <dl class="facts">
+              <div><dt>Line height</dt><dd><code>--leading-flat</code> 1 for a one-line label in a fixed block, <code>--leading-tight</code> 1.1 for figures and headings, <code>--leading-snug</code> 1.3 for two-line labels, <code>--leading-body</code> 1.5 for body and metadata.</dd></div>
+              <div><dt>Tracking</dt><dd>Antonio is uppercase and tracked: <code>--tracking-display</code> 0.04em at 20px and up, <code>--tracking-eyebrow</code> 0.06em for eyebrows, column heads and controls. Hero figures close up by <code>--tracking-figure</code>, −0.01em.</dd></div>
+              <div><dt>Figures</dt><dd>Tabular everywhere: readouts, timestamps, token counts and costs keep their columns. The three bundled faces draw equal-width digits; the rule holds the columns when a fallback face renders.</dd></div>
+            </dl>
+          </div>
+        </section>
+
+        <section class="panel" data-od-id="token-hierarchy">
+          <div>
+            <div class="panel-head"><h3>Readout hierarchy</h3><span class="count">6 roles</span><span class="meta">pick a role to ring it</span></div>
+            <div class="choice" role="group" aria-label="Type role" id="hier-roles" data-od-id="hierarchy-roles">
+              <button type="button" aria-pressed="true" data-role-pick="hero" data-spec="Hero figure · IBM Plex Mono 500 · --text-2xl / --leading-tight · --tracking-figure · --ink">Hero figure</button>
+              <button type="button" aria-pressed="false" data-role-pick="head" data-spec="Panel header · Antonio 600 uppercase · --text-xl / --leading-flat · --tracking-display · --ink">Panel header</button>
+              <button type="button" aria-pressed="false" data-role-pick="id" data-spec="Row identifier · IBM Plex Sans 600 · --text-base · --ink">Row identifier</button>
+              <button type="button" aria-pressed="false" data-role-pick="meta" data-spec="Dim metadata · IBM Plex Sans or Mono 400 · --text-sm · --ink-dim">Dim metadata</button>
+              <button type="button" aria-pressed="false" data-role-pick="status" data-spec="Status badge · square marker and its word · IBM Plex Sans 500 · --text-md · status colour, never the accent">Status badge</button>
+              <button type="button" aria-pressed="false" data-role-pick="figure" data-spec="Table figure · IBM Plex Mono 400 · --text-md · right-aligned, tabular · --ink">Table figure</button>
             </div>
-          </section>
-        </div>
+            <p class="readback" id="hier-readback" role="status" aria-live="polite">Hero figure · IBM Plex Mono 500 · --text-2xl / --leading-tight · --tracking-figure · --ink</p>
+            <div class="hier" id="hier" data-show="hero">
+              <div class="readouts">
+                <div class="readout"><div class="eyebrow">Spend today</div><div class="val"><span data-role="hero">$38.42</span></div><div class="sub"><span data-role="meta">since 00:00 UTC · est.</span></div></div>
+                <div class="readout"><div class="eyebrow">Queue depth</div><div class="val"><span data-role="hero">9</span></div><div class="sub"><span data-role="meta">3 claimed · oldest 18m</span></div></div>
+              </div>
+              <div class="panel-head"><h4><span data-role="head">Recent completions</span></h4><span class="count">14 merged · 24h</span><span class="meta"><span data-role="meta">median cycle 52m</span></span></div>
+              <table>
+                <thead><tr><th>Outcome</th><th>Item</th><th class="num">Cycle</th><th class="num">Cost</th><th class="num">At</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="state ok" data-role="status">Merged</span></td><td class="cell-clip"><span class="ref"><span data-role="meta">agent-lcars PR #2477</span></span><span class="item-title"><span data-role="id">test(capacity): explicitly cover tied issue IDs 99 and 100</span></span></td><td class="num"><span data-role="figure">34m</span></td><td class="num"><span data-role="figure">$1.82</span></td><td class="num"><span data-role="figure">13:58</span></td></tr>
+                  <tr><td><span class="state fail" data-role="status">Failed</span></td><td class="cell-clip"><span class="ref"><span data-role="meta">homelab #2249</span></span><span class="item-title"><span data-role="id">alerts: tune ContainerProbeFailing quiet hours</span></span></td><td class="num"><span data-role="figure">22m</span></td><td class="num"><span data-role="figure">$0.61</span></td><td class="num"><span data-role="figure">12:10</span></td></tr>
+                  <tr><td><span class="state ok" data-role="status">Merged</span></td><td class="cell-clip"><span class="ref"><span data-role="meta">agent-lcars PR #2476</span></span><span class="item-title"><span data-role="id">test(console): cover priority in authoritative and durable Work consumers</span></span></td><td class="num"><span data-role="figure">1h 08m</span></td><td class="num"><span data-role="figure">$5.12</span></td><td class="num"><span data-role="figure">13:21</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="note">Five levels separate at a glance. The hero figure is the largest mark on a page after its title. A panel header is the only uppercase line at its size. A row leads with its identifier in full ink at weight 600; everything that qualifies it is dim and one size down. A state is a square marker with its word, in a status colour. Figures are monospace, right-aligned, and share one size.</p>
+          </div>
+        </section>
+
+        <section class="panel" data-od-id="token-geometry">
+          <div>
+            <div class="panel-head"><h3>Geometry, focus, motion</h3><span class="meta">square inside the frame</span></div>
+            <dl class="facts">
+              <div><dt>Corner radius</dt><dd>0 on every control, tag, field and panel. The elbow is the only curve.</dd></div>
+              <div><dt>Panel spine</dt><dd>6px, <code>--spine</code>, square-ended, in the route accent.</dd></div>
+              <div><dt>Hairlines</dt><dd>1px. <code>--hairline</code> bounds a region: the frame, its bands, a panel heading, a column head. <code>--hairline-subtle</code> divides rows inside one panel.</dd></div>
+              <div><dt>Row tint</dt><dd><code>--surface-tint</code> marks the row under the pointer and the even rows of a dense table; <code>--surface-tint-strong</code> marks the row under the pointer where rows are already striped, and a quiet control under the pointer. Never the fill of a panel, band or header.</dd></div>
+              <div><dt>Elbow, from 64em</dt><dd>152px rail, 24px arm, 32px knee, 72px outer radius.</dd></div>
+              <div><dt>48em to 64em</dt><dd>Compact elbow around the header; destination modules stay.</dd></div>
+              <div><dt>Below 48em</dt><dd>Destinations move to the ⋯ menu, tables reflow into rows, targets are 44px.</dd></div>
+              <div><dt>Focus</dt><dd>2px solid ring, 2px offset, amber on every destination: <code>#ff9f45</code> in dark, <code>#bc5b00</code> in light.</dd></div>
+              <div><dt>Motion</dt><dd><code>--motion-fast</code>, 120 ms: a control's colour change, and the delay before a wait shows. A 1px press while the pointer is down. Under reduced motion changes land at once.</dd></div>
+              <div><dt>Disabled</dt><dd>The whole control at <code>--disabled-opacity</code>, 0.5. It keeps its shape and does not answer the pointer.</dd></div>
+            </dl>
+          </div>
+        </section>
       </section>
 
       <!-- 02 FRAME & NAVIGATION -->
@@ -573,7 +714,7 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
         <div class="spec-head">
           <p class="eyebrow">03 · Controls</p>
           <h2>Flat blocks, two strengths</h2>
-          <p>A control is a flat area of colour: no bevel, no gradient, no shadow, no radius. Primary is the full accent under near-black type, once per context. Secondary is the same block at 52%, for everything else and for anything that repeats per row.</p>
+          <p>A control is a flat area of colour: no bevel, no gradient, no shadow, no radius. Primary is the full accent under near-black type, once per context. Secondary is the same block at 52%, for everything else and for anything that repeats per row. Every state is a change of signal, never of depth.</p>
         </div>
 
         <section class="panel" data-od-id="button-variants">
@@ -593,18 +734,52 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
 
         <section class="panel" data-od-id="button-states">
           <div>
-            <div class="panel-head"><h3>States</h3><span class="meta">hover raises signal; it never dims the label</span></div>
-            <div class="cells four">
-              <div class="cell"><span class="lbl">Primary</span><button class="btn btn-primary" type="button" data-sim>Respond</button></div>
-              <div class="cell"><span class="lbl">Hover</span><button class="btn btn-primary is-hover" type="button" data-sim>Respond</button></div>
-              <div class="cell"><span class="lbl">Focus</span><button class="btn btn-primary is-focus" type="button" data-sim>Respond</button></div>
-              <div class="cell"><span class="lbl">Pressed</span><button class="btn btn-primary is-active" type="button" data-sim>Respond</button></div>
-              <div class="cell"><span class="lbl">Secondary</span><button class="btn btn-secondary" type="button" data-sim>Open</button></div>
-              <div class="cell"><span class="lbl">Hover</span><button class="btn btn-secondary is-hover" type="button" data-sim>Open</button></div>
-              <div class="cell"><span class="lbl">Focus</span><button class="btn btn-secondary is-focus" type="button" data-sim>Open</button></div>
-              <div class="cell"><span class="lbl">Pressed</span><button class="btn btn-secondary is-active" type="button" data-sim>Open</button></div>
+            <div class="panel-head"><h3>Interactive and focus states</h3><span class="meta">both schemes · ratios measured in this browser</span></div>
+            <div class="schemes">
+              <div class="scheme" data-scheme="dark" data-states data-od-id="states-dark"><p class="eyebrow">Dark</p></div>
+              <div class="scheme" data-scheme="light" data-states data-od-id="states-light"><p class="eyebrow">Light</p></div>
             </div>
-            <p class="note">Primary hover mixes the accent 82% with white. Secondary hover reaches the full accent and takes near-black type. The focus ring is amber on every destination, so it stays findable on its own accent. Pressed is a 1px move that exists only while the pointer is down.</p>
+            <template id="states-template">
+              <div class="states">
+                <div class="state-row">
+                  <span class="lbl">Primary · full accent</span>
+                  <div class="state-cells">
+                    <div class="cell"><span class="lbl">Resting</span><button class="btn btn-primary" type="button" data-measure data-sim>Respond</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Hover</span><button class="btn btn-primary is-hover" type="button" data-measure data-sim>Respond</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Active · 1px press</span><button class="btn btn-primary is-active" type="button" data-measure data-sim>Respond</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Focus-visible</span><button class="btn btn-primary is-focus" type="button" data-measure="ring" data-sim>Respond</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Disabled</span><button class="btn btn-primary" type="button" disabled data-measure>Respond</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Loading · try it</span><button class="btn btn-primary" type="button" data-wait="1500" data-measure="frames">Respond</button><span class="ratio" data-out>—</span></div>
+                  </div>
+                </div>
+                <div class="state-row">
+                  <span class="lbl">Secondary · 52% accent</span>
+                  <div class="state-cells">
+                    <div class="cell"><span class="lbl">Resting</span><button class="btn btn-secondary" type="button" data-measure data-sim>Open</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Hover</span><button class="btn btn-secondary is-hover" type="button" data-measure data-sim>Open</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Active · 1px press</span><button class="btn btn-secondary is-active" type="button" data-measure data-sim>Open</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Focus-visible</span><button class="btn btn-secondary is-focus" type="button" data-measure="ring" data-sim>Open</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Disabled</span><button class="btn btn-secondary" type="button" disabled data-measure>Open</button><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Loading · try it</span><button class="btn btn-secondary" type="button" data-wait="1500" data-measure="frames">Open</button><span class="ratio" data-out>—</span></div>
+                  </div>
+                </div>
+                <div class="state-row">
+                  <span class="lbl">Field · edge on the ground</span>
+                  <div class="state-cells">
+                    <div class="cell"><span class="lbl">Resting</span><input class="field" type="text" value="2473" aria-label="Field, resting" data-measure="edge"><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Hover</span><input class="field is-hover" type="text" value="2473" aria-label="Field, hover" data-measure="edge"><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Focus-visible</span><input class="field is-focus" type="text" value="2473" aria-label="Field, focus" data-measure="ring"><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Invalid</span><input class="field" type="text" value="six" aria-invalid="true" aria-label="Field, invalid" data-measure="edge"><span class="ratio" data-out>—</span></div>
+                    <div class="cell"><span class="lbl">Disabled</span><input class="field" type="text" value="2473" disabled aria-label="Field, disabled" data-measure="edge"><span class="ratio" data-out>—</span></div>
+                  </div>
+                </div>
+                <div class="row">
+                  <button class="btn btn-secondary" type="button" data-wait="80">Answer in 80 ms</button>
+                  <span class="readback" data-wait-readback role="status" aria-live="polite">Press a Loading button, or this one.</span>
+                </div>
+              </div>
+            </template>
+            <p class="note">Each figure is measured from the control beside it. On a button it is the label against its block. <strong>Focus</strong> reports the ring against the ground it sits on: the ring is amber on every destination, <code>#ff9f45</code> in dark and <code>#bc5b00</code> in light, 2px solid at a 2px offset. On a field the figure is its edge against the ground. <strong>Hover</strong> raises signal and never dims a label. <strong>Active</strong> is a 1px move that exists only while the pointer is down. <strong>Disabled</strong> fades the whole control to half; a disabled control is exempt from the contrast minimums and its figure is shown for the record. <strong>Loading</strong> belongs to the control that started the wait: nothing shows for the first 120 ms, then the block flashes between full and resting signal until the answer lands, and holds full signal under reduced motion. Its two figures are those two frames.</p>
           </div>
         </section>
       </section>
@@ -658,7 +833,32 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
                 </tr>
               </tbody>
             </table>
-            <p class="note">Table rules are hairlines; the row under the pointer takes <code>--surface-raised</code>. Figures are monospace and right-aligned. Below 48em each row reflows into a stacked block and the header row is dropped.</p>
+            <p class="note">The head rule is a structural hairline and the rules between rows are the subtle one; the row under the pointer takes <code>--surface-tint</code>. A row leads with its title at weight 600. Figures are monospace and right-aligned. Below 48em each row reflows into a stacked block and the header row is dropped.</p>
+          </div>
+        </section>
+
+        <section class="panel" data-od-id="dense-table">
+          <div>
+            <div class="panel-head"><h3>Dense operational table</h3><span class="count">6</span><span class="meta">sample sessions · sort by a figure</span></div>
+            <div class="row">
+              <span class="eyebrow" id="dense-density-label">Row density</span>
+              <div class="seg" role="group" aria-labelledby="dense-density-label" data-density-for="dense-sessions" data-od-id="dense-density">
+                <button type="button" aria-pressed="false" data-value="">Comfortable</button><button type="button" aria-pressed="true" data-value="compact">Compact</button>
+              </div>
+              <span class="readback" id="dense-sessions-readback" role="status" aria-live="polite"></span>
+            </div>
+            <table id="dense-sessions" data-density="compact">
+              <thead><tr><th>Session</th><th>Agent</th><th>Outcome</th><th class="num" aria-sort="none"><button class="sort" type="button" data-sort="3">Duration</button></th><th class="num" aria-sort="none"><button class="sort" type="button" data-sort="4">Tokens</button></th><th class="num" aria-sort="none"><button class="sort" type="button" data-sort="5">Cost</button></th></tr></thead>
+              <tbody>
+                <tr><td><span class="mono row-id">s-7f3a21</span><span class="host-spec">agent-lcars #2479 · routing: switch executor on label change</span></td><td><span class="tag">claude</span></td><td><span class="state busy">Running</span></td><td class="num" data-v="1421">23m 41s</td><td class="num" data-v="1420000">1.42M</td><td class="num" data-v="2.14">$2.14</td></tr>
+                <tr><td><span class="mono row-id">s-7f39c8</span><span class="host-spec">agent-lcars #2478 · perf(console): cold Inbox breakdown</span></td><td><span class="tag">codex</span></td><td><span class="state busy">Running</span></td><td class="num" data-v="2469">41m 09s</td><td class="num" data-v="2070000">2.07M</td><td class="num" data-v="3.90">$3.90</td></tr>
+                <tr><td><span class="mono row-id">s-7f2e10</span><span class="host-spec">agent-lcars PR #2477 · test(capacity): tied issue IDs</span></td><td><span class="tag">codex</span></td><td><span class="state ok">Merged</span></td><td class="num" data-v="2040">34m 00s</td><td class="num" data-v="880000">0.88M</td><td class="num" data-v="1.82">$1.82</td></tr>
+                <tr><td><span class="mono row-id">s-7f2b44</span><span class="host-spec">agent-lcars PR #2476 · test(console): priority in Work consumers</span></td><td><span class="tag">claude</span></td><td><span class="state ok">Merged</span></td><td class="num" data-v="4080">1h 08m 00s</td><td class="num" data-v="3310000">3.31M</td><td class="num" data-v="5.12">$5.12</td></tr>
+                <tr><td><span class="mono row-id">s-7f1d02</span><span class="host-spec">homelab #2249 · alerts: tune ContainerProbeFailing quiet hours</span></td><td><span class="tag">opencode</span></td><td><span class="state fail">Failed</span></td><td class="num" data-v="1320">22m 00s</td><td class="num" data-v="420000">0.42M</td><td class="num" data-v="0.61">$0.61</td></tr>
+                <tr><td><span class="mono row-id">s-7f19aa</span><span class="host-spec">sprinkles #6029 · duplicate of PR #6036</span></td><td><span class="tag">claude</span></td><td><span class="state neutral">Closed</span></td><td class="num" data-v="240">4m 00s</td><td class="num" data-v="70000">0.07M</td><td class="num" data-v="0.12">$0.12</td></tr>
+              </tbody>
+            </table>
+            <p class="note">A ledger, an archive or a runner list is a dense table: <code>data-density="compact"</code> sets 8px rows, and the even rows take <code>--surface-tint</code> in place of row rules. The row under the pointer takes <code>--surface-tint-strong</code>. The head rule stays a structural hairline. A row leads with its monospace identifier; what qualifies it sits beneath, dim. Figures are right-aligned and tabular, so a column of durations or costs reads down as well as across. A column head that sorts is a quiet button and shows its direction. Below 48em each row reflows into a block and the head row is dropped.</p>
           </div>
         </section>
 
@@ -685,7 +885,7 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
         <div class="spec-head">
           <p class="eyebrow">05 · Forms</p>
           <h2>Square fields on the ground</h2>
-          <p>Fields are bordered boxes on the page ground, 44px tall with 16px text. A label sits above each form field. Toolbar filters apply on change; there is no Apply step.</p>
+          <p>Fields are bordered boxes on the page ground, 44px tall with 16px text. Their edge is <code>--control-border</code>, which clears 3:1 on the ground in both schemes. A label sits above each form field. Toolbar filters apply on change; there is no Apply step.</p>
         </div>
 
         <section class="panel" data-od-id="field-search">
@@ -741,7 +941,7 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
       <section class="spec" id="data" data-od-id="spec-data">
         <div class="spec-head">
           <p class="eyebrow">06 · Data and state</p>
-          <h2>Readouts, status, waiting</h2>
+          <h2>Readouts, status, bands, messages</h2>
           <p>Figures are monospace. Data marks are quiet steel so the accent can mark the present. A state is a square marker with its word. A figure that could not be read shows as a dash, never as zero.</p>
         </div>
 
@@ -784,21 +984,37 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
 
         <section class="panel" data-od-id="band-specimen">
           <div>
-            <div class="panel-head"><h3>Warning band</h3><span class="meta">owned by the workspace frame</span></div>
-            <div class="warnband" role="group" aria-label="Warning band with warnings"><span class="eyebrow">2 data warnings</span><span>worf NotReady for 12 min · its slot is excluded from admission</span><a href="#data" data-sim>Details</a></div>
-            <div class="warnband none" role="group" aria-label="Warning band, clear"><span class="eyebrow">No data warnings</span><span>All sources reporting</span></div>
+            <div class="panel-head"><h3>Workspace bands</h3><span class="count">4</span><span class="meta">owned by the workspace frame</span></div>
+            <div class="bands">
+              <div><span class="lbl">Data warnings · a source is missing or stale</span>
+                <div class="warnband" role="group" aria-label="Warning band with data warnings"><span class="eyebrow">2 data warnings</span><span>worf NotReady for 12 min · its slot is excluded from admission</span><a href="#data" data-sim>Details</a></div></div>
+              <div><span class="lbl">SLA breach · a decision has waited past its target</span>
+                <div class="warnband" role="group" aria-label="Warning band with an SLA breach"><span class="eyebrow">2 over SLA</span><span>Oldest decision has waited 3h 12m</span><a href="#data" data-sim>Review decisions</a></div></div>
+              <div><span class="lbl">Error · something is failing now</span>
+                <div class="alert" role="group" aria-label="Alert band">A run has been queued for 11m 0s — the runner autoscaler may not be supplying runners.</div></div>
+              <div><span class="lbl">Clear · the band stays, so the frame does not jump</span>
+                <div class="warnband none" role="group" aria-label="Warning band, clear"><span class="eyebrow">No data warnings</span><span>All sources reporting</span></div></div>
+            </div>
+            <p class="note">A band is a full-width line at the top of the frame: a 4px status bar on its leading edge, an eyebrow that counts, one sentence, one link. Warning yellow and failure red are status colours and mean the same on every destination. A breach also marks its own row: the waiting time turns to the warning ink and says <span class="state warn">over SLA</span> in words.</p>
           </div>
         </section>
 
         <section class="panel" data-od-id="loading-empty">
           <div>
-            <div class="panel-head"><h3>Loading, empty, alert</h3><span class="meta">each keeps the panel</span></div>
-            <div class="pair">
-              <div class="skeleton" role="img" aria-label="Loading placeholder"><i></i><i></i><i></i></div>
-              <div class="empty"><h4>No matching jobs</h4><p>No registered job matches this search. Clear it to see every job, including disabled ones.</p><button class="btn btn-secondary" type="button" data-sim>Clear search</button></div>
+            <div class="panel-head"><h3>Messages</h3><span class="meta">each keeps the panel</span></div>
+            <div class="choice" role="group" aria-label="Message state" id="message-states" data-od-id="message-states">
+              <button type="button" aria-pressed="true" data-message="loading">Loading</button>
+              <button type="button" aria-pressed="false" data-message="empty">Empty</button>
+              <button type="button" aria-pressed="false" data-message="error">Error</button>
+              <button type="button" aria-pressed="false" data-message="missing">Not found</button>
             </div>
-            <div class="alert" role="group" aria-label="Alert specimen">A run has been queued for 11m 0s — the runner autoscaler may not be supplying runners.</div>
-            <p class="note">Loading holds the row's footprint with square bars in the hairline colour. An empty state says why it is empty and what to do next. An alert is a red-tinted band on the ground with ordinary ink.</p>
+            <div id="message-view" aria-live="polite">
+              <div class="message" data-message-state="loading"><div class="skeleton" role="img" aria-label="Loading sessions"><i></i><i></i><i></i></div></div>
+              <div class="message" data-message-state="empty" hidden><h4>No matching jobs</h4><p>No registered job matches this search. Clear it to see every job, including disabled ones.</p><button class="btn btn-secondary" type="button" data-sim>Clear search</button></div>
+              <div class="message" data-message-state="error" hidden><span class="state fail">Not loaded</span><h4>Sessions could not be loaded</h4><p>The session archive did not answer. Nothing is shown rather than an older list. Try again in a moment.</p><button class="btn btn-secondary" type="button" data-sim>Try again</button></div>
+              <div class="message" data-message-state="missing" hidden><h4>No such session</h4><p>This session is not in the archive. It may be older than the retention window, or the link may be mistyped.</p><a class="btn btn-secondary" href="#data" data-sim>Back to Sessions</a></div>
+            </div>
+            <p class="note">Loading holds the rows' footprint with square bars in the hairline colour. Empty says why it is empty and what to do next. An error says what failed and what to try, beside a failure state in words; it never leaves bare text on the page ground. One message shows at a time, in place of the rows.</p>
           </div>
         </section>
       </section>
@@ -819,6 +1035,10 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
 
+  /* ---- The states specimen is one template, stamped into each scheme card ---- */
+  var statesTemplate = $('#states-template');
+  $$('[data-states]').forEach(function (host) { host.appendChild(statesTemplate.content.cloneNode(true)); });
+
   /* ---- Colour readback: hex values and contrast are measured, not typed ---- */
   // Computed colours come back as rgb(r, g, b) on 0-255, or as
   // color(srgb r g b) on 0-1 when the value came from color-mix().
@@ -834,11 +1054,43 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
     var f = function (v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
   }
+  function contrast(x, y) { var a = lum(x), b = lum(y); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+  function ratioText(r) { return (Math.floor(r * 10) / 10).toFixed(1) + ':1'; }
+  // `top` at `alpha` over an opaque `under`.
+  function over(top, alpha, under) { return { r: top.r * alpha + under.r * (1 - alpha), g: top.g * alpha + under.g * (1 - alpha), b: top.b * alpha + under.b * (1 - alpha), a: 1 }; }
   function opaqueBackground(el) {
     for (; el; el = el.parentElement) { var c = parse(getComputedStyle(el).backgroundColor); if (c && c.a === 1) return c; }
     return null;
   }
+  // A control's foreground and its own block as painted: its fill over what is
+  // behind it, then the whole control at its opacity (a disabled control).
+  function painted(el, property) {
+    var cs = getComputedStyle(el), under = opaqueBackground(el.parentElement);
+    var fg = parse(cs[property]), bg = parse(cs.backgroundColor), o = parseFloat(cs.opacity);
+    if (!fg || !under) return null;
+    bg = bg && bg.a > 0 ? over(bg, bg.a, under) : under;
+    if (o < 1) { fg = over(fg, o, under); bg = over(bg, o, under); }
+    return { fg: fg, bg: bg, under: under };
+  }
+  function measureControl(el) {
+    var kind = el.dataset.measure, p, out = $('[data-out]', el.closest('.cell'));
+    if (!out) return;
+    if (kind === 'ring') { p = painted(el, 'outlineColor'); if (p) out.textContent = 'ring ' + ratioText(contrast(p.fg, p.under)); return; }
+    if (kind === 'edge') { p = painted(el, 'borderTopColor'); if (p) out.textContent = 'edge ' + ratioText(contrast(p.fg, p.under)) + (el.disabled ? ' · exempt' : ''); return; }
+    if (kind === 'frames') {
+      el.classList.add('is-frame-full'); var full = painted(el, 'color');
+      el.classList.remove('is-frame-full'); el.classList.add('is-frame-rest'); var restFrame = painted(el, 'color');
+      el.classList.remove('is-frame-rest');
+      if (full && restFrame) out.textContent = 'full ' + ratioText(contrast(full.fg, full.bg)) + ' · rest ' + ratioText(contrast(restFrame.fg, restFrame.bg));
+      return;
+    }
+    p = painted(el, 'color');
+    if (p) out.textContent = ratioText(contrast(p.fg, p.bg)) + (el.disabled ? ' · exempt' : '');
+  }
   function measure() {
+    // Colours change at once while measuring: a control mid-transition would
+    // report the value it is leaving.
+    root.classList.add('measuring');
     $$('.tokens li').forEach(function (li) {
       var c = parse(getComputedStyle($('.chip', li)).backgroundColor), out = $('[data-hex]', li);
       if (c && out) out.textContent = hex(c);
@@ -849,10 +1101,21 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
     });
     $$('[data-contrast]').forEach(function (out) {
       var fg = parse(getComputedStyle(out).color), bg = opaqueBackground(out);
-      if (!fg || !bg) return;
-      var a = lum(fg), b = lum(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      out.textContent = (Math.floor(ratio * 10) / 10).toFixed(1) + ':1';
+      if (fg && bg) out.textContent = ratioText(contrast(fg, bg));
     });
+    $$('[data-measure]').forEach(measureControl);
+    void root.offsetWidth;
+    root.classList.remove('measuring');
+  }
+  // Sizes: the measured width, height or font size of the sample beside the token.
+  function measureSizes() {
+    $$('[data-px]').forEach(function (out) {
+      var host = out.closest('li, .cell'), sample = host && $('[data-sample]', host);
+      if (!sample) return;
+      var v = out.dataset.px === 'font-size' ? parseFloat(getComputedStyle(sample).fontSize) : sample.getBoundingClientRect()[out.dataset.px];
+      out.textContent = (Math.round(v * 10) / 10) + 'px';
+    });
+    $$('[data-density-for]').forEach(densityReadback);
   }
 
   /* ---- Scheme: shared with fleet-console.html through one storage key ---- */
@@ -890,12 +1153,65 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
     }, 900);
   });
 
-  /* ---- Single-choice groups ---- */
+  /* ---- Density: one attribute on the list or table changes its rows ---- */
+  function densityReadback(group) {
+    var target = document.getElementById(group.dataset.densityFor), out = document.getElementById(group.dataset.densityFor + '-readback');
+    if (!target || !out) return;
+    var row = $('tbody tr, .op-row', target), padded = row && (row.matches('tr') ? $('td', row) : row);
+    if (!row) return;
+    // A table row carries its padding on its cells, or on itself once it has
+    // reflowed into a block below 48em.
+    var pad = Math.max(parseFloat(getComputedStyle(padded).paddingTop), parseFloat(getComputedStyle(row).paddingTop));
+    out.textContent = 'Row padding ' + pad + 'px · row ' + Math.round(row.getBoundingClientRect().height) + 'px';
+  }
+
+  /* ---- Single-choice groups, and what each one drives ---- */
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('.seg button, .tabs button');
+    var b = e.target.closest('.seg button, .tabs button, .choice button');
     if (!b) return;
-    $$('button', b.parentElement).forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    var group = b.parentElement;
+    $$('button', group).forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
     if (b.dataset.tab) $('#tab-content').textContent = b.dataset.tab;
+    if (group.dataset.densityFor) {
+      var target = document.getElementById(group.dataset.densityFor);
+      if (b.dataset.value) target.dataset.density = b.dataset.value; else target.removeAttribute('data-density');
+      densityReadback(group);
+    }
+    if (b.dataset.rolePick) { $('#hier').dataset.show = b.dataset.rolePick; $('#hier-readback').textContent = b.dataset.spec; }
+    if (b.dataset.message) $$('[data-message-state]').forEach(function (m) { m.hidden = m.dataset.messageState !== b.dataset.message; });
+  });
+
+  /* ---- Dense table: sort by a figure column ---- */
+  var feedback = $('#feedback');
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.sort[data-sort]');
+    if (!b) return;
+    var th = b.closest('th'), table = b.closest('table'), body = $('tbody', table), col = Number(b.dataset.sort);
+    var descending = th.getAttribute('aria-sort') !== 'descending';
+    $$('th[aria-sort]', table).forEach(function (x) { x.setAttribute('aria-sort', 'none'); });
+    th.setAttribute('aria-sort', descending ? 'descending' : 'ascending');
+    $$('tr', body).sort(function (r1, r2) {
+      var d = Number(r1.children[col].dataset.v) - Number(r2.children[col].dataset.v);
+      return descending ? -d : d;
+    }).forEach(function (r) { body.appendChild(r); });
+    feedback.textContent = 'Sorted by ' + b.textContent.trim().toLowerCase() + ', ' + (descending ? 'highest' : 'lowest') + ' first';
+  });
+
+  /* ---- Loading: the control that started the wait carries it ---- */
+  var threshold = parseFloat(getComputedStyle(root).getPropertyValue('--motion-fast')) || 120;
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-wait]');
+    if (!b || b.hasAttribute('data-pending')) return;
+    var out = $('[data-wait-readback]', b.closest('.states')), wait = Number(b.dataset.wait);
+    var took = wait >= 1000 ? (wait / 1000) + ' s' : wait + ' ms';
+    b.setAttribute('data-pending', '');
+    b.setAttribute('aria-busy', 'true');
+    if (out) out.textContent = 'Waiting · simulated';
+    setTimeout(function () {
+      b.removeAttribute('data-pending');
+      b.removeAttribute('aria-busy');
+      if (out) out.textContent = 'Answered in ' + took + (wait > threshold ? ' · flashed from ' + threshold + ' ms' : ' · inside ' + threshold + ' ms, so no wait cue showed') + ' · simulated';
+    }, wait);
   });
 
   /* ---- Form specimen: validate on blur; review gates the primary action ---- */
@@ -908,7 +1224,6 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
   $('#f-reviewed').addEventListener('change', function (e) { $('#f-enable').disabled = !e.target.checked; });
 
   /* ---- Specimen actions are simulated and say so ---- */
-  var feedback = $('#feedback');
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-sim]');
     if (!el) return;
@@ -943,9 +1258,11 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
     links.forEach(function (a, i) { if (i === cur) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
   }
   window.addEventListener('scroll', spy, { passive: true });
-  window.addEventListener('resize', spy);
+  window.addEventListener('resize', function () { spy(); measureSizes(); });
 
   setScheme(root.dataset.mantineColorScheme === 'light' ? 'light' : 'dark', false);
+  measureSizes();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureSizes);
   spy();
 })();
 </script>

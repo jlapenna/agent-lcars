@@ -23,7 +23,15 @@ Shuttlebay), periwinkle `#8c8fde` (Agents), violet `#b15fc7` (Work, Jobs), teal
 `#4fb8c4` (Sessions), gold `#e0b84b` (Costs). Ink on accent `#06070a`.
 
 Status (never a route accent): success `#4fae8c`, warning `#b98e19`,
-failure `#d9694f`. Focus ring is always amber.
+failure `#d9694f`. Focus ring is always amber (`#ff9f45` orange-4 in dark,
+`#bc5b00` orange-7 in light for >=3:1 WCAG contrast on `#f4f4f6`).
+
+## Scales & tokens (`lcars-core.css` ↔ `global.css`)
+
+- Spacing (4px base): `--space-1` (4px) through `--space-6` (32px); `--gutter-frame` (16px).
+- Density: `--row-pad-y/x` (12px default, 8px under `[data-density="compact"]`), `--control-h` (36px), `--control-h-lg` (40px), `--control-h-sm` (28px), `--target-min` (44px).
+- Type scale: `--text-xs` (11px), `--text-sm` (12px), `--text-md` (13px), `--text-base` (14px), `--text-lg` (16px), `--text-xl` (20px), `--text-2xl` (30px), `--text-display` (46px); `tabular-nums` on all figures.
+- Dividers & states: `--hairline-subtle` (65% hairline over ground for inner rows), `--surface-tint` / `--surface-tint-strong` (4% / 8% ink for hover/zebra states only), `--control-border` (`#7582a3` dark / `#66758f` light), `--motion-fast` (`120ms`), `--motion-flash` (`720ms`), `--disabled-opacity` (`0.5`).
 
 ## Type
 
