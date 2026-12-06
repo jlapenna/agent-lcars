@@ -98,6 +98,12 @@ policy; reconcile them against live code and canonical contracts.
   for dependency setup.
 - Linked worktree: run `./tools/setup-worktree.sh` to install dependencies and
   set up git hooks.
+- Claude Code cloud session: before installing dependencies, call the
+  session's `add_repo` tool for `jlapenna/fleet-runtime` and `jlapenna/repo-tools` with
+  `access: "push"`. The session's GitHub proxy serves a source tarball only
+  for an attached repository, so `pnpm install` otherwise fails with
+  `ERR_PNPM_FETCH_403` on `codeload.github.com`. Read access does not attach
+  them, and no network setting lifts the block.
 - Use `./tools/nx` and query unfamiliar projects or flags with
   `./tools/nx show project <name> --json` or `./tools/nx <command> --help`.
 - Search tracked source with `rg` and `rg --files`; avoid recursive scans
