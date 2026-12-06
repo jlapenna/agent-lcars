@@ -65,6 +65,7 @@ GitHub / Linear / Work API / schedule / .lcars jobs + agents
 | `.github/actions` and reusable workflows                | Published fleet CI capabilities                                                                                                                               | Published-action contracts and member-repo consumer checks |
 | `agents/shared/skills`                                  | Headless worker behavior consumed across the fleet                                                                                                            | Runtime loading tests and observed dispatched trajectories |
 | `infra/github-ruleset` and `infra/terraform`            | Repository policy and GCP resource declarations                                                                                                               | Protected Terraform plan/apply path and drift checks       |
+| `infra/github-actions-policy`                           | The Actions event policy that admits `pull_request_target` for auto-merge                                                                                     | Contract test against the workflow; `apply.sh --check`     |
 | Homelab                                                 | Running hosts, ARC/k3s, QueueExecutor deployment, credentials, and centralized apply execution                                                                | Homelab configuration checks and live platform health      |
 
 ## Dependency direction
