@@ -884,9 +884,7 @@ describe('lcars integration', () => {
       try {
         expect(() => uninstallIntegration('opencode', home, env)).toThrow();
         expect(fs.existsSync(path.join(pluginDir, 'index.js'))).toBe(false);
-        expect(fs.existsSync(path.join(pluginDir, 'package.json'))).toBe(
-          false,
-        );
+        expect(fs.existsSync(path.join(pluginDir, 'package.json'))).toBe(false);
       } finally {
         fs.chmodSync(flatDir, 0o700);
       }
