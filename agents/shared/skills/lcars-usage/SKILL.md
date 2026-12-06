@@ -173,6 +173,11 @@ before relying on this subscription. A rerun request alone may still leave the
 previous result visible. Read the PR state once after registering and verify
 that any completion notice corresponds to the intended attempt.
 
+Use `--exclude-self` to skip events the producer can attribute to this session
+or Work. Session lifecycle reports carry that attribution. GitHub webhooks
+and Outline notices identify accounts only. A shared login is insufficient
+to suppress an event as your own. Source admission still applies.
+
 A session that acts through `gh` acts as that account, so its own comments
 come back as notices. Add `--exclude-actors me` to skip what the `gh` login
 does. That also skips anything the person does under the same login, such as
@@ -180,6 +185,12 @@ a comment asking for another change. An event that ends the subscription (its
 `--until` selector, or a kind that ends its source such as `merged`) is
 delivered whoever caused it, so a wait on a merge the session armed still
 ends.
+
+A watch target can also be a quoted query URI. For example,
+`lcars watch 'lcars://github/pr/jlapenna/homelab%233827?kinds=review,merged&until=merged'`.
+Use `lcars://<source>/<object>/<id>` for any source listed by `lcars watch --help`.
+Encode a literal `#` in the ID as `%23`. Supply each of `kinds`, `until`,
+`exclude-self` (true/false), `exclude-actors` and `deliver` once, either in the URI or as a flag.
 
 Check `lcars watches` for an existing wait. A different filter
 creates a separate subscription on the same key. When narrowing a wait, register

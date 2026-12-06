@@ -74,6 +74,22 @@ describe('lcars session subscribe', () => {
     expect(r.out()).toContain(`lcars unwatch ${VIEW.id}`);
   });
 
+  it('applies watch defaults after decoding URI filters', async () => {
+    const r = run([
+      'watch',
+      'lcars://github/pr/Example/Widget%2371?kinds=comment,closed&deliver=idle',
+      '--exclude-self',
+    ]);
+    expect(await r.exit).toBe(0);
+    expect(r.call.mock.calls[0][1]).toMatchObject({
+      key: 'github:pr:example/widget#71',
+      kinds: ['comment', 'closed'],
+      until: 'closed',
+      excludeSelf: true,
+      deliver: 'idle',
+    });
+  });
+
   it('sends excluded actors, lowercased', async () => {
     const r = run([
       'subscribe',

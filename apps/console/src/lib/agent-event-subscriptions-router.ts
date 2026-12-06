@@ -14,10 +14,12 @@ import {
   agentEventsContract,
   type AgentEventSubscription,
   type AgentEventSubscriptionView,
+  type AgentEventTarget,
   GITHUB_STREAM_KINDS,
   MAX_AGENT_EVENT_CLOCK_SKEW_MS,
   parseAgentEventKey,
   parseAgentEventSelector,
+  parseSubscriptionAddress,
   validateSubscriptionRequest,
 } from '@agent-lcars/work';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
@@ -50,6 +52,7 @@ export interface AgentEventsContext {
   /** Routes one event to its subscriptions (`routeAgentEvent`). */
   routeEvent: (
     event: AgentEvent,
+    origin: AgentEventTarget,
   ) => Promise<{ eventId: string; deliveries: readonly { outcome: string }[] }>;
   routeGithubEvent: (
     event: AgentEvent,
@@ -141,7 +144,13 @@ export function sessionEventId(
 export function agentEventSubscriptionId(
   subscription: Pick<
     AgentEventSubscription,
-    'key' | 'kinds' | 'until' | 'target' | 'excludeActors' | 'deliver'
+    | 'key'
+    | 'kinds'
+    | 'until'
+    | 'target'
+    | 'excludeActors'
+    | 'excludeSelf'
+    | 'deliver'
   >,
 ): string {
   const kinds = subscription.kinds ? [...subscription.kinds].sort() : null;
@@ -156,6 +165,7 @@ export function agentEventSubscriptionId(
         kinds,
         subscription.until ?? null,
         ...excluded,
+        ...(subscription.excludeSelf ? ['exclude-self'] : []),
         ...(subscription.deliver === 'idle' ? ['idle'] : []),
       ]),
     )
@@ -180,6 +190,7 @@ function view(
     source: subscription.source,
     ...(kinds === undefined ? {} : { kinds: [...kinds] }),
     ...(subscription.until === undefined ? {} : { until: subscription.until }),
+    ...(subscription.excludeSelf && { excludeSelf: true }),
     ...(subscription.deliver && { deliver: subscription.deliver }),
     ...(subscription.excludeActors === undefined
       ? {}
@@ -402,15 +413,13 @@ export const agentEventsRouter = os.router({
   ),
   subscribe: authenticated.subscribe.handler(
     async ({ input, context, errors }) => {
-      const request = {
-        key: input.key,
-        ...(input.kinds === undefined ? {} : { kinds: input.kinds }),
-        ...(input.until === undefined ? {} : { until: input.until }),
-        ...(input.deliver && { deliver: input.deliver }),
-        ...(input.excludeActors === undefined
-          ? {}
-          : { excludeActors: input.excludeActors }),
-      };
+      const run =
+        context.caller.kind === 'run'
+          ? await runCaller(context, input.runId)
+          : undefined;
+      const address = parseSubscriptionAddress(input);
+      if (!address.ok) throw errors.BAD_REQUEST({ message: address.error });
+      const request = address.value;
       let validated = validateSubscriptionRequest(request);
       // A preview stream covers fewer kinds, so a preset keeps only those,
       // but only when one will actually serve this subscription: an offer
@@ -425,9 +434,8 @@ export const agentEventsRouter = os.router({
           supportedKinds: GITHUB_STREAM_KINDS,
         });
       const now = context.now();
-      if (context.caller.kind === 'run') {
-        const run = await runCaller(context, input.runId);
-        if (input.deliver !== undefined)
+      if (run !== undefined) {
+        if (request.deliver !== undefined)
           throw errors.BAD_REQUEST({
             message: 'Delivery mode applies only to terminal sessions',
           });
@@ -617,7 +625,11 @@ export const agentEventsRouter = os.router({
         kind: input.kind,
         occurredAt: input.occurredAt,
       };
-      const routed = await context.routeEvent(event);
+      const routed = await context.routeEvent(event, {
+        type: 'session',
+        host,
+        sessionId: input.sessionId,
+      });
       return {
         eventId: routed.eventId,
         delivered: routed.deliveries.filter(

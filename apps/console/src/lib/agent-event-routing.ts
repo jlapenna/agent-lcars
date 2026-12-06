@@ -7,6 +7,7 @@ import {
   type AgentEventDelivery,
   agentEventDeliveryId,
   agentEventSchema,
+  type AgentEventTarget,
   eventEndsSubscription,
   renderAgentEventNotice,
   subscriptionMatches,
@@ -112,12 +113,14 @@ export type RoutedDelivery =
 export async function routeAgentEvent(
   input: unknown,
   deps: AgentEventRoutingDeps,
+  origin?: AgentEventTarget,
 ): Promise<{ eventId: string; deliveries: RoutedDelivery[] }> {
   const event = agentEventSchema.parse(input);
   return routeAgentEventToSubscriptions(
     event,
     await deps.store.listForKey(event.key),
     deps,
+    origin,
   );
 }
 
@@ -131,10 +134,13 @@ export async function routeAgentEventToSubscriptions(
   input: unknown,
   candidates: readonly StoredAgentEventSubscription[],
   deps: AgentEventRoutingDeps,
+  origin?: AgentEventTarget,
 ): Promise<{ eventId: string; deliveries: RoutedDelivery[] }> {
   const event = agentEventSchema.parse(input);
   const subscriptions = candidates
-    .filter((subscription) => subscriptionMatches(subscription, event))
+    .filter((subscription) =>
+      subscriptionMatches(subscription, event, { origin }),
+    )
     .sort((a, b) => a.id.localeCompare(b.id));
   const deliveries: RoutedDelivery[] = [];
   const failures: unknown[] = [];

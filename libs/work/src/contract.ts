@@ -2210,6 +2210,7 @@ export const agentEventSubscriptionViewSchema = z.strictObject({
   kinds: z.array(z.string()).optional(),
   until: z.string().optional(),
   excludeActors: z.array(z.string()).optional(),
+  excludeSelf: z.boolean().optional(),
   deliver: agentEventDeliveryModeSchema.optional(),
   target: agentEventTargetSchema,
   createdAt: z.iso.datetime(),
@@ -2306,11 +2307,13 @@ export const agentEventsContract = {
           'Work (a workId naming any other Work is refused), and a matching ' +
           'event starts a resume run of that Work with the event notice as ' +
           'its input. Sources without an available producer are refused. ' +
-          'key may be a GitHub pull request, issue or Actions run URL. ' +
+          'key accepts a GitHub URL or lcars://<source>/<object>/<id> (encode # as %23). ' +
+          'URI query options kinds, until, exclude-self, exclude-actors and deliver may each appear once, in the URI or the corresponding request field. List values are comma-separated. ' +
           'kinds entries are kinds, kind:outcome selectors such as ' +
           'review:changes_requested or checks-finished:failed, or the ' +
           'attention preset, stored expanded (for a host GitHub stream, to ' +
           'the kinds it supports); until is a kind or kind:outcome selector. ' +
+          'excludeSelf skips events a producer attributes to the subscribing session or Work. Unknown origins remain eligible. ' +
           'Events caused by an excludeActors login are not delivered, ' +
           'unless the event ends the subscription. ' +
           'Idempotent: the same target, key, kinds, until, delivery mode and excludeActors ' +

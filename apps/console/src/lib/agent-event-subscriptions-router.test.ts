@@ -330,6 +330,26 @@ describe('POST /events/subscriptions', () => {
     expect(await ctx.store.countForSession('session-a')).toBe(0);
   });
 
+  it('reuses the structured subscription when registered by query URI', async () => {
+    const ctx = context();
+    const sessionId = 'session-a';
+    const uri = await subscribe(ctx, {
+      sessionId,
+      key: 'lcars://github/pr/JLaPenna/Homelab%233827?kinds=review,merged&until=merged&exclude-actors=Joe&deliver=idle',
+    });
+    const legacy = await subscribe(ctx, {
+      sessionId,
+      key: 'github:pr:jlapenna/homelab#3827',
+      kinds: ['review', 'merged'],
+      until: 'merged',
+      excludeActors: ['joe'],
+      deliver: 'idle',
+    });
+    expect(uri.status).toBe(201);
+    expect(uri.json).toEqual(legacy.json);
+    expect(await ctx.store.countForSession(sessionId)).toBe(1);
+  });
+
   it('reuses a pre-rollout default subscription without freezing its kinds', async () => {
     const ctx = context();
     const legacy = {
@@ -716,6 +736,15 @@ describe('a dispatched run subscribing its Work (#3570)', () => {
     expect(ctx.store.documents.size).toBe(1);
   });
 
+  it('refuses terminal delivery in a Work subscription URI', async () => {
+    const result = await subscribe(runContext(), {
+      runId: RUN_ID,
+      key: 'lcars://lcars/session/other?deliver=running',
+    });
+    expect(result.status).toBe(400);
+    expect(result.json['message']).toContain('terminal sessions');
+  });
+
   it('refuses a run subscribing for another Work', async () => {
     const ctx = runContext();
     const { status, json } = await subscribe(ctx, {
@@ -943,17 +972,45 @@ describe('POST /events/session', () => {
     });
     let n = 0;
     const publish = vi.fn(async () => `message-${++n}`);
-    ctx.routeEvent = (event) =>
-      routeAgentEvent(event, {
-        store: ctx.store,
-        publisher: { publish },
-        resumeWork: async () => ({ outcome: 'queued' }),
-      });
+    ctx.routeEvent = (event, origin) =>
+      routeAgentEvent(
+        event,
+        {
+          store: ctx.store,
+          publisher: { publish },
+          resumeWork: async () => ({ outcome: 'queued' }),
+        },
+        origin,
+      );
     return { ctx, publish };
   }
 
   const report = (ctx: AgentEventsContext, body: Record<string, unknown>) =>
     call(ctx, 'POST', '/events/session', body);
+
+  it('skips only the originating session and still ends both subscriptions', async () => {
+    const { ctx, publish } = routed();
+    for (const sessionId of ['session-a', 'session-b']) {
+      const created = await subscribe(ctx, {
+        sessionId,
+        key: 'lcars://lcars/session/session-a?exclude-self=true',
+      });
+      expect(created.json['excludeSelf']).toBe(true);
+    }
+    const body = {
+      sessionId: 'session-a',
+      occurredAt: '2026-11-25T11:59:30.000Z',
+    };
+    expect(
+      (await report(ctx, { ...body, kind: 'idle' })).json['delivered'],
+    ).toBe(1);
+    const [data] = publish.mock.calls[0] as unknown as [Buffer];
+    expect(JSON.parse(data.toString()).target.sessionId).toBe('session-b');
+    expect(
+      (await report(ctx, { ...body, kind: 'ended' })).json['delivered'],
+    ).toBe(2);
+    expect(ctx.store.documents.size).toBe(0);
+  });
 
   it('routes an ended session to its subscribers once', async () => {
     const { ctx, publish } = routed();

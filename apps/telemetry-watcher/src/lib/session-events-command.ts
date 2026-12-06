@@ -4,7 +4,6 @@ import { parseArgs } from 'node:util';
 import {
   AGENT_EVENT_SOURCES,
   type AgentEventDeliveryMode,
-  agentEventKeyFromUrl,
   agentEventsContract,
   type AgentEventSource,
   agentEventSubscriptionIdSchema,
@@ -12,6 +11,7 @@ import {
   ATTENTION_PRESET,
   GITHUB_STREAM_KINDS,
   parseAgentEventKey,
+  parseSubscriptionAddress,
   renderAgentEventNotice,
   validateSubscriptionRequest,
 } from '@agent-lcars/work';
@@ -55,15 +55,6 @@ export const SESSION_EVENT_SUBCOMMANDS = [
   'unsubscribe',
 ] as const;
 
-const KEY_FORMS: Record<AgentEventSource, string> = {
-  'lcars:session': 'lcars:session:<session-id>',
-  'lcars:work': 'lcars:work:<work-id>',
-  'github:pr': 'github:pr:<owner>/<repo>#<number>',
-  'github:issue': 'github:issue:<owner>/<repo>#<number>',
-  'github:run': 'github:run:<owner>/<repo>/<run-id>',
-  'outline:doc': 'outline:doc:<document-uuid>',
-};
-
 function sourceLines(): string[] {
   return (Object.keys(AGENT_EVENT_SOURCES) as AgentEventSource[]).flatMap(
     (source) => {
@@ -77,7 +68,7 @@ function sourceLines(): string[] {
         definition.outcomes as Record<string, readonly string[]>,
       ).map(([kind, values]) => `${kind}:${values.join('|')}`);
       return [
-        `  ${KEY_FORMS[source]}`,
+        `  ${source}:${definition.idForm}`,
         `      kinds      ${definition.kinds.join(', ')}${ending}`,
         ...(outcomes.length > 0
           ? [`      outcomes   ${outcomes.join('  ')}`]
@@ -109,7 +100,7 @@ function exampleNotice(): string {
 export function sessionEventsUsage(): string {
   return `Usage:
   lcars watch <key|url> [--kinds <selector,...>] [--until <selector>]
-              [--exclude-actors <login|me,...>] [--deliver running|idle] [--json]
+              [--exclude-self] [--exclude-actors <login|me,...>] [--deliver running|idle] [--json]
   lcars watches [--all] [--json]
   lcars unwatch <id> [--json]
 
@@ -134,7 +125,11 @@ thread, failed checks, a conflict, and the merge or close; it skips
 approvals, passing checks, pushes, resolved threads and auto-merge toggles.
 --kinds all delivers every kind.
 
-<key> is a key below, or a GitHub pull request, issue or Actions run URL.
+<key> accepts the keys below, a GitHub URL, or a subscription URI:
+  lcars watch 'lcars://github/pr/jlapenna/homelab%233827?kinds=review:changes_requested,merged&until=merged'
+Use lcars://<source>/<object>/<id> for any registered source. Encode # as %23.
+Query options are kinds, until, exclude-self (true/false), exclude-actors and deliver. Quote the URI
+in a shell. Each option can appear once, in the URI or as a flag.
 
 Keys, kinds, outcomes and the attention preset:
 ${sourceLines().join('\n')}
@@ -153,6 +148,8 @@ require an App source.
                   must be covered by --kinds when both are given. A
                   subscription also ends with this session, and after a kind
                   that ends its source (above).
+  --exclude-self  skip actions the source attributes to this exact session or Work.
+                  Unattributed actions and events that end the watch still arrive.
   --exclude-actors a,b
                   skip events these logins caused, such as your own pushes,
                   thread resolutions and comments (a session acting through
@@ -241,6 +238,7 @@ type Parsed =
       readonly command: 'subscribe';
       /** Started as `watch`, whose defaults are applied before validation. */
       readonly watch: boolean;
+      readonly excludeSelf?: boolean;
       readonly deliver?: AgentEventDeliveryMode;
       readonly key: string;
       readonly kinds?: string[];
@@ -272,6 +270,7 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
         kinds: { type: 'string' },
         until: { type: 'string' },
         'exclude-actors': { type: 'string' },
+        'exclude-self': { type: 'boolean' },
         all: { type: 'boolean' },
         json: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
@@ -293,6 +292,7 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
         'kinds',
         'until',
         'exclude-actors',
+        'exclude-self',
         'deliver',
         'json',
       ]);
@@ -326,14 +326,19 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
       if (excludeActors !== undefined && excludeActors.length === 0) {
         return { error: '--exclude-actors needs at least one login' };
       }
-      return {
-        command: 'subscribe',
-        watch: command === 'watch',
+      const address = parseSubscriptionAddress({
         ...(deliver && { deliver }),
         key: positionals[0],
+        ...(values['exclude-self'] === true && { excludeSelf: true }),
         ...(kinds && { kinds }),
         ...(typeof until === 'string' && { until }),
         ...(excludeActors && { excludeActors }),
+      });
+      if (!address.ok) return { error: address.error };
+      return {
+        command: 'subscribe',
+        watch: command === 'watch',
+        ...address.value,
         json,
       };
     }
@@ -365,6 +370,7 @@ function subscriptionLine(subscription: AgentEventSubscriptionView): string {
   );
   if (subscription.until) parts.push(`until=${subscription.until}`);
   if (subscription.deliver) parts.push(`deliver=${subscription.deliver}`);
+  if (subscription.excludeSelf) parts.push('exclude-self=true');
   if (subscription.excludeActors) {
     parts.push(`exclude=${subscription.excludeActors.join(',')}`);
   }
@@ -418,12 +424,12 @@ async function subscriptionRequest(
   { ok: true; value: ValidatedRequest } | { ok: false; error: string }
 > {
   let { kinds, until } = parsed;
-  if (kinds?.includes(ALL_KINDS)) kinds = undefined;
+  if (kinds?.length === 1 && kinds[0] === ALL_KINDS) kinds = undefined;
   else if (parsed.watch && kinds === undefined) kinds = [ATTENTION_PRESET];
   if (parsed.watch && until === undefined) {
     // A watch ends when its object is finished whenever the chosen filter
     // delivers that event; `--kinds merged` keeps only its own lifetime.
-    const key = parseAgentEventKey(agentEventKeyFromUrl(parsed.key));
+    const key = parseAgentEventKey(parsed.key);
     const source = key.ok
       ? (AGENT_EVENT_SOURCES[key.value.source] as {
           watchUntil?: string;
@@ -454,6 +460,7 @@ async function subscriptionRequest(
   }
   const validated = validateSubscriptionRequest({
     key: parsed.key,
+    ...(parsed.excludeSelf && { excludeSelf: true }),
     ...(kinds && { kinds }),
     ...(until !== undefined && { until }),
     ...(excludeActors && { excludeActors }),
@@ -463,6 +470,7 @@ async function subscriptionRequest(
     ok: true,
     value: {
       key: validated.value.key,
+      ...(validated.value.excludeSelf && { excludeSelf: true }),
       // Sent unexpanded, so the router can fit the preset to the source
       // that delivers (a preview stream covers fewer kinds).
       ...(kinds && { kinds }),
@@ -475,6 +483,7 @@ async function subscriptionRequest(
 }
 
 interface ValidatedRequest {
+  readonly excludeSelf?: boolean;
   readonly key: string;
   readonly kinds?: string[];
   readonly until?: string;

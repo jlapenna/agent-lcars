@@ -18,6 +18,7 @@ const sessionId = String.raw`[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}`;
 interface SourceDefinition {
   /** Matches everything after `<source>:<object>:`. */
   readonly id: RegExp;
+  readonly idForm: string;
   readonly kinds: readonly string[];
   /** Kinds after which nothing more can happen to the object. */
   readonly terminal: readonly string[];
@@ -55,6 +56,7 @@ export const GITHUB_STREAM_KINDS = [
 
 export const AGENT_EVENT_SOURCES = {
   'lcars:session': {
+    idForm: '<session-id>',
     id: new RegExp(`^${sessionId}$`, 'u'),
     kinds: ['idle', 'ended'],
     terminal: ['ended'],
@@ -63,6 +65,7 @@ export const AGENT_EVENT_SOURCES = {
     attention: ['ended'],
   },
   'lcars:work': {
+    idForm: '<work-id>',
     id: /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u,
     kinds: ['state', 'needs-reply', 'done'],
     terminal: ['done'],
@@ -71,6 +74,7 @@ export const AGENT_EVENT_SOURCES = {
     attention: ['needs-reply', 'done'],
   },
   'github:pr': {
+    idForm: '<owner>/<repo>#<number>',
     id: new RegExp(`^${githubRepository}#[1-9][0-9]{0,9}$`, 'u'),
     kinds: [
       'review',
@@ -122,6 +126,7 @@ export const AGENT_EVENT_SOURCES = {
     watchUntil: 'closed',
   },
   'github:issue': {
+    idForm: '<owner>/<repo>#<number>',
     id: new RegExp(`^${githubRepository}#[1-9][0-9]{0,9}$`, 'u'),
     kinds: ['comment', 'closed', 'reopened'],
     terminal: [],
@@ -134,6 +139,7 @@ export const AGENT_EVENT_SOURCES = {
     watchUntil: 'closed',
   },
   'github:run': {
+    idForm: '<owner>/<repo>/<run-id>',
     id: new RegExp(`^${githubRepository}/[1-9][0-9]{0,19}$`, 'u'),
     kinds: ['completed'],
     terminal: ['completed'],
@@ -143,6 +149,7 @@ export const AGENT_EVENT_SOURCES = {
     attention: ['completed'],
   },
   'outline:doc': {
+    idForm: '<document-uuid>',
     id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
     kinds: ['comment', 'edit'],
     terminal: [],
@@ -293,6 +300,8 @@ export function agentEventOutcome(
 }
 
 interface SelectorMatchOptions {
+  /** Supplied by the trusted producer when it knows which agent took the action. */
+  readonly origin?: AgentEventTarget;
   /** The event's detail is not read yet (a derived GitHub event before its
    * read), so an outcome cannot rule it out. */
   readonly outcomePending?: boolean;
@@ -342,8 +351,11 @@ export type AgentEventDeliveryMode = z.infer<
 >;
 
 export const agentEventSubscriptionRequestSchema = z.strictObject({
-  /** A key, or a GitHub pull request, issue or Actions run URL. */
-  key: z.string().min(1).max(256),
+  /** A legacy key, GitHub URL, or LCARS subscription query URI. */
+  key: z.union([
+    z.string().min(1).max(256),
+    z.string().startsWith('lcars://').max(4096),
+  ]),
   /** Kinds or `kind:outcome` selectors, or the `attention` preset. */
   kinds: z.array(z.string().min(1).max(64)).min(1).max(16).optional(),
   /** A kind or `kind:outcome` selector that ends the subscription. */
@@ -351,12 +363,99 @@ export const agentEventSubscriptionRequestSchema = z.strictObject({
   /** Skip events these actors caused, such as the subscriber's own actions;
    * never one that ends the subscription. */
   excludeActors: z.array(agentEventActorSchema).min(1).max(8).optional(),
+  /** Exclude events attributed by the source to this exact session or Work. */
+  excludeSelf: z.boolean().optional(),
   /** Terminal watches default to running delivery on supported harnesses. */
   deliver: agentEventDeliveryModeSchema.optional(),
 });
 export type AgentEventSubscriptionRequest = z.infer<
   typeof agentEventSubscriptionRequestSchema
 >;
+
+/** Decode the registration address before applying CLI defaults or checking
+ * producer capabilities. Source adapters continue to route by canonical key. */
+export function parseSubscriptionAddress(
+  request: AgentEventSubscriptionRequest,
+):
+  | { ok: true; value: AgentEventSubscriptionRequest }
+  | { ok: false; error: string } {
+  const { key, kinds, until, excludeActors, excludeSelf, deliver } = request;
+  const address = key.trim();
+  const value: AgentEventSubscriptionRequest = {
+    key: agentEventKeyFromUrl(address),
+    ...(kinds !== undefined && { kinds }),
+    ...(until !== undefined && { until }),
+    ...(excludeActors !== undefined && { excludeActors }),
+    ...(excludeSelf !== undefined && { excludeSelf }),
+    ...(deliver !== undefined && { deliver }),
+  };
+  if (!address.startsWith('lcars://')) return { ok: true, value };
+  const match =
+    /^lcars:\/\/([a-z]+)\/([a-z]+)\/([^?#\s]+)(?:\?([^#\s]+))?$/u.exec(address);
+  if (!match || address.length > 4096 || /%(?![0-9a-fA-F]{2})/u.test(address))
+    return {
+      ok: false,
+      error: 'Malformed LCARS subscription URI (encode # as %23)',
+    };
+  let id: string;
+  try {
+    id = decodeURIComponent(match[3]);
+  } catch {
+    return { ok: false, error: 'Invalid encoded subscription object id' };
+  }
+  const parsed = parseAgentEventKey(`${match[1]}:${match[2]}:${id}`);
+  if (!parsed.ok) return parsed;
+  if (parsed.value.key.length > 256)
+    return {
+      ok: false,
+      error: 'Subscription object key exceeds 256 characters',
+    };
+  value.key = parsed.value.key;
+  for (const [name, raw] of new URLSearchParams(match[4])) {
+    if (!raw) return { ok: false, error: `Empty subscription option ${name}` };
+    if (name === 'kinds' || name === 'exclude-actors') {
+      const field = name === 'kinds' ? 'kinds' : 'excludeActors';
+      if (value[field] !== undefined)
+        return { ok: false, error: `Repeated subscription option ${name}` };
+      const entries = raw.split(',');
+      if (
+        field === 'excludeActors' &&
+        entries.some((actor) => actor.toLowerCase() === 'me')
+      )
+        return {
+          ok: false,
+          error:
+            'Use a literal actor in a subscription URI or the CLI flag --exclude-actors me',
+        };
+      if (field === 'kinds' && entries.includes('all') && entries.length !== 1)
+        return { ok: false, error: 'Use kinds=all alone' };
+      value[field] = entries;
+    } else if (
+      name === 'exclude-self' &&
+      value.excludeSelf === undefined &&
+      (raw === 'true' || raw === 'false')
+    ) {
+      value.excludeSelf = raw === 'true';
+    } else if (name === 'until' && value.until === undefined) {
+      value.until = raw;
+    } else if (
+      name === 'deliver' &&
+      value.deliver === undefined &&
+      (raw === 'idle' || raw === 'running')
+    ) {
+      value.deliver = raw;
+    } else {
+      return {
+        ok: false,
+        error: `Unknown, invalid or repeated subscription option ${name}`,
+      };
+    }
+  }
+  const checked = agentEventSubscriptionRequestSchema.safeParse(value);
+  return checked.success
+    ? { ok: true, value: checked.data }
+    : { ok: false, error: 'Invalid subscription URI options' };
+}
 
 /** A subscription id: generated by LCARS, and safe to print in a notice. */
 export const agentEventSubscriptionIdSchema = z
@@ -375,6 +474,7 @@ export interface AgentEventSubscription {
   /** Lowercase logins whose events are not delivered, except one that ends
    * the subscription (see {@link subscriptionMatches}). */
   readonly excludeActors?: readonly string[];
+  readonly excludeSelf?: boolean;
   readonly deliver?: AgentEventDeliveryMode;
   readonly target: AgentEventTarget;
   readonly createdAt: string;
@@ -426,7 +526,11 @@ export function validateSubscriptionRequest(
   const parsed = parseAgentEventKey(agentEventKeyFromUrl(request.key));
   if (!parsed.ok) return parsed;
   const { source, key } = parsed.value;
-  const expanded = request.kinds?.flatMap((entry) =>
+  const requestedKinds =
+    request.kinds?.length === 1 && request.kinds[0] === 'all'
+      ? undefined
+      : request.kinds;
+  const expanded = requestedKinds?.flatMap((entry) =>
     entry === ATTENTION_PRESET
       ? definition(source).attention.filter(
           (selector) =>
@@ -495,6 +599,7 @@ export function validateSubscriptionRequest(
       ...(request.deliver === 'idle' && { deliver: request.deliver }),
       ...(request.until ? { until: request.until } : {}),
       ...(excludeActors ? { excludeActors } : {}),
+      ...(request.excludeSelf && { excludeSelf: true }),
     },
   };
 }
@@ -556,7 +661,12 @@ export type AgentEvent = z.infer<typeof agentEventSchema>;
  */
 export function subscriptionMatches(
   subscription: Pick<AgentEventSubscription, 'key' | 'kinds'> &
-    Partial<Pick<AgentEventSubscription, 'until' | 'excludeActors'>>,
+    Partial<
+      Pick<
+        AgentEventSubscription,
+        'until' | 'excludeActors' | 'excludeSelf' | 'target'
+      >
+    >,
   event: Pick<AgentEvent, 'key' | 'kind'> &
     Partial<Pick<AgentEvent, 'actor' | 'detail'>>,
   options: SelectorMatchOptions = {},
@@ -568,9 +678,21 @@ export function subscriptionMatches(
   ) {
     return false;
   }
+  const target = subscription.target;
+  const origin = options.origin;
+  const ownAction =
+    subscription.excludeSelf &&
+    (origin?.type === 'session'
+      ? target?.type === 'session' &&
+        target.host === origin.host &&
+        target.sessionId === origin.sessionId
+      : origin?.type === 'work' &&
+        target?.type === 'work' &&
+        target.workId === origin.workId);
   if (
-    event.actor &&
-    subscription.excludeActors?.includes(event.actor.toLowerCase()) &&
+    (ownAction ||
+      (event.actor &&
+        subscription.excludeActors?.includes(event.actor.toLowerCase()))) &&
     !(
       subscription.until !== undefined &&
       selectorMatches(subscription.until, event, options)
