@@ -14,7 +14,7 @@ Equivalent legacy keys, GitHub URLs and URI registrations share a subscription I
 
 ## Attribute a comment
 
-`lcars comment <key-or-uri> --body-file <path>` posts a new conversation comment on a GitHub PR or issue, or a top-level comment on an Outline document. The writer uses its own GitHub CLI login or Outline Agents API credential. The body goes directly to the provider. LCARS receives identifiers only.
+`lcars comment <key-or-uri> --body-file <path>` posts a new conversation comment on a GitHub PR or issue, or a comment on an Outline document. For a threaded Outline reply, add `--parent-comment-id <uuid>` using the root comment ID of the thread. The receipt identifies the new reply. The writer uses its own GitHub CLI login or Outline Agents API credential. The body goes directly to the provider. LCARS receives identifiers only.
 
 1. Before sending the write, the CLI generates an operation UUID and registers it against the caller's active exact-self watches on the canonical key. The Console authenticates the caller through its live host session or native run token. Each reservation belongs to that subscriber alone.
 2. GitHub assigns a comment ID. Outline accepts a writer-generated UUID and confirms it in the create response. The CLI confirms the exact provider ID against the same operation. It issues the external create once. An ambiguous response or a failed receipt confirmation must tell the operator whether the comment may already exist.

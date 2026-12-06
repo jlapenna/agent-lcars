@@ -102,6 +102,57 @@ echo '{"id":"42","issue_url":"https://api.github.com/repos/example/widget/issues
       expect.stringContaining('Do not repost'),
     );
   });
+  it.each([true, false])(
+    'confirms the reply only when Outline returns the requested parent (matches=%s)',
+    async (matches) => {
+      const f = fixture();
+      const doc = '59faafbc-1792-4c19-a713-ef5816034f24';
+      const parent = '45984940-b8da-4863-ba2e-b2b43055d069';
+      const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+        const input = JSON.parse(String(init.body));
+        expect(input).toMatchObject({
+          documentId: doc,
+          parentCommentId: parent,
+        });
+        return Response.json({
+          data: {
+            ...input,
+            parentCommentId: matches ? parent : null,
+            createdBy: { id: doc },
+          },
+        });
+      });
+      vi.stubGlobal('fetch', fetch);
+      const result = await executeCommentCommand(
+        [...args('outline:doc:' + doc), '--parent-comment-id', parent],
+        f,
+      );
+      expect(result).toBe(matches ? 0 : 1);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(f.call).toHaveBeenCalledTimes(matches ? 2 : 1);
+    },
+  );
+
+  it.each([
+    ['github:issue:example/widget#71', '45984940-b8da-4863-ba2e-b2b43055d069'],
+    ['outline:doc:59faafbc-1792-4c19-a713-ef5816034f24', 'invalid'],
+  ])(
+    'rejects an invalid reply target before reserving or posting',
+    async (key, parent) => {
+      const f = fixture();
+      const publish = vi.fn();
+      expect(
+        await executeCommentCommand(
+          [...args(key), '--parent-comment-id', parent],
+          f,
+          publish,
+        ),
+      ).toBe(2);
+      expect(f.call).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
   it('uses the native run token for both receipts without a host socket', async () => {
     const f = fixture();
     const fetch = vi.fn(

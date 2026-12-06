@@ -23,7 +23,7 @@ import {
 import { resolveSessionId } from './session-id';
 
 const usage =
-  'lcars comment <key-or-uri> --body-file <path>\nPost a GitHub PR, issue, or Outline document comment and identify it to your active --exclude-self watches.';
+  'lcars comment <key-or-uri> --body-file <path> [--parent-comment-id <outline-comment-uuid>]\nPost a GitHub PR, issue, or Outline document comment and identify it to your active --exclude-self watches.';
 
 interface Publication {
   commentId: string;
@@ -35,6 +35,7 @@ async function publishComment(
   body: string,
   operation: string,
   env: NodeJS.ProcessEnv,
+  parentCommentId?: string,
 ): Promise<Publication> {
   if (key.source === 'outline:doc') {
     const credential = env['OUTLINE_AGENT_API_KEY'];
@@ -42,6 +43,7 @@ async function publishComment(
     await outlineSourceApi(credential).createComment({
       id: operation,
       documentId: key.id,
+      parentCommentId,
       text: body,
     });
     return {
@@ -99,12 +101,14 @@ export async function executeCommentCommand(
 ): Promise<number> {
   let key: AgentEventKey;
   let bodyFile: string;
+  let parentCommentId: string | undefined;
   try {
     const { values, positionals } = parseArgs({
       args: [...argv],
       allowPositionals: true,
       options: {
         'body-file': { type: 'string' },
+        'parent-comment-id': { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
     });
@@ -122,6 +126,17 @@ export async function executeCommentCommand(
     if (!parsed.ok || !isCommentSource(parsed.value.source))
       throw new Error('Expected a GitHub PR, GitHub issue or Outline document');
     key = parsed.value;
+    parentCommentId = values['parent-comment-id'];
+    if (parentCommentId !== undefined) {
+      if (
+        key.source !== 'outline:doc' ||
+        !z.uuid().safeParse(parentCommentId).success
+      )
+        throw new Error(
+          '--parent-comment-id requires an Outline document and a comment UUID',
+        );
+      parentCommentId = parentCommentId.toLowerCase();
+    }
     if (
       key.source.startsWith('github:') &&
       key.id
@@ -181,7 +196,13 @@ export async function executeCommentCommand(
     const receipt = { key: key.key, operation };
     const reservation = await record(receipt);
     started = true;
-    publication = await publish(key, body, operation, deps.env);
+    publication = await publish(
+      key,
+      body,
+      operation,
+      deps.env,
+      parentCommentId,
+    );
     deps.stdout(publication.url);
     if (reservation.recorded) {
       const confirmed = await record({

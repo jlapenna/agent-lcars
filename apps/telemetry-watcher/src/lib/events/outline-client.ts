@@ -81,7 +81,12 @@ export function outlineSourceApi(
     },
     createComment: async (input) => {
       const comment = commentSchema.parse(await call('comments.create', input));
-      if (comment.id !== input.id || comment.documentId !== input.documentId)
+      if (
+        comment.id !== input.id ||
+        comment.documentId !== input.documentId ||
+        (input.parentCommentId &&
+          comment.parentCommentId !== input.parentCommentId)
+      )
         throw new Error('Outline comment identity mismatch');
     },
   };
