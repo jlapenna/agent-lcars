@@ -1,7 +1,9 @@
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { executeCommentCommand } from './comment-command';
 import type { LocalCallResult, LocalRequest } from './events/local-protocol';
 
@@ -103,7 +105,7 @@ echo '{"id":"42","issue_url":"https://api.github.com/repos/example/widget/issues
   it('uses the native run token for both receipts without a host socket', async () => {
     const f = fixture();
     const fetch = vi.fn(
-      async (request: RequestInfo | URL, init?: RequestInit) => {
+      async (request: string | URL | Request, init?: RequestInit) => {
         const req = new Request(request, init);
         expect(req.headers.get('authorization')).toBe('Bearer fake-token');
         expect(new URL(req.url).pathname).toMatch(/comment-receipts$/);

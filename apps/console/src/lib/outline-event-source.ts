@@ -3,7 +3,6 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 
 import { logger } from '@agent-lcars/logging';
-import { ORPCError } from '@orpc/server';
 import {
   type AgentEvent,
   agentEventDeliverySchema,
@@ -11,6 +10,7 @@ import {
   type OutlineSourceJob,
   type OutlineSourceReport,
 } from '@agent-lcars/work';
+import { ORPCError } from '@orpc/server';
 
 import {
   type AgentEventPublisher,

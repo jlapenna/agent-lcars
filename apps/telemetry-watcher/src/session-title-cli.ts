@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
 
 import { executeCommentCommand } from './lib/comment-command';
-
 import {
   defaultHookCommandDependencies,
   executeHookCommand,

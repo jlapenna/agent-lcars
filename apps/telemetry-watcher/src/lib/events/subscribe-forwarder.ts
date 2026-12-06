@@ -1,9 +1,9 @@
 import {
   type AgentEvent,
-  type CommentReceipt,
   agentEventsContract,
   type AgentEventSubscriptionRequest,
   type AgentEventSubscriptionView,
+  type CommentReceipt,
   type OutlineSourceReport,
 } from '@agent-lcars/work';
 import {

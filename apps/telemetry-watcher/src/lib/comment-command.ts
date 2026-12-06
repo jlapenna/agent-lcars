@@ -14,7 +14,7 @@ import {
 import { z } from 'zod';
 
 import { eventsSocketPath } from './events/local-protocol';
-import { outlineSourceApi, OUTLINE_ORIGIN } from './events/outline-client';
+import { OUTLINE_ORIGIN, outlineSourceApi } from './events/outline-client';
 import {
   dispatchedRun,
   runEventsClient,
