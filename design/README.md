@@ -114,10 +114,13 @@ readers.
 
 ## Provenance
 
-Generated with OpenDesign from the brief in `brand-spec.md`. The in-repo
-snapshot is the source of truth: prototypes may be edited in an OpenDesign
-workspace or directly, and either way reach this folder only through a normal
-PR — nothing here is edited out-of-band, and `main` plus CI gate every change.
+This directory is the OpenDesign project `agent-lcars` (discovered via
+`design/.open-design/project.json` under the `agent-lcars-repo` project
+location `~/p/agent-lcars` on pike). Generated with OpenDesign from the brief
+in `brand-spec.md`. The in-repo snapshot is the source of truth: prototypes may
+be edited in OpenDesign or directly, and either way reach this folder only
+through a normal PR — nothing here is committed out-of-band, and `main` plus CI
+gate every change.
 Before editing in OpenDesign, copy this folder into the workspace so it starts
 from the current snapshot, not an older export.
 
