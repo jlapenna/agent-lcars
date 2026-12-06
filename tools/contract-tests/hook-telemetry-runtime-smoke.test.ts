@@ -62,12 +62,7 @@ it.each([
       'package-lock.json',
     ])
       writeFileSync(join(sdk, file), '{}');
-    for (const dir of [
-      'context-lifecycle',
-      'lcars-session',
-      'lcars-telemetry',
-      'hindsight',
-    ]) {
+    for (const dir of ['context-lifecycle', 'lcars-telemetry', 'hindsight']) {
       mkdirSync(join(sdk, dir), { recursive: true });
       writeFileSync(join(sdk, dir, 'package.json'), '{}');
     }
@@ -99,7 +94,7 @@ process.stdout.write(JSON.stringify({writerConfigured:Boolean(process.env.LCARS_
       `#!/usr/bin/env node
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const command=path.basename(process.argv[1]);
-if(process.argv[2]==='--version'){console.log(${JSON.stringify(lockedOpenCodeVersion())});process.exit(0);}
+if(process.argv[2]==='--version'){console.log('opencode v'+${JSON.stringify(lockedOpenCodeVersion())});process.exit(0);}
 const agent=command==='claude'?'claude-code':command;
 const dir=path.join(process.env.HOME,'.local/state/agent-lcars/spool');
 fs.mkdirSync(dir,{recursive:true});
@@ -135,12 +130,12 @@ const system='Commit and push at the first working slice ROOT_INSTRUCTION_SENTIN
 const tool={role:'tool',content:'CHILD_INSTRUCTION_SENTINEL LINE-120 LINE-121 LINE-200'};
 const requests=[
 {tools:[{}],messages:[{role:'system',content:system}]},
-{max_tokens:4096,messages:[{role:'system',content:'You are a context summarization agent'}]},
+{tools:[{}],max_tokens:4096,messages:[{role:'system',content:'Summarizer'},{role:'user',content:'You MUST summarize the conversation above <template>'}]},
 {tools:[{}],messages:[{role:'system',content:system},{role:'user',content:'COMPACTED_STATE_SENTINEL Continue if you have next steps'}]},
 {tools:[{}],messages:[{role:'system',content:system},{role:'user',content:'COMPACTED_STATE_SENTINEL'},tool]}
 ];
 const db=require('node:child_process').spawnSync('python3',['-c',
-'import sqlite3,json,sys; c=sqlite3.connect(sys.argv[1]); c.execute("insert into part(data) values (?)",(json.dumps({"type":"tool","tool":"read","state":{"status":"completed","input":{"limit":200},"output":"ROOT_INSTRUCTION_SENTINEL"}}),)); c.commit()',
+'import sqlite3,json,sys; c=sqlite3.connect(sys.argv[1]); c.execute("insert into session_message(type,data) values (?,?)",("assistant",json.dumps({"content":[{"type":"tool","name":"read","state":{"status":"completed","input":{"limit":200}}}]}))); c.execute("insert into session_message(type,data) values (?,?)",("synthetic",json.dumps({"text":"ROOT_INSTRUCTION_SENTINEL"}))); c.commit()',
 path.join(process.env.XDG_DATA_HOME,'opencode/opencode.db')],{encoding:'utf8'});
 if(db.status!==0)process.exit(1);
 (async()=>{
@@ -179,12 +174,7 @@ response.resume();response.on('end',resolve);
         mkdirSync(join(project, target), { recursive: true });
       for (const file of ['opencode.json', 'instructions.md'])
         writeFileSync(join(project, 'agents/opencode', file), '{}');
-      for (const dir of [
-        'context-lifecycle',
-        'lcars-session',
-        'lcars-telemetry',
-        'hindsight',
-      ]) {
+      for (const dir of ['context-lifecycle', 'lcars-telemetry', 'hindsight']) {
         mkdirSync(join(project, 'agents/opencode', dir), { recursive: true });
         writeFileSync(
           join(project, 'agents/opencode', dir, 'package.json'),
@@ -275,7 +265,7 @@ process.exit(result.status??1);
       'python3',
       [
         '-c',
-        'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE part (data TEXT)"); c.commit()',
+        'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE session_message (type TEXT, data TEXT)"); c.commit()',
         join(bakedStore, 'opencode.db'),
       ],
       { encoding: 'utf8' },
@@ -504,19 +494,12 @@ it('degrades a process drain deadline to a warning after running all three CLI l
     'dist/apps/telemetry-watcher-hook',
   ])
     mkdirSync(join(project, target), { recursive: true });
-  // This fixture models source CI still running on the v1 image, which
-  // records its own installed OpenCode version.
-  const opencodeVersion = '1.19.6';
+  const opencodeVersion = lockedOpenCodeVersion();
   const versionFile = join(root, 'opencode-version');
   writeFileSync(versionFile, `v${opencodeVersion}\n`);
   for (const file of ['opencode.json', 'instructions.md'])
     writeFileSync(join(project, 'agents/opencode', file), '{}');
-  for (const dir of [
-    'context-lifecycle',
-    'lcars-session',
-    'lcars-telemetry',
-    'hindsight',
-  ])
+  for (const dir of ['context-lifecycle', 'lcars-telemetry', 'hindsight'])
     mkdirSync(join(project, 'agents/opencode', dir));
   const lcarsBundle = `const fs=require('node:fs'),path=require('node:path');
 if(process.argv.slice(2).join(' ')==='integration install claude') {
@@ -566,7 +549,7 @@ SessionEnd:[{hooks:[{type:'command',command:'lcars hook codex',timeout:3}]}]
     `#!/usr/bin/env node
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const command=path.basename(process.argv[1]);
-if(process.argv[2]==='--version'){console.log(${JSON.stringify(opencodeVersion)});process.exit(0);}
+if(process.argv[2]==='--version'){console.log('opencode v'+${JSON.stringify(opencodeVersion)});process.exit(0);}
 const agent=command==='claude'?'claude-code':command;
 const dir=path.join(process.env.HOME,'.local/state/agent-lcars/spool');
 fs.mkdirSync(dir,{recursive:true});
@@ -622,19 +605,19 @@ const start=fs.readFileSync('/proc/'+child.pid+'/stat','utf8').split(') ')[1].sp
 fs.writeFileSync(${JSON.stringify(writerIdentity)},JSON.stringify({pid:child.pid,start,lib:runtimeLib,tmp:process.env.TMPDIR}));
 child.unref();
 }
-const workspace=process.argv[process.argv.indexOf('--dir')+1];
+const workspace=process.cwd();
 const config=JSON.parse(fs.readFileSync(path.join(workspace,'opencode.json')));
 const url=config.provider['continuation-contract'].options.baseURL+'/chat/completions?private-query';
 const system='Commit and push at the first working slice ROOT_INSTRUCTION_SENTINEL';
 const tool={role:'tool',content:'CHILD_INSTRUCTION_SENTINEL LINE-120 LINE-121 LINE-200'};
 const requests=[
 {tools:[{}],messages:[{role:'system',content:system}]},
-{max_tokens:4096,messages:[{role:'system',content:'You are a context summarization agent'}]},
+{tools:[{}],max_tokens:4096,messages:[{role:'system',content:'Summarizer'},{role:'user',content:'You MUST summarize the conversation above <template>'}]},
 {tools:[{}],messages:[{role:'system',content:system},{role:'user',content:'COMPACTED_STATE_SENTINEL Continue if you have next steps'}]},
 {tools:[{}],messages:[{role:'system',content:system},{role:'user',content:'COMPACTED_STATE_SENTINEL'},tool]}
 ];
 const db=require('node:child_process').spawnSync('python3',['-c',
-'import sqlite3,json,sys; c=sqlite3.connect(sys.argv[1]); c.execute("insert into part(data) values (?)",(json.dumps({"type":"tool","tool":"read","state":{"status":"completed","input":{"limit":200},"output":"ROOT_INSTRUCTION_SENTINEL"}}),)); c.commit()',
+'import sqlite3,json,sys; c=sqlite3.connect(sys.argv[1]); c.execute("insert into session_message(type,data) values (?,?)",("assistant",json.dumps({"content":[{"type":"tool","name":"read","state":{"status":"completed","input":{"limit":200}}}]}))); c.execute("insert into session_message(type,data) values (?,?)",("synthetic",json.dumps({"text":"ROOT_INSTRUCTION_SENTINEL"}))); c.commit()',
 path.join(process.env.XDG_DATA_HOME,'opencode/opencode.db')],{encoding:'utf8'});
 if(db.status!==0)process.exit(1);
 (async()=>{
@@ -681,7 +664,7 @@ process.exit(res.status ?? 1);
     'python3',
     [
       '-c',
-      'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE part (data TEXT)"); c.commit()',
+      'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE session_message (type TEXT, data TEXT)"); c.commit()',
       join(bakedStore, 'opencode.db'),
     ],
     { encoding: 'utf8' },

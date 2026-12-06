@@ -26,8 +26,7 @@ actual_version="$(timeout -k 2s "${version_timeout_seconds}s" "$opencode_bin" --
   version_status=$?
   fail "pinned OpenCode version probe did not complete (exit $version_status)" "$version_status"
 }
-actual_version="${actual_version#opencode }"
-[ "${actual_version#v}" = "$expected_version" ] ||
+[ "${actual_version#opencode v}" = "$expected_version" ] ||
   fail "test must run against pinned OpenCode $expected_version"
 
 tmp="$(mktemp -d)"
@@ -99,7 +98,6 @@ jq '.provider |= del(.homelab)
 cp "$source_config_dir/instructions.md" "$tmp/home/.config/opencode/"
 cp -R \
   "$source_config_dir/context-lifecycle" \
-  "$source_config_dir/lcars-session" \
   "$source_config_dir/lcars-telemetry" \
   "$source_config_dir/hindsight" \
   "$tmp/home/.config/opencode/"
@@ -136,17 +134,8 @@ while [ ! -s "$tmp/port" ]; do
 done
 port="$(cat "$tmp/port")"
 
-opencode_run_args=(--model continuation-contract/test --auto)
-case "${actual_version#v}" in
-  1.*)
-    opencode_run_args+=(--dir "$tmp/workspace")
-    model_input_limit=4000
-    ;;
-  *)
-    opencode_run_args=(--standalone "${opencode_run_args[@]}")
-    model_input_limit=64000
-    ;;
-esac
+opencode_run_args=(--standalone --model continuation-contract/test --auto)
+model_input_limit=64000
 
 cat > "$tmp/workspace/opencode.json" <<JSON
 {
@@ -184,7 +173,7 @@ JSON
 
 framework_started_seconds=$SECONDS
 framework_status=0
-# OpenCode 2 has no `run --dir`; run inside the workspace in both versions.
+# OpenCode has no `run --dir`; run inside the workspace.
 (cd "$tmp/workspace" && env -i \
   PATH="$tmp/bin:$PATH" \
   GIT_TERMINAL_PROMPT=0 \
@@ -290,59 +279,41 @@ with sqlite3.connect(f"file:{sys.argv[2]}?mode=ro", uri=True) as db:
             "select name from sqlite_master where type = 'table'"
         )
     }
-    has_v2_messages = (
-        "session_message" in tables
-        and db.execute("select count(*) from session_message").fetchone()[0] > 0
-    )
-    if has_v2_messages:
-        rows = [
-            (row[0], json.loads(row[1]))
-            for row in db.execute("select type, data from session_message")
-        ]
-        # The smoke can run on an older baked runner. OpenCode 2.4 stores
-        # assistant parts in separate rows, while older versions keep them inline.
-        tool_parts = [
-            part
-            for msg_type, data in rows
-            if msg_type == "assistant"
-            for part in data.get("content", [])
-            if part.get("type") == "tool"
-        ]
-        if "session_part" in tables:
-            tool_parts.extend(
-                json.loads(row[0])
-                for row in db.execute("select data from session_part where type = 'tool'")
-            )
-        reads = [
-            part["state"]
-            for part in tool_parts
-            if part.get("name") == "read"
-            and part.get("state", {}).get("status") == "completed"
-        ]
-        synthetics = [
-            data.get("text", "")
-            for msg_type, data in rows
-            if msg_type == "synthetic"
-        ]
-        assert reads and all(
-            state["input"]["limit"] == 200 for state in reads
-        ), reads
-        assert any(
-            "ROOT_INSTRUCTION_SENTINEL" in text for text in synthetics
-        ), synthetics
-    else:
-        parts = [json.loads(row[0]) for row in db.execute("select data from part")]
-        reads = [
-            part["state"]
-            for part in parts
-            if part.get("type") == "tool"
-            and part.get("tool") == "read"
-            and part.get("state", {}).get("status") == "completed"
-        ]
-        assert reads and any(
-            "ROOT_INSTRUCTION_SENTINEL" in state["output"] for state in reads
+    rows = [
+        (row[0], json.loads(row[1]))
+        for row in db.execute("select type, data from session_message")
+    ]
+    # The smoke can run on an older baked runner. OpenCode 2.4 stores
+    # assistant parts in separate rows, while older versions keep them inline.
+    tool_parts = [
+        part
+        for msg_type, data in rows
+        if msg_type == "assistant"
+        for part in data.get("content", [])
+        if part.get("type") == "tool"
+    ]
+    if "session_part" in tables:
+        tool_parts.extend(
+            json.loads(row[0])
+            for row in db.execute("select data from session_part where type = 'tool'")
         )
-        assert all(state["input"]["limit"] == 200 for state in reads)
+    reads = [
+        part["state"]
+        for part in tool_parts
+        if part.get("name") == "read"
+        and part.get("state", {}).get("status") == "completed"
+    ]
+    synthetics = [
+        data.get("text", "")
+        for msg_type, data in rows
+        if msg_type == "synthetic"
+    ]
+    assert reads and all(
+        state["input"]["limit"] == 200 for state in reads
+    ), reads
+    assert any(
+        "ROOT_INSTRUCTION_SENTINEL" in text for text in synthetics
+    ), synthetics
 
 PY
 

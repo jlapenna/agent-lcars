@@ -490,8 +490,9 @@ describe('finalizeSidecar', () => {
               },
               messages: [
                 {
-                  info: { role: 'user', time: { created: 1787052570573 } },
-                  parts: [{ type: 'text', text: 'writer-secret-message' }],
+                  type: 'user',
+                  time: { created: 1787052570573 },
+                  text: 'writer-secret-message',
                 },
               ],
             }),
@@ -588,8 +589,9 @@ describe('finalizeSidecar', () => {
                 ? []
                 : [
                     {
-                      info: { role: 'user', time: { created: 1 } },
-                      parts: [{ type: 'text', text: 'raw content' }],
+                      type: 'user',
+                      time: { created: 1 },
+                      text: 'raw content',
                     },
                   ],
             }),

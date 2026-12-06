@@ -337,17 +337,7 @@ function defaultRunOpenCodeToFile(
 }
 
 function sessionTimestamp(session: Record<string, unknown>): number {
-  const time =
-    session['time'] && typeof session['time'] === 'object'
-      ? (session['time'] as Record<string, unknown>)
-      : undefined;
-  const candidate =
-    session['updated'] ??
-    time?.['updated'] ??
-    session['time_updated'] ??
-    session['created'] ??
-    time?.['created'] ??
-    session['time_created'];
+  const candidate = session['updated'] ?? session['created'];
   return typeof candidate === 'number' && Number.isFinite(candidate)
     ? candidate
     : 0;
@@ -357,7 +347,6 @@ function parseSessionList(
   contents: string,
   workspaceDir: string,
 ): ListedSession[] {
-  if (!contents.trim()) return [];
   const parsed: unknown = JSON.parse(contents);
   if (!Array.isArray(parsed)) throw new Error('session list is not an array');
   const workspace = path.resolve(workspaceDir);
@@ -452,9 +441,10 @@ function allowlistedTokens(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
-/** OpenCode 2 tool content: `{type: 'tool', name, time: {created, ran,
- *  completed}}`. Normalized to the OpenCode 1 part shape the archive keeps. */
-function openCode2ToolTime(value: unknown): Record<string, number> | undefined {
+/** OpenCode tool content: `{type: 'tool', name, time: {created, ran,
+ *  completed}}`. Normalized to the `{tool, state: {time: {start, end}}}` part
+ *  shape the archive keeps. */
+function toolTime(value: unknown): Record<string, number> | undefined {
   const source = asRecord(value);
   if (!source) return undefined;
   const start = finiteNumber(source['ran']) ?? finiteNumber(source['created']);
@@ -471,12 +461,9 @@ function allowlistedToolPart(
 ): Record<string, unknown> | undefined {
   const part = asRecord(value);
   if (!part || part['type'] !== 'tool') return undefined;
-  const tool = boundedString(part['tool'] ?? part['name'], 128);
+  const tool = boundedString(part['name'], 128);
   if (!tool) return undefined;
-  const time =
-    part['tool'] !== undefined
-      ? allowlistedTime(asRecord(part['state'])?.['time'], ['start', 'end'])
-      : openCode2ToolTime(part['time']);
+  const time = toolTime(part['time']);
   return {
     type: 'tool',
     tool,
@@ -493,13 +480,16 @@ function allowlistedParts(value: unknown): Record<string, unknown>[] {
     : [];
 }
 
-/** OpenCode 2 exports flat, typed messages (`{type: 'user' | 'assistant' |
+/** OpenCode exports flat, typed messages (`{type: 'user' | 'assistant' |
  *  'idle' | 'synthetic' | ..., content, model: {id, providerID}}`). Only
- *  user and assistant turns map onto the OpenCode 1 `{info, parts}` archive
- *  contract; every other message type is dropped. */
-function allowlistedOpenCode2Message(
-  message: Record<string, unknown>,
+ *  user and assistant turns map onto the archive's `{info, parts}` contract
+ *  (the shape stored transcripts keep); every other message type is
+ *  dropped. */
+function allowlistedMessage(
+  value: unknown,
 ): Record<string, unknown> | undefined {
+  const message = asRecord(value);
+  if (!message) return undefined;
   const role =
     message['type'] === 'user' || message['type'] === 'assistant'
       ? message['type']
@@ -520,34 +510,6 @@ function allowlistedOpenCode2Message(
     ...(cost !== undefined && { cost }),
   };
   return { info, parts: allowlistedParts(message['content']) };
-}
-
-function allowlistedMessage(
-  value: unknown,
-): Record<string, unknown> | undefined {
-  const message = asRecord(value);
-  if (!message) return undefined;
-  const sourceInfo = asRecord(message['info']);
-  if (!sourceInfo) return allowlistedOpenCode2Message(message);
-
-  const role =
-    sourceInfo['role'] === 'user' || sourceInfo['role'] === 'assistant'
-      ? sourceInfo['role']
-      : undefined;
-  const time = allowlistedTime(sourceInfo['time'], ['created', 'completed']);
-  const providerID = boundedString(sourceInfo['providerID']);
-  const modelID = boundedString(sourceInfo['modelID']);
-  const tokens = allowlistedTokens(sourceInfo['tokens']);
-  const cost = finiteNumber(sourceInfo['cost']);
-  const info: Record<string, unknown> = {
-    ...(role && { role }),
-    ...(time && { time }),
-    ...(providerID && { providerID }),
-    ...(modelID && { modelID }),
-    ...(tokens && { tokens }),
-    ...(cost !== undefined && { cost }),
-  };
-  return { info, parts: allowlistedParts(message['parts']) };
 }
 
 /**

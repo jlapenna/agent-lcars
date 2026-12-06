@@ -30,16 +30,8 @@ function lastAssistantTextPart(parsed: unknown): string | undefined {
   for (const message of messages) {
     if (!message || typeof message !== 'object') continue;
     const record = message as Record<string, unknown>;
-    const info = record['info'];
-    // OpenCode 1: `{info: {role}, parts}`. OpenCode 2: `{type, content}`.
-    const parts =
-      info && typeof info === 'object'
-        ? (info as Record<string, unknown>)['role'] === 'assistant'
-          ? record['parts']
-          : undefined
-        : record['type'] === 'assistant'
-          ? record['content']
-          : undefined;
+    if (record['type'] !== 'assistant') continue;
+    const parts = record['content'];
     if (!Array.isArray(parts)) continue;
     for (const part of parts) {
       if (!part || typeof part !== 'object') continue;
@@ -57,12 +49,10 @@ function lastAssistantTextPart(parsed: unknown): string | undefined {
  * sibling `captureOpenCodeExports` already writes beside its sanitized
  * JSONL for resumability (spec decision 3, plan 4) — and returns the last
  * assistant text part it contains: the exact closing turn of the
- * conversation. OpenCode 2 exports flat `{type: 'assistant', content}`
- * messages; OpenCode 1 exported `{info: {role}, parts}`. Both are read. The
- * OpenCode 1 query was verified against a real 1MB export with
- * `jq -r '[.messages[] | select(.info.role=="assistant") | .parts[]? |
- * select(.type=="text") | .text] | last'` (issue #1784); this is that same
- * query, hand-written because the sidecar has no `jq` dependency.
+ * conversation. OpenCode exports flat `{type: 'assistant', content}`
+ * messages. This is the same selection the direct runner makes with `jq`
+ * (`direct-runner.sh`), hand-written because the sidecar has no `jq`
+ * dependency.
  *
  * The sanitized JSONL `captureOpenCodeExports` also materializes cannot
  * answer this: `--sanitize` replaces every word of the conversation with a

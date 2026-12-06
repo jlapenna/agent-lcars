@@ -55,11 +55,8 @@ export OPENCODE_DISABLE_AUTOUPDATE=true OPENCODE_DISABLE_MODELS_FETCH=true
 [ -f "$db" ] || fail "baked store is missing: $db"
 
 assert_empty_listing() {
-  # OpenCode 1 emitted no bytes for an empty result; OpenCode 2 prints `[]`.
-  if [ -s "$1" ]; then
-    jq -e 'type == "array" and length == 0' "$1" >/dev/null ||
-      fail "reader returned sessions or malformed output: $1"
-  fi
+  jq -e 'type == "array" and length == 0' "$1" >/dev/null ||
+    fail "reader returned sessions or malformed output: $1"
 }
 
 "$opencode_bin" session list --standalone --format json >"$scratch/cold.json" ||

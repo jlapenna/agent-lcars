@@ -60,14 +60,12 @@ compaction discards its loaded-path metadata, that copy is attached again.
 In #5473, these attachments accounted for 52.5% of read-output characters; in
 successful #5465, 73.8%. A capped 60-line read still returned 62,868 characters.
 
-`agents/opencode/context-lifecycle/` ships both the OpenCode 2 plugin
-(`index.js`, using `ctx.session.hook("context" | "compaction")` and
-`ctx.event.subscribe`) and the OpenCode 1 entrypoint (`v1.js`). It recognizes
-instruction files actually present in the working system prompt and verifies
-their current bytes before omitting an exactly identical attached copy from a
-request (in OpenCode 2, synthetic user messages carrying
-`metadata.instruction.paths`; in OpenCode 1, `<system-reminder>` blocks on
-completed `read` outputs). Different child rules, changed documents, and
+`agents/opencode/context-lifecycle/` is an OpenCode plugin (`index.js`,
+using `ctx.session.hook("context" | "compaction")` and
+`ctx.event.subscribe`). It recognizes instruction files actually present in
+the working system prompt and verifies their current bytes before omitting an
+exactly identical attached copy from a request (synthetic user messages
+carrying `metadata.instruction.paths`). Different child rules, changed documents, and
 prefix-only matches remain. It keeps source paths and instruction metadata.
 Summary requests do not reset working instruction identity. It does not rewrite
 source files or persistently delete tool results.
@@ -92,10 +90,10 @@ not control appended instructions and could force additional calls.
 The compaction hook adds a short handoff instruction without replacing the
 native summary prompt. It requests at most 600 words prioritizing objective,
 deliverable, worktree/claim, edits/tests, unresolved questions, and next action.
-Compaction output is bounded at `<= 4096` tokens (OpenCode 2 defaults summary
+Compaction output is bounded at `<= 4096` tokens (OpenCode defaults summary
 requests to `1024` completion tokens and `ctx.session.hook("compaction")`
-enforces `Math.min(maxTokens ?? 4096, 4096)`; OpenCode 1's `chat.params` caps
-`maxOutputTokens` at `4096`), leaving working turns unchanged. The word count is
+enforces `Math.min(maxTokens ?? 4096, 4096)`), leaving working turns
+unchanged. The word count is
 model guidance; the token ceiling is sent on the wire. This bounds cost but is
 not a guarantee of summary completeness or model obedience.
 
@@ -116,8 +114,8 @@ runs; repeated inspection is not proof that all task state was forgotten.
 
 `tools/opencode-config.test.sh` is consumed by required CI. It exercises
 instruction equivalence, changed/scoped rules, session separation, active
-read-history retention, and output-budget behavior across both OpenCode 1 and
-OpenCode 2 plugin surfaces. The image build's `opencode-continuation.test.sh`
+read-history retention, and output-budget behavior at the plugin's
+`setup(ctx)` hooks. The image build's `opencode-continuation.test.sh`
 gate runs the actual pinned CLI against a localhost deterministic provider,
 using duplicate worktree instructions and a distinct child rule. Wire
 assertions cover instructions exactly once before and after compaction,

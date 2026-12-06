@@ -19,7 +19,6 @@ import {
 import {
   OPENCODE_TELEMETRY_PLUGIN,
   OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
-  OPENCODE_TELEMETRY_PLUGIN_V1,
 } from './opencode-plugin-source';
 
 const homes: string[] = [];
@@ -801,30 +800,19 @@ describe('lcars integration', () => {
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('usage:'));
   });
 
-  it('installs the OpenCode folder plugin under XDG_CONFIG_HOME, removes legacy flat v1 files, and uninstalls cleanly', () => {
+  it('installs the OpenCode folder plugin under XDG_CONFIG_HOME and uninstalls cleanly', () => {
     const home = tempHome();
     const env = { XDG_CONFIG_HOME: path.join(home, 'xdg') };
     const pluginDir = opencodePluginDir(home, env);
     const pluginPath = opencodePluginPath(home, env);
-    const v1Shim = path.join(home, 'xdg/opencode/plugin/lcars-telemetry.js');
-    const legacyFlat = path.join(
-      home,
-      'xdg/opencode/plugins/lcars-telemetry.js',
-    );
     expect(pluginDir).toBe(
       path.join(home, 'xdg/opencode/plugins/lcars-telemetry'),
     );
     expect(pluginPath).toBe(
       path.join(home, 'xdg/opencode/plugins/lcars-telemetry/index.js'),
     );
-    expect(integrationStatus('opencode', home, env).installed).toBe(false);
-
-    fs.mkdirSync(path.dirname(legacyFlat), { recursive: true });
-    fs.writeFileSync(legacyFlat, '// LCARS_INTEGRATION_VERSION=1\n');
     expect(integrationStatus('opencode', home, env)).toMatchObject({
-      stubInstalled: true,
-      stubVersion: 1,
-      stubCurrent: false,
+      stubInstalled: false,
       installed: false,
     });
 
@@ -834,14 +822,7 @@ describe('lcars integration', () => {
       stubVersion: 1,
       installed: true,
     });
-    expect(fs.existsSync(legacyFlat)).toBe(false);
-    expect(fs.readFileSync(v1Shim, 'utf8')).toContain(
-      '../plugins/lcars-telemetry/v1.js',
-    );
     expect(fs.readFileSync(pluginPath, 'utf8')).toBe(OPENCODE_TELEMETRY_PLUGIN);
-    expect(fs.readFileSync(path.join(pluginDir, 'v1.js'), 'utf8')).toBe(
-      OPENCODE_TELEMETRY_PLUGIN_V1,
-    );
     expect(fs.readFileSync(path.join(pluginDir, 'package.json'), 'utf8')).toBe(
       OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
     );
@@ -858,10 +839,57 @@ describe('lcars integration', () => {
       false,
     );
     expect(fs.existsSync(pluginDir)).toBe(false);
-    expect(fs.existsSync(v1Shim)).toBe(false);
     // Uninstalling twice is a no-op.
     expect(uninstallIntegration('opencode', home, env).installed).toBe(false);
   });
+
+  it('removes the OpenCode 1 entry points earlier installs wrote, but no foreign file', () => {
+    const home = tempHome();
+    const env = { XDG_CONFIG_HOME: path.join(home, 'xdg') };
+    const pluginDir = opencodePluginDir(home, env);
+    const flatDir = path.join(home, 'xdg/opencode/plugin');
+    const flat = path.join(flatDir, 'lcars-telemetry.js');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.mkdirSync(flatDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'v1.js'), '// v1\n');
+    fs.writeFileSync(
+      flat,
+      'export { default } from "../plugins/lcars-telemetry/v1.js";\n',
+    );
+
+    expect(installIntegration('opencode', home, env).installed).toBe(true);
+    expect(fs.existsSync(path.join(pluginDir, 'v1.js'))).toBe(false);
+    expect(fs.existsSync(flat)).toBe(false);
+
+    fs.writeFileSync(flat, "// someone else's plugin\n");
+    installIntegration('opencode', home, env);
+    uninstallIntegration('opencode', home, env);
+    expect(fs.readFileSync(flat, 'utf8')).toBe("// someone else's plugin\n");
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    'uninstall removes the active plugin even when a retired shim cannot be removed',
+    () => {
+      const home = tempHome();
+      const env = { XDG_CONFIG_HOME: path.join(home, 'xdg') };
+      const pluginDir = opencodePluginDir(home, env);
+      const flatDir = path.join(home, 'xdg/opencode/plugin');
+      installIntegration('opencode', home, env);
+      fs.mkdirSync(flatDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(flatDir, 'lcars-telemetry.js'),
+        'export { default } from "../plugins/lcars-telemetry/v1.js";\n',
+      );
+      fs.chmodSync(flatDir, 0o500);
+      try {
+        expect(() => uninstallIntegration('opencode', home, env)).toThrow();
+        expect(fs.existsSync(path.join(pluginDir, 'index.js'))).toBe(false);
+        expect(fs.existsSync(path.join(pluginDir, 'package.json'))).toBe(false);
+      } finally {
+        fs.chmodSync(flatDir, 0o700);
+      }
+    },
+  );
 
   it('defaults the OpenCode plugin directory to ~/.config', () => {
     const home = tempHome();
@@ -877,9 +905,6 @@ describe('lcars integration', () => {
     );
     expect(OPENCODE_TELEMETRY_PLUGIN).toBe(
       fs.readFileSync(path.join(dir, 'index.js'), 'utf8'),
-    );
-    expect(OPENCODE_TELEMETRY_PLUGIN_V1).toBe(
-      fs.readFileSync(path.join(dir, 'v1.js'), 'utf8'),
     );
     expect(OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON).toBe(
       fs.readFileSync(path.join(dir, 'package.json'), 'utf8'),

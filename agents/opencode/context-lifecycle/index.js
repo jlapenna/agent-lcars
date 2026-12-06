@@ -1,16 +1,88 @@
-import v1, {
-  captureSystemInstructionFiles,
-  COMPACTION_HANDOFF_GUIDANCE,
-  currentSystemBodies,
-  deduplicateInstructions,
-  READ_HISTORY_BYTES,
-  SOURCE_FILE,
-  SUMMARY_OUTPUT_TOKENS,
-} from './v1.js';
+import { readFile, stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
+
+// A working-set budget, not a per-read limit. Recent turns and instructions
+// are exempt; native session history remains intact for inspection/recovery.
+const READ_HISTORY_BYTES = 96_000;
+// Keep policy documents, working notes, dispatch JSON, and unknown formats.
+// Only reproducible source-code bodies are eligible for early eviction.
+const SOURCE_FILE =
+  /\.(?:[cm]?[jt]sx?|go|py|rs|sh|bash|css|scss|html|vue|svelte|sql)$/i;
+const SUMMARY_OUTPUT_TOKENS = 4096;
+const COMPACTION_HANDOFF_GUIDANCE =
+  'Keep the handoff under 600 words. Prioritize the exact task and deliverable, active worktree/branch and claim, completed edits and test results, unresolved questions, and the next concrete action. Preserve required constraints and working-note paths. Merge previous state; omit repeated exploration history and copies of instructions already supplied in the system prompt.';
+
+async function captureSystemInstructionFiles(text) {
+  const candidates = [...text.matchAll(/^Instructions from: ([^\n]+)\n/gm)]
+    .map((match) => match[1])
+    .filter(isAbsolute);
+  return (
+    await Promise.all(
+      candidates.map(async (filepath) => {
+        try {
+          const info = await stat(filepath);
+          if (!info.isFile() || info.size > 1_048_576) return undefined;
+          const body = await readFile(filepath, 'utf8');
+          const trimmed = body.endsWith('\n') ? body.slice(0, -1) : body;
+          return text.includes(`Instructions from: ${filepath}\n${body}`) ||
+            text.includes(`Instructions from: ${filepath}\n${trimmed}`)
+            ? { filepath, body }
+            : undefined;
+        } catch {
+          return undefined;
+        }
+      }),
+    )
+  ).filter(Boolean);
+}
+
+async function currentSystemBodies(entries) {
+  return (
+    await Promise.all(
+      (entries ?? []).map(async ({ filepath, body }) => {
+        const current = await readFile(filepath, 'utf8').catch(() => undefined);
+        return current === body ? body : undefined;
+      }),
+    )
+  ).filter((body) => body !== undefined);
+}
+
+function deduplicateInstructions(reminder, loaded, systemBodies) {
+  for (const filepath of loaded ?? []) {
+    const header = `Instructions from: ${filepath}\n`;
+    for (const rawBody of systemBodies) {
+      const variants = rawBody.endsWith('\n')
+        ? [rawBody, rawBody.slice(0, -1)]
+        : [rawBody];
+      let matched = false;
+      for (const body of variants) {
+        const entry = header + body;
+        const index = reminder.indexOf(entry);
+        if (index < 0) continue;
+        // Match an entire instruction file, never a shared prefix or paragraph.
+        const tail = reminder.slice(index + entry.length);
+        const validBoundary =
+          tail.startsWith('\n\nInstructions from: ') ||
+          tail.startsWith('\n\n\nInstructions from: ') ||
+          tail === '\n</system-reminder>' ||
+          tail === '' ||
+          tail === '\n';
+        if (!validBoundary) continue;
+        reminder =
+          reminder.slice(0, index) +
+          `[Instructions from ${filepath} are already present in the system message.]` +
+          tail;
+        matched = true;
+        break;
+      }
+      if (matched) break;
+    }
+  }
+  return reminder;
+}
 
 export default {
   id: 'context-lifecycle',
-  server: v1,
   async setup(ctx) {
     const systemFiles = new Map();
     const ac = new AbortController();
@@ -57,12 +129,7 @@ export default {
             part?.type === 'text' && typeof part.text === 'string'
               ? {
                   ...part,
-                  text: deduplicateInstructions(
-                    part.text,
-                    loaded,
-                    bodies,
-                    true,
-                  ),
+                  text: deduplicateInstructions(part.text, loaded, bodies),
                 }
               : part,
           );
@@ -128,12 +195,7 @@ export default {
               part?.type === 'text' && typeof part.text === 'string'
                 ? {
                     ...part,
-                    text: deduplicateInstructions(
-                      part.text,
-                      loaded,
-                      bodies,
-                      true,
-                    ),
+                    text: deduplicateInstructions(part.text, loaded, bodies),
                   }
                 : part,
             );

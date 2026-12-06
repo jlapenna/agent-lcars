@@ -103,7 +103,7 @@ Non-goals:
 | ------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code 2.1.296 | `~/.claude/settings.json` (user), `--settings <file>` (runner), project settings | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `Notification`, `StopFailure`, `SessionEnd` | stdin JSON: `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`; `SessionStart` adds `source`, `model`, `session_title`. `async: true` supported. `SessionEnd` budget 1.5 s, raised by per-hook `timeout` up to 60 s.                                                                                     |
 | Codex 0.162.1       | `~/.codex/hooks.json`, `<repo>/.codex/hooks.json`, `requirements.toml` (managed) | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SessionEnd`, `Interrupt`                                   | Same field names plus `model`, `turn_id`; under `codex exec` `transcript_path` was a real rollout file (verified). Command hooks accept `"async": true` (docs; up to eight background hooks per session). Non-managed hooks need trust against their hash; `--dangerously-bypass-hook-trust` for automation. `SessionEnd` max 3 s. |
-| OpenCode 1.18.35    | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `event`: `session.created/updated/status/idle/error`, `message.updated`, `message.part.updated`, `permission.asked`    | In-process JS. `AssistantMessage` carries `tokens.{input,output,reasoning,cache.read,cache.write}`, `cost`, `modelID`; no transcript parse needed. Already ships `agents/opencode/lcars-session.js`.                                                                                                                               |
+| OpenCode 2.4.4      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `session.*` events from `ctx.event.subscribe` (mapping below)                                                          | In-process JS (`setup(ctx)`). Assistant messages carry `tokens.{input,output,reasoning,cache.read,cache.write}`, `cost`, `model`; no transcript parse needed.                                                                                                                                                                      |
 
 Rejected: Claude Code `type: "http"` hooks posting straight to LCARS. They
 would send `prompt`/`tool_input` bodies off-host, cannot compute tokens
@@ -277,8 +277,8 @@ runtime, clientVersion }` records provenance.
   `$CODEX_HOME/hooks.json` after the `cp -a "$HOME/.codex/."` step and pass
   `--dangerously-bypass-hook-trust` to `codex exec` (the image is the vetted
   hook source; the flag is scoped to that invocation).
-- OpenCode: add `./lcars-telemetry.js` to `agents/opencode/opencode.json`
-  `plugin` next to `lcars-session.js`.
+- OpenCode: add `./lcars-telemetry` to `agents/opencode/opencode.json`
+  `plugin`.
 - Env for the client: `LCARS_RUN_ID`, `INTENT_ID`, `NUM`, `LCARS_REPO`, and
   `LCARS_TELEMETRY_CREDENTIALS_FILE=/run/secrets/telemetry-writer.json`.
 - Delete the `start` mode of `sidecar-lifecycle.sh` and the `telemetry`
@@ -601,19 +601,17 @@ Claude entries in 5.1 use the same stub at `~/.claude/hooks/lcars-hook.sh`.
 OpenCode has no command hooks, so the plugin maps its bus events onto the
 same hook names and hands each to a detached `lcars hook opencode`:
 
-| OpenCode event                                   | Reported as        |
-| ------------------------------------------------ | ------------------ |
-| `session.created` (no `parentID`)                | `SessionStart`     |
-| `message.updated`, first sight of a user message | `UserPromptSubmit` |
-| `message.part.updated`, tool part `completed`    | `PostToolUse`      |
-| `session.idle`                                   | `Stop`             |
-| `session.deleted` (lifecycle-only, see the top)  | `SessionEnd`       |
+| OpenCode event                                                     | Reported as        |
+| ------------------------------------------------------------------ | ------------------ |
+| `session.created` (no `parentID`), or the first event of a session | `SessionStart`     |
+| `session.inbox.delivered`, first sight of an inbox id              | `UserPromptSubmit` |
+| `session.tool.success`                                             | `PostToolUse`      |
+| `session.idle`, `session.execution.{succeeded,failed,interrupted}` | `Stop`             |
+| `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`       |
 
-The plugin also returns a `dispose` hook. OpenCode (checked at v1.18.25,
-`src/plugin/index.ts`) calls event handlers as `void hook["event"](...)`
-and never awaits them, but it does await `dispose` at instance shutdown,
-so `dispose` is the only point where a final report can hold `opencode run`
-open. It waits up to 5 s (`DISPOSE_WAIT_MS`) for running reports. Without it
+`setup()` also returns a cleanup function, the only point where a final
+report can hold `opencode run` open: event delivery is not awaited. It
+waits up to 5 s (`DISPOSE_WAIT_MS`) for running reports. Without that wait
 a CPU-starved runner (`--cpus=1` plus busy loops) lost the `Stop` report in
 3 of 7 runs; with it, 16 of 16 recorded it.
 

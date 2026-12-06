@@ -715,8 +715,7 @@ FAKE
 cat > "$bindir/opencode" <<'FAKE'
 #!/usr/bin/env bash
 if [ "${1:-}" = --version ]; then
-  # OpenCode 2 prefixes the version: `opencode v2.3.2`.
-  echo "opencode v${FAKE_OPENCODE_VERSION:-1.18.30}"
+  echo "opencode v${FAKE_OPENCODE_VERSION:-2.4.4}"
   exit 0
 fi
 if [ "${1:-}" = run ] && [ "${2:-}" = --help ]; then
@@ -728,7 +727,6 @@ if [ "${1:-}" = session ] && [ "${2:-}" = list ] && [ "${3:-}" = --standalone ];
   echo bootstrap >> "${OPENCODE_SEQUENCE_LOG:-/dev/null}"
   if [ "${FAKE_OPENCODE_BOOTSTRAP_FAIL:-}" = 1 ] || [ "${FAKE_OPENCODE_INIT_EXIT:-0}" -ne 0 ]; then exit 1; fi
   if [ "${FAKE_OPENCODE_MALFORMED_SESSIONS:-}" = 1 ]; then echo '{}'; exit 0; fi
-  if [ "${FAKE_OPENCODE_EMPTY_BOOTSTRAP:-}" = 1 ] && [ ! -f "${OPENCODE_FAKE_SESSIONS_FILE:-/nonexistent}" ]; then exit 0; fi
   sessions='[]'
   if [ -f "${OPENCODE_FAKE_SESSIONS_FILE:-/nonexistent}" ]; then
     sessions="$(cat "$OPENCODE_FAKE_SESSIONS_FILE")"
@@ -1048,10 +1046,10 @@ run_scenario() {
   export OPENCODE_BIN="$dir/bin/opencode"
   export OPENCODE_STORE_CHECK="$here/check-opencode-store.sh"
   export OPENCODE_VERSION_FILE="$dir/opencode-version"
-  printf 'v%s\n' "${FIXTURE_OPENCODE_PIN:-1.18.30}" > "$OPENCODE_VERSION_FILE"
+  printf 'v%s\n' "${FIXTURE_OPENCODE_PIN:-2.4.4}" > "$OPENCODE_VERSION_FILE"
   if [ "${FAKE_OPENCODE_BAKED_STORE:-}" = 1 ]; then
     mkdir -p "$HOME/.local/share/opencode"
-    printf '%s\n' "${FAKE_OPENCODE_STORE_VERSION:-1.18.30}" > "$HOME/.local/share/opencode/.lcars-baked-version"
+    printf '%s\n' "${FAKE_OPENCODE_STORE_VERSION:-2.4.4}" > "$HOME/.local/share/opencode/.lcars-baked-version"
     python3 - "$HOME/.local/share/opencode/opencode.db" <<'PYDB'
 import os
 import sqlite3
@@ -1747,8 +1745,8 @@ run_scenario opencode-baked-empty opencode
   fail "baked OpenCode store: initialization CLI was not skipped"
 for drift in version marker nonempty resume; do
   case "$drift" in
-    version) export FAKE_OPENCODE_VERSION=1.18.31 ;;
-    marker) export FAKE_OPENCODE_STORE_VERSION=1.18.29 ;;
+    version) export FAKE_OPENCODE_VERSION=2.4.5 ;;
+    marker) export FAKE_OPENCODE_STORE_VERSION=2.4.3 ;;
     nonempty) export FAKE_OPENCODE_NONEMPTY_STORE=1 ;;
     resume) unset FAKE_BRIEF_NO_RESUME ;;
   esac
@@ -1760,18 +1758,6 @@ for drift in version marker nonempty resume; do
 done
 unset FAKE_OPENCODE_BAKED_STORE FAKE_BRIEF_NO_RESUME
 echo "scenario opencode-baked-store: OK"
-
-# OpenCode 1.18.30 returned successful empty stdout for a fresh session
-# listing (OpenCode 2 prints `[]`). That is a valid empty baseline, while non-empty malformed JSON still
-# fails closed.
-export FAKE_BRIEF_NO_RESUME=1 FAKE_OPENCODE_EMPTY_BOOTSTRAP=1
-run_scenario opencode-empty-bootstrap opencode
-unset FAKE_BRIEF_NO_RESUME FAKE_OPENCODE_EMPTY_BOOTSTRAP
-[ "$rc" -eq 0 ] || fail "opencode empty bootstrap: successful empty listing blocked the run"
-[ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 1 ] ||
-  fail "opencode empty bootstrap: provider did not run exactly once"
-
-echo "scenario opencode-empty-bootstrap: OK"
 
 # An exit-zero fresh run with completed verifier lookups but no artifact gets
 # exactly one continuation in the one newly-created workspace session. The

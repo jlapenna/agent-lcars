@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Exercises check-opencode-concurrent-readers.sh with a fake CLI that opens
-# SQLite exactly as OpenCode v1.19.5 does: its first statement runs with no
-# busy timeout (#2071). The fake proves the gate's ordering deterministically
-# through the store's POSIX locks instead of hoping a race does not fire: the
-# cold reader is the only connection, and every concurrent reader starts
-# together while another process already holds the store open.
+# SQLite the way OpenCode did when the gate was written: its first statement
+# runs with no busy timeout (#2071). The fake proves the gate's ordering
+# deterministically through the store's POSIX locks instead of hoping a race
+# does not fire: the cold reader is the only connection, and every concurrent
+# reader starts together while another process already holds the store open.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -74,8 +74,7 @@ db.execute('PRAGMA journal_mode = WAL')
 db.execute('PRAGMA busy_timeout = 5000')
 sessions = [row[0] for row in db.execute('SELECT id FROM session_v2')]
 db.close()
-if sessions:
-    print(json.dumps([{'id': session} for session in sessions]))
+print(json.dumps([{'id': session} for session in sessions]))
 PY
 chmod +x "$tmp/opencode"
 
@@ -139,7 +138,7 @@ if run_gate nonempty; then
 fi
 
 make_store stale-version
-printf '1.18.24\n' > "$tmp/stale-version/data/opencode/.lcars-baked-version"
+printf '2.3.2\n' > "$tmp/stale-version/data/opencode/.lcars-baked-version"
 if run_gate stale-version; then
   fail 'a store baked by another OpenCode version passed'
 fi

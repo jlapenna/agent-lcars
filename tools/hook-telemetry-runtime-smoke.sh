@@ -40,8 +40,8 @@ cp dist/apps/telemetry-watcher-session-title-cli/lcars-session-title.cjs \
 opencode_config="$lib_dir/opencode"
 mkdir -p "$opencode_config"
 cp agents/opencode/opencode.json agents/opencode/instructions.md "$opencode_config/"
-cp -R agents/opencode/context-lifecycle agents/opencode/lcars-session \
-  agents/opencode/lcars-telemetry agents/opencode/hindsight "$opencode_config/"
+cp -R agents/opencode/context-lifecycle agents/opencode/lcars-telemetry \
+  agents/opencode/hindsight "$opencode_config/"
 
 # CI exercises the installed CLI with this checkout's plugins and
 # assertions. A future image-pin update must not require its new image before

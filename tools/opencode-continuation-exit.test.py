@@ -36,7 +36,6 @@ class ContinuationExitTest(unittest.TestCase):
             (config / name).write_text("{}\n")
         for plugin_dir in [
             "context-lifecycle",
-            "lcars-session",
             "lcars-telemetry",
             "hindsight",
         ]:
