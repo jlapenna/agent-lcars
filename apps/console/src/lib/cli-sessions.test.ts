@@ -511,7 +511,7 @@ describe('sessionAuthoredPullRequest', () => {
     [
       'it recorded publishing it',
       {
-        publicationCandidates: [
+        qualifiedPRs: [
           { repo: { owner: 'JLapenna', name: 'homelab' }, number: 4398 },
         ],
       },
@@ -525,6 +525,14 @@ describe('sessionAuthoredPullRequest', () => {
     ['another commit', { commitShas: ['59d491c'] }],
     // Not an abbreviated SHA: it would prefix-match every commit.
     ['a malformed recorded commit', { commitShas: ['', '859d4', '859d49z'] }],
+    [
+      'only a publication candidate',
+      {
+        publicationCandidates: [
+          { repo: { owner: 'jlapenna', name: 'homelab' }, number: 4398 },
+        ],
+      },
+    ],
     // A bare number says nothing about the repository it belongs to.
     ['the same number, unqualified', { prNumbers: [4398] }],
     [

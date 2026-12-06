@@ -29,18 +29,35 @@ function isActive(session: CliSession): boolean {
   return session.liveness === 'live' || session.liveness === 'idle';
 }
 
+/** Whether the session runs in the anchor's repository. A pull request's
+ *  author may run elsewhere; its host, branch, title and status describe
+ *  work the caller's repository binding does not cover. */
+function inRepository(session: CliSession, repo: string): boolean {
+  return (
+    session.repo !== undefined &&
+    `${session.repo.owner}/${session.repo.name}`.toLowerCase() ===
+      repo.toLowerCase()
+  );
+}
+
 function toOwnerSession(
   session: CliSession,
+  repo: string | undefined,
 ): AnchorOwner['cliSessions'][number] {
+  const scoped = repo === undefined || inRepository(session, repo);
   return {
     sessionId: session.sessionId,
     agent: session.agent,
     liveness: session.liveness,
-    ...(session.host === undefined ? {} : { host: session.host }),
-    ...(session.branch === undefined ? {} : { branch: session.branch }),
+    ...(!scoped || session.host === undefined ? {} : { host: session.host }),
+    ...(!scoped || session.branch === undefined
+      ? {}
+      : { branch: session.branch }),
     ...(session.pr === undefined ? {} : { pr: session.pr }),
-    ...(session.title === undefined ? {} : { title: session.title }),
-    ...(session.status === undefined ? {} : { status: session.status }),
+    ...(!scoped || session.title === undefined ? {} : { title: session.title }),
+    ...(!scoped || session.status === undefined
+      ? {}
+      : { status: session.status }),
     startedAt: session.startedAt,
     lastActivityAt: session.lastActivityAt,
   };
@@ -71,6 +88,7 @@ async function readTaskOwner(
   taskId: TaskId | undefined,
   sessions: Promise<CliSessionsResult>,
   matches: (session: CliSession, task?: Task) => boolean = () => true,
+  repo?: string,
 ): Promise<Omit<AnchorOwner, 'anchor'>> {
   const [versioned, cli] = await Promise.all([
     taskId ? context.runtime.store.readTask(taskId) : undefined,
@@ -122,7 +140,7 @@ async function readTaskOwner(
     cliSessions: [
       ...matching.filter(isActive),
       ...matching.filter((session) => !isActive(session)),
-    ].map(toOwnerSession),
+    ].map((session) => toOwnerSession(session, repo)),
   };
 }
 
@@ -187,15 +205,21 @@ export async function readAnchorOwner(
       pullRequestReviews.then(({ authorship }) =>
         readAnchorSessions(context, anchor, { authorship }),
       ),
+      undefined,
+      anchor.repo,
     ),
     pullRequestReviews,
   ]);
   return {
     anchor,
     ...ownership,
+    // A failed read may hide the live author, so nobody-found is not final.
     ...(reviews.warning === undefined
       ? {}
-      : { warnings: [...ownership.warnings, reviews.warning] }),
+      : {
+          complete: false,
+          warnings: [...ownership.warnings, reviews.warning],
+        }),
     ...(reviews.pullRequest === undefined
       ? {}
       : { pullRequest: reviews.pullRequest }),

@@ -362,10 +362,9 @@ export function sessionAuthoredPullRequest(
   )
     return true;
   const key = `${pr.repo}#${pr.number}`.toLowerCase();
-  return [
-    ...(deliverables.qualifiedPRs ?? []),
-    ...(deliverables.publicationCandidates ?? []),
-  ].some(
+  // Only a literal publication counts: a candidate can be a PR URL a
+  // compound command merely looked up.
+  return (deliverables.qualifiedPRs ?? []).some(
     (ref) =>
       `${ref.repo.owner}/${ref.repo.name}#${ref.number}`.toLowerCase() === key,
   );

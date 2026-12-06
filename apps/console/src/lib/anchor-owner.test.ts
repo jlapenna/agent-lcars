@@ -203,6 +203,9 @@ describe('readAnchorOwner', () => {
       };
       const author = cliSession({
         sessionId: 'author',
+        host: 'workstation',
+        title: 'Unrelated homelab work',
+        status: 'editing',
         branch: 'main',
         repo: { owner: 'jlapenna', name: 'homelab' },
         pr: { number: 42, url: `https://github.com/${REPO}/pull/42` },
@@ -224,6 +227,11 @@ describe('readAnchorOwner', () => {
       });
       expect(owner.pullRequest).toEqual(STATE);
       expect(anchorOwnerSchema.safeParse(owner).success).toBe(true);
+      // The author runs in another repository: its details stay out.
+      expect(owner.cliSessions[0]).not.toHaveProperty('host');
+      expect(owner.cliSessions[0]).not.toHaveProperty('branch');
+      expect(owner.cliSessions[0]).not.toHaveProperty('title');
+      expect(owner.cliSessions[0]).not.toHaveProperty('status');
 
       const ended = await readAnchorOwner(
         {
@@ -276,7 +284,7 @@ describe('readAnchorOwner', () => {
       ).toBeUndefined();
     });
 
-    it('turns a failed read into a warning without failing ownership', async () => {
+    it('turns a failed read into a warning and marks ownership incomplete', async () => {
       const { orchestrator, context } = withReviews(async () => {
         throw new Error('PR remediation GraphQL read failed (502)');
       });
@@ -284,7 +292,7 @@ describe('readAnchorOwner', () => {
       const owner = await readAnchorOwner(context, ANCHOR);
       expect(owner.task?.state).toBe('parked');
       expect(owner.pullRequest).toBeUndefined();
-      expect(owner.complete).toBe(true);
+      expect(owner.complete).toBe(false);
       expect(owner.warnings).toEqual([
         'pull request review state unavailable: PR remediation GraphQL read failed (502)',
       ]);
