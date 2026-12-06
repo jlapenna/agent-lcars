@@ -69,13 +69,11 @@ import {
 import { getWatchedRepos } from './watched-repos-config';
 import { workPayloadFromGithub } from './work-from-github';
 
-/** Maximum consecutive automatic PR remediation rounds without a human reply or
- * manual operator intervention, preventing pathological ping-pong loops. */
+/** Maximum automatic feedback rounds without clearing a round of review
+ * threads or receiving an operator request. */
 export const MAX_AUTO_PR_REMEDIATION_ROUNDS = 4;
 
-/** Hard bound on every consecutive automatic round, conflict-only rounds
- * included, so a worker that keeps pushing without clearing the conflict
- * still ends with `status:needs-human`. */
+/** Bound on consecutive rounds without progress, including conflict-only rounds. */
 export const MAX_AUTO_PR_REMEDIATION_ROUNDS_TOTAL =
   2 * MAX_AUTO_PR_REMEDIATION_ROUNDS;
 
@@ -1107,11 +1105,14 @@ function headReviewRecoveryRequestId(
 }
 
 /** Counts consecutive distinct automatic PR remediation rounds since the last
- * human/operator request, ignoring fallback/retry attempts within one round
+ * operator request or resolved round of feedback, ignoring retries within one round
  * and conflict-only rounds caused by the base branch moving. An event-resume
  * run (#3570) is neither: it does not count, and it does not reset the
  * count the way a human reply does. */
-function countConsecutiveAutoRemediations(runs: readonly Run[]): {
+function countConsecutiveAutoRemediations(
+  runs: readonly Run[],
+  resolvedThreads: ReadonlySet<string>,
+): {
   counted: number;
   total: number;
 } {
@@ -1142,6 +1143,15 @@ function countConsecutiveAutoRemediations(runs: readonly Run[]): {
         : undefined;
     if (round?.requestId.startsWith(PR_REMEDIATION_REQUEST_PREFIX) !== true) {
       continue;
+    }
+    const priorThreads = round.params?.['remediationThreads'];
+    if (
+      priorThreads &&
+      priorThreads.split(' ').every((id) => resolvedThreads.has(id))
+    ) {
+      // A later review can raise new findings after the author cleared the
+      // entire prior round. Only consecutive rounds without progress count.
+      break;
     }
     allRounds.add(round.requestId);
     if (!isConflictOnlyRound(round)) {
@@ -1907,7 +1917,12 @@ async function reconcilePullRequestRemediationOnce(
       await applyNeedsHumanLabel(deps, anchor);
       return { action: 'ignored', reason: 'remediation-no-op' };
     }
-    const rounds = countConsecutiveAutoRemediations(runs);
+    const resolvedThreads = new Set(
+      snapshot.reviewThreads.nodes.flatMap((thread) =>
+        thread?.isResolved ? [thread.id] : [],
+      ),
+    );
+    const rounds = countConsecutiveAutoRemediations(runs, resolvedThreads);
     if (
       rounds.counted >= MAX_AUTO_PR_REMEDIATION_ROUNDS ||
       rounds.total >= MAX_AUTO_PR_REMEDIATION_ROUNDS_TOTAL
@@ -1953,6 +1968,9 @@ async function reconcilePullRequestRemediationOnce(
       params: {
         mode: 'implement',
         context,
+        ...(unresolvedThreadIds.length > 0 && {
+          remediationThreads: unresolvedThreadIds.join(' '),
+        }),
         ...(hasMergeConflict &&
         unresolvedThreadIds.length === 0 &&
         blockingReviewKeys.length === 0 &&
