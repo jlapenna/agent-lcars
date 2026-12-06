@@ -314,6 +314,9 @@ async function listCliSessionDocs(
   return { docs, warnings };
 }
 
+/** A commit SHA as `git commit` prints it: abbreviated or full. */
+const RECORDED_COMMIT_SHA = /^[0-9a-f]{7,40}$/iu;
+
 /** What a pull request itself records about who wrote it. */
 export interface PullRequestAuthorship {
   /** `owner/name`. */
@@ -348,6 +351,9 @@ export function sessionAuthoredPullRequest(
     return true;
   if (
     commitShas?.some((recorded) => {
+      // A stored value that is not an abbreviated SHA would prefix-match
+      // every commit.
+      if (!RECORDED_COMMIT_SHA.test(recorded)) return false;
       const prefix = recorded.toLowerCase();
       return pr.commits.some((commit) =>
         commit.toLowerCase().startsWith(prefix),
