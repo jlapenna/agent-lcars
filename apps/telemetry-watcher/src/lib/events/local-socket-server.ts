@@ -96,6 +96,29 @@ export async function handleLocalRequest(
     };
   }
   switch (request.op) {
+    case 'comment-receipt': {
+      if (!forwarder.commentReceipt)
+        return {
+          request,
+          response: {
+            ok: false,
+            error: 'unavailable',
+            message: 'The host cannot register comment receipts',
+          },
+        };
+      const { sessionId, key, operation, commentId } = request;
+      const result = await forwarder.commentReceipt(sessionId, {
+        key,
+        operation,
+        ...(commentId && { commentId }),
+      });
+      return {
+        request,
+        response: result.ok
+          ? { ok: true, recorded: result.value.recorded }
+          : { ok: false, error: result.error, message: result.message },
+      };
+    }
     case 'subscribe': {
       const result = await forwarder.subscribe(request.sessionId, {
         key: request.key,

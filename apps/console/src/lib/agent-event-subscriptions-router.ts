@@ -16,6 +16,7 @@ import {
   type AgentEventSubscriptionView,
   type AgentEventTarget,
   GITHUB_STREAM_KINDS,
+  isCommentSource,
   MAX_AGENT_EVENT_CLOCK_SKEW_MS,
   parseAgentEventKey,
   parseAgentEventSelector,
@@ -25,7 +26,10 @@ import {
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement, ORPCError } from '@orpc/server';
 
-import type { AgentEventSubscriptionStore } from './agent-event-store';
+import {
+  type AgentEventSubscriptionStore,
+  CommentReceiptConflict,
+} from './agent-event-store';
 import {
   acceptOutlineSourceReport,
   OUTLINE_SOURCE_HOST,
@@ -409,6 +413,56 @@ export const agentEventsRouter = os.router({
           message: 'No Outline delivery receipt for this host',
         });
       return { ok: true as const };
+    },
+  ),
+  commentReceipt: authenticated.commentReceipt.handler(
+    async ({ input, context, errors }) => {
+      let target: AgentEventTarget;
+      const now = context.now();
+      if (context.caller.kind === 'run') {
+        const run = await runCaller(context, input.runId);
+        const workId = resumableWorkId(run);
+        if (!workId || input.sessionId !== undefined) throw errors.FORBIDDEN();
+        target = { type: 'work', workId };
+      } else {
+        const host = requireHost(context.caller);
+        if (
+          input.runId !== undefined ||
+          !input.sessionId ||
+          !sessionLiveOnHost(
+            await context.getSessionDoc(input.sessionId),
+            host,
+            now,
+          )
+        )
+          throw errors.FORBIDDEN();
+        target = { type: 'session', host, sessionId: input.sessionId };
+      }
+      const key = parseAgentEventKey(input.key);
+      if (
+        !key.ok ||
+        key.value.key !== input.key ||
+        !isCommentSource(key.value.source) ||
+        (input.commentId !== undefined &&
+          (key.value.source === 'outline:doc') !==
+            input.commentId.includes('-')) ||
+        (key.value.source === 'outline:doc' &&
+          input.commentId !== undefined &&
+          input.commentId !== input.operation)
+      )
+        throw errors.BAD_REQUEST();
+      try {
+        const recorded = await context.store.recordComment(
+          target,
+          input,
+          now.getTime(),
+        );
+        return { recorded };
+      } catch (error) {
+        if (error instanceof CommentReceiptConflict)
+          throw errors.CONFLICT({ message: error.message });
+        throw error;
+      }
     },
   ),
   subscribe: authenticated.subscribe.handler(

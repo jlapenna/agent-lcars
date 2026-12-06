@@ -29,6 +29,7 @@ import {
   agentEventSubscriptionRequestSchema,
   agentEventTargetSchema,
   agentEventWorkIdSchema,
+  commentReceiptSchema,
 } from './agent-events';
 import { parseCron } from './cron';
 import {
@@ -2233,6 +2234,30 @@ const eventsBase = oc.meta(openapi({ tags: ['events'], spec: withBearer }));
  *   Work, which a matching event resumes; it sees and removes only those.
  */
 export const agentEventsContract = {
+  commentReceipt: eventsBase
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/events/comment-receipts',
+        operationId: 'recordAgentCommentReceipt',
+        summary:
+          'Reserve or confirm a comment creation for the caller’s own exact-self watches',
+        description:
+          'Send a fresh operation UUID and canonical key before writing; repeat with the same UUID and the provider commentId to confirm. Only the caller’s existing watches can be affected.',
+      }),
+    )
+    .errors({
+      BAD_REQUEST: { message: 'Invalid comment receipt' },
+      CONFLICT: { message: 'Comment receipt conflict' },
+      FORBIDDEN: { message: 'Verified live session or native Work required' },
+    })
+    .input(
+      commentReceiptSchema.extend({
+        sessionId: agentEventSessionIdSchema.optional(),
+        runId: runIdSchema.optional(),
+      }),
+    )
+    .output(z.strictObject({ recorded: z.boolean() })),
   reportOutline: eventsBase
     .meta(
       openapi({
@@ -2243,6 +2268,7 @@ export const agentEventsContract = {
       }),
     )
     .errors({
+      SERVICE_UNAVAILABLE: { message: 'Awaiting comment write receipt' },
       FORBIDDEN: {
         message: 'Only the configured Outline source may report authorization',
       },

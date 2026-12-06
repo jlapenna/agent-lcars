@@ -3,6 +3,7 @@ import {
   agentEventSubscriptionIdSchema,
   agentEventSubscriptionRequestSchema,
   agentEventSubscriptionViewSchema,
+  commentReceiptSchema,
 } from '@agent-lcars/work';
 import { z } from 'zod';
 
@@ -38,6 +39,11 @@ export const localRequestSchema = z.discriminatedUnion('op', [
     sessionId: agentEventSessionIdSchema,
     address: z.string().regex(/^t[a-z0-9]+$/u),
     receipt: z.uuid().optional(),
+  }),
+  commentReceiptSchema.extend({
+    version: z.literal(1),
+    op: z.literal('comment-receipt'),
+    sessionId: agentEventSessionIdSchema,
   }),
   agentEventSubscriptionRequestSchema.extend({
     version: z.literal(1),
@@ -77,6 +83,7 @@ export const LOCAL_ERROR_CODES = [
 export type LocalErrorCode = (typeof LOCAL_ERROR_CODES)[number];
 
 export const localResponseSchema = z.union([
+  z.strictObject({ ok: z.literal(true), recorded: z.boolean() }),
   z.strictObject({
     ok: z.literal(true),
     hookNotice: z

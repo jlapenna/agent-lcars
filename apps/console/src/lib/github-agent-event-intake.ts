@@ -169,6 +169,7 @@ export type GithubAgentEventOutcome =
   | 'no-subscriber'
   /** A derived kind whose condition does not hold, or could not be read. */
   | 'not-derived'
+  | 'receipt-pending'
   | 'routed';
 
 export interface GithubAgentEventResult {
@@ -234,6 +235,7 @@ async function derive(
 export async function routeGithubAgentEvents(
   delivery: GithubWebhookDelivery,
   deps: GithubAgentEventDeps,
+  finalAttempt = false,
 ): Promise<GithubAgentEventResult> {
   const mergeability = await mergeabilityCandidates(
     delivery,
@@ -282,6 +284,7 @@ export async function routeGithubAgentEvents(
         event,
         subscriptions,
         deps,
+        { createdCommentId: candidate.createdCommentId, finalAttempt },
       );
       if (
         routed.deliveries.some(
@@ -292,7 +295,9 @@ export async function routeGithubAgentEvents(
       events.push({
         key,
         kind,
-        outcome: 'routed',
+        outcome: routed.deliveries.some((d) => d.outcome === 'receipt-pending')
+          ? 'receipt-pending'
+          : 'routed',
         eventId: event.id,
         published: routed.deliveries.filter(
           (delivery) => delivery.outcome === 'published',

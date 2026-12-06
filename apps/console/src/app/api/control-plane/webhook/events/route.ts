@@ -66,12 +66,14 @@ export async function POST(request: Request): Promise<NextResponse> {
         receivedAt: new Date().toISOString(),
       },
       defaultGithubAgentEventDeps(createOrchestratorRuntime()),
+      attempt >= MAX_PROCESS_ATTEMPTS,
     );
     logger.info('agent-lcars: GitHub agent events processed', {
       eventName,
       ...result,
     });
-    return NextResponse.json(result, { status: 200, headers });
+    const pending = result.events.some((e) => e.outcome === 'receipt-pending');
+    return NextResponse.json(result, { status: pending ? 503 : 200, headers });
   } catch (error) {
     if (attempt >= MAX_PROCESS_ATTEMPTS) {
       logger.error(

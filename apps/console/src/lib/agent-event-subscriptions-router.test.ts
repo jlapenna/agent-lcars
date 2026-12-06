@@ -314,6 +314,44 @@ describe('sessionLiveOnHost', () => {
   });
 });
 
+describe('POST /events/comment-receipts', () => {
+  const path = '/events/comment-receipts';
+  const body = {
+    key: 'github:pr:jlapenna/homelab#3827',
+    operation: '6030420b-abac-4962-b488-58a35f95f56c',
+    sessionId: 'session-a',
+  };
+  it('authenticates the target and refuses a forged target or wrong provider ID', async () => {
+    const ctx = context();
+    await subscribe(ctx, {
+      key: body.key,
+      sessionId: body.sessionId,
+      excludeSelf: true,
+    });
+    expect(
+      (await call(ctx, 'POST', path, { ...body, sessionId: 'absent' })).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(ctx, 'POST', path, {
+          ...body,
+          target: { type: 'work', workId: 'x' },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await call(ctx, 'POST', path, { ...body, commentId: body.operation }))
+        .status,
+    ).toBe(400);
+    expect((await call(ctx, 'POST', path, body)).json).toEqual({
+      recorded: true,
+    });
+    expect(
+      (await call(ctx, 'POST', path, { ...body, commentId: '10' })).json,
+    ).toEqual({ recorded: true });
+  });
+});
+
 describe('POST /events/subscriptions', () => {
   it.each([
     { key: 'github:pr:outside/upstream#1' },
@@ -712,6 +750,30 @@ describe('a dispatched run subscribing its Work (#3570)', () => {
     delete ctx.principal;
     return ctx;
   }
+
+  it('binds comment receipts to the authenticated run’s Work', async () => {
+    const ctx = runContext();
+    const key = 'github:pr:jlapenna/homelab#3827';
+    const body = {
+      key,
+      runId: RUN_ID,
+      operation: '6030420b-abac-4962-b488-58a35f95f56c',
+    };
+    await subscribe(ctx, { key, runId: RUN_ID, excludeSelf: true });
+    const path = '/events/comment-receipts';
+    expect(
+      (await call(runContext([run()], 'incorrect'), 'POST', path, body)).status,
+    ).toBe(401);
+    expect(
+      (await call(ctx, 'POST', path, { ...body, sessionId: 'other' })).status,
+    ).toBe(403);
+    expect((await call(ctx, 'POST', path, body)).json).toEqual({
+      recorded: true,
+    });
+    expect(
+      (await call(ctx, 'POST', path, { ...body, commentId: '42' })).json,
+    ).toEqual({ recorded: true });
+  });
 
   it('subscribes the run’s own Work, idempotently', async () => {
     const ctx = runContext();

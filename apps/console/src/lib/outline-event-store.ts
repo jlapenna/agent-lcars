@@ -16,6 +16,7 @@ export interface OutlineDocumentObservation {
 }
 export interface OutlineDeliveryReceipt {
   readonly deliveryId: string;
+  readonly suppressFallback?: boolean;
   readonly host: string;
   readonly notice: OutlineEventNotice;
 }

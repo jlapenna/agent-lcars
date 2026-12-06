@@ -10,12 +10,13 @@ import {
   type OutlineSourceJob,
   type OutlineSourceReport,
 } from '@agent-lcars/work';
+import { ORPCError } from '@orpc/server';
 
 import {
   type AgentEventPublisher,
   type AgentEventRoutingDeps,
   defaultAgentEventPublisher,
-  routeAgentEvent,
+  routeAgentEventToSubscriptions,
 } from './agent-event-routing';
 import {
   type OutlineEventStore,
@@ -100,7 +101,9 @@ export async function acceptOutlineSourceReport(
     { enrich: false },
   );
   const event = normalizedOutlineEvent(notice);
-  if (report.outcome !== 'accepted' || !report.agentCreated)
+  const sharedComment =
+    report.outcome === 'own-change' && notice.event === 'comments.create';
+  if ((!sharedComment && report.outcome !== 'accepted') || !report.agentCreated)
     return { eventId: event.id, delivered: 0 };
   const publisher: AgentEventPublisher = {
     publish: async (data, attributes) => {
@@ -114,6 +117,7 @@ export async function acceptOutlineSourceReport(
       await deps.store.saveReceipt({
         deliveryId: body.deliveryId,
         host: body.target.host,
+        ...(sharedComment && { suppressFallback: true }),
         notice,
       });
       const result = await deps.routing.publisher.publish(data, attributes);
@@ -123,19 +127,32 @@ export async function acceptOutlineSourceReport(
       return result;
     },
   };
-  const routed = await routeAgentEvent(event, {
-    ...deps.routing,
-    publisher,
-    resumeWork: async (request) => {
-      const result = await deps.routing.resumeWork(request);
-      if (result.outcome === 'queued' || result.outcome === 'duplicate')
-        await deps.store.markRouted(notice.deliveryId);
-      return result;
+  const subscribers = await deps.routing.store.listForKey(event.key);
+  const routed = await routeAgentEventToSubscriptions(
+    event,
+    sharedComment ? subscribers.filter((s) => s.excludeSelf) : subscribers,
+    {
+      ...deps.routing,
+      publisher,
+      resumeWork: async (request) => {
+        const result = await deps.routing.resumeWork(request);
+        if (result.outcome === 'queued' || result.outcome === 'duplicate')
+          await deps.store.markRouted(notice.deliveryId);
+        return result;
+      },
     },
-  });
+    notice.event === 'comments.create'
+      ? { createdCommentId: notice.objectId }
+      : {},
+  );
   if (routed.deliveries.some((d) => d.outcome === 'resume-queued'))
     await deps.drain?.();
+  if (routed.deliveries.some((d) => d.outcome === 'receipt-pending'))
+    throw new ORPCError('SERVICE_UNAVAILABLE', {
+      message: 'Awaiting comment write receipt',
+    });
   if (
+    !sharedComment &&
     (routed.deliveries.length === 0 ||
       routed.deliveries.every((d) => d.outcome === 'resume-refused')) &&
     (await deps.routing.store.listForKey(event.key)).length === 0 &&
@@ -178,6 +195,7 @@ export async function queueOutlineFallback(
 ): Promise<boolean> {
   const receipt = await store.receipt(deliveryId);
   if (!receipt || receipt.host !== host) return false;
-  await publish(fallbackJob(receipt.notice, deliveryId));
+  if (!receipt.suppressFallback)
+    await publish(fallbackJob(receipt.notice, deliveryId));
   return true;
 }

@@ -61,7 +61,20 @@ describe('POST /api/control-plane/webhook/events', () => {
         payload: { action: 'submitted' },
       }),
       { runtime: 'runtime' },
+      false,
     );
+  });
+
+  it('retries a pending receipt and requests fail-open delivery on the last attempt', async () => {
+    routeGithubAgentEvents
+      .mockResolvedValueOnce({ events: [{ outcome: 'receipt-pending' }] })
+      .mockResolvedValueOnce({ events: [{ outcome: 'routed' }] });
+    expect((await POST(request('{}'))).status).toBe(503);
+    expect(
+      (await POST(request('{}', { 'x-cloudtasks-taskretrycount': '9' })))
+        .status,
+    ).toBe(200);
+    expect(routeGithubAgentEvents.mock.calls.at(-1)?.[2]).toBe(true);
   });
 
   it('rejects a bad signature', async () => {
