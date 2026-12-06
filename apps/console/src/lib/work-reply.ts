@@ -72,8 +72,7 @@ function sameReply(run: Run, request: ReplyRequest): boolean {
     // resolving an old retry against mutable later run history.
     run.params['replyPipelineRequested'] === (request.pipeline ?? 'inherit') &&
     // Omission inherits the task policy; [] explicitly disables fallback.
-    // Legacy keyed replies omitted this field and only support omission.
-    (run.params['replyFallbackPipelinesRequested'] ?? 'null') ===
+    run.params['replyFallbackPipelinesRequested'] ===
       JSON.stringify(request.fallbackPipelines ?? null)
   );
 }

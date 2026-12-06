@@ -11,24 +11,21 @@ name: Work Session Expiry
 # closes (dispatchSessionExpiry in apps/console/src/lib/session-expiry.ts).
 # This hop exists because no single identity can both read the item
 # (console Work API) and write telemetry (telemetry_writer); see the native
-# work items design, "Persistence". Dispatched without an item, it clears
-# expireAt on every open item's sessions: the one-time migration from the
-# retired 30-minute pin tick, and a manual backstop.
+# work items design, "Persistence".
 
 on:
   workflow_dispatch:
     inputs:
       item:
-        description: Native work item id; empty clears expiry for every open item
-        required: false
-        default: ''
+        description: Native work item id
+        required: true
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: work-session-expiry-${{ inputs.item || 'open-items' }}
+  group: work-session-expiry-${{ inputs.item }}
   cancel-in-progress: false
 
 jobs:

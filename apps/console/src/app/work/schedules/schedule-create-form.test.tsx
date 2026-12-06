@@ -30,26 +30,18 @@ function renderForm(create = vi.fn()) {
 
 describe('ScheduleCreateForm', () => {
   it.each<{
-    policies: Pick<
-      WorkSpec,
-      'fallbackPipelines' | 'deliveryRuntime' | 'deliverable'
-    >;
+    policies: Pick<WorkSpec, 'fallbackPipelines' | 'deliverable'>;
     pipeline: WorkSpec['pipeline'];
-    expectedPolicies: Pick<
-      WorkSpec,
-      'fallbackPipelines' | 'deliveryRuntime' | 'deliverable'
-    >;
+    expectedPolicies: Pick<WorkSpec, 'fallbackPipelines' | 'deliverable'>;
   }>([
     {
       policies: {
         fallbackPipelines: ['codex'],
-        deliveryRuntime: 'none',
         deliverable: 'report',
       },
       pipeline: 'claude',
       expectedPolicies: {
         fallbackPipelines: ['codex'],
-        deliveryRuntime: 'none',
         deliverable: 'report',
       },
     },
@@ -57,13 +49,11 @@ describe('ScheduleCreateForm', () => {
     {
       policies: {
         fallbackPipelines: ['codex'],
-        deliveryRuntime: 'none',
         deliverable: 'report',
       },
       pipeline: 'codex',
       expectedPolicies: {
         fallbackPipelines: [],
-        deliveryRuntime: 'none',
         deliverable: 'report',
       },
     },

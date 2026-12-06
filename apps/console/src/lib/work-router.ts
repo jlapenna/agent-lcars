@@ -128,10 +128,9 @@ const metricsReader = os.use(async ({ context, next }) => {
   return next({ context });
 });
 
-/** `list`/`get` additionally accept `work.reaper` (the session-expiry
- *  workflow, a read-only caller) -- `create`/`cancel`/`redispatch`
- *  stay `operator`-only; a reaper-scoped principal must never mint or
- *  settle a run. */
+/** Issue reads additionally accept `work.reaper` (the session-expiry
+ *  workflow, a read-only caller) -- mutations stay `operator`-only; a
+ *  reaper-scoped principal must never mint or settle a run. */
 const reader = os.use(async ({ context, next }) => {
   const { principal } = context;
   if (
@@ -442,7 +441,7 @@ export const workRouter = os.router({
     return viewWithEvidence(context, input.id, task.task);
   }),
 
-  list: reader.list.handler(async ({ input, context }) => {
+  list: operator.list.handler(async ({ input, context }) => {
     const tasks = await context.runtime.store.listNativeTasks(
       input.limit,
       input.cursor,

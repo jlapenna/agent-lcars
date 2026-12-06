@@ -14,9 +14,7 @@
 // with a GitHub-Actions-OIDC bearer (work.reaper scope, see work-auth.ts);
 // writes use telemetry_writer's Firestore access, WIF-impersonated by the
 // workflow. Neither identity alone can do both, which is why this hop
-// exists. Without an item it clears `expireAt` on every open item's
-// sessions: the one-time migration of sessions the retired 30-minute pin
-// tick had stamped, and a manual backstop.
+// exists.
 import {
   sessionIdsForIntents,
   setSessionExpiry,
@@ -36,18 +34,6 @@ interface ItemLike {
   state: ItemState;
   runs: { runId: string }[];
 }
-interface ItemsResponse {
-  items: ItemLike[];
-  /** Present iff more native tasks may exist behind this page -- see
-   *  `itemsContract.list`'s doc comment. */
-  nextCursor?: string;
-}
-
-/** Bound on pages per state, plus one exhaustion probe (see the loop). Real
- *  native history is nowhere near PAGE_LIMIT * MAX_PAGES items, so a cursor
- *  still standing after that means the API is misbehaving. */
-export const MAX_PAGES = 500;
-const PAGE_LIMIT = 200;
 
 export interface SessionExpiryDeps {
   bearer: string;
@@ -124,63 +110,6 @@ export async function settleItemSessionExpiry(
   return { itemId, state: item.state, expireAt, sessions };
 }
 
-/**
- * Clears `expireAt` on every session of every open item, paging each state
- * until the API stops offering a cursor. Both states are always attempted;
- * failures are reported together afterwards.
- */
-export async function clearOpenItemSessionExpiry(
-  deps: SessionExpiryDeps,
-): Promise<{ cleared: string[] }> {
-  const { consoleUrl, fetchImpl, setExpiry, sessionIds, headers } =
-    resolve(deps);
-  const cleared: string[] = [];
-
-  async function clearState(state: ItemState): Promise<void> {
-    let cursor: string | undefined;
-    for (let page = 0; page <= MAX_PAGES; page += 1) {
-      const url = new URL(`${consoleUrl}/api/work/v1/items`);
-      url.searchParams.set('state', state);
-      url.searchParams.set('limit', String(PAGE_LIMIT));
-      if (cursor !== undefined) url.searchParams.set('cursor', cursor);
-      const response = await fetchImpl(url.toString(), { headers });
-      if (!response.ok) {
-        throw new Error(`GET /items?state=${state} -> ${response.status}`);
-      }
-      const body = (await response.json()) as ItemsResponse;
-      for (const item of body.items) {
-        const ids = await sessionIds(item.runs.map((run) => run.runId));
-        cleared.push(...(await applyExpiry(setExpiry, ids, null)));
-      }
-      if (body.nextCursor === undefined) return;
-      cursor = body.nextCursor;
-      if (page === MAX_PAGES) {
-        throw new Error(
-          `GET /items?state=${state} kept returning nextCursor past ` +
-            `${MAX_PAGES} pages (plus one exhaustion probe)`,
-        );
-      }
-    }
-  }
-
-  const failures: string[] = [];
-  for (const state of OPEN_STATES) {
-    try {
-      await clearState(state);
-    } catch (error) {
-      failures.push(
-        `${state} (${error instanceof Error ? error.message : String(error)})`,
-      );
-    }
-  }
-  if (failures.length > 0) {
-    throw new Error(
-      `session-expiry sweep failed for ${failures.length}/${OPEN_STATES.length} state(s): ${failures.join('; ')}`,
-    );
-  }
-  return { cleared };
-}
-
 async function main(): Promise<void> {
   const bearer = process.env['SESSION_EXPIRY_BEARER'];
   if (!bearer) {
@@ -194,18 +123,15 @@ async function main(): Promise<void> {
     }),
   };
   const itemId = process.env['SESSION_EXPIRY_ITEM']?.trim();
-  if (itemId) {
-    const result = await settleItemSessionExpiry(itemId, deps);
-    console.log(
-      `item ${result.itemId} is ${result.state}: ` +
-        `${result.expireAt === null ? 'cleared expireAt on' : `set expireAt=${result.expireAt} on`} ` +
-        `${result.sessions.length} session(s): ${result.sessions.join(', ') || '(none)'}`,
-    );
-    return;
+  if (!itemId) {
+    console.error('SESSION_EXPIRY_ITEM is required');
+    process.exit(1);
   }
-  const { cleared } = await clearOpenItemSessionExpiry(deps);
+  const result = await settleItemSessionExpiry(itemId, deps);
   console.log(
-    `cleared expireAt on ${cleared.length} open-item session(s): ${cleared.join(', ') || '(none)'}`,
+    `item ${result.itemId} is ${result.state}: ` +
+      `${result.expireAt === null ? 'cleared expireAt on' : `set expireAt=${result.expireAt} on`} ` +
+      `${result.sessions.length} session(s): ${result.sessions.join(', ') || '(none)'}`,
   );
 }
 
