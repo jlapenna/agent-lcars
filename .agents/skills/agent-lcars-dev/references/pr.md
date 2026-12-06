@@ -243,8 +243,8 @@
    [`infra/terraform/README.md`](../../../../infra/terraform/README.md#github-ruleset-protect-main)
    for the hand-over record and the admin-bypass hazard.
 
-   The ruleset enforces required `E2E`, `Verify`,
-   `Runner image pnpm-store seed`, and `repository-owned Terraform`, one
+   The ruleset enforces required `E2E`, `Verify`, and
+   `repository-owned Terraform`, one
    approving review of the current head (the LCARS review supplies it),
    `required_review_thread_resolution`, linear history, and no deletion or
    force-push. The up-to-date-branch policy is **non-strict** (harmonized

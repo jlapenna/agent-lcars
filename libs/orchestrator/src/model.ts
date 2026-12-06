@@ -361,7 +361,8 @@ export const runQueueSchema = z.strictObject({
   claimedAt: isoUtc.optional(),
   /** Finite observer/bootstrap budget, independent of worker heartbeats.
    * Negotiated Pending observations renew it until placement; legacy claims
-   * start bootstrap at claim. Absent oldest claims retain lease-only recovery. */
+   * start bootstrap at claim. Every claim writes it; only settled runs claimed
+   * before it existed lack it. */
   startDeadlineAt: isoUtc.optional(),
   /** Negotiated executor observations keep placement wait separate from the
    * worker's bootstrap clock. Never evidence of worker/provider liveness. */
@@ -993,8 +994,7 @@ export function byOutboxClaimFairness(a: OutboxEntry, b: OutboxEntry): number {
   );
 }
 
-/** Effective recovery deadline. Unclaimed queue waits never expire. Older
- * claims without startup bookkeeping retain their original lease behavior. */
+/** Effective recovery deadline. Unclaimed queue waits never expire. */
 export function runRecoveryDeadline(run: Run): string | undefined {
   if (run.queue?.state === 'queued') return undefined;
   const start =

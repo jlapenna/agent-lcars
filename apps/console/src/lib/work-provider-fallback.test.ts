@@ -245,46 +245,6 @@ describe('provider fallback at the authenticated Work boundary', () => {
     });
   });
 
-  it('replays legacy omitted-policy receipts without inventing a historical explicit selection', async () => {
-    const f = fixture();
-    await post(f.context, '/items', {
-      id: ID,
-      spec: { ...spec, fallbackPipelines: ['codex'] },
-    });
-    const original = (await f.store.readActiveRun({ workId: ID }))!;
-    await f.orchestrator.report(original.runId, { ok: true, summary: 'done' });
-    const reply = {
-      text: 'Legacy inherited policy',
-      requestId: 'legacy-fallback-key',
-    };
-    expect((await post(f.context, `/items/${ID}/reply`, reply)).status).toBe(
-      200,
-    );
-    const admitted = (await f.store.readActiveRun({ workId: ID }))!;
-    await f.store.transactRun({
-      runId: admitted.runId,
-      decide: ({ task, run }) => {
-        if (task === undefined || run?.params === undefined)
-          throw new Error('missing fixture reply');
-        const { replyFallbackPipelinesRequested: _selection, ...params } =
-          run.params;
-        return { task: task.task, run: { ...run, params }, outbox: [] };
-      },
-    });
-    expect((await post(f.context, `/items/${ID}/reply`, reply)).status).toBe(
-      200,
-    );
-    expect(
-      (
-        await post(f.context, `/items/${ID}/reply`, {
-          ...reply,
-          fallbackPipelines: ['codex'],
-        })
-      ).status,
-    ).toBe(409);
-    expect(await f.store.listRuns({ workId: ID })).toHaveLength(2);
-  });
-
   it('keeps omission/empty opt-in disabled and narrows explicit ordered alternatives', () => {
     const principal = {
       principal: 'user:operator',

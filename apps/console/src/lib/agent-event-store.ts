@@ -83,6 +83,7 @@ function toDocument(
       ? {}
       : { kinds: [...subscription.kinds] }),
     ...(subscription.until === undefined ? {} : { until: subscription.until }),
+    ...(subscription.deliver && { deliver: subscription.deliver }),
     ...(subscription.excludeActors === undefined
       ? {}
       : { excludeActors: [...subscription.excludeActors] }),

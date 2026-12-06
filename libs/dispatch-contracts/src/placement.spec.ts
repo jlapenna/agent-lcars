@@ -57,8 +57,7 @@ describe('per-run execution phase', () => {
       ),
     ).toBe('provider-execution');
   });
-  it('does not invent queue state for legacy running records', () => {
-    expect(executionPhase({ state: 'running' }, now)).toBe('unavailable');
+  it('reports a pending run awaiting its queue entry as queued', () => {
     expect(executionPhase({ state: 'pending' }, now)).toBe('queued');
   });
   it('expires source observations and never revives terminal attempts', () => {

@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 
 import {
   AGENT_EVENT_SOURCES,
+  type AgentEventDeliveryMode,
   agentEventKeyFromUrl,
   agentEventsContract,
   type AgentEventSource,
@@ -108,7 +109,7 @@ function exampleNotice(): string {
 export function sessionEventsUsage(): string {
   return `Usage:
   lcars watch <key|url> [--kinds <selector,...>] [--until <selector>]
-              [--exclude-actors <login|me,...>] [--json]
+              [--exclude-actors <login|me,...>] [--deliver running|idle] [--json]
   lcars watches [--all] [--json]
   lcars unwatch <id> [--json]
 
@@ -117,10 +118,11 @@ unless --kinds narrows it), lcars session watch, lcars session subscriptions
 (watches) and lcars session unsubscribe (unwatch).
 
 Routes events about <key> to this session. Notices are typed into this
-terminal by this host's LCARS events agent when the session is idle at its
-prompt, so do not poll or keep a process running to wait: end your turn and
-the notice arrives as your next prompt. Only sessions running in a herdr-core
-terminal can receive notices.
+herdr-core terminal by this host's LCARS events agent. With --deliver running
+(the default), Claude Code and Codex can also receive notices during a turn.
+Running notices arrive through the LCARS PostToolUse hook at a tool boundary.
+Other harnesses and --deliver idle wait for the prompt. Delivery waits while
+a dialog is blocked. When all that remains is waiting, end your turn.
 
 lcars watch is the way to wait on something: it subscribes to the events
 you have to act on (the source's attention preset below) and ends when the
@@ -165,7 +167,7 @@ require an App source.
 A notice looks like:
 ${exampleNotice()}
 
-Subscribing again with the same key, kinds, --until and --exclude-actors
+Subscribing again with the same key, kinds, --until, delivery mode and --exclude-actors
 returns the same subscription; a watch with the same flags does too. The session is the one named by LCARS_SESSION_ID,
 CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID.
 
@@ -239,6 +241,7 @@ type Parsed =
       readonly command: 'subscribe';
       /** Started as `watch`, whose defaults are applied before validation. */
       readonly watch: boolean;
+      readonly deliver?: AgentEventDeliveryMode;
       readonly key: string;
       readonly kinds?: string[];
       readonly until?: string;
@@ -265,6 +268,7 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
     ({ values, positionals } = parseArgs({
       args: [...rest],
       options: {
+        deliver: { type: 'string' },
         kinds: { type: 'string' },
         until: { type: 'string' },
         'exclude-actors': { type: 'string' },
@@ -285,11 +289,20 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
   switch (command) {
     case 'watch':
     case 'subscribe': {
-      const extra = only(['kinds', 'until', 'exclude-actors', 'json']);
+      const extra = only([
+        'kinds',
+        'until',
+        'exclude-actors',
+        'deliver',
+        'json',
+      ]);
       if (extra) return { error: `${command} takes no --${extra}` };
       if (positionals.length !== 1) {
         return { error: `${command} takes exactly one <key>` };
       }
+      const deliver = values['deliver'];
+      if (deliver !== undefined && deliver !== 'idle' && deliver !== 'running')
+        return { error: '--deliver must be running or idle' };
       const rawKinds = values['kinds'];
       const kinds =
         typeof rawKinds === 'string'
@@ -316,6 +329,7 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
       return {
         command: 'subscribe',
         watch: command === 'watch',
+        ...(deliver && { deliver }),
         key: positionals[0],
         ...(kinds && { kinds }),
         ...(typeof until === 'string' && { until }),
@@ -350,6 +364,7 @@ function subscriptionLine(subscription: AgentEventSubscriptionView): string {
     subscription.kinds ? `kinds=${subscription.kinds.join(',')}` : 'kinds=all',
   );
   if (subscription.until) parts.push(`until=${subscription.until}`);
+  if (subscription.deliver) parts.push(`deliver=${subscription.deliver}`);
   if (subscription.excludeActors) {
     parts.push(`exclude=${subscription.excludeActors.join(',')}`);
   }
@@ -513,6 +528,7 @@ export async function executeSessionEventsCommand(
         version: 1,
         op: 'subscribe',
         sessionId: session.sessionId,
+        ...(parsed.deliver === 'idle' && { deliver: parsed.deliver }),
         ...validated.value,
       };
     }
@@ -535,6 +551,7 @@ export async function executeSessionEventsCommand(
   const { response } = result;
   if (!response.ok) return fail(refused(response));
 
+  if ('hookNotice' in response) return fail('unexpected hook response');
   if ('subscription' in response) {
     const { subscription } = response;
     if (parsed.command === 'subscribe' && parsed.json) {
@@ -545,7 +562,9 @@ export async function executeSessionEventsCommand(
         `  kinds ${subscription.kinds?.join(', ') ?? 'all'}${subscription.until ? `; ends after ${subscription.until}` : ''}${subscription.excludeActors ? `; skips events by ${subscription.excludeActors.join(', ')}` : ''}`,
       );
       deps.stdout(
-        '  Notices arrive in this terminal while this session is idle; end your turn to wait.',
+        subscription.deliver === 'idle'
+          ? '  Notices arrive when this session is idle; end your turn to wait.'
+          : '  Notices arrive in this terminal during Claude Code and Codex turns or at the idle prompt. End your turn to wait.',
       );
       deps.stdout(`  Stop with: lcars unwatch ${subscription.id}`);
     }
@@ -607,6 +626,11 @@ async function executeForRun(
   try {
     switch (parsed.command) {
       case 'subscribe': {
+        if (parsed.deliver !== undefined)
+          return fail(
+            '--deliver applies only to terminal sessions',
+            USAGE_EXIT,
+          );
         const validated = await subscriptionRequest(parsed, deps);
         if (!validated.ok) return fail(validated.error, USAGE_EXIT);
         const subscription = await client.subscribe(

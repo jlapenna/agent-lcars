@@ -163,6 +163,7 @@ export async function routeAgentEventToSubscriptions(
     }
     const body: AgentEventDelivery = {
       deliveryId,
+      ...(subscription.deliver && { deliver: subscription.deliver }),
       subscriptionId: subscription.id,
       target,
       event,

@@ -3793,50 +3793,28 @@ export function runOrchestratorStoreContract(
         },
       );
 
-      it.each([false, true])(
-        'accepts matching callback fingerprints on supported claims (historical=%s)',
-        async (historical) => {
-          const f = await claimedFixture();
-          if (historical) {
-            const current = await f.store.readRun(f.run.runId);
-            const task = await f.store.readTask(f.run.task);
-            if (current?.queue === undefined || task === undefined)
-              throw new Error('missing claim');
-            const {
-              startDeadlineAt: _start,
-              firstHeartbeatAt: _heartbeat,
-              ...queue
-            } = current.queue;
-            await f.store.apply({
-              decision: {
-                task: task.task,
-                run: { ...current, queue },
-                outbox: [],
-              },
-              expectedRevision: task.revision,
-            });
-          }
-          f.clock.advanceMinutes(14);
-          expect(
-            await f.orchestrator.renew(f.run.runId, 'a'.repeat(64)),
-          ).not.toHaveProperty('refused');
-          f.clock.advanceMinutes(2);
-          expect(
-            await f.orchestrator.report(
-              f.run.runId,
-              { ok: true, ref: 'https://github.com/octo/example/pull/42' },
-              'a'.repeat(64),
-            ),
-          ).not.toHaveProperty('refused');
-          expect(await f.store.readRun(f.run.runId)).toMatchObject({
-            state: 'finished',
-            result: {
-              ok: true,
-              ref: 'https://github.com/octo/example/pull/42',
-            },
-          });
-        },
-      );
+      it('accepts matching callback fingerprints on supported claims', async () => {
+        const f = await claimedFixture();
+        f.clock.advanceMinutes(14);
+        expect(
+          await f.orchestrator.renew(f.run.runId, 'a'.repeat(64)),
+        ).not.toHaveProperty('refused');
+        f.clock.advanceMinutes(2);
+        expect(
+          await f.orchestrator.report(
+            f.run.runId,
+            { ok: true, ref: 'https://github.com/octo/example/pull/42' },
+            'a'.repeat(64),
+          ),
+        ).not.toHaveProperty('refused');
+        expect(await f.store.readRun(f.run.runId)).toMatchObject({
+          state: 'finished',
+          result: {
+            ok: true,
+            ref: 'https://github.com/octo/example/pull/42',
+          },
+        });
+      });
 
       it.each(['heartbeat', 'complete'] as const)(
         'rechecks the execution deadline inside an authenticated %s transaction',

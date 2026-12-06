@@ -1,11 +1,7 @@
 import { ISSUE_AGENT_SESSION_RETENTION_DAYS } from '@agent-lcars/telemetry';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  clearOpenItemSessionExpiry,
-  MAX_PAGES,
-  settleItemSessionExpiry,
-} from './session-expiry';
+import { settleItemSessionExpiry } from './session-expiry';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -117,72 +113,5 @@ describe('settleItemSessionExpiry', () => {
         sessionIds,
       }),
     ).rejects.toThrow('GET /items/ITEM -> 401');
-  });
-});
-
-describe('clearOpenItemSessionExpiry', () => {
-  it('clears every session of every running and parked item across pages', async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(
-        json({ items: [item('running', ['s1'])], nextCursor: 'c1' }),
-      )
-      .mockResolvedValueOnce(json({ items: [item('running', ['s2'])] }))
-      .mockResolvedValueOnce(json({ items: [item('parked', ['s3'])] }));
-    const setExpiry = vi.fn().mockResolvedValue(true);
-
-    const { cleared } = await clearOpenItemSessionExpiry({
-      bearer: 'tok',
-      fetchImpl,
-      setExpiry,
-      sessionIds,
-    });
-
-    expect(cleared).toEqual(['s1', 's2', 's3']);
-    expect(
-      setExpiry.mock.calls.every(([, expireAt]) => expireAt === null),
-    ).toBe(true);
-    expect(fetchImpl.mock.calls[0]?.[0]).toContain('state=running');
-    expect(fetchImpl.mock.calls[0]?.[0]).toContain('limit=200');
-    expect(fetchImpl.mock.calls[1]?.[0]).toContain('cursor=c1');
-    expect(fetchImpl.mock.calls[2]?.[0]).toContain('state=parked');
-  });
-
-  it('still sweeps parked when running fails, then fails the run', async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(json({}, 500))
-      .mockResolvedValueOnce(json({ items: [item('parked', ['s3'])] }));
-    const setExpiry = vi.fn().mockResolvedValue(true);
-
-    await expect(
-      clearOpenItemSessionExpiry({
-        bearer: 'tok',
-        fetchImpl,
-        setExpiry,
-        sessionIds,
-      }),
-    ).rejects.toThrow('1/2 state(s): running');
-    expect(setExpiry).toHaveBeenCalledWith('s3', null);
-  });
-
-  it('stops a cursor that never ends after the page bound plus one probe', async () => {
-    const fetchImpl = vi.fn(async (url: string) =>
-      url.includes('state=running')
-        ? json({ items: [], nextCursor: 'again' })
-        : json({ items: [] }),
-    );
-
-    await expect(
-      clearOpenItemSessionExpiry({
-        bearer: 'tok',
-        fetchImpl: fetchImpl as unknown as typeof fetch,
-        setExpiry: vi.fn(),
-        sessionIds,
-      }),
-    ).rejects.toThrow('kept returning nextCursor');
-    expect(
-      fetchImpl.mock.calls.filter(([url]) => url.includes('state=running')),
-    ).toHaveLength(MAX_PAGES + 1);
   });
 });

@@ -142,6 +142,9 @@ export function stubCommand(
   if (runtime === 'agy') {
     return `[ -x "${stubRef}" ] && sh "${stubRef}" agy ${event} || printf '{}\\n'`;
   }
+  if (event === 'notice') {
+    return `[ -x "${stubRef}" ] && sh "${stubRef}" ${runtime} notice || true`;
+  }
   const argument =
     runtime === 'codex' && event !== 'SessionEnd' ? ` ${event}` : '';
   return `[ -x "${stubRef}" ] && sh "${stubRef}" ${runtime}${argument} || true`;
@@ -149,7 +152,7 @@ export function stubCommand(
 
 /** Current commands plus the previous event-less command, for managed-entry migration. */
 const OUR_COMMAND_RE =
-  /^\[ -x "([^"]+\/lcars-hook\.sh)" \] && sh "\1" (claude|codex(?: (?:SessionStart|UserPromptSubmit|PostToolUse|Stop|SubagentStop|Interrupt))?|agy (?:SessionStart|PreInvocation|PostToolUse|Stop)) \|\| (?:true|printf '\{\}\\n')$/u;
+  /^\[ -x "([^"]+\/lcars-hook\.sh)" \] && sh "\1" (claude(?: notice)?|codex(?: (?:notice|SessionStart|UserPromptSubmit|PostToolUse|Stop|SubagentStop|Interrupt))?|agy (?:SessionStart|PreInvocation|PostToolUse|Stop)) \|\| (?:true|printf '\{\}\\n')$/u;
 
 export function stubScript(runtime: SettingsRuntime): string {
   return [
@@ -170,6 +173,14 @@ export function stubScript(runtime: SettingsRuntime): string {
     'else',
     '  exit 0',
     'fi',
+    ...(runtime !== 'agy'
+      ? [
+          'if [ "${2:-}" = notice ]; then',
+          '  [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${LCARS_RUN_ID:-}" ] || exit 0',
+          '  exec "$lcars_bin" hook notice 2>/dev/null',
+          'fi',
+        ]
+      : []),
     ...(runtime === 'codex'
       ? [
           'if [ "${2:-SessionEnd}" = SessionEnd ]; then',
@@ -319,21 +330,28 @@ function groupIsOurs(group: unknown): boolean {
   );
 }
 
-function ourGroup(
+function expectedHandlers(
   runtime: SettingsRuntime,
   spec: HookEntrySpec,
   stubRef: string,
-): JsonRecord {
-  return {
-    hooks: [
-      {
-        type: 'command',
-        command: stubCommand(runtime, spec.event, stubRef),
-        ...(spec.async && { async: true }),
-        ...(spec.timeout !== undefined && { timeout: spec.timeout }),
-      },
-    ],
+): JsonRecord[] {
+  const telemetry = {
+    type: 'command',
+    command: stubCommand(runtime, spec.event, stubRef),
+    ...(spec.async && { async: true }),
+    ...(spec.timeout !== undefined && { timeout: spec.timeout }),
   };
+  if (spec.event !== 'PostToolUse' || runtime === 'agy') return [telemetry];
+  // A background hook can finish after the last model request of a turn.
+  // Keep notice delivery synchronous and telemetry off the critical path.
+  return [
+    telemetry,
+    {
+      type: 'command',
+      command: stubCommand(runtime, 'notice', stubRef),
+      timeout: 5,
+    },
+  ];
 }
 
 /** Removes our hook entries from every group of every event, keeping any
@@ -365,7 +383,7 @@ function stripOurHooks(hooks: JsonRecord): number {
   return removed;
 }
 
-/** Leaves exactly one managed entry for the event. The first group carrying
+/** Installs the expected managed handlers for the event. The first group carrying
  *  one keeps it, refreshed in place (with any foreign hooks sharing that
  *  group and the group's position, so a file another tool also manages is
  *  not reordered on every install). Later groups lose our entries, and a
@@ -375,9 +393,8 @@ function stripOurHooks(hooks: JsonRecord): number {
 function placeOurGroup(
   hooks: JsonRecord,
   event: string,
-  group: JsonRecord,
+  handlers: JsonRecord[],
 ): void {
-  const ourHook = (group['hooks'] as unknown[])[0];
   const groups: unknown[] = [];
   let found = false;
   for (const existing of Array.isArray(hooks[event])
@@ -398,12 +415,14 @@ function placeOurGroup(
     const first = entries.findIndex(hookIsOurs);
     groups.push({
       ...record,
-      hooks: entries
-        .map((hook, i) => (i === first ? ourHook : hook))
-        .filter((hook, i) => i === first || !hookIsOurs(hook)),
+      hooks: [
+        ...entries.slice(0, first),
+        ...handlers,
+        ...entries.slice(first + 1).filter((hook) => !hookIsOurs(hook)),
+      ],
     });
   }
-  if (!found) groups.push(group);
+  if (!found) groups.push({ hooks: handlers });
   hooks[event] = groups;
 }
 
@@ -465,18 +484,26 @@ function settingsIntegrationStatus(
       }
       if (managedHooks.length === 0) continue;
       entriesPresent++;
-      duplicateEntries += managedHooks.length - 1;
+      const expected = expectedHandlers(runtime, spec, resolved.stubRef);
+      const commands = new Set(
+        managedHooks.filter(isRecord).map((hook) => hook['command']),
+      );
+      duplicateEntries += Math.max(
+        managedHooks.length - commands.size,
+        managedHooks.length - expected.length,
+      );
       if (
-        managedHooks.length === 1 &&
-        managedHooks.every(
-          (hook) =>
-            isRecord(hook) &&
-            hook['type'] === 'command' &&
-            hook['command'] ===
-              stubCommand(runtime, spec.event, resolved.stubRef) &&
-            (hook['async'] === undefined ? false : hook['async']) ===
-              (spec.async ?? false) &&
-            hook['timeout'] === spec.timeout,
+        managedHooks.length === expected.length &&
+        expected.every((handler) =>
+          managedHooks.some(
+            (hook) =>
+              isRecord(hook) &&
+              hook['type'] === handler['type'] &&
+              hook['command'] === handler['command'] &&
+              (hook['async'] === undefined ? false : hook['async']) ===
+                (handler['async'] ?? false) &&
+              hook['timeout'] === handler['timeout'],
+          ),
         )
       )
         entriesCurrent++;
@@ -528,7 +555,7 @@ function settingsInstallIntegration(
       placeOurGroup(
         hooks,
         spec.event,
-        ourGroup(runtime, spec, resolved.stubRef),
+        expectedHandlers(runtime, spec, resolved.stubRef),
       );
     }
     // Events we no longer install into (or stray copies) lose only our entries.
