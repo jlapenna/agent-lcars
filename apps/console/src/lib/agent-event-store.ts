@@ -41,8 +41,8 @@ export interface AgentEventSubscriptionStore {
   listForKey(key: string): Promise<StoredAgentEventSubscription[]>;
   /** A source prefix, used to find subscribed PRs affected by a base push. */
   listForKeyPrefix(prefix: string): Promise<StoredAgentEventSubscription[]>;
-  /** Undefined when only legacy history may be available. */
-  outlineFallbackEligible(documentId: string): Promise<boolean | undefined>;
+  /** Whether the document's last subscription ended undeliverable. */
+  outlineFallbackEligible(documentId: string): Promise<boolean>;
   /** Whether a document was removed. */
   delete(id: string): Promise<boolean>;
   /** Records that `eventId` was published for the subscription, or removes
@@ -182,8 +182,7 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
 
   async outlineFallbackEligible(documentId: string) {
     const snapshot = await this.outlineDocument(documentId).get();
-    const value: unknown = snapshot.get('fallbackEligible');
-    return typeof value === 'boolean' ? value : undefined;
+    return snapshot.get('fallbackEligible') === true;
   }
 
   async delete(id: string) {
@@ -296,7 +295,7 @@ export class MemoryAgentEventSubscriptionStore implements AgentEventSubscription
   }
 
   async outlineFallbackEligible(documentId: string) {
-    return this.outlineFallback.get(documentId);
+    return this.outlineFallback.get(documentId) ?? false;
   }
 
   async delete(id: string) {

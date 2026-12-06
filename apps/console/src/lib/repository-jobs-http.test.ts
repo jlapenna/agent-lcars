@@ -190,7 +190,7 @@ it('reads historical metadata after profile retirement without weakening reposit
   const occurrence = {
     id: 'c'.repeat(64),
     definition,
-    profile: { name: 'retired-profile', environment: 'skill-evals' },
+    profile: { name: 'retired-profile' },
   };
   vi.spyOn(store, 'readOccurrence').mockResolvedValue(occurrence as never);
   const operator: WorkPrincipal = {

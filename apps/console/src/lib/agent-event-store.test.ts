@@ -138,7 +138,7 @@ describe.each(stores)('%s agent event subscription store', (_name, make) => {
       const outline = (id: string) =>
         subscription(id, { key, source: 'outline:doc' });
 
-      expect(await store.outlineFallbackEligible(documentId)).toBeUndefined();
+      expect(await store.outlineFallbackEligible(documentId)).toBe(false);
       await store.create(outline('a'));
       await store.create(outline('b'));
       await store.settleRouted('a', 'notice-1', true, true);

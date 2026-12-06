@@ -12,7 +12,6 @@ export const OUTLINE_AGENT_DOCUMENTS = 'outlineAgentDocuments';
 
 export interface OutlineDocumentObservation {
   readonly agentCreated: boolean;
-  readonly everSubscribed?: boolean;
   readonly creatorVerified?: boolean;
 }
 export interface OutlineDeliveryReceipt {
@@ -27,7 +26,6 @@ export interface OutlineEventStore {
   markRouted(noticeId: string): Promise<void>;
   observe(documentId: string, agentCreated: boolean): Promise<void>;
   document(documentId: string): Promise<OutlineDocumentObservation | undefined>;
-  subscribed(documentId: string): Promise<void>;
   saveReceipt(receipt: OutlineDeliveryReceipt): Promise<void>;
   receipt(deliveryId: string): Promise<OutlineDeliveryReceipt | undefined>;
 }
@@ -83,12 +81,6 @@ export class FirestoreOutlineEventStore implements OutlineEventStore {
     return result.exists
       ? (result.data() as OutlineDocumentObservation)
       : undefined;
-  }
-  async subscribed(documentId: string) {
-    await this.firestore()
-      .collection(OUTLINE_AGENT_DOCUMENTS)
-      .doc(documentId)
-      .set({ everSubscribed: true }, { merge: true });
   }
   async saveReceipt(receipt: OutlineDeliveryReceipt) {
     await this.firestore()

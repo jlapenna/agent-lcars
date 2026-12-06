@@ -41,9 +41,6 @@ function outlineFixture() {
         creatorVerified: true,
       });
     }),
-    subscribed: vi.fn(async (id) => {
-      documents.set(id, { agentCreated: true, everSubscribed: true });
-    }),
     saveReceipt: vi.fn(async () => undefined),
     receipt: vi.fn(async () => undefined),
   };
@@ -80,7 +77,6 @@ describe('Outline source and creator authority', () => {
         ).status,
       ).toBe(200);
       expect(f.store.observe).toHaveBeenCalledWith(documentId, agentCreated);
-      expect(f.store.subscribed).not.toHaveBeenCalled();
       expect(await f.ctx.store.listForKey(request.key)).toEqual([]);
     },
   );
@@ -94,7 +90,7 @@ describe('Outline source and creator authority', () => {
       type: 'outline-observe',
       documentId,
     });
-    f.documents.set(documentId, { agentCreated: true, everSubscribed: false });
+    f.documents.set(documentId, { agentCreated: true });
     expect(
       (await call(f.ctx, 'POST', '/events/subscriptions', request)).status,
     ).toBe(201);
@@ -102,7 +98,7 @@ describe('Outline source and creator authority', () => {
   });
   it('rechecks an old ambiguous negative and allows registration after access returns', async () => {
     const f = outlineFixture();
-    f.documents.set(documentId, { agentCreated: false, everSubscribed: true });
+    f.documents.set(documentId, { agentCreated: false });
     expect(
       (await call(f.ctx, 'POST', '/events/subscriptions', request)).status,
     ).toBe(503);

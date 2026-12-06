@@ -45,18 +45,9 @@ function fixture() {
       routed.add(id);
     },
     observe: async (id, agentCreated) => {
-      documents.set(id, {
-        agentCreated,
-        everSubscribed: documents.get(id)?.everSubscribed ?? false,
-      });
+      documents.set(id, { agentCreated });
     },
     document: async (id) => documents.get(id),
-    subscribed: async (id) => {
-      documents.set(id, {
-        agentCreated: documents.get(id)?.agentCreated ?? false,
-        everSubscribed: true,
-      });
-    },
     saveReceipt: async (r) => {
       receipts.set(r.deliveryId, r);
     },
@@ -121,7 +112,6 @@ describe('Outline routing and fallback ownership', () => {
     'does not invent a fallback after a lost terminal %s report response',
     async (type) => {
       const f = fixture();
-      await f.store.subscribed(doc);
       await f.subscribe(
         type === 'session'
           ? { type, host: 'pike', sessionId: 'a' }
@@ -207,11 +197,16 @@ describe('Outline routing and fallback ownership', () => {
       parentCommentId: notice.objectId,
     });
   });
-  it('falls back only for a previously subscribed document with nobody still subscribed', async () => {
+  it('falls back only after the last subscription ended undeliverable', async () => {
     const f = fixture();
     await acceptOutlineSourceReport(report, f.deps);
     expect(f.publish).not.toHaveBeenCalled();
-    await f.store.subscribed(doc);
+    const s = await f.subscribe({
+      type: 'session',
+      host: 'pike',
+      sessionId: 'a',
+    });
+    await f.subscriptions.settleRouted(s.id, 'earlier', true, true);
     await acceptOutlineSourceReport(report, f.deps);
     expect(f.publish).toHaveBeenCalledOnce();
   });
@@ -219,7 +214,6 @@ describe('Outline routing and fallback ownership', () => {
     'suppresses fallback for a later notice after an intentional %s',
     async (stop) => {
       const f = fixture();
-      await f.store.subscribed(doc);
       const subscription = await f.subscribe(
         { type: 'session', host: 'pike', sessionId: 'a' },
         undefined,
@@ -258,7 +252,6 @@ describe('Outline routing and fallback ownership', () => {
   it('respects intentional kind filters without writing an unsolicited fallback', async () => {
     const f = fixture();
     await f.store.observe(doc, true);
-    await f.store.subscribed(doc);
     await f.subscribe({ type: 'session', host: 'pike', sessionId: 'a' }, [
       'edit',
     ]);

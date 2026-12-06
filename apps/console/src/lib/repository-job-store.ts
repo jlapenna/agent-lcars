@@ -10,7 +10,6 @@ import {
   jobDefinitionSchema,
   jobDigest,
   jobInputsSchema,
-  jobProfileNameSchema,
   jobProfileSchema,
 } from './repository-job-definition';
 
@@ -40,11 +39,6 @@ export const catalogJobSchema = z.strictObject({
   baseline: z.strictObject({ occurrence: hash, comparison: hash }).optional(),
 });
 export type CatalogJob = z.infer<typeof catalogJobSchema>;
-// Storage compatibility only: occurrences admitted with the retired Homelab
-// Goose environment overlay selector remain readable.
-const storedJobProfileSchema = jobProfileSchema.safeExtend({
-  environment: jobProfileNameSchema.optional(),
-});
 const sourceRefreshSchema = z.strictObject({
   repository: z.string(),
   refreshedAt: z.iso.datetime(),
@@ -60,12 +54,12 @@ export const jobOccurrenceSchema = z.strictObject({
   /** The provider-limited occurrence this one re-runs under its profile's
    * fallbackProfile. */
   fallbackOf: hash.optional(),
-  /** Profiles the earlier attempts of this chain ran under, oldest first. A
-   * fallback without it (recorded before chaining) never falls back again. */
+  /** Profiles the earlier attempts of this chain ran under, oldest first;
+   * set on every fallback. */
   fallbackProfiles: z.array(z.string().min(1).max(128)).max(4).optional(),
   skipped: z.boolean(),
   definition: jobDefinitionSchema,
-  profile: storedJobProfileSchema,
+  profile: jobProfileSchema,
   secretSnapshot: jobSecretSnapshotSchema.optional(),
   comparison: hash,
   parameters: jobInputsSchema.default({}),
