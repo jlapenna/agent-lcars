@@ -9,8 +9,12 @@ import type { anchorOwnerSchema } from '@agent-lcars/work';
 import { toItemView } from '@agent-lcars/work/derive';
 import type { z } from 'zod';
 
-import { sessionReferencesItemNumber } from './claimed-idle';
-import type { CliSession } from './cli-sessions';
+import { readAnchorSessions } from './anchor-sessions';
+import type {
+  CliSession,
+  CliSessionsResult,
+  PullRequestAuthorship,
+} from './cli-sessions';
 import { issueReferenceForTask, readSourceWorkBinding } from './issue-trackers';
 import { withItemRunIssues } from './item-run-issues';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
@@ -25,18 +29,35 @@ function isActive(session: CliSession): boolean {
   return session.liveness === 'live' || session.liveness === 'idle';
 }
 
+/** Whether the session runs in the anchor's repository. A pull request's
+ *  author may run elsewhere; its host, branch, title and status describe
+ *  work the caller's repository binding does not cover. */
+function inRepository(session: CliSession, repo: string): boolean {
+  return (
+    session.repo !== undefined &&
+    `${session.repo.owner}/${session.repo.name}`.toLowerCase() ===
+      repo.toLowerCase()
+  );
+}
+
 function toOwnerSession(
   session: CliSession,
+  repo: string | undefined,
 ): AnchorOwner['cliSessions'][number] {
+  const scoped = repo === undefined || inRepository(session, repo);
   return {
     sessionId: session.sessionId,
     agent: session.agent,
     liveness: session.liveness,
-    ...(session.host === undefined ? {} : { host: session.host }),
-    ...(session.branch === undefined ? {} : { branch: session.branch }),
+    ...(!scoped || session.host === undefined ? {} : { host: session.host }),
+    ...(!scoped || session.branch === undefined
+      ? {}
+      : { branch: session.branch }),
     ...(session.pr === undefined ? {} : { pr: session.pr }),
-    ...(session.title === undefined ? {} : { title: session.title }),
-    ...(session.status === undefined ? {} : { status: session.status }),
+    ...(!scoped || session.title === undefined ? {} : { title: session.title }),
+    ...(!scoped || session.status === undefined
+      ? {}
+      : { status: session.status }),
     startedAt: session.startedAt,
     lastActivityAt: session.lastActivityAt,
   };
@@ -45,26 +66,33 @@ function toOwnerSession(
 /**
  * Who Console says is working one GitHub anchor (#2502), read from what
  * Console already holds and nothing else: the orchestrator task's live-run
- * mutex and run history, the fleet sessions recorded for that run, and CLI
- * session telemetry matched by `sessionReferencesItemNumber` -- the same
- * matcher the Agents page's Claimed but Idle section uses. A live run wins
- * over an interactive session because the run holds the task's mutex; both
- * are still reported as evidence.
+ * mutex and run history, the fleet sessions recorded for that run, and the
+ * interactive sessions `readAnchorSessions` finds on the anchor -- the
+ * sessions that wrote it, when it is a pull request, plus CLI session
+ * telemetry matched by `sessionReferencesItemNumber` (the matcher the
+ * Agents page's Claimed but Idle section uses). A live run wins over an
+ * interactive session because the run holds the task's mutex; both are
+ * still reported as evidence.
  */
-type OwnerContext = Pick<WorkContext, 'sessionsFor' | 'now' | 'cliSessions'> & {
+type OwnerContext = Pick<
+  WorkContext,
+  'sessionsFor' | 'now' | 'cliSessions' | 'pullRequestAuthors'
+> & {
   runtime: Pick<OrchestratorRouteDeps, 'store' | 'readPullRequestReviewState'>;
 };
 
+/** `sessions` is the read already under way for the anchor's repository;
+ *  `matches` narrows it once the task is known. */
 async function readTaskOwner(
   context: OwnerContext,
   taskId: TaskId | undefined,
-  repository: string,
-  matches: (session: CliSession, task?: Task) => boolean,
+  sessions: Promise<CliSessionsResult>,
+  matches: (session: CliSession, task?: Task) => boolean = () => true,
+  repo?: string,
 ): Promise<Omit<AnchorOwner, 'anchor'>> {
-  const [owner = '', name = ''] = repository.split('/');
   const [versioned, cli] = await Promise.all([
     taskId ? context.runtime.store.readTask(taskId) : undefined,
-    context.cliSessions({ owner, name }),
+    sessions,
   ]);
   let task: AnchorOwner['task'];
   if (versioned && taskId) {
@@ -112,7 +140,7 @@ async function readTaskOwner(
     cliSessions: [
       ...matching.filter(isActive),
       ...matching.filter((session) => !isActive(session)),
-    ].map(toOwnerSession),
+    ].map((session) => toOwnerSession(session, repo)),
   };
 }
 
@@ -121,7 +149,12 @@ async function readTaskOwner(
 async function readPullRequestReviews(
   context: OwnerContext,
   anchor: { repo: string; issue: number },
-): Promise<Pick<AnchorOwner, 'pullRequest'> & { warning?: string }> {
+): Promise<
+  Pick<AnchorOwner, 'pullRequest'> & {
+    warning?: string;
+    authorship?: PullRequestAuthorship;
+  }
+> {
   const read = context.runtime.readPullRequestReviewState;
   if (read === undefined) return {};
   try {
@@ -143,6 +176,7 @@ async function readPullRequestReviews(
             approvedBy: state.approvedBy,
             complete: state.complete,
           },
+          authorship: state.authorship,
         };
   } catch (error) {
     // An issue number answers the pull-request query with NOT_FOUND.
@@ -161,22 +195,31 @@ export async function readAnchorOwner(
   context: OwnerContext,
   anchor: { repo: string; issue: number },
 ): Promise<AnchorOwner> {
-  const [owner = '', name = ''] = anchor.repo.split('/');
+  // The pull request's own commits name its authors, so its state is read
+  // first and the session match waits on it.
+  const pullRequestReviews = readPullRequestReviews(context, anchor);
   const [ownership, reviews] = await Promise.all([
-    readTaskOwner(context, anchor, anchor.repo, (session) =>
-      sessionReferencesItemNumber(session, {
-        repo: { owner, name },
-        number: anchor.issue,
-      }),
+    readTaskOwner(
+      context,
+      anchor,
+      pullRequestReviews.then(({ authorship }) =>
+        readAnchorSessions(context, anchor, { authorship }),
+      ),
+      undefined,
+      anchor.repo,
     ),
-    readPullRequestReviews(context, anchor),
+    pullRequestReviews,
   ]);
   return {
     anchor,
     ...ownership,
+    // A failed read may hide the live author, so nobody-found is not final.
     ...(reviews.warning === undefined
       ? {}
-      : { warnings: [...ownership.warnings, reviews.warning] }),
+      : {
+          complete: false,
+          warnings: [...ownership.warnings, reviews.warning],
+        }),
     ...(reviews.pullRequest === undefined
       ? {}
       : { pullRequest: reviews.pullRequest }),
@@ -208,10 +251,11 @@ export async function readTrackerIssueOwner(
     `(?:^|[^a-z0-9])${identifier}(?:[^a-z0-9]|$)`,
     'iu',
   );
+  const [owner = '', name = ''] = repository.split('/');
   const ownership = await readTaskOwner(
     context,
     workId ? { workId } : undefined,
-    repository,
+    context.cliSessions({ owner, name }),
     (session, task) => {
       if (
         !session.repo ||

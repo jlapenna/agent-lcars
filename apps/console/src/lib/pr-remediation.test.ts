@@ -22,6 +22,7 @@ import {
   isConflictOnlyRound,
   MAX_AUTO_PR_REMEDIATION_ROUNDS,
   MAX_AUTO_PR_REMEDIATION_ROUNDS_TOTAL,
+  type PrRemediationDeps,
   readPullRequestReviewState,
   reconcileMergedPullRequestConflicts,
   reconcileOpenPullRequestRemediations,
@@ -59,7 +60,12 @@ interface MockPrSnapshot {
   reviewDecision?: string | null;
   author?: { __typename?: string | null; login: string } | null;
   labels?: string[];
-  commits?: { oid: string; author: string | null; signedByGitHub: boolean }[];
+  commits?: {
+    oid: string;
+    author: string | null;
+    signedByGitHub: boolean;
+    message?: string;
+  }[];
   checks?: { name: string; status: string; conclusion: string | null }[];
   checksOid?: string;
   reviews?: {
@@ -146,6 +152,9 @@ function makeGraphqlPr(overrides: MockPrSnapshot = {}) {
             nodes: overrides.commits.map((commit) => ({
               commit: {
                 oid: commit.oid,
+                ...(commit.message !== undefined && {
+                  message: commit.message,
+                }),
                 author: {
                   user:
                     commit.author === null ? null : { login: commit.author },
@@ -1011,6 +1020,7 @@ describe('automatic pull-request review & conflict remediation', () => {
     });
     const reconcileWith = async (
       cliSessions: () => Promise<{ sessions: CliSession[]; warnings: [] }>,
+      pullRequestAuthors?: PrRemediationDeps['pullRequestAuthors'],
     ) => {
       const f = createFixture();
       f.setPr(LCARS_REPO, 3501, {
@@ -1020,6 +1030,16 @@ describe('automatic pull-request review & conflict remediation', () => {
         headRefOid: HEAD_1,
         mergeable: 'MERGEABLE',
         mergeStateStatus: 'BLOCKED',
+        body: 'Fix it\n\nhttps://claude.ai/code/session_01BODY',
+        commits: [
+          {
+            oid: HEAD_1,
+            author: 'jlapenna',
+            signedByGitHub: false,
+            message:
+              'Fix it\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01COMMIT',
+          },
+        ],
         reviews: [
           {
             databaseId: 20,
@@ -1031,7 +1051,7 @@ describe('automatic pull-request review & conflict remediation', () => {
         ],
       });
       const result = await reconcilePullRequestRemediation(
-        { ...f.remediationDeps, cliSessions },
+        { ...f.remediationDeps, cliSessions, pullRequestAuthors },
         anchor,
       );
       return { result, runs: await f.store.listRuns(anchor) };
@@ -1086,15 +1106,38 @@ describe('automatic pull-request review & conflict remediation', () => {
       ).toEqual(['review']);
     }
 
-    // An ended session, another branch, or a failed read leaves remediation on.
-    for (const read of [
-      sessions(session({ liveness: 'ended' })),
-      sessions(session({ branch: 'feat/other' })),
-      async () => {
-        throw new Error('telemetry down');
-      },
-    ]) {
-      const { result } = await reconcileWith(read);
+    // #3906: the author works from another checkout, so its telemetry names
+    // neither this branch nor this PR. The PR's own commits and description
+    // name it, and remediation asks for the sessions that wrote those.
+    const authors = vi.fn(
+      sessions(session({ branch: 'main', repo: undefined })),
+    );
+    const authored = await reconcileWith(sessions(), authors);
+    expect(authored.result).toEqual({
+      action: 'ignored',
+      reason: 'interactive-owner',
+    });
+    expect(authored.runs).toEqual([]);
+    expect(authors).toHaveBeenCalledWith({
+      repo: LCARS_REPO,
+      number: 3501,
+      commits: [HEAD_1],
+      claudeSessions: ['session_01COMMIT', 'session_01BODY'],
+    });
+
+    // An ended session, another branch, an author that has ended, or a
+    // failed read leaves remediation on.
+    for (const [read, authorRead] of [
+      [sessions(session({ liveness: 'ended' }))],
+      [sessions(session({ branch: 'feat/other' }))],
+      [sessions(), sessions(session({ liveness: 'ended', branch: 'main' }))],
+      [
+        async () => {
+          throw new Error('telemetry down');
+        },
+      ],
+    ] as const) {
+      const { result } = await reconcileWith(read, authorRead);
       expect(result).toMatchObject({
         action: 'remediated',
         outcome: { kind: 'accepted' },
@@ -1933,6 +1976,13 @@ describe('automatic pull-request review & conflict remediation', () => {
         approvedBy: [],
         complete: true,
         fork: false,
+        // The fixture's description ends with its Claude Code session link.
+        authorship: {
+          repo: REPO,
+          number: 4025,
+          commits: [],
+          claudeSessions: ['session_01TEST'],
+        },
       },
     );
 

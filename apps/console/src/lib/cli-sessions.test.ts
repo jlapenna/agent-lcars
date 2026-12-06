@@ -2,7 +2,12 @@ import type { CliSessionDoc } from '@agent-lcars/telemetry';
 import { listSessionDocs } from '@agent-lcars/telemetry/server';
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import { getCliSessions, OWNER_WINDOW_HOURS } from './cli-sessions';
+import {
+  getCliSessions,
+  getPullRequestAuthorSessions,
+  OWNER_WINDOW_HOURS,
+  sessionAuthoredPullRequest,
+} from './cli-sessions';
 
 /** The former render cap; tests read past it to prove nothing is dropped. */
 const FORMER_CAP = 20;
@@ -484,5 +489,114 @@ describe('getCliSessions', () => {
     ]);
     const { sessions } = await getCliSessions();
     expect(sessions[0]).not.toHaveProperty('relatedRepos');
+  });
+});
+
+describe('sessionAuthoredPullRequest', () => {
+  const pr = {
+    repo: 'jlapenna/homelab',
+    number: 4398,
+    commits: ['859d491c1553a8326a159bd838ca660734820022'],
+    claudeSessions: ['session_01AUTHOR'],
+  };
+  const deliverables = (
+    over: Partial<CliSessionDoc['deliverables']> = {},
+  ): Pick<CliSessionDoc, 'deliverables'> => ({
+    deliverables: { prNumbers: [], commitShas: [], ...over },
+  });
+
+  it.each([
+    ['the pull request names it', { claudeSessionId: 'session_01AUTHOR' }],
+    ['it recorded one of the commits', { commitShas: ['0000000', '859D491'] }],
+    [
+      'it recorded publishing it',
+      {
+        qualifiedPRs: [
+          { repo: { owner: 'JLapenna', name: 'homelab' }, number: 4398 },
+        ],
+      },
+    ],
+  ])('matches a session when %s', (_, over) => {
+    expect(sessionAuthoredPullRequest(deliverables(over), pr)).toBe(true);
+  });
+
+  it.each([
+    ['another session', { claudeSessionId: 'session_01OTHER' }],
+    ['another commit', { commitShas: ['59d491c'] }],
+    // Not an abbreviated SHA: it would prefix-match every commit.
+    ['a malformed recorded commit', { commitShas: ['', '859d4', '859d49z'] }],
+    [
+      'only a publication candidate',
+      {
+        publicationCandidates: [
+          { repo: { owner: 'jlapenna', name: 'homelab' }, number: 4398 },
+        ],
+      },
+    ],
+    // A bare number says nothing about the repository it belongs to.
+    ['the same number, unqualified', { prNumbers: [4398] }],
+    [
+      'the same number in another repository',
+      {
+        qualifiedPRs: [
+          { repo: { owner: 'jlapenna', name: 'agent-lcars' }, number: 4398 },
+        ],
+      },
+    ],
+  ])('does not match %s', (_, over) => {
+    expect(sessionAuthoredPullRequest(deliverables(over), pr)).toBe(false);
+  });
+});
+
+describe('getPullRequestAuthorSessions', () => {
+  const pr = {
+    repo: 'jlapenna/agent-lcars',
+    number: 3866,
+    commits: ['d6be1dbc00000000000000000000000000000000'],
+    claudeSessions: ['session_01AUTHOR'],
+  };
+
+  it('reads every repository and lists the authors under the pull request', async () => {
+    (listSessionDocs as Mock).mockResolvedValue([
+      // The author runs in another repository's primary checkout and has
+      // opened a newer pull request there since.
+      makeCliDoc({
+        sessionId: 'author',
+        repo: { owner: 'jlapenna', name: 'homelab' },
+        branch: 'main',
+        deliverables: {
+          prNumbers: [3866, 4399],
+          commitShas: [],
+          claudeSessionId: 'session_01AUTHOR',
+        },
+      }),
+      makeCliDoc({ sessionId: 'bystander' }),
+    ]);
+    const { sessions, warnings } = await getPullRequestAuthorSessions(pr);
+    expect(listSessionDocs).toHaveBeenCalledTimes(1);
+    expect((listSessionDocs as Mock).mock.calls[0][1]).toMatchObject({
+      source: 'cli',
+    });
+    expect((listSessionDocs as Mock).mock.calls[0][1].repo).toBeUndefined();
+    expect(sessions).toMatchObject([
+      {
+        sessionId: 'author',
+        liveness: 'live',
+        branch: 'main',
+        pr: {
+          number: 3866,
+          url: 'https://github.com/jlapenna/agent-lcars/pull/3866',
+        },
+      },
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('reports a failed read as a warning', async () => {
+    (listSessionDocs as Mock).mockRejectedValue(new Error('firestore down'));
+    await expect(getPullRequestAuthorSessions(pr)).resolves.toEqual({
+      sessions: [],
+      warnings: ['CLI sessions unavailable (agent-telemetry store failed).'],
+    });
   });
 });

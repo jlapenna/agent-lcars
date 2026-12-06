@@ -11,9 +11,9 @@ import {
 import { isE2eTesting, required } from '@agent-lcars/util-server';
 import { type DocumentData, Firestore } from '@google-cloud/firestore';
 
+import { anchorSessionReads } from '@/lib/anchor-sessions';
 import { dispatchAutomergeReconcile } from '@/lib/automerge-dispatch';
 import { claudeHasQuota, claudeQuotaLoginStore } from '@/lib/claude-quota';
-import { getCliSessions } from '@/lib/cli-sessions';
 import { codexAuthStore } from '@/lib/codex-auth-store';
 import { recoverCodexCredentialOperations } from '@/lib/codex-credential-operations';
 import { codexHasQuota } from '@/lib/codex-quota';
@@ -291,7 +291,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 orchestrator,
                 drain: runtime.drain,
                 endReturnedProviderHolds,
-                cliSessions: (repo) => getCliSessions({ repo }),
+                ...anchorSessionReads,
                 readStaleApprovalRefresh,
                 ...github,
               },
@@ -308,7 +308,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 orchestrator,
                 drain: runtime.drain,
                 endReturnedProviderHolds,
-                cliSessions: (repo) => getCliSessions({ repo }),
+                ...anchorSessionReads,
                 readStaleApprovalRefresh,
                 ...github,
               },
@@ -329,7 +329,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
                 orchestrator,
                 drain: runtime.drain,
                 endReturnedProviderHolds,
-                cliSessions: (repo) => getCliSessions({ repo }),
+                ...anchorSessionReads,
                 readStaleApprovalRefresh,
                 ...github,
               },

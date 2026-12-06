@@ -24,8 +24,12 @@ import {
 import { workPayloadSchema } from '@agent-lcars/work';
 import { z } from 'zod';
 
-import { sessionReferencesItemNumber } from './claimed-idle';
-import type { CliSessionsResult } from './cli-sessions';
+import {
+  type AnchorSessionReads,
+  pullRequestAuthorship,
+  readAnchorSessions,
+} from './anchor-sessions';
+import type { CliSession, PullRequestAuthorship } from './cli-sessions';
 import { isAdminGithubLogin, isControlPlaneRepository } from './deployment';
 import type { DispatchTokenProvider } from './github-app-tokens';
 import { dismissGithubReview } from './github-review-dismissal';
@@ -145,10 +149,10 @@ export interface PrRemediationDeps {
   ) => Promise<StaleApprovalRefresh | undefined>;
   /** CLI session telemetry for one repository, as `lcars work owner` reads
    * it. Absent in tests and E2E: remediation then sees no interactive owner. */
-  cliSessions?: (repo: {
-    owner: string;
-    name: string;
-  }) => Promise<CliSessionsResult>;
+  cliSessions?: AnchorSessionReads['cliSessions'];
+  /** The CLI sessions that wrote a pull request, whichever checkout they
+   * run in. */
+  pullRequestAuthors?: AnchorSessionReads['pullRequestAuthors'];
 }
 
 export type PrRemediationResult =
@@ -242,6 +246,7 @@ const pullRequestSnapshotSchema = z.object({
           .object({
             commit: z.object({
               oid: sha,
+              message: z.string().nullable().optional(),
               author: z
                 .object({
                   user: z.object({ login: z.string() }).nullable(),
@@ -542,7 +547,7 @@ const PR_SNAPSHOT_QUERY = `
         }
         commits(first: 100) {
           totalCount
-          nodes { commit { oid author { user { login } } signature { isValid wasSignedByGitHub } } }
+          nodes { commit { oid message author { user { login } } signature { isValid wasSignedByGitHub } } }
         }
         headCommit: commits(last: 1) {
           nodes {
@@ -809,6 +814,9 @@ export interface PullRequestReviewState {
   complete: boolean;
   /** The head branch lives in another repository (a fork). */
   fork?: boolean;
+  /** What the pull request records about who wrote it, for the owner
+   * query's session match. */
+  authorship?: PullRequestAuthorship;
 }
 
 export async function readPullRequestReviewState(
@@ -838,6 +846,7 @@ export async function readPullRequestReviewState(
     fork:
       snapshot.headRepository?.nameWithOwner?.toLowerCase() !==
       anchor.repo.toLowerCase(),
+    authorship: snapshotAuthorship(anchor, snapshot),
   };
 }
 
@@ -1406,26 +1415,51 @@ export async function reconcilePullRequestRemediation(
   return result;
 }
 
+/** What the snapshot's commits and description record about its authors. */
+function snapshotAuthorship(
+  anchor: GithubAnchor,
+  snapshot: PullRequestSnapshot,
+): PullRequestAuthorship {
+  return pullRequestAuthorship(anchor, {
+    body: snapshot.body,
+    commits: (snapshot.commits?.nodes ?? []).flatMap((node) =>
+      node === null ? [] : [node.commit],
+    ),
+  });
+}
+
 /**
- * A live or idle interactive CLI session working this pull request, matched
- * as `lcars work owner` matches an anchor (recorded PR, or the number in its
- * branch) or by the PR's own head branch in the same repository. Automatic
- * remediation defers to it: the author is already answering the review, and
- * a fleet push onto the branch it is editing races its commits (#3804).
- * Reviews still run. A failed telemetry read finds no owner, so remediation
- * keeps working when telemetry is down.
+ * A live or idle interactive CLI session working this pull request, found
+ * as `lcars work owner` finds it (`readAnchorSessions`): a session that
+ * wrote the pull request, whichever checkout it runs in, or one whose
+ * telemetry references it or reports the PR's head branch in the same
+ * repository. Automatic remediation defers to it: the author is already
+ * answering the review, and a fleet push onto the branch it is editing
+ * races its commits (#3804, #3906). Reviews still run. A failed telemetry
+ * read finds no owner, so remediation keeps working when telemetry is down.
  */
 async function interactiveSessionOnPullRequest(
-  deps: Pick<PrRemediationDeps, 'cliSessions'>,
+  deps: Pick<PrRemediationDeps, 'cliSessions' | 'pullRequestAuthors'>,
   anchor: GithubAnchor,
-  headRefName: string,
+  snapshot: PullRequestSnapshot,
 ): Promise<string | undefined> {
-  if (deps.cliSessions === undefined) return undefined;
-  const [owner = '', name = ''] = anchor.repo.split('/');
-  const repo = { owner, name };
-  let sessions: CliSessionsResult['sessions'];
+  const { cliSessions, pullRequestAuthors } = deps;
+  if (cliSessions === undefined) return undefined;
+  const sameRepo = (session: CliSession) =>
+    session.repo !== undefined &&
+    `${session.repo.owner}/${session.repo.name}`.toLowerCase() ===
+      anchor.repo.toLowerCase();
+  let sessions: CliSession[];
   try {
-    ({ sessions } = await deps.cliSessions(repo));
+    ({ sessions } = await readAnchorSessions(
+      { cliSessions, pullRequestAuthors },
+      anchor,
+      {
+        authorship: snapshotAuthorship(anchor, snapshot),
+        alsoMatches: (session) =>
+          sameRepo(session) && session.branch === snapshot.headRefName,
+      },
+    ));
   } catch (error) {
     logger.warn(
       'agent-lcars: CLI session read failed for %s#%s remediation:',
@@ -1435,18 +1469,8 @@ async function interactiveSessionOnPullRequest(
     );
     return undefined;
   }
-  const sameRepo = (session: CliSessionsResult['sessions'][number]) =>
-    session.repo !== undefined &&
-    `${session.repo.owner}/${session.repo.name}`.toLowerCase() ===
-      anchor.repo.toLowerCase();
   return sessions.find(
-    (session) =>
-      (session.liveness === 'live' || session.liveness === 'idle') &&
-      (sessionReferencesItemNumber(session, {
-        repo,
-        number: anchor.issue,
-      }) ||
-        (sameRepo(session) && session.branch === headRefName)),
+    (session) => session.liveness === 'live' || session.liveness === 'idle',
   )?.sessionId;
 }
 
@@ -1895,11 +1919,7 @@ async function reconcilePullRequestRemediationOnce(
   // commits (#3804); the head's review recovery below still runs for it.
   const interactiveOwner =
     needsRemediation && !deliveryOwned
-      ? await interactiveSessionOnPullRequest(
-          deps,
-          anchor,
-          snapshot.headRefName,
-        )
+      ? await interactiveSessionOnPullRequest(deps, anchor, snapshot)
       : undefined;
   if (interactiveOwner !== undefined) {
     logger.info(
