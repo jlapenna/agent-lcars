@@ -93,21 +93,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The runner writes already-masked live output to rotating page files.
-      # Start immediately after checkout so this long gate is observable
-      # before GitHub makes the completed job archive available. The action
-      # cleanly no-ops on the hosted fork-PR carve-out above.
-      - name: Start live CI log stream
-        continue-on-error: true
-        uses: ./.github/actions/ci-log-stream
-        with:
-          mode: start
-          # No fleet default lives in the action itself (#1751); this
-          # repository variable supplies this deployment's Loki endpoint.
-          # Unset (a fork with no CI_LOG_LOKI_URL variable) cleanly disables
-          # the shipper rather than silently pushing to homelab's Loki.
-          loki-url: ${{ vars.CI_LOG_LOKI_URL }}
-
       - name: Detect matching baked Terraform
         id: terraform-tooling
         env:
@@ -335,13 +320,6 @@ jobs:
           ./tools/nx run-many -t test typecheck build test-race --all
           --exclude="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
 
-      - name: Stop live CI log stream
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/ci-log-stream
-        with:
-          mode: stop
-
   verify-full-console:
     name: Full verification (console)
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci' }}
@@ -351,13 +329,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - name: Start live CI log stream
-        continue-on-error: true
-        uses: ./.github/actions/ci-log-stream
-        with:
-          mode: start
-          loki-url: ${{ vars.CI_LOG_LOKI_URL }}
 
       - uses: ./.github/actions/setup-nx-remote-cache
         with:
@@ -440,13 +411,6 @@ jobs:
       - name: Hook telemetry through the real agent CLIs
         if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         run: ./tools/hook-telemetry-runtime-smoke.sh
-
-      - name: Stop live CI log stream
-        if: always()
-        continue-on-error: true
-        uses: ./.github/actions/ci-log-stream
-        with:
-          mode: stop
 
   # `Verify` is the branch-ruleset check. Required success always means the
   # full gate for this revision actually passed, including while a PR is a

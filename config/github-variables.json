@@ -60,10 +60,6 @@
           "class": "shared-input",
           "required": false
         },
-        "CI_LOG_LOKI_URL": {
-          "class": "shared-input",
-          "required": false
-        },
         "NX_CACHE_URL": {
           "class": "shared-input",
           "required": false
