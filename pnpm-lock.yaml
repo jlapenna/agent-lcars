@@ -89,7 +89,7 @@ importers:
         version: 11.3.4(supports-color@7.2.0)
       jose:
         specifier: ^6.2.8
-        version: 6.2.19
+        version: 6.3.0
       next:
         specifier: ~16.5.0
         version: 16.5.0(@babel/core@7.29.16(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@playwright/test@1.65.2)(@types/node@26.6.11)(babel-plugin-macros@3.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -134,8 +134,8 @@ importers:
         specifier: ^9.0.0
         version: 9.0.0(supports-color@7.2.0)
       '@jlapenna/repo-tools':
-        specifier: github:jlapenna/repo-tools#v4.19.0
-        version: https://codeload.github.com/jlapenna/repo-tools/tar.gz/d0be1c2571941ad873f325a8dfb38fef50c685ce(eslint@10.16.0(supports-color@7.2.0))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.30(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@7.2.0)(typescript@6.0.3)
+        specifier: github:jlapenna/repo-tools#v4.20.1
+        version: https://codeload.github.com/jlapenna/repo-tools/tar.gz/ce35ff229b23e82df75f5f777828b3c831f2feb4(eslint@10.16.0(supports-color@7.2.0))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.30(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@7.2.0)(typescript@6.0.3)
       '@naxodev/gonx':
         specifier: 5.0.2
         version: 5.0.2(@nx/devkit@24.1.1(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.30(@swc/helpers@0.5.24))(typescript@6.0.3)))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.30(@swc/helpers@0.5.24))(typescript@6.0.3))
@@ -1796,9 +1796,9 @@ packages:
       vitest:
         optional: true
 
-  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/d0be1c2571941ad873f325a8dfb38fef50c685ce':
-    resolution: {gitHosted: true, integrity: sha512-A4Y2Q6KIC0azdPXYZZpykiRlEcajwohZXb4qclwNuaT3hY30NSRU2EKQWdEzb21OPtfH6d3US2NREYKnEVDXHQ==, tarball: https://codeload.github.com/jlapenna/repo-tools/tar.gz/d0be1c2571941ad873f325a8dfb38fef50c685ce}
-    version: 4.19.0
+  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/ce35ff229b23e82df75f5f777828b3c831f2feb4':
+    resolution: {gitHosted: true, integrity: sha512-c7gPVsoq7xJgrVC2G+FEj0t320nZC3nkYuchCkcJ05TRzucGT/ZN3iqGJGgFPRJCd3Pg+7OS5HSszEgfzKAljA==, tarball: https://codeload.github.com/jlapenna/repo-tools/tar.gz/ce35ff229b23e82df75f5f777828b3c831f2feb4}
+    version: 4.20.1
     engines: {node: '>=24.22.1 <25 || >=26.12.1 <27', pnpm: 11.29.0}
     hasBin: true
 
@@ -5328,8 +5328,8 @@ packages:
   join-path@1.1.1:
     resolution: {integrity: sha512-jnt9OC34sLXMLJ6YfPQ2ZEKrR9mB5ZbSnQb4LPaOx1c5rTzxpR33L18jjp0r75mGGTJmsil3qwN1B5IBeTnSSA==}
 
-  jose@6.2.19:
-    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
+  jose@6.3.0:
+    resolution: {integrity: sha512-LlJZRLi7aBKfJWPFaikQ28HrxWWDU6a0j6zW0L/N+4rpZ5zdTWuf6QlBwGlsJufZuh/rajqt1Hx4JIZ6LaSqFg==}
 
   js-tokens@10.0.2:
     resolution: {integrity: sha512-DXL98F5NsFBwDz7kcb4UUlrg9ePDgBCPjK4inUYi5gahxsTrKNW8Oh6F3WAuh7hntbP41EL/DkUYccRsDfLQLQ==}
@@ -7831,7 +7831,7 @@ snapshots:
   '@auth/core@0.41.3':
     dependencies:
       '@panva/hkdf': 1.2.1
-      jose: 6.2.19
+      jose: 6.3.0
       oauth4webapi: 3.8.9
       preact: 10.24.3
       preact-render-to-string: 6.5.11(preact@10.24.3)
@@ -9425,7 +9425,7 @@ snapshots:
       '@testing-library/react': 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
 
-  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/d0be1c2571941ad873f325a8dfb38fef50c685ce(eslint@10.16.0(supports-color@7.2.0))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.30(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@7.2.0)(typescript@6.0.3)':
+  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/ce35ff229b23e82df75f5f777828b3c831f2feb4(eslint@10.16.0(supports-color@7.2.0))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.30(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3))(@swc/core@1.16.30(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:
       '@agentclientprotocol/sdk': 2.12.1(@modelcontextprotocol/server@2.4.0)(zod@4.6.7)
       '@modelcontextprotocol/server': 2.4.0
@@ -9557,7 +9557,7 @@ snapshots:
       express: 5.3.0(supports-color@7.2.0)
       express-rate-limit: 8.7.5(express@5.3.0(supports-color@7.2.0))(supports-color@7.2.0)
       hono: 4.13.23
-      jose: 6.2.19
+      jose: 6.3.0
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
       raw-body: 3.0.2
@@ -13510,7 +13510,7 @@ snapshots:
       url-join: 0.0.1
       valid-url: 1.0.9
 
-  jose@6.2.19: {}
+  jose@6.3.0: {}
 
   js-tokens@10.0.2: {}
 
@@ -13620,7 +13620,7 @@ snapshots:
     dependencies:
       '@types/jsonwebtoken': 9.0.10
       debug: 4.4.3(supports-color@7.2.0)
-      jose: 6.2.19
+      jose: 6.3.0
       limiter: 1.1.5
       lru-cache: 11.5.4
       lru-memoizer: 3.0.0

@@ -93,7 +93,7 @@ jobs:
     permissions:
       contents: read
     env:
-      REPO_TOOLS_SHA: d0be1c2571941ad873f325a8dfb38fef50c685ce # v4.19.0
+      REPO_TOOLS_SHA: ce35ff229b23e82df75f5f777828b3c831f2feb4 # v4.20.1
     steps:
       - uses: actions/checkout@v7
 
