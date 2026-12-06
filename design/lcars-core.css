@@ -1,0 +1,153 @@
+/* Agent LCARS design prototypes: shared core.
+
+   The one copy of the font faces and core tokens for fleet-console.html and
+   agent-lcars-ui-kit.html. Layout tokens (rail width, arm height) and
+   component rules stay in each page.
+
+   Values mirror apps/console/src/app/theme.ts and global.css. Each token
+   names the production token and ramp step it stands for; DESIGN.md holds
+   the rules. Change a value here only together with the console. */
+
+@font-face {
+  font-family: 'Antonio';
+  src: url(assets/fonts/Antonio-500-700.woff2) format('woff2');
+  font-weight: 500 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url(assets/fonts/IBMPlexSans-400-600.woff2) format('woff2');
+  font-weight: 400 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url(assets/fonts/IBMPlexMono-400.woff2) format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url(assets/fonts/IBMPlexMono-500.woff2) format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+
+/* ---- Scheme-independent tokens ---- */
+:root {
+  /* Type on a full-strength accent block is near-black in both schemes. */
+  --ink-on-accent: #06070a; /* --lcars-ink-on-accent */
+
+  /* The six accents: theme.ts palette anchors, the light end of each ramp. */
+  --amber: #ff9f45; /* --lcars-amber       orange-4  Bridge */
+  --blue: #6c8fe0; /* --lcars-blue        blue-4    Inbox, Shuttlebay */
+  --periwinkle: #8c8fde; /* --lcars-periwinkle  violet-3  Agents */
+  --violet: #b15fc7; /* --lcars-violet      grape-4   Work, Jobs */
+  --teal: #4fb8c4; /* --lcars-teal        teal-5    Sessions */
+  --gold: #e0b84b; /* --lcars-gold        yellow-4  Costs */
+
+  /* Outside a destination the accent is amber, as in the console. */
+  --accent: var(--amber);
+
+  /* One focus ring on every destination; it never follows the accent. */
+  --focus: var(--amber);
+
+  /* Status blocks: never a route accent. */
+  --warn: #b98e19; /* --lcars-warning     yellow-6 */
+  --fail: #d9694f; /* red-4 */
+
+  /* The signal bar is a bare stop list; the use site states the direction:
+     linear-gradient(to right | to bottom, var(--signal-stops)). */
+  --signal-stops:
+    var(--blue) 0 56%, var(--violet) 56% 76%, var(--gold) 76% 100%;
+
+  --spine: 6px; /* --lcars-spine-width */
+
+  --f-display: 'Antonio', 'Arial Narrow', sans-serif;
+  --f-body: 'IBM Plex Sans', system-ui, sans-serif;
+  --f-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+/* ---- Dark scheme (the default). [data-scheme] scopes one specimen. ---- */
+:root,
+[data-scheme='dark'] {
+  color-scheme: dark;
+  --surface: #060709; /* --lcars-surface         dark-9  the one ground */
+  --surface-raised: #08090c; /* --lcars-surface-raised  dark-8  floating chrome only */
+  --hairline: #212736; /* --lcars-hairline        dark-6 */
+  --ink: #eeeff2; /* --lcars-ink             gray-0 */
+  --ink-dim: #a5adc0; /* --lcars-ink-dim         dark-2 */
+  --ink-on-muted: #f4f4f6; /* --lcars-ink-on-muted    theme white */
+  --spark: #505c7c; /* dark-4: quiet data encoding */
+  --track: #212736; /* dark-6 */
+  --ok: #4fae8c; /* green-5 */
+  --warn-ink: #e0b84b; /* yellow-4 */
+  --fail-ink: #df9786; /* red-3 */
+}
+
+/* ---- Light scheme ---- */
+:root[data-mantine-color-scheme='light'],
+[data-scheme='light'] {
+  color-scheme: light;
+  --surface: #f4f4f6; /* theme white */
+  --surface-raised: #ffffff;
+  --hairline: #a1aaba; /* gray-3 */
+  --ink: #060709; /* dark-9 */
+  --ink-dim: #4b576c; /* gray-7 */
+  --ink-on-muted: #06070a; /* = --ink-on-accent */
+  --spark: #66758f; /* gray-5 */
+  --track: #c5cad3; /* gray-2 */
+  /* Status ink takes the dark end of its hue to clear AA on the light ground. */
+  --ok: color-mix(in srgb, #377a62 70%, black); /* green-7 */
+  --warn-ink: color-mix(in srgb, var(--warn) 55%, black);
+  --fail-ink: color-mix(in srgb, #b13b20 60%, black); /* red-6 */
+}
+
+/* ---- One accent per destination ---- */
+[data-accent='amber'] {
+  --accent: var(--amber);
+}
+[data-accent='blue'] {
+  --accent: var(--blue);
+}
+[data-accent='periwinkle'] {
+  --accent: var(--periwinkle);
+}
+[data-accent='violet'] {
+  --accent: var(--violet);
+}
+[data-accent='teal'] {
+  --accent: var(--teal);
+}
+[data-accent='gold'] {
+  --accent: var(--gold);
+}
+
+/* Derived on every element that sets the accent or the scheme: a var() in a
+   custom property resolves where the property is declared, so a derivation
+   left at :root would stay amber on every other destination. */
+:root,
+[data-accent],
+[data-scheme] {
+  /* Accent as text: 80% accent with white in dark. */
+  --accent-ink: color-mix(in srgb, var(--accent) 80%, white);
+  /* Secondary block: the accent at 52% over the ground. */
+  --accent-muted: color-mix(in srgb, var(--accent) 52%, var(--surface));
+  /* A resting module under the pointer, and a primary under the pointer. */
+  --accent-muted-hover: color-mix(in srgb, var(--accent) 76%, var(--surface));
+  --accent-hover: color-mix(in srgb, var(--accent) 82%, white);
+}
+/* Accent as text on the light ground: 45% accent with black. */
+:root[data-mantine-color-scheme='light'],
+:root[data-mantine-color-scheme='light'] [data-accent] {
+  --accent-ink: color-mix(in srgb, var(--accent) 45%, black);
+}
+/* A scoped specimen keeps its own scheme's ink whatever the page is in. */
+:root [data-scheme='dark'],
+:root [data-scheme='dark'] [data-accent] {
+  --accent-ink: color-mix(in srgb, var(--accent) 80%, white);
+}
+:root [data-scheme='light'],
+:root [data-scheme='light'] [data-accent] {
+  --accent-ink: color-mix(in srgb, var(--accent) 45%, black);
+}

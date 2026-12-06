@@ -5,56 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent LCARS — Jobs</title>
 <meta name="description" content="Agent LCARS console design prototype. Browse registered jobs, review repository definitions and simulate manual Work admission.">
+<link rel="stylesheet" href="lcars-core.css">
 <style>
-@font-face { font-family: "Antonio"; src: url(assets/fonts/Antonio-500-700.woff2) format("woff2"); font-weight: 500 700; font-display: swap; }
-@font-face { font-family: "IBM Plex Sans"; src: url(assets/fonts/IBMPlexSans-400-600.woff2) format("woff2"); font-weight: 400 600; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: url(assets/fonts/IBMPlexMono-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: url(assets/fonts/IBMPlexMono-500.woff2) format("woff2"); font-weight: 500; font-display: swap; }
-
-/* ---- Tokens: values are theme.ts palette anchors + dark ramp ---- */
-:root {
-  --surface: #060709;          /* the one ground (dark-9) */
-  --surface-raised: #0f121a;   /* menus, row hover only */
-  --hairline: #212736;         /* dark-6 */
-  --ink: #eeeff2;              /* gray-0 */
-  --ink-dim: #a5adc0;          /* dark-2 */
-  --ink-on-accent: #06070a;
-  --ink-on-muted: #f4f4f6;
-  --spark: #505c7c;            /* dark-4: quiet data encoding */
-  --track: #212736;
-
-  --amber: #ff9f45; --blue: #6c8fe0; --periwinkle: #8c8fde;
-  --violet: #b15fc7; --teal: #4fb8c4; --gold: #e0b84b;
-
-  /* status: never a route accent */
-  --ok: #4fae8c; --warn: #b98e19; --warn-ink: #e0b84b; --fail: #d9694f; --fail-ink: #df9786;
-
-  --signal-stops: var(--blue) 0 56%, var(--violet) 56% 76%, var(--gold) 76% 100%;
-  --spine: 6px;
-
-  --rail-w: 152px; --arm-h: 24px; --knee-r: 32px; --outer-r: 72px; --gap: 32px;
-
-  --f-display: "Antonio", "Arial Narrow", sans-serif;
-  --f-body: "IBM Plex Sans", system-ui, sans-serif;
-  --f-mono: "IBM Plex Mono", ui-monospace, monospace;
-}
-[data-accent="amber"] { --accent: var(--amber); }
-[data-accent="blue"] { --accent: var(--blue); }
-[data-accent="periwinkle"] { --accent: var(--periwinkle); }
-[data-accent="violet"] { --accent: var(--violet); }
-[data-accent="teal"] { --accent: var(--teal); }
-[data-accent="gold"] { --accent: var(--gold); }
-[data-accent] {
-  --accent-ink: color-mix(in srgb, var(--accent) 80%, white);
-  --accent-muted: color-mix(in srgb, var(--accent) 52%, var(--surface));
-  --accent-muted-hover: color-mix(in srgb, var(--accent) 40%, var(--surface));
-}
+/* Font faces and core tokens (surfaces, ink, accents, status, signal stops,
+   spine, type) live in lcars-core.css, shared with agent-lcars-ui-kit.html.
+   Only this page's frame geometry is declared here. */
+:root { --rail-w: 152px; --arm-h: 24px; --knee-r: 32px; --outer-r: 72px; --gap: 32px; }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; background: var(--surface); color: var(--ink); }
 body { font: 400 14px/1.45 var(--f-body); -webkit-font-smoothing: antialiased; }
-:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 a { color: var(--accent-ink); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .mono { font-family: var(--f-mono); }
@@ -140,9 +102,9 @@ h1 { margin: 0; font: 700 46px/.95 var(--f-display); letter-spacing: .04em; text
   font: 600 14px/1 var(--f-display); letter-spacing: .06em; text-transform: uppercase; transition: background-color .14s; white-space: nowrap; }
 .btn:hover { text-decoration: none; }
 .btn-primary { background: var(--accent); color: var(--ink-on-accent); height: 40px; padding: 0 20px; }
-.btn-primary:hover { background: color-mix(in srgb, var(--accent) 86%, white); }
+.btn-primary:hover { background: var(--accent-hover); }
 .btn-secondary { background: var(--accent-muted); color: var(--ink-on-muted); }
-.btn-secondary:hover { background: var(--accent-muted-hover); }
+.btn-secondary:hover { background: var(--accent); color: var(--ink-on-accent); }
 /* the header's create command keeps the console's amber on every route */
 .btn-create { background: var(--amber); color: var(--ink-on-accent); height: 36px; padding: 0 10px; font-size: 13px; }
 .btn-icon { width: 44px; height: 44px; padding: 0; }
@@ -188,7 +150,7 @@ select.field { appearance: none; padding-right: 28px; background-image: linear-g
 .search { width: 220px; }
 .search input { border: 0; background: transparent; color: var(--ink); font: inherit; width: 100%; outline: none; min-width: 0; }
 .search input::placeholder { color: var(--ink-dim); }
-.search:focus-within { outline: 2px solid var(--amber); outline-offset: 2px; }
+.search:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .search .opts { border: 0; background: none; color: var(--ink-dim); cursor: pointer; padding: 0; display: grid; place-items: center; }
 details.more { position: relative; }
 details.more > summary { list-style: none; cursor: pointer; }
@@ -251,6 +213,9 @@ tbody tr:hover td { background: var(--surface-raised); }
 td.num, th.num { text-align: right; white-space: nowrap; }
 td.num { font-family: var(--f-mono); font-size: 13px; }
 .ref { font: 500 12px var(--f-mono); color: var(--accent-ink); white-space: nowrap; }
+/* A repository · principal line leading a cell wraps at its separator rather
+   than leaving the cell; it has no ellipsis to hide behind. */
+.cell-clip > .ref:first-child { white-space: normal; overflow-wrap: anywhere; }
 .item-title { display: block; color: var(--ink); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 [data-od-id="panel-active-dispatches"] .item-title { overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
 .cell-clip { max-width: 0; width: 40%; }
@@ -340,6 +305,7 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
    turn's token counts are longer than the panel is wide. */
 .round .seen { display: grid; gap: 2px; font-size: 12px; line-height: 1.5; color: var(--ink-dim); overflow-wrap: anywhere; }
 .cost-7d { width: 38%; }
+.cost-repo { overflow-wrap: anywhere; }
 .cost-bar { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
 .cost-bar > span { white-space: nowrap; }
 .est { color: var(--ink-dim); font-size: 11px; }
@@ -417,6 +383,7 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
   td.num { text-align: left; display: inline-block; margin-right: 12px; }
   .cell-clip, .cost-7d { max-width: none; width: auto !important; }
   .item-title { white-space: normal; }
+  .ref { white-space: normal; overflow-wrap: anywhere; }
   .dispatch-table tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -438,13 +405,12 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
   .inbox { height: auto; max-height: none; overflow: visible; }
   .inbox li { grid-template-columns: minmax(0, 1fr) auto; }
   .inbox .btn { height: 44px; }
+  /* a waiting line wraps inside its column instead of running under the row action */
+  .inbox .m > span { white-space: normal; }
 }
-/* Jobs extends the existing frame. Light neutrals are derived from this snapshot's
-   ink ramp; production must bind these roles to its authoritative light tokens. */
-:root[data-mantine-color-scheme="light"] { color-scheme: light; --surface: oklch(1 0 0); --surface-raised: oklch(.97 .004 265); --ink: oklch(.18 .014 265); --ink-dim: oklch(.43 .025 265); --hairline: oklch(.81 .015 265); --ink-on-muted: var(--ink-on-accent); --warn-ink: oklch(.43 .08 85); --fail-ink: oklch(.44 .13 28); --ok: oklch(.43 .08 165); }
-:root[data-mantine-color-scheme="light"] [data-accent] { --accent-ink: color-mix(in oklch, var(--accent) 44%, var(--ink)); --accent-muted-hover: color-mix(in srgb, var(--accent) 40%, var(--surface)); }
-:root { --jobs-focus: var(--amber); }
-:root[data-mantine-color-scheme="light"] { --jobs-focus: color-mix(in oklch, var(--amber) 50%, var(--ink)); }
+/* Jobs extends the existing frame. Both schemes read lcars-core.css; the
+   focus ring is the console's amber on every destination. */
+:root { --jobs-focus: var(--focus); }
 .skip-jobs { position: absolute; left: 16px; top: -100px; z-index: 11; background: var(--surface); color: var(--ink); padding: 12px; }
 .skip-jobs:focus { top: 12px; }
 body[data-destination="jobs"] .page { min-height: 100dvh; }
@@ -604,9 +570,9 @@ const DEST = [
   { key: 'agents', label: 'Agents', accent: 'periwinkle', w: 132, count: 7, live: true, title: 'Agents', sub: 'Active runs, claimed work and recent outcomes · 4 repos' },
   { key: 'shuttlebay', label: 'Shuttlebay', accent: 'blue', w: 156, title: 'Shuttlebay', sub: 'Runner fleet · live runners and queue status' },
   { key: 'work', label: 'Work', accent: 'violet', w: 112, count: 5, title: 'Work', sub: 'Admitted queue, capacity holds and <a href="#work">schedules</a>' },
+  { key: 'jobs', label: 'Jobs', accent: 'violet', title: 'Jobs', sub: 'Registered repository jobs · review, enable and run' },
   { key: 'sessions', label: 'Sessions', accent: 'teal', w: 140, title: 'Session Archive', sub: 'Durable session records · last 14 days · 31 sessions' },
   { key: 'costs', label: 'Costs', accent: 'gold', w: 112, title: 'Costs', sub: 'Cost ledger · last 14 days · 31 sessions' },
-  { key: 'jobs', label: 'Jobs', accent: 'violet', title: 'Jobs', sub: 'Registered repository jobs · review, enable and run' },
 ];
 const REPOS = ['jlapenna/agent-lcars', 'jlapenna/homelab', 'supersprinklesracing/sprinkles', 'jlapenna/messages-control'];
 
@@ -919,7 +885,7 @@ function sessionsPanel() {
 }
 function costsPanel() {
   const max = Math.max(...COSTS.map((c) => c[2]));
-  const rows = COSTS.map((c) => `<tr><td class="mono" style="font-size:13px">${c[0]}</td><td class="num">${money(c[1])} <span class="est">est.</span></td>
+  const rows = COSTS.map((c) => `<tr><td class="mono cost-repo" style="font-size:13px">${c[0].replace('/', '/<wbr>')}</td><td class="num">${money(c[1])} <span class="est">est.</span></td>
     <td class="cost-7d"><div class="cost-bar"><div class="meter"><i style="--v:${(c[2] / max) * 100}%"></i></div><span class="mono dim" style="font-size:12px;text-align:right">${money(c[2])} <span class="est">est.</span></span></div></td><td class="num">${c[3]}${c[4] ? ` <span class="est">(${c[4]} unpriced)</span>` : ''}</td><td class="num">${money(c[2] / c[3])} <span class="est">est.</span></td></tr>`).join('');
   return `<section class="panel" data-od-id="panel-costs"><div><div class="panel-head"><h2>Spend by repository</h2><span class="count">$38.42 today</span><span class="meta">7-day total $262.15 · UTC day</span></div>
     <table><thead><tr><th>Repository</th><th class="num">Today</th><th>7 days</th><th class="num">Sessions · 7d</th><th class="num">Per session</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
