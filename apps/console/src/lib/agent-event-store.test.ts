@@ -75,15 +75,12 @@ describe.each(stores)('%s agent event subscription store', (_name, make) => {
           store.recordComment(target, { key, operation }, 10),
         ),
       );
-      await Promise.all(
-        operations.map((operation, i) =>
-          store.recordComment(
-            target,
-            { key, operation, commentId: String(i + 1) },
-            20,
-          ),
-        ),
-      );
+      for (const [i, operation] of operations.entries())
+        await store.recordComment(
+          target,
+          { key, operation, commentId: String(i + 1) },
+          20,
+        );
       const confirmed = { key, operation: operations[0], commentId: '1' };
       expect(await store.recordComment(target, confirmed, 30)).toBe(true);
       await expect(
@@ -103,6 +100,8 @@ describe.each(stores)('%s agent event subscription store', (_name, make) => {
       ).toBe(false);
       expect(await store.recordComment(target, confirmed, 60101)).toBe(true);
     },
+    // Concurrent emulator transactions can wait for a lock timeout before retrying.
+    60_000,
   );
   it.skipIf(make === undefined)(
     'creates once and returns the stored subscription on a repeat',
