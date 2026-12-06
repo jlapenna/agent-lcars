@@ -314,6 +314,23 @@ describe('Outline trusted API source', () => {
       }),
     );
   });
+  it('rejects a recovered fallback in the wrong thread without writing again', async () => {
+    const f = fixture();
+    f.api.comment.mockImplementation(async (id) => ({
+      id,
+      documentId: doc,
+      createdBy: { id: agent },
+    }));
+    await expect(
+      f.source.handle({
+        type: 'outline-fallback',
+        id: fallbackJobId,
+        documentId: doc,
+        parentCommentId: comment,
+      }),
+    ).rejects.toThrow('identity mismatch');
+    expect(f.api.createComment).not.toHaveBeenCalled();
+  });
   it('recovers an existing own fallback after a lost create response without writing twice', async () => {
     const f = fixture();
     f.api.comment.mockResolvedValue({

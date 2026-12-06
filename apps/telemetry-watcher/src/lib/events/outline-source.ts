@@ -86,18 +86,22 @@ export class OutlineSource {
       // Outline's Comment model requires UUIDv4. Keep the job's identity and
       // use its same deterministic bits for both comment reads and writes.
       const commentId = `${job.id.slice(0, 14)}4${job.id.slice(15)}`;
-      const existing = await deps.api.comment(commentId);
-      if (existing) {
-        if (existing.documentId !== id || existing.createdBy.id !== me.id)
-          throw new Error('Outline fallback comment identity mismatch');
-        return;
-      }
       let parentCommentId: string | undefined;
       if (job.parentCommentId) {
         const parent = await deps.api.comment(job.parentCommentId);
         if (!parent || parent.documentId !== id)
           throw new Error('Outline fallback parent is unavailable');
         parentCommentId = parent.parentCommentId ?? parent.id;
+      }
+      const existing = await deps.api.comment(commentId);
+      if (existing) {
+        if (
+          existing.documentId !== id ||
+          existing.createdBy.id !== me.id ||
+          (existing.parentCommentId ?? undefined) !== parentCommentId
+        )
+          throw new Error('Outline fallback comment identity mismatch');
+        return;
       }
       // Outline accepts a caller-generated comment UUID. A lost response can
       // be recovered by comments.info with this same id before writing again.
