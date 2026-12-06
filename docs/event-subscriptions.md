@@ -1,0 +1,30 @@
+# Event subscription addresses and agent-authored actions
+
+An agent can watch an object without waking itself up for a comment it just posted. If two sessions and a person use the same GitHub or Outline account, each session should still hear from the other two writers.
+
+## Register a watch
+
+The CLI, workstation socket and Work API accept `lcars://<source>/<object>/<id>`. The source registry owns each object's ID format, event kinds, outcomes and terminal events. Percent-encode a literal `#` as `%23`. A quoted URI can carry `kinds`, `until`, `exclude-self`, `exclude-actors` and `deliver`. Each option may appear once across the URI and structured options. List options take comma-separated values.
+
+```sh
+lcars watch 'lcars://github/pr/example/widget%2371?kinds=comment,merged&exclude-self=true'
+```
+
+Equivalent legacy keys, GitHub URLs and URI registrations share a subscription ID. An explicit account exclusion applies to everyone using that account. Exact self-exclusion compares a session ID and host, or a native Work ID across runs. An eligible event that ends the watch always reaches the subscriber.
+
+## Attribute a comment
+
+`lcars comment <key-or-uri> --body-file <path>` posts a new conversation comment on a GitHub PR or issue, or a top-level comment on an Outline document. The writer uses its own GitHub CLI login or Outline Agents API credential. The body goes directly to the provider. LCARS receives identifiers only.
+
+1. Before sending the write, the CLI generates an operation UUID and registers it against the caller's active exact-self watches on the canonical key. The Console authenticates the caller through its live host session or native run token. Each reservation belongs to that subscriber alone.
+2. GitHub assigns a comment ID. Outline accepts a writer-generated UUID and confirms it in the create response. The CLI confirms the exact provider ID against the same operation. It issues the external create once. An ambiguous response or a failed receipt confirmation must tell the operator whether the comment may already exist.
+3. A trusted source adapter supplies the immutable ID from a comment-creation event. The router compares it to receipts for that key and subscriber. A confirmed match skips that subscriber. A different subscriber, a different comment, or an edit to the same comment remains eligible. A comment received during a pending write can retry for the affected subscriber. Other subscribers proceed immediately. This handles webhook-before-response ordering without inferring authorship from text, timestamps, account or branch.
+4. Pending writes expire after one minute. Missing or expired evidence leaves the event eligible. Each subscription retains the latest 64 operations, preserving active reservations. Removing the subscription removes its receipts. A later subscription starts with an empty history.
+
+Outline's existing agent-created document and administrator checks continue to govern admission. Exact-self watches additionally accept comment creations from the verified shared Agents account. These shared-account notices never generate fallback comments, including when a target dies after publication. Existing watches retain their original admission behavior.
+
+Other writers may use the same begin/confirm Work API contract around a successful create. Raw provider writes without a receipt remain unattributed. New event sources should supply an authenticated origin directly when available, or an immutable per-action receipt with the same scope and event kind as their writer. Reads, document edits, review submissions and pushes do not establish comment creation.
+
+## Acceptance
+
+Exercise two exact-self subscribers on the same key, including a native Work target. The writer skips its own confirmed comment, the peer receives it, and a human comment under the same account reaches both. Cover early and repeated webhooks, concurrent writes, forged target fields, lost responses, expiry, watch-ending selectors and legacy registrations. Verify both providers without posting test comments to a real user's PR or document.
