@@ -1,6 +1,8 @@
 import {
   type AgentEvent,
   agentEventDeliveryId,
+  type AgentEventDeliveryMode,
+  agentEventDeliveryModeSchema,
   agentEventSchema,
   agentEventTargetSchema,
   renderAgentEventNotice,
@@ -23,6 +25,7 @@ export interface AgentEventDelivery {
   readonly event: AgentEvent;
   /** The subscription ends with this delivery. */
   readonly ended: boolean;
+  readonly deliver?: AgentEventDeliveryMode;
   readonly sessionId: string;
   readonly host: string;
   /** Rendered here; the text the session receives. */
@@ -61,6 +64,7 @@ const deliveryBodySchema = z.object({
   ended: z.boolean(),
   notice: z.string().max(8192),
   target: z.unknown(),
+  deliver: agentEventDeliveryModeSchema.optional(),
 });
 
 export function parseAgentEventDelivery(
@@ -112,6 +116,7 @@ export function parseAgentEventDelivery(
       ended: body.data.ended,
       sessionId: target.data.sessionId,
       host,
+      ...(body.data.deliver && { deliver: body.data.deliver }),
       notice,
       noticeMatches: notice === body.data.notice,
     },

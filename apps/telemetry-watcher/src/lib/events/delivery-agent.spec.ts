@@ -65,6 +65,14 @@ function harness(
       expect(sessionId).toBe(SESSION);
       return checks[Math.min(check++, checks.length - 1)];
     }),
+    hooks: {
+      offer: vi.fn(async (_sessionId, _address, render) => {
+        const text = render();
+        if (!text) return 'waiting' as const;
+        sent.push(text);
+        return 'delivered' as const;
+      }),
+    },
     send: vi.fn(async (address: string, text: string) => {
       expect(address).toBe('t36');
       sent.push(text);
@@ -121,6 +129,23 @@ describe('DeliveryAgent', () => {
       'lcars_events_agent_delivery_latency_seconds_bucket{le="5"} 1',
     );
     expect(h.metrics.inFlight).toBe(0);
+  });
+
+  it('settles overlapping receipts after one submission to a running turn', async () => {
+    const h = harness(
+      [{ ...WORKING, acceptsRunning: true }],
+      [{ kind: 'sent', started: false }],
+    );
+    const a = inbound(),
+      b = inbound();
+    expect(await Promise.all([h.agent.handle(a), h.agent.handle(b)])).toEqual([
+      'delivered',
+      'duplicate',
+    ]);
+    expect(h.sent).toHaveLength(1);
+    expect(h.deps.send).not.toHaveBeenCalled();
+    expect(a.ack).toHaveBeenCalledOnce();
+    expect(b.ack).toHaveBeenCalledOnce();
   });
 
   it('never logs the notice', async () => {
@@ -886,13 +911,20 @@ describe('DeliveryAgent', () => {
 
   describe('digest', () => {
     const prKey = 'github:pr:jlapenna/homelab#4020';
-    const makeMsg = (sub: string, id: string, kind: string, minute: number) => {
+    const makeMsg = (
+      sub: string,
+      id: string,
+      kind: string,
+      minute: number,
+      deliver?: 'idle',
+    ) => {
       const deliveryId = `${sub}:${id}`;
       return inbound(
         deliveryMessage(
           deliveryBody({
             deliveryId,
             subscriptionId: sub,
+            deliver,
             ended: false,
             event: {
               id,
@@ -906,6 +938,49 @@ describe('DeliveryAgent', () => {
         ),
       );
     };
+
+    it('tries a newer running notice after an idle-only head exhausts its own hold', async () => {
+      const running: TargetCheck = { ...WORKING, acceptsRunning: true };
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const h = harness([], undefined, {
+        checkTarget: async () => {
+          await gate;
+          return running;
+        },
+        options: { holdMs: 1000 },
+      });
+      const idle = makeMsg('sub-idle', 'a', 'review', 1, 'idle');
+      const later = makeMsg('sub-later', 'b', 'comment', 2);
+      const a = h.agent.handle(idle);
+      h.clock.t += 999;
+      const b = h.agent.handle(later);
+      h.clock.t += 1;
+      release();
+      expect(await Promise.all([a, b])).toEqual(['retried', 'delivered']);
+      expect(idle.nack).toHaveBeenCalledOnce();
+      expect(later.nack).not.toHaveBeenCalled();
+      expect(later.ack).toHaveBeenCalledOnce();
+      expect(h.deps.send).not.toHaveBeenCalled();
+    });
+
+    it('passes an idle-only watch while working and excludes it from the running digest', async () => {
+      const running: TargetCheck = { ...WORKING, acceptsRunning: true };
+      const h = harness([running, running, READY]);
+      const idle = makeMsg('sub-idle', 'a', 'review', 1, 'idle');
+      const later = makeMsg('sub-later', 'b', 'comment', 2);
+      const last = makeMsg('sub-last', 'c', 'thread', 3);
+      expect(
+        await Promise.all([idle, later, last].map((m) => h.agent.handle(m))),
+      ).toEqual(['delivered', 'delivered', 'delivered']);
+      expect(h.sent).toHaveLength(2);
+      expect(h.sent[0]).toContain('sub-later');
+      expect(h.sent[0]).toContain('sub-last');
+      expect(h.sent[0]).not.toContain('sub-idle');
+      expect(h.sent[1]).toContain('sub-idle');
+    });
 
     /** Holds every check until released, so all messages queue first. */
     function gated(

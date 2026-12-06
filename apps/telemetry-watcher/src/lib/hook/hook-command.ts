@@ -44,6 +44,7 @@ import {
 } from './herdr-pane';
 import { loadHookClientConfig } from './hook-config';
 import { appendHookLog } from './hook-log';
+import { emitHookNotice } from './hook-notice-output';
 import {
   HOOK_EVENT_KINDS,
   type HookPayload,
@@ -74,10 +75,12 @@ export const HOOK_CLI_USAGE =
   '       lcars hook opencode [--inline] (reads one payload from the OpenCode lcars-telemetry plugin on stdin)\n' +
   '       lcars hook agy [<event>] [--inline] (reads one Antigravity hook payload on stdin)\n' +
   '       lcars hook flush               (writes spooled events to the telemetry store, via lcars-hook-flush.cjs)\n' +
-  '       Exits 0 and prints nothing on stdout in every case; decisions go to\n' +
+  '       lcars hook notice              (returns pending PostToolUse context for the current session)\n' +
+  '       Telemetry commands exit 0 and print nothing on stdout; decisions go to\n' +
   '       ~/.local/state/agent-lcars/hook.log.';
 
 export type HookCommandAction =
+  | 'notice'
   | 'usage'
   | 'ignored'
   | 'skipped-subagent'
@@ -881,9 +884,8 @@ async function handleRuntimeHook(
 }
 
 /**
- * `lcars hook ...` entry point. Never throws, never writes to stdout (a
- * `SessionStart` hook's stdout is injected into the agent's context), and
- * the caller always exits 0: telemetry must never fail or slow an agent.
+ * Telemetry commands fail open and keep stdout silent. Only the synchronous
+ * notice hook returns informational context to the harness.
  */
 export async function executeHookCommand(
   argv: readonly string[],
@@ -891,6 +893,19 @@ export async function executeHookCommand(
 ): Promise<HookCommandResult> {
   const [subcommand, ...rest] = argv;
   try {
+    if (subcommand === 'notice') {
+      if (process.stdout.isTTY) return { action: 'ignored' };
+      const payload = parseHookPayload(await deps.readStdin());
+      if (
+        payload?.hookEventName !== 'PostToolUse' ||
+        payload.isSubagent ||
+        !isSafeIdentifier(payload.sessionId)
+      ) {
+        return { action: 'ignored' };
+      }
+      await emitHookNotice(payload.sessionId, deps.env);
+      return { action: 'notice' };
+    }
     if (isHookRuntime(subcommand)) {
       const inline = rest.includes('--inline');
       const fallbackEventName = rest.find((arg) => !arg.startsWith('--'));

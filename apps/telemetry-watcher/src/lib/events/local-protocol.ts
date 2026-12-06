@@ -1,7 +1,3 @@
-import * as fs from 'node:fs';
-import * as net from 'node:net';
-import * as path from 'node:path';
-
 import {
   agentEventSessionIdSchema,
   agentEventSubscriptionIdSchema,
@@ -9,6 +5,8 @@ import {
   agentEventSubscriptionViewSchema,
 } from '@agent-lcars/work';
 import { z } from 'zod';
+
+import { callEventsSocket, type SocketCallResult } from './local-socket-client';
 
 /**
  * The local protocol between `lcars session subscribe|subscriptions|
@@ -26,40 +24,21 @@ import { z } from 'zod';
  * This module is loaded by the CLI bundle, so it must not import the agent's
  * Google clients.
  */
-export const EVENTS_SOCKET_DIRECTORY = 'agent-lcars';
-export const EVENTS_SOCKET_FILE = 'events.sock';
-/** Far more than any request; bounds what a peer can make either side hold. */
-export const MAX_LOCAL_LINE_BYTES = 64 * 1024;
-
-/**
- * Where the delivery agent listens: `LCARS_EVENTS_SOCKET`, else
- * `agent-lcars/events.sock` under `XDG_RUNTIME_DIR`, else under
- * `/run/user/<uid>` when it exists. `undefined` when the user has no
- * runtime directory, which only a systemd user session provides reliably.
- */
-export function eventsSocketPath(
-  env: NodeJS.ProcessEnv,
-  uid: number | null = process.getuid?.() ?? null,
-  isDirectory: (directory: string) => boolean = (directory) => {
-    try {
-      return fs.statSync(directory).isDirectory();
-    } catch {
-      return false;
-    }
-  },
-): string | undefined {
-  const configured = env['LCARS_EVENTS_SOCKET']?.trim();
-  if (configured) return configured;
-  const userRuntime = uid === null ? undefined : `/run/user/${uid}`;
-  const runtime =
-    env['XDG_RUNTIME_DIR']?.trim() ||
-    (userRuntime && isDirectory(userRuntime) ? userRuntime : undefined);
-  return runtime
-    ? path.join(runtime, EVENTS_SOCKET_DIRECTORY, EVENTS_SOCKET_FILE)
-    : undefined;
-}
+export {
+  EVENTS_SOCKET_DIRECTORY,
+  EVENTS_SOCKET_FILE,
+  eventsSocketPath,
+  MAX_LOCAL_LINE_BYTES,
+} from './local-socket-client';
 
 export const localRequestSchema = z.discriminatedUnion('op', [
+  z.strictObject({
+    version: z.literal(1),
+    op: z.literal('hook-notice'),
+    sessionId: agentEventSessionIdSchema,
+    address: z.string().regex(/^t[a-z0-9]+$/u),
+    receipt: z.uuid().optional(),
+  }),
   agentEventSubscriptionRequestSchema.extend({
     version: z.literal(1),
     op: z.literal('subscribe'),
@@ -100,6 +79,12 @@ export type LocalErrorCode = (typeof LOCAL_ERROR_CODES)[number];
 export const localResponseSchema = z.union([
   z.strictObject({
     ok: z.literal(true),
+    hookNotice: z
+      .strictObject({ receipt: z.uuid(), text: z.string() })
+      .nullable(),
+  }),
+  z.strictObject({
+    ok: z.literal(true),
     subscription: agentEventSubscriptionViewSchema,
   }),
   z.strictObject({
@@ -125,94 +110,17 @@ export const localResponseSchema = z.union([
 ]);
 export type LocalResponse = z.infer<typeof localResponseSchema>;
 
-export type LocalCallResult =
-  | { readonly ok: true; readonly response: LocalResponse }
-  | {
-      readonly ok: false;
-      /**
-       * - `not-running`: nothing listens on the socket.
-       * - `unsafe-socket`: the socket is not this user's own.
-       * - `timeout`: the agent did not answer in time.
-       * - `bad-response`: the answer was not one.
-       */
-      readonly reason:
-        'not-running' | 'unsafe-socket' | 'timeout' | 'bad-response';
-    };
+export type LocalCallResult = SocketCallResult<LocalResponse>;
 
-/** Sends one request to the delivery agent and reads its answer. */
 export function callEventsAgent(
   socketPath: string,
   request: LocalRequest,
-  options: {
-    readonly timeoutMs?: number;
-    readonly uid?: number | null;
-    readonly lstat?: (filePath: string) => fs.Stats;
-  } = {},
+  options?: Parameters<typeof callEventsSocket>[3],
 ): Promise<LocalCallResult> {
-  const uid =
-    options.uid === undefined ? (process.getuid?.() ?? null) : options.uid;
-  const lstat = options.lstat ?? fs.lstatSync;
-  let stat: fs.Stats;
-  try {
-    stat = lstat(socketPath);
-  } catch {
-    return Promise.resolve({ ok: false, reason: 'not-running' });
-  }
-  // Talk only to a socket this user made: a request names a session.
-  if (!stat.isSocket() || (uid !== null && stat.uid !== uid)) {
-    return Promise.resolve({ ok: false, reason: 'unsafe-socket' });
-  }
-  return new Promise((resolve) => {
-    let settled = false;
-    let answer = '';
-    const socket = net.connect(socketPath);
-    const settle = (result: LocalCallResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      socket.destroy();
-      resolve(result);
-    };
-    const timer = setTimeout(
-      () => settle({ ok: false, reason: 'timeout' }),
-      options.timeoutMs ?? 30_000,
-    );
-    socket.setEncoding('utf8');
-    socket.on('connect', () => {
-      socket.write(`${JSON.stringify(request)}\n`);
-    });
-    socket.on('data', (chunk: string) => {
-      answer += chunk;
-      const end = answer.indexOf('\n');
-      if (end < 0) {
-        if (answer.length > MAX_LOCAL_LINE_BYTES) {
-          settle({ ok: false, reason: 'bad-response' });
-        }
-        return;
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(answer.slice(0, end));
-      } catch {
-        settle({ ok: false, reason: 'bad-response' });
-        return;
-      }
-      const response = localResponseSchema.safeParse(parsed);
-      settle(
-        response.success
-          ? { ok: true, response: response.data }
-          : { ok: false, reason: 'bad-response' },
-      );
-    });
-    socket.on('error', (error: NodeJS.ErrnoException) => {
-      settle({
-        ok: false,
-        reason:
-          error.code === 'ENOENT' || error.code === 'ECONNREFUSED'
-            ? 'not-running'
-            : 'bad-response',
-      });
-    });
-    socket.on('close', () => settle({ ok: false, reason: 'bad-response' }));
-  });
+  return callEventsSocket(
+    socketPath,
+    request,
+    (raw) => localResponseSchema.safeParse(raw).data,
+    options,
+  );
 }

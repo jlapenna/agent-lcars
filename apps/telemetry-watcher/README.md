@@ -185,7 +185,7 @@ each event to the `sessions` collection as the `telemetry-writer` service
 account, in one Firestore transaction
 that refuses an event older than what is stored.
 
-The hook process never touches the network, never prints to stdout, and
+The telemetry hook process never touches the network, never prints to stdout, and
 always exits 0. Every decision is one line in
 `~/.local/state/agent-lcars/hook.log`.
 
@@ -237,14 +237,12 @@ always exits 0. Every decision is one line in
    ```
 
    This writes `~/.claude/hooks/lcars-hook.sh` and `~/.codex/lcars-hook.sh`
-   (versioned, `# LCARS_INTEGRATION_VERSION=N`) and appends one constant
-   entry per lifecycle event to `~/.claude/settings.json` and
-   `~/.codex/hooks.json`, leaving every other key and hook untouched.
-   Reinstalling keeps exactly one entry per event: it refreshes the first
-   and removes extra copies, which `status` reports as duplicates and not
-   installed. Codex hashes the entry, not the script, so it is trusted once per host
-   (`/hooks` in the Codex TUI) and never again. `uninstall` removes exactly
-   what `install` added.
+   and registers the managed handlers in `~/.claude/settings.json` and
+   `~/.codex/hooks.json`. Reinstalling refreshes those handlers, removes
+   duplicate copies and preserves other hooks. For Claude Code and Codex,
+   `PostToolUse` runs asynchronous telemetry alongside a synchronous notice
+   hook. Review new or changed Codex handlers with `/hooks`. Until the
+   notice hook is trusted, a watch waits for the prompt.
 
 `lcars hook flush` drains the spool by hand (`~/.local/state/agent-lcars/spool/`),
 and `lcars hook <runtime> --inline` posts synchronously for debugging.
@@ -369,21 +367,32 @@ launcher sends `lcars events ...` to its own bundle
   dropped.
 - **Target check:** the hook records the herdr-core terminal a session runs
   in and that terminal's foreground process (the session's own process, by
-  PID, boot id and start time). A notice is typed only while that terminal's
+  PID, boot id and start time). Delivery requires that the terminal's
   foreground is still exactly that process, the session has not recorded its
-  end, and herdr-core reports it at its prompt (`idle`, `done` or `error`),
-  never `working` or `blocked` on a dialog. A busy session holds the delivery
-  with backoff for up to ten minutes before it is released back to Pub/Sub.
-- **Delivery:** `hc send`, then a turn must start within 15 seconds; the
-  notice is typed once more if it did not. Otherwise, or when the session or
-  terminal is gone, the delivery is acked as `undeliverable` and handed to
-  the source fallback hook (`events-agent-command.ts`).
-- **Digest:** when the session reaches its prompt with several notices
-  waiting, they are typed as one digest, oldest first (all of them, up to the 64 KiB one `hc send` argument
-  can carry), and each
-  is acked once that turn starts. A busy session therefore catches up in one
-  turn instead of one turn per notice. Each entry keeps its own subscription
-  line; a digest that is not delivered returns its notices to the queue.
+  end, and herdr-core reports a prompt (`idle`, `done` or `error`) or a
+  working Claude Code or Codex session. `lcars watch --deliver idle` and
+  other harnesses wait for a prompt. A blocked dialog always defers delivery.
+  The agent holds a busy receipt for up to ten minutes before releasing it
+  back to Pub/Sub.
+- **Delivery:** a running Claude Code or Codex turn receives a notice as
+  informational context from its synchronous LCARS `PostToolUse` hook. The
+  hook claims the notice for its session and terminal over the private local
+  socket and confirms after it writes the JSON response. It retries a failed
+  confirmation with the same receipt. If the host loses all confirmations,
+  Pub/Sub can redeliver the notice. A second concurrent
+  hook cannot claim the same offer. A missing hook leaves the notice pending
+  for the prompt. Running-turn delivery sends no keystrokes. At a prompt
+  the agent confirms a turn started
+  within 15 seconds, repeating the submission once if necessary. A terminal
+  that disappears or fails both attempts goes to the source fallback.
+  The host also uses `--if idle` for a literal idle status. Herdr-core
+  0.1.17 supports exact predicates only for idle and working. For done and
+  error prompts the existing send checks for blocked dialogs at submission,
+  with a window for the operator to start a turn after the prompt check.
+- **Digest:** eligible notices for a session share one submission in
+  chronological order, up to 64 KiB. While working, idle-only entries stay
+  queued for the prompt. Each entry keeps its subscription line and settles
+  with the digest. A refused submission returns its entries to the queue.
 - **Observability:** Prometheus metrics on `127.0.0.1:9478/metrics`
   (`LCARS_EVENTS_METRICS_PORT`), `/healthz`, and JSON log lines on stdout that
   never carry notice text.

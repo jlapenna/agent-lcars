@@ -6,6 +6,8 @@ import * as path from 'node:path';
 import type { AgentEventSubscriptionView } from '@agent-lcars/work';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { emitHookNotice } from '../hook/hook-notice-output';
+import { HookNotices } from './hook-notices';
 import {
   callEventsAgent,
   eventsSocketPath,
@@ -226,6 +228,43 @@ describe('serveEventsSocket and callEventsAgent', () => {
         sessionId: 's1',
       }),
     ).toEqual({ ok: true, response: { ok: true, subscriptions: [VIEW] } });
+  });
+
+  it('retries a failed confirmation with the same receipt after writing hook context once', async () => {
+    const hooks = new HookNotices();
+    const confirmations: unknown[] = [];
+    const write = vi
+      .fn<(line: string) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    server = await serveEventsSocket(
+      socketPath,
+      async (raw) => {
+        if (raw && typeof raw === 'object' && 'receipt' in raw) {
+          confirmations.push(raw.receipt);
+          if (confirmations.length === 1) throw new Error('transient failure');
+        }
+        return (await handleLocalRequest(raw, undefined, undefined, hooks))
+          .response;
+      },
+      log,
+    );
+    const text = '[lcars-event] lcars:session:s1 ended';
+    const delivered = hooks.offer('s1', 't4', () => text, 5000);
+    await emitHookNotice(
+      's1',
+      { HC_TERMINAL_ID: 't4', LCARS_EVENTS_SOCKET: socketPath },
+      write,
+    );
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(write.mock.calls[0][0])).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PostToolUse',
+        additionalContext: expect.stringContaining(text),
+      },
+    });
+    expect(confirmations).toHaveLength(2);
+    expect(confirmations[0]).toBe(confirmations[1]);
+    expect(await delivered).toBe('delivered');
   });
 
   it('tightens a directory others could enter', async () => {

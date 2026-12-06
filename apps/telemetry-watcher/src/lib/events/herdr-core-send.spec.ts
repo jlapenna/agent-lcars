@@ -28,6 +28,23 @@ describe('herdrCoreSend', () => {
     );
   });
 
+  it('checks idle again at submission and preserves the blocked refusal', async () => {
+    const run = runner(10, '{"error":{"kind":"blocked"}}');
+    expect(await herdrCoreSend(run, 'hc', 't36', 'notice', 'idle')).toEqual({
+      kind: 'refused',
+      error: 'blocked',
+    });
+    expect(run.mock.calls[0][1]).toEqual([
+      'send',
+      '--json',
+      '--if',
+      'idle',
+      '--',
+      't36',
+      'notice',
+    ]);
+  });
+
   it('reports an unknown start as null', async () => {
     expect(
       await herdrCoreSend(

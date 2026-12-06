@@ -22,6 +22,7 @@ import { z } from 'zod';
 
 import {
   AGENT_EVENT_SOURCES,
+  agentEventDeliveryModeSchema,
   agentEventSchema,
   agentEventSessionIdSchema,
   agentEventSubscriptionIdSchema,
@@ -2209,6 +2210,7 @@ export const agentEventSubscriptionViewSchema = z.strictObject({
   kinds: z.array(z.string()).optional(),
   until: z.string().optional(),
   excludeActors: z.array(z.string()).optional(),
+  deliver: agentEventDeliveryModeSchema.optional(),
   target: agentEventTargetSchema,
   createdAt: z.iso.datetime(),
 });
@@ -2311,7 +2313,7 @@ export const agentEventsContract = {
           'the kinds it supports); until is a kind or kind:outcome selector. ' +
           'Events caused by an excludeActors login are not delivered, ' +
           'unless the event ends the subscription. ' +
-          'Idempotent: the same target, key, kinds, until and excludeActors ' +
+          'Idempotent: the same target, key, kinds, until, delivery mode and excludeActors ' +
           'return the existing subscription.',
         successStatus: 201,
       }),
