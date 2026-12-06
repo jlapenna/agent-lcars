@@ -30,7 +30,11 @@ import {
   routeAgentEvent as routeAgentEventDefault,
 } from './agent-event-routing';
 import { agentEventSubscriptionStore } from './agent-event-store';
-import { type AnchorTarget, anchorTarget } from './anchor-target';
+import {
+  type AnchorTarget,
+  anchorTarget,
+  resolveNativeTarget,
+} from './anchor-target';
 import { agentFleetLogin, consoleUrl } from './deployment';
 import { publishFleetTriage } from './fleet-triage-publish';
 import { recordTriagePublication } from './fleet-triage-work';
@@ -829,12 +833,8 @@ async function handleReportOutcome(
         (parseRunGeneration(b.runId) ?? 0) - (parseRunGeneration(a.runId) ?? 0),
     )[0];
 
-  // `anchorTarget` only needs the task for a native anchor's `spec.target
-  // .repo`; `describeLostOutcome` below separately needs the full task doc
-  // (any anchor type) for its activeRunId/consecutiveLost read, but only
-  // when this run is `lost` -- read once up front so neither path re-reads
-  // it (a native anchor never reaches `describeLostOutcome`: it bails at
-  // the `target.issue === undefined` check just below).
+  // Native delivery needs the task payload. GitHub delivery only reads the
+  // task for lost-run guidance.
   const task =
     isWorkAnchor(run.task) || run.state === 'lost'
       ? (await store.readTask(run.task))?.task
@@ -844,37 +844,26 @@ async function handleReportOutcome(
     result.reported.push(run.runId);
     return;
   }
-  let target: AnchorTarget;
-  try {
-    target = anchorTarget(run, task);
-  } catch (error) {
-    await settleClaim(deps, entry, 'done');
-    recordPermanentFailure(entry, result, error);
-    return;
-  }
-  if (target.issue === undefined) {
-    // A native anchor has no GitHub issue to comment on. Its own outbound
-    // surface, if any, is its origin's registered webhook (design spec's
-    // "Slack threads") -- resolved and delivered by `deliverNativeOutcome`,
-    // whose failure follows the exact same lease/retry/backoff path as a
-    // GitHub outcome-comment failure below.
-    if (task === undefined) {
-      // No task record to read an origin from (should not happen: this
-      // entry always accompanies the run's own settlement) -- nothing to
-      // deliver, same as before this delivery case existed.
+  if (isWorkAnchor(run.task)) {
+    let native;
+    try {
+      native = resolveNativeTarget(run.task, task);
+    } catch (error) {
       await settleClaim(deps, entry, 'done');
+      recordPermanentFailure(entry, result, error);
       return;
     }
     await deliverNativeOutcome(
       deps,
       entry,
       run,
-      task,
+      native,
       result,
       fallbackSuccessor,
     );
     return;
   }
+  const target = run.task;
 
   // #1548's fix (fairness + the attempt cap above) means deploying it
   // releases a backlog of report-outcome entries up to six days old across
@@ -983,17 +972,10 @@ async function deliverNativeOutcome(
   deps: DispatchDeps,
   entry: LeasedOutboxEntry,
   run: Run,
-  task: Task,
+  { workId, task }: { workId: string; task: Task },
   result: DrainOutboxResult,
   fallbackSuccessor?: Run,
 ): Promise<void> {
-  if (!isWorkAnchor(run.task)) {
-    // Unreachable: this helper is only called when `anchorTarget` resolved
-    // no GitHub issue, which only happens for a native anchor.
-    await settleClaim(deps, entry, 'done');
-    return;
-  }
-
   const finalDelivery = entry.entryId === `delivery-outcome/${run.runId}`;
   const completedBinding = finalDelivery
     ? deliveryBindingSchema.safeParse(run.delivery)
@@ -1027,11 +1009,11 @@ async function deliverNativeOutcome(
     run.delivery.state === 'complete';
   if (isClosedItemState(itemState) && !boundCompleteExecution) {
     try {
-      await dispatchSessionExpiry(deps, run.task.workId);
+      await dispatchSessionExpiry(deps, workId);
     } catch (error) {
       logger.error(
         'agent-lcars: session expiry dispatch failed for work item %s; its sessions keep no expiry until work-session-expiry.yml runs for it:',
-        run.task.workId,
+        workId,
         error,
       );
     }
@@ -1067,7 +1049,7 @@ async function deliverNativeOutcome(
     ...(finalDelivery
       ? { eventId: entry.entryId, deliveryStage: 'complete' as const }
       : {}),
-    itemId: run.task.workId,
+    itemId: workId,
     runId: run.runId,
     state: run.state,
     ok: run.result?.ok ?? false,
@@ -1087,7 +1069,7 @@ async function deliverNativeOutcome(
           }),
     ...(run.result?.ref === undefined ? {} : { ref: run.result.ref }),
     thread: origin.thread,
-    consoleUrl: `${consoleUrl()}/work/${run.task.workId}`,
+    consoleUrl: `${consoleUrl()}/work/${workId}`,
     ...(run.providerFallback?.trigger === undefined ||
     run.providerFallback.fromRunId === undefined
       ? {}

@@ -204,6 +204,35 @@ describe('drainOutbox native outcome webhook delivery', () => {
     delete process.env['AGENT_LCARS_OUTCOME_WEBHOOKS'];
   });
 
+  it('records a missing native task as a permanent outcome failure', async () => {
+    const { store, orchestrator } = fixture();
+    const run = await requestedWithOrigin(orchestrator, {
+      principal: 'test:orchestrator-dispatch',
+      channel: 'api',
+    });
+    await orchestrator.report(run.runId, { ok: true, summary: 'park' });
+    vi.spyOn(store, 'readTask').mockResolvedValue(undefined);
+
+    const result = await drainOutbox({
+      store,
+      orchestrator,
+      tokens,
+      now: () => NOW,
+    });
+    const entryId = `outcome/${run.runId}`;
+    expect(result.failed).toContainEqual({
+      entryId,
+      error: expect.stringContaining('has no spec.target.repo'),
+    });
+    const { outstandingOutbox } = await store.readLifecycleMetricRecords({
+      since: NOW,
+      until: NOW,
+    });
+    expect(outstandingOutbox).not.toContainEqual(
+      expect.objectContaining({ runId: run.runId, kind: 'report-outcome' }),
+    );
+  });
+
   it('retries a Linear API failure through the durable outcome outbox', async () => {
     const org = '11111111-1111-4111-8111-111111111111';
     const issueId = '44444444-4444-4444-8444-444444444444';
