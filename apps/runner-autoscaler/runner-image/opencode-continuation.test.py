@@ -79,16 +79,11 @@ class Handler(BaseHTTPRequestHandler):
         tool_messages = [message for message in messages if message.get("role") == "tool"]
         tool_text = "\n".join(json.dumps(message.get("content", "")) for message in tool_messages)
         has_summary = "COMPACTED_STATE_SENTINEL" in serialized
-        is_v1_compaction = (
-            not body.get("tools")
-            and "You are a context summarization agent" in system
-        )
-        is_v2_compaction = (
+        is_compaction = (
             bool(body.get("tools"))
             and "You MUST summarize the conversation above" in serialized
             and "<template>" in serialized
         )
-        is_compaction = is_v1_compaction or is_v2_compaction
         read_uses_path = any(
             (tool.get("function", {}).get("name") == "read")
             and "path" in (tool.get("function", {}).get("parameters", {}).get("properties") or {})

@@ -7,10 +7,9 @@ opencode_bin="${OPENCODE_BIN:-/usr/local/bin/opencode}"
 version_file="${OPENCODE_VERSION_FILE:-/usr/local/share/agent-lcars-tooling/opencode-version}"
 store="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"
 expected="$(tr -d '\r\n' < "$version_file")"
-# OpenCode 1 prints `1.19.5`; OpenCode 2 prints `opencode v2.3.2`.
+# OpenCode prints `opencode v2.4.4`.
 actual="$("$opencode_bin" --version)"
-actual="${actual#opencode }"
-actual="${actual#v}"
+actual="${actual#opencode v}"
 [ "$actual" = "${expected#v}" ] || { echo 'OpenCode binary does not match the image pin' >&2; exit 1; }
 # Idempotent only for an empty store. Refuse to sanitize real session history.
 scratch="$(mktemp -d)"
@@ -25,11 +24,7 @@ export XDG_CONFIG_HOME="$scratch/config"
 unset OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CONFIG_DIR
 OPENCODE_DISABLE_AUTOUPDATE=true OPENCODE_DISABLE_MODELS_FETCH=true \
   "$opencode_bin" session list --standalone --format json >"$listing"
-# OpenCode 1 emitted no bytes for an empty result and OpenCode 2 prints `[]`;
-# SQLite below remains authoritative either way.
-if [ -s "$listing" ]; then
-  jq -e 'type == "array" and length == 0' "$listing" >/dev/null
-fi
+jq -e 'type == "array" and length == 0' "$listing" >/dev/null
 python3 - "$store/opencode.db" <<'PY'
 import sqlite3
 import sys

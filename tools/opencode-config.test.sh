@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Contract tests for opencode.json and the dual v1/v2 OpenCode plugin folders.
+# Contract tests for opencode.json and the OpenCode plugin folders.
 #
 # Every failure mode below is silent in production: OpenCode does not error on
 # a missing instructions file or a mis-scoped prompt, it just sends a
@@ -55,8 +55,8 @@ jq -e '(.provider.homelab.models.default.options.reasoningEffort // null) == nul
   fail "opencode.json must leave reasoning effort to the model default; review mode adds its own budget"
 
 # --- plugin folders & permissions --------------------------------------------
-jq -e '.plugin == ["./lcars-session", "./context-lifecycle", "./lcars-telemetry", "./hindsight"]' "$config" >/dev/null ||
-  fail "opencode.json must load the four folder plugins (./lcars-session, ./context-lifecycle, ./lcars-telemetry, ./hindsight)"
+jq -e '.plugin == ["./context-lifecycle", "./lcars-telemetry", "./hindsight"]' "$config" >/dev/null ||
+  fail "opencode.json must load the three folder plugins (./context-lifecycle, ./lcars-telemetry, ./hindsight)"
 jq -e '.permission.task == "deny" and .permission.subagent == "deny" and .permission.execute == "deny" and .permission.question == "deny" and .permission.generate_image == "deny"' "$config" >/dev/null ||
   fail "opencode.json must deny subagent/task delegation, Code Mode execute, interactive questions, and image generation by default"
 
@@ -64,43 +64,12 @@ jq -e '.automations == false' "$config" "$config_dir/review-overlay-v2.json" |
   jq -es '. == [true, true]' >/dev/null ||
   fail "the runner configuration and v2 review overlay must disable automations"
 
-for plugin_name in lcars-session context-lifecycle lcars-telemetry hindsight; do
+for plugin_name in context-lifecycle lcars-telemetry hindsight; do
   plugin_dir="$repo_root/agents/opencode/$plugin_name"
-  test -f "$plugin_dir/package.json" || fail "agents/opencode/$plugin_name/package.json is missing"
   test -f "$plugin_dir/index.js" || fail "agents/opencode/$plugin_name/index.js is missing"
-  test -f "$plugin_dir/v1.js" || fail "agents/opencode/$plugin_name/v1.js is missing"
-  jq -e '.type == "module" and .main == "./v1.js" and .exports["."] == "./v1.js" and .exports["./server"] == "./index.js"' \
-    "$plugin_dir/package.json" >/dev/null ||
-    fail "agents/opencode/$plugin_name/package.json lacks dual v1/v2 exports"
+  jq -e '.type == "module" and .main == "./index.js"' "$plugin_dir/package.json" >/dev/null ||
+    fail "agents/opencode/$plugin_name/package.json must be an ES module whose main is ./index.js"
 done
-
-session_v1="$repo_root/agents/opencode/lcars-session/v1.js"
-session_v2="$repo_root/agents/opencode/lcars-session/index.js"
-node --input-type=module - "$session_v1" "$session_v2" <<'NODE'
-import assert from 'node:assert/strict';
-import { pathToFileURL } from 'node:url';
-
-const modV1 = await import(pathToFileURL(process.argv[2]).href);
-const modV2 = await import(pathToFileURL(process.argv[3]).href);
-assert.equal(modV2.default.id, 'lcars-session');
-assert.equal(modV2.default.server, modV1.default);
-assert.equal(await modV2.default.setup({}), undefined);
-
-const hooks = await modV1.default();
-const native = { env: { KEEP: 'yes', LCARS_SESSION_ID: 'stale' } };
-await hooks['shell.env'](
-  { cwd: '/repo', sessionID: 'ses_native_123', callID: 'call_1' },
-  native,
-);
-assert.deepEqual(native.env, {
-  KEEP: 'yes',
-  LCARS_SESSION_ID: 'ses_native_123',
-});
-
-const absent = { env: { KEEP: 'yes' } };
-await hooks['shell.env']({ cwd: '/repo', callID: 'call_2' }, absent);
-assert.deepEqual(absent.env, { KEEP: 'yes' });
-NODE
 
 # Protect request history and authoritative instructions at the plugin boundary.
 node "$repo_root/tools/opencode-context.test.mjs"
@@ -144,10 +113,6 @@ grep -Fq '/home/runner/.config/opencode/' "$runner_dockerfile" ||
   fail "runner image does not install opencode.json at the runner global config path"
 grep -Fq '/repo/agents/opencode/instructions.md' "$runner_dockerfile" ||
   fail "runner image no longer installs the OpenCode standing instructions"
-grep -Fq '/repo/agents/opencode/lcars-session' "$runner_dockerfile" ||
-  fail "runner image no longer installs the OpenCode LCARS session plugin"
-grep -Fq '/home/runner/.config/opencode/lcars-session' "$runner_dockerfile" ||
-  fail "runner image does not preserve opencode.json's relative session plugin path"
 grep -Fq '/home/runner/.config/opencode/lcars-telemetry' "$runner_dockerfile" ||
   fail "runner image does not install the OpenCode hook telemetry plugin beside opencode.json"
 grep -Fq '/home/runner/.config/opencode/hindsight' "$runner_dockerfile" ||
@@ -157,44 +122,35 @@ if grep -Fq '/home/runner/.config/opencode/node_modules' "$runner_dockerfile" ||
   fail "OpenCode 2 loads the fleet plugins without a baked plugin SDK; pin only the CLI"
 fi
 
-hindsight_v1="$repo_root/agents/opencode/hindsight/v1.js"
-hindsight_v2="$repo_root/agents/opencode/hindsight/index.js"
-HINDSIGHT_DISABLED=true node --input-type=module - "$hindsight_v1" "$hindsight_v2" <<'NODE' ||
+hindsight="$repo_root/agents/opencode/hindsight/index.js"
+HINDSIGHT_DISABLED=true node --input-type=module - "$hindsight" <<'NODE' ||
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-const v1 = await import(pathToFileURL(process.argv[2]).href);
-const v2 = await import(pathToFileURL(process.argv[3]).href);
-assert.deepEqual(await v1.default({ client: {}, directory: '/' }), {});
-assert.equal(await v2.default.setup({}), undefined);
+const plugin = await import(pathToFileURL(process.argv[2]).href);
+assert.equal(await plugin.default.setup({}), undefined);
 NODE
   fail "hindsight plugin must be inert when HINDSIGHT_DISABLED=true"
-HINDSIGHT_CONFIG="/nonexistent/hindsight/coding-agent.json" node --input-type=module - "$hindsight_v1" "$hindsight_v2" <<'NODE' ||
+HINDSIGHT_CONFIG="/nonexistent/hindsight/coding-agent.json" node --input-type=module - "$hindsight" <<'NODE' ||
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-const v1 = await import(pathToFileURL(process.argv[2]).href);
-const v2 = await import(pathToFileURL(process.argv[3]).href);
-assert.deepEqual(await v1.default({ client: {}, directory: '/' }), {});
-assert.equal(await v2.default.setup({}), undefined);
+const plugin = await import(pathToFileURL(process.argv[2]).href);
+assert.equal(await plugin.default.setup({}), undefined);
 NODE
   fail "hindsight plugin must be inert when coding-agent.json is absent"
 
-telemetry_v1="$repo_root/agents/opencode/lcars-telemetry/v1.js"
-telemetry_v2="$repo_root/agents/opencode/lcars-telemetry/index.js"
-LCARS_RUN_ID=run-fixture LCARS_TELEMETRY_CREDENTIALS_FILE= node --input-type=module - "$telemetry_v1" "$telemetry_v2" <<'NODE' ||
+telemetry="$repo_root/agents/opencode/lcars-telemetry/index.js"
+LCARS_RUN_ID=run-fixture LCARS_TELEMETRY_CREDENTIALS_FILE= node --input-type=module - "$telemetry" <<'NODE' ||
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-const v1 = await import(pathToFileURL(process.argv[2]).href);
-const v2 = await import(pathToFileURL(process.argv[3]).href);
-assert.deepEqual(await v1.default({ client: {}, directory: '/' }), {});
-assert.equal(await v2.default.setup({}), undefined);
+const plugin = await import(pathToFileURL(process.argv[2]).href);
+assert.equal(await plugin.default.setup({}), undefined);
 NODE
   fail "lcars-telemetry must be inert on a runner without hook telemetry"
 
 # Event mapping, throttling, subagent skip, report coalescing, and snapshot
-# hygiene across both v1 and v2 plugin entrypoints.
+# hygiene.
 plugin_tmp="$(mktemp -d)"
 mkdir -p "$plugin_tmp/home/.local/bin" "$plugin_tmp/tmp" "$plugin_tmp/capture" \
-  "$plugin_tmp/capture2" \
   "$plugin_tmp/tmp/lcars-opencode-stale01" "$plugin_tmp/tmp/lcars-opencode-fresh01"
 touch -d '1 hour ago' "$plugin_tmp/tmp/lcars-opencode-stale01"
 cat > "$plugin_tmp/home/.local/bin/lcars" <<'FAKE'
@@ -212,7 +168,7 @@ mv "$CAPTURE_DIR/$n.pending" "$CAPTURE_DIR/$n.payload"
 FAKE
 chmod +x "$plugin_tmp/home/.local/bin/lcars"
 HOME="$plugin_tmp/home" TMPDIR="$plugin_tmp/tmp" CAPTURE_DIR="$plugin_tmp/capture" \
-  LCARS_RUN_ID= node --input-type=module - "$telemetry_v1" <<'NODE' ||
+  LCARS_RUN_ID= node --input-type=module - "$telemetry" <<'NODE' ||
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -220,103 +176,12 @@ import { pathToFileURL } from 'node:url';
 
 const capture = process.env.CAPTURE_DIR;
 const sessions = {
-  ses_main: { id: 'ses_main', directory: '/work/main' },
-  ses_child: { id: 'ses_child', directory: '/work/main', parentID: 'ses_main' },
-};
-let messageCalls = 0;
-let releaseGet;
-let holdGet = false;
-const client = {
-  session: {
-    get: async ({ path }) => {
-      const session = sessions[path.id];
-      if (holdGet) await new Promise((resolve) => { releaseGet = resolve; });
-      return { data: session };
-    },
-    messages: async ({ path }) => {
-      messageCalls += 1;
-      return { data: [{ info: { id: 'msg_1', role: 'user', sessionID: path.id }, parts: [] }] };
-    },
-  },
-};
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const payloads = () =>
-  readdirSync(capture)
-    .filter((name) => name.endsWith('.payload'))
-    .sort()
-    .map((name) => JSON.parse(readFileSync(join(capture, name), 'utf8')));
-async function until(count) {
-  for (let i = 0; i < 200 && payloads().length < count; i++) await sleep(25);
-  assert.equal(payloads().length, count);
-}
-
-const module = await import(pathToFileURL(process.argv[2]).href);
-const { event } = await module.default({ client, directory: '/fallback' });
-const send = (type, properties) => event({ event: { type, properties } });
-
-await send('session.created', { info: sessions.ses_child });
-await send('session.idle', { sessionID: 'ses_child' });
-await send('session.created', { info: sessions.ses_main });
-await until(1);
-await send('message.updated', { info: { id: 'msg_1', role: 'user', sessionID: 'ses_main' } });
-await until(2);
-await send('message.updated', { info: { id: 'msg_1', role: 'user', sessionID: 'ses_main' } });
-await send('message.part.updated', { part: { type: 'tool', sessionID: 'ses_main', state: { status: 'completed' } } });
-await until(3);
-await send('message.part.updated', { part: { type: 'tool', sessionID: 'ses_main', state: { status: 'completed' } } });
-await send('session.idle', { sessionID: 'ses_main' });
-await until(4);
-holdGet = true;
-await send('session.idle', { sessionID: 'ses_main' });
-await sleep(50);
-holdGet = false;
-const deleted = sessions.ses_main;
-delete sessions.ses_main;
-await send('session.deleted', { info: deleted });
-await send('session.idle', { sessionID: 'ses_main' });
-releaseGet();
-await until(6);
-await sleep(200);
-
-assert.deepEqual(
-  payloads().map((p) => p.hook_event_name),
-  ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'Stop', 'SessionEnd'],
-);
-for (const payload of payloads()) {
-  assert.equal(payload.session_id, 'ses_main');
-  assert.equal(payload.cwd, '/work/main');
-  if (payload.hook_event_name === 'SessionEnd') {
-    assert.equal(payload.transcript_path, undefined);
-  } else {
-    assert.match(payload.transcript_path, /lcars-opencode-[A-Za-z0-9]{6}\/export\.json$/);
-  }
-}
-const snapshot = JSON.parse(
-  readFileSync(join(capture, readdirSync(capture).find((n) => n.endsWith('.snapshot'))), 'utf8'),
-);
-assert.equal(snapshot.info.id, 'ses_main');
-assert.equal(snapshot.messages.length, 1);
-assert.equal(messageCalls, 5);
-assert.deepEqual(
-  readdirSync(process.env.TMPDIR).filter((n) => n.startsWith('lcars-opencode-')),
-  ['lcars-opencode-fresh01'],
-);
-NODE
-  fail "lcars-telemetry v1 event handling regressed"
-
-HOME="$plugin_tmp/home" TMPDIR="$plugin_tmp/tmp" CAPTURE_DIR="$plugin_tmp/capture2" \
-  LCARS_RUN_ID= node --input-type=module - "$telemetry_v2" <<'NODE' ||
-import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-
-const capture = process.env.CAPTURE_DIR;
-const sessions = {
-  ses_v2: { id: 'ses_v2', location: { directory: '/work/v2' } },
-  ses_child: { id: 'ses_child', parentID: 'ses_v2', location: { directory: '/work/v2' } },
+  ses_main: { id: 'ses_main', location: { directory: '/work/main' } },
+  ses_child: { id: 'ses_child', parentID: 'ses_main', location: { directory: '/work/main' } },
 };
 let contextCalls = 0;
+let releaseGet;
+let holdGet = false;
 const queue = [];
 let wake;
 const push = (type, data) => {
@@ -338,7 +203,11 @@ const module = await import(pathToFileURL(process.argv[2]).href);
 const cleanup = await module.default.setup({
   location: { directory: '/fallback' },
   session: {
-    get: async ({ sessionID }) => sessions[sessionID],
+    get: async ({ sessionID }) => {
+      const session = sessions[sessionID];
+      if (holdGet) await new Promise((resolve) => { releaseGet = resolve; });
+      return session;
+    },
     context: async () => {
       contextCalls += 1;
       return [{ id: 'msg_1', type: 'user', content: [{ type: 'text', text: 'hi' }] }];
@@ -357,29 +226,58 @@ const cleanup = await module.default.setup({
   },
 });
 
-push('session.created', { sessionID: 'ses_child', parentID: 'ses_v2' });
+push('session.created', { sessionID: 'ses_child', parentID: 'ses_main' });
 push('session.execution.succeeded', { sessionID: 'ses_child' });
-push('session.execution.started', { sessionID: 'ses_v2' });
+push('session.execution.started', { sessionID: 'ses_main' });
 await until(1);
-push('session.inbox.delivered', { sessionID: 'ses_v2', inboxID: 'inb_1' });
+push('session.inbox.delivered', { sessionID: 'ses_main', inboxID: 'inb_1' });
 await until(2);
-push('session.inbox.delivered', { sessionID: 'ses_v2', inboxID: 'inb_1' });
-push('session.tool.success', { sessionID: 'ses_v2' });
+push('session.inbox.delivered', { sessionID: 'ses_main', inboxID: 'inb_1' });
+push('session.tool.success', { sessionID: 'ses_main' });
 await until(3);
-push('session.execution.succeeded', { sessionID: 'ses_v2' });
+push('session.tool.success', { sessionID: 'ses_main' });
+push('session.execution.succeeded', { sessionID: 'ses_main' });
 await until(4);
-delete sessions.ses_v2;
-push('session.deleted', { sessionID: 'ses_v2', location: { directory: '/work/v2' } });
-await until(5);
+// A Stop in flight holds the session lookup; the SessionEnd queued behind it
+// outranks a later Stop.
+holdGet = true;
+push('session.execution.succeeded', { sessionID: 'ses_main' });
+await sleep(50);
+holdGet = false;
+delete sessions.ses_main;
+push('session.deleted', { sessionID: 'ses_main', location: { directory: '/work/main' } });
+push('session.idle', { sessionID: 'ses_main' });
+await sleep(50);
+releaseGet();
+await until(6);
 await cleanup();
+await sleep(200);
 
 assert.deepEqual(
   payloads().map((p) => p.hook_event_name),
-  ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionEnd'],
+  ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'Stop', 'SessionEnd'],
 );
-assert.equal(contextCalls, 4);
+for (const payload of payloads()) {
+  assert.equal(payload.session_id, 'ses_main');
+  assert.equal(payload.cwd, '/work/main');
+  if (payload.hook_event_name === 'SessionEnd') {
+    assert.equal(payload.transcript_path, undefined);
+  } else {
+    assert.match(payload.transcript_path, /lcars-opencode-[A-Za-z0-9]{6}\/export\.json$/);
+  }
+}
+const snapshot = JSON.parse(
+  readFileSync(join(capture, readdirSync(capture).find((n) => n.endsWith('.snapshot'))), 'utf8'),
+);
+assert.equal(snapshot.info.id, 'ses_main');
+assert.equal(snapshot.messages.length, 1);
+assert.equal(contextCalls, 5);
+assert.deepEqual(
+  readdirSync(process.env.TMPDIR).filter((n) => n.startsWith('lcars-opencode-')),
+  ['lcars-opencode-fresh01'],
+);
 NODE
-  fail "lcars-telemetry v2 event handling regressed"
+  fail "lcars-telemetry event handling regressed"
 rm -rf "$plugin_tmp"
 
 grep -Fq 'https://github.com/jlapenna/repo-tools.git' "$runner_dockerfile" ||

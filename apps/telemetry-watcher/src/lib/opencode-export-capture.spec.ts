@@ -32,7 +32,7 @@ describe('captureOpenCodeExports', () => {
       const parts = [
         {
           type: 'tool',
-          tool: 'bash',
+          name: 'bash',
           state: {
             status: 'pending',
             input: { command: 'private-pending-command' },
@@ -42,13 +42,13 @@ describe('captureOpenCodeExports', () => {
           ? [
               {
                 type: 'tool',
-                tool: 'read',
+                name: 'read',
                 state: {
                   status: 'completed',
-                  time: { start: 120, end: 180 },
                   input: { path: 'private-path' },
-                  output: 'private-output',
+                  content: [{ type: 'text', text: 'private-output' }],
                 },
+                time: { created: 115, ran: 120, completed: 180 },
               },
             ]
           : []),
@@ -68,8 +68,9 @@ describe('captureOpenCodeExports', () => {
                 info: { id: 'ses_pending', directory: workspace },
                 messages: [
                   {
-                    info: { role: 'assistant', time: { created: 110 } },
-                    parts,
+                    type: 'assistant',
+                    time: { created: 110 },
+                    content: parts,
                   },
                 ],
               }),
@@ -147,31 +148,28 @@ describe('captureOpenCodeExports', () => {
           metadata: { topLevel: 'writer-secret-top' },
           messages: [
             {
-              info: {
-                role: 'assistant',
-                providerID: 'homelab',
-                modelID: 'default',
-                time: { created: 110, completed: 190 },
-                cost: 0.25,
-                tokens: {
-                  input: 10,
-                  output: 2,
-                  cache: { read: 5, write: 1 },
-                  metadata: 'writer-secret-tokens',
-                },
-                metadata: { credential: 'writer-secret-message' },
+              type: 'assistant',
+              model: { id: 'default', providerID: 'homelab' },
+              time: { created: 110, completed: 190 },
+              cost: 0.25,
+              tokens: {
+                input: 10,
+                output: 2,
+                cache: { read: 5, write: 1 },
+                metadata: 'writer-secret-tokens',
               },
-              parts: [
+              metadata: { credential: 'writer-secret-message' },
+              content: [
                 { type: 'text', text: 'writer-secret-text' },
                 {
                   type: 'tool',
-                  tool: 'bash',
+                  name: 'bash',
                   state: {
-                    time: { start: 120, end: 180 },
                     input: { command: 'echo writer-secret-command' },
-                    output: 'writer-secret-output',
+                    content: [{ type: 'text', text: 'writer-secret-output' }],
                     path: '/writer-secret-tool-path',
                   },
+                  time: { created: 115, ran: 120, completed: 180 },
                 },
               ],
             },
@@ -425,12 +423,9 @@ describe('captureOpenCodeExports', () => {
           info: { id: args[3] },
           messages: [
             {
-              info: {
-                role: 'assistant',
-                providerID: 'homelab',
-                modelID: 'default',
-              },
-              parts: [],
+              type: 'assistant',
+              model: { id: 'default', providerID: 'homelab' },
+              content: [],
             },
           ],
         }),
@@ -460,12 +455,9 @@ describe('captureOpenCodeExports', () => {
           info: { id: args[3] },
           messages: [
             {
-              info: {
-                role: 'assistant',
-                providerID: 'homelab',
-                modelID: 'default',
-              },
-              parts: [],
+              type: 'assistant',
+              model: { id: 'default', providerID: 'homelab' },
+              content: [],
             },
           ],
         }),
@@ -501,8 +493,8 @@ describe('captureOpenCodeExports', () => {
           messages: isRaw
             ? [
                 {
-                  info: { role: 'assistant' },
-                  parts: [
+                  type: 'assistant',
+                  content: [
                     { type: 'text', text: `closing turn for ${sessionId}` },
                   ],
                 },
@@ -557,8 +549,8 @@ describe('captureOpenCodeExports', () => {
           info: { id: 'ses_1' },
           messages: [
             {
-              info: { role: 'assistant' },
-              parts: [{ type: 'text', text: 'closing turn' }],
+              type: 'assistant',
+              content: [{ type: 'text', text: 'closing turn' }],
             },
           ],
         }),
@@ -630,13 +622,13 @@ describe('captureOpenCodeExports', () => {
     ).toBe(false);
   });
 
-  it('accepts legacy nested time fields and exports every workspace session, newest first', async () => {
+  it('exports every workspace session, newest first', async () => {
     // More sessions than the former 20-session cap, interleaved with other
     // directories' sessions that the former 100-entry list cap counted.
     const sessions = Array.from({ length: 125 }, (_, index) => ({
       id: `ses_${index}`,
       directory: index % 5 === 0 ? `${workspace}-other` : workspace,
-      time: { updated: index },
+      updated: index,
     }));
     const workspaceSessions = sessions.filter(
       (session) => session.directory === workspace,

@@ -1,13 +1,29 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import v1, { isHindsightEnabled } from './v1.js';
+function isHindsightEnabled() {
+  if (
+    process.env.HINDSIGHT_DISABLED === 'true' ||
+    process.env.HINDSIGHT_DISABLED === '1'
+  ) {
+    return false;
+  }
+  const configPath =
+    process.env.HINDSIGHT_CONFIG ||
+    join(homedir(), '.hindsight', 'coding-agent.json');
+  if (!existsSync(configPath)) return false;
+  try {
+    const cfg = JSON.parse(readFileSync(configPath, 'utf8'));
+    return !cfg.disabled;
+  } catch {
+    return false;
+  }
+}
 
-export const HindsightOpencode2Wrapper = {
+export default {
   id: 'hindsight-coding-agents',
-  server: v1,
   async setup(ctx) {
     if (!isHindsightEnabled()) return undefined;
     const candidates = [
@@ -22,5 +38,3 @@ export const HindsightOpencode2Wrapper = {
     return typeof plugin?.setup === 'function' ? plugin.setup(ctx) : undefined;
   },
 };
-
-export default HindsightOpencode2Wrapper;

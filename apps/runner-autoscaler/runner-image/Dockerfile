@@ -820,9 +820,6 @@ COPY --from=telemetry-watcher-build --chown=runner:runner \
     /repo/agents/opencode/instructions.md \
     /home/runner/.config/opencode/
 COPY --from=telemetry-watcher-build --chown=runner:runner \
-    /repo/agents/opencode/lcars-session \
-    /home/runner/.config/opencode/lcars-session
-COPY --from=telemetry-watcher-build --chown=runner:runner \
     /repo/agents/opencode/lcars-telemetry \
     /home/runner/.config/opencode/lcars-telemetry
 COPY --from=telemetry-watcher-build --chown=runner:runner \

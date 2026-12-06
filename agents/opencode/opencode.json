@@ -4,12 +4,7 @@
   "enabled_providers": ["homelab"],
   "small_model": "homelab/default",
   "instructions": ["~/.config/opencode/instructions.md"],
-  "plugin": [
-    "./lcars-session",
-    "./context-lifecycle",
-    "./lcars-telemetry",
-    "./hindsight"
-  ],
+  "plugin": ["./context-lifecycle", "./lcars-telemetry", "./hindsight"],
   "skills": [
     "/opt/repo-tools/plugins/repo-tools/skills",
     "/home/runner/.claude/plugins/marketplaces/googlechrome/skills",

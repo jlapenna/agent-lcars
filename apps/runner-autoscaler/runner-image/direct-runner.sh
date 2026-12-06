@@ -998,9 +998,8 @@ if [ "$PIPELINE" = "opencode" ]; then
   if [ -z "$RESUME_SESSION_ID" ] &&
     bash "$opencode_store_check" >/dev/null 2>&1 &&
     opencode_current_version="$(timeout --kill-after=2s 5s "$OPENCODE_BIN" --version 2>/dev/null)" &&
-    opencode_current_version="${opencode_current_version#opencode }" &&
     opencode_expected_version="$(tr -d '\r\n' < "$opencode_version_file")" &&
-    [ "${opencode_current_version#v}" = "${opencode_expected_version#v}" ]; then
+    [ "${opencode_current_version#opencode v}" = "${opencode_expected_version#v}" ]; then
     : > "$OPENCODE_BASELINE_SESSIONS"
     echo 'Using the baked empty OpenCode store.'
   else
@@ -1013,23 +1012,18 @@ if [ "$PIPELINE" = "opencode" ]; then
       echo "FATAL: $EARLY_FAILURE_MESSAGE" >&2
       exit 1
     fi
-    if [ -s "$opencode_bootstrap_json" ] &&
-      ! jq -e 'type == "array"' "$opencode_bootstrap_json" >/dev/null 2>&1; then
+    if ! jq -e 'type == "array"' "$opencode_bootstrap_json" >/dev/null 2>&1; then
       EARLY_FAILURE_MESSAGE='OpenCode store initialization returned malformed session data'
       echo "FATAL: $EARLY_FAILURE_MESSAGE" >&2
       exit 1
     fi
-    if [ -s "$opencode_bootstrap_json" ]; then
-      jq -r --arg directory "$PWD" '
-          .[]
-          | select((.id | type) == "string")
-          | select(.id | test("^[A-Za-z0-9._:-]+$"))
-          | select(.directory == $directory)
-          | .id
-        ' "$opencode_bootstrap_json" | sort -u > "$OPENCODE_BASELINE_SESSIONS"
-    else
-      : > "$OPENCODE_BASELINE_SESSIONS"
-    fi
+    jq -r --arg directory "$PWD" '
+        .[]
+        | select((.id | type) == "string")
+        | select(.id | test("^[A-Za-z0-9._:-]+$"))
+        | select(.directory == $directory)
+        | .id
+      ' "$opencode_bootstrap_json" | sort -u > "$OPENCODE_BASELINE_SESSIONS"
   fi
 fi
 
@@ -1724,12 +1718,10 @@ stated execution failure."
       jq -j -n '
           [inputs] | if length != 1 then error("export is not one JSON value") else .[0] end
           | if (.messages | type) == "array" then
-            # OpenCode 1: {info: {role}, parts}; OpenCode 2: {type, content}.
             [.messages[]
               | objects
-              | if (.info | type) == "object" and .info.role == "assistant" then .parts
-                elif .type == "assistant" then .content
-                else empty end
+              | select(.type == "assistant")
+              | .content
               | arrays
               | .[]
               | objects

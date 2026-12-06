@@ -7,7 +7,6 @@ import { HOOK_RUNTIMES, type HookRuntime, isHookRuntime } from './hook-payload';
 import {
   OPENCODE_TELEMETRY_PLUGIN,
   OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
-  OPENCODE_TELEMETRY_PLUGIN_V1,
 } from './opencode-plugin-source';
 
 /**
@@ -611,29 +610,6 @@ export function opencodePluginPath(
   return path.join(opencodePluginDir(homeDirectory, env), 'index.js');
 }
 
-const opencodeV1Shim =
-  'export { default } from "../plugins/lcars-telemetry/v1.js";\n';
-
-function opencodeV1PluginPath(
-  homeDirectory: string,
-  env: NodeJS.ProcessEnv,
-): string {
-  return path.resolve(
-    opencodePluginDir(homeDirectory, env),
-    '../../plugin/lcars-telemetry.js',
-  );
-}
-
-function legacyOpencodePluginPath(
-  homeDirectory: string,
-  env: NodeJS.ProcessEnv,
-): string {
-  return path.resolve(
-    opencodePluginDir(homeDirectory, env),
-    '../lcars-telemetry.js',
-  );
-}
-
 function readOptionalUtf8(filePath: string): string | undefined {
   try {
     return fs.readFileSync(filePath, 'utf8');
@@ -648,24 +624,12 @@ function opencodeStatus(
 ): IntegrationStatus {
   const dir = opencodePluginDir(homeDirectory, env);
   const plugin = readOptionalUtf8(path.join(dir, 'index.js'));
-  const v1 = readOptionalUtf8(path.join(dir, 'v1.js'));
   const pkg = readOptionalUtf8(path.join(dir, 'package.json'));
-  const shim = readOptionalUtf8(opencodeV1PluginPath(homeDirectory, env));
-  const legacy = readOptionalUtf8(legacyOpencodePluginPath(homeDirectory, env));
-  const versionSource = plugin ?? v1 ?? legacy;
-  const match = versionSource?.match(/LCARS_INTEGRATION_VERSION=(\d+)/u);
-  const stubInstalled =
-    plugin !== undefined ||
-    v1 !== undefined ||
-    pkg !== undefined ||
-    shim !== undefined ||
-    legacy !== undefined;
+  const match = plugin?.match(/LCARS_INTEGRATION_VERSION=(\d+)/u);
+  const stubInstalled = plugin !== undefined || pkg !== undefined;
   const current =
     plugin === OPENCODE_TELEMETRY_PLUGIN &&
-    v1 === OPENCODE_TELEMETRY_PLUGIN_V1 &&
-    pkg === OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON &&
-    shim === opencodeV1Shim &&
-    legacy === undefined;
+    pkg === OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON;
   return {
     runtime: 'opencode',
     stubInstalled,
@@ -696,25 +660,14 @@ export function installIntegration(
   if (runtime !== 'opencode') {
     return settingsInstallIntegration(runtime, homeDirectory, env);
   }
-  // v2 discovers packages under plugins/. v1 discovers the flat entry in plugin/.
+  // OpenCode discovers folder packages under plugins/.
   const dir = opencodePluginDir(homeDirectory, env);
   writeAtomically(
     path.join(dir, 'package.json'),
     OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
     0o600,
   );
-  writeAtomically(path.join(dir, 'v1.js'), OPENCODE_TELEMETRY_PLUGIN_V1, 0o600);
   writeAtomically(path.join(dir, 'index.js'), OPENCODE_TELEMETRY_PLUGIN, 0o600);
-  writeAtomically(
-    opencodeV1PluginPath(homeDirectory, env),
-    opencodeV1Shim,
-    0o600,
-  );
-  try {
-    fs.unlinkSync(legacyOpencodePluginPath(homeDirectory, env));
-  } catch {
-    // No legacy flat v1 file present.
-  }
   return opencodeStatus(homeDirectory, env);
 }
 
@@ -727,7 +680,7 @@ export function uninstallIntegration(
     return settingsUninstallIntegration(runtime, homeDirectory, env);
   }
   const dir = opencodePluginDir(homeDirectory, env);
-  for (const file of ['index.js', 'v1.js', 'package.json']) {
+  for (const file of ['index.js', 'package.json']) {
     try {
       fs.unlinkSync(path.join(dir, file));
     } catch {
@@ -738,16 +691,6 @@ export function uninstallIntegration(
     fs.rmdirSync(dir);
   } catch {
     // Already absent or holds foreign files.
-  }
-  for (const file of [
-    legacyOpencodePluginPath(homeDirectory, env),
-    opencodeV1PluginPath(homeDirectory, env),
-  ]) {
-    try {
-      fs.unlinkSync(file);
-    } catch {
-      // Already absent.
-    }
   }
   return opencodeStatus(homeDirectory, env);
 }

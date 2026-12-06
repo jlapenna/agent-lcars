@@ -31,23 +31,23 @@ describe('extractLastAssistantText', () => {
         info: { id: 'ses_1' },
         messages: [
           {
-            info: { role: 'user' },
-            parts: [{ type: 'text', text: 'do the thing' }],
+            type: 'user',
+            content: [{ type: 'text', text: 'do the thing' }],
           },
           {
-            info: { role: 'assistant' },
-            parts: [
-              { type: 'tool', tool: 'bash' },
+            type: 'assistant',
+            content: [
+              { type: 'tool', name: 'bash' },
               { type: 'text', text: 'first turn' },
             ],
           },
           {
-            info: { role: 'user' },
-            parts: [{ type: 'text', text: 'now do the other thing' }],
+            type: 'user',
+            content: [{ type: 'text', text: 'now do the other thing' }],
           },
           {
-            info: { role: 'assistant' },
-            parts: [{ type: 'text', text: 'closing turn' }],
+            type: 'assistant',
+            content: [{ type: 'text', text: 'closing turn' }],
           },
         ],
       }),
@@ -56,7 +56,7 @@ describe('extractLastAssistantText', () => {
     expect(extractLastAssistantText(file)).toBe('closing turn');
   });
 
-  it('reads the OpenCode 2 export shape and ignores synthetic subagent reports', () => {
+  it('ignores synthetic subagent reports', () => {
     const file = writeExport(
       JSON.stringify({
         info: { id: 'ses_1' },
@@ -92,12 +92,12 @@ describe('extractLastAssistantText', () => {
         info: { id: 'ses_1' },
         messages: [
           {
-            info: { role: 'assistant' },
-            parts: [{ type: 'tool', tool: 'bash' }],
+            type: 'assistant',
+            content: [{ type: 'tool', name: 'bash' }],
           },
           {
-            info: { role: 'user' },
-            parts: [{ type: 'text', text: 'only the user spoke' }],
+            type: 'user',
+            content: [{ type: 'text', text: 'only the user spoke' }],
           },
         ],
       }),
@@ -137,8 +137,8 @@ describe('extractLastAssistantText', () => {
         info: { id: 'ses_1' },
         messages: [
           {
-            info: { role: 'assistant' },
-            parts: [{ type: 'text', text: oversized }],
+            type: 'assistant',
+            content: [{ type: 'text', text: oversized }],
           },
         ],
       }),
@@ -161,8 +161,8 @@ describe('extractLastAssistantText', () => {
         info: { id: 'ses_1' },
         messages: [
           {
-            info: { role: 'assistant' },
-            parts: [{ type: 'text', text: maximal }],
+            type: 'assistant',
+            content: [{ type: 'text', text: maximal }],
           },
         ],
       }),
@@ -178,8 +178,8 @@ describe('extractLastAssistantText', () => {
         info: { id: 'ses_1' },
         messages: [
           {
-            info: { role: 'assistant' },
-            parts: [{ type: 'text', text: 'from memory' }],
+            type: 'assistant',
+            content: [{ type: 'text', text: 'from memory' }],
           },
         ],
       });
