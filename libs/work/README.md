@@ -47,7 +47,7 @@ or a lost run still within its retry budget), `interactive-session` when a
 `live` or `idle` CLI session wrote the pull request or, from the last 72
 hours, references the anchor by repository plus branch or recorded PR, and
 `none` otherwise. A failed session
-read makes the answer incomplete (`lcars work owner` exits 1), so `none` is
+or pull-request read makes the answer incomplete (`lcars work owner` exits 1), so `none` is
 then unproven, not free. The verdict does not report human assignment: a
 human assignee owns the issue regardless, so check assignees too. Nothing
 outside this state establishes or ends ownership; takeover comments, local
@@ -58,9 +58,11 @@ A pull request names its own authors, and the session's working directory
 plays no part: a session wrote it when one of its commits carries that
 session's `Claude-Session:` trailer (or the description ends with its session
 link), when the session recorded making one of its commits, or when it
-recorded publishing it. Sessions in every repository's checkouts are read, so
-an author in the primary checkout, a sibling worktree or another repository
-is found, as is one that has opened other pull requests since. Automatic PR
+recorded publishing it with `gh pr create`. Sessions in every repository's
+checkouts are read, so an author in the primary checkout, a sibling worktree
+or another repository is found, as is one that has opened other pull requests
+since. An author in another repository's checkout is reported without its
+host, branch, title or status, which describe that other work. Automatic PR
 remediation defers to the same sessions
 ([lifecycle systems](../../docs/lifecycle-systems.md)).
 

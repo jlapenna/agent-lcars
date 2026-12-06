@@ -29,7 +29,8 @@ export interface AnchorSessionReads {
 /** The production {@link AnchorSessionReads}. */
 export const anchorSessionReads: AnchorSessionReads = {
   cliSessions: (repo) => getCliSessions({ repo }),
-  pullRequestAuthors: getPullRequestAuthorSessions,
+  pullRequestAuthors: (pullRequest) =>
+    getPullRequestAuthorSessions(pullRequest),
 };
 
 const CLAUDE_SESSION_TRAILER =
