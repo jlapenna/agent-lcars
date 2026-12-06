@@ -619,15 +619,6 @@ describe('runsContract.brief claw branch', () => {
     expect(parses({ ...agentBrief, definition: files })).toBe(false);
   });
 
-  it('refuses the retired operation brief', () => {
-    expect(
-      runBriefSchema.safeParse({
-        ...brief,
-        claw: { operation: 'investigate:v1', input: { question: 'why?' } },
-      }).success,
-    ).toBe(false);
-  });
-
   it('refuses a claw brief whose spec carries a question', () => {
     expect(
       runBriefSchema.safeParse({

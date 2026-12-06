@@ -1037,7 +1037,15 @@ COPY --from=pnpm-store-seed --chown=runner:runner \
 # it never hard-links even with _work beside the store. Measured on homelab
 # k3s: 2,512 MiB written per Sprinkles install with `auto`, 529 MiB with
 # `hardlink` (homelab#849). Across filesystems `hardlink` still copies.
-RUN install -d -m 0755 /home/runner/.config/pnpm
+# Check the populated final-image paths as runner. The fixture proof above
+# exercises a separate store, and mkdir alone would pass with a missing COPY.
+RUN set -eu; \
+    for dir in /home/runner/.local/share/pnpm/store/v11/files /home/runner/.cache/pnpm/v12/metadata; do \
+      test -n "$(find "$dir" -type f -readable -size +0c -print -quit)" || { \
+        echo "Final runner image is missing seeded pnpm data at $dir" >&2; \
+        exit 1; }; \
+    done; \
+    install -d -m 0755 /home/runner/.config/pnpm
 # Ship the exact configuration exercised by both pristine proof branches.
 COPY --from=pnpm-store-proof --chown=runner:runner /proof/config.yaml /home/runner/.config/pnpm/config.yaml
 

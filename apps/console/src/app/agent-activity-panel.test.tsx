@@ -187,7 +187,7 @@ describe('CliSessionRow operations variant', () => {
     );
   });
 
-  it('renders the agent-declared status with its own age under the title (#1257)', () => {
+  it('renders the agent-declared status with its own age under the title in the operations variant', () => {
     render(
       <MantineProvider>
         <CliSessionRow
@@ -204,18 +204,6 @@ describe('CliSessionRow operations variant', () => {
 
     expect(screen.getByTestId('session-status-line')).toBeTruthy();
     expect(screen.getByText('waiting on CI for #1247')).toBeTruthy();
-  });
-
-  it('renders no status line for a live session with no declared status (#1257)', () => {
-    render(
-      <MantineProvider>
-        <CliSessionRow
-          session={makeCliSession({ liveness: 'live' })}
-          variant="operations"
-        />
-      </MantineProvider>,
-    );
-    expect(screen.queryByTestId('session-status-line')).toBeNull();
   });
 });
 

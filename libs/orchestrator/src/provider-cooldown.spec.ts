@@ -53,6 +53,22 @@ describe('provider quota holds', () => {
     ).toBe(expiresAt);
   });
 
+  it('lets the usage API end a Claude limit hold only when the CLI reported its reset', () => {
+    expect(providerCooldownForRun(run)?.probeQuota).toBe(true);
+    expect(
+      providerCooldownForRun({
+        ...run,
+        result: { ...run.result, message: "You've hit your weekly limit" },
+      })?.probeQuota,
+    ).toBeUndefined();
+    expect(
+      providerCooldownForRun({
+        ...run,
+        result: { ...run.result, summary: 'provider-capacity' },
+      })?.probeQuota,
+    ).toBeUndefined();
+  });
+
   it('resolves a reset across the year boundary', () => {
     expect(
       providerCooldownForRun({

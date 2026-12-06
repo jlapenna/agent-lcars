@@ -74,7 +74,7 @@ agent_dependency_receipt() {
 worker_completion_needed() {
   local agent_exit="$1" deadline="$2" message_file="${3:-}" remaining probe_dir probe_exit
   [ "$agent_exit" -eq 0 ] || return 1
-  if worker_control_failed || agent_dependency_receipt >/dev/null; then return 1; fi
+  if agent_dependency_receipt >/dev/null; then return 1; fi
   remaining=$((deadline - $(monotonic_seconds)))
   [ "$remaining" -gt 0 ] || return 1
   if [ "$ANCHOR_TYPE" = work ] && [ -f "${NATIVE_WORK_OUTCOME_FILE:-}" ]; then

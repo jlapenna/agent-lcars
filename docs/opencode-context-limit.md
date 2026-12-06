@@ -28,9 +28,7 @@ bytes** (~16,144–18,450 tokens): **51,539 bytes** in the system message plus
 `opencode_read_mcp_resource`, `opencode_session_move`,
 `opencode_session_rename`, `opencode_worktree_create`,
 `opencode_worktree_list`, `opencode_worktree_remove`, `read`, `shell`,
-`skill`, `webfetch`, `websearch`, `write`; `execute` Code Mode is denied and
-`worker-policy.cjs` blocks `execute` and `opencode_session_move` /
-`opencode.session_move` while guarding `opencode_worktree_*`), leaving
+`skill`, `webfetch`, `websearch`, `write`; `execute` Code Mode is denied), leaving
 ~61,550–63,850 tokens of working headroom before the 80,000-token compaction
 trigger (`limit.input: 110000` minus `compaction.reserved: 30000`).
 

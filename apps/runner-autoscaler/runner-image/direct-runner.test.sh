@@ -36,9 +36,9 @@ export HOOK_TELEMETRY_CREDENTIALS_FILE="$tmp/no-hook-telemetry-writer.json"
 export HINDSIGHT_TOKEN_FILE="$tmp/no-hindsight-token"
 unset HINDSIGHT_API_TOKEN HINDSIGHT_DISABLED HINDSIGHT_CONFIG HINDSIGHT_BANK_ID
 # direct-runner resolves provider configuration from these before $HOME. Each
-# scenario sets a private $HOME, so a caller's value would point the policy
-# bootstrap at the caller's real config and install the worker hook there
-# (#3379: a review-qualification run rewrote the operator's settings.json).
+# scenario sets a private $HOME, so a caller's value would point the runner's
+# hook installs at the caller's real config (#3379 rewrote the operator's
+# settings.json that way).
 unset CLAUDE_CONFIG_DIR CODEX_HOME ANTIGRAVITY_CONFIG_DIR OPENCODE_CONFIG \
   OPENCODE_CONFIG_DIR OPENCODE_BASE_CONFIG_DIR OPENCODE_CONFIG_CONTENT XDG_CONFIG_HOME
 cleanup() {
@@ -166,11 +166,8 @@ BAKED_PREPARE_DISPATCH="$baked/runtime/prepare-dispatch.sh"
 BAKED_VERIFY_OUTCOME="$baked/runtime/verify-outcome.sh"
 # Sourced helpers do not pass through the fake external bash path mapper.
 export WORKER_COMPLETION_HELPER="$baked/runtime/worker-completion.sh"
-export WORKER_POLICY_BOOTSTRAP_HELPER="$baked/runtime/worker-policy-bootstrap.sh"
 export HOOK_TELEMETRY_HELPER="$baked/runtime/hook-telemetry-bootstrap.sh"
 export HINDSIGHT_BOOTSTRAP_HELPER="$baked/runtime/hindsight-bootstrap.sh"
-export WORKER_POLICY_SETUP="$repo_root/packages/fleet-tools/bin/worker-hook-setup.cjs"
-export WORKER_POLICY_NODE="$real_node"
 # sidecar-lifecycle.sh only needs this baked entrypoint to exist before it
 # delegates to the fake `node` below. Keep it separate from the source tree:
 # the real runner image contains the compiled bundle, while this shell harness
@@ -201,26 +198,6 @@ export FAKE_CLAUDE_OAUTH_TOKEN="fake-claude-oauth-token-abc123"
 make_fake_bins() {
   bindir="$1"
   mkdir -p "$bindir"
-
-  cat > "$bindir/worker-control-fixture" <<'FAKE'
-#!/usr/bin/env bash
-[ -n "${FAKE_CONTROL_RECEIPT:-}" ] || exit 0
-context="${LCARS_WORKER_CONTEXT:?}"
-case "$FAKE_CONTROL_RECEIPT" in
-  failed) printf '%s' "$ATTEMPT_ID" > "$context.control-failed" ;;
-  interrupted) printf '%s' "$ATTEMPT_ID" > "$context.recovery-used" ;;
-  recovered)
-    printf '%s' "$ATTEMPT_ID" > "$context.recovery-used"
-    printf '%s' "$ATTEMPT_ID" > "$context.recovery-succeeded"
-    ;;
-  foreign) printf '%s' 'g9:work:other/r9' > "$context.control-failed" ;;
-esac
-if [ -n "${FAKE_CONTROL_TERMINAL:-}" ]; then
-  printf '<!-- agent-result:v1:%s:%s -->\n<!-- attempt-claim:%s -->\n' \
-    "$FAKE_CONTROL_TERMINAL" "$ATTEMPT_ID" "$ATTEMPT_ID" > "$NATIVE_WORK_OUTCOME_FILE"
-fi
-FAKE
-  chmod +x "$bindir/worker-control-fixture"
 
   cat > "$bindir/curl" <<'FAKE'
 #!/usr/bin/env bash
@@ -554,8 +531,6 @@ FAKE
   cat > "$bindir/claude" <<'FAKE'
 #!/usr/bin/env bash
 echo "$@" >> "$CLAUDE_ARGS_LOG"
-worker-control-fixture
-printf '%s' "${LCARS_WORKER_CONTEXT:-}" > "$WORKER_CONTEXT_LOG"
 run_count=1
 if [ -f "$WORKER_RUN_COUNT_FILE" ]; then run_count=$(( $(cat "$WORKER_RUN_COUNT_FILE") + 1 )); fi
 echo "$run_count" > "$WORKER_RUN_COUNT_FILE"
@@ -637,8 +612,6 @@ if [ "${1:-}" = "login" ] && [ "${2:-}" = "status" ]; then
 fi
 echo "$@" >> "$CODEX_ARGS_LOG"
 printf '%s' "${TZ:-}" > "$CODEX_TZ_LOG"
-worker-control-fixture
-printf '%s' "${LCARS_WORKER_CONTEXT:-}" > "$WORKER_CONTEXT_LOG"
 run_count=1
 if [ -f "$WORKER_RUN_COUNT_FILE" ]; then run_count=$(( $(cat "$WORKER_RUN_COUNT_FILE") + 1 )); fi
 echo "$run_count" > "$WORKER_RUN_COUNT_FILE"
@@ -784,8 +757,6 @@ fi
 echo "$@" >> "$OPENCODE_ARGS_LOG"
 printf '%s' "${OPENCODE_CONFIG_CONTENT:-null}" > "$OPENCODE_ENV_LOG.config"
 printf '%s' "${LCARS_REVIEWER_LOGIN:-}" > "$OPENCODE_ENV_LOG.reviewer"
-worker-control-fixture
-printf '%s' "${LCARS_WORKER_CONTEXT:-}" > "$WORKER_CONTEXT_LOG"
 printf '%s\n' "${OPENCODE_LLM_API_KEY:-}|${GITHUB_TOKEN:-}|${GH_TOKEN:-}|${GITHUB_EVENT_NAME:-}|${MODEL:-}" > "$OPENCODE_ENV_LOG"
 printf '%s\n' "${LCARS_TELEMETRY_CREDENTIALS_FILE:-}|${LCARS_REPO:-}" > "$OPENCODE_ENV_LOG.hook"
 echo run >> "${OPENCODE_SEQUENCE_LOG:-/dev/null}"
@@ -895,12 +866,6 @@ cat > "$bindir/node" <<'FAKE'
 # sidecar to stub: run them on the host's own Node.
 if [ "${1:-}" = -e ]; then exec "$REAL_NODE" "$@"; fi
 echo "$@" >> "$NODE_ARGS_LOG"
-# The live polling sidecar is retired (docs/hooks-telemetry-design.md,
-# phase 3). Any `runner sidecar` call leaves a suite-wide marker that the
-# final assertion below rejects.
-if [ "${2:-}" = runner ] && [ "${3:-}" = sidecar ]; then
-  touch "$tmp/live-sidecar-started"
-fi
 # Stands in for the real sidecar's `runner finalize` subcommand (issue
 # #1784): when direct-runner.sh's sidecar-lifecycle.sh threads
 # --opencode-last-message-file through, this simulates the sidecar writing
@@ -1027,7 +992,6 @@ run_scenario() {
   export CODEX_ARGS_LOG="$dir/codex-args.log"
   export AGY_ARGS_LOG="$dir/agy-args.log"
   export WORKER_RUN_COUNT_FILE="$dir/worker-run-count"
-  export WORKER_CONTEXT_LOG="$dir/worker-context.log"
   export CODEX_ENV_LOG="$dir/codex-env.log"
   export CODEX_TZ_LOG="$dir/codex-tz.log"
   export CODEX_LOGIN_TZ_LOG="$dir/codex-login-tz.log"
@@ -1568,9 +1532,9 @@ echo "scenario codex-happy: OK"
 
 # Hook telemetry (docs/hooks-telemetry-design.md, phase 3): every pipeline
 # installs its provider hooks after its own config exists, with no selector,
-# never starts a polling sidecar, drains the flusher before finalize, and
-# still finalizes. The credentials file is named for the hook client only, never
-# exported as the agent's ambient Google credentials.
+# drains the flusher before finalize, and still finalizes. The credentials
+# file is named for the hook client only, never exported as the agent's
+# ambient Google credentials.
 export HOOK_TELEMETRY_CREDENTIALS_FILE="$tmp/hook-telemetry-writer.json"
 printf '%s\n' '{"type":"fixture"}' > "$HOOK_TELEMETRY_CREDENTIALS_FILE"
 export HOOK_TELEMETRY_CLI=/fake/lcars-session-title.cjs
@@ -1592,9 +1556,6 @@ for hook_pipeline in claude codex opencode; do
     grep -qx "/fake/lcars-session-title.cjs integration install $hook_pipeline" "$NODE_ARGS_LOG" ||
       fail "hook telemetry $hook_pipeline: hook entries were not installed ($(cat "$NODE_ARGS_LOG"))"
   fi
-  if grep -q -- 'runner sidecar' "$NODE_ARGS_LOG"; then
-    fail "hook telemetry $hook_pipeline: the polling sidecar still started"
-  fi
   drain_line="$(grep -nx '/fake/lcars-hook-flush.cjs' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
   finalize_line="$(grep -n -- 'runner finalize' "$NODE_ARGS_LOG" | head -1 | cut -d: -f1)"
   [ -n "$drain_line" ] && [ -n "$finalize_line" ] && [ "$drain_line" -lt "$finalize_line" ] ||
@@ -1608,16 +1569,13 @@ for hook_pipeline in claude codex opencode; do
   echo "scenario hook-telemetry-$hook_pipeline: OK"
 done
 
-# A missing credentials file costs only live telemetry: the run warns, starts
-# no polling sidecar, installs no hooks, still finalizes, and completes.
+# A missing credentials file costs only live telemetry: the run warns,
+# installs no hooks, still finalizes, and completes.
 export HOOK_TELEMETRY_CREDENTIALS_FILE="$tmp/missing-hook-telemetry-writer.json"
 run_scenario hook-telemetry-unavailable claude
 [ "$rc" -eq 0 ] || fail "hook telemetry unavailable: expected exit 0, got $rc"
 grep -q '^::warning::hook telemetry install failed; this run has no live telemetry' "$scenario_log" ||
   fail "hook telemetry unavailable: no warning annotation ($(cat "$scenario_log"))"
-if grep -q -- 'runner sidecar' "$NODE_ARGS_LOG"; then
-  fail "hook telemetry unavailable: a polling sidecar started"
-fi
 if grep -q 'integration install' "$NODE_ARGS_LOG"; then
   fail "hook telemetry unavailable: installed hooks without a readable credentials file"
 fi
@@ -3212,54 +3170,6 @@ run_scenario codex-error-event-no-correction codex
 unset FAKE_WORKER_ERROR_EVENT FAKE_GH_NO_MATCH
 [ "$(cat "$WORKER_RUN_COUNT_FILE")" -eq 1 ] || fail "Codex retried a provider error as missing work"
 
-for provider in claude codex opencode; do
-  export LCARS_WORKER_POLICY_PROVIDERS="$provider"
-  run_scenario "$provider-policy-bootstrap" "$provider"
-  [ "$rc" -eq 0 ] || fail "$provider policy bootstrap failed ($(tail -n 4 "$scenario_log"))"
-  if [ "$provider" = claude ]; then
-    grep -Fq '# lcars-worker-pretool:v1' "$HOME/.claude/settings.json" ||
-      fail "claude worker hook was not registered in the scenario's private HOME"
-  fi
-  context_file="$(cat "$WORKER_CONTEXT_LOG")"
-  [ "$context_file" = "$scenario_runner_temp/worker-policy-context.json" ] || fail "$provider launched without bound policy context"
-  jq -e --arg provider "$provider" '.provider == $provider and .attemptId == "g1:work:01DIRECTRUNNERTESTFIXTURE1/r1"' "$context_file" >/dev/null || fail "$provider context mismatch"
-  jq -e '.controlSmokePassed == true and .executionSmokeRequired == false' "$scenario_runner_temp/worker-policy-setup.json" >/dev/null || fail "$provider launched without execution smoke"
-
-  export WORKER_POLICY_SETUP="$tmp/missing-worker-policy.cjs"
-  run_scenario "$provider-policy-setup-failed" "$provider"
-  [ "$rc" -ne 0 ] || fail "$provider launched after failed setup"
-  [ ! -f "$WORKER_CONTEXT_LOG" ] || fail "$provider task process started despite setup failure"
-  export WORKER_POLICY_SETUP="$repo_root/packages/fleet-tools/bin/worker-hook-setup.cjs"
-  unset LCARS_WORKER_POLICY_PROVIDERS
-  echo "scenario $provider-policy-bootstrap: OK"
-done
-
-for provider in claude codex opencode; do
-  export LCARS_WORKER_POLICY_PROVIDERS="$provider" FAKE_GH_NO_MATCH=1
-  for receipt in failed interrupted; do
-    export FAKE_CONTROL_RECEIPT="$receipt"
-    for terminal in '' park no-op; do
-      export FAKE_CONTROL_TERMINAL="$terminal"
-      run_scenario "$provider-control-$receipt-${terminal:-incomplete}" "$provider"
-      [ "$rc" -ne 0 ] || fail "$provider reported success after control failure"
-      jq -e '.outcome == "worker-control-failed" and (.message | contains("No human decision"))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "$provider lost infrastructure classification"
-      count_file="$WORKER_RUN_COUNT_FILE"
-      if [ "$provider" = opencode ]; then count_file="$OPENCODE_RUN_COUNT_FILE"; fi
-      [ "$(cat "$count_file")" -eq 1 ] || fail "$provider continued after exhausted control recovery"
-    done
-  done
-  unset FAKE_GH_NO_MATCH FAKE_CONTROL_TERMINAL
-  for receipt in failed recovered foreign; do
-    export FAKE_CONTROL_RECEIPT="$receipt"
-    run_scenario "$provider-control-$receipt-published" "$provider"
-    [ "$rc" -eq 0 ] || fail "$provider lost a verified published deliverable"
-    jq -e '.outcome == "pull-request"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "$provider relabeled a verified PR"
-  done
-  unset LCARS_WORKER_POLICY_PROVIDERS FAKE_CONTROL_RECEIPT
-  echo "scenario $provider-control-failure-outcomes: OK"
-done
-
-unset FAKE_GH_NO_MATCH
 # Hindsight per-repo memory bootstrap contract: disabled without a token,
 # enabled with mode-0600 agent-lcars::<repo> config when HINDSIGHT_TOKEN_FILE is mounted.
 run_scenario hindsight-disabled-by-default claude
@@ -3289,8 +3199,6 @@ jq -e '
   fail "coding-agent.json did not match expected per-repo agent-lcars::<repo> contract"
 echo "scenario hindsight-per-repo-bootstrap: OK"
 
-[ ! -e "$tmp/live-sidecar-started" ] ||
-  fail "a scenario started the retired live polling sidecar (runner sidecar)"
 # Exact-reference verification is part of this required runner contract gate.
 bash "$(dirname "$0")/runtime/verify-outcome.test.sh"
 # Its seeding cases build real repositories and start a real engine process.

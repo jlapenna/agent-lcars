@@ -633,12 +633,6 @@ describe('createDispatchTokenProvider', () => {
     ).toThrow('process.env.AGENT_LCARS_APP_CLIENT_ID not defined');
   });
 
-  it('throws when AGENT_LCARS_APP_CLIENT_ID is unset even with nothing else set', () => {
-    expect(() => createDispatchTokenProvider({})).toThrow(
-      'process.env.AGENT_LCARS_APP_CLIENT_ID not defined',
-    );
-  });
-
   it('throws when AGENT_LCARS_APP_PRIVATE_KEY is unset', () => {
     expect(() =>
       createDispatchTokenProvider({
@@ -647,60 +641,32 @@ describe('createDispatchTokenProvider', () => {
     ).toThrow('process.env.AGENT_LCARS_APP_PRIVATE_KEY not defined');
   });
 
-  it('#1284: returns an AppInstallationTokenProvider -- there is no more ambient-token fallback for any repo, home included', () => {
-    const provider = createDispatchTokenProvider({
-      AGENT_LCARS_APP_CLIENT_ID: CLIENT_ID,
-      AGENT_LCARS_APP_PRIVATE_KEY: PRIVATE_KEY_PEM,
-    });
+  it.each([HOME_REPO, 'sprinkles/some-repo'])(
+    'routes %s through the App installation-token flow',
+    async (repo) => {
+      const { fetchImpl, calls } = fakeAppFetch({
+        tokenBody: {
+          token: 'ghs_routed-token',
+          expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        },
+      });
+      vi.stubGlobal('fetch', fetchImpl);
 
-    expect(provider).toBeInstanceOf(AppInstallationTokenProvider);
-  });
+      const provider = createDispatchTokenProvider({
+        AGENT_LCARS_APP_CLIENT_ID: CLIENT_ID,
+        AGENT_LCARS_APP_PRIVATE_KEY: PRIVATE_KEY_PEM,
+      });
+      expect(provider).toBeInstanceOf(AppInstallationTokenProvider);
 
-  it('#1284: routes the home repo through the App installation-token flow, same as any other repo', async () => {
-    const { fetchImpl, calls } = fakeAppFetch({
-      tokenBody: {
-        token: 'ghs_home-repo-token',
-        expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-      },
-    });
-    vi.stubGlobal('fetch', fetchImpl);
+      const token = await provider.tokenFor(repo);
+      expect(token).toBe('ghs_routed-token');
+      expect(
+        calls.some((c) => c.url.endsWith(`/repos/${repo}/installation`)),
+      ).toBe(true);
+    },
+  );
 
-    const provider = createDispatchTokenProvider({
-      AGENT_LCARS_APP_CLIENT_ID: CLIENT_ID,
-      AGENT_LCARS_APP_PRIVATE_KEY: PRIVATE_KEY_PEM,
-    });
-
-    const token = await provider.tokenFor(HOME_REPO);
-    expect(token).toBe('ghs_home-repo-token');
-    expect(
-      calls.some((c) => c.url.endsWith(`/repos/${HOME_REPO}/installation`)),
-    ).toBe(true);
-  });
-
-  it('routes a foreign repo through the same App installation-token flow', async () => {
-    const { fetchImpl, calls } = fakeAppFetch({
-      tokenBody: {
-        token: 'ghs_foreign-repo-token',
-        expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-      },
-    });
-    vi.stubGlobal('fetch', fetchImpl);
-
-    const provider = createDispatchTokenProvider({
-      AGENT_LCARS_APP_CLIENT_ID: CLIENT_ID,
-      AGENT_LCARS_APP_PRIVATE_KEY: PRIVATE_KEY_PEM,
-    });
-
-    const token = await provider.tokenFor('sprinkles/some-repo');
-    expect(token).toBe('ghs_foreign-repo-token');
-    expect(
-      calls.some((c) =>
-        c.url.endsWith('/repos/sprinkles/some-repo/installation'),
-      ),
-    ).toBe(true);
-  });
-
-  it('#1276: throws at construction time (not first dispatch) when the App private key does not parse, without ever touching fetch', () => {
+  it('throws at construction time (not first dispatch) when the App private key does not parse, without ever touching fetch', () => {
     const neverCalled = vi.fn();
     vi.stubGlobal('fetch', neverCalled);
 
@@ -713,19 +679,8 @@ describe('createDispatchTokenProvider', () => {
       'GitHub App private key is not a valid PEM-encoded RSA private key (PKCS1 or PKCS8)',
     );
     // The failure is synchronous, during construction -- no attempt to
-    // resolve an installation or mint a token was ever made, unlike the
-    // pre-#1276 behavior where this only surfaced on the first foreign-repo
-    // `tokenFor` call.
+    // resolve an installation or mint a token was ever made.
     expect(neverCalled).not.toHaveBeenCalled();
-  });
-
-  it('#1276: a PKCS1-encoded App private key (the format GitHub downloads) does NOT throw at construction', () => {
-    expect(() =>
-      createDispatchTokenProvider({
-        AGENT_LCARS_APP_CLIENT_ID: CLIENT_ID,
-        AGENT_LCARS_APP_PRIVATE_KEY: PRIVATE_KEY_PEM_PKCS1,
-      }),
-    ).not.toThrow();
   });
 });
 

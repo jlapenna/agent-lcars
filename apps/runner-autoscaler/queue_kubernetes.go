@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -174,13 +173,10 @@ func validateKubernetesQueueEnvironment(c *queueKubernetesConfig) error {
 	if err != nil || console.Host == "" || (console.Scheme != "https" && console.Scheme != "http") {
 		return fmt.Errorf("LCARS_CONSOLE_URL must be an absolute HTTP(S) URL")
 	}
-	// A runtimes-only zone executor launches no direct-runner image and
-	// forwards no worker policy selector, so neither is read.
+	// A runtimes-only zone executor launches no direct-runner image, so it
+	// does not read one.
 	if !c.RuntimesOnly {
 		if _, err := directRunnerImage(); err != nil {
-			return err
-		}
-		if _, err := directRunnerWorkerPolicyProviders(); err != nil {
 			return err
 		}
 	}
@@ -203,45 +199,15 @@ func queueKubernetesRESTConfig(c *queueKubernetesConfig) (*rest.Config, error) {
 	return cfg, nil
 }
 
-// This selector comes only from the trusted executor deployment, never a run
-// brief. An empty value explicitly keeps even image-provided defaults disabled.
-func directRunnerWorkerPolicyProviders() (string, error) {
-	return directRunnerProviderSelection("LCARS_WORKER_POLICY_PROVIDERS")
-}
-
-func directRunnerProviderSelection(name string) (string, error) {
-	raw := strings.TrimSpace(os.Getenv(name))
-	if raw == "" {
-		return "", nil
-	}
-	seen := map[string]bool{}
-	providers := []string{}
-	for _, entry := range strings.Split(raw, ",") {
-		provider := strings.TrimSpace(entry)
-		switch provider {
-		case "claude", "codex", "opencode", "agy":
-		default:
-			return "", fmt.Errorf("%s must contain only claude, codex, opencode, or agy", name)
-		}
-		if !seen[provider] {
-			seen[provider] = true
-			providers = append(providers, provider)
-		}
-	}
-	sort.Strings(providers)
-	return strings.Join(providers, ","), nil
-}
-
 type kubernetesQueue struct {
-	config                queueKubernetesConfig
-	client                kubernetes.Interface
-	workerPolicyProviders string
-	image                 string
-	logger                *slog.Logger
-	mu                    sync.Mutex
-	held                  int
-	recoveryCursor        queueSweepCursor
-	placementCursor       queueSweepCursor
+	config          queueKubernetesConfig
+	client          kubernetes.Interface
+	image           string
+	logger          *slog.Logger
+	mu              sync.Mutex
+	held            int
+	recoveryCursor  queueSweepCursor
+	placementCursor queueSweepCursor
 	// verifyRun checks the existing token against the Work API's read-only
 	// brief route, which fences settled runs and expired leases.
 	verifyRun              func(context.Context, string, string) error
@@ -371,16 +337,13 @@ func newKubernetesQueue(ctx context.Context, c queueKubernetesConfig, logger *sl
 	if err != nil {
 		return nil, err
 	}
-	var image, providers string
+	var image string
 	if !c.RuntimesOnly {
 		if image, err = directRunnerImage(); err != nil {
 			return nil, err
 		}
-		if providers, err = directRunnerWorkerPolicyProviders(); err != nil {
-			return nil, err
-		}
 	}
-	q := &kubernetesQueue{config: c, client: client, image: image, logger: logger, workerPolicyProviders: providers,
+	q := &kubernetesQueue{config: c, client: client, image: image, logger: logger,
 		verifyRun: queueRunFence(strings.TrimSpace(os.Getenv("LCARS_CONSOLE_URL")))}
 	if err := q.preflight(ctx); err != nil {
 		return nil, err
@@ -886,7 +849,6 @@ func (q *kubernetesQueue) legacyJobShape(l directRunnerLaunch, runTokenEnv core.
 	mode := int32(0440)
 	yes := true
 	env := []core.EnvVar{{Name: "RUNNER_MODE", Value: "direct"}, {Name: "LCARS_RUN_ID", Value: l.runID}, {Name: "LCARS_CONSOLE_URL", Value: l.consoleURL}, runTokenEnv}
-	env = append(env, core.EnvVar{Name: "LCARS_WORKER_POLICY_PROVIDERS", Value: q.workerPolicyProviders})
 	volumes := []core.Volume{{Name: "credentials", VolumeSource: core.VolumeSource{Secret: &core.SecretVolumeSource{SecretName: q.config.CredentialsSecret, Items: items, DefaultMode: &mode}}}, {Name: "work", VolumeSource: core.VolumeSource{EmptyDir: &core.EmptyDirVolumeSource{}}}}
 	mounts := []core.VolumeMount{{Name: "credentials", MountPath: "/run/secrets", ReadOnly: true}, {Name: "work", MountPath: "/home/runner/_work"}}
 	if l.pipeline != "goose" {

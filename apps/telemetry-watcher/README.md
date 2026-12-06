@@ -205,8 +205,6 @@ always exits 0. Every decision is one line in
    `owner/name`, so Console's repo lookups find a checkout cloned as
    `JLapenna/Agent-LCARS`. List a repository whose canonical name has
    capitals as a literal `Owner/Name` entry.
-   `AGENT_TELEMETRY_REPO_ALIASES` rename entries apply first and are stored
-   verbatim.
 
    A session started outside every git checkout (in `~/p`, say) has no
    repository to match. Listing a root in `workspaces` admits such a session

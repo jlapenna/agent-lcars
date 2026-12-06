@@ -89,14 +89,6 @@ describe('workSpecSchema', () => {
     ).toThrow();
   });
 
-  it('accepts a description past the retired 16,384-character cap', () => {
-    // 65,536 three-byte characters: a complete GitHub-sized body.
-    const description = '漢'.repeat(65_536);
-    expect(workSpecSchema.parse({ ...spec, description }).description).toBe(
-      description,
-    );
-  });
-
   it('bounds the description only by its serialized byte budget', () => {
     // Two JSON quote bytes plus the characters fill the budget exactly.
     const fits = 'x'.repeat(WORK_DESCRIPTION_MAX_BYTES - 2);

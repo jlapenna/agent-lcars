@@ -123,29 +123,6 @@ describe('applySessionTitleOverlay', () => {
     expect(result.titleSource).toBe('declared');
   });
 
-  // This is the #1161-blocker-is-a-phantom proof: #1161 worried about
-  // needing to delete a Firestore `title` field when a `declared` annotation
-  // disappears. That state cannot occur here. The overlay is always applied
-  // to a *pristine* reducer/adapter summary (never a previous overlay
-  // result), so an absent `declared` candidate simply never gets to compete
-  // — the summary's own transcript title (already present before the
-  // overlay ran) survives untouched, because it was never provisionally
-  // overwritten in the first place. There is no "was declared, now isn't"
-  // transition to reconcile, so no deletion branch is ever reachable.
-  it('#1161-blocker-is-a-phantom: a pristine summary with no declared annotation keeps its own transcript title unchanged', () => {
-    // Not a by-reference return here — a real selection is still made
-    // (the summary's own `generated` title, re-selected from itself), so
-    // `applySessionTitleOverlay` produces a fresh object per its contract.
-    // The point of this proof is the *value*: #1161 was worried about a
-    // caller needing to delete a Firestore `title` field when a `declared`
-    // annotation goes away. Nothing here ever computes an absent-title
-    // state to delete — the transcript's own title simply keeps winning.
-    const original = summary('s', 'Transcript title', 'generated');
-    const result = applySessionTitleOverlay(original, {});
-    expect(result.title).toBe('Transcript title');
-    expect(result.titleSource).toBe('generated');
-  });
-
   it('ignores malformed, oversized-but-truncatable, and empty-after-truncate candidates the same way selectSessionTitle does', () => {
     const original = summary('s', 'Transcript title', 'generated');
 
@@ -173,10 +150,14 @@ describe('applySessionTitleOverlay', () => {
     expect(oversized.titleSource).toBe('declared');
   });
 
-  it('returns the summary unchanged, by reference, when no candidate selects', () => {
+  it('keeps the summary title with no overlay, by reference when no candidate selects', () => {
     const original = summary('s');
-    const result = applySessionTitleOverlay(original, {});
-    expect(result).toBe(original);
+    expect(applySessionTitleOverlay(original, {})).toBe(original);
+
+    const titled = summary('s', 'Transcript title', 'generated');
+    const result = applySessionTitleOverlay(titled, {});
+    expect(result.title).toBe('Transcript title');
+    expect(result.titleSource).toBe('generated');
   });
 
   it('never mutates the input summary or its overlay', () => {

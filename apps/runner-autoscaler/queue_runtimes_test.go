@@ -389,7 +389,7 @@ func TestClawJobMountsOnlyDeclaredZoneMaterial(t *testing.T) {
 		t.Fatalf("mounts = %v", container.VolumeMounts)
 	}
 	text := job.String()
-	for _, forbidden := range []string{"telemetry-writer", "claude-code-oauth-token", "opencode-llm-api-key", "antigravity-oauth-token", "hindsight", "HINDSIGHT", "codex", "LCARS_WORKER_POLICY_PROVIDERS", "goose", "secret-run-token"} {
+	for _, forbidden := range []string{"telemetry-writer", "claude-code-oauth-token", "opencode-llm-api-key", "antigravity-oauth-token", "hindsight", "HINDSIGHT", "codex", "goose", "secret-run-token"} {
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("claw Job carries forbidden material %q", forbidden)
 		}
@@ -561,7 +561,6 @@ func TestRuntimesOnlyEnvironmentNeedsNoRunnerImageOrScheduler(t *testing.T) {
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "/secrets/google.json")
 	t.Setenv("LCARS_SCHEDULER_CREDENTIALS", "")
 	t.Setenv("LCARS_QUEUE_RUNNER_IMAGE", "")
-	t.Setenv("LCARS_WORKER_POLICY_PROVIDERS", "")
 	q, _ := zoneQueueFixture()
 	config := q.config
 	config.Kubeconfig = writeTestKubeconfig(t)

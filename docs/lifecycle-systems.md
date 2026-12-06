@@ -239,9 +239,17 @@ bucket and every additional bucket it reports. Named model limits, ambiguous quo
 their recorded expiry. Clearing quota preserves any overlapping backoff that
 still has time left. A replacement quota hold needs its own successful probe.
 A failed or inconclusive probe leaves the cooldown in place and eager fallback
-still runs. Codex is the only provider asked today (`codex-quota.ts`): the Console already holds
-the fleet's Codex login. Claude's usage API refuses the fleet's
-`claude setup-token` credential (it needs the `user:profile` scope), and
+still runs. Codex is asked with the fleet's Codex login (`codex-quota.ts`).
+Claude is asked with the Console's own Claude login (`claude-quota.ts`), not
+the runners' `claude setup-token` credential, which the usage API refuses:
+every hold opened by the Claude CLI's limit message with a reset is checked,
+and every window it reports, including model-scoped weekly caps, must be under
+its limit. The Console renews that login itself, one instance at a time under a
+lease that names the login generation being renewed, because Anthropic
+rotates refresh tokens with reuse detection. The lease is released only after
+the rotated login is saved, so an interrupted renewal never resends that token
+and the login waits for a re-seed. Without a seeded login, or after it ends,
+Claude holds follow their recorded expiry.
 Antigravity has no usage API in use.
 
 Run provenance records the original intent, predecessor, triggering failure
