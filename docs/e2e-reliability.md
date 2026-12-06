@@ -66,9 +66,9 @@ intentional and the assertion itself is worth preserving.
   branch policy. A post-merge run is a safety net, not a substitute for a PR
   gate.
 
-Agent LCARS currently requires `E2E`, `Verify`, and `Runner image pnpm-store
-seed`. Branch-policy changes are owned by the Homelab Terraform workflow and
-need their own reviewed plan and apply.
+Agent LCARS currently requires `E2E`, `Verify`, and `repository-owned
+Terraform`, declared in `infra/github-ruleset/main.tf`. A change there needs
+its own reviewed plan and apply through the Homelab executor.
 
 ## Browser prerequisites for local diagnostics
 

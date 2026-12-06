@@ -56,8 +56,8 @@ the seed starts pnpm without a download.
 `.github/workflows/refresh-runner-pnpm-seed.yml` runs it weekly and opens an
 auto-merged bot PR when anything changed. Do not edit `fleet/` by hand.
 The sync refuses an empty, non-pnpm-11, or still-patched lockfile before
-writing anything. The required `Runner image pnpm-store seed` CI check runs
-`pnpm-store-seed-inputs.test.sh` on the capped hosted lane. The full real-fetch,
+writing anything. The required `Verify` CI check runs
+`pnpm-store-seed-inputs.test.sh` on every revision. The full real-fetch,
 CPU-selection, lower-layer hit/miss and separate-work-filesystem proof is a
 mandatory dependency of the production Dockerfile: a rejected seed or failed
 proof blocks the image build and publication. To run that complete target
