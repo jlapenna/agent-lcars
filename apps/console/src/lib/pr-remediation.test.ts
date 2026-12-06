@@ -2681,6 +2681,31 @@ describe('automatic pull-request review & conflict remediation', () => {
     );
   });
 
+  it('keeps repairing a conflict and new feedback after resolving the previous rounds', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 6783 };
+    const threads: { id: string; isResolved: boolean }[] = [];
+    for (
+      let round = 1;
+      round <= MAX_AUTO_PR_REMEDIATION_ROUNDS_TOTAL + 1;
+      round += 1
+    ) {
+      const latest = { id: `PRRT_${round}`, isResolved: false };
+      threads.push(latest);
+      f.setPr(REPO, anchor.issue, {
+        headRefOid: round.toString(16).padStart(40, '0'),
+        mergeable: 'CONFLICTING',
+        mergeStateStatus: 'DIRTY',
+        reviewThreads: threads,
+      });
+      expect(
+        await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+      ).toMatchObject({ action: 'remediated', outcome: { kind: 'accepted' } });
+      await f.orchestrator.report(`${REPO}#6783/r${round}`, { ok: true });
+      latest.isResolved = true;
+    }
+  });
+
   it('does not count conflict-only rounds caused by the base moving toward the cap', async () => {
     const f = createFixture();
     const anchor = { repo: REPO, issue: 4002 };
