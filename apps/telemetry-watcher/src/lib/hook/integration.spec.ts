@@ -862,6 +862,32 @@ describe('lcars integration', () => {
     expect(fs.readFileSync(flat, 'utf8')).toBe("// someone else's plugin\n");
   });
 
+  it.skipIf(process.getuid?.() === 0)(
+    'uninstall removes the active plugin even when a retired shim cannot be removed',
+    () => {
+      const home = tempHome();
+      const env = { XDG_CONFIG_HOME: path.join(home, 'xdg') };
+      const pluginDir = opencodePluginDir(home, env);
+      const flatDir = path.join(home, 'xdg/opencode/plugin');
+      installIntegration('opencode', home, env);
+      fs.mkdirSync(flatDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(flatDir, 'lcars-telemetry.js'),
+        'export { default } from "../plugins/lcars-telemetry/v1.js";\n',
+      );
+      fs.chmodSync(flatDir, 0o500);
+      try {
+        expect(() => uninstallIntegration('opencode', home, env)).toThrow();
+        expect(fs.existsSync(path.join(pluginDir, 'index.js'))).toBe(false);
+        expect(fs.existsSync(path.join(pluginDir, 'package.json'))).toBe(
+          false,
+        );
+      } finally {
+        fs.chmodSync(flatDir, 0o700);
+      }
+    },
+  );
+
   it('defaults the OpenCode plugin directory to ~/.config', () => {
     const home = tempHome();
     expect(opencodePluginPath(home, {})).toBe(

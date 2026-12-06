@@ -697,7 +697,8 @@ export function uninstallIntegration(
     return settingsUninstallIntegration(runtime, homeDirectory, env);
   }
   const dir = opencodePluginDir(homeDirectory, env);
-  removeRetiredOpencodeFiles(dir);
+  // Disable the active plugin first; a retired file that cannot be removed
+  // (for example a read-only directory) must not keep telemetry running.
   for (const file of ['index.js', 'package.json']) {
     try {
       fs.unlinkSync(path.join(dir, file));
@@ -705,10 +706,19 @@ export function uninstallIntegration(
       // Already absent.
     }
   }
+  let retiredFailure: unknown;
+  try {
+    removeRetiredOpencodeFiles(dir);
+  } catch (error) {
+    retiredFailure = error;
+  }
   try {
     fs.rmdirSync(dir);
   } catch {
     // Already absent or holds foreign files.
+  }
+  if (retiredFailure !== undefined) {
+    throw retiredFailure;
   }
   return opencodeStatus(homeDirectory, env);
 }
