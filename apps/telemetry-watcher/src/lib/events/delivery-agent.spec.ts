@@ -65,6 +65,14 @@ function harness(
       expect(sessionId).toBe(SESSION);
       return checks[Math.min(check++, checks.length - 1)];
     }),
+    hooks: {
+      offer: vi.fn(async (_sessionId, _address, render) => {
+        const text = render();
+        if (!text) return 'waiting' as const;
+        sent.push(text);
+        return 'delivered' as const;
+      }),
+    },
     send: vi.fn(async (address: string, text: string) => {
       expect(address).toBe('t36');
       sent.push(text);
@@ -135,7 +143,7 @@ describe('DeliveryAgent', () => {
       'duplicate',
     ]);
     expect(h.sent).toHaveLength(1);
-    expect(h.deps.send).toHaveBeenCalledWith('t36', h.sent[0], 'working');
+    expect(h.deps.send).not.toHaveBeenCalled();
     expect(a.ack).toHaveBeenCalledOnce();
     expect(b.ack).toHaveBeenCalledOnce();
   });
@@ -930,6 +938,33 @@ describe('DeliveryAgent', () => {
         ),
       );
     };
+
+    it('tries a newer running notice after an idle-only head exhausts its own hold', async () => {
+      const running: TargetCheck = { ...WORKING, acceptsRunning: true };
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const h = harness([], undefined, {
+        checkTarget: async () => {
+          await gate;
+          return running;
+        },
+        options: { holdMs: 1000 },
+      });
+      const idle = makeMsg('sub-idle', 'a', 'review', 1, 'idle');
+      const later = makeMsg('sub-later', 'b', 'comment', 2);
+      const a = h.agent.handle(idle);
+      h.clock.t += 999;
+      const b = h.agent.handle(later);
+      h.clock.t += 1;
+      release();
+      expect(await Promise.all([a, b])).toEqual(['retried', 'delivered']);
+      expect(idle.nack).toHaveBeenCalledOnce();
+      expect(later.nack).not.toHaveBeenCalled();
+      expect(later.ack).toHaveBeenCalledOnce();
+      expect(h.deps.send).not.toHaveBeenCalled();
+    });
 
     it('passes an idle-only watch while working and excludes it from the running digest', async () => {
       const running: TargetCheck = { ...WORKING, acceptsRunning: true };

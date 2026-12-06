@@ -185,7 +185,7 @@ each event to the `sessions` collection as the `telemetry-writer` service
 account, in one Firestore transaction
 that refuses an event older than what is stored.
 
-The hook process never touches the network, never prints to stdout, and
+The telemetry hook process never touches the network, never prints to stdout, and
 always exits 0. Every decision is one line in
 `~/.local/state/agent-lcars/hook.log`.
 
@@ -239,14 +239,12 @@ always exits 0. Every decision is one line in
    ```
 
    This writes `~/.claude/hooks/lcars-hook.sh` and `~/.codex/lcars-hook.sh`
-   (versioned, `# LCARS_INTEGRATION_VERSION=N`) and appends one constant
-   entry per lifecycle event to `~/.claude/settings.json` and
-   `~/.codex/hooks.json`, leaving every other key and hook untouched.
-   Reinstalling keeps exactly one entry per event: it refreshes the first
-   and removes extra copies, which `status` reports as duplicates and not
-   installed. Codex hashes the entry, not the script, so it is trusted once per host
-   (`/hooks` in the Codex TUI) and never again. `uninstall` removes exactly
-   what `install` added.
+   and registers the managed handlers in `~/.claude/settings.json` and
+   `~/.codex/hooks.json`. Reinstalling refreshes those handlers, removes
+   duplicate copies and preserves other hooks. For Claude Code and Codex,
+   `PostToolUse` runs asynchronous telemetry alongside a synchronous notice
+   hook. Review new or changed Codex handlers with `/hooks`. Until the
+   notice hook is trusted, a watch waits for the prompt.
 
 `lcars hook flush` drains the spool by hand (`~/.local/state/agent-lcars/spool/`),
 and `lcars hook <runtime> --inline` posts synchronously for debugging.
@@ -371,16 +369,22 @@ launcher sends `lcars events ...` to its own bundle
   dropped.
 - **Target check:** the hook records the herdr-core terminal a session runs
   in and that terminal's foreground process (the session's own process, by
-  PID, boot id and start time). A notice is typed only while that terminal's
+  PID, boot id and start time). Delivery requires that the terminal's
   foreground is still exactly that process, the session has not recorded its
   end, and herdr-core reports a prompt (`idle`, `done` or `error`) or a
   working Claude Code or Codex session. `lcars watch --deliver idle` and
   other harnesses wait for a prompt. A blocked dialog always defers delivery.
   The agent holds a busy receipt for up to ten minutes before releasing it
   back to Pub/Sub.
-- **Delivery:** a working-turn submission uses `hc send --if working` and
-  settles on successful submission. The harness consumes queued input at
-  its own turn boundary. At a prompt the agent confirms a turn started
+- **Delivery:** a running Claude Code or Codex turn receives a notice as
+  informational context from its synchronous LCARS `PostToolUse` hook. The
+  hook claims the notice for its session and terminal over the private local
+  socket and confirms after it writes the JSON response. It retries a failed
+  confirmation with the same receipt. If the host loses all confirmations,
+  Pub/Sub can redeliver the notice. A second concurrent
+  hook cannot claim the same offer. A missing hook leaves the notice pending
+  for the prompt. Running-turn delivery sends no keystrokes. At a prompt
+  the agent confirms a turn started
   within 15 seconds, repeating the submission once if necessary. A terminal
   that disappears or fails both attempts goes to the source fallback.
   The host also uses `--if idle` for a literal idle status. Herdr-core

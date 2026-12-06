@@ -120,6 +120,7 @@ unless --kinds narrows it), lcars session watch, lcars session subscriptions
 Routes events about <key> to this session. Notices are typed into this
 herdr-core terminal by this host's LCARS events agent. With --deliver running
 (the default), Claude Code and Codex can also receive notices during a turn.
+Running notices arrive through the LCARS PostToolUse hook at a tool boundary.
 Other harnesses and --deliver idle wait for the prompt. Delivery waits while
 a dialog is blocked. When all that remains is waiting, end your turn.
 
@@ -550,6 +551,7 @@ export async function executeSessionEventsCommand(
   const { response } = result;
   if (!response.ok) return fail(refused(response));
 
+  if ('hookNotice' in response) return fail('unexpected hook response');
   if ('subscription' in response) {
     const { subscription } = response;
     if (parsed.command === 'subscribe' && parsed.json) {

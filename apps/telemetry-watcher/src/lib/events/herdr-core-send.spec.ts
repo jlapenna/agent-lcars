@@ -28,9 +28,9 @@ describe('herdrCoreSend', () => {
     );
   });
 
-  it('checks working again at submission and preserves the blocked refusal', async () => {
+  it('checks idle again at submission and preserves the blocked refusal', async () => {
     const run = runner(10, '{"error":{"kind":"blocked"}}');
-    expect(await herdrCoreSend(run, 'hc', 't36', 'notice', 'working')).toEqual({
+    expect(await herdrCoreSend(run, 'hc', 't36', 'notice', 'idle')).toEqual({
       kind: 'refused',
       error: 'blocked',
     });
@@ -38,7 +38,7 @@ describe('herdrCoreSend', () => {
       'send',
       '--json',
       '--if',
-      'working',
+      'idle',
       '--',
       't36',
       'notice',

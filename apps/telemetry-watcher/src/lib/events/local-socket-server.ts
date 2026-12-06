@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { validateSubscriptionRequest } from '@agent-lcars/work';
 
 import type { DeliveryLog } from './delivery-agent';
+import type { HookNotices } from './hook-notices';
 import {
   type LocalRequest,
   localRequestSchema,
@@ -31,6 +32,7 @@ export async function handleLocalRequest(
   raw: unknown,
   forwarder: SubscriptionForwarder | undefined,
   onUnsubscribe?: UnsubscribeHook,
+  hooks?: HookNotices,
 ): Promise<{ request?: LocalRequest; response: LocalResponse }> {
   const parsed = localRequestSchema.safeParse(raw);
   if (!parsed.success) {
@@ -43,6 +45,25 @@ export async function handleLocalRequest(
     };
   }
   const request = parsed.data;
+  if (request.op === 'hook-notice') {
+    const { sessionId, address, receipt } = request;
+    if (receipt && !hooks?.confirm(sessionId, address, receipt))
+      return {
+        request,
+        response: {
+          ok: false,
+          error: 'not-found',
+          message: 'expired notice receipt',
+        },
+      };
+    return {
+      request,
+      response: {
+        ok: true,
+        hookNotice: receipt ? null : (hooks?.take(sessionId, address) ?? null),
+      },
+    };
+  }
   if (request.op === 'subscribe') {
     // Checked again here: the agent is the boundary, not the CLI.
     const validated = validateSubscriptionRequest(request);

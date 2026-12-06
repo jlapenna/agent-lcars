@@ -102,6 +102,11 @@ describe('lcars integration', () => {
       command: stubCommand('claude', 'Stop'),
       async: true,
     });
+    expect(hooks['PostToolUse'][0].hooks[1]).toEqual({
+      type: 'command',
+      command: stubCommand('claude', 'notice'),
+      timeout: 5,
+    });
     expect(hooks['SubagentStop'][0].hooks[0]).toEqual({
       type: 'command',
       command: stubCommand('claude', 'SubagentStop'),

@@ -33,6 +33,7 @@ import {
   herdrCoreSend,
   resolveHcBinary,
 } from './herdr-core-send';
+import { HookNotices } from './hook-notices';
 import { eventsSocketPath } from './local-protocol';
 import {
   type EventsSocketServer,
@@ -66,7 +67,8 @@ Runs this host's event delivery agent (#3538): pulls the host's Pub/Sub
 subscription agent-events-<host>, waits until the subscribing session's
 herdr-core terminal still runs that session and can receive a notice.
 At a prompt it submits the notice and confirms a turn started. During a
-supported running turn it acknowledges a successful guarded submission. It serves
+running Claude Code or Codex turn it offers notices to a PostToolUse hook
+and acknowledges after that hook writes its context response. It serves
 \`lcars session subscribe|subscriptions|unsubscribe\` on a Unix socket only
 this user can open, forwarding each request to the LCARS Work API as this
 host's agent-events identity, and reports this host's sessions going idle
@@ -384,6 +386,7 @@ async function openLocalSocket(
   metrics: DeliveryMetrics,
   log: DeliveryLog,
   onUnsubscribe?: UnsubscribeHook,
+  hooks?: HookNotices,
 ): Promise<EventsSocketServer | undefined> {
   if (!config.socketPath) {
     log({
@@ -399,10 +402,12 @@ async function openLocalSocket(
         raw,
         forwarder,
         onUnsubscribe,
+        hooks,
       );
       const op = request?.op ?? 'invalid';
       const outcome = response.ok ? 'ok' : response.error;
       metrics.countLocalRequest(op, outcome);
+      if (request?.op === 'hook-notice' && response.ok) return response;
       log({
         level: response.ok ? 'info' : 'warn',
         msg: 'local request',
@@ -488,6 +493,7 @@ export async function executeEventsAgentCommand(
       }),
     );
   }
+  const hooks = new HookNotices();
   let activeAgent: DeliveryAgent | undefined;
   let socket: EventsSocketServer | undefined;
   try {
@@ -498,6 +504,7 @@ export async function executeEventsAgentCommand(
       metrics,
       log,
       (id) => activeAgent?.cancelSubscription(id) ?? {},
+      hooks,
     );
   } catch (error) {
     log({
@@ -594,6 +601,7 @@ export async function executeEventsAgentCommand(
     const agent = new DeliveryAgent({
       host: config.host,
       checkTarget,
+      hooks,
       send: (address, text, condition) =>
         herdrCoreSend(defaultRunFile, config.hc, address, text, condition),
       delivered: fileDeliveredStore(eventsState),

@@ -73,7 +73,7 @@ export async function herdrCoreSend(
   hc: string,
   address: string,
   text: string,
-  condition?: 'working' | 'idle',
+  condition?: 'idle',
 ): Promise<HerdrSendResult> {
   // A local address only: never an option, never another machine.
   if (!isHerdrPaneId(address)) return { kind: 'gone', error: 'bad_address' };
