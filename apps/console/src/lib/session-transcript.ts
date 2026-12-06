@@ -327,6 +327,23 @@ export interface GetSessionTranscriptOptions {
   maxSingleLineBytes?: number;
 }
 
+function transcriptStorageFailure(
+  error: unknown,
+  snapshotId?: string,
+): SessionTranscriptResult {
+  logger.error(
+    'agent-lcars: failed to fetch session transcript from storage:',
+    error,
+  );
+  return {
+    events: [],
+    ...(snapshotId && { snapshotId }),
+    storageError: true,
+    warning:
+      'Transcript unavailable or expired (failed to fetch from storage).',
+  };
+}
+
 async function getOpenCodeTranscriptPage(
   transcriptGcsUri: string,
   options?: GetSessionTranscriptOptions,
@@ -340,17 +357,7 @@ async function getOpenCodeTranscriptPage(
         OPENCODE_EXPORT_MAX_BYTES,
       ));
   } catch (error) {
-    logger.error(
-      'agent-lcars: failed to fetch session transcript from storage:',
-      error,
-    );
-    return {
-      events: [],
-      ...(options?.snapshotId && { snapshotId: options.snapshotId }),
-      storageError: true,
-      warning:
-        'Transcript unavailable or expired (failed to fetch from storage).',
-    };
+    return transcriptStorageFailure(error, options?.snapshotId);
   }
 
   const { events, hadUnparseableLines } = parseTranscriptTimeline(
@@ -433,17 +440,7 @@ export async function getSessionTranscript(
     e2eBuffer =
       e2eFixture !== undefined ? Buffer.from(e2eFixture, 'utf8') : undefined;
   } catch (error) {
-    logger.error(
-      'agent-lcars: failed to fetch session transcript from storage:',
-      error,
-    );
-    return {
-      events: [],
-      ...(options?.snapshotId && { snapshotId: options.snapshotId }),
-      storageError: true,
-      warning:
-        'Transcript unavailable or expired (failed to fetch from storage).',
-    };
+    return transcriptStorageFailure(error, options?.snapshotId);
   }
 
   for (let step = 0; step < MAX_EMPTY_CHUNKS_PER_PAGE; step += 1) {
@@ -462,17 +459,7 @@ export async function getSessionTranscript(
               maxSingleLineBytes,
             });
     } catch (error) {
-      logger.error(
-        'agent-lcars: failed to fetch session transcript from storage:',
-        error,
-      );
-      return {
-        events: [],
-        ...(options?.snapshotId && { snapshotId: options.snapshotId }),
-        storageError: true,
-        warning:
-          'Transcript unavailable or expired (failed to fetch from storage).',
-      };
+      return transcriptStorageFailure(error, options?.snapshotId);
     }
 
     if (range.skippedOversizedLine) {

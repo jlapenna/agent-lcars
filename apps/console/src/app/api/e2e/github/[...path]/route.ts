@@ -118,27 +118,15 @@ export async function GET(
   return NextResponse.json({ message: 'Not Found' }, { status: 404 });
 }
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ path: string[] }> },
-) {
-  if (!isE2eTesting()) {
-    return NextResponse.json({ message: 'Not Found' }, { status: 404 });
-  }
-  const { path } = await params;
-  const bodyForJournal = await req
+function readJournalBody(req: NextRequest) {
+  return req
     .clone()
     .json()
     .catch(() => null);
-  if (path.join('/') === '_fixture') {
-    configureGithubActionFixture(bodyForJournal);
-    return NextResponse.json({ ok: true });
-  }
-  const rejection = recordGithubMutation(
-    req.method,
-    path.join('/'),
-    bodyForJournal,
-  );
+}
+
+function journalFixtureMutation(method: string, path: string[], body: unknown) {
+  const rejection = recordGithubMutation(method, path.join('/'), body);
   if (rejection)
     return NextResponse.json({ message: rejection }, { status: 422 });
   if (
@@ -155,6 +143,24 @@ export async function POST(
       { status: 404 },
     );
   }
+  return undefined;
+}
+
+export async function POST(
+  req: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> },
+) {
+  if (!isE2eTesting()) {
+    return NextResponse.json({ message: 'Not Found' }, { status: 404 });
+  }
+  const { path } = await params;
+  const bodyForJournal = await readJournalBody(req);
+  if (path.join('/') === '_fixture') {
+    configureGithubActionFixture(bodyForJournal);
+    return NextResponse.json({ ok: true });
+  }
+  const failure = journalFixtureMutation(req.method, path, bodyForJournal);
+  if (failure) return failure;
   if (
     path[0] === 'repos' &&
     path.length === 6 &&
@@ -343,31 +349,9 @@ export async function PATCH(
     return NextResponse.json({ message: 'Not Found' }, { status: 404 });
   }
   const { path } = await params;
-  const bodyForJournal = await req
-    .clone()
-    .json()
-    .catch(() => null);
-  const rejection = recordGithubMutation(
-    req.method,
-    path.join('/'),
-    bodyForJournal,
-  );
-  if (rejection)
-    return NextResponse.json({ message: rejection }, { status: 422 });
-  if (
-    path[0] === 'repos' &&
-    path.slice(1, 3).join('/') !==
-      `${E2E_FIXTURE_REPO.owner}/${E2E_FIXTURE_REPO.name}` &&
-    !(
-      path[3] === 'actions' &&
-      path.slice(1, 3).join('/') === controlPlaneRepository()
-    )
-  ) {
-    return NextResponse.json(
-      { message: 'Unknown fixture repository' },
-      { status: 404 },
-    );
-  }
+  const bodyForJournal = await readJournalBody(req);
+  const failure = journalFixtureMutation(req.method, path, bodyForJournal);
+  if (failure) return failure;
 
   if (path[0] === 'repos' && path.length === 5 && path[3] === 'issues') {
     const body = (await req.json()) as { title?: unknown; body?: unknown };
@@ -400,31 +384,9 @@ export async function PUT(
     return NextResponse.json({ message: 'Not Found' }, { status: 404 });
   }
   const { path } = await params;
-  const bodyForJournal = await req
-    .clone()
-    .json()
-    .catch(() => null);
-  const rejection = recordGithubMutation(
-    req.method,
-    path.join('/'),
-    bodyForJournal,
-  );
-  if (rejection)
-    return NextResponse.json({ message: rejection }, { status: 422 });
-  if (
-    path[0] === 'repos' &&
-    path.slice(1, 3).join('/') !==
-      `${E2E_FIXTURE_REPO.owner}/${E2E_FIXTURE_REPO.name}` &&
-    !(
-      path[3] === 'actions' &&
-      path.slice(1, 3).join('/') === controlPlaneRepository()
-    )
-  ) {
-    return NextResponse.json(
-      { message: 'Unknown fixture repository' },
-      { status: 404 },
-    );
-  }
+  const bodyForJournal = await readJournalBody(req);
+  const failure = journalFixtureMutation(req.method, path, bodyForJournal);
+  if (failure) return failure;
   const pr =
     path[0] === 'repos' && path[3] === 'pulls'
       ? pullRequest(Number(path[4]))
@@ -505,31 +467,9 @@ export async function DELETE(
     return NextResponse.json({ message: 'Not Found' }, { status: 404 });
   }
   const { path } = await params;
-  const bodyForJournal = await req
-    .clone()
-    .json()
-    .catch(() => null);
-  const rejection = recordGithubMutation(
-    req.method,
-    path.join('/'),
-    bodyForJournal,
-  );
-  if (rejection)
-    return NextResponse.json({ message: rejection }, { status: 422 });
-  if (
-    path[0] === 'repos' &&
-    path.slice(1, 3).join('/') !==
-      `${E2E_FIXTURE_REPO.owner}/${E2E_FIXTURE_REPO.name}` &&
-    !(
-      path[3] === 'actions' &&
-      path.slice(1, 3).join('/') === controlPlaneRepository()
-    )
-  ) {
-    return NextResponse.json(
-      { message: 'Unknown fixture repository' },
-      { status: 404 },
-    );
-  }
+  const bodyForJournal = await readJournalBody(req);
+  const failure = journalFixtureMutation(req.method, path, bodyForJournal);
+  if (failure) return failure;
 
   if (
     path[0] === 'repos' &&

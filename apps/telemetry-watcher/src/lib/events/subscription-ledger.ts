@@ -45,32 +45,7 @@ export interface SubscriptionLedger {
 export const ENDED_SUBSCRIPTIONS_FILE = 'ended-subscriptions.json';
 
 export function memorySubscriptionLedger(): SubscriptionLedger {
-  const entries = new Map<string, EndedSubscriptionRecord>();
-  return {
-    get: (id) => entries.get(id),
-    recordEnded: (id, record) => {
-      const existing = entries.get(id);
-      if (existing?.reason === 'unsubscribed') return;
-      entries.set(id, {
-        reason: 'ended',
-        ...record,
-        supersededCount:
-          existing?.reason === 'ended' ? existing.supersededCount : 0,
-      });
-    },
-    recordUnsubscribed: (id, at) => {
-      entries.set(id, { reason: 'unsubscribed', at });
-    },
-    addSuperseded: (id, count) => {
-      if (count <= 0) return;
-      const existing = entries.get(id);
-      if (existing?.reason !== 'ended') return;
-      entries.set(id, {
-        ...existing,
-        supersededCount: existing.supersededCount + count,
-      });
-    },
-  };
+  return subscriptionLedger(new Map());
 }
 
 export function fileSubscriptionLedger(
@@ -81,10 +56,16 @@ export function fileSubscriptionLedger(
   const filePath = path.join(directory, fileName);
   const entries = new Map<string, EndedSubscriptionRecord>(read(filePath));
   prune(entries, now());
-  const persist = () => {
+  return subscriptionLedger(entries, () => {
     prune(entries, now());
     write(directory, filePath, fileName, entries);
-  };
+  });
+}
+
+function subscriptionLedger(
+  entries: Map<string, EndedSubscriptionRecord>,
+  persist?: () => void,
+): SubscriptionLedger {
   return {
     get: (id) => entries.get(id),
     recordEnded: (id, record) => {
@@ -96,11 +77,11 @@ export function fileSubscriptionLedger(
         supersededCount:
           existing?.reason === 'ended' ? existing.supersededCount : 0,
       });
-      persist();
+      persist?.();
     },
     recordUnsubscribed: (id, at) => {
       entries.set(id, { reason: 'unsubscribed', at });
-      persist();
+      persist?.();
     },
     addSuperseded: (id, count) => {
       if (count <= 0) return;
@@ -110,7 +91,7 @@ export function fileSubscriptionLedger(
         ...existing,
         supersededCount: existing.supersededCount + count,
       });
-      persist();
+      persist?.();
     },
   };
 }
