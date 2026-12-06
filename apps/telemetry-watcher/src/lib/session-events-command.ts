@@ -223,7 +223,7 @@ const RUN_CALL_TIMEOUT_MS = 30_000;
 type AgentEventsClient = RouterContractClient<typeof agentEventsContract>;
 
 /** The run a command acts for, when it runs inside a dispatched run. */
-function dispatchedRun(
+export function dispatchedRun(
   env: NodeJS.ProcessEnv,
 ): { runId: string; token: string } | undefined {
   const runId = env['LCARS_RUN_ID'];
@@ -560,6 +560,8 @@ export async function executeSessionEventsCommand(
   const { response } = result;
   if (!response.ok) return fail(refused(response));
 
+  if ('recorded' in response)
+    return fail('unexpected comment receipt response');
   if ('hookNotice' in response) return fail('unexpected hook response');
   if ('subscription' in response) {
     const { subscription } = response;
@@ -612,6 +614,22 @@ export async function executeSessionEventsCommand(
   return 0;
 }
 
+export function runEventsClient(
+  env: NodeJS.ProcessEnv,
+  token: string,
+  fetchImpl: typeof fetch,
+): AgentEventsClient {
+  return createORPCClient(
+    new OpenAPILink(agentEventsContract, {
+      origin:
+        env['LCARS_CONSOLE_URL'] ?? env['LCARS_URL'] ?? DEFAULT_CONSOLE_ORIGIN,
+      url: '/api/work/v1',
+      headers: () => ({ authorization: `Bearer ${token}` }),
+      fetch: fetchImpl,
+    }),
+  );
+}
+
 /** The run-token path (#3570): the Work API directly, no delivery agent. */
 async function executeForRun(
   parsed: Exclude<Parsed, { command: 'help' }>,
@@ -619,17 +637,10 @@ async function executeForRun(
   deps: SessionEventsCommandDeps,
   fail: (message: string, code?: number) => number,
 ): Promise<number> {
-  const fetchImpl = deps.fetch ?? globalThis.fetch;
-  const client: AgentEventsClient = createORPCClient(
-    new OpenAPILink(agentEventsContract, {
-      origin:
-        deps.env['LCARS_CONSOLE_URL'] ??
-        deps.env['LCARS_URL'] ??
-        DEFAULT_CONSOLE_ORIGIN,
-      url: '/api/work/v1',
-      headers: () => ({ authorization: `Bearer ${run.token}` }),
-      fetch: fetchImpl,
-    }),
+  const client = runEventsClient(
+    deps.env,
+    run.token,
+    deps.fetch ?? globalThis.fetch,
   );
   const options = { signal: AbortSignal.timeout(RUN_CALL_TIMEOUT_MS) };
   try {

@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
+import { executeCommentCommand } from './lib/comment-command';
+
 import {
   defaultHookCommandDependencies,
   executeHookCommand,
@@ -24,6 +26,13 @@ import { defaultWorkCommandDeps, executeWorkCommand } from './lib/work-command';
 // and, for status --watch, polls), so it runs inside an IIFE instead.
 void (async () => {
   const argv = process.argv.slice(2);
+  if (argv[0] === 'comment') {
+    process.exitCode = await executeCommentCommand(
+      argv.slice(1),
+      defaultSessionEventsCommandDeps(process.env),
+    );
+    return;
+  }
   if (argv[0] === 'session' && argv[1] === 'archive') {
     // Keep storage credentials and clients in the existing flusher bundle.
     const child = spawnSync(

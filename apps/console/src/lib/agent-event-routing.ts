@@ -14,9 +14,9 @@ import {
 } from '@agent-lcars/work';
 import { PubSub } from '@google-cloud/pubsub';
 
-import type {
-  AgentEventSubscriptionStore,
-  StoredAgentEventSubscription,
+import {
+  type AgentEventSubscriptionStore,
+  type StoredAgentEventSubscription,
 } from './agent-event-store';
 import type { WorkResumeOutcome, WorkResumeRequest } from './work-event-resume';
 
@@ -62,8 +62,8 @@ export type RoutedDelivery =
   | {
       readonly subscriptionId: string;
       readonly deliveryId: string;
-      /** This event id was already published for the subscription. */
-      readonly outcome: 'duplicate';
+      /** A duplicate is settled. A pending receipt needs a fresh source attempt. */
+      readonly outcome: 'duplicate' | 'receipt-pending';
     }
   | {
       readonly subscriptionId: string;
@@ -120,7 +120,7 @@ export async function routeAgentEvent(
     event,
     await deps.store.listForKey(event.key),
     deps,
-    origin,
+    { origin },
   );
 }
 
@@ -134,12 +134,16 @@ export async function routeAgentEventToSubscriptions(
   input: unknown,
   candidates: readonly StoredAgentEventSubscription[],
   deps: AgentEventRoutingDeps,
-  origin?: AgentEventTarget,
+  attribution: {
+    origin?: AgentEventTarget;
+    createdCommentId?: string;
+    finalAttempt?: boolean;
+  } = {},
 ): Promise<{ eventId: string; deliveries: RoutedDelivery[] }> {
   const event = agentEventSchema.parse(input);
   const subscriptions = candidates
     .filter((subscription) =>
-      subscriptionMatches(subscription, event, { origin }),
+      subscriptionMatches(subscription, event, { origin: attribution.origin }),
     )
     .sort((a, b) => a.id.localeCompare(b.id));
   const deliveries: RoutedDelivery[] = [];
@@ -153,6 +157,32 @@ export async function routeAgentEventToSubscriptions(
     }
     const { target } = subscription;
     const ended = eventEndsSubscription(subscription, event);
+    if (
+      !ended &&
+      subscription.excludeSelf &&
+      attribution.createdCommentId &&
+      event.kind === 'comment'
+    ) {
+      const receipts = subscription.commentReceipts ?? [];
+      if (receipts.some((r) => r.commentId === attribution.createdCommentId))
+        continue;
+      const now = Date.now();
+      if (
+        !attribution.finalAttempt &&
+        receipts.some(
+          (r) =>
+            !r.commentId &&
+            r.pendingUntil > now &&
+            (subscription.source !== 'outline:doc' ||
+              r.operation === attribution.createdCommentId),
+        )
+      ) {
+        // The source task retries with fresh registrations. Finish delivering
+        // to peers now; their settled delivery IDs survive the retry.
+        deliveries.push({ ...base, outcome: 'receipt-pending' });
+        continue;
+      }
+    }
     if (target.type === 'work') {
       try {
         deliveries.push(

@@ -98,6 +98,7 @@ export interface GithubAgentEventCandidate {
   readonly key: string;
   readonly kind: string;
   readonly occurredAt: string;
+  readonly createdCommentId?: string;
   readonly actor?: string;
   readonly link?: string;
   readonly detail?: string;
@@ -178,6 +179,7 @@ const issueCommentSchema = z.object({
     pull_request: z.unknown().optional(),
   }),
   comment: z.object({
+    id: z.number().int().positive().optional().catch(undefined),
     html_url: z.string(),
     user: login.nullable().optional(),
     author_association: z.string().optional(),
@@ -438,6 +440,7 @@ function issueCommentEvents(
       key,
       kind: 'comment',
       occurredAt: comment.created_at ?? delivery.receivedAt,
+      ...(comment.id && { createdCommentId: String(comment.id) }),
       actor,
       link: comment.html_url,
     },
@@ -570,7 +573,7 @@ export function githubAgentEventCandidates(
 export function finalizeGithubAgentEvent(
   candidate: GithubAgentEventCandidate,
 ): AgentEvent | undefined {
-  const { derive: _derive, ...fields } = candidate;
+  const { derive: _derive, createdCommentId: _receipt, ...fields } = candidate;
   const { actor: _actor, ...anonymous } = fields;
   const { link: _link, ...unlinked } = fields;
   const { link: _anonymousLink, ...bare } = anonymous;

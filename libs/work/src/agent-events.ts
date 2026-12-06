@@ -340,6 +340,25 @@ export const agentEventTargetSchema = z.discriminatedUnion('type', [
 ]);
 export type AgentEventTarget = z.infer<typeof agentEventTargetSchema>;
 
+/** The writer confirms a provider's immutable comment ID after creating it.
+ * The authenticated caller supplies no routing target or comment text. */
+export const commentReceiptSchema = z.strictObject({
+  key: z.string().min(1).max(256),
+  operation: z.uuidv4(),
+  commentId: z
+    .union([z.string().regex(/^[1-9][0-9]{0,19}$/u), z.uuidv4()])
+    .optional(),
+});
+export type CommentReceipt = z.infer<typeof commentReceiptSchema>;
+
+export function isCommentSource(source: AgentEventSource): boolean {
+  return (
+    source === 'github:pr' ||
+    source === 'github:issue' ||
+    source === 'outline:doc'
+  );
+}
+
 /** A login or account name as an event's `actor` carries it. */
 export const agentEventActorSchema = z
   .string()

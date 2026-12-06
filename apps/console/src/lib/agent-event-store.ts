@@ -1,7 +1,11 @@
 import 'server-only';
 
 import { required } from '@agent-lcars/util-server';
-import { type AgentEventSubscription } from '@agent-lcars/work';
+import {
+  type AgentEventSubscription,
+  type AgentEventTarget,
+  type CommentReceipt,
+} from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 
 import { OUTLINE_AGENT_DOCUMENTS } from './outline-event-store';
@@ -18,12 +22,79 @@ export const AGENT_EVENT_SUBSCRIPTIONS = 'agentEventSubscriptions';
  * that sends the same event again does not deliver it twice. */
 export const ROUTED_EVENT_MEMORY = 32;
 
+export const COMMENT_RESERVATION_MS = 60_000;
+
+interface StoredCommentReceipt {
+  operation: string;
+  pendingUntil: number;
+  commentId?: string;
+}
+
+export class CommentReceiptConflict extends Error {}
+
+function isReceiptWatch(
+  s: StoredAgentEventSubscription,
+  target: AgentEventTarget,
+  key: string,
+) {
+  return (
+    s.excludeSelf &&
+    s.key === key &&
+    (!s.kinds || s.kinds.includes('comment')) &&
+    (target.type === 'work'
+      ? s.target.type === 'work' && s.target.workId === target.workId
+      : s.target.type === 'session' &&
+        s.target.sessionId === target.sessionId &&
+        s.target.host === target.host)
+  );
+}
+
+/** Preserve active writes under contention. Bounded confirmed history fails
+ * open on a very late redelivery. Never extend a reservation on replay. */
+function updateCommentReceipts(
+  current: readonly StoredCommentReceipt[],
+  input: CommentReceipt,
+  now: number,
+): StoredCommentReceipt[] | undefined {
+  const existing = current.find((r) => r.operation === input.operation);
+  if (existing && !existing.commentId && existing.pendingUntil <= now)
+    return undefined;
+  if (input.commentId !== undefined) {
+    if (!existing) return undefined; // e.g. a watch added since the reservation
+    if (existing.commentId && existing.commentId !== input.commentId)
+      throw new CommentReceiptConflict(
+        'Operation already confirmed with another comment',
+      );
+    return current.map((r) =>
+      r === existing ? { ...r, commentId: input.commentId } : r,
+    );
+  }
+  if (existing) return [...current];
+  const receipts = current.filter((r) => r.commentId || r.pendingUntil > now);
+  if (receipts.length >= 64) {
+    const oldest = receipts.findIndex((r) => r.commentId);
+    if (oldest < 0)
+      throw new CommentReceiptConflict('Too many active comment writes');
+    receipts.splice(oldest, 1);
+  }
+  return [
+    ...receipts,
+    { operation: input.operation, pendingUntil: now + COMMENT_RESERVATION_MS },
+  ];
+}
+
 export interface StoredAgentEventSubscription extends AgentEventSubscription {
   /** The most recent event ids already published for this subscription. */
+  readonly commentReceipts?: readonly StoredCommentReceipt[];
   readonly routedEventIds?: readonly string[];
 }
 
 export interface AgentEventSubscriptionStore {
+  recordComment(
+    target: AgentEventTarget,
+    input: CommentReceipt,
+    now: number,
+  ): Promise<boolean>;
   /** Creates the subscription, or returns the one already stored under its
    * id. */
   create(
@@ -107,6 +178,35 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
 
   private collection() {
     return this.firestore().collection(AGENT_EVENT_SUBSCRIPTIONS);
+  }
+
+  async recordComment(
+    target: AgentEventTarget,
+    input: CommentReceipt,
+    now: number,
+  ) {
+    const query =
+      target.type === 'work'
+        ? this.collection().where('target.workId', '==', target.workId)
+        : this.collection().where('target.sessionId', '==', target.sessionId);
+    return this.firestore().runTransaction(async (tx) => {
+      const result = await tx.get(query);
+      let recorded = false;
+      for (const doc of result.docs) {
+        const s = doc.data() as StoredAgentEventSubscription;
+        if (!isReceiptWatch(s, target, input.key)) continue;
+        const receipts = updateCommentReceipts(
+          s.commentReceipts ?? [],
+          input,
+          now,
+        );
+        if (receipts) {
+          tx.update(doc.ref, { commentReceipts: receipts });
+          recorded = true;
+        }
+      }
+      return recorded;
+    });
   }
 
   async create(subscription: AgentEventSubscription) {
@@ -238,6 +338,25 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
 export class MemoryAgentEventSubscriptionStore implements AgentEventSubscriptionStore {
   readonly documents = new Map<string, StoredAgentEventSubscription>();
   private readonly outlineFallback = new Map<string, boolean>();
+
+  async recordComment(
+    target: AgentEventTarget,
+    input: CommentReceipt,
+    now: number,
+  ) {
+    const updates: StoredAgentEventSubscription[] = [];
+    for (const s of this.documents.values()) {
+      if (!isReceiptWatch(s, target, input.key)) continue;
+      const commentReceipts = updateCommentReceipts(
+        s.commentReceipts ?? [],
+        input,
+        now,
+      );
+      if (commentReceipts) updates.push({ ...s, commentReceipts });
+    }
+    for (const s of updates) this.documents.set(s.id, s);
+    return updates.length > 0;
+  }
 
   async create(subscription: AgentEventSubscription) {
     const existing = this.documents.get(subscription.id);

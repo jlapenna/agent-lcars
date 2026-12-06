@@ -1,5 +1,6 @@
 import {
   type AgentEvent,
+  type CommentReceipt,
   agentEventsContract,
   type AgentEventSubscriptionRequest,
   type AgentEventSubscriptionView,
@@ -34,6 +35,10 @@ export type ForwardResult<T> =
     };
 
 export interface SubscriptionForwarder {
+  commentReceipt?(
+    sessionId: string,
+    input: CommentReceipt,
+  ): Promise<ForwardResult<{ recorded: boolean }>>;
   subscribe(
     sessionId: string,
     request: AgentEventSubscriptionRequest,
@@ -206,6 +211,11 @@ export function workApiSubscriptionForwarder(
   };
   return {
     client,
+    commentReceipt: (sessionId, input) =>
+      call(
+        (signal) => client.commentReceipt({ ...input, sessionId }, { signal }),
+        { sessionId },
+      ),
     subscribe: (sessionId, request, githubStream) =>
       call(
         (signal) =>

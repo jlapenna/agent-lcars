@@ -178,6 +178,65 @@ describe('Outline routing and fallback ownership', () => {
     expect(f.publisher.publish).not.toHaveBeenCalled();
     expect(f.publish).not.toHaveBeenCalled();
   });
+  it('delivers a verified shared-account creation to the peer but never posts a fallback for it', async () => {
+    const f = fixture();
+    const key = `outline:doc:${doc}`;
+    const writer = { type: 'work', workId: 'a' } as const;
+    const peer = { type: 'session', host: 'pike', sessionId: 'b' } as const;
+    for (const [id, target] of [
+      ['a', writer],
+      ['b', peer],
+    ] as const) {
+      await f.subscriptions.create({
+        id,
+        key,
+        source: 'outline:doc',
+        target,
+        excludeSelf: true,
+        createdAt: notice.occurredAt,
+      });
+    }
+    const operation = {
+      key,
+      operation: notice.objectId,
+    };
+    await f.subscriptions.recordComment(writer, operation, Date.now());
+    await expect(
+      acceptOutlineSourceReport({ ...report, outcome: 'own-change' }, f.deps),
+    ).rejects.toThrow('Awaiting comment write receipt');
+    expect(f.publisher.publish).toHaveBeenCalledTimes(1);
+    expect(f.resumeWork).not.toHaveBeenCalled();
+    await f.subscriptions.recordComment(
+      writer,
+      { ...operation, commentId: notice.objectId },
+      Date.now(),
+    );
+    const handled = await acceptOutlineSourceReport(
+      { ...report, outcome: 'own-change' },
+      f.deps,
+    );
+    expect(handled.delivered).toBe(0);
+    expect(f.resumeWork).not.toHaveBeenCalled();
+    const [delivery] = f.receipts.keys();
+    expect(
+      await queueOutlineFallback(delivery, 'pike', f.store, f.publish),
+    ).toBe(true);
+    expect(f.publish).not.toHaveBeenCalled();
+    // Later activity on the same provider object is a different action.
+    const updateId = '00000000-0000-4000-8000-000000000008';
+    f.notices.set(updateId, {
+      ...notice,
+      event: 'comments.update',
+      deliveryId: updateId,
+    });
+    const updated = await acceptOutlineSourceReport(
+      { ...report, noticeId: updateId },
+      f.deps,
+    );
+    expect(f.resumeWork).toHaveBeenCalledTimes(1);
+    expect(updated.delivered).toBe(2);
+  });
+
   it('cannot report a delivery addressed to another host', async () => {
     const f = fixture();
     await f.subscribe({ type: 'session', host: 'laforge', sessionId: 'b' });

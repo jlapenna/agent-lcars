@@ -173,10 +173,13 @@ before relying on this subscription. A rerun request alone may still leave the
 previous result visible. Read the PR state once after registering and verify
 that any completion notice corresponds to the intended attempt.
 
-Use `--exclude-self` to skip events the producer can attribute to this session
-or Work. Session lifecycle reports carry that attribution. GitHub webhooks
-and Outline notices identify accounts only. A shared login is insufficient
-to suppress an event as your own. Source admission still applies.
+Use `--exclude-self` to skip events attributed to this session or native Work.
+For a GitHub PR, issue, or Outline document, post an authorized comment with
+`lcars comment <key-or-uri> --body-file <path>` to record the exact creation.
+The provider receives the body. LCARS matches the returned comment ID, so a
+peer or human using the same account can still reach you. Session lifecycle
+reports also carry exact attribution. Other provider writes remain unattributed.
+See the [subscription specification](https://github.com/jlapenna/agent-lcars/blob/main/docs/event-subscriptions.md).
 
 A session that acts through `gh` acts as that account, so its own comments
 come back as notices. Add `--exclude-actors me` to skip what the `gh` login

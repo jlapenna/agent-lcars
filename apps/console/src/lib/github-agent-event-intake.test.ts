@@ -149,6 +149,68 @@ function notices(publish: ReturnType<typeof vi.fn>) {
 }
 
 describe('routeGithubAgentEvents', () => {
+  it('delivers shared-account comments to peers while an exact write receipt is pending, confirmed or expired', async () => {
+    const author = subscription('writer', { excludeSelf: true });
+    const peer = subscription('peer', {
+      excludeSelf: true,
+      target: { type: 'work', workId: 'other' },
+    });
+    const ending = subscription('ending', {
+      excludeSelf: true,
+      target: author.target,
+      until: 'comment',
+    });
+    const f = await setup([author, peer, ending]);
+    const input = {
+      key: KEY,
+      operation: 'b383d252-6738-4f46-b0c1-6d80f4561316',
+    };
+    await f.store.recordComment(author.target, input, Date.now());
+    function created(n: number) {
+      return {
+        event: 'issue_comment',
+        deliveryId: `gh-comment-${n}`,
+        receivedAt: new Date().toISOString(),
+        payload: {
+          action: 'created',
+          repository,
+          issue: {
+            number: 7,
+            html_url: repository.html_url + '/pull/7',
+            pull_request: {},
+          },
+          comment: {
+            id: n,
+            html_url: repository.html_url + '/pull/7#issuecomment-' + n,
+            user: { login: 'jlapenna' },
+            author_association: 'OWNER',
+          },
+        },
+      };
+    }
+    expect(
+      (await routeGithubAgentEvents(created(1), f.deps)).events[0].outcome,
+    ).toBe('receipt-pending');
+    expect(f.resumeWork).toHaveBeenCalledTimes(1);
+    expect(f.publish).toHaveBeenCalledTimes(1); // --until still ends the author's other watch.
+    await f.store.recordComment(
+      author.target,
+      { ...input, commentId: '1' },
+      Date.now(),
+    );
+    await routeGithubAgentEvents(created(1), f.deps);
+    expect(f.resumeWork).toHaveBeenCalledTimes(1);
+    expect(f.publish).toHaveBeenCalledTimes(1);
+    await f.store.recordComment(
+      author.target,
+      { ...input, operation: 'e50ec3e9-16e9-4d19-9b7b-60f10153516e' },
+      Date.now() - 61_000,
+    );
+    await routeGithubAgentEvents(created(2), f.deps);
+    expect(f.publish).toHaveBeenCalledTimes(2);
+    expect(f.resumeWork).toHaveBeenCalledTimes(2);
+  });
+
   it('routes known mergeability before retrying an unknown PR, without duplicate notices on retry', async () => {
     const { deps, publish } = await setup([
       subscription('a'),

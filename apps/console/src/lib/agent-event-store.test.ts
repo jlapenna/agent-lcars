@@ -45,6 +45,66 @@ const stores: [string, (() => AgentEventSubscriptionStore) | undefined][] = [
 
 describe.each(stores)('%s agent event subscription store', (_name, make) => {
   it.skipIf(make === undefined)(
+    'persists concurrent receipts on exactly the caller’s watches and rejects conflicting confirmations',
+    async () => {
+      const store = make!();
+      const target = {
+        type: 'session',
+        sessionId: 'writer',
+        host: 'pike',
+      } as const;
+      const key = 'github:issue:example/repo#1';
+      const watch = subscription('writer', {
+        key,
+        source: 'github:issue',
+        target,
+        excludeSelf: true,
+      });
+      await store.create(watch);
+      await store.create({
+        ...watch,
+        id: 'peer',
+        target: { ...target, host: 'other' },
+      });
+      const operations = [
+        '9484cc36-699b-4e19-b52b-ffbf60ef6004',
+        'b963b6f7-a569-4b7c-a89e-44643fbe65c0',
+      ];
+      await Promise.all(
+        operations.map((operation) =>
+          store.recordComment(target, { key, operation }, 10),
+        ),
+      );
+      await Promise.all(
+        operations.map((operation, i) =>
+          store.recordComment(
+            target,
+            { key, operation, commentId: String(i + 1) },
+            20,
+          ),
+        ),
+      );
+      const confirmed = { key, operation: operations[0], commentId: '1' };
+      expect(await store.recordComment(target, confirmed, 30)).toBe(true);
+      await expect(
+        store.recordComment(target, { ...confirmed, commentId: '9' }, 40),
+      ).rejects.toThrow('another comment');
+      expect(
+        (await store.get('writer'))?.commentReceipts
+          ?.map((r) => r.commentId)
+          .sort(),
+      ).toEqual(['1', '2']);
+      expect((await store.get('peer'))?.commentReceipts).toBeUndefined();
+      const stale = { key, operation: '738d14d7-332e-4121-96c5-a77b615ec005' };
+      await store.recordComment(target, stale, 100);
+      expect(await store.recordComment(target, stale, 60100)).toBe(false);
+      expect(
+        await store.recordComment(target, { ...stale, commentId: '3' }, 60101),
+      ).toBe(false);
+      expect(await store.recordComment(target, confirmed, 60101)).toBe(true);
+    },
+  );
+  it.skipIf(make === undefined)(
     'creates once and returns the stored subscription on a repeat',
     async () => {
       const store = make!();
