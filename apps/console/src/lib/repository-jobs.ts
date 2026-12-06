@@ -624,16 +624,12 @@ export class RepositoryJobs {
   ): Promise<string | undefined> {
     const fallbackProfile = occurrence.profile.fallbackProfile;
     // Profiles this chain has already run under, including this attempt.
-    const tried =
-      occurrence.fallbackOf === undefined
-        ? [occurrence.profile.name]
-        : occurrence.fallbackProfiles && [
-            ...occurrence.fallbackProfiles,
-            occurrence.profile.name,
-          ];
+    const tried = [
+      ...(occurrence.fallbackProfiles ?? []),
+      occurrence.profile.name,
+    ];
     if (
       !fallbackProfile ||
-      !tried ||
       tried.length > MAX_FALLBACKS ||
       tried.includes(fallbackProfile) ||
       occurrence.artifact?.successful ||

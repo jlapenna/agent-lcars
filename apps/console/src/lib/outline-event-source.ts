@@ -140,8 +140,7 @@ export async function acceptOutlineSourceReport(
       routed.deliveries.every((d) => d.outcome === 'resume-refused')) &&
     (await deps.routing.store.listForKey(event.key)).length === 0 &&
     !(await deps.store.wasRouted(notice.deliveryId)) &&
-    ((await deps.routing.store.outlineFallbackEligible(notice.documentId)) ??
-      (await deps.store.document(notice.documentId))?.everSubscribed)
+    (await deps.routing.store.outlineFallbackEligible(notice.documentId))
   ) {
     await deps.publish(
       fallbackJob(notice, `unsubscribed:${notice.deliveryId}`),

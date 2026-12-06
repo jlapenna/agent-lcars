@@ -27,7 +27,6 @@ import {
 import { validateJobResult } from './repository-job-result';
 import {
   type CatalogJob,
-  FirestoreJobStore,
   type JobOccurrence,
   jobOccurrenceSchema,
   type JobStore,
@@ -933,7 +932,7 @@ it('settles terminal Work after credential or profile revocation without strandi
   ).toBeDefined();
 });
 
-it('decodes occurrences admitted with the retired Goose environment overlay while rejecting legacy credentials', async () => {
+it('rejects legacy credentials and the retired environment selector in stored occurrences', async () => {
   const f = fixture();
   const occurrence = await f.jobs.admit(
     f.id,
@@ -942,41 +941,14 @@ it('decodes occurrences admitted with the retired Goose environment overlay whil
     'manual',
     f.definition.digest,
   );
-  const stored = {
-    ...occurrence,
-    profile: { ...occurrence.profile, environment: 'skill-evals' },
-  };
-  const decoded = jobOccurrenceSchema.parse(stored);
-  expect(decoded.profile).toEqual(stored.profile);
-  const document = { exists: true, data: () => structuredClone(decoded) };
-  const database = {
-    collection: () => ({
-      doc: () => ({ get: async () => document }),
-      where: () => ({
-        limit: () => ({ get: async () => ({ docs: [document] }) }),
-      }),
-    }),
-  };
-  const persisted = new FirestoreJobStore(
-    database as unknown as ConstructorParameters<typeof FirestoreJobStore>[0],
-  );
-  expect(await persisted.readOccurrence(decoded.id)).toEqual(decoded);
-  expect(await persisted.history(decoded.jobId)).toEqual([decoded]);
-  expect(() =>
-    jobOccurrenceSchema.parse({
-      ...occurrence,
-      profile: {
-        ...occurrence.profile,
-        credentials: { github: 'personal' },
-      },
-    }),
-  ).toThrow();
-  expect(() =>
-    jobOccurrenceSchema.parse({
-      ...stored,
-      profile: { ...stored.profile, environment: 'Skill Evals' },
-    }),
-  ).toThrow();
+  expect(jobOccurrenceSchema.parse(occurrence)).toEqual(occurrence);
+  for (const profile of [
+    { ...occurrence.profile, credentials: { github: 'personal' } },
+    { ...occurrence.profile, environment: 'skill-evals' },
+  ])
+    expect(() =>
+      jobOccurrenceSchema.parse({ ...occurrence, profile }),
+    ).toThrow();
 });
 
 it('pins provider auth into the admitted recipe run and revokes it with the profile', async () => {
@@ -1138,52 +1110,6 @@ describe('provider-limit fallback', () => {
     await settle(f, jobs, third, { runner: 'antigravity', ...limited });
     expect(f.store.jobs.get(f.id)!.active).toBeUndefined();
     expect(f.store.occurrences.size).toBe(3);
-  });
-
-  it('does not chain a fallback recorded before chaining existed', async () => {
-    const f = fixture();
-    f.profile.providerAuth = 'codex';
-    f.profile.fallbackProfile = 'audit-claude';
-    const claude: JobProfile = {
-      ...f.profile,
-      name: 'audit-claude',
-      providerAuth: 'claude',
-      fallbackProfile: 'audit-agy',
-    };
-    const agy: JobProfile = {
-      ...f.profile,
-      name: 'audit-agy',
-      providerAuth: 'agy',
-      providerModel: 'gemini-4-argon',
-    };
-    delete agy.fallbackProfile;
-    const jobs = new RepositoryJobs({
-      ...f.jobs.deps,
-      profiles: () => [f.profile, claude, agy],
-    });
-    const original = await jobs.admit(
-      f.id,
-      'manual-1',
-      'user:joe',
-      'manual',
-      f.definition.digest,
-    );
-    await settle(f, jobs, original, {
-      partial: true,
-      partialReason: 'provider-limit',
-    });
-    const fallback = (await f.store.readOccurrence(
-      f.store.jobs.get(f.id)!.active!,
-    ))!;
-    delete fallback.fallbackProfiles;
-    f.store.occurrences.set(fallback.id, fallback);
-    await jobs.reconcile(f.store.jobs.get(f.id)!);
-    await settle(f, jobs, fallback, {
-      partial: true,
-      partialReason: 'provider-limit',
-    });
-    expect(f.store.jobs.get(f.id)!.active).toBeUndefined();
-    expect(f.store.occurrences.size).toBe(2);
   });
 
   it.each([
