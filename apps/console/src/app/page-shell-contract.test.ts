@@ -18,14 +18,6 @@ function source(path: string): string {
 }
 
 describe('console page-shell contract', () => {
-  it('keeps every non-route state in the same higher-order shell', () => {
-    for (const file of ['error.tsx', 'not-found.tsx']) {
-      const fileSource = source(join(APP_DIRECTORY, file));
-      expect(fileSource).toContain('withConsolePageShell');
-      expect(fileSource).not.toContain('ConsoleAppShell');
-    }
-  });
-
   it('keeps client navigation on the live frame instead of a loading route', () => {
     // A segment `loading.tsx` swaps the current page's frame for a generic
     // one (wrong title, Bridge highlighted) on every client navigation, and

@@ -59,7 +59,7 @@ test.describe('/costs workspace @smoke', () => {
   test('opens with the fleet readouts, spend by repository and a ledger export', async ({
     page,
   }) => {
-    await page.goto('/costs?days=30');
+    await page.goto('/costs?days=30&days=7');
     const workspace = page.getByRole('region', { name: 'Cost ledger' });
     // The same readout row as the Bridge (design/fleet-console.html#costs).
     for (const id of ['online', 'busy', 'queue', 'running']) {
@@ -84,11 +84,14 @@ test.describe('/costs workspace @smoke', () => {
     ).toHaveCount(0);
     // APIRequestContext bypasses page.route's admin adapter; authenticate
     // the download explicitly, as the notification worker check does.
-    const csv = await page.request.get('/costs/export?days=30', {
+    const csv = await page.request.get('/costs/export?days=30&days=7', {
       headers: { 'X-e2e-auth-user': E2E_ADMIN_GITHUB_LOGIN },
       maxRedirects: 0,
     });
     expect(csv.status()).toBe(200);
+    expect(csv.headers()['content-disposition']).toContain(
+      'lcars-cost-ledger-30d.csv',
+    );
     expect(csv.headers()['content-type']).toContain('text/csv');
     expect((await csv.text()).split('\n')[0]).toBe(
       'section,key,repository,sessions,turns,cost_weighted_tokens,cost_usd,cost_estimated',

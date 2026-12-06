@@ -23,6 +23,10 @@ describe('GlobalError', () => {
       screen.getAllByRole('heading', { name: 'Something went wrong' }),
     ).toHaveLength(1);
 
+    expect(
+      screen.getByRole('navigation', { name: 'Console sections' }),
+    ).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
 
     expect(reset).toHaveBeenCalled();

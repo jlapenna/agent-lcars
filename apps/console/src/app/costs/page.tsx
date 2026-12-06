@@ -11,7 +11,6 @@ import {
   DEFAULT_ARCHIVE_DAYS,
   describeArchiveWindow,
   getSessionArchive,
-  parseSessionArchiveQuery,
   type SessionArchiveQuery,
 } from '../../lib/session-archive';
 import { parseCostBudget } from '../../lib/session-spend';
@@ -29,8 +28,8 @@ import {
 import { loadFleetReadouts } from '../fleet-readouts';
 import { NavSuspense } from '../nav-suspense';
 import { NavPageLoading, PageLoading } from '../page-loading';
-import { parseViewFilters } from '../sessions/session-view-filters';
 import { withConsolePageShell } from '../with-console-page-shell';
+import { parseCostsQuery } from './costs-query';
 import { CostsWorkspace } from './costs-workspace';
 import { LedgerTables } from './ledger-tables';
 import { SpendBreakdowns } from './spend-breakdowns';
@@ -44,15 +43,7 @@ const getArchive = cache((query: SessionArchiveQuery) =>
 );
 
 interface PageProps {
-  searchParams: Promise<{
-    days?: string;
-    source?: string;
-    issue?: string;
-    repo?: string;
-    agent?: string;
-    q?: string;
-    ledger?: string;
-  }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
 /** The subtitle's session count, on its own narrow Suspense boundary so the
@@ -291,9 +282,7 @@ async function CostsPageShell({ searchParams }: PageProps) {
   assertAdmin(session, '/login');
 
   const params = await searchParams;
-  // FIND narrows the sessions the ledger sums, as it narrows /sessions' rows.
-  const { q } = parseViewFilters(params);
-  const query = { ...parseSessionArchiveQuery(params), ...(q && { q }) };
+  const query = parseCostsQuery(params);
   const watchedRepos = getWatchedRepos();
   const mobileNavigationHrefs = {
     sessions: archiveHref(query, '/sessions'),
