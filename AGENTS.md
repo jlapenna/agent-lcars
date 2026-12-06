@@ -104,6 +104,13 @@ policy; reconcile them against live code and canonical contracts.
   for an attached repository, so `pnpm install` otherwise fails with
   `ERR_PNPM_FETCH_403` on `codeload.github.com`. Read access does not attach
   them, and no network setting lifts the block.
+  `packages/anthropic-code-review` also pins `anthropics/claude-plugins-official`
+  as a `github:` tarball, which a session cannot attach without push access to
+  Anthropic's repository. That package only packages the runner image's review
+  command, so install without it instead of running `./tools/setup-worktree.sh`
+  as-is: `pnpm install --frozen-lockfile --filter '!@agent-lcars/anthropic-code-review'`.
+  Not yet verified in a cloud session; confirm the 403 is gone before relying
+  on it.
 - Use `./tools/nx` and query unfamiliar projects or flags with
   `./tools/nx show project <name> --json` or `./tools/nx <command> --help`.
 - Search tracked source with `rg` and `rg --files`; avoid recursive scans
