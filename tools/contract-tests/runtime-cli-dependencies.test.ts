@@ -42,6 +42,8 @@ describe('native runtime dependency declarations', () => {
     'google-antigravity/antigravity-cli',
     'aaif-goose/goose',
     'twpayne/chezmoi',
+    'gitleaks/gitleaks',
+    'koalaman/shellcheck',
   ])(
     'locks %s on both platforms in runtime-releases.json alone, where the updater moves it',
     (repository) => {
@@ -68,38 +70,6 @@ describe('native runtime dependency declarations', () => {
         if (manager.depNameTemplate === repository) {
           throw new Error(`${repository} has a second version selector`);
         }
-      }
-    },
-  );
-
-  it.each([
-    ['gitleaks/gitleaks', 'repo-checks.env', /GITLEAKS_VERSION=([0-9.]+)/],
-    ['koalaman/shellcheck', 'repo-checks.env', /SHELLCHECK_VERSION=([0-9.]+)/],
-  ])(
-    'tracks %s from its version selector and both platform locks with the updater',
-    (repository, selector, pattern) => {
-      const version = pattern.exec(read(image + selector))![1];
-      expect(extracted(image + selector)).toContainEqual({
-        depName: repository,
-        currentValue: version,
-      });
-      const platforms = releases.filter(
-        (release) => release.repository === repository,
-      );
-      expect(platforms.map((release) => release.architecture).sort()).toEqual([
-        'amd64',
-        'arm64',
-      ]);
-      const locks = extracted(image + 'runtime-releases.json');
-      for (const release of platforms) {
-        expect(release.version.replace(/^v/, '')).toBe(
-          version.replace(/^v/, ''),
-        );
-        expect(locks).toContainEqual({
-          depName: release.repository,
-          currentValue: release.version,
-          currentDigest: release.sha256,
-        });
       }
     },
   );

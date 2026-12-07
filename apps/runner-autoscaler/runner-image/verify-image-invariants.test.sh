@@ -49,9 +49,11 @@ printf '%s\n' pnpm@11.28.2 pnpm@11.28.5 > "$tmp/corepack/fleet-pnpm-pins"
 printf '%s\n' 11.28.2 11.28.5 > "$tmp/corepack/cached"
 # shellcheck source=repo-checks.env
 source "$here/repo-checks.env"
-write_exe "$bin/gitleaks" "echo $GITLEAKS_VERSION"
+gitleaks_version="$(bash "$here/install-github-release.sh" --version-of gitleaks/gitleaks)"
+shellcheck_version="$(bash "$here/install-github-release.sh" --version-of koalaman/shellcheck)"
+write_exe "$bin/gitleaks" "echo ${gitleaks_version#v}"
 write_exe "$bin/actionlint" 'echo v1.7.12'
-write_exe "$bin/shellcheck" "echo \"version: $SHELLCHECK_VERSION\""
+write_exe "$bin/shellcheck" "echo \"version: ${shellcheck_version#v}\""
 write_exe "$bin/pyflakes" "echo \"$PYFLAKES_VERSION Python 3.12 on Linux\""
 write_exe "$bin/terraform" 'exit 0'
 write_exe "$bin/python314" 'exit 0'
@@ -82,6 +84,7 @@ gate() {
     AGENT_LCARS_EXTERNALS_DIR="$tmp/externals" \
     AGENT_LCARS_COREPACK_DIR="$tmp/corepack" \
     AGENT_LCARS_REPO_CHECKS_PINS="$here/repo-checks.env" \
+    AGENT_LCARS_RELEASE_HELPER="$here/install-github-release.sh" \
     AGENT_LCARS_ACTIONLINT_PIN="$here/actionlint-version" \
     AGENT_LCARS_JAVA_COMMAND="$bin/java" \
     AGENT_LCARS_OPENCODE="$bin/opencode" \

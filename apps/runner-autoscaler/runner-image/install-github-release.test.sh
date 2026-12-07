@@ -45,14 +45,12 @@ jq '.releases[1].version = "v9.8.8"' "$tmp/releases.json" > "$tmp/half-moved.jso
 
 # Every tool the image and setup-repo-checks install has exactly one reviewed
 # lock per platform at its version.
-# shellcheck source=repo-checks.env
-source "$here/repo-checks.env"
 for arch in amd64 arm64; do
   for pin in "google-antigravity/antigravity-cli $(locked_release_version google-antigravity/antigravity-cli)" \
     "aaif-goose/goose $(locked_release_version aaif-goose/goose)" \
     "twpayne/chezmoi $(locked_release_version twpayne/chezmoi)" \
-    "gitleaks/gitleaks $GITLEAKS_VERSION" \
-    "koalaman/shellcheck $SHELLCHECK_VERSION"; do
+    "gitleaks/gitleaks $(locked_release_version gitleaks/gitleaks)" \
+    "koalaman/shellcheck $(locked_release_version koalaman/shellcheck)"; do
     read -r repository version <<<"$pin"
     select_release "$repository" "$version" "$arch" >/dev/null ||
       fail_test "no reviewed $repository $version lock for $arch"
