@@ -55,8 +55,9 @@ These override any default behavior:
   block the sync: set those edits aside as that procedure describes (tracked
   edits in a labelled stash, files in the way renamed in place),
   fast-forward, and report where they went. Only a primary on another
-  branch, or with local commits on `main`, stays behind; report that rather
-  than resetting or switching branches.
+  branch, with local commits on `main`, or in the middle of a Git operation
+  stays behind; report that rather than resetting, aborting or switching
+  branches.
 
   **Clean up your own task checkout before reporting completion**, including
   when the task ends unmerged. Record its absolute path, owning primary and
