@@ -63,12 +63,12 @@
 
   /* ---- Spacing: a 4px base. Layout gaps, insets and margins take a step;
      nothing sits between two steps. ---- */
-  --space-1: 4px; /* --lcars-space-1  new  tag insets, tight pairs */
-  --space-2: 8px; /* --lcars-space-2  new  label to value, control gaps */
-  --space-3: 12px; /* --lcars-space-3  new  rows, toolbar gaps */
-  --space-4: 16px; /* --lcars-space-4  new  panel insets, spine to content */
-  --space-5: 24px; /* --lcars-space-5  new  between panels */
-  --space-6: 32px; /* --lcars-space-6  new  rail to workspace, page foot */
+  --space-1: 4px; /* --lcars-space-1  tag insets, tight pairs */
+  --space-2: 8px; /* --lcars-space-2  label to value, control gaps */
+  --space-3: 12px; /* --lcars-space-3  rows, toolbar gaps */
+  --space-4: 16px; /* --lcars-space-4  panel insets, spine to content */
+  --space-5: 24px; /* --lcars-space-5  between panels */
+  --space-6: 32px; /* --lcars-space-6  rail to workspace, page foot */
 
   /* The frame's own inset: body gutter, toolbar and band edges, panel content.
      One value, so the three bands and the content share a leading edge. */
@@ -76,14 +76,12 @@
 
   /* ---- Density. A row's padding is a token, so a table changes density in
      one place: data-density="compact" on the table or list. ---- */
-  --row-pad-y: var(--space-3); /* --lcars-row-pad-y  new */
-  --row-pad-x: var(
-    --space-3
-  ); /* --lcars-row-pad-x  new  gutter between cells */
-  --control-h: 36px; /* --lcars-control-h     new  buttons, fields, segments */
-  --control-h-lg: 40px; /* --lcars-control-h-lg  new  the one primary action */
-  --control-h-sm: 28px; /* --lcars-control-h-sm  new  row actions on a fine pointer */
-  --target-min: 44px; /* --lcars-target-min    new  every control below 64em */
+  --row-pad-y: var(--space-3); /* --lcars-row-pad-y */
+  --row-pad-x: var(--space-3); /* --lcars-row-pad-x  gutter between cells */
+  --control-h: 36px; /* --lcars-control-h  buttons, fields, segments */
+  --control-h-lg: 40px; /* --lcars-control-h-lg  the one primary action */
+  --control-h-sm: 28px; /* --lcars-control-h-sm  row actions on a fine pointer */
+  --target-min: 44px; /* --lcars-target-min  every control below 64em */
 
   /* ---- Type scale. Eight sizes in rem so user font-size preferences scale
      text cleanly; a size between two steps is drift. ---- */
@@ -96,31 +94,31 @@
   --text-2xl: 1.875rem; /* --lcars-text-2xl      30px  hero readout figures, section titles */
   --text-display: 2.875rem; /* --lcars-text-display  46px  page title from 64em */
 
-  --leading-flat: 1; /* --lcars-leading-flat   new  one-line labels in a fixed block */
-  --leading-tight: 1.1; /* --lcars-leading-tight  new  readout figures, headings */
-  --leading-snug: 1.3; /* --lcars-leading-snug   new  two-line labels */
-  --leading-body: 1.5; /* --lcars-leading-body   new  body and metadata */
+  --leading-flat: 1; /* --lcars-leading-flat  one-line labels in a fixed block */
+  --leading-tight: 1.1; /* --lcars-leading-tight  readout figures, headings */
+  --leading-snug: 1.3; /* --lcars-leading-snug  two-line labels */
+  --leading-body: 1.5; /* --lcars-leading-body  body and metadata */
 
   /* Antonio is set uppercase and tracked: wide at label sizes, less at title
      sizes. Figures close up slightly. */
-  --tracking-display: 0.04em; /* --lcars-tracking-display  new  titles and headings, 20px and up */
-  --tracking-eyebrow: 0.06em; /* --lcars-tracking-eyebrow  new  eyebrows, column heads, controls */
-  --tracking-figure: -0.01em; /* --lcars-tracking-figure   new  hero readout figures */
+  --tracking-display: 0.04em; /* --lcars-tracking-display  titles and headings, 20px and up */
+  --tracking-eyebrow: 0.06em; /* --lcars-tracking-eyebrow  eyebrows, column heads, controls */
+  --tracking-figure: -0.01em; /* --lcars-tracking-figure  hero readout figures */
 
   --f-display: 'Antonio', 'Arial Narrow', sans-serif;
   --f-body: 'IBM Plex Sans', system-ui, sans-serif;
   --f-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   /* ---- Focus ring geometry. The colour is scheme-aware, below. ---- */
-  --focus-width: 2px; /* --lcars-focus-width   new */
-  --focus-offset: 2px; /* --lcars-focus-offset  new */
+  --focus-width: 2px; /* --lcars-focus-width */
+  --focus-offset: 2px; /* --lcars-focus-offset */
 
   /* ---- Motion and state ---- */
   /* One duration: a control's colour change takes it, and a wait cue holds
      back by it, so a navigation that lands inside 120 ms shows nothing. */
-  --motion-fast: 120ms; /* --lcars-motion-fast   new  the nav-wait threshold */
-  --motion-flash: 720ms; /* --lcars-motion-flash  new  one pending flash cycle, steps(1, end) */
-  --disabled-opacity: 0.5; /* --lcars-disabled-opacity  new */
+  --motion-fast: 120ms; /* --lcars-motion-fast  the nav-wait threshold */
+  --motion-flash: 720ms; /* --lcars-motion-flash  one pending flash cycle, steps(1, end) */
+  --disabled-opacity: 0.5; /* --lcars-disabled-opacity */
 }
 
 /* ---- Dark scheme (the default). [data-scheme] scopes one specimen. ---- */
@@ -130,12 +128,12 @@
   --surface: #060709; /* --lcars-surface         dark-9  the one ground */
   --surface-raised: #08090c; /* --lcars-surface-raised  dark-8  floating chrome only */
   --hairline: #212736; /* --lcars-hairline        dark-6  rules between regions */
-  --control-border: #7582a3; /* --lcars-control-border  new  dark-3  field edges, 5.26:1 */
+  --control-border: #7582a3; /* --lcars-control-border  dark-3  field edges, 5.26:1 */
   --ink: #eeeff2; /* --lcars-ink             gray-0 */
   --ink-dim: #a5adc0; /* --lcars-ink-dim         dark-2 */
   --ink-on-muted: #f4f4f6; /* --lcars-ink-on-muted    theme white */
   /* One focus ring on every destination; it never follows the accent. */
-  --focus: #ff9f45; /* --lcars-focus  new  orange-4  9.88:1 on the ground */
+  --focus: #ff9f45; /* --lcars-focus  orange-4  9.88:1 on the ground */
   --spark: #505c7c; /* dark-4: quiet data encoding */
   --track: #212736; /* dark-6 */
   --ok: #4fae8c; /* green-5 */
@@ -209,7 +207,7 @@
     in srgb,
     var(--hairline) 65%,
     var(--surface)
-  ); /* --lcars-hairline-subtle  new */
+  ); /* --lcars-hairline-subtle */
   /* A state, never a region: the row under the pointer, the even rows of a
      dense table, a quiet (unfilled) control under the pointer. The ground
      with 4% (8%) of its own ink mixed in, opaque. Never the fill of a panel,
@@ -218,12 +216,12 @@
     in srgb,
     var(--ink) 4%,
     var(--surface)
-  ); /* --lcars-surface-tint         new */
+  ); /* --lcars-surface-tint */
   --surface-tint-strong: color-mix(
     in srgb,
     var(--ink) 8%,
     var(--surface)
-  ); /* --lcars-surface-tint-strong  new */
+  ); /* --lcars-surface-tint-strong */
 }
 /* Accent as text on the light ground: 45% accent with black. */
 :root[data-mantine-color-scheme='light'],
