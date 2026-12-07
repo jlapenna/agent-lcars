@@ -27,18 +27,15 @@ with the normal backend and credentials.
 
 ## GitHub ruleset (`Protect main`)
 
-Branch protection for this repo is declared in
-[`../github-ruleset`](../github-ruleset/), next to the workflows that produce
-its required check contexts. The live ruleset (id 19524095) is tracked in an
-isolated GCS state prefix for this root. Homelab retains the trusted GitHub and
-GCP credentials, backend configuration, operator pathway, and scheduled drift
-check; it no longer carries Agent LCARS's ruleset declaration in its own
-Terraform root.
+Branch protection for this repo (live ruleset id 19524095) is declared and
+applied by Homelab, in its
+[`terraform/github_rulesets.tf`](https://github.com/jlapenna/homelab/blob/main/terraform/github_rulesets.tf).
+This repository holds no Terraform for it.
 
-The ruleset moved through Homelab's shared `protect-main` module in 2026-08
-and returned here through a reviewed, zero-change state handoff on 2026-09-21.
-Both transfers used `removed` blocks with `destroy = false`, so the GitHub
-ruleset was never recreated. Never change branch protection through this
+The ruleset moved into Homelab's shared `protect-main` module in 2026-08,
+to a root in this repository on 2026-09-21, and back to Homelab on
+2026-12-07. Every transfer adopted the live ruleset without changing it, so
+the GitHub ruleset was never recreated. Never change branch protection through this
 retired infrastructure root or by hand through the GitHub UI or API.
 
 ## Dispatch webhook queue backlog alert

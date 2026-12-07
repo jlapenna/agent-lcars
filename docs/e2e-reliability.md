@@ -66,9 +66,9 @@ intentional and the assertion itself is worth preserving.
   branch policy. A post-merge run is a safety net, not a substitute for a PR
   gate.
 
-Agent LCARS currently requires `E2E`, `Verify`, and `repository-owned
-Terraform`, declared in `infra/github-ruleset/main.tf`. A change there needs
-its own reviewed plan and apply through the Homelab executor.
+Agent LCARS currently requires `E2E` and `Verify`, declared in Homelab's
+[`terraform/github_rulesets.tf`](https://github.com/jlapenna/homelab/blob/main/terraform/github_rulesets.tf). A change
+there is a reviewed Homelab pull request, applied by Homelab's deploy.
 
 ## Browser prerequisites for local diagnostics
 

@@ -88,9 +88,9 @@ policy; reconcile them against live code and canonical contracts.
   Terraform owns secret containers, never values. Capability to invoke a tool
   or workflow does not grant authority for deployment, Terraform, or Firestore
   mutation.
-- The repository's `Protect main` ruleset declaration lives under
-  `infra/github-ruleset`; change it through its reviewed path, never by editing
-  GitHub policy out of band.
+- Homelab declares and applies the repository's `Protect main` ruleset
+  (`terraform/github_rulesets.tf` there); change it through a reviewed pull
+  request in Homelab, never by editing GitHub policy out of band.
 
 ## Setup and discovery
 

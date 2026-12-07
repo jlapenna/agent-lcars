@@ -18,7 +18,6 @@ const CALLER_NOTE = 'Seeded by jlapenna/agent-lcars tools/fleet-onboard.mjs.';
 export const BASELINE_CHECKS = Object.freeze([
   'gitleaks',
   'validate / repository validation',
-  'repository-owned Terraform',
 ]);
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 export const AUTOMERGE_CALLER = '.github/workflows/agent-automerge.yml';
@@ -118,11 +117,7 @@ export function resolveSpec(options) {
   };
 }
 
-const DEFAULT_WORKFLOW_NAMES = Object.freeze([
-  'validate',
-  'gitleaks',
-  'ruleset',
-]);
+const DEFAULT_WORKFLOW_NAMES = Object.freeze(['validate', 'gitleaks']);
 
 export function workflowRunNames(spec) {
   const names = spec.ciWorkflows.map((workflow) => {
@@ -247,7 +242,7 @@ export function planScaffold(target, spec) {
   // Subscribe to the target's actual workflow names. A repository may
   // combine its checks in CI or expose an additional standalone image check.
   const workflowNames = new Set();
-  for (const file of ['validate', 'gitleaks', 'ruleset', 'image']) {
+  for (const file of ['validate', 'gitleaks', 'image']) {
     const filename = `.github/workflows/${file}.yml`;
     const text = read(filename);
     if (text === null) continue;
@@ -597,8 +592,9 @@ export function renderPlan(spec) {
     '',
     '- In a worktree prepared by `tools/setup-worktree.sh`, run',
     `  \`bin/fleet-admit-repo.sh ${spec.repo.full}${lane ? ` --lane ${lane}` : ''}\`. It adds the`,
-    '  repository to `fleet/repositories.tsv` for the ruleset planner and drift check',
-    "  and to the GitHub Actions exporter's `GITHUB_REPOSITORIES`.",
+    "  repository to the GitHub Actions exporter's `GITHUB_REPOSITORIES`.",
+    '- Declare the repository in `terraform/github_rulesets.tf` with its',
+    '  required checks (homelab terraform/README.md).',
   );
   if (lane)
     parts.push(
@@ -612,9 +608,7 @@ export function renderPlan(spec) {
       '  a lane later only when measured workload demands it.',
     );
   parts.push(
-    '- After merge, the executor imports the live ruleset id into the isolated',
-    '  state (or creates it) and applies the reviewed plan; record the id in',
-    "  the target repository's infra/github-ruleset/README.md.",
+    "- After merge, Homelab's deploy creates the Protect main ruleset.",
     '',
     '## 4. Agent LCARS pull request (this repository)',
     '',
