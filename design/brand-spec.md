@@ -30,7 +30,7 @@ failure `#d9694f`. Focus ring is always amber (`#ff9f45` orange-4 in dark,
 
 - Spacing (4px base): `--space-1` (4px) through `--space-6` (32px); `--gutter-frame` (16px).
 - Density: `--row-pad-y/x` (12px default, 8px under `[data-density="compact"]`), `--control-h` (36px), `--control-h-lg` (40px), `--control-h-sm` (28px), `--target-min` (44px).
-- Type scale: `--text-xs` (11px), `--text-sm` (12px), `--text-md` (13px), `--text-base` (14px), `--text-lg` (16px), `--text-xl` (20px), `--text-2xl` (30px), `--text-display` (46px); `tabular-nums` on all figures.
+- Type scale (`rem`): `--text-xs` (`0.6875rem`/11px), `--text-sm` (`0.75rem`/12px), `--text-md` (`0.8125rem`/13px), `--text-base` (`0.875rem`/14px), `--text-lg` (`1rem`/16px), `--text-xl` (`1.25rem`/20px), `--text-2xl` (`1.875rem`/30px), `--text-display` (`2.875rem`/46px); `tabular-nums` on all figures.
 - Dividers & states: `--hairline-subtle` (65% hairline over ground for inner rows), `--surface-tint` / `--surface-tint-strong` (4% / 8% ink for hover/zebra states only), `--control-border` (`#7582a3` dark / `#66758f` light), `--motion-fast` (`120ms`), `--motion-flash` (`720ms`), `--disabled-opacity` (`0.5`).
 
 ## Type
