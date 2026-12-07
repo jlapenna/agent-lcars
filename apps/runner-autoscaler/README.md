@@ -639,7 +639,9 @@ The metrics endpoint exposes the queue worker's own health:
   terminal when the process first sees it (retained across a restart) is
   not counted, so a restart never recounts; an exit during executor
   downtime is not counted either. `..._run_consecutive_failures{pipeline}` counts failed or
-  lost exits since the last succeeded or canceled one, in report order; an
+  lost exits since the last succeeded or canceled one, in report order — exits,
+  so attempts rather than Work items: one Work that fails three times and then
+  succeeds moves the streak to three and then back to zero; an
   unattributed exit (`pipeline="unknown"`) and a finished run without a
   result (a Console that predates `ok`) leave it unchanged. Once the exit
   reporter starts, the executor zero-initializes each declared runtime's

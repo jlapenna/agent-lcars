@@ -42,6 +42,9 @@ import {
   providerAuthEnv,
   resolveCommand,
   resolveCredentials,
+  resolveTurnBudgetMs,
+  turnBudgetExhausted,
+  turnBudgetRefused,
   turnConfig,
 } from './openclaw-harness.mjs';
 
@@ -499,8 +502,8 @@ test('an OpenClaw turn runs its own ACP server behind a Gateway this run owns', 
   const [initialize, session] = harness;
   assert.equal(initialize.token, null);
   assert.equal(session.session.cwd, workspace);
-  // The turn keeps the ten minutes `agent exec` gave it, whatever timeout
-  // the definition or the Gateway would otherwise apply.
+  // The definition says nothing about time, so the turn keeps the ten minutes
+  // `agent exec` gave it, whatever timeout the Gateway would otherwise apply.
   assert.deepEqual(harness.find((entry) => entry.prompt).promptMeta, {
     timeoutMs: 600_000,
   });
@@ -1018,10 +1021,19 @@ test("only the Gateway's own record of the session passes a turn", async () => {
   });
   // Any last run but a finished one is a failed turn; OpenClaw's own text
   // for it is never repeated.
-  for (const sessionStatus of ['failed', 'timeout', 'killed', 'interrupted'])
+  for (const sessionStatus of ['failed', 'killed', 'interrupted'])
     assert.deepEqual(
       await outcome({ ...CLEAN_TURN, sessionStatus }),
       failed('OpenClaw reported the turn as failed'),
+    );
+  // Running out of the turn's budget is its own answer, told in this runner's
+  // words with the budget that stopped it, not as an unexplained Gateway failure.
+  for (const sessionStatus of ['timeout', 'timed out'])
+    assert.deepEqual(
+      await outcome({ ...CLEAN_TURN, sessionStatus }),
+      failed(
+        'OpenClaw ran the turn out of time under the 600s budget it was given',
+      ),
     );
   // A run that never stops being recorded is not a finished one either.
   assert.deepEqual(
@@ -1037,6 +1049,74 @@ test("only the Gateway's own record of the session passes a turn", async () => {
     await outcome(CLEAN_TURN, { FAKE_CALL_EXIT: '1' }),
     failed("OpenClaw did not report the turn's outcome"),
   );
+});
+
+test('a definition sets its own turn budget, held to the Job deadline', async () => {
+  const budget = async (timeoutSeconds, deadline) => {
+    const files = {
+      ...agentFiles,
+      'config.json': {
+        content: JSON.stringify({
+          tools: { profile: 'minimal', exec: { mode: 'allowlist' } },
+          ...(timeoutSeconds === undefined
+            ? {}
+            : { agents: { defaults: { timeoutSeconds } } }),
+        }),
+      },
+    };
+    const deadlineEnv =
+      deadline === undefined ? {} : { CLAW_TURN_DEADLINE_SECONDS: deadline };
+    const { env, deps, harnessLog } = await fixture({
+      brief: agentBrief(files),
+      env: deadlineEnv,
+    });
+    assert.equal((await main(env, deps)).outcome, 'report');
+    const prompt = (await harnessLog()).find((entry) => entry.prompt);
+    return prompt.promptMeta.timeoutMs;
+  };
+  // What the definition asks for, when the Job has room for it.
+  assert.equal(await budget(900, '3000'), 900_000);
+  // More than the Job has is held to the Job: a turn that cannot finish inside
+  // the deadline it will be stopped at cannot finish at all.
+  assert.equal(await budget(3600, '300'), 300_000);
+  // Nothing said is the budget every turn had before definitions could choose.
+  assert.equal(await budget(undefined, '3000'), 600_000);});
+
+test("the turn budget is the definition's, capped by the Job's deadline", () => {
+  assert.equal(resolveTurnBudgetMs(undefined, undefined), 600_000);
+  assert.equal(resolveTurnBudgetMs(900, 3_000_000), 900_000);
+  assert.equal(resolveTurnBudgetMs(3600, 300_000), 300_000);
+  // A number that names no budget is no budget, and a Job that states no
+  // deadline asks for nothing of its own.
+  assert.equal(resolveTurnBudgetMs(0, undefined), 600_000);
+  assert.equal(resolveTurnBudgetMs('900', undefined), 600_000);
+  assert.equal(resolveTurnBudgetMs(NaN, 300_000), 300_000);
+  // The runner's own words, naming the budget that stopped the turn.
+  assert.equal(
+    turnBudgetRefused(900_000),
+    'OpenClaw ran the turn out of time under the 900s budget it was given',
+  );
+  // OpenClaw has named this state both ways; a still-running run or an
+  // ordinary failure is neither.
+  for (const record of [
+    { status: 'timeout' },
+    { status: 'timed out' },
+    { status: 'Timed-Out' },
+    { stopReason: 'timeout' },
+    { status: 'failed', timedOut: true },
+  ])
+    assert.equal(turnBudgetExhausted(record), true, JSON.stringify(record));
+  for (const record of [
+    undefined,
+    null,
+    {},
+    { status: 'failed' },
+    { status: 'running' },
+    { status: 'done' },
+    { timedOut: false },
+    { status: 'timeout reached' },
+  ])
+    assert.equal(turnBudgetExhausted(record), false, JSON.stringify(record));
 });
 
 test('a model credential the config names stays out of what host commands inherit', async () => {
