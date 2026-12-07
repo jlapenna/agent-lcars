@@ -48,16 +48,18 @@ These override any default behavior:
   as a second line of defense.
 
   After merging and safely removing the feature worktree, sync the primary
-  checkout to the latest remote base, following the shared
-  [worktree-hygiene sync procedure](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md#syncing-the-primary-checkout-after-a-merge).
-  Always fast-forward it. The primary is never an editing surface, so neither
-  other sessions using it as their cwd nor uncommitted edits found there
-  block the sync: set those edits aside as that procedure describes (tracked
-  edits in a labelled stash, files in the way renamed in place),
-  fast-forward, and report where they went. Only a primary on another
-  branch, with local commits on `main`, or in the middle of a Git operation
-  stays behind; report that rather than resetting, aborting or switching
-  branches.
+  checkout to the latest remote base with `repo-sync-primary <primary>`, as
+  the shared
+  [worktree-hygiene sync procedure](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md#syncing-the-primary-checkout-after-a-merge)
+  describes. Always fast-forward it. The primary is never an editing surface,
+  so neither other sessions using it as their cwd nor uncommitted edits found
+  there block the sync. The command moves HEAD, the index and every file
+  nobody touched, and leaves each file with local changes where it is; report the
+  `kept` paths it lists, which still hold a local version. Do not do its work
+  by hand with `git stash`, `git reset` or `git pull`. Only a primary on
+  another branch, with local commits on `main`, or in the middle of a Git
+  operation stays behind (the command reports `SKIPPED`); report that rather
+  than resetting, aborting or switching branches.
 
   **Clean up your own task checkout before reporting completion**, including
   when the task ends unmerged. Record its absolute path, owning primary and
