@@ -18,6 +18,7 @@ import { z } from 'zod';
 
 import { loadGithubAnchorLifecycle } from './github-anchor-lifecycle';
 import type { DispatchTokenProvider } from './github-app-tokens';
+import { GITHUB_API_VERSION } from './github-client';
 import {
   linearQuery,
   readLinearCommentsPage,
@@ -67,7 +68,7 @@ function githubHeaders(token: string) {
     Authorization: `Bearer ${token}`,
     Accept: 'application/vnd.github+json',
     'Content-Type': 'application/json',
-    'X-GitHub-Api-Version': '2022-11-28',
+    'X-GitHub-Api-Version': GITHUB_API_VERSION,
   };
 }
 

@@ -5,6 +5,7 @@ import type { ItemState } from '@agent-lcars/work/derive';
 import { controlPlaneRepository } from './deployment';
 import { SESSION_EXPIRY_WORKFLOW_FILE } from './github-actions-oidc';
 import type { DispatchTokenProvider } from './github-app-tokens';
+import { GITHUB_API_VERSION } from './github-client';
 
 /** Item states after which nothing will write the item's sessions again
  *  unless it is reopened. Their telemetry sessions get an `expireAt`. */
@@ -53,7 +54,7 @@ export async function dispatchSessionExpiry(
         Accept: 'application/vnd.github+json',
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
-        'X-GitHub-Api-Version': '2022-11-28',
+        'X-GitHub-Api-Version': GITHUB_API_VERSION,
       },
       body: JSON.stringify({ ref: 'main', inputs: { item: workId } }),
     },

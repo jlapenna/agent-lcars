@@ -122,7 +122,7 @@ func (q *kubernetesQueue) observeJobStartupPlacement(ctx context.Context, job *b
 // podOwnedBy reports whether p is controlled by exactly Job j (name and UID).
 func podOwnedBy(p core.Pod, j *batch.Job) bool {
 	for _, o := range p.OwnerReferences {
-		if o.Kind == "Job" && o.APIVersion == "batch/v1" && o.Name == j.Name && o.UID == j.UID && o.Controller != nil && *o.Controller {
+		if o.Kind == "Job" && o.APIVersion == batch.SchemeGroupVersion.String() && o.Name == j.Name && o.UID == j.UID && o.Controller != nil && *o.Controller {
 			return true
 		}
 	}

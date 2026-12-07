@@ -2,6 +2,8 @@ import 'server-only';
 
 import { optional } from '@agent-lcars/util-server';
 
+import { GITHUB_API_VERSION } from './github-client';
+
 /** How long the console waits for GitHub's verdict before reporting none. */
 const TOKEN_CHECK_TIMEOUT_MS = 5_000;
 
@@ -48,7 +50,7 @@ export async function describeRefusedOperatorToken(
           accept: 'application/vnd.github+json',
           authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
           'content-type': 'application/json',
-          'x-github-api-version': '2022-11-28',
+          'x-github-api-version': GITHUB_API_VERSION,
         },
         body: JSON.stringify({ access_token: accessToken }),
         signal: AbortSignal.timeout(TOKEN_CHECK_TIMEOUT_MS),

@@ -910,7 +910,7 @@ func (q *kubernetesQueue) launch(ctx context.Context, l directRunnerLaunch) erro
 	}
 	queueExecutorMemoryLaunchesTotal.WithLabelValues(l.pipeline, q.memoryState(ctx, l.pipeline)).Inc()
 	q.watch(job.UID)
-	secret := &core.Secret{ObjectMeta: meta.ObjectMeta{Name: job.Name, Namespace: q.config.Namespace, Labels: map[string]string{queueJobLabel: "true"}, OwnerReferences: []meta.OwnerReference{{APIVersion: "batch/v1", Kind: "Job", Name: job.Name, UID: job.UID, Controller: ptr(true)}}}, Immutable: ptr(true), Data: map[string][]byte{"run-token": []byte(l.runToken)}}
+	secret := &core.Secret{ObjectMeta: meta.ObjectMeta{Name: job.Name, Namespace: q.config.Namespace, Labels: map[string]string{queueJobLabel: "true"}, OwnerReferences: []meta.OwnerReference{{APIVersion: batch.SchemeGroupVersion.String(), Kind: "Job", Name: job.Name, UID: job.UID, Controller: ptr(true)}}}, Immutable: ptr(true), Data: map[string][]byte{"run-token": []byte(l.runToken)}}
 	if _, err = q.client.CoreV1().Secrets(q.config.Namespace).Create(ctx, secret, meta.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("creating queue run credential: %w", err)
 	}
@@ -982,7 +982,7 @@ func (q *kubernetesQueue) resume(ctx context.Context, job *batch.Job) error {
 		}
 		owned := false
 		for _, owner := range secret.OwnerReferences {
-			if owner.UID == current.UID && owner.Kind == "Job" && owner.Name == current.Name && owner.APIVersion == "batch/v1" && owner.Controller != nil && *owner.Controller {
+			if owner.UID == current.UID && owner.Kind == "Job" && owner.Name == current.Name && owner.APIVersion == batch.SchemeGroupVersion.String() && owner.Controller != nil && *owner.Controller {
 				owned = true
 			}
 		}

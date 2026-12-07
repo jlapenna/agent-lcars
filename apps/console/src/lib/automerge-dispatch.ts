@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { DispatchTokenProvider } from './github-app-tokens';
+import { GITHUB_API_VERSION } from './github-client';
 
 /** Every fleet repository's caller of `agent-automerge-reusable.yml`. */
 export const AUTOMERGE_WORKFLOW_FILE = 'agent-automerge.yml';
@@ -36,7 +37,7 @@ export async function dispatchAutomergeReconcile(
         Accept: 'application/vnd.github+json',
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
-        'X-GitHub-Api-Version': '2022-11-28',
+        'X-GitHub-Api-Version': GITHUB_API_VERSION,
       },
       body: JSON.stringify({ ref }),
     },
