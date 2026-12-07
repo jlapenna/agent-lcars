@@ -54,21 +54,30 @@ These override any default behavior:
   describes. Always fast-forward it. The primary is never an editing surface,
   so neither other sessions using it as their cwd nor uncommitted edits found
   there block the sync. The command moves HEAD, the index and every file
-  nobody touched, and does not overwrite a file with local changes. Report
-  every indented line it prints: `kept` (a path that still holds a local
-  version), `saved` (a staged version it kept in the named ref) and `moved`
-  (a file it had to leave under `.git/primary-sync/`). The command comes
-  from the account-wide repo-tools install (4.22.0 or later), not from this
-  repository's pinned copy. Do not do its work by hand with `git stash`,
-  `git reset` or `git pull`: if `repo-sync-primary` is not found, leave the
-  primary as it is, read from `origin/main` with `git show`, and report that
-  repo-tools needs updating on that account. The files in a primary are not
+  nobody touched, and does not overwrite a file with local changes; a file
+  deleted there stays deleted. Report every indented line it prints: `kept`
+  (a path that still holds a local version, or stays deleted), `saved` (a
+  staged version it kept in the named ref) and `moved` (a file it had to
+  leave under `.git/primary-sync/`). The command comes from the
+  account-wide repo-tools install, not from this repository's pinned copy.
+  Before syncing, run `repo-sync-primary --version`: it must print
+  `repo-sync-primary 4.23.0` or a later release. An older release restores
+  a file that was deleted in the primary, and rejects the option. Do not do
+  the command's work by hand with `git stash`, `git reset` or `git pull`:
+  if `repo-sync-primary` is not found, prints an older release or rejects
+  `--version`, leave the primary as it is, read from `origin/main` with
+  `git show`, and report that repo-tools needs updating on that account.
+  The files in a primary are not
   proof of what `main` holds, even right after `UPDATED` or `CURRENT`: the
   sync keeps local versions, and a kept file can be invisible to
   `git status`. For source you will rely on, read the commit
   (`git show origin/main:<path>`, `git grep <pattern> origin/main`) or work
   in a fresh worktree. Run the command only when the primary is on `main`
-  (`git -C <primary> symbolic-ref --short HEAD`). Only a primary on
+  and `main` tracks `origin/main`
+  (`git -C <primary> rev-parse --abbrev-ref HEAD '@{upstream}'` prints
+  `main` and `origin/main`), then confirm
+  `git -C <primary> rev-parse HEAD origin/main` prints the same commit
+  twice. Only a primary on
   another branch, with local commits on `main`, or in the middle of a Git
   operation stays behind (the command reports `SKIPPED`); report that rather
   than resetting, aborting or switching branches.
