@@ -57,7 +57,7 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 .lcars-eyebrow {
   font-family: var(--font-display), sans-serif;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--lcars-tracking-eyebrow);
   text-transform: uppercase;
 }
 
@@ -458,7 +458,8 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 }
 
 .lcars-nav-pill:has(> .lcars-nav-pending) {
-  animation: lcars-nav-pending 720ms steps(1, end) 120ms infinite;
+  animation: lcars-nav-pending var(--lcars-motion-flash) steps(1, end)
+    var(--lcars-motion-fast) infinite;
 }
 
 @keyframes lcars-nav-pending {
@@ -857,15 +858,16 @@ body:has(.console-header:not([data-streaming-fallback]))
 }
 
 :root .mantine-Table-table {
-  --table-border-color: var(--lcars-hairline);
+  --table-border-color: var(--lcars-hairline-subtle);
   --table-striped-color: transparent;
-  --table-hover-color: var(--lcars-surface-raised);
+  --table-hover-color: var(--lcars-surface-tint);
+  font-variant-numeric: tabular-nums;
 }
 
 .mantine-Table-th {
   color: var(--lcars-ink-dim);
   font-family: var(--font-display), sans-serif;
-  font-size: 0.6875rem;
+  font-size: var(--lcars-text-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -896,15 +898,15 @@ body:has(.console-header:not([data-streaming-fallback]))
   container: lcars-readouts / inline-size;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  row-gap: 16px;
-  padding: 20px 8px 0;
+  row-gap: var(--lcars-space-4);
+  padding: 20px var(--lcars-space-2) 0;
 }
 
 .lcars-readout {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  padding: 2px 16px;
+  padding: 2px var(--lcars-space-4);
   border-left: 1px solid var(--lcars-hairline);
   container-type: inline-size;
 }
@@ -980,8 +982,8 @@ a.lcars-readout:has(> .lcars-nav-pending) > .lcars-readout__label {
 @media (prefers-reduced-motion: no-preference) {
   a.lcars-readout:has(> .lcars-nav-pending) > .lcars-readout__label {
     transition:
-      background-color 140ms ease 120ms,
-      color 140ms ease 120ms;
+      background-color 140ms ease var(--lcars-motion-fast),
+      color 140ms ease var(--lcars-motion-fast);
   }
 }
 
@@ -993,17 +995,18 @@ a.lcars-readout:has(> .lcars-nav-pending) > .lcars-readout__label {
   /* Scales with its cell so a five-figure amount ("$13,953.71") fits a
      narrow track; ellipsis is only the last resort. */
   font-size: min(1.875rem, 15cqi);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
-  line-height: 1.1;
-  letter-spacing: -0.01em;
+  line-height: var(--lcars-leading-tight);
+  letter-spacing: var(--lcars-tracking-figure);
 }
 
 .lcars-readout__detail {
   overflow: hidden;
   color: var(--lcars-ink-dim);
-  font-size: 0.75rem;
+  font-size: var(--lcars-text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1392,22 +1395,22 @@ a.lcars-readout .lcars-readout__detail {
   flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--lcars-space-3);
   min-width: 0;
 }
 
 .console-toolbar__field {
   display: inline-flex;
-  height: 36px;
+  height: var(--lcars-control-h);
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border: 1px solid var(--lcars-hairline);
+  gap: var(--lcars-space-2);
+  padding: 0 var(--lcars-space-3);
+  border: 1px solid var(--lcars-control-border);
   border-radius: 0;
   color: var(--lcars-ink);
   background: var(--lcars-surface);
   font-family: var(--font-body), sans-serif;
-  font-size: 0.8125rem;
+  font-size: var(--lcars-text-md);
 }
 
 .console-toolbar__select {
@@ -1427,7 +1430,7 @@ a.lcars-readout .lcars-readout__detail {
 
 .console-toolbar__segmented {
   display: inline-flex;
-  border: 1px solid var(--lcars-hairline);
+  border: 1px solid var(--lcars-control-border);
 }
 
 .console-toolbar__segmented label {
@@ -1437,19 +1440,19 @@ a.lcars-readout .lcars-readout__detail {
   padding: 0 14px;
   color: var(--lcars-ink-dim);
   font-family: var(--font-mono), monospace;
-  font-size: 0.75rem;
+  font-size: var(--lcars-text-sm);
   cursor: pointer;
 }
 
 .console-toolbar__segmented label + label {
-  border-left: 1px solid var(--lcars-hairline);
+  border-left: 1px solid var(--lcars-control-border);
 }
 
 .console-toolbar__note {
   align-self: center;
   color: var(--lcars-ink-dim);
   font-family: var(--font-mono), monospace;
-  font-size: 0.75rem;
+  font-size: var(--lcars-text-sm);
 }
 
 .console-toolbar__segmented input {
@@ -1460,7 +1463,7 @@ a.lcars-readout .lcars-readout__detail {
 
 .console-toolbar__segmented label:hover {
   color: var(--lcars-ink);
-  background: var(--lcars-surface-raised);
+  background: var(--lcars-surface-tint);
 }
 
 /* Disabled keeps the AA ink (see the disabled-control rule above); the
@@ -4382,7 +4385,7 @@ td.costs-repo-spend__num {
   display: grid;
   min-width: 0;
   grid-template-columns: var(--lcars-spine-width) minmax(0, 1fr);
-  column-gap: 16px;
+  column-gap: var(--lcars-space-4);
 }
 
 .ops-panel::before {
@@ -4409,8 +4412,8 @@ td.costs-repo-spend__num {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
-  padding: 2px 0 12px;
+  gap: var(--lcars-space-1) 10px;
+  padding: 2px 0 var(--lcars-space-3);
   border-bottom: 1px solid var(--lcars-hairline);
 }
 
@@ -4420,15 +4423,16 @@ td.costs-repo-spend__num {
   font-family: var(--font-display), sans-serif;
   font-size: 1.1875rem;
   font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.06em;
+  line-height: var(--lcars-leading-flat);
+  letter-spacing: var(--lcars-tracking-eyebrow);
   text-transform: uppercase;
 }
 
 .ops-panel__count {
   color: var(--lcars-accent-ink);
   font-family: var(--font-mono), monospace;
-  font-size: 0.875rem;
+  font-size: var(--lcars-text-base);
+  font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
 
@@ -4436,14 +4440,15 @@ td.costs-repo-spend__num {
   margin-left: auto;
   color: var(--lcars-ink-dim);
   font-family: var(--font-mono), monospace;
-  font-size: 0.75rem;
+  font-size: var(--lcars-text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .ops-empty {
   margin: 0;
-  padding: 12px 0;
+  padding: var(--lcars-space-3) 0;
   color: var(--lcars-ink-dim);
-  font-size: 0.8125rem;
+  font-size: var(--lcars-text-md);
 }
 
 .ops-table {
@@ -4452,13 +4457,13 @@ td.costs-repo-spend__num {
 }
 
 .ops-table th {
-  padding: 10px 10px 8px 0;
+  padding: 10px 10px var(--lcars-space-2) 0;
   border-bottom: 1px solid var(--lcars-hairline);
   color: var(--lcars-ink-dim);
   font-family: var(--font-display), sans-serif;
-  font-size: 0.6875rem;
+  font-size: var(--lcars-text-xs);
   font-weight: 600;
-  line-height: 1;
+  line-height: var(--lcars-leading-flat);
   letter-spacing: 0.08em;
   text-align: left;
   text-transform: uppercase;
@@ -4467,12 +4472,12 @@ td.costs-repo-spend__num {
 
 .ops-table td {
   padding: 10px 10px 10px 0;
-  border-bottom: 1px solid var(--lcars-hairline);
+  border-bottom: 1px solid var(--lcars-hairline-subtle);
   vertical-align: middle;
 }
 
 .ops-table tbody tr:hover td {
-  background: var(--lcars-surface-raised);
+  background: var(--lcars-surface-tint);
 }
 
 .ops-table :is(td, th).ops-num {
@@ -4482,7 +4487,8 @@ td.costs-repo-spend__num {
 
 .ops-table td.ops-num {
   font-family: var(--font-mono), monospace;
-  font-size: 0.8125rem;
+  font-size: var(--lcars-text-md);
+  font-variant-numeric: tabular-nums;
 }
 
 .ops-cell-clip {
@@ -4507,7 +4513,7 @@ td.costs-repo-spend__num {
   display: inline-block;
   color: var(--lcars-accent-ink);
   font-family: var(--font-mono), monospace;
-  font-size: 0.75rem;
+  font-size: var(--lcars-text-sm);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -4517,7 +4523,7 @@ td.costs-repo-spend__num {
   overflow: hidden;
   margin-top: 2px;
   color: var(--lcars-ink);
-  font-size: 0.875rem;
+  font-size: var(--lcars-text-base);
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4531,9 +4537,9 @@ td.costs-repo-spend__num {
 }
 
 .ops-subtle-link {
-  margin-right: 8px;
+  margin-right: var(--lcars-space-2);
   color: var(--lcars-ink-dim);
-  font-size: 0.6875rem;
+  font-size: var(--lcars-text-xs);
 }
 
 .ops-dispatch-links {
