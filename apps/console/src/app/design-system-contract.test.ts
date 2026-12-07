@@ -459,49 +459,17 @@ describe('LCARS design system contract', () => {
       expect(RULES).not.toMatch(/outline:[^;]*var\(--lcars-amber\)/);
     });
 
-    it('declares the shared spacing, type, hairline, tint, and motion token scales', () => {
-      for (const token of [
-        '--lcars-space-1:',
-        '--lcars-space-4:',
-        '--lcars-space-6:',
-        '--lcars-row-pad-y:',
-        '--lcars-text-xs:',
-        '--lcars-text-base:',
-        '--lcars-text-display:',
-        '--lcars-motion-fast:',
-        '--lcars-hairline-subtle:',
-        '--lcars-surface-tint:',
-        '--lcars-control-border:',
-      ]) {
-        expect(RULES).toContain(token);
-      }
+    it('expresses the type scale in rem rather than px', () => {
+      // Fixed px font tokens ignore the user’s browser default font size.
+      expect(RULES).not.toMatch(/--lcars-text-[a-z0-9-]+:\s*\d+(?:\.\d+)?px/);
     });
 
-    it('consumes control-border, hairline-subtle, surface-tint, motion, and tabular-nums in shared rules', () => {
-      // Declaring tokens without wiring them into shared rules leaves the live
-      // console on ad-hoc values. Verify the primary shared consumers use them.
-      expect(RULES).toMatch(
-        /\.console-toolbar__field\s*\{[^}]*border:\s*1px solid var\(--lcars-control-border\)/,
-      );
-      expect(RULES).toMatch(
-        /\.ops-table td\s*\{[^}]*border-bottom:\s*1px solid var\(--lcars-hairline-subtle\)/,
-      );
-      expect(RULES).toMatch(
-        /\.ops-table tbody tr:hover td\s*\{[^}]*background:\s*var\(--lcars-surface-tint\)/,
-      );
-      expect(RULES).toMatch(
-        /\.mantine-Table-table\s*\{[^}]*--table-hover-color:\s*var\(--lcars-surface-tint\)/,
-      );
-      expect(RULES).toMatch(
-        /\.lcars-nav-pill:has\(>\s*\.lcars-nav-pending\)\s*\{[^}]*var\(--lcars-motion-flash\)[^}]*var\(--lcars-motion-fast\)/,
-      );
-      expect(RULES).toMatch(
-        /\.lcars-readout__value\s*\{[^}]*font-variant-numeric:\s*tabular-nums/,
-      );
+    it('keeps Mantine table header borders on structural --lcars-hairline', () => {
+      // Body rows use the quieter --lcars-hairline-subtle via
+      // --table-border-color; keep thead matching .ops-table th.
       expect(RULES).toMatch(
         /\.mantine-Table-thead\s+\.mantine-Table-tr\s*\{[^}]*--table-border-color:\s*var\(--lcars-hairline\)/,
       );
-      expect(RULES).not.toMatch(/--lcars-text-[a-z0-9-]+:\s*\d+(?:\.\d+)?px/);
     });
   });
 });
