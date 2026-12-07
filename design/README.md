@@ -124,8 +124,35 @@ in `brand-spec.md`. The in-repo snapshot is the source of truth: prototypes may
 be edited in OpenDesign or directly, and either way reach this folder only
 through a normal PR — nothing here is committed out-of-band, and `main` plus CI
 gate every change.
-Before editing in OpenDesign, copy this folder into the workspace so it starts
-from the current snapshot, not an older export.
+
+### Worktree-isolated OpenDesign runs
+
+OpenDesign does not manage git worktrees natively, but agents can run OpenDesign
+directly inside a linked git worktree without mutating the primary checkout's
+`design/` directory:
+
+1. Create a linked worktree off `origin/main` (e.g.
+   `git worktree add .claude/worktrees/<name> origin/main -b <branch>`).
+2. Register the worktree's `design/` folder as a temporary isolated OpenDesign
+   project via `POST http://127.0.0.1:7456/api/import/folder`:
+   ```json
+   {
+     "baseDir": "/home/jlapenna/p/agent-lcars/.claude/worktrees/<name>/design",
+     "name": "agent-lcars (<branch>)",
+     "orchestratorWorkspace": {
+       "kind": "scratch",
+       "sourceRef": "<branch>",
+       "writeback": "external"
+     }
+   }
+   ```
+   Do not call `POST /api/projects/:id/working-dir` on the shared `agent-lcars`
+   project — that repoints the primary project record in place.
+3. Run OpenDesign against the returned temporary `projectId` (`POST /api/runs`
+   with `projectId`, `agentId`, `model: "default"`, `message`, and
+   `clientRequestId`).
+4. Visually verify the generated HTML/CSS, open a PR from the worktree, and
+   delete the temporary imported project + worktree after merge.
 
 ## Font licenses
 
