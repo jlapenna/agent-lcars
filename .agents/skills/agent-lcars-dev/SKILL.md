@@ -62,12 +62,13 @@ These override any default behavior:
   repository's pinned copy. Do not do its work by hand with `git stash`,
   `git reset` or `git pull`: if `repo-sync-primary` is not found, leave the
   primary as it is, read from `origin/main` with `git show`, and report that
-  repo-tools needs updating on that account. A primary that holds local
-  versions is not a copy of `main`, even right after a sync that reported
-  `UPDATED` or `CURRENT`: when `git status --short` or
-  `git ls-files -v | grep '^[a-zS]'` (entries hidden from status) prints
-  anything there, read source from the commit with
-  `git show origin/main:<path>` or from a fresh worktree. Only a primary on
+  repo-tools needs updating on that account. The files in a primary are not
+  proof of what `main` holds, even right after `UPDATED` or `CURRENT`: the
+  sync keeps local versions, and a kept file can be invisible to
+  `git status`. For source you will rely on, read the commit
+  (`git show origin/main:<path>`, `git grep <pattern> origin/main`) or work
+  in a fresh worktree. Run the command only when the primary is on `main`
+  (`git -C <primary> symbolic-ref --short HEAD`). Only a primary on
   another branch, with local commits on `main`, or in the middle of a Git
   operation stays behind (the command reports `SKIPPED`); report that rather
   than resetting, aborting or switching branches.
