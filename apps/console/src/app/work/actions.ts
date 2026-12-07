@@ -27,6 +27,7 @@ import { forbiddenReason, isWorkOperatorPrincipal } from '@/lib/work-mint';
 import { workRouter } from '@/lib/work-router';
 
 import { context } from './context';
+import type { ServerFunctionInput } from './server-function-input';
 
 const evidenceIntentSchema = z.strictObject({
   workId: workIdSchema,
@@ -67,7 +68,9 @@ const listItemsFn = functionable(workRouter.list);
  * register it) - `functionable(workRouter.x)`'s return value is a call
  * expression's result, which the rule refuses to export directly.
  */
-export async function createItem(input: Parameters<typeof createItemFn>[0]) {
+export async function createItem(
+  input: ServerFunctionInput<typeof createItemFn>,
+) {
   return settleCreate(() => createItemFn(input));
 }
 
@@ -238,26 +241,32 @@ async function createItemWithEvidenceUnsafe(form: FormData) {
   // spec conflict, so native evidence is retained for retry/reconciliation.
   return result;
 }
-export async function cancelItem(input: Parameters<typeof cancelItemFn>[0]) {
+export async function cancelItem(
+  input: ServerFunctionInput<typeof cancelItemFn>,
+) {
   return cancelItemFn(input);
 }
-export async function updateItem(input: Parameters<typeof updateItemFn>[0]) {
+export async function updateItem(
+  input: ServerFunctionInput<typeof updateItemFn>,
+) {
   return updateItemFn(input);
 }
 export async function redispatchItem(
-  input: Parameters<typeof redispatchItemFn>[0],
+  input: ServerFunctionInput<typeof redispatchItemFn>,
 ) {
   return redispatchItemFn(input);
 }
 export async function replyToWorkItem(
-  input: Parameters<typeof replyItemFn>[0],
+  input: ServerFunctionInput<typeof replyItemFn>,
 ) {
   return replyItemFn(input);
 }
-export async function getItem(input: Parameters<typeof getItemFn>[0]) {
+export async function getItem(input: ServerFunctionInput<typeof getItemFn>) {
   return getItemFn(input);
 }
-export async function listItems(input: Parameters<typeof listItemsFn>[0]) {
+export async function listItems(
+  input: ServerFunctionInput<typeof listItemsFn>,
+) {
   return listItemsFn(input);
 }
 

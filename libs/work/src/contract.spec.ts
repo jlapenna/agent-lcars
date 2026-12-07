@@ -851,7 +851,7 @@ describe('generateWorkOpenApi', () => {
   it('documents every status each route can actually answer with', async () => {
     // The failure this guards is a handler throwing a status the contract
     // never declared: it maps correctly at runtime (oRPC's
-    // COMMON_ERROR_STATUS_MAP) while the published document quietly omits
+    // COMMON_ERROR_STATUSES) while the published document quietly omits
     // it, so a client generated from this file has no branch for it.
     // `redispatch` shipped exactly that way -- it re-checks the pipeline
     // grant and the target repo's control-plane membership, both 403,

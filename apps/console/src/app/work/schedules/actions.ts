@@ -5,6 +5,7 @@ import { createServerFunctionable } from '@orpc/next';
 import { scheduleRouter } from '@/lib/schedule-router';
 
 import { context } from '../context';
+import type { ServerFunctionInput } from '../server-function-input';
 
 const functionable = createServerFunctionable({ context });
 
@@ -20,33 +21,33 @@ const deleteScheduleFn = functionable(scheduleRouter.delete);
 // requires every export of a file-level 'use server' module to be a
 // literal async function (see `work/actions.ts`'s identical comment).
 export async function createSchedule(
-  input: Parameters<typeof createScheduleFn>[0],
+  input: ServerFunctionInput<typeof createScheduleFn>,
 ) {
   return createScheduleFn(input);
 }
 export async function listSchedules(
-  input: Parameters<typeof listSchedulesFn>[0],
+  input: ServerFunctionInput<typeof listSchedulesFn>,
 ) {
   return listSchedulesFn(input);
 }
 export async function enableSchedule(
-  input: Parameters<typeof enableScheduleFn>[0],
+  input: ServerFunctionInput<typeof enableScheduleFn>,
 ) {
   return enableScheduleFn(input);
 }
 export async function disableSchedule(
-  input: Parameters<typeof disableScheduleFn>[0],
+  input: ServerFunctionInput<typeof disableScheduleFn>,
 ) {
   return disableScheduleFn(input);
 }
 
 export async function updateSchedule(
-  input: Parameters<typeof updateScheduleFn>[0],
+  input: ServerFunctionInput<typeof updateScheduleFn>,
 ) {
   return updateScheduleFn(input);
 }
 export async function deleteSchedule(
-  input: Parameters<typeof deleteScheduleFn>[0],
+  input: ServerFunctionInput<typeof deleteScheduleFn>,
 ) {
   return deleteScheduleFn(input);
 }
