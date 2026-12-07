@@ -498,6 +498,10 @@ describe('LCARS design system contract', () => {
       expect(RULES).toMatch(
         /\.lcars-readout__value\s*\{[^}]*font-variant-numeric:\s*tabular-nums/,
       );
+      expect(RULES).toMatch(
+        /\.mantine-Table-thead\s+\.mantine-Table-tr\s*\{[^}]*--table-border-color:\s*var\(--lcars-hairline\)/,
+      );
+      expect(RULES).not.toMatch(/--lcars-text-[a-z0-9-]+:\s*\d+(?:\.\d+)?px/);
     });
   });
 });

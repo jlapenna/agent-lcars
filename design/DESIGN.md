@@ -196,8 +196,9 @@ foundational token scales 1:1:
   default; `8px` under `[data-density="compact"]`), `--lcars-control-h` (`36px`),
   `--lcars-control-h-lg` (`40px`), `--lcars-control-h-sm` (`28px`), and
   `--lcars-target-min` (`44px` on touch/below `64em`).
-- **Typography and tabular figures**: eight steps from `--lcars-text-xs` (`11px`)
-  through `--lcars-text-display` (`46px`), line heights `--lcars-leading-flat`
+- **Typography and tabular figures**: eight `rem` steps from `--lcars-text-xs`
+  (`0.6875rem` / `11px`) through `--lcars-text-display` (`2.875rem` / `46px`) so
+  user browser font-size settings scale text, line heights `--lcars-leading-flat`
   (`1`) to `--lcars-leading-body` (`1.5`), Antonio tracking
   `--lcars-tracking-display` (`0.04em`), `--lcars-tracking-eyebrow` (`0.06em`),
   `--lcars-tracking-figure` (`-0.01em`), and `tabular-nums` on numeric readouts,

@@ -864,6 +864,12 @@ body:has(.console-header:not([data-streaming-fallback]))
   font-variant-numeric: tabular-nums;
 }
 
+/* Keep the table header rule structural, matching `.ops-table th`, while
+   tbody rows stay on the quieter `--lcars-hairline-subtle`. */
+:root .mantine-Table-thead .mantine-Table-tr {
+  --table-border-color: var(--lcars-hairline);
+}
+
 .mantine-Table-th {
   color: var(--lcars-ink-dim);
   font-family: var(--font-display), sans-serif;
@@ -1136,14 +1142,14 @@ a.lcars-readout .lcars-readout__detail {
   --lcars-control-h-sm: 28px;
   --lcars-target-min: 44px;
 
-  --lcars-text-xs: 11px;
-  --lcars-text-sm: 12px;
-  --lcars-text-md: 13px;
-  --lcars-text-base: 14px;
-  --lcars-text-lg: 16px;
-  --lcars-text-xl: 20px;
-  --lcars-text-2xl: 30px;
-  --lcars-text-display: 46px;
+  --lcars-text-xs: 0.6875rem;
+  --lcars-text-sm: 0.75rem;
+  --lcars-text-md: 0.8125rem;
+  --lcars-text-base: 0.875rem;
+  --lcars-text-lg: 1rem;
+  --lcars-text-xl: 1.25rem;
+  --lcars-text-2xl: 1.875rem;
+  --lcars-text-display: 2.875rem;
 
   --lcars-leading-flat: 1;
   --lcars-leading-tight: 1.1;

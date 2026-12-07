@@ -85,15 +85,16 @@
   --control-h-sm: 28px; /* --lcars-control-h-sm  new  row actions on a fine pointer */
   --target-min: 44px; /* --lcars-target-min    new  every control below 64em */
 
-  /* ---- Type scale. Eight sizes; a size between two steps is drift. ---- */
-  --text-xs: 11px; /* --lcars-text-xs       new  column heads, tags, rail labels */
-  --text-sm: 12px; /* --lcars-text-sm       new  eyebrows, dim metadata, references */
-  --text-md: 13px; /* --lcars-text-md       new  table figures, states, toolbar fields */
-  --text-base: 14px; /* --lcars-text-base     new  body, row identifiers */
-  --text-lg: 16px; /* --lcars-text-lg       new  form inputs, destination modules */
-  --text-xl: 20px; /* --lcars-text-xl       new  panel headings, compact page title */
-  --text-2xl: 30px; /* --lcars-text-2xl      new  hero readout figures, section titles */
-  --text-display: 46px; /* --lcars-text-display  new  page title from 64em */
+  /* ---- Type scale. Eight sizes in rem so user font-size preferences scale
+     text cleanly; a size between two steps is drift. ---- */
+  --text-xs: 0.6875rem; /* --lcars-text-xs       11px  column heads, tags, rail labels */
+  --text-sm: 0.75rem; /* --lcars-text-sm       12px  eyebrows, dim metadata, references */
+  --text-md: 0.8125rem; /* --lcars-text-md       13px  table figures, states, toolbar fields */
+  --text-base: 0.875rem; /* --lcars-text-base     14px  body, row identifiers */
+  --text-lg: 1rem; /* --lcars-text-lg       16px  form inputs, destination modules */
+  --text-xl: 1.25rem; /* --lcars-text-xl       20px  panel headings, compact page title */
+  --text-2xl: 1.875rem; /* --lcars-text-2xl      30px  hero readout figures, section titles */
+  --text-display: 2.875rem; /* --lcars-text-display  46px  page title from 64em */
 
   --leading-flat: 1; /* --lcars-leading-flat   new  one-line labels in a fixed block */
   --leading-tight: 1.1; /* --lcars-leading-tight  new  readout figures, headings */
