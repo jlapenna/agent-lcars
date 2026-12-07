@@ -120,12 +120,6 @@
       "matchUpdateTypes": ["major"]
     },
     {
-      "description": "pnpm majors change install/lockfile semantics for the whole workspace at once (packageManager pins the exact version, currently 11.x); hold them for a deliberate toolchain upgrade rather than a bot PR",
-      "enabled": false,
-      "matchPackageNames": ["pnpm"],
-      "matchUpdateTypes": ["major"]
-    },
-    {
       "description": "The runner image's curated pnpm-store seed and its regression fixtures are refreshed deliberately (pnpm-seed/README.md: no more than monthly, independent of consumer dependency updates), and the image only ever reads their lockfiles (`pnpm fetch --frozen-lockfile`). Renovate bumped the fixture package.json files weekly without touching those locks, so the manifests drifted from what is actually seeded, the fixtures made up about half of the weekly group, and the still-locked vitest 4.1.11 kept a phantom 'update vitest monorepo to v5' major on the dashboard (#3) after the repo itself had moved to vitest 5. pnpm is NOT exempt: each fleet seed's packageManager is copied from its source repository by tools/sync-runner-pnpm-seed.py, and when #2084 bumped it here Renovate re-ran pnpm against the seed's dependency-less package.json and rewrote all four fleet lockfiles to empty, which failed every runner-image build (merge-to-live) until they were restored.",
       "enabled": false,
       "matchFileNames": [
@@ -134,9 +128,15 @@
       ]
     },
     {
-      "description": "The claw runner image pins the approved OpenClaw distribution (apps/runner-autoscaler/claw-image). An OpenClaw upgrade changes the agent runtime and needs a deliberate qualification (the launcher normalizes each agent's source config for the image it runs and refuses any widening change: claw-image/README.md), and zones adopt it by digest; a bot bump of openclaw or its lockfile would only produce an image no zone runs.",
-      "enabled": false,
-      "matchFileNames": ["apps/runner-autoscaler/claw-image/**"]
+      "description": "The claw runner image pins the approved OpenClaw distribution and ACP adapters (apps/runner-autoscaler/claw-image/package.json). Keep their updates in a parked draft PR for deliberate qualification (claw-image/README.md) while letting claw-image/Dockerfile track Node base digest updates normally.",
+      "matchFileNames": [
+        "apps/runner-autoscaler/claw-image/package.json",
+        "apps/runner-autoscaler/claw-image/package-lock.json"
+      ],
+      "groupName": "claw runtime",
+      "groupSlug": "claw-runtime",
+      "automerge": false,
+      "draftPR": true
     },
     {
       "description": "CI's JDK deliberately tracks a floating Temurin major line ('21'), like node '24' and actions/setup-java v6. The java-version datasource can only offer exact builds (re-bumped every quarter) or a new major (25), and the JVM here only runs the Firestore emulator: the runner image installs openjdk-21-jre-headless and the E2E sandbox image Ubuntu Noble's default-jre-headless (Java 21), so moving setup-java alone would split the fleet across two JVMs for no benefit. Same rule and reasoning as sprinkles. Revisit when the sandbox base image's default JRE moves (#2001).",
@@ -145,9 +145,12 @@
       "matchDepNames": ["java-jdk"]
     },
     {
-      "description": "oRPC is exact-pinned on the v2 beta line and sits on the console's server-function boundary, where unit tests and typecheck miss breakage. Upgrade it by deliberate PR, as sprinkles does, not inside the auto-merged weekly group (#1971's beta bump changed the generated OpenAPI document and failed Verify). Disabling lookups also removes the dashboard's standing '@orpc/next deprecated' row, which is npm's flag on the mistaken 1.14.11 publish, not on the beta line in use.",
-      "enabled": false,
-      "matchPackageNames": ["@orpc/**"]
+      "description": "oRPC is exact-pinned on the v2 beta line and sits on the console's server-function boundary, where unit tests and typecheck miss breakage (#1971). Keep its updates in a parked draft PR for deliberate adoption rather than inside the auto-merged weekly group.",
+      "matchPackageNames": ["@orpc/**"],
+      "groupName": "oRPC beta",
+      "groupSlug": "orpc-beta",
+      "automerge": false,
+      "draftPR": true
     },
     {
       "description": "The tools/e2e/Dockerfile mcr.microsoft.com/playwright tag must match the resolved @playwright/test version (tools/contract-tests/baked-ci-tools.test.ts), so they move in one group. The image has no release timestamp, so it is proposed immediately while the npm package waits out its 1-day release age; minimumGroupSize 2 holds the branch until both are ready instead of opening a tag-only PR that fails CI (#2170). Same rule as sprinkles' playwright group.",
