@@ -127,32 +127,11 @@ gate every change.
 
 ### Worktree-isolated OpenDesign runs
 
-OpenDesign does not manage git worktrees natively, but agents can run OpenDesign
-directly inside a linked git worktree without mutating the primary checkout's
-`design/` directory:
-
-1. Create a linked worktree off `origin/main` (e.g.
-   `git worktree add .claude/worktrees/<name> origin/main -b <branch>`).
-2. Register the worktree's `design/` folder as a temporary isolated OpenDesign
-   project via `POST http://127.0.0.1:7456/api/import/folder`:
-   ```json
-   {
-     "baseDir": "/home/jlapenna/p/agent-lcars/.claude/worktrees/<name>/design",
-     "name": "agent-lcars (<branch>)",
-     "orchestratorWorkspace": {
-       "kind": "scratch",
-       "sourceRef": "<branch>",
-       "writeback": "external"
-     }
-   }
-   ```
-   Do not call `POST /api/projects/:id/working-dir` on the shared `agent-lcars`
-   project — that repoints the primary project record in place.
-3. Run OpenDesign against the returned temporary `projectId` (`POST /api/runs`
-   with `projectId`, `agentId`, `model: "default"`, `message`, and
-   `clientRequestId`).
-4. Visually verify the generated HTML/CSS, open a PR from the worktree, and
-   delete the temporary imported project + worktree after merge.
+Use the shared `open-design` skill from `repo-tools` to run OpenDesign in a
+linked git worktree (`POST /api/import/folder` scratch project +
+`POST /api/runs`, visual screenshot verification, and temporary project cleanup)
+without mutating the primary checkout's `design/` directory or repointing the
+shared `agent-lcars` project.
 
 ## Font licenses
 
