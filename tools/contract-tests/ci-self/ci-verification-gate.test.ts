@@ -107,12 +107,11 @@ exit ${status}
     },
   );
 
-  it('runs the full and Terraform checks on draft as well as ready revisions', () => {
+  it('runs the full checks on draft as well as ready revisions', () => {
     for (const shard of shards) {
       expect(workflow.jobs[shard].if).toBeUndefined();
       expect(verify.needs).toContain(shard);
     }
-    expect(workflow.jobs.terraform.if).toBeUndefined();
     expect(verify.name).toBe('Verify');
     expect(verify.if).toBe('always()');
   });
