@@ -53,14 +53,26 @@ if [[ "${TOOL_SOURCE-install}" == baked ]]; then
   [[ -r "$pins" ]] || { echo "baked scanner pins are missing ($pins)." >&2; exit 1; }
   # shellcheck source=../../../apps/runner-autoscaler/runner-image/repo-checks.env
   source "$pins"
+  release_helper="${AGENT_LCARS_RELEASE_HELPER:-/usr/local/lib/agent-lcars/install-github-release.sh}"
+  baked_release_version() {
+    local repo="$1" fallback="$2" ver
+    if [[ -n "$fallback" ]]; then
+      printf '%s\n' "${fallback#v}"
+      return 0
+    fi
+    ver="$(bash "$release_helper" --version-of "$repo")" || return 1
+    printf '%s\n' "${ver#v}"
+  }
   if [[ "$CHECK_TOOL" == gitleaks ]]; then
-    require_version gitleaks "$GITLEAKS_VERSION" version
+    gitleaks_expected="$(baked_release_version gitleaks/gitleaks "${GITLEAKS_VERSION:-}")"
+    require_version gitleaks "$gitleaks_expected" version
   else
     actionlint_pin="${pins%/*}/actionlint-version"
     [[ -n "${ACTIONLINT_VERSION:-}" || -r "$actionlint_pin" ]] ||
       { echo "baked actionlint pin is missing ($actionlint_pin)." >&2; exit 1; }
     require_version actionlint "${ACTIONLINT_VERSION:-$(<"$actionlint_pin")}" -version
-    require_version shellcheck "$SHELLCHECK_VERSION" --version
+    shellcheck_expected="$(baked_release_version koalaman/shellcheck "${SHELLCHECK_VERSION:-}")"
+    require_version shellcheck "$shellcheck_expected" --version
     require_version pyflakes "$PYFLAKES_VERSION" --version
   fi
   exit 0
@@ -78,7 +90,7 @@ source "$here/../../../apps/runner-autoscaler/runner-image/install-github-releas
 export TARGETARCH="$arch"
 
 if [[ "$CHECK_TOOL" == gitleaks ]]; then
-  install_release gitleaks/gitleaks "$GITLEAKS_VERSION" gitleaks bin
+  install_release gitleaks/gitleaks "$(locked_release_version gitleaks/gitleaks)" gitleaks bin
   bin/gitleaks version
 else
   version="${ACTIONLINT_VERSION:-$(<"$here/../../../apps/runner-autoscaler/runner-image/actionlint-version")}"
@@ -91,7 +103,7 @@ else
   [[ "$(wc -l < selected.sha256)" -eq 1 ]]
   sha256sum --check selected.sha256
   tar -xzf "$asset" -C bin actionlint
-  install_release koalaman/shellcheck "$SHELLCHECK_VERSION" shellcheck bin
+  install_release koalaman/shellcheck "$(locked_release_version koalaman/shellcheck)" shellcheck bin
   # Keep both embedded-script analyzers from the former actionlint image.
   # --target works with externally-managed Python and needs no sudo/venv.
   python3 -m pip install --disable-pip-version-check --no-compile \

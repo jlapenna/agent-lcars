@@ -9,7 +9,9 @@
 # npm is upstream-owned and only gets the tar repair.
 set -euo pipefail
 
+# renovate: datasource=npm depName=tar
 readonly fixed_version="7.5.22"
+# renovate: datasource=npm depName=npm
 readonly npm_version="11.21.1"
 readonly work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

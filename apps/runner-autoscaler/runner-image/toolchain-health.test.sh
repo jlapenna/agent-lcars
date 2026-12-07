@@ -291,7 +291,7 @@ fi
 # Exercise the image's runtime predicate through PATH, including every
 # scanner being missing or reporting a different version.
 mkdir "$tmp/scanners"
-for utility in head sed awk cat; do
+for utility in head sed awk cat bash jq dirname; do
   ln -s "$(command -v "$utility")" "$tmp/scanners/$utility"
 done
 scanner() {
@@ -300,12 +300,15 @@ scanner() {
 }
 # shellcheck source=repo-checks.env
 source "$here/repo-checks.env"
-scanner gitleaks "$GITLEAKS_VERSION"
+gitleaks_version="$(bash "$here/install-github-release.sh" --version-of gitleaks/gitleaks)"
+shellcheck_version="$(bash "$here/install-github-release.sh" --version-of koalaman/shellcheck)"
+scanner gitleaks "${gitleaks_version#v}"
 scanner actionlint "v$actionlint_version"
-scanner shellcheck "version: $SHELLCHECK_VERSION"
+scanner shellcheck "version: ${shellcheck_version#v}"
 scanner pyflakes "$PYFLAKES_VERSION Python 3.12 on Linux"
 scanners_run() {
   AGENT_LCARS_REPO_CHECKS_PINS="$here/repo-checks.env" \
+    AGENT_LCARS_RELEASE_HELPER="$here/install-github-release.sh" \
     AGENT_LCARS_ACTIONLINT_PIN="${1:-$here/actionlint-version}" PATH="$tmp/scanners" repo_checks_run
 }
 scanners_run || { echo 'matching scanner versions rejected' >&2; exit 1; }

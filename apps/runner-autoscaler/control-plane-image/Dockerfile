@@ -14,6 +14,8 @@ ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e5
 
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS node-runtime
 FROM ${RUNNER_BASE}
+# renovate: datasource=npm depName=tar
+ARG NODE_TAR_VERSION=7.5.22
 # Build-time only: one bounded worker must cover the daemon and this vertex.
 # ARG reaches RUN children without constraining jobs in the shipped image.
 ARG NODE_OPTIONS=--max-old-space-size=1024
@@ -57,13 +59,13 @@ RUN set -eux; \
     # install their CLI into an unprivileged user prefix.
     mkdir -p /tmp/control-plane-tar; \
     npm install --prefix /tmp/control-plane-tar --no-save --ignore-scripts \
-      --install-strategy=nested tar@7.5.22; \
+      --install-strategy=nested "tar@${NODE_TAR_VERSION}"; \
     for tar_target in \
       /home/runner/externals/node24/lib/node_modules/npm/node_modules/tar; do \
       rm -rf "${tar_target}"; \
       mkdir -p "${tar_target}"; \
       cp -a /tmp/control-plane-tar/node_modules/tar/. "${tar_target}"; \
-      test "$(node -p "require(process.argv[1]).version" "${tar_target}/package.json")" = 7.5.22; \
+      test "$(node -p "require(process.argv[1]).version" "${tar_target}/package.json")" = "${NODE_TAR_VERSION}"; \
     done; \
     rm -rf /tmp/control-plane-tar; \
     # The Actions runner base also carries a Docker runtime. Control-plane

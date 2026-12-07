@@ -6,44 +6,20 @@
     "monorepo:nextjs",
     "monorepo:react"
   ],
+  "pip_requirements": {
+    "managerFilePatterns": ["/(^|/)requirements\\.lock$/"]
+  },
   "customManagers": [
     {
       "customType": "regex",
-      "description": "gitleaks pin shared by the runner image and setup-repo-checks; its platform locks in runtime-releases.json share the depName.",
+      "description": "actionlint version pin shared by the runner image and setup-repo-checks.",
       "managerFilePatterns": [
-        "/^apps\\/runner-autoscaler\\/runner-image\\/repo-checks\\.env$/"
+        "/^apps\\/runner-autoscaler\\/runner-image\\/actionlint-version$/"
       ],
-      "matchStrings": [
-        "GITLEAKS_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"
-      ],
-      "depNameTemplate": "gitleaks/gitleaks",
+      "matchStrings": ["^(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)$"],
+      "depNameTemplate": "rhysd/actionlint",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.*)$"
-    },
-    {
-      "customType": "regex",
-      "description": "ShellCheck pin shared by the runner image and setup-repo-checks; its platform locks in runtime-releases.json share the depName.",
-      "managerFilePatterns": [
-        "/^apps\\/runner-autoscaler\\/runner-image\\/repo-checks\\.env$/"
-      ],
-      "matchStrings": [
-        "SHELLCHECK_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"
-      ],
-      "depNameTemplate": "koalaman/shellcheck",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v(?<version>.*)$"
-    },
-    {
-      "customType": "regex",
-      "description": "Pyflakes pin shared by the runner image and setup-repo-checks.",
-      "managerFilePatterns": [
-        "/^apps\\/runner-autoscaler\\/runner-image\\/repo-checks\\.env$/"
-      ],
-      "matchStrings": [
-        "PYFLAKES_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"
-      ],
-      "depNameTemplate": "pyflakes",
-      "datasourceTemplate": "pypi"
     },
     {
       "customType": "regex",
@@ -67,19 +43,6 @@
       "depNameTemplate": "go",
       "datasourceTemplate": "golang-version",
       "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "description": "Runner and E2E sandbox Corepack: Node 25+ stopped bundling it, so the images install this npm release before resolving pnpm from packageManager.",
-      "managerFilePatterns": [
-        "/^apps\\/runner-autoscaler\\/runner-image\\/Dockerfile$/",
-        "/^tools\\/e2e\\/Dockerfile$/"
-      ],
-      "matchStrings": [
-        "ARG COREPACK_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "corepack",
-      "datasourceTemplate": "npm"
     },
     {
       "customType": "regex",

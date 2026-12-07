@@ -42,9 +42,10 @@ ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e5
 ARG GO_VERSION=1.27.4
 # The canonical publisher can freeze these indexes across semantic build jobs.
 # Defaults keep ordinary builds and Renovate version ownership unchanged.
-ARG NODE_BUILD_BASE=node:26-slim
+ARG NODE_BUILD_BASE=node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # Node 25+ no longer bundles Corepack (neither the node image nor NodeSource's
 # nodejs package), and every pnpm here resolves through it from packageManager.
+# renovate: datasource=npm depName=corepack
 ARG COREPACK_VERSION=0.37.0
 ARG GO_BUILD_BASE=golang:${GO_VERSION}-bookworm
 
@@ -319,12 +320,11 @@ ARG TARGETARCH
 # provenance exceeds 2 MiB, every final-stage layer is listed again under
 # each later step, and three added layers cost 90 KB of the 73 KB that was
 # left (publish run 43562186039). This placement adds no layer.
-COPY repo-checks.env runtime-releases.json install-github-release.sh /tmp/repo-checks/
+COPY runtime-releases.json install-github-release.sh /tmp/repo-checks/
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates jq xz-utils \
-    && . /tmp/repo-checks/repo-checks.env \
     && install_release() { bash /tmp/repo-checks/install-github-release.sh "$@" /out; } \
-    && install_release gitleaks/gitleaks "$GITLEAKS_VERSION" gitleaks \
-    && install_release koalaman/shellcheck "$SHELLCHECK_VERSION" shellcheck \
+    && install_release gitleaks/gitleaks "$(bash /tmp/repo-checks/install-github-release.sh --version-of gitleaks/gitleaks)" gitleaks \
+    && install_release koalaman/shellcheck "$(bash /tmp/repo-checks/install-github-release.sh --version-of koalaman/shellcheck)" shellcheck \
     && install_release twpayne/chezmoi "$(bash /tmp/repo-checks/install-github-release.sh --version-of twpayne/chezmoi)" chezmoi \
     && chown 0:0 /out/gitleaks /out/shellcheck /out/chezmoi \
     && rm -rf /var/lib/apt/lists/*
@@ -557,7 +557,7 @@ RUN test "$(terraform version -json | jq -r .terraform_version)" = "$TERRAFORM_V
       rm -rf "$archive" "$unpacked" && \
       "$UV_PYTHON_INSTALL_DIR/cpython-3.14.7-linux-aarch64-gnu/bin/python3" --version; \
     else \
-      uv python install 3.14.7; \
+      uv python install 3.14; \
     fi && \
     managed_python="$(uv python find --managed-python 3.14)" && test -x "$managed_python" && \
     managed_site="$("$managed_python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" && \

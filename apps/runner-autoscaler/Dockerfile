@@ -26,7 +26,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # debian-slim rather than distroless: the homelab compose entrypoint runs a
 # /bin/sh single-controller guard, and its healthcheck shells out to wget.
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 # wget: the compose healthcheck (docker-compose.yml) shells out to it to hit
 # /healthz -- omitted here originally, so every container reported (unhealthy)
 # permanently regardless of real status (confirmed live: all control planes

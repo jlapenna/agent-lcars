@@ -25,8 +25,15 @@ const copies: [string, RegExp][] = [
     new RegExp(String.raw`^FROM node:${major}-slim@sha256:`, 'gm'),
   ],
   [
+    'apps/runner-autoscaler/claw-image/Dockerfile',
+    new RegExp(String.raw`^FROM node:${major}-bookworm@sha256:`, 'gm'),
+  ],
+  [
     'apps/runner-autoscaler/runner-image/Dockerfile',
-    new RegExp(String.raw`^ARG NODE_BUILD_BASE=node:${major}-slim$`, 'gm'),
+    new RegExp(
+      String.raw`^ARG NODE_BUILD_BASE=node:${major}-slim@sha256:`,
+      'gm',
+    ),
   ],
   [
     'apps/runner-autoscaler/runner-image/Dockerfile',

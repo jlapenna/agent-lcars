@@ -300,13 +300,17 @@ test('setup-repo-checks baked tools validate exact versions without installation
 });
 
 test('setup-repo-checks default install verifies the reviewed release lock and extracts it on x64 and arm64', async () => {
-  const pins = await fs.readFile(
-    'apps/runner-autoscaler/runner-image/repo-checks.env',
-    'utf8',
+  const releases = JSON.parse(
+    await fs.readFile(
+      'apps/runner-autoscaler/runner-image/runtime-releases.json',
+      'utf8',
+    ),
+  ).releases;
+  const gitleaksRelease = releases.find(
+    (entry) => entry.repository === 'gitleaks/gitleaks',
   );
-  const gitleaksPin = pins.match(/^GITLEAKS_VERSION=([0-9.]+)$/m);
-  assert.ok(gitleaksPin, 'missing Gitleaks version pin');
-  const [, version] = gitleaksPin;
+  assert.ok(gitleaksRelease, 'missing Gitleaks release lock');
+  const version = gitleaksRelease.version.replace(/^v/, '');
   const assetName = (arch) => `gitleaks_${version}_linux_${arch}.tar.gz`;
   const scratch = await fs.mkdtemp(
     path.join(os.tmpdir(), 'install-repo-checks-'),
