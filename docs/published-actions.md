@@ -102,10 +102,9 @@ GitHub's ordinary approving review counts because author and reviewer differ.
 The existing fleet App webhook receives these reviews and wakes auto-merge.
 Actions' `can_approve_pull_request_reviews` remains off in every gated repository.
 
-Enabling the gate in a repository is one change to its ruleset root
-(`infra/github-ruleset`), applied by Homelab's executor. Before adding it,
-remove the `fleet-onboard: managed` marker from that root so later scaffold
-refreshes preserve the rule.
+Enabling the gate in a repository is one change to its entry in Homelab's
+[`terraform/github_rulesets.tf`](https://github.com/jlapenna/homelab/blob/main/terraform/github_rulesets.tf),
+applied by Homelab's deploy.
 
 ## Published reusable workflows
 

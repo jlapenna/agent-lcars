@@ -13,7 +13,6 @@ on:
       - 'apps/console/apphosting.yaml'
       - 'config/github-labels.json'
       - 'config/github-variables.json'
-      - 'infra/github-ruleset/**'
       - 'tools/verify-onboarding.mjs'
 
 permissions:

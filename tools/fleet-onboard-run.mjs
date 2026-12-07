@@ -479,7 +479,7 @@ export function stepHomelab(ctx) {
   const changed = commitAndPush(run, worktree, {
     branch,
     message: `feat(fleet): admit ${spec.repo.full}`,
-    paths: ['fleet/repositories.tsv', 'observability/docker-compose.yml'],
+    paths: ['observability/docker-compose.yml'],
   });
   if (!changed)
     return {
@@ -603,7 +603,7 @@ export function renderSummary(spec, results) {
     );
   lines.push(
     '- Merge order: target PR, then Homelab PR, then the Agent LCARS admission PR.',
-    '- Homelab executor: reviewed Terraform plan/apply for infra/github-ruleset (homelab terraform/README.md).',
+    '- Homelab: declare the Protect main ruleset in terraform/github_rulesets.tf (homelab terraform/README.md).',
     `- Then: node tools/verify-onboarding.mjs --repo=${spec.repo.full}`,
   );
   return lines.join('\n');

@@ -234,17 +234,14 @@
    practice, and a violation names the rule without saying which system
    raised it, so the failure reads like a broken flag rather than policy.
 
-   The ruleset itself is codified in this repository's
-   [`infra/github-ruleset`](../../../../infra/github-ruleset/) root. Homelab
-   supplies the trusted credentials, isolated backend configuration, reviewed
-   operator pathway, and scheduled drift check; it does not own this repo's
-   policy declaration. Change branch protection here and use that centralized
-   `plan`/approved-apply path, not the GitHub UI or API. See
+   The ruleset itself is declared and applied by Homelab
+   ([`terraform/github_rulesets.tf`](https://github.com/jlapenna/homelab/blob/main/terraform/github_rulesets.tf)).
+   Change branch protection through a reviewed pull request there, not the
+   GitHub UI or API. See
    [`infra/terraform/README.md`](../../../../infra/terraform/README.md#github-ruleset-protect-main)
-   for the hand-over record and the admin-bypass hazard.
+   for the hand-over record.
 
-   The ruleset enforces required `E2E`, `Verify`, and
-   `repository-owned Terraform`, one
+   The ruleset enforces required `E2E` and `Verify`, one
    approving review of the current head (the LCARS review supplies it),
    `required_review_thread_resolution`, linear history, and no deletion or
    force-push. The up-to-date-branch policy is **non-strict** (harmonized

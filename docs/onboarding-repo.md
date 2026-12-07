@@ -196,8 +196,7 @@ default branch before admitting the repository to the Console.
 In a `jlapenna/homelab` worktree prepared by its `tools/setup-worktree.sh`
 (Homelab's hooks need the ignored runtime files it copies in), run
 `bin/fleet-admit-repo.sh OWNER/NAME [--lane L]`. It adds the repository to
-`fleet/repositories.tsv`, which the ruleset planner and drift check read, and
-to the GitHub Actions exporter's `GITHUB_REPOSITORIES` list, and prints any
+the GitHub Actions exporter's `GITHUB_REPOSITORIES` list and prints any
 lane edits for a capacity decision. Open one `jlapenna/homelab` PR with those
 edits. `node tools/fleet-onboard.mjs plan --repo OWNER/NAME` prints the same
 steps with this repository's values.
@@ -211,17 +210,13 @@ in this repo no longer manages GitHub scale-set runner registrations, only the
 LCARS QueueExecutor's shared direct-runner pool. Confirm QueueExecutor's
 shared runner pool has capacity for the target repository's work, and provision
 a dedicated ARC lane in `jlapenna/homelab` only when measured workload
-duration or isolation demands it. Register the repository's ruleset with
-homelab's `protect-main` policy as well: new repositories carry the
-repository-owned root and are added to the central executor's
-allowlist. Every repository starts with required `gitleaks` and
+duration or isolation demands it. Declare the repository's ruleset in
+homelab's `terraform/github_rulesets.tf` as well. Every repository starts with required `gitleaks` and
 `validate / repository validation` checks: secret scanning is the fleet's
 minimum security baseline, and a reusable validation workflow has no consumer
 until its result blocks merges. It must also retain linear history, protection
 against force-push and deletion, and required review-thread resolution.
-Inspect and apply the scoped Terraform plan through the central executor.
-After the executor applies, record the live ruleset id in the target
-repository's `infra/github-ruleset/README.md`.
+Homelab's deploy applies the ruleset after that pull request merges.
 
 The registration uses the autoscaler GitHub App, not the fleet App. Its App
 key belongs in the homelab encrypted secret store; it never belongs in this

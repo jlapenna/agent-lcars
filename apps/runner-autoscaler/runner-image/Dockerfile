@@ -530,7 +530,6 @@ COPY --from=terraform-runtime /bin/terraform /usr/local/bin/terraform
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python
 ENV TF_PLUGIN_CACHE_DIR=/opt/terraform-plugin-cache
 COPY --from=telemetry-watcher-build /repo/infra/terraform/.terraform.lock.hcl /tmp/ci-providers/terraform.lock.hcl
-COPY --from=telemetry-watcher-build /repo/infra/github-ruleset/.terraform.lock.hcl /tmp/ci-providers/github-ruleset.lock.hcl
 COPY cache-terraform-providers.py /usr/local/lib/agent-lcars/cache-terraform-providers.py
 # uv's archive extractor fails under the QEMU emulation that builds this
 # image's linux/arm64 variant (Homelab has no native arm64 builder,

@@ -27,34 +27,6 @@ env:
   NX_CONSOLE_SHARD_PROJECTS: '@agent-lcars/console,@agent-lcars/console-e2e'
 
 jobs:
-  terraform:
-    name: repository-owned Terraform
-    # Uses the shared runner image's baked Terraform. ARC lanes have no runner
-    # cap, so this ~12s check gets its own pod beside the verification shards
-    # rather than queueing behind them (#2208). Fork PRs stay GitHub-hosted
-    # (jlapenna/homelab#3284).
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci' }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Detect matching baked Terraform
-        id: terraform-tooling
-        env:
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: python3 tools/detect-baked-ci-tools.py terraform
-
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        if: steps.terraform-tooling.outputs.ready != 'true'
-        with:
-          terraform_version: v1.17.3
-
-      - name: Verify repository-owned Terraform
-        run: |
-          terraform -chdir=infra/github-ruleset init -backend=false -input=false -lockfile=readonly
-          terraform -chdir=infra/github-ruleset fmt -check -recursive
-          terraform -chdir=infra/github-ruleset validate
-
   # The same actionlint, runner-label and schedule checks every fleet
   # repository runs, from this repository's own published workflow. Trusted
   # refs use the shared runner image's baked scanners on the CI lane (the

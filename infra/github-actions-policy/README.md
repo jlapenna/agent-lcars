@@ -13,7 +13,7 @@ test `tools/contract-tests/actions-event-policy.test.ts` fails if they drift
 apart. The workflow never checks out or runs pull-request content.
 
 The Terraform GitHub provider has no resource for Actions policies yet, so
-this policy is applied through the REST API rather than `../github-ruleset`.
+this policy is applied through the REST API rather than Terraform.
 With a maintainer's `gh` login:
 
 ```sh
