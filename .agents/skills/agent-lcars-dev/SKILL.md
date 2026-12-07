@@ -48,16 +48,30 @@ These override any default behavior:
   as a second line of defense.
 
   After merging and safely removing the feature worktree, sync the primary
-  checkout to the latest remote base, following the shared
-  [worktree-hygiene sync procedure](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md#syncing-the-primary-checkout-after-a-merge).
-  Always fast-forward it. The primary is never an editing surface, so neither
-  other sessions using it as their cwd nor uncommitted edits found there
-  block the sync: set those edits aside as that procedure describes (tracked
-  edits in a labelled stash, files in the way renamed in place),
-  fast-forward, and report where they went. Only a primary on another
-  branch, with local commits on `main`, or in the middle of a Git operation
-  stays behind; report that rather than resetting, aborting or switching
-  branches.
+  checkout to the latest remote base with `repo-sync-primary <primary>`, as
+  the shared
+  [worktree-hygiene sync procedure](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md#syncing-the-primary-checkout-after-a-merge)
+  describes. Always fast-forward it. The primary is never an editing surface,
+  so neither other sessions using it as their cwd nor uncommitted edits found
+  there block the sync. The command moves HEAD, the index and every file
+  nobody touched, and does not overwrite a file with local changes. Report
+  every indented line it prints: `kept` (a path that still holds a local
+  version), `saved` (a staged version it kept in the named ref) and `moved`
+  (a file it had to leave under `.git/primary-sync/`). The command comes
+  from the account-wide repo-tools install (4.22.0 or later), not from this
+  repository's pinned copy. Do not do its work by hand with `git stash`,
+  `git reset` or `git pull`: if `repo-sync-primary` is not found, leave the
+  primary as it is, read from `origin/main` with `git show`, and report that
+  repo-tools needs updating on that account. The files in a primary are not
+  proof of what `main` holds, even right after `UPDATED` or `CURRENT`: the
+  sync keeps local versions, and a kept file can be invisible to
+  `git status`. For source you will rely on, read the commit
+  (`git show origin/main:<path>`, `git grep <pattern> origin/main`) or work
+  in a fresh worktree. Run the command only when the primary is on `main`
+  (`git -C <primary> symbolic-ref --short HEAD`). Only a primary on
+  another branch, with local commits on `main`, or in the middle of a Git
+  operation stays behind (the command reports `SKIPPED`); report that rather
+  than resetting, aborting or switching branches.
 
   **Clean up your own task checkout before reporting completion**, including
   when the task ends unmerged. Record its absolute path, owning primary and
