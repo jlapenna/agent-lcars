@@ -354,4 +354,4 @@
    paths and reasons; never force them away. If your task ends unmerged, follow
    the shared authorized parking procedure, preserving private working files,
    index/staged objects and committed history; do not call it merged or discard
-   its state. Synchronize the clean primary as specified in this skill.
+   its state. Synchronize the primary as specified in this skill.
