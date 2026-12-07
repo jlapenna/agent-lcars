@@ -5,6 +5,7 @@ import type { GithubAnchor } from '@agent-lcars/orchestrator';
 import { z } from 'zod';
 
 import type { DispatchTokenProvider } from './github-app-tokens';
+import { GITHUB_API_VERSION } from './github-client';
 
 const GITHUB_API = 'https://api.github.com';
 export const GITHUB_ANCHOR_LIFECYCLE_TIMEOUT_MS = 4_000;
@@ -53,7 +54,7 @@ export async function loadGithubAnchorLifecycle(
             headers: {
               Accept: 'application/vnd.github+json',
               Authorization: `Bearer ${token}`,
-              'X-GitHub-Api-Version': '2022-11-28',
+              'X-GitHub-Api-Version': GITHUB_API_VERSION,
             },
           },
         );

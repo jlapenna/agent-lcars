@@ -30,6 +30,9 @@ export {
   type WatchedRepo,
 };
 
+/** Single owner for raw GitHub REST `X-GitHub-Api-Version` headers in Console. */
+export const GITHUB_API_VERSION = '2022-11-28';
+
 // The dashboard fans out ~26 GitHub calls per load across
 // explicit detail and bounded control actions (see #13, filed alongside the
 // original unthrottled fan-out). A 429/secondary-rate-limit
