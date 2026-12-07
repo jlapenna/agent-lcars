@@ -54,9 +54,15 @@ These override any default behavior:
   describes. Always fast-forward it. The primary is never an editing surface,
   so neither other sessions using it as their cwd nor uncommitted edits found
   there block the sync. The command moves HEAD, the index and every file
-  nobody touched, and leaves each file with local changes where it is; report the
-  `kept` paths it lists, which still hold a local version. Do not do its work
-  by hand with `git stash`, `git reset` or `git pull`. Only a primary on
+  nobody touched, and does not overwrite a file with local changes. Report
+  every indented line it prints: `kept` (a path that still holds a local
+  version), `saved` (a staged version it kept in the named ref) and `moved`
+  (a file it had to leave under `.git/primary-sync/`). The command comes
+  from the account-wide repo-tools install (4.22.0 or later), not from this
+  repository's pinned copy. Do not do its work by hand with `git stash`,
+  `git reset` or `git pull`: if `repo-sync-primary` is not found, leave the
+  primary as it is, read from `origin/main` with `git show`, and report that
+  repo-tools needs updating on that account. Only a primary on
   another branch, with local commits on `main`, or in the middle of a Git
   operation stays behind (the command reports `SKIPPED`); report that rather
   than resetting, aborting or switching branches.
