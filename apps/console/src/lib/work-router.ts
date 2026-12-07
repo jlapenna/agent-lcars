@@ -79,7 +79,7 @@ const os = implement(itemsContract).$context<WorkContext>();
  * `UNAUTHORIZED` is deliberately not in any procedure's `.errors` map: it
  * is not a per-procedure outcome a client can branch on, it is the gate.
  * oRPC still maps the bare `ORPCError` code to 401 through
- * `COMMON_ERROR_STATUS_MAP`.
+ * `COMMON_ERROR_STATUSES`.
  */
 const operator = os.use(async ({ context, next }) => {
   const { principal } = context;
@@ -852,7 +852,7 @@ export const workRouter = os.router({
  * dispatches under one handler. Their contracts already carry the full path,
  * so nesting them
  * under organizational keys here is not a URL prefix. Error codes map to
- * HTTP status through oRPC's own `COMMON_ERROR_STATUS_MAP` (`UNAUTHORIZED`
+ * HTTP status through oRPC's own `COMMON_ERROR_STATUSES` (`UNAUTHORIZED`
  * 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `CONFLICT` 409), so no
  * `errorStatusMap` override is needed.
  */

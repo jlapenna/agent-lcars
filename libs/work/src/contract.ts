@@ -1709,7 +1709,7 @@ export const runsContract = {
     )
     // oRPC's OpenAPI *doc generator* (unlike its runtime error encoder)
     // only documents a status for an error the contract names explicitly
-    // -- it does not fall back to `COMMON_ERROR_STATUS_MAP` the way the
+    // -- it does not fall back to `COMMON_ERROR_STATUSES` the way the
     // request-time handler does. `claim`'s 401 comes from the router-level
     // `executor` middleware (Task 7), which throws a bare
     // `ORPCError('UNAUTHORIZED')`; naming it here is what makes the

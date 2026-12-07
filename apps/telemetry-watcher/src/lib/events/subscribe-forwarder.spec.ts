@@ -53,7 +53,7 @@ function harness(
 }
 
 const orpcError = (status: number, code: string, message: string) =>
-  Response.json({ defined: true, code, status, message }, { status });
+  Response.json({ defined: true, code, message }, { status });
 
 describe('workApiSubscriptionForwarder', () => {
   it('preserves a retryable creator-verification setup refusal', async () => {

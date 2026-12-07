@@ -7,8 +7,9 @@ import {
   type OutlineSourceReport,
 } from '@agent-lcars/work';
 import {
-  COMMON_ERROR_STATUS_MAP,
+  COMMON_ERROR_STATUSES,
   createORPCClient,
+  MalformedResponseError,
   ORPCError,
 } from '@orpc/client';
 import type { RouterContractClient } from '@orpc/contract';
@@ -96,9 +97,7 @@ function serverMessage(error: ORPCError<string, unknown>): string | undefined {
  * to, and a response that was not an oRPC error (the Work API route's own
  * 403, a proxy's 502) keeps the response it came from. */
 export function errorStatus(error: ORPCError<string, unknown>): number {
-  const common = (COMMON_ERROR_STATUS_MAP as Record<string, number>)[
-    error.code
-  ];
+  const common = (COMMON_ERROR_STATUSES as Record<string, number>)[error.code];
   if (common !== undefined) return common;
   const status = (error.data as { status?: unknown } | undefined)?.status;
   return typeof status === 'number' ? status : 500;
@@ -109,6 +108,9 @@ export function forwardError(
   error: unknown,
   context: { readonly sessionId?: string } = {},
 ): Extract<ForwardResult<never>, { ok: false }> {
+  if (error instanceof MalformedResponseError) {
+    return forwardStatus(error.response.status, undefined, context);
+  }
   if (!(error instanceof ORPCError)) {
     const name = error instanceof Error ? error.name : 'error';
     return {
@@ -118,8 +120,16 @@ export function forwardError(
       retryable: true,
     };
   }
-  const status = errorStatus(error);
-  const said = serverMessage(error);
+  return forwardStatus(errorStatus(error), serverMessage(error), context);
+}
+
+/** Maps an HTTP status, and the message the server gave with it, to a local
+ * error. */
+function forwardStatus(
+  status: number,
+  said: string | undefined,
+  context: { readonly sessionId?: string },
+): Extract<ForwardResult<never>, { ok: false }> {
   switch (status) {
     case 400:
       return {
