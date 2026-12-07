@@ -59,11 +59,15 @@ These override any default behavior:
   (a path that still holds a local version, or stays deleted), `saved` (a
   staged version it kept in the named ref) and `moved` (a file it had to
   leave under `.git/primary-sync/`). The command comes from the
-  account-wide repo-tools install (4.22.1 or later), not from this
-  repository's pinned copy. Do not do its work by hand with `git stash`,
-  `git reset` or `git pull`: if `repo-sync-primary` is not found, leave the
-  primary as it is, read from `origin/main` with `git show`, and report that
-  repo-tools needs updating on that account. The files in a primary are not
+  account-wide repo-tools install, not from this repository's pinned copy.
+  Before syncing, run `repo-sync-primary --version`: it must print
+  `repo-sync-primary 4.23.0` or a later release. An older release restores
+  a file that was deleted in the primary, and rejects the option. Do not do
+  the command's work by hand with `git stash`, `git reset` or `git pull`:
+  if `repo-sync-primary` is not found, prints an older release or rejects
+  `--version`, leave the primary as it is, read from `origin/main` with
+  `git show`, and report that repo-tools needs updating on that account.
+  The files in a primary are not
   proof of what `main` holds, even right after `UPDATED` or `CURRENT`: the
   sync keeps local versions, and a kept file can be invisible to
   `git status`. For source you will rely on, read the commit
