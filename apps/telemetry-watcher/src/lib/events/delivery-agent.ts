@@ -76,7 +76,16 @@ export interface DeliveryAgentDependencies {
     text: string,
     condition?: 'idle',
   ) => Promise<HerdrSendResult>;
+  readonly sendCodex?: (
+    sessionId: string,
+    ids: string[],
+    since: number,
+    render: (ids: readonly string[]) => string,
+  ) => Promise<boolean>;
   readonly hooks?: Pick<HookNotices, 'offer'>;
+  /** Once submitted to Codex's native queue, reconcile this delivery there
+   * across restarts, even if the next attempt finds a working turn. */
+  readonly codexSubmissions?: DeliveredStore;
   readonly delivered: DeliveredStore;
   /** Persisted ledger of ended and unsubscribed subscriptions on this host. */
   readonly subscriptions?: SubscriptionLedger;
@@ -885,7 +894,7 @@ export class DeliveryAgent {
     let bytes = Buffer.byteLength(this.noticeFor(item));
     for (const pending of state.pending) {
       const size =
-        (!running || pending.delivery.deliver !== 'idle') &&
+        (!running || this.canDeliverWhileWorking(pending)) &&
         this.canJoinDigest(pending)
           ? Buffer.byteLength(this.noticeFor(pending))
           : undefined;
@@ -898,6 +907,13 @@ export class DeliveryAgent {
     }
     state.pending = kept;
     item.companions = companions;
+  }
+
+  private canDeliverWhileWorking(item: PendingItem): boolean {
+    return (
+      item.delivery.deliver !== 'idle' &&
+      !this.deps.codexSubmissions?.has(item.delivery.deliveryId)
+    );
   }
 
   private canJoinDigest(item: PendingItem): boolean {
@@ -1052,11 +1068,11 @@ export class DeliveryAgent {
       }
       const running = check.kind === 'busy' && check.acceptsRunning === true;
       if (check.kind === 'ready' || running) {
-        const eligible = !running || delivery.deliver !== 'idle';
+        const eligible = !running || this.canDeliverWhileWorking(item);
         if (!eligible && deps.now() >= deadline)
           return { kind: 'retry', why: 'busy-working' };
         const first = running
-          ? state.pending.find((p) => p.delivery.deliver !== 'idle')
+          ? state.pending.find((p) => this.canDeliverWhileWorking(p))
           : state.pending[0];
         if (
           typed === 0 &&
@@ -1067,16 +1083,21 @@ export class DeliveryAgent {
           return { kind: 'yield' };
         }
       }
-      if (running && delivery.deliver !== 'idle' && typed === 0 && deps.hooks) {
+      if (
+        running &&
+        this.canDeliverWhileWorking(item) &&
+        typed === 0 &&
+        deps.hooks
+      ) {
         const remaining = deadline - deps.now();
         if (remaining <= 0) return { kind: 'retry', why: 'busy-working' };
         const result = await deps.hooks.offer(
           delivery.sessionId,
-          check.address,
+          check.codex ? undefined : check.address,
           () => {
             if (this.checkCanceled(item)) return undefined;
-            const older = state.pending.find(
-              (p) => p.delivery.deliver !== 'idle',
+            const older = state.pending.find((p) =>
+              this.canDeliverWhileWorking(p),
             );
             if (older && comparePendingItems(older, item) < 0) return undefined;
             this.takeCompanions(item, state, true);
@@ -1103,6 +1124,28 @@ export class DeliveryAgent {
         if (typed === 0) this.takeCompanions(item, state, false);
         else this.pruneCompanions(item, state);
         const companions = item.companions ?? [];
+        if (check.codex) {
+          const group = [item, ...companions];
+          const confirmed = await deps.sendCodex?.(
+            delivery.sessionId,
+            group.map((e) => e.delivery.deliveryId),
+            Math.min(...group.map((e) => e.message.publishTime.getTime())),
+            (ids) => {
+              for (const id of ids)
+                deps.codexSubmissions?.record(id, deps.now());
+              const [first, ...rest] = group.filter((e) =>
+                ids.includes(e.delivery.deliveryId),
+              );
+              if (!first) throw new Error('Empty Codex delivery group');
+              return rest.length
+                ? this.digestFor(first, rest)
+                : this.noticeFor(first);
+            },
+          );
+          return confirmed
+            ? { kind: 'delivered', attempt: 1, companions }
+            : { kind: 'retry', why: 'codex-prompt-unconfirmed' };
+        }
         const text = companions.length
           ? this.digestFor(item, companions)
           : this.noticeFor(item);
@@ -1143,7 +1186,12 @@ export class DeliveryAgent {
       if (deps.now() + backoff > deadline) {
         return {
           kind: 'retry',
-          why: check.kind === 'busy' ? `busy-${check.status}` : check.kind,
+          why:
+            check.kind === 'busy'
+              ? `busy-${check.status}`
+              : check.kind === 'unavailable'
+                ? (check.reason ?? check.kind)
+                : check.kind,
         };
       }
       await deps.sleep(backoff);

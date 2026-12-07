@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { isHerdrPaneId, type SessionEventKind } from '@agent-lcars/telemetry';
 
 import type { HerdrForegroundProcess } from './herdr-pane';
+import { type HookRuntime, isHookRuntime } from './hook-payload';
 
 /**
  * Per-session client state under `~/.local/state/agent-lcars/hook-sessions/`
@@ -14,6 +15,7 @@ export const HOOK_SESSIONS_SUBDIRECTORY = 'hook-sessions';
 
 export interface HookSessionState {
   readonly version: 1;
+  readonly runtime?: HookRuntime;
   readonly sessionId: string;
   /** Last `seq` assigned to an event for this session. */
   readonly seq: number;
@@ -92,6 +94,7 @@ export function readHookSessionState(
     return {
       version: 1,
       sessionId,
+      ...(isHookRuntime(record['runtime']) && { runtime: record['runtime'] }),
       seq,
       updatedAt,
       ...(typeof lastShippedAt === 'string' && { lastShippedAt }),

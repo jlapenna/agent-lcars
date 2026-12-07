@@ -15,6 +15,8 @@ import {
 } from '../hook/hook-config';
 import { readHookSessionState } from '../hook/hook-state';
 import { SESSION_STATE_DIRECTORY } from '../session-title-paths';
+import { sendCodexNotice } from './codex-notice';
+import { codexTerminalTargets, codexThreadId } from './codex-target';
 import { fileDeliveredStore } from './delivered-store';
 import {
   DeliveryAgent,
@@ -527,10 +529,25 @@ export async function executeEventsAgentCommand(
       config.stateDirectory,
       EVENTS_STATE_SUBDIRECTORY,
     );
+    const findCodex = codexTerminalTargets(socketPath);
+    const readSession = (id: string) =>
+      readHookSessionState(config.stateDirectory, id);
+    const localCodex = path.join(proc.home, '.local', 'bin', 'codex');
+    const codex = fs.existsSync(localCodex) ? localCodex : 'codex';
     const checkTarget = (sessionId: string) =>
       checkTerminalTarget(
         {
-          readSession: (id) => readHookSessionState(config.stateDirectory, id),
+          readSession,
+          findCodex,
+          isCodexThread: (id) =>
+            codexThreadId.test(id) &&
+            fs.existsSync(
+              path.join(
+                proc.env['CODEX_HOME'] || path.join(proc.home, '.codex'),
+                'thread-writer-locks',
+                id + '.lock',
+              ),
+            ),
           getTerminal: (address) =>
             callHerdrCore(socketPath, 'terminal.get', { terminal: address }),
           processStart: (pid) => processStartIdentity(pid),
@@ -602,8 +619,15 @@ export async function executeEventsAgentCommand(
       host: config.host,
       checkTarget,
       hooks,
+      sendCodex: (id, ids, since, render) =>
+        sendCodexNotice(codex, id, ids, since, render),
       send: (address, text, condition) =>
         herdrCoreSend(defaultRunFile, config.hc, address, text, condition),
+      codexSubmissions: fileDeliveredStore(
+        eventsState,
+        Date.now,
+        'codex-submissions.json',
+      ),
       delivered: fileDeliveredStore(eventsState),
       subscriptions: fileSubscriptionLedger(eventsState),
       onUndeliverable: async (delivery, reason) => {
