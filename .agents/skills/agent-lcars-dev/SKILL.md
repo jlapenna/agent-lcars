@@ -40,18 +40,23 @@ These override any default behavior:
   ./tools/setup-worktree.sh
   ```
 
-  Apart from fetching, creating a worktree, and a fast-forward-only sync of
-  its clean `main` after a merge, only read-only inspection is allowed in
+  Apart from fetching, creating a worktree, and the fast-forward-only sync
+  of its `main` described below, only read-only inspection is allowed in
   the primary checkout. Never switch the primary checkout to a feature
   branch, and never use `--no-verify` to bypass commit or push hooks — the
   hooks reject commits and pushes from `main` and from the primary checkout
   as a second line of defense.
 
   After merging and safely removing the feature worktree, sync the primary
-  checkout to the latest remote base with a fast-forward-only pull. First
-  confirm the primary checkout is clean and on the base branch. Other sessions
-  using the primary as their cwd do not block this narrow fast-forward; if it is unsafe to update, report that
-  it remains behind rather than stashing, resetting, or switching branches.
+  checkout to the latest remote base, following the shared
+  [worktree-hygiene sync procedure](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md#syncing-the-primary-checkout-after-a-merge).
+  Always fast-forward it. The primary is never an editing surface, so neither
+  other sessions using it as their cwd nor uncommitted edits found there
+  block the sync: set those edits aside as that procedure describes (tracked
+  edits in a labelled stash, files in the way renamed in place),
+  fast-forward, and report where they went. Only a primary on another
+  branch, or with local commits on `main`, stays behind; report that rather
+  than resetting or switching branches.
 
   **Clean up your own task checkout before reporting completion**, including
   when the task ends unmerged. Record its absolute path, owning primary and
