@@ -52,10 +52,11 @@ These override any default behavior:
   [worktree-hygiene sync procedure](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md#syncing-the-primary-checkout-after-a-merge).
   Always fast-forward it. The primary is never an editing surface, so neither
   other sessions using it as their cwd nor uncommitted edits found there
-  block the sync: set those edits aside in a labelled stash as that procedure
-  describes, fast-forward, and report the stash entry. Only a primary on
-  another branch, or with local commits on `main`, stays behind; report that
-  rather than resetting or switching branches.
+  block the sync: set those edits aside as that procedure describes (tracked
+  edits in a labelled stash, files in the way renamed in place),
+  fast-forward, and report where they went. Only a primary on another
+  branch, or with local commits on `main`, stays behind; report that rather
+  than resetting or switching branches.
 
   **Clean up your own task checkout before reporting completion**, including
   when the task ends unmerged. Record its absolute path, owning primary and
