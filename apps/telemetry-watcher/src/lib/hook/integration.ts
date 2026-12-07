@@ -176,7 +176,9 @@ export function stubScript(runtime: SettingsRuntime): string {
     ...(runtime !== 'agy'
       ? [
           'if [ "${2:-}" = notice ]; then',
-          '  [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${LCARS_RUN_ID:-}" ] || exit 0',
+          runtime === 'codex'
+            ? '  [ -z "${LCARS_RUN_ID:-}" ] || exit 0'
+            : '  [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${LCARS_RUN_ID:-}" ] || exit 0',
           '  exec "$lcars_bin" hook notice 2>/dev/null',
           'fi',
         ]

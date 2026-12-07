@@ -20,7 +20,7 @@ export async function emitHookNotice(
   writeOutput = (line: string) => promisify(writeFile)(1, line),
 ): Promise<void> {
   const address = env['HC_TERMINAL_ID'];
-  if (!address || env['LCARS_RUN_ID']) return;
+  if (env['LCARS_RUN_ID']) return;
   const socket = eventsSocketPath(env);
   if (!socket) return;
   const request = {

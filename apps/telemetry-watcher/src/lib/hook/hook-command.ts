@@ -692,6 +692,7 @@ async function handleRuntimeHook(
       writeHookSessionState(stateDirectory, {
         version: 1,
         sessionId: payload.sessionId,
+        runtime,
         seq: state?.seq ?? 0,
         ...(state?.lastShippedAt && { lastShippedAt: state.lastShippedAt }),
         ...(state?.lastKind && { lastKind: state.lastKind }),
@@ -854,6 +855,7 @@ async function handleRuntimeHook(
       sessionId: payload.sessionId,
       seq,
       lastShippedAt: now,
+      runtime,
       lastKind: kind,
       ...((repo || state?.repoScoped) && { repoScoped: true }),
       ...herdrPane,

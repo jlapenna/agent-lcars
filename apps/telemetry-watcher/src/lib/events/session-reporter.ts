@@ -147,7 +147,11 @@ export class SessionReporter {
         }
         continue;
       }
-      if (!state.herdrPaneId || !state.herdrForeground) continue;
+      if (
+        state.runtime !== 'codex' &&
+        (!state.herdrPaneId || !state.herdrForeground)
+      )
+        continue;
       const check = await this.deps.checkTarget(sessionId);
       const previous = this.tracked.get(sessionId);
       if (check.kind === 'gone') {

@@ -37,7 +37,10 @@ export const localRequestSchema = z.discriminatedUnion('op', [
     version: z.literal(1),
     op: z.literal('hook-notice'),
     sessionId: agentEventSessionIdSchema,
-    address: z.string().regex(/^t[a-z0-9]+$/u),
+    address: z
+      .string()
+      .regex(/^t[a-z0-9]+$/u)
+      .optional(),
     receipt: z.uuid().optional(),
   }),
   commentReceiptSchema.extend({

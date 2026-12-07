@@ -365,7 +365,7 @@ launcher sends `lcars events ...` to its own bundle
   typed. A finished delivery id is recorded under
   `~/.local/state/agent-lcars/events-agent/delivered.json`, so a repeat is
   dropped.
-- **Target check:** the hook records the herdr-core terminal a session runs
+- **Target check:** for Codex, the host reads the full thread UUID from the live Codex TUI status line. Include `thread-id` in `tui.status_line`. A missing identity, an unreadable Codex screen, or two terminals displaying the same thread keeps delivery pending. The agent logs the reason on retry. For other harnesses the hook records the herdr-core terminal a session runs
   in and that terminal's foreground process (the session's own process, by
   PID, boot id and start time). Delivery requires that the terminal's
   foreground is still exactly that process, the session has not recorded its
@@ -376,12 +376,12 @@ launcher sends `lcars events ...` to its own bundle
   back to Pub/Sub.
 - **Delivery:** a running Claude Code or Codex turn receives a notice as
   informational context from its synchronous LCARS `PostToolUse` hook. The
-  hook claims the notice for its session and terminal over the private local
+  hook claims the notice for its session (and, for Claude, its terminal) over the private local
   socket and confirms after it writes the JSON response. It retries a failed
   confirmation with the same receipt. If the host loses all confirmations,
   Pub/Sub can redeliver the notice. A second concurrent
   hook cannot claim the same offer. A missing hook leaves the notice pending
-  for the prompt. Running-turn delivery sends no keystrokes. At a prompt
+  for the prompt. At an idle Codex prompt the host queues a message for the exact thread UUID. It records delivery only when that thread’s history contains the matching user-message client ID. Redelivery checks both the native queue and history for each member of a digest. Other harnesses use terminal input. At their prompt
   the agent confirms a turn started
   within 15 seconds, repeating the submission once if necessary. A terminal
   that disappears or fails both attempts goes to the source fallback.

@@ -6,7 +6,7 @@ export interface HookNotice {
 }
 
 interface Offer {
-  address: string;
+  address: string | undefined;
   take(): HookNotice | undefined;
   confirm(receipt: string): boolean;
 }
@@ -21,7 +21,7 @@ export class HookNotices {
 
   offer(
     sessionId: string,
-    address: string,
+    address: string | undefined,
     render: () => string | undefined,
     waitMs: number,
   ): Promise<Result> {
@@ -56,13 +56,23 @@ export class HookNotices {
     });
   }
 
-  take(sessionId: string, address: string): HookNotice | undefined {
+  take(sessionId: string, address: string | undefined): HookNotice | undefined {
     const offer = this.offers.get(sessionId);
-    return offer?.address === address ? offer.take() : undefined;
+    return offer && (offer.address === undefined || offer.address === address)
+      ? offer.take()
+      : undefined;
   }
 
-  confirm(sessionId: string, address: string, receipt: string): boolean {
+  confirm(
+    sessionId: string,
+    address: string | undefined,
+    receipt: string,
+  ): boolean {
     const offer = this.offers.get(sessionId);
-    return offer?.address === address && offer.confirm(receipt);
+    return (
+      !!offer &&
+      (offer.address === undefined || offer.address === address) &&
+      offer.confirm(receipt)
+    );
   }
 }

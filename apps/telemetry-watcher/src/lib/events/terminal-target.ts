@@ -20,18 +20,20 @@ import type { HookSessionState } from '../hook/hook-state';
 export type TargetCheck =
   | {
       readonly kind: 'ready';
+      readonly codex?: true;
       readonly address: string;
       readonly turn: number;
       readonly condition?: 'idle';
     }
   | {
       readonly kind: 'busy';
+      readonly codex?: true;
       readonly address: string;
       readonly turn: number;
       readonly status: string;
       readonly acceptsRunning?: true;
     }
-  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'unavailable'; readonly reason?: string }
   | { readonly kind: 'gone'; readonly reason: UndeliverableReason };
 
 export const UNDELIVERABLE_REASONS = [
@@ -59,6 +61,8 @@ export type UndeliverableReason = (typeof UNDELIVERABLE_REASONS)[number];
 const AT_PROMPT = new Set(['idle', 'done', 'error']);
 
 export interface TerminalTargetDependencies {
+  readonly isCodexThread?: (id: string) => boolean;
+  readonly findCodex?: (id: string) => Promise<TargetCheck>;
   readonly readSession: (sessionId: string) => HookSessionState | undefined;
   /** herdr-core's `terminal.get` for a local address. */
   readonly getTerminal: (address: string) => Promise<HerdrCoreAnswer>;
@@ -81,11 +85,15 @@ export async function checkTerminalTarget(
   if (session.lastKind === 'end') {
     return { kind: 'gone', reason: 'session-ended' };
   }
+  if (session.runtime === 'codex' && deps.findCodex)
+    return deps.findCodex(sessionId);
   const address = session.herdrPaneId;
   const recorded = session.herdrForeground;
-  if (!address || !recorded) {
-    return { kind: 'gone', reason: 'not-addressable' };
-  }
+  // Old records omit the runtime, and their pane may already be gone.
+  // Codex creates a per-thread writer lock file before its first hook.
+  if (!session.runtime && deps.isCodexThread?.(sessionId) && deps.findCodex)
+    return deps.findCodex(sessionId);
+  if (!address || !recorded) return { kind: 'gone', reason: 'not-addressable' };
 
   const answer = await deps.getTerminal(address);
   if (!answer.ok) {
@@ -107,6 +115,15 @@ export async function checkTerminalTarget(
   ) {
     return { kind: 'gone', reason: 'foreground-changed' };
   }
+  // Migrate existing hook records at the delivery boundary: a shared
+  // app-server can have recorded its launching terminal for every sibling.
+  if (
+    !session.runtime &&
+    deps.findCodex &&
+    (asRecord(terminal['status'])?.['app'] === 'codex' ||
+      asRecord(terminal['foreground'])?.['name'] === 'codex')
+  )
+    return deps.findCodex(sessionId);
   const status = asRecord(terminal['status'])?.['state'];
   if (typeof status !== 'string') return { kind: 'gone', reason: 'no-status' };
   const rawTurn = terminal['turn'];

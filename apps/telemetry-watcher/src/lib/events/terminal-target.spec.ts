@@ -51,6 +51,40 @@ function deps(
 }
 
 describe('checkTerminalTarget', () => {
+  it('resolves a legacy Codex thread before consulting its stale launching terminal', async () => {
+    const d = {
+      ...deps(state(), { ok: false, absent: false, error: 'finished' }),
+      isCodexThread: () => true,
+      findCodex: vi.fn(async () => ({
+        kind: 'ready' as const,
+        address: 't140',
+        turn: 2,
+        codex: true as const,
+      })),
+    };
+    expect(await checkTerminalTarget(d, SESSION)).toMatchObject({
+      address: 't140',
+      codex: true,
+    });
+    expect(d.getTerminal).not.toHaveBeenCalled();
+  });
+  it('keeps the foreground-change verdict for a Claude terminal later used by Codex', async () => {
+    const d = {
+      ...deps(
+        state({ runtime: 'claude' }),
+        terminal({
+          foreground: { name: 'codex', pid: 901 },
+          status: { app: 'codex', state: 'done' },
+        }),
+      ),
+      findCodex: vi.fn(),
+    };
+    expect(await checkTerminalTarget(d, SESSION)).toEqual({
+      kind: 'gone',
+      reason: 'foreground-changed',
+    });
+    expect(d.findCodex).not.toHaveBeenCalled();
+  });
   it.each(['idle', 'done', 'error'])(
     'is ready when the terminal still runs the session, which reports %s',
     async (status) => {

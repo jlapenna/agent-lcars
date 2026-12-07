@@ -187,6 +187,48 @@ describe('DeliveryAgent', () => {
     expect(h.logs.at(-1)).toMatchObject({ reason: 'busy-working' });
   });
 
+  it('keeps a native submission on the same transport if redelivery finds the thread working', async () => {
+    const pinned = new Set<string>();
+    const codexSubmissions = {
+      has: (id: string) => pinned.has(id),
+      record: (id: string) => {
+        pinned.add(id);
+      },
+    };
+    const first = harness([{ ...READY, codex: true }], [], {
+      codexSubmissions,
+      sendCodex: async (_session, ids, _since, render) => {
+        render(ids);
+        return false;
+      },
+    });
+    expect(await first.agent.handle(inbound())).toBe('retried');
+    expect(pinned.has(DELIVERY_ID)).toBe(true);
+    const next = harness(
+      [{ ...WORKING, codex: true, acceptsRunning: true }],
+      [],
+      { codexSubmissions, options: { holdMs: 100 } },
+    );
+    const message = inbound();
+    expect(await next.agent.handle(message)).toBe('retried');
+    expect(next.deps.hooks?.offer).not.toHaveBeenCalled();
+    expect(message.ack).not.toHaveBeenCalled();
+  });
+
+  it('holds an ambiguous Codex target without submitting or acknowledging', async () => {
+    const h = harness(
+      [{ kind: 'unavailable', reason: 'codex-ambiguous' }],
+      [],
+      { options: { holdMs: 100 }, sendCodex: vi.fn() },
+    );
+    const message = inbound();
+    expect(await h.agent.handle(message)).toBe('retried');
+    expect(h.deps.sendCodex).not.toHaveBeenCalled();
+    expect(h.deps.send).not.toHaveBeenCalled();
+    expect(message.ack).not.toHaveBeenCalled();
+    expect(h.logs.at(-1)).toMatchObject({ reason: 'codex-ambiguous' });
+  });
+
   it('retries later when herdr-core does not answer', async () => {
     const h = harness([{ kind: 'unavailable' }], [], {
       options: { holdMs: 10_000 },
