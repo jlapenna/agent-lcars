@@ -103,9 +103,9 @@ unrelated access and resources:
   credential environment described in [fleet credentials](fleet-credentials.md)
   and are set with `gh variable set` / `gh secret set`; the plan output
   prints the commands with placeholders, never values (step 3).
-- **Terraform import and apply.** Homelab's executor imports the live
-  ruleset id into the repository's isolated state and applies the reviewed
-  plan through the central workflow (step 2).
+- **Ruleset declaration.** The repository's `Protect main` ruleset is
+  declared by hand in Homelab's `terraform/github_rulesets.tf`, in the same
+  pull request as the admission; Homelab's deploy applies it (step 2).
 - **Lane capacity decisions.** Whether the repository needs a dedicated ARC
   lane, and sizing it, is a measured Homelab decision, not a scaffold
   default (step 2).
@@ -197,12 +197,13 @@ In a `jlapenna/homelab` worktree prepared by its `tools/setup-worktree.sh`
 (Homelab's hooks need the ignored runtime files it copies in), run
 `bin/fleet-admit-repo.sh OWNER/NAME [--lane L]`. It adds the repository to
 the GitHub Actions exporter's `GITHUB_REPOSITORIES` list and prints any
-lane edits for a capacity decision. Open one `jlapenna/homelab` PR with those
-edits. `node tools/fleet-onboard.mjs plan --repo OWNER/NAME` prints the same
-steps with this repository's values.
-The import, plan review, apply, and post-apply verification procedure for the
-ruleset is owned by "Onboarding or changing a repository" in that
-repository's `terraform/README.md`.
+lane edits for a capacity decision. In the same worktree, add the repository
+to `terraform/github_rulesets.tf` with its required checks; the helper does
+not write that file. Open one `jlapenna/homelab` PR with those edits.
+`node tools/fleet-onboard.mjs plan --repo OWNER/NAME` prints the same steps
+with this repository's values. Declaring and verifying the ruleset is owned
+by "Onboarding or changing a repository" in that repository's
+`terraform/README.md`.
 
 Every GitHub Actions runner lane runs on Actions Runner Controller (k3s),
 owned and deployed by `jlapenna/homelab` (homelab#1623); `apps/runner-autoscaler`
