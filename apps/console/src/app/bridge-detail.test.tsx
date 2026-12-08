@@ -53,6 +53,7 @@ describe('BridgeDetail', () => {
     );
     expect(screen.getByTestId('full-card')).toBeInTheDocument();
     expect(screen.getByTestId('bridge-detail')).toBeInTheDocument();
+    expect(screen.getByText('Post-deploy action')).toBeInTheDocument();
   });
 
   it('offers a back control that clears the selection for every kind', () => {

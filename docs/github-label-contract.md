@@ -169,7 +169,7 @@ they are not label-triggered admission.
 - Every `status:*` label admits its anchor to the console, and each one has a
   home there: `status:needs-human` and `status:ready-for-agent` are Decision
   Inbox reasons; `status:post-deploy-action` and `status:blocked` are waits,
-  listed in the Bridge's Waiting-on-Deploy and Blocked sections and never in
+  listed in the Bridge's Post-Deploy Actions and Blocked sections and never in
   the Inbox on their own (a blocked item that also needs a human is still a
   decision, and reads as one with a Blocked badge).
 - The fleet's assignee (`agent-lcars-bot`) is a monotonic marker: dispatch adds

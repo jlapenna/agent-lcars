@@ -53,8 +53,8 @@ export function BridgeDetail({
           No row selected
         </Title>
         <Text c="dimmed" size="sm">
-          Select any row - a run, a session, or an item waiting on deploy - to
-          see its full detail here without leaving the Bridge.
+          Select any row - a run, a session, or a post-deploy action - to see
+          its full detail here without leaving the Bridge.
         </Text>
       </div>
     );
@@ -65,7 +65,7 @@ export function BridgeDetail({
     bridgeSelectionHref(undefined, repoFilterKey, stoppedCursor, view);
   const eyebrow =
     detail.kind === 'item'
-      ? 'Waiting on deploy'
+      ? 'Post-deploy action'
       : detail.kind === 'liveRun'
         ? 'In flight'
         : detail.kind === 'recentRun'
