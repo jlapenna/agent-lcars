@@ -68,10 +68,17 @@ export function ConsoleAppShell({
       framed={!header.hideHeader}
       streamingFallback={header.streamingFallback}
     >
+      {header.hideHeader ? null : (
+        <a href="#main-content" className="lcars-skip-link">
+          Skip to content
+        </a>
+      )}
       {header.hideHeader ? null : <ConsoleRail />}
       <ConsoleHeader {...header} />
       {header.hideHeader ? null : <ReadoutStrip />}
-      <main className="console-page-content">{children}</main>
+      <main id="main-content" tabIndex={-1} className="console-page-content">
+        {children}
+      </main>
       {footer ? <div className="console-page-footer">{footer}</div> : null}
     </ConsolePageShell>
   );
