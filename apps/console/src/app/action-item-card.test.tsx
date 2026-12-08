@@ -242,7 +242,7 @@ describe('ActionItemCard', () => {
       'Human needed',
       'Run failed',
       'Review requested',
-      'Awaiting deploy',
+      'Post-deploy action',
     ]) {
       expect(screen.getByText(label)).toBeTruthy();
     }

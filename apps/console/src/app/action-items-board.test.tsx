@@ -128,10 +128,10 @@ describe('Decision Inbox and Bridge surfaces', () => {
     renderBoard([makeItem({ number: 5 }), makeItem({ number: 6 })]);
 
     expect(
-      screen.getByRole('heading', { name: 'Waiting on Deploy' }),
+      screen.getByRole('heading', { name: 'Post-Deploy Actions' }),
     ).toBeTruthy();
     expect(screen.getByTestId('waiting-on-deploy')).toHaveTextContent(
-      'Waiting on Deploy2Waiting for the next deploy before verification can continue.',
+      'Post-Deploy Actions2Post-deploy verification and follow-up work awaiting action after deployment.',
     );
   });
 
