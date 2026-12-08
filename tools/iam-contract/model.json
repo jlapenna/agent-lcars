@@ -120,6 +120,16 @@
       "projectNumber": "611425338852",
       "_note": "Terraform-managed by infra/terraform in this repo.",
       "pools": {
+        "agents.global.proj-611425338852.system.id.goog": {
+          "state": "ACTIVE",
+          "providersListable": false,
+          "_note": "Google-managed system trust domain (mode SYSTEM_TRUST_DOMAIN), created by GCP on 2026-12-08 with no audit-log entry; project homeforjla-169908 gained the same pair. ListWorkloadIdentityPoolProviders is not supported on it, so only its existence and state are asserted (#3969)."
+        },
+        "default.global.proj-611425338852.system.id.goog": {
+          "state": "ACTIVE",
+          "providersListable": false,
+          "_note": "Google-managed system trust domain (mode SYSTEM_TRUST_DOMAIN), created by GCP on 2026-12-08 with no audit-log entry; project homeforjla-169908 gained the same pair. ListWorkloadIdentityPoolProviders is not supported on it, so only its existence and state are asserted (#3969)."
+        },
         "app-registration-audit": {
           "state": "ACTIVE",
           "providers": {
