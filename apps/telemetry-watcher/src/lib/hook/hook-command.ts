@@ -10,6 +10,7 @@ import {
   claudeCodeAdapter,
   claudeSubagentSessionId,
   codexAdapter,
+  isHerdrPaneId,
   isSafeIdentifier,
   opencodeAdapter,
   parseClaudeSubagentPath,
@@ -40,6 +41,7 @@ import { acquireFileLock, releaseFileLock } from './file-lock';
 import {
   defaultHerdrPaneDependencies,
   type HerdrPaneLookup,
+  processStartIdentity,
   resolveHerdrPane,
 } from './herdr-pane';
 import { loadHookClientConfig } from './hook-config';
@@ -122,6 +124,8 @@ export interface HookCommandDependencies {
   ) => Promise<{ branch: string; head: string }[] | undefined>;
   /** Finds the herdr terminal this hook runs in. Host sessions only. */
   resolveHerdrPane?: () => Promise<HerdrPaneLookup>;
+  /** {@link processStartIdentity} of a local PID; detects a dead recorded foreground process. */
+  processStart?: (pid: number) => string | undefined;
   /** Starts the flusher detached from the hook process. */
   spawnFlusher: () => void;
   /** Runs the flusher to completion (`lcars hook flush`, `--inline`). */
@@ -165,6 +169,7 @@ export function defaultHookCommandDependencies(
     isInsideGitCheckout,
     resolvePublicationCheckouts,
     resolveHerdrPane: () => resolveHerdrPane(defaultHerdrPaneDependencies(env)),
+    processStart: processStartIdentity,
     resolveGithubActor: () =>
       new Promise((resolve) => {
         execFile(
@@ -228,14 +233,40 @@ function herdrPaneState(state: HookSessionState | undefined): HerdrPaneState {
   };
 }
 
+function herdrPaneIsStale(
+  deps: HookCommandDependencies,
+  state: HookSessionState | undefined,
+): boolean {
+  if (!state?.herdrPaneResolved) return false;
+  const envTerminal = deps.env['HC_TERMINAL_ID'];
+  if (
+    typeof envTerminal === 'string' &&
+    isHerdrPaneId(envTerminal) &&
+    envTerminal !== state.herdrPaneId
+  ) {
+    return true;
+  }
+  if (
+    state.herdrForeground &&
+    deps.processStart &&
+    deps.processStart(state.herdrForeground.pid) !== state.herdrForeground.start
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Asks herdr-core which terminal this session runs in, when this event
  * should ask at all. `undefined` means it did not ask.
  *
  * A session start asks again, because a resumed session can be in another
- * terminal. Every other event reuses a definite earlier answer, and waits
- * out {@link HERDR_PANE_RETRY_MS} after a failed one. A dispatched runner
- * never runs in a herdr-core terminal, and a throttled event ships nothing.
+ * terminal. Other events also ask again when local evidence shows the cached
+ * terminal or foreground process is stale (for example, an `agy` session
+ * resumed into a new herdr-core terminal without firing a `start` hook).
+ * Otherwise they reuse a definite earlier answer, and wait out
+ * {@link HERDR_PANE_RETRY_MS} after a failed one. A dispatched runner never
+ * runs in a herdr-core terminal, and a throttled event ships nothing.
  */
 async function lookupHerdrPane(
   deps: HookCommandDependencies,
@@ -245,8 +276,12 @@ async function lookupHerdrPane(
   now: string,
 ): Promise<HerdrPaneLookup | undefined> {
   if (runner || !deps.resolveHerdrPane) return undefined;
+  const stale = herdrPaneIsStale(deps, state);
   if (kind !== 'start') {
-    if (state?.herdrPaneResolved || !shouldShipEvent(kind, state, now)) {
+    if (!shouldShipEvent(kind, state, now)) {
+      return undefined;
+    }
+    if (state?.herdrPaneResolved && !stale) {
       return undefined;
     }
     const sinceFailure = state?.herdrPaneCheckedAt
@@ -267,7 +302,7 @@ async function lookupHerdrPane(
  * When herdr-core could not answer, the pane known before is still
  * reported, but it is no longer a definite answer: later events ask again
  * once {@link HERDR_PANE_RETRY_MS} has passed. That matters most on a
- * session start, which asks because the session may have moved.
+ * session start or stale-terminal detection, when the session may have moved.
  *
  * The lookup ran before the session lock, on the state read then. If
  * another event of this session settled the answer in the meantime, a
@@ -278,11 +313,12 @@ function applyHerdrPaneLookup(
   lookup: HerdrPaneLookup | undefined,
   kind: SessionEventKind,
   now: string,
+  stale = false,
 ): HerdrPaneState {
   const known = herdrPaneState(state);
   if (!lookup) return known;
   if (lookup.status === 'unknown') {
-    if (kind !== 'start' && known.herdrPaneResolved) return known;
+    if (kind !== 'start' && !stale && known.herdrPaneResolved) return known;
     return {
       ...(known.herdrPaneId && { herdrPaneId: known.herdrPaneId }),
       ...(known.herdrForeground && { herdrForeground: known.herdrForeground }),
@@ -738,7 +774,13 @@ async function handleRuntimeHook(
         detail: 'unverified child transcript',
       };
     }
-    const herdrPane = applyHerdrPaneLookup(state, herdrPaneLookup, kind, now);
+    const herdrPane = applyHerdrPaneLookup(
+      state,
+      herdrPaneLookup,
+      kind,
+      now,
+      herdrPaneIsStale(deps, state),
+    );
     let summary: SessionSummary | undefined;
     if (!livenessOnly && (reduced || kind !== 'end')) {
       const base =

@@ -1455,6 +1455,95 @@ describe('lcars hook herdr pane', () => {
     expect(state?.herdrForeground).toBeUndefined();
   });
 
+  it('re-resolves on non-start events when HC_TERMINAL_ID changes after resume', async () => {
+    const home = tempHome();
+    const oldFg = { pid: 947884, start: 'boot/100' };
+    const newFg = { pid: 3032185, start: 'boot/200' };
+    await executeHookCommand(
+      ['claude'],
+      deps(home, payload('SessionStart'), {
+        env: { HC_TERMINAL_ID: 't15q' },
+        resolveHerdrPane: async () => ({
+          status: 'found',
+          paneId: 't15q',
+          foreground: oldFg,
+        }),
+      }),
+    );
+
+    const resolveAfterResume = vi.fn(async () => ({
+      status: 'found' as const,
+      paneId: 't16n',
+      foreground: newFg,
+    }));
+    await executeHookCommand(
+      ['claude'],
+      deps(home, payload('Stop'), {
+        env: { HC_TERMINAL_ID: 't16n' },
+        resolveHerdrPane: resolveAfterResume,
+      }),
+    );
+
+    expect(resolveAfterResume).toHaveBeenCalledTimes(1);
+    expect(
+      readHookSessionState(stateDirectory(home), SESSION_ID),
+    ).toMatchObject({
+      herdrPaneId: 't16n',
+      herdrForeground: newFg,
+      herdrPaneResolved: true,
+    });
+  });
+
+  it('re-resolves on non-start events when the recorded foreground process has exited', async () => {
+    const home = tempHome();
+    const oldFg = { pid: 947884, start: 'boot/100' };
+    const newFg = { pid: 3032185, start: 'boot/200' };
+    await executeHookCommand(
+      ['claude'],
+      deps(home, payload('SessionStart'), {
+        resolveHerdrPane: async () => ({
+          status: 'found',
+          paneId: 't15q',
+          foreground: oldFg,
+        }),
+      }),
+    );
+
+    const resolveWhileAlive = vi.fn(async () => ({
+      status: 'found' as const,
+      paneId: 't99',
+    }));
+    await executeHookCommand(
+      ['claude'],
+      deps(home, payload('Stop'), {
+        processStart: (pid) => (pid === oldFg.pid ? oldFg.start : undefined),
+        resolveHerdrPane: resolveWhileAlive,
+      }),
+    );
+    expect(resolveWhileAlive).not.toHaveBeenCalled();
+
+    const resolveAfterExit = vi.fn(async () => ({
+      status: 'found' as const,
+      paneId: 't16n',
+      foreground: newFg,
+    }));
+    await executeHookCommand(
+      ['claude'],
+      deps(home, payload('Stop'), {
+        processStart: () => undefined,
+        resolveHerdrPane: resolveAfterExit,
+      }),
+    );
+    expect(resolveAfterExit).toHaveBeenCalledTimes(1);
+    expect(
+      readHookSessionState(stateDirectory(home), SESSION_ID),
+    ).toMatchObject({
+      herdrPaneId: 't16n',
+      herdrForeground: newFg,
+      herdrPaneResolved: true,
+    });
+  });
+
   it('asks again when the session starts again, and drops a pane it has left', async () => {
     const home = tempHome();
     await executeHookCommand(
