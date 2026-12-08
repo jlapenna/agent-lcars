@@ -1462,7 +1462,7 @@ a.lcars-readout .lcars-readout__detail {
   flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--lcars-space-3);
+  gap: var(--lcars-space-2);
   min-width: 0;
 }
 
@@ -1481,7 +1481,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .console-toolbar__select {
-  min-width: 10rem;
+  min-width: 8.5rem;
   padding-right: 28px;
   appearance: none;
   cursor: pointer;
@@ -1553,8 +1553,9 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .console-toolbar__search {
-  width: 15rem;
-  max-width: 100%;
+  flex: 1 1 10rem;
+  min-width: 9rem;
+  max-width: 14rem;
 }
 
 .console-toolbar__search input {

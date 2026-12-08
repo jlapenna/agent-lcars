@@ -127,21 +127,27 @@ function WorkCard({ item, admitted }: { item: ItemView; admitted: boolean }) {
   return (
     <article className="work-mobile-row" data-testid={`work-card-${item.id}`}>
       <Stack gap={4}>
-        <Group justify="space-between" align="center" wrap="wrap" gap={6}>
-          <StateMark item={item} />
+        <ItemCell item={item} />
+        <Group
+          align="center"
+          wrap="wrap"
+          gap={8}
+          className="work-mobile-row__meta"
+        >
+          <PriorityMark item={item} />
           <Badge variant="default" size="xs">
             {pipelineLabel(item)}
           </Badge>
+          <StateMark item={item} />
+          <Text size="xs" c="dimmed">
+            {admitted ? 'waiting ' : 'updated '}
+            <RelativeTime
+              iso={admitted ? admittedAt(item) : item.updatedAt}
+              variant="compact"
+            />
+          </Text>
         </Group>
-        <ItemCell item={item} />
         <WorkExecution item={item} />
-        <Text size="xs" c="dimmed" className="work-mobile-row__meta">
-          <PriorityMark item={item} /> · {admitted ? 'waiting ' : 'updated '}
-          <RelativeTime
-            iso={admitted ? admittedAt(item) : item.updatedAt}
-            variant="compact"
-          />
-        </Text>
       </Stack>
     </article>
   );

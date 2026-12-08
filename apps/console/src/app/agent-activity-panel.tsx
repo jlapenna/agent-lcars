@@ -118,7 +118,7 @@ export function RowTitle({
 }) {
   if (!selectHref) {
     return (
-      <Text size="sm" fw={600} truncate>
+      <Text size="sm" fw={600} className="operations-item-title">
         {text}
       </Text>
     );
@@ -131,8 +131,7 @@ export function RowTitle({
       fw={600}
       c="inherit"
       td="none"
-      truncate
-      className="bridge-row-select"
+      className="bridge-row-select operations-item-title"
       data-testid="bridge-row-select"
     >
       {text}
@@ -371,7 +370,7 @@ export function LiveRunRow({
         size="sm"
         fw={600}
         c="inherit"
-        truncate
+        className="operations-item-title"
         style={{ minWidth: 0 }}
         data-testid="live-run-issue-link"
       >
@@ -513,7 +512,7 @@ export function FinishedRunRow({
         size="sm"
         fw={600}
         c="inherit"
-        truncate
+        className="operations-item-title"
         style={{ minWidth: 0 }}
         data-testid="recent-run-issue-link"
       >
@@ -688,9 +687,8 @@ export function CliSessionRow({
         size="sm"
         fw={600}
         c="inherit"
-        truncate
         style={{ minWidth: 0 }}
-        className="cli-session-title-link"
+        className="cli-session-title-link operations-item-title"
         data-testid="cli-session-link"
       >
         {label}
@@ -700,7 +698,7 @@ export function CliSessionRow({
         statusUpdatedAt={session.statusUpdatedAt}
         liveness={session.liveness}
       />
-      <Group gap="xs" wrap="nowrap">
+      <Group gap="xs" wrap="wrap">
         <Badge
           variant="filled"
           color={LIVENESS_COLORS[session.liveness]}

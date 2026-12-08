@@ -98,7 +98,7 @@ export function ParkedWorkPanel({
                 wrap="wrap"
                 gap="sm"
               >
-                <Stack gap={2}>
+                <Stack gap={2} style={{ minWidth: 0, flex: '1 1 16rem' }}>
                   <BridgePaneLink
                     mobileHref={summaryHref(item)}
                     paneHref={bridgeSelectionHref(
@@ -111,8 +111,7 @@ export function ParkedWorkPanel({
                     fw={600}
                     c="inherit"
                     td="none"
-                    truncate
-                    className="bridge-row-select"
+                    className="bridge-row-select operations-item-title"
                   >
                     {item.spec.title}
                   </BridgePaneLink>
