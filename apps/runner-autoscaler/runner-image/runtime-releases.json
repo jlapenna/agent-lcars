@@ -2,33 +2,33 @@
   "releases": [
     {
       "repository": "google-antigravity/antigravity-cli",
-      "version": "1.5.25",
+      "version": "1.5.26",
       "asset": "agy_cli_linux_x64.tar.gz",
-      "sha256": "1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210",
+      "sha256": "d89c1b6bdb55695f108265deb7c524cf1a2d93a3d325d23376b0c53c385f90b0",
       "architecture": "amd64",
       "member": "antigravity"
     },
     {
       "repository": "google-antigravity/antigravity-cli",
-      "version": "1.5.25",
+      "version": "1.5.26",
       "asset": "agy_cli_linux_arm64.tar.gz",
-      "sha256": "b0b2245872d8d1663d62567ecb8c58138c92597aca8ebaabcdfa30b03bfb9115",
+      "sha256": "75ce6c8443e8041a165dd69df590178463ed04c459d435a03f8b638e1a8561e6",
       "architecture": "arm64",
       "member": "antigravity"
     },
     {
       "repository": "aaif-goose/goose",
-      "version": "v1.61.1",
+      "version": "v1.62.0",
       "asset": "goose-x86_64-unknown-linux-musl.tar.gz",
-      "sha256": "d7e11ce10a3b0ff51ae4d5aacd9e5dd9f874f9cafddee651374b20ed310c7c00",
+      "sha256": "5ecc265257a7e8d032d6b46ddca654e42b57051bb9da7ea0e821bfae89c2108c",
       "architecture": "amd64",
       "member": "./goose"
     },
     {
       "repository": "aaif-goose/goose",
-      "version": "v1.61.1",
+      "version": "v1.62.0",
       "asset": "goose-aarch64-unknown-linux-musl.tar.gz",
-      "sha256": "fdfe76b53d8aae72753328fe83fef6431b7b1e5847f18e796c989758f7883355",
+      "sha256": "b82209c4400afb6b0ae325e224224e83317e54e8981891dccc877f05152a3582",
       "architecture": "arm64",
       "member": "./goose"
     },
