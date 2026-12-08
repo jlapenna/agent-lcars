@@ -36,7 +36,7 @@ ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e5
 # apps/runner-autoscaler/go.mod so an update cannot silently leave CI using a
 # stale compiler. An exact release tag keeps the toolchain reproducible while
 # still letting BuildKit cache its immutable image layers.
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 # The canonical publisher can freeze these indexes across semantic build jobs.
 # Defaults keep ordinary builds and Renovate version ownership unchanged.
 ARG NODE_BUILD_BASE=node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389

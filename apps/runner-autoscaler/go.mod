@@ -1,6 +1,6 @@
 module github.com/jlapenna/agent-lcars/apps/runner-autoscaler
 
-go 1.27.4
+go 1.27.5
 
 require (
 	cloud.google.com/go/firestore v1.29.2
