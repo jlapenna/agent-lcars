@@ -57,16 +57,18 @@ function IdleItemsSection({
             key={`${repoKey(item.repo)}-${item.kind}-${item.number}`}
             data-testid={`${rowTestIdPrefix}-${item.number}`}
           >
-            <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-              <Badge
-                variant="outline"
-                color="gray"
-                size="xs"
-                style={{ flexShrink: 0 }}
-              >
-                {item.kind === 'pr' ? 'PR' : 'Issue'}
-              </Badge>
-              <RepoBadge repo={item.repo} />
+            <Stack gap={6} style={{ minWidth: 0 }}>
+              <Group gap="xs" wrap="wrap">
+                <Badge
+                  variant="outline"
+                  color="gray"
+                  size="xs"
+                  style={{ flexShrink: 0 }}
+                >
+                  {item.kind === 'pr' ? 'PR' : 'Issue'}
+                </Badge>
+                <RepoBadge repo={item.repo} />
+              </Group>
               <BridgePaneLink
                 mobileHref={item.url}
                 paneHref={bridgeSelectionHref(
@@ -81,12 +83,11 @@ function IdleItemsSection({
                 fw={600}
                 c="inherit"
                 td="none"
-                truncate
-                className="bridge-row-select"
+                className="bridge-row-select operations-item-title"
               >
                 #{item.number} {item.title}
               </BridgePaneLink>
-            </Group>
+            </Stack>
             <BridgePaneLink
               mobileHref={item.url}
               paneHref={bridgeSelectionHref(
