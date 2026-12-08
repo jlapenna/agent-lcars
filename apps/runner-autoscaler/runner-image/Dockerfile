@@ -24,9 +24,8 @@
 # from a pre-pulled private-registry mirror instead (issue #1729) -- that is
 # an operational choice of the publisher (avoiding an external registry
 # dependency and rate limits during a fleet build), not a property of this
-# image. See docs/image-publish-routing.md for the homelab example: the
-# mirror-update procedure, the registry login, and why the digest below must
-# still match whatever the mirror is pinned to.
+# image. See docs/image-publish-routing.md for the homelab example and the
+# status of its mirror-update procedure.
 #
 # The digest is the multi-arch INDEX digest, so both linux/amd64 and
 # linux/arm64 resolve from it.
