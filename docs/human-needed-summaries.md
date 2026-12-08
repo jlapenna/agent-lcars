@@ -53,14 +53,14 @@ available when either summary fails.
 
 Configure these three settings together on the Console runtime:
 
-| Setting                               | Value                                                                      |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| `AGENT_LCARS_HANDOFF_SUMMARY_URL`     | Full HTTPS URL of a trusted OpenAI-compatible `/chat/completions` endpoint |
-| `AGENT_LCARS_HANDOFF_SUMMARY_MODEL`   | An endpoint-supported small model with JSON object response support        |
-| `AGENT_LCARS_HANDOFF_SUMMARY_API_KEY` | Dedicated server credential from Secret Manager                            |
+| Setting                               | Value                                                                         |
+| ------------------------------------- | ----------------------------------------------------------------------------- |
+| `AGENT_LCARS_HANDOFF_SUMMARY_URL`     | Full HTTPS URL of a trusted OpenAI-compatible `/v1/chat/completions` endpoint |
+| `AGENT_LCARS_HANDOFF_SUMMARY_MODEL`   | An endpoint-supported small model with JSON object response support           |
+| `AGENT_LCARS_HANDOFF_SUMMARY_API_KEY` | Dedicated server credential from Secret Manager                               |
 
 This deployment uses the existing local-only LiteLLM `default` route at
-`https://llm.jlapenna.net/chat/completions`. A dedicated virtual key restricted
+`https://llm.jlapenna.net/v1/chat/completions`. A dedicated virtual key restricted
 to that route (without a paid fallback) is stored as `AGENT_LCARS_HANDOFF_SUMMARY_API_KEY` in Secret Manager;
 Terraform owns its container, the Console runtime's access and metadata grants,
 and the App Hosting service agent's version-management grant. Provision
