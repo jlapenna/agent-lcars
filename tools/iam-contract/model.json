@@ -120,6 +120,20 @@
       "projectNumber": "611425338852",
       "_note": "Terraform-managed by infra/terraform in this repo.",
       "pools": {
+        "app-registration-audit": {
+          "state": "ACTIVE",
+          "providers": {
+            "github": {
+              "state": "ACTIVE",
+              "issuerUri": "https://token.actions.githubusercontent.com",
+              "attributeMapping": {
+                "attribute.repository": "assertion.repository",
+                "google.subject": "assertion.sub"
+              },
+              "attributeCondition": "assertion.repository == 'jlapenna/agent-lcars' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == 'jlapenna/agent-lcars/.github/workflows/onboarding-audit.yml@refs/heads/main'"
+            }
+          }
+        },
         "github-app-webhook-config": {
           "state": "ACTIVE",
           "providers": {
