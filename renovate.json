@@ -189,7 +189,9 @@
       "matchDepNames": ["ghcr.io/actions/actions-runner"],
       "groupName": "Actions runner base",
       "groupSlug": "actions-runner-base",
-      "automerge": false
+      "automerge": false,
+      "draftPR": true,
+      "addLabels": ["status:blocked"]
     },
     {
       "description": "Group Node base image digest updates and major runtime bumps together across Dockerfiles and package.json engines.",
