@@ -71,9 +71,9 @@ jobs:
             node tools/verify-onboarding.mjs
           fi
 
-  # Assert the fleet and reviewer Apps against tools/iam-contract/model.json
-  # (#3901). The reviewer App's key is read from Secret Manager by an identity
-  # that only this workflow on main can assume and that reads only that secret.
+  # Assert the reviewer App against tools/iam-contract/model.json (#3901). Its
+  # key is read from Secret Manager by an identity that only this workflow on
+  # main can assume and that reads only that secret.
   app-registrations:
     # GitHub-hosted ubuntu-slim provides preinstalled gcloud.
     runs-on: ubuntu-slim
@@ -87,9 +87,7 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.GCP_APP_AUDIT_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_APP_AUDIT_SA }}
-      - name: Audit GitHub App registrations and installations
-        env:
-          FLEET_APP_PRIVATE_KEY: ${{ secrets.AGENT_LCARS_PRIVATE_KEY }}
+      - name: Audit the reviewer App's registration and installations
         run: |
           set -euo pipefail
           REVIEWER_APP_PRIVATE_KEY="$(gcloud secrets versions access latest \

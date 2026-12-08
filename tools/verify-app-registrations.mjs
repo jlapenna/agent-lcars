@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 
-// Assert the fleet and reviewer GitHub Apps against the expected state in
-// tools/iam-contract/model.json (#3901): each App's registration, its
-// installations, what each installation was actually granted, and that every
-// fleet repository is covered. Read-only; prints one JSON finding per line and
-// exits non-zero on any drift. Run without `pnpm install`.
+// Assert the reviewer GitHub App against the expected state in
+// tools/iam-contract/model.json (#3901): its registration, its installations
+// and what each installation was actually granted. Read-only; prints one JSON
+// finding per line and exits non-zero on any drift. Run without `pnpm install`.
+//
+// Homelab's IAM-contract collector asserts the fleet and autoscaler Apps, whose
+// keys are deployed on its controller, and fleet coverage.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,13 +14,10 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { createAppJwt } from './configure-github-app-webhook.mjs';
 
-// Model `key` of each App asserted here, and the environment variable holding
-// its private key. The autoscaler App is asserted by Homelab, which holds its
-// key.
-export const AUDITED_APPS = {
-  fleet: 'FLEET_APP_PRIVATE_KEY',
-  reviewer: 'REVIEWER_APP_PRIVATE_KEY',
-};
+// Model `key` of the App asserted here, and the environment variable holding
+// its private key.
+const APP_KEY = 'reviewer';
+const PRIVATE_KEY_VARIABLE = 'REVIEWER_APP_PRIVATE_KEY';
 
 const MODEL_PATH = fileURLToPath(
   new URL('./iam-contract/model.json', import.meta.url),
@@ -80,7 +79,7 @@ async function selectedRepositories(github, jwt, installationId) {
   }
 }
 
-export async function auditApp({ expected, jwt, fleetRepositories, github }) {
+export async function auditApp({ expected, jwt, github }) {
   const findings = [];
   const label = `github-app ${expected.slug}`;
   const compare = (check, want, got) => {
@@ -130,48 +129,18 @@ export async function auditApp({ expected, jwt, fleetRepositories, github }) {
       );
   }
 
-  const covered = [];
-  for (const repository of fleetRepositories)
-    if (await github(`/repos/${repository}/installation`, jwt))
-      covered.push(repository);
-  return { findings, covered };
-}
-
-export async function auditApps({ model, privateKeys, github, now }) {
-  const findings = [];
-  const covered = new Set();
-  for (const key of Object.keys(AUDITED_APPS)) {
-    const expected = model.githubApps.find((app) => app.key === key);
-    if (!expected) throw new Error(`The model has no App with key ${key}`);
-    const result = await auditApp({
-      expected,
-      jwt: createAppJwt(expected.clientId, privateKeys[key], now),
-      fleetRepositories: model.fleetRepositories,
-      github,
-    });
-    findings.push(...result.findings);
-    for (const repository of result.covered) covered.add(repository);
-  }
-  // "Added to Terraform and the WIF pool, but not to the App" (#1380).
-  for (const repository of model.fleetRepositories)
-    if (!covered.has(repository))
-      findings.push({
-        check: `fleet coverage ${repository}`,
-        expected: 'covered by an installation of an audited App',
-        actual: 'not installed on this repository',
-      });
   return findings;
 }
 
 async function main() {
-  const privateKeys = {};
-  for (const [key, variable] of Object.entries(AUDITED_APPS)) {
-    privateKeys[key] = process.env[variable];
-    if (!privateKeys[key]) throw new Error(`${variable} is required`);
-  }
-  const findings = await auditApps({
-    model: JSON.parse(readFileSync(MODEL_PATH, 'utf8')),
-    privateKeys,
+  const privateKey = process.env[PRIVATE_KEY_VARIABLE];
+  if (!privateKey) throw new Error(`${PRIVATE_KEY_VARIABLE} is required`);
+  const model = JSON.parse(readFileSync(MODEL_PATH, 'utf8'));
+  const expected = model.githubApps.find((app) => app.key === APP_KEY);
+  if (!expected) throw new Error(`The model has no App with key ${APP_KEY}`);
+  const findings = await auditApp({
+    expected,
+    jwt: createAppJwt(expected.clientId, privateKey),
     github: createGitHub(),
   });
   for (const finding of findings) console.log(JSON.stringify(finding));
@@ -181,7 +150,7 @@ async function main() {
     );
     process.exitCode = 1;
   } else {
-    console.log('GitHub App registrations match the model.');
+    console.log(`GitHub App ${expected.slug} matches the model.`);
   }
 }
 

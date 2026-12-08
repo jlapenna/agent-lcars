@@ -1,13 +1,6 @@
-import { generateKeyPairSync } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-
 import { describe, expect, it } from 'vitest';
 
-import {
-  AUDITED_APPS,
-  auditApp,
-  auditApps,
-} from '../verify-app-registrations.mjs';
+import { auditApp } from '../verify-app-registrations.mjs';
 
 const permissions = { contents: 'write', metadata: 'read' };
 const expected = {
@@ -26,7 +19,6 @@ const expected = {
     },
   ],
 };
-const fleetRepositories = ['example/project', 'example-org/one'];
 
 function fixture(overrides: Record<string, unknown> = {}) {
   const calls: string[] = [];
@@ -56,8 +48,6 @@ function fixture(overrides: Record<string, unknown> = {}) {
       repositories: [{ full_name: 'example-org/one' }],
     },
     'DELETE /installation/token': null,
-    'GET /repos/example/project/installation': { id: 1 },
-    'GET /repos/example-org/one/installation': { id: 2 },
     ...overrides,
   };
   const github = async (path: string, token: string, method = 'GET') => {
@@ -69,24 +59,16 @@ function fixture(overrides: Record<string, unknown> = {}) {
 
 function audit(overrides: Record<string, unknown> = {}) {
   const { calls, github } = fixture(overrides);
-  return auditApp({ expected, jwt: 'jwt', fleetRepositories, github }).then(
-    (result) => ({ ...result, calls }),
-  );
+  return auditApp({ expected, jwt: 'jwt', github }).then((findings) => ({
+    findings,
+    calls,
+  }));
 }
 
 describe('GitHub App registration audit', () => {
-  it('audits Apps the model declares', () => {
-    const model = JSON.parse(
-      readFileSync('tools/iam-contract/model.json', 'utf8'),
-    );
-    const keys = model.githubApps.map((app: { key: string }) => app.key);
-    for (const key of Object.keys(AUDITED_APPS)) expect(keys).toContain(key);
-  });
-
   it('reports nothing when the App matches the model', async () => {
     const result = await audit();
     expect(result.findings).toEqual([]);
-    expect(result.covered).toEqual(fleetRepositories);
   });
 
   it('lists a selected installation with a read-only token and revokes it', async () => {
@@ -141,30 +123,6 @@ describe('GitHub App registration audit', () => {
       'github-app example-app installation ids',
       'github-app example-app installation 2 (example-org) permissions',
       'github-app example-app installation 2 (example-org) repositories',
-    ]);
-  });
-
-  it('reports a fleet repository no audited App is installed on', async () => {
-    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-    const { github } = fixture({
-      'GET /repos/example-org/one/installation': undefined,
-    });
-    const findings = await auditApps({
-      model: {
-        fleetRepositories,
-        githubApps: [expected, { ...expected, key: 'reviewer' }],
-      },
-      privateKeys: { fleet: pem, reviewer: pem },
-      github: (path: string, _token: string, method?: string) =>
-        github(path, 'jwt', method),
-    });
-    expect(findings).toEqual([
-      {
-        check: 'fleet coverage example-org/one',
-        expected: 'covered by an installation of an audited App',
-        actual: 'not installed on this repository',
-      },
     ]);
   });
 });
