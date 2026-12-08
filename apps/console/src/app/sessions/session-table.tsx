@@ -283,8 +283,7 @@ export function SessionTable({
                   <Anchor
                     href={`/sessions/${row.sessionId}`}
                     size="sm"
-                    truncate
-                    className="session-title-link"
+                    className="session-title-link operations-item-title"
                     style={{ display: 'block' }}
                   >
                     {row.title}

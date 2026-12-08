@@ -44,7 +44,6 @@ export function QuickTaskButton({
     <>
       <Button
         className={primary ? undefined : 'lcars-action-button'}
-        data-accent={primary ? undefined : 'amber'}
         size={size}
         disabled={!hydrated}
         aria-busy={!!activation && !ready}

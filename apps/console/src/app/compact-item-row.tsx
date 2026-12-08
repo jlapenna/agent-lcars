@@ -25,22 +25,23 @@ export function CompactItemRow({
   action?: React.ReactNode;
 }) {
   return (
-    <Stack gap={2} data-testid={`compact-item-${item.number}`}>
-      <Group gap="xs" wrap="nowrap" align="center">
+    <Stack gap={4} data-testid={`compact-item-${item.number}`}>
+      <Group gap="xs" wrap="wrap" align="center">
         <ItemKindBadge kind={item.kind} />
         <RepoBadge repo={item.repo} />
-        <Anchor
-          href={`/task/${item.repo.owner}/${item.repo.name}/${item.number}`}
-          size="sm"
-          c="inherit"
-          truncate
-          style={{ minWidth: 0 }}
-        >
-          #{item.number} {item.title}
-        </Anchor>
       </Group>
-      <Group gap="xs" wrap="nowrap" align="center">
-        <Text size="xs" c="dimmed" truncate style={{ minWidth: 0 }}>
+      <Anchor
+        href={`/task/${item.repo.owner}/${item.repo.name}/${item.number}`}
+        size="sm"
+        fw={600}
+        c="inherit"
+        className="operations-item-title"
+        style={{ minWidth: 0 }}
+      >
+        #{item.number} {item.title}
+      </Anchor>
+      <Group gap="xs" wrap="wrap" align="center">
+        <Text size="xs" c="dimmed" style={{ minWidth: 0, flex: '1 1 12rem' }}>
           {hint}
           {item.author && ` · by ${item.author}`}
           {item.labels.length > 0 && ` · ${item.labels.join(', ')}`}
