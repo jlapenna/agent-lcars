@@ -354,7 +354,9 @@ Missing optional credentials and authorization gaps are emitted as
 operational request failure is `fail`.
 
 The `Fleet onboarding audit` workflow runs daily, on demand, and after changes
-to its local configuration sources. It uses the existing fleet App credential;
+to its local configuration sources. Its `app-registrations` job separately
+asserts the reviewer App against the
+[IAM contract model](iam-contract.md). It uses the existing fleet App credential;
 an unavailable permission or different registration App remains a reported gap,
 not an automatic permission grant. Rerun after changes to watched repositories,
 App permissions, registration configuration, or rulesets. A configuration audit

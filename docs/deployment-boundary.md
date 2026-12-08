@@ -211,6 +211,8 @@ when a caller omits or empties the legacy override variables.
 | `GCP_TELEMETRY_WRITER_SA`         | optional override; shared default is `telemetry-writer@agent-lcars…`             | QueueExecutor telemetry                                                                         |
 | `GCP_CODEX_AGENT_SA`              | `codex-agent@agent-lcars…`                                                       | QueueExecutor Codex auth broker and console-session verification                                |
 | `GCP_WEBHOOK_CONFIG_SA`           | Terraform output `github_app_webhook_configurator_service_account`               | configure-github-app-webhook; reads only the webhook HMAC secret                                |
+| `GCP_APP_AUDIT_WIF_PROVIDER`      | Terraform output `app_registration_audit_workload_identity_provider`             | onboarding-audit only; provider accepts that workflow from `main`                               |
+| `GCP_APP_AUDIT_SA`                | Terraform output `app_registration_audit_service_account`                        | onboarding-audit `app-registrations` job; reads only the reviewer App key                       |
 | `MAINTAINER_LOGIN`                | `jlapenna`                                                                       | dispatch guards, failure assignment                                                             |
 | `AGENT_FLEET_LOGIN`               | `agent-lcars-bot`                                                                | claim steps and queue hand-off                                                                  |
 | `AGENT_LCARS_CLIENT_ID`           | `Iv23liO6X8pLJLcTFzyv` (the Agent LCARS GitHub App)                              | Console labels/comments, configure-github-app-webhook, and label-contract-audit                 |
@@ -252,12 +254,14 @@ preflight that once read it — authenticating as a dedicated
 `dispatch-preflight` service account is retired: QueueExecutor workers do not
 authenticate directly to Firestore.
 
-After applying Terraform, map the dedicated webhook configurator outputs to
-the repository variables the workflow consumes:
+After applying Terraform, map the dedicated webhook configurator and App
+registration audit outputs to the repository variables their workflows consume:
 
 ```sh
 gh variable set GCP_WEBHOOK_CONFIG_WIF_PROVIDER --body "$(terraform -chdir=infra/terraform output -raw github_app_webhook_configurator_workload_identity_provider)"
 gh variable set GCP_WEBHOOK_CONFIG_SA --body "$(terraform -chdir=infra/terraform output -raw github_app_webhook_configurator_service_account)"
+gh variable set GCP_APP_AUDIT_WIF_PROVIDER --body "$(terraform -chdir=infra/terraform output -raw app_registration_audit_workload_identity_provider)"
+gh variable set GCP_APP_AUDIT_SA --body "$(terraform -chdir=infra/terraform output -raw app_registration_audit_service_account)"
 ```
 
 The webhook configuration workflow deliberately does not read the `latest`

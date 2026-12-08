@@ -12,14 +12,24 @@ was spent testing IAM hypotheses one CI run at a time.
 
 **This repo owns the model.** Comparing the model to live GitHub and GCP is
 _drift detection_ — that is monitoring, not a test, and this fleet has exactly
-one place for monitoring. A GitHub Actions workflow polling live IAM would make
-the production identity plane depend on Actions, and would report through a
-channel nobody watches.
+one place for monitoring: Homelab.
+
+Homelab's collector reads Google as its read-only `homelab-observer` account
+and asserts the fleet and autoscaler Apps with the copies of their keys already
+deployed on its controller. It holds no reviewer App key, and that account
+reads no secret values. So the reviewer App is asserted here, by the
+`app-registrations` job of the daily `Fleet onboarding audit` workflow
+(`tools/verify-app-registrations.mjs`, #3901). It reads the reviewer key from
+Secret Manager as `app-registration-audit`, an account only that workflow on
+`main` can assume. A failing run reaches Homelab's monitoring through the
+existing `GitHubActionsMainWorkflowFailing` alert, which fires after two
+consecutive failed runs.
 
 | Half                     | Where                                                                                        | What                                                                                                                                                                                                                                                                                                                   |
 | ------------------------ | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The model                | here — `tools/iam-contract/model.json`                                                       | Fleet repositories, both GitHub Apps and their installations, every WIF pool/provider with its byte-exact condition, the per-project user-managed-key allowlist, `CLAUDE_CODE_OAUTH_TOKEN`'s binding set, and `work-reader`'s impersonation binding set.                                                               |
 | Offline self-consistency | here — `tools/contract-tests/iam-contract-model.test.ts`, in `pnpm check:contracts`          | The model must agree with Terraform's `local.github_repositories`, the modelled shared-pool condition must equal the string Terraform generates, every exemption must carry a reason, and `work-reader`'s modelled binding must equal the Terraform resource that declares it. No credentials, so it runs on every PR. |
+| Live App drift detection | here — `tools/verify-app-registrations.mjs`, in the `Fleet onboarding audit` workflow        | The reviewer App: registration, installations and granted permissions. Prints each finding with its expected and actual value and fails the run.                                                                                                                                                                       |
 | Live drift detection     | [jlapenna/homelab](https://github.com/jlapenna/homelab) — `bin/emit-iam-contract-metrics.py` | A scheduled collector on the homelab controller (which already holds `gcloud` and `gh` credentials) reads this file from `main`, diffs it against live state, and publishes `node_homelab_iam_contract_*` through node-exporter. Alerts live in `observability/prometheus/rules.yml`, group `iam-contract`.            |
 
 The collector reads the model from `main`, so **this repo's change lands
