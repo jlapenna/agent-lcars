@@ -1577,6 +1577,23 @@ describe('automatic pull-request review & conflict remediation', () => {
       ...overrides,
     });
 
+    it('holds the Actions runner base group out of qualification without a label', async () => {
+      const f = createFixture();
+      f.setPr(
+        REPO,
+        4040,
+        draft({
+          headRefName: 'renovate/actions-runner-base',
+          labels: ['type:dependency-update', 'bot:renovate'],
+        }),
+      );
+
+      expect(
+        await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+      ).toEqual({ action: 'ignored', reason: 'held-dependency-group' });
+      expect(await f.store.listRuns(anchor)).toEqual([]);
+    });
+
     it('dispatches one qualification run per head and never approves the draft', async () => {
       const f = createFixture();
       f.setPr(REPO, 4040, draft());

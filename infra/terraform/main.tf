@@ -411,6 +411,22 @@ resource "google_secret_manager_secret_iam_member" "github_app_webhook_configura
   member    = "serviceAccount:${google_service_account.github_app_webhook_configurator.email}"
 }
 
+# Reads the reviewer App's private key so the scheduled audit can assert that
+# App's registration and installations against tools/iam-contract/model.json
+# (#3901). Same shape as the webhook configurator: no project-level role, and
+# reachable only from its exact reviewed main workflow through its own pool.
+resource "google_service_account" "app_registration_audit" {
+  account_id   = "app-registration-audit"
+  display_name = "Agent LCARS GitHub App registration audit"
+}
+
+resource "google_secret_manager_secret_iam_member" "app_registration_audit" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.agent_lcars_author_app_private_key.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.app_registration_audit.email}"
+}
+
 # App Hosting imports the already built image; the normal workflow uploads it
 # to this existing Firebase-managed repository without creating a Cloud Build.
 resource "google_artifact_registry_repository_iam_member" "console_image_uploader" {
@@ -487,6 +503,29 @@ resource "google_iam_workload_identity_pool_provider" "github_app_webhook_config
   }
   attribute_condition = "assertion.repository == '${var.github_owner}/${var.github_repository}' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '${var.github_owner}/${var.github_repository}/.github/workflows/configure-github-app-webhook.yml@refs/heads/main'"
   oidc { issuer_uri = "https://token.actions.githubusercontent.com" }
+}
+
+resource "google_iam_workload_identity_pool" "app_registration_audit" {
+  workload_identity_pool_id = "app-registration-audit"
+  display_name              = "GitHub App registration audit"
+}
+
+resource "google_iam_workload_identity_pool_provider" "app_registration_audit" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.app_registration_audit.workload_identity_pool_id
+  workload_identity_pool_provider_id = "github"
+  display_name                       = "App registration audit main"
+  attribute_mapping = {
+    "google.subject"       = "assertion.sub"
+    "attribute.repository" = "assertion.repository"
+  }
+  attribute_condition = "assertion.repository == '${var.github_owner}/${var.github_repository}' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '${var.github_owner}/${var.github_repository}/.github/workflows/onboarding-audit.yml@refs/heads/main'"
+  oidc { issuer_uri = "https://token.actions.githubusercontent.com" }
+}
+
+resource "google_service_account_iam_member" "app_registration_audit_impersonation" {
+  service_account_id = google_service_account.app_registration_audit.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.app_registration_audit.name}/attribute.repository/${var.github_owner}/${var.github_repository}"
 }
 
 resource "google_service_account_iam_member" "github_deployer_impersonation" {

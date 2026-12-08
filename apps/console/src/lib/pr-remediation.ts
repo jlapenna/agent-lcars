@@ -98,6 +98,13 @@ const CONFLICT_ONLY_REMEDIATION_REASON = 'conflict-only';
  * branch, and ordinary remediation applies despite the bot author. */
 const DEPENDENCY_QUALIFICATION_REQUEST_PREFIX = 'dependency-qualification:';
 
+/** Renovate's `Actions runner base` group branch (`renovate.json` groupSlug
+ * `actions-runner-base`). Its PRs stay out of automatic qualification until a
+ * Renovate RUNNER_BASE digest has published through Homelab's on-demand mirror
+ * (#3319). Keyed on the branch, which exists at PR creation, so a delayed or
+ * failed `status:blocked` label write cannot release the hold. */
+const HELD_DEPENDENCY_BRANCH = 'renovate/actions-runner-base';
+
 function isDependencyQualificationRun(run: Run): boolean {
   return run.requestId.startsWith(DEPENDENCY_QUALIFICATION_REQUEST_PREFIX);
 }
@@ -1205,6 +1212,9 @@ async function qualifyDependencyUpdate(
     labels.includes('status:blocked')
   ) {
     return { action: 'ignored', reason: 'parked-or-excluded-label' };
+  }
+  if (snapshot.headRefName === HELD_DEPENDENCY_BRANCH) {
+    return { action: 'ignored', reason: 'held-dependency-group' };
   }
   // Dispatch only on a head that is purely the bot's GitHub-signed work, so
   // no one else's content reaches the privileged agent through the branch.
