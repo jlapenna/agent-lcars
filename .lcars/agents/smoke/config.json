@@ -2,7 +2,7 @@
   "models": {
     "providers": {
       "litellm": {
-        "baseUrl": "https://llm.jlapenna.net",
+        "baseUrl": "https://llm.jlapenna.net/v1",
         "apiKey": {
           "source": "env",
           "provider": "default",

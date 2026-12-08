@@ -310,7 +310,7 @@ env:
   # Decision Inbox descriptions and completion handoff actions share this
   # bounded server-only provider. The dedicated virtual key permits only this model.
   - variable: AGENT_LCARS_HANDOFF_SUMMARY_URL
-    value: 'https://llm.jlapenna.net/chat/completions'
+    value: 'https://llm.jlapenna.net/v1/chat/completions'
     availability:
       - RUNTIME
   - variable: AGENT_LCARS_HANDOFF_SUMMARY_MODEL
