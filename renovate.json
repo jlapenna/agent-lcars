@@ -184,10 +184,14 @@
       "rangeStrategy": "bump"
     },
     {
-      "description": "RUNNER_BASE in the runner, control-plane and e2e-runner Dockerfiles must equal the digest Homelab's reviewed mirror inventory pins (jlapenna/homelab registry/pinned-base-mirrors.json). Homelab's publisher builds from an internal mirror of that digest, which is restored by hand from the controller, and refuses to publish when the two differ. A digest or version update here alone therefore stops every runner image publish until Homelab catches up: #3319 did so (jlapenna/homelab#3491), as an earlier bump did before jlapenna/homelab#3415. Never update it here, including as a security PR; change it together with the Homelab inventory and mirror.",
+      "description": "Group RUNNER_BASE digest updates across the runner, control-plane and e2e-runner Dockerfiles into one PR. Homelab's Zot sync extension mirrors any requested ghcr.io/actions/actions-runner@<digest> on demand (jlapenna/homelab#4471). Automerge stays off until a Renovate RUNNER_BASE PR has been confirmed to publish through that path: a digest Homelab cannot mirror stops every runner image publish (#3319, jlapenna/homelab#3491). Remove it afterwards if unattended merges are wanted.",
       "matchManagers": ["dockerfile"],
       "matchDepNames": ["ghcr.io/actions/actions-runner"],
-      "enabled": false
+      "groupName": "Actions runner base",
+      "groupSlug": "actions-runner-base",
+      "automerge": false,
+      "draftPR": true,
+      "addLabels": ["status:blocked"]
     },
     {
       "description": "Group Node base image digest updates and major runtime bumps together across Dockerfiles and package.json engines.",
