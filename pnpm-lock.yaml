@@ -7,7 +7,7 @@ settings:
 overrides:
   uuid@<11.1.1: 14.0.3
   katex@<0.18.2: 0.19.1
-  glob@>=9.0.0 <=14.0.1: 15.0.0
+  glob@>=9.0.0 <=14.0.1: 15.0.2
 
 importers:
 
@@ -4797,8 +4797,8 @@ packages:
   glob-slasher@1.0.1:
     resolution: {integrity: sha512-5MUzqFiycIKLMD1B0dYOE4hGgLLUZUNGGYO4BExdwT32wUwW3DBOE7lMQars7vB1q43Fb3Tyt+HmgLKsJhDYdg==}
 
-  glob@15.0.0:
-    resolution: {integrity: sha512-tiRK5MxAsWTadBLU7T3r2hanLM785BdqH9cfQ9wSTQNU+yULR5gTNiHjB1jpp88qIbX1U+rdrCUXhNv9A2G91g==}
+  glob@15.0.2:
+    resolution: {integrity: sha512-/1BMdVXr0J+N1dQKcx8Nj7gHaJxXNAGwlqzrXigELQiILxcVpA40s7UhFB42DBafzHnqOZTPJ955/Gf308xKjA==}
     engines: {node: 20 || >=22}
 
   global-dirs@3.0.1:
@@ -11099,7 +11099,7 @@ snapshots:
 
   archiver-utils@5.0.2:
     dependencies:
-      glob: 15.0.0
+      glob: 15.0.2
       graceful-fs: 4.2.12
       is-stream: 2.0.1
       lazystream: 1.0.1
@@ -12405,7 +12405,7 @@ snapshots:
       content-type: 1.0.5
       deep-freeze: 0.0.1
       events-listener: 1.1.0
-      glob: 15.0.0
+      glob: 15.0.2
       json-ptr: 3.1.1
       json-schema-traverse: 1.0.0
       lodash: 4.18.1
@@ -12680,7 +12680,7 @@ snapshots:
       fs-extra: 10.1.0
       fuzzy: 0.1.3
       gaxios: 6.7.1(supports-color@7.2.0)
-      glob: 15.0.0
+      glob: 15.0.2
       google-auth-library: 9.15.1(supports-color@7.2.0)
       ignore: 7.0.17
       js-yaml: 4.3.2
@@ -12928,7 +12928,7 @@ snapshots:
       lodash.isobject: 2.4.1
       toxic: 1.0.1
 
-  glob@15.0.0:
+  glob@15.0.2:
     dependencies:
       minimatch: 11.0.10
       path-scurry: 4.1.0
@@ -15251,7 +15251,7 @@ snapshots:
 
   rimraf@5.0.10:
     dependencies:
-      glob: 15.0.0
+      glob: 15.0.2
 
   rolldown@1.3.4:
     dependencies:
