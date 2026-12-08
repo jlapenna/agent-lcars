@@ -63,11 +63,18 @@
   --table-vertical-spacing: var(--lcars-row-pad-y);
 }
 
-:root[data-density='compact'] .ops-table td,
 :root[data-density='compact'] .sessions-table td,
 :root[data-density='compact'] .costs-ledger-table td {
   padding-top: var(--lcars-row-pad-y);
   padding-bottom: var(--lcars-row-pad-y);
+}
+
+/* Phones render .ops-table rows as grid cards with their own padding. */
+@media (min-width: 48em) {
+  :root[data-density='compact'] .ops-table td {
+    padding-top: var(--lcars-row-pad-y);
+    padding-bottom: var(--lcars-row-pad-y);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

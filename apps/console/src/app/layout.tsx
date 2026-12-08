@@ -60,6 +60,14 @@ export default function RootLayout({
             value still reaches Providers, which is what SSR markup matches
             against. */}
         <ColorSchemeScript defaultColorScheme="dark" />
+        {/* Same reasoning for density: the cookie is only readable inside
+            the Suspense boundary, so a static pre-paint script applies it to
+            <html> before first paint and compact tables never shift. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `document.cookie.split('; ').indexOf('${LCARS_DENSITY_COOKIE}=compact')>-1&&(document.documentElement.dataset.density='compact')`,
+          }}
+        />
       </head>
       <body>
         {/* `cacheComponents` requires the cookie/header reads to sit inside
