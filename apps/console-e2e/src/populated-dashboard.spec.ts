@@ -130,7 +130,7 @@ test.describe('populated dashboard', () => {
     // Deploy-wait-only work remains on the Bridge overview.
     await page.goto('/');
     await expect(
-      page.getByRole('heading', { name: 'Waiting on Deploy' }),
+      page.getByRole('heading', { name: 'Post-Deploy Actions' }),
     ).toBeVisible();
   });
 

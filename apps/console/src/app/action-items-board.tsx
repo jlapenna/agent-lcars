@@ -16,7 +16,7 @@ export type { BoardCard } from './board-card';
 /**
  * One Bridge section of idle GitHub items parked on a wait. Every row gets
  * the same shape - kind, repo, a selectable title, and one direct link -
- * so "Waiting on Deploy" and "Blocked" cannot drift into two designs for
+ * so "Post-Deploy Actions" and "Blocked" cannot drift into two designs for
  * the same kind of row.
  */
 function IdleItemsSection({
@@ -139,8 +139,8 @@ export function BridgeSections({
     <>
       <IdleItemsSection
         cards={waitingOnDeploy}
-        title="Waiting on Deploy"
-        description="Waiting for the next deploy before verification can continue."
+        title="Post-Deploy Actions"
+        description="Post-deploy verification and follow-up work awaiting action after deployment."
         className="waiting-on-deploy"
         testId="waiting-on-deploy"
         rowTestIdPrefix="deploy-wait-item"

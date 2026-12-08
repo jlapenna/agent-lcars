@@ -46,7 +46,7 @@ const QUEUE_REASONS: Record<ActionType, QueueReason> = {
   },
   'post-deploy-action': {
     type: 'post-deploy-action',
-    label: 'Awaiting deploy',
+    label: 'Post-deploy action',
     color: 'gray',
     rank: 5,
   },
