@@ -16,6 +16,60 @@
   outline-offset: var(--lcars-focus-offset);
 }
 
+/* Keyboard-only skip link so tab users bypass the header utilities and
+   destination rail directly into #main-content. Visually hidden until
+   focused so it takes zero layout space and never shifts header bounds. */
+.lcars-skip-link {
+  position: fixed;
+  top: var(--lcars-space-3);
+  left: var(--lcars-space-3);
+  z-index: 1000;
+  padding: var(--lcars-space-2) var(--lcars-space-4);
+  color: var(--lcars-ink-on-accent);
+  background: var(--lcars-accent);
+  font-family: var(--font-display), sans-serif;
+  font-size: var(--lcars-text-sm);
+  font-weight: 600;
+  letter-spacing: var(--lcars-tracking-eyebrow);
+  text-decoration: none;
+  text-transform: uppercase;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.lcars-skip-link:focus-visible {
+  clip-path: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
+}
+
+/* Give Mantine inputs, selects, and textareas WCAG 3:1+ field edges without
+   overriding Mantine's own focus or error border tokens. */
+:root .mantine-Input-wrapper {
+  --input-bd: var(--lcars-control-border);
+}
+
+/* User-selected compact table density (Settings -> Appearance). */
+:root[data-density='compact'] {
+  --lcars-row-pad-y: var(--lcars-space-1);
+  --lcars-row-pad-x: var(--lcars-space-2);
+}
+
+:root[data-density='compact'] .mantine-Table-table {
+  --table-vertical-spacing: var(--lcars-row-pad-y);
+}
+
+:root[data-density='compact'] .ops-table td,
+:root[data-density='compact'] .sessions-table td,
+:root[data-density='compact'] .costs-ledger-table td {
+  padding-top: var(--lcars-row-pad-y);
+  padding-bottom: var(--lcars-row-pad-y);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1939,7 +1993,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 .sessions-table tbody tr:hover {
-  background: var(--lcars-surface-raised) !important;
+  background: var(--lcars-surface-tint) !important;
 }
 
 .sessions-workspace .session-title-link {
@@ -2438,10 +2492,14 @@ td.costs-repo-spend__num {
   text-transform: uppercase;
 }
 
-.costs-ledger-table th,
-.costs-ledger-table td {
+.costs-ledger-table th {
   border: 0;
   border-bottom: 1px solid var(--lcars-hairline);
+}
+
+.costs-ledger-table td {
+  border: 0;
+  border-bottom: 1px solid var(--lcars-hairline-subtle);
 }
 
 /* Stacked breakdowns: counts and money stay on one line, and the auto
@@ -2461,7 +2519,7 @@ td.costs-repo-spend__num {
 }
 
 .costs-ledger-table tbody tr:hover {
-  background: var(--lcars-surface-raised) !important;
+  background: var(--lcars-surface-tint) !important;
 }
 
 .costs-ledger-mobile-list {

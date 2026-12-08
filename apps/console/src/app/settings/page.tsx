@@ -5,6 +5,7 @@ import { getWatchedRepos } from '@/lib/github-client';
 
 import { ConsoleCommandUtilities } from '../console-command-utilities';
 import { AccountIdentity } from '../console-frame-readouts';
+import { DensityToggle } from '../density-toggle';
 import { DetailWorkspace } from '../detail-workspace';
 import { InboxNotificationsToggle } from '../inbox-notifications';
 import { NavSuspense } from '../nav-suspense';
@@ -26,6 +27,7 @@ function SettingsContent({ isAdmin }: SettingsViewProps) {
     <DetailWorkspace ariaLabel="Settings">
       <OpsPanel title="Appearance" className="settings-panel">
         <ThemeToggle />
+        <DensityToggle />
       </OpsPanel>
       {isAdmin && (
         <OpsPanel title="Inbox notifications" className="settings-panel">

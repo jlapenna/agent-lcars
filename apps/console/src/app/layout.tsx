@@ -16,6 +16,7 @@ import { auth } from '../auth';
 import { APP_GROUND } from '../lib/app-ground';
 import { consoleDescription } from '../lib/deployment';
 import { loadShellIdentity } from '../lib/shell-readouts';
+import { type ConsoleDensity, LCARS_DENSITY_COOKIE } from './console-density';
 import { ConsoleNavigationProvider } from './console-navigation-context';
 import { ShellIdentityProvider } from './console-shell-state';
 import { bodyFont, displayFont, monoFont } from './fonts';
@@ -81,11 +82,16 @@ async function DynamicShell({ children }: { children: React.ReactNode }) {
 
   // Read the toggle's cookie so the SSR-rendered page already agrees with
   // the user's last choice instead of flashing the default on every reload.
-  const cookieValue = (await cookies()).get('mantine-color-scheme')?.value;
+  const cookieStore = await cookies();
+  const cookieValue = cookieStore.get('mantine-color-scheme')?.value;
   const colorScheme: MantineColorScheme =
     cookieValue === 'light' || cookieValue === 'dark' || cookieValue === 'auto'
       ? cookieValue
       : 'dark';
+  const density: ConsoleDensity =
+    cookieStore.get(LCARS_DENSITY_COOKIE)?.value === 'compact'
+      ? 'compact'
+      : 'comfortable';
 
   // The identity rides the first paint so the header and rail head do not
   // shift when the frame's readouts arrive.
@@ -94,7 +100,7 @@ async function DynamicShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <BrowserErrorReporter traceId={traceId} />
-      <Providers colorScheme={colorScheme}>
+      <Providers colorScheme={colorScheme} density={density}>
         <ConsoleNavigationProvider
           navigationKeys={
             session?.user.isAdmin ? undefined : session ? ['work'] : []
