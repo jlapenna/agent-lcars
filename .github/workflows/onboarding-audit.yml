@@ -13,6 +13,8 @@ on:
       - 'apps/console/apphosting.yaml'
       - 'config/github-labels.json'
       - 'config/github-variables.json'
+      - 'tools/iam-contract/model.json'
+      - 'tools/verify-app-registrations.mjs'
       - 'tools/verify-onboarding.mjs'
 
 permissions:
@@ -68,3 +70,30 @@ jobs:
           else
             node tools/verify-onboarding.mjs
           fi
+
+  # Assert the fleet and reviewer Apps against tools/iam-contract/model.json
+  # (#3901). The reviewer App's key is read from Secret Manager by an identity
+  # that only this workflow on main can assume and that reads only that secret.
+  app-registrations:
+    # GitHub-hosted ubuntu-slim provides preinstalled gcloud.
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_APP_AUDIT_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_APP_AUDIT_SA }}
+      - name: Audit GitHub App registrations and installations
+        env:
+          FLEET_APP_PRIVATE_KEY: ${{ secrets.AGENT_LCARS_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          REVIEWER_APP_PRIVATE_KEY="$(gcloud secrets versions access latest \
+            --secret=AGENT_LCARS_AUTHOR_APP_PRIVATE_KEY \
+            --project="${{ vars.GCP_PROJECT_ID }}")"
+          export REVIEWER_APP_PRIVATE_KEY
+          node tools/verify-app-registrations.mjs
