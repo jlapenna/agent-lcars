@@ -283,3 +283,99 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* The keyboard entry point stays outside normal flow in both frame layouts. */
+.lcars-skip-link {
+  position: fixed;
+  inset: var(--space-3) auto auto var(--space-3);
+  z-index: 20;
+  transform: translateY(calc(-100% - var(--space-4)));
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+.lcars-skip-link:focus-visible {
+  transform: none;
+}
+thead th {
+  border-bottom: 1px solid var(--hairline);
+}
+tbody tr:hover {
+  background: var(--surface-tint);
+}
+@media (min-width: 48em) {
+  tbody td {
+    border-bottom: 1px solid var(--hairline-subtle);
+  }
+}
+.lcars-density-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--target-min);
+}
+.lcars-density-control [aria-hidden] {
+  color: inherit;
+  font: 500 var(--text-sm) var(--f-mono);
+}
+[data-density='comfortable'] {
+  --row-pad-y: var(--space-3);
+  --row-pad-x: var(--space-3);
+}
+.op-row .acts.cli-actions {
+  display: grid;
+  grid-template-columns: auto minmax(7rem, auto);
+  justify-content: end;
+}
+.op-row .acts.cli-actions .btn {
+  grid-column: 2;
+}
+@media (max-width: 47.99em) {
+  .op-row .acts.cli-actions {
+    justify-content: start;
+  }
+}
+.sla {
+  border: 1px solid currentColor;
+  padding-inline: var(--space-1);
+  color: var(--warn-ink);
+  font-weight: 500;
+}
+
+/* A visible edge identifies both strengths on light and dark grounds. */
+.btn:is(.btn-primary, .btn-secondary) {
+  border: 1px solid var(--control-border);
+}
+.btn.btn-create.btn-secondary:hover {
+  background: var(--accent-muted);
+  color: var(--ink-on-muted);
+  border-color: currentColor;
+}
+@media (max-width: 47.99em) {
+  .record-table tbody tr:not(.session-group) {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    padding-block: var(--row-pad-y);
+  }
+  .record-table tr td {
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .record-table tr td[data-label] {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    margin: 0;
+  }
+  .record-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--ink-dim);
+    font: 400 var(--text-sm)/var(--leading-body) var(--f-body);
+  }
+}

@@ -6,6 +6,9 @@
 <title>Agent LCARS — Console UI kit</title>
 <meta name="description" content="Reference sheet for the Agent LCARS console: tokens, type, the frame, controls, panels, forms and data states as the console draws them.">
 <script>
+try {
+  if (localStorage.getItem('lcars.density') === 'compact') document.documentElement.dataset.density = 'compact';
+} catch {}
 /* Apply the saved scheme before first paint; fleet-console.html shares the key. */
 try { document.documentElement.dataset.mantineColorScheme = localStorage.getItem('lcars.scheme') || 'dark'; } catch (e) { document.documentElement.dataset.mantineColorScheme = 'dark'; }
 </script>
@@ -35,8 +38,6 @@ code { font-size: .875em; overflow-wrap: anywhere; }
 .dim { color: var(--ink-dim); }
 .eyebrow { font: 600 var(--text-sm)/var(--leading-snug) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--ink-dim); }
 .icon { width: 16px; height: 16px; flex: none; }
-.skip { position: absolute; left: 16px; top: -100px; z-index: 11; background: var(--surface); color: var(--ink); padding: var(--space-3); }
-.skip:focus { top: 12px; }
 
 /* ---- Page grid: elbow rail | header + body ---- */
 .page { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: var(--gap); min-height: 100vh; padding-right: var(--space-5); }
@@ -74,7 +75,7 @@ h1 { font: 700 var(--text-display)/var(--leading-flat) var(--f-display); letter-
 
 /* ---- Rail body: this sheet's sections, as rail blocks ---- */
 .toc { grid-row: 2; grid-column: 1; align-self: start; position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--space-1); padding-top: var(--space-1); }
-.toc a { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; gap: var(--space-2); min-height: 64px; padding: var(--space-2) var(--space-3); background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; text-align: right; font: 600 var(--text-lg)/var(--leading-tight) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; transition: background-color var(--motion-fast), color var(--motion-fast); }
+.toc a { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; gap: var(--space-2); min-height: 64px; padding: var(--space-2) var(--space-3); background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; text-align: right; font: 600 var(--text-lg)/var(--leading-tight) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; }
 .toc a small { display: block; font: 500 var(--text-xs)/var(--leading-flat) var(--f-mono); letter-spacing: 0; }
 .toc a span { display: block; }
 .toc a:hover { background: var(--accent); color: var(--ink-on-accent); }
@@ -157,7 +158,7 @@ h1 { font: 700 var(--text-display)/var(--leading-flat) var(--f-display); letter-
 /* ---- Destination rail: square modules, label docked to the trailing edge ---- */
 .nav { display: flex; gap: var(--space-1); flex-wrap: wrap; }
 .nav a { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-4); height: var(--target-min); padding: 0 var(--space-3) var(--space-2); min-width: 6.5rem;
-  background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; font: 600 var(--text-lg)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; transition: background-color var(--motion-fast), color var(--motion-fast); }
+  background: var(--accent-muted); color: var(--ink-on-muted); text-decoration: none; font: 600 var(--text-lg)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; }
 .nav a small { font: 500 var(--text-xs)/var(--leading-flat) var(--f-mono); letter-spacing: 0; align-self: flex-start; padding-top: var(--space-2); }
 .nav a:hover { background: var(--accent); color: var(--ink-on-accent); }
 .nav a[aria-current="true"] { background: var(--accent); color: var(--ink-on-accent); }
@@ -181,14 +182,13 @@ h1 { font: 700 var(--text-display)/var(--leading-flat) var(--f-display); letter-
 
 /* ---- Buttons: flat blocks ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: var(--control-h); padding: 0 var(--space-4); border: 0; border-radius: 0; cursor: pointer; text-decoration: none;
-  font: 600 var(--text-base)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; transition: background-color var(--motion-fast), color var(--motion-fast); white-space: nowrap; }
+  font: 600 var(--text-base)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; white-space: nowrap; }
 .btn:hover { text-decoration: none; }
 .btn-primary { background: var(--accent); color: var(--ink-on-accent); height: var(--control-h-lg); padding: 0 var(--space-5); }
 .btn-primary:hover:not(:disabled), .btn-primary.is-hover { background: var(--accent-hover); }
 .btn-secondary { background: var(--accent-muted); color: var(--ink-on-muted); }
 .btn-secondary:hover:not(:disabled), .btn-secondary.is-hover { background: var(--accent); color: var(--ink-on-accent); }
-/* the header's create command keeps the console's amber on every route */
-.btn-create { background: var(--amber); color: var(--ink-on-accent); padding: 0 var(--space-3); font-size: var(--text-md); }
+.btn-create { padding: 0 var(--space-3); font-size: var(--text-md); }
 .btn-icon { width: var(--target-min); height: var(--target-min); padding: 0; }
 .btn-sm { height: var(--control-h-sm); padding: 0 var(--space-3); font-size: var(--text-md); }
 .btn:active, .btn.is-active { transform: translateY(1px); }
@@ -224,17 +224,11 @@ h1 { font: 700 var(--text-display)/var(--leading-flat) var(--f-display); letter-
 
 /* ---- Tables ---- */
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; padding: var(--row-pad-y) var(--row-pad-x) var(--space-2) 0; font: 600 var(--text-xs)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--ink-dim); border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+th { text-align: left; padding: var(--row-pad-y) var(--row-pad-x) var(--space-2) 0; font: 600 var(--text-xs)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--ink-dim); white-space: normal; }
 /* Rows inside a panel divide on the subtle hairline; the head rule above
    them is structural. The row under the pointer takes the tint. */
-td { padding: var(--row-pad-y) var(--row-pad-x) var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); vertical-align: middle; }
-tbody tr:hover { background: var(--surface-tint); }
-/* Dense tables: compact rows, zebra tint in place of row rules. */
-table[data-density="compact"] td { border-bottom: 0; }
-table[data-density="compact"] tbody tr:nth-child(even) { background: var(--surface-tint); }
-table[data-density="compact"] tbody tr:hover { background: var(--surface-tint-strong); }
-table[data-density="compact"] tbody tr:last-child td { border-bottom: 1px solid var(--hairline-subtle); }
-table[data-density="compact"] :is(th, td):first-child { padding-left: var(--row-pad-x); }
+td { padding: var(--row-pad-y) var(--row-pad-x) var(--row-pad-y) 0; vertical-align: middle; }
+
 /* A column head that sorts is a quiet button in the head's own type. */
 th .sort { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control-h-sm); padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
 th .sort::after { content: "\2195"; font-family: var(--f-mono); }
@@ -275,7 +269,7 @@ td.num { font-family: var(--f-mono); font-size: var(--text-md); }
 /* ---- Decision inbox ---- */
 .inbox li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4); padding: var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); align-items: center; }
 .inbox li:last-child { border-bottom: 0; }
-.inbox li.sel { box-shadow: inset 4px 0 0 var(--accent); padding-left: var(--space-3); }
+.inbox li.sel { border-inline-start: 4px solid var(--accent-ink); background: var(--surface-tint); padding-left: var(--space-3); }
 .inbox .kind { font: 600 var(--text-sm)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--accent-ink); }
 .inbox .t { color: var(--ink); font-weight: 600; margin: var(--space-1) 0; }
 .inbox .m { font: 400 var(--text-sm) var(--f-mono); color: var(--ink-dim); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
@@ -299,7 +293,7 @@ td.num { font-family: var(--f-mono); font-size: var(--text-md); }
 /* ---- Fields ---- */
 .toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); border: 1px solid var(--hairline); }
 .field { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target-min); padding: 0 var(--space-3); border: 1px solid var(--control-border); border-radius: 0; background: var(--surface); color: var(--ink); font: 400 var(--text-lg) var(--f-body); min-width: 0; max-width: 100%; }
-select.field { appearance: none; padding-right: var(--space-5); background-image: linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%), linear-gradient(-45deg, transparent 50%, var(--ink-dim) 50%); background-size: 5px 5px; background-position: right 14px center, right 9px center; background-repeat: no-repeat; cursor: pointer; }
+select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: pointer; max-width: 100%; }
 .search { flex: 1 1 12rem; max-width: 22rem; }
 .search input { border: 0; background: transparent; color: var(--ink); font: inherit; width: 100%; outline: none; min-width: 0; }
 .search input::placeholder { color: var(--ink-dim); }
@@ -421,9 +415,7 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
   thead { display: none; }
   tbody tr { padding: var(--row-pad-y) 0; border-bottom: 1px solid var(--hairline-subtle); }
   td { border: 0; padding: 0 0 var(--space-1); }
-  table[data-density="compact"] tbody tr { padding-inline: var(--row-pad-x); }
-  table[data-density="compact"] :is(th, td):first-child { padding-left: 0; }
-  table[data-density="compact"] tbody tr:last-child td { border-bottom: 0; }
+
   .scale li { grid-template-columns: minmax(0, 1fr); }
   td.num { text-align: left; }
   .cell-clip { max-width: none; width: auto; }
@@ -435,10 +427,13 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
 @media (prefers-reduced-motion: reduce) {
   .nav a[data-pending], .btn[data-pending] { animation: none; background: var(--accent); color: var(--ink-on-accent); }
 }
+@media (max-width: 47.99em) {
+  #dense-sessions td:first-child { flex-basis: 100%; }
+}
 </style>
 </head>
 <body data-accent="amber">
-<a class="skip" href="#main">Skip to content</a>
+<a class="lcars-skip-link" href="#main-content" data-od-id="skip-to-content">Skip to content</a>
 <div class="page" data-od-id="kit-page">
   <!-- the page's one elbow: rail head + knee + arm -->
   <aside class="rail-head" aria-label="Agent LCARS" data-od-id="kit-elbow">
@@ -469,7 +464,7 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
     <a href="#data"><small>06</small><span>Data</span></a>
   </nav>
 
-  <main class="body" id="main" tabindex="-1">
+  <main class="body" id="main-content" tabindex="-1">
     <div class="frame" data-od-id="kit-frame">
 
       <!-- 01 FOUNDATIONS -->
@@ -572,7 +567,7 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
               </div>
               <span class="readback" id="density-rows-readback" role="status" aria-live="polite"></span>
             </div>
-            <div id="density-rows">
+            <div id="density-rows" data-density="comfortable">
               <div class="op-row"><div><div class="t">Console restyle to design mockup</div><div class="line"><span class="tag live">live</span><span class="tag">claude code</span><span class="tag">agent-lcars</span></div></div></div>
               <div class="op-row"><div><div class="t">Wedding invite delivery verification</div><div class="line"><span class="tag idle">idle</span><span class="tag">claude code</span><span class="tag">jlapenna/wedding</span></div></div></div>
               <div class="op-row"><div><div class="t">Decide the retention window for archived agent transcripts</div><div class="line"><span class="tag">opencode</span><span class="tag">sprinkles</span></div></div></div>
@@ -646,7 +641,7 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
               <div><dt>Corner radius</dt><dd>0 on every control, tag, field and panel. The elbow is the only curve.</dd></div>
               <div><dt>Panel spine</dt><dd>6px, <code>--spine</code>, square-ended, in the route accent.</dd></div>
               <div><dt>Hairlines</dt><dd>1px. <code>--hairline</code> bounds a region: the frame, its bands, a panel heading, a column head. <code>--hairline-subtle</code> divides rows inside one panel.</dd></div>
-              <div><dt>Row tint</dt><dd><code>--surface-tint</code> marks the row under the pointer and the even rows of a dense table; <code>--surface-tint-strong</code> marks the row under the pointer where rows are already striped, and a quiet control under the pointer. Never the fill of a panel, band or header.</dd></div>
+              <div><dt>Row tint</dt><dd><code>--surface-tint</code> marks the row under the pointer in either density. <code>--surface-tint-strong</code> emphasizes a hovered quiet control. Never the fill of a panel, band or header.</dd></div>
               <div><dt>Elbow, from 64em</dt><dd>152px rail, 24px arm, 32px knee, 72px outer radius.</dd></div>
               <div><dt>48em to 64em</dt><dd>Compact elbow around the header; destination modules stay.</dd></div>
               <div><dt>Below 48em</dt><dd>Destinations move to the ⋯ menu, tables reflow into rows, targets are 44px.</dd></div>
@@ -723,7 +718,7 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
             <div class="cells">
               <div class="cell"><span class="lbl">Primary</span><button class="btn btn-primary" type="button" data-sim>Respond to oldest</button></div>
               <div class="cell"><span class="lbl">Secondary</span><button class="btn btn-secondary" type="button" data-sim><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 5v3h3M4 13a8 8 0 0 0 14.9 3.9M20 19v-3h-3"/></svg>Refresh</button></div>
-              <div class="cell"><span class="lbl">Header create · amber on every route</span><button class="btn btn-create" type="button" data-sim>New work</button></div>
+              <div class="cell"><span class="lbl">Header create · secondary when the toolbar owns the primary action</span><button class="btn btn-create btn-secondary" type="button" data-sim>New work</button></div>
               <div class="cell"><span class="lbl">Icon · 44px</span><button class="btn btn-secondary btn-icon" type="button" aria-label="More console options" data-sim><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button></div>
               <div class="cell"><span class="lbl">Row action</span><button class="btn btn-secondary btn-sm" type="button" data-sim>Open session</button></div>
               <div class="cell"><span class="lbl">Quiet glyph · unfilled</span><button class="kebab" type="button" aria-label="Item actions" data-sim>⋮</button></div>
@@ -798,7 +793,7 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
             <ul class="inbox">
               <li class="sel">
                 <div><div class="kind">Plan approval</div><div class="t">Plan changes production capacity policy and identity trust roots</div>
-                <div class="m"><span><a href="#cards" class="ref" data-sim>homelab #2245</a></span><span>claude</span><span class="late">waiting 3h 12m · over SLA</span></div></div>
+                <div class="m"><span><a href="#cards" class="ref" data-sim>homelab #2245</a></span><span>claude</span><span class="late">waiting 3h 12m · <strong class="sla">Over SLA</strong></span></div></div>
                 <div class="acts"><button class="btn btn-secondary btn-sm" type="button" data-sim>Respond</button><button class="kebab" type="button" aria-label="Decision actions" data-sim>⋮</button></div>
               </li>
               <li>
@@ -807,7 +802,7 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
                 <div class="acts"><button class="btn btn-secondary btn-sm" type="button" data-sim>Respond</button><button class="kebab" type="button" aria-label="Decision actions" data-sim>⋮</button></div>
               </li>
             </ul>
-            <p class="note">The Inbox also carries the signal bar down its trailing edge. The selected row is marked by an inset accent bar, not a filled background.</p>
+            <p class="note">The Inbox also carries the signal bar down its trailing edge. The selected row has a leading accent rule and a tinted ground. An overdue decision carries the explicit Over SLA label.</p>
           </div>
         </section>
 
@@ -841,24 +836,21 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
           <div>
             <div class="panel-head"><h3>Dense operational table</h3><span class="count">6</span><span class="meta">sample sessions · sort by a figure</span></div>
             <div class="row">
-              <span class="eyebrow" id="dense-density-label">Row density</span>
-              <div class="seg" role="group" aria-labelledby="dense-density-label" data-density-for="dense-sessions" data-od-id="dense-density">
-                <button type="button" aria-pressed="false" data-value="">Comfortable</button><button type="button" aria-pressed="true" data-value="compact">Compact</button>
-              </div>
+              <button type="button" id="kit-compact" class="btn btn-secondary lcars-density-control" aria-pressed="false" data-od-id="compact-tables">Compact tables <span aria-hidden="true">Off</span></button>
               <span class="readback" id="dense-sessions-readback" role="status" aria-live="polite"></span>
             </div>
-            <table id="dense-sessions" data-density="compact">
+            <table id="dense-sessions" class="record-table">
               <thead><tr><th>Session</th><th>Agent</th><th>Outcome</th><th class="num" aria-sort="none"><button class="sort" type="button" data-sort="3">Duration</button></th><th class="num" aria-sort="none"><button class="sort" type="button" data-sort="4">Tokens</button></th><th class="num" aria-sort="none"><button class="sort" type="button" data-sort="5">Cost</button></th></tr></thead>
               <tbody>
-                <tr><td><span class="mono row-id">s-7f3a21</span><span class="host-spec">agent-lcars #2479 · routing: switch executor on label change</span></td><td><span class="tag">claude</span></td><td><span class="state busy">Running</span></td><td class="num" data-v="1421">23m 41s</td><td class="num" data-v="1420000">1.42M</td><td class="num" data-v="2.14">$2.14</td></tr>
-                <tr><td><span class="mono row-id">s-7f39c8</span><span class="host-spec">agent-lcars #2478 · perf(console): cold Inbox breakdown</span></td><td><span class="tag">codex</span></td><td><span class="state busy">Running</span></td><td class="num" data-v="2469">41m 09s</td><td class="num" data-v="2070000">2.07M</td><td class="num" data-v="3.90">$3.90</td></tr>
-                <tr><td><span class="mono row-id">s-7f2e10</span><span class="host-spec">agent-lcars PR #2477 · test(capacity): tied issue IDs</span></td><td><span class="tag">codex</span></td><td><span class="state ok">Merged</span></td><td class="num" data-v="2040">34m 00s</td><td class="num" data-v="880000">0.88M</td><td class="num" data-v="1.82">$1.82</td></tr>
-                <tr><td><span class="mono row-id">s-7f2b44</span><span class="host-spec">agent-lcars PR #2476 · test(console): priority in Work consumers</span></td><td><span class="tag">claude</span></td><td><span class="state ok">Merged</span></td><td class="num" data-v="4080">1h 08m 00s</td><td class="num" data-v="3310000">3.31M</td><td class="num" data-v="5.12">$5.12</td></tr>
-                <tr><td><span class="mono row-id">s-7f1d02</span><span class="host-spec">homelab #2249 · alerts: tune ContainerProbeFailing quiet hours</span></td><td><span class="tag">opencode</span></td><td><span class="state fail">Failed</span></td><td class="num" data-v="1320">22m 00s</td><td class="num" data-v="420000">0.42M</td><td class="num" data-v="0.61">$0.61</td></tr>
-                <tr><td><span class="mono row-id">s-7f19aa</span><span class="host-spec">sprinkles #6029 · duplicate of PR #6036</span></td><td><span class="tag">claude</span></td><td><span class="state neutral">Closed</span></td><td class="num" data-v="240">4m 00s</td><td class="num" data-v="70000">0.07M</td><td class="num" data-v="0.12">$0.12</td></tr>
+                <tr><td><span class="mono row-id">s-7f3a21</span><span class="host-spec">agent-lcars #2479 · routing: switch executor on label change</span></td><td><span class="tag">claude</span></td><td><span class="state busy">Running</span></td><td class="num" data-label="Duration" data-v="1421">23m 41s</td><td class="num" data-label="Tokens" data-v="1420000">1.42M</td><td class="num" data-label="Cost" data-v="2.14">$2.14</td></tr>
+                <tr><td><span class="mono row-id">s-7f39c8</span><span class="host-spec">agent-lcars #2478 · perf(console): cold Inbox breakdown</span></td><td><span class="tag">codex</span></td><td><span class="state busy">Running</span></td><td class="num" data-label="Duration" data-v="2469">41m 09s</td><td class="num" data-label="Tokens" data-v="2070000">2.07M</td><td class="num" data-label="Cost" data-v="3.90">$3.90</td></tr>
+                <tr><td><span class="mono row-id">s-7f2e10</span><span class="host-spec">agent-lcars PR #2477 · test(capacity): tied issue IDs</span></td><td><span class="tag">codex</span></td><td><span class="state ok">Merged</span></td><td class="num" data-label="Duration" data-v="2040">34m 00s</td><td class="num" data-label="Tokens" data-v="880000">0.88M</td><td class="num" data-label="Cost" data-v="1.82">$1.82</td></tr>
+                <tr><td><span class="mono row-id">s-7f2b44</span><span class="host-spec">agent-lcars PR #2476 · test(console): priority in Work consumers</span></td><td><span class="tag">claude</span></td><td><span class="state ok">Merged</span></td><td class="num" data-label="Duration" data-v="4080">1h 08m 00s</td><td class="num" data-label="Tokens" data-v="3310000">3.31M</td><td class="num" data-label="Cost" data-v="5.12">$5.12</td></tr>
+                <tr><td><span class="mono row-id">s-7f1d02</span><span class="host-spec">homelab #2249 · alerts: tune ContainerProbeFailing quiet hours</span></td><td><span class="tag">opencode</span></td><td><span class="state fail">Failed</span></td><td class="num" data-label="Duration" data-v="1320">22m 00s</td><td class="num" data-label="Tokens" data-v="420000">0.42M</td><td class="num" data-label="Cost" data-v="0.61">$0.61</td></tr>
+                <tr><td><span class="mono row-id">s-7f19aa</span><span class="host-spec">sprinkles #6029 · duplicate of PR #6036</span></td><td><span class="tag">claude</span></td><td><span class="state neutral">Closed</span></td><td class="num" data-label="Duration" data-v="240">4m 00s</td><td class="num" data-label="Tokens" data-v="70000">0.07M</td><td class="num" data-label="Cost" data-v="0.12">$0.12</td></tr>
               </tbody>
             </table>
-            <p class="note">A ledger, an archive or a runner list is a dense table: <code>data-density="compact"</code> sets 8px rows, and the even rows take <code>--surface-tint</code> in place of row rules. The row under the pointer takes <code>--surface-tint-strong</code>. The head rule stays a structural hairline. A row leads with its monospace identifier; what qualifies it sits beneath, dim. Figures are right-aligned and tabular, so a column of durations or costs reads down as well as across. A column head that sorts is a quiet button and shows its direction. Below 48em each row reflows into a block and the head row is dropped.</p>
+            <p class="note">Compact tables changes row padding from 12px to 8px throughout the sheet. Press Tab on entry to reveal Skip to content and move directly to the workspace. The console menu saves the density preference under <code>lcars.density</code>. Both densities use subtle row rules, a structural header rule and the same hover tint. A row leads with its monospace identifier; what qualifies it sits beneath, dim. Figures are right-aligned and tabular, so a column of durations or costs reads down as well as across. A column head that sorts is a quiet button and shows its direction. Below 48em each session leads with its identifier, followed by inline metadata and labeled figures.</p>
           </div>
         </section>
 
@@ -868,11 +860,11 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
             <div>
               <div class="op-row">
                 <div><div class="t">Console restyle to design mockup</div><div class="line"><span class="tag live">live</span><span class="tag">claude code</span><span class="tag">agent-lcars</span></div></div>
-                <div class="acts"><a class="live-view" href="#cards" data-sim>Open live ↗</a><button class="btn btn-secondary btn-sm" type="button" data-sim>Open session</button></div>
+                <div class="acts cli-actions"><a class="live-view" href="#cards" data-sim>Open live ↗</a><button class="btn btn-secondary btn-sm" type="button" data-sim>Open session</button></div>
               </div>
               <div class="op-row">
                 <div><div class="t">Wedding invite delivery verification</div><div class="line"><span class="tag idle">idle</span><span class="tag">claude code</span><span class="tag">jlapenna/wedding</span></div></div>
-                <div class="acts"><button class="btn btn-secondary btn-sm" type="button" data-sim>Open session</button></div>
+                <div class="acts cli-actions"><button class="btn btn-secondary btn-sm" type="button" data-sim>Open session</button></div>
               </div>
             </div>
             <p class="note">Tags are square and outlined. A session running in a terminal a host viewer can show also offers Open live; a row without one keeps the single action.</p>
@@ -1116,6 +1108,7 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
       out.textContent = (Math.round(v * 10) / 10) + 'px';
     });
     $$('[data-density-for]').forEach(densityReadback);
+    if (document.getElementById('kit-compact')) densityReadback({dataset: {densityFor: 'dense-sessions'}});
   }
 
   /* ---- Scheme: shared with fleet-console.html through one storage key ---- */
@@ -1154,6 +1147,19 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
   });
 
   /* ---- Density: one attribute on the list or table changes its rows ---- */
+  const compactControl = $('#kit-compact');
+  function paintDensity() {
+    const compact = root.dataset.density === 'compact';
+    compactControl.setAttribute('aria-pressed', String(compact));
+    compactControl.lastElementChild.textContent = compact ? 'On' : 'Off';
+    densityReadback({dataset: {densityFor: 'dense-sessions'}});
+  }
+  compactControl.addEventListener('click', function () {
+    root.dataset.density = root.dataset.density === 'compact' ? 'comfortable' : 'compact';
+    try { localStorage.setItem('lcars.density', root.dataset.density); } catch {}
+    paintDensity();
+  });
+  paintDensity();
   function densityReadback(group) {
     var target = document.getElementById(group.dataset.densityFor), out = document.getElementById(group.dataset.densityFor + '-readback');
     if (!target || !out) return;
@@ -1174,7 +1180,7 @@ select.field { appearance: none; padding-right: var(--space-5); background-image
     if (b.dataset.tab) $('#tab-content').textContent = b.dataset.tab;
     if (group.dataset.densityFor) {
       var target = document.getElementById(group.dataset.densityFor);
-      if (b.dataset.value) target.dataset.density = b.dataset.value; else target.removeAttribute('data-density');
+      if (b.dataset.value) target.dataset.density = b.dataset.value; else target.dataset.density = 'comfortable';
       densityReadback(group);
     }
     if (b.dataset.rolePick) { $('#hier').dataset.show = b.dataset.rolePick; $('#hier-readback').textContent = b.dataset.spec; }

@@ -4325,6 +4325,11 @@ td.costs-repo-spend__num {
   justify-content: flex-end;
 }
 
+.operations-item-title {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .operations-secondary-action {
   flex-shrink: 0;
 }
