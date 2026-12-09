@@ -569,6 +569,10 @@ resource "google_secret_manager_secret" "runtime" {
     "AGENT_LCARS_LINEAR_API_KEY",
     "AGENT_LCARS_LINEAR_WEBHOOK_SECRET",
     "AGENT_LCARS_OUTLINE_WEBHOOK_SECRET",
+    # The registry of webhook event sources (#3849). The Console reads its
+    # latest version at run time, so apphosting.yaml does not bind it and a
+    # new version registers a source without a rollout.
+    "AGENT_LCARS_HOOK_SOURCES",
   ])
   secret_id = each.value
   replication {

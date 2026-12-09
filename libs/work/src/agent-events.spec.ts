@@ -768,3 +768,109 @@ describe('the attention preset and watch keys', () => {
     ).toMatchObject({ ok: false });
   });
 });
+
+describe('hook sources', () => {
+  it('parses a source key and an object key', () => {
+    expect(parseAgentEventKey('hook:bambu')).toEqual({
+      ok: true,
+      value: { source: 'hook', id: 'bambu', key: 'hook:bambu' },
+    });
+    expect(parseAgentEventKey('hook:sync-padd:Doc_1')).toMatchObject({
+      ok: true,
+      value: { source: 'hook', id: 'sync-padd:Doc_1' },
+    });
+    for (const key of [
+      'hook:',
+      'hook:Bambu',
+      'hook:a:b:c',
+      'hook:a:',
+      'hook',
+      // An object is a plain token: never host- or URL-shaped.
+      'hook:a:evil.example',
+      'hook:a:x/y',
+    ])
+      expect(parseAgentEventKey(key).ok).toBe(false);
+  });
+
+  it('accepts any well-formed kind and treats attention as every kind', () => {
+    expect(
+      validateSubscriptionRequest({
+        key: 'hook:bambu',
+        kinds: ['print-finished'],
+        until: 'print-finished',
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        key: 'hook:bambu',
+        source: 'hook',
+        kinds: ['print-finished'],
+        until: 'print-finished',
+      },
+    });
+    expect(
+      validateSubscriptionRequest({ key: 'hook:bambu', kinds: ['attention'] }),
+    ).toEqual({ ok: true, value: { key: 'hook:bambu', source: 'hook' } });
+    // The preset stands alone, so it cannot widen a list of named kinds or
+    // hide a misspelled one.
+    expect(
+      validateSubscriptionRequest({
+        key: 'hook:bambu',
+        kinds: ['attention', 'print-finished'],
+      }),
+    ).toMatchObject({ ok: false });
+    // No event can be named after a filter word.
+    for (const kind of ['attention', 'all'])
+      expect(
+        agentEventSchema.safeParse({
+          id: 'e',
+          key: 'hook:bambu',
+          kind,
+          occurredAt: '2026-12-09T12:00:00.000Z',
+        }).success,
+      ).toBe(false);
+    expect(
+      validateSubscriptionRequest({ key: 'hook:bambu', until: 'all' }).ok,
+    ).toBe(false);
+    for (const kind of ['Print', 'print_finished', 'print:done', '-x', 'a1'])
+      expect(
+        validateSubscriptionRequest({ key: 'hook:bambu', kinds: [kind] }).ok,
+      ).toBe(false);
+  });
+
+  it('reads the URI forms', () => {
+    expect(
+      parseSubscriptionAddress({
+        key: 'lcars://hook/bambu?until=print-finished',
+      }),
+    ).toEqual({
+      ok: true,
+      value: { key: 'hook:bambu', until: 'print-finished' },
+    });
+    expect(
+      parseSubscriptionAddress({ key: 'lcars://hook/bambu/job-7' }),
+    ).toEqual({ ok: true, value: { key: 'hook:bambu:job-7' } });
+  });
+
+  it('matches and renders a hook event', () => {
+    const event = {
+      id: 'hook.bambu.d-1',
+      key: 'hook:bambu',
+      kind: 'print-finished',
+      occurredAt: '2026-12-09T12:00:00.000Z',
+      detail: 'object job-7',
+      link: 'https://bambu.lan.jlapenna.net/jobs/7',
+    };
+    expect(agentEventSchema.safeParse(event).success).toBe(true);
+    expect(
+      subscriptionMatches({ key: 'hook:bambu', kinds: ['stock-low'] }, event),
+    ).toBe(false);
+    expect(subscriptionMatches({ key: 'hook:bambu' }, event)).toBe(true);
+    expect(
+      eventEndsSubscription({ source: 'hook', until: 'print-finished' }, event),
+    ).toBe(true);
+    expect(renderAgentEventNotice(event, { id: 'sub1' }, true)).toContain(
+      '[lcars-event] hook:bambu print-finished (object job-7)\nDetails: https://bambu.lan.jlapenna.net/jobs/7',
+    );
+  });
+});

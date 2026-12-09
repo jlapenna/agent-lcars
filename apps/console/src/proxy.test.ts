@@ -207,6 +207,18 @@ describe('console proxy matcher', () => {
     expect(gated('/api/control-plane/webhook')).toBe(true);
   });
 
+  it('skips body cloning for a hook source path and nothing beside it', () => {
+    expect(gated('/api/hooks/bambu')).toBe(false);
+    expect(gated('/api/hooks/sync-padd/')).toBe(false);
+    // Anything else under /api/hooks stays behind the session check.
+    expect(gated('/api/hooks')).toBe(true);
+    expect(gated('/api/hooks/bambu/admin')).toBe(true);
+    expect(gated('/api/hooks/Bambu')).toBe(true);
+    expect(
+      proxy(new NextRequest('https://lcars.jlapenna.net/api/hooks/a/b')).status,
+    ).toBe(401);
+  });
+
   it('leaves the install manifest and app icons public for Chrome installation', () => {
     for (const path of [
       '/manifest.webmanifest',

@@ -114,8 +114,10 @@ export interface AgentEventSubscriptionStore {
   listForKeyPrefix(prefix: string): Promise<StoredAgentEventSubscription[]>;
   /** Whether the document's last subscription ended undeliverable. */
   outlineFallbackEligible(documentId: string): Promise<boolean>;
-  /** Whether a document was removed. */
-  delete(id: string): Promise<boolean>;
+  /** Whether a document was removed. With `createdAt`, only the
+   * subscription made at that time is removed: ids are deterministic, so one
+   * removed and made again since the caller read it is left alone. */
+  delete(id: string, createdAt?: string): Promise<boolean>;
   /** Records that `eventId` was published for the subscription, or removes
    * the subscription when that event ended it. A subscription removed in
    * the meantime stays removed. */
@@ -286,11 +288,13 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
     return snapshot.get('fallbackEligible') === true;
   }
 
-  async delete(id: string) {
+  async delete(id: string, createdAt?: string) {
     const ref = this.collection().doc(id);
     return this.firestore().runTransaction(async (transaction) => {
       const snapshot = await transaction.get(ref);
       if (!snapshot.exists) return false;
+      if (createdAt !== undefined && snapshot.get('createdAt') !== createdAt)
+        return false;
       const documentId = outlineDocumentId(
         snapshot.data() as StoredAgentEventSubscription,
       );
@@ -418,9 +422,11 @@ export class MemoryAgentEventSubscriptionStore implements AgentEventSubscription
     return this.outlineFallback.get(documentId) ?? false;
   }
 
-  async delete(id: string) {
+  async delete(id: string, createdAt?: string) {
     const current = this.documents.get(id);
     if (!current) return false;
+    if (createdAt !== undefined && current.createdAt !== createdAt)
+      return false;
     const documentId = outlineDocumentId(current);
     if (documentId !== undefined) this.outlineFallback.set(documentId, false);
     return this.documents.delete(id);

@@ -738,6 +738,42 @@ review threads), those with a live run or a waiting delivery owner, and
 `complete=false` when the census could not read everything. Homelab turns
 both into `node_lcars_pr_remediation_*` gauges and alerts.
 
+## Hook event sources
+
+`/api/hooks/<name>` receives signed events from registered services (#3849)
+and routes them as `hook:<name>` and, when the event names an object,
+`hook:<name>:<object>`. The receiver bounds the body, verifies the raw-body
+HMAC against the source's key and answers a missing signature, an unknown
+source and a wrong key identically. A verified event passes a per-source rate
+limit and a strict schema, then claims its publisher id in
+`hookEventDeliveries`. A repeat of a routed event is acknowledged without
+routing; a repeat while the first attempt is still routing answers 503, and
+so does a routing failure, which gives the id back. A claim nobody completes
+expires after two minutes, and only the attempt holding a claim's token can
+complete or release it. Both keys are attempted even when one fails. The auth proxy's matcher skips the exact path so
+the 4 KiB bound applies before any buffering; the handler answers
+maintenance mode itself. Session and Work targets, digests
+and `--until` follow the ordinary router.
+
+A hook notice carries no publisher text: it is built from the registered
+name, a kind the registration lists, the object token (no `.`, `:` or `/`)
+and the registration's link template filled with that token. The assembled
+event is checked against `agentEventSchema` before its id is claimed. The
+registry is the latest version of the `AGENT_LCARS_HOOK_SOURCES` secret, read
+at run time and cached for a minute; until a first read succeeds, and once
+the last successful read is five minutes old, the receiver and subscriptions
+answer 503 instead of calling a source unknown or trusting a stale key.
+
+Each registration names its audience (hosts, and whether Work may subscribe).
+The Console gives one refusal for an unregistered source and a subscriber
+outside the audience. Delivery checks the audience again and serves nothing
+to a subscription outside it; each registry load then deletes such
+subscriptions, except ones made after its read, which a newer registry may
+have admitted, and only the generation it read (ids are deterministic). A reread registry is in force before that cleanup runs, so a
+failed cleanup never keeps an old key or audience alive.
+[OPERATIONS.md](../OPERATIONS.md#hook-event-sources) owns the publisher
+contract, registration and signals.
+
 ## Outline event delivery
 
 `/api/control-plane/outline/webhook` verifies Outline's raw-body HMAC and

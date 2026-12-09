@@ -20,6 +20,10 @@ interface SourceDefinition {
   readonly id: RegExp;
   readonly idForm: string;
   readonly kinds: readonly string[];
+  /** An open vocabulary: any kind of this form is accepted besides `kinds`,
+   * because the source's publishers name their own. No kind of such a source
+   * has outcomes, and its `attention` preset is every kind. */
+  readonly kindPattern?: RegExp;
   /** Kinds after which nothing more can happen to the object. */
   readonly terminal: readonly string[];
   /** Kinds where only the latest pending event matters. */
@@ -157,6 +161,19 @@ export const AGENT_EVENT_SOURCES = {
     outcomes: {},
     attention: ['comment'],
   },
+  // A registered webhook source (#3849): a service posts signed events to
+  // `/api/hooks/<name>` and names its own kinds. `hook:<name>` is every event
+  // of the source; `hook:<name>:<object>` only those about one object.
+  hook: {
+    idForm: '<name>[:<object>]',
+    id: /^[a-z][a-z0-9-]{0,31}(?::[A-Za-z0-9][A-Za-z0-9_-]{0,63})?$/u,
+    kinds: [],
+    kindPattern: /^[a-z]+(?:-[a-z]+)*$/u,
+    terminal: [],
+    coalesced: [],
+    outcomes: {},
+    attention: [],
+  },
 } as const satisfies Record<string, SourceDefinition>;
 
 export type AgentEventSource = keyof typeof AGENT_EVENT_SOURCES;
@@ -215,7 +232,8 @@ export function agentEventKeyFromUrl(raw: string): string {
 
 /** Parses and normalizes a key such as `github:pr:jlapenna/homelab#3827`. */
 export function parseAgentEventKey(raw: string): ParsedAgentEventKey {
-  const match = /^([a-z]+:[a-z]+):(.+)$/u.exec(raw.trim());
+  // A hook source has one segment before its id; every other source two.
+  const match = /^(hook|[a-z]+:[a-z]+):(.+)$/u.exec(raw.trim());
   if (!match) {
     return {
       ok: false,
@@ -241,7 +259,13 @@ export function isAgentEventKind(
   source: AgentEventSource,
   kind: string,
 ): boolean {
-  return definition(source).kinds.includes(kind);
+  const def = definition(source);
+  return (
+    def.kinds.includes(kind) ||
+    (kind.length <= 64 &&
+      def.kindPattern?.test(kind) === true &&
+      !RESERVED_HOOK_KINDS.includes(kind))
+  );
 }
 
 /** The preset that expands to a source's {@link SourceDefinition.attention}
@@ -409,8 +433,16 @@ export function parseSubscriptionAddress(
     ...(deliver !== undefined && { deliver }),
   };
   if (!address.startsWith('lcars://')) return { ok: true, value };
-  const match =
-    /^lcars:\/\/([a-z]+)\/([a-z]+)\/([^?#\s]+)(?:\?([^#\s]+))?$/u.exec(address);
+  // lcars://hook/<name>[/<object>] has no object-type segment.
+  const hook =
+    /^lcars:\/\/hook\/([a-z][a-z0-9-]*)(?:\/([^?#\s]+))?(?:\?([^#\s]+))?$/u.exec(
+      address,
+    );
+  const match = hook
+    ? [hook[0], 'hook', hook[1], hook[2] ?? '', hook[3]]
+    : /^lcars:\/\/([a-z]+)\/([a-z]+)\/([^?#\s]+)(?:\?([^#\s]+))?$/u.exec(
+        address,
+      );
   if (!match || address.length > 4096 || /%(?![0-9a-fA-F]{2})/u.test(address))
     return {
       ok: false,
@@ -422,7 +454,9 @@ export function parseSubscriptionAddress(
   } catch {
     return { ok: false, error: 'Invalid encoded subscription object id' };
   }
-  const parsed = parseAgentEventKey(`${match[1]}:${match[2]}:${id}`);
+  const parsed = parseAgentEventKey(
+    `${match[1]}:${match[2]}${id === '' ? '' : `:${id}`}`,
+  );
   if (!parsed.ok) return parsed;
   if (parsed.value.key.length > 256)
     return {
@@ -515,8 +549,10 @@ function selectorError(
 ): string | undefined {
   const def = definition(source);
   const { kind, outcome } = parseAgentEventSelector(raw);
-  if (!def.kinds.includes(kind)) {
-    return `${source} has no kind ${kind}; its kinds are ${def.kinds.join(', ')}`;
+  if (!isAgentEventKind(source, kind)) {
+    return def.kindPattern
+      ? `${source} kinds are lowercase words joined by hyphens (print-finished); not ${kind}`
+      : `${source} has no kind ${kind}; its kinds are ${def.kinds.join(', ')}`;
   }
   if (outcome === undefined) return undefined;
   const outcomes = def.outcomes[kind];
@@ -545,8 +581,24 @@ export function validateSubscriptionRequest(
   const parsed = parseAgentEventKey(agentEventKeyFromUrl(request.key));
   if (!parsed.ok) return parsed;
   const { source, key } = parsed.value;
+  // An open vocabulary has no list to pick an attention preset from, so the
+  // preset there is every kind. It stands alone: beside named kinds it would
+  // silently widen the watch and hide a misspelled one.
+  const open = definition(source).kindPattern !== undefined;
+  if (
+    open &&
+    request.kinds !== undefined &&
+    request.kinds.length > 1 &&
+    request.kinds.includes(ATTENTION_PRESET)
+  )
+    return {
+      ok: false,
+      error: `${source} has no attention preset of its own: ${ATTENTION_PRESET} alone watches every kind; otherwise name the kinds`,
+    };
   const requestedKinds =
-    request.kinds?.length === 1 && request.kinds[0] === 'all'
+    request.kinds?.length === 1 &&
+    (request.kinds[0] === 'all' ||
+      (open && request.kinds[0] === ATTENTION_PRESET))
       ? undefined
       : request.kinds;
   const expanded = requestedKinds?.flatMap((entry) =>
@@ -623,9 +675,22 @@ export function validateSubscriptionRequest(
   };
 }
 
+/** Words a subscription filter gives its own meaning, so no hook source may
+ * publish a kind by these names. */
+export const RESERVED_HOOK_KINDS: readonly string[] = [ATTENTION_PRESET, 'all'];
+
+/** A hook source's registered name, as it appears in `hook:<name>` and in
+ * the ingress path. */
+export const HOOK_SOURCE_NAME = /^[a-z][a-z0-9-]{0,31}$/u;
+/** The object a hook event is about, as in `hook:<name>:<object>`: a plain
+ * token with no `.`, `:` or `/`, so it can never read as a host or a URL. */
+export const HOOK_OBJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
+
 /** An event as a source adapter produced it. Every field is generated by
- * LCARS; no third-party text is carried, so a notice cannot relay
- * instructions from whoever caused the event. */
+ * LCARS, so a notice cannot relay instructions from whoever caused the
+ * event. A registered hook source (#3849) carries no publisher text either:
+ * its signed publisher supplies only a kind, an object token and a link to a
+ * host its registration allows. */
 export const agentEventSchema = z
   .strictObject({
     /** Stable per real-world event, so redelivery from a source is idempotent. */

@@ -60,6 +60,14 @@ function sourceLines(): string[] {
     (source) => {
       const definition: (typeof AGENT_EVENT_SOURCES)[AgentEventSource] =
         AGENT_EVENT_SOURCES[source];
+      // A registered webhook source names its own kinds (#3849).
+      if (source === 'hook')
+        return [
+          `  hook:${definition.idForm}`,
+          '      kinds      whatever the registered source publishes, such as',
+          '                 print-finished (lowercase words joined by hyphens)',
+          '      attention  every kind',
+        ];
       const ending =
         definition.terminal.length > 0
           ? `; ends on ${definition.terminal.join(', ')}`
@@ -133,6 +141,11 @@ in a shell. Each option can appear once, in the URI or as a flag.
 
 Keys, kinds, outcomes and the attention preset:
 ${sourceLines().join('\n')}
+
+A hook source is a service registered to post signed events to LCARS;
+hook:<name> is every event of it, hook:<name>:<object> those about one
+object. A source this session may not watch is refused. For example:
+  lcars watch hook:bambu --until print-finished
 
 App repositories use webhooks. Other PRs use this host's GitHub preview
 stream (requires gh preview access); its kinds are ${GITHUB_STREAM_KINDS.join(', ')}.

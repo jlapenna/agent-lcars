@@ -16,6 +16,7 @@ import {
   sessionLiveOnHost,
   sessionReportedByHost,
 } from './agent-event-subscriptions-router';
+import { HookRegistryUnavailableError } from './hook-event-source';
 import type {
   OutlineDocumentObservation,
   OutlineEventStore,
@@ -1368,5 +1369,91 @@ describe('host GitHub preview admission', () => {
       ).toBe(403);
     }
     expect(routeGithubEvent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('hook sources', () => {
+  const hookSources = {
+    get: async (name: string) =>
+      name === 'bambu'
+        ? {
+            secret: 's'.repeat(32),
+            kinds: ['print-finished', 'print-failed'],
+            audience: { hosts: ['pike'], work: false },
+          }
+        : undefined,
+  };
+  const riker = () =>
+    context({
+      hookSources,
+      principal: deliveryPrincipal('riker'),
+      sessions: [cliSession('session-a', { host: 'riker' })],
+    });
+
+  it('subscribes a session on a host in the source audience', async () => {
+    const { status, json } = await subscribe(context({ hookSources }), {
+      sessionId: 'session-a',
+      key: 'hook:bambu',
+      until: 'print-finished',
+    });
+    expect(status).toBe(201);
+    expect(json).toMatchObject({
+      key: 'hook:bambu',
+      source: 'hook',
+      until: 'print-finished',
+    });
+  });
+
+  it('answers an unregistered source and one outside the audience identically', async () => {
+    const answers = [
+      await subscribe(context({ hookSources }), {
+        sessionId: 'session-a',
+        key: 'hook:nothing',
+      }),
+      await subscribe(context(), { sessionId: 'session-a', key: 'hook:bambu' }),
+      // Registered, but not for this host: it learns nothing, not even the
+      // kinds, when it asks for one the source does not declare.
+      await subscribe(riker(), { sessionId: 'session-a', key: 'hook:bambu' }),
+      await subscribe(riker(), {
+        sessionId: 'session-a',
+        key: 'hook:bambu',
+        kinds: ['stock-low'],
+      }),
+    ];
+    for (const { status, json } of answers) {
+      expect(status).toBe(403);
+      expect(
+        String(json['message']).replace(/Hook source \w+/u, 'Hook source X'),
+      ).toBe(
+        'Hook source X is not available to this subscriber (OPERATIONS.md, "Hook event sources")',
+      );
+      expect(JSON.stringify(json)).not.toContain('print-finished');
+    }
+  });
+
+  it('names the declared kinds only to a permitted subscriber', async () => {
+    const kind = await subscribe(context({ hookSources }), {
+      sessionId: 'session-a',
+      key: 'hook:bambu',
+      kinds: ['stock-low'],
+    });
+    expect(kind.status).toBe(400);
+    expect(kind.json['message']).toContain(
+      'its kinds are print-finished, print-failed',
+    );
+  });
+
+  it('answers 503 while the registry cannot be read', async () => {
+    const { status } = await subscribe(
+      context({
+        hookSources: {
+          get: async () => {
+            throw new HookRegistryUnavailableError();
+          },
+        },
+      }),
+      { sessionId: 'session-a', key: 'hook:bambu' },
+    );
+    expect(status).toBe(503);
   });
 });

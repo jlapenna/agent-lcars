@@ -28,6 +28,7 @@ import {
   ORCHESTRATOR_GITHUB_PERMISSIONS,
   REVIEWER_RUN_PERMISSIONS,
 } from '@/lib/github-app-tokens';
+import { hookSourceRegistry } from '@/lib/hook-event-source';
 import { jobSecretsHttp } from '@/lib/job-secrets-http';
 import {
   createOrchestratorRuntime,
@@ -131,6 +132,7 @@ async function handle(request: Request): Promise<Response> {
         // A run subscribing its Work presents its run token (#3570).
         ...(bearerToken === undefined ? {} : { bearerToken }),
         githubRepositories: controlPlaneRepositories(),
+        hookSources: hookSourceRegistry,
         ...(process.env.AGENT_LCARS_OUTLINE_WEBHOOK_SECRET
           ? {
               outline: {

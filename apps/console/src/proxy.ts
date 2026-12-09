@@ -11,8 +11,11 @@ export const config = {
      * - /api/auth (Auth.js endpoints — must be accessible unauthenticated)
      * - the exact Outline webhook path (the handler owns maintenance and
      *   HMAC checks, and needs the original body beyond the proxy clone cap)
+     * - the exact hook source path /api/hooks/<name> (#3849): the proxy
+     *   would buffer up to its clone cap before the handler's 4 KiB bound
+     *   and read deadline apply, so the handler owns maintenance and HMAC
      */
-    '/((?!_next/static|_next/image|api/auth|api/control-plane/outline/webhook/?$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|webmanifest)$).*)',
+    '/((?!_next/static|_next/image|api/auth|api/control-plane/outline/webhook/?$|api/hooks/[a-z][a-z0-9-]{0,31}/?$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|webmanifest)$).*)',
   ],
 };
 

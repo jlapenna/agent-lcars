@@ -63,6 +63,15 @@ per fifteen minutes, and closes after thirty quiet minutes. The queue backlog
 policy cannot see these lost enqueues. Verify the loaded filter against the
 Console's natural structured outcomes; do not generate failures to page it.
 
+## Hook event sources
+
+`hook_events.tf` declares the TTL for accepted hook event ids and the
+`LCARS hook event intake failed` log-based policy. The registry secret
+`AGENT_LCARS_HOOK_SOURCES` is one of the runtime containers in `main.tf`; the
+Console reads its latest version at run time, so `apphosting.yaml` does not
+bind it. Its value is added by an operator as
+[OPERATIONS.md](../../OPERATIONS.md#hook-event-sources) describes.
+
 ## Custom domain DNS handoff
 
 Terraform owns the App Hosting association for `lcars.jlapenna.net`; the public
