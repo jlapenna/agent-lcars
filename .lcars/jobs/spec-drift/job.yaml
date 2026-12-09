@@ -1,0 +1,23 @@
+version: 1
+description: Weekly canonical spec and documentation drift audit against HEAD across all four repository domains; opens a PR with verified doc fixes or reports zero drift.
+triggers:
+  manual: true
+  schedule:
+    cron: '0 9 * * 3'
+    timezone: America/Los_Angeles
+execution:
+  harness: codex
+  fallbackHarnesses: [agy, claude]
+  prompt: ./prompt.md
+  profile: repository
+  timeout: 80m
+  maxAttempts: 2
+  resources:
+    requests: { cpu: 2, memory: 6Gi, storage: 24Gi }
+    limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
+inputs: {}
+concurrency: { maxRuns: 1, overlap: skip }
+state: { previousSuccessfulResult: true }
+result:
+  contract: deliverable-v1
+  requiredArtifacts: [report.md]
