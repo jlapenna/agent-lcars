@@ -1370,3 +1370,46 @@ describe('host GitHub preview admission', () => {
     expect(routeGithubEvent).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('hook sources', () => {
+  const hookSources = {
+    get: async (name: string) =>
+      name === 'bambu'
+        ? { secret: 's'.repeat(32), kinds: ['print-finished', 'print-failed'] }
+        : undefined,
+  };
+
+  it('subscribes a session to a registered source', async () => {
+    const { status, json } = await subscribe(context({ hookSources }), {
+      sessionId: 'session-a',
+      key: 'hook:bambu',
+      until: 'print-finished',
+    });
+    expect(status).toBe(201);
+    expect(json).toMatchObject({
+      key: 'hook:bambu',
+      source: 'hook',
+      until: 'print-finished',
+    });
+  });
+
+  it('refuses an unregistered source and an undeclared kind', async () => {
+    for (const ctx of [context({ hookSources }), context()]) {
+      const refused = await subscribe(ctx, {
+        sessionId: 'session-a',
+        key: 'hook:nothing',
+      });
+      expect(refused.status).toBe(403);
+      expect(refused.json['message']).toContain('is not registered');
+    }
+    const kind = await subscribe(context({ hookSources }), {
+      sessionId: 'session-a',
+      key: 'hook:bambu',
+      kinds: ['stock-low'],
+    });
+    expect(kind.status).toBe(400);
+    expect(kind.json['message']).toContain(
+      'its kinds are print-finished, print-failed',
+    );
+  });
+});

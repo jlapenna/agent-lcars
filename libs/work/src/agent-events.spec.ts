@@ -4,6 +4,7 @@ import {
   type AgentEvent,
   agentEventDeliveryId,
   agentEventDeliverySchema,
+  agentEventDetailFromSummary,
   agentEventOutcome,
   agentEventSchema,
   agentEventTargetSchema,
@@ -766,5 +767,89 @@ describe('the attention preset and watch keys', () => {
         until: 'review:dismissed',
       }),
     ).toMatchObject({ ok: false });
+  });
+});
+
+describe('hook sources', () => {
+  it('parses a source key and an object key', () => {
+    expect(parseAgentEventKey('hook:bambu')).toEqual({
+      ok: true,
+      value: { source: 'hook', id: 'bambu', key: 'hook:bambu' },
+    });
+    expect(parseAgentEventKey('hook:sync-padd:Doc_1.pdf')).toMatchObject({
+      ok: true,
+      value: { source: 'hook', id: 'sync-padd:Doc_1.pdf' },
+    });
+    for (const key of ['hook:', 'hook:Bambu', 'hook:a:b:c', 'hook:a:', 'hook'])
+      expect(parseAgentEventKey(key).ok).toBe(false);
+  });
+
+  it('accepts any well-formed kind and treats attention as every kind', () => {
+    expect(
+      validateSubscriptionRequest({
+        key: 'hook:bambu',
+        kinds: ['print-finished'],
+        until: 'print-finished',
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        key: 'hook:bambu',
+        source: 'hook',
+        kinds: ['print-finished'],
+        until: 'print-finished',
+      },
+    });
+    expect(
+      validateSubscriptionRequest({ key: 'hook:bambu', kinds: ['attention'] }),
+    ).toEqual({ ok: true, value: { key: 'hook:bambu', source: 'hook' } });
+    for (const kind of ['Print', 'print_finished', 'print:done', '-x', 'a1'])
+      expect(
+        validateSubscriptionRequest({ key: 'hook:bambu', kinds: [kind] }).ok,
+      ).toBe(false);
+  });
+
+  it('reads the URI forms', () => {
+    expect(
+      parseSubscriptionAddress({
+        key: 'lcars://hook/bambu?until=print-finished',
+      }),
+    ).toEqual({
+      ok: true,
+      value: { key: 'hook:bambu', until: 'print-finished' },
+    });
+    expect(
+      parseSubscriptionAddress({ key: 'lcars://hook/bambu/job-7' }),
+    ).toEqual({ ok: true, value: { key: 'hook:bambu:job-7' } });
+  });
+
+  it('matches and renders a hook event', () => {
+    const event = {
+      id: 'hook.bambu.d-1',
+      key: 'hook:bambu',
+      kind: 'print-finished',
+      occurredAt: '2026-12-09T12:00:00.000Z',
+      detail: 'Print finished: plate 1',
+      link: 'https://bambu.lan.jlapenna.net/jobs/7',
+    };
+    expect(agentEventSchema.safeParse(event).success).toBe(true);
+    expect(
+      subscriptionMatches({ key: 'hook:bambu', kinds: ['stock-low'] }, event),
+    ).toBe(false);
+    expect(subscriptionMatches({ key: 'hook:bambu' }, event)).toBe(true);
+    expect(
+      eventEndsSubscription({ source: 'hook', until: 'print-finished' }, event),
+    ).toBe(true);
+    expect(renderAgentEventNotice(event, { id: 'sub1' }, true)).toContain(
+      '[lcars-event] hook:bambu print-finished (Print finished: plate 1)\nDetails: https://bambu.lan.jlapenna.net/jobs/7',
+    );
+  });
+
+  it('fits a summary to the detail alphabet and length', () => {
+    expect(agentEventDetailFromSummary('  Order "shipped"\n<b>now</b>! ')).toBe(
+      'Order shipped b now /b',
+    );
+    expect(agentEventDetailFromSummary('x'.repeat(500))).toHaveLength(120);
+    expect(agentEventDetailFromSummary('\n\u{1F600}')).toBeUndefined();
   });
 });

@@ -30,6 +30,7 @@ import {
   type AgentEventSubscriptionStore,
   CommentReceiptConflict,
 } from './agent-event-store';
+import type { HookSourceRegistry } from './hook-event-source';
 import {
   acceptOutlineSourceReport,
   OUTLINE_SOURCE_HOST,
@@ -41,6 +42,8 @@ import type { WorkPrincipal } from './work-auth';
 
 export interface AgentEventsContext {
   outline?: OutlineSourceDependencies;
+  /** The registered webhook sources (#3849); absent means none. */
+  hookSources?: HookSourceRegistry;
   /** Repositories whose App webhooks this console consumes. */
   githubRepositories: readonly string[];
   principal?: WorkPrincipal;
@@ -336,6 +339,21 @@ async function requireAvailableSource(
     if (!observed?.agentCreated)
       throw new ORPCError('FORBIDDEN', {
         message: 'Only agent-created Outline documents may be subscribed',
+      });
+  }
+  if (value.source === 'hook') {
+    const name = value.key.split(':')[1];
+    const registered = await context.hookSources?.get(name);
+    if (registered === undefined)
+      throw new ORPCError('FORBIDDEN', {
+        message: `Hook source ${name} is not registered (OPERATIONS.md, "Hook event sources")`,
+      });
+    const unknown = [...(value.kinds ?? []), value.until ?? '']
+      .filter((kind) => kind !== '')
+      .find((kind) => registered.kinds?.includes(kind) === false);
+    if (unknown !== undefined)
+      throw new ORPCError('BAD_REQUEST', {
+        message: `Hook source ${name} has no kind ${unknown}; its kinds are ${registered.kinds?.join(', ')}`,
       });
   }
   if (value.source.startsWith('github:')) {

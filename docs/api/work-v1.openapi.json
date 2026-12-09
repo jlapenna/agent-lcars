@@ -22438,7 +22438,8 @@
                         "github:pr",
                         "github:issue",
                         "github:run",
-                        "outline:doc"
+                        "outline:doc",
+                        "hook"
                       ]
                     },
                     "kinds": {
@@ -22646,7 +22647,8 @@
                               "github:pr",
                               "github:issue",
                               "github:run",
-                              "outline:doc"
+                              "outline:doc",
+                              "hook"
                             ]
                           },
                           "kinds": {

@@ -262,3 +262,166 @@ complete physical retirement first. A refusal never schedules a competing
 executor: reapply the chosen label after those gates pass (and after GitHub's
 source clock advances). Parked and terminal tasks follow those same gates and
 start fresh across providers; provider-specific sessions are never resumed.
+
+## Hook event sources
+
+A hook source is a service that tells LCARS when something happened, so an
+agent can `lcars watch hook:<name>` instead of polling the service. The
+service posts one small signed JSON event; LCARS routes it like any other
+event source, to a waiting session (idle or mid-turn) or to the Work a
+dispatched run subscribed.
+
+### Publisher contract
+
+`POST https://lcars.jlapenna.net/api/hooks/<name>` with the event as the JSON
+body. `<name>` is the registered source name: a lowercase letter followed by
+up to 31 lowercase letters, digits or hyphens.
+
+| Field        | Required | Rule                                                                                                                                              |
+| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | yes      | The publisher's id for this event: 1 to 96 of `A-Z a-z 0-9 _ . -`, starting with a letter or digit. A repeated id is acknowledged and not routed. |
+| `kind`       | yes      | Lowercase words joined by hyphens (`print-finished`), at most 64 characters. If the registration lists kinds, it must be one of them.             |
+| `object`     | no       | What the event is about (a job, an order, a document): 1 to 64 of `A-Z a-z 0-9 _ . -`. It also routes the event to `hook:<name>:<object>`.        |
+| `occurredAt` | no       | ISO 8601 UTC time. Defaults to the signing time. More than five minutes in the future is refused.                                                 |
+| `summary`    | no       | One short line for the notice. LCARS keeps `A-Z a-z 0-9`, space and `_ . : , / # ( ) -`, turns anything else into a space, and cuts it to 120.    |
+| `link`       | no       | An `https` URL where the agent reads the details. It is kept only if its host is in the registration's `linkHosts`; otherwise it is dropped.      |
+
+Any other field is refused, so a service cannot post a message body by
+accident. The body is at most 4096 bytes.
+
+The notice is typed into a terminal and stored. The summary must be a fixed
+phrase the service composes (`Print finished`, `Order shipped`), never text
+from a message, a file name a person chose or any other personal or
+third-party content. The agent reads the details from the service with its
+own tools, using the object id or the link.
+
+Sign every request with the source's key in an `LCARS-Signature` header:
+
+```
+LCARS-Signature: t=<unix time in milliseconds>,s=<hex HMAC-SHA256>
+```
+
+The HMAC is over the timestamp, a period, and the exact body bytes sent,
+keyed with the source's secret. A timestamp more than five minutes from the
+Console's clock is refused. This is the scheme the Outline receiver uses.
+
+```sh
+body='{"id":"job-7.finished","kind":"print-finished","object":"job-7","summary":"Print finished"}'
+t=$(date +%s%3N)
+s=$(printf '%s.%s' "$t" "$body" | openssl dgst -sha256 -hmac "$LCARS_HOOK_SECRET" -r | cut -d' ' -f1)
+curl -sS -X POST "https://lcars.jlapenna.net/api/hooks/bambu" \
+  -H "LCARS-Signature: t=$t,s=$s" -H 'Content-Type: application/json' \
+  --data-binary "$body"
+```
+
+```python
+import hashlib, hmac, json, os, time, urllib.request
+
+def publish(name: str, event: dict) -> dict:
+    body = json.dumps(event, separators=(",", ":")).encode()
+    t = str(int(time.time() * 1000))
+    s = hmac.new(os.environ["LCARS_HOOK_SECRET"].encode(), t.encode() + b"." + body, hashlib.sha256).hexdigest()
+    request = urllib.request.Request(
+        f"https://lcars.jlapenna.net/api/hooks/{name}", data=body, method="POST",
+        headers={"LCARS-Signature": f"t={t},s={s}", "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.load(response)
+```
+
+| Answer | Meaning                                                                                                                                                               |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | `{"ok":true,"outcome":"routed","delivered":<n>}` with the `summary` as kept and `linkKept`, or `{"ok":true,"outcome":"duplicate"}` for a repeated `id`. Do not retry. |
+| 400    | The JSON or a field is wrong; the error names the field. Fix the publisher; a retry fails the same way.                                                               |
+| 401    | `{"error":"Unauthorized"}`: no or stale signature, an unregistered name, or the wrong key. The answer is the same for all of them by design.                          |
+| 408    | The body did not arrive within five seconds.                                                                                                                          |
+| 413    | The body is larger than 4096 bytes.                                                                                                                                   |
+| 429    | More than 60 events a minute from this source (a burst of 60, refilled one a second, counted per Console instance). Wait `Retry-After` seconds.                       |
+| 503    | LCARS could not record or route the event, or is in maintenance. Retry with the same `id`; it is routed once.                                                         |
+
+`delivered` counts the subscriptions the event reached; 0 means nobody is
+watching, which is not an error. A publisher that cannot reach LCARS should
+retry a few times with backoff and then drop the event: it is a wake-up, and
+the service stays the record of what happened.
+
+### Watching a source
+
+```sh
+lcars watch hook:bambu --until print-finished     # every event, until a print finishes
+lcars watch hook:bambu:job-7 --kinds print-finished,print-failed
+```
+
+`hook:<name>` receives every event of the source and `hook:<name>:<object>`
+only those naming that object. `--kinds` narrows either; a hook source has no
+attention preset, so a watch without `--kinds` receives every kind. The notice
+reads `[lcars-event] hook:bambu print-finished (Print finished)` with a
+`Details:` line when a link was kept. Watching a name that is not registered
+is refused with `Hook source <name> is not registered`, and so is a kind the
+registration does not list.
+
+### Registering a source
+
+The registry is the latest version of the Secret Manager secret
+`AGENT_LCARS_HOOK_SOURCES` in the `agent-lcars` project. Terraform owns the
+container and the Console's read grant (`infra/terraform/main.tf`); the value
+is never in Terraform or this repository. The Console rereads it at most once
+a minute, so a new version takes effect without a rollout.
+
+```json
+{
+  "sources": {
+    "bambu": {
+      "secret": "<at least 32 characters>",
+      "kinds": ["print-finished", "print-failed"],
+      "linkHosts": ["bambu.lan.jlapenna.net"]
+    }
+  }
+}
+```
+
+`secret` is required. `kinds` (up to 32) and `linkHosts` (up to 8) are
+optional: without `kinds` any well-formed kind is accepted, and without
+`linkHosts` every link is dropped. At most 64 sources are read. A malformed
+entry is skipped and logged as `registration_invalid`; the others still work.
+
+Homelab owns each source's key, because the publishing service runs there:
+
+1. In Homelab, generate the key (`openssl rand -hex 32`) into the vault entry
+   of the publishing service and render it to that service as
+   `LCARS_HOOK_SECRET` the way the service's other credentials are rendered.
+2. Add the source to the registry with the same key, as an operator with
+   `secretmanager.versions.add` on the secret. Read the current version, add
+   the entry and write a new version, without the value touching a file or a
+   shell history:
+
+   ```sh
+   current=$(gcloud secrets versions access latest --secret=AGENT_LCARS_HOOK_SOURCES \
+     --project=agent-lcars 2>/dev/null || echo '{"sources":{}}')
+   jq --arg name bambu --arg secret "$(secrets get <vault entry of the key>)" \
+     '.sources[$name] = {secret: $secret, kinds: ["print-finished", "print-failed"], linkHosts: ["bambu.lan.jlapenna.net"]}' \
+     <<<"$current" |
+     gcloud secrets versions add AGENT_LCARS_HOOK_SOURCES --project=agent-lcars --data-file=-
+   ```
+
+3. After a minute, `lcars watch hook:<name>` from a session is accepted, and
+   the service's first real event answers 200.
+
+Rotate a key the same way: write the new key to the vault and the registry,
+then restart the publisher. Remove a source by deleting its entry; its
+watches stay but receive nothing. Never register a source for a service that
+would have to put message text or other personal content in the summary.
+
+### Signals
+
+The Console logs one structured line per request with
+`component="lcars-hook-events"` and an `outcome`: `routed`, `duplicate`,
+`unauthorized`, `invalid` (with a `reason`), `rate_limited`, `oversized`,
+`body_timeout`, `failed`, and `registration_invalid` or
+`registry_unavailable` for the registry itself. Verified requests carry the
+`source`, `kind` and event id; an unverified request never logs the name it
+asked for. Summaries and links are not logged. The `LCARS hook event intake
+failed` alert policy (`infra/terraform/hook_events.tf`) fires on `failed`.
+No traffic is idle, not failure. Do not post a synthetic event to a
+registered source as a health check: it would be typed into a watching
+session. Routed events appear in the same host delivery metrics as every
+other source.

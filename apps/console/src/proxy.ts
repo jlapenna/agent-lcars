@@ -65,6 +65,9 @@ export const publicPrefixes = [
   // permissive one.) Every neighbouring entry ends in '/' for the same
   // reason.
   '/api/work/v1/',
+  // Registered webhook sources (#3849). The handler verifies each source's
+  // raw-body HMAC and answers every unverified caller the same way.
+  '/api/hooks/',
 ];
 
 export default createAuthProxy({

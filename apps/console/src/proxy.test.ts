@@ -33,6 +33,7 @@ const EXPECTED_PUBLIC_PREFIXES = [
   '/api/e2e/',
   '/api/quick-task-evidence/v1/',
   '/api/work/v1/',
+  '/api/hooks/',
 ];
 
 // Every control-plane route authenticates itself (OIDC claims or raw-body

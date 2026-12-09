@@ -738,6 +738,26 @@ review threads), those with a live run or a waiting delivery owner, and
 `complete=false` when the census could not read everything. Homelab turns
 both into `node_lcars_pr_remediation_*` gauges and alerts.
 
+## Hook event sources
+
+`/api/hooks/<name>` receives signed events from registered services (#3849)
+and routes them as `hook:<name>` and, when the event names an object,
+`hook:<name>:<object>`. The receiver bounds the body, verifies the raw-body
+HMAC against the source's key and answers a missing signature, an unknown
+source and a wrong key identically. A verified event passes a per-source rate
+limit and a strict schema, then claims its publisher id in
+`hookEventDeliveries` so a repeat is acknowledged without routing; a routing
+failure gives the id back and answers 503. Session and Work targets, digests
+and `--until` follow the ordinary router.
+
+A hook source is the one place publisher text reaches a notice. The summary
+is reduced to the event `detail` alphabet and length and a link survives only
+for a host its registration lists. The registry is the latest version of the
+`AGENT_LCARS_HOOK_SOURCES` secret, read at run time and cached for a minute.
+The Console refuses a subscription to an unregistered name or an undeclared
+kind. [OPERATIONS.md](../OPERATIONS.md#hook-event-sources) owns the publisher
+contract, registration and signals.
+
 ## Outline event delivery
 
 `/api/control-plane/outline/webhook` verifies Outline's raw-body HMAC and
