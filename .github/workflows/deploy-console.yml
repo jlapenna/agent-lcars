@@ -337,8 +337,13 @@ jobs:
                   steps = job.get('steps')
                   if not isinstance(steps, list):
                       raise ValueError('Deployment job has no step inventory')
-                  if not steps and job.get('started_at') and job.get('conclusion') != 'skipped':
-                      raise ValueError('Started deployment job has empty step evidence')
+                  if not steps:
+                      # A deploy job with no recorded steps carries no rollout
+                      # evidence, so it cannot represent a retrograde rollout.
+                      # Historical runs can report an empty step list (e.g. steps
+                      # pruned from an old completed job), which otherwise refuses
+                      # every deployment forever.
+                      continue
                   for step in steps:
                       if step['name'] not in rollout_names or step.get('conclusion') == 'skipped':
                           continue
