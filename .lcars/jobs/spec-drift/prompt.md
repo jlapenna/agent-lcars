@@ -15,9 +15,9 @@ Follow these repository rules:
    - Also audit any newly added canonical doc listed in `docs/README.md` that is not named above.
 4. **Strict verification bar.** Count and fix only **verified factual drifts**: wrong or deleted file paths, renamed routes/targets/CLI flags, outdated constants/defaults/enums/schemas/Prometheus metrics/IAM grants/env vars, broken relative links, or shipped features missing from their owning canonical doc. Every finding must cite the exact doc path/section, what it currently says or omits, and the exact source file and symbol/line proving the drift. Never include speculation, stylistic rewrites, or live operational state (such as current repo variable values or deployed revisions).
 5. **Deliver the outcome.**
-   - **Zero verified drifts:** leave the working tree clean, do not open a pull request, and settle as a clean no-op with the report below.
-   - **One or more verified drifts:** apply minimal, accurate doc-only edits matching each document's style and `docs/README.md` ownership rules. Run `pnpm exec prettier --check` on all modified files, `pnpm check:contracts`, and `bash tools/check-repo-symlinks.sh`. Open a pull request through the normal protected PR workflow (`agent-protocol`) with the per-domain drift summary and verification evidence in the PR body.
-6. **Report format.** Keep the required LCARS marker lines as the first lines of `$NATIVE_WORK_OUTCOME_FILE`. Immediately below them, include:
+   - **Zero verified drifts:** leave the working tree clean, do not open a pull request, and write **only** the exact two no-op lines required by the runner brief (the no-op marker and the attempt claim, nothing else) to `$NATIVE_WORK_OUTCOME_FILE`.
+   - **One or more verified drifts:** apply minimal, accurate doc-only edits matching each document's style and `docs/README.md` ownership rules. Run `pnpm exec prettier --check` on all modified files, `pnpm check:contracts`, and `bash tools/check-repo-symlinks.sh`. Open a pull request through the normal protected PR workflow (`agent-protocol`) with the per-domain drift summary and verification evidence in the PR body, and do **not** create `$NATIVE_WORK_OUTCOME_FILE`.
+6. **Report format (final response).** Put the complete structured report in your **final response** (which LCARS stages as `report.md` and feeds into the next run's `{{ baseline }}`), starting with:
    - `Inspected HEAD: <40-char SHA>`
    - `Previous baseline HEAD: <40-char SHA or none>`
    - `Verified drifts: <count>`
