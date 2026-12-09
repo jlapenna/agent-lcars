@@ -9,6 +9,7 @@ import {
   HOOK_CLAIM_MS,
   HOOK_MAX_BODY_BYTES,
   HOOK_RATE_PER_MINUTE,
+  HOOK_REGISTRY_MAX_AGE_MS,
   hookAudienceAllows,
   type HookDeliveryStore,
   HookRateLimiter,
@@ -531,6 +532,50 @@ describe('hook source registry', () => {
     now += 5_000;
     await registry.get('bambu');
     expect(purge).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops authorizing once the last successful read is too old', async () => {
+    let now = 0;
+    const read = vi
+      .fn<() => Promise<string | undefined>>()
+      .mockResolvedValueOnce(registryText)
+      .mockRejectedValue(new Error('unavailable'));
+    const registry = new SecretManagerHookSourceRegistry(read, () => now);
+    expect(await registry.get('bambu')).toMatchObject({ secret: SECRET });
+    // A failed reread keeps the last registry, briefly.
+    now = HOOK_REGISTRY_MAX_AGE_MS - 1;
+    expect(await registry.get('bambu')).toMatchObject({ secret: SECRET });
+    // Then a key that may have been rotated away no longer verifies.
+    now = HOOK_REGISTRY_MAX_AGE_MS;
+    await expect(registry.get('bambu')).rejects.toBeInstanceOf(
+      HookRegistryUnavailableError,
+    );
+    read.mockResolvedValueOnce(registryText);
+    now += 5_000;
+    expect(await registry.get('bambu')).toMatchObject({ secret: SECRET });
+  });
+
+  it('deletes only the watch it read, not one made again under the same id', async () => {
+    const store = new MemoryAgentEventSubscriptionStore();
+    await store.create(subscription('same', 'hook:bambu', onRiker));
+    const stale = {
+      listForKeyPrefix: async (prefix: string) => {
+        const seen = await store.listForKeyPrefix(prefix);
+        // Between this sweep's read and its delete, another sweep removed
+        // the watch and a now-permitted subscriber made it again.
+        await store.delete('same');
+        await store.create({
+          ...subscription('same', 'hook:bambu', onRiker),
+          createdAt: '2026-12-09T11:30:00Z',
+        });
+        return seen;
+      },
+      delete: store.delete.bind(store),
+    };
+    expect(
+      await purgeHookSubscriptions(parseHookSources(registryText), stale, NOW),
+    ).toBe(0);
+    expect(store.documents.get('same')?.createdAt).toBe('2026-12-09T11:30:00Z');
   });
 
   it('purges subscriptions the registry no longer admits when it loads', async () => {

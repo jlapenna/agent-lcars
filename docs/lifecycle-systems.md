@@ -760,15 +760,16 @@ name, a kind the registration lists, the object token (no `.`, `:` or `/`)
 and the registration's link template filled with that token. The assembled
 event is checked against `agentEventSchema` before its id is claimed. The
 registry is the latest version of the `AGENT_LCARS_HOOK_SOURCES` secret, read
-at run time and cached for a minute; until a first read succeeds the receiver
-and subscriptions answer 503 instead of calling a source unknown.
+at run time and cached for a minute; until a first read succeeds, and once
+the last successful read is five minutes old, the receiver and subscriptions
+answer 503 instead of calling a source unknown or trusting a stale key.
 
 Each registration names its audience (hosts, and whether Work may subscribe).
 The Console gives one refusal for an unregistered source and a subscriber
 outside the audience. Delivery checks the audience again and serves nothing
 to a subscription outside it; each registry load then deletes such
 subscriptions, except ones made after its read, which a newer registry may
-have admitted. A reread registry is in force before that cleanup runs, so a
+have admitted, and only the generation it read (ids are deterministic). A reread registry is in force before that cleanup runs, so a
 failed cleanup never keeps an old key or audience alive.
 [OPERATIONS.md](../OPERATIONS.md#hook-event-sources) owns the publisher
 contract, registration and signals.

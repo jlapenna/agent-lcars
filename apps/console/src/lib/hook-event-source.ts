@@ -45,6 +45,10 @@ export const HOOK_RATE_PER_MINUTE = 60;
 /** The Secret Manager secret whose latest version is the source registry. */
 export const HOOK_SOURCES_SECRET = 'AGENT_LCARS_HOOK_SOURCES';
 const REGISTRY_TTL_MS = 60_000;
+/** How long a registry stays in force without a successful reread. A
+ * rotated key or a narrowed audience is honoured within this, even while
+ * Secret Manager cannot be read. */
+export const HOOK_REGISTRY_MAX_AGE_MS = 5 * 60_000;
 /** How soon a failed registry read is tried again. */
 const REGISTRY_RETRY_MS = 5_000;
 const MAX_SOURCES = 64;
@@ -103,7 +107,7 @@ export const HOOK_PURGE_MARGIN_MS = 60_000;
 export interface HookSubscriptionStore {
   listForKey(key: string): Promise<StoredAgentEventSubscription[]>;
   listForKeyPrefix(prefix: string): Promise<StoredAgentEventSubscription[]>;
-  delete(id: string): Promise<boolean>;
+  delete(id: string, createdAt?: string): Promise<boolean>;
 }
 
 /**
@@ -128,7 +132,10 @@ export async function purgeHookSubscriptions(
     // is left for a sweep that read the registry after the watch was made.
     if (Date.parse(subscription.createdAt) > readAt - HOOK_PURGE_MARGIN_MS)
       continue;
-    await store.delete(subscription.id);
+    // Only the watch this sweep read: one removed and made again since has
+    // the same id and may be newly permitted.
+    if (!(await store.delete(subscription.id, subscription.createdAt)))
+      continue;
     purged++;
     report('warn', 'subscription_purged', {
       ...(source && { source: name }),
@@ -180,13 +187,15 @@ function report(
  * The registry as Secret Manager holds it. It is read at most once a minute,
  * so adding a version registers a source without a Console rollout. A secret
  * with no version, or none at all, is an empty registry; a failed read keeps
- * the last one that loaded and is retried within seconds. Until one read has
- * succeeded the registry is unavailable, not empty, so a cold instance never
- * calls a registered source unknown.
+ * the last one that loaded, for at most {@link HOOK_REGISTRY_MAX_AGE_MS},
+ * and is retried within seconds. Before a first read, and once the last one
+ * is that old, the registry is unavailable, not empty: a cold instance never
+ * calls a registered source unknown, and a revoked key or audience does not
+ * stay authorized through an outage.
  */
 export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
   private sources = new Map<string, HookSource>();
-  private loaded = false;
+  private loadedAt: number | undefined;
   private nextLoadAt = 0;
   private loading: Promise<void> | undefined;
 
@@ -207,7 +216,12 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
       });
       await this.loading;
     }
-    if (!this.loaded) throw new HookRegistryUnavailableError();
+    // Never read, or not reread for too long: neither registered nor not.
+    if (
+      this.loadedAt === undefined ||
+      this.now() - this.loadedAt >= HOOK_REGISTRY_MAX_AGE_MS
+    )
+      throw new HookRegistryUnavailableError();
     return this.sources.get(name);
   }
 
@@ -218,8 +232,8 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
       // The new keys and audiences take effect first. Cleaning up watches
       // is separate: it can fail without keeping an old policy in force.
       this.sources = text === undefined ? new Map() : parseHookSources(text);
-      this.loaded = true;
-      this.nextLoadAt = this.now() + REGISTRY_TTL_MS;
+      this.loadedAt = this.now();
+      this.nextLoadAt = this.loadedAt + REGISTRY_TTL_MS;
     } catch (error) {
       this.nextLoadAt = this.now() + REGISTRY_RETRY_MS;
       // Never the error's message: a client error can carry the payload.

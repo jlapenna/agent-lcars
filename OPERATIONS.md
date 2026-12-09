@@ -385,7 +385,10 @@ The registry is the latest version of the Secret Manager secret
 `AGENT_LCARS_HOOK_SOURCES` in the `agent-lcars` project. Terraform owns the
 container and the Console's read grant (`infra/terraform/main.tf`); the value
 is never in Terraform or this repository. The Console rereads it at most once
-a minute, so a new version takes effect without a rollout.
+a minute, so a new version takes effect without a rollout. If the secret
+cannot be read for five minutes, the Console stops trusting its copy:
+publishers and watches get 503 until a read succeeds, so a rotated key or a
+narrowed audience is never honoured for longer than that.
 
 ```json
 {
