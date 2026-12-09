@@ -14,20 +14,20 @@ succeeds. Never echo a secret value into terminal output, chat, or shell
 history — move values with pipes, `read -rs`, or files created under
 `umask 077`, and delete temporaries when done.
 
-| Credential                | Consumed by                                                                                     | Canonical home                                                                           | Mintable by                           |
-| ------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Console QueueExecutor (run time)                                                                | Secret Manager `CLAUDE_CODE_OAUTH_TOKEN` (project `agent-lcars`)                         | maintainer only (browser OAuth)       |
-| Codex `auth.json` lineage | Console QueueExecutor (run time)                                                                | GCS `gs://agent-lcars-codex-auth/jlapenna/agent-lcars/auth.json`, one LCARS-owned object | maintainer only (`codex login`)       |
-| Claude quota login        | Console review admission (usage read only, never inference)                                     | GCS `gs://agent-lcars-codex-auth/claude/quota-login.json`, one LCARS-owned object        | maintainer only (`claude auth login`) |
-| `OPENCODE_LLM_API_KEY`    | Console QueueExecutor (run time)                                                                | age store + homelab vault (`lcars-runner-credentials`)                                   | anyone with the LiteLLM master key    |
-| `antigravity-oauth-token` | Console QueueExecutor (run time)                                                                | homelab vault `agent_lcars_antigravity_oauth_token` (`lcars-runner-credentials`)         | maintainer only (`agy auth login`)    |
-| `hindsight-api-token`     | Console QueueExecutor (run time, per-repo `agent-lcars::<repo>` memory)                         | homelab vault `hindsight_api_token` + age store `HINDSIGHT_API_TOKEN`                    | maintainer (homelab secrets)          |
-| `AGENT_LCARS_PRIVATE_KEY` | every pipeline's token mint; console                                                            | Secret Manager `AGENT_LCARS_APP_PRIVATE_KEY` (project `agent-lcars`)                     | maintainer (App settings UI)          |
-| Autoscaler App key        | runner registration (homelab autoscaler)                                                        | homelab vault `github_autoscaler_lcars_app_private_key`                                  | maintainer (App settings UI)          |
-| Actions exporter key      | github-actions-exporter (homelab) Pub/Sub subscriber                                            | homelab vault `github_actions_exporter_key_json`                                         | maintainer (`gcloud` keys create)     |
-| Agent event delivery keys | `lcars events agent` on pike and laforge: Pub/Sub subscriber and `events.deliver` Work grant    | homelab vault `agent_events_<host>_key_json`                                             | maintainer (`gcloud` keys create)     |
-| `work-reader` ID token    | interactive sessions' authorized Work CLI operations (Console Work API)                         | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
-| `claw-operator` ID token  | interactive claw admission (`POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`, cancel) | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
+| Credential                | Consumed by                                                                                                                                                                                                                   | Canonical home                                                                           | Mintable by                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Console QueueExecutor (run time)                                                                                                                                                                                              | Secret Manager `CLAUDE_CODE_OAUTH_TOKEN` (project `agent-lcars`)                         | maintainer only (browser OAuth)       |
+| Codex `auth.json` lineage | Console QueueExecutor (run time)                                                                                                                                                                                              | GCS `gs://agent-lcars-codex-auth/jlapenna/agent-lcars/auth.json`, one LCARS-owned object | maintainer only (`codex login`)       |
+| Claude quota login        | Console review admission (usage read only, never inference)                                                                                                                                                                   | GCS `gs://agent-lcars-codex-auth/claude/quota-login.json`, one LCARS-owned object        | maintainer only (`claude auth login`) |
+| `OPENCODE_LLM_API_KEY`    | Console QueueExecutor (run time)                                                                                                                                                                                              | age store + homelab vault (`lcars-runner-credentials`)                                   | anyone with the LiteLLM master key    |
+| `antigravity-oauth-token` | Console QueueExecutor (run time)                                                                                                                                                                                              | homelab vault `agent_lcars_antigravity_oauth_token` (`lcars-runner-credentials`)         | maintainer only (`agy auth login`)    |
+| `hindsight-api-token`     | Console QueueExecutor (run time, per-repo `agent-lcars::<repo>` memory)                                                                                                                                                       | homelab vault `hindsight_api_token` + age store `HINDSIGHT_API_TOKEN`                    | maintainer (homelab secrets)          |
+| `AGENT_LCARS_PRIVATE_KEY` | every pipeline's token mint; console                                                                                                                                                                                          | Secret Manager `AGENT_LCARS_APP_PRIVATE_KEY` (project `agent-lcars`)                     | maintainer (App settings UI)          |
+| Autoscaler App key        | runner registration (homelab autoscaler)                                                                                                                                                                                      | homelab vault `github_autoscaler_lcars_app_private_key`                                  | maintainer (App settings UI)          |
+| Actions exporter key      | github-actions-exporter (homelab) Pub/Sub subscriber                                                                                                                                                                          | homelab vault `github_actions_exporter_key_json`                                         | maintainer (`gcloud` keys create)     |
+| Agent event delivery keys | `lcars events agent` on provisioned hosts (`homelab`, `laforge`, `laptop`, `pike`; currently key-allowlisted for `laforge` and `pike` in `tools/iam-contract/model.json`): Pub/Sub subscriber and `events.deliver` Work grant | homelab vault `agent_events_<host>_key_json`                                             | maintainer (`gcloud` keys create)     |
+| `work-reader` ID token    | interactive sessions' authorized Work CLI operations (Console Work API)                                                                                                                                                       | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
+| `claw-operator` ID token  | interactive claw admission (`POST /api/work/v1/claw/agents/{owner}/{repo}/{name}/runs`, cancel)                                                                                                                               | none stored; minted per call by Google impersonation                                     | `user:jlapenna@gmail.com` only        |
 
 Three GitHub Apps serve separate roles:
 
@@ -245,7 +245,7 @@ Work only) and cancel read-only claw investigations as `claw-operator@agent-lcar
 no key and no project role; only `user:jlapenna@gmail.com` may impersonate it
 (`google_service_account_iam_member.claw_operator_token_creator`). Its Console
 grant, `svc:claw-operator`, carries only `work.claw.admit` for
-`claw-investigator`, so it can neither claim, settle nor operate other Work:
+`claw-investigator` and `claw-default`, so it can neither claim, settle nor operate other Work:
 
 ```bash
 LCARS_SERVICE_ACCOUNT=claw-operator@agent-lcars.iam.gserviceaccount.com \
@@ -486,8 +486,9 @@ The fleet App's RSA private key. Canonical copy: Secret Manager secret
 it there directly; repos carry fan-out copies as Actions secrets).
 
 **One App, one lineage** (#1340 D3, settling a contradiction two documents
-carried): the Secret Manager secret and the seven `AGENT_LCARS_PRIVATE_KEY`
-repo Actions secrets are the same credential of the same App — verified by
+carried): the Secret Manager secret and every fleet repository's
+`AGENT_LCARS_PRIVATE_KEY` Actions secret (the repositories declared in
+`config/github-variables.json`) are the same credential of the same App — verified by
 minting an App JWT from the Secret Manager value and calling `GET /app`,
 which returns `agent-lcars` (App id `4457090`, client
 `Iv23liO6X8pLJLcTFzyv`), the same client id every repo's
@@ -504,20 +505,18 @@ Rotation / (re)provisioning:
 
 1. GitHub → Settings → Developer settings → GitHub Apps → _agent-lcars_ →
    "Generate a private key" (downloads a `.pem`).
-2. Canonical copy first, then fan out:
+2. Canonical copy first, then fan out to every fleet repository in
+   `config/github-variables.json` using `tools/fleet-onboard-github.mjs --rotate-secret`:
 
    ```bash
    gcloud secrets versions add AGENT_LCARS_APP_PRIVATE_KEY \
      --project=agent-lcars --data-file=key.pem
-   for r in jlapenna/agent-lcars jlapenna/homelab \
-            supersprinklesracing/sprinkles \
-            jlapenna/nx-cache-server \
-            jlapenna/sync-padd; do
-     gcloud secrets versions access latest \
-       --secret=AGENT_LCARS_APP_PRIVATE_KEY --project=agent-lcars |
-       gh secret set AGENT_LCARS_PRIVATE_KEY -R "$r"
-   done
    rm key.pem
+   # Run for each repository in config/github-variables.json:
+   node tools/fleet-onboard-github.mjs --repo OWNER/NAME \
+     --copy-from jlapenna/sync-padd \
+     --private-key-command 'gcloud secrets versions access latest --secret=AGENT_LCARS_APP_PRIVATE_KEY --project=agent-lcars' \
+     --rotate-secret --skip-labels --skip-installations
    ```
 
 3. Verify: any lane run's `mint-agent-token` step; the console's
@@ -559,7 +558,7 @@ deleting the old key with `gcloud iam service-accounts keys delete`.
 
 Every fleet repo also carries non-secret vars the lanes read:
 `AGENT_LCARS_CLIENT_ID` (fleet App client id), `AGENT_FLEET_LOGIN`
-(`agent-lcars-bot`), `AGENT_BOT_LOGINS`, and `MAINTAINER_LOGIN`.
+(`agent-lcars-bot`), and `AGENT_BOT_LOGINS`.
 These are plain `gh variable set` calls and safe to provision from any
 session — the 2026-08 onboarding left all four new repos at 5/5 vars and
 2/2 automatable secrets, with only the maintainer-mintable tokens above
@@ -608,11 +607,12 @@ autoscaler App installations include the repository, and runs
 - `--skip-labels` skips the label sync and `--skip-installations` skips the
   installation-membership checks; each reports `SKIP`.
 
-The same reader also has `costs.reader` for the operator's fixed-selection
-`GET /api/work/v1/costs/budget` readout. It exposes aggregate pricing/coverage
-from Costs, never session transcripts or Work mutation authority. Homelab's
-cost collector impersonates this existing account through its existing
-maintainer credential; it does not distribute a new service-account key.
+`svc:work-reader` retains `costs.reader` for interactive queries against the
+operator's fixed-selection `GET /api/work/v1/costs/budget` readout, which
+exposes aggregate pricing/coverage from Costs and never session transcripts or
+Work mutation authority. Homelab's cost-budget collector authenticates as
+`svc:homelab-observer` (`homelab-observer@homeforjla-169908.iam.gserviceaccount.com`),
+whose Console grant carries only `costs.reader`.
 
 ## Runtime secret storage
 
@@ -627,13 +627,14 @@ application project. The references are owned by
 [`apphosting.yaml`](../apps/console/apphosting.yaml); containers and grants are
 owned by [`infra/terraform/main.tf`](../infra/terraform/main.tf).
 
-| Consumer                               | Secret references                                                 |
-| -------------------------------------- | ----------------------------------------------------------------- |
-| Console sessions and GitHub sign-in    | `AUTH_SECRET`, `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`             |
-| GitHub App authentication and webhooks | `AGENT_LCARS_APP_PRIVATE_KEY`, `AGENT_LCARS_WEBHOOK_SECRET`       |
-| Linear integration                     | `AGENT_LCARS_LINEAR_API_KEY`, `AGENT_LCARS_LINEAR_WEBHOOK_SECRET` |
-| Handoff summaries                      | `AGENT_LCARS_HANDOFF_SUMMARY_API_KEY`                             |
-| Inbox Web Push                         | `AGENT_LCARS_PUSH_VAPID`                                          |
+| Consumer                               | Secret references                                                                                                                          |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Console sessions and GitHub sign-in    | `AUTH_SECRET`, `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`                                                                                      |
+| GitHub App authentication and webhooks | `AGENT_LCARS_APP_PRIVATE_KEY`, `AGENT_LCARS_REVIEWER_APP_PRIVATE_KEY` (`AGENT_LCARS_AUTHOR_APP_PRIVATE_KEY`), `AGENT_LCARS_WEBHOOK_SECRET` |
+| Linear integration                     | `AGENT_LCARS_LINEAR_API_KEY`, `AGENT_LCARS_LINEAR_WEBHOOK_SECRET`                                                                          |
+| Outline webhooks                       | `AGENT_LCARS_OUTLINE_WEBHOOK_SECRET`                                                                                                       |
+| Handoff summaries                      | `AGENT_LCARS_HANDOFF_SUMMARY_API_KEY`                                                                                                      |
+| Inbox Web Push                         | `AGENT_LCARS_PUSH_VAPID`                                                                                                                   |
 
 These declarations identify consumers and references; they do not prove live
 value availability or qualify a rotation. They need no project move to follow

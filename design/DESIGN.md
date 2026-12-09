@@ -192,8 +192,10 @@ foundational token scales 1:1:
 - **Spacing (4px base)**: `--lcars-space-1` (`4px`), `--lcars-space-2` (`8px`),
   `--lcars-space-3` (`12px`), `--lcars-space-4` (`16px`, also the frame gutter),
   `--lcars-space-5` (`24px`), `--lcars-space-6` (`32px`).
-- **Density and targets**: `--lcars-row-pad-y` and `--lcars-row-pad-x` (`12px`
-  default; `8px` under `[data-density="compact"]`), `--lcars-control-h` (`36px`),
+- **Density and targets**: `--lcars-row-pad-y` (`12px` default; `4px` /
+  `--lcars-space-1` under `[data-density="compact"]`) and `--lcars-row-pad-x`
+  (`12px` default; `8px` / `--lcars-space-2` under `[data-density="compact"]`),
+  `--lcars-control-h` (`36px`),
   `--lcars-control-h-lg` (`40px`), `--lcars-control-h-sm` (`28px`), and
   `--lcars-target-min` (`44px` on touch/below `64em`).
 - **Typography and tabular figures**: eight `rem` steps from `--lcars-text-xs`

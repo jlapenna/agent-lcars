@@ -37,12 +37,14 @@ further requests (`task-closed`).
   transition is appended to `events`, so a run's history is fully
   reconstructable from the document itself.
 - **`OutboxEntry`** — effects that must survive the transaction that decided
-  them (`dispatch-run`, `report-outcome`). A decision and its side effect
-  are never committed in one step; a separate drain worker transactionally
-  leases and delivers pending entries. A unique claim id fences completion or
-  release, while an expired lease makes a crashed attempt retryable. See
-  `apps/console/src/lib/orchestrator-dispatch.ts` for the real drain (QueueExecutor
-  queue admission + issue comments and channel webhooks).
+  them (`dispatch-run`, `report-outcome`, `monitor-delivery`,
+  `admit-handoff-summary`, `publish-triage`, `publish-issue-start`,
+  `agent-event`, `event-resume`, `wait-for-agent`). A decision and its side
+  effect are never committed in one step; a separate drain worker
+  transactionally leases and delivers pending entries. A unique claim id fences
+  completion or release, while an expired lease makes a crashed attempt
+  retryable. See `apps/console/src/lib/orchestrator-dispatch.ts` for the real
+  drain (QueueExecutor queue admission + issue comments and channel webhooks).
 
 ## Run issue snapshots
 
@@ -163,8 +165,10 @@ runs it against both implementations:
 - **`MemoryStore`** (`src/memory-store.ts`) — the reference implementation
   and the default test double. In-process, no I/O.
 - **`FirestoreStore`** (`src/firestore-store.ts`) — the real backend.
-  Collections default to `orchestrator-{tasks,runs,outbox}` (configurable
-  prefix, used by tests to avoid collisions in a shared emulator).
+  Collections default to
+  `orchestrator-{tasks,runs,issue-snapshots,outbox,request-bindings,github-anchors,provider-cooldowns,priority-positions}`
+  (configurable prefix, used by tests to avoid collisions in a shared
+  emulator).
 
 Accepted GitHub anchor projection writes also retain a Firestore commit
 watermark, `streamChangedAt`, including when the projection is removed. The

@@ -68,10 +68,14 @@ _does_ anything with it is separate, ordinary code:
   belong to `AGENT_LCARS_CONTROL_PLANE_REPOSITORIES`, which matches
   `AGENT_LCARS_WATCHED_REPOS`.
 
-`push` is consumed for agent-event delivery. A branch push schedules a
-delayed mergeability read for subscribed PRs targeting that base branch; a
-head update schedules the same check for that PR. Unknown mergeability
-retries through the durable Cloud Task. These pushes do not admit issue Work.
+`push` is admitted (`ADMITTED_EVENTS` in
+`apps/console/src/app/api/control-plane/webhook/route.ts`) and consumed by the
+console for agent-event delivery, though
+`tools/configure-github-app-webhook.mjs`'s `REQUIRED_EVENTS` does not yet
+assert `push`. A branch push schedules a delayed mergeability read for
+subscribed PRs targeting that base branch; a head update schedules the same
+check for that PR. Unknown mergeability retries through the durable Cloud
+Task. These pushes do not admit issue Work.
 
 ## Agent events from webhook deliveries
 

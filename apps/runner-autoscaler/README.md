@@ -253,6 +253,8 @@ kubernetes:
     kubernetes.io/os: linux
   requests: { cpu: '2', memory: 6Gi, ephemeral-storage: 24Gi }
   limits: { cpu: '2', memory: 6Gi, ephemeral-storage: 24Gi }
+  # Optional smaller shape for provider `review` runs (requests equal limits, within `requests`):
+  review_resources: { cpu: '1', memory: 2Gi, ephemeral-storage: 12Gi }
 ```
 
 The deployment owns namespace, RBAC, node labels/readiness taints, Secret values,
@@ -287,7 +289,7 @@ suspended Jobs), reserves a process-local slot, and checks that a matching
 node is Ready, uncordoned and tolerated and that its total allocatable
 CPU/memory/storage/pod budget fits the Job shape. Ordinary claims compete with ARC through the native scheduler.
 If exactly one Job has an unschedulable Pod, a direct executor with configured
-review resources can claim a legacy provider review when a single eligible
+`review_resources` can claim a legacy provider review when a single eligible
 node has room after assigned requests and no eligible node currently fits the
 waiting Pod. Shared executors can use this path alongside declared runtimes.
 Recipe and Claw runs are ineligible for these slots. Only one such review can
@@ -660,6 +662,22 @@ The metrics endpoint exposes the queue worker's own health:
   agent catalog observation from the maintenance reply: agents by admission
   state, and per repository the last refresh attempt, success and failure
   ([docs/repository-agents.md](../../docs/repository-agents.md#health)).
+- `lcars_queue_backlog_read_available`,
+  `lcars_queue_backlog_observed_timestamp_seconds`,
+  `lcars_product_oldest_queued_seconds{pipeline}`, and
+  `lcars_product_provider_wait_runs{pipeline}` (`queue_backlog_metrics.go`)
+  export the Console's durable queue backlog observation: oldest queued run age
+  excluding provider waits, and deferred review counts per pipeline. A missing
+  or invalid observation drops the `lcars_product_*` series rather than
+  reporting an idle queue.
+- `lcars_job_credentials_*` (`job_credential_metrics.go`) export the Console
+  job secret store's health and durable delivery/refusal counters from the
+  latest maintenance reply (`supported`, `read_available`, `configured`,
+  `metadata_available`, `observed_timestamp_seconds`,
+  `dependency_state{state}`, `records{state}`, `deliveries_total`,
+  `delivery_duration_seconds_total`, `delivery_duration_observations_total`,
+  `last_delivery_timestamp_seconds`, `refusals_total{stage}`, and
+  `last_refusal_timestamp_seconds`).
 
 The existing v2 `runner-status` document carries an additive `claims` sample
 for Shuttlebay. It differences these same four provider counters over an
@@ -795,6 +813,14 @@ directory):
 - `runtime/claude-job-auth.mjs`: for a recipe admitted under a Claude-harness
   profile, reads the projected subscription token file into the worker's
   environment and removes it on close.
+- `runtime/codex-job-auth.mjs`: for a recipe admitted under a Codex-harness
+  profile, restores the subscription credential through the Console broker into
+  a private `/dev/shm` directory with lease/CAS semantics and removes it on
+  close.
+- `runtime/agy-job-auth.mjs`: for a recipe admitted under an
+  Antigravity-harness profile, copies the projected OAuth token file into a
+  private worker-owned directory, sets `REPO_EVAL_ANTIGRAVITY_AUTH_DIR`, and
+  removes it on close.
 
 The image's pnpm store seed is described in
 [runner-image/pnpm-seed/README.md](runner-image/pnpm-seed/README.md).

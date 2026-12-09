@@ -4,7 +4,7 @@ An agent can watch an object without waking itself up for a comment it just post
 
 ## Register a watch
 
-The CLI, workstation socket and Work API accept `lcars://<source>/<object>/<id>`. The source registry owns each object's ID format, event kinds, outcomes and terminal events. Percent-encode a literal `#` as `%23`. A quoted URI can carry `kinds`, `until`, `exclude-self`, `exclude-actors` and `deliver`. Each option may appear once across the URI and structured options. List options take comma-separated values.
+The CLI, workstation socket and Work API accept `lcars://<source>/<object>/<id>`, or `lcars://hook/<name>[/<object>]` (no object-type segment) for registered webhook sources. The source registry owns each object's ID format, event kinds, outcomes and terminal events. Percent-encode a literal `#` as `%23`. A quoted URI can carry `kinds`, `until`, `exclude-self`, `exclude-actors` and `deliver`. Each option may appear once across the URI and structured options. List options take comma-separated values.
 
 ```sh
 lcars watch 'lcars://github/pr/example/widget%2371?kinds=comment,merged&exclude-self=true'

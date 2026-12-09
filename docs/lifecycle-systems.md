@@ -281,25 +281,31 @@ runs, in order:
 1. Codex credential-operation recovery.
 2. `sweepExpired`: lost leases and startup deadlines, with bounded retry.
 3. `rerouteQueued`: queued runs blocked by another run's provider cooldown.
-4. One outbox drain of at most 30 entries. The reply's
+4. Open-PR remediation sweep (`reconcileOpenPullRequestRemediations`), bounded
+   to 25 seconds or the tick's 45-second deadline, whichever comes first, so
+   newly enqueued `dispatch-run` entries share the single drain below.
+5. One outbox drain of at most 30 entries. The reply's
    `outboxContinuationNeeded` is a count-based hint: it counts only
    dispatched, reported and failed entries, so a drain that spent claim
    slots on other outcomes (such as a handoff-summary admission) can return
    `false` with entries left. Regardless of the flag, later ticks continue
    draining eligible entries in batches of up to 30; a pending entry whose
    retry time is still in the future is skipped until that time.
-5. In parallel: one queued summary Work attempt (inbox and handoff summaries),
+6. In parallel: one queued summary Work attempt (inbox and handoff summaries),
    repository maintenance (`maintainRepositoryJobs`: job and claw-agent
    catalog refresh plus job schedules), and the job-credential observation.
 
 The tick sets one deadline 45 seconds after it starts, before step 1. Summary
-Work and repository maintenance receive that deadline, and the
-repository-agent catalog observation, started before step 5, is raced against
-it. The job-credential observation is awaited without it, so a slow Firestore
-read can hold the response past 45 seconds. Separately, the production ticker
-gives the whole request a 60-second HTTP timeout. The catalog observation is attached to the reply as `repositoryAgents` only when it
-finishes in time, is valid on the wire and keeps the reply within its 60 KiB
-budget; otherwise it is omitted without failing maintenance.
+Work and repository maintenance receive that deadline, and both the
+repository-agent catalog observation and the queued-run backlog observation
+(`projectQueuedBacklog`), started before step 6, are raced against it. The
+job-credential observation is awaited without it, so a slow Firestore read can
+hold the response past 45 seconds. Separately, the production ticker gives the
+whole request a 60-second HTTP timeout. The backlog observation is attached to
+the reply as `queueBacklog` when it finishes in time, and the catalog
+observation is attached as `repositoryAgents` only when it finishes in time, is
+valid on the wire and keeps the reply within its 60 KiB budget; otherwise
+either is omitted without failing maintenance.
 
 Inbox Web Push delivery runs on the schedule tick instead
 (`deliverInboxPush` in `apps/console/src/lib/schedule-router.ts`), after due
@@ -336,7 +342,8 @@ source from its repository inventory; it exposes `githubStream` on subscription
 views so the host restores streams after restart. A successful local registration
 requires both stream attachment and an authoritative read after registration.
 A default App subscription automatically includes newly produced kinds. Outline
-is refused until its producer is available.
+subscription admission requires `AGENT_LCARS_OUTLINE_WEBHOOK_SECRET` and pike
+creator verification; see [Outline event delivery](#outline-event-delivery).
 
 The preview source covers `review`, `merged`, `closed`, `reopened`,
 `checks-finished`, and `conflict`. Explicit requests for other kinds (including
@@ -653,10 +660,14 @@ issue, to a live or idle interactive CLI session working the PR (the session
 that wrote it, as `lcars work owner` reports, or one whose checkout is on the
 PR's head branch; a fleet push would race the author's commits, #3804,
 #3906), to a waiting delivery binding (which keeps its same-provider correction
-above), to an agent `PARK`, and to `status:needs-human`, `status:blocked` and
-Renovate PRs. Fork PRs are never remediated. After
-`MAX_AUTO_PR_REMEDIATION_ROUNDS` consecutive rounds it applies
-`status:needs-human`; these blockers otherwise never enter the Decision Inbox. A round that finishes `no-op` at the PR's current head (the agent judged
+above), to an agent `PARK`, and to `status:needs-human`, `status:blocked`, and
+ready green dependency-bot (e.g. Renovate) PRs; draft or failing-check
+dependency-bot PRs enter `qualifyDependencyUpdate` first and then ordinary
+remediation. Fork PRs are never remediated. After
+`MAX_AUTO_PR_REMEDIATION_ROUNDS` (4) consecutive feedback rounds—or
+`MAX_AUTO_PR_REMEDIATION_ROUNDS_TOTAL` (8) total consecutive rounds including
+conflict-only rounds—it applies `status:needs-human`; these blockers otherwise
+never enter the Decision Inbox. A round that finishes `no-op` at the PR's current head (the agent judged
 no change warranted, for example a superseded PR) also applies
 `status:needs-human` on the next check, so the PR reaches the Inbox instead
 of staying blocked; a new head remediates again. Unresolved threads from

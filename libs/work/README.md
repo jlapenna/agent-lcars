@@ -12,11 +12,12 @@ Firestore, or Next. The console implements the contract in
 
 ## Entry points
 
-The library exports two separate entry points: `@agent-lcars/work` provides
-the spec, contract, and OpenAPI generator (imports only zod, @orpc/*, and
-dispatch-contracts, so the CLI bundle stays slim), while
-`@agent-lcars/work/derive` provides derived item state and the item view
-(imports the orchestrator, console-only). The `lcars work` CLI command uses
+`package.json` declares a single `"."` export (`src/index.ts`), which
+re-exports `./derive` (which imports `@agent-lcars/orchestrator`) alongside the
+spec, contract, and OpenAPI generator; `tsconfig.base.json` also aliases
+`@agent-lcars/work/derive` directly to `src/derive.ts` for console imports, and
+the CLI bundle stays slim by relying on tree-shaking (`"sideEffects": false`)
+rather than a separate package export. The `lcars work` CLI command uses
 the contract to interact with the work API, configured via environment
 variables: `LCARS_URL`, and either `LCARS_TOKEN` or the combination of
 `LCARS_SERVICE_ACCOUNT` and `LCARS_AUDIENCE`.

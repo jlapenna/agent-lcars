@@ -1,8 +1,8 @@
 # Session spend and merged deliverables
 
 The Costs destination reads the same selected sessions as Sessions and the
-existing issue/week ledgers: `days` (default 14, maximum 90), `source`, `issue`,
-and watched `repo`. The window selects **last activity**, not billing events.
+existing issue/week ledgers: `days` (`1h` or `1..90`, default `14`), `source`,
+watched `repo`, `agent`, `issue`, and `q`. The window selects **last activity**, not billing events.
 Each selected session contributes its whole cumulative recorded usage and cost.
 A session resumed today can therefore include costs incurred before the window.
 All sessions matching the selected window are retained from the streamed read,
@@ -14,8 +14,9 @@ warning.
 
 ## Accounting
 
-Pipeline is the persisted adapter (`claude-code` → `claude`, `codex`, or
-`opencode`); any other adapter keeps its own name. Requested and resolved model
+Pipeline is the persisted adapter (`claude-code` → `claude`,
+`antigravity` → `agy`, `codex`, or `opencode`); any other adapter is grouped
+as `other: <agent>` (or `unknown` in lifecycle metrics). Requested and resolved model
 are separate dimensions. Missing resolved model is `unknown`, never inferred
 from the request. Each session contributes once to each breakdown, so every
 breakdown reconciles with issue/week totals for the same selection.
@@ -114,8 +115,9 @@ projection observation. Closed alone, legacy missing fields, failed reads and
 wrong identities remain unknown. Costs never falls back to GitHub network calls
 during rendering. Point reads preserve canonical publication/configured repository spelling;
 case-insensitive keys are used only for deduplication and comparison. Reads are
-deduplicated, capped at 200, limited to eight
-concurrent reads, and share a five-second deadline. Older retained PRs may need
+deduplicated and issued as batched point lookups (`batchSize = 100`, up to
+eight concurrent batches) for all referenced PRs under a shared five-second
+deadline. Older retained PRs may need
 the existing approved projection backfill before their metrics are complete;
 this change does not request or run one.
 
