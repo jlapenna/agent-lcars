@@ -38,7 +38,8 @@ ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e5
 # still letting BuildKit cache its immutable image layers.
 ARG GO_VERSION=1.27.5
 # The canonical publisher can freeze these indexes across semantic build jobs.
-# Defaults keep ordinary builds and Renovate version ownership unchanged.
+# NODE_BUILD_BASE stays a floating tag (no @sha256:) because the publisher
+# resolves and freezes the digest itself and rejects an already-digested default.
 ARG NODE_BUILD_BASE=node:26-slim
 # Node 25+ no longer bundles Corepack (neither the node image nor NodeSource's
 # nodejs package), and every pnpm here resolves through it from packageManager.
