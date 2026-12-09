@@ -31,7 +31,7 @@ export function QuickTaskButton({
   sourceIdentities?: QuickTaskSourceIdentity[];
   size?: string;
   /** A route's primary toolbar action: a full route-accent block instead of
-   * the header's amber command. */
+   * the header's compact command. */
   primary?: boolean;
 }) {
   const [hydrated, setHydrated] = useState(false);

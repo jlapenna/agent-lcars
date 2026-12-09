@@ -11,6 +11,7 @@ import type { ActionItem } from '../lib/action-items';
 import { consoleDestinations, type NavKey } from './console-navigation';
 import { useConsoleNavigationKeys } from './console-navigation-context';
 import { useItemOverflowMenu } from './item-overflow-menu';
+import { beginNavigationPending } from './navigation-progress';
 
 async function sharePage() {
   const permalink = window.location.href;
@@ -52,6 +53,7 @@ export function QueueUtilityMenu({
       return;
     }
     event.preventDefault();
+    beginNavigationPending();
     startNavigation(() => router.push(href));
   };
 

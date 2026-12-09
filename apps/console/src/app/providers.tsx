@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 
 import { type ConsoleDensity } from './console-density';
 import { applyConsoleDensity } from './density-toggle';
+import { NavigationProgress } from './navigation-progress';
 import { theme } from './theme';
 
 export function Providers({
@@ -23,6 +24,7 @@ export function Providers({
 
   return (
     <AppProviders theme={theme} colorScheme={colorScheme}>
+      <NavigationProgress />
       {children}
     </AppProviders>
   );
