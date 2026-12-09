@@ -181,6 +181,19 @@ These override any default behavior:
 
 ## Workflows
 
+**Update the owning canonical spec first on every feature addition.** Before
+writing implementation code for a new feature or contract change, find the
+owning canonical document in [`docs/README.md`](../../../docs/README.md) (or
+the component `README.md` / [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) when
+system boundaries or ownership change) and update it first — or add and index a
+new canonical document when introducing a new domain. Specify the contract
+(routes, schemas, flags, metrics, credentials, or invariants) up front, implement
+against it, and re-verify before pushing so the spec and code stay reconciled in
+the same PR (or land a dedicated spec PR first for large cross-cutting changes).
+Pure bug fixes, refactors, and dependency updates that do not change documented
+contracts skip unnecessary prose edits, though any drift spotted along the way
+should be fixed in the owning doc.
+
 **Prove functionality with useful work.** During development, prefer real
 issues or work items over fabricated work units for end-to-end proof. Follow
 [the real-work proof guidance](../../../docs/testing-policy.md#development-proof-uses-real-work)

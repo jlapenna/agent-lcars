@@ -63,7 +63,7 @@ Decisions the prototype already carries:
   from the browser to the host, so it is one tap from the list on a phone. A
   row without such a terminal keeps the single action. When two sessions name
   one pane, only the one most recently seen in it carries the link.
-- Bridge shows active dispatches, deploy waits, blockers, stopped work,
+- Bridge shows active dispatches, post-deploy actions, blockers, stopped work,
   decisions and live fleet status. The Active dispatches footer links to
   Work, Schedules, run outcomes in Agents and event-driven Work. Agents and
   Work carry their own time filters. Work details show admitted source
@@ -96,7 +96,7 @@ Decisions the prototype already carries:
 - Panels the first drawing lacked are drawn in its language: Agents' fleet
   snapshot, CLI sessions and Claimed but idle; Shuttlebay's provider
   admission; Work's recent work; Sessions' by-issue groups; the Bridge's
-  Stopped work, Waiting on deploy and Blocked; the Costs ledger (spend
+  Stopped work, Post-Deploy Actions and Blocked; the Costs ledger (spend
   summary, breakdowns, deliverable attribution, by issue and by week).
 
 The [console design rules](DESIGN.md) apply to both prototypes and the console.

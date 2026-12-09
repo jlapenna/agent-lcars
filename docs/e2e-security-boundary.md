@@ -71,7 +71,7 @@ platform default (`~/.cache/ms-playwright` on Linux,
 installations.
 
 The script deliberately does not load a developer's `.env.e2e` or
-`.env.e2e.local`. The public Nx `e2e` target uses this entrypoint too; only the
+`.env.e2e.local`. The public Nx `e2e-local` target uses this entrypoint too; only the
 internal `e2e-implementation` target retains the dotenv compatibility
 defaults, and it validates both files before loading them. Docker explicitly
 points that internal target at the checked-in fixture and an empty

@@ -119,7 +119,9 @@ bounded to 64 KiB, Secret Manager's maximum payload, and cannot contain NUL.
 auditing, operator and uploader identities, protected secret containers, and
 individual-secret IAM. Add each new logical name to `job_secret_names` and
 apply through the owning reviewed infrastructure workflow before registering it.
-The default container is `github-jlapenna`; it contains no initial value.
+The default containers in `job_secret_names` are `github-jlapenna`,
+`skill-evals-claude-token`, `skill-evals-garage-rclone`, and `weekly-duty-ssh`;
+none contain an initial value.
 
 The runtime reader has secret-level read/metadata access. The separate uploader
 has `secretVersionAdder`, and the Console can impersonate it only for uploads.

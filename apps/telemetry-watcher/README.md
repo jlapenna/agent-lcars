@@ -38,6 +38,13 @@ printed only for `--help`.
   ([Session titles](#session-titles-issue-1212)).
 - `lcars session archive --consent <path>` / `--revoke`: consented transcript
   snapshot ([Archived CLI transcripts](#archived-cli-transcripts)).
+- `lcars watch` / `lcars watches` / `lcars unwatch` and
+  `lcars session <watch|subscribe|subscriptions|unsubscribe>`: subscribe the
+  current session (or dispatched Work) to event notices, list active watches,
+  or remove one (`src/lib/session-events-command.ts`).
+- `lcars comment <key-or-uri> --body-file <path> [--parent-comment-id <uuid>]`:
+  post a GitHub PR, issue, or Outline document comment and register its
+  receipt with active `--exclude-self` watches (`src/lib/comment-command.ts`).
 - `lcars hook <claude|codex|opencode> [--inline]`,
   `lcars hook agy [<event>] [--inline]`, and `lcars hook flush`: the hook
   client ([Hook client](#hook-client-lcars-hook)). For `agy`, the event
@@ -47,9 +54,9 @@ printed only for `--help`.
 - `lcars integration <install|uninstall|status> <claude|codex|opencode|agy|all>`:
   installs or removes the runtime hook entries ([Host setup](#host-setup)).
 - `lcars work ...`: the Work API client (`create`, `status`, `list`,
-  `cancel`, `redispatch`, `reply`, `job`, `secrets`, `metrics`, `owner`,
-  `issue`, `issues`, `dispatch`, `source`). `WORK_CLI_USAGE` in
-  `src/lib/work-command.ts` is the full grammar; `work secrets` is
+  `cancel`, `redispatch`, `reply`, `job`, `secrets`, `metrics`, `outbox`,
+  `owner`, `issue`, `issues`, `dispatch`, `source`, `review`). `WORK_CLI_USAGE`
+  in `src/lib/work-command.ts` is the full grammar; `work secrets` is
   `src/lib/job-secrets-command.ts`.
 - `lcars investigate --request-id <key> (--question <text> | --question-file
 <path>) ...`: see `INVESTIGATE_CLI_USAGE` in `src/lib/investigate-command.ts`.
@@ -396,5 +403,3 @@ launcher sends `lcars events ...` to its own bundle
 - **Observability:** Prometheus metrics on `127.0.0.1:9478/metrics`
   (`LCARS_EVENTS_METRICS_PORT`), `/healthz`, and JSON log lines on stdout that
   never carry notice text.
-- **Not yet:** forwarding `lcars session subscribe` requests to the console
-  (`subscribe-forwarder.ts` is a stub until the subscription API lands).

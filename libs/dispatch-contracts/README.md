@@ -21,7 +21,12 @@ Covered today:
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Pipeline identity, labels, reply commands, and bot logins | `src/pipelines.ts`; console intake, admission, activity, and runner integration derive from the registry |
 | Dispatch marker and exact attempt claim                   | `src/marker.ts`; dispatch identity and deliverable verification                                          |
-| Outcome and Quick Task formats                            | `src/outcomes.ts` and `src/quick-task.ts`; shared completion and request-binding consumers               |
+| Quick Task marker, digest, and terminal body format       | `src/quick-task.ts`; shared request-binding and completion consumers                                     |
+| Fleet triage and issue-tracker references                 | `src/fleet-triage.ts` and `src/issue-tracker.ts`; GitHub and Linear tracker identities and triage inputs |
+| Human-needed actions                                      | `src/human-needed-actions.ts`; structured action schemas for human-review handoffs                       |
+| Run placement, execution phases, and queue priority       | `src/placement.ts`, `src/placement-schema.ts`, and `src/priority.ts`; runner placement and scheduling    |
+| Provider routing                                          | `src/provider-routing.ts`; shared provider-routing schema                                                |
+| Run evidence, run messages, and Work byte budgets         | `src/run-evidence.ts`, `src/run-message.ts`, and `src/work-budgets.ts`; completion evidence and limits   |
 
 [`pipelines.spec.ts`](src/pipelines.spec.ts) and
 [`marker.spec.ts`](src/marker.spec.ts) protect the registry and marker formats.

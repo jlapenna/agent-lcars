@@ -90,17 +90,18 @@ Each manifest entry follows one of four profiles:
 - **Empty**: an entry with no declared labels and empty
   `migrations`/`remove` lists (currently `dev` and `fleet-runtime`), so the sync changes nothing there.
 
-| Family            | Standard                                         | Agent LCARS                           | Sprinkles                                                         |
-| ----------------- | ------------------------------------------------ | ------------------------------------- | ----------------------------------------------------------------- |
-| `type:*`          | All canonical types                              | All canonical types                   | All canonical types                                               |
-| `status:*`        | Ready, blocked, needs-human, post-deploy, ledger | Same as Standard                      | Same as Standard                                                  |
-| `agent:*`         | Claude, Codex, OpenCode, Antigravity             | Same as Standard                      | Same as Standard                                                  |
-| `review:*`        | `review`; Claude, Codex, OpenCode, Antigravity   | Same as Standard                      | Same as Standard                                                  |
-| `agent-option:*`  | Cross-repo                                       | Cross-repo                            | Cross-repo                                                        |
-| Intake/provenance | Quick task, Renovate                             | Quick task, Renovate                  | Quick task, Renovate                                              |
-| Automation/CI     | None                                             | None                                  | Heal, unstick PRs, visual refresh, functional/full E2E, snapshots |
-| Apps              | None                                             | Console, telemetry, runner autoscaler | Sprinkles, OneCake, Primes                                        |
-| Planning          | `planning`                                       | `planning`                            | `planning`                                                        |
+| Family            | Standard                                                          | Agent LCARS                           | Sprinkles                                                         |
+| ----------------- | ----------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------- |
+| `type:*`          | All canonical types                                               | All canonical types                   | All canonical types                                               |
+| `status:*`        | Ready, blocked, needs-human, post-deploy, ledger                  | Same as Standard                      | Same as Standard                                                  |
+| `merge:*`         | `merge:stale-base-detected`, `merge:workflow-permission-required` | Same as Standard                      | Same as Standard                                                  |
+| `agent:*`         | Claude, Codex, OpenCode, Antigravity                              | Same as Standard                      | Same as Standard                                                  |
+| `review:*`        | `review`; Claude, Codex, OpenCode, Antigravity                    | Same as Standard                      | Same as Standard                                                  |
+| `agent-option:*`  | Cross-repo                                                        | Cross-repo                            | Cross-repo                                                        |
+| Intake/provenance | Quick task, Renovate                                              | Quick task, Renovate                  | Quick task, Renovate                                              |
+| Automation/CI     | None                                                              | None                                  | Heal, unstick PRs, visual refresh, functional/full E2E, snapshots |
+| Apps              | None                                                              | Console, telemetry, runner autoscaler | Sprinkles, OneCake, Primes                                        |
+| Planning          | `planning`                                                        | `planning`                            | `planning`                                                        |
 
 Repository profiles deliberately share names without requiring every
 repository to install every label. Every watched repository uses the same

@@ -3,8 +3,13 @@
 1. Do the work in a dedicated feature worktree (see
    [SKILL.md](../SKILL.md#hard-guardrails)'s checkout-safety guardrail) —
    never on `main`, never in the primary checkout.
-2. Run [verify.md](verify.md) before opening or updating the PR.
-3. **Get an independent review before arming auto-merge** when the change
+2. **Confirm spec alignment for feature additions and contract changes:**
+   verify that the owning canonical document (indexed in
+   [`docs/README.md`](../../../../docs/README.md), or the component `README.md`
+   / [`ARCHITECTURE.md`](../../../../ARCHITECTURE.md)) was updated first and
+   matches the final code in the PR.
+3. Run [verify.md](verify.md) before opening or updating the PR.
+4. **Get an independent review before arming auto-merge** when the change
    touches a live system's contract — a runner image, a deploy playbook, a
    k3s/ARC manifest, the autoscaler's config schema, a migration, or
    anything a green `Verify` cannot exercise. Codex review is quota-limited
@@ -17,7 +22,7 @@
    data-dir move that k3s cannot start from (absolute paths in its stored
    kubeconfigs), and a rescue path that would have rolled a healthy cluster
    back onto hour-old state — none of which CI could see.
-4. For an interactive, human-driven change, open the PR as a draft:
+5. For an interactive, human-driven change, open the PR as a draft:
 
    ```bash
    gh pr create --draft
@@ -93,7 +98,7 @@
    headless-dispatch parking recipe), or a fleet-claim escalation might
    need — the same login across interactive and headless sessions.
 
-5. A PR authored by one of the agent bot identities listed in the
+6. A PR authored by one of the agent bot identities listed in the
    `AGENT_BOT_LOGINS` repo variable (`gh variable get AGENT_BOT_LOGINS`)
    squash-auto-merges once the ruleset's required checks pass
    (`.github/workflows/agent-automerge.yml`) — see the
@@ -263,7 +268,7 @@
    root cause, monitor current-main verification, and keep runtime acceptance
    open. It does not authorize rollback, deployment or a live policy edit.
 
-6. **Resolve every review thread — replying is not enough.** The
+7. **Resolve every review thread — replying is not enough.** The
    `Protect main` ruleset sets `required_review_thread_resolution: true`
    on its `pull_request` rule: a PR with any unresolved review thread
    (Codex or human) cannot merge, full stop, no matter how green its
@@ -300,7 +305,7 @@
    assuming `--auto` will ever land the merge — a queued auto-merge gives
    no error and no signal that it's stuck on this.
 
-7. Before reporting task completion, follow the shared
+8. Before reporting task completion, follow the shared
    [worktree-hygiene workflow](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md)
    for your own checkout. Record its absolute path, owning primary and branch,
    and stop your own watchers and servers.

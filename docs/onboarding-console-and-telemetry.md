@@ -1,7 +1,7 @@
 # Onboarding a repo to the Agent LCARS console + telemetry
 
 > Part of the end-to-end repo onboarding sequence — start at
-> [onboarding-repo.md](onboarding-repo.md); this doc is its §5 detail.
+> [onboarding-repo.md](onboarding-repo.md); this doc is its §4 detail.
 
 > Credential minting (Claude OAuth token, Codex auth lineage, LiteLLM key,
 > App keys) is documented in [fleet-credentials.md](fleet-credentials.md).
@@ -52,15 +52,16 @@ The fleet-consumed skills live in `agents/shared/skills/`:
 | `agent-protocol`        | The complete behavioral contract for a dispatched headless worker.                          |
 | `lcars-session-updates` | Set LCARS session titles or status on request; routes dispatched workers to their protocol. |
 | `lcars-usage`           | Operate LCARS interactively and check Work ownership before implementing an enrolled issue. |
+| `lcars-handoff`         | Hand off a branch and remaining work to an LCARS agent through a new GitHub issue.          |
 
 The runner image copies the whole `agents/shared/skills/` tree, including
-`lcars-usage`, to `/usr/local/lib/agent-lcars/agents/shared/skills`. The
+`lcars-usage` and `lcars-handoff`, to `/usr/local/lib/agent-lcars/agents/shared/skills`. The
 layer-1 list in `apps/runner-autoscaler/runner-image/runtime/layer1-skills.conf`
 (`agent-protocol` and `lcars-session-updates`) limits which of them the image
 build installs, through `runtime/install-skills.sh`, into the job user's Claude
 and Antigravity skill directories; `prepare-dispatch.sh` exports
-`AGENT_PROTOCOL_PATH` to the baked protocol. `lcars-usage` is meant for
-interactive sessions and is not installed as a worker skill. In this repository all three are linked from `.agents/skills/`
+`AGENT_PROTOCOL_PATH` to the baked protocol. `lcars-usage` and `lcars-handoff` are meant for
+interactive sessions and are not installed as worker skills. In this repository all four are linked from `.agents/skills/`
 and listed in its `agent-lcars-skills` plugin manifest; onboarding does not
 install skills on member workstations or into member repositories.
 

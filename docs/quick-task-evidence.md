@@ -1,16 +1,23 @@
 # Quick Task screenshot evidence contract
 
-This document freezes the interface for the optional screenshot picker in
-Quick Tasks. It is a contract-only change: it does not enable uploads, create
-storage, or alter the existing issue marker and claim protocol.
+This document defines the interface and runtime contract for the optional
+screenshot picker in Quick Tasks (`QuickTaskScreenshotField` in
+`apps/console/src/app/quick-task-dialog.tsx`), backed by the active GCS
+evidence bucket (`google_storage_bucket.quick_task_evidence` in
+`infra/terraform/main.tf`, bound via `QUICK_TASK_EVIDENCE_BUCKET` in
+`apps/console/apphosting.yaml`) and served through the `GET`/`HEAD` gateway
+route (`apps/console/src/app/api/quick-task-evidence/v1/[evidenceId]/route.ts`).
 
 ## Submission and binding
 
-The authenticated route will accept one `multipart/form-data` request with
-exactly two fields: `intent` (JSON) and optional `evidence` (a file). The
-intent contains the existing Quick Task request UUID, a separate evidence UUID
-when a file is present, repository owner/name, pipeline, description, and
-captured source context. Duplicate or unknown fields are rejected.
+Native Work creation with an attached screenshot submits `FormData` to the
+authenticated `createItemWithEvidence` Server Action
+(`apps/console/src/app/work/actions.ts`), invoked by `QuickTaskScreenshotField`
+in `apps/console/src/app/quick-task-dialog.tsx`, with two fields: `intent`
+(strict JSON) and `evidence` (the image file). The intent contains the
+`workId`, Quick Task request UUID, a separate evidence UUID, repository
+owner/name, pipeline, priority, optional fallback pipelines and deliverable,
+description, and captured source context. Unknown intent fields are rejected.
 
 The server validates the selected watched repository, resolves its immutable
 numeric GitHub repository ID and current visibility, and binds the normalized
@@ -51,18 +58,20 @@ returns no response body.
 
 ## Lifecycle and operations
 
-The evidence lifecycle hook runs only after the existing Quick Task claim wins
-and immediately before `issues.create`. Existing-issue reconciliation and
-claim-loss paths do not upload. A definitive GitHub create failure deletes only
-the exact generation created by that attempt and releases the claim. Ambiguous
-GitHub outcomes retain the evidence and claim for marker reconciliation.
-Pre-create evidence failures reconcile storage as needed, then release the
-claim because no issue can exist.
+For native Work creation, `createItemWithEvidence` validates the operator
+session and repository visibility, prepares and uploads the normalized object
+through `createQuickTaskEvidenceLifecycle`, and then creates the Work item via
+`workRouter.create`. Once uploaded, the generation is retained for retry and
+reconciliation rather than deleted on a later create error, because a
+concurrent exact-binding retry can recover that same generation and mint the
+Work item first.
 
-The frozen lifecycle disposition for a definitive GitHub create failure is one
-combined operation: `delete-created-generation-and-release-claim`. Consumers
-must not choose only one cleanup action, as either orphaned evidence or a
-stranded claim would break retries.
+The earlier GitHub `issues.create` claim-tag lifecycle (running after a Quick
+Task claim win and deleting the created generation with
+`delete-created-generation-and-release-claim` on a definitive GitHub create
+failure) is retired and superseded by native Work creation (#1866, #1902);
+existing stored objects and markers remain readable under the same gateway
+contract.
 
 Revocation is terminal: write `revocations/v1/<uuid>` with a create-only
 precondition before generation-matched byte deletion. Tombstones have no TTL;
@@ -137,6 +146,8 @@ principal is permitted. One deployment and bucket span all watched
 repositories, so mutually distrustful tenants need separate deployment,
 storage, and runtime-identity boundaries.
 
-Infrastructure and runtime activation remain separately approved work. E2E is
-currently deferred by maintainer direction; this contract is covered by pure
-unit tests only.
+The storage bucket (`google_storage_bucket.quick_task_evidence`), custom
+runtime IAM role (`quick_task_evidence_runtime`), and App Hosting
+`QUICK_TASK_EVIDENCE_BUCKET` runtime binding are provisioned and active. The
+gateway route and evidence lifecycle remain covered by unit tests rather than
+live GCS E2E runs.

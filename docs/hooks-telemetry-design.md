@@ -38,7 +38,8 @@ after the hook spool is fenced and drained, and `runner resume` is
 unchanged.
 
 **OpenCode client:** OpenCode has no command hooks, so
-`agents/opencode/lcars-telemetry.js` is a plugin. On `session.created`, a new
+`agents/opencode/lcars-telemetry/index.js` (directory package
+`agents/opencode/lcars-telemetry/`) is a plugin. On `session.created`, a new
 user message, a completed tool part (throttled to one report per 15 s), and
 `session.idle` it reads the session through the SDK client, writes an
 export-shaped `{info, messages}` snapshot to a private temp file, and hands it
@@ -99,11 +100,11 @@ Non-goals:
 
 ## 3. Runtime hook surfaces
 
-| Runtime             | Config location                                                                  | Events used                                                                                                            | Notes                                                                                                                                                                                                                                                                                                                              |
-| ------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code 2.1.296 | `~/.claude/settings.json` (user), `--settings <file>` (runner), project settings | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `Notification`, `StopFailure`, `SessionEnd` | stdin JSON: `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`; `SessionStart` adds `source`, `model`, `session_title`. `async: true` supported. `SessionEnd` budget 1.5 s, raised by per-hook `timeout` up to 60 s.                                                                                     |
-| Codex 0.162.1       | `~/.codex/hooks.json`, `<repo>/.codex/hooks.json`, `requirements.toml` (managed) | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SessionEnd`, `Interrupt`                                   | Same field names plus `model`, `turn_id`; under `codex exec` `transcript_path` was a real rollout file (verified). Command hooks accept `"async": true` (docs; up to eight background hooks per session). Non-managed hooks need trust against their hash; `--dangerously-bypass-hook-trust` for automation. `SessionEnd` max 3 s. |
-| OpenCode 2.4.4      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `session.*` events from `ctx.event.subscribe` (mapping below)                                                          | In-process JS (`setup(ctx)`). Assistant messages carry `tokens.{input,output,reasoning,cache.read,cache.write}`, `cost`, `model`; no transcript parse needed.                                                                                                                                                                      |
+| Runtime             | Config location                                                                  | Events used                                                                                          | Notes                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code 2.1.296 | `~/.claude/settings.json` (user), `--settings <file>` (runner), project settings | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `SessionEnd`              | stdin JSON: `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`; `SessionStart` adds `source`, `model`, `session_title`. `async: true` supported. `SessionEnd` budget 1.5 s, raised by per-hook `timeout` up to 60 s.                                                                                     |
+| Codex 0.162.1       | `~/.codex/hooks.json`, `<repo>/.codex/hooks.json`, `requirements.toml` (managed) | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `Interrupt`, `SessionEnd` | Same field names plus `model`, `turn_id`; under `codex exec` `transcript_path` was a real rollout file (verified). Command hooks accept `"async": true` (docs; up to eight background hooks per session). Non-managed hooks need trust against their hash; `--dangerously-bypass-hook-trust` for automation. `SessionEnd` max 3 s. |
+| OpenCode 2.4.4      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `session.*` events from `ctx.event.subscribe` (mapping below)                                        | In-process JS (`setup(ctx)`). Assistant messages carry `tokens.{input,output,reasoning,cache.read,cache.write}`, `cost`, `model`; no transcript parse needed.                                                                                                                                                                      |
 
 Rejected: Claude Code `type: "http"` hooks posting straight to LCARS. They
 would send `prompt`/`tool_input` bodies off-host, cannot compute tokens
@@ -114,15 +115,15 @@ without the transcript, and are unsupported on `SessionStart`.
 ```
 Claude Code ──command hook──▶ lcars hook claude   ─┐
 Codex       ──command hook──▶ lcars hook codex    ─┼─▶ privacy gate ─▶ reduce transcript ─▶ SessionEventV1 ─▶ ~/.local/state/agent-lcars/spool/
-OpenCode    ──plugin event──▶ lcars-telemetry.js  ─┘   (repo allowlist)  (@agent-lcars/telemetry)                   │
+OpenCode    ──plugin event──▶ lcars-telemetry/    ─┘   (repo allowlist)  (@agent-lcars/telemetry)                   │
                                                                                                                      ▼
                                                     detached `lcars hook flush` (telemetry-writer) ─▶ buildSessionDoc ─▶ Firestore sessions/{id}
 ```
 
 Three pieces:
 
-1. **Client** `lcars hook <runtime>` (new subcommand in the existing
-   `session-title-cli` bundle, `apps/telemetry-watcher/src/session-title-cli.ts`).
+1. **Client** `lcars hook <runtime>` (the `hook-cli` bundle,
+   `apps/telemetry-watcher/src/hook-cli.ts`, packaged as `lcars-hook.cjs`).
    Reads one hook payload on stdin, never prints to stdout, always exits 0.
 2. **Flusher** `lcars hook flush` (the `hook-flush-cli` bundle). Writes each
    spooled event as the `telemetry-writer` service account in a Firestore
@@ -151,7 +152,7 @@ Pipeline per invocation, target under 300 ms for the hot path:
    `~/.local/state/agent-lcars/hook-sessions/<sessionId>.json` records
    `lastShippedAt`, `lastEventSeq`, `transcriptBytes`. `PostToolUse` ships
    only if ≥ 15 s since the last ship; otherwise touch the file and exit.
-   `SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`, `Notification`
+   `SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`
    always ship. This bounds Firestore writes to roughly what the daemon does
    now (one write per ≤ 10 s tick when changed).
 4. **Reduce.** `reduceTranscriptLines` through `claudeCodeAdapter` /
@@ -161,8 +162,9 @@ Pipeline per invocation, target under 300 ms for the hot path:
    `lcars session title/status` keep working unchanged. Follow-up: an
    incremental reducer keyed on byte offset once transcripts over a few MB
    show up in the hook log.
-5. **Lifecycle.** Map the event to a liveness assertion (see 4.3) and an
-   optional `attention` value.
+5. **Lifecycle.** Map the hook event name to a `SessionEventKind` (see 4.3;
+   unlisted events such as `Notification` and `StopFailure` are ignored).
+   Liveness is derived from `kind` via `livenessForSessionEvent(kind)`.
 6. **Ship.** Append the event to `spool/<host>.ndjson` (cap 5 MB, oldest
    dropped), then `spawn` a detached `lcars hook flush` that writes it to
    Firestore and exits 0 whatever happens. The hook process itself never
@@ -179,6 +181,12 @@ titles, no paths beyond the repo slug, matching the CLI's current
 ### 4.2 Event contract
 
 ```ts
+interface SessionEventRuntime {
+  name: SessionAgent; // 'claude-code' | 'codex' | 'opencode' | 'antigravity'
+  hookEvent?: string; // runtime's own hook event name
+  clientVersion?: string; // version of the `lcars` client bundle
+}
+
 interface SessionEventV1 {
   version: 1;
   eventId: string; // uuid, dedupe key
@@ -187,18 +195,10 @@ interface SessionEventV1 {
   host: string;
   agent: SessionAgent; // 'claude-code' | 'codex' | 'opencode' | 'antigravity'
   sessionId: string;
-  kind:
-    | 'start'
-    | 'prompt'
-    | 'tool'
-    | 'stop'
-    | 'end'
-    | 'attention'
-    | 'annotation'
-    | 'heartbeat';
-  liveness?: 'live' | 'idle' | 'ended'; // assertion, see 4.3
-  attention?: 'permission' | 'idle_prompt' | 'rate_limit' | 'error' | null;
+  kind: 'start' | 'prompt' | 'tool' | 'stop' | 'end' | 'heartbeat';
+  runtime: SessionEventRuntime;
   summary?: SessionSummary; // reducer output, summary-only (existing type)
+  herdrPane?: { paneId?: string }; // definite terminal observation on summary-less events
   runner?: {
     runId: string;
     intentId?: string;
@@ -207,6 +207,9 @@ interface SessionEventV1 {
   };
 }
 ```
+
+The wire event carries no `liveness` or `attention` fields; liveness is derived
+from `kind` via `livenessForSessionEvent(kind)` (`libs/telemetry/src/lib/session-event.ts`).
 
 `summary` is the existing `SessionSummary`, so `buildSessionDoc` is reused
 verbatim. OpenCode's plugin fills `summary` from `AssistantMessage` fields
@@ -228,12 +231,9 @@ lastActivityAt, now, observedAt)`: a stored `live`/`idle` whose
 `idle`/`ended`. A crashed CLI that never sends `end` therefore ages out
 exactly as a lost daemon heartbeat does today, with no code change. The
 `/proc` cwd scan and `heartbeatReceived` → `stale` path were deleted with the
-daemon.
-
-`attention` is new, and small: `Notification(permission_prompt|idle_prompt)`
-sets it, the next `prompt`/`tool` clears it (via `clearFields`, extending
-`ClearableSessionField`). The Decision Inbox gets "waiting on you" for
-interactive sessions, which no transcript-derived signal can produce.
+daemon. Liveness is derived from `SessionEventV1.kind` via
+`livenessForSessionEvent(kind)` (`stop` → `idle`, `end` → `ended`, all others
+→ `live`). `Notification` and `StopFailure` are neither registered nor mapped.
 
 ### 4.4 Store writes
 
@@ -307,16 +307,19 @@ trusted_hash = "..."` in `~/.codex/config.toml`, and homegit's
   it as a managed hook, since Codex trusts hooks from `requirements.toml`
   `[hooks]` by policy and `allow_managed_hooks_only = true` can refuse
   everything else.
-- `~/.config/opencode/plugins/lcars-telemetry.js` installed by homegit.
+- `~/.config/opencode/plugins/lcars-telemetry/index.js` (directory package
+  `agents/opencode/lcars-telemetry/`) installed by homegit.
 - `lcars` binary: delivered by homegit, not by a manual
   `bin/install-session-title-cli.sh` run. `packages/fleet-tools`
   (`@agent-lcars/agent-tools`) is dependency-free committed scripts packed
   straight from a sparse clone by homegit's
   `homegit-repo-tools-bootstrap.sh`, so built esbuild bundles do not fit
   there. Instead `.github/workflows/publish-workstation-cli.yml` builds the
-  session-title, hook and hook-flush bundles and their launcher from each
-  `main` revision that passes CI and publishes them as one archive on the
-  `workstation-cli` release. Homegit unpacks it at
+  four workstation CLI bundles (`lcars-hook.cjs`, `lcars-hook-flush.cjs`,
+  `lcars-session-title.cjs`, `lcars-events-agent.cjs`, packaged by
+  `apps/telemetry-watcher/bin/package-workstation-cli.sh`) and their launcher
+  from each `main` revision that passes CI and publishes them as one archive on
+  the `workstation-cli` release. Homegit unpacks it at
   `~/.local/share/agent-lcars-cli` with a native archive external and links
   `~/.local/bin/lcars` to the launcher inside. The release follows `main`: homegit does not pin
   Joe-owned software, so there is no checksum in the chezmoi source, and the
@@ -460,21 +463,6 @@ them:
         ]
       }
     ],
-    "Notification": [
-      {
-        "matcher": "^(permission_prompt|idle_prompt)$",
-        "hooks": [
-          { "type": "command", "command": "lcars hook claude", "async": true }
-        ]
-      }
-    ],
-    "StopFailure": [
-      {
-        "hooks": [
-          { "type": "command", "command": "lcars hook claude", "async": true }
-        ]
-      }
-    ],
     "SessionEnd": [
       {
         "hooks": [
@@ -543,6 +531,17 @@ everywhere else means the agent never waits on telemetry mid-turn.
         ]
       }
     ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh $HOME/.codex/lcars-hook.sh",
+            "async": true
+          }
+        ]
+      }
+    ],
     "Interrupt": [
       {
         "hooks": [
@@ -596,7 +595,7 @@ with the runtime name. Codex hashes the hook entry, not the script it
 launches, so behavior changes never re-trigger trust (section 4.7). The
 Claude entries in 5.1 use the same stub at `~/.claude/hooks/lcars-hook.sh`.
 
-### 5.3 OpenCode (`agents/opencode/lcars-telemetry.js`)
+### 5.3 OpenCode (`agents/opencode/lcars-telemetry/index.js`)
 
 OpenCode has no command hooks, so the plugin maps its bus events onto the
 same hook names and hands each to a detached `lcars hook opencode`:

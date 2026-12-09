@@ -47,13 +47,15 @@ appended by the server after the human-readable preview.
 
 ## Screenshot evidence contract
 
-The future screenshot picker uses the frozen multipart and gateway contract in
-[Quick Task evidence](quick-task-evidence.md). An optional image receives a
-separate UUID v4 evidence ID, while the existing request ID remains the
-idempotency key for the Quick Task itself. The browser sends the raw file and
-intent only; it never constructs a gateway URL or Markdown image link. The
-server derives both from trusted deployment configuration before it enters the
-existing claim and issue-create protocol.
+The screenshot picker is shipped for native Work creation
+(`createItemWithEvidence` in `apps/console/src/app/work/actions.ts`) using
+the gateway contract in [Quick Task evidence](quick-task-evidence.md). An
+optional image receives a separate UUID v4 evidence ID, while the existing
+request ID remains the idempotency key for the Quick Task itself. The browser
+sends the raw file and intent only; it never constructs a gateway URL or
+Markdown image link. The server derives both from trusted deployment
+configuration (historically before entering the retired GitHub claim and
+issue-create protocol described below).
 
 The issue is created in one GitHub write with both `intake:quick-task` and the
 selected repository integration's `agent:*` label. That one write uses the

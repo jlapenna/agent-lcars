@@ -39,14 +39,15 @@ content-sniffing `detect()` with a `reduce()` that turns one file's lines
 into summaries. `claudeCodeAdapter` wraps the existing reducer; new agents
 register their own adapter in `TRANSCRIPT_ADAPTERS`. Consumers resolve an
 adapter either by content (`adapterFor`) or by name
-(`getTranscriptAdapter`) — see `apps/telemetry-watcher`'s multi-root
-`watchRoots` config for the name-keyed case.
+(`getTranscriptAdapter`) — see `apps/telemetry-watcher`'s `finalize.ts`
+(`finalizeSidecar`) and `discover.ts` for the name-keyed case.
 
 Having a `TranscriptAdapter` (i.e. being summarizable into stats) is a
 _different_ capability from being _renderable_ as a raw timeline on the
 console's session detail page — `parseTranscriptTimeline`
-(`transcript-timeline.ts`) has explicit Claude Code and Codex parsing paths;
-other agents may still have a summary adapter without a timeline parser.
+(`transcript-timeline.ts`) has explicit parsing paths for Claude Code, Codex,
+OpenCode, and Antigravity; other agents may still have a summary adapter
+without a timeline parser.
 Whether a given session's archived transcript can be rendered is captured once by
 `buildSessionDoc` as `SessionDoc.renderable` (see `isRenderableTranscriptAgent`)
 and read directly — never re-derived — by the console.
@@ -61,19 +62,16 @@ time and output sizes are hard-bounded; failures are fail-soft. The adapter
 then reduces those exports through the same path as the agents that already
 write JSONL.
 
-The privileged sidecar accepts only a root-owned, non-writable
-`/usr/local/bin/opencode`. The current GitHub action installs OpenCode under
-the runner user's home directory, so live/GCS capture deliberately fails
-closed until the shared runner image supplies that trusted binary. The
-workflow's separate post-agent trajectory artifact remains non-privileged and
-does not share the telemetry writer credential.
+`runner finalize` accepts only the runner image's root-owned, non-writable
+`/usr/local/bin/opencode` and deliberately fails closed if that binary is
+absent or untrusted. The workflow's separate post-agent trajectory artifact
+remains non-privileged and does not share the telemetry writer credential.
 
-The watch roots a runner-mode telemetry pass actually discovers transcripts
-under (as opposed to the host daemon's own `watchRoots` config) are defined
-once in `runner-capture.ts` (`runnerWatchRoots`, `RUNNER_CAPTURE_AGENTS`,
-`transcriptObjectPath`) and imported by both of `apps/telemetry-watcher`'s
-runner-mode entry points (`runner.ts`'s `startSidecar` and `finalize.ts`'s
-`finalizeSidecar`) rather than hand-copied.
+The watch roots a runner-mode finalize pass discovers transcripts under are
+defined once in `runner-capture.ts` (`runnerWatchRoots`,
+`RUNNER_CAPTURE_AGENTS`, `transcriptObjectPath`) and imported by
+`apps/telemetry-watcher`'s `finalize.ts` (`finalizeSidecar`) and `discover.ts`
+rather than hand-copied.
 
 ## Codex publication qualification
 

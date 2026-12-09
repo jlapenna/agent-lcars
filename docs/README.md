@@ -87,6 +87,10 @@ with the [local console/control-plane SUT](playbooks/local-console-sut.md).
 
 ## Documentation ownership rules
 
+- **Update the owning canonical doc first on feature additions.** Before
+  implementing a new feature or changing an external or control-plane contract,
+  update the owning document here (or add and index a new one for a new domain)
+  as the first step, and keep the doc and code reconciled in the same PR.
 - Put current facts beside their semantic owner and link to them elsewhere.
 - Keep runbooks focused on the current procedure, authority, failure
   interpretation, and recovery path; issues and PRs preserve chronology.
