@@ -366,10 +366,10 @@ async function requireAvailableSource(
       });
     const unknown = [...(value.kinds ?? []), value.until ?? '']
       .filter((kind) => kind !== '')
-      .find((kind) => registered.kinds?.includes(kind) === false);
+      .find((kind) => !registered.kinds.includes(kind));
     if (unknown !== undefined)
       throw new ORPCError('BAD_REQUEST', {
-        message: `Hook source ${name} has no kind ${unknown}; its kinds are ${registered.kinds?.join(', ')}`,
+        message: `Hook source ${name} has no kind ${unknown}; its kinds are ${registered.kinds.join(', ')}`,
       });
   }
   if (value.source.startsWith('github:')) {

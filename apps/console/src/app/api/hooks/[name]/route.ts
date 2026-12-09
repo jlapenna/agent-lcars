@@ -1,6 +1,6 @@
 import {
   defaultAgentEventPublisher,
-  routeAgentEvent,
+  routeAgentEventToSubscriptions,
 } from '@/lib/agent-event-routing';
 import { agentEventSubscriptionStore } from '@/lib/agent-event-store';
 import {
@@ -26,9 +26,10 @@ export async function POST(
     deliveries: hookDeliveryStore,
     limiter,
     now: Date.now,
-    route: async (event) => {
+    subscriptions: agentEventSubscriptionStore,
+    route: async (event, candidates) => {
       const runtime = createOrchestratorRuntime();
-      const routed = await routeAgentEvent(event, {
+      const routed = await routeAgentEventToSubscriptions(event, candidates, {
         store: agentEventSubscriptionStore,
         publisher: defaultAgentEventPublisher,
         resumeWork: queueWorkEventResume(runtime.orchestrator),

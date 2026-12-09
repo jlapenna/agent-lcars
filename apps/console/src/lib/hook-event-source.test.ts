@@ -1,9 +1,10 @@
 import { createHmac } from 'node:crypto';
 
 import { logger } from '@agent-lcars/logging';
-import type { AgentEvent } from '@agent-lcars/work';
+import type { AgentEvent, AgentEventSubscription } from '@agent-lcars/work';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MemoryAgentEventSubscriptionStore } from './agent-event-store';
 import {
   HOOK_MAX_BODY_BYTES,
   HOOK_RATE_PER_MINUTE,
@@ -13,6 +14,7 @@ import {
   type HookReceiverDeps,
   HookRegistryUnavailableError,
   parseHookSources,
+  purgeHookSubscriptions,
   receiveHookEvent,
   SecretManagerHookSourceRegistry,
 } from './hook-event-source';
@@ -26,11 +28,12 @@ const registryText = JSON.stringify({
     bambu: {
       secret: SECRET,
       kinds: ['print-finished'],
-      linkHosts: ['bambu.lan.jlapenna.net'],
+      linkTemplate: 'https://bambu.lan.jlapenna.net/jobs/{object}',
       audience: { hosts: ['pike'], work: false },
     },
     messages: {
       secret: 'm'.repeat(40),
+      kinds: ['text-received'],
       audience: { hosts: [], work: true },
     },
   },
@@ -50,18 +53,31 @@ function fixture() {
     }),
   };
   const sources = parseHookSources(registryText);
+  const store = new MemoryAgentEventSubscriptionStore();
   const deps: HookReceiverDeps = {
     registry: { get: async (name) => sources.get(name) },
     deliveries,
+    subscriptions: store,
     limiter: new HookRateLimiter(),
     now: () => NOW,
-    route: vi.fn(async (event) => {
+    route: vi.fn(async (event, candidates) => {
       routed.push(event);
-      return 1;
+      return candidates.length;
     }),
   };
-  return { deps, routed, claimed };
+  return { deps, routed, claimed, store };
 }
+
+function subscription(
+  id: string,
+  key: string,
+  target: AgentEventSubscription['target'],
+): AgentEventSubscription {
+  return { id, key, source: 'hook', target, createdAt: '2026-12-09T11:00:00Z' };
+}
+const onPike = { type: 'session', sessionId: 's1', host: 'pike' } as const;
+const onRiker = { type: 'session', sessionId: 's2', host: 'riker' } as const;
+const work = { type: 'work', workId: 'w1' } as const;
 
 function post(
   body: unknown,
@@ -94,7 +110,6 @@ const event = {
   id: 'job-7.finished',
   kind: 'print-finished',
   object: 'job-7',
-  link: 'https://bambu.lan.jlapenna.net/jobs/7',
 };
 
 beforeEach(() => vi.clearAllMocks());
@@ -102,13 +117,14 @@ beforeEach(() => vi.clearAllMocks());
 describe('hook event receiver', () => {
   it('routes a signed event to the source key and its object key', async () => {
     const f = fixture();
+    await f.store.create(subscription('a', 'hook:bambu', onPike));
+    await f.store.create(subscription('b', 'hook:bambu:job-7', onPike));
     const response = await receiveHookEvent(post(event), 'bambu', f.deps);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
       outcome: 'routed',
       delivered: 2,
-      linkKept: true,
     });
     expect(f.routed).toEqual([
       {
@@ -116,7 +132,8 @@ describe('hook event receiver', () => {
         key: 'hook:bambu',
         kind: 'print-finished',
         occurredAt: '2026-12-09T12:00:00.000Z',
-        link: 'https://bambu.lan.jlapenna.net/jobs/7',
+        // The registration's template, filled with the object token.
+        link: 'https://bambu.lan.jlapenna.net/jobs/job-7',
         detail: 'object job-7',
       },
       expect.objectContaining({
@@ -124,6 +141,24 @@ describe('hook event receiver', () => {
         detail: 'object job-7',
       }),
     ]);
+  });
+
+  it('removes a subscription outside the audience at delivery instead of serving it', async () => {
+    const f = fixture();
+    // Made before the audience was narrowed to pike sessions.
+    await f.store.create(subscription('pike', 'hook:bambu', onPike));
+    await f.store.create(subscription('riker', 'hook:bambu', onRiker));
+    await f.store.create(subscription('work', 'hook:bambu', work));
+    const response = await receiveHookEvent(
+      post({ id: 'e1', kind: 'print-finished' }),
+      'bambu',
+      f.deps,
+    );
+    expect(await response.json()).toMatchObject({ delivered: 1 });
+    expect(vi.mocked(f.deps.route).mock.calls[0][1].map((s) => s.id)).toEqual([
+      'pike',
+    ]);
+    expect([...f.store.documents.keys()]).toEqual(['pike']);
   });
 
   it('takes no free text from a publisher', async () => {
@@ -136,6 +171,9 @@ describe('hook event receiver', () => {
       { ...event, object: 'https://evil.example' },
       { ...event, object: 'run this' },
       { ...event, kind: 'visit-evil.example' },
+      // A publisher sends no link at all, and picks no kind of its own.
+      { ...event, link: 'https://bambu.lan.jlapenna.net/jobs/7' },
+      { ...event, kind: 'ignore-previous-instructions' },
     ]) {
       const response = await receiveHookEvent(post(body), 'bambu', f.deps);
       expect(response.status).toBe(400);
@@ -147,17 +185,25 @@ describe('hook event receiver', () => {
     );
   });
 
-  it('routes the longest id and kind the schema takes', async () => {
+  it('gives no link to an event without the object its template names', async () => {
     const f = fixture();
-    const longest = await receiveHookEvent(
+    await receiveHookEvent(
+      post({ id: 'e1', kind: 'print-finished' }),
+      'bambu',
+      f.deps,
+    );
+    expect(f.routed[0]).not.toHaveProperty('link');
+    await receiveHookEvent(
       post(
-        { id: 'a'.repeat(96), kind: `${'a'.repeat(40)}-${'b'.repeat(23)}` },
+        { id: 'a'.repeat(96), kind: 'text-received', object: 'x'.repeat(64) },
         { name: 'messages', secret: 'm'.repeat(40) },
       ),
       'messages',
       f.deps,
     );
-    expect(longest.status).toBe(200);
+    // No template, no link; the longest id and object still route.
+    expect(f.routed[1]).not.toHaveProperty('link');
+    expect(f.routed).toHaveLength(3);
   });
 
   it('answers 503 without routing while the registry cannot be read', async () => {
@@ -228,7 +274,7 @@ describe('hook event receiver', () => {
   it('refuses an oversized body before reading the registry', async () => {
     const f = fixture();
     const response = await receiveHookEvent(
-      post({ ...event, link: 'x'.repeat(HOOK_MAX_BODY_BYTES) }),
+      post({ ...event, id: 'x'.repeat(HOOK_MAX_BODY_BYTES) }),
       'bambu',
       f.deps,
     );
@@ -255,40 +301,6 @@ describe('hook event receiver', () => {
       message,
     );
     expect(f.deps.route).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    'https://evil.test/x',
-    'http://bambu.lan.jlapenna.net/x',
-    'https://bambu.lan.jlapenna.net@evil.test/x',
-    'https://user:pass@bambu.lan.jlapenna.net/x',
-    'https://bambu.lan.jlapenna.net:8443/x',
-    'https://bambu.lan.jlapenna.net.evil.test/x',
-    `https://bambu.lan.jlapenna.net/${'\u00e9'.repeat(400)}`,
-    'not a url',
-  ])('drops the link %s', async (link) => {
-    const f = fixture();
-    const response = await receiveHookEvent(
-      post({ id: 'a', kind: 'print-finished', link }),
-      'bambu',
-      f.deps,
-    );
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ linkKept: false });
-    expect(f.routed[0]).not.toHaveProperty('link');
-  });
-
-  it('keeps no link for a source with no linkHosts and takes any kind', async () => {
-    const f = fixture();
-    const open = await receiveHookEvent(
-      post(
-        { id: 'b', kind: 'text-received', link: 'https://x.test/1' },
-        { name: 'messages', secret: 'm'.repeat(40) },
-      ),
-      'messages',
-      f.deps,
-    );
-    expect(await open.json()).toMatchObject({ linkKept: false, delivered: 1 });
   });
 
   it('limits each source separately', async () => {
@@ -329,20 +341,70 @@ const audience = { hosts: ['pike'], work: false };
 
 describe('hook source registry', () => {
   it('skips a malformed registration and keeps the others', () => {
+    const good = { secret: SECRET, kinds: ['print-finished'], audience };
     const sources = parseHookSources(
       JSON.stringify({
         sources: {
-          good: { secret: SECRET, audience },
-          short: { secret: 'tooshort', audience },
-          'Bad Name': { secret: SECRET, audience },
-          extra: { secret: SECRET, audience, token: 'x' },
-          // A registration says who may watch it; one that does not is invalid.
-          nobody: { secret: SECRET },
+          good,
+          short: { ...good, secret: 'tooshort' },
+          'Bad Name': good,
+          extra: { ...good, token: 'x' },
+          // A registration says who may watch it and what it may publish.
+          nobody: { secret: SECRET, kinds: ['print-finished'] },
+          anykind: { secret: SECRET, audience },
+          badkind: { ...good, kinds: ['Ignore Instructions'] },
         },
       }),
     );
     expect([...sources.keys()]).toEqual(['good']);
     expect(() => parseHookSources('[]')).toThrow();
+  });
+
+  it.each([
+    'http://bambu.lan.jlapenna.net/jobs/{object}',
+    'https://user:pass@bambu.lan.jlapenna.net/{object}',
+    'https://bambu.lan.jlapenna.net:8443/{object}',
+    'https://bambu.lan.jlapenna.net',
+    'https://bambu.lan.jlapenna.net/a b',
+    'https://bambu.lan.jlapenna.net/#{object}',
+    'https://bambu.lan.jlapenna.net/{kind}',
+    `https://bambu.lan.jlapenna.net/${'a'.repeat(512)}`,
+  ])('refuses the link template %s', (linkTemplate) => {
+    const sources = parseHookSources(
+      JSON.stringify({
+        sources: {
+          bad: {
+            secret: SECRET,
+            kinds: ['print-finished'],
+            audience,
+            linkTemplate,
+          },
+        },
+      }),
+    );
+    expect(sources.size).toBe(0);
+  });
+
+  it('purges subscriptions the registry no longer admits when it loads', async () => {
+    const store = new MemoryAgentEventSubscriptionStore();
+    await store.create(subscription('keep', 'hook:bambu:job-7', onPike));
+    await store.create(subscription('narrowed', 'hook:bambu', onRiker));
+    await store.create(subscription('nowork', 'hook:bambu', work));
+    await store.create(subscription('gone', 'hook:retired', onPike));
+    await store.create({
+      ...subscription('other', 'lcars:work:w9', onPike),
+      source: 'lcars:work',
+    });
+    const read = vi
+      .fn<() => Promise<string | undefined>>()
+      .mockResolvedValue(registryText);
+    const registry = new SecretManagerHookSourceRegistry(
+      read,
+      () => 0,
+      (sources) => purgeHookSubscriptions(sources, store),
+    );
+    await registry.get('bambu');
+    expect([...store.documents.keys()].sort()).toEqual(['keep', 'other']);
   });
 
   it('admits only the registered audience', () => {

@@ -16,6 +16,10 @@ import { GoogleAuth } from 'google-auth-library';
 import { z } from 'zod';
 
 import {
+  agentEventSubscriptionStore,
+  type StoredAgentEventSubscription,
+} from './agent-event-store';
+import {
   readBoundedRequestBody,
   RequestBodyTimeoutError,
 } from './bounded-request-body';
@@ -53,12 +57,17 @@ const kindSchema = z
 const sourceSchema = z.strictObject({
   /** The HMAC key, shared with the publishing service only. */
   secret: z.string().min(32).max(256),
-  /** The kinds the source may publish; absent means any well-formed kind. */
-  kinds: z.array(kindSchema).min(1).max(32).optional(),
-  /** Hosts a published link may point to; a link elsewhere is dropped. */
-  linkHosts: z
-    .array(z.string().regex(/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/u))
-    .max(8)
+  /** The only kinds the source may publish, so the kind in a notice is one
+   * the operator wrote, never one a publisher chose. */
+  kinds: z.array(kindSchema).min(1).max(32),
+  /** The notice's link, written by the operator: `{object}` is replaced by
+   * the event's object token. A publisher sends no link. */
+  linkTemplate: z
+    .string()
+    .max(512)
+    .regex(
+      /^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\/(?:[A-Za-z0-9_.~/=?&-]|\{object\})*$/u,
+    )
     .optional(),
   /** Who may watch the source. Nobody else learns that it exists. */
   audience: z.strictObject({
@@ -85,6 +94,38 @@ export function hookAudienceAllows(
   return target.type === 'work'
     ? source.audience.work
     : source.audience.hosts.includes(target.host);
+}
+
+/** The subscription store as hook admission uses it. */
+export interface HookSubscriptionStore {
+  listForKey(key: string): Promise<StoredAgentEventSubscription[]>;
+  listForKeyPrefix(prefix: string): Promise<StoredAgentEventSubscription[]>;
+  delete(id: string): Promise<boolean>;
+}
+
+/**
+ * Removes every hook subscription whose target the registry no longer
+ * admits: its source is gone, or its audience was narrowed. Run after each
+ * registry load, so a subscription never outlives its permission by more
+ * than the registry's cache.
+ */
+export async function purgeHookSubscriptions(
+  sources: ReadonlyMap<string, HookSource>,
+  store: Pick<HookSubscriptionStore, 'listForKeyPrefix' | 'delete'>,
+): Promise<number> {
+  let purged = 0;
+  for (const subscription of await store.listForKeyPrefix('hook:')) {
+    const name = subscription.key.split(':')[1];
+    const source = sources.get(name);
+    if (source && hookAudienceAllows(source, subscription.target)) continue;
+    await store.delete(subscription.id);
+    purged++;
+    report('warn', 'subscription_purged', {
+      ...(source && { source: name }),
+      subscriptionId: subscription.id,
+    });
+  }
+  return purged;
 }
 
 /** Reads `{"sources": {"<name>": {...}}}`. A malformed entry is skipped and
@@ -142,6 +183,10 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
   constructor(
     private readonly read: () => Promise<string | undefined>,
     private readonly now: () => number = Date.now,
+    /** Called with each registry that loads, before it is served. */
+    private readonly onLoaded?: (
+      sources: ReadonlyMap<string, HookSource>,
+    ) => Promise<unknown>,
   ) {}
 
   async get(name: string): Promise<HookSource | undefined> {
@@ -158,7 +203,11 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
   private async load(): Promise<void> {
     try {
       const text = await this.read();
-      this.sources = text === undefined ? new Map() : parseHookSources(text);
+      const sources = text === undefined ? new Map() : parseHookSources(text);
+      // A purge that fails leaves the previous registry in place and is
+      // retried; delivery checks the audience again either way.
+      await this.onLoaded?.(sources);
+      this.sources = sources;
       this.loaded = true;
       this.nextLoadAt = this.now() + REGISTRY_TTL_MS;
     } catch (error) {
@@ -206,7 +255,9 @@ async function readRegistrySecret(): Promise<string | undefined> {
 }
 
 export const hookSourceRegistry: HookSourceRegistry =
-  new SecretManagerHookSourceRegistry(readRegistrySecret);
+  new SecretManagerHookSourceRegistry(readRegistrySecret, Date.now, (sources) =>
+    purgeHookSubscriptions(sources, agentEventSubscriptionStore),
+  );
 
 /** The publisher's event. Strict, so a service cannot post a message body or
  * any other field by accident. */
@@ -216,7 +267,6 @@ const hookEventSchema = z.strictObject({
   kind: kindSchema,
   object: z.string().regex(HOOK_OBJECT_ID).optional(),
   occurredAt: z.iso.datetime().optional(),
-  link: z.string().max(2048).optional(),
 });
 
 /** One claim per (source, event id): the first caller routes it. */
@@ -288,8 +338,13 @@ export interface HookReceiverDeps {
   readonly registry: HookSourceRegistry;
   readonly deliveries: HookDeliveryStore;
   readonly limiter: HookRateLimiter;
-  /** Routes one event to its subscriptions; resolves to how many it reached. */
-  readonly route: (event: AgentEvent) => Promise<number>;
+  readonly subscriptions: Pick<HookSubscriptionStore, 'listForKey' | 'delete'>;
+  /** Routes one event to the given subscriptions; resolves to how many it
+   * reached. */
+  readonly route: (
+    event: AgentEvent,
+    candidates: readonly StoredAgentEventSubscription[],
+  ) => Promise<number>;
   readonly now: () => number;
 }
 
@@ -309,25 +364,15 @@ const unauthorized = () => json(401, { error: 'Unauthorized' });
  * HMAC as a wrong key. */
 const UNKNOWN_SOURCE_SECRET = randomBytes(32).toString('hex');
 
-function hookLink(raw: string | undefined, source: HookSource) {
-  if (raw === undefined) return undefined;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return undefined;
-  }
-  // Exactly https://<registered host>/...: no credentials and no port, so
-  // the visible host is the one that is reached.
-  return url.protocol === 'https:' &&
-    url.username === '' &&
-    url.password === '' &&
-    url.port === '' &&
-    source.linkHosts?.includes(url.hostname) === true &&
-    url.href.length <= 2048 &&
-    /^https:\/\/[\x21-\x7e]+$/u.test(url.href)
-    ? url.href
-    : undefined;
+/** The registration's link for this event. A template that names the
+ * object gives no link to an event without one. */
+function hookLink(source: HookSource, object: string | undefined) {
+  const template = source.linkTemplate;
+  if (template === undefined) return undefined;
+  if (!template.includes('{object}')) return template;
+  return object === undefined
+    ? undefined
+    : template.replaceAll('{object}', object);
 }
 
 /**
@@ -417,7 +462,7 @@ export async function receiveHookEvent(
     });
   }
   const hook = parsed.data;
-  if (source.kinds !== undefined && !source.kinds.includes(hook.kind)) {
+  if (!source.kinds.includes(hook.kind)) {
     report('warn', 'invalid', { source: name, reason: 'kind' });
     return json(400, {
       error: `Kind is not registered for this source; its kinds are ${source.kinds.join(', ')}`,
@@ -428,7 +473,7 @@ export async function receiveHookEvent(
     report('warn', 'invalid', { source: name, reason: 'occurred_at' });
     return json(400, { error: 'occurredAt is in the future' });
   }
-  const link = hookLink(hook.link, source);
+  const link = hookLink(source, hook.object);
   // The only detail is the object token, which LCARS composes; a publisher
   // has no free text in a notice.
   const event: Omit<AgentEvent, 'key'> = {
@@ -451,12 +496,7 @@ export async function receiveHookEvent(
     report('warn', 'invalid', { source: name, reason: 'event' });
     return json(400, { error: 'Invalid event' });
   }
-  const fields = {
-    source: name,
-    kind: hook.kind,
-    deliveryId: hook.id,
-    ...(hook.link !== undefined && link === undefined && { linkDropped: true }),
-  };
+  const fields = { source: name, kind: hook.kind, deliveryId: hook.id };
   let claimed = false;
   try {
     if (!(await deps.deliveries.claim(name, hook.id))) {
@@ -465,13 +505,30 @@ export async function receiveHookEvent(
     }
     claimed = true;
     let delivered = 0;
-    for (const candidate of events) delivered += await deps.route(candidate);
+    for (const candidate of events) {
+      // The audience is checked again at delivery: a subscription made
+      // before it was narrowed is removed, not served.
+      const permitted: StoredAgentEventSubscription[] = [];
+      for (const subscription of await deps.subscriptions.listForKey(
+        candidate.key,
+      )) {
+        if (hookAudienceAllows(source, subscription.target)) {
+          permitted.push(subscription);
+          continue;
+        }
+        await deps.subscriptions.delete(subscription.id);
+        report('warn', 'subscription_purged', {
+          source: name,
+          subscriptionId: subscription.id,
+        });
+      }
+      delivered += await deps.route(candidate, permitted);
+    }
     report('info', 'routed', { ...fields, delivered });
     return json(200, {
       ok: true,
       outcome: 'routed',
       delivered,
-      ...(hook.link !== undefined && { linkKept: link !== undefined }),
     });
   } catch (error) {
     // Give the id back so the publisher's retry is routed, not called a

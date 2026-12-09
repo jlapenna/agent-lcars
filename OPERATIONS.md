@@ -277,26 +277,28 @@ dispatched run subscribed.
 body. `<name>` is the registered source name: a lowercase letter followed by
 up to 31 lowercase letters, digits or hyphens.
 
-| Field        | Required | Rule                                                                                                                                               |
-| ------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | yes      | The publisher's id for this event: 1 to 96 of `A-Z a-z 0-9 _ . -`, starting with a letter or digit. A repeated id is acknowledged and not routed.  |
-| `kind`       | yes      | Lowercase words joined by hyphens (`print-finished`), at most 64 characters. If the registration lists kinds, it must be one of them.              |
-| `object`     | no       | What the event is about (a job, an order, a document): 1 to 64 of `A-Z a-z 0-9 _ -`, starting with a letter or digit. No `.`, `:` or `/`.          |
-| `occurredAt` | no       | ISO 8601 UTC time (`2026-12-09T12:00:00Z`). Defaults to the time LCARS received the event. More than five minutes in the future is refused.        |
-| `link`       | no       | Where the agent reads the details: `https://<host>/...` with a host from the registration's `linkHosts`, no port and no credentials, 2048 at most. |
+| Field        | Required | Rule                                                                                                                                              |
+| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | yes      | The publisher's id for this event: 1 to 96 of `A-Z a-z 0-9 _ . -`, starting with a letter or digit. A repeated id is acknowledged and not routed. |
+| `kind`       | yes      | One of the kinds the source's registration lists (`print-finished`). Any other kind is refused.                                                   |
+| `object`     | no       | What the event is about (a job, an order, a document): 1 to 64 of `A-Z a-z 0-9 _ -`, starting with a letter or digit. No `.`, `:` or `/`.         |
+| `occurredAt` | no       | ISO 8601 UTC time (`2026-12-09T12:00:00Z`). Defaults to the time LCARS received the event. More than five minutes in the future is refused.       |
 
-Any other field is refused, so a service cannot post a message body by
-accident. The body is at most 4096 bytes. A link that does not qualify is
-dropped and the event is still routed; the answer says so with
-`"linkKept": false`.
+Any other field is refused, so a service cannot post a message body, a
+summary or a link by accident. The body is at most 4096 bytes.
 
 A publisher supplies no text for the notice. The notice is typed into a
-terminal and stored, so it is built only from the registered source name,
-the kind and the object token:
-`[lcars-event] hook:bambu print-finished (object job-7)`. Choose kinds that
-say what happened (`order-shipped`, `stock-low`) and an object id the agent
-can look up in the service with its own tools. Never encode a name, a phone
-number, message text or other personal content in an object id.
+terminal and stored, so it is built only from what the operator registered
+(the source name, its kinds and its link template) and the object token:
+
+```
+[lcars-event] hook:bambu print-finished (object job-7)
+Details: https://bambu.lan.jlapenna.net/jobs/job-7
+```
+
+The object id is what the agent looks up in the service with its own tools.
+Never encode a name, a phone number, message text or other personal content
+in an object id.
 
 Sign every request with the source's key in an `LCARS-Signature` header:
 
@@ -334,7 +336,7 @@ def publish(name: str, event: dict) -> dict:
 
 | Answer | Meaning                                                                                                                                                                                         |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200    | `{"ok":true,"outcome":"routed","delivered":<n>}`, with `linkKept` when a link was sent, or `{"ok":true,"outcome":"duplicate"}` for a repeated `id`. Do not retry.                               |
+| 200    | `{"ok":true,"outcome":"routed","delivered":<n>}`, or `{"ok":true,"outcome":"duplicate"}` for a repeated `id`. Do not retry.                                                                     |
 | 400    | The JSON or a field is wrong; the error names the field. Fix the publisher; a retry fails the same way.                                                                                         |
 | 401    | `{"error":"Unauthorized"}`: no or stale signature, an unregistered name, or the wrong key. The answer is the same for all of them by design.                                                    |
 | 408    | The body did not arrive within five seconds.                                                                                                                                                    |
@@ -356,8 +358,7 @@ lcars watch hook:bambu:job-7 --kinds print-finished,print-failed
 
 `hook:<name>` receives every event of the source and `hook:<name>:<object>`
 only those naming that object. `--kinds` narrows either; a hook source has no
-attention preset, so a watch without `--kinds` receives every kind. The notice
-has a `Details:` line when a link was kept.
+attention preset, so a watch without `--kinds` receives every kind.
 
 Each registration names its audience: the workstation hosts whose sessions
 may watch it, and whether a dispatched run may subscribe its Work. A watch
@@ -366,6 +367,11 @@ this subscriber`, the same answer as for a name that is not registered, so a
 subscriber outside the audience cannot tell whether a source exists or what
 it publishes. A permitted subscriber that asks for a kind the registration
 does not list is told the kinds.
+
+The audience is enforced again when an event is delivered and each time the
+registry is reread (at most a minute apart): a watch whose host or Work is no
+longer in the audience, or whose source was removed, is deleted and receives
+nothing.
 
 ### Registering a source
 
@@ -381,21 +387,28 @@ a minute, so a new version takes effect without a rollout.
     "bambu": {
       "secret": "<at least 32 characters>",
       "kinds": ["print-finished", "print-failed"],
-      "linkHosts": ["bambu.lan.jlapenna.net"],
+      "linkTemplate": "https://bambu.lan.jlapenna.net/jobs/{object}",
       "audience": { "hosts": ["pike"], "work": false }
     }
   }
 }
 ```
 
-`secret` and `audience` are required: `audience.hosts` lists up to 16
-workstation hosts (as LCARS names them, such as `pike`) and `audience.work`
-says whether dispatched Work may subscribe. Grant the narrowest audience that
-has a use for the events; a notice lands in the transcript of whoever
-watches. `kinds` (up to 32) and `linkHosts` (up to 8) are optional: without
-`kinds` any well-formed kind is accepted, and without `linkHosts` every link
-is dropped. At most 64 sources are read. A malformed entry is skipped and
-logged as `registration_invalid`; the others still work.
+`secret`, `kinds` and `audience` are required. `kinds` lists the 1 to 32
+kinds the source may publish (lowercase words joined by hyphens, at most 64
+characters each), so every kind in a notice is one the operator
+wrote. `audience.hosts` lists up to 16 workstation hosts (as LCARS names
+them, such as `pike`) and `audience.work` says whether dispatched Work may
+subscribe. Grant the narrowest audience that has a use for the events; a
+notice lands in the transcript of whoever watches.
+
+`linkTemplate` is optional: an `https://<host>/<path>` of at most 512
+characters, with no port or credentials, in which `{object}` is replaced by
+the event's object token. An event with no object gets no link from a
+template that names one. Without a template a notice has no link.
+
+At most 64 sources are read. A malformed entry is skipped and logged as
+`registration_invalid`; the others still work.
 
 Homelab owns each source's key, because the publishing service runs there:
 
@@ -411,7 +424,7 @@ Homelab owns each source's key, because the publishing service runs there:
    current=$(gcloud secrets versions access latest --secret=AGENT_LCARS_HOOK_SOURCES \
      --project=agent-lcars 2>/dev/null || echo '{"sources":{}}')
    jq --arg name bambu --arg secret "$(secrets get <vault entry of the key>)" \
-     '.sources[$name] = {secret: $secret, kinds: ["print-finished", "print-failed"], linkHosts: ["bambu.lan.jlapenna.net"], audience: {hosts: ["pike"], work: false}}' \
+     '.sources[$name] = {secret: $secret, kinds: ["print-finished", "print-failed"], linkTemplate: "https://bambu.lan.jlapenna.net/jobs/{object}", audience: {hosts: ["pike"], work: false}}' \
      <<<"$current" |
      gcloud secrets versions add AGENT_LCARS_HOOK_SOURCES --project=agent-lcars --data-file=-
    ```
@@ -429,10 +442,11 @@ watches stay but receive nothing.
 The Console logs one structured line per request with
 `component="lcars-hook-events"` and an `outcome`: `routed`, `duplicate`,
 `unauthorized`, `invalid` (with a `reason`), `rate_limited`, `oversized`,
-`body_timeout`, `failed`, and `registration_invalid` or
+`body_timeout`, `failed`, `subscription_purged` (a watch removed because its
+target left the audience), and `registration_invalid` or
 `registry_unavailable` for the registry itself. Verified requests carry the
 `source`, `kind` and event id; an unverified request never logs the name it
-asked for. Links are not logged. The `LCARS hook event intake
+asked for. The `LCARS hook event intake
 failed` alert policy (`infra/terraform/hook_events.tf`) fires on `failed`.
 No traffic is idle, not failure. Do not post a synthetic event to a
 registered source as a health check: it would be typed into a watching

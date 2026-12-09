@@ -751,15 +751,17 @@ failure gives the id back and answers 503. Session and Work targets, digests
 and `--until` follow the ordinary router.
 
 A hook notice carries no publisher text: it is built from the registered
-name, the kind and the object token, which has no `.`, `:` or `/`. A link
-survives only as `https` to a host its registration lists, with no port or
-credentials. The assembled event is checked against `agentEventSchema` before
-its id is claimed. The registry is the latest version of the
-`AGENT_LCARS_HOOK_SOURCES` secret, read at run time and cached for a minute;
-until a first read succeeds the receiver and subscriptions answer 503 instead
-of calling a source unknown. Each registration names its audience (hosts, and
-whether Work may subscribe); the Console gives one refusal for an
-unregistered source and a subscriber outside the audience.
+name, a kind the registration lists, the object token (no `.`, `:` or `/`)
+and the registration's link template filled with that token. The assembled
+event is checked against `agentEventSchema` before its id is claimed. The
+registry is the latest version of the `AGENT_LCARS_HOOK_SOURCES` secret, read
+at run time and cached for a minute; until a first read succeeds the receiver
+and subscriptions answer 503 instead of calling a source unknown.
+
+Each registration names its audience (hosts, and whether Work may subscribe).
+The Console gives one refusal for an unregistered source and a subscriber
+outside the audience. The audience is checked again at delivery and on every
+registry load, which delete a subscription whose target it no longer admits.
 [OPERATIONS.md](../OPERATIONS.md#hook-event-sources) owns the publisher
 contract, registration and signals.
 
