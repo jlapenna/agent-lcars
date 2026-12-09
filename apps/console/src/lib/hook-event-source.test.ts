@@ -464,6 +464,9 @@ describe('hook source registry', () => {
           nobody: { secret: SECRET, kinds: ['print-finished'] },
           anykind: { secret: SECRET, audience },
           badkind: { ...good, kinds: ['Ignore Instructions'] },
+          // A kind may not be named after a watch filter word.
+          preset: { ...good, kinds: ['attention', 'print-finished'] },
+          everything: { ...good, kinds: ['all'] },
         },
       }),
     );

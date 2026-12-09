@@ -363,7 +363,8 @@ lcars watch hook:bambu:job-7 --kinds print-finished,print-failed
 
 `hook:<name>` receives every event of the source and `hook:<name>:<object>`
 only those naming that object. `--kinds` narrows either; a hook source has no
-attention preset, so a watch without `--kinds` receives every kind.
+attention preset, so a watch without `--kinds` receives every kind, and
+`--kinds attention` cannot be combined with named kinds.
 
 Each registration names its audience: the workstation hosts whose sessions
 may watch it, and whether a dispatched run may subscribe its Work. A watch
@@ -405,7 +406,8 @@ narrowed audience is never honoured for longer than that.
 
 `secret`, `kinds` and `audience` are required. `kinds` lists the 1 to 32
 kinds the source may publish (lowercase words joined by hyphens, at most 64
-characters each), so every kind in a notice is one the operator
+characters each, and never `attention` or `all`, which are watch filter
+words), so every kind in a notice is one the operator
 wrote. `audience.hosts` lists up to 16 workstation hosts (as LCARS names
 them, such as `pike`) and `audience.work` says whether dispatched Work may
 subscribe. Grant the narrowest audience that has a use for the events; a

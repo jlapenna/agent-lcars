@@ -262,7 +262,9 @@ export function isAgentEventKind(
   const def = definition(source);
   return (
     def.kinds.includes(kind) ||
-    (kind.length <= 64 && def.kindPattern?.test(kind) === true)
+    (kind.length <= 64 &&
+      def.kindPattern?.test(kind) === true &&
+      !RESERVED_HOOK_KINDS.includes(kind))
   );
 }
 
@@ -580,11 +582,23 @@ export function validateSubscriptionRequest(
   if (!parsed.ok) return parsed;
   const { source, key } = parsed.value;
   // An open vocabulary has no list to pick an attention preset from, so the
-  // preset there is every kind.
+  // preset there is every kind. It stands alone: beside named kinds it would
+  // silently widen the watch and hide a misspelled one.
+  const open = definition(source).kindPattern !== undefined;
+  if (
+    open &&
+    request.kinds !== undefined &&
+    request.kinds.length > 1 &&
+    request.kinds.includes(ATTENTION_PRESET)
+  )
+    return {
+      ok: false,
+      error: `${source} has no attention preset of its own: ${ATTENTION_PRESET} alone watches every kind; otherwise name the kinds`,
+    };
   const requestedKinds =
-    (request.kinds?.length === 1 && request.kinds[0] === 'all') ||
-    (definition(source).kindPattern !== undefined &&
-      request.kinds?.includes(ATTENTION_PRESET))
+    request.kinds?.length === 1 &&
+    (request.kinds[0] === 'all' ||
+      (open && request.kinds[0] === ATTENTION_PRESET))
       ? undefined
       : request.kinds;
   const expanded = requestedKinds?.flatMap((entry) =>
@@ -660,6 +674,10 @@ export function validateSubscriptionRequest(
     },
   };
 }
+
+/** Words a subscription filter gives its own meaning, so no hook source may
+ * publish a kind by these names. */
+export const RESERVED_HOOK_KINDS: readonly string[] = [ATTENTION_PRESET, 'all'];
 
 /** A hook source's registered name, as it appears in `hook:<name>` and in
  * the ingress path. */

@@ -811,6 +811,27 @@ describe('hook sources', () => {
     expect(
       validateSubscriptionRequest({ key: 'hook:bambu', kinds: ['attention'] }),
     ).toEqual({ ok: true, value: { key: 'hook:bambu', source: 'hook' } });
+    // The preset stands alone, so it cannot widen a list of named kinds or
+    // hide a misspelled one.
+    expect(
+      validateSubscriptionRequest({
+        key: 'hook:bambu',
+        kinds: ['attention', 'print-finished'],
+      }),
+    ).toMatchObject({ ok: false });
+    // No event can be named after a filter word.
+    for (const kind of ['attention', 'all'])
+      expect(
+        agentEventSchema.safeParse({
+          id: 'e',
+          key: 'hook:bambu',
+          kind,
+          occurredAt: '2026-12-09T12:00:00.000Z',
+        }).success,
+      ).toBe(false);
+    expect(
+      validateSubscriptionRequest({ key: 'hook:bambu', until: 'all' }).ok,
+    ).toBe(false);
     for (const kind of ['Print', 'print_finished', 'print:done', '-x', 'a1'])
       expect(
         validateSubscriptionRequest({ key: 'hook:bambu', kinds: [kind] }).ok,

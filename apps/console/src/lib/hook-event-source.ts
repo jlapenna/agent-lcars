@@ -10,6 +10,7 @@ import {
   HOOK_OBJECT_ID,
   HOOK_SOURCE_NAME,
   MAX_AGENT_EVENT_CLOCK_SKEW_MS,
+  RESERVED_HOOK_KINDS,
 } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 import { GoogleAuth } from 'google-auth-library';
@@ -56,7 +57,9 @@ const MAX_SOURCES = 64;
 const kindSchema = z
   .string()
   .max(64)
-  .regex(/^[a-z]+(?:-[a-z]+)*$/u);
+  .regex(/^[a-z]+(?:-[a-z]+)*$/u)
+  // `attention` and `all` are subscription filter words, not event names.
+  .refine((kind) => !RESERVED_HOOK_KINDS.includes(kind));
 
 const sourceSchema = z.strictObject({
   /** The HMAC key, shared with the publishing service only. */
