@@ -172,8 +172,8 @@ The command creates only `.github/workflows/agent-automerge.yml` and reports
 missing subscriptions in an existing caller. `--ci-workflow` names an
 additional workflow whose required check runs on the PR head. Repeat it for
 each workflow and supply its `name:` using `--ci-workflow-name` if its file
-does not exist yet. The command discovers the standard validation, Gitleaks,
-ruleset and image workflows when those files run on pull requests.
+does not exist yet. The command discovers the standard validation, Gitleaks
+and image workflows when those files run on pull requests.
 `--runner-label` selects the admitted lane for auto-merge. The default is
 `ubuntu-slim`. `--check` reports whether the caller would need to be added.
 

@@ -31,8 +31,8 @@ redispatch, replies, and schedule management across the configured pipelines.
 The shared verification credential therefore carries operational authority;
 its holders must act only within the requested task.
 
-`work.reader` alone authorizes only the read-only issue-owner query,
-`GET /anchors/github/owner` (`lcars work owner <owner/repo>#<n>`). It cannot
+`work.reader` alone authorizes only the read-only issue-owner queries,
+`GET /anchors/github/owner` and `GET /issues/owner` (`lcars work owner`). It cannot
 list or read items, mutate, or manage schedules. `costs.reader` separately
 authorizes the read-only spend readout `GET /costs/budget`, which requires
 an explicit `days` selection (for example `?days=1h`; a bare request returns
@@ -489,8 +489,8 @@ The Console logs one structured line per request with
 `component="lcars-hook-events"` and an `outcome`: `routed`, `duplicate`,
 `unauthorized`, `invalid` (with a `reason`), `rate_limited`, `oversized`,
 `body_timeout`, `in_progress` (a retry while the first attempt is still
-routing), `failed`, `subscription_skipped` and `subscription_purged` (a
-watch not served, then removed, because its target left the audience), and `registration_invalid` or
+routing), `failed`, `complete_failed` (when marking a routed delivery claim done
+fails), `subscription_skipped` and `subscription_purged` (a watch not served, then removed, because its target left the audience), and `registration_invalid` or
 `registry_unavailable` for the registry itself, and `purge_failed` when
 removing watches after a registry load failed and will be retried. Verified requests carry the
 `source`, `kind` and event id; an unverified request never logs the name it

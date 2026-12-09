@@ -184,7 +184,9 @@ response. A resumed follow-up saves the complete updated answer and changed find
 The completion message, including a parked question or PR summary, is stored whole. `POST /runs/{runId}/complete` accepts it whole up to `RUN_MESSAGE_MAX_BYTES`
 (4 MiB of UTF-8, `libs/dispatch-contracts/src/run-message.ts`); only a message past that bound is
 refused, and the direct runner refuses such a report before sending it so the round keeps its
-correction. The run document keeps the first 16,384 characters in `result.message`. A longer message
+correction. The run document keeps an inline preview of at most 16,384 characters in `result.message`
+(when longer, the head, an omission marker, and the last 4,096 characters so a park's blocker line or
+PR summary stays in the preview). A longer message
 is written before settlement, content-addressed, to `runs/{runId}/message-chunks/{sha256}.{index}`
 (at most 512 KiB per document) and named by `result.messageOverflow`; a refused or duplicate
 completion therefore cannot replace a settled message. Single-item reads (`GET /items/{id}` and every

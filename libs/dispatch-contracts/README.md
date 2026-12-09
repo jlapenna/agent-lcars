@@ -39,7 +39,7 @@ idempotency keys (see [#864](https://github.com/jlapenna/agent-lcars/issues/864)
 sharing a contract for them is unbuilt, not landed here.
 [`libs/orchestrator`](../orchestrator) owns admission.
 
-## Why it has zero dependencies
+## Why it stays client-safe
 
 This package is TypeScript now — `.github/actions/dispatch-broker`'s old
 bare-`node`-with-no-build-step constraint, which once forced a plain-JS +
@@ -55,10 +55,11 @@ import { pipelineContract } from '@agent-lcars/dispatch-contracts';
 const contract = pipelineContract('claude');
 ```
 
-What survives that change is the reason this package must keep **zero
-dependencies**, including node builtins. The console imports it from
-`watched-repo.ts`, which is deliberately client-safe; one server-only import
-would break a `'use client'` bundle.
+What survives that change is the reason this package must stay **client-safe**
+with no Node builtins or server-only imports (only pure runtime schema
+dependencies such as `zod`). The console imports it from `watched-repo.ts`,
+which is deliberately client-safe; one server-only import would break a
+`'use client'` bundle.
 
 ## Published interfaces and configuration
 

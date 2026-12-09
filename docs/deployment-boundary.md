@@ -26,19 +26,20 @@ file is the map.
 The **only** module in console source that names this instance. Everything
 else asks it:
 
-| Value                     | Env var                                             | This deployment                                                                                                                                               |
-| ------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| console admin logins      | `AGENT_LCARS_ADMIN_GITHUB_LOGINS`                   | `jlapenna,lizsprinkles`                                                                                                                                       |
-| maintainer login          | `AGENT_LCARS_ADMIN_GITHUB_LOGIN`                    | `jlapenna` -- **required**, no fallback                                                                                                                       |
-| agent fleet login         | `AGENT_LCARS_FLEET_GITHUB_LOGIN`                    | `agent-lcars-bot`                                                                                                                                             |
-| artifact share base URL   | `AGENT_LCARS_ARTIFACT_SHARE_BASE_URL`               | `https://share.lan.jlapenna.net` -- **required**, no fallback                                                                                                 |
-| Ovis URL per session host | `AGENT_LCARS_OVIS_URL_BY_HOST`                      | `{"pike":"https://herdr.lan.jlapenna.net"}`; optional JSON object, an unlisted host gets no live link, a malformed value fails startup                        |
-| control-plane repository  | `AGENT_LCARS_CONTROL_PLANE_REPOSITORY`              | `jlapenna/agent-lcars`                                                                                                                                        |
-| watched repos             | `AGENT_LCARS_WATCHED_REPOS`                         | required; matches control-plane set                                                                                                                           |
-| this console's own URL    | `AGENT_LCARS_CONSOLE_URL`                           | `https://lcars.jlapenna.net` -- **required**, no fallback                                                                                                     |
-| console description       | `AGENT_LCARS_CONSOLE_DESCRIPTION`                   | `jlapenna/agent-lcars — multi-agent issue activity`; unset falls back to a generic, deployment-neutral string (build-time metadata can't read a required var) |
-| console repository URL    | derived from `AGENT_LCARS_CONTROL_PLANE_REPOSITORY` | `https://github.com/jlapenna/agent-lcars` -- no separate var                                                                                                  |
-| Codex central auth object | `AGENT_LCARS_CODEX_CENTRAL_AUTH_OBJECT`             | `jlapenna/agent-lcars/auth.json` -- **required**, no fallback (#1751)                                                                                         |
+| Value                      | Env var                                             | This deployment                                                                                                                                               |
+| -------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| console admin logins       | `AGENT_LCARS_ADMIN_GITHUB_LOGINS`                   | `jlapenna,lizsprinkles`                                                                                                                                       |
+| maintainer login           | `AGENT_LCARS_ADMIN_GITHUB_LOGIN`                    | `jlapenna` -- **required**, no fallback                                                                                                                       |
+| agent fleet login          | `AGENT_LCARS_FLEET_GITHUB_LOGIN`                    | `agent-lcars-bot`                                                                                                                                             |
+| artifact share base URL    | `AGENT_LCARS_ARTIFACT_SHARE_BASE_URL`               | `https://share.lan.jlapenna.net` -- **required**, no fallback                                                                                                 |
+| Ovis URL per session host  | `AGENT_LCARS_OVIS_URL_BY_HOST`                      | `{"pike":"https://herdr.lan.jlapenna.net"}`; optional JSON object, an unlisted host gets no live link, a malformed value fails startup                        |
+| control-plane repository   | `AGENT_LCARS_CONTROL_PLANE_REPOSITORY`              | `jlapenna/agent-lcars`                                                                                                                                        |
+| control-plane repositories | `AGENT_LCARS_CONTROL_PLANE_REPOSITORIES`            | required; matches `AGENT_LCARS_WATCHED_REPOS`                                                                                                                 |
+| watched repos              | `AGENT_LCARS_WATCHED_REPOS`                         | required (parsed in `watched-repos-config.ts`, cross-checked in `deployment.ts`); matches control-plane set                                                   |
+| this console's own URL     | `AGENT_LCARS_CONSOLE_URL`                           | `https://lcars.jlapenna.net` -- **required**, no fallback                                                                                                     |
+| console description        | `AGENT_LCARS_CONSOLE_DESCRIPTION`                   | `jlapenna/agent-lcars — multi-agent issue activity`; unset falls back to a generic, deployment-neutral string (build-time metadata can't read a required var) |
+| console repository URL     | derived from `AGENT_LCARS_CONTROL_PLANE_REPOSITORY` | `https://github.com/jlapenna/agent-lcars` -- no separate var                                                                                                  |
+| Codex central auth object  | `AGENT_LCARS_CODEX_CENTRAL_AUTH_OBJECT`             | `jlapenna/agent-lcars/auth.json` -- **required**, no fallback (#1751)                                                                                         |
 
 Repository identity is explicit: the watched and control-plane sets are both
 required and must match exactly. `apphosting.yaml` records that shared set so
@@ -364,12 +365,15 @@ One further exception:
 
 `deploy-console.yml` previously read the provider and deployer SA from
 repository _secrets_, duplicating what the agent workflows hardcoded.
-Neither value is confidential, and both are fully determined by
-`infra/terraform/main.tf`: it declares exactly one workload identity pool
-(`github`) and one provider (`github`) in project `agent-lcars`
-(number `611425338852`), so the provider path has no other possible value,
-and the deployer SA is `google_service_account.github_deployer`'s
-`account_id`. Both now read the same variables as everything else.
+Neither value is confidential, and both are determined by
+`infra/terraform/main.tf`: it declares a dedicated `github-deployer` workload
+identity pool and provider
+(`google_iam_workload_identity_pool_provider.github_deployer`, alongside the
+separate `github`, `github-app-webhook-config`, and `app-registration-audit`
+pools) in project `agent-lcars` (number `611425338852`), and the deployer SA is
+`google_service_account.github_deployer`'s `account_id`. `deploy-console.yml`
+now reads them from the dedicated `GCP_DEPLOYER_WIF_PROVIDER` and
+`GCP_DEPLOYER_SA` repository variables rather than the shared `github` pool.
 
 The old `GCP_WORKLOAD_IDENTITY_PROVIDER` / `GCP_DEPLOYER_SERVICE_ACCOUNT`
 secrets are now unreferenced. They were left in place rather than deleted —

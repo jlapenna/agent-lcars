@@ -76,8 +76,10 @@ deliberately fail-soft, so verify the expected provider-specific result rather
 than treating a successful agent process as proof that session data arrived.
 
 OpenCode live/GCS capture uses the root-owned `/usr/local/bin/opencode` baked
-into the shared runner image from an exact GitHub release artifact whose
-reviewed SHA-256 is verified before extraction. The privileged telemetry
+into the shared runner image from the lockfile-pinned `@opencode` npm package
+in `apps/runner-autoscaler/runner-image/runtime-clis/package-lock.json`
+(installed with `npm ci --ignore-scripts` under lockfile integrity hashes and
+copied as a regular file for the target architecture). The privileged telemetry
 process deliberately rejects PATH and invokes the image binary directly.
 
 QueueExecutor owns the standard telemetry identity and writer service account.

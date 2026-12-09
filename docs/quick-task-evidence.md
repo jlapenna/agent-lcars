@@ -2,7 +2,8 @@
 
 This document defines the interface and runtime contract for the optional
 screenshot picker in Quick Tasks (`QuickTaskScreenshotField` in
-`apps/console/src/app/quick-task-dialog.tsx`), backed by the active GCS
+`apps/console/src/app/quick-task-screenshot-field.tsx`, rendered by
+`QuickTaskDialog` in `apps/console/src/app/quick-task-dialog.tsx`), backed by the active GCS
 evidence bucket (`google_storage_bucket.quick_task_evidence` in
 `infra/terraform/main.tf`, bound via `QUICK_TASK_EVIDENCE_BUCKET` in
 `apps/console/apphosting.yaml`) and served through the `GET`/`HEAD` gateway
@@ -12,8 +13,8 @@ route (`apps/console/src/app/api/quick-task-evidence/v1/[evidenceId]/route.ts`).
 
 Native Work creation with an attached screenshot submits `FormData` to the
 authenticated `createItemWithEvidence` Server Action
-(`apps/console/src/app/work/actions.ts`), invoked by `QuickTaskScreenshotField`
-in `apps/console/src/app/quick-task-dialog.tsx`, with two fields: `intent`
+(`apps/console/src/app/work/actions.ts`), invoked by `QuickTaskDialog` in
+`apps/console/src/app/quick-task-dialog.tsx`, with two fields: `intent`
 (strict JSON) and `evidence` (the image file). The intent contains the
 `workId`, Quick Task request UUID, a separate evidence UUID, repository
 owner/name, pipeline, priority, optional fallback pipelines and deliverable,
@@ -76,10 +77,9 @@ contract.
 Revocation is terminal: write `revocations/v1/<uuid>` with a create-only
 precondition before generation-matched byte deletion. Tombstones have no TTL;
 the public read route checks them first so stale retries cannot restore access.
-The audit tool is read-only and reports `unknown`, never deletion eligibility,
-for partial, unreadable, removed, or unresolved repositories. It uses numeric
-repository ID and the Quick Task marker, and it never prints full private
-evidence URLs or IDs in ordinary output.
+Only the single-object dry-run/revocation script below
+(`tools/quick-task-evidence-revoke.mjs`) is shipped; no separate repository
+audit tool exists.
 
 Public routes use opaque errors with only these statuses: `400`, `401`, `404`,
 `409`, `413`, `415`, `422`, and `503`. Evidence IDs and URLs must not enter

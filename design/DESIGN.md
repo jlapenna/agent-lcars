@@ -187,13 +187,14 @@ procedure and grant checks as every other Work client.
 ## Token scales (spacing, density, type, focus, motion)
 
 `design/lcars-core.css` and `apps/console/src/app/global.css` mirror the same
-foundational token scales 1:1:
+foundational token scales (with one prototype difference noted below):
 
 - **Spacing (4px base)**: `--lcars-space-1` (`4px`), `--lcars-space-2` (`8px`),
   `--lcars-space-3` (`12px`), `--lcars-space-4` (`16px`, also the frame gutter),
   `--lcars-space-5` (`24px`), `--lcars-space-6` (`32px`).
 - **Density and targets**: `--lcars-row-pad-y` (`12px` default; `4px` /
-  `--lcars-space-1` under `[data-density="compact"]`) and `--lcars-row-pad-x`
+  `--lcars-space-1` under `[data-density="compact"]` in `global.css`, `8px` /
+  `--space-2` in the `design/lcars-core.css` prototype) and `--lcars-row-pad-x`
   (`12px` default; `8px` / `--lcars-space-2` under `[data-density="compact"]`),
   `--lcars-control-h` (`36px`),
   `--lcars-control-h-lg` (`40px`), `--lcars-control-h-sm` (`28px`), and

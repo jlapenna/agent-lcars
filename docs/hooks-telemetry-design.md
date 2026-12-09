@@ -44,7 +44,7 @@ user message, a completed tool part (throttled to one report per 15 s), and
 `session.idle` it reads the session through the SDK client, writes an
 export-shaped `{info, messages}` snapshot to a private temp file, and hands it
 to a detached `lcars hook opencode` as `transcript_path`, so the same reducer
-that reads `opencode export` output produces the summary. `session.deleted`
+that reads `opencode session export` output produces the summary. `session.deleted`
 fires after OpenCode has removed the session, so its `SessionEnd` is
 lifecycle-only: no snapshot and no summary, with `cwd` taken from the event.
 The client deletes the snapshot after reading it, which lets the final report
@@ -104,7 +104,7 @@ Non-goals:
 | ------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code 2.1.296 | `~/.claude/settings.json` (user), `--settings <file>` (runner), project settings | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `SessionEnd`              | stdin JSON: `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`; `SessionStart` adds `source`, `model`, `session_title`. `async: true` supported. `SessionEnd` budget 1.5 s, raised by per-hook `timeout` up to 60 s.                                                                                     |
 | Codex 0.162.1       | `~/.codex/hooks.json`, `<repo>/.codex/hooks.json`, `requirements.toml` (managed) | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `Interrupt`, `SessionEnd` | Same field names plus `model`, `turn_id`; under `codex exec` `transcript_path` was a real rollout file (verified). Command hooks accept `"async": true` (docs; up to eight background hooks per session). Non-managed hooks need trust against their hash; `--dangerously-bypass-hook-trust` for automation. `SessionEnd` max 3 s. |
-| OpenCode 2.4.4      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `session.*` events from `ctx.event.subscribe` (mapping below)                                        | In-process JS (`setup(ctx)`). Assistant messages carry `tokens.{input,output,reasoning,cache.read,cache.write}`, `cost`, `model`; no transcript parse needed.                                                                                                                                                                      |
+| OpenCode 2.4.4      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `session.*` events from `ctx.event.subscribe` (mapping below)                                        | In-process JS (`setup(ctx)`). Reads the session through the SDK client, writes an export-shaped `{info, messages}` snapshot to a private temp file, and hands it to `lcars hook opencode` as `transcript_path` for `opencodeAdapter` to reduce.                                                                                    |
 
 Rejected: Claude Code `type: "http"` hooks posting straight to LCARS. They
 would send `prompt`/`tool_input` bodies off-host, cannot compute tokens
@@ -129,9 +129,11 @@ Three pieces:
    spooled event as the `telemetry-writer` service account in a Firestore
    transaction, building the doc with the shared `buildSessionDoc` and the
    existing merge + `clearFields` semantics (4.4).
-3. **Distribution**: homegit manages the hook JSON for workstations; the
-   runner image bakes a `--settings` file, a `CODEX_HOME` hooks file, and the
-   OpenCode plugin.
+3. **Distribution**: homegit manages the hook installation on workstations; on
+   runners, `runtime/hook-telemetry-bootstrap.sh` installs Claude, Codex, and
+   Antigravity hooks at run startup via `lcars integration install "$PIPELINE"`,
+   while the runner image bakes the OpenCode `lcars-telemetry/` plugin into its
+   OpenCode config.
 
 ### 4.1 Client: `lcars hook`
 
@@ -149,9 +151,9 @@ Pipeline per invocation, target under 300 ms for the hot path:
    Runner mode (`LCARS_RUN_ID` set) bypasses the gate, exactly as
    `runnerWatchRoots` allowlists `['*']` today.
 3. **Throttle.** Per-session state file
-   `~/.local/state/agent-lcars/hook-sessions/<sessionId>.json` records
-   `lastShippedAt`, `lastEventSeq`, `transcriptBytes`. `PostToolUse` ships
-   only if ≥ 15 s since the last ship; otherwise touch the file and exit.
+   `~/.local/state/agent-lcars/hook-sessions/<sessionId>.json` records `seq`,
+   `lastShippedAt`, `lastDeliveredAt`, `lastKind`, and `updatedAt`. `PostToolUse`
+   ships only if ≥ 15 s since the last ship; otherwise touch the file and exit.
    `SessionStart`, `UserPromptSubmit`, `Stop`, `SessionEnd`
    always ship. This bounds Firestore writes to roughly what the daemon does
    now (one write per ≤ 10 s tick when changed).
@@ -165,8 +167,8 @@ Pipeline per invocation, target under 300 ms for the hot path:
 5. **Lifecycle.** Map the hook event name to a `SessionEventKind` (see 4.3;
    unlisted events such as `Notification` and `StopFailure` are ignored).
    Liveness is derived from `kind` via `livenessForSessionEvent(kind)`.
-6. **Ship.** Append the event to `spool/<host>.ndjson` (cap 5 MB, oldest
-   dropped), then `spawn` a detached `lcars hook flush` that writes it to
+6. **Ship.** Append the event to `spool/events.ndjson` (cap 5 MB, oldest
+   dropped; renamed to `spool/events.pending.ndjson` during drain), then `spawn` a detached `lcars hook flush` that writes it to
    Firestore and exits 0 whatever happens. The hook process itself never
    touches the network, so its wall time is parse + gate + reduce only. This
    matters for Codex, whose hooks are synchronous, and for Claude Code's
@@ -212,9 +214,9 @@ The wire event carries no `liveness` or `attention` fields; liveness is derived
 from `kind` via `livenessForSessionEvent(kind)` (`libs/telemetry/src/lib/session-event.ts`).
 
 `summary` is the existing `SessionSummary`, so `buildSessionDoc` is reused
-verbatim. OpenCode's plugin fills `summary` from `AssistantMessage` fields
-instead of a transcript (tokens, cost, `modelID`, tool counts from
-`ToolPart.state.status === 'completed'`).
+verbatim. OpenCode's plugin writes an export-shaped `{info, messages}` snapshot
+to a private temp file and passes its path as `transcript_path` to
+`lcars hook opencode`, where `opencodeAdapter` reduces it into `summary`.
 
 ### 4.3 Liveness becomes event-driven
 
@@ -270,22 +272,20 @@ runtime, clientVersion }` records provenance.
 `direct-runner.sh` today: `sidecar-lifecycle.sh start` (daemon) → provider →
 `sidecar-lifecycle.sh finalize`. After this design:
 
-- Claude: add `--settings /usr/local/lib/agent-lcars/claude-telemetry-hooks.json`
-  to the `claude --print` invocation. Hooks merge additively with any
-  repo-level settings, so onboarded repos keep their own hooks.
-- Codex: copy `/usr/local/lib/agent-lcars/codex-telemetry-hooks.json` into
-  `$CODEX_HOME/hooks.json` after the `cp -a "$HOME/.codex/."` step and pass
-  `--dangerously-bypass-hook-trust` to `codex exec` (the image is the vetted
-  hook source; the flag is scoped to that invocation).
-- OpenCode: add `./lcars-telemetry` to `agents/opencode/opencode.json`
-  `plugin`.
-- Env for the client: `LCARS_RUN_ID`, `INTENT_ID`, `NUM`, `LCARS_REPO`, and
+- Claude, Codex, and Antigravity: `runtime/hook-telemetry-bootstrap.sh` runs
+  `lcars integration install "$PIPELINE"` at run startup (merging additively
+  with any repo-level settings) and appends
+  `--enable hooks --dangerously-bypass-hook-trust` for Codex (the image is the
+  vetted hook source; the flags are scoped to that invocation).
+- OpenCode: the runner image bakes `agents/opencode/lcars-telemetry/` into the
+  OpenCode config (`opencode.json` `plugin`), where it stays inert until
+  `LCARS_TELEMETRY_CREDENTIALS_FILE` is exported.
+- Env for the client: `LCARS_RUN_ID`, `INTENT_ID`, `LCARS_ISSUE_NUMBER` (the
+  client also accepts legacy `NUM`), `LCARS_REPO`, and
   `LCARS_TELEMETRY_CREDENTIALS_FILE=/run/secrets/telemetry-writer.json`.
-- Delete the `start` mode of `sidecar-lifecycle.sh` and the `telemetry`
-  job-daemon; `finalize` and `resume` stay exactly as they are. The
-  bounded stop-wait before finalize disappears with the daemon. (The shipped
-  runner installs hooks with `lcars integration install` rather than baked
-  `--settings` files.)
+- The `start` mode of `sidecar-lifecycle.sh` and the `telemetry` job-daemon are
+  deleted; `finalize` and `resume` stay as they are, with finalize fencing and
+  draining the hook spool before writing the final doc.
 
 In-Flight UI latency improves from a 10 s tick to the hook (seconds).
 
@@ -351,14 +351,20 @@ them:
   runs the installer for the stub, writes `writer-key.json` from the
   `AGENT_TELEMETRY_WRITER_KEY_JSON_B64` secret, and seeds `config.json`.
   `uninstall` removes exactly what `install` added and nothing else.
-- **Constant hook entry, versioned script.** The settings entry is
-  `[ -x "$HOME/.claude/hooks/lcars-hook.sh" ] && sh "$HOME/.claude/hooks/lcars-hook.sh" || true`
-  (same for `~/.codex/lcars-hook.sh`). The script execs the `lcars` bundle.
-  Behavior lives in the bundle, so Codex trust is granted once and the
-  Claude and Codex entries never drift between hosts.
-- **Stdin to a temp file first.** The launcher copies stdin to `mktemp`
-  before doing anything else and deletes it on exit, so a slow or failing
-  client never leaves the runtime blocked on a pipe.
+- **Constant hook entry, versioned script.** The settings entry invokes the
+  versioned stub with the runtime (and event or `notice`):
+  `[ -x "$HOME/.claude/hooks/lcars-hook.sh" ] && sh "$HOME/.claude/hooks/lcars-hook.sh" claude || true`
+  for Claude (and `claude notice` on `PostToolUse`),
+  `[ -x "$HOME/.codex/lcars-hook.sh" ] && sh "$HOME/.codex/lcars-hook.sh" codex <Event> || true`
+  for Codex (`codex` without event on `SessionEnd`, and `codex notice` on
+  `PostToolUse`), and
+  `[ -x "$HOME/.gemini/config/hooks/lcars-hook.sh" ] && sh "$HOME/.gemini/config/hooks/lcars-hook.sh" agy <Event> || printf '{}\n'`
+  for Antigravity. The script execs the `lcars` bundle. Behavior lives in the
+  bundle, so Codex trust is granted once and entries never drift between hosts.
+- **Stdin buffering for Codex `SessionEnd`.** For Codex `SessionEnd` hooks, the
+  stub copies stdin to `mktemp` before handing off and deletes it on exit;
+  ordinary Claude, Antigravity, and non-`SessionEnd` Codex hooks pass stdin
+  directly to `exec "$lcars_bin" hook ...`.
 - **Skip what is not a session.** OpenCode payloads and mid-turn Claude
   `PostToolUse` payloads with `agent_id` remain parent-owned. Claude Code
   `SubagentStop` collects a verified `<parentSessionId>/subagents/agent-<agentId>.jsonl`
@@ -422,51 +428,79 @@ them:
 
 ## 5. Hook configuration
 
-### 5.1 Claude Code (user settings, and the runner `--settings` file)
+### 5.1 Claude Code (`~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR/settings.json`)
 
 ```json
 {
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "^(startup|resume|clear|compact|fork)$",
         "hooks": [
-          { "type": "command", "command": "lcars hook claude", "timeout": 10 }
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "timeout": 10
+          }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "lcars hook claude", "async": true }
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "async": true
+          }
         ]
       }
     ],
     "PostToolUse": [
       {
         "hooks": [
-          { "type": "command", "command": "lcars hook claude", "async": true }
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "async": true
+          },
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude notice || true",
+            "timeout": 5
+          }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "lcars hook claude", "timeout": 5 }
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "timeout": 5
+          }
         ]
       }
     ],
     "SubagentStop": [
       {
         "hooks": [
-          { "type": "command", "command": "lcars hook claude", "async": true }
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "async": true
+          }
         ]
       }
     ],
     "SessionEnd": [
       {
         "hooks": [
-          { "type": "command", "command": "lcars hook claude", "timeout": 5 }
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.claude/hooks/lcars-hook.sh\" ] && sh \"$HOME/.claude/hooks/lcars-hook.sh\" claude || true",
+            "timeout": 5
+          }
         ]
       }
     ]
@@ -475,7 +509,9 @@ them:
 ```
 
 `SessionStart` is synchronous because its stdout is injected as context;
-the client prints nothing. `Stop` is synchronous too: when `claude -p` exits
+the client prints nothing. `PostToolUse` runs asynchronous telemetry alongside a
+synchronous `notice` handler (`timeout: 5`) that delivers pending watch notices.
+`Stop` is synchronous too: when `claude -p` exits
 while an async `Stop` hook is still running, it cancels that hook and skips
 `SessionEnd` hooks entirely, which on a 2-CPU runner lost every end event
 (found by `apps/runner-autoscaler/runner-image/hook-telemetry.test.sh`). It
@@ -492,7 +528,7 @@ everywhere else means the agent never waits on telemetry mid-turn.
         "hooks": [
           {
             "type": "command",
-            "command": "sh $HOME/.codex/lcars-hook.sh",
+            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex SessionStart || true",
             "timeout": 10
           }
         ]
@@ -503,7 +539,7 @@ everywhere else means the agent never waits on telemetry mid-turn.
         "hooks": [
           {
             "type": "command",
-            "command": "sh $HOME/.codex/lcars-hook.sh",
+            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex UserPromptSubmit || true",
             "async": true
           }
         ]
@@ -514,8 +550,13 @@ everywhere else means the agent never waits on telemetry mid-turn.
         "hooks": [
           {
             "type": "command",
-            "command": "sh $HOME/.codex/lcars-hook.sh",
+            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex PostToolUse || true",
             "async": true
+          },
+          {
+            "type": "command",
+            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex notice || true",
+            "timeout": 5
           }
         ]
       }
@@ -525,7 +566,7 @@ everywhere else means the agent never waits on telemetry mid-turn.
         "hooks": [
           {
             "type": "command",
-            "command": "sh $HOME/.codex/lcars-hook.sh",
+            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex Stop || true",
             "timeout": 5
           }
         ]
@@ -536,7 +577,7 @@ everywhere else means the agent never waits on telemetry mid-turn.
         "hooks": [
           {
             "type": "command",
-            "command": "sh $HOME/.codex/lcars-hook.sh",
+            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex SubagentStop || true",
             "async": true
           }
         ]
@@ -547,7 +588,7 @@ everywhere else means the agent never waits on telemetry mid-turn.
         "hooks": [
           {
             "type": "command",
-            "command": "sh $HOME/.codex/lcars-hook.sh",
+            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex Interrupt || true",
             "timeout": 1
           }
         ]
@@ -558,7 +599,7 @@ everywhere else means the agent never waits on telemetry mid-turn.
         "hooks": [
           {
             "type": "command",
-            "command": "sh $HOME/.codex/lcars-hook.sh",
+            "command": "[ -x \"$HOME/.codex/lcars-hook.sh\" ] && sh \"$HOME/.codex/lcars-hook.sh\" codex || true",
             "timeout": 3
           }
         ]

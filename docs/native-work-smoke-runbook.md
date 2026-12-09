@@ -44,8 +44,9 @@ discard useful delivery to end a run sooner.
   sizing and priority, and every operational approval boundary. Choose the
   pipeline the work needs; do not raise priority or invent oversized jobs.
 - Create the item through the existing supported intake — `work-create.yml` for
-  a standalone implementation item, or a signed-in console session when you need
-  `deliverable: report` or a non-default priority. Do not mint personal
+  a standalone implementation or report (`-f deliverable=report`) item, or a
+  signed-in console session (or direct Work API) when you need a non-default
+  priority. Do not mint personal
   service-account tokens or add IAM bindings.
 - Submit one item at a time. Intake accepts work into the durable queue;
   QueueExecutor reserves fleet capacity before claiming a run.
@@ -111,10 +112,11 @@ Select the actual workflow dispatch for this submission from its actor, time
 and inputs; do not watch an unrelated latest dispatch. This admission workflow
 is separate from the native execution Run.
 
-`work-create.yml`'s `create` action sends a plain implementation spec (default
-PR delivery). For a `deliverable: report` item or a non-default priority, create
-it through a signed-in console session, which exposes those fields. The step
-summary names the item id and its first run.
+`work-create.yml`'s `create` action defaults to a plain implementation spec
+(PR delivery) and accepts `-f deliverable=report` for a `deliverable: report`
+item. For a non-default priority, create it through a signed-in console session
+(or direct Work API), which exposes that field. The step summary names the item
+id and its first run.
 
 ## 2. Follow the run
 

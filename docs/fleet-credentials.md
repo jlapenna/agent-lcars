@@ -381,7 +381,7 @@ The central activation contract is:
 1. The Console App Hosting identity has generation-CAS access to the one
    central auth object and the one lease object.
 2. The central `svc:telemetry-writer` `work.executor` grant covers `claude`,
-   `codex`, `opencode`, and `agy`.
+   `codex`, `opencode`, `agy`, and `goose`.
    Direct QueueExecutor heartbeats renew the same record to the broker run expiry.
    This source configuration does not grant IAM access or deploy the production
    change. Onboarding another target repository requires its normal LCARS
@@ -635,6 +635,7 @@ owned by [`infra/terraform/main.tf`](../infra/terraform/main.tf).
 | Outline webhooks                       | `AGENT_LCARS_OUTLINE_WEBHOOK_SECRET`                                                                                                       |
 | Handoff summaries                      | `AGENT_LCARS_HANDOFF_SUMMARY_API_KEY`                                                                                                      |
 | Inbox Web Push                         | `AGENT_LCARS_PUSH_VAPID`                                                                                                                   |
+| Webhook event sources                  | `AGENT_LCARS_HOOK_SOURCES` (read directly from Secret Manager at runtime rather than bound in `apphosting.yaml`)                           |
 
 These declarations identify consumers and references; they do not prove live
 value availability or qualify a rotation. They need no project move to follow

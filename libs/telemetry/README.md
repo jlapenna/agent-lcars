@@ -40,7 +40,7 @@ into summaries. `claudeCodeAdapter` wraps the existing reducer; new agents
 register their own adapter in `TRANSCRIPT_ADAPTERS`. Consumers resolve an
 adapter either by content (`adapterFor`) or by name
 (`getTranscriptAdapter`) — see `apps/telemetry-watcher`'s `finalize.ts`
-(`finalizeSidecar`) and `discover.ts` for the name-keyed case.
+(`finalizeSidecar`) for the name-keyed case.
 
 Having a `TranscriptAdapter` (i.e. being summarizable into stats) is a
 _different_ capability from being _renderable_ as a raw timeline on the
@@ -53,14 +53,16 @@ Whether a given session's archived transcript can be rendered is captured once b
 and read directly — never re-derived — by the console.
 
 OpenCode's native store is one SQLite database, so the watcher first uses the
-supported `opencode session list`/sanitized `opencode export` CLI surface to
-materialize at most 20 exact-workspace sessions as compact metadata-only JSONL.
-The CLI runs in pure mode with a credential-free environment, and a strict
-allowlist drops message bodies, tool input/output, nested path-like fields,
-permissions, sharing, and arbitrary metadata before archive upload. Command
-time and output sizes are hard-bounded; failures are fail-soft. The adapter
-then reduces those exports through the same path as the agents that already
-write JSONL.
+supported `opencode session list --standalone` (up to `LIST_MAX_COUNT` = 10,000
+sessions) and sanitized `opencode session export --standalone` CLI surface to
+materialize exact-workspace sessions as compact metadata-only JSONL. The CLI
+runs in standalone mode with a private empty config directory
+(`OPENCODE_DISABLE_PROJECT_CONFIG=true`) and a credential-free environment, and
+a strict allowlist drops message bodies, tool input/output, nested path-like
+fields, permissions, sharing, and arbitrary metadata before archive upload.
+Command time and output sizes are hard-bounded; failures are fail-soft. The
+adapter then reduces those exports through the same path as the agents that
+already write JSONL.
 
 `runner finalize` accepts only the runner image's root-owned, non-writable
 `/usr/local/bin/opencode` and deliberately fails closed if that binary is
@@ -70,8 +72,8 @@ remains non-privileged and does not share the telemetry writer credential.
 The watch roots a runner-mode finalize pass discovers transcripts under are
 defined once in `runner-capture.ts` (`runnerWatchRoots`,
 `RUNNER_CAPTURE_AGENTS`, `transcriptObjectPath`) and imported by
-`apps/telemetry-watcher`'s `finalize.ts` (`finalizeSidecar`) and `discover.ts`
-rather than hand-copied.
+`apps/telemetry-watcher`'s `finalize.ts` (`finalizeSidecar`, while `discover.ts`
+imports `WatchRootConfig`) rather than hand-copied.
 
 ## Codex publication qualification
 

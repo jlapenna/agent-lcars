@@ -9,8 +9,12 @@ Live session telemetry comes from each coding agent's own hooks through the
 [docs/hooks-telemetry-design.md](../../docs/hooks-telemetry-design.md)).
 This app ships:
 
-- the `lcars` CLI bundle (`session-title-cli` target): session titles and the
-  hook client, installed on workstations and baked into the runner image;
+- the `lcars` operator CLI bundle (`session-title-cli` target,
+  `lcars-session-title.cjs`): session titles/status, Work, watches,
+  integrations, and investigation commands, installed on workstations and baked
+  into the runner image;
+- the hook client (`hook-cli` target, `lcars-hook.cjs`), installed on
+  workstations and baked into the runner image;
 - the hook spool flusher (`hook-flush-cli` target);
 - the event delivery agent (`events-agent-cli` target, `lcars events agent`),
   workstations only; see [Event delivery agent](#event-delivery-agent-lcars-events-agent);
@@ -26,8 +30,9 @@ including the retired `runner sidecar`, is a usage error.
 
 Both installed launchers (the workstation one from `bin/lcars-launcher.sh` and the runner
 image's `lcars.sh`) send `lcars hook ...` to a separate bundle built from
-`src/hook-cli.ts`; every other command goes to the operator CLI dispatched by
-`src/session-title-cli.ts`. The hook bundle prints usage to stderr for a
+`src/hook-cli.ts`; the workstation launcher also routes `lcars events ...` to
+`lcars-events-agent.cjs` (`src/events-agent-cli.ts`), and every remaining
+command goes to the operator CLI dispatched by `src/session-title-cli.ts`. The hook bundle prints usage to stderr for a
 missing or unknown hook subcommand and always exits 0, even then; its other
 decisions go to `hook.log`. Other commands report errors their own way: for
 example, a bare `lcars investigate` reports `invalid-input`, and its usage is
@@ -46,11 +51,14 @@ printed only for `--help`.
   post a GitHub PR, issue, or Outline document comment and register its
   receipt with active `--exclude-self` watches (`src/lib/comment-command.ts`).
 - `lcars hook <claude|codex|opencode> [--inline]`,
-  `lcars hook agy [<event>] [--inline]`, and `lcars hook flush`: the hook
-  client ([Hook client](#hook-client-lcars-hook)). For `agy`, the event
-  argument names the hook event when the payload has no `hook_event_name`;
-  without either the event is silently dropped. The installed integration
-  always passes it.
+  `lcars hook agy [<event>] [--inline]`, `lcars hook notice`, and
+  `lcars hook flush`: the hook client ([Hook client](#hook-client-lcars-hook)).
+  `lcars hook notice` returns pending `PostToolUse` context for the current
+  session. For `agy`, the event argument names the hook event when the payload
+  has no `hook_event_name`; without either the event is silently dropped. The
+  installed integration always passes it.
+- `lcars events agent`: the workstation event delivery agent
+  ([Event delivery agent](#event-delivery-agent-lcars-events-agent)).
 - `lcars integration <install|uninstall|status> <claude|codex|opencode|agy|all>`:
   installs or removes the runtime hook entries ([Host setup](#host-setup)).
 - `lcars work ...`: the Work API client (`create`, `status`, `list`,
@@ -154,7 +162,7 @@ Every tracked session gets a title, chosen by rank: `declared` >
 is the reducer's own fallback and needs nothing from an agent. The other two
 tiers are overlay data, layered on top of the reducer's pristine summary —
 see `libs/telemetry/src/lib/session-title-annotation.ts` for the envelope
-and `src/lib/session-title-selection.ts` for the rank.
+and `libs/telemetry/src/lib/session-title-selection.ts` for the rank.
 
 - **`declared`** — a deliberate statement of intent. Set one from inside a
   Claude Code or Codex session with:
@@ -233,7 +241,8 @@ always exits 0. Every decision is one line in
 2. `~/.config/agent-lcars/writer-key.json` (mode 0600) holds the
    `telemetry-writer` key, the value of `AGENT_TELEMETRY_WRITER_KEY_JSON`.
    The environment variable of that name overrides the file; on a runner,
-   `GOOGLE_APPLICATION_CREDENTIALS` is used. Without credentials events stay
+   `LCARS_TELEMETRY_CREDENTIALS_FILE` is preferred (falling back to
+   `GOOGLE_APPLICATION_CREDENTIALS` when unset). Without credentials events stay
    in the spool (capped at 5 MB) until one appears.
 
 3. Install the hook entries and their launcher stubs:
@@ -259,19 +268,21 @@ and `lcars hook <runtime> --inline` posts synchronously for debugging.
 All via environment variables (see `src/lib/config.ts` and, for the hook
 client, `src/lib/hook/hook-config.ts`):
 
-| Variable                                | Default                                 | Purpose                                                                                                                                                                                                                                 |
-| --------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENT_TELEMETRY_CLAUDE_PROJECTS_DIR`   | `~/.claude/projects`                    | Runner finalize/resume default.                                                                                                                                                                                                         |
-| `AGENT_TELEMETRY_CODEX_SESSIONS_DIR`    | `~/.codex/sessions`                     | Runner finalize/resume default.                                                                                                                                                                                                         |
-| `AGENT_TELEMETRY_ANTIGRAVITY_BRAIN_DIR` | `~/.gemini/antigravity-cli/brain`       | Runner finalize/resume default for Antigravity.                                                                                                                                                                                         |
-| `LCARS_TELEMETRY_REPOS`                 | —                                       | Comma-separated repository patterns; with at least one nonblank pattern, overrides `repos` in `~/.config/agent-lcars/config.json` for the hook client. An empty, whitespace-only or comma-only value falls back to that file's `repos`. |
-| `LCARS_TELEMETRY_WORKSPACES`            | —                                       | Comma-separated workspace roots; overrides `workspaces` in the same file.                                                                                                                                                               |
-| `AGENT_TELEMETRY_HOST`                  | `os.hostname()`                         | Host label the hook client records on each session doc.                                                                                                                                                                                 |
-| `AGENT_TELEMETRY_PROJECT_ID`            | —                                       | Firestore project id for the real store.                                                                                                                                                                                                |
-| `AGENT_TELEMETRY_DATABASE_ID`           | `(default)`                             | Firestore database id within that project (`src/lib/store.ts`).                                                                                                                                                                         |
-| `AGENT_TELEMETRY_WRITER_KEY_JSON`       | —                                       | Service-account key JSON for the real store's writer credentials.                                                                                                                                                                       |
-| `FIRESTORE_EMULATOR_HOST`               | —                                       | If set, writes to the emulator instead (takes precedence over the two above).                                                                                                                                                           |
-| `SESSION_EXPIRY_BEARER`                 | required (`bin/session-expiry.ts` only) | GitHub-Actions-OIDC bearer (`work.reaper` scope) the session-expiry script reads the work API with — see `work-session-expiry.yml`. `SESSION_EXPIRY_ITEM` (required) names the closed item.                                             |
+| Variable                                | Default                                                                   | Purpose                                                                                                                                                                                                                                 |
+| --------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENT_TELEMETRY_CLAUDE_PROJECTS_DIR`   | `~/.claude/projects`                                                      | Runner finalize/resume default.                                                                                                                                                                                                         |
+| `AGENT_TELEMETRY_CODEX_SESSIONS_DIR`    | `~/.codex/sessions`                                                       | Runner finalize/resume default.                                                                                                                                                                                                         |
+| `AGENT_TELEMETRY_ANTIGRAVITY_BRAIN_DIR` | `~/.gemini/antigravity-cli/brain`                                         | Runner finalize/resume default for Antigravity.                                                                                                                                                                                         |
+| `LCARS_TELEMETRY_REPOS`                 | —                                                                         | Comma-separated repository patterns; with at least one nonblank pattern, overrides `repos` in `~/.config/agent-lcars/config.json` for the hook client. An empty, whitespace-only or comma-only value falls back to that file's `repos`. |
+| `LCARS_TELEMETRY_WORKSPACES`            | —                                                                         | Comma-separated workspace roots; overrides `workspaces` in the same file.                                                                                                                                                               |
+| `AGENT_TELEMETRY_HOST`                  | `os.hostname()`                                                           | Host label the hook client records on each session doc.                                                                                                                                                                                 |
+| `AGENT_TELEMETRY_PROJECT_ID`            | —                                                                         | Firestore project id for the real store.                                                                                                                                                                                                |
+| `AGENT_TELEMETRY_DATABASE_ID`           | `(default)`                                                               | Firestore database id within that project (`src/lib/store.ts`).                                                                                                                                                                         |
+| `AGENT_TELEMETRY_WRITER_KEY_JSON`       | —                                                                         | Service-account key JSON for the real store's writer credentials.                                                                                                                                                                       |
+| `LCARS_TELEMETRY_CREDENTIALS_FILE`      | —                                                                         | Runner-only path to the telemetry-writer credentials file (preferred over `GOOGLE_APPLICATION_CREDENTIALS` so it never becomes ambient credentials for the agent).                                                                      |
+| `AGENT_TELEMETRY_TRANSCRIPTS_BUCKET`    | `${AGENT_TELEMETRY_PROJECT_ID}-session-transcripts` (when project ID set) | GCS bucket where `runner finalize` archives sanitized transcripts.                                                                                                                                                                      |
+| `FIRESTORE_EMULATOR_HOST`               | —                                                                         | If set, writes to the emulator instead (takes precedence over the above).                                                                                                                                                               |
+| `SESSION_EXPIRY_BEARER`                 | required (`bin/session-expiry.ts` only)                                   | GitHub-Actions-OIDC bearer (`work.reaper` scope) the session-expiry script reads the work API with — see `work-session-expiry.yml`. `SESSION_EXPIRY_ITEM` (required) names the closed item.                                             |
 
 `runner finalize` picks its store in this order: the emulator when
 `FIRESTORE_EMULATOR_HOST` is set; the writer key JSON when both
