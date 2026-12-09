@@ -31,10 +31,7 @@ const copies: [string, RegExp][] = [
   ],
   [
     'apps/runner-autoscaler/runner-image/Dockerfile',
-    new RegExp(
-      String.raw`^ARG NODE_BUILD_BASE=node:${major}-slim$`,
-      'gm',
-    ),
+    new RegExp(String.raw`^ARG NODE_BUILD_BASE=node:${major}-slim$`, 'gm'),
   ],
   [
     'apps/runner-autoscaler/runner-image/Dockerfile',
