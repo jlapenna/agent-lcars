@@ -33,7 +33,6 @@ const EXPECTED_PUBLIC_PREFIXES = [
   '/api/e2e/',
   '/api/quick-task-evidence/v1/',
   '/api/work/v1/',
-  '/api/hooks/',
 ];
 
 // Every control-plane route authenticates itself (OIDC claims or raw-body
@@ -206,6 +205,18 @@ describe('console proxy matcher', () => {
     expect(gated(`${OUTLINE_WEBHOOK_PATH}/process`)).toBe(true);
     expect(gated(`${OUTLINE_WEBHOOK_PATH}-other`)).toBe(true);
     expect(gated('/api/control-plane/webhook')).toBe(true);
+  });
+
+  it('skips body cloning for a hook source path and nothing beside it', () => {
+    expect(gated('/api/hooks/bambu')).toBe(false);
+    expect(gated('/api/hooks/sync-padd/')).toBe(false);
+    // Anything else under /api/hooks stays behind the session check.
+    expect(gated('/api/hooks')).toBe(true);
+    expect(gated('/api/hooks/bambu/admin')).toBe(true);
+    expect(gated('/api/hooks/Bambu')).toBe(true);
+    expect(
+      proxy(new NextRequest('https://lcars.jlapenna.net/api/hooks/a/b')).status,
+    ).toBe(401);
   });
 
   it('leaves the install manifest and app icons public for Chrome installation', () => {

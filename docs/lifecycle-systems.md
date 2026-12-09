@@ -746,8 +746,12 @@ and routes them as `hook:<name>` and, when the event names an object,
 HMAC against the source's key and answers a missing signature, an unknown
 source and a wrong key identically. A verified event passes a per-source rate
 limit and a strict schema, then claims its publisher id in
-`hookEventDeliveries` so a repeat is acknowledged without routing; a routing
-failure gives the id back and answers 503. Session and Work targets, digests
+`hookEventDeliveries`. A repeat of a routed event is acknowledged without
+routing; a repeat while the first attempt is still routing answers 503, and
+so does a routing failure, which gives the id back. A claim nobody completes
+expires after two minutes. The auth proxy's matcher skips the exact path so
+the 4 KiB bound applies before any buffering; the handler answers
+maintenance mode itself. Session and Work targets, digests
 and `--until` follow the ordinary router.
 
 A hook notice carries no publisher text: it is built from the registered
@@ -762,6 +766,8 @@ Each registration names its audience (hosts, and whether Work may subscribe).
 The Console gives one refusal for an unregistered source and a subscriber
 outside the audience. The audience is checked again at delivery and on every
 registry load, which delete a subscription whose target it no longer admits.
+A reread registry is in force before that cleanup runs, so a failed cleanup
+never keeps an old key or audience alive.
 [OPERATIONS.md](../OPERATIONS.md#hook-event-sources) owns the publisher
 contract, registration and signals.
 

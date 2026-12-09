@@ -183,7 +183,7 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
   constructor(
     private readonly read: () => Promise<string | undefined>,
     private readonly now: () => number = Date.now,
-    /** Called with each registry that loads, before it is served. */
+    /** Called with each registry that loads, once it is in force. */
     private readonly onLoaded?: (
       sources: ReadonlyMap<string, HookSource>,
     ) => Promise<unknown>,
@@ -203,17 +203,25 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
   private async load(): Promise<void> {
     try {
       const text = await this.read();
-      const sources = text === undefined ? new Map() : parseHookSources(text);
-      // A purge that fails leaves the previous registry in place and is
-      // retried; delivery checks the audience again either way.
-      await this.onLoaded?.(sources);
-      this.sources = sources;
+      // The new keys and audiences take effect first. Cleaning up watches
+      // is separate: it can fail without keeping an old policy in force.
+      this.sources = text === undefined ? new Map() : parseHookSources(text);
       this.loaded = true;
       this.nextLoadAt = this.now() + REGISTRY_TTL_MS;
     } catch (error) {
       this.nextLoadAt = this.now() + REGISTRY_RETRY_MS;
       // Never the error's message: a client error can carry the payload.
       report('warn', 'registry_unavailable', {
+        error: error instanceof Error ? error.name : 'error',
+      });
+      return;
+    }
+    try {
+      await this.onLoaded?.(this.sources);
+    } catch (error) {
+      // Delivery checks the audience itself; only the cleanup is retried.
+      this.nextLoadAt = this.now() + REGISTRY_RETRY_MS;
+      report('warn', 'purge_failed', {
         error: error instanceof Error ? error.name : 'error',
       });
     }
@@ -269,12 +277,23 @@ const hookEventSchema = z.strictObject({
   occurredAt: z.iso.datetime().optional(),
 });
 
-/** One claim per (source, event id): the first caller routes it. */
+/**
+ * One claim per (source, event id). `claimed`: this caller routes it.
+ * `active`: another request is routing it now, so the outcome is not known
+ * yet. `done`: it was routed. A claim nobody completed within
+ * {@link HOOK_CLAIM_MS} is abandoned and can be claimed again.
+ */
+export type HookClaim = 'claimed' | 'active' | 'done';
 export interface HookDeliveryStore {
-  claim(source: string, id: string): Promise<boolean>;
+  claim(source: string, id: string, now: number): Promise<HookClaim>;
+  /** Records that the claimed event was routed. */
+  complete(source: string, id: string): Promise<void>;
+  /** Gives the id back after a failed attempt. */
   release(source: string, id: string): Promise<void>;
 }
 
+/** Longer than a request can run, so a live attempt is never taken over. */
+export const HOOK_CLAIM_MS = 120_000;
 const DELIVERY_RETENTION_MS = 14 * 24 * 60 * 60_000;
 
 export class FirestoreHookDeliveryStore implements HookDeliveryStore {
@@ -284,18 +303,25 @@ export class FirestoreHookDeliveryStore implements HookDeliveryStore {
       .collection('hookEventDeliveries')
       .doc(`${source}:${id}`);
   }
-  async claim(source: string, id: string) {
-    try {
-      await this.doc(source, id).create({
+  async claim(source: string, id: string, now: number): Promise<HookClaim> {
+    const ref = this.doc(source, id);
+    return this.firestore().runTransaction(async (transaction) => {
+      const existing = (await transaction.get(ref)).data() as
+        { done?: boolean; claimedAt?: number } | undefined;
+      if (existing?.done === true) return 'done';
+      if (existing && now - (existing.claimedAt ?? 0) < HOOK_CLAIM_MS)
+        return 'active';
+      transaction.set(ref, {
         source,
-        expiresAt: new Date(Date.now() + DELIVERY_RETENTION_MS),
+        done: false,
+        claimedAt: now,
+        expiresAt: new Date(now + DELIVERY_RETENTION_MS),
       });
-      return true;
-    } catch (error) {
-      // gRPC ALREADY_EXISTS.
-      if ((error as { code?: number }).code === 6) return false;
-      throw error;
-    }
+      return 'claimed';
+    });
+  }
+  async complete(source: string, id: string) {
+    await this.doc(source, id).update({ done: true });
   }
   async release(source: string, id: string) {
     await this.doc(source, id).delete();
@@ -385,6 +411,10 @@ export async function receiveHookEvent(
   rawName: string,
   deps: HookReceiverDeps,
 ): Promise<Response> {
+  // The auth proxy does not see this route (it would buffer the body), so
+  // maintenance mode is answered here.
+  if (process.env['MAINTENANCE_MODE'] === 'true')
+    return new Response('System is under maintenance.', { status: 503 });
   const signature = parseOutlineSignature(
     request.headers.get(HOOK_SIGNATURE_HEADER),
     deps.now(),
@@ -499,9 +529,20 @@ export async function receiveHookEvent(
   const fields = { source: name, kind: hook.kind, deliveryId: hook.id };
   let claimed = false;
   try {
-    if (!(await deps.deliveries.claim(name, hook.id))) {
+    const claim = await deps.deliveries.claim(name, hook.id, deps.now());
+    if (claim === 'done') {
       report('info', 'duplicate', fields);
       return json(200, { ok: true, outcome: 'duplicate' });
+    }
+    if (claim === 'active') {
+      // The first attempt has not settled: its outcome is unknown, so the
+      // publisher keeps retrying until it is told routed or duplicate.
+      report('info', 'in_progress', fields);
+      return json(
+        503,
+        { error: 'This event is still being routed; retry with the same id' },
+        { 'Retry-After': '5' },
+      );
     }
     claimed = true;
     let delivered = 0;
@@ -524,6 +565,12 @@ export async function receiveHookEvent(
       }
       delivered += await deps.route(candidate, permitted);
     }
+    // Routing is settled. If recording that fails, the claim expires and a
+    // retry is routed again, which subscriptions skip by event id.
+    await deps.deliveries.complete(name, hook.id).catch(() => {
+      report('warn', 'complete_failed', fields);
+    });
+    claimed = false;
     report('info', 'routed', { ...fields, delivered });
     return json(200, {
       ok: true,
@@ -531,8 +578,9 @@ export async function receiveHookEvent(
       delivered,
     });
   } catch (error) {
-    // Give the id back so the publisher's retry is routed, not called a
-    // repeat. Subscriptions already reached skip the retry by event id.
+    // Give the id back so the publisher's retry is routed at once; if that
+    // fails too, the claim expires and a later retry is routed.
+    // Subscriptions already reached skip the retry by event id.
     if (claimed)
       await deps.deliveries.release(name, hook.id).catch(() => undefined);
     report('error', 'failed', {

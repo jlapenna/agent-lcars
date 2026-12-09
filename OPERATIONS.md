@@ -310,14 +310,9 @@ The HMAC is over the timestamp, a period, and the exact body bytes sent,
 keyed with the source's secret. A timestamp more than five minutes from the
 Console's clock is refused. This is the scheme the Outline receiver uses.
 
-```sh
-body='{"id":"job-7.finished","kind":"print-finished","object":"job-7"}'
-t=$(date +%s%3N)
-s=$(printf '%s.%s' "$t" "$body" | openssl dgst -sha256 -hmac "$LCARS_HOOK_SECRET" -r | cut -d' ' -f1)
-curl -sS -X POST "https://lcars.jlapenna.net/api/hooks/bambu" \
-  -H "LCARS-Signature: t=$t,s=$s" -H 'Content-Type: application/json' \
-  --data-binary "$body"
-```
+Sign in the publishing process, as below. Do not sign from a shell with
+`openssl dgst -hmac "$KEY"`: that puts the key in a process's arguments,
+where anything on the host that can list processes reads it.
 
 ```python
 import hashlib, hmac, json, os, time, urllib.request
@@ -332,21 +327,31 @@ def publish(name: str, event: dict) -> dict:
     )
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.load(response)
+
+publish("bambu", {"id": "job-7.finished", "kind": "print-finished", "object": "job-7"})
 ```
 
-| Answer | Meaning                                                                                                                                                                                         |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200    | `{"ok":true,"outcome":"routed","delivered":<n>}`, or `{"ok":true,"outcome":"duplicate"}` for a repeated `id`. Do not retry.                                                                     |
-| 400    | The JSON or a field is wrong; the error names the field. Fix the publisher; a retry fails the same way.                                                                                         |
-| 401    | `{"error":"Unauthorized"}`: no or stale signature, an unregistered name, or the wrong key. The answer is the same for all of them by design.                                                    |
-| 408    | The body did not arrive within five seconds.                                                                                                                                                    |
-| 413    | The body is larger than 4096 bytes.                                                                                                                                                             |
-| 429    | More than 60 verified requests a minute from this source, rejected and repeated ones included (a burst of 60, refilled one a second, counted per Console instance). Wait `Retry-After` seconds. |
-| 503    | LCARS could not read its registry, record the event or route it, or is in maintenance. Retry with the same `id`; it is routed once.                                                             |
+The same request with curl, once the body, `t` and `s` are computed that way:
+
+```sh
+curl -sS -X POST "https://lcars.jlapenna.net/api/hooks/bambu" \
+  -H "LCARS-Signature: t=$t,s=$s" -H 'Content-Type: application/json' \
+  --data-binary "$body"
+```
+
+| Answer | Meaning                                                                                                                                                                                                                            |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | `{"ok":true,"outcome":"routed","delivered":<n>}`, or `{"ok":true,"outcome":"duplicate"}` for a repeated `id`. Do not retry.                                                                                                        |
+| 400    | The JSON or a field is wrong; the error names the field. Fix the publisher; a retry fails the same way.                                                                                                                            |
+| 401    | `{"error":"Unauthorized"}`: no or stale signature, an unregistered name, or the wrong key. The answer is the same for all of them by design.                                                                                       |
+| 408    | The body did not arrive within five seconds.                                                                                                                                                                                       |
+| 413    | The body is larger than 4096 bytes.                                                                                                                                                                                                |
+| 429    | More than 60 verified requests a minute from this source, rejected and repeated ones included (a burst of 60, refilled one a second, counted per Console instance). Wait `Retry-After` seconds.                                    |
+| 503    | LCARS could not read its registry, record the event or route it, an earlier request with the same `id` is still being routed, or LCARS is in maintenance. Retry with the same `id` after `Retry-After` seconds; it is routed once. |
 
 `delivered` counts the subscriptions the event reached; 0 means nobody is
 watching, which is not an error. A publisher that cannot reach LCARS should
-retry a few times with backoff and then drop the event: it is a wake-up, and
+retry a few times with backoff (also on a timeout) and then drop the event: it is a wake-up, and
 the service stays the record of what happened.
 
 ### Watching a source
@@ -415,19 +420,37 @@ Homelab owns each source's key, because the publishing service runs there:
 1. In Homelab, generate the key (`openssl rand -hex 32`) into the vault entry
    of the publishing service and render it to that service as
    `LCARS_HOOK_SECRET` the way the service's other credentials are rendered.
-2. Add the source to the registry with the same key, as an operator with
-   `secretmanager.versions.add` on the secret. Read the current version, add
-   the entry and write a new version, without the value touching a file or a
-   shell history:
+2. Add the source to the registry with the same key, as an operator who can
+   both read and add versions of the secret
+   (`secretmanager.versions.access` and `secretmanager.versions.add`). The
+   new version replaces the whole registry, and LCARS deletes the watches
+   of any source a version leaves out, so the update must start from the
+   current version and must stop if that cannot be read:
 
    ```sh
-   current=$(gcloud secrets versions access latest --secret=AGENT_LCARS_HOOK_SOURCES \
-     --project=agent-lcars 2>/dev/null || echo '{"sources":{}}')
-   jq --arg name bambu --arg secret "$(secrets get <vault entry of the key>)" \
-     '.sources[$name] = {secret: $secret, kinds: ["print-finished", "print-failed"], linkTemplate: "https://bambu.lan.jlapenna.net/jobs/{object}", audience: {hosts: ["pike"], work: false}}' \
-     <<<"$current" |
-     gcloud secrets versions add AGENT_LCARS_HOOK_SOURCES --project=agent-lcars --data-file=-
+   set -euo pipefail
+   current=$(gcloud secrets versions access latest \
+     --secret=AGENT_LCARS_HOOK_SOURCES --project=agent-lcars)
+   jq --rawfile secret <(secrets get <vault entry of the key>) \
+     '.sources.bambu = {
+        secret: ($secret | rtrimstr("\n")),
+        kinds: ["print-finished", "print-failed"],
+        linkTemplate: "https://bambu.lan.jlapenna.net/jobs/{object}",
+        audience: {hosts: ["pike"], work: false}
+      }' <<<"$current" |
+     gcloud secrets versions add AGENT_LCARS_HOOK_SOURCES \
+       --project=agent-lcars --data-file=-
    ```
+
+   The key reaches `jq` through a file descriptor and the registry through
+   standard input, so it is never a process argument, a file or shell
+   history. If the read fails, nothing is written; fix the access and run
+   it again. Do not substitute an empty registry for a failed read.
+
+   The first registration is the only time there is no version to read.
+   Confirm that is why the read fails
+   (`gcloud secrets versions list AGENT_LCARS_HOOK_SOURCES --project=agent-lcars`
+   lists none), then run the same command with `current='{"sources":{}}'`.
 
 3. After a minute, `lcars watch hook:<name>` from a session on an audience
    host is accepted, and
@@ -442,9 +465,11 @@ watches stay but receive nothing.
 The Console logs one structured line per request with
 `component="lcars-hook-events"` and an `outcome`: `routed`, `duplicate`,
 `unauthorized`, `invalid` (with a `reason`), `rate_limited`, `oversized`,
-`body_timeout`, `failed`, `subscription_purged` (a watch removed because its
+`body_timeout`, `in_progress` (a retry while the first attempt is still
+routing), `failed`, `subscription_purged` (a watch removed because its
 target left the audience), and `registration_invalid` or
-`registry_unavailable` for the registry itself. Verified requests carry the
+`registry_unavailable` for the registry itself, and `purge_failed` when
+removing watches after a registry load failed and will be retried. Verified requests carry the
 `source`, `kind` and event id; an unverified request never logs the name it
 asked for. The `LCARS hook event intake
 failed` alert policy (`infra/terraform/hook_events.tf`) fires on `failed`.

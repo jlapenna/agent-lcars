@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MemoryAgentEventSubscriptionStore } from './agent-event-store';
 import {
+  HOOK_CLAIM_MS,
   HOOK_MAX_BODY_BYTES,
   HOOK_RATE_PER_MINUTE,
   hookAudienceAllows,
@@ -40,13 +41,18 @@ const registryText = JSON.stringify({
 });
 
 function fixture() {
-  const claimed = new Set<string>();
+  const claimed = new Map<string, { at: number; done: boolean }>();
   const routed: AgentEvent[] = [];
   const deliveries: HookDeliveryStore = {
-    claim: vi.fn(async (source, id) => {
-      if (claimed.has(`${source}:${id}`)) return false;
-      claimed.add(`${source}:${id}`);
-      return true;
+    claim: vi.fn(async (source, id, now) => {
+      const existing = claimed.get(`${source}:${id}`);
+      if (existing?.done) return 'done';
+      if (existing && now - existing.at < HOOK_CLAIM_MS) return 'active';
+      claimed.set(`${source}:${id}`, { at: now, done: false });
+      return 'claimed';
+    }),
+    complete: vi.fn(async (source, id) => {
+      claimed.get(`${source}:${id}`)!.done = true;
     }),
     release: vi.fn(async (source, id) => {
       claimed.delete(`${source}:${id}`);
@@ -271,6 +277,58 @@ describe('hook event receiver', () => {
     );
   });
 
+  it('does not call an event a duplicate while its first attempt is still routing', async () => {
+    const f = fixture();
+    const deps = f.deps;
+    let settle: (error: Error) => void = () => undefined;
+    vi.mocked(deps.route).mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (settle = reject)),
+    );
+    const body = { id: 'e1', kind: 'print-finished' };
+    const first = receiveHookEvent(post(body), 'bambu', deps);
+    await vi.waitFor(() => expect(deps.route).toHaveBeenCalledTimes(1));
+    // The publisher timed out and retried: not acknowledged, so it retries.
+    const early = await receiveHookEvent(post(body), 'bambu', deps);
+    expect(early.status).toBe(503);
+    expect(early.headers.get('retry-after')).toBe('5');
+    settle(new Error('lookup failed'));
+    expect((await first).status).toBe(503);
+    const retry = await receiveHookEvent(post(body), 'bambu', deps);
+    expect(await retry.json()).toMatchObject({ outcome: 'routed' });
+    expect(deps.route).toHaveBeenCalledTimes(2);
+  });
+
+  it('routes again once an abandoned claim expires', async () => {
+    const f = fixture();
+    let now = NOW;
+    const deps = { ...f.deps, now: () => now };
+    vi.mocked(deps.route).mockRejectedValueOnce(new Error('down'));
+    vi.mocked(deps.deliveries.release).mockRejectedValueOnce(new Error('down'));
+    const body = { id: 'e1', kind: 'print-finished' };
+    expect((await receiveHookEvent(post(body), 'bambu', deps)).status).toBe(
+      503,
+    );
+    expect((await receiveHookEvent(post(body), 'bambu', deps)).status).toBe(
+      503,
+    );
+    now += HOOK_CLAIM_MS;
+    const retry = await receiveHookEvent(
+      post(body, { at: now }),
+      'bambu',
+      deps,
+    );
+    expect(await retry.json()).toMatchObject({ outcome: 'routed' });
+  });
+
+  it('answers maintenance mode itself, since the auth proxy skips this path', async () => {
+    const f = fixture();
+    vi.stubEnv('MAINTENANCE_MODE', 'true');
+    const response = await receiveHookEvent(post(event), 'bambu', f.deps);
+    vi.unstubAllEnvs();
+    expect(response.status).toBe(503);
+    expect(f.deps.route).not.toHaveBeenCalled();
+  });
+
   it('refuses an oversized body before reading the registry', async () => {
     const f = fixture();
     const response = await receiveHookEvent(
@@ -383,6 +441,44 @@ describe('hook source registry', () => {
       }),
     );
     expect(sources.size).toBe(0);
+  });
+
+  it('puts a reread registry in force even when cleaning up watches fails', async () => {
+    let now = 0;
+    const narrowed = JSON.stringify({
+      sources: {
+        bambu: {
+          secret: 'n'.repeat(40),
+          kinds: ['print-finished'],
+          audience: { hosts: [], work: false },
+        },
+      },
+    });
+    const read = vi
+      .fn<() => Promise<string | undefined>>()
+      .mockResolvedValueOnce(registryText)
+      .mockResolvedValue(narrowed);
+    const purge = vi
+      .fn()
+      .mockResolvedValueOnce(0)
+      .mockRejectedValueOnce(new Error('firestore down'))
+      .mockResolvedValue(0);
+    const registry = new SecretManagerHookSourceRegistry(
+      read,
+      () => now,
+      purge,
+    );
+    expect(await registry.get('bambu')).toMatchObject({ secret: SECRET });
+    now = 60_000;
+    // The rotated key and the narrowed audience apply at once.
+    expect(await registry.get('bambu')).toMatchObject({
+      secret: 'n'.repeat(40),
+      audience: { hosts: [] },
+    });
+    // Only the cleanup is retried, within seconds.
+    now += 5_000;
+    await registry.get('bambu');
+    expect(purge).toHaveBeenCalledTimes(3);
   });
 
   it('purges subscriptions the registry no longer admits when it loads', async () => {

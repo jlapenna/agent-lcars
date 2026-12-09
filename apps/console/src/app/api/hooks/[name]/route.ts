@@ -15,7 +15,7 @@ import { queueWorkEventResume } from '@/lib/work-event-resume';
 const limiter = new HookRateLimiter();
 
 /** A registered service's signed event (#3849); see OPERATIONS.md for the
- * publisher contract. The auth proxy answers maintenance mode. */
+ * publisher contract. The auth proxy's matcher skips this path. */
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ name: string }> },
