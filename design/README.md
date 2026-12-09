@@ -24,7 +24,7 @@ node -e 'require("sharp")("design/assets/icons/github-avatar.svg").png().toFile(
 header, workspace frame, panels and tables are what the routes are built to,
 at three widths — desktop (64em and up), tablet (48–64em: compact elbow,
 destination pills, readout strip) and phone (below 48em: destinations in the
-⋯ menu, filters folded behind **Filters**, tables reflowed into rows). Its
+⋮ menu, filters folded behind **Filters**, tables reflowed into rows). Its
 numbers are sample data, and it shows only what the console renders: a readout
 with no honest source is left out of both.
 
@@ -76,15 +76,19 @@ Decisions the prototype already carries:
 - Inbox defaults to pending decisions. Completed reports open through their
   separate count button or the reason filter, with a return to decisions.
   Report permalinks remain readable without changing the list filter.
-- The header carries **New work** (except on Work, whose toolbar owns it),
-  Refresh, the ⋯ console menu (preferences and identity, plus the
-  destinations on phones, where the pills fold away) and the
-  live status, which reads "Snapshot · loaded …" on routes without a stream.
+- The header carries **New work** (omitted on `/work`, `/work/issues`,
+  `/jobs`, and `/jobs/credentials`, and gated on work-creation permission on
+  `/work/[id]`, `/work/schedules`, and `/settings`), Refresh, the ⋮ console
+  menu (Share, **Settings** linking to `/settings` where browser preferences
+  and account identity live, Sign out, the GitHub repository link, plus the
+  destinations on phones, where the pills fold away), desktop account identity,
+  and the live status, which reads "Snapshot · loaded …" on routes without a
+  stream.
 - A client navigation keeps the current page on screen until the next one
   is ready; it never swaps in a skeleton or a generic loading frame. The
   control that started it carries the wait: the clicked pill flashes once the
   wait outlasts 120 ms (held lit under reduced motion), and a destination
-  chosen from the ⋯ menu spins its trigger. Hard loads still stream page skeletons.
+  chosen from the ⋮ menu spins its trigger. Hard loads still stream page skeletons.
 - Sessions renders its newest ~200 sessions (whole issue groups, each
   capped at its 50 newest with the rest counted) and links **Show all** to
   the full window. Group headings always count the issue's real total.

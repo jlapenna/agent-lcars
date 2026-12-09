@@ -20,7 +20,7 @@ example `E2E_GREP='@smoke' ./tools/e2e-local.sh`.
 Console E2E uses semantic interaction and layout assertions rather than
 committed pixel goldens. Playwright captures a screenshot automatically when a
 test fails, and CI uploads it with the trace and HTML report in the
-`console-e2e-diagnostics` artifact. This preserves rendered evidence without
+`console-e2e-diagnostics-<run_attempt>` artifact. This preserves rendered evidence without
 making real-time labels, font rasterization, or intentional styling changes a
 pass/fail contract.
 
@@ -42,7 +42,7 @@ authorization, never the direct `e2e-run` target.
 
 `tools/e2e-local.sh` starts the Nx process with an empty environment, a temporary
 `HOME`, the Nx daemon and Nx dotenv auto-loading disabled, and an explicit
-allowlist. That list contains the build-time Firebase/Auth dummy values,
+allowlist. That list contains the build-time `AUTH_SECRET` dummy value,
 Playwright's browser location, the safe suite-selection control (`E2E_GREP`),
 the network-boundary control (`E2E_NETWORK_MODE`), and the caller's
 conventional Corepack, Firebase emulator and SWC native-addon cache paths.

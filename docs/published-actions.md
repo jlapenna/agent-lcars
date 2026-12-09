@@ -94,8 +94,12 @@ admission record that SHA. Console compares it with the live head, stamps the
 attempt marker and publishes as the Reviewer App; review runs receive a
 read-only checkout grant without approving credentials (#3595, #3738). Legacy
 and manually admitted runs without a recorded SHA cannot use this route.
-The dedicated App has source, issue, and Actions read access and pull-request
-write access. Automatic dependency approvals also use it.
+The dedicated App holds `contents: write` and `pull_requests: write` alongside
+`actions: read`, `checks: read`, `issues: read`, and `metadata: read` (so
+GitHub counts its approvals toward `required_approving_review_count`); Console
+downscopes minted publication tokens to `contents: read` (and brokered review
+run tokens to read-only `pull_requests: read`). Automatic dependency approvals
+also use it.
 GitHub change requests, unresolved threads, and dismissal vetoes still apply.
 Implementation authors remain unchanged, including `agent-lcars[bot]`, and
 GitHub's ordinary approving review counts because author and reviewer differ.
@@ -278,8 +282,10 @@ callers must not pre-truncate it.
 `setup-repo-checks` is Published. Set `tool: gitleaks` to add Gitleaks to PATH,
 or `tool: actionlint` to add actionlint, ShellCheck and Pyflakes. The
 [shared scanner pins](../apps/runner-autoscaler/runner-image/repo-checks.env)
-set the Gitleaks, ShellCheck and Pyflakes versions. Leave the optional
-`actionlint-version` empty to use the
+pin Pyflakes, while
+[`runtime-releases.json`](../apps/runner-autoscaler/runner-image/runtime-releases.json)
+pins the Gitleaks and ShellCheck versions and SHA-256 digests. Leave the
+optional `actionlint-version` empty to use the
 [fleet actionlint pin](../apps/runner-autoscaler/runner-image/actionlint-version).
 
 On Linux x64/arm64, the default `tool-source: install` uses a temporary
@@ -308,8 +314,9 @@ verified against that release's checksums file.
 
 The runner image source bakes these scanners, with Pyflakes in the root-owned
 `/opt/runner-python-tools` venv and executables on ordinary PATH. Callers opt
-into baked mode per job; supersprinklesracing/www's secret scan uses it, and
-other callers use install mode.
+into baked mode per job (including this repository's trusted `validation` job
+in `.github/workflows/ci.yml`), while fork PRs and callers without baked
+scanners use install mode.
 
 `repo-validation.yml` uses this action, so registered consumer repositories can
 set its `runs-on` input to their socketless fleet pool, which must run the

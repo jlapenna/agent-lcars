@@ -90,8 +90,9 @@ one choice. Unread response data is canceled on failure. Non-park outcomes make
 no LLM call. Invalid output, invented commands, timeout and upstream failure
 report the summary attempt as `summary-unavailable` and leave the parked run and
 its complete original message untouched. The log records only that the
-optional summary was unavailable, with a timeout marker when that was the
-cause, never its contents or upstream error body.
+optional summary was unavailable (with a `(timeout)` marker for Inbox decision
+summaries; handoff action summaries log unavailability without a timeout
+marker), never its contents or upstream error body.
 Page refreshes never regenerate a summary.
 
 ## Verification boundary

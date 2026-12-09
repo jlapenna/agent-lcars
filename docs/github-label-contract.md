@@ -205,9 +205,10 @@ they are not label-triggered admission.
 
 ## Tagged replies resume a parked session
 
-An explicit `@claude`/`@agent`/`/codex`/`/oc` trigger is required for any
-GitHub comment to dispatch anything -- an ordinary comment with no trigger
-word does nothing, on any repository, on any anchor, parked or not (#1788).
+An explicit `@claude`/`@agent`/`/codex`/`/oc`/`/opencode`/`/agy`/`/antigravity`
+trigger is required for any GitHub comment to dispatch anything -- an ordinary
+comment with no trigger word does nothing, on any repository, on any anchor,
+parked or not (#1788).
 
 Session continuity did not go away with that gate: when a **tagged**
 comment lands on an issue or pull request whose latest run **parked** (or

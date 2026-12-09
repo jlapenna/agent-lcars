@@ -553,9 +553,10 @@ receives no provider key and uses the run-token-authenticated Console broker
 for its repository auth.json. The Secret's `opencode-llm-api-key` must hold the LiteLLM virtual
 key (`OPENCODE_LLM_API_KEY`). The direct adapter
 uses the baked, trusted `/usr/local/bin/opencode run` entry point, not its
-GitHub Actions-only `github run` integration. It defaults `OPENCODE_MODEL`
-to `homelab/default`; the model may be overridden only in the
-autoscaler's process environment. The baked OpenCode config consumes the
+GitHub Actions-only `github run` integration. `direct-runner.sh` defaults
+`OPENCODE_MODEL` to `homelab/default` from the worker container environment
+(the Kubernetes queue executor does not forward an `OPENCODE_MODEL` override
+from the autoscaler process environment). The baked OpenCode config consumes the
 read-only key file directly, rather than exporting the key to the OpenCode
 process, so routine agent tool-shell environment inspection cannot recover it.
 
@@ -654,7 +655,7 @@ The metrics endpoint exposes the queue worker's own health:
   down, preflight failed or older producer); a zero streak with no exit
   timestamp is idle. These are best-effort operational metrics: exits during
   executor downtime are not counted, Jobs shorter than a second record no
-  duration, and a terminal Job kept past the reporter's 48-hour receipt
+  duration, and a terminal Job kept past the reporter's 12-hour receipt
   could be counted again.
 - `lcars_repository_agents*` and the per-repository
   `lcars_repository_agent_source_*` gauges (shared executor only, registered

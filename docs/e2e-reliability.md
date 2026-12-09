@@ -72,15 +72,16 @@ there is a reviewed Homelab pull request, applied by Homelab's deploy.
 
 ## Browser prerequisites for local diagnostics
 
-The generic direct-worker/JIT image deliberately does **not** support local
-browser execution out of the box. Its owning
-[Dockerfile](../apps/runner-autoscaler/runner-image/Dockerfile) excludes the
-browser stack under #920; the worker remains non-root with no privilege
-escalation. A repository Playwright dependency does not supply Chromium or its
-OS libraries. Installing just a browser cannot repair missing libraries such
-as `libatk-1.0.so.0`. Do not use sudo, host installs, temporary library
+The generic direct-worker/JIT image
+([Dockerfile](../apps/runner-autoscaler/runner-image/Dockerfile)) bakes
+Chromium's OS libraries (`playwright install-deps chromium`) and the Chromium
+headless shell (`playwright install chromium --only-shell`, gated by
+`browser-smoke.mjs`) for repository performance jobs, while keeping the worker
+non-root with no privilege escalation. It does **not** supply the full
+console-E2E sandbox (full Chromium browser build, Firebase emulators, and
+matched Playwright version). Do not use sudo, host installs, temporary library
 extraction, runtime package downloads, or weaker container privileges to make
-an optional journey run in that worker.
+an optional console-E2E journey run in that worker.
 
 The supported prepared environment is the published pinned
 [E2E sandbox](../tools/e2e/Dockerfile), with matching Chromium and its system
@@ -103,7 +104,7 @@ forwarding library-loader overrides or ambient credentials.
 
 Before a build, port cleanup, or emulator startup, `e2e-local.sh` now launches
 and closes Chromium under the suite's exact hermetic environment. Discovery
-is bounded to ten seconds (launch to five). It prints the installed Playwright
+is bounded to 45 seconds (launch to 30). It prints the installed Playwright
 version, expected Chromium version/revision from that dependency's browser
 manifest, and the actual launched version when available. A failure prints a
 fixed category or bounded missing-library name, never a raw launch log or
@@ -111,10 +112,11 @@ environment dump. It performs no prerequisite installation. A failure means
 zero browser assertions ran, not a product failure; push ready source and let
 the required CI E2E lane run. Local diagnostics remain optional.
 
-Changing the generic worker image to support browsers would be a separate
-reviewed image contract, with independent live-contract review, publication,
-and adoption evidence. A source merge alone cannot establish active-image
-adoption or authorize a fleet rollout.
+Expanding the generic worker image's browser stack beyond the headless shell
+(for example to bundle Firebase emulators or full console-E2E dependencies)
+requires a separate reviewed image contract, with independent live-contract
+review, publication, and adoption evidence. A source merge alone cannot
+establish active-image adoption or authorize a fleet rollout.
 
 ## Triage a failure
 

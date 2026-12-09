@@ -29,13 +29,13 @@ Do not compare a raw GraphQL `Bot` login or `app/<slug>` value with a REST login
 
 ## Maintained callsites
 
-| Callsite                                                                            | Required format                                                                 |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Actions event payload checks                                                        | REST                                                                            |
-| `agent-automerge-reusable.yml` PR-author lookup                                     | REST                                                                            |
-| Console GitHub REST client                                                          | REST                                                                            |
-| Console GraphQL reads (`pr-remediation`, `ready-delivery`, `github-anchor-refresh`) | Normalize `Actor { __typename login }` via `normalizeGraphqlActorLogin` to REST |
-| Native outcome verifier bot filtering                                               | REST; filter on user type where a specific login is unnecessary                 |
+| Callsite                                                                                                            | Required format                                                                 |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Actions event payload checks                                                                                        | REST                                                                            |
+| `agent-automerge-reusable.yml` PR-author lookup                                                                     | REST                                                                            |
+| Console GitHub REST client                                                                                          | REST                                                                            |
+| Console GraphQL reads (`pr-remediation`, `ready-delivery`, `github-anchor-refresh`, `github-stale-review-recovery`) | Normalize `Actor { __typename login }` via `normalizeGraphqlActorLogin` to REST |
+| Native outcome verifier bot filtering                                                                               | REST; filter on user type where a specific login is unnecessary                 |
 
 Before adding a callsite, identify the API that produced the value and
 normalize it at that boundary.

@@ -105,17 +105,20 @@ homelab operation. Select:
 
 - `runner-autoscaler` and `control-plane-runner` for control-plane source or
   Dockerfile changes.
-- `homelab-runner` for any telemetry-watcher bundle input: the watcher app, `libs/telemetry`,
-  `libs/logging`, `libs/env-vars`, `libs/util`, `libs/util-server`,
-  `package.json`, `pnpm-lock.yaml`, or `patches`.
+- `homelab-runner` for any telemetry-watcher bundle input: the watcher app,
+  `libs/telemetry`, `libs/work`, `libs/dispatch-contracts`, `libs/logging`,
+  `libs/env-vars`, `libs/util`, `libs/util-server`, `package.json`, or
+  `pnpm-lock.yaml`.
 - `homelab-runner` alone for its runner-image-only inputs. These go beyond
   `apps/runner-autoscaler/runner-image/**`: the image also bakes in
   `packages/fleet-tools/**` (installed globally via `npm install -g` from
-  the same fresh-`main` checkout the telemetry stage builds from, #1328)
-  and `agents/opencode/**` (the managed provider configuration and its
-  referenced standing instructions)
+  the same fresh-`main` checkout the telemetry stage builds from, #1328),
+  `agents/opencode/**` (the managed provider configuration and its
+  referenced standing instructions), `agents/shared/skills/**`,
+  `packages/anthropic-code-review/**`,
+  `infra/terraform/.terraform.lock.hcl` (to seed `/opt/terraform-plugin-cache`),
   and an action-archive cache derived from the repo's own `.github` tree
-  (`populate-action-archive-cache.sh`, #1330) — a change to either
+  (`populate-action-archive-cache.sh`, #1330) — a change to any of these
   requires re-publishing `homelab-runner`.
 - `github-actions-exporter` for its Dockerfile, `exporter.py`, or
   `requirements.lock`.

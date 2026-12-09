@@ -166,9 +166,10 @@ runs it against both implementations:
   and the default test double. In-process, no I/O.
 - **`FirestoreStore`** (`src/firestore-store.ts`) — the real backend.
   Collections default to
-  `orchestrator-{tasks,runs,issue-snapshots,outbox,request-bindings,github-anchors,provider-cooldowns,priority-positions}`
+  `orchestrator-{tasks,runs,issue-snapshots,outbox,work-sources,request-bindings,github-anchors,issue-sources,provider-cooldowns,provider-credential-windows,priority-positions}`
   (configurable prefix, used by tests to avoid collisions in a shared
-  emulator).
+  emulator; runs also store overflow `message-chunks` and `evidence`
+  subcollections).
 
 Accepted GitHub anchor projection writes also retain a Firestore commit
 watermark, `streamChangedAt`, including when the projection is removed. The
@@ -179,14 +180,17 @@ projection schema; existing documents need no backfill because each newly
 accepted write enters the feed. Stream health and refresh/cache authorization
 belong to `apps/console/src/lib/dashboard-stream.ts` and the console route/action.
 
-Explicit quota failures also record a provider admission hold in
-`orchestrator-provider-cooldowns`, atomically with the failed run. Claims read
-that hold inside their selection transaction. A recognized Claude UTC reset or a
-runner-captured Codex CLI `(UTC)` reset within seven days supplies the deadline;
-otherwise (including when only the assistant's final message mentions a Codex
-limit, or when reset text is zone-less or unparseable) the provider is eligible
-for another probe after 15 minutes. The exact weekly-limit response from older
-runner images is supported alongside the current `provider-limit` outcome.
+Explicit quota (`provider-limit`) and capacity (`provider-capacity`) failures
+also record a provider admission hold in `orchestrator-provider-cooldowns`,
+atomically with the failed run. Claims read that hold inside their selection
+transaction. Only runs classified as `provider-limit` or `provider-capacity`
+open a cooldown (unclassified failures never do). For `provider-limit`, a
+recognized Claude UTC reset, a runner-captured Codex CLI `(UTC)` reset, or an
+Antigravity (`agy`) relative `Resets in ...` duration within seven days
+supplies the deadline; otherwise (including `provider-capacity`, when only the
+assistant's final message mentions a Codex limit, or when reset text is
+zone-less or unparseable) the provider is eligible for another probe after 15
+minutes.
 Each record identifies its source run and observation/deadline timestamps.
 Queued tasks retain their requested provider and do not consume execution
 leases or lost-run retries while held. Other granted providers remain eligible.
