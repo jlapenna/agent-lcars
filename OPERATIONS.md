@@ -470,8 +470,11 @@ Homelab owns each source's key, because the publishing service runs there:
    the service's first real event answers 200.
 
 Rotate a key the same way: write the new key to the vault and the registry,
-then restart the publisher. Remove a source by deleting its entry; its
-watches stay but receive nothing.
+then restart the publisher; events signed with the old key are refused once
+the Console has reread the registry. Remove a source by deleting its entry:
+its events are refused, and its watches are deleted on a registry reread
+more than a minute after each watch was made. Restoring the entry does not
+bring them back; sessions watch again.
 
 ### Signals
 
