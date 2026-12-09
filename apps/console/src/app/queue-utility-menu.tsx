@@ -53,7 +53,13 @@ export function QueueUtilityMenu({
       return;
     }
     event.preventDefault();
-    beginNavigationPending();
+    const destination = new URL(href, window.location.href);
+    if (
+      destination.pathname !== window.location.pathname ||
+      destination.search !== window.location.search
+    ) {
+      beginNavigationPending();
+    }
     startNavigation(() => router.push(href));
   };
 

@@ -593,50 +593,6 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Global client-navigation signal bar: pinned to the top edge of the viewport
-   so every in-app route transition (including scrolled list rows and detail
-   links) shows clear progress once a navigation outlasts 120 ms, without
-   mounting a full-page skeleton or shifting layout. */
-  .lcars-nav-progress {
-    position: fixed;
-    inset: 0 0 auto;
-    z-index: 400;
-    height: 3px;
-    overflow: hidden;
-    background: color-mix(
-      in srgb,
-      var(--lcars-accent, var(--lcars-amber)) 28%,
-      transparent
-    );
-    pointer-events: none;
-  }
-
-  .lcars-nav-progress::after {
-    content: '';
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 38%;
-    background: var(--lcars-accent, var(--lcars-amber));
-    animation: lcars-nav-progress-sweep 1.1s cubic-bezier(0.4, 0, 0.2, 1)
-      infinite;
-  }
-
-  @keyframes lcars-nav-progress-sweep {
-    0% {
-      transform: translateX(-100%);
-    }
-    100% {
-      transform: translateX(365%);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .lcars-nav-progress::after {
-      width: 100%;
-      animation: none;
-    }
-  }
-
   .lcars-nav-pill:has(> .lcars-nav-pending) {
     animation: none;
     color: var(--lcars-ink-on-accent);
