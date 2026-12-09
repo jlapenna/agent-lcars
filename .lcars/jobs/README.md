@@ -20,3 +20,11 @@ shared `hindsight-dream` skill and `repo-hindsight-dream` CLI from
 against `HEAD`, compacts duplicate/ephemeral facts and completed initiative
 pages, records bounded cross-cutting evolution notes, and reconciles
 consolidations and stale knowledge pages; report only.
+
+`spec-drift` runs weekly on Wednesday at 09:00 Pacific on `codex` (falling back
+to `agy`, then `claude`) under the built-in `repository` profile
+(`deliverable-v1`): it audits canonical domain documentation (`docs/*.md`,
+`design/DESIGN.md`, `design/README.md`, `ARCHITECTURE.md`, `README.md`,
+`OPERATIONS.md`, and component READMEs) across all four repository domains
+against `HEAD`, opens a protected PR with verified doc-only fixes when factual
+drift is found, or settles as a clean no-op with `report.md` when none exists.
