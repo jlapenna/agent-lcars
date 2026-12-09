@@ -34,17 +34,17 @@
     },
     {
       "repository": "twpayne/chezmoi",
-      "version": "v2.74.2",
+      "version": "v2.75.0",
       "asset": "chezmoi_{version}_linux_amd64.tar.gz",
-      "sha256": "5f2024119a1860f18f2243b892dd43a79f0fefe2ebef9786ee143f4d5fd69ccb",
+      "sha256": "b98d9f3b398399417924a8f999b36a3bad6f970d0758897f7299abf437e18f84",
       "architecture": "amd64",
       "member": "chezmoi"
     },
     {
       "repository": "twpayne/chezmoi",
-      "version": "v2.74.2",
+      "version": "v2.75.0",
       "asset": "chezmoi_{version}_linux_arm64.tar.gz",
-      "sha256": "bb1521dd02aff3967d61937213110e79ddd6e181e0856cf51e80dba01fda245f",
+      "sha256": "e591b245c90a553ca7c5cdf124db4f91fecce93a7e1d8ebdb7bc9cca07143133",
       "architecture": "arm64",
       "member": "chezmoi"
     },
