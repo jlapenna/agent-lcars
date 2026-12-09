@@ -22,11 +22,7 @@ export function ThemeToggle() {
   };
 
   return (
-    <UnstyledButton
-      onClick={toggleColorScheme}
-      fz="sm"
-      className="settings-control"
-    >
+    <UnstyledButton onClick={toggleColorScheme} className="settings-control">
       {computedColorScheme === 'dark'
         ? 'Switch to light mode'
         : 'Switch to dark mode'}

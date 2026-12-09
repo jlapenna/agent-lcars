@@ -248,10 +248,12 @@ or the existing overflow menu.
 
 A client navigation keeps the current page on screen until the destination is
 ready; it never swaps in a skeleton or a generic frame (`NavSuspense`, no root
-`loading.tsx`). Once any in-app navigation outlasts 120 ms, the top-edge LCARS
-progress bar sweeps across the viewport (steady full-width under reduced motion)
-and `ConsoleLiveStatus` flips to `■ Loading` in lockstep, so scrolled list rows
-and detail links signal transitions just as clearly as the rail. In addition,
+`loading.tsx`). Once any in-app navigation outlasts 120 ms, the bottom-edge LCARS progress bar
+sweeps across the viewport on a dark backing track (clear of the top elbow arm;
+steady full-width under reduced motion), the 5-segment header signal bar pulses
+below the title, and `ConsoleLiveStatus` flips to `■ Loading` in lockstep, so
+scrolled list rows and detail links signal transitions just as clearly as the
+rail. In addition,
 a clicked rail pill flashes between full and resting signal (held lit under
 reduced motion), a linked summary readout heading holds a steady full-signal
 highlight, and the phone utility menu's trigger shows its loading state. Hard

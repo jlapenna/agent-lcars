@@ -529,21 +529,20 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   display: none;
 }
 
-/* Global client-navigation signal bar: pinned to the top edge of the viewport
-   so every in-app route transition (including scrolled list rows and detail
-   links) shows clear progress once a navigation outlasts 120 ms, without
-   mounting a full-page skeleton or shifting layout. */
+/* Global client-navigation signal bar: pinned to the bottom edge of the
+   viewport (clear of the top LCARS elbow arm, which owns y=0 in the same
+   accent color) on a dark backing track so every in-app route transition
+   (including scrolled list rows and detail links) shows unmistakable progress
+   once a navigation outlasts 120 ms, without mounting a skeleton or shifting
+   layout. */
 .lcars-nav-progress {
   position: fixed;
-  inset: 0 0 auto;
+  inset: auto 0 0;
   z-index: 400;
-  height: 3px;
+  height: 4px;
   overflow: hidden;
-  background: color-mix(
-    in srgb,
-    var(--lcars-accent, var(--lcars-amber)) 28%,
-    transparent
-  );
+  border-top: 1px solid var(--lcars-hairline);
+  background: var(--lcars-surface);
   pointer-events: none;
 }
 
@@ -554,6 +553,24 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   width: 38%;
   background: var(--lcars-accent, var(--lcars-amber));
   animation: lcars-nav-progress-sweep 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Also pulse the 5-segment header signal bar right below the title (sitting on
+   the dark ground, well clear of the top elbow) so desktop eyes at the top of
+   the page see the transition immediately. */
+body:has(.lcars-nav-progress) .lcars-header-bar-segment {
+  animation: lcars-header-bar-pulse var(--lcars-motion-flash) ease-in-out
+    infinite;
+}
+
+@keyframes lcars-header-bar-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
 }
 
 @keyframes lcars-nav-progress-sweep {
@@ -568,6 +585,10 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 @media (prefers-reduced-motion: reduce) {
   .lcars-nav-progress::after {
     width: 100%;
+    animation: none;
+  }
+
+  body:has(.lcars-nav-progress) .lcars-header-bar-segment {
     animation: none;
   }
 }
@@ -813,8 +834,9 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
    dark-6 measured 3.89:1 in the Work editor (#2182). Use the shared dim ink
    and surface; the disabled state remains native and visually unfilled. */
 :is(.mantine-Button-root, .mantine-ActionIcon-root):disabled {
+  border: 1px solid var(--lcars-hairline);
   color: var(--lcars-ink-dim);
-  background-color: var(--lcars-surface);
+  background-color: var(--lcars-surface-raised);
 }
 
 /* ---- Panel accent spine ----
@@ -1700,16 +1722,34 @@ a.lcars-readout .lcars-readout__detail {
    segments and the find field tighten. (The Inbox's own search is narrowed
    beside its base rule below.) */
 @media (min-width: 48em) {
-  .console-toolbar__select {
-    max-width: 12rem;
+  .console-toolbar,
+  .console-toolbar__filters {
+    gap: 6px;
   }
 
-  .console-toolbar__segmented label {
+  .console-toolbar__field {
     padding: 0 10px;
   }
 
+  .console-toolbar__select {
+    min-width: 6.5rem;
+    max-width: 9.75rem;
+    padding-right: 24px;
+  }
+
+  .console-toolbar__segmented label {
+    padding: 0 8px;
+  }
+
   .console-toolbar__search {
-    width: 12rem;
+    flex: 1 1 8.5rem;
+    width: auto;
+    min-width: 8.5rem;
+    max-width: 12.5rem;
+  }
+
+  .console-toolbar__more > summary {
+    white-space: nowrap;
   }
 }
 
@@ -2636,15 +2676,41 @@ td.costs-repo-spend__num {
   overflow-wrap: anywhere;
 }
 
-/* Settings page (settings/page.tsx): stacked panels, full-height targets. */
+/* Settings page (settings/page.tsx): stacked panels, framed LCARS controls. */
 .settings-panel + .settings-panel {
   margin-top: 20px;
 }
 
-.settings-control {
+.settings-controls {
   display: flex;
-  min-height: 44px;
+  flex-wrap: wrap;
+  gap: var(--lcars-space-2);
+}
+
+.settings-control {
+  display: inline-flex;
+  min-height: var(--lcars-target-min);
   align-items: center;
+  padding: 0 var(--lcars-space-4);
+  border: 1px solid var(--lcars-control-border);
+  border-radius: 0;
+  color: var(--lcars-ink);
+  background: var(--lcars-surface-raised);
+  font-family: var(--font-display), sans-serif;
+  font-size: var(--lcars-text-md);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.settings-control:hover {
+  border-color: var(--lcars-accent);
+  background: var(--lcars-surface-tint-strong);
 }
 
 .lcars-command-row {

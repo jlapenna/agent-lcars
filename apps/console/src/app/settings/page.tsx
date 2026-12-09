@@ -26,8 +26,10 @@ function SettingsContent({ isAdmin }: SettingsViewProps) {
   return (
     <DetailWorkspace ariaLabel="Settings">
       <OpsPanel title="Appearance" className="settings-panel">
-        <ThemeToggle />
-        <DensityToggle />
+        <div className="settings-controls">
+          <ThemeToggle />
+          <DensityToggle />
+        </div>
       </OpsPanel>
       {isAdmin && (
         <OpsPanel title="Inbox notifications" className="settings-panel">
