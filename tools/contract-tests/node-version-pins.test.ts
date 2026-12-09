@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 // Node images pin a major tag (`node:<major>-slim@sha256:...`), so Renovate
 // moves patch releases via digest bumps alone without needing exact x.y.z
-// copies across the repo. This test enforces major-version alignment so a
+// copies across the repo. The runner image's NODE_BUILD_BASE is tag-only: the
+// canonical publisher freezes its digest. This test enforces major-version alignment so a
 // deliberate major upgrade cannot leave an image, workflow, or distroless
 // base behind.
 const read = (file: string) => readFileSync(file, 'utf8');
@@ -30,10 +31,7 @@ const copies: [string, RegExp][] = [
   ],
   [
     'apps/runner-autoscaler/runner-image/Dockerfile',
-    new RegExp(
-      String.raw`^ARG NODE_BUILD_BASE=node:${major}-slim@sha256:`,
-      'gm',
-    ),
+    new RegExp(String.raw`^ARG NODE_BUILD_BASE=node:${major}-slim$`, 'gm'),
   ],
   [
     'apps/runner-autoscaler/runner-image/Dockerfile',
