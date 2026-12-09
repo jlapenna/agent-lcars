@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 import { logger } from '@agent-lcars/logging';
-import type { AgentEvent, AgentEventSubscription } from '@agent-lcars/work';
+import type { AgentEventSubscription } from '@agent-lcars/work';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MemoryAgentEventSubscriptionStore } from './agent-event-store';
@@ -41,21 +41,29 @@ const registryText = JSON.stringify({
 });
 
 function fixture() {
-  const claimed = new Map<string, { at: number; done: boolean }>();
   const routed: AgentEvent[] = [];
+  const claimed = new Map<
+    string,
+    { at: number; done: boolean; token: string }
+  >();
+  let tokens = 0;
   const deliveries: HookDeliveryStore = {
     claim: vi.fn(async (source, id, now) => {
       const existing = claimed.get(`${source}:${id}`);
-      if (existing?.done) return 'done';
-      if (existing && now - existing.at < HOOK_CLAIM_MS) return 'active';
-      claimed.set(`${source}:${id}`, { at: now, done: false });
-      return 'claimed';
+      if (existing?.done) return { state: 'done' };
+      if (existing && now - existing.at < HOOK_CLAIM_MS)
+        return { state: 'active' };
+      const token = `t${++tokens}`;
+      claimed.set(`${source}:${id}`, { at: now, done: false, token });
+      return { state: 'claimed', token };
     }),
-    complete: vi.fn(async (source, id) => {
-      claimed.get(`${source}:${id}`)!.done = true;
+    complete: vi.fn(async (source, id, token) => {
+      const existing = claimed.get(`${source}:${id}`);
+      if (existing?.token === token) existing.done = true;
     }),
-    release: vi.fn(async (source, id) => {
-      claimed.delete(`${source}:${id}`);
+    release: vi.fn(async (source, id, token) => {
+      if (claimed.get(`${source}:${id}`)?.token === token)
+        claimed.delete(`${source}:${id}`);
     }),
   };
   const sources = parseHookSources(registryText);
@@ -149,7 +157,7 @@ describe('hook event receiver', () => {
     ]);
   });
 
-  it('removes a subscription outside the audience at delivery instead of serving it', async () => {
+  it('serves nothing to a subscription outside the audience, and leaves removing it to the sweep', async () => {
     const f = fixture();
     // Made before the audience was narrowed to pike sessions.
     await f.store.create(subscription('pike', 'hook:bambu', onPike));
@@ -164,7 +172,51 @@ describe('hook event receiver', () => {
     expect(vi.mocked(f.deps.route).mock.calls[0][1].map((s) => s.id)).toEqual([
       'pike',
     ]);
-    expect([...f.store.documents.keys()]).toEqual(['pike']);
+    // This request's policy may be older than the watch: it never deletes.
+    expect(f.store.documents.size).toBe(3);
+  });
+
+  it('still delivers to the object watch when the source-wide key fails', async () => {
+    const f = fixture();
+    await f.store.create(subscription('all', 'hook:bambu', onPike));
+    await f.store.create(subscription('one', 'hook:bambu:job-7', onPike));
+    vi.mocked(f.deps.route).mockRejectedValueOnce(new Error('work enqueue'));
+    const response = await receiveHookEvent(post(event), 'bambu', f.deps);
+    // Retryable, and the id is given back, but the healthy watch was served.
+    expect(response.status).toBe(503);
+    expect(f.claimed.size).toBe(0);
+    expect(f.routed.map((e) => e.key)).toEqual(['hook:bambu:job-7']);
+  });
+
+  it('lets only the owning attempt complete or release a claim', async () => {
+    const f = fixture();
+    let now = NOW;
+    const deps = { ...f.deps, now: () => now };
+    let fail: (error: Error) => void = () => undefined;
+    vi.mocked(deps.route).mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (fail = reject)),
+    );
+    const body = { id: 'e1', kind: 'print-finished' };
+    const slow = receiveHookEvent(post(body), 'bambu', deps);
+    await vi.waitFor(() => expect(deps.route).toHaveBeenCalledTimes(1));
+    // The first attempt outlives its claim; a retry takes over and finishes.
+    now += HOOK_CLAIM_MS;
+    const second = await receiveHookEvent(
+      post(body, { at: now }),
+      'bambu',
+      deps,
+    );
+    expect(await second.json()).toMatchObject({ outcome: 'routed' });
+    // The late failure of the first attempt must not delete that record.
+    fail(new Error('late'));
+    expect((await slow).status).toBe(503);
+    const third = await receiveHookEvent(
+      post(body, { at: now }),
+      'bambu',
+      deps,
+    );
+    expect(await third.json()).toEqual({ ok: true, outcome: 'duplicate' });
+    expect(deps.route).toHaveBeenCalledTimes(2);
   });
 
   it('takes no free text from a publisher', async () => {
@@ -491,16 +543,34 @@ describe('hook source registry', () => {
       ...subscription('other', 'lcars:work:w9', onPike),
       source: 'lcars:work',
     });
+    // Admitted by an instance that had already read a newer registry: this
+    // sweep's policy may be the older one, so it leaves the watch alone.
+    await store.create({
+      ...subscription('fresh', 'hook:bambu', onRiker),
+      createdAt: new Date(NOW - 30_000).toISOString(),
+    });
     const read = vi
       .fn<() => Promise<string | undefined>>()
       .mockResolvedValue(registryText);
     const registry = new SecretManagerHookSourceRegistry(
       read,
-      () => 0,
-      (sources) => purgeHookSubscriptions(sources, store),
+      () => NOW,
+      (sources, readAt) => purgeHookSubscriptions(sources, store, readAt),
     );
     await registry.get('bambu');
-    expect([...store.documents.keys()].sort()).toEqual(['keep', 'other']);
+    expect([...store.documents.keys()].sort()).toEqual([
+      'fresh',
+      'keep',
+      'other',
+    ]);
+    // A sweep that read the registry after the watch was made removes it.
+    expect(
+      await purgeHookSubscriptions(
+        parseHookSources(registryText),
+        store,
+        NOW + 120_000,
+      ),
+    ).toBe(1);
   });
 
   it('admits only the registered audience', () => {

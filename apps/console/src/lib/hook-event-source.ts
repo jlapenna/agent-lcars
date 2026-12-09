@@ -96,6 +96,9 @@ export function hookAudienceAllows(
     : source.audience.hosts.includes(target.host);
 }
 
+/** Covers clock differences between Console instances. */
+export const HOOK_PURGE_MARGIN_MS = 60_000;
+
 /** The subscription store as hook admission uses it. */
 export interface HookSubscriptionStore {
   listForKey(key: string): Promise<StoredAgentEventSubscription[]>;
@@ -112,12 +115,19 @@ export interface HookSubscriptionStore {
 export async function purgeHookSubscriptions(
   sources: ReadonlyMap<string, HookSource>,
   store: Pick<HookSubscriptionStore, 'listForKeyPrefix' | 'delete'>,
+  /** When the registry these sources came from was read. */
+  readAt: number,
 ): Promise<number> {
   let purged = 0;
   for (const subscription of await store.listForKeyPrefix('hook:')) {
     const name = subscription.key.split(':')[1];
     const source = sources.get(name);
     if (source && hookAudienceAllows(source, subscription.target)) continue;
+    // A watch made around or after this read may have been admitted under a
+    // newer registry than this one, by an instance that reread it first. It
+    // is left for a sweep that read the registry after the watch was made.
+    if (Date.parse(subscription.createdAt) > readAt - HOOK_PURGE_MARGIN_MS)
+      continue;
     await store.delete(subscription.id);
     purged++;
     report('warn', 'subscription_purged', {
@@ -186,6 +196,7 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
     /** Called with each registry that loads, once it is in force. */
     private readonly onLoaded?: (
       sources: ReadonlyMap<string, HookSource>,
+      readAt: number,
     ) => Promise<unknown>,
   ) {}
 
@@ -201,6 +212,7 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
   }
 
   private async load(): Promise<void> {
+    const readAt = this.now();
     try {
       const text = await this.read();
       // The new keys and audiences take effect first. Cleaning up watches
@@ -217,7 +229,7 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
       return;
     }
     try {
-      await this.onLoaded?.(this.sources);
+      await this.onLoaded?.(this.sources, readAt);
     } catch (error) {
       // Delivery checks the audience itself; only the cleanup is retried.
       this.nextLoadAt = this.now() + REGISTRY_RETRY_MS;
@@ -263,8 +275,11 @@ async function readRegistrySecret(): Promise<string | undefined> {
 }
 
 export const hookSourceRegistry: HookSourceRegistry =
-  new SecretManagerHookSourceRegistry(readRegistrySecret, Date.now, (sources) =>
-    purgeHookSubscriptions(sources, agentEventSubscriptionStore),
+  new SecretManagerHookSourceRegistry(
+    readRegistrySecret,
+    Date.now,
+    (sources, readAt) =>
+      purgeHookSubscriptions(sources, agentEventSubscriptionStore, readAt),
   );
 
 /** The publisher's event. Strict, so a service cannot post a message body or
@@ -278,23 +293,33 @@ const hookEventSchema = z.strictObject({
 });
 
 /**
- * One claim per (source, event id). `claimed`: this caller routes it.
- * `active`: another request is routing it now, so the outcome is not known
- * yet. `done`: it was routed. A claim nobody completed within
- * {@link HOOK_CLAIM_MS} is abandoned and can be claimed again.
+ * One claim per (source, event id). `claimed`: this caller routes it, and
+ * holds the token that alone may complete or release the claim. `active`:
+ * another request is routing it now, so the outcome is not known yet.
+ * `done`: it was routed. A claim nobody completed within
+ * {@link HOOK_CLAIM_MS} is abandoned and can be claimed again, under a new
+ * token, so the abandoned attempt can no longer change it.
  */
-export type HookClaim = 'claimed' | 'active' | 'done';
+export type HookClaim =
+  | { readonly state: 'claimed'; readonly token: string }
+  | { readonly state: 'active' | 'done' };
 export interface HookDeliveryStore {
   claim(source: string, id: string, now: number): Promise<HookClaim>;
-  /** Records that the claimed event was routed. */
-  complete(source: string, id: string): Promise<void>;
-  /** Gives the id back after a failed attempt. */
-  release(source: string, id: string): Promise<void>;
+  /** Records that the event was routed, if `token` still owns the claim. */
+  complete(source: string, id: string, token: string): Promise<void>;
+  /** Gives the id back after a failed attempt, if `token` still owns it. */
+  release(source: string, id: string, token: string): Promise<void>;
 }
 
-/** Longer than a request can run, so a live attempt is never taken over. */
+/** After this long an attempt that has not finished may be taken over. */
 export const HOOK_CLAIM_MS = 120_000;
 const DELIVERY_RETENTION_MS = 14 * 24 * 60 * 60_000;
+
+interface HookClaimDoc {
+  done?: boolean;
+  claimedAt?: number;
+  token?: string;
+}
 
 export class FirestoreHookDeliveryStore implements HookDeliveryStore {
   constructor(private readonly firestore: () => Firestore) {}
@@ -307,24 +332,48 @@ export class FirestoreHookDeliveryStore implements HookDeliveryStore {
     const ref = this.doc(source, id);
     return this.firestore().runTransaction(async (transaction) => {
       const existing = (await transaction.get(ref)).data() as
-        { done?: boolean; claimedAt?: number } | undefined;
-      if (existing?.done === true) return 'done';
+        HookClaimDoc | undefined;
+      if (existing?.done === true) return { state: 'done' };
       if (existing && now - (existing.claimedAt ?? 0) < HOOK_CLAIM_MS)
-        return 'active';
+        return { state: 'active' };
+      const token = randomBytes(16).toString('hex');
       transaction.set(ref, {
         source,
         done: false,
         claimedAt: now,
+        token,
         expiresAt: new Date(now + DELIVERY_RETENTION_MS),
       });
-      return 'claimed';
+      return { state: 'claimed', token };
     });
   }
-  async complete(source: string, id: string) {
-    await this.doc(source, id).update({ done: true });
+  /** Applies `change` only while `token` owns an unfinished claim. */
+  private async ifOwned(
+    source: string,
+    id: string,
+    token: string,
+    change: (
+      transaction: FirebaseFirestore.Transaction,
+      ref: FirebaseFirestore.DocumentReference,
+    ) => void,
+  ) {
+    const ref = this.doc(source, id);
+    await this.firestore().runTransaction(async (transaction) => {
+      const existing = (await transaction.get(ref)).data() as
+        HookClaimDoc | undefined;
+      if (existing?.token === token && existing.done !== true)
+        change(transaction, ref);
+    });
   }
-  async release(source: string, id: string) {
-    await this.doc(source, id).delete();
+  async complete(source: string, id: string, token: string) {
+    await this.ifOwned(source, id, token, (transaction, ref) =>
+      transaction.update(ref, { done: true }),
+    );
+  }
+  async release(source: string, id: string, token: string) {
+    await this.ifOwned(source, id, token, (transaction, ref) =>
+      transaction.delete(ref),
+    );
   }
 }
 
@@ -364,7 +413,7 @@ export interface HookReceiverDeps {
   readonly registry: HookSourceRegistry;
   readonly deliveries: HookDeliveryStore;
   readonly limiter: HookRateLimiter;
-  readonly subscriptions: Pick<HookSubscriptionStore, 'listForKey' | 'delete'>;
+  readonly subscriptions: Pick<HookSubscriptionStore, 'listForKey'>;
   /** Routes one event to the given subscriptions; resolves to how many it
    * reached. */
   readonly route: (
@@ -527,14 +576,14 @@ export async function receiveHookEvent(
     return json(400, { error: 'Invalid event' });
   }
   const fields = { source: name, kind: hook.kind, deliveryId: hook.id };
-  let claimed = false;
+  let token: string | undefined;
   try {
     const claim = await deps.deliveries.claim(name, hook.id, deps.now());
-    if (claim === 'done') {
+    if (claim.state === 'done') {
       report('info', 'duplicate', fields);
       return json(200, { ok: true, outcome: 'duplicate' });
     }
-    if (claim === 'active') {
+    if (claim.state !== 'claimed') {
       // The first attempt has not settled: its outcome is unknown, so the
       // publisher keeps retrying until it is told routed or duplicate.
       report('info', 'in_progress', fields);
@@ -544,33 +593,41 @@ export async function receiveHookEvent(
         { 'Retry-After': '5' },
       );
     }
-    claimed = true;
+    token = claim.token;
     let delivered = 0;
+    const failures: unknown[] = [];
+    // Every key is attempted: a source-wide watch that cannot take the event
+    // must not keep it from the watch on its object.
     for (const candidate of events) {
-      // The audience is checked again at delivery: a subscription made
-      // before it was narrowed is removed, not served.
-      const permitted: StoredAgentEventSubscription[] = [];
-      for (const subscription of await deps.subscriptions.listForKey(
-        candidate.key,
-      )) {
-        if (hookAudienceAllows(source, subscription.target)) {
-          permitted.push(subscription);
-          continue;
-        }
-        await deps.subscriptions.delete(subscription.id);
-        report('warn', 'subscription_purged', {
-          source: name,
-          subscriptionId: subscription.id,
+      try {
+        // The audience is checked again at delivery, so a watch made before
+        // it was narrowed receives nothing. Removing such a watch is left to
+        // the registry sweep, which knows how fresh its policy is; this
+        // request's copy may be the older one.
+        const permitted = (
+          await deps.subscriptions.listForKey(candidate.key)
+        ).filter((subscription) => {
+          const allowed = hookAudienceAllows(source, subscription.target);
+          if (!allowed)
+            report('warn', 'subscription_skipped', {
+              source: name,
+              subscriptionId: subscription.id,
+            });
+          return allowed;
         });
+        delivered += await deps.route(candidate, permitted);
+      } catch (error) {
+        failures.push(error);
       }
-      delivered += await deps.route(candidate, permitted);
     }
+    if (failures.length > 0) throw failures[0];
     // Routing is settled. If recording that fails, the claim expires and a
     // retry is routed again, which subscriptions skip by event id.
-    await deps.deliveries.complete(name, hook.id).catch(() => {
+    const owned = claim.token;
+    token = undefined;
+    await deps.deliveries.complete(name, hook.id, owned).catch(() => {
       report('warn', 'complete_failed', fields);
     });
-    claimed = false;
     report('info', 'routed', { ...fields, delivered });
     return json(200, {
       ok: true,
@@ -581,8 +638,10 @@ export async function receiveHookEvent(
     // Give the id back so the publisher's retry is routed at once; if that
     // fails too, the claim expires and a later retry is routed.
     // Subscriptions already reached skip the retry by event id.
-    if (claimed)
-      await deps.deliveries.release(name, hook.id).catch(() => undefined);
+    if (token !== undefined)
+      await deps.deliveries
+        .release(name, hook.id, token)
+        .catch(() => undefined);
     report('error', 'failed', {
       ...fields,
       error: error instanceof Error ? error.name : 'error',

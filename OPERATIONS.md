@@ -374,9 +374,10 @@ it publishes. A permitted subscriber that asks for a kind the registration
 does not list is told the kinds.
 
 The audience is enforced again when an event is delivered and each time the
-registry is reread (at most a minute apart): a watch whose host or Work is no
-longer in the audience, or whose source was removed, is deleted and receives
-nothing.
+registry is reread (at most a minute apart). A watch whose host or Work is no
+longer in the audience, or whose source was removed, receives nothing from
+the next event on, and is deleted by a reread that happens more than a
+minute after the watch was made.
 
 ### Registering a source
 
@@ -431,21 +432,28 @@ Homelab owns each source's key, because the publishing service runs there:
    set -euo pipefail
    current=$(gcloud secrets versions access latest \
      --secret=AGENT_LCARS_HOOK_SOURCES --project=agent-lcars)
-   jq --rawfile secret <(secrets get <vault entry of the key>) \
+   key=$(secrets get <vault entry of the key>)
+   [ "${#key}" -ge 32 ] || { echo 'vault read failed or key too short' >&2; exit 1; }
+   next=$(jq -e --rawfile secret <(printf '%s' "$key") \
      '.sources.bambu = {
-        secret: ($secret | rtrimstr("\n")),
+        secret: $secret,
         kinds: ["print-finished", "print-failed"],
         linkTemplate: "https://bambu.lan.jlapenna.net/jobs/{object}",
         audience: {hosts: ["pike"], work: false}
-      }' <<<"$current" |
-     gcloud secrets versions add AGENT_LCARS_HOOK_SOURCES \
-       --project=agent-lcars --data-file=-
+      }' <<<"$current")
+   gcloud secrets versions add AGENT_LCARS_HOOK_SOURCES \
+     --project=agent-lcars --data-file=- <<<"$next"
+   unset key next current
    ```
 
-   The key reaches `jq` through a file descriptor and the registry through
-   standard input, so it is never a process argument, a file or shell
-   history. If the read fails, nothing is written; fix the access and run
-   it again. Do not substitute an empty registry for a failed read.
+   Each read is a plain assignment, so `set -e` stops the update when the
+   registry or the vault cannot be read, and the key's length is checked
+   before anything is written. Do not fold the vault read into a pipeline
+   or a `<(...)`: bash ignores a failure there, and an entry with an empty
+   key is invalid, which deletes that source's watches. The key is handed
+   to `jq` by the shell builtin `printf` through a file descriptor and to
+   `gcloud` on standard input, so it is never a process argument, a file
+   or shell history. Do not substitute an empty registry for a failed read.
 
    The first registration is the only time there is no version to read.
    Confirm that is why the read fails
@@ -466,8 +474,8 @@ The Console logs one structured line per request with
 `component="lcars-hook-events"` and an `outcome`: `routed`, `duplicate`,
 `unauthorized`, `invalid` (with a `reason`), `rate_limited`, `oversized`,
 `body_timeout`, `in_progress` (a retry while the first attempt is still
-routing), `failed`, `subscription_purged` (a watch removed because its
-target left the audience), and `registration_invalid` or
+routing), `failed`, `subscription_skipped` and `subscription_purged` (a
+watch not served, then removed, because its target left the audience), and `registration_invalid` or
 `registry_unavailable` for the registry itself, and `purge_failed` when
 removing watches after a registry load failed and will be retried. Verified requests carry the
 `source`, `kind` and event id; an unverified request never logs the name it
