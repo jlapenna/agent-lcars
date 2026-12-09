@@ -12,6 +12,7 @@ import {
   useShellReadouts,
 } from './console-shell-state';
 import { formatCompactRelativeTime } from './format';
+import { useNavigationPending } from './navigation-progress';
 
 const UNAVAILABLE = '—';
 
@@ -203,6 +204,7 @@ export function ConsoleLiveStatus({
   compact?: boolean;
 } = {}) {
   const live = useLiveState();
+  const navigating = useNavigationPending();
   // The page's own load time, captured once: a snapshot does not advance.
   const [loadedAt, setLoadedAt] = useState<number>();
   useEffect(() => setLoadedAt(Date.now()), []);
@@ -216,14 +218,16 @@ export function ConsoleLiveStatus({
     if (dataAt && now) setDataAge(formatCompactRelativeTime(dataAt));
   }, [dataAt, now]);
   const mode = live?.mode;
-  const tone =
-    mode === 'live' || mode === 'updating'
+  const tone = navigating
+    ? 'loading'
+    : mode === 'live' || mode === 'updating'
       ? 'ok'
       : mode === undefined
         ? 'idle'
         : 'warn';
-  const headline =
-    mode === undefined
+  const headline = navigating
+    ? 'Loading'
+    : mode === undefined
       ? 'Snapshot'
       : mode === 'live'
         ? 'Live'
@@ -245,10 +249,14 @@ export function ConsoleLiveStatus({
       data-testid={
         compact ? 'console-live-status-compact' : 'console-live-status'
       }
-      title={live?.label}
+      role={navigating ? 'status' : undefined}
+      aria-live={navigating ? 'polite' : undefined}
+      title={navigating ? 'Loading next view' : live?.label}
     >
       <b>■ {headline}</b>
-      {mode === undefined && dataAge !== undefined ? (
+      {navigating ? (
+        <span>{' · switching view'}</span>
+      ) : mode === undefined && dataAge !== undefined ? (
         <span>
           {' · '}data {dataAge}
         </span>
@@ -268,7 +276,11 @@ export function ConsoleLiveStatus({
         <>
           <br />
           <span>
-            {mode === undefined ? 'refresh to update' : 'auto-refresh 5 s'}
+            {navigating
+              ? 'keeping current view'
+              : mode === undefined
+                ? 'refresh to update'
+                : 'auto-refresh 5 s'}
           </span>
         </>
       )}

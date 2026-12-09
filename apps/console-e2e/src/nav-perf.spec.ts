@@ -242,12 +242,18 @@ test('@navperf the clicked pill signals a slow navigation', async ({
   const resting = await background();
   await pill.click();
   await expect(pill.locator('.lcars-nav-pending')).toHaveCount(1);
+  await expect(
+    page.getByRole('progressbar', { name: 'Loading page' }),
+  ).toBeVisible();
   // The suite emulates reduced motion, which holds the pill lit instead of
   // flashing it; either way it leaves its resting signal.
   await expect.poll(background).not.toBe(resting);
   release();
   await waitReady(page, 'Costs');
   await expect(page.locator('.lcars-nav-pending')).toHaveCount(0);
+  await expect(
+    page.getByRole('progressbar', { name: 'Loading page' }),
+  ).toHaveCount(0);
 });
 
 test('@navperf Bridge summaries wrap and signal a slow navigation on phones', async ({

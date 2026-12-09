@@ -246,12 +246,14 @@ or the existing overflow menu.
 
 A client navigation keeps the current page on screen until the destination is
 ready; it never swaps in a skeleton or a generic frame (`NavSuspense`, no root
-`loading.tsx`). The wait belongs to the control that started it. A rail pill
-flashes between full and resting signal once the navigation outlasts 120 ms,
-and holds full signal under reduced motion. A linked summary readout heading
-holds a steady full-signal highlight once the navigation outlasts 120 ms
-instead of flashing. The phone utility menu's trigger shows its loading state.
-Hard loads still stream page skeletons.
+`loading.tsx`). Once any in-app navigation outlasts 120 ms, the top-edge LCARS
+progress bar sweeps across the viewport (steady full-width under reduced motion)
+and `ConsoleLiveStatus` flips to `■ Loading` in lockstep, so scrolled list rows
+and detail links signal transitions just as clearly as the rail. In addition,
+a clicked rail pill flashes between full and resting signal (held lit under
+reduced motion), a linked summary readout heading holds a steady full-signal
+highlight, and the phone utility menu's trigger shows its loading state. Hard
+loads still stream page skeletons.
 
 The required E2E lane consumes `mobile-header-every-page.spec.ts`, which checks
 actual control bounds, elbow clearance, body inset, and document overflow

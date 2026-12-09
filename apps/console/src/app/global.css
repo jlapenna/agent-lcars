@@ -278,6 +278,7 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 .lcars-header-title {
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
 }
 
 .lcars-header-copy {
@@ -361,6 +362,10 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   color: var(--lcars-warning);
 }
 
+.console-live-status[data-tone='loading'] b {
+  color: var(--lcars-accent, var(--lcars-amber));
+}
+
 /* Status ink on the light ground needs the darker end of each hue to clear
    AA, the same move the light badges make. */
 :root[data-mantine-color-scheme='light']
@@ -373,6 +378,12 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   .console-live-status[data-tone='warn']
   b {
   color: color-mix(in srgb, var(--lcars-warning) 55%, black);
+}
+
+:root[data-mantine-color-scheme='light']
+  .console-live-status[data-tone='loading']
+  b {
+  color: color-mix(in srgb, var(--lcars-accent, var(--lcars-amber)) 55%, black);
 }
 
 /* Below the desktop rail the Refresh control is its icon on a 44px target,
@@ -516,6 +527,49 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
    itself has no box; it lets the initiating link select on its presence. */
 .lcars-nav-pending {
   display: none;
+}
+
+/* Global client-navigation signal bar: pinned to the top edge of the viewport
+   so every in-app route transition (including scrolled list rows and detail
+   links) shows clear progress once a navigation outlasts 120 ms, without
+   mounting a full-page skeleton or shifting layout. */
+.lcars-nav-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 400;
+  height: 3px;
+  overflow: hidden;
+  background: color-mix(
+    in srgb,
+    var(--lcars-accent, var(--lcars-amber)) 28%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.lcars-nav-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  background: var(--lcars-accent, var(--lcars-amber));
+  animation: lcars-nav-progress-sweep 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes lcars-nav-progress-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(365%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcars-nav-progress::after {
+    width: 100%;
+    animation: none;
+  }
 }
 
 .lcars-nav-pill:has(> .lcars-nav-pending) {
