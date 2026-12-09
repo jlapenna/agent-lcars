@@ -144,7 +144,7 @@ ${sourceLines().join('\n')}
 
 A hook source is a service registered to post signed events to LCARS;
 hook:<name> is every event of it, hook:<name>:<object> those about one
-object. An unregistered name is refused. For example:
+object. A source this session may not watch is refused. For example:
   lcars watch hook:bambu --until print-finished
 
 App repositories use webhooks. Other PRs use this host's GitHub preview

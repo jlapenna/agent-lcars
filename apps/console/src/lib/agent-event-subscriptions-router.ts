@@ -30,7 +30,12 @@ import {
   type AgentEventSubscriptionStore,
   CommentReceiptConflict,
 } from './agent-event-store';
-import type { HookSourceRegistry } from './hook-event-source';
+import {
+  hookAudienceAllows,
+  HookRegistryUnavailableError,
+  type HookSource,
+  type HookSourceRegistry,
+} from './hook-event-source';
 import {
   acceptOutlineSourceReport,
   OUTLINE_SOURCE_HOST,
@@ -320,6 +325,7 @@ async function requireAvailableSource(
     { ok: true }
   >['value'],
   context: AgentEventsContext,
+  target: { type: 'session'; host: string } | { type: 'work' },
   githubStream = false,
 ): Promise<void> {
   if (value.source === 'outline:doc') {
@@ -343,10 +349,20 @@ async function requireAvailableSource(
   }
   if (value.source === 'hook') {
     const name = value.key.split(':')[1];
-    const registered = await context.hookSources?.get(name);
-    if (registered === undefined)
+    let registered: HookSource | undefined;
+    try {
+      registered = await context.hookSources?.get(name);
+    } catch (error) {
+      if (!(error instanceof HookRegistryUnavailableError)) throw error;
+      throw new ORPCError('SERVICE_UNAVAILABLE', {
+        message: 'Hook sources cannot be read right now; try again',
+      });
+    }
+    // One answer for a source that does not exist and one this subscriber
+    // may not watch, before anything about the registration is used.
+    if (registered === undefined || !hookAudienceAllows(registered, target))
       throw new ORPCError('FORBIDDEN', {
-        message: `Hook source ${name} is not registered (OPERATIONS.md, "Hook event sources")`,
+        message: `Hook source ${name} is not available to this subscriber (OPERATIONS.md, "Hook event sources")`,
       });
     const unknown = [...(value.kinds ?? []), value.until ?? '']
       .filter((kind) => kind !== '')
@@ -536,7 +552,9 @@ export const agentEventsRouter = os.router({
           throw errors.BAD_REQUEST({
             message: 'A Work cannot subscribe to its own state',
           });
-        await requireAvailableSource(validated.value, context);
+        await requireAvailableSource(validated.value, context, {
+          type: 'work',
+        });
         const target = { type: 'work' as const, workId };
         const subscription: AgentEventSubscription = {
           ...validated.value,
@@ -582,6 +600,7 @@ export const agentEventsRouter = os.router({
       await requireAvailableSource(
         validated.value,
         context,
+        { type: 'session', host },
         input.githubStream === true,
       );
       const target = {

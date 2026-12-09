@@ -4,7 +4,6 @@ import {
   type AgentEvent,
   agentEventDeliveryId,
   agentEventDeliverySchema,
-  agentEventDetailFromSummary,
   agentEventOutcome,
   agentEventSchema,
   agentEventTargetSchema,
@@ -776,11 +775,20 @@ describe('hook sources', () => {
       ok: true,
       value: { source: 'hook', id: 'bambu', key: 'hook:bambu' },
     });
-    expect(parseAgentEventKey('hook:sync-padd:Doc_1.pdf')).toMatchObject({
+    expect(parseAgentEventKey('hook:sync-padd:Doc_1')).toMatchObject({
       ok: true,
-      value: { source: 'hook', id: 'sync-padd:Doc_1.pdf' },
+      value: { source: 'hook', id: 'sync-padd:Doc_1' },
     });
-    for (const key of ['hook:', 'hook:Bambu', 'hook:a:b:c', 'hook:a:', 'hook'])
+    for (const key of [
+      'hook:',
+      'hook:Bambu',
+      'hook:a:b:c',
+      'hook:a:',
+      'hook',
+      // An object is a plain token: never host- or URL-shaped.
+      'hook:a:evil.example',
+      'hook:a:x/y',
+    ])
       expect(parseAgentEventKey(key).ok).toBe(false);
   });
 
@@ -829,7 +837,7 @@ describe('hook sources', () => {
       key: 'hook:bambu',
       kind: 'print-finished',
       occurredAt: '2026-12-09T12:00:00.000Z',
-      detail: 'Print finished: plate 1',
+      detail: 'object job-7',
       link: 'https://bambu.lan.jlapenna.net/jobs/7',
     };
     expect(agentEventSchema.safeParse(event).success).toBe(true);
@@ -841,15 +849,7 @@ describe('hook sources', () => {
       eventEndsSubscription({ source: 'hook', until: 'print-finished' }, event),
     ).toBe(true);
     expect(renderAgentEventNotice(event, { id: 'sub1' }, true)).toContain(
-      '[lcars-event] hook:bambu print-finished (Print finished: plate 1)\nDetails: https://bambu.lan.jlapenna.net/jobs/7',
+      '[lcars-event] hook:bambu print-finished (object job-7)\nDetails: https://bambu.lan.jlapenna.net/jobs/7',
     );
-  });
-
-  it('fits a summary to the detail alphabet and length', () => {
-    expect(agentEventDetailFromSummary('  Order "shipped"\n<b>now</b>! ')).toBe(
-      'Order shipped b now /b',
-    );
-    expect(agentEventDetailFromSummary('x'.repeat(500))).toHaveLength(120);
-    expect(agentEventDetailFromSummary('\n\u{1F600}')).toBeUndefined();
   });
 });

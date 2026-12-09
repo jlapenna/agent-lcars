@@ -750,12 +750,17 @@ limit and a strict schema, then claims its publisher id in
 failure gives the id back and answers 503. Session and Work targets, digests
 and `--until` follow the ordinary router.
 
-A hook source is the one place publisher text reaches a notice. The summary
-is reduced to the event `detail` alphabet and length and a link survives only
-for a host its registration lists. The registry is the latest version of the
-`AGENT_LCARS_HOOK_SOURCES` secret, read at run time and cached for a minute.
-The Console refuses a subscription to an unregistered name or an undeclared
-kind. [OPERATIONS.md](../OPERATIONS.md#hook-event-sources) owns the publisher
+A hook notice carries no publisher text: it is built from the registered
+name, the kind and the object token, which has no `.`, `:` or `/`. A link
+survives only as `https` to a host its registration lists, with no port or
+credentials. The assembled event is checked against `agentEventSchema` before
+its id is claimed. The registry is the latest version of the
+`AGENT_LCARS_HOOK_SOURCES` secret, read at run time and cached for a minute;
+until a first read succeeds the receiver and subscriptions answer 503 instead
+of calling a source unknown. Each registration names its audience (hosts, and
+whether Work may subscribe); the Console gives one refusal for an
+unregistered source and a subscriber outside the audience.
+[OPERATIONS.md](../OPERATIONS.md#hook-event-sources) owns the publisher
 contract, registration and signals.
 
 ## Outline event delivery

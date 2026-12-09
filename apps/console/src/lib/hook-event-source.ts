@@ -6,7 +6,7 @@ import { logger } from '@agent-lcars/logging';
 import { required } from '@agent-lcars/util-server';
 import {
   type AgentEvent,
-  agentEventDetailFromSummary,
+  agentEventSchema,
   HOOK_OBJECT_ID,
   HOOK_SOURCE_NAME,
   MAX_AGENT_EVENT_CLOCK_SKEW_MS,
@@ -31,7 +31,7 @@ import {
  * any other source. The publisher contract is in OPERATIONS.md.
  */
 
-/** A publisher sends identifiers and one short line, never content. */
+/** A publisher sends identifiers, never content. */
 export const HOOK_MAX_BODY_BYTES = 4096;
 const HOOK_BODY_READ_MS = 5_000;
 export const HOOK_SIGNATURE_HEADER = 'lcars-signature';
@@ -41,6 +41,8 @@ export const HOOK_RATE_PER_MINUTE = 60;
 /** The Secret Manager secret whose latest version is the source registry. */
 export const HOOK_SOURCES_SECRET = 'AGENT_LCARS_HOOK_SOURCES';
 const REGISTRY_TTL_MS = 60_000;
+/** How soon a failed registry read is tried again. */
+const REGISTRY_RETRY_MS = 5_000;
 const MAX_SOURCES = 64;
 
 const kindSchema = z
@@ -58,11 +60,31 @@ const sourceSchema = z.strictObject({
     .array(z.string().regex(/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/u))
     .max(8)
     .optional(),
+  /** Who may watch the source. Nobody else learns that it exists. */
+  audience: z.strictObject({
+    /** Workstation hosts whose sessions may subscribe. */
+    hosts: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/u)).max(16),
+    /** Whether a dispatched run may subscribe its Work. */
+    work: z.boolean(),
+  }),
 });
 export type HookSource = z.infer<typeof sourceSchema>;
 
 export interface HookSourceRegistry {
   get(name: string): Promise<HookSource | undefined>;
+}
+
+/** A registry that cannot answer yet; neither registered nor unregistered. */
+export class HookRegistryUnavailableError extends Error {}
+
+/** Whether the registration lets this subscriber watch the source. */
+export function hookAudienceAllows(
+  source: HookSource,
+  target: { type: 'session'; host: string } | { type: 'work' },
+): boolean {
+  return target.type === 'work'
+    ? source.audience.work
+    : source.audience.hosts.includes(target.host);
 }
 
 /** Reads `{"sources": {"<name>": {...}}}`. A malformed entry is skipped and
@@ -107,11 +129,14 @@ function report(
  * The registry as Secret Manager holds it. It is read at most once a minute,
  * so adding a version registers a source without a Console rollout. A secret
  * with no version, or none at all, is an empty registry; a failed read keeps
- * the last one that loaded.
+ * the last one that loaded and is retried within seconds. Until one read has
+ * succeeded the registry is unavailable, not empty, so a cold instance never
+ * calls a registered source unknown.
  */
 export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
   private sources = new Map<string, HookSource>();
-  private loadedAt = 0;
+  private loaded = false;
+  private nextLoadAt = 0;
   private loading: Promise<void> | undefined;
 
   constructor(
@@ -120,12 +145,13 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
   ) {}
 
   async get(name: string): Promise<HookSource | undefined> {
-    if (this.now() - this.loadedAt >= REGISTRY_TTL_MS) {
+    if (this.now() >= this.nextLoadAt) {
       this.loading ??= this.load().finally(() => {
         this.loading = undefined;
       });
       await this.loading;
     }
+    if (!this.loaded) throw new HookRegistryUnavailableError();
     return this.sources.get(name);
   }
 
@@ -133,13 +159,15 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
     try {
       const text = await this.read();
       this.sources = text === undefined ? new Map() : parseHookSources(text);
+      this.loaded = true;
+      this.nextLoadAt = this.now() + REGISTRY_TTL_MS;
     } catch (error) {
+      this.nextLoadAt = this.now() + REGISTRY_RETRY_MS;
       // Never the error's message: a client error can carry the payload.
       report('warn', 'registry_unavailable', {
         error: error instanceof Error ? error.name : 'error',
       });
     }
-    this.loadedAt = this.now();
   }
 }
 
@@ -188,7 +216,6 @@ const hookEventSchema = z.strictObject({
   kind: kindSchema,
   object: z.string().regex(HOOK_OBJECT_ID).optional(),
   occurredAt: z.iso.datetime().optional(),
-  summary: z.string().max(1024).optional(),
   link: z.string().max(2048).optional(),
 });
 
@@ -290,8 +317,14 @@ function hookLink(raw: string | undefined, source: HookSource) {
   } catch {
     return undefined;
   }
+  // Exactly https://<registered host>/...: no credentials and no port, so
+  // the visible host is the one that is reached.
   return url.protocol === 'https:' &&
+    url.username === '' &&
+    url.password === '' &&
+    url.port === '' &&
     source.linkHosts?.includes(url.hostname) === true &&
+    url.href.length <= 2048 &&
     /^https:\/\/[\x21-\x7e]+$/u.test(url.href)
     ? url.href
     : undefined;
@@ -333,7 +366,18 @@ export async function receiveHookEvent(
       error: `Payload exceeds ${HOOK_MAX_BODY_BYTES} bytes`,
     });
   }
-  const source = await deps.registry.get(rawName);
+  let source: HookSource | undefined;
+  try {
+    source = await deps.registry.get(rawName);
+  } catch (error) {
+    if (!(error instanceof HookRegistryUnavailableError)) throw error;
+    // The registry reported its own outcome; this is not an intake failure.
+    return json(
+      503,
+      { error: 'Hook intake is temporarily unavailable' },
+      { 'Retry-After': '5' },
+    );
+  }
   if (
     !verifyOutlineSignature(
       body,
@@ -385,17 +429,28 @@ export async function receiveHookEvent(
     return json(400, { error: 'occurredAt is in the future' });
   }
   const link = hookLink(hook.link, source);
-  const detail =
-    hook.summary === undefined
-      ? undefined
-      : agentEventDetailFromSummary(hook.summary);
+  // The only detail is the object token, which LCARS composes; a publisher
+  // has no free text in a notice.
   const event: Omit<AgentEvent, 'key'> = {
     id: `hook.${name}.${hook.id}`,
     kind: hook.kind,
     occurredAt,
     ...(link !== undefined && { link }),
-    ...(detail !== undefined && { detail }),
+    ...(hook.object !== undefined && { detail: `object ${hook.object}` }),
   };
+  const events: AgentEvent[] = [
+    { ...event, key: `hook:${name}` },
+    ...(hook.object === undefined
+      ? []
+      : [{ ...event, key: `hook:${name}:${hook.object}` }]),
+  ];
+  // Checked before the id is claimed, so a bad event never uses one up.
+  if (
+    events.some((candidate) => !agentEventSchema.safeParse(candidate).success)
+  ) {
+    report('warn', 'invalid', { source: name, reason: 'event' });
+    return json(400, { error: 'Invalid event' });
+  }
   const fields = {
     source: name,
     kind: hook.kind,
@@ -409,18 +464,13 @@ export async function receiveHookEvent(
       return json(200, { ok: true, outcome: 'duplicate' });
     }
     claimed = true;
-    let delivered = await deps.route({ ...event, key: `hook:${name}` });
-    if (hook.object !== undefined)
-      delivered += await deps.route({
-        ...event,
-        key: `hook:${name}:${hook.object}`,
-      });
+    let delivered = 0;
+    for (const candidate of events) delivered += await deps.route(candidate);
     report('info', 'routed', { ...fields, delivered });
     return json(200, {
       ok: true,
       outcome: 'routed',
       delivered,
-      ...(detail !== undefined && { summary: detail }),
       ...(hook.link !== undefined && { linkKept: link !== undefined }),
     });
   } catch (error) {
