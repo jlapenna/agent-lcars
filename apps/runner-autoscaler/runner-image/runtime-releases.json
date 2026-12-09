@@ -2,17 +2,17 @@
   "releases": [
     {
       "repository": "google-antigravity/antigravity-cli",
-      "version": "1.5.26",
+      "version": "1.5.27",
       "asset": "agy_cli_linux_x64.tar.gz",
-      "sha256": "d89c1b6bdb55695f108265deb7c524cf1a2d93a3d325d23376b0c53c385f90b0",
+      "sha256": "7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2",
       "architecture": "amd64",
       "member": "antigravity"
     },
     {
       "repository": "google-antigravity/antigravity-cli",
-      "version": "1.5.26",
+      "version": "1.5.27",
       "asset": "agy_cli_linux_arm64.tar.gz",
-      "sha256": "75ce6c8443e8041a165dd69df590178463ed04c459d435a03f8b638e1a8561e6",
+      "sha256": "bd48b7c4d813475221540ed0dc6e1b7bdc5403f7a7542dab0a7f420bd44ae54d",
       "architecture": "arm64",
       "member": "antigravity"
     },
