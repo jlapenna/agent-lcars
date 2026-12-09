@@ -424,8 +424,10 @@ At most 64 sources are read. A malformed entry is skipped and logged as
 Homelab owns each source's key, because the publishing service runs there:
 
 1. In Homelab, generate the key (`openssl rand -hex 32`) into the vault entry
-   of the publishing service and render it to that service as
-   `LCARS_HOOK_SECRET` the way the service's other credentials are rendered.
+   of the publishing service, `<service>_lcars_hook_secret`, and render it to
+   that service as `LCARS_HOOK_SECRET` the way the service's other
+   credentials are rendered (Homelab `docs/secrets.md`, "LCARS hook source
+   keys", which also lists the keys).
 2. Add the source to the registry with the same key, as an operator who can
    both read and add versions of the secret
    (`secretmanager.versions.access` and `secretmanager.versions.add`). The
@@ -437,7 +439,7 @@ Homelab owns each source's key, because the publishing service runs there:
    set -euo pipefail
    current=$(gcloud secrets versions access latest \
      --secret=AGENT_LCARS_HOOK_SOURCES --project=agent-lcars)
-   key=$(secrets get <vault entry of the key>)
+   key=$(ssh homelab 'cd /home/homelab/homelab && ./bin/manage-secrets.sh get <vault entry of the key>')
    [ "${#key}" -ge 32 ] || { echo 'vault read failed or key too short' >&2; exit 1; }
    next=$(jq -e --rawfile secret <(printf '%s' "$key") \
      '.sources.bambu = {
@@ -450,6 +452,11 @@ Homelab owns each source's key, because the publishing service runs there:
      --project=agent-lcars --data-file=- <<<"$next"
    unset key next current
    ```
+
+   The key is in Homelab's vault, not the personal `secrets` store:
+   `manage-secrets.sh get` prints one key to a non-terminal stdout and only
+   from Homelab's canonical checkout, so read it there over SSH once the
+   vault change is merged and deployed.
 
    Each read is a plain assignment, so `set -e` stops the update when the
    registry or the vault cannot be read, and the key's length is checked
