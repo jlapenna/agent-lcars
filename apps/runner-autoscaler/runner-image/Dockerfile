@@ -39,7 +39,7 @@ ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e5
 ARG GO_VERSION=1.27.5
 # The canonical publisher can freeze these indexes across semantic build jobs.
 # Defaults keep ordinary builds and Renovate version ownership unchanged.
-node:26-slim
+ARG NODE_BUILD_BASE=node:26-slim
 # Node 25+ no longer bundles Corepack (neither the node image nor NodeSource's
 # nodejs package), and every pnpm here resolves through it from packageManager.
 # renovate: datasource=npm depName=corepack
