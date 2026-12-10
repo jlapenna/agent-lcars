@@ -63,7 +63,7 @@ try {
   await run('crane', [
     'mutate',
     '--platform=linux/amd64',
-    'gcr.io/distroless/nodejs26-debian13:nonroot@sha256:856db4bb580bcae43603aeba041fb63ed778add6d65a48a09dcdf6005a271b2c',
+    'gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9',
     `--append=${archive.archivePath}`,
     `--cmd=/${command[1]}`,
     '--workdir=/',
