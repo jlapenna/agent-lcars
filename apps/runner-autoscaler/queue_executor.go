@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
-	"google.golang.org/api/idtoken"
+	"golang.org/x/oauth2/google"
 )
 
 // directRunnerLaunch is what pollOnce hands to its reservation's launch
@@ -226,28 +226,49 @@ func fitsReviewSlot(pipeline, mode string) bool {
 // own private key alone.
 //
 // Built once, at orchestrator startup (see runOrchestrator's queue-executor
-// block), not per poll: idtoken.NewTokenSource reads and
-// validates the credentials file on construction, and that file never
-// changes at runtime, so rebuilding it every 15s tick was repeated,
+// block), not per poll: building the JWT config reads and validates the
+// credentials file and mints an initial token on construction, and that file
+// never changes at runtime, so rebuilding it every 15s tick was repeated,
 // unnecessary I/O. The returned source caches and refreshes the minted
 // token itself (ordinary oauth2.TokenSource semantics) -- callers just call
 // .Token() per poll, which is what queueExecutorConfig.idToken does.
 func newDirectRunnerIDTokenSource(ctx context.Context, keyPath, audience string) (oauth2.TokenSource, error) {
+	if audience == "" {
+		return nil, fmt.Errorf("building id token source: audience must not be empty")
+	}
+	data, err := os.ReadFile(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("building id token source: %w", err)
+	}
+	cfg, err := google.JWTConfigFromJSON(data)
+	if err != nil {
+		return nil, fmt.Errorf("building id token source: %w", err)
+	}
+	cfg.PrivateClaims = map[string]any{"target_audience": audience}
+	cfg.UseIDToken = true
+
 	// The source caches tokens across claim, schedule, exit and retirement
 	// callers. Its service-account refresh uses this context HTTP client;
 	// the root lifecycle alone would allow a stalled refresh to pin all of
 	// those callers indefinitely, including bounded recovery sweeps.
+	//
+	// Build the 2LO service-account JWT source directly instead of routing
+	// through google.golang.org/api/idtoken: starting in v0.318.0 idtoken
+	// delegates to cloud.google.com/go/auth/credentials/idtoken, whose
+	// new2LOTokenProvider omits Client on auth.Options2LO and silently falls
+	// back to its 30s internal default client, ignoring both WithHTTPClient
+	// and oauth2.HTTPClient.
 	client := &http.Client{Timeout: 10 * time.Second}
 	if existing, ok := ctx.Value(oauth2.HTTPClient).(*http.Client); ok && existing != nil {
-		copy := *existing
-		client = &copy
+		copied := *existing
+		client = &copied
 		if client.Timeout <= 0 || client.Timeout > 10*time.Second {
 			client.Timeout = 10 * time.Second
 		}
 	}
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
-	source, err := idtoken.NewTokenSource(ctx, audience, idtoken.WithCredentialsFile(keyPath))
-	if err != nil {
+	source := cfg.TokenSource(ctx)
+	if _, err := source.Token(); err != nil {
 		return nil, fmt.Errorf("building id token source: %w", err)
 	}
 	return source, nil
