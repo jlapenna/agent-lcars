@@ -396,10 +396,13 @@ func (q *kubernetesQueue) runtimeJobShape(l directRunnerLaunch, rt queueRuntimeC
 // isolatedRuntimeJobShape is a declared runtime's Job with the harness in a
 // container of its own (harness_container). Three containers share the Pod:
 //
-//   - claw-home, an init container, creates the two directories the others
-//     mount, as the launcher's user: the definition directory and HOME. HOME
-//     is sticky and group-writable, so the harness can keep its state in it
-//     and cannot remove or rename what the launcher puts there.
+//   - claw-home, an init container, creates the three directories the others
+//     mount, as the launcher's user: the definition directory, HOME and the
+//     harness's /work scratch. Each is sticky and group-writable, so the
+//     harness can keep its state in them and cannot remove or rename what
+//     the launcher puts there. OpenClaw refuses state below a directory that
+//     others can write without the sticky bit, which an emptyDir's own root
+//     is.
 //   - harness, a sidecar (an init container that restarts), runs
 //     claw-harness.mjs as queueRuntimeHarnessUID. It alone mounts the zone's
 //     Secret items and the writable scratch, and it sees the definition
@@ -446,7 +449,7 @@ func (q *kubernetesQueue) isolatedRuntimeJobShape(rt queueRuntimeConfig, launche
 	resources := func(values map[string]string) core.ResourceRequirements {
 		return core.ResourceRequirements{Requests: queueResources(values), Limits: queueResources(values)}
 	}
-	// Both directories are subdirectories of their volumes: a volume's own
+	// Every shared directory is a subdirectory of its volume: a volume's own
 	// root belongs to root and is writable by every user, so only a
 	// directory the launcher's user created can be made sticky, or be a
 	// mount point the harness cannot rename.
@@ -467,10 +470,11 @@ func (q *kubernetesQueue) isolatedRuntimeJobShape(rt queueRuntimeConfig, launche
 		initContainers: []core.Container{
 			{
 				Name: "claw-home", Image: rt.Image, ImagePullPolicy: core.PullIfNotPresent,
-				Command: []string{"mkdir", "-m", "1775", "/claw/definition/definition", "/claw/home/home"},
+				Command: []string{"mkdir", "-m", "1775", "/claw/definition/definition", "/claw/home/home", "/claw/work/work"},
 				VolumeMounts: []core.VolumeMount{
 					{Name: "definition", MountPath: "/claw/definition"},
 					{Name: "home", MountPath: "/claw/home"},
+					{Name: "work", MountPath: "/claw/work"},
 				},
 				Resources: resources(launcher), SecurityContext: security(nil),
 			},
@@ -480,7 +484,7 @@ func (q *kubernetesQueue) isolatedRuntimeJobShape(rt queueRuntimeConfig, launche
 				Env: harnessEnv,
 				VolumeMounts: []core.VolumeMount{
 					{Name: "claw-secrets", MountPath: queueRuntimeSecretMountPath, ReadOnly: true},
-					{Name: "work", MountPath: queueRuntimeWorkMountPath},
+					shared("work", queueRuntimeWorkMountPath, false),
 					shared("definition", queueRuntimeDefinitionMountPath, true),
 					shared("home", queueRuntimeHomeMountPath, false),
 					socketMount,
