@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import { logger } from '@agent-lcars/logging';
 import {
   decidedRun,
@@ -277,7 +278,9 @@ export const workRouter = os.router({
         ).toISOString(),
         until: observedAt,
       });
-      const snapshot = lifecycleMetricSnapshot(records, observedAt);
+      const cooldowns =
+        await context.runtime.store.readProviderCooldowns(DISPATCH_PIPELINES);
+      const snapshot = lifecycleMetricSnapshot(records, observedAt, cooldowns);
       return {
         ...snapshot,
         prometheus:

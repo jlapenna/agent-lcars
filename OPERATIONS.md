@@ -196,7 +196,9 @@ executor's Prometheus exporter. Check the provider cooldown and run history
 before assuming an executor is down. A provider-reported quota reset stays in
 force until its recorded expiry, unless the provider's usage API reports
 quota at the next review admission (`docs/lifecycle-systems.md`). Queued runs
-in deliberate provider backoff are excluded from stale queue age.
+in deliberate provider backoff, including every queued run on a pipeline with
+an unexpired provider cooldown, count as provider waits and are excluded from
+stale queue age until the backoff ends.
 
 ### Seed or re-seed the Console's Claude quota login
 

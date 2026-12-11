@@ -668,7 +668,8 @@ The metrics endpoint exposes the queue worker's own health:
   `lcars_product_oldest_queued_seconds{pipeline}`, and
   `lcars_product_provider_wait_runs{pipeline}` (`queue_backlog_metrics.go`)
   export the Console's durable queue backlog observation: oldest queued run age
-  excluding provider waits, and deferred review counts per pipeline. A missing
+  excluding provider waits, and per-pipeline provider-wait counts (deferred
+  reviews and queued runs under an unexpired provider cooldown). A missing
   or invalid observation drops the `lcars_product_*` series rather than
   reporting an idle queue.
 - `lcars_job_credentials_*` (`job_credential_metrics.go`) export the Console

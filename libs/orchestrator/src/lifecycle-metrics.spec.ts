@@ -725,6 +725,55 @@ describe('durable lifecycle metric accounting', () => {
       ]),
     ).toContain('lcars_product_provider_wait_runs{pipeline="claude"} 0\n');
   });
+  it('counts queued runs under an unexpired provider cooldown as provider waits (#3822)', () => {
+    const records = (runs: Run[]): LifecycleMetricRecords => ({
+      recentRuns: runs,
+      liveRuns: runs,
+      outstandingOutbox: [],
+      complete: true,
+    });
+    const other = run({ runId: 'private/repo#44/r1', pipeline: 'codex' });
+    const cooling = lifecycleMetricSnapshot(records([run(), other]), NOW, {
+      claude: { expiresAt: '2026-10-11T00:00:00.000Z' },
+    }).prometheus;
+    expect(cooling).toContain(
+      'lcars_product_provider_wait_runs{pipeline="claude"} 1\n',
+    );
+    expect(cooling).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 0\n',
+    );
+    // A cooldown is per provider; another pipeline's queue still ages.
+    expect(cooling).toContain(
+      'lcars_product_provider_wait_runs{pipeline="codex"} 0\n',
+    );
+    expect(cooling).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="codex"} 1200\n',
+    );
+    // Once the cooldown expires, age counts from its expiry, so a provider
+    // that stays unclaimed after its reset still alerts.
+    const expired = lifecycleMetricSnapshot(records([run()]), NOW, {
+      claude: { expiresAt: '2026-10-10T11:55:00.000Z' },
+    }).prometheus;
+    expect(expired).toContain(
+      'lcars_product_provider_wait_runs{pipeline="claude"} 0\n',
+    );
+    expect(expired).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 300\n',
+    );
+    // A cooldown that ended before admission leaves the admission clock.
+    for (const cooldown of [
+      { expiresAt: '2026-10-10T06:00:00.000Z' },
+      { expiresAt: 'invalid' },
+      { cause: 'provider-limit' },
+      undefined,
+    ])
+      expect(
+        lifecycleMetricSnapshot(records([run()]), NOW, { claude: cooldown })
+          .prometheus,
+      ).toContain(
+        'lcars_product_oldest_queued_seconds{pipeline="claude"} 1200\n',
+      );
+  });
   it('excludes capacity waits from silent loss and separates automatic retry admissions', () => {
     const expired = '2026-10-10T11:00:00.000Z';
     const queued = run({ leaseExpiresAt: expired });
