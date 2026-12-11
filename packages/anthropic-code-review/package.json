@@ -8,7 +8,7 @@
     "test": "bash package-review.test.sh"
   },
   "dependencies": {
-    "@anthropics/claude-plugins-official": "github:anthropics/claude-plugins-official#2129cb698e2d84db817eeb381d24d0c770a4d7fd"
+    "@anthropics/claude-plugins-official": "github:anthropics/claude-plugins-official#f8c3f7d73a85fa47912ae10314b09d582ab06b1e"
   },
   "nx": {
     "targets": {
