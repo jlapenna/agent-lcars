@@ -1,6 +1,7 @@
 import {
   AGENT_BOT_LOGINS,
   type AgentPipeline,
+  DISPATCH_PIPELINES,
   type IssueReference,
   REVIEWER_BOT_LOGIN,
   type TriageAnchor,
@@ -1038,11 +1039,14 @@ export async function handleReconcile(
       'Repository agent',
     );
     const queueBacklogObservation = withinDeadline(
-      deps.store.listQueuedRuns().then((runs) => {
+      Promise.all([
+        deps.store.listQueuedRuns(),
+        deps.store.readProviderCooldowns(DISPATCH_PIPELINES),
+      ]).then(([runs, cooldowns]) => {
         const observedAt = new Date().toISOString();
         return {
           observedAt,
-          providers: projectQueuedBacklog(runs, observedAt),
+          providers: projectQueuedBacklog(runs, observedAt, cooldowns),
         };
       }),
       modelDeadline,

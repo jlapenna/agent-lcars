@@ -12,12 +12,19 @@ import {
 export const LIFECYCLE_METRICS_WINDOW_SECONDS = 3_600;
 const PIPELINES = [...DISPATCH_PIPELINES, 'unknown'] as const;
 
-/** Project the durable backlog without counting intentional provider sleep as a stall. */
-export function projectQueuedBacklog(runs: readonly Run[], observedAt: string) {
+/** Project the durable backlog without counting intentional provider sleep as
+ * a stall: a deferred provider wait, or a recorded provider cooldown that
+ * claims skip (#3822). Once either ends, age counts from its end. */
+export function projectQueuedBacklog(
+  runs: readonly Run[],
+  observedAt: string,
+  cooldowns: Readonly<Record<string, unknown>> = {},
+) {
   const now = Date.parse(observedAt);
   return PIPELINES.map((pipeline) => {
     let oldestQueuedSeconds = 0;
     let providerWaitRuns = 0;
+    const cooldownEndsAt = cooldownExpiry(cooldowns[pipeline]);
     for (const run of runs) {
       if (
         !isLive(run.state) ||
@@ -31,16 +38,28 @@ export function projectQueuedBacklog(runs: readonly Run[], observedAt: string) {
         run.providerFallback?.providerWait === undefined
           ? queuedAt
           : Date.parse(run.queue.deferredUntil ?? run.createdAt);
-      if (retryAt > now) {
+      if (retryAt > now || cooldownEndsAt > now) {
         providerWaitRuns++;
         continue;
       }
-      const age = (now - Math.max(queuedAt, retryAt)) / 1_000;
+      const age = (now - Math.max(queuedAt, retryAt, cooldownEndsAt)) / 1_000;
       if (Number.isFinite(age))
         oldestQueuedSeconds = Math.max(oldestQueuedSeconds, age);
     }
     return { pipeline, oldestQueuedSeconds, providerWaitRuns };
   });
+}
+
+function cooldownExpiry(value: unknown): number {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('expiresAt' in value) ||
+    typeof value.expiresAt !== 'string'
+  )
+    return Number.NEGATIVE_INFINITY;
+  const expiresAt = Date.parse(value.expiresAt);
+  return Number.isFinite(expiresAt) ? expiresAt : Number.NEGATIVE_INFINITY;
 }
 
 const OUTCOMES = [
@@ -94,7 +113,7 @@ const HELP = {
   silent_loss_runs:
     'Non-queued live runs with leases overdue beyond the recovery interval.',
   provider_wait_runs:
-    'Queued reviews deferred while every authorized provider is unavailable.',
+    'Queued runs in deliberate provider sleep: deferred provider waits and runs on a pipeline with an unexpired provider cooldown.',
   oldest_queued_seconds:
     'Oldest queued run age in seconds, excluding time in provider waits.',
   latency_window_samples:
@@ -224,6 +243,7 @@ export function validateLifecycleMetricRead(input: LifecycleMetricRead): void {
 export function lifecycleMetricSnapshot(
   records: LifecycleMetricRecords,
   observedAt: string,
+  cooldowns: Readonly<Record<string, unknown>> = {},
 ) {
   const now = Date.parse(observedAt);
   if (!Number.isFinite(now)) throw new Error('Invalid observation clock');
@@ -262,7 +282,11 @@ export function lifecycleMetricSnapshot(
       if (previous === undefined || run.updatedAt >= previous.updatedAt)
         byId.set(run.runId, run);
     }
-    for (const entry of projectQueuedBacklog([...byId.values()], observedAt)) {
+    for (const entry of projectQueuedBacklog(
+      [...byId.values()],
+      observedAt,
+      cooldowns,
+    )) {
       const labels = { pipeline: entry.pipeline };
       gauge('provider_wait_runs', entry.providerWaitRuns, labels);
       gauge('oldest_queued_seconds', entry.oldestQueuedSeconds, labels);

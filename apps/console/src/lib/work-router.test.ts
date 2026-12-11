@@ -1159,6 +1159,78 @@ describe('items routes', () => {
     }
   });
 
+  it('reports queued runs under a recorded provider cooldown as provider waits (#3822)', async () => {
+    const drain = vi.fn().mockResolvedValue({
+      dispatched: [],
+      reported: [],
+      failed: [],
+    });
+    const ctx = context({
+      principal: cronTick,
+      runtime: { ...context().runtime, drain },
+    });
+    await ctx.runtime.orchestrator.request({
+      taskId: { workId: ID },
+      requestId: 'cooldown-backlog-proof',
+      pipeline: 'claude',
+      work: {
+        spec,
+        origin: { principal: operator.principal, channel: 'console' },
+      },
+    });
+    await drainOutbox({
+      store: ctx.runtime.store,
+      orchestrator: ctx.runtime.orchestrator,
+      now: () => '2026-08-26T10:00:00.000Z',
+      tokens: {
+        tokenFor: async () => {
+          throw new Error('native intake needs no GitHub token');
+        },
+      },
+    });
+    expect(await ctx.runtime.store.listQueuedRuns()).toHaveLength(1);
+    const cooldowns = vi
+      .spyOn(ctx.runtime.store, 'readProviderCooldowns')
+      .mockResolvedValue({
+        claude: {
+          pipeline: 'claude',
+          cause: 'provider-limit',
+          // The backlog observation reads the wall clock, not ctx.now.
+          expiresAt: '2999-01-01T00:00:00.000Z',
+        },
+      });
+    const tick = await call(ctx, 'POST', '/maintenance/tick', {});
+    expect(tick.status).toBe(200);
+    expect(
+      (
+        tick.json as {
+          queueBacklog: {
+            providers: { pipeline: string; providerWaitRuns: number }[];
+          };
+        }
+      ).queueBacklog.providers.find(({ pipeline }) => pipeline === 'claude'),
+    ).toEqual({
+      pipeline: 'claude',
+      oldestQueuedSeconds: 0,
+      providerWaitRuns: 1,
+    });
+    const metrics = await call(
+      { ...ctx, principal: operator },
+      'GET',
+      '/metrics/lifecycle',
+    );
+    expect(metrics.status).toBe(200);
+    expect(metrics.json.prometheus).toContain(
+      'lcars_product_provider_wait_runs{pipeline="claude"} 1\n',
+    );
+    expect(cooldowns).toHaveBeenCalledWith([
+      'claude',
+      'codex',
+      'opencode',
+      'agy',
+    ]);
+  });
+
   it('allows only work.cron to run bounded maintenance', async () => {
     const drain = vi.fn().mockResolvedValue({
       dispatched: [],
