@@ -6,7 +6,7 @@
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.337",
     "@openai/codex": "0.174.0",
-    "@opencode/cli": "2.4.6",
+    "@opencode/cli": "2.5.1",
     "@vectorize-io/hindsight-coding-agents": "0.9.1"
   }
 }
