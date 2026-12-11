@@ -9,7 +9,7 @@ googleapis-common-protos==1.76.0
 grpc-google-iam-v1==0.14.6
 grpcio==1.86.0
 grpcio-status==1.86.0
-idna==3.21
+idna==3.22
 opentelemetry-api==1.46.1
 opentelemetry-sdk==1.46.1
 opentelemetry-semantic-conventions==0.67b1
