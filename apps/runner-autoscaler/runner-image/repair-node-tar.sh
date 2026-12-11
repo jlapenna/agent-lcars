@@ -10,7 +10,7 @@
 set -euo pipefail
 
 # renovate: datasource=npm depName=tar
-readonly fixed_version="7.5.22"
+readonly fixed_version="8.0.2"
 # renovate: datasource=npm depName=npm
 readonly npm_version="12.2.3"
 readonly work_dir="$(mktemp -d)"
