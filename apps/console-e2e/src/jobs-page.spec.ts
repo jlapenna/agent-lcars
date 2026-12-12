@@ -173,8 +173,7 @@ test('browse all registrations and review the exact definition before enabling a
   await page.getByRole('textbox', { name: 'frontend' }).fill('console');
   await page
     .getByRole('combobox', { name: 'Execution profile', exact: true })
-    .click();
-  await page.getByRole('option', { name: 'dev-personal', exact: true }).click();
+    .selectOption('dev-personal');
   await page.getByRole('button', { name: 'Start run', exact: true }).click();
   await expect(
     page.getByRole('link', { name: 'Open Work for status and cancellation' }),
