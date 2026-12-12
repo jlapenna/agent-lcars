@@ -1481,6 +1481,9 @@ unset FAKE_MISSING_CLAUDE_TOKEN
   fail "codex happy path: Codex inherited a static GitHub token ($(cat "$CODEX_ENV_LOG"))"
 grep -q -- 'exec resume sess_1 --json --dangerously-bypass-approvals-and-sandbox' "$CODEX_ARGS_LOG" ||
   fail "codex happy path: wrong invocation ($(cat "$CODEX_ARGS_LOG"))"
+if grep -Fq 'model_reasoning_effort=' "$CODEX_ARGS_LOG"; then
+  fail "codex implementation received a reasoning effort override"
+fi
 if grep -q -- '--ephemeral' "$CODEX_ARGS_LOG"; then
   fail "codex happy path: ephemeral execution suppresses telemetry sessions"
 fi
@@ -3049,6 +3052,8 @@ FAKE_ANCHOR=github FAKE_GITHUB_PR=1 FAKE_MODE=review FAKE_CLOCK=1 \
   FAKE_CODEX_PERSIST_ELAPSED=1200 run_scenario codex-review-early-kill codex
 [ "$rc" -ne 0 ] || fail "Codex review: expected the review to fail"
 [ -s "$CODEX_AUTH_PERSIST_LOG" ] || fail "Codex review: credential persistence was not exercised"
+grep -Fq -- '-c model_reasoning_effort="low" exec ' "$CODEX_ARGS_LOG" ||
+  fail "Codex review: low reasoning effort was not passed to the CLI"
 jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "Codex review: credential persistence changed an early exit 137 into a timeout"
 

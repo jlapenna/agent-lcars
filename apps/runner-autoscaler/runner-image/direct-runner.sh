@@ -1287,6 +1287,10 @@ CURLCFG
   CODEX_LAST_MESSAGE_FILE="$RUNNER_TEMP/codex-last-message.txt"
   PROVIDER_DEADLINE=$(($(monotonic_seconds) + CODEX_TIMEOUT_SECONDS))
   CODEX_THREAD_FILE="$CODEX_RUNTIME_DIR/thread-id"
+  CODEX_REVIEW_ARGS=()
+  if [ "$MODE" = review ]; then
+    CODEX_REVIEW_ARGS=(-c 'model_reasoning_effort="low"')
+  fi
   CODEX_ROUND_UTC_DATE=''
   run_codex_round() {
     local prompt="$1" remaining round_exit round_start_utc_date round_end_utc_date
@@ -1303,7 +1307,7 @@ CURLCFG
     tee -a "$CODEX_STDERR" < "$CODEX_STDERR_PIPE" >&2 &
     CODEX_STDERR_TEE_PID=$!
     TZ=UTC run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" codex exec "$@" "${CODEX_HOOK_ARGS[@]}" --json --dangerously-bypass-approvals-and-sandbox \
+      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" codex "${CODEX_REVIEW_ARGS[@]}" exec "$@" "${CODEX_HOOK_ARGS[@]}" --json --dangerously-bypass-approvals-and-sandbox \
       --output-last-message "$CODEX_LAST_MESSAGE_FILE" \
       "$prompt" 2> "$CODEX_STDERR_PIPE" |
       while IFS= read -r codex_event; do
