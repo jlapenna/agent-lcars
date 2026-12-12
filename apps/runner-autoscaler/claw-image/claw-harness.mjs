@@ -273,7 +273,7 @@ export function serveHarness(
     { once: true },
   );
 
-  const launch = async (name) => {
+  const launch = async (name, turnDeadlineMs) => {
     if (typeof name !== 'string' || !Object.hasOwn(harnesses, name))
       throw new ClawFailure(`this image carries no ${name} harness`);
     if (name === 'openclaw' && memoryCgroup) {
@@ -300,6 +300,11 @@ export function serveHarness(
       openclaw,
       env: agentEnv,
       signal: runSignal,
+      // What the launcher will stop this turn at, when it states one: a harness
+      // that budgets its turn has to budget it to a deadline it cannot outlast.
+      ...(Number.isFinite(turnDeadlineMs) && turnDeadlineMs > 0
+        ? { turnDeadlineMs }
+        : {}),
     });
     // Stops whatever the harness started and names any reason it has to
     // refuse the turn's result. It runs exactly once, on every path.
@@ -392,7 +397,10 @@ export function serveHarness(
     }
     if (frame.claw === 'launch') {
       try {
-        write({ claw: 'ready', ...(await launch(frame.harness)) });
+        write({
+          claw: 'ready',
+          ...(await launch(frame.harness, frame.turnDeadlineMs)),
+        });
       } catch (cause) {
         await checkMemory?.();
         const error = memory.signal.reason ?? cause;

@@ -44,10 +44,54 @@ const MAX_OUTPUT_CHARS = 1024 * 1024;
 const GATEWAY_READY_MS = 300_000;
 const GATEWAY_STOP_MS = 5_000;
 const GATEWAY_PROBE_MS = 250;
-// What `agent exec` gave a turn, which the ACP server takes per prompt. Left
-// out, the turn runs under the definition's `agents.defaults.timeoutSeconds`
-// or the Gateway's own default instead.
-const TURN_TIMEOUT_MS = 600_000;
+// What a turn gets when its definition says nothing about it: the budget
+// `agent exec` gave one, which the ACP server also takes per prompt. A
+// definition sets its own with `agents.defaults.timeoutSeconds`; the launcher's
+// turn deadline is the outer bound, because a turn that cannot finish inside it
+// cannot finish at all.
+const DEFAULT_TURN_TIMEOUT_MS = 600_000;
+
+/** The milliseconds a turn gets: what the definition's
+ * `agents.defaults.timeoutSeconds` asks for, held to the deadline the launcher
+ * names for the turn. A definition that sets nothing keeps the default; one
+ * that asks for more time than the Job has gets the Job's, because a turn that
+ * cannot finish inside the deadline it will be stopped at cannot finish at
+ * all. No deadline is read as a Job that states none. */
+export function resolveTurnBudgetMs(definitionSeconds, deadlineMs) {
+  const budgetMs =
+    typeof definitionSeconds === 'number' &&
+    Number.isFinite(definitionSeconds) &&
+    definitionSeconds > 0
+      ? Math.round(definitionSeconds * 1000)
+      : DEFAULT_TURN_TIMEOUT_MS;
+  if (typeof deadlineMs !== 'number' || !Number.isFinite(deadlineMs))
+    return budgetMs;
+  return Math.max(1, Math.min(budgetMs, Math.round(deadlineMs)));
+}
+
+/** A turn that ran out of the time it was given, in this runner's own words and
+ * naming the budget that stopped it. OpenClaw's text for its own failure is
+ * never repeated: what the turn ran out of was the budget this Job set, so that
+ * is what the attempt reports. */
+export function turnBudgetRefused(turnBudgetMs) {
+  return `OpenClaw ran the turn out of time under the ${Math.round(
+    turnBudgetMs / 1000,
+  )}s budget it was given`;
+}
+
+/** Whether the Gateway's record of a session says its last run ran out of the
+ * turn's time rather than failing for another reason. OpenClaw has named this
+ * state both a timeout and a timed-out run; either is read, and neither is
+ * quoted. */
+export function turnBudgetExhausted(record) {
+  if (record === undefined || record === null) return false;
+  if (record.timedOut === true) return true;
+  for (const field of [record.status, record.stopReason])
+    if (typeof field === 'string' && /^timed?[\s_-]?out$/i.test(field.trim()))
+      return true;
+  return false;
+}
+
 // Asking the Gateway how the turn ended: one CLI call, repeated while the
 // run is still being recorded.
 const OUTCOME_CALL_MS = 60_000;
@@ -987,13 +1031,16 @@ export function startGateway(openclaw, { env, cwd, port, signal }) {
 // itself, not read from its log, which a definition's redaction settings
 // can rewrite. OpenClaw's text for the failure is never repeated.
 // Resolves with `{ refused }`, or with `{ runId }` for a run that finished.
-export async function turnOutcome(openclaw, { env, sessionId, signal }) {
+export async function turnOutcome(
+  openclaw,
+  { env, sessionId, signal, turnBudgetMs },
+) {
   const unreported = {
     refused: "OpenClaw did not report the turn's outcome",
   };
   if (typeof sessionId !== 'string' || sessionId === '') return unreported;
   for (let attempt = 1; ; attempt++) {
-    let status;
+    let session;
     let runId;
     try {
       // The CLI finds this Job's Gateway and its token in the launch config.
@@ -1005,21 +1052,25 @@ export async function turnOutcome(openclaw, { env, sessionId, signal }) {
       if (listed.code !== 0 || listed.timedOut) return unreported;
       const { sessions } = JSON.parse(listed.stdout);
       // The ACP server keys its Gateway session by the ACP session's id.
-      const session = sessions.find(
+      session = sessions.find(
         (row) =>
           typeof row?.key === 'string' &&
           row.key.endsWith(`:acp-bridge:${sessionId}`),
       );
       if (session === undefined) return unreported;
-      status = session.status;
       runId = session.lastRunId;
     } catch {
       return unreported;
     }
-    if (status === 'done') return { runId };
+    if (session.status === 'done') return { runId };
+    // Out of the turn's time is its own answer, not a Gateway failure: what the
+    // agent ran out of was the budget this Job gave it, so that is what the
+    // attempt reports.
+    if (turnBudgetExhausted(session))
+      return { refused: turnBudgetRefused(turnBudgetMs) };
     // Still being recorded: the ACP server answers as the run ends.
     if (
-      (status !== 'running' && status !== 'queued') ||
+      (session.status !== 'running' && session.status !== 'queued') ||
       attempt === OUTCOME_ATTEMPTS
     )
       return { refused: 'OpenClaw reported the turn as failed' };
@@ -1131,6 +1182,7 @@ export async function openclawHarness({
   openclaw,
   env,
   signal,
+  turnDeadlineMs,
 }) {
   // Pin the operator executable before any child changes to the agent workspace.
   openclaw = resolve(await resolveCommand(openclaw, env.PATH));
@@ -1151,6 +1203,22 @@ export async function openclawHarness({
   });
   let stopping;
   const stopGateway = () => (stopping ??= gateway.stop());
+  // The turn's own time budget: what the definition asks for, held to the
+  // deadline the launcher names. `openclaw acp` takes it per prompt, so a
+  // definition that wants a longer or shorter turn gets one up to the deadline
+  // the launcher will stop the turn at anyway.
+  let agentConfig = {};
+  try {
+    agentConfig = JSON.parse(
+      await readFile(join(definitionDir, 'config.json'), 'utf8'),
+    );
+  } catch {
+    // Nothing readable to go by, so the definition asks for nothing of its own.
+  }
+  const turnBudgetMs = resolveTurnBudgetMs(
+    agentConfig?.agents?.defaults?.timeoutSeconds,
+    turnDeadlineMs,
+  );
   // A memory trip must stop the Gateway even if ACP is still unwinding.
   // Normal launcher disconnects also cancel the owned Gateway.
   if (signal?.aborted) await stopGateway();
@@ -1168,7 +1236,7 @@ export async function openclawHarness({
       '--no-prefix-cwd',
     ],
     env: turnEnv,
-    promptMeta: { timeoutMs: TURN_TIMEOUT_MS },
+    promptMeta: { timeoutMs: turnBudgetMs },
     // The Gateway is asked how it recorded the turn while it still runs,
     // then stopped whatever the answer. A turn that already failed or was
     // cancelled needs no second opinion.
@@ -1181,6 +1249,7 @@ export async function openclawHarness({
             env: turnEnv,
             sessionId: turn.sessionId,
             signal,
+            turnBudgetMs,
           });
           if (outcome.refused === undefined)
             reply = await terminalReply(openclaw, {

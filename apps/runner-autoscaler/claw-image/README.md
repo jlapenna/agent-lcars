@@ -41,9 +41,11 @@ launcher normalizes it for this image
 
 The executor supplies `LCARS_CONSOLE_URL`, `LCARS_RUN_ID`, `LCARS_RUN_TOKEN` and
 `CLAW_TURN_DEADLINE_SECONDS` (below the pod deadline, which is below the
-lease). With a harness container it also supplies `CLAW_HARNESS_SOCKET`, and
-the table above describes the harness's container: the launcher's container
-mounts no Secret item and no scratch.
+lease). A definition asks for a turn of its own length with
+`agents.defaults.timeoutSeconds`, and the harness holds that to this deadline:
+a turn cannot outlast the Job it runs in. With a harness container it also
+supplies `CLAW_HARNESS_SOCKET`, and the table above describes the harness's
+container: the launcher's container mounts no Secret item and no scratch.
 
 ## Launcher and harness host
 
@@ -336,9 +338,12 @@ turn and speaks no ACP itself. Each step fails the attempt closed:
    the startup model prewarm are all switched off, so nothing outside the Job
    can reach the agent.
 7. `openclaw acp --url ws://127.0.0.1:<port> --token-file … --no-prefix-cwd`
-   is the harness. The prompt carries `_meta.timeoutMs` of 600 000, the turn
-   budget `agent exec` gave; without it the turn would run under the
-   definition's `agents.defaults.timeoutSeconds` or the Gateway's default.
+   is the harness. The prompt carries `_meta.timeoutMs`: the turn's budget,
+   which is the definition's `agents.defaults.timeoutSeconds` held to the
+   deadline the launcher names for the turn, and 600 000 — the budget
+   `agent exec` gave one — when the definition sets neither. Without it the
+   turn would run under the Gateway's own default, and a definition could not
+   ask for a longer or a shorter turn.
 8. `openclaw gateway call sessions.list` and `agent.wait`, then the
    Gateway's process group is stopped.
 
@@ -347,11 +352,25 @@ OpenClaw's ACP server ends a turn the Gateway failed like any other
 while the Gateway still runs, the launcher asks it for its sessions
 (`turnOutcome`) and finds the one the ACP server opened, whose key ends in
 `acp-bridge:<ACP session id>`. Its last run must be `done`. Any other status
-(`failed`, `timeout`, `killed`, `interrupted`, or one still `running` after
+(`failed`, `killed`, `interrupted`, or one still `running` after
 a few seconds) fails the attempt, and so does a Gateway that does not answer
 or has no such session. A model attempt that failed before a fallback
 answered leaves the run `done`. OpenClaw's text for the failure is not
 repeated.
+
+A turn the Gateway recorded as running out of the budget above is the one
+failure this runner set the terms of, so it is reported in the runner's own
+words with that budget named — `OpenClaw ran the turn out of time under the
+600s budget it was given` — instead of as an unexplained Gateway failure. It
+stays a `runner-failed` attempt under the run's finite retry policy, which is
+the decision made deliberately: what stopped the turn was a budget, so an
+unchanged replay spends the same budget and stops the same way, and the fix is
+the definition's — `agents.defaults.timeoutSeconds` raised toward the Job's
+deadline, or the work it asks for made smaller. A replay after such a failure
+is therefore a second turn at a definition expected to have changed, and the
+failure the attempt reports names the budget that turn was given. The launcher
+cannot settle a claw attempt any other way: `complete` carries what the turn
+produced, and Console decides which outcomes end a Work item.
 
 OpenClaw's ACP server also sends what the agent says on the way and its
 final answer as the same message text, with no boundary between them when no
@@ -375,7 +394,8 @@ Nothing the launcher decides is read from the Gateway's log: a definition's
 `logging` and `diagnostics` settings, including redaction, stay as written
 and can change every line of it. A new OpenClaw version needs `/readyz`,
 `agent.wait`'s `terminalReply`, the
-`sessions.list` row (`key`, `status`) and the session key's form checked.
+`sessions.list` row (`key`, `status`, and the `stopReason`/`timedOut` that name
+an exhausted turn) and the session key's form checked.
 
 After the turn the launcher also refuses the result if the Gateway's config
 or token file is no longer what it launched. Exec approvals live in OpenClaw's
