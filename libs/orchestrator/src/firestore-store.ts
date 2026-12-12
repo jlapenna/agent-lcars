@@ -500,6 +500,39 @@ export class FirestoreStore implements OrchestratorStore {
     return snapshot.exists ? runSchema.parse(snapshot.data()) : undefined;
   }
 
+  async claimPausedApproval(id: TaskId, head: string): Promise<boolean> {
+    const task = this.#taskRef(id);
+    const claim = task.collection('paused-approvals').doc(head);
+    return this.#firestore.runTransaction(async (tx) => {
+      const [owner, prior] = await Promise.all([tx.get(task), tx.get(claim)]);
+      if (
+        (owner.exists && taskDocSchema.parse(owner.data()).task.activeRunId) ||
+        prior.exists
+      )
+        return false;
+      tx.create(claim, { reviewId: null });
+      return true;
+    });
+  }
+
+  async pendingPausedApproval(id: TaskId, head: string): Promise<boolean> {
+    const claim = await this.#taskRef(id)
+      .collection('paused-approvals')
+      .doc(head)
+      .get();
+    return claim.exists && claim.get('reviewId') === null;
+  }
+
+  async finishPausedApproval(
+    id: TaskId,
+    head: string,
+    reviewId?: number,
+  ): Promise<void> {
+    const claim = this.#taskRef(id).collection('paused-approvals').doc(head);
+    if (reviewId === undefined) await claim.delete();
+    else await claim.update({ reviewId });
+  }
+
   async readActiveRun(id: TaskId): Promise<Run | undefined> {
     const task = await this.readTask(id);
     const activeRunId = task?.task.activeRunId;
@@ -710,6 +743,22 @@ export class FirestoreStore implements OrchestratorStore {
         requestId,
         previousRun,
       });
+      if (!isRefusal(outcome) && outcome.run?.operatorReviewRequest) {
+        const { head, deliveryId } = outcome.run.operatorReviewRequest;
+        const claimRef = taskRef.collection('paused-approvals').doc(head);
+        const refusedRef = claimRef
+          .collection('refused-labels')
+          .doc(encodeURIComponent(deliveryId));
+        const [claim, refused] = await Promise.all([
+          tx.get(claimRef),
+          tx.get(refusedRef),
+        ]);
+        if (refused.exists) return { refused: true, reason: 'task-busy' };
+        if (claim.exists && claim.get('reviewId') === null) {
+          tx.create(refusedRef, { deliveryId });
+          return { refused: true, reason: 'task-busy' };
+        }
+      }
       const storedRuns = isRefusal(outcome)
         ? undefined
         : await this.#taskRunsIn(tx, outcome.task.task);

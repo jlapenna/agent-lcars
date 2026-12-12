@@ -255,6 +255,35 @@ export class MemoryStore implements OrchestratorStore {
     return structuredClone(this.#runs.get(runId));
   }
 
+  readonly #refusedApprovalLabels = new Set<string>();
+  readonly #pausedApprovals = new Map<string, number | null>();
+
+  async claimPausedApproval(id: TaskId, head: string): Promise<boolean> {
+    const key = taskKey(id);
+    const claim = key + '/' + head;
+    if (
+      this.#tasks.get(key)?.task.activeRunId ||
+      this.#pausedApprovals.has(claim)
+    )
+      return false;
+    this.#pausedApprovals.set(claim, null);
+    return true;
+  }
+
+  async pendingPausedApproval(id: TaskId, head: string): Promise<boolean> {
+    return this.#pausedApprovals.get(taskKey(id) + '/' + head) === null;
+  }
+
+  async finishPausedApproval(
+    id: TaskId,
+    head: string,
+    reviewId?: number,
+  ): Promise<void> {
+    const claim = taskKey(id) + '/' + head;
+    if (reviewId === undefined) this.#pausedApprovals.delete(claim);
+    else this.#pausedApprovals.set(claim, reviewId);
+  }
+
   async readActiveRun(id: TaskId): Promise<Run | undefined> {
     const active = this.#tasks.get(taskKey(id))?.task.activeRunId;
     return active === undefined
@@ -390,6 +419,18 @@ export class MemoryStore implements OrchestratorStore {
           }
         : {}),
     });
+    if (!isRefusal(outcome) && outcome.run?.operatorReviewRequest) {
+      const { head, deliveryId } = outcome.run.operatorReviewRequest;
+      const claim = key + '/' + head;
+      const delivery = claim + '/' + deliveryId;
+      if (
+        this.#refusedApprovalLabels.has(delivery) ||
+        this.#pausedApprovals.get(claim) === null
+      ) {
+        this.#refusedApprovalLabels.add(delivery);
+        return { refused: true, reason: 'task-busy' };
+      }
+    }
     if (nextBinding !== undefined && input.requestBinding !== undefined) {
       this.#requestBindings.set(
         this.#bindingKey(input.taskId, input.requestBinding.bindingKey),

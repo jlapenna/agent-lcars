@@ -308,7 +308,15 @@ export interface OrchestratorStore extends IssueSnapshotReader {
    */
   readTasks(ids: readonly TaskId[]): Promise<Map<string, VersionedTask>>;
   readRun(runId: string): Promise<Run | undefined>;
-  /** The task's live run, if its `activeRunId` points at one. */
+  /** Reserve the exact head against duplicate publication and live manual requests. */
+  claimPausedApproval(id: TaskId, head: string): Promise<boolean>;
+  pendingPausedApproval(id: TaskId, head: string): Promise<boolean>;
+  /** Release an unsent claim, or retain the published head as a dedupe fence. */
+  finishPausedApproval(
+    id: TaskId,
+    head: string,
+    reviewId?: number,
+  ): Promise<void>;
   readActiveRun(id: TaskId): Promise<Run | undefined>;
   listRuns(id: TaskId): Promise<Run[]>;
   /**

@@ -915,6 +915,15 @@ function githubWorkAdmissionResponse(
     case 'duplicate':
       return { status: 200, body: { duplicate: true, runId: outcome.runId } };
     case 'conflict':
+      if (outcome.message === 'task-busy')
+        return {
+          status: 200,
+          body: {
+            refused: 'task-busy',
+            message:
+              'This label delivery arrived during paused-mode approval publication. Inspect the reviewer App receipt, then remove and re-add the label for a fresh request.',
+          },
+        };
       if (
         'providerRouting' in outcome &&
         outcome.providerRouting !== undefined

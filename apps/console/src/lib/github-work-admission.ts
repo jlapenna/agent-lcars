@@ -56,6 +56,8 @@ export interface GithubWorkAdmissionInput {
   issue?: TrackerIssue;
   /** GitHub's event-time PR snapshot. Null means its source clock was missing. */
   pullRequestEventAt?: string | null;
+  /** Recovery evaluated this revision and its exact-head resumption epoch. */
+  expectedReviewPolicyRevision?: number;
   anchor: TaskId;
   requestId: string;
   /** Optional opaque source-to-canonical binding resolved atomically with
@@ -173,6 +175,11 @@ export async function admitGithubWork(
     input.params['mode'] === 'review'
       ? await readEffectiveReviewPolicy()
       : undefined;
+  if (
+    input.expectedReviewPolicyRevision !== undefined &&
+    policy?.revision !== input.expectedReviewPolicyRevision
+  )
+    return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
   const routing = input.labelRouting;
   const head = input.params['reviewHead'];
   const operatorReviewRequest =
@@ -453,6 +460,8 @@ export async function admitGithubWork(
       };
     }
     const runId = outcome.existingRun?.runId;
+    if (runId === undefined && outcome.reason === 'task-busy')
+      return { kind: 'conflict', message: 'task-busy' };
     if (runId === undefined) {
       return {
         kind: 'invalid',
