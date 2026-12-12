@@ -121,10 +121,11 @@ async function mayOperateOutboxRun(
 const metricsReader = os.use(async ({ context, next }) => {
   if (
     !context.principal?.scopes.has('work.operator') &&
-    !context.principal?.scopes.has('work.cron')
+    !context.principal?.scopes.has('work.cron') &&
+    !context.principal?.scopes.has('review-metrics.reader')
   ) {
     throw new ORPCError('UNAUTHORIZED', {
-      message: 'work.operator or work.cron scope required',
+      message: 'lifecycle metrics scope required',
     });
   }
   return next({ context });
@@ -273,10 +274,39 @@ export const workRouter = os.router({
   lifecycleMetrics: metricsReader.lifecycleMetrics.handler(
     async ({ context }) => {
       const observedAt = context.now().toISOString();
+      const since = new Date(
+        Date.parse(observedAt) - LIFECYCLE_METRICS_WINDOW_SECONDS * 1_000,
+      ).toISOString();
+      if (
+        !context.principal?.scopes.has('work.operator') &&
+        !context.principal?.scopes.has('work.cron')
+      ) {
+        // Newest first. The last row is evidence that the hour fits the bound.
+        const limit = 1_001;
+        const runs = await context.runtime.store.listRecentRuns(limit);
+        const last = runs.at(-1);
+        const complete =
+          runs.length < limit || (last !== undefined && last.updatedAt < since);
+        const prometheus = await readCodexReviewUsageMetrics(
+          {
+            recentRuns: runs.filter(
+              (run) => run.updatedAt >= since && run.updatedAt <= observedAt,
+            ),
+            liveRuns: [],
+            outstandingOutbox: [],
+            complete,
+          },
+          observedAt,
+        );
+        return {
+          observedAt,
+          windowSeconds: LIFECYCLE_METRICS_WINDOW_SECONDS,
+          complete,
+          prometheus,
+        };
+      }
       const records = await context.runtime.store.readLifecycleMetricRecords({
-        since: new Date(
-          Date.parse(observedAt) - LIFECYCLE_METRICS_WINDOW_SECONDS * 1_000,
-        ).toISOString(),
+        since,
         until: observedAt,
       });
       const cooldowns =

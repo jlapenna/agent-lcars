@@ -1072,6 +1072,25 @@ describe('items routes', () => {
     ).toBe(409);
   });
 
+  it('limits the observer to Codex review metrics and denies Work mutations', async () => {
+    const principal = {
+      ...cronTick,
+      principal: 'svc:homelab-observer',
+      scopes: new Set(['review-metrics.reader'] as const),
+    };
+    const ctx = context({ principal });
+    const response = await call(ctx, 'GET', '/metrics/lifecycle');
+    expect(response.status).toBe(200);
+    expect(response.json.prometheus).toContain(
+      'lcars_product_codex_review_usage_read_complete 1',
+    );
+    expect(response.json.prometheus).not.toContain(
+      'lcars_product_session_cost_',
+    );
+    expect(response.json.prometheus).not.toContain('lcars_product_snapshot_');
+    expect((await call(ctx, 'POST', '/maintenance/tick')).status).toBe(401);
+  });
+
   it('gates the read-only metrics endpoint and preserves durable state across repeated exports', async () => {
     for (const principal of [undefined, executorOnly, reaperOnly])
       expect(

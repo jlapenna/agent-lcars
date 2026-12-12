@@ -3407,7 +3407,7 @@
     "/metrics/lifecycle": {
       "get": {
         "operationId": "getLifecycleMetrics",
-        "summary": "Bounded durable lifecycle observations (work.operator or work.cron)",
+        "summary": "Bounded lifecycle observations; review-metrics.reader receives review usage only",
         "tags": ["items"],
         "responses": {
           "200": {

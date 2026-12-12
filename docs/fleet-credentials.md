@@ -612,7 +612,7 @@ operator's fixed-selection `GET /api/work/v1/costs/budget` readout, which
 exposes aggregate pricing/coverage from Costs and never session transcripts or
 Work mutation authority. Homelab's cost-budget collector authenticates as
 `svc:homelab-observer` (`homelab-observer@homeforjla-169908.iam.gserviceaccount.com`),
-whose Console grant carries only `costs.reader`.
+whose Console grant carries `costs.reader` and `review-metrics.reader`.
 
 ## Runtime secret storage
 
