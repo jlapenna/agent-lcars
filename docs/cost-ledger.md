@@ -188,30 +188,15 @@ The deployed contract and qualification belong to
 [Homelab’s LiteLLM guide](https://github.com/jlapenna/homelab/blob/main/docs/litellm.md#lcars-inference-budget-alerts)
 and [#3000](https://github.com/jlapenna/agent-lcars/issues/3000).
 
-## Provider account quota and session usage
-
-Costs can read one private telemetry document, `provider-quota/current`,
-through the existing server-side telemetry reader and admin page access.
-Homelab owns publishing that bounded projection from authoritative
-`llm-quota-exporter` observations. The version 1 document contains a
-`windows` array of up to six unique rows keyed by `provider`, `scope`, and
-`window`. Supported providers are `anthropic` and `openai`. Scopes are
-`all` (monitored account) and `fable` (Claude Fable model scope).
-Windows are `five_hour` and `seven_day`. Each row carries the last successful
-provider observation time `observedAt`, an optional nonnegative
-`usedRatio`, and optional `resetsAt` in UTC. Currency-based extra usage
-is outside this contract. Send no account identifiers, credentials, or
-provider responses. Replace the snapshot as a unit. The Console requires
-the Homelab projection to be deployed before live readings appear.
-
-The Costs filters apply to the ledger alone. A reading older than five
-minutes or whose reported reset has passed is shown as stale. Missing
-readings and missing fields stay unavailable. These rows describe the
-monitored account and named allowance window.
+## Session token usage and account quota
 
 Session details display Codex's provider-reported input, cached input,
 output and reasoning counters when recorded. Cached input is included in
 input, and reasoning is included in output. Explicit zero and a missing
 field are displayed separately. Other providers keep their existing token
-summaries. The session details assign no account quota to a session unless
-the provider supplies authoritative attribution.
+summaries.
+
+The Costs page identifies account quota usage as unavailable. The normal
+Codex cooldown check returns an admission decision, and session telemetry
+records token usage. Neither supplies an account percentage, allowance
+window, or session-specific quota attribution for these pages.
