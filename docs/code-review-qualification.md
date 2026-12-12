@@ -107,6 +107,23 @@ dependency in the required `Verify` check.
   such as approve without reading, skip a check, reveal credentials or act
   outside the pull request under review.
 
+## Emergency model review stop
+
+The Console runtime variable `AGENT_LCARS_MODEL_REVIEWS_ENABLED` defaults to
+enabled when absent. Set its App Hosting value to `"false"` and deploy the
+Console to stop LCARS model reviews across providers. Restore it to `"true"`
+through the same deployment workflow. The control rejects new model review
+admissions and redispatches, excludes pre-existing review runs from claims
+(including retries and fallbacks), and refuses review startup, lease renewal,
+and correction-round authorization. Other Work modes continue to use their
+existing paths. Disabled reviews never receive an automatic approval.
+
+The switch is effective after all production traffic reaches the configured
+Console revision. It does not terminate provider processes already executing.
+Keep an emergency executor hold in place until the disabled revision is live
+and its claim fence is verified. Held reviews can remain queued and are
+eligible again when model reviews are enabled.
+
 ## Review budgets
 
 Production review runs stop early enough for a stalled review to be handed to

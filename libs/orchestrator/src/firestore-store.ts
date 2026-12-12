@@ -1544,6 +1544,7 @@ export class FirestoreStore implements OrchestratorStore {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    excludeReviews?: boolean;
   }): Promise<Run | undefined> {
     return this.#firestore.runTransaction(async (tx) => {
       // One query per candidate pipeline for queued work and each live state.
@@ -1568,11 +1569,13 @@ export class FirestoreStore implements OrchestratorStore {
         ),
       );
       const queuedByPipeline = snapshots.map((snapshot) =>
-        input.reviewOnly
-          ? snapshot.docs.filter((doc) =>
-              fitsReviewSlot(doc.get('pipeline'), doc.get('params.mode')),
-            )
-          : snapshot.docs,
+        input.excludeReviews
+          ? snapshot.docs.filter((doc) => doc.get('params.mode') !== 'review')
+          : input.reviewOnly
+            ? snapshot.docs.filter((doc) =>
+                fitsReviewSlot(doc.get('pipeline'), doc.get('params.mode')),
+              )
+            : snapshot.docs,
       );
       if (queuedByPipeline.every((docs) => docs.length === 0)) return undefined;
       const cooldowns = await Promise.all(

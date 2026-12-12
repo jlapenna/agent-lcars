@@ -30,6 +30,10 @@ import {
   type GithubLabelRouting,
   type RoutingLabelConflict,
 } from './github-routing-labels';
+import {
+  MODEL_REVIEW_DISABLED_MESSAGE,
+  modelReviewDisabled,
+} from './model-review-control';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import {
   selectCrossModelReviewer,
@@ -163,6 +167,9 @@ export async function admitGithubWork(
   >,
   input: GithubWorkAdmissionInput,
 ): Promise<GithubWorkAdmissionOutcome> {
+  if (modelReviewDisabled(input.params['mode'])) {
+    return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
+  }
   const parsedAnchor = taskIdSchema.safeParse(input.anchor);
   if (!parsedAnchor.success || isWorkAnchor(parsedAnchor.data)) {
     return {
@@ -402,6 +409,9 @@ export async function redispatchGithubWork(
   >,
   input: GithubWorkRedispatchInput,
 ): Promise<GithubWorkRedispatchOutcome> {
+  if (modelReviewDisabled(input.params['mode'])) {
+    return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
+  }
   const parsedAnchor = taskIdSchema.safeParse(input.anchor);
   if (!parsedAnchor.success || isWorkAnchor(parsedAnchor.data)) {
     return {

@@ -72,6 +72,10 @@ import { workAtRun } from './issue-work-brief';
 import type { JobSecrets } from './job-secrets';
 import { jobSecrets } from './job-secrets-runtime';
 import { linearConfig, linearIssueInRepository } from './linear-config';
+import {
+  MODEL_REVIEW_DISABLED_MESSAGE,
+  modelReviewDisabled,
+} from './model-review-control';
 import type { DrainOutboxResult } from './orchestrator-dispatch';
 import {
   DeliveryReadUnavailable,
@@ -897,6 +901,8 @@ export const runsRouter = os.router({
     // by its credential adapter after a run is claimed; it never changes the
     // shared executor grant or the route used to claim any provider.
     if (context.principal.pipelines.length === 0) return undefined;
+    const excludeReviews = modelReviewDisabled('review');
+    if (excludeReviews && input.reviewOnly) return undefined;
     // `claimQueuedRun` only ever hands back a live run
     // (`isQueueAdmissionCandidate`): a canceled or lost run keeps its stale
     // `queue.state: 'queued'` record, but selection never sees it. The loop
@@ -920,6 +926,7 @@ export const runsRouter = os.router({
         claimedBy: input.runner,
         placementAware: input.placementAware,
         reviewOnly: input.reviewOnly,
+        excludeReviews,
         claimedBySubject: claimantSubject(context.principal),
         tokenHash: hashRunToken(token),
       });
@@ -1102,6 +1109,11 @@ export const runsRouter = os.router({
   }),
   brief: os.brief.handler(async ({ input, context, errors }) => {
     const run = await requireRunToken(context, input.runId);
+    if (modelReviewDisabled(run.params?.['mode'])) {
+      throw new ORPCError('FORBIDDEN', {
+        message: MODEL_REVIEW_DISABLED_MESSAGE,
+      });
+    }
     const task = await context.store.readTask(run.task);
     const mode = run.params?.['mode'];
     const claw =
@@ -1318,6 +1330,11 @@ export const runsRouter = os.router({
 
   heartbeat: os.heartbeat.handler(async ({ input, context }) => {
     const run = await requireRunToken(context, input.runId);
+    if (modelReviewDisabled(run.params?.['mode'])) {
+      throw new ORPCError('FORBIDDEN', {
+        message: MODEL_REVIEW_DISABLED_MESSAGE,
+      });
+    }
     // Preserve the token that authenticated this callback through the atomic
     // Task+Run decision. A same-run release/reclaim changes this fingerprint.
     const renew = async () => {
