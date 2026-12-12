@@ -663,6 +663,7 @@ export interface OrchestratorStore extends IssueSnapshotReader {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    excludeReviews?: boolean;
   }): Promise<Run | undefined>;
 
   /** Returns a still-live claim to the queue only when the exact claimant

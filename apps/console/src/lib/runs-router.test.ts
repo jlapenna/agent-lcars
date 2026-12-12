@@ -2864,6 +2864,88 @@ describe('evidence', () => {
   });
 });
 
+describe('emergency model review stop', () => {
+  it.each([false, true])(
+    'refuses the heartbeat for a claimed review, including a correction (%s)',
+    async (started) => {
+      const { store, orchestrator, now } = fixture();
+      const runId = await seedQueuedGithubRun(
+        store,
+        orchestrator,
+        2193,
+        'review',
+      );
+      const token = mintRunToken();
+      await store.claimQueuedRun({
+        pipelines: ['claude'],
+        now: NOW,
+        claimedBy: 'review-runner',
+        claimedBySubject: 'executor@example.com',
+        tokenHash: hashRunToken(token),
+      });
+      const runContext = {
+        ...context,
+        store,
+        orchestrator,
+        now,
+        bearerToken: token,
+      };
+      const heartbeat = () =>
+        call(runContext, 'POST', runPath(runId, '/heartbeat'));
+      vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', undefined);
+      try {
+        if (started) await heartbeat();
+        const prior = await store.readRun(runId);
+        expect(Boolean(prior?.queue?.firstHeartbeatAt)).toBe(started);
+        vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+        expect((await heartbeat()).status).toBe(403);
+        expect(
+          (await call(runContext, 'GET', runPath(runId, '/brief'))).status,
+        ).toBe(403);
+        expect(await store.readRun(runId)).toEqual(prior);
+        vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'true');
+        expect((await heartbeat()).status).toBe(200);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it('claims implementation instead of a pre-existing review when disabled', async () => {
+    const { store, orchestrator, now } = fixture();
+    const review = await seedQueuedGithubRun(
+      store,
+      orchestrator,
+      2194,
+      'review',
+    );
+    const implementation = await seedQueuedGithubRun(store, orchestrator, 2195);
+    const claimContext = {
+      ...context,
+      store,
+      orchestrator,
+      now,
+      principal: executorPrincipal(['claude']),
+    };
+    const claim = (reviewOnly = false) =>
+      call(claimContext, 'POST', '/runs/claim', {
+        runner: 'runner-1',
+        ...(reviewOnly ? { reviewOnly: true } : {}),
+      });
+    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    try {
+      expect((await claim(true)).json).toBeUndefined();
+      expect((await claim()).json).toMatchObject({ runId: implementation });
+      expect((await claim()).json).toBeUndefined();
+      expect((await store.readRun(review))?.queue?.state).toBe('queued');
+      vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', undefined);
+      expect((await claim()).json).toMatchObject({ runId: review });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe('heartbeat', () => {
   it("extends the run's leaseExpiresAt", async () => {
     const { store, orchestrator, now, setNow } = fixture();

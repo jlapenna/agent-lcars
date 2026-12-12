@@ -4460,6 +4460,50 @@ export function runOrchestratorStoreContract(
         });
       });
 
+      it('skips a queued review retry while allowing implementation claims', async () => {
+        const { store, orchestrator } = await fixture();
+        const result = await orchestrator.request({
+          taskId: { workId: queueWorkId('q35') },
+          requestId: 'q35',
+          pipeline: 'claude',
+          work: TASK_WORK,
+          params: { mode: 'review' },
+        });
+        if (isRefusal(result)) throw new Error('unexpected review refusal');
+        const review = decidedRun(result);
+        const implementation = await queuedRun(orchestrator, 'q36');
+        for (const run of [review, implementation]) {
+          await store.enqueueRun({ runId: run.runId, now: T0 });
+        }
+        await store.transactRun({
+          runId: review.runId,
+          decide: ({ task, run }) => {
+            if (task === undefined || run === undefined)
+              throw new Error('missing review fixture');
+            return {
+              task: task.task,
+              run: { ...run, requestSource: 'auto-retry' },
+              outbox: [],
+            };
+          },
+        });
+        const claim = {
+          pipelines: ['claude'],
+          now: T0,
+          claimedBy: 'executor',
+          claimedBySubject: 'executor@example.com',
+          tokenHash: 'a'.repeat(64),
+        };
+        expect(
+          (await store.claimQueuedRun({ ...claim, excludeReviews: true }))
+            ?.runId,
+        ).toBe(implementation.runId);
+        expect(
+          await store.claimQueuedRun({ ...claim, excludeReviews: true }),
+        ).toBeUndefined();
+        expect((await store.claimQueuedRun(claim))?.runId).toBe(review.runId);
+      });
+
       it('claimQueuedRun picks the oldest queued run for a matching pipeline', async () => {
         const { store, orchestrator, clock } = await fixture();
         const first = await queuedRun(orchestrator, 'q1');

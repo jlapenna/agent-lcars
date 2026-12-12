@@ -40,6 +40,36 @@ function fixture() {
 }
 
 describe('admitGithubWork', () => {
+  it('blocks review admission and redispatch while leaving implementation enabled', async () => {
+    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    try {
+      const runtime = fixture();
+      const input = {
+        anchor: ANCHOR,
+        requestId: 'emergency-review-stop',
+        params: { mode: 'review' },
+      };
+      await expect(
+        admitGithubWork(runtime, { ...input, work: work() }),
+      ).resolves.toMatchObject({ kind: 'forbidden' });
+      await expect(
+        redispatchGithubWork(runtime, { ...input, authorization: {} }),
+      ).resolves.toMatchObject({ kind: 'forbidden' });
+      expect(await runtime.store.listRuns(ANCHOR)).toEqual([]);
+      expect(runtime.drain).not.toHaveBeenCalled();
+
+      await expect(
+        admitGithubWork(runtime, {
+          ...input,
+          params: { mode: 'implement' },
+          work: work(),
+        }),
+      ).resolves.toMatchObject({ kind: 'accepted' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('rejects an unmanaged repository even without a repository-bound caller', async () => {
     const runtime = fixture();
     const anchor = { repo: 'unmanaged/repository', issue: ANCHOR.issue };

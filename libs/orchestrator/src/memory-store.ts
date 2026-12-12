@@ -990,6 +990,7 @@ export class MemoryStore implements OrchestratorStore {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    excludeReviews?: boolean;
   }): Promise<Run | undefined> {
     const runs = [...this.#runs.values()];
     const eligible = input.pipelines.filter(
@@ -1000,7 +1001,9 @@ export class MemoryStore implements OrchestratorStore {
         ),
     );
     const candidate = selectFairQueuedRun(
-      runs,
+      input.excludeReviews
+        ? runs.filter((run) => run.params?.['mode'] !== 'review')
+        : runs,
       runs,
       eligible,
       input.now,
