@@ -1,7 +1,13 @@
+import { REVIEW_LABELS } from '@agent-lcars/dispatch-contracts';
 import { redirect } from 'next/navigation';
 
 import { auth } from '@/auth';
 import { getWatchedRepos } from '@/lib/github-client';
+import { UNIFIED_REVIEW_LABEL } from '@/lib/pr-review-routing';
+import {
+  type EffectiveReviewPolicy,
+  readEffectiveReviewPolicy,
+} from '@/lib/review-policy';
 
 import { ConsoleCommandUtilities } from '../console-command-utilities';
 import { AccountIdentity } from '../console-frame-readouts';
@@ -13,8 +19,10 @@ import { OpsPanel } from '../ops-primitives';
 import { NavPageLoading } from '../page-loading';
 import { ThemeToggle } from '../theme-toggle';
 import { withConsolePageShell } from '../with-console-page-shell';
+import { ReviewPolicyForm } from './review-policy-form';
 
 interface SettingsViewProps {
+  policy?: EffectiveReviewPolicy;
   isAdmin: boolean;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
 }
@@ -22,7 +30,7 @@ interface SettingsViewProps {
 /** Browser and account preferences, moved off the console menu so the menu
  * stays a short list of places to go. Notifications exist only for the admin
  * session that owns the Inbox (layout.tsx mounts their provider). */
-function SettingsContent({ isAdmin }: SettingsViewProps) {
+function SettingsContent({ isAdmin, policy }: SettingsViewProps) {
   return (
     <DetailWorkspace ariaLabel="Settings">
       <OpsPanel title="Appearance" className="settings-panel">
@@ -34,6 +42,14 @@ function SettingsContent({ isAdmin }: SettingsViewProps) {
       {isAdmin && (
         <OpsPanel title="Inbox notifications" className="settings-panel">
           <InboxNotificationsToggle />
+        </OpsPanel>
+      )}
+      {isAdmin && policy && (
+        <OpsPanel title="Review policy" className="settings-panel">
+          <ReviewPolicyForm
+            initial={policy}
+            labels={[UNIFIED_REVIEW_LABEL, ...REVIEW_LABELS.keys()]}
+          />
         </OpsPanel>
       )}
       <OpsPanel title="Account" className="settings-panel">
@@ -74,6 +90,11 @@ async function AuthenticatedSettingsPage() {
   if (!session?.user?.login) redirect('/');
   return (
     <SettingsView
+      policy={
+        session.user.isAdmin === true
+          ? await readEffectiveReviewPolicy()
+          : undefined
+      }
       isAdmin={session.user.isAdmin === true}
       watchedRepos={getWatchedRepos()}
     />

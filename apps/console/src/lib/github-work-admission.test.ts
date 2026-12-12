@@ -8,7 +8,10 @@ import {
   previousReviewAlternatives,
   redispatchGithubWork,
 } from './github-work-admission';
-
+import {
+  initialReviewPolicy,
+  readEffectiveReviewPolicy,
+} from './review-policy';
 const REPO = 'jlapenna/agent-lcars';
 const ANCHOR = { repo: REPO, issue: 1630 };
 
@@ -40,6 +43,54 @@ function fixture() {
 }
 
 describe('admitGithubWork', () => {
+  it('rejects old deliveries after resume and frees an obsolete queued review for a fresh PR event', async () => {
+    const runtime = fixture();
+    const old = {
+      anchor: ANCHOR,
+      params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+      requestId: 'old',
+      work: work(),
+    };
+    const admitted = await admitGithubWork(runtime, old);
+    if (admitted.kind !== 'accepted') throw new Error('expected admission');
+    await runtime.store.enqueueRun({
+      runId: admitted.runId,
+      now: '2026-08-31T00:00:00.000Z',
+    });
+    const cutoff = '2026-09-01T00:00:00.000Z';
+    const policy = {
+      ...initialReviewPolicy(),
+      revision: 2,
+      automaticReviewsEnabledSince: cutoff,
+    };
+    const reader = vi.mocked(readEffectiveReviewPolicy);
+    try {
+      reader.mockResolvedValue(policy);
+      const fresh = {
+        ...old,
+        requestId: 'new',
+        params: { ...old.params, reviewHead: 'b'.repeat(40) },
+      };
+      for (const pullRequestEventAt of [null, '2026-08-31T12:00:00.000Z']) {
+        expect(
+          await admitGithubWork(runtime, { ...fresh, pullRequestEventAt }),
+        ).toMatchObject({ kind: 'forbidden' });
+      }
+      const next = await admitGithubWork(runtime, {
+        ...fresh,
+        pullRequestEventAt: '2026-09-01T10:00:00.000Z',
+      });
+      if (next.kind !== 'accepted') throw new Error('expected fresh admission');
+      expect(await runtime.store.readRun(next.runId)).toMatchObject({
+        params: { reviewPolicyEpoch: cutoff },
+      });
+      expect(await runtime.store.readRun(admitted.runId)).toMatchObject({
+        state: 'canceled',
+      });
+    } finally {
+      reader.mockImplementation(async () => initialReviewPolicy());
+    }
+  });
   it('authorizes only a fresh operator review label while stopped', async () => {
     vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
     vi.stubEnv('AGENT_LCARS_ADMIN_GITHUB_LOGINS', 'jlapenna');

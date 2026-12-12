@@ -154,22 +154,41 @@ export function selectFairQueuedRun(
     [...granted].map((pipeline, index) => [pipeline, index]),
   );
   const occupancy = new Map([...granted].map((pipeline) => [pipeline, 0]));
+  const reviewing = new Set<string>();
   for (const run of liveRuns) {
     if (
       granted.has(run.pipeline) &&
       run.queue?.state === 'claimed' &&
       (run.state === 'pending' || run.state === 'running')
     ) {
+      if (run.params?.['mode'] === 'review') reviewing.add(run.pipeline);
       occupancy.set(run.pipeline, (occupancy.get(run.pipeline) ?? 0) + 1);
     }
   }
 
   const heads = new Map<string, Run>();
   const candidates = new Map<string, Run[]>();
-  for (const run of queuedRuns) {
-    if (reviewOnly && !fitsReviewSlot(run.pipeline, run.params?.['mode']))
-      continue;
+  const eligible = queuedRuns.filter((run) => {
     if (!isQueueAdmissionCandidate(run, now) || !granted.has(run.pipeline))
+      return false;
+    const ceiling = pipelineLiveClaimCeiling(
+      run.pipeline,
+      now,
+      credentialWindows[run.pipeline],
+    );
+    return (
+      ceiling === undefined || (occupancy.get(run.pipeline) ?? 0) < ceiling
+    );
+  });
+  const implementationWaiting =
+    !reviewOnly && eligible.some((run) => run.params?.['mode'] === 'implement');
+  for (const run of eligible) {
+    if (
+      run.params?.['mode'] === 'review' &&
+      (implementationWaiting || reviewing.has(run.pipeline))
+    )
+      continue;
+    if (reviewOnly && !fitsReviewSlot(run.pipeline, run.params?.['mode']))
       continue;
     const providerRuns = candidates.get(run.pipeline) ?? [];
     providerRuns.push(run);
@@ -184,29 +203,18 @@ export function selectFairQueuedRun(
     }
   }
 
-  const provider = [...heads.values()]
-    .filter((run) => {
-      const ceiling = pipelineLiveClaimCeiling(
-        run.pipeline,
-        now,
-        credentialWindows[run.pipeline],
-      );
-      return (
-        ceiling === undefined || (occupancy.get(run.pipeline) ?? 0) < ceiling
-      );
-    })
-    .sort((left, right) => {
-      const occupied =
-        (occupancy.get(left.pipeline) ?? 0) -
-        (occupancy.get(right.pipeline) ?? 0);
-      return (
-        occupied ||
-        queueOrderAt(left).localeCompare(queueOrderAt(right)) ||
-        (pipelineOrder.get(left.pipeline) ?? 0) -
-          (pipelineOrder.get(right.pipeline) ?? 0) ||
-        left.runId.localeCompare(right.runId)
-      );
-    })[0];
+  const provider = [...heads.values()].sort((left, right) => {
+    const occupied =
+      (occupancy.get(left.pipeline) ?? 0) -
+      (occupancy.get(right.pipeline) ?? 0);
+    return (
+      occupied ||
+      queueOrderAt(left).localeCompare(queueOrderAt(right)) ||
+      (pipelineOrder.get(left.pipeline) ?? 0) -
+        (pipelineOrder.get(right.pipeline) ?? 0) ||
+      left.runId.localeCompare(right.runId)
+    );
+  })[0];
   if (provider === undefined) return undefined;
   const providerRuns = candidates.get(provider.pipeline) ?? [];
   return selectPriorityQueuedRun(
@@ -665,6 +673,7 @@ export interface OrchestratorStore extends IssueSnapshotReader {
     reviewOnly?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
+    automaticReviewsEnabledSince?: string | null;
   }): Promise<Run | undefined>;
 
   /** Returns a still-live claim to the queue only when the exact claimant

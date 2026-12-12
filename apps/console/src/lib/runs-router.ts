@@ -15,7 +15,6 @@ import {
   deliveryWaiting,
   externalizeRunMessage,
   type GithubAnchor,
-  hasOperatorReviewRequest,
   isLive,
   isRefusal,
   isWorkAnchor,
@@ -23,6 +22,7 @@ import {
   type OrchestratorStore,
   readFullRunMessage,
   readRunIssue,
+  reviewRunAllowed,
   type Run,
   runRecoveryDeadline,
   type RunResult,
@@ -73,11 +73,7 @@ import { workAtRun } from './issue-work-brief';
 import type { JobSecrets } from './job-secrets';
 import { jobSecrets } from './job-secrets-runtime';
 import { linearConfig, linearIssueInRepository } from './linear-config';
-import {
-  manualReviewLabelsEnabled,
-  MODEL_REVIEW_DISABLED_MESSAGE,
-  modelReviewDisabled,
-} from './model-review-control';
+import { MODEL_REVIEW_DISABLED_MESSAGE } from './model-review-control';
 import type { DrainOutboxResult } from './orchestrator-dispatch';
 import {
   DeliveryReadUnavailable,
@@ -104,6 +100,7 @@ import {
   ReviewCompletionUnavailable,
   verifyReviewCompletion,
 } from './review-completion';
+import { readEffectiveReviewPolicy } from './review-policy';
 import { toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
 import { getWatchedRepos } from './watched-repos-config';
@@ -326,13 +323,24 @@ const operatorReviewPullRequestSchema = z.object({
 });
 
 async function requireModelReviewAllowed(context: RunsContext, run: Run) {
-  if (!modelReviewDisabled(run.params?.['mode'])) return;
+  if (run.params?.['mode'] !== 'review') return;
+  const policy = await readEffectiveReviewPolicy();
+  if (
+    !policy.available ||
+    !reviewRunAllowed(run, {
+      excludeReviews: !policy.automaticModelReviewsEnabled,
+      allowOperatorReviewRequests: policy.manualReviewLabelsEnabled,
+      automaticReviewsEnabledSince: policy.automaticReviewsEnabledSince,
+    })
+  )
+    throw new ORPCError('FORBIDDEN', {
+      message: MODEL_REVIEW_DISABLED_MESSAGE,
+    });
+  if (run.operatorReviewRequest === undefined) return;
 
   const request = run.operatorReviewRequest;
   if (
-    !manualReviewLabelsEnabled() ||
     request === undefined ||
-    !hasOperatorReviewRequest(run) ||
     !isAdminGithubLogin(request.actor) ||
     isWorkAnchor(run.task)
   ) {
@@ -973,9 +981,11 @@ export const runsRouter = os.router({
     // by its credential adapter after a run is claimed; it never changes the
     // shared executor grant or the route used to claim any provider.
     if (context.principal.pipelines.length === 0) return undefined;
-    const excludeReviews = modelReviewDisabled('review');
+    const policy = await readEffectiveReviewPolicy();
+    const excludeReviews =
+      !policy.available || !policy.automaticModelReviewsEnabled;
     const allowOperatorReviewRequests =
-      excludeReviews && manualReviewLabelsEnabled();
+      policy.available && policy.manualReviewLabelsEnabled;
     if (excludeReviews && !allowOperatorReviewRequests && input.reviewOnly)
       return undefined;
     // `claimQueuedRun` only ever hands back a live run
@@ -1002,6 +1012,7 @@ export const runsRouter = os.router({
         placementAware: input.placementAware,
         reviewOnly: input.reviewOnly,
         excludeReviews,
+        automaticReviewsEnabledSince: policy.automaticReviewsEnabledSince,
         allowOperatorReviewRequests,
         claimedBySubject: claimantSubject(context.principal),
         tokenHash: hashRunToken(token),
@@ -1185,14 +1196,7 @@ export const runsRouter = os.router({
   }),
   brief: os.brief.handler(async ({ input, context, errors }) => {
     const run = await requireRunToken(context, input.runId);
-    if (
-      modelReviewDisabled(run.params?.['mode']) &&
-      !(manualReviewLabelsEnabled() && hasOperatorReviewRequest(run))
-    ) {
-      throw new ORPCError('FORBIDDEN', {
-        message: MODEL_REVIEW_DISABLED_MESSAGE,
-      });
-    }
+    await requireModelReviewAllowed(context, run);
     const task = await context.store.readTask(run.task);
     const mode = run.params?.['mode'];
     const claw =
