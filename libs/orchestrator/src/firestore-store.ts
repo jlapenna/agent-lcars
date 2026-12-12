@@ -500,6 +500,39 @@ export class FirestoreStore implements OrchestratorStore {
     return snapshot.exists ? runSchema.parse(snapshot.data()) : undefined;
   }
 
+  async claimPausedApproval(id: TaskId, head: string): Promise<boolean> {
+    const task = this.#taskRef(id);
+    const claim = task.collection('paused-approvals').doc(head);
+    return this.#firestore.runTransaction(async (tx) => {
+      const [owner, prior] = await Promise.all([tx.get(task), tx.get(claim)]);
+      if (
+        (owner.exists && taskDocSchema.parse(owner.data()).task.activeRunId) ||
+        prior.exists
+      )
+        return false;
+      tx.create(claim, { reviewId: null });
+      return true;
+    });
+  }
+
+  async pendingPausedApproval(id: TaskId, head: string): Promise<boolean> {
+    const claim = await this.#taskRef(id)
+      .collection('paused-approvals')
+      .doc(head)
+      .get();
+    return claim.exists && claim.get('reviewId') === null;
+  }
+
+  async finishPausedApproval(
+    id: TaskId,
+    head: string,
+    reviewId?: number,
+  ): Promise<void> {
+    const claim = this.#taskRef(id).collection('paused-approvals').doc(head);
+    if (reviewId === undefined) await claim.delete();
+    else await claim.update({ reviewId });
+  }
+
   async readActiveRun(id: TaskId): Promise<Run | undefined> {
     const task = await this.readTask(id);
     const activeRunId = task?.task.activeRunId;
@@ -710,6 +743,15 @@ export class FirestoreStore implements OrchestratorStore {
         requestId,
         previousRun,
       });
+      if (!isRefusal(outcome) && outcome.run?.operatorReviewRequest) {
+        const claim = await tx.get(
+          taskRef
+            .collection('paused-approvals')
+            .doc(outcome.run.operatorReviewRequest.head),
+        );
+        if (claim.exists && claim.get('reviewId') === null)
+          return { refused: true, reason: 'task-busy' };
+      }
       const storedRuns = isRefusal(outcome)
         ? undefined
         : await this.#taskRunsIn(tx, outcome.task.task);

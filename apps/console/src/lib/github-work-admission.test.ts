@@ -138,6 +138,16 @@ describe('admitGithubWork', () => {
         });
       }
 
+      expect(await runtime.store.claimPausedApproval(ANCHOR, head)).toBe(true);
+      await expect(
+        admitGithubWork(runtime, {
+          ...request,
+          requestId: 'label-during-publication',
+          labelRouting,
+        }),
+      ).resolves.toMatchObject({ kind: 'conflict', message: 'task-busy' });
+      expect(await runtime.store.listRuns(ANCHOR)).toEqual([]);
+      await runtime.store.finishPausedApproval(ANCHOR, head, 10);
       const accepted = await admitGithubWork(runtime, {
         ...request,
         labelRouting,

@@ -15,7 +15,9 @@ import { logger } from '@agent-lcars/logging';
 import {
   type GithubAnchor,
   type GithubAnchorProjection,
+  hasOperatorReviewRequest,
   isLive,
+  isRefusal,
   type Orchestrator,
   type OrchestratorStore,
   type Run,
@@ -70,6 +72,10 @@ import {
   repoKey,
   supportedAgentPipelines,
 } from './watched-repo';
+import {
+  type EffectiveReviewPolicy,
+  readEffectiveReviewPolicy,
+} from './review-policy';
 import { getWatchedRepos } from './watched-repos-config';
 import { workPayloadFromGithub } from './work-from-github';
 
@@ -139,6 +145,7 @@ function lineageOrigin(run: Run, runs: readonly Run[]): Run {
 const sha = z.string().regex(/^[a-f0-9]{40}$/u);
 
 export interface PrRemediationDeps {
+  readReviewPolicy?: typeof readEffectiveReviewPolicy;
   store: OrchestratorStore;
   orchestrator: Orchestrator;
   drain: (limit?: number) => Promise<DrainOutboxResult>;
@@ -166,6 +173,7 @@ export type PrRemediationResult =
   | { action: 'ignored'; reason: string }
   | { action: 'remediated'; outcome: GithubWorkAdmissionOutcome }
   | { action: 'rereviewed'; outcome: GithubWorkAdmissionOutcome }
+  | { action: 'approved-paused-review'; head: string }
   | { action: 'approved-dependency-update'; head: string };
 
 const pullRequestSnapshotSchema = z.object({
@@ -196,6 +204,7 @@ const pullRequestSnapshotSchema = z.object({
   reviewDecision: z.string().nullable(),
   author: graphqlActorSchema.nullable(),
   labels: z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean() }).optional(),
     nodes: z.array(z.object({ name: z.string() }).nullable()),
   }),
   reviews: z.object({
@@ -381,14 +390,18 @@ async function applyNeedsHumanLabel(
 
 /** LCARS reviewing as itself: an ordinary approving review on the head.
  *  Returns the review's id so a caller can withdraw it. */
-async function approveDependencyUpdate(
+class RejectedApproval extends Error {}
+
+async function publishApproval(
   deps: PrRemediationDeps,
   anchor: GithubAnchor,
   head: string,
-  bot: string,
+  body: string,
+  reviewerToken?: string,
 ): Promise<number> {
   if (!deps.reviewerTokens) throw new Error('Reviewer credentials unavailable');
-  const token = await deps.reviewerTokens.tokenFor(anchor.repo);
+  const token =
+    reviewerToken ?? (await deps.reviewerTokens.tokenFor(anchor.repo));
   const response = await (deps.fetchImpl ?? fetch)(
     `${deps.githubApiBaseUrl ?? 'https://api.github.com'}/repos/${anchor.repo}/pulls/${anchor.issue}/reviews`,
     {
@@ -402,14 +415,15 @@ async function approveDependencyUpdate(
       body: JSON.stringify({
         commit_id: head,
         event: 'APPROVE',
-        body: `Automated dependency update. Every commit on this pull request is authored by ${bot} and signed by GitHub, so LCARS approves it without a review run; CI gates the merge.`,
+        body,
       }),
     },
   );
   if (!response.ok) {
-    throw new Error(
-      `approving dependency update ${anchor.repo}#${anchor.issue} failed (${response.status})`,
-    );
+    const message = `submitting approval for ${anchor.repo}#${anchor.issue} failed (${response.status})`;
+    if ([400, 401, 403, 404, 410, 422, 429].includes(response.status))
+      throw new RejectedApproval(message);
+    throw new Error(message);
   }
   return z.object({ id: z.number().int() }).parse(await response.json()).id;
 }
@@ -547,7 +561,7 @@ const PR_SNAPSHOT_QUERY = `
         mergeStateStatus
         reviewDecision
         author { __typename login }
-        labels(first: 100) { nodes { name } }
+        labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
         reviews(last: 100) {
           pageInfo { hasPreviousPage }
           nodes { databaseId state body authorAssociation authorCanPushToRepository author { __typename login } commit { oid } }
@@ -1409,7 +1423,8 @@ export async function reconcilePullRequestRemediation(
       outcome:
         result.action === 'ignored'
           ? 'skipped'
-          : result.action === 'approved-dependency-update'
+          : result.action === 'approved-dependency-update' ||
+              result.action === 'approved-paused-review'
             ? 'approved'
             : result.action,
       reason:
@@ -1417,7 +1432,9 @@ export async function reconcilePullRequestRemediation(
           ? result.reason
           : result.action === 'approved-dependency-update'
             ? 'dependency-update'
-            : result.outcome.kind,
+            : result.action === 'approved-paused-review'
+              ? 'model-reviews-paused'
+              : result.outcome.kind,
       repo: anchor.repo,
       number: anchor.issue,
     });
@@ -1523,6 +1540,258 @@ export interface PrRemediationOptions {
   trigger?: PrRemediationTrigger;
 }
 
+function queuedAutomaticReview(run: Run): boolean {
+  return (
+    run.queue?.state === 'queued' &&
+    run.params?.['mode'] === 'review' &&
+    run.operatorReviewRequest === undefined
+  );
+}
+
+function pausedApprovalEnabled(policy: EffectiveReviewPolicy): boolean {
+  return (
+    policy.available &&
+    !policy.automaticModelReviewsEnabled &&
+    policy.automaticApprovalEnabled
+  );
+}
+
+function trustedApprovalAuthor(author: string | undefined): boolean {
+  return Boolean(
+    author &&
+    author.toLowerCase() !== REVIEWER_BOT_LOGIN &&
+    (isAdminGithubLogin(author) ||
+      AGENT_BOT_LOGINS.some(
+        (bot) => bot.toLowerCase() === author.toLowerCase(),
+      )),
+  );
+}
+
+/** GitHub's aggregate decision can omit a change request from a reviewer
+ * without push access. Preserve each reviewer's unresolved objection. */
+function hasOutstandingChangeRequest(pr: PullRequestSnapshot): boolean {
+  const objections = new Set<string>();
+  for (const review of pr.reviews.nodes) {
+    if (!review) return true;
+    const login = normalizeGraphqlActorLogin(review.author)?.toLowerCase();
+    if (review.state === 'CHANGES_REQUESTED') {
+      if (!login) return true;
+      objections.add(login);
+    } else if (
+      login &&
+      (review.state === 'APPROVED' || review.state === 'DISMISSED')
+    ) {
+      objections.delete(login);
+    }
+  }
+  return objections.size > 0;
+}
+
+function eligiblePausedHead(
+  pr: PullRequestSnapshot,
+  anchor: GithubAnchor,
+): boolean {
+  const reviews = evaluateCurrentHeadReviews(pr);
+  return (
+    pr.state === 'OPEN' &&
+    !pr.isDraft &&
+    pr.mergedAt === null &&
+    pr.headRepository?.nameWithOwner.toLowerCase() ===
+      anchor.repo.toLowerCase() &&
+    pr.reviewDecision === 'REVIEW_REQUIRED' &&
+    pr.mergeable === 'MERGEABLE' &&
+    trustedApprovalAuthor(normalizeGraphqlActorLogin(pr.author)) &&
+    pr.labels.pageInfo?.hasNextPage === false &&
+    !pr.labels.nodes.some(
+      (label) =>
+        !label ||
+        ['status:blocked', 'status:needs-human', 'bot:renovate'].includes(
+          label.name,
+        ),
+    ) &&
+    !pr.reviews.pageInfo.hasPreviousPage &&
+    !pr.reviewThreads.pageInfo.hasNextPage &&
+    !reviews.hasCurrentHeadLcarsReview &&
+    !reviews.hasDismissedCurrentHeadLcarsReview &&
+    reviews.blockingReviewKeys.length === 0 &&
+    !hasOutstandingChangeRequest(pr) &&
+    !pr.reviewThreads.nodes.some((thread) => !thread?.isResolved) &&
+    failingHeadChecks(pr).length === 0
+  );
+}
+
+function pausedApprovalBody(head: string, revision: number): string {
+  return `Automated approval under LCARS review policy revision ${revision} for ${head}. Model reviews are paused. No model review was performed. Required CI and merge protections still apply.`;
+}
+
+async function verifyPausedApproval(
+  deps: PrRemediationDeps,
+  anchor: GithubAnchor,
+  head: string,
+  revision: number,
+  id: number,
+): Promise<PrRemediationResult> {
+  const [after, policy] = await Promise.all([
+    readPullRequestSnapshot(deps, anchor).catch(() => null),
+    (deps.readReviewPolicy ?? readEffectiveReviewPolicy)(),
+  ]);
+  if (
+    !after ||
+    after.headRefOid !== head ||
+    !pausedApprovalEnabled(policy) ||
+    policy.revision !== revision ||
+    hasOutstandingChangeRequest(after) ||
+    after.reviewThreads.pageInfo.hasNextPage ||
+    after.reviewThreads.nodes.some((thread) => !thread?.isResolved) ||
+    after.labels.pageInfo?.hasNextPage !== false ||
+    after.isDraft ||
+    after.reviewDecision === 'CHANGES_REQUESTED' ||
+    after.labels.nodes.some(
+      (label) =>
+        label?.name === 'status:blocked' ||
+        label?.name === 'status:needs-human',
+    )
+  ) {
+    await dismissReview(
+      deps,
+      anchor,
+      id,
+      'Eligibility changed or could not be verified during automated approval.',
+    );
+    await deps.store.finishPausedApproval(anchor, head, id);
+    return { action: 'ignored', reason: 'paused-approval-withdrawn' };
+  }
+  await deps.store.finishPausedApproval(anchor, head, id);
+  return { action: 'approved-paused-review', head };
+}
+
+/** Complete publication after an ambiguous response or a process restart.
+ * A later push may already have moved the head, so inspect the receipt's commit. */
+async function recoverPausedApproval(
+  deps: PrRemediationDeps,
+  anchor: GithubAnchor,
+  pr: PullRequestSnapshot,
+): Promise<PrRemediationResult | undefined> {
+  for (const review of pr.reviews.nodes) {
+    const head = review?.commit?.oid;
+    if (
+      !review?.databaseId ||
+      !head ||
+      normalizeGraphqlActorLogin(review.author)?.toLowerCase() !==
+        REVIEWER_BOT_LOGIN ||
+      (review.state !== 'APPROVED' && review.state !== 'DISMISSED')
+    )
+      continue;
+    const revision = Number(
+      review.body?.match(
+        /^Automated approval under LCARS review policy revision (\d+) for /u,
+      )?.[1],
+    );
+    if (
+      !Number.isSafeInteger(revision) ||
+      review.body !== pausedApprovalBody(head, revision) ||
+      !(await deps.store.pendingPausedApproval(anchor, head))
+    )
+      continue;
+    if (review.state === 'DISMISSED') {
+      await deps.store.finishPausedApproval(anchor, head, review.databaseId);
+      return { action: 'ignored', reason: 'paused-approval-withdrawn' };
+    }
+    return verifyPausedApproval(
+      deps,
+      anchor,
+      head,
+      revision,
+      review.databaseId,
+    );
+  }
+  return undefined;
+}
+
+async function approveWhilePaused(
+  deps: PrRemediationDeps,
+  anchor: GithubAnchor,
+  head: string,
+  initial: EffectiveReviewPolicy,
+): Promise<PrRemediationResult> {
+  const ignore = (reason: string): PrRemediationResult => ({
+    action: 'ignored',
+    reason,
+  });
+  if (!deps.reviewerTokens) throw new Error('Reviewer credentials unavailable');
+  const token = await deps.reviewerTokens.tokenFor(anchor.repo);
+  if (!(await deps.store.claimPausedApproval(anchor, head)))
+    return ignore(
+      (await deps.store.pendingPausedApproval(anchor, head))
+        ? 'paused-approval-publication-pending'
+        : 'paused-approval-already-claimed',
+    );
+  let attempted = false;
+  try {
+    const [pr, policy, runs, deliveries] = await Promise.all([
+      readPullRequestSnapshot(deps, anchor),
+      (deps.readReviewPolicy ?? readEffectiveReviewPolicy)(),
+      deps.store.listRuns(anchor),
+      deps.store.readWaitingDeliveryTasks({
+        repo: anchor.repo,
+        number: anchor.issue,
+      }),
+    ]);
+    if (!pausedApprovalEnabled(policy) || policy.revision !== initial.revision)
+      return ignore('review-policy-changed');
+    if (!pr || pr.headRefOid !== head || !eligiblePausedHead(pr, anchor))
+      return ignore('paused-approval-ineligible');
+    if (
+      deliveries.some(({ task }) => task.activeRunId) ||
+      (await linkedIssueRunIsLive(deps, anchor, pr)) ||
+      newestNonReviewRun(runs)?.result?.summary === 'park' ||
+      runs.some(
+        (run) =>
+          isLive(run.state) &&
+          hasOperatorReviewRequest(run) &&
+          run.operatorReviewRequest?.head === head,
+      )
+    )
+      return ignore('task-busy');
+    attempted = true;
+    const body = pausedApprovalBody(head, policy.revision);
+    let id: number;
+    try {
+      id = await publishApproval(deps, anchor, head, body, token);
+    } catch (error) {
+      if (error instanceof RejectedApproval) {
+        attempted = false;
+        throw error;
+      }
+      // A transport failure can hide a successful POST. Recover only the
+      // dedicated App's own receipt for this exact head and policy revision.
+      const observed = await readPullRequestSnapshot(deps, anchor);
+      const receipt = observed?.reviews.nodes.find(
+        (review) =>
+          review?.body === body &&
+          review.commit?.oid === head &&
+          normalizeGraphqlActorLogin(review.author)?.toLowerCase() ===
+            REVIEWER_BOT_LOGIN &&
+          (review.state === 'APPROVED' || review.state === 'DISMISSED'),
+      );
+      if (!receipt?.databaseId)
+        throw new Error(
+          `Unknown approval publication for ${anchor.repo}#${anchor.issue} at ${head}. Inspect the reviewer App's reviews; a new head permits a fresh request.`,
+          { cause: error },
+        );
+      if (receipt.state === 'DISMISSED') {
+        await deps.store.finishPausedApproval(anchor, head, receipt.databaseId);
+        return ignore('paused-approval-withdrawn');
+      }
+      id = receipt.databaseId;
+    }
+    return verifyPausedApproval(deps, anchor, head, policy.revision, id);
+  } finally {
+    // Unknown POST outcomes retain the fence. A blind retry could approve twice.
+    if (!attempted) await deps.store.finishPausedApproval(anchor, head);
+  }
+}
+
 async function reconcilePullRequestRemediationOnce(
   deps: PrRemediationDeps,
   anchor: GithubAnchor,
@@ -1544,11 +1813,48 @@ async function reconcilePullRequestRemediationOnce(
   const synchronizeHead = options?.synchronizeHead;
   const activeRun = await deps.store.readActiveRun(anchor);
   const taskBusy = activeRun !== undefined && isLive(activeRun.state);
-  if (taskBusy && synchronizeHead === undefined) {
-    return { action: 'ignored', reason: 'task-busy' };
-  }
 
   const deliveryBinding = { repo: anchor.repo, number: anchor.issue };
+  const policy = await (deps.readReviewPolicy ?? readEffectiveReviewPolicy)();
+  let snapshot: PullRequestSnapshot | null = null;
+  if (
+    (!taskBusy || (activeRun && queuedAutomaticReview(activeRun))) &&
+    (pausedApprovalEnabled(policy) ||
+      (options?.trigger === undefined && synchronizeHead === undefined))
+  ) {
+    snapshot = await readPullRequestSnapshot(deps, anchor);
+    const pr = snapshot;
+    const recovered = pr && (await recoverPausedApproval(deps, anchor, pr));
+    if (recovered) return recovered;
+    if (
+      pausedApprovalEnabled(policy) &&
+      pr &&
+      (!synchronizeHead || synchronizeHead === pr.headRefOid) &&
+      eligiblePausedHead(pr, anchor)
+    ) {
+      if (activeRun && taskBusy) {
+        const current = await (
+          deps.readReviewPolicy ?? readEffectiveReviewPolicy
+        )();
+        if (
+          !pausedApprovalEnabled(current) ||
+          current.revision !== policy.revision
+        )
+          return { action: 'ignored', reason: 'review-policy-changed' };
+        const cancelled = await deps.orchestrator.cancelUnclaimedAttempt({
+          taskId: anchor,
+          runId: activeRun.runId,
+          mayCancel: queuedAutomaticReview,
+          note: 'Superseded by current-head paused-review approval policy',
+        });
+        if (isRefusal(cancelled))
+          return { action: 'ignored', reason: 'task-busy' };
+      }
+      return approveWhilePaused(deps, anchor, pr.headRefOid, policy);
+    }
+  }
+  if (taskBusy && synchronizeHead === undefined)
+    return { action: 'ignored', reason: 'task-busy' };
   const waitingDeliveries =
     await deps.store.readWaitingDeliveryTasks(deliveryBinding);
   const deliveryOwned = waitingDeliveries.length > 0;
@@ -1556,7 +1862,6 @@ async function reconcilePullRequestRemediationOnce(
     return { action: 'ignored', reason: 'ordinary-synchronize' };
   }
   let deliveryOwnedRuns: Run[] | undefined;
-  let snapshot: PullRequestSnapshot | null = null;
   if (deliveryOwned) {
     if (options?.wakeDelivery !== false && synchronizeHead === undefined) {
       const woken = await wakeDeliveryMonitor(deps, deliveryBinding);
@@ -1724,7 +2029,12 @@ async function reconcilePullRequestRemediationOnce(
     })
   ) {
     const head = snapshot.headRefOid;
-    const reviewId = await approveDependencyUpdate(deps, anchor, head, author);
+    const reviewId = await publishApproval(
+      deps,
+      anchor,
+      head,
+      `Automated dependency update. Every commit on this pull request is authored by ${author} and signed by GitHub, so LCARS approves it without a review run; CI gates the merge.`,
+    );
     // A push that lands while the approval is in flight is not dismissed by
     // GitHub: its stale-review rule runs at push time, before this review
     // existed. Read the head again and withdraw an approval it has outrun.
@@ -2058,6 +2368,22 @@ async function reconcilePullRequestRemediationOnce(
       !headReviews.hasDismissedCurrentHeadLcarsReview &&
       (deliveryOwned || sweepFoundMissingReview || settledRunNeedsReview))
   ) {
+    if (!policy.available || !policy.automaticModelReviewsEnabled)
+      return { action: 'ignored', reason: 'automatic-reviews-disabled' };
+    const since = policy.automaticReviewsEnabledSince;
+    if (
+      since !== null &&
+      !runs.some(
+        (run) =>
+          run.requestSource === 'caller' &&
+          !hasOperatorReviewRequest(run) &&
+          run.params?.['mode'] === 'review' &&
+          run.params['reviewHead'] === snapshot.headRefOid &&
+          run.params['reviewPolicyEpoch'] === since &&
+          Date.parse(run.createdAt) >= Date.parse(since),
+      )
+    )
+      return { action: 'ignored', reason: 'head-predates-review-resumption' };
     const failedAttempts = failedHeadReviews(runs, snapshot.headRefOid);
     if (
       staleApprovalRefresh === undefined &&
@@ -2379,6 +2705,14 @@ export async function reconcileOpenPullRequestRemediations(
     drain: async () => ({ dispatched: [], reported: [], failed: [] }),
   };
 
+  const sweepPolicy = await (
+    deps.readReviewPolicy ?? readEffectiveReviewPolicy
+  )();
+  const pausedCandidate = (projection: GithubAnchorProjection) =>
+    pausedApprovalEnabled(sweepPolicy) &&
+    projection.reviewRequirement === 'required' &&
+    trustedApprovalAuthor(projection.author);
+
   const isDependencyReviewOnly = (projection: (typeof projections)[number]) =>
     isDependencyBotLogin(projection.author) &&
     !isDependencyDraft(projection) &&
@@ -2398,7 +2732,17 @@ export async function reconcileOpenPullRequestRemediations(
     (Math.floor(Date.now() / (5 * 60_000)) * inspectionLimit) %
     Math.max(dependencyReviewOnly.length, 1);
   const inspectionGroups = [
-    eligible.filter((projection) => !isDependencyReviewOnly(projection)),
+    eligible.filter(
+      (projection) =>
+        !isDependencyReviewOnly(projection) && !pausedCandidate(projection),
+    ),
+    (() => {
+      const paused = eligible.filter(pausedCandidate);
+      const start =
+        (Math.floor(Date.now() / 300_000) * inspectionLimit) %
+        Math.max(paused.length, 1);
+      return [...paused.slice(start), ...paused.slice(0, start)];
+    })(),
     [
       ...dependencyReviewOnly.slice(offset),
       ...dependencyReviewOnly.slice(0, offset),
@@ -2413,7 +2757,12 @@ export async function reconcileOpenPullRequestRemediations(
       }
       try {
         const active = await deps.store.readActiveRun(projection.anchor);
-        if (active !== undefined && isLive(active.state)) continue;
+        if (
+          active !== undefined &&
+          isLive(active.state) &&
+          !(pausedCandidate(projection) && queuedAutomaticReview(active))
+        )
+          continue;
         const waiting = await deps.store.readWaitingDeliveryTasks({
           repo: projection.anchor.repo,
           number: projection.anchor.issue,
@@ -2423,6 +2772,7 @@ export async function reconcileOpenPullRequestRemediations(
         // An unresolved thread may be one the monitor cannot act on, so that
         // PR is still inspected to hand it to a human.
         if (
+          !pausedCandidate(projection) &&
           waiting.length > 0 &&
           (waiting.some(({ task }) => task.activeRunId !== undefined) ||
             ((projection.unresolvedReviewThreadCount ?? 0) === 0 &&

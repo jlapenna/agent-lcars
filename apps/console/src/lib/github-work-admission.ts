@@ -453,6 +453,8 @@ export async function admitGithubWork(
       };
     }
     const runId = outcome.existingRun?.runId;
+    if (runId === undefined && outcome.reason === 'task-busy')
+      return { kind: 'conflict', message: 'task-busy' };
     if (runId === undefined) {
       return {
         kind: 'invalid',

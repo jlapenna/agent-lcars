@@ -76,6 +76,23 @@ not approve a head that carries `status:needs-human` or `status:blocked`, a
 change request, an open trusted review thread, or a dismissed LCARS review.
 A commit from anyone else ends the exemption and the PR is reviewed normally.
 
+When the effective policy pauses automatic model reviews and enables automated
+approval, the open-PR sweep recovers waiting, ready, same-repository heads
+from trusted maintainers and fleet authors. The dedicated reviewer App records
+the exact commit and explicitly states that no model reviewed it. Required CI
+and GitHub merge protections still apply. Drafts, holds, change requests,
+unresolved threads, incomplete reads, previous reviewer verdicts and live work
+prevent publication. A signed manual request accepted first takes precedence.
+While publication owns that head a new manual request receives busy. The
+operator can request it again after publication. Each head has a durable
+publication record outside model Run history. After an uncertain submission Console looks for the
+dedicated App's receipt on that exact commit and reconciles it without another
+POST. While the outcome is unknown the head remains held. Inspect the PR's
+reviews and the Console publication error for that repo, number and SHA. If
+GitHub has no matching receipt, push a new head and reapply the manual label
+to request a model review. A definitive API rejection releases the claim. After automatic model reviews resume, recovery
+requires a qualifying automatic review request for that head since resumption.
+
 Review runners advertise `X-LCARS-Reviewer-Checkout: v2` on the startup
 heartbeat. Console atomically records the dedicated App binding with the first
 accepted heartbeat, using an executor event that older releases can read.

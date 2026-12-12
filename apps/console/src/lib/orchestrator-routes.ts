@@ -915,6 +915,15 @@ function githubWorkAdmissionResponse(
     case 'duplicate':
       return { status: 200, body: { duplicate: true, runId: outcome.runId } };
     case 'conflict':
+      if (outcome.message === 'task-busy')
+        return {
+          status: 200,
+          body: {
+            refused: 'task-busy',
+            message:
+              'Paused-mode approval publication for this head is pending. Inspect the reviewer App receipt before requesting another review.',
+          },
+        };
       if (
         'providerRouting' in outcome &&
         outcome.providerRouting !== undefined

@@ -29,6 +29,7 @@ import {
   reconcilePullRequestRemediation,
 } from './pr-remediation';
 import { PrRemediationGraphqlError } from './pr-remediation-observability';
+import { initialReviewPolicy } from './review-policy';
 import { hashRunToken, mintRunToken } from './run-token';
 import { createRunsHandler, type RunsContext } from './runs-router';
 import { providerFallbackAuthority } from './work-provider-fallback';
@@ -120,6 +121,7 @@ function makeGraphqlPr(overrides: MockPrSnapshot = {}) {
         ? { __typename: 'User', login: 'jlapenna' }
         : overrides.author,
     labels: {
+      pageInfo: { hasNextPage: false },
       nodes: (overrides.labels ?? []).map((name) => ({ name })),
     },
     ...(overrides.checks === undefined
@@ -281,6 +283,7 @@ function createFixture() {
     );
 
   const remediationDeps = {
+    readReviewPolicy: vi.fn(async () => initialReviewPolicy()),
     store,
     orchestrator,
     drain,
@@ -349,6 +352,242 @@ describe('automatic pull-request review & conflict remediation', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  describe('transparent approval during the model pause', () => {
+    const anchor = { repo: REPO, issue: 4150 };
+    function fixture(pr: MockPrSnapshot = {}) {
+      const f = createFixture();
+      f.remediationDeps.readReviewPolicy.mockResolvedValue({
+        ...initialReviewPolicy(),
+        automaticModelReviewsEnabled: false,
+        automaticApprovalEnabled: true,
+        revision: 3,
+      });
+      f.setPr(REPO, anchor.issue, { reviewDecision: 'REVIEW_REQUIRED', ...pr });
+      return f;
+    }
+    function posts(f: ReturnType<typeof fixture>) {
+      return vi
+        .mocked(f.fetchImpl)
+        .mock.calls.filter(
+          ([url, init]) =>
+            String(url).endsWith('/reviews') && init?.method === 'POST',
+        );
+    }
+    it('recovers a waiting PR once across overlapping sweeps and webhook retries, without a Run', async () => {
+      const f = fixture();
+      const generation =
+        await f.store.beginGithubAnchorProjectionRefresh(anchor);
+      await f.store.applyGithubAnchorProjectionRefresh({
+        anchor,
+        generation,
+        projection: {
+          anchor,
+          kind: 'pr',
+          state: 'open',
+          draft: false,
+          reviewRequirement: 'required',
+          title: 'waiting for review',
+          body: '',
+          url: 'https://github.com/' + REPO + '/pull/4150',
+          author: 'jlapenna',
+          labels: [],
+          assigneeLogins: [],
+          observedAt: T0,
+          sourceUpdatedAt: T0,
+        },
+      });
+      await Promise.all(
+        [1, 2].map(() =>
+          reconcileOpenPullRequestRemediations(
+            f.remediationDeps,
+            Date.now() + 60_000,
+          ),
+        ),
+      );
+      expect(posts(f)).toHaveLength(1);
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor);
+      expect(posts(f)).toHaveLength(1);
+      expect(JSON.parse(String(posts(f)[0]?.[1]?.body))).toMatchObject({
+        event: 'APPROVE',
+        commit_id: HEAD_1,
+        body: expect.stringContaining('No model review was performed'),
+      });
+      expect(await f.store.listRuns(anchor)).toEqual([]);
+    });
+
+    it.each([
+      { isDraft: true },
+      { labels: ['status:blocked'] },
+      { labels: ['status:needs-human'] },
+      { author: { login: 'someone' } },
+      { headRepository: { nameWithOwner: 'someone/fork' } },
+      { reviewDecision: 'CHANGES_REQUESTED' },
+      { reviewThreads: [{ id: 'thread', isResolved: false }] },
+    ])('preserves approval fences for %j', async (pr) => {
+      const f = fixture(pr);
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor);
+      expect(posts(f)).toHaveLength(0);
+    });
+    it.each(['policy changed', 'head moved'])(
+      'withdraws the posted review when %s during publication',
+      async (race) => {
+        const f = fixture();
+        f.remediationDeps.fetchImpl = async (url, init) => {
+          const response = await f.fetchImpl(url, init);
+          if (String(url).endsWith('/reviews') && init?.method === 'POST') {
+            if (race === 'policy changed')
+              f.remediationDeps.readReviewPolicy.mockResolvedValue(
+                initialReviewPolicy(),
+              );
+            else f.setPr(REPO, anchor.issue, { headRefOid: HEAD_2 });
+          }
+          return response;
+        };
+        expect(
+          await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+        ).toEqual({ action: 'ignored', reason: 'paused-approval-withdrawn' });
+        expect(
+          vi
+            .mocked(f.fetchImpl)
+            .mock.calls.filter(
+              ([url, init]) =>
+                String(url).endsWith('/reviews/1/dismissals') &&
+                init?.method === 'PUT',
+            ),
+        ).toHaveLength(1);
+      },
+    );
+    it('recovers an accepted POST after a lost response, matching only the App receipt for the exact head', async () => {
+      const f = fixture();
+      let body = '';
+      f.remediationDeps.fetchImpl = async (url, init) => {
+        if (String(url).endsWith('/reviews') && init?.method === 'POST') {
+          await f.fetchImpl(url, init);
+          body = JSON.parse(String(init.body)).body;
+          f.setPr(REPO, anchor.issue, {
+            reviewDecision: 'REVIEW_REQUIRED',
+            reviews: [
+              {
+                databaseId: 11,
+                author: { login: 'someone' },
+                state: 'APPROVED',
+                commit: { oid: HEAD_1 },
+                body,
+              },
+              {
+                databaseId: 12,
+                author: { __typename: 'Bot', login: 'agent-lcars-reviewer' },
+                state: 'APPROVED',
+                commit: { oid: HEAD_2 },
+                body,
+              },
+            ],
+          });
+          throw new Error('connection lost');
+        }
+        return f.fetchImpl(url, init);
+      };
+      await expect(
+        reconcilePullRequestRemediation(f.remediationDeps, anchor),
+      ).rejects.toThrow('Unknown approval publication');
+      expect(await f.store.pendingPausedApproval(anchor, HEAD_1)).toBe(true);
+      f.setPr(REPO, anchor.issue, {
+        reviewDecision: 'APPROVED',
+        reviews: [
+          {
+            databaseId: 13,
+            author: { __typename: 'Bot', login: 'agent-lcars-reviewer' },
+            state: 'APPROVED',
+            commit: { oid: HEAD_1 },
+            body,
+          },
+        ],
+      });
+      expect(
+        await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+      ).toEqual({ action: 'approved-paused-review', head: HEAD_1 });
+      expect(await f.store.pendingPausedApproval(anchor, HEAD_1)).toBe(false);
+      expect(posts(f)).toHaveLength(1);
+    });
+    it('releases the publication claim after a definite GitHub rejection', async () => {
+      const f = fixture();
+      f.remediationDeps.fetchImpl = async (url, init) =>
+        String(url).endsWith('/reviews') && init?.method === 'POST'
+          ? new Response(null, { status: 403 })
+          : f.fetchImpl(url, init);
+      await expect(
+        reconcilePullRequestRemediation(f.remediationDeps, anchor),
+      ).rejects.toThrow('(403)');
+      f.remediationDeps.fetchImpl = f.fetchImpl;
+      expect(
+        await reconcilePullRequestRemediation(f.remediationDeps, anchor),
+      ).toEqual({ action: 'approved-paused-review', head: HEAD_1 });
+    });
+    it.each([false, true])(
+      'supersedes only unclaimed automatic review work (manual = %s)',
+      async (manual) => {
+        const f = fixture();
+        const result = await f.orchestrator.request({
+          taskId: anchor,
+          requestId: 'delivery',
+          pipeline: 'claude',
+          params: { mode: 'review', reviewHead: HEAD_1 },
+          ...(manual
+            ? {
+                operatorReviewRequest: {
+                  actor: 'jlapenna',
+                  label: 'review',
+                  deliveryId: 'delivery',
+                  head: HEAD_1,
+                },
+              }
+            : {}),
+          work: {
+            origin: { principal: 'github:jlapenna', channel: 'github' },
+            spec: {
+              title: 'Review',
+              description: 'Review PR',
+              pipeline: 'claude',
+              target: { repo: REPO },
+            },
+          },
+        });
+        if (!('run' in result) || !result.run)
+          throw Error('missing queued review');
+        await f.store.enqueueRun({ runId: result.run.runId, now: T0 });
+        await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+          trigger: 'open-sweep',
+        });
+        expect(posts(f)).toHaveLength(manual ? 0 : 1);
+        expect(Boolean(await f.store.readActiveRun(anchor))).toBe(manual);
+      },
+    );
+    it('rechecks policy immediately before publishing', async () => {
+      const f = fixture();
+      f.remediationDeps.readReviewPolicy.mockResolvedValueOnce({
+        ...initialReviewPolicy(),
+        automaticModelReviewsEnabled: false,
+        automaticApprovalEnabled: true,
+        revision: 2,
+      });
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor);
+      expect(posts(f)).toHaveLength(0);
+    });
+    it('does not turn a pre-resumption waiting head into a fresh review', async () => {
+      const f = fixture();
+      f.remediationDeps.readReviewPolicy.mockResolvedValue({
+        ...initialReviewPolicy(),
+        automaticReviewsEnabledSince: T0,
+      });
+      expect(
+        await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+          trigger: 'open-sweep',
+        }),
+      ).toMatchObject({ reason: 'head-predates-review-resumption' });
+      expect(await f.store.listRuns(anchor)).toEqual([]);
+    });
   });
 
   it('recovers review after PR remediation without a source delivery', async () => {
