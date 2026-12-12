@@ -15,7 +15,7 @@ ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:10b27a808cadac719f97ba54e0
 FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node-runtime
 FROM ${RUNNER_BASE}
 # renovate: datasource=npm depName=tar
-ARG NODE_TAR_VERSION=7.5.22
+ARG NODE_TAR_VERSION=8.0.2
 # Build-time only: one bounded worker must cover the daemon and this vertex.
 # ARG reaches RUN children without constraining jobs in the shipped image.
 ARG NODE_OPTIONS=--max-old-space-size=1024
