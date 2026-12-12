@@ -36,6 +36,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+const codexTokenFields = [
+  ['Input tokens (incl. cached)', 'input'],
+  ['Cached input tokens', 'cached_input'],
+  ['Output tokens (incl. reasoning)', 'output'],
+  ['Reasoning tokens', 'reasoning'],
+] as const;
+
 function formatTokens(doc: SessionDoc): string {
   const total = totalTokens(doc.tokens);
   const parts = [
@@ -135,6 +142,13 @@ export function SessionHeader({ doc, now }: { doc: SessionDoc; now: string }) {
         )}
         <Field label="Turns">{doc.turns}</Field>
         <Field label="Cost-weighted tokens">{formatTokens(doc)}</Field>
+        {doc.agent === 'codex' &&
+          codexTokenFields.map(([label, key]) => (
+            <Field key={key} label={label}>
+              {doc.codexUsage?.[key]?.toLocaleString('en-US') ?? 'Unavailable'}
+            </Field>
+          ))}
+        <Field label="Session quota">Attributable usage unavailable</Field>
         <Field label="Cost">
           {doc.totalCostUsd !== undefined ? formatCost(doc.totalCostUsd) : '—'}
         </Field>

@@ -32,6 +32,7 @@ import { withConsolePageShell } from '../with-console-page-shell';
 import { parseCostsQuery } from './costs-query';
 import { CostsWorkspace } from './costs-workspace';
 import { LedgerTables } from './ledger-tables';
+import { ProviderQuotaSection } from './provider-quota-section';
 import { SpendBreakdowns } from './spend-breakdowns';
 import { SpendByRepository } from './spend-by-repository';
 
@@ -166,6 +167,15 @@ async function CostsBody({
       toolbar={<CostsToolbar query={query} watchedRepos={watchedRepos} />}
     >
       <ConsoleReadouts label="Fleet readouts" readouts={readouts} />
+      <Suspense
+        fallback={
+          <Text size="sm" c="dimmed">
+            Loading provider account quota…
+          </Text>
+        }
+      >
+        <ProviderQuotaSection />
+      </Suspense>
       {spendByRepository && <SpendByRepository spend={spendByRepository} />}
       {spend && <SpendBreakdowns spend={spend} budget={budget} />}
       {hasLedgerData ? (
