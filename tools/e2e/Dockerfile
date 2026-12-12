@@ -35,9 +35,12 @@ RUN test "$(node -p 'process.versions.node.split(".")[0]')" = 26
 # Corepack resolves and fetches the right version on first `pnpm` invocation
 # against whichever repo ends up mounted, so this never goes stale the way a
 # hardcoded `corepack prepare pnpm@X --activate` here would.
-# Playwright already owns /usr/bin/yarn{,pkg}; keep this installation in
-# /usr/local rather than overwriting those binaries through npm's /usr prefix.
-RUN npm install --global --prefix /usr/local "corepack@${COREPACK_VERSION}" \
+# Playwright v1.66.0 owns /usr/local/bin/yarn{,pkg} (moved from /usr/bin),
+# which collides with the yarn/yarnpkg shims npm creates for corepack under
+# the same --prefix. Drop the base image's symlinks first so corepack owns
+# the package-manager shims, as intended above.
+RUN rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+    && npm install --global --prefix /usr/local "corepack@${COREPACK_VERSION}" \
     && test "$(corepack --version)" = "$COREPACK_VERSION" \
     && corepack enable
 
