@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Checkbox, Select, TextInput } from '@mantine/core';
+import { Button, Checkbox, NativeSelect, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 
 import type { CatalogJob, JobOccurrence } from '@/lib/repository-job-store';
@@ -102,6 +102,9 @@ export function JobDetail({
     !job.error &&
     (job.enabled || manualOnlyReady),
   );
+  const selectedProfile = profile ?? definition?.job.execution.profile;
+  const canUseSelectedProfile =
+    selectedProfile !== undefined && profiles?.includes(selectedProfile);
   return (
     <section className={styles.detail} aria-labelledby="job-detail-title">
       <Button className={styles.back} variant="light" onClick={back}>
@@ -210,16 +213,25 @@ export function JobDetail({
             Start this installed recipe with the parameters below. The schedule
             stays unchanged.
           </p>
-          <Select
+          <NativeSelect
             label="Execution profile"
             description="Choose the credentials and identity for this run. The schedule keeps its configured profile."
-            data={profiles ?? []}
-            value={profile ?? definition.job.execution.profile}
-            onChange={setProfile}
+            value={canUseSelectedProfile ? selectedProfile : ''}
+            onChange={(event) => setProfile(event.currentTarget.value)}
             disabled={busy || !profiles}
             error={profileError || undefined}
-            allowDeselect={false}
-          />
+          >
+            {!canUseSelectedProfile && (
+              <option value="" disabled>
+                {selectedProfile}
+              </option>
+            )}
+            {profiles?.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </NativeSelect>
           {definition.parameters.map((parameter) => (
             <TextInput
               key={parameter.key}
@@ -247,10 +259,7 @@ export function JobDetail({
             <Button
               type="submit"
               loading={busy}
-              disabled={
-                !canRunManually ||
-                !profiles?.includes(profile ?? definition.job.execution.profile)
-              }
+              disabled={!canRunManually || !canUseSelectedProfile}
             >
               Start run
             </Button>
