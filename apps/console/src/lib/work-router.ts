@@ -28,6 +28,7 @@ import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement, ORPCError } from '@orpc/server';
 
 import { readAnchorOwner, readTrackerIssueOwner } from './anchor-owner';
+import { readCodexReviewUsageMetrics } from './codex-review-usage-metrics';
 import { controlPlaneRepositories } from './deployment';
 import { githubDispatchRouter } from './github-dispatch-router';
 import {
@@ -281,10 +282,13 @@ export const workRouter = os.router({
       const cooldowns =
         await context.runtime.store.readProviderCooldowns(DISPATCH_PIPELINES);
       const snapshot = lifecycleMetricSnapshot(records, observedAt, cooldowns);
+      const [cost, reviewUsage] = await Promise.all([
+        readLifecycleCostMetrics(observedAt),
+        readCodexReviewUsageMetrics(records, observedAt),
+      ]);
       return {
         ...snapshot,
-        prometheus:
-          snapshot.prometheus + (await readLifecycleCostMetrics(observedAt)),
+        prometheus: snapshot.prometheus + cost + reviewUsage,
       };
     },
   ),

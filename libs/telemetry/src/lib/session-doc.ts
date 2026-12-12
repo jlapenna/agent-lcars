@@ -174,6 +174,10 @@ export function buildSessionDoc(
     tokens: summary.tokens,
     ...(summary.lastToolCall && { lastToolCall: summary.lastToolCall }),
     ...(summary.model && { model: summary.model }),
+    ...(summary.codexUsage && { codexUsage: summary.codexUsage }),
+    ...(summary.agent === 'codex' && {
+      codexReasoningEffort: summary.codexReasoningEffort ?? null,
+    }),
     ...(summary.resolvedModel && { resolvedModel: summary.resolvedModel }),
     ...(summary.permissionMode && { permissionMode: summary.permissionMode }),
     ...(summary.title && { title: summary.title }),
@@ -440,6 +444,14 @@ export function buildSessionWrite(
   const clearFields: ClearableSessionField[] = [];
   if (summary.status === undefined) {
     clearFields.push('status', 'statusUpdatedAt');
+  }
+  if (
+    doc.source === 'issue-agent' &&
+    liveness === 'ended' &&
+    summary.agent === 'codex' &&
+    !summary.codexUsage
+  ) {
+    clearFields.push('codexUsage');
   }
   if (summary.agent === 'opencode' && summary.resolvedModel === undefined) {
     clearFields.push('resolvedModel');

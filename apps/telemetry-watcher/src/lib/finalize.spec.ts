@@ -311,18 +311,25 @@ describe('finalizeSidecar', () => {
             payload: { type: 'thread_settings_applied', thread_id: 'child' },
           }),
           JSON.stringify({
+            type: 'turn_context',
+            payload: { model: 'gpt-6.3-astra', effort: 'medium' },
+          }),
+          JSON.stringify({
             type: 'token_usage_record',
             payload: {
               thread_id: 'child',
               thread_token_usage: {
-                input_tokens: 11,
-                cached_input_tokens: 2,
-                output_tokens: 3,
+                total_token_usage: {
+                  input_tokens: 11,
+                  cached_input_tokens: 2,
+                  output_tokens: 3,
+                  reasoning_output_tokens: 0,
+                },
               },
             },
           }),
         ]
-          .slice(0, verifiedUsage ? 3 : 1)
+          .slice(0, verifiedUsage ? 4 : 1)
           .join('\n');
       const files = new Map([
         [dir + '/parent.jsonl', CODEX_TRANSCRIPT],
@@ -350,6 +357,18 @@ describe('finalizeSidecar', () => {
       expect(childDoc?.parentSessionId).toBe(
         verifiedUsage ? 'codex-runner-session' : undefined,
       );
+      expect(childDoc?.codexUsage).toEqual(
+        verifiedUsage
+          ? { input: 11, cached_input: 2, output: 3, reasoning: 0 }
+          : undefined,
+      );
+      expect(childDoc?.codexReasoningEffort).toBe(
+        verifiedUsage ? 'medium' : undefined,
+      );
+      expect(
+        upserts.find((doc) => doc.sessionId === 'codex-runner-session')
+          ?.codexUsage?.reasoning,
+      ).toBeNull();
       expect(childDoc?.tokens).toEqual(
         verifiedUsage
           ? {
