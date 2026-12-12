@@ -25,6 +25,8 @@ export function ReviewPolicyForm({
         blocked. Reload to retry.
       </Text>
     );
+  const conflictingModes =
+    edit.automaticModelReviewsEnabled && edit.automaticApprovalEnabled;
   const controls = [
     [
       'automaticModelReviewsEnabled',
@@ -76,11 +78,20 @@ export function ReviewPolicyForm({
     >
       <Stack gap="sm">
         <Text size="sm">
-          Automatic model reviews are{' '}
-          {policy.automaticModelReviewsEnabled ? 'enabled' : 'paused'}.{' '}
           {policy.updatedBy
             ? `Revision ${policy.revision} saved by ${policy.updatedBy} at ${policy.updatedAt}.`
-            : 'Using deployment defaults.'}
+            : 'Revision 0. Using App Hosting rollout defaults.'}
+        </Text>
+        <Text size="sm">
+          Effective policy currently has automatic model reviews{' '}
+          {policy.automaticModelReviewsEnabled ? 'enabled' : 'paused'}, operator
+          label requests{' '}
+          {policy.manualReviewLabelsEnabled &&
+          !policy.automaticModelReviewsEnabled
+            ? 'on'
+            : 'off'}
+          , and automatic approval while paused{' '}
+          {policy.automaticApprovalEnabled ? 'on' : 'off'}.
         </Text>
         {controls.map(([key, label, description]) => (
           <Checkbox
@@ -94,10 +105,19 @@ export function ReviewPolicyForm({
             }
           />
         ))}
+        {conflictingModes && (
+          <Text size="sm" role="alert">
+            Turn off automatic model reviews to enable automatic approval while
+            paused.
+          </Text>
+        )}
         <Button
           type="submit"
           loading={pending}
-          disabled={!controls.some(([key]) => edit[key] !== policy[key])}
+          disabled={
+            conflictingModes ||
+            !controls.some(([key]) => edit[key] !== policy[key])
+          }
         >
           Save review policy
         </Button>

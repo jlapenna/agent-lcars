@@ -59,6 +59,29 @@ describe('durable review policy', () => {
     });
     expect(db.tx.set).toHaveBeenCalledTimes(1);
   });
+  it('fails closed when the stored policy enables incompatible automatic modes', async () => {
+    const policy = {
+      automaticModelReviewsEnabled: true,
+      manualReviewLabelsEnabled: true,
+      automaticApprovalEnabled: true,
+    };
+    db.tx.get.mockResolvedValue({
+      data: () => ({
+        ...policy,
+        revision: 1,
+        updatedAt: '2026-12-12T00:00:00.000Z',
+        updatedBy: 'operator',
+        automaticReviewsEnabledSince: null,
+      }),
+    });
+    expect(await readEffectiveReviewPolicy()).toMatchObject({
+      available: false,
+      automaticModelReviewsEnabled: false,
+      manualReviewLabelsEnabled: false,
+      automaticApprovalEnabled: false,
+    });
+  });
+
   it('closes every gate for invalid or unreachable policy data', async () => {
     db.tx.get
       .mockResolvedValueOnce({

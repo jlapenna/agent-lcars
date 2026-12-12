@@ -9,15 +9,24 @@ export const reviewPolicyControls = z.strictObject({
   manualReviewLabelsEnabled: z.boolean(),
   automaticApprovalEnabled: z.boolean(),
 });
-const storedPolicy = reviewPolicyControls.extend({
-  revision: z.number().int().positive(),
-  automaticReviewsEnabledSince: z.iso.datetime().nullable(),
-  updatedAt: z.iso.datetime(),
-  updatedBy: z.string().min(1),
-});
-export const reviewPolicyEdit = reviewPolicyControls.extend({
-  revision: z.number().int().nonnegative(),
-});
+const compatibleReviewModes = (policy: z.infer<typeof reviewPolicyControls>) =>
+  !policy.automaticModelReviewsEnabled || !policy.automaticApprovalEnabled;
+const incompatibleReviewModes =
+  'Turn off automatic model reviews to enable automatic approval while paused.';
+
+const storedPolicy = reviewPolicyControls
+  .extend({
+    revision: z.number().int().positive(),
+    automaticReviewsEnabledSince: z.iso.datetime().nullable(),
+    updatedAt: z.iso.datetime(),
+    updatedBy: z.string().min(1),
+  })
+  .refine(compatibleReviewModes, incompatibleReviewModes);
+export const reviewPolicyEdit = reviewPolicyControls
+  .extend({
+    revision: z.number().int().nonnegative(),
+  })
+  .refine(compatibleReviewModes, incompatibleReviewModes);
 
 export interface EffectiveReviewPolicy extends z.infer<
   typeof reviewPolicyControls

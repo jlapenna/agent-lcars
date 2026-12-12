@@ -17,9 +17,20 @@ test('review policy Settings rejects concurrent operator edits', async ({
   await expect(
     page.getByText('review, review:claude', { exact: false }),
   ).toBeVisible();
+  const automaticReviews = other.getByRole('checkbox', {
+    name: 'Automatic model reviews',
+  });
+  await expect(automaticReviews).toBeChecked();
   await other
     .getByRole('checkbox', { name: 'Automatic approval while paused' })
-    .click();
+    .check();
+  await expect(other.getByRole('alert')).toHaveText(
+    /Turn off automatic model reviews/,
+  );
+  await expect(
+    other.getByRole('button', { name: 'Save review policy' }),
+  ).toBeDisabled();
+  await automaticReviews.uncheck();
   await toggle.click();
   await page.getByRole('button', { name: 'Save review policy' }).click();
   await expect(page.getByText('Review policy saved.')).toBeVisible();

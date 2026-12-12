@@ -112,8 +112,10 @@ dependency in the required `Verify` check.
 Console Settings owns `console-settings/review-policy` in the application dispatch database.
 Its `revisions` subcollection holds each operator edit.
 On a successful read of a missing document, revision zero inherits the deployed
-automatic review switch and manual label switch. Production starts paused with
-manual labels and paused-mode automatic approval off. The first operator save
+automatic review switch and manual label switch. Production starts with
+automatic model reviews paused, manual labels enabled, and paused-mode automatic
+approval off. Policy rejects enabling automatic model reviews and paused-mode
+automatic approval together. The first operator save
 persists all three controls. Later changes take effect on the next decision.
 A failed read or invalid document disables model starts and approvals.
 Each edit compares the displayed revision and writes the new revision, actor,

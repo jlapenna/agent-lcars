@@ -20,7 +20,17 @@ it('authenticates the operator and binds the audit actor to the session', async 
   expect(await saveReviewPolicy({ ...edit, actor: 'other' })).toEqual({
     kind: 'invalid',
   });
+  expect(
+    await saveReviewPolicy({
+      ...edit,
+      automaticModelReviewsEnabled: true,
+      automaticApprovalEnabled: true,
+    }),
+  ).toEqual({ kind: 'invalid' });
   expect(write).not.toHaveBeenCalled();
   await saveReviewPolicy(edit);
   expect(write).toHaveBeenCalledWith(edit, 'operator');
+  const pausedWithApproval = { ...edit, automaticApprovalEnabled: true };
+  await saveReviewPolicy(pausedWithApproval);
+  expect(write).toHaveBeenCalledWith(pausedWithApproval, 'operator');
 });
