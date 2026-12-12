@@ -468,9 +468,10 @@ RUN set -eux; \
     # Actions execute with their bundled Node, independently of PATH.
     cp /usr/bin/node /home/runner/externals/node24/bin/node; \
     test "$(/home/runner/externals/node24/bin/node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR"; \
-    # The runner itself still evaluates hashFiles() with externals/node20, so
-    # replace that binary with the patched one instead of deleting it.
-    cp /usr/bin/node /home/runner/externals/node20/bin/node; \
+    # Older runner bases used this external for hashFiles(); newer bases use node24.
+    if [ -d /home/runner/externals/node20/bin ]; then \
+      cp /usr/bin/node /home/runner/externals/node20/bin/node; \
+    fi; \
     rm -rf /home/runner/externals/node20_alpine; \
     # NodeSource's nodejs package no longer ships Corepack (Node 25+), so
     # install the pinned release, then activate its pnpm/yarn shims -- that
