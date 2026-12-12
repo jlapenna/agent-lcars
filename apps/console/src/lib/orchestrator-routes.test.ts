@@ -1964,6 +1964,51 @@ it('starts independent maintenance and waits for credential observations before 
 });
 
 describe('handleWebhookDelivery cross-model PR review and quota fallback', () => {
+  it('does not turn a sticky operator review label into a later head request', async () => {
+    const { deps, store } = fixture();
+    const anchor = { repo: REPO, issue: 2197 };
+    const head = 'a'.repeat(40);
+    const delivery = (action: string, deliveryId: string, sha: string) =>
+      handleWebhookDelivery(deps, {
+        event: 'pull_request',
+        deliveryId,
+        payload: {
+          action,
+          repository: { full_name: REPO },
+          sender: { login: 'jlapenna' },
+          label: { name: 'review' },
+          pull_request: {
+            state: 'open',
+            draft: false,
+            number: anchor.issue,
+            title: 'Review label test',
+            body: 'Read the exact head.',
+            user: { login: 'jlapenna' },
+            head: { ref: 'review-label-test', sha, repo: { full_name: REPO } },
+            labels: [{ name: 'review' }],
+          },
+        },
+      });
+    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_ADMIN_GITHUB_LOGINS', 'jlapenna');
+    vi.stubEnv('AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED', 'true');
+    try {
+      expect(await delivery('labeled', 'new-label', head)).toMatchObject({
+        status: 200,
+        body: { runId: `${REPO}#${anchor.issue}/r1` },
+      });
+      expect(
+        await delivery('synchronize', 'head-moved', 'b'.repeat(40)),
+      ).toEqual({
+        status: 200,
+        body: { ignored: 'model-reviews-disabled' },
+      });
+      expect(await store.listRuns(anchor)).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('routes a Codex PR to Claude review and falls back to Antigravity, then Codex, on provider-limit', async () => {
     const { deps, store } = fixture(
       (s, clock) => new Orchestrator(s, clock, providerFallbackAuthority),

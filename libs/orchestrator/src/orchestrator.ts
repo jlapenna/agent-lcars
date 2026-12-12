@@ -110,6 +110,7 @@ export interface RequestInput {
   pipeline: string;
   priority?: QueuePriority;
   params?: Record<string, string>;
+  operatorReviewRequest?: Run['operatorReviewRequest'];
   /** Typed action provenance supplied only by a trusted admission adapter. */
   intervention?: OperationalIntervention;
   work?: WorkPayload;
@@ -315,6 +316,9 @@ export class Orchestrator {
           ...(input.params === undefined && decisionParams === undefined
             ? {}
             : { params: { ...input.params, ...decisionParams } }),
+          ...(input.operatorReviewRequest === undefined
+            ? {}
+            : { operatorReviewRequest: input.operatorReviewRequest }),
           ...(input.intervention === undefined
             ? {}
             : { intervention: input.intervention }),

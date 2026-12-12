@@ -15,6 +15,7 @@ import {
   deliveryWaiting,
   externalizeRunMessage,
   type GithubAnchor,
+  hasOperatorReviewRequest,
   isLive,
   isRefusal,
   isWorkAnchor,
@@ -53,7 +54,7 @@ import {
   renewCodexCredentialLease,
   restoreCodexCredential,
 } from './codex-credential-operations';
-import { consoleUrl } from './deployment';
+import { consoleUrl, isAdminGithubLogin } from './deployment';
 import {
   parseTriageReport,
   TRIAGE_DESCRIPTION,
@@ -73,6 +74,7 @@ import type { JobSecrets } from './job-secrets';
 import { jobSecrets } from './job-secrets-runtime';
 import { linearConfig, linearIssueInRepository } from './linear-config';
 import {
+  manualReviewLabelsEnabled,
   MODEL_REVIEW_DISABLED_MESSAGE,
   modelReviewDisabled,
 } from './model-review-control';
@@ -311,6 +313,76 @@ async function readPullRequestHead(
   return z
     .object({ head: z.object({ sha: z.string() }) })
     .parse(await response.json()).head.sha;
+}
+
+const operatorReviewPullRequestSchema = z.object({
+  state: z.literal('open'),
+  draft: z.literal(false),
+  head: z.object({
+    sha: z.string(),
+    repo: z.object({ full_name: z.string() }),
+  }),
+  labels: z.array(z.object({ name: z.string() })),
+});
+
+async function requireModelReviewAllowed(context: RunsContext, run: Run) {
+  if (!modelReviewDisabled(run.params?.['mode'])) return;
+
+  const request = run.operatorReviewRequest;
+  if (
+    !manualReviewLabelsEnabled() ||
+    request === undefined ||
+    !hasOperatorReviewRequest(run) ||
+    !isAdminGithubLogin(request.actor) ||
+    isWorkAnchor(run.task)
+  ) {
+    throw new ORPCError('FORBIDDEN', {
+      message: MODEL_REVIEW_DISABLED_MESSAGE,
+    });
+  }
+  const { repo, issue } = run.task;
+  let snapshot: z.infer<typeof operatorReviewPullRequestSchema> | undefined;
+  try {
+    const token = await context.tokens.tokenFor(repo);
+    const response = await (context.githubFetch ?? fetch)(
+      `https://api.github.com/repos/${repo}/pulls/${issue}`,
+      {
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/vnd.github+json',
+        },
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(5_000),
+      },
+    );
+    if (response.ok) {
+      const result = operatorReviewPullRequestSchema.safeParse(
+        await response.json(),
+      );
+      if (result.success) snapshot = result.data;
+    }
+  } catch (error) {
+    logger.warn(
+      'agent-lcars: operator review could not verify %s',
+      run.runId,
+      error,
+    );
+  }
+  if (
+    snapshot === undefined ||
+    snapshot.head.sha !== request.head ||
+    snapshot.head.repo.full_name.toLowerCase() !== repo.toLowerCase() ||
+    !snapshot.labels.some(({ name }) => name === request.label) ||
+    snapshot.labels.some(
+      ({ name }) => name === 'status:blocked' || name === 'status:needs-human',
+    )
+  ) {
+    throw new ORPCError('FORBIDDEN', {
+      message:
+        'Operator review no longer has a verified, eligible pull request head',
+    });
+  }
 }
 
 /** Loads the run named by the path, verifies the bearer's hash against
@@ -902,7 +974,10 @@ export const runsRouter = os.router({
     // shared executor grant or the route used to claim any provider.
     if (context.principal.pipelines.length === 0) return undefined;
     const excludeReviews = modelReviewDisabled('review');
-    if (excludeReviews && input.reviewOnly) return undefined;
+    const allowOperatorReviewRequests =
+      excludeReviews && manualReviewLabelsEnabled();
+    if (excludeReviews && !allowOperatorReviewRequests && input.reviewOnly)
+      return undefined;
     // `claimQueuedRun` only ever hands back a live run
     // (`isQueueAdmissionCandidate`): a canceled or lost run keeps its stale
     // `queue.state: 'queued'` record, but selection never sees it. The loop
@@ -927,6 +1002,7 @@ export const runsRouter = os.router({
         placementAware: input.placementAware,
         reviewOnly: input.reviewOnly,
         excludeReviews,
+        allowOperatorReviewRequests,
         claimedBySubject: claimantSubject(context.principal),
         tokenHash: hashRunToken(token),
       });
@@ -1109,7 +1185,10 @@ export const runsRouter = os.router({
   }),
   brief: os.brief.handler(async ({ input, context, errors }) => {
     const run = await requireRunToken(context, input.runId);
-    if (modelReviewDisabled(run.params?.['mode'])) {
+    if (
+      modelReviewDisabled(run.params?.['mode']) &&
+      !(manualReviewLabelsEnabled() && hasOperatorReviewRequest(run))
+    ) {
       throw new ORPCError('FORBIDDEN', {
         message: MODEL_REVIEW_DISABLED_MESSAGE,
       });
@@ -1330,11 +1409,7 @@ export const runsRouter = os.router({
 
   heartbeat: os.heartbeat.handler(async ({ input, context }) => {
     const run = await requireRunToken(context, input.runId);
-    if (modelReviewDisabled(run.params?.['mode'])) {
-      throw new ORPCError('FORBIDDEN', {
-        message: MODEL_REVIEW_DISABLED_MESSAGE,
-      });
-    }
+    await requireModelReviewAllowed(context, run);
     // Preserve the token that authenticated this callback through the atomic
     // Task+Run decision. A same-run release/reclaim changes this fingerprint.
     const renew = async () => {

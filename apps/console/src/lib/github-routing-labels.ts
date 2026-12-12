@@ -11,6 +11,7 @@ export interface GithubLabelRouting {
   /** Source clock and actor from the signed delivery; required for handoff. */
   requestedAt?: string;
   actor?: string;
+  pullRequestDraft?: boolean;
   /** Set when cross-model review routing redirects a same-model review:* label
    * to the opposite reviewer so an agent never reviews its own PR. */
   crossModelOverride?: boolean;

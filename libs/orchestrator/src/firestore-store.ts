@@ -42,6 +42,7 @@ import {
   type GithubAnchorProjection,
   githubAnchorProjectionSchema,
   githubAnchorSchema,
+  hasOperatorReviewRequest,
   isClaimant,
   isLive,
   issueSnapshotIdSchema,
@@ -1545,6 +1546,7 @@ export class FirestoreStore implements OrchestratorStore {
     placementAware?: boolean;
     reviewOnly?: boolean;
     excludeReviews?: boolean;
+    allowOperatorReviewRequests?: boolean;
   }): Promise<Run | undefined> {
     return this.#firestore.runTransaction(async (tx) => {
       // One query per candidate pipeline for queued work and each live state.
@@ -1569,13 +1571,17 @@ export class FirestoreStore implements OrchestratorStore {
         ),
       );
       const queuedByPipeline = snapshots.map((snapshot) =>
-        input.excludeReviews
-          ? snapshot.docs.filter((doc) => doc.get('params.mode') !== 'review')
-          : input.reviewOnly
-            ? snapshot.docs.filter((doc) =>
-                fitsReviewSlot(doc.get('pipeline'), doc.get('params.mode')),
-              )
-            : snapshot.docs,
+        snapshot.docs.filter((doc) => {
+          const mode = doc.get('params.mode');
+          if (input.reviewOnly && !fitsReviewSlot(doc.get('pipeline'), mode))
+            return false;
+          return (
+            !input.excludeReviews ||
+            mode !== 'review' ||
+            (input.allowOperatorReviewRequests === true &&
+              hasOperatorReviewRequest(runSchema.parse(doc.data())))
+          );
+        }),
       );
       if (queuedByPipeline.every((docs) => docs.length === 0)) return undefined;
       const cooldowns = await Promise.all(

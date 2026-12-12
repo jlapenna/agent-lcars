@@ -28,6 +28,7 @@ import {
   GITHUB_ANCHOR_MERGE_EVIDENCE_FIELDS,
   githubAnchorMergeEvidenceSchema,
   githubAnchorProjectionSchema,
+  hasOperatorReviewRequest,
   isClaimant,
   isLive,
   isWorkAnchor,
@@ -991,6 +992,7 @@ export class MemoryStore implements OrchestratorStore {
     placementAware?: boolean;
     reviewOnly?: boolean;
     excludeReviews?: boolean;
+    allowOperatorReviewRequests?: boolean;
   }): Promise<Run | undefined> {
     const runs = [...this.#runs.values()];
     const eligible = input.pipelines.filter(
@@ -1002,7 +1004,11 @@ export class MemoryStore implements OrchestratorStore {
     );
     const candidate = selectFairQueuedRun(
       input.excludeReviews
-        ? runs.filter((run) => run.params?.['mode'] !== 'review')
+        ? runs.filter(
+            (run) =>
+              run.params?.['mode'] !== 'review' ||
+              hasOperatorReviewRequest(run),
+          )
         : runs,
       runs,
       eligible,

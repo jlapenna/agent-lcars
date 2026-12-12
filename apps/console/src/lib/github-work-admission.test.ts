@@ -40,6 +40,83 @@ function fixture() {
 }
 
 describe('admitGithubWork', () => {
+  it('authorizes only a fresh operator review label while stopped', async () => {
+    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_ADMIN_GITHUB_LOGINS', 'jlapenna');
+    try {
+      const runtime = fixture();
+      const head = 'a'.repeat(40);
+      const request = {
+        anchor: ANCHOR,
+        requestId: 'verified-label-delivery',
+        params: { mode: 'review', reviewHead: head },
+        work: work(),
+      };
+      const labelRouting = {
+        mode: 'review' as const,
+        trigger: 'review',
+        labels: [{ name: 'review' }],
+        actor: 'jlapenna',
+        pullRequestDraft: false,
+      };
+      await expect(
+        admitGithubWork(runtime, { ...request, labelRouting }),
+      ).resolves.toMatchObject({ kind: 'forbidden' });
+
+      vi.stubEnv('AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED', 'true');
+      for (const input of [
+        request,
+        {
+          ...request,
+          labelRouting: { ...labelRouting, actor: 'another-user' },
+        },
+        {
+          ...request,
+          labelRouting: { ...labelRouting, pullRequestDraft: true },
+        },
+        {
+          ...request,
+          labelRouting: {
+            ...labelRouting,
+            labels: [...labelRouting.labels, { name: 'status:blocked' }],
+          },
+        },
+      ]) {
+        await expect(admitGithubWork(runtime, input)).resolves.toMatchObject({
+          kind: 'forbidden',
+        });
+      }
+
+      const accepted = await admitGithubWork(runtime, {
+        ...request,
+        labelRouting,
+      });
+      if (accepted.kind !== 'accepted')
+        throw new Error('expected review admission');
+      expect(await runtime.store.readRun(accepted.runId)).toMatchObject({
+        operatorReviewRequest: {
+          actor: 'jlapenna',
+          label: 'review',
+          deliveryId: request.requestId,
+          head,
+        },
+      });
+      await expect(
+        admitGithubWork(runtime, { ...request, labelRouting }),
+      ).resolves.toEqual({ kind: 'duplicate', runId: accepted.runId });
+      await runtime.orchestrator.report(accepted.runId, { ok: true });
+      await expect(
+        admitGithubWork(runtime, {
+          ...request,
+          requestId: 'later-label-delivery',
+          labelRouting,
+        }),
+      ).resolves.toMatchObject({ kind: 'accepted' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('blocks review admission and redispatch while leaving implementation enabled', async () => {
     vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
     try {
@@ -53,7 +130,12 @@ describe('admitGithubWork', () => {
         admitGithubWork(runtime, { ...input, work: work() }),
       ).resolves.toMatchObject({ kind: 'forbidden' });
       await expect(
-        redispatchGithubWork(runtime, { ...input, authorization: {} }),
+        redispatchGithubWork(runtime, {
+          ...input,
+          authorization: {
+            grantsPrincipal: { principal: 'operator', pipelines: ['claude'] },
+          },
+        }),
       ).resolves.toMatchObject({ kind: 'forbidden' });
       expect(await runtime.store.listRuns(ANCHOR)).toEqual([]);
       expect(runtime.drain).not.toHaveBeenCalled();

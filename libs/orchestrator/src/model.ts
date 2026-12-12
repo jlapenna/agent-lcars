@@ -618,6 +618,15 @@ export const runSchema = z.strictObject({
    *  Bounded by `runParamsSchema`; the Work API refuses oversized reply
    *  and context text before it reaches here. */
   params: runParamsSchema.optional(),
+  /** One authenticated GitHub label delivery, never copied to a successor. */
+  operatorReviewRequest: z
+    .strictObject({
+      actor: z.string().min(1),
+      label: z.string().min(1),
+      deliveryId: z.string().min(1).max(DEPENDENT_REQUEST_ID_MAX_LENGTH),
+      head: z.string().regex(/^[0-9a-f]{40}$/u),
+    })
+    .optional(),
   issueSnapshot: runIssueSnapshotSchema.optional(),
   sourceRevision: workRevisionSchema.optional(),
   revisionAttempt: z.number().int().positive().optional(),
@@ -659,6 +668,22 @@ export const runSchema = z.strictObject({
 });
 /** Input records admit pre-priority history; the schema's output fills normal. */
 export type Run = z.input<typeof runSchema>;
+
+export function hasOperatorReviewRequest(
+  run: Pick<
+    Run,
+    'params' | 'operatorReviewRequest' | 'requestSource' | 'requestId'
+  >,
+): boolean {
+  const request = run.operatorReviewRequest;
+  return (
+    request !== undefined &&
+    run.requestSource === 'caller' &&
+    run.requestId === request.deliveryId &&
+    run.params?.['mode'] === 'review' &&
+    run.params['reviewHead'] === request.head
+  );
+}
 
 export function runRequestHistoryKey(
   run: Pick<Run, 'requestId' | 'requestSource'>,
