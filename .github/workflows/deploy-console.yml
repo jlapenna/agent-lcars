@@ -383,8 +383,19 @@ jobs:
         with:
           ref: ${{ inputs.source_sha || github.event.workflow_run.head_sha || github.sha }}
 
-      - uses: actions/setup-node@v7
+      - name: Check baked Node 26
         if: steps.source.outputs.deploy_current == 'true'
+        id: deploy-node
+        shell: bash
+        run: |
+          ready=false
+          if [[ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)" == 26 ]]; then
+            ready=true
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        if: steps.source.outputs.deploy_current == 'true' && steps.deploy-node.outputs.ready != 'true'
         with:
           node-version: '26'
 
