@@ -68,14 +68,14 @@ import {
   selectPullRequestRemediation,
 } from './pr-review-routing';
 import {
+  type EffectiveReviewPolicy,
+  readEffectiveReviewPolicy,
+} from './review-policy';
+import {
   hasCrossRepoOption,
   repoKey,
   supportedAgentPipelines,
 } from './watched-repo';
-import {
-  type EffectiveReviewPolicy,
-  readEffectiveReviewPolicy,
-} from './review-policy';
 import { getWatchedRepos } from './watched-repos-config';
 import { workPayloadFromGithub } from './work-from-github';
 
