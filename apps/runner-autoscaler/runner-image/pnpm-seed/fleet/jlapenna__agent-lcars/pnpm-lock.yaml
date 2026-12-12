@@ -69,7 +69,7 @@ importers:
         version: 3.57.0(react@19.3.1)
       acorn:
         specifier: ^8.19.0
-        version: 8.19.1
+        version: 8.19.2
       firebase-admin:
         specifier: ^14.0.0
         version: 14.6.0(supports-color@7.2.0)
@@ -3361,8 +3361,8 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  acorn@8.19.1:
-    resolution: {integrity: sha512-mInUbZ0iZgx5X8kwOZ+LK7J5K/B4Ykb9KSZ63JVNFtbyFH2k7yj+dsjntynqwms6O3q9ck37mK22aDRoqi7+KA==}
+  acorn@8.19.2:
+    resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
     engines: {node: '>=0.4.0'}
     hasBin: true
 
@@ -11182,13 +11182,13 @@ snapshots:
       mime-types: 3.0.2
       negotiator: 1.1.0
 
-  acorn-jsx@5.3.2(acorn@8.19.1):
+  acorn-jsx@5.3.2(acorn@8.19.2):
     dependencies:
-      acorn: 8.19.1
+      acorn: 8.19.2
 
   acorn@8.19.0: {}
 
-  acorn@8.19.1: {}
+  acorn@8.19.2: {}
 
   address@2.0.3: {}
 
@@ -12486,14 +12486,14 @@ snapshots:
 
   espree@11.2.0:
     dependencies:
-      acorn: 8.19.1
-      acorn-jsx: 5.3.2(acorn@8.19.1)
+      acorn: 8.19.2
+      acorn-jsx: 5.3.2(acorn@8.19.2)
       eslint-visitor-keys: 5.0.1
 
   espree@9.6.1:
     dependencies:
-      acorn: 8.19.1
-      acorn-jsx: 5.3.2(acorn@8.19.1)
+      acorn: 8.19.2
+      acorn-jsx: 5.3.2(acorn@8.19.2)
       eslint-visitor-keys: 3.4.3
 
   esprima@4.0.1: {}
@@ -13710,14 +13710,14 @@ snapshots:
 
   jsonc-eslint-parser@2.4.2:
     dependencies:
-      acorn: 8.19.1
+      acorn: 8.19.2
       eslint-visitor-keys: 3.4.3
       espree: 9.6.1
       semver: 7.8.6
 
   jsonc-eslint-parser@3.3.2:
     dependencies:
-      acorn: 8.19.1
+      acorn: 8.19.2
       eslint-visitor-keys: 5.0.1
       verkit: 0.5.0
 
