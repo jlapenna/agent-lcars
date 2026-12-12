@@ -29,6 +29,7 @@ import { loadFleetReadouts } from '../fleet-readouts';
 import { NavSuspense } from '../nav-suspense';
 import { NavPageLoading, PageLoading } from '../page-loading';
 import { withConsolePageShell } from '../with-console-page-shell';
+import { CodexTokenBreakdown } from './codex-token-breakdown';
 import { parseCostsQuery } from './costs-query';
 import { CostsWorkspace } from './costs-workspace';
 import { LedgerTables } from './ledger-tables';
@@ -39,7 +40,10 @@ import { SpendByRepository } from './spend-by-repository';
 // `CostsBody` each await from their own Suspense boundary, and this keeps
 // that one Firestore read from being paid twice per page load.
 const getArchive = cache((query: SessionArchiveQuery) =>
-  getSessionArchive(query, { includeSpend: true }),
+  getSessionArchive(query, {
+    includeSpend: true,
+    includeCodexSessionUsage: true,
+  }),
 );
 
 interface PageProps {
@@ -145,7 +149,13 @@ async function CostsBody({
   showAllIssues: boolean;
 }) {
   const [
-    { ledger, warnings: archiveWarnings, spend, spendByRepository },
+    {
+      ledger,
+      warnings: archiveWarnings,
+      spend,
+      spendByRepository,
+      codexSessionUsage,
+    },
     { readouts, warnings: readoutWarnings },
   ] = await Promise.all([
     getArchive(query),
@@ -169,6 +179,7 @@ async function CostsBody({
       <Text size="sm" c="dimmed">
         Account quota usage is unavailable from LCARS session telemetry.
       </Text>
+      {codexSessionUsage && <CodexTokenBreakdown groups={codexSessionUsage} />}
       {spendByRepository && <SpendByRepository spend={spendByRepository} />}
       {spend && <SpendBreakdowns spend={spend} budget={budget} />}
       {hasLedgerData ? (

@@ -22,6 +22,10 @@ import { isE2eTesting } from '@agent-lcars/util-server';
 
 import { DEFAULT_ARCHIVE_DAYS, ONE_HOUR_DAYS } from './archive-window';
 import {
+  type CodexSessionUsage,
+  summarizeCodexSessionUsage,
+} from './codex-session-usage';
+import {
   getWatchedRepos,
   parseRepoFilterParam,
   repoKey,
@@ -279,6 +283,7 @@ export interface SessionArchiveResult {
    * runner-sessions.ts). */
   warnings: string[];
   spend?: SessionSpend;
+  codexSessionUsage?: CodexSessionUsage;
   /** False only when the session feed itself could not be read. */
   available?: boolean;
   /** With `includeSpend`: spend by repository for today and seven days. */
@@ -399,6 +404,7 @@ export async function getSessionArchive(
   query: SessionArchiveQuery,
   options: {
     includeSpend?: boolean;
+    includeCodexSessionUsage?: boolean;
     observedAt?: string;
     spendPipelineGrouping?: SpendPipelineGrouping;
   } = {},
@@ -486,6 +492,18 @@ export async function getSessionArchive(
       ? ['Snapshot activity clocks excluded; totals may be partial.']
       : []),
   ];
+  const codexSessionUsage = options.includeCodexSessionUsage
+    ? (async () => {
+        try {
+          const store = createOrchestratorRuntime().store;
+          return await summarizeCodexSessionUsage(docs, (id) =>
+            store.readRun(id),
+          );
+        } catch {
+          return summarizeCodexSessionUsage(docs, async () => undefined);
+        }
+      })()
+    : undefined;
   let spend: SessionSpend | undefined;
   if (options.includeSpend) {
     let projections = new Map<string, GithubAnchorMergeEvidence>();
@@ -524,6 +542,7 @@ export async function getSessionArchive(
     available: true,
     rows: docs.map((doc) => toSessionRow(doc, now)),
     ledger: aggregateSessionLedger(docs),
+    ...(codexSessionUsage && { codexSessionUsage: await codexSessionUsage }),
     warnings,
     ...(spend && {
       spend,
