@@ -41,6 +41,10 @@ import {
 import { agentKey } from './repository-agent-definition';
 import { admitAgentRun } from './repository-agent-runs';
 import type { AgentStore } from './repository-agent-store';
+import {
+  initialReviewPolicy,
+  readEffectiveReviewPolicy,
+} from './review-policy';
 import { hashRunToken, mintRunToken } from './run-token';
 import { createRunsHandler, type RunsContext } from './runs-router';
 import { ConditionalCodexBucket, deferred } from './testing/codex-auth-bucket';
@@ -4138,6 +4142,32 @@ describe('submitReview', () => {
       calls: 0,
     },
     { name: 'inline comment on approval', inline: true, status: 409, calls: 0 },
+    {
+      name: 'policy unavailable after heartbeat',
+      policyUnavailable: true,
+      status: 403,
+      calls: 1,
+    },
+    {
+      name: 'change request after policy loss',
+      policyUnavailable: true,
+      changesRequested: true,
+      status: 403,
+      calls: 1,
+    },
+    {
+      name: 'operator approval during pause',
+      manual: true,
+      status: 200,
+      calls: 3,
+    },
+    {
+      name: 'operator change request during pause',
+      manual: true,
+      changesRequested: true,
+      status: 200,
+      calls: 2,
+    },
     { name: 'accepted approval', status: 200, calls: 3 },
     {
       name: 'head moved during approval',
@@ -4212,6 +4242,16 @@ describe('submitReview', () => {
     const request = await orchestrator.request({
       taskId: { repo: 'jlapenna/agent-lcars', issue },
       requestId: 'review',
+      ...('manual' in scenario
+        ? {
+            operatorReviewRequest: {
+              actor: 'jlapenna',
+              label: 'review',
+              deliveryId: 'review',
+              head: sha,
+            },
+          }
+        : {}),
       pipeline: 'claude',
       work: {
         origin: { principal: 'github:jlapenna', channel: 'github' },
@@ -4236,6 +4276,7 @@ describe('submitReview', () => {
     await store.claimQueuedRun({
       pipelines: ['claude'],
       now: NOW,
+      allowOperatorReviewRequests: 'manual' in scenario,
       claimedBy: 'review-runner',
       claimedBySubject: 'executor@example.com',
       tokenHash: hashRunToken(bearerToken),
@@ -4246,6 +4287,13 @@ describe('submitReview', () => {
       orchestrator,
       now,
       bearerToken,
+      githubFetch: async () =>
+        Response.json({
+          state: 'open',
+          draft: false,
+          head: { sha, repo: { full_name: 'jlapenna/agent-lcars' } },
+          labels: [{ name: 'review' }],
+        }),
       reviewerCheckoutV2: true,
       reviewerTokens: {
         tokenFor: vi.fn(async () => 'reviewer-token'),
@@ -4253,6 +4301,17 @@ describe('submitReview', () => {
         expiringTokenForRepositories: vi.fn(),
       },
     };
+    if ('manual' in scenario) {
+      vi.stubEnv('AGENT_LCARS_ADMIN_GITHUB_LOGINS', 'jlapenna');
+      const manualPolicy = {
+        ...initialReviewPolicy(),
+        automaticModelReviewsEnabled: false,
+        manualReviewLabelsEnabled: true,
+      };
+      vi.mocked(readEffectiveReviewPolicy)
+        .mockResolvedValueOnce(manualPolicy)
+        .mockResolvedValueOnce(manualPolicy);
+    }
     expect(
       (await call(reviewContext, 'POST', runPath(runId, '/heartbeat'))).status,
     ).toBe(200);
@@ -4295,6 +4354,12 @@ describe('submitReview', () => {
           status: 'dismissalRefused' in scenario ? 403 : 200,
         }),
       );
+    if ('policyUnavailable' in scenario) {
+      vi.mocked(readEffectiveReviewPolicy).mockResolvedValueOnce({
+        ...initialReviewPolicy(),
+        available: false,
+      });
+    }
     vi.stubGlobal('fetch', github);
     try {
       const event =
@@ -4377,6 +4442,7 @@ describe('submitReview', () => {
       );
     } finally {
       vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
     }
   });
 });

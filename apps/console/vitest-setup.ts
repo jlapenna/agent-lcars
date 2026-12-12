@@ -9,6 +9,17 @@ import {
   sweepArmedTimers,
 } from './src/test-support/timer-hygiene';
 
+// Route fixtures use a healthy, empty policy store. Policy persistence tests
+// exercise the real reader against a controlled Firestore dependency.
+vi.mock('./src/lib/review-policy', async (importOriginal) => {
+  const policy =
+    await importOriginal<typeof import('./src/lib/review-policy')>();
+  return {
+    ...policy,
+    readEffectiveReviewPolicy: vi.fn(async () => policy.initialReviewPolicy()),
+  };
+});
+
 const TEST_HOME_REPOSITORY = 'jlapenna/agent-lcars';
 const TEST_WATCHED_REPOS = JSON.stringify([
   { owner: 'jlapenna', name: 'agent-lcars' },

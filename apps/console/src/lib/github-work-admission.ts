@@ -13,6 +13,8 @@ import {
   isWorkAnchor,
   policyOrder,
   type RequestBinding,
+  type RequestInput,
+  reviewRunAllowed,
   type Run,
   type TaskId,
   taskIdSchema,
@@ -30,16 +32,13 @@ import {
   type GithubLabelRouting,
   type RoutingLabelConflict,
 } from './github-routing-labels';
-import {
-  manualReviewLabelsEnabled,
-  MODEL_REVIEW_DISABLED_MESSAGE,
-  modelReviewDisabled,
-} from './model-review-control';
+import { MODEL_REVIEW_DISABLED_MESSAGE } from './model-review-control';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import {
   selectCrossModelReviewer,
   UNIFIED_REVIEW_LABEL,
 } from './pr-review-routing';
+import { readEffectiveReviewPolicy } from './review-policy';
 import { repositoryForbiddenReason } from './work-authorization';
 import { normalizeWorkPayload } from './work-from-github';
 import { forbiddenReason, type GrantsPrincipal, sameSpec } from './work-mint';
@@ -55,6 +54,8 @@ import {
  * decision. */
 export interface GithubWorkAdmissionInput {
   issue?: TrackerIssue;
+  /** GitHub's event-time PR snapshot. Null means its source clock was missing. */
+  pullRequestEventAt?: string | null;
   anchor: TaskId;
   requestId: string;
   /** Optional opaque source-to-canonical binding resolved atomically with
@@ -168,11 +169,16 @@ export async function admitGithubWork(
   >,
   input: GithubWorkAdmissionInput,
 ): Promise<GithubWorkAdmissionOutcome> {
+  const policy =
+    input.params['mode'] === 'review'
+      ? await readEffectiveReviewPolicy()
+      : undefined;
   const routing = input.labelRouting;
   const head = input.params['reviewHead'];
   const operatorReviewRequest =
-    modelReviewDisabled(input.params['mode']) &&
-    manualReviewLabelsEnabled() &&
+    policy?.automaticModelReviewsEnabled === false &&
+    policy.available &&
+    policy.manualReviewLabelsEnabled &&
     routing?.mode === 'review' &&
     routing.actor !== undefined &&
     isAdminGithubLogin(routing.actor) &&
@@ -191,8 +197,20 @@ export async function admitGithubWork(
         }
       : undefined;
   if (
-    modelReviewDisabled(input.params['mode']) &&
+    policy !== undefined &&
+    (!policy.available || !policy.automaticModelReviewsEnabled) &&
     operatorReviewRequest === undefined
+  ) {
+    return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
+  }
+  if (
+    policy?.automaticModelReviewsEnabled &&
+    policy.automaticReviewsEnabledSince &&
+    input.pullRequestEventAt !== undefined &&
+    !(
+      Date.parse(input.pullRequestEventAt ?? '') >=
+      Date.parse(policy.automaticReviewsEnabledSince)
+    )
   ) {
     return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
   }
@@ -282,7 +300,7 @@ export async function admitGithubWork(
         }
       : undefined;
 
-  const outcome = await runtime.orchestrator.request({
+  const request: RequestInput = {
     taskId: anchor,
     requestId: input.requestId,
     ...(input.requestBinding === undefined
@@ -334,7 +352,12 @@ export async function admitGithubWork(
                   input.fallbackPipelines,
                 )
               : undefined,
-    params: input.params,
+    params: policy?.automaticReviewsEnabledSince
+      ? {
+          ...input.params,
+          reviewPolicyEpoch: policy.automaticReviewsEnabledSince,
+        }
+      : input.params,
     work,
     ...(input.issue === undefined ? {} : { issue: input.issue }),
     // This comparison must execute in the store transaction. A standalone
@@ -378,7 +401,41 @@ export async function admitGithubWork(
           : candidate,
       );
     },
-  });
+  };
+  let outcome = await runtime.orchestrator.request(request);
+  // A paid run held across a pause can still own this anchor. Only a fresh
+  // signed PR event may retire that exact, still-unclaimed automatic attempt.
+  if (
+    policy?.available &&
+    input.pullRequestEventAt !== undefined &&
+    isRefusal(outcome) &&
+    outcome.reason === 'task-busy' &&
+    outcome.existingRun &&
+    outcome.existingRun.params?.['mode'] === 'review' &&
+    !outcome.existingRun.operatorReviewRequest
+  ) {
+    const current = await readEffectiveReviewPolicy();
+    if (current.available && current.revision === policy.revision) {
+      const stale = (run: Run) =>
+        run.params?.['mode'] === 'review' &&
+        run.queue?.state === 'queued' &&
+        !run.operatorReviewRequest &&
+        !reviewRunAllowed(run, {
+          excludeReviews: !current.automaticModelReviewsEnabled,
+          automaticReviewsEnabledSince: current.automaticReviewsEnabledSince,
+        });
+      if (stale(outcome.existingRun)) {
+        const canceled = await runtime.orchestrator.cancelUnclaimedAttempt({
+          taskId: anchor,
+          runId: outcome.existingRun.runId,
+          mayCancel: stale,
+          note: 'Fresh review request superseded a queued review held by policy',
+        });
+        if (!isRefusal(canceled))
+          outcome = await runtime.orchestrator.request(request);
+      }
+    }
+  }
   if (isRefusal(outcome)) {
     if (outcome.reason === 'pipeline-forbidden') {
       return {
@@ -437,7 +494,11 @@ export async function redispatchGithubWork(
   >,
   input: GithubWorkRedispatchInput,
 ): Promise<GithubWorkRedispatchOutcome> {
-  if (modelReviewDisabled(input.params['mode'])) {
+  const policy =
+    input.params['mode'] === 'review'
+      ? await readEffectiveReviewPolicy()
+      : undefined;
+  if (policy && (!policy.available || !policy.automaticModelReviewsEnabled)) {
     return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
   }
   const parsedAnchor = taskIdSchema.safeParse(input.anchor);
@@ -505,7 +566,12 @@ export async function redispatchGithubWork(
             anchor.repo,
           ),
       ),
-    params: input.params,
+    params: policy?.automaticReviewsEnabledSince
+      ? {
+          ...input.params,
+          reviewPolicyEpoch: policy.automaticReviewsEnabledSince,
+        }
+      : input.params,
   });
   if (isRefusal(outcome)) {
     if (outcome.reason === 'pipeline-forbidden')

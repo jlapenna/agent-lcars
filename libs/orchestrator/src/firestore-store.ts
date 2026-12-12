@@ -42,7 +42,6 @@ import {
   type GithubAnchorProjection,
   githubAnchorProjectionSchema,
   githubAnchorSchema,
-  hasOperatorReviewRequest,
   isClaimant,
   isLive,
   issueSnapshotIdSchema,
@@ -54,6 +53,7 @@ import {
   queueOrderAt,
   type RequestSource,
   retireOutboxEntry,
+  reviewRunAllowed,
   type Run,
   type RunMessageOverflow,
   runRecoveryDeadline,
@@ -1547,6 +1547,7 @@ export class FirestoreStore implements OrchestratorStore {
     reviewOnly?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
+    automaticReviewsEnabledSince?: string | null;
   }): Promise<Run | undefined> {
     return this.#firestore.runTransaction(async (tx) => {
       // One query per candidate pipeline for queued work and each live state.
@@ -1576,10 +1577,8 @@ export class FirestoreStore implements OrchestratorStore {
           if (input.reviewOnly && !fitsReviewSlot(doc.get('pipeline'), mode))
             return false;
           return (
-            !input.excludeReviews ||
             mode !== 'review' ||
-            (input.allowOperatorReviewRequests === true &&
-              hasOperatorReviewRequest(runSchema.parse(doc.data())))
+            reviewRunAllowed(runSchema.parse(doc.data()), input)
           );
         }),
       );

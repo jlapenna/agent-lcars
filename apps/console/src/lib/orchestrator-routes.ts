@@ -863,7 +863,21 @@ async function decideDelivery(
     event: input.event === 'issue_comment' ? 'issues' : input.event,
     observedAt: new Date().toISOString(),
   });
+  const eventClock =
+    input.event === 'pull_request' &&
+    resolvedDecision.params['mode'] === 'review'
+      ? z
+          .object({ pull_request: z.object({ updated_at: z.iso.datetime() }) })
+          .safeParse(input.payload)
+      : undefined;
   const outcome = await admitGithubWork(deps, {
+    ...(eventClock
+      ? {
+          pullRequestEventAt: eventClock.success
+            ? eventClock.data.pull_request.updated_at
+            : null,
+        }
+      : {}),
     ...(projection === undefined
       ? {}
       : { issue: issueFromGithubProjection(projection) }),

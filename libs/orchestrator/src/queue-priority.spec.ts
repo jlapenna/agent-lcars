@@ -139,6 +139,20 @@ describe('priority inside provider-fair selection', () => {
     ).toBeUndefined();
   });
 
+  it('protects implementation capacity and serializes reviews on a provider', () => {
+    const review = { ...queued(1, 'urgent'), params: { mode: 'review' } };
+    const implementation = { ...queued(2), params: { mode: 'implement' } };
+    expect(
+      selectFairQueuedRun([review, implementation], [], ['claude'])?.runId,
+    ).toBe(implementation.runId);
+    const active = { ...review, queue: { state: 'claimed' as const } };
+    expect(selectFairQueuedRun([review], [active], ['claude'])).toBeUndefined();
+    expect(
+      selectFairQueuedRun([review, implementation], [active], ['claude'])
+        ?.runId,
+    ).toBe(implementation.runId);
+  });
+
   it('selects only direct reviews for a small slot and preserves provider occupancy', () => {
     const implement = queued(1, 'urgent', 'codex');
     const review = {

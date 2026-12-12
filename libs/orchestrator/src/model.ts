@@ -685,6 +685,26 @@ export function hasOperatorReviewRequest(
   );
 }
 
+export interface ReviewClaimPolicy {
+  excludeReviews?: boolean;
+  allowOperatorReviewRequests?: boolean;
+  automaticReviewsEnabledSince?: string | null;
+}
+
+export function reviewRunAllowed(run: Run, policy: ReviewClaimPolicy): boolean {
+  if (run.params?.['mode'] !== 'review') return true;
+  if (run.operatorReviewRequest !== undefined)
+    return (
+      policy.allowOperatorReviewRequests === true &&
+      hasOperatorReviewRequest(run)
+    );
+  return (
+    !policy.excludeReviews &&
+    (!policy.automaticReviewsEnabledSince ||
+      run.params['reviewPolicyEpoch'] === policy.automaticReviewsEnabledSince)
+  );
+}
+
 export function runRequestHistoryKey(
   run: Pick<Run, 'requestId' | 'requestSource'>,
 ): string {
