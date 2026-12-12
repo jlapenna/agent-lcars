@@ -1080,7 +1080,8 @@ test('a definition sets its own turn budget, held to the Job deadline', async ()
   // the deadline it will be stopped at cannot finish at all.
   assert.equal(await budget(3600, '300'), 300_000);
   // Nothing said is the budget every turn had before definitions could choose.
-  assert.equal(await budget(undefined, '3000'), 600_000);});
+  assert.equal(await budget(undefined, '3000'), 600_000);
+});
 
 test("the turn budget is the definition's, capped by the Job's deadline", () => {
   assert.equal(resolveTurnBudgetMs(undefined, undefined), 600_000);

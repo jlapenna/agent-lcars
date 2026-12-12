@@ -1001,10 +1001,9 @@ async function harnessTurn({
   started,
   observed,
 }) {
-  const channel = harnessChannel(
-    await harnessStream(env, harnesses, signal),
-    { turnDeadlineMs },
-  );
+  const channel = harnessChannel(await harnessStream(env, harnesses, signal), {
+    turnDeadlineMs,
+  });
   // A run that was told to stop has little time left to settle in.
   const close = () =>
     channel.close(signal.aborted ? HOST_CANCELLED_CLOSE_MS : undefined);
