@@ -226,7 +226,9 @@ stays on GitHub-hosted `ubuntu-slim` because the production image is native
 amd64 and ARC lanes can place a job on the arm64 overflow nodes; it uses that
 lane's 1 CPU, 5 GiB RAM, 14 GiB storage envelope and a 15-minute deadline. The build uploads an immutable container artifact;
 the deploy job verifies it before authenticating and imports its registry
-digest without a managed Cloud Build. Only admitted runs enter the shared
+digest without a managed Cloud Build. App Hosting import uses the lane’s baked
+Node 26 when it matches the runner architecture and runs the setup action otherwise.
+Only admitted runs enter the shared
 deployment lock. Inside
 that lock, automatic sources must belong to current main history and move
 forward from the last actual rollout. A validated ancestor can deploy while a
