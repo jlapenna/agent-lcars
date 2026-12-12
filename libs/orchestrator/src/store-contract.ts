@@ -1171,6 +1171,44 @@ export function runOrchestratorStoreContract(
     });
 
     describe('the per-task mutex', () => {
+      it('serializes paused approval publication with signed manual review admission on the same head', async () => {
+        const { store, orchestrator } = await fixture();
+        const head = 'a'.repeat(40);
+        const request = (deliveryId: string) =>
+          orchestrator.request({
+            taskId: TASK,
+            requestId: deliveryId,
+            pipeline: 'claude',
+            work: TASK_WORK,
+            params: { mode: 'review', reviewHead: head },
+            operatorReviewRequest: {
+              head,
+              label: 'review',
+              actor: 'octo',
+              deliveryId,
+            },
+          });
+        const [claimed, manual] = await Promise.all([
+          store.claimPausedApproval(TASK, head),
+          request('first'),
+        ]);
+        expect(claimed).toBe(isRefusal(manual));
+        if (!isRefusal(manual)) {
+          expect(await store.claimPausedApproval(TASK, head)).toBe(false);
+          await orchestrator.report(decidedRun(manual).runId, { ok: true });
+          expect(await store.claimPausedApproval(TASK, head)).toBe(true);
+        }
+        await expect(request('while-publishing')).resolves.toMatchObject({
+          refused: true,
+          reason: 'task-busy',
+        });
+        expect(await store.pendingPausedApproval(TASK, head)).toBe(true);
+        await store.finishPausedApproval(TASK, head, 42);
+        expect(await store.claimPausedApproval(TASK, head)).toBe(false);
+        expect(await store.pendingPausedApproval(TASK, head)).toBe(false);
+        expect(isRefusal(await request('fresh-add'))).toBe(false);
+      });
+
       it('starts a run, takes the lock, and enqueues its dispatch', async () => {
         const { store, orchestrator } = await fixture();
         const outcome = await started(orchestrator);
