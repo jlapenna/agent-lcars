@@ -433,7 +433,7 @@ export function settle(
  * the host's control replies, the agent's ACP lines and its exit. Everything
  * that arrives is the harness side's word, parsed and bounded here, never
  * trusted for more than the session it describes. */
-export function harnessChannel(stream) {
+export function harnessChannel(stream, { turnDeadlineMs } = {}) {
   const write = (frame) => {
     if (stream.writable) stream.write(`${JSON.stringify(frame)}\n`);
   };
@@ -516,7 +516,10 @@ export function harnessChannel(stream) {
     /** Has the host prepare and start the harness. Resolves with where the
      * agent works and what the harness needs of an ACP client. */
     async launch(harness, signal) {
-      const reply = await ask({ claw: 'launch', harness }, { signal });
+      const reply = await ask(
+        { claw: 'launch', harness, turnDeadlineMs },
+        { signal },
+      );
       if (reply?.claw === 'ready' && typeof reply.cwd === 'string')
         return {
           cwd: reply.cwd,
@@ -994,10 +997,14 @@ async function harnessTurn({
   definitionDir,
   env,
   signal,
+  turnDeadlineMs,
   started,
   observed,
 }) {
-  const channel = harnessChannel(await harnessStream(env, harnesses, signal));
+  const channel = harnessChannel(
+    await harnessStream(env, harnesses, signal),
+    { turnDeadlineMs },
+  );
   // A run that was told to stop has little time left to settle in.
   const close = () =>
     channel.close(signal.aborted ? HOST_CANCELLED_CLOSE_MS : undefined);
@@ -1158,6 +1165,7 @@ export async function main(env = process.env, deps = {}) {
         definitionDir,
         env,
         signal: work,
+        turnDeadlineMs,
         started: () =>
           call('heartbeat', { providerProcessStarted: true }).catch(
             ignoreHeartbeatFailure,
