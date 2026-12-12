@@ -109,7 +109,8 @@ dependency in the required `Verify` check.
 
 ## Emergency model review stop
 
-Console Settings owns the fleet review policy in the application dispatch database.
+Console Settings owns `console-settings/review-policy` in the application dispatch database.
+Its `revisions` subcollection holds each operator edit.
 On a successful read of a missing document, revision zero inherits the deployed
 automatic review switch and manual label switch. Production starts paused with
 manual labels and paused-mode automatic approval off. The first operator save
@@ -134,7 +135,9 @@ paused. Webhook replays reuse the same request. Remove and re-add the label to
 request another test after the prior attempt settles. Synchronize, periodic
 recovery, ordinary retries, and provider fallback do not inherit the
 exception. Worker startup and correction recheck the exact head and current
-eligibility, including draft and hold state.
+eligibility, including draft and hold state. Immediately before publishing an
+approval or change request, the Console rechecks the same policy. A paused
+automatic review cannot post either verdict.
 
 ## Review budgets
 

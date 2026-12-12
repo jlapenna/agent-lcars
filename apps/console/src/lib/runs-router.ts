@@ -2007,6 +2007,7 @@ export const runsRouter = os.router({
     if (head !== commit_id) {
       throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
     }
+    await requireModelReviewAllowed(context, renewed);
     const response = await fetch(`${url}/reviews`, {
       method: 'POST',
       headers,
