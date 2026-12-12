@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
 
+import { usePopulatedFixtures } from './seed';
 import { setE2eAdminUser, useE2eAdminBeforeEach } from './util/e2e-test-utils';
 
 useE2eAdminBeforeEach();
+usePopulatedFixtures();
 
 test('review policy Settings rejects concurrent operator edits', async ({
   page,
@@ -13,6 +15,7 @@ test('review policy Settings rejects concurrent operator edits', async ({
   await Promise.all([page.goto('/settings'), other.goto('/settings')]);
   const label = 'Operator label requests while paused';
   const toggle = page.getByRole('checkbox', { name: label });
+  await expect(toggle).toBeVisible();
   const original = await toggle.isChecked();
   await expect(
     page.getByText('review, review:claude', { exact: false }),
@@ -24,8 +27,12 @@ test('review policy Settings rejects concurrent operator edits', async ({
   await other
     .getByRole('checkbox', { name: 'Automatic approval while paused' })
     .check();
-  await expect(other.getByRole('alert')).toHaveText(
-    /Turn off automatic model reviews/,
+  await expect(
+    other
+      .getByRole('alert')
+      .filter({ hasText: 'Turn off automatic model reviews' }),
+  ).toHaveText(
+    'Turn off automatic model reviews to enable automatic approval while paused.',
   );
   await expect(
     other.getByRole('button', { name: 'Save review policy' }),
