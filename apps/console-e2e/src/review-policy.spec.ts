@@ -13,8 +13,10 @@ test('review policy Settings rejects concurrent operator edits', async ({
   const other = await context.newPage();
   await setE2eAdminUser(other);
   await Promise.all([page.goto('/settings'), other.goto('/settings')]);
-  const label = 'Operator label requests while paused';
-  const toggle = page.getByRole('checkbox', { name: label });
+  const toggle = page.getByRole('checkbox', {
+    name: 'Allow manual review labels',
+    exact: true,
+  });
   await expect(toggle).toBeVisible();
   const original = await toggle.isChecked();
   await expect(
