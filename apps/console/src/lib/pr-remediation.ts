@@ -2009,6 +2009,7 @@ async function reconcilePullRequestRemediationOnce(
   // The periodic sweep never submits an unattended approval: its snapshot
   // read can race the webhook and both would submit before seeing a review.
   if (
+    policy.available &&
     options?.trigger !== 'open-sweep' &&
     author !== undefined &&
     !labels.includes('status:needs-human') &&
@@ -2029,6 +2030,11 @@ async function reconcilePullRequestRemediationOnce(
     })
   ) {
     const head = snapshot.headRefOid;
+    const currentPolicy = await (
+      deps.readReviewPolicy ?? readEffectiveReviewPolicy
+    )();
+    if (!currentPolicy.available || currentPolicy.revision !== policy.revision)
+      return { action: 'ignored', reason: 'review-policy-changed' };
     const reviewId = await publishApproval(
       deps,
       anchor,
@@ -2442,6 +2448,7 @@ async function reconcilePullRequestRemediationOnce(
     const outcome = await admitGithubWork(deps, {
       anchor,
       requestId,
+      expectedReviewPolicyRevision: policy.revision,
       params: {
         mode: 'review',
         reviewHead: snapshot.headRefOid,
@@ -2728,25 +2735,19 @@ export async function reconcileOpenPullRequestRemediations(
   // Ineffective approvals can remain review-required until an operator fixes
   // the reviewer installation. Give review-only candidates their own budget
   // and rotate the starting point each maintenance tick.
-  const offset =
-    (Math.floor(Date.now() / (5 * 60_000)) * inspectionLimit) %
-    Math.max(dependencyReviewOnly.length, 1);
+  const rotatingGroup = (group: typeof eligible) => {
+    const offset =
+      (Math.floor(Date.now() / (5 * 60_000)) * inspectionLimit) %
+      Math.max(group.length, 1);
+    return [...group.slice(offset), ...group.slice(0, offset)];
+  };
   const inspectionGroups = [
+    rotatingGroup(eligible.filter(pausedCandidate)),
     eligible.filter(
       (projection) =>
         !isDependencyReviewOnly(projection) && !pausedCandidate(projection),
     ),
-    (() => {
-      const paused = eligible.filter(pausedCandidate);
-      const start =
-        (Math.floor(Date.now() / 300_000) * inspectionLimit) %
-        Math.max(paused.length, 1);
-      return [...paused.slice(start), ...paused.slice(0, start)];
-    })(),
-    [
-      ...dependencyReviewOnly.slice(offset),
-      ...dependencyReviewOnly.slice(0, offset),
-    ],
+    rotatingGroup(dependencyReviewOnly),
   ];
 
   for (const group of inspectionGroups) {
