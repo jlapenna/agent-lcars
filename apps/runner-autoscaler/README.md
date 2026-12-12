@@ -443,10 +443,12 @@ reach ([the two sides](claw-image/README.md#trust-boundary-inside-the-pod)).
 The Pod then has three containers from the runtime's image:
 
 - `claw-home`, an init container run as the Pod's user: `mkdir -m 1775` of
-  the two directories the others mount, the definition directory and `HOME`.
-  A volume's own root belongs to root and is writable by every user, so only
-  a directory this user created can be sticky, or be a mount point the
-  harness cannot rename.
+  the three directories the others mount, the definition directory, `HOME`
+  and the harness's `/work` scratch. A volume's own root belongs to root and
+  is writable by every user without the sticky bit, so only a directory this
+  user created can be sticky, or be a mount point the harness cannot rename.
+  OpenClaw (2026.12.5 and later) also refuses its state database below such
+  a root, so `openclaw doctor` exits 1 when `/work` is the volume's root.
 - `harness`, a sidecar (an init container whose restart policy is `Always`):
   `node /opt/claw/claw-harness.mjs` as UID 1002 in the Pod's group. It alone
   mounts the declared Secret items and the `/work` scratch, and it mounts

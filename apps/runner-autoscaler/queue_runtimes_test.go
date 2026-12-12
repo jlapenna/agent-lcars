@@ -711,7 +711,7 @@ func TestQueueRuntimeHarnessContainerShape(t *testing.T) {
 			t.Fatalf("%s socket mount = %#v", name, mount)
 		}
 	}
-	if got, want := prepare.Command, []string{"mkdir", "-m", "1775", "/claw/definition/definition", "/claw/home/home"}; !reflect.DeepEqual(got, want) {
+	if got, want := prepare.Command, []string{"mkdir", "-m", "1775", "/claw/definition/definition", "/claw/home/home", "/claw/work/work"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("claw-home command = %v", got)
 	}
 
@@ -768,11 +768,15 @@ func TestQueueRuntimeHarnessContainerShape(t *testing.T) {
 			t.Fatalf("pod %s request = %s, declared %s", name, counted.String(), declared.String())
 		}
 	}
-	// Neither side mounts the root of the definition or HOME volume: a
-	// volume's own root is writable by every user.
+	// Neither side mounts the root of the definition, HOME or scratch
+	// volume: a volume's own root is writable by every user without the
+	// sticky bit, and OpenClaw refuses state below such a directory.
+	if mount := mounts(harness)[queueRuntimeWorkMountPath]; mount.Name != "work" || mount.SubPath != "work" || mount.ReadOnly {
+		t.Fatalf("harness scratch mount = %#v", mount)
+	}
 	for _, c := range []core.Container{launcher, harness} {
 		for _, mount := range c.VolumeMounts {
-			if (mount.Name == "definition" || mount.Name == "home") && mount.SubPath == "" {
+			if (mount.Name == "definition" || mount.Name == "home" || mount.Name == "work") && mount.SubPath == "" {
 				t.Fatalf("%s mounts the root of %s", c.Name, mount.Name)
 			}
 		}
