@@ -116,13 +116,24 @@ through the same deployment workflow. The control rejects new model review
 admissions and redispatches, excludes pre-existing review runs from claims
 (including retries and fallbacks), and refuses review startup, lease renewal,
 and correction-round authorization. Other Work modes continue to use their
-existing paths. Disabled reviews never receive an automatic approval.
+existing paths. The switch grants no approvals.
 
 The switch is effective after all production traffic reaches the configured
 Console revision. It does not terminate provider processes already executing.
 Keep an emergency executor hold in place until the disabled revision is live
 and its claim fence is verified. Held reviews can remain queued and are
 eligible again when model reviews are enabled.
+
+While the switch is disabled, set `AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED`
+to `"true"` to let a Console operator explicitly request a test by newly applying `review` or an existing `review:<provider>` label to
+an eligible PR. The signed GitHub delivery authorizes one run for the head
+in that event. The supported labels are `review`, `review:claude`,
+`review:codex`, `review:agy`, and `review:opencode`. Its delivery ID, operator and label are stored on the run. With this setting unset or false, even labeled requests stay
+paused. Webhook replays reuse the same request. Remove and re-add the label to
+request another test after the prior attempt settles. Synchronize, periodic
+recovery, ordinary retries, and provider fallback do not inherit the
+exception. Worker startup and correction recheck the exact head and current
+eligibility, including draft and hold state.
 
 ## Review budgets
 

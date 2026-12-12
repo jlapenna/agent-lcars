@@ -275,6 +275,7 @@ export interface RequestRunInput {
   pipeline: string;
   priority?: QueuePriority;
   params?: Record<string, string>;
+  operatorReviewRequest?: Run['operatorReviewRequest'];
   intervention?: OperationalIntervention;
   work?: WorkPayload;
   issue?: TrackerIssue;
@@ -397,6 +398,7 @@ export function requestRun(input: RequestRunInput): Decision | Refusal {
     pipeline: input.pipeline,
     priority: input.priority,
     params: input.params,
+    operatorReviewRequest: input.operatorReviewRequest,
     intervention: input.intervention,
     providerFallback: input.providerFallback,
     sourceRevision: input.sourceRevision,
@@ -583,6 +585,7 @@ function mintRun(input: {
   pipeline: string;
   priority?: QueuePriority;
   params?: Record<string, string>;
+  operatorReviewRequest?: Run['operatorReviewRequest'];
   intervention?: OperationalIntervention;
   providerFallback?: ProviderFallbackRequest | ProviderFallback;
   sourceRevision?: WorkRevision;
@@ -617,6 +620,9 @@ function mintRun(input: {
           revisionAttempt: input.revisionAttempt ?? 1,
         }),
     ...(params === undefined ? {} : { params }),
+    ...(input.operatorReviewRequest === undefined
+      ? {}
+      : { operatorReviewRequest: input.operatorReviewRequest }),
     ...(input.providerFallback === undefined ||
     input.providerFallback.allowedPipelines.length === 0
       ? {}

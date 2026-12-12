@@ -6,3 +6,7 @@ export function modelReviewDisabled(mode: string | undefined): boolean {
     process.env['AGENT_LCARS_MODEL_REVIEWS_ENABLED'] === 'false'
   );
 }
+
+export function manualReviewLabelsEnabled(): boolean {
+  return process.env['AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED'] === 'true';
+}

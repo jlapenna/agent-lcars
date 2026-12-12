@@ -524,6 +524,7 @@ function interpretPullRequestEvent(
         labels: pullRequest.labels,
         requestedAt: pullRequest.updated_at,
         actor: sender.login,
+        pullRequestDraft: pullRequest.draft,
       },
     });
   }

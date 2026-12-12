@@ -2865,6 +2865,86 @@ describe('evidence', () => {
 });
 
 describe('emergency model review stop', () => {
+  it('claims only the exact operator review and revalidates its head for corrections', async () => {
+    const { store, orchestrator, now } = fixture();
+    const repo = 'jlapenna/agent-lcars';
+    const issue = 2190;
+    const head = 'a'.repeat(40);
+    const deliveryId = 'operator-label-delivery';
+    await seedQueuedGithubRun(store, orchestrator, 2191, 'review');
+    const admitted = await orchestrator.request({
+      taskId: { repo, issue },
+      requestId: deliveryId,
+      pipeline: 'claude',
+      params: { mode: 'review', reviewHead: head },
+      operatorReviewRequest: {
+        actor: 'jlapenna',
+        label: 'review',
+        deliveryId,
+        head,
+      },
+      work: {
+        origin: { principal: 'github:jlapenna', channel: 'github' },
+        spec: {
+          title: 'Operator review',
+          description: 'Exact head',
+          pipeline: 'claude',
+          target: { repo },
+        },
+      },
+    });
+    if (isRefusal(admitted) || admitted.run === undefined)
+      throw new Error('missing review');
+    const runId = admitted.run.runId;
+    await store.enqueueRun({ runId, now: NOW });
+    await orchestrator.confirmDispatch(runId);
+
+    let liveHead = head;
+    const githubFetch = vi.fn(async () =>
+      Response.json({
+        state: 'open',
+        draft: false,
+        head: { sha: liveHead, repo: { full_name: repo } },
+        labels: [{ name: 'review' }],
+      }),
+    );
+    const claimContext = {
+      ...context,
+      store,
+      orchestrator,
+      now,
+      githubFetch,
+      principal: executorPrincipal(['claude']),
+    };
+    const claim = () =>
+      call(claimContext, 'POST', '/runs/claim', {
+        runner: 'runner-1',
+        reviewOnly: true,
+      });
+    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_ADMIN_GITHUB_LOGINS', 'jlapenna');
+    try {
+      expect((await claim()).json).toBeUndefined();
+      vi.stubEnv('AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED', 'true');
+      const claimed = await claim();
+      expect(claimed.json).toMatchObject({ runId, token: expect.any(String) });
+      const { token } = claimed.json as { token: string };
+      const authorized = () =>
+        call(
+          { ...claimContext, bearerToken: token },
+          'POST',
+          runPath(runId, '/heartbeat'),
+        );
+      expect((await authorized()).status).toBe(200);
+      liveHead = 'b'.repeat(40);
+      expect((await authorized()).status).toBe(403);
+      expect((await claim()).json).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([false, true])(
     'refuses the heartbeat for a claimed review, including a correction (%s)',
     async (started) => {

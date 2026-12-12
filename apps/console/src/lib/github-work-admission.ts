@@ -31,6 +31,7 @@ import {
   type RoutingLabelConflict,
 } from './github-routing-labels';
 import {
+  manualReviewLabelsEnabled,
   MODEL_REVIEW_DISABLED_MESSAGE,
   modelReviewDisabled,
 } from './model-review-control';
@@ -167,7 +168,32 @@ export async function admitGithubWork(
   >,
   input: GithubWorkAdmissionInput,
 ): Promise<GithubWorkAdmissionOutcome> {
-  if (modelReviewDisabled(input.params['mode'])) {
+  const routing = input.labelRouting;
+  const head = input.params['reviewHead'];
+  const operatorReviewRequest =
+    modelReviewDisabled(input.params['mode']) &&
+    manualReviewLabelsEnabled() &&
+    routing?.mode === 'review' &&
+    routing.actor !== undefined &&
+    isAdminGithubLogin(routing.actor) &&
+    routing.pullRequestDraft === false &&
+    routing.labels !== undefined &&
+    !routing.labels.some(
+      ({ name }) => name === 'status:blocked' || name === 'status:needs-human',
+    ) &&
+    head !== undefined &&
+    /^[0-9a-f]{40}$/u.test(head)
+      ? {
+          actor: routing.actor,
+          label: routing.trigger,
+          deliveryId: input.requestId,
+          head,
+        }
+      : undefined;
+  if (
+    modelReviewDisabled(input.params['mode']) &&
+    operatorReviewRequest === undefined
+  ) {
     return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
   }
   const parsedAnchor = taskIdSchema.safeParse(input.anchor);
@@ -244,7 +270,6 @@ export async function admitGithubWork(
     }
   }
 
-  const routing = input.labelRouting;
   const principal = input.authorization?.grantsPrincipal;
   const labelProviderRequest =
     routing?.mode === 'implement' &&
@@ -280,32 +305,35 @@ export async function admitGithubWork(
             }) === undefined,
     pipeline: work.spec.pipeline,
     priority: work.spec.priority,
+    ...(operatorReviewRequest === undefined ? {} : { operatorReviewRequest }),
     providerFallbackForPipeline: (pipeline) =>
-      input.authorization?.grantsPrincipal !== undefined
-        ? authorizeProviderFallback(
-            {
-              ...input.authorization.grantsPrincipal,
-              sourceRepository: input.authorization.sourceRepository,
-            },
-            pipeline,
-            input.fallbackPipelines ?? work.spec.fallbackPipelines,
-          )
-        : input.params['mode'] === 'review' && input.fallbackPipelines?.length
-          ? authorizeGithubReviewProviderFallback(
-              anchor.repo,
+      operatorReviewRequest !== undefined
+        ? undefined
+        : input.authorization?.grantsPrincipal !== undefined
+          ? authorizeProviderFallback(
+              {
+                ...input.authorization.grantsPrincipal,
+                sourceRepository: input.authorization.sourceRepository,
+              },
               pipeline,
-              input.fallbackPipelines,
+              input.fallbackPipelines ?? work.spec.fallbackPipelines,
             )
-          : input.remediationFallback === true &&
-              (input.params['mode'] === 'implement' ||
-                input.params['mode'] === 'reply') &&
-              input.fallbackPipelines?.length
-            ? authorizeGithubRemediationProviderFallback(
+          : input.params['mode'] === 'review' && input.fallbackPipelines?.length
+            ? authorizeGithubReviewProviderFallback(
                 anchor.repo,
                 pipeline,
                 input.fallbackPipelines,
               )
-            : undefined,
+            : input.remediationFallback === true &&
+                (input.params['mode'] === 'implement' ||
+                  input.params['mode'] === 'reply') &&
+                input.fallbackPipelines?.length
+              ? authorizeGithubRemediationProviderFallback(
+                  anchor.repo,
+                  pipeline,
+                  input.fallbackPipelines,
+                )
+              : undefined,
     params: input.params,
     work,
     ...(input.issue === undefined ? {} : { issue: input.issue }),

@@ -38,6 +38,7 @@ import {
   type GithubWorkAdmissionOutcome,
 } from '@/lib/github-work-admission';
 import { issueFromGithubProjection } from '@/lib/issue-trackers';
+import { MODEL_REVIEW_DISABLED_MESSAGE } from '@/lib/model-review-control';
 import type { DrainOutboxResult } from '@/lib/orchestrator-dispatch';
 import { wakeDeliveryMonitor } from '@/lib/orchestrator-dispatch';
 import {
@@ -882,6 +883,12 @@ async function decideDelivery(
       : { requestBinding: resolvedDecision.requestBinding }),
   });
 
+  if (
+    outcome.kind === 'forbidden' &&
+    outcome.message === MODEL_REVIEW_DISABLED_MESSAGE
+  ) {
+    return { status: 200, body: { ignored: 'model-reviews-disabled' } };
+  }
   return githubWorkAdmissionResponse(outcome);
 }
 
