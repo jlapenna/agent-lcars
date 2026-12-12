@@ -7,7 +7,8 @@ Homelab owns collection, Prometheus/Alertmanager configuration and paging.
 ## Read boundary
 
 `GET /api/work/v1/metrics/lifecycle` requires an existing `work.operator`
-or `work.cron` principal. Executor-only/reaper-only identities cannot read it.
+or `work.cron` principal for the full export. The read-only observer scope
+is described under Codex PR review token usage.
 It returns `observedAt`, `windowSeconds: 3600`, `complete`, and Prometheus
 text in `prometheus`. `work metrics` prints that text; `work metrics --json`
 prints the complete response. Both are read-only and never drain, sweep,
@@ -327,3 +328,12 @@ Read the current protected signal with
 attempt and sample counts before interpreting the sum or maximum. An empty
 cohort with a complete read is idle. A complete read with fewer samples than
 attempts shows missing telemetry or a review attempt that used no provider.
+
+The existing Homelab observer uses its Google identity grant with
+`review-metrics.reader` to read the same lifecycle endpoint. For that
+read-only scope the response carries the observation time, window,
+completeness, and only the bounded Codex review series. It grants no Work or
+cost access. Homelab owns periodic collection, dashboards, and alerts.
+
+The observer reads only the newest 1,001 run records and marks the window
+incomplete if the returned records cannot prove it fits within the bound.

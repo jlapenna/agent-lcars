@@ -572,7 +572,7 @@ export const itemsContract = {
         path: '/metrics/lifecycle',
         operationId: 'getLifecycleMetrics',
         summary:
-          'Bounded durable lifecycle observations (work.operator or work.cron)',
+          'Bounded lifecycle observations; review-metrics.reader receives review usage only',
       }),
     )
     .input(z.strictObject({}))
