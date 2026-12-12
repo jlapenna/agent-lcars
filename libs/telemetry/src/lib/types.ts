@@ -62,6 +62,14 @@ export interface TokenUsage {
   cacheReadTokens: number;
 }
 
+/** Provider totals. Null means the transcript did not expose that field. */
+export interface CodexTokenUsage {
+  input: number | null;
+  cached_input: number | null;
+  output: number | null;
+  reasoning: number | null;
+}
+
 export interface ToolCallDigest {
   name: string;
   timestamp: string;
@@ -189,6 +197,8 @@ export interface SessionSummary {
    * requested route (for example `homelab/default`), not the physical
    * backend selected later by the gateway. */
   model?: string;
+  codexUsage?: CodexTokenUsage;
+  codexReasoningEffort?: string | null;
   /** Physical backend observed behind a routed model request. */
   resolvedModel?: string;
   permissionMode?: string;
@@ -298,6 +308,8 @@ interface BaseSessionDoc {
   parentSessionId?: string;
   /** Persisted client-reported model selection; see SessionSummary.model. */
   model?: string;
+  codexUsage?: CodexTokenUsage;
+  codexReasoningEffort?: string | null;
   /** Physical backend observed behind a routed model request. */
   resolvedModel?: string;
   permissionMode?: string;
@@ -461,6 +473,7 @@ export type ClearableSessionField =
   | 'status'
   | 'statusUpdatedAt'
   | 'resolvedModel'
+  | 'codexUsage'
   | 'cliTranscriptArchive'
   | 'transcriptGcsUri'
   | 'renderable';

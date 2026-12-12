@@ -10,15 +10,60 @@ import {
   isPRPublicationCommand,
 } from './deliverables';
 import type { TranscriptAdapter } from './transcript-adapter-types';
-import { type QualifiedSessionPR, SessionSummary, TokenUsage } from './types';
+import {
+  type CodexTokenUsage,
+  type QualifiedSessionPR,
+  SessionSummary,
+  TokenUsage,
+} from './types';
 import {
   asArray,
-  asNumber,
   asRecord,
   asString,
   isSafeIdentifier,
   truncateTitle,
 } from './unknown-value';
+
+export function readCodexTokenUsage(
+  value: unknown,
+): CodexTokenUsage | undefined {
+  const envelope = asRecord(value);
+  const total = asRecord(envelope?.['total_token_usage']) ?? envelope;
+  if (!total) return undefined;
+  const input = total['input_tokens'];
+  const cached = total['cached_input_tokens'];
+  const output = total['output_tokens'];
+  const reasoning = total['reasoning_output_tokens'];
+  function isCount(value: unknown): value is number {
+    return (
+      typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    );
+  }
+  if (
+    [input, cached, output, reasoning].some(
+      (value) => value != null && !isCount(value),
+    )
+  )
+    return undefined;
+  const usage = {
+    input: isCount(input) ? input : null,
+    cached_input: isCount(cached) ? cached : null,
+    output: isCount(output) ? output : null,
+    reasoning: isCount(reasoning) ? reasoning : null,
+  };
+  return Object.values(usage).some((value) => value !== null)
+    ? usage
+    : undefined;
+}
+
+export function normalizeCodexTokenUsage(usage: CodexTokenUsage): TokenUsage {
+  return {
+    inputTokens: Math.max(0, (usage.input ?? 0) - (usage.cached_input ?? 0)),
+    outputTokens: usage.output ?? 0,
+    cacheCreationTokens: 0,
+    cacheReadTokens: usage.cached_input ?? 0,
+  };
+}
 
 /** Codex records exec stdout inside a JSON result envelope. Code-mode
  * orchestration can add prose plus one envelope per line. Decode only known
@@ -156,7 +201,9 @@ export const codexAdapter: TranscriptAdapter = {
     let lastActivityAt: string | undefined;
     let title: string | undefined;
     let turns = 0;
-    let tokens = emptyTokens();
+    let eventUsage: CodexTokenUsage | undefined;
+    let threadUsage: CodexTokenUsage | undefined;
+    let codexReasoningEffort: string | undefined;
     let lastToolCall: SessionSummary['lastToolCall'];
     const toolCallCounts: Record<string, number> = {};
     const prNumbers = new Set<number>();
@@ -213,7 +260,30 @@ export const codexAdapter: TranscriptAdapter = {
         cwd = asString(payload['cwd']) ?? cwd;
         model = asString(payload['model']) ?? model;
         permissionMode = asString(payload['approval_policy']) ?? permissionMode;
+        const collaboration = asRecord(payload['collaboration_mode']);
+        const settings = asRecord(collaboration?.['settings']);
+        codexReasoningEffort =
+          asString(payload['effort']) ??
+          asString(payload['reasoning_effort']) ??
+          asString(settings?.['reasoning_effort']) ??
+          codexReasoningEffort;
+      } else if (
+        lineType === 'token_usage_record' &&
+        sessionId !== undefined &&
+        payload['thread_id'] === sessionId
+      ) {
+        threadUsage =
+          readCodexTokenUsage(payload['thread_token_usage']) ?? threadUsage;
       } else if (lineType === 'event_msg') {
+        if (
+          payloadType === 'thread_settings_applied' &&
+          sessionId !== undefined &&
+          payload['thread_id'] === sessionId
+        ) {
+          const settings = asRecord(payload['thread_settings']);
+          codexReasoningEffort =
+            asString(settings?.['reasoning_effort']) ?? codexReasoningEffort;
+        }
         if (payloadType === 'task_started') turns += 1;
         if (payloadType === 'user_message' && !title) {
           const message = userMessageText(payload);
@@ -223,21 +293,8 @@ export const codexAdapter: TranscriptAdapter = {
         }
         if (payloadType === 'token_count') {
           const info = asRecord(payload['info']);
-          const total = info && asRecord(info['total_token_usage']);
-          if (total) {
-            // Codex/OpenAI reports cached input as a subset of input_tokens,
-            // unlike Claude's mutually exclusive usage fields. Normalize to
-            // the shared TokenUsage contract so input + output means fresh
-            // tokens for either agent and cache reads are not counted twice.
-            const inclusiveInput = asNumber(total['input_tokens']) ?? 0;
-            const cachedInput = asNumber(total['cached_input_tokens']) ?? 0;
-            tokens = {
-              inputTokens: Math.max(0, inclusiveInput - cachedInput),
-              outputTokens: asNumber(total['output_tokens']) ?? 0,
-              cacheCreationTokens: 0,
-              cacheReadTokens: cachedInput,
-            };
-          }
+          eventUsage =
+            readCodexTokenUsage(info?.['total_token_usage']) ?? eventUsage;
         }
       } else if (
         lineType === 'response_item' &&
@@ -418,6 +475,7 @@ export const codexAdapter: TranscriptAdapter = {
     }
 
     if (!sessionId || !isSafeIdentifier(sessionId)) return [];
+    const codexUsage = threadUsage ?? eventUsage;
     return [
       {
         sessionId,
@@ -432,7 +490,11 @@ export const codexAdapter: TranscriptAdapter = {
         lastActivityAt: lastActivityAt ?? '',
         turns,
         toolCallCounts,
-        tokens,
+        tokens: codexUsage
+          ? normalizeCodexTokenUsage(codexUsage)
+          : emptyTokens(),
+        ...(codexUsage && { codexUsage }),
+        ...(codexReasoningEffort && { codexReasoningEffort }),
         ...(lastToolCall && { lastToolCall }),
         ...(title && { title, titleSource: 'inferred' as const }),
         deliverables: {

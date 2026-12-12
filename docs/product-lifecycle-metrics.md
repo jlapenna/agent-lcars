@@ -294,3 +294,36 @@ required by #2200's measurement contract. Universal artifact verification,
 human identity and exact invoice joins remain broader product goals. The
 operator recording-rule/alert handoff is a source deliverable; installation
 and elapsed SLO qualification remain separate Homelab operational work.
+
+## Codex PR review token usage
+
+The protected lifecycle export joins terminal Codex `params.mode=review`
+runs in its rolling hour to ended Codex session documents by run ID. Each
+physical attempt counts once. The `outcome` label distinguishes a reported
+review from other terminal attempts, including retries and no-deliverable.
+The join uses a bounded session read and publishes
+`lcars_product_codex_review_usage_read_complete` to distinguish an incomplete
+read from an empty cohort.
+
+`lcars_product_codex_review_attempts_window` counts attempts.
+`lcars_product_codex_review_usage_samples_window`,
+`lcars_product_codex_review_tokens_window`, and
+`lcars_product_codex_review_max_tokens_window` show the measured denominator,
+sum and largest per-attempt sample by token kind. The attempt's model and
+effort describe its root session, using fixed label vocabularies with
+`unknown`, `other`, and `mixed` fallbacks. Child usage is included by exact
+session ownership. A missing field in any joined session makes that kind
+unmeasured for the attempt. Explicit provider zero counts as a measurement.
+Older session documents without structured usage remain unmeasured. Session
+capture failures can leave children absent from the join.
+
+Input includes cached input, and output includes reasoning. These overlapping
+categories must be plotted separately. They measure provider-reported
+transcript usage and are not a subscription quota calculation. Do not apply
+`rate()` to these rolling gauges.
+
+Read the current protected signal with
+`lcars work metrics | rg '^lcars_product_codex_review_'`. Compare the
+attempt and sample counts before interpreting the sum or maximum. An empty
+cohort with a complete read is idle. A complete read with fewer samples than
+attempts shows missing telemetry or a review attempt that used no provider.

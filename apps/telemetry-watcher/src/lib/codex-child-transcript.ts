@@ -1,6 +1,9 @@
 import {
   codexAdapter,
+  type CodexTokenUsage,
   isSafeIdentifier,
+  normalizeCodexTokenUsage,
+  readCodexTokenUsage,
   type SessionSummary,
 } from '@agent-lcars/telemetry';
 
@@ -20,8 +23,8 @@ export function reduceCodexChildTranscript(
     let parentId: string | undefined;
     let expectedAncestor: string | undefined;
     let ownThread = false;
-    let usage: SessionSummary['tokens'] | undefined;
-    let inclusiveInput = 0;
+    let usage: CodexTokenUsage | undefined;
+    const maxima: Partial<Record<keyof CodexTokenUsage, number>> = {};
     for (const line of readLines()) {
       if (!line.trim()) continue;
       const row = JSON.parse(line) as {
@@ -34,11 +37,7 @@ export function reduceCodexChildTranscript(
           source?: {
             subagent?: { thread_spawn?: { parent_thread_id?: unknown } };
           };
-          thread_token_usage?: {
-            input_tokens?: unknown;
-            output_tokens?: unknown;
-            cached_input_tokens?: unknown;
-          };
+          thread_token_usage?: unknown;
         };
       };
       const payload = row?.payload;
@@ -93,37 +92,35 @@ export function reduceCodexChildTranscript(
         return undefined;
       if (row?.type === 'token_usage_record') {
         if (payload?.thread_id !== sessionId) return undefined;
-        const total = payload?.thread_token_usage;
-        const input = total?.input_tokens;
-        const output = total?.output_tokens;
-        const cached = total?.cached_input_tokens;
+        const total = readCodexTokenUsage(payload?.thread_token_usage);
         if (
-          typeof input !== 'number' ||
-          typeof output !== 'number' ||
-          typeof cached !== 'number' ||
-          [input, output, cached].some(
-            (value) => !Number.isSafeInteger(value) || value < 0,
-          ) ||
-          cached > input ||
-          input < inclusiveInput ||
-          output < (usage?.outputTokens ?? 0) ||
-          cached < (usage?.cacheReadTokens ?? 0)
+          !total ||
+          (total.input !== null && (total.cached_input ?? 0) > total.input)
         )
           return undefined;
-        inclusiveInput = input;
-        usage = {
-          inputTokens: input - cached,
-          outputTokens: output,
-          cacheReadTokens: cached,
-          cacheCreationTokens: 0,
-        };
+        for (const key of [
+          'input',
+          'cached_input',
+          'output',
+          'reasoning',
+        ] as const) {
+          const value = total[key];
+          if (value === null) continue;
+          if (value < (maxima[key] ?? 0)) return undefined;
+          maxima[key] = value;
+        }
+        usage = total;
       }
       ownedLines.push(line);
     }
     if (!ownThread || !usage) return undefined;
     const summary = codexAdapter.reduce(ownedLines)[0];
     return summary?.sessionId === sessionId
-      ? { ...summary, tokens: usage }
+      ? {
+          ...summary,
+          tokens: normalizeCodexTokenUsage(usage),
+          codexUsage: usage,
+        }
       : undefined;
   } catch {
     return undefined;

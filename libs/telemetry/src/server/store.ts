@@ -288,6 +288,7 @@ const IN_FILTER_MAX = 30;
 export async function listSessionDocsByRunIds(
   firestore: Firestore,
   runIds: Iterable<string>,
+  options: { limitPerChunk?: number } = {},
 ): Promise<SessionDoc[]> {
   const unique = [...new Set(runIds)];
   const chunks: string[][] = [];
@@ -298,11 +299,16 @@ export async function listSessionDocsByRunIds(
   const pages = await Promise.all(
     chunks.map(async (chunk) => {
       const docs: SessionDoc[] = [];
-      const snapshots = collection
-        .where('runId', 'in', chunk)
-        .stream() as unknown as AsyncIterable<QueryDocumentSnapshot>;
+      const query = collection.where('runId', 'in', chunk);
+      const limit = options.limitPerChunk;
+      const snapshots = (limit === undefined
+        ? query
+        : query.limit(limit)
+      ).stream() as unknown as AsyncIterable<QueryDocumentSnapshot>;
       for await (const snapshot of snapshots) {
         docs.push(readSessionSnapshot(snapshot));
+        if (docs.length === limit)
+          throw new Error('Run session read reached its limit');
       }
       return docs;
     }),
