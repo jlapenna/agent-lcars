@@ -801,7 +801,9 @@ directory):
   `verify-image-invariants.sh`, so an image with a broken job tool is never
   published.
 - `externals-health.sh`: present, but run at image build: predicate that the baked Actions Node 24
-  runtime runs and that `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` is set.
+  runtime runs and that `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` is set. The pinned
+  runner also uses that external for its own `hashFiles()` evaluation. The build
+  patches the legacy Node 20 external only when an older base still supplies it.
 - `prepare-opencode-store.sh`: present, but run at image build: bakes an empty, migrated OpenCode store for
   the runner user after checking the binary matches its pin; refuses a store
   with session history.
