@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
+import { parse, parseAllDocuments } from 'yaml';
 
 const root = process.cwd();
 const dirs: string[] = [];
@@ -194,7 +194,10 @@ describe('baked CI tool selection', () => {
   });
 
   it('keeps the E2E sandbox browser version aligned with the installed Playwright', () => {
-    const lock = parse(readFileSync('pnpm-lock.yaml', 'utf8'));
+    // The project graph follows pnpm's package manager dependencies.
+    const documents = parseAllDocuments(readFileSync('pnpm-lock.yaml', 'utf8'));
+    for (const document of documents) expect(document.errors).toEqual([]);
+    const lock = documents.at(-1)!.toJSON();
     const installed =
       lock.importers['.'].devDependencies['@playwright/test'].version.split(
         '(',

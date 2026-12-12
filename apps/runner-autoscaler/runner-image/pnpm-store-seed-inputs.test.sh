@@ -22,7 +22,7 @@ if [[ "$seed_package_manager" != pnpm@11.* ]]; then
   echo "regression seed must use pnpm 11 (got $seed_package_manager)" >&2
   exit 1
 fi
-# Every fleet seed directory is a fetchable pnpm 11 lockfile snapshot, and
+# Every fleet seed directory is a fetchable pnpm 11 or 12 lockfile snapshot, and
 # the fleet list and its synced directories agree (tools/sync-runner-pnpm-seed.py).
 expected_dirs="$(node -p "require(process.argv[1]).repositories.map((r) => r.replace('/', '__')).sort().join('\\n')" "$seed_dir/fleet.json")"
 actual_dirs="$(find "$seed_dir/fleet" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)"
@@ -35,9 +35,16 @@ while IFS= read -r repository_dir; do
   # #2084 emptied every seed lockfile; #2151 left stale patch hashes. Both
   # passed CI and failed only at publication. tools/sync-runner-pnpm-seed.py
   # refuses these too; this keeps a hand edit or a bot rewrite honest.
-  if ! grep -Eq "^lockfileVersion: '9\.[0-9]+'$" "$lockfile" ||
-    ! awk '/^packages:$/ { in_packages = 1; next } in_packages && NF { found = /^  [^ ]/; exit } END { exit !found }' "$lockfile"; then
-    echo "$repository_dir seeds an empty or non-pnpm-11 lockfile (run tools/sync-runner-pnpm-seed.py)" >&2
+  # pnpm 12's leading package manager document has its own packages.
+  # Only the last document can establish a nonempty project graph.
+  if ! awk '
+    /^---$/ { version = packages = found = 0 }
+    /^lockfileVersion: / { version = $2 ~ /^\0479\.[0-9]+\047$/ }
+    /^packages:$/ { packages = 1; next }
+    packages && NF { found = /^  [^ ]/; packages = 0 }
+    END { exit !(version && found) }
+  ' "$lockfile"; then
+    echo "$repository_dir seeds an empty or non-9.x lockfile (run tools/sync-runner-pnpm-seed.py)" >&2
     exit 1
   fi
   if grep -Eq '^patchedDependencies:|\(patch_hash=' "$lockfile"; then
@@ -49,8 +56,8 @@ while IFS= read -r repository_dir; do
     exit 1
   fi
   package_manager="$(node -p "require(process.argv[1]).packageManager" "$seed_dir/fleet/$repository_dir/package.json")"
-  if [[ "$package_manager" != pnpm@11.* ]]; then
-    echo "$repository_dir seeds $package_manager; the image seeds the pnpm 11 (v11) store" >&2
+  if [[ "$package_manager" != pnpm@1[12].* ]]; then
+    echo "$repository_dir seeds $package_manager; the image seeds pnpm 11 and 12 (v11 store)" >&2
     exit 1
   fi
 done <<<"$actual_dirs"
@@ -83,4 +90,4 @@ for mapping in \
   fi
 done
 
-echo "pnpm-store-seed-inputs.test.sh: pnpm 11 seed input contracts passed; full proof gates image builds"
+echo "pnpm-store-seed-inputs.test.sh: pnpm seed input contracts passed; full proof gates image builds"

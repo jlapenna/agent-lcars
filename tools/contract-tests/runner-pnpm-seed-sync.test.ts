@@ -314,17 +314,25 @@ snapshots:
     );
   });
 
-  it('validates the project document of a multi-document lockfile', () => {
-    const configDocument =
-      "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    configDependencies: {}\n";
-    const f = fixture({
-      'acme/app': {
-        'package.json': '{"packageManager":"pnpm@11.28.2"}',
-        'pnpm-lock.yaml': `---\n${configDocument}\n---\n${lockfile}`,
-      },
-    });
-    expect(f.run(['acme/app'])).toBe('acme/app sha-acme-app\n');
-  });
+  it.each(['11.28.2', '12.29.0'])(
+    'validates the project document of a pnpm %s multi-document lockfile',
+    (version) => {
+      const configDocument =
+        "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    configDependencies: {}\n";
+      const project =
+        patchedLockfile + 'snapshots:\n  left@1.0.0(patch_hash=abc): {}\n';
+      const f = fixture({
+        'acme/app': {
+          'package.json': JSON.stringify({ packageManager: `pnpm@${version}` }),
+          'pnpm-lock.yaml': `---\n${configDocument}\n---\n${project}`,
+        },
+      });
+      expect(f.run(['acme/app'])).toBe('acme/app sha-acme-app\n');
+      expect(f.read('fleet/acme__app/pnpm-lock.yaml')).toBe(
+        `---\n${configDocument}\n---\n${lockfile}snapshots:\n  left@1.0.0: {}\n`,
+      );
+    },
+  );
 
   it('removes repositories that left the fleet and uses per-owner tokens', () => {
     const repository = {
@@ -359,7 +367,7 @@ snapshots:
         'package.json': '{"packageManager":"pnpm@10.18.0"}',
         'pnpm-lock.yaml': lockfile,
       },
-      /the image seeds only the pnpm 11/,
+      /the image seeds only pnpm 11 and 12/,
     ],
     [
       'a missing lockfile',

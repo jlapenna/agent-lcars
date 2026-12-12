@@ -115,9 +115,9 @@ def without_patched_dependencies(lockfile: str) -> str:
             return result
         return value
 
-    parsed = normalize(yaml.safe_load(stripped))
+    parsed = normalize(list(yaml.safe_load_all(stripped)))
     # Preserve source formatting unless identical keys need coalescing.
-    return yaml.safe_dump(parsed, sort_keys=False) if collided else normalized
+    return yaml.safe_dump_all(parsed, sort_keys=False) if collided else normalized
 
 
 def validate_seed_lockfile(repo: str, lockfile: str) -> None:
@@ -129,8 +129,7 @@ def validate_seed_lockfile(repo: str, lockfile: str) -> None:
     hashes). Reject it before anything is written instead.
     """
     try:
-        # pnpm 11 writes a leading config-dependency document when a project
-        # has one; the last document is the project's dependency graph.
+        # The project graph follows any config or package manager document.
         documents = [doc for doc in yaml.safe_load_all(lockfile) if doc is not None]
     except yaml.YAMLError as error:
         raise ValueError(f"{repo} seed lockfile is not YAML: {error}") from error
@@ -140,7 +139,7 @@ def validate_seed_lockfile(repo: str, lockfile: str) -> None:
     version = str(parsed.get("lockfileVersion", ""))
     if not version.startswith("9."):
         raise ValueError(
-            f"{repo} seed lockfile has lockfileVersion {version!r}; the seed needs pnpm 11's 9.x"
+            f"{repo} seed lockfile has lockfileVersion {version!r}; the seed needs 9.x"
         )
     packages = parsed.get("packages")
     if not isinstance(packages, dict) or not packages:
@@ -243,9 +242,9 @@ def sync_repository(repo: str, destination: Path) -> str:
     package_manager = manifest.get("packageManager", "")
     if not package_manager.startswith("pnpm@"):
         raise ValueError(f"{repo} does not declare a pnpm packageManager")
-    if not package_manager.startswith("pnpm@11."):
+    if not package_manager.startswith(("pnpm@11.", "pnpm@12.")):
         raise ValueError(
-            f"{repo} uses {package_manager}; the image seeds only the pnpm 11 (v11) store"
+            f"{repo} uses {package_manager}; the image seeds only pnpm 11 and 12 (v11 store)"
         )
     lockfile = raw_file(repo, owner, "pnpm-lock.yaml", commit)
     if lockfile is None:
