@@ -109,24 +109,25 @@ dependency in the required `Verify` check.
 
 ## Emergency model review stop
 
-The Console runtime variable `AGENT_LCARS_MODEL_REVIEWS_ENABLED` defaults to
-enabled when absent. Set its App Hosting value to `"false"` and deploy the
-Console to stop LCARS model reviews across providers. Restore it to `"true"`
-through the same deployment workflow. The control rejects new model review
-admissions and redispatches, excludes pre-existing review runs from claims
-(including retries and fallbacks), and refuses review startup, lease renewal,
-and correction-round authorization. Other Work modes continue to use their
-existing paths. The switch grants no approvals.
+Console Settings owns the fleet review policy in the application dispatch database.
+On a successful read of a missing document, revision zero inherits the deployed
+automatic review switch and manual label switch. Production starts paused with
+manual labels and paused-mode automatic approval off. The first operator save
+persists all three controls. Later changes take effect on the next decision.
+A failed read or invalid document disables model starts and approvals.
+Each edit compares the displayed revision and writes the new revision, actor,
+time and before/after values atomically. An editor with a stale revision must
+reload before saving.
 
-The switch is effective after all production traffic reaches the configured
-Console revision. It does not terminate provider processes already executing.
-Keep an emergency executor hold in place until the disabled revision is live
-and its claim fence is verified. Held reviews can remain queued and are
-eligible again when model reviews are enabled.
+Resuming automatic reviews establishes a cutoff. Earlier queued reviews stay
+ineligible, and recovery requires evidence of work on that head since resume.
+General claims prefer eligible implementation work, and each provider can
+have one active model review at a time. Explicit label reviews and automatic
+approval while paused are independent options. A live accepted label request
+defers automatic approval for its exact head.
 
-While the switch is disabled, set `AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED`
-to `"true"` to let a Console operator explicitly request a test by newly applying `review` or an existing `review:<provider>` label to
-an eligible PR. The signed GitHub delivery authorizes one run for the head
+With manual labels enabled during the pause, an operator can newly apply
+`review` or a supported provider label to an eligible PR. The signed GitHub delivery authorizes one run for the head
 in that event. The supported labels are `review`, `review:claude`,
 `review:codex`, `review:agy`, and `review:opencode`. Its delivery ID, operator and label are stored on the run. With this setting unset or false, even labeled requests stay
 paused. Webhook replays reuse the same request. Remove and re-add the label to
