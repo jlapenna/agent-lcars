@@ -1,4 +1,14 @@
-import { Stack, Table, Text } from '@mantine/core';
+import {
+  Stack,
+  Table,
+  TableScrollContainer,
+  TableTbody,
+  TableTd,
+  TableTh,
+  TableThead,
+  TableTr,
+  Text,
+} from '@mantine/core';
 
 import {
   CODEX_TOKEN_FIELDS,
@@ -23,42 +33,42 @@ export function CodexTokenBreakdown({ groups }: { groups: CodexSessionUsage }) {
         Whole-session counts for the selected sessions. Coverage is shown for
         each token field.
       </Text>
-      <Table.ScrollContainer
+      <TableScrollContainer
         minWidth={640}
         role="region"
         aria-label="Token usage totals"
         tabIndex={0}
       >
         <Table>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th scope="col">Work type</Table.Th>
+          <TableThead>
+            <TableTr>
+              <TableTh scope="col">Work type</TableTh>
               {CODEX_TOKEN_FIELDS.map(([field, label]) => (
-                <Table.Th key={field} scope="col">
+                <TableTh key={field} scope="col">
                   {label}
-                </Table.Th>
+                </TableTh>
               ))}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
+            </TableTr>
+          </TableThead>
+          <TableTbody>
             {groups.map(({ label, sessions, tokens }) => (
-              <Table.Tr key={label}>
-                <Table.Th scope="row">{label}</Table.Th>
+              <TableTr key={label}>
+                <TableTh scope="row">{label}</TableTh>
                 {tokens.map(({ field, measured, total }) => (
-                  <Table.Td key={field}>
+                  <TableTd key={field}>
                     {measured === 0
                       ? 'Unavailable'
                       : total.toLocaleString('en-US')}
                     <Text size="xs" c="dimmed">
                       {measured}/{sessions} sessions
                     </Text>
-                  </Table.Td>
+                  </TableTd>
                 ))}
-              </Table.Tr>
+              </TableTr>
             ))}
-          </Table.Tbody>
+          </TableTbody>
         </Table>
-      </Table.ScrollContainer>
+      </TableScrollContainer>
     </Stack>
   );
 }

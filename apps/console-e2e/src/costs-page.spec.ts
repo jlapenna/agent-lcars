@@ -56,6 +56,26 @@ test.describe('/costs workspace @smoke', () => {
     ).toBe(true);
   });
 
+  test('renders measured Codex usage on a direct Costs load', async ({
+    page,
+  }) => {
+    await page.goto('/costs');
+
+    const totals = page.getByRole('region', { name: 'Token usage totals' });
+    const row = totals.getByRole('row', { name: /Unclassified/ });
+    await expect(row.getByRole('cell')).toHaveText([
+      /120\s*1\/1 sessions/,
+      /^0\s*1\/1 sessions$/,
+      /40\s*1\/1 sessions/,
+      /Unavailable\s*0\/1 sessions/,
+    ]);
+    await expect(
+      page.getByText(
+        'Account quota usage is unavailable from LCARS session telemetry.',
+      ),
+    ).toBeVisible();
+  });
+
   test('opens with the fleet readouts, spend by repository and a ledger export', async ({
     page,
   }) => {

@@ -218,7 +218,15 @@ function fixtureArchiveIssueSessions(): IssueAgentSessionDoc[] {
     return {
       sessionId: `e2e-archive-issue-session-${issueNumber}`,
       source: 'issue-agent',
-      agent: 'claude-code',
+      agent: index === 0 ? 'codex' : 'claude-code',
+      ...(index === 0 && {
+        codexUsage: {
+          input: 120,
+          cached_input: 0,
+          output: 40,
+          reasoning: null,
+        },
+      }),
       liveness: 'ended',
       repo: { owner: E2E_FIXTURE_REPO.owner, name: E2E_FIXTURE_REPO.name },
       issueNumber,
@@ -233,7 +241,7 @@ function fixtureArchiveIssueSessions(): IssueAgentSessionDoc[] {
         cacheCreationTokens: 0,
         cacheReadTokens: 0,
       },
-      model: 'claude-opus-5',
+      model: index === 0 ? 'gpt-6.3-astra' : 'claude-opus-5',
       permissionMode: 'acceptEdits',
       title: `E2E archive history for issue #${issueNumber}`,
       deliverables: { prNumbers: [], commitShas: [] },
