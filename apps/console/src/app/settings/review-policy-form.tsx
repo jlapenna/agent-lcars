@@ -35,7 +35,7 @@ export function ReviewPolicyForm({
     ],
     [
       'manualReviewLabelsEnabled',
-      'Operator label requests while paused',
+      'Allow manual review labels',
       labels.join(', '),
     ],
     [
