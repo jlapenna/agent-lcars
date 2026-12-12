@@ -10,7 +10,7 @@
 # mirror instead (issue #1729). See runner-image/Dockerfile and
 # docs/image-publish-routing.md for the rationale and the homelab mirror
 # example -- this ARG is kept in lockstep with that one's digest.
-ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
+ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
 
 FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node-runtime
 FROM ${RUNNER_BASE}
