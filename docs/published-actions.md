@@ -84,7 +84,8 @@ and GitHub merge protections still apply. Drafts, holds, change requests,
 unresolved threads, incomplete reads, previous reviewer verdicts and live work
 prevent publication. A signed manual request accepted first takes precedence.
 While publication owns that head a new manual request receives busy. The
-operator can request it again after publication. Each head has a durable
+operator can request it again after publication with a fresh label delivery.
+Replaying a delivery refused during publication retains its original refusal. Each head has a durable
 publication record outside model Run history. After an uncertain submission Console looks for the
 dedicated App's receipt on that exact commit and reconciles it without another
 POST. While the outcome is unknown the head remains held. Inspect the PR's

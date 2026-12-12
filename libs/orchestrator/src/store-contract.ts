@@ -1206,6 +1206,10 @@ export function runOrchestratorStoreContract(
         await store.finishPausedApproval(TASK, head, 42);
         expect(await store.claimPausedApproval(TASK, head)).toBe(false);
         expect(await store.pendingPausedApproval(TASK, head)).toBe(false);
+        await expect(request('while-publishing')).resolves.toMatchObject({
+          refused: true,
+          reason: 'task-busy',
+        });
         expect(isRefusal(await request('fresh-add'))).toBe(false);
       });
 

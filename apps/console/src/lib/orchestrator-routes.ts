@@ -921,7 +921,7 @@ function githubWorkAdmissionResponse(
           body: {
             refused: 'task-busy',
             message:
-              'Paused-mode approval publication for this head is pending. Inspect the reviewer App receipt before requesting another review.',
+              'This label delivery arrived during paused-mode approval publication. Inspect the reviewer App receipt, then remove and re-add the label for a fresh request.',
           },
         };
       if (

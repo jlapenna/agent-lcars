@@ -255,6 +255,7 @@ export class MemoryStore implements OrchestratorStore {
     return structuredClone(this.#runs.get(runId));
   }
 
+  readonly #refusedApprovalLabels = new Set<string>();
   readonly #pausedApprovals = new Map<string, number | null>();
 
   async claimPausedApproval(id: TaskId, head: string): Promise<boolean> {
@@ -418,14 +419,18 @@ export class MemoryStore implements OrchestratorStore {
           }
         : {}),
     });
-    if (
-      !isRefusal(outcome) &&
-      outcome.run?.operatorReviewRequest &&
-      this.#pausedApprovals.get(
-        key + '/' + outcome.run.operatorReviewRequest.head,
-      ) === null
-    )
-      return { refused: true, reason: 'task-busy' };
+    if (!isRefusal(outcome) && outcome.run?.operatorReviewRequest) {
+      const { head, deliveryId } = outcome.run.operatorReviewRequest;
+      const claim = key + '/' + head;
+      const delivery = claim + '/' + deliveryId;
+      if (
+        this.#refusedApprovalLabels.has(delivery) ||
+        this.#pausedApprovals.get(claim) === null
+      ) {
+        this.#refusedApprovalLabels.add(delivery);
+        return { refused: true, reason: 'task-busy' };
+      }
+    }
     if (nextBinding !== undefined && input.requestBinding !== undefined) {
       this.#requestBindings.set(
         this.#bindingKey(input.taskId, input.requestBinding.bindingKey),

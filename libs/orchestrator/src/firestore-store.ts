@@ -744,13 +744,20 @@ export class FirestoreStore implements OrchestratorStore {
         previousRun,
       });
       if (!isRefusal(outcome) && outcome.run?.operatorReviewRequest) {
-        const claim = await tx.get(
-          taskRef
-            .collection('paused-approvals')
-            .doc(outcome.run.operatorReviewRequest.head),
-        );
-        if (claim.exists && claim.get('reviewId') === null)
+        const { head, deliveryId } = outcome.run.operatorReviewRequest;
+        const claimRef = taskRef.collection('paused-approvals').doc(head);
+        const refusedRef = claimRef
+          .collection('refused-labels')
+          .doc(encodeURIComponent(deliveryId));
+        const [claim, refused] = await Promise.all([
+          tx.get(claimRef),
+          tx.get(refusedRef),
+        ]);
+        if (refused.exists) return { refused: true, reason: 'task-busy' };
+        if (claim.exists && claim.get('reviewId') === null) {
+          tx.create(refusedRef, { deliveryId });
           return { refused: true, reason: 'task-busy' };
+        }
       }
       const storedRuns = isRefusal(outcome)
         ? undefined
