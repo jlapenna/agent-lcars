@@ -8,6 +8,7 @@ import {
 import { Anchor, Badge, Group, SimpleGrid, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 
+import { CODEX_TOKEN_FIELDS } from '../../../lib/codex-session-usage';
 import {
   agentSessionResumeScript,
   sessionLiveViewUrl,
@@ -135,6 +136,13 @@ export function SessionHeader({ doc, now }: { doc: SessionDoc; now: string }) {
         )}
         <Field label="Turns">{doc.turns}</Field>
         <Field label="Cost-weighted tokens">{formatTokens(doc)}</Field>
+        {doc.agent === 'codex' &&
+          CODEX_TOKEN_FIELDS.map(([key, label]) => (
+            <Field key={key} label={label}>
+              {doc.codexUsage?.[key]?.toLocaleString('en-US') ?? 'Unavailable'}
+            </Field>
+          ))}
+        <Field label="Session quota">Attributable usage unavailable</Field>
         <Field label="Cost">
           {doc.totalCostUsd !== undefined ? formatCost(doc.totalCostUsd) : '—'}
         </Field>

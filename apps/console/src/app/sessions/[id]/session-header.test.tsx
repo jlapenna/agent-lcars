@@ -74,6 +74,25 @@ function renderHeader(doc: CliSessionDoc | IssueAgentSessionDoc) {
 }
 
 describe('SessionHeader', () => {
+  it('shows Codex provider counts with explicit zero and missing values', () => {
+    renderHeader(
+      agentDoc({
+        agent: 'codex',
+        codexUsage: {
+          input: 2000,
+          cached_input: null,
+          output: 10,
+          reasoning: 0,
+        },
+      }),
+    );
+    expect(screen.getByText('Input tokens (incl. cached)')).toBeVisible();
+    expect(screen.getByText('2,000')).toBeVisible();
+    expect(screen.getByText('Unavailable')).toBeVisible();
+    expect(screen.getByText('0')).toBeVisible();
+    expect(screen.getByText('Attributable usage unavailable')).toBeVisible();
+  });
+
   it('keeps its details below the shared page heading', () => {
     renderHeader(cliDoc({ title: 'Fix flaky login test' }));
     expect(screen.queryByRole('heading')).toBeNull();
