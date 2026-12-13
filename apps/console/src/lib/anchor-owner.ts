@@ -161,7 +161,7 @@ async function readPullRequestReviews(
     const projection =
       await context.runtime.store.readGithubAnchorProjection(anchor);
     if (projection?.kind === 'issue') return {};
-    const state = await read(anchor);
+    const state = await read(anchor, { includePausedReviewWait: true });
     // Copy only the fields the owner contract declares: its output schema is
     // strict, so a field the reader adds for another caller (`fork`, #3728)
     // must not fail every pull-request owner read.
@@ -173,6 +173,9 @@ async function readPullRequestReviews(
             state: state.state,
             reviewDecision: state.reviewDecision,
             lcarsVerdict: state.lcarsVerdict,
+            ...(state.pausedReviewWait === undefined
+              ? {}
+              : { pausedReviewWait: state.pausedReviewWait }),
             approvedBy: state.approvedBy,
             complete: state.complete,
           },

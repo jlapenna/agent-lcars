@@ -375,6 +375,25 @@ describe('automatic pull-request review & conflict remediation', () => {
             String(url).endsWith('/reviews') && init?.method === 'POST',
         );
     }
+    it('reports eligibility and an in-flight approval without publishing or mutating', async () => {
+      const f = fixture();
+      const inspect = () =>
+        readPullRequestReviewState(f.remediationDeps, anchor, {
+          store: f.store,
+          readPolicy: f.remediationDeps.readReviewPolicy,
+        });
+      await expect(inspect()).resolves.toMatchObject({
+        head: HEAD_1,
+        pausedReviewWait: 'paused-approval-eligible',
+      });
+      await f.store.claimPausedApproval(anchor, HEAD_1);
+      await expect(inspect()).resolves.toMatchObject({
+        head: HEAD_1,
+        pausedReviewWait: 'paused-approval-pending',
+      });
+      expect(posts(f)).toHaveLength(0);
+      expect(await f.store.listRuns(anchor)).toHaveLength(0);
+    });
     it('recovers a waiting PR once across overlapping sweeps and webhook retries, without a Run', async () => {
       const f = fixture();
       const generation =
