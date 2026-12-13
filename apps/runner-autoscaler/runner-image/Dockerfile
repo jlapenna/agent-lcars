@@ -172,8 +172,8 @@ RUN bash /usr/local/lib/agent-lcars/populate-action-archive-cache.sh /repo /out/
 # lockfiles, build cache, and any credentials cannot reach a job image.
 #
 # Corepack resolves each directory's own pnpm version. Every fleet consumer
-# uses pnpm 11, whose content-store layout is v11 (layouts are major-version
-# specific). Its registry-metadata mirror is not: pnpm 11.28.5 moved it from
+# uses the v11 content store shared by pnpm 11 and 12. The registry-metadata
+# mirror changed separately: pnpm 11.28.5 moved it from
 # <cacheDir>/v11/metadata to <cacheDir>/v12/metadata (pnpm/pnpm#13512), and
 # pnpm >= 11.28.5 never reads v11/metadata again. The release-age policy is each consumer's to enforce on its own
 # installs; the seed only pre-fetches lockfiles those repositories already
@@ -188,8 +188,9 @@ FROM node-build AS pnpm-cpu-regression
 ARG NODE_OPTIONS=--max-old-space-size=512
 WORKDIR /proof
 COPY fetch-pnpm-seed.mjs fetch-pnpm-seed.test.mjs ./
-COPY pnpm-seed/fleet/jlapenna__agent-lcars/package.json ./pnpm-seed/fleet/jlapenna__agent-lcars/package.json
-RUN corepack install --global "$(node -p 'require("./pnpm-seed/fleet/jlapenna__agent-lcars/package.json").packageManager')"
+COPY pnpm-seed/fleet/jlapenna__agent-lcars/ ./pnpm-seed/fleet/jlapenna__agent-lcars/
+# Corepack installs the wrapper. First use downloads pnpm 12's native binary.
+RUN cd pnpm-seed/fleet/jlapenna__agent-lcars && pnpm --version
 RUN --network=none node --test fetch-pnpm-seed.test.mjs && printf 'passed\n' > /proof/cpu-selection.ok
 
 FROM node-build AS pnpm-store-seed
@@ -210,7 +211,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 WORKDIR /seed
 COPY pnpm-seed/fleet/ ./
 COPY fetch-pnpm-seed.mjs /usr/local/lib/agent-lcars/fetch-pnpm-seed.mjs
-# Each fetch also runs pnpm 11's supply-chain verification, which caches the
+# Each fetch also runs pnpm's supply-chain verification, which caches the
 # registry metadata of every locked package (~590 MiB for Sprinkles). Jobs run
 # the same verification on every install; without this cache in the image each
 # job re-downloaded and re-wrote that metadata (#2082). Keep only the metadata:
@@ -225,6 +226,7 @@ RUN set -eu; \
       (cd "$repository" && \
         node /usr/local/lib/agent-lcars/fetch-pnpm-seed.mjs "$TARGETARCH"); \
     done; \
+    rm -f /root/.cache/node/corepack/v1/pnpm/*/pnpm-native; \
     rm -rf /pnpm-store/v11/tmp; \
     rm -f /pnpm-cache/lockfile-verified.jsonl
 # The fetches above made Corepack download every fleet-pinned pnpm into
@@ -952,18 +954,18 @@ RUN --mount=type=bind,source=hindsight-deepen.patch,target=/tmp/hindsight-deepen
 # copied manifest resolves the exact repo-pinned version, and deliberately
 # leaves the cache under /home/runner for offline job startup.
 #
-# The other fleet repositories pin their own pnpm (Sprinkles lags a patch
-# release behind, for one), so ship the seed stage's Corepack downloads too:
-# each pin recorded in fleet-pnpm-pins then resolves from this cache instead
-# of costing every job a registry download. Outside any project Corepack
-# would otherwise resolve `pnpm` to the registry's latest release (12.x
-# today); making this repo's pin the global default, with
-# COREPACK_DEFAULT_TO_LATEST=0, keeps that offline and on the fleet's line.
+# Share the Corepack wrappers, but never ship the builder's pnpm-native
+# binary to a different target CPU. Warm each native pin outside the project
+# so its version can differ from this repository's global default.
 COPY --from=pnpm-store-seed --chown=runner:runner \
     /root/.cache/node/corepack/v1/pnpm/ /home/runner/.cache/node/corepack/v1/pnpm/
 COPY --from=pnpm-store-seed /fleet-pnpm-pins \
     /usr/local/share/agent-lcars-corepack/fleet-pnpm-pins
 ENV COREPACK_DEFAULT_TO_LATEST=0
+RUN set -eu; cd /tmp; \
+    while read -r pin; do \
+      case "$pin" in pnpm@12.*) corepack "$pin" --version ;; esac; \
+    done < /usr/local/share/agent-lcars-corepack/fleet-pnpm-pins
 RUN corepack install --global "$(node -p 'require("./package.json").packageManager')"
 RUN pnpm --version
 

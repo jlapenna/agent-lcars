@@ -121,33 +121,45 @@ test(
         { specifier: '1.0.0', version: '1.0.0' },
       ]),
     );
-    const lock = JSON.stringify({
-      lockfileVersion: '9.0',
-      settings: { autoInstallPeers: true, excludeLinksFromLockfile: false },
-      importers: { '.': { dependencies, optionalDependencies } },
-      packages: Object.fromEntries(
-        Object.entries(packages).map(([name, pkg]) => [
-          `${name}@1.0.0`,
-          {
-            resolution: { integrity: pkg.integrity },
-            ...(pkg.manifest.cpu
-              ? {
-                  cpu: pkg.manifest.cpu,
-                  os: ['linux'],
-                  libc: ['glibc'],
-                  optional: true,
-                }
-              : {}),
-          },
-        ]),
+    // A frozen pnpm 12 fetch also validates the package manager document.
+    const seedLock = await readFile(
+      new URL(
+        './pnpm-seed/fleet/jlapenna__agent-lcars/pnpm-lock.yaml',
+        import.meta.url,
       ),
-      snapshots: Object.fromEntries(
-        Object.entries(packages).map(([name, pkg]) => [
-          `${name}@1.0.0`,
-          pkg.manifest.cpu ? { optional: true } : {},
-        ]),
-      ),
-    });
+      'utf8',
+    );
+    const projectStart = seedLock.lastIndexOf('\n---\n');
+    const prefix = projectStart < 0 ? '' : seedLock.slice(0, projectStart + 5);
+    const lock =
+      prefix +
+      JSON.stringify({
+        lockfileVersion: '9.0',
+        settings: { autoInstallPeers: true, excludeLinksFromLockfile: false },
+        importers: { '.': { dependencies, optionalDependencies } },
+        packages: Object.fromEntries(
+          Object.entries(packages).map(([name, pkg]) => [
+            `${name}@1.0.0`,
+            {
+              resolution: { integrity: pkg.integrity },
+              ...(pkg.manifest.cpu
+                ? {
+                    cpu: pkg.manifest.cpu,
+                    os: ['linux'],
+                    libc: ['glibc'],
+                    optional: true,
+                  }
+                : {}),
+            },
+          ]),
+        ),
+        snapshots: Object.fromEntries(
+          Object.entries(packages).map(([name, pkg]) => [
+            `${name}@1.0.0`,
+            pkg.manifest.cpu ? { optional: true } : {},
+          ]),
+        ),
+      });
     const cases = [
       ['default-arm64', 'arm64', undefined, ['arm64']],
       ['default-x64', 'amd64', undefined, ['x64']],

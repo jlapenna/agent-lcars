@@ -52,7 +52,7 @@ FROM ${RUNNER_BASE} AS agent
 # fetches (apps/runner-autoscaler/runner-image, #2076/#2077), so this image
 # adds no new lockfile input. `pnpm fetch` downloads package content only and
 # `--ignore-scripts` keeps lifecycle output out of the seed; the final stage
-# copies only the store and pnpm's registry-metadata cache, which pnpm 11's
+# copies only the store and pnpm's registry-metadata cache, which pnpm's
 # supply-chain check otherwise rewrites on every install. The sandbox base
 # already carries Node, Corepack and git (for `type: git` resolutions).
 FROM ${SANDBOX_IMAGE} AS pnpm-store-seed
@@ -162,11 +162,13 @@ COPY package.json /usr/local/share/agent-lcars-corepack/package.json
 
 USER runner
 # The default COREPACK_HOME (~/.cache/node/corepack) is the runner user's, so
-# no root-owned cache can lock that user out. The offline smoke runs where
+# no root-owned cache can lock that user out. First use downloads pnpm 12's
+# native executable after Corepack installs its wrapper. The offline smoke runs where
 # setup-node-pnpm's detect-baked.sh probes: a checkout with the same pin.
 RUN cd /usr/local/share/agent-lcars-corepack \
   && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack install --global \
     "$(node -p 'require("./package.json").packageManager')" \
+  && pnpm --version \
   && COREPACK_ENABLE_NETWORK=0 pnpm --version
 WORKDIR /home/runner
 
