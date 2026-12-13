@@ -84,6 +84,7 @@ import {
   projectQueueAdmissionStatus,
   type ProviderCredentialWindow,
 } from './queue-admission-status';
+import { REVIEW_ROUNDS_PER_CLAIM, reviewBudgetAt } from './review-budget';
 import { joinRunMessage } from './run-message';
 import {
   fitsReviewSlot,
@@ -158,6 +159,7 @@ export interface FirestoreStoreOptions {
   /** Page size for exhaustive reads; defaults to
    *  {@link FIRESTORE_READ_PAGE_SIZE}. Tests lower it to exercise paging. */
   readonly readPageSize?: number;
+  readonly reviewRoundsPerHour?: number;
 }
 
 /** gRPC ALREADY_EXISTS: what creating a document that exists fails with. */
@@ -207,6 +209,8 @@ function taskWrite(input: {
   };
 }
 
+class ReviewBudgetReadError extends Error {}
+
 export class FirestoreStore implements OrchestratorStore {
   readonly #firestore: Firestore;
   readonly #tasks: CollectionReference;
@@ -221,11 +225,17 @@ export class FirestoreStore implements OrchestratorStore {
   readonly #credentialWindows: CollectionReference;
   readonly #priorityPositions: CollectionReference;
   readonly #readPageSize: number;
+  readonly #reviewBudget: DocumentReference;
+  readonly #reviewRoundsPerHour: number | undefined;
 
   constructor(options: FirestoreStoreOptions) {
     this.#readPageSize = options.readPageSize ?? FIRESTORE_READ_PAGE_SIZE;
     if (!Number.isInteger(this.#readPageSize) || this.#readPageSize < 1)
       throw new Error('readPageSize must be a positive integer');
+    const limit = options.reviewRoundsPerHour;
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0))
+      throw new Error('reviewRoundsPerHour must be a nonnegative integer');
+    this.#reviewRoundsPerHour = limit;
     const prefix = options.collectionPrefix ?? 'orchestrator-';
     const firestoreOptions = {
       projectId: options.projectId,
@@ -235,6 +245,9 @@ export class FirestoreStore implements OrchestratorStore {
         : { host: options.emulatorHost, ssl: false }),
     };
     this.#firestore = new Firestore(firestoreOptions);
+    this.#reviewBudget = this.#firestore
+      .collection(`${prefix}review-budget`)
+      .doc('hourly');
     this.#sourceWorkIds = this.#firestore.collection(`${prefix}work-sources`);
     this.#tasks = this.#firestore.collection(`${prefix}tasks`);
     this.#runs = this.#firestore.collection(`${prefix}runs`);
@@ -891,7 +904,8 @@ export class FirestoreStore implements OrchestratorStore {
         input.shouldReadQueueEligibility?.({ task, run }) !== false
       ) {
         const pipelines = [...new Set(input.queueEligibilityPipelines)];
-        const [cooldowns, windows, live] = await Promise.all([
+        const limit = this.#reviewRoundsPerHour;
+        const [cooldowns, windows, live, budget] = await Promise.all([
           Promise.all(
             pipelines.map((pipeline) =>
               tx.get(this.#providerCooldowns.doc(encodeURIComponent(pipeline))),
@@ -913,8 +927,29 @@ export class FirestoreStore implements OrchestratorStore {
               ),
             ),
           ),
+          limit !== undefined &&
+          run?.queue?.state === 'queued' &&
+          run.params?.['mode'] === 'review'
+            ? tx
+                .get(this.#reviewBudget)
+                .then((snapshot) =>
+                  reviewBudgetAt(
+                    snapshot.data(),
+                    new Date().toISOString(),
+                    limit,
+                  ),
+                )
+            : undefined,
         ]);
         queueEligibility = {
+          ...(limit !== undefined &&
+          run?.queue?.state === 'queued' &&
+          run.params?.['mode'] === 'review'
+            ? {
+                reviewBudgetExhausted:
+                  (budget?.remaining ?? 0) < REVIEW_ROUNDS_PER_CLAIM,
+              }
+            : {}),
           cooldowns: Object.fromEntries(
             pipelines.map((pipeline, index) => [
               pipeline,
@@ -1598,7 +1633,7 @@ export class FirestoreStore implements OrchestratorStore {
     allowOperatorReviewRequests?: boolean;
     automaticReviewsEnabledSince?: string | null;
   }): Promise<Run | undefined> {
-    return this.#firestore.runTransaction(async (tx) => {
+    const transaction = this.#firestore.runTransaction(async (tx) => {
       // One query per candidate pipeline for queued work and each live state.
       // Every query uses two equality clauses, so provider-aware occupancy
       // remains index-compatible with the former single-pipeline claim shape.
@@ -1688,22 +1723,52 @@ export class FirestoreStore implements OrchestratorStore {
         .flatMap((snapshots) => snapshots)
         .flatMap((snapshot) => snapshot.docs)
         .map((doc) => runSchema.parse(doc.data()));
-      const selected = selectFairQueuedRun(
-        queued.map(({ run }) => run),
-        live,
-        granted,
-        input.now,
-        priorityPositions,
-        Object.fromEntries(
-          granted.map((pipeline, index) => [
-            pipeline,
-            windowSnapshots[index]?.data(),
-          ]),
-        ),
-        input.reviewOnly,
-      );
+      const selectRun = (candidates: Run[]) =>
+        selectFairQueuedRun(
+          candidates,
+          live,
+          granted,
+          input.now,
+          priorityPositions,
+          Object.fromEntries(
+            granted.map((pipeline, index) => [
+              pipeline,
+              windowSnapshots[index]?.data(),
+            ]),
+          ),
+          input.reviewOnly,
+        );
+      let selected = selectRun(queued.map(({ run }) => run));
+      const limit = this.#reviewRoundsPerHour;
+      let budgetReservation: { hour: number; rounds: number } | undefined;
+      if (selected?.params?.['mode'] === 'review' && limit !== undefined) {
+        const budget = reviewBudgetAt(
+          (
+            await tx.get(this.#reviewBudget).catch((cause: unknown) => {
+              throw new ReviewBudgetReadError('Review budget read failed', {
+                cause,
+              });
+            })
+          ).data(),
+          input.now,
+          limit,
+        );
+        if (!budget || budget.remaining < REVIEW_ROUNDS_PER_CLAIM) {
+          selected = selectRun(
+            queued.flatMap(({ run }) =>
+              run.params?.['mode'] === 'review' ? [] : [run],
+            ),
+          );
+        } else {
+          budgetReservation = {
+            hour: budget.hour,
+            rounds: budget.rounds + REVIEW_ROUNDS_PER_CLAIM,
+          };
+        }
+      }
       const first = queued.find(({ run }) => run.runId === selected?.runId);
       if (first === undefined) return undefined;
+      if (budgetReservation) tx.set(this.#reviewBudget, budgetReservation);
       const claimed = claimQueuedRun(first.run, input);
       tx.set(first.doc.ref, claimed);
       tx.set(
@@ -1716,6 +1781,17 @@ export class FirestoreStore implements OrchestratorStore {
         },
       );
       return claimed;
+    });
+    return transaction.catch((error: unknown) => {
+      if (!(error instanceof ReviewBudgetReadError)) throw error;
+      if (input.reviewOnly) return undefined;
+      // The failed transaction made no writes. Select ordinary work in a
+      // fresh transaction without reading the review budget again.
+      return this.claimQueuedRun({
+        ...input,
+        excludeReviews: true,
+        allowOperatorReviewRequests: false,
+      });
     });
   }
 
@@ -1799,6 +1875,21 @@ export class FirestoreStore implements OrchestratorStore {
         return;
       tx.set(ref, window);
     });
+  }
+
+  async readReviewBudget(now: string) {
+    const limit = this.#reviewRoundsPerHour;
+    if (limit === undefined) return undefined;
+    try {
+      const snapshot = await this.#reviewBudget.get();
+      return {
+        limit,
+        remaining:
+          reviewBudgetAt(snapshot.data(), now, limit)?.remaining ?? null,
+      };
+    } catch {
+      return { limit, remaining: null };
+    }
   }
 
   async readProviderCooldowns(

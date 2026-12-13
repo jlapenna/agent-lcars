@@ -482,6 +482,8 @@ export class Orchestrator {
             run,
             result,
             ...(claimFingerprint === undefined ? {} : { claimFingerprint }),
+            // Budget exhaustion can delay the successor claim. Keep the
+            // fallback authority so settlement retains the active review.
             authorizedPipelines:
               this.fallbackAuthority?.allowedPipelines(task, run) ?? [],
             availablePipelines:
@@ -728,6 +730,8 @@ export class Orchestrator {
             queueEligibility === undefined
           )
             return refused('unknown-run');
+          if (queueEligibility.reviewBudgetExhausted)
+            return refused('work-spec-mismatch');
           const authorizedPipelines = authority
             .allowedPipelines(task.task, run)
             .filter((pipeline) => authority.pipelines.includes(pipeline));

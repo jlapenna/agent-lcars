@@ -102,6 +102,106 @@ if (
 describe.skipIf(emulatorHost === undefined)('FirestoreStore (emulator)', () => {
   let prefixCounter = 0;
 
+  it('serializes review reservations across providers without consuming implementation', async () => {
+    const options = {
+      projectId: 'demo-orchestrator',
+      databaseId: '(default)',
+      collectionPrefix: `review-budget-${crypto.randomUUID()}-`,
+      emulatorHost: emulatorHost ?? 'localhost:8080',
+      reviewRoundsPerHour: 2,
+    };
+    const store = new FirestoreStore(options);
+    const restarted = new FirestoreStore(options);
+    const now = '2026-12-12T20:00:00.000Z';
+    const reviewerPipelines = ['claude', 'codex'];
+    const orchestrator = new Orchestrator(
+      store,
+      { now: () => now },
+      {
+        pipelines: reviewerPipelines,
+        allowedPipelines: () => reviewerPipelines,
+      },
+    );
+    for (const [issue, pipeline, mode] of [
+      [1, 'claude', 'review'],
+      [2, 'codex', 'review'],
+      [3, 'opencode', 'implement'],
+    ] as const) {
+      const outcome = await orchestrator.request({
+        taskId: { repo: 'octo/example', issue },
+        requestId: `budget-${issue}`,
+        pipeline,
+        params: { mode },
+        ...(mode === 'review' && {
+          providerFallback: {
+            principal: 'user:operator',
+            allowedPipelines: reviewerPipelines.filter(
+              (candidate) => candidate !== pipeline,
+            ),
+          },
+        }),
+        work: { spec: { title: 'Review budget fixture' } },
+      });
+      if (isRefusal(outcome)) throw new Error('unexpected request refusal');
+      await store.enqueueRun({ runId: decidedRun(outcome).runId, now });
+    }
+    const claim = {
+      now,
+      claimedBy: 'executor',
+      claimedBySubject: 'test',
+      tokenHash: 'a'.repeat(64),
+    };
+    const reviews = await Promise.all([
+      store.claimQueuedRun({
+        ...claim,
+        pipelines: ['claude'],
+        reviewOnly: true,
+      }),
+      restarted.claimQueuedRun({
+        ...claim,
+        pipelines: ['codex'],
+        reviewOnly: true,
+      }),
+    ]);
+    expect(reviews.filter(Boolean)).toHaveLength(1);
+    const winner = reviews.find((claim) => claim !== undefined);
+    if (!winner) throw new Error('expected one review claim');
+    const result = await orchestrator.report(
+      winner.runId,
+      {
+        ok: false,
+        summary: 'agent-failed',
+      },
+      claim.tokenHash,
+    );
+    if (isRefusal(result)) throw new Error(result.reason);
+    expect(result.additionalRuns).toHaveLength(1);
+    const fallback = result.additionalRuns?.[0];
+    if (!fallback) throw new Error('expected a preserved fallback');
+    expect(fallback.pipeline).toBe(
+      winner.pipeline === 'claude' ? 'codex' : 'claude',
+    );
+    await store.enqueueRun({ runId: fallback.runId, now });
+    expect(
+      await store.claimQueuedRun({
+        ...claim,
+        pipelines: reviewerPipelines,
+        reviewOnly: true,
+      }),
+    ).toBeUndefined();
+    expect(await restarted.readReviewBudget(now)).toEqual({
+      limit: 2,
+      remaining: 0,
+    });
+    await expect(
+      store.claimQueuedRun({ ...claim, pipelines: ['opencode'] }),
+    ).resolves.toMatchObject({ params: { mode: 'implement' } });
+    expect(await store.readReviewBudget('2026-12-12T21:00:00.000Z')).toEqual({
+      limit: 2,
+      remaining: 2,
+    });
+  });
+
   it('falls back to raw native pages after an older writer replaces a task projection', async () => {
     const collectionPrefix = `native-state-rollback-${crypto.randomUUID()}-`;
     const projectId = 'demo-orchestrator';

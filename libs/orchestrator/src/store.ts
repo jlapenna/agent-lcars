@@ -86,7 +86,9 @@ export function availableQueuePipelines(input: {
   credentialWindows?: Readonly<Record<string, unknown>>;
   liveRuns: readonly Run[];
   now: string;
+  reviewBudgetExhausted?: boolean;
 }): string[] {
+  if (input.reviewBudgetExhausted) return [];
   return [...new Set(input.pipelines)].filter((pipeline) => {
     if (providerIsCoolingDown(input.cooldowns[pipeline], input.now))
       return false;
@@ -124,6 +126,7 @@ export interface QueueEligibilitySnapshot {
   /** Shared-login refresh windows (pipelineLiveClaimCeiling). */
   readonly credentialWindows?: Readonly<Record<string, unknown>>;
   readonly liveRuns: readonly Run[];
+  readonly reviewBudgetExhausted?: boolean;
 }
 
 export interface RunTransactionState {
@@ -699,6 +702,15 @@ export interface OrchestratorStore extends IssueSnapshotReader {
    * optional `limit` bounds the result after terminal entries are removed. */
   listQueuedRuns(limit?: number): Promise<Run[]>;
   /** Read-only prefilter; decisions must recheck these records transactionally. */
+  /** Undefined when this store has no configured budget. */
+  readReviewBudget?(now: string): Promise<
+    | {
+        limit: number;
+        remaining: number | null;
+      }
+    | undefined
+  >;
+
   readProviderCooldowns(
     pipelines: readonly string[],
   ): Promise<Readonly<Record<string, unknown>>>;

@@ -143,6 +143,24 @@ automatic review cannot post either verdict.
 
 ## Review budgets
 
+The fleet allowance bounds review attempts across providers. Set
+`AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR` on the Console to change it. Settings
+shows the current allowance and remaining rounds. The
+unit is a provider execution round, not billed tokens, dollars, or account quota.
+The initial allowance is six rounds per UTC hour and reserves two rounds at
+claim time to cover the initial execution and the one supported correction. An
+unused correction reservation is kept until the window ends, including when a
+claim is lost. Each retry reserves its own rounds. Implementation does not
+read or consume the allowance. Explicit review-label requests also consume it.
+
+A budget-exhausted review waits in the queue for the next window. Settlement
+retains the authorized fallback intent, while the budget blocks fallback claims
+and speculative rerouting of unclaimed reviews. Claim reservation and claim
+assignment must commit together; concurrent executors cannot both spend the
+same allowance. An unavailable budget read prevents review claims and preserves
+ordinary work. The pause policy continues to govern whether any review is
+eligible independently of the current allowance.
+
 Production review runs stop early enough for a stalled review to be handed to
 another provider while its Pod is alive: 20 minutes for the hosted providers
 and 40 for OpenCode (`direct-runner.sh`). OpenCode reviews in one session on
