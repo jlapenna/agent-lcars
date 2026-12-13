@@ -113,7 +113,15 @@ describe.skipIf(emulatorHost === undefined)('FirestoreStore (emulator)', () => {
     const store = new FirestoreStore(options);
     const restarted = new FirestoreStore(options);
     const now = '2026-12-12T20:00:00.000Z';
-    const orchestrator = new Orchestrator(store, { now: () => now });
+    const reviewerPipelines = ['claude', 'codex'];
+    const orchestrator = new Orchestrator(
+      store,
+      { now: () => now },
+      {
+        pipelines: reviewerPipelines,
+        allowedPipelines: () => reviewerPipelines,
+      },
+    );
     for (const [issue, pipeline, mode] of [
       [1, 'claude', 'review'],
       [2, 'codex', 'review'],
@@ -124,6 +132,14 @@ describe.skipIf(emulatorHost === undefined)('FirestoreStore (emulator)', () => {
         requestId: `budget-${issue}`,
         pipeline,
         params: { mode },
+        ...(mode === 'review' && {
+          providerFallback: {
+            principal: 'user:operator',
+            allowedPipelines: reviewerPipelines.filter(
+              (candidate) => candidate !== pipeline,
+            ),
+          },
+        }),
         work: { spec: { title: 'Review budget fixture' } },
       });
       if (isRefusal(outcome)) throw new Error('unexpected request refusal');
@@ -148,6 +164,31 @@ describe.skipIf(emulatorHost === undefined)('FirestoreStore (emulator)', () => {
       }),
     ]);
     expect(reviews.filter(Boolean)).toHaveLength(1);
+    const winner = reviews.find((claim) => claim !== undefined);
+    if (!winner) throw new Error('expected one review claim');
+    const result = await orchestrator.report(
+      winner.runId,
+      {
+        ok: false,
+        summary: 'agent-failed',
+      },
+      claim.tokenHash,
+    );
+    if (isRefusal(result)) throw new Error(result.reason);
+    expect(result.additionalRuns).toHaveLength(1);
+    const fallback = result.additionalRuns?.[0];
+    if (!fallback) throw new Error('expected a preserved fallback');
+    expect(fallback.pipeline).toBe(
+      winner.pipeline === 'claude' ? 'codex' : 'claude',
+    );
+    await store.enqueueRun({ runId: fallback.runId, now });
+    expect(
+      await store.claimQueuedRun({
+        ...claim,
+        pipelines: reviewerPipelines,
+        reviewOnly: true,
+      }),
+    ).toBeUndefined();
     expect(await restarted.readReviewBudget(now)).toEqual({
       limit: 2,
       remaining: 0,

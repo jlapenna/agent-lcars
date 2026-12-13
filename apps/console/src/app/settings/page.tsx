@@ -54,9 +54,11 @@ function SettingsContent({ isAdmin, policy, budget }: SettingsViewProps) {
             <Text size="sm">
               {budget.remaining === null
                 ? 'Review execution budget unavailable.'
-                : budget.remaining < REVIEW_ROUNDS_PER_CLAIM
-                  ? `Review budget exhausted until the next UTC hour. ${budget.remaining} of ${budget.limit} rounds remain.`
-                  : `Review execution rounds available this UTC hour: ${budget.remaining} of ${budget.limit}.`}
+                : budget.limit < REVIEW_ROUNDS_PER_CLAIM
+                  ? `Review budget cannot fund a claim with a limit of ${budget.limit} rounds.`
+                  : budget.remaining < REVIEW_ROUNDS_PER_CLAIM
+                    ? `Review budget exhausted until the next UTC hour. ${budget.remaining} of ${budget.limit} rounds remain.`
+                    : `Review execution rounds available this UTC hour: ${budget.remaining} of ${budget.limit}.`}
             </Text>
           )}
           <ReviewPolicyForm

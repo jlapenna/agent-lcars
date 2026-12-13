@@ -209,6 +209,8 @@ function taskWrite(input: {
   };
 }
 
+class ReviewBudgetReadError extends Error {}
+
 export class FirestoreStore implements OrchestratorStore {
   readonly #firestore: Firestore;
   readonly #tasks: CollectionReference;
@@ -925,7 +927,9 @@ export class FirestoreStore implements OrchestratorStore {
               ),
             ),
           ),
-          limit !== undefined && run?.params?.['mode'] === 'review'
+          limit !== undefined &&
+          run?.queue?.state === 'queued' &&
+          run.params?.['mode'] === 'review'
             ? tx
                 .get(this.#reviewBudget)
                 .then((snapshot) =>
@@ -938,7 +942,9 @@ export class FirestoreStore implements OrchestratorStore {
             : undefined,
         ]);
         queueEligibility = {
-          ...(limit !== undefined && run?.params?.['mode'] === 'review'
+          ...(limit !== undefined &&
+          run?.queue?.state === 'queued' &&
+          run.params?.['mode'] === 'review'
             ? {
                 reviewBudgetExhausted:
                   (budget?.remaining ?? 0) < REVIEW_ROUNDS_PER_CLAIM,
@@ -1627,7 +1633,7 @@ export class FirestoreStore implements OrchestratorStore {
     allowOperatorReviewRequests?: boolean;
     automaticReviewsEnabledSince?: string | null;
   }): Promise<Run | undefined> {
-    return this.#firestore.runTransaction(async (tx) => {
+    const transaction = this.#firestore.runTransaction(async (tx) => {
       // One query per candidate pipeline for queued work and each live state.
       // Every query uses two equality clauses, so provider-aware occupancy
       // remains index-compatible with the former single-pipeline claim shape.
@@ -1737,7 +1743,13 @@ export class FirestoreStore implements OrchestratorStore {
       let budgetReservation: { hour: number; rounds: number } | undefined;
       if (selected?.params?.['mode'] === 'review' && limit !== undefined) {
         const budget = reviewBudgetAt(
-          (await tx.get(this.#reviewBudget)).data(),
+          (
+            await tx.get(this.#reviewBudget).catch((cause: unknown) => {
+              throw new ReviewBudgetReadError('Review budget read failed', {
+                cause,
+              });
+            })
+          ).data(),
           input.now,
           limit,
         );
@@ -1769,6 +1781,17 @@ export class FirestoreStore implements OrchestratorStore {
         },
       );
       return claimed;
+    });
+    return transaction.catch((error: unknown) => {
+      if (!(error instanceof ReviewBudgetReadError)) throw error;
+      if (input.reviewOnly) return undefined;
+      // The failed transaction made no writes. Select ordinary work in a
+      // fresh transaction without reading the review budget again.
+      return this.claimQueuedRun({
+        ...input,
+        excludeReviews: true,
+        allowOperatorReviewRequests: false,
+      });
     });
   }
 
