@@ -26,7 +26,7 @@ type directRunnerLaunch struct {
 	runToken    string
 	pipeline    string
 	// mode is the claimed run's Work mode ("review", "implement", ...), used
-	// only to pick the Job's resource shape.
+	// to pick the Job's resource shape and identify its mode in inventory.
 	mode string
 	// providerAuth is a goose recipe's admitted tool harness ("claude", "agy"
 	// or empty). It selects the one extra provider credential the worker gets.

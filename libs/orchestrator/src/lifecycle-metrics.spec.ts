@@ -666,6 +666,41 @@ describe('durable lifecycle metric accounting', () => {
     expect(text).not.toMatch(/private|requestId|tokenHash|runId|repo=/u);
     expect(text).not.toContain(' counter');
   });
+  it('partitions live reviews without counting implementation or terminal runs', () => {
+    const base = run({ params: { mode: 'review' } });
+    const claimed = {
+      state: 'claimed',
+      claimedAt: '2026-10-10T11:42:00.000Z',
+    } as const;
+    const text = snapshot([
+      base,
+      { ...base, runId: 'claimed', queue: claimed },
+      {
+        ...base,
+        runId: 'started',
+        queue: {
+          ...claimed,
+          providerProcessStartedAt: '2026-10-10T11:43:00.000Z',
+        },
+      },
+      { ...base, runId: 'unknown', queue: undefined },
+      { ...base, runId: 'terminal', state: 'finished' },
+      { ...base, runId: 'implementation', params: { mode: 'implement' } },
+    ]);
+    for (const stage of [
+      'queued',
+      'claimed',
+      'provider-start-recorded',
+      'unclassified',
+    ]) {
+      expect(text).toContain(
+        `lcars_product_live_review_runs{pipeline="claude",stage="${stage}"} 1\n`,
+      );
+    }
+    expect(snapshot([base], { complete: false })).not.toContain(
+      'lcars_product_live_review_runs',
+    );
+  });
   it('measures persisted queue confirmation and retained claims, not running/provider launch', () => {
     const claimed = run({
       queue: { state: 'claimed', claimedAt: '2026-10-10T11:42:00.000Z' },

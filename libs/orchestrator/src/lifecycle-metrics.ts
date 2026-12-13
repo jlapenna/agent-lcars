@@ -110,6 +110,8 @@ const HELP = {
   settled_window:
     'Run identities whose current terminal event falls in the rolling hour.',
   live_runs: 'Currently live run identities by queue state.',
+  live_review_runs:
+    'Live model review runs by durable queue stage. A recorded provider start does not prove a process is still running.',
   silent_loss_runs:
     'Non-queued live runs with leases overdue beyond the recovery interval.',
   provider_wait_runs:
@@ -428,6 +430,29 @@ export function lifecycleMetricSnapshot(
           { pipeline, state },
         );
       }
+      const reviewStages = {
+        queued: 0,
+        claimed: 0,
+        'provider-start-recorded': 0,
+        unclassified: 0,
+      };
+      for (const run of live) {
+        if (run.params?.['mode'] !== 'review') continue;
+        switch (run.queue?.state) {
+          case 'queued':
+            reviewStages.queued++;
+            break;
+          case 'claimed':
+            reviewStages[
+              providerStarted(run) ? 'provider-start-recorded' : 'claimed'
+            ]++;
+            break;
+          default:
+            reviewStages.unclassified++;
+        }
+      }
+      for (const [stage, count] of Object.entries(reviewStages))
+        gauge('live_review_runs', count, { pipeline, stage });
       // Queued capacity waits deliberately do not expire execution leases.
       gauge(
         'silent_loss_runs',

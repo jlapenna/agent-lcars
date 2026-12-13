@@ -8,6 +8,7 @@ import { costBudgetAssessment, parseCostBudget } from './session-spend';
 import type { WorkPrincipal } from './work-auth';
 
 const selectionSchema = z.strictObject({
+  view: z.literal('codex-usage').optional(),
   days: z.string().regex(/^(?:1h|[1-9]|[1-8][0-9]|90)$/),
   source: z.enum(['cli', 'issue-agent']).optional(),
   repo: z.string().min(1).max(200).optional(),
@@ -42,6 +43,37 @@ export async function costBudgetResponse(
       { error: 'An explicit valid Costs selection is required' },
       { status: 400, headers },
     );
+  if (parsed.data.view) {
+    if (parsed.data.days !== '1h' || Object.keys(raw).length !== 2)
+      return Response.json(
+        { error: 'Codex usage requires the fixed one-hour selection' },
+        { status: 400, headers },
+      );
+    try {
+      const observedAt = new Date().toISOString();
+      const archive = await getSessionArchive(
+        parseSessionArchiveQuery({ days: '1h', agent: 'codex' }),
+        { includeCodexSessionUsage: true, observedAt },
+      );
+      if (!archive.available || !archive.codexSessionUsage)
+        throw new Error('Session usage unavailable');
+      return Response.json(
+        {
+          version: 1,
+          observedAt,
+          basis: 'selected cumulative-session counters',
+          coverageLimited: archive.warnings.length > 0,
+          groups: archive.codexSessionUsage,
+        },
+        { headers },
+      );
+    } catch {
+      return Response.json(
+        { error: 'Codex usage readout unavailable' },
+        { status: 503, headers },
+      );
+    }
+  }
   const query = {
     ...parseSessionArchiveQuery(parsed.data),
     ...(parsed.data.q ? { q: parsed.data.q } : {}),
