@@ -3,6 +3,7 @@ import 'server-only';
 import { logger } from '@agent-lcars/logging';
 import {
   type Clock,
+  DEFAULT_REVIEW_ROUNDS_PER_HOUR,
   FirestoreScheduleStore,
   FirestoreStore,
   Orchestrator,
@@ -238,11 +239,20 @@ export function orchestratorGithubRuntimeDeps(
 export function createOrchestratorRuntime(): OrchestratorRouteDeps {
   if (cached !== undefined) return cached;
 
+  const reviewRounds = Number(
+    process.env['AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR'] ??
+      DEFAULT_REVIEW_ROUNDS_PER_HOUR,
+  );
+  // Invalid configuration closes the review budget without blocking other claims.
   // Reads are labelled by store method for read accounting (read-accounting.ts).
   const store = labelStoreReads(
     new FirestoreStore({
       projectId: required('PROJECT_ID'),
       databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
+      reviewRoundsPerHour:
+        Number.isSafeInteger(reviewRounds) && reviewRounds >= 0
+          ? reviewRounds
+          : 0,
     }),
   );
   const orchestrator = new Orchestrator(

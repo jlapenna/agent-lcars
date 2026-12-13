@@ -1,8 +1,11 @@
 import { REVIEW_LABELS } from '@agent-lcars/dispatch-contracts';
+import { REVIEW_ROUNDS_PER_CLAIM } from '@agent-lcars/orchestrator';
+import { Text } from '@mantine/core';
 import { redirect } from 'next/navigation';
 
 import { auth } from '@/auth';
 import { getWatchedRepos } from '@/lib/github-client';
+import { createOrchestratorRuntime } from '@/lib/orchestrator-runtime';
 import { UNIFIED_REVIEW_LABEL } from '@/lib/pr-review-routing';
 import {
   type EffectiveReviewPolicy,
@@ -23,6 +26,7 @@ import { ReviewPolicyForm } from './review-policy-form';
 
 interface SettingsViewProps {
   policy?: EffectiveReviewPolicy;
+  budget?: { limit: number; remaining: number | null };
   isAdmin: boolean;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
 }
@@ -30,7 +34,7 @@ interface SettingsViewProps {
 /** Browser and account preferences, moved off the console menu so the menu
  * stays a short list of places to go. Notifications exist only for the admin
  * session that owns the Inbox (layout.tsx mounts their provider). */
-function SettingsContent({ isAdmin, policy }: SettingsViewProps) {
+function SettingsContent({ isAdmin, policy, budget }: SettingsViewProps) {
   return (
     <DetailWorkspace ariaLabel="Settings">
       <OpsPanel title="Appearance" className="settings-panel">
@@ -46,6 +50,15 @@ function SettingsContent({ isAdmin, policy }: SettingsViewProps) {
       )}
       {isAdmin && policy && (
         <OpsPanel title="Review policy" className="settings-panel">
+          {budget && (
+            <Text size="sm">
+              {budget.remaining === null
+                ? 'Review execution budget unavailable.'
+                : budget.remaining < REVIEW_ROUNDS_PER_CLAIM
+                  ? `Review budget exhausted until the next UTC hour. ${budget.remaining} of ${budget.limit} rounds remain.`
+                  : `Review execution rounds available this UTC hour: ${budget.remaining} of ${budget.limit}.`}
+            </Text>
+          )}
           <ReviewPolicyForm
             initial={policy}
             labels={[UNIFIED_REVIEW_LABEL, ...REVIEW_LABELS.keys()]}
@@ -88,14 +101,20 @@ const SettingsView = withConsolePageShell(
 async function AuthenticatedSettingsPage() {
   const session = await auth();
   if (!session?.user?.login) redirect('/');
+  const isAdmin = session.user.isAdmin === true;
+  const [policy, budget] = isAdmin
+    ? await Promise.all([
+        readEffectiveReviewPolicy(),
+        createOrchestratorRuntime().store.readReviewBudget?.(
+          new Date().toISOString(),
+        ),
+      ])
+    : [];
   return (
     <SettingsView
-      policy={
-        session.user.isAdmin === true
-          ? await readEffectiveReviewPolicy()
-          : undefined
-      }
-      isAdmin={session.user.isAdmin === true}
+      policy={policy}
+      budget={budget}
+      isAdmin={isAdmin}
       watchedRepos={getWatchedRepos()}
     />
   );

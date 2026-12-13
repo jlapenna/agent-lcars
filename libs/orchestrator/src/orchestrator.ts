@@ -482,8 +482,9 @@ export class Orchestrator {
             run,
             result,
             ...(claimFingerprint === undefined ? {} : { claimFingerprint }),
-            authorizedPipelines:
-              this.fallbackAuthority?.allowedPipelines(task, run) ?? [],
+            authorizedPipelines: queueEligibility?.reviewBudgetExhausted
+              ? []
+              : (this.fallbackAuthority?.allowedPipelines(task, run) ?? []),
             availablePipelines:
               queueEligibility === undefined
                 ? []
@@ -621,7 +622,9 @@ export class Orchestrator {
         return settleProviderFallback({
           now,
           settled: outcome,
-          authorizedPipelines: authority.allowedPipelines(task.task, run),
+          authorizedPipelines: queueEligibility?.reviewBudgetExhausted
+            ? []
+            : authority.allowedPipelines(task.task, run),
           availablePipelines:
             queueEligibility === undefined
               ? []
@@ -728,6 +731,8 @@ export class Orchestrator {
             queueEligibility === undefined
           )
             return refused('unknown-run');
+          if (queueEligibility.reviewBudgetExhausted)
+            return refused('work-spec-mismatch');
           const authorizedPipelines = authority
             .allowedPipelines(task.task, run)
             .filter((pipeline) => authority.pipelines.includes(pipeline));
