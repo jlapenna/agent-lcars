@@ -1240,6 +1240,18 @@
                         "reviewDecision": {
                           "type": ["string", "null"]
                         },
+                        "pausedReviewWait": {
+                          "type": "string",
+                          "enum": [
+                            "manual-review-active",
+                            "paused-approval-eligible",
+                            "paused-approval-pending",
+                            "draft-or-held",
+                            "independent-review-required",
+                            "work-active",
+                            "evidence-unavailable"
+                          ]
+                        },
                         "lcarsVerdict": {
                           "type": "string",
                           "enum": ["passed", "blocked", "dismissed", "none"]
@@ -3340,6 +3352,18 @@
                         },
                         "reviewDecision": {
                           "type": ["string", "null"]
+                        },
+                        "pausedReviewWait": {
+                          "type": "string",
+                          "enum": [
+                            "manual-review-active",
+                            "paused-approval-eligible",
+                            "paused-approval-pending",
+                            "draft-or-held",
+                            "independent-review-required",
+                            "work-active",
+                            "evidence-unavailable"
+                          ]
                         },
                         "lcarsVerdict": {
                           "type": "string",
