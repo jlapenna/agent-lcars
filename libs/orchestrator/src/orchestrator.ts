@@ -482,9 +482,10 @@ export class Orchestrator {
             run,
             result,
             ...(claimFingerprint === undefined ? {} : { claimFingerprint }),
-            authorizedPipelines: queueEligibility?.reviewBudgetExhausted
-              ? []
-              : (this.fallbackAuthority?.allowedPipelines(task, run) ?? []),
+            // Budget exhaustion can delay the successor claim. Keep the
+            // fallback authority so settlement retains the active review.
+            authorizedPipelines:
+              this.fallbackAuthority?.allowedPipelines(task, run) ?? [],
             availablePipelines:
               queueEligibility === undefined
                 ? []
@@ -622,9 +623,7 @@ export class Orchestrator {
         return settleProviderFallback({
           now,
           settled: outcome,
-          authorizedPipelines: queueEligibility?.reviewBudgetExhausted
-            ? []
-            : authority.allowedPipelines(task.task, run),
+          authorizedPipelines: authority.allowedPipelines(task.task, run),
           availablePipelines:
             queueEligibility === undefined
               ? []

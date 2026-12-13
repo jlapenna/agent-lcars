@@ -153,8 +153,9 @@ unused correction reservation is kept until the window ends, including when a
 claim is lost. Each retry reserves its own rounds. Implementation does not
 read or consume the allowance. Explicit review-label requests also consume it.
 
-A budget-exhausted review can stay queued for the next window. A fallback may
-not move a review around the fleet allowance. Claim reservation and claim
+A budget-exhausted review waits in the queue for the next window. Settlement
+retains the authorized fallback intent, while the budget blocks fallback claims
+and speculative rerouting of unclaimed reviews. Claim reservation and claim
 assignment must commit together; concurrent executors cannot both spend the
 same allowance. An unavailable budget read prevents review claims and preserves
 ordinary work. The pause policy continues to govern whether any review is
