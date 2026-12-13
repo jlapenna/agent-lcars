@@ -57,6 +57,33 @@ describe('operator Costs readout', () => {
       );
     expect(archive).not.toHaveBeenCalled();
   });
+  it('reads the fixed Codex cohort view without requiring a configured budget', async () => {
+    vi.stubEnv('AGENT_LCARS_COST_BUDGET_USD', '');
+    archive.mockResolvedValue({
+      available: true,
+      codexSessionUsage: [],
+      warnings: ['Partial snapshots'],
+    });
+    const query = '?days=1h&view=codex-usage';
+    expect((await costBudgetResponse(request(query), undefined)).status).toBe(
+      403,
+    );
+    expect(
+      (await costBudgetResponse(request(query + '&source=cli'), principal))
+        .status,
+    ).toBe(400);
+    expect(archive).not.toHaveBeenCalled();
+    const result = await costBudgetResponse(request(query), principal);
+    expect(await result.json()).toMatchObject({
+      basis: 'selected cumulative-session counters',
+      coverageLimited: true,
+      groups: [],
+    });
+    expect(archive).toHaveBeenCalledWith(
+      { days: 1 / 24, agent: 'codex' },
+      { includeCodexSessionUsage: true, observedAt: expect.any(String) },
+    );
+  });
   it('passes the complete fixed selection through the real Costs parser', async () => {
     const params = new URLSearchParams({
       days: '1h',

@@ -200,6 +200,16 @@ in deliberate provider backoff, including every queued run on a pipeline with
 an unexpired provider cooldown, count as provider waits and are excluded from
 stale queue age until the backoff ends.
 
+### Compare Codex account quota and measured sessions
+
+The authenticated Costs readout at
+`/api/work/v1/costs/budget?days=1h&view=codex-usage` returns cumulative counters
+from selected sessions active in the past hour, with measured counts per token
+field. Compare observations on the same time axis as the account quota poll.
+Sessions can recur between observations. Token totals cannot be summed across
+observations or converted into account quota. Missing measurements and zero
+measurements have distinct coverage.
+
 ### Verify a model-review pause
 
 Use the Console Review policy setting and reload it to confirm the saved revision
@@ -212,7 +222,13 @@ separates queued reviews, claimed reviews without a recorded provider start,
 claimed reviews with a recorded provider start, and live reviews with no known
 queue state. A recorded start is historical evidence attached to the claim.
 Verify physical execution separately through the supported Homelab workload
-inventory. Zero active pods and zero durable claims answer different questions.
+inventory. Queue-created Jobs and Pods carry the claimed Work mode as
+`agent-lcars.work-mode` when the API recorded one. After runner rollout, use
+`kubectl get pods -A -l agent-lcars.queue-job=true -o json` and inspect that
+annotation together with Pod phase and deletion timestamp. Inspect missing
+mode annotations by exact run ID before concluding that reviews have drained.
+Check suspended Jobs separately before restoring claim paths. Zero active pods
+and zero durable claims answer different questions.
 
 Before recovering an executor or changing deployments during an emergency
 hold, verify which Console revision serves all traffic and confirm that its

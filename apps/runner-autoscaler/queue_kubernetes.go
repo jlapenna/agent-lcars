@@ -32,6 +32,7 @@ import (
 const queueJobLabel = "agent-lcars.queue-job"
 const queueBackfillAnnotation = "agent-lcars.review-backfill-for"
 const queueRunAnnotation = "agent-lcars.run-id"
+const queueWorkModeAnnotation = "agent-lcars.work-mode"
 const queueClaimAnnotation = "agent-lcars.claim-fingerprint"
 
 // queueRunnerAnnotation records the runner name the run was claimed under,
@@ -735,7 +736,12 @@ func (q *kubernetesQueue) job(l directRunnerLaunch) (*batch.Job, error) {
 	ttl := int32(queueJobRetentionAge / time.Second)
 	one := int32(1)
 	deadline := shape.deadline
+	podAnnotations := map[string]string{queueRunAnnotation: l.runID}
 	annotations := map[string]string{queueRunAnnotation: l.runID}
+	if l.mode != "" {
+		podAnnotations[queueWorkModeAnnotation] = l.mode
+		annotations[queueWorkModeAnnotation] = l.mode
+	}
 	if l.backfillFor != "" {
 		annotations[queueBackfillAnnotation] = l.backfillFor
 	}
@@ -765,7 +771,7 @@ func (q *kubernetesQueue) job(l directRunnerLaunch) (*batch.Job, error) {
 				OnPodConditions: []batch.PodFailurePolicyOnPodConditionsPattern{{Type: core.DisruptionTarget, Status: core.ConditionTrue}},
 			}}},
 			Template: core.PodTemplateSpec{
-				ObjectMeta: meta.ObjectMeta{Labels: map[string]string{queueJobLabel: "true"}, Annotations: map[string]string{queueRunAnnotation: l.runID}},
+				ObjectMeta: meta.ObjectMeta{Labels: map[string]string{queueJobLabel: "true"}, Annotations: podAnnotations},
 				Spec: core.PodSpec{
 					// The execution limit is on the Pod, whose kubelet clock starts
 					// after assignment: every claim is placement-aware, so the server
