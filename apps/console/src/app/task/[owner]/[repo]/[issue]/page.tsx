@@ -14,6 +14,7 @@ import { NavSuspense } from '../../../../nav-suspense';
 import { NavPageLoading } from '../../../../page-loading';
 import { withConsolePageShell } from '../../../../with-console-page-shell';
 import { LogicalWorkCard } from '../../../logical-work-card';
+import { ReviewWait } from '../../../review-wait';
 
 interface PageProps {
   params: Promise<{ owner: string; repo: string; issue: string }>;
@@ -53,6 +54,14 @@ function TaskDetailViewContent({ detail }: TaskDetailViewProps) {
           {detail.warning}
         </Text>
       )}
+      {detail.status === 'ok' &&
+        detail.item.kind === 'pr' &&
+        detail.anchorState === 'open' && (
+          <ReviewWait
+            repo={`${detail.repo.owner}/${detail.repo.name}`}
+            number={detail.item.number}
+          />
+        )}
       {detail.status === 'ok' && (
         <LogicalWorkCard
           work={detail.work}

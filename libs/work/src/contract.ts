@@ -349,6 +349,17 @@ export const anchorOwnerCliSessionSchema = z.strictObject({
   lastActivityAt: z.string(),
 });
 
+export const pausedReviewWaitSchema = z.enum([
+  'manual-review-active',
+  'paused-approval-eligible',
+  'paused-approval-pending',
+  'draft-or-held',
+  'independent-review-required',
+  'work-active',
+  'evidence-unavailable',
+]);
+export type PausedReviewWait = z.output<typeof pausedReviewWaitSchema>;
+
 export const anchorOwnerSchema = z.strictObject({
   anchor: z.union([githubDispatchAnchorSchema, issueReferenceSchema]),
   identifier: z.string().optional(),
@@ -386,6 +397,7 @@ export const anchorOwnerSchema = z.strictObject({
       head: z.string(),
       state: z.string(),
       reviewDecision: z.string().nullable(),
+      pausedReviewWait: pausedReviewWaitSchema.optional(),
       lcarsVerdict: z.enum(['passed', 'blocked', 'dismissed', 'none']),
       approvedBy: z.array(z.string()),
       /** False when only the newest page of reviews was read. */

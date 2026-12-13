@@ -90,6 +90,7 @@ export interface OrchestratorRouteDeps {
    *  read-only anchor-owner query; `null` when the anchor is not a PR. */
   readPullRequestReviewState?: (
     anchor: GithubAnchor,
+    options?: { includePausedReviewWait?: boolean },
   ) => Promise<PullRequestReviewState | null>;
   executeRepositoryJobs?: (deadline: number) => Promise<void>;
   observeJobCredentials?: () => Promise<JobCredentialObservation>;

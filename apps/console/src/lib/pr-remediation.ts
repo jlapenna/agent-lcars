@@ -23,7 +23,7 @@ import {
   type Run,
   type VersionedTask,
 } from '@agent-lcars/orchestrator';
-import { workPayloadSchema } from '@agent-lcars/work';
+import { type PausedReviewWait, workPayloadSchema } from '@agent-lcars/work';
 import { z } from 'zod';
 
 import {
@@ -828,6 +828,7 @@ export interface PullRequestReviewState {
   head: string;
   state: string;
   reviewDecision: string | null;
+  pausedReviewWait?: PausedReviewWait;
   lcarsVerdict: 'passed' | 'blocked' | 'dismissed' | 'none';
   /** Lower-cased logins of trusted reviewers who approved this head. */
   approvedBy: string[];
@@ -843,14 +844,27 @@ export interface PullRequestReviewState {
 export async function readPullRequestReviewState(
   deps: GithubReadDeps,
   anchor: GithubAnchor,
+  reviewWait?: {
+    store: Pick<OrchestratorStore, 'readActiveRun' | 'pendingPausedApproval'>;
+    readPolicy?: () => Promise<EffectiveReviewPolicy>;
+  },
 ): Promise<PullRequestReviewState | null> {
   const snapshot = await readPullRequestSnapshot(deps, anchor);
   if (snapshot === null) return null;
   const reviews = evaluateCurrentHeadReviews(snapshot);
+  const pausedReviewWait = reviewWait
+    ? await readPausedReviewWait(
+        anchor,
+        snapshot,
+        reviewWait.store,
+        reviewWait.readPolicy ?? readEffectiveReviewPolicy,
+      ).catch(() => 'evidence-unavailable' as const)
+    : undefined;
   return {
     head: snapshot.headRefOid,
     state: snapshot.state,
     reviewDecision: snapshot.reviewDecision,
+    ...(pausedReviewWait === undefined ? {} : { pausedReviewWait }),
     // `passed` means a verdict GitHub counts. An approval from an identity
     // that cannot push to the repository answers nothing, so it reads `none`.
     lcarsVerdict: reviews.lcarsPassedCurrentHead
@@ -1618,6 +1632,65 @@ function eligiblePausedHead(
     !pr.reviewThreads.nodes.some((thread) => !thread?.isResolved) &&
     failingHeadChecks(pr).length === 0
   );
+}
+
+async function readPausedReviewWait(
+  anchor: GithubAnchor,
+  snapshot: PullRequestSnapshot,
+  store: Pick<OrchestratorStore, 'readActiveRun' | 'pendingPausedApproval'>,
+  readPolicy: () => Promise<EffectiveReviewPolicy>,
+): Promise<PausedReviewWait | undefined> {
+  if (
+    snapshot.state !== 'OPEN' ||
+    snapshot.reviewDecision !== 'REVIEW_REQUIRED'
+  )
+    return undefined;
+  const policy = await readPolicy();
+  if (!policy.available) return 'evidence-unavailable';
+  if (policy.automaticModelReviewsEnabled) return undefined;
+  if (
+    snapshot.labels.pageInfo?.hasNextPage !== false ||
+    snapshot.reviews.pageInfo.hasPreviousPage ||
+    snapshot.reviewThreads.pageInfo.hasNextPage
+  ) {
+    return 'evidence-unavailable';
+  }
+  if (
+    snapshot.isDraft ||
+    snapshot.labels.nodes.some(
+      (label) =>
+        label?.name === 'status:blocked' ||
+        label?.name === 'status:needs-human',
+    )
+  )
+    return 'draft-or-held';
+  const activeRun = await store.readActiveRun(anchor);
+  if (
+    activeRun &&
+    isLive(activeRun.state) &&
+    policy.manualReviewLabelsEnabled &&
+    hasOperatorReviewRequest(activeRun) &&
+    activeRun.operatorReviewRequest?.head === snapshot.headRefOid
+  ) {
+    return 'manual-review-active';
+  }
+  const repository = getWatchedRepos().find(
+    (repo) => repoKey(repo) === anchor.repo,
+  );
+  if (
+    !pausedApprovalEnabled(policy) ||
+    !isControlPlaneRepository(anchor.repo) ||
+    repository === undefined ||
+    repository.agents === false ||
+    !eligiblePausedHead(snapshot, anchor)
+  ) {
+    return 'independent-review-required';
+  }
+  if (activeRun && isLive(activeRun.state) && !queuedAutomaticReview(activeRun))
+    return 'work-active';
+  return (await store.pendingPausedApproval(anchor, snapshot.headRefOid))
+    ? 'paused-approval-pending'
+    : 'paused-approval-eligible';
 }
 
 function pausedApprovalBody(head: string, revision: number): string {

@@ -315,10 +315,11 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
               input,
             );
           },
-          readPullRequestReviewState: (anchor) =>
+          readPullRequestReviewState: (anchor, options) =>
             readPullRequestReviewState(
               orchestratorGithubRuntimeDeps(process.env),
               anchor,
+              options?.includePausedReviewWait ? { store } : undefined,
             ),
           reconcileOpenPullRequestRemediations: (deadline) => {
             const runtime = createOrchestratorRuntime();

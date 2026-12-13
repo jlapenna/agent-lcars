@@ -141,6 +141,17 @@ eligibility, including draft and hold state. Immediately before publishing an
 approval or change request, the Console rechecks the same policy. A paused
 automatic review cannot post either verdict.
 
+## Inspecting the current review gate
+
+An operator can query the current pull request head from Work ownership
+inspection or the pull request task page’s **Check current review status** action. During a pause, the read-only disposition distinguishes a live
+manual request, an eligible head waiting for paused approval, a head that
+still needs independent approval, and evidence that could not be read fully.
+A paused-approval eligibility result is a snapshot, not a publication
+authorization. Publication still performs its own policy, current-head,
+eligibility and concurrency checks. The read-only inspection does not start
+a run, change GitHub state or claim publication.
+
 ## Review budgets
 
 Production review runs stop early enough for a stalled review to be handed to
