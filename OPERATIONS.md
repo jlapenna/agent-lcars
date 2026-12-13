@@ -200,6 +200,34 @@ in deliberate provider backoff, including every queued run on a pipeline with
 an unexpired provider cooldown, count as provider waits and are excluded from
 stale queue age until the backoff ends.
 
+### Verify a model-review pause
+
+Use the Console Review policy setting and reload it to confirm the saved revision
+and effective values. If the intent is to block every model review start, turn
+off both **Automatic model reviews** and **Allow manual review labels**. The
+paused-mode approval setting controls GitHub approvals independently.
+
+Use `lcars work metrics` and require a complete snapshot. The `lcars_product_live_review_runs` series
+separates queued reviews, claimed reviews without a recorded provider start,
+claimed reviews with a recorded provider start, and live reviews with no known
+queue state. A recorded start is historical evidence attached to the claim.
+Verify physical execution separately through the supported Homelab workload
+inventory. Zero active pods and zero durable claims answer different questions.
+
+Before recovering an executor or changing deployments during an emergency
+hold, verify which Console revision serves all traffic and confirm that its
+effective policy still blocks the intended claims and starts. Use the normal
+deployment path and keep any temporary hold in place until that check passes.
+After restoration, confirm executor readiness and inspect naturally arriving
+work. Do not submit a review simply to verify the pause.
+
+Record the policy revision, serving revision, snapshot timestamp, review
+counts, and any hold restoration steps once. Subscribe to the relevant CI or
+PR events through LCARS. Resume from this evidence when an event arrives
+instead of repeating unchanged status checks in a model session. Treat
+account quota samples as account-wide readings and record their freshness
+separately from LCARS starts and measured token coverage.
+
 ### Seed or re-seed the Console's Claude quota login
 
 The Console checks a Claude quota hold with its own Claude login. Seed it once,

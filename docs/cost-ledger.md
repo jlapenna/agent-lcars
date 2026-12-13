@@ -204,7 +204,8 @@ window, or session-specific quota attribution for these pages.
 Costs groups structured Codex token counts from the selected sessions by
 the exact LCARS run ID. `mode=review` includes review retries and failed
 review attempts. Explicit implementation runs and native Work go to Other
-LCARS work. CLI sessions, missing or mismatched run records, and runs beyond
-the newest 300 distinct IDs in the selected cohort remain Unclassified.
+LCARS work. Host telemetry explicitly sourced from the CLI is Interactive Codex.
+Missing or mismatched run records and runs beyond the newest 300 distinct IDs
+in the selected cohort remain Unclassified.
 Each total shows the number of sessions measured for that field. Counts are
 whole session totals for the selected archive cohort.

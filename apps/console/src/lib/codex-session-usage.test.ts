@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 
 import { summarizeCodexSessionUsage } from './codex-session-usage';
 
-it('joins exact runs and separates review, implementation, and unknown token coverage', async () => {
+it('joins exact runs and separates review, implementation, interactive, and unknown token coverage', async () => {
   const now = '2026-12-12T19:00:00.000Z';
   const base: IssueAgentSessionDoc = {
     source: 'issue-agent',
@@ -62,6 +62,7 @@ it('joins exact runs and separates review, implementation, and unknown token cov
         codexUsage: undefined,
       },
       { ...base, sessionId: 'implementation-session', runId: 'implementation' },
+      { ...base, sessionId: 'interactive-session', source: 'cli' },
       { ...base, sessionId: 'foreign-session', runId: 'foreign' },
       { ...base, sessionId: 'lost-session', runId: 'unreadable' },
     ],
@@ -71,6 +72,7 @@ it('joins exact runs and separates review, implementation, and unknown token cov
   expect(result.map(({ label, sessions }) => [label, sessions])).toEqual([
     ['Review', 2],
     ['Other LCARS work', 1],
+    ['Interactive Codex', 1],
     ['Unclassified', 2],
   ]);
   expect(
@@ -80,6 +82,8 @@ it('joins exact runs and separates review, implementation, and unknown token cov
     result[0]?.tokens.find(({ field }) => field === 'cached_input'),
   ).toMatchObject({ measured: 0 });
   expect(
-    result[2]?.tokens.find(({ field }) => field === 'input'),
+    result
+      .find(({ label }) => label === 'Unclassified')
+      ?.tokens.find(({ field }) => field === 'input'),
   ).toMatchObject({ measured: 2, total: 16 });
 });

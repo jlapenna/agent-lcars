@@ -12,7 +12,12 @@ export const CODEX_TOKEN_FIELDS = [
   ['reasoning', 'Reasoning tokens'],
 ] as const;
 
-const GROUPS = ['Review', 'Other LCARS work', 'Unclassified'] as const;
+const GROUPS = [
+  'Review',
+  'Other LCARS work',
+  'Interactive Codex',
+  'Unclassified',
+] as const;
 const MAX_RUN_IDS = 300;
 const READ_BATCH_SIZE = 30;
 
@@ -20,10 +25,10 @@ function groupFor(
   doc: SessionDoc,
   run: Run | undefined,
 ): (typeof GROUPS)[number] {
+  if (doc.source === 'cli') return 'Interactive Codex';
   if (
     !run ||
     run.pipeline !== 'codex' ||
-    doc.source !== 'issue-agent' ||
     (!isWorkAnchor(run.task) &&
       run.task.repo.toLowerCase() !==
         `${doc.repo.owner}/${doc.repo.name}`.toLowerCase())
