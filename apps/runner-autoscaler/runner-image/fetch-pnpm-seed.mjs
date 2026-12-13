@@ -1,5 +1,6 @@
 // Fetch on the builder CPU while preserving the target's optional packages.
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 const [architecture, store = '/pnpm-store', cache = '/pnpm-cache'] =
   process.argv.slice(2);
@@ -10,7 +11,7 @@ try {
     throw new Error(`unsupported seed target architecture: ${architecture}`);
   const config = spawnSync(
     'pnpm',
-    ['config', 'get', 'supportedArchitectures.cpu', '--json'],
+    ['config', 'get', 'supportedArchitectures', '--json'],
     {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'inherit'],
@@ -20,8 +21,9 @@ try {
   if (config.error || config.status !== 0)
     throw new Error('could not read pnpm supportedArchitectures.cpu');
   const raw = config.stdout.trim();
-  const configured = raw === '' || raw === 'undefined' ? null : JSON.parse(raw);
-  const cpus = configured ?? ['current'];
+  const architectures =
+    raw === '' || raw === 'undefined' ? null : JSON.parse(raw);
+  const cpus = architectures?.cpu ?? ['current'];
   if (
     !Array.isArray(cpus) ||
     cpus.some((cpu) => typeof cpu !== 'string' || !cpu)
@@ -30,10 +32,17 @@ try {
       'pnpm supportedArchitectures.cpu must be an array of nonempty strings',
     );
   }
-  // An explicit empty array must remain empty: no CLI override preserves it.
-  const flags = [
+  const cpu = [
     ...new Set(cpus.map((cpu) => (cpu === 'current' ? targetCPU : cpu))),
-  ].map((cpu) => `--cpu=${cpu}`);
+  ];
+  // pnpm 12 fetch dropped --cpu. Override the full object to retain OS and
+  // libc filters. pnpm 11 treats that JSON as a string and needs --cpu.
+  const { packageManager } = JSON.parse(readFileSync('package.json', 'utf8'));
+  const flags = packageManager.startsWith('pnpm@12.')
+    ? [
+        `--config.supported-architectures=${JSON.stringify({ ...architectures, cpu })}`,
+      ]
+    : cpu.map((value) => `--cpu=${value}`);
   const result = spawnSync(
     'pnpm',
     [
