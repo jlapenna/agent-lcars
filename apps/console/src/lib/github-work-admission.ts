@@ -26,13 +26,13 @@ import {
   workPayloadSchema,
 } from '@agent-lcars/work';
 
+import { CODE_REVIEW_DISABLED_MESSAGE } from './code-review-control';
 import { isAdminGithubLogin } from './deployment';
 import {
   checkGithubLabelRouting,
   type GithubLabelRouting,
   type RoutingLabelConflict,
 } from './github-routing-labels';
-import { MODEL_REVIEW_DISABLED_MESSAGE } from './model-review-control';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import {
   selectCrossModelReviewer,
@@ -179,7 +179,7 @@ export async function admitGithubWork(
     input.expectedReviewPolicyRevision !== undefined &&
     policy?.revision !== input.expectedReviewPolicyRevision
   )
-    return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
+    return { kind: 'forbidden', message: CODE_REVIEW_DISABLED_MESSAGE };
   const routing = input.labelRouting;
   const head = input.params['reviewHead'];
   const operatorReviewRequest =
@@ -208,7 +208,7 @@ export async function admitGithubWork(
     (!policy.available || !policy.automaticModelReviewsEnabled) &&
     operatorReviewRequest === undefined
   ) {
-    return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
+    return { kind: 'forbidden', message: CODE_REVIEW_DISABLED_MESSAGE };
   }
   if (
     policy?.automaticModelReviewsEnabled &&
@@ -219,7 +219,7 @@ export async function admitGithubWork(
       Date.parse(policy.automaticReviewsEnabledSince)
     )
   ) {
-    return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
+    return { kind: 'forbidden', message: CODE_REVIEW_DISABLED_MESSAGE };
   }
   const parsedAnchor = taskIdSchema.safeParse(input.anchor);
   if (!parsedAnchor.success || isWorkAnchor(parsedAnchor.data)) {
@@ -508,7 +508,7 @@ export async function redispatchGithubWork(
       ? await readEffectiveReviewPolicy()
       : undefined;
   if (policy && (!policy.available || !policy.automaticModelReviewsEnabled)) {
-    return { kind: 'forbidden', message: MODEL_REVIEW_DISABLED_MESSAGE };
+    return { kind: 'forbidden', message: CODE_REVIEW_DISABLED_MESSAGE };
   }
   const parsedAnchor = taskIdSchema.safeParse(input.anchor);
   if (!parsedAnchor.success || isWorkAnchor(parsedAnchor.data)) {

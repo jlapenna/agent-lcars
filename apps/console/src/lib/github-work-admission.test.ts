@@ -92,7 +92,7 @@ describe('admitGithubWork', () => {
     }
   });
   it('authorizes only a fresh operator review label while stopped', async () => {
-    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', 'false');
     vi.stubEnv('AGENT_LCARS_ADMIN_GITHUB_LOGINS', 'jlapenna');
     try {
       const runtime = fixture();
@@ -179,7 +179,7 @@ describe('admitGithubWork', () => {
   });
 
   it('blocks review admission and redispatch while leaving implementation enabled', async () => {
-    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', 'false');
     try {
       const runtime = fixture();
       const input = {

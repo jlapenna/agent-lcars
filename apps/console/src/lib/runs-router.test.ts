@@ -2868,7 +2868,7 @@ describe('evidence', () => {
   });
 });
 
-describe('emergency model review stop', () => {
+describe('emergency code review stop', () => {
   it('claims only the exact operator review and revalidates its head for corrections', async () => {
     const { store, orchestrator, now } = fixture();
     const repo = 'jlapenna/agent-lcars';
@@ -2925,7 +2925,7 @@ describe('emergency model review stop', () => {
         runner: 'runner-1',
         reviewOnly: true,
       });
-    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', 'false');
     vi.stubEnv('AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED', 'false');
     vi.stubEnv('AGENT_LCARS_ADMIN_GITHUB_LOGINS', 'jlapenna');
     try {
@@ -2976,18 +2976,18 @@ describe('emergency model review stop', () => {
       };
       const heartbeat = () =>
         call(runContext, 'POST', runPath(runId, '/heartbeat'));
-      vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', undefined);
+      vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', undefined);
       try {
         if (started) await heartbeat();
         const prior = await store.readRun(runId);
         expect(Boolean(prior?.queue?.firstHeartbeatAt)).toBe(started);
-        vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+        vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', 'false');
         expect((await heartbeat()).status).toBe(403);
         expect(
           (await call(runContext, 'GET', runPath(runId, '/brief'))).status,
         ).toBe(403);
         expect(await store.readRun(runId)).toEqual(prior);
-        vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'true');
+        vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', 'true');
         expect((await heartbeat()).status).toBe(200);
       } finally {
         vi.unstubAllEnvs();
@@ -3016,13 +3016,13 @@ describe('emergency model review stop', () => {
         runner: 'runner-1',
         ...(reviewOnly ? { reviewOnly: true } : {}),
       });
-    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', 'false');
     try {
       expect((await claim(true)).json).toBeUndefined();
       expect((await claim()).json).toMatchObject({ runId: implementation });
       expect((await claim()).json).toBeUndefined();
       expect((await store.readRun(review))?.queue?.state).toBe('queued');
-      vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', undefined);
+      vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', undefined);
       expect((await claim()).json).toMatchObject({ runId: review });
     } finally {
       vi.unstubAllEnvs();

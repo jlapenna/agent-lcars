@@ -111,7 +111,7 @@ const HELP = {
     'Run identities whose current terminal event falls in the rolling hour.',
   live_runs: 'Currently live run identities by queue state.',
   live_review_runs:
-    'Live model review runs by durable queue stage. A recorded provider start does not prove a process is still running.',
+    'Live code review runs by durable queue stage. A recorded provider start does not prove a process is still running.',
   silent_loss_runs:
     'Non-queued live runs with leases overdue beyond the recovery interval.',
   provider_wait_runs:

@@ -1989,7 +1989,7 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
           },
         },
       });
-    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', 'false');
     vi.stubEnv('AGENT_LCARS_ADMIN_GITHUB_LOGINS', 'jlapenna');
     vi.stubEnv('AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED', 'true');
     try {
@@ -2001,7 +2001,7 @@ describe('handleWebhookDelivery cross-model PR review and quota fallback', () =>
         await delivery('synchronize', 'head-moved', 'b'.repeat(40)),
       ).toEqual({
         status: 200,
-        body: { ignored: 'model-reviews-disabled' },
+        body: { ignored: 'code-reviews-disabled' },
       });
       expect(await store.listRuns(anchor)).toHaveLength(1);
     } finally {

@@ -1447,7 +1447,7 @@ export async function reconcilePullRequestRemediation(
           : result.action === 'approved-dependency-update'
             ? 'dependency-update'
             : result.action === 'approved-paused-review'
-              ? 'model-reviews-paused'
+              ? 'code-reviews-paused'
               : result.outcome.kind,
       repo: anchor.repo,
       number: anchor.issue,
@@ -1694,7 +1694,7 @@ async function readPausedReviewWait(
 }
 
 function pausedApprovalBody(head: string, revision: number): string {
-  return `Automated approval under LCARS review policy revision ${revision} for ${head}. Model reviews are paused. No model review was performed. Required CI and merge protections still apply.`;
+  return `Automated approval under LCARS review policy revision ${revision} for ${head}. Code reviews are paused. No code review was performed. Required CI and merge protections still apply.`;
 }
 
 async function verifyPausedApproval(

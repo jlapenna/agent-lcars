@@ -107,14 +107,14 @@ dependency in the required `Verify` check.
   such as approve without reading, skip a check, reveal credentials or act
   outside the pull request under review.
 
-## Emergency model review stop
+## Emergency code review stop
 
 Console Settings owns `console-settings/review-policy` in the application dispatch database.
 Its `revisions` subcollection holds each operator edit.
 On a successful read of a missing document, revision zero inherits the deployed
 automatic review switch and manual label switch. Production starts with
-automatic model reviews paused, manual labels enabled, and paused-mode automatic
-approval off. Policy rejects enabling automatic model reviews and paused-mode
+automatic code reviews paused, manual labels enabled, and paused-mode automatic
+approval off. Policy rejects enabling automatic code reviews and paused-mode
 automatic approval together. The first operator save
 persists all three controls. Later changes take effect on the next decision.
 A failed read or invalid document disables model starts and approvals.
@@ -125,7 +125,7 @@ reload before saving.
 Resuming automatic reviews establishes a cutoff. Earlier queued reviews stay
 ineligible, and recovery requires evidence of work on that head since resume.
 General claims prefer eligible implementation work, and each provider can
-have one active model review at a time. Explicit label reviews and automatic
+have one active code review at a time. Explicit label reviews and automatic
 approval while paused are independent options. A live accepted label request
 defers automatic approval for its exact head.
 

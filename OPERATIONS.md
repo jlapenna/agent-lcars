@@ -210,11 +210,11 @@ Sessions can recur between observations. Token totals cannot be summed across
 observations or converted into account quota. Missing measurements and zero
 measurements have distinct coverage.
 
-### Verify a model-review pause
+### Verify a code-review pause
 
 Use the Console Review policy setting and reload it to confirm the saved revision
-and effective values. If the intent is to block every model review start, turn
-off both **Automatic model reviews** and **Allow manual review labels**. The
+and effective values. If the intent is to block every code review start, turn
+off both **Automatic code reviews** and **Allow manual review labels**. The
 paused-mode approval setting controls GitHub approvals independently.
 
 Use `lcars work metrics` and require a complete snapshot. The `lcars_product_live_review_runs` series

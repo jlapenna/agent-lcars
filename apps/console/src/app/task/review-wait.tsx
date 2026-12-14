@@ -8,9 +8,9 @@ import { inspectReviewWait } from './review-wait-action';
 
 const explanations: Record<PausedReviewWait, string> = {
   'manual-review-active':
-    'An accepted manual model review is active on this head.',
+    'An accepted manual code review is active on this head.',
   'paused-approval-eligible':
-    'This head is eligible for automatic approval while model reviews are paused.',
+    'This head is eligible for automatic approval while code reviews are paused.',
   'paused-approval-pending':
     'An automatic approval is awaiting a publication receipt for this head.',
   'draft-or-held': 'The pull request is a draft or has an operator hold.',

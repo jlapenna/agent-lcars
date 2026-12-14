@@ -302,7 +302,7 @@ env:
   # integrations. Only `agents: false` opts a repository out entirely.
   # jlapenna/dev and jlapenna/fleet-runtime are watched for repository-owned Goose
   # jobs (AGENT_LCARS_JOB_PROFILES above), without coding-agent dispatch.
-  - variable: AGENT_LCARS_MODEL_REVIEWS_ENABLED
+  - variable: AGENT_LCARS_CODE_REVIEWS_ENABLED
     value: 'false'
     availability:
       - RUNTIME

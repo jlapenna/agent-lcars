@@ -24,6 +24,7 @@ import {
 } from '@agent-lcars/work';
 import { z } from 'zod';
 
+import { CODE_REVIEW_DISABLED_MESSAGE } from '@/lib/code-review-control';
 import { isControlPlaneRepository } from '@/lib/deployment';
 import type { GithubAnchorLifecycle } from '@/lib/github-anchor-lifecycle';
 import {
@@ -38,7 +39,6 @@ import {
   type GithubWorkAdmissionOutcome,
 } from '@/lib/github-work-admission';
 import { issueFromGithubProjection } from '@/lib/issue-trackers';
-import { MODEL_REVIEW_DISABLED_MESSAGE } from '@/lib/model-review-control';
 import type { DrainOutboxResult } from '@/lib/orchestrator-dispatch';
 import { wakeDeliveryMonitor } from '@/lib/orchestrator-dispatch';
 import {
@@ -900,9 +900,9 @@ async function decideDelivery(
 
   if (
     outcome.kind === 'forbidden' &&
-    outcome.message === MODEL_REVIEW_DISABLED_MESSAGE
+    outcome.message === CODE_REVIEW_DISABLED_MESSAGE
   ) {
-    return { status: 200, body: { ignored: 'model-reviews-disabled' } };
+    return { status: 200, body: { ignored: 'code-reviews-disabled' } };
   }
   return githubWorkAdmissionResponse(outcome);
 }

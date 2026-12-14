@@ -47,6 +47,7 @@ import { implement, ORPCError } from '@orpc/server';
 import { z } from 'zod';
 
 import { anchorTarget } from './anchor-target';
+import { CODE_REVIEW_DISABLED_MESSAGE } from './code-review-control';
 import { type CodexAuthStore, CodexAuthStoreError } from './codex-auth-store';
 import {
   persistCodexCredential,
@@ -73,7 +74,6 @@ import { workAtRun } from './issue-work-brief';
 import type { JobSecrets } from './job-secrets';
 import { jobSecrets } from './job-secrets-runtime';
 import { linearConfig, linearIssueInRepository } from './linear-config';
-import { MODEL_REVIEW_DISABLED_MESSAGE } from './model-review-control';
 import type { DrainOutboxResult } from './orchestrator-dispatch';
 import {
   DeliveryReadUnavailable,
@@ -322,7 +322,7 @@ const operatorReviewPullRequestSchema = z.object({
   labels: z.array(z.object({ name: z.string() })),
 });
 
-async function requireModelReviewAllowed(context: RunsContext, run: Run) {
+async function requireCodeReviewAllowed(context: RunsContext, run: Run) {
   if (run.params?.['mode'] !== 'review') return;
   const policy = await readEffectiveReviewPolicy();
   if (
@@ -334,7 +334,7 @@ async function requireModelReviewAllowed(context: RunsContext, run: Run) {
     })
   )
     throw new ORPCError('FORBIDDEN', {
-      message: MODEL_REVIEW_DISABLED_MESSAGE,
+      message: CODE_REVIEW_DISABLED_MESSAGE,
     });
   if (run.operatorReviewRequest === undefined) return;
 
@@ -345,7 +345,7 @@ async function requireModelReviewAllowed(context: RunsContext, run: Run) {
     isWorkAnchor(run.task)
   ) {
     throw new ORPCError('FORBIDDEN', {
-      message: MODEL_REVIEW_DISABLED_MESSAGE,
+      message: CODE_REVIEW_DISABLED_MESSAGE,
     });
   }
   const { repo, issue } = run.task;
@@ -1196,7 +1196,7 @@ export const runsRouter = os.router({
   }),
   brief: os.brief.handler(async ({ input, context, errors }) => {
     const run = await requireRunToken(context, input.runId);
-    await requireModelReviewAllowed(context, run);
+    await requireCodeReviewAllowed(context, run);
     const task = await context.store.readTask(run.task);
     const mode = run.params?.['mode'];
     const claw =
@@ -1413,7 +1413,7 @@ export const runsRouter = os.router({
 
   heartbeat: os.heartbeat.handler(async ({ input, context }) => {
     const run = await requireRunToken(context, input.runId);
-    await requireModelReviewAllowed(context, run);
+    await requireCodeReviewAllowed(context, run);
     // Preserve the token that authenticated this callback through the atomic
     // Task+Run decision. A same-run release/reclaim changes this fingerprint.
     const renew = async () => {
@@ -2007,7 +2007,7 @@ export const runsRouter = os.router({
     if (head !== commit_id) {
       throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
     }
-    await requireModelReviewAllowed(context, renewed);
+    await requireCodeReviewAllowed(context, renewed);
     const response = await fetch(`${url}/reviews`, {
       method: 'POST',
       headers,
