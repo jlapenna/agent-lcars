@@ -130,7 +130,7 @@ const system='Commit and push at the first working slice ROOT_INSTRUCTION_SENTIN
 const tool={role:'tool',content:'CHILD_INSTRUCTION_SENTINEL LINE-120 LINE-121 LINE-200'};
 const requests=[
 {tools:[{}],messages:[{role:'system',content:system}]},
-{tools:[{}],max_tokens:4096,messages:[{role:'system',content:'Summarizer'},{role:'user',content:'You MUST summarize the conversation above <template>'}]},
+{tools:[{}],max_tokens:4096,reasoning_effort:'none',messages:[{role:'system',content:'Summarizer'},{role:'user',content:'You MUST summarize the conversation above <template>'}]},
 {tools:[{}],messages:[{role:'system',content:system},{role:'user',content:'COMPACTED_STATE_SENTINEL Continue if you have next steps'}]},
 {tools:[{}],messages:[{role:'system',content:system},{role:'user',content:'COMPACTED_STATE_SENTINEL'},tool]}
 ];
@@ -612,7 +612,7 @@ const system='Commit and push at the first working slice ROOT_INSTRUCTION_SENTIN
 const tool={role:'tool',content:'CHILD_INSTRUCTION_SENTINEL LINE-120 LINE-121 LINE-200'};
 const requests=[
 {tools:[{}],messages:[{role:'system',content:system}]},
-{tools:[{}],max_tokens:4096,messages:[{role:'system',content:'Summarizer'},{role:'user',content:'You MUST summarize the conversation above <template>'}]},
+{tools:[{}],max_tokens:4096,reasoning_effort:'none',messages:[{role:'system',content:'Summarizer'},{role:'user',content:'You MUST summarize the conversation above <template>'}]},
 {tools:[{}],messages:[{role:'system',content:system},{role:'user',content:'COMPACTED_STATE_SENTINEL Continue if you have next steps'}]},
 {tools:[{}],messages:[{role:'system',content:system},{role:'user',content:'COMPACTED_STATE_SENTINEL'},tool]}
 ];

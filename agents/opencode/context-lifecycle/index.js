@@ -9,6 +9,10 @@ const READ_HISTORY_BYTES = 96_000;
 const SOURCE_FILE =
   /\.(?:[cm]?[jt]sx?|go|py|rs|sh|bash|css|scss|html|vue|svelte|sql)$/i;
 const SUMMARY_OUTPUT_TOKENS = 4096;
+// Summaries are written with thinking off. Reasoning tokens share the summary
+// ceiling, and the lane's default effort can spend all of it before writing a
+// word ("Compaction summary reached the output token limit", homelab#4573).
+const SUMMARY_REASONING_EFFORT = 'none';
 const COMPACTION_HANDOFF_GUIDANCE =
   'Keep the handoff under 600 words. Prioritize the exact task and deliverable, active worktree/branch and claim, completed edits and test results, unresolved questions, and the next concrete action. Preserve required constraints and working-note paths. Merge previous state; omit repeated exploration history and copies of instructions already supplied in the system prompt.';
 
@@ -178,6 +182,7 @@ export default {
           input.options.maxTokens ?? SUMMARY_OUTPUT_TOKENS,
           SUMMARY_OUTPUT_TOKENS,
         );
+        input.options.reasoningEffort = SUMMARY_REASONING_EFFORT;
       }
       const bodies = await currentSystemBodies(
         systemFiles.get(input.sessionID),

@@ -109,6 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             "rootInstructionCount": serialized.count("ROOT_INSTRUCTION_SENTINEL"),
             "hasChildInstructions": "CHILD_INSTRUCTION_SENTINEL" in non_system_text,
             "maxTokens": body.get("max_tokens", body.get("max_completion_tokens")),
+            "reasoningEffort": body.get("reasoning_effort"),
         }
         with (root / "observations.ndjson").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(observation, sort_keys=True) + "\n")

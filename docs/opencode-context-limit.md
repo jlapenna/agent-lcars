@@ -97,8 +97,13 @@ unchanged. The word count is
 model guidance; the token ceiling is sent on the wire. This bounds cost but is
 not a guarantee of summary completeness or model obedience.
 
-Review runs carry `reasoning_effort: "medium"`; other modes send no effort, so
-the lane applies the model's default. Reasoning tokens count against the same
+Summary requests carry `reasoning_effort: "none"`: the compaction hook turns
+thinking off so the whole ceiling goes to the summary. With the lane's default
+effort, a homelab `hindsight-dream` compaction spent all 4096 tokens reasoning
+and wrote nothing, which fails the run with "Compaction summary reached the
+output token limit" (homelab#4573). Working turns are unchanged: review runs
+carry `reasoning_effort: "medium"`; other modes send no effort, so the lane
+applies the model's default. Reasoning tokens count against the same
 output ceiling. Measured 2026-11-29: on a 13,321-token compaction prompt capped
 at 1,024 output tokens, the default spent 446 reasoning tokens and wrote 288
 words, and `medium` 194 and 373 words. On a short reasoning prompt the default
@@ -120,7 +125,7 @@ gate runs the actual pinned CLI against a localhost deterministic provider,
 using duplicate worktree instructions and a distinct child rule. Wire
 assertions cover instructions exactly once before and after compaction,
 preserved child rules, explicit reads above 120 lines, standing instructions,
-continuation, and the summary token ceiling. It uses no production credentials
+continuation, the summary token ceiling, and the summary's disabled reasoning. It uses no production credentials
 or model inference.
 
 After publishing, inspect natural runs on the exact image digest. Compare time
