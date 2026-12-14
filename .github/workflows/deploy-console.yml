@@ -319,7 +319,18 @@ jobs:
           # Creation order is not effect order: an old run can be rerun later.
           # Discover all metadata before using updated_at as an upper bound;
           # validate observed step timestamps against that bound below.
-          ordered = sorted(((timestamp(run['updated_at']), run) for run in runs), key=lambda pair: pair[0], reverse=True)
+          # GitHub cancels a run attempt after 35 days and run_started_at
+          # moves to each rerun's start, so no step ends later than that.
+          # The tighter bound matters because retention cleanup advances
+          # updated_at on months-old runs: ordering by updated_at alone made
+          # the walk fetch jobs for hundreds of them and time out.
+          RUN_ATTEMPT_LIMIT = 35 * 86400
+          def effect_bound(run):
+              updated = timestamp(run['updated_at'])
+              if run.get('run_started_at') is None:
+                  return updated
+              return min(updated, timestamp(run['run_started_at']) + RUN_ATTEMPT_LIMIT)
+          ordered = sorted(((effect_bound(run), run) for run in runs), key=lambda pair: pair[0], reverse=True)
           completed_rollout = float('-inf')
           effects = []
           rollout_names = {'Build locally and deploy App Hosting backend', 'Deploy with managed App Hosting build', 'Deploy prebuilt container to App Hosting'}

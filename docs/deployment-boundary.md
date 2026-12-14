@@ -240,8 +240,10 @@ The fence reads paginated deployment history and all job attempts. Immutable
 success and creation order do not prove rollout. A started failed/cancelled
 rollout remains a possible effect, and a failed serving check does not undo a
 successful rollout. Unknown provenance, incomplete history, incomparable
-commits or API errors fail closed. History scanning treats run `updated_at` as
-an upper bound on its steps, rejects observed violations, and excludes earlier
+commits or API errors fail closed. History scanning treats the earlier of run `updated_at` and
+`run_started_at` plus GitHub's 35-day run-attempt limit as an upper bound on
+its steps (retention cleanup advances `updated_at` on old runs), rejects
+observed violations, and excludes earlier
 records only after a proved later successful rollout. This contract covers the
 owning workflow's retained history; deleted history or out-of-band production
 changes require operator reconciliation. Actual rollout and serving evidence
