@@ -431,7 +431,7 @@ describe('automatic pull-request review & conflict remediation', () => {
       expect(JSON.parse(String(posts(f)[0]?.[1]?.body))).toMatchObject({
         event: 'APPROVE',
         commit_id: HEAD_1,
-        body: expect.stringContaining('No model review was performed'),
+        body: expect.stringContaining('No code review was performed'),
       });
       expect(await f.store.listRuns(anchor)).toEqual([]);
     });

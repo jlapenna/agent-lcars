@@ -12,7 +12,7 @@ export const reviewPolicyControls = z.strictObject({
 const compatibleReviewModes = (policy: z.infer<typeof reviewPolicyControls>) =>
   !policy.automaticModelReviewsEnabled || !policy.automaticApprovalEnabled;
 const incompatibleReviewModes =
-  'Turn off automatic model reviews to enable automatic approval while paused.';
+  'Turn off automatic code reviews to enable automatic approval while paused.';
 
 const storedPolicy = reviewPolicyControls
   .extend({
@@ -43,8 +43,8 @@ export function initialReviewPolicy(): EffectiveReviewPolicy {
     available: true,
     revision: 0,
     automaticModelReviewsEnabled:
-      process.env['AGENT_LCARS_MODEL_REVIEWS_ENABLED'] === undefined ||
-      process.env['AGENT_LCARS_MODEL_REVIEWS_ENABLED'] === 'true',
+      process.env['AGENT_LCARS_CODE_REVIEWS_ENABLED'] === undefined ||
+      process.env['AGENT_LCARS_CODE_REVIEWS_ENABLED'] === 'true',
     manualReviewLabelsEnabled:
       process.env['AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED'] === 'true',
     automaticApprovalEnabled: false,

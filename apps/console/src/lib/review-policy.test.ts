@@ -27,7 +27,7 @@ describe('durable review policy', () => {
     vi.clearAllMocks();
     vi.stubEnv('PROJECT_ID', 'demo-no-project');
     vi.stubEnv('DISPATCH_FIRESTORE_DATABASE_ID', '(default)');
-    vi.stubEnv('AGENT_LCARS_MODEL_REVIEWS_ENABLED', 'false');
+    vi.stubEnv('AGENT_LCARS_CODE_REVIEWS_ENABLED', 'false');
     db.tx.get.mockResolvedValue({ data: () => undefined });
   });
   it('migrates the pause and records the actor, revision and resume cutoff together', async () => {

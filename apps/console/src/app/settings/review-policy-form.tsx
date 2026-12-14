@@ -21,7 +21,7 @@ export function ReviewPolicyForm({
   if (!policy.available)
     return (
       <Text role="status">
-        Policy unavailable. Model review starts and automatic approvals are
+        Policy unavailable. Code review starts and automatic approvals are
         blocked. Reload to retry.
       </Text>
     );
@@ -30,8 +30,8 @@ export function ReviewPolicyForm({
   const controls = [
     [
       'automaticModelReviewsEnabled',
-      'Automatic model reviews',
-      'Run model reviews for new pull request activity.',
+      'Automatic code reviews',
+      'Run code reviews for new pull request activity.',
     ],
     [
       'manualReviewLabelsEnabled',
@@ -41,7 +41,7 @@ export function ReviewPolicyForm({
     [
       'automaticApprovalEnabled',
       'Automatic approval while paused',
-      'Allow eligible pull requests to receive approval without a model review. A live operator review takes precedence.',
+      'Allow eligible pull requests to receive approval without a code review. A live operator review takes precedence.',
     ],
   ] as const;
   return (
@@ -83,7 +83,7 @@ export function ReviewPolicyForm({
             : 'Revision 0. Using App Hosting rollout defaults.'}
         </Text>
         <Text size="sm">
-          Effective policy currently has automatic model reviews{' '}
+          Effective policy currently has automatic code reviews{' '}
           {policy.automaticModelReviewsEnabled ? 'enabled' : 'paused'}, operator
           label requests{' '}
           {policy.manualReviewLabelsEnabled &&
@@ -107,7 +107,7 @@ export function ReviewPolicyForm({
         ))}
         {conflictingModes && (
           <Text size="sm" role="alert">
-            Turn off automatic model reviews to enable automatic approval while
+            Turn off automatic code reviews to enable automatic approval while
             paused.
           </Text>
         )}
