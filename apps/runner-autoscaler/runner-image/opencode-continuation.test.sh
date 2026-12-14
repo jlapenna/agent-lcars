@@ -266,6 +266,8 @@ assert finished["toolMessageCount"] == 1, finished
 assert finished["toolHasLine120"] and finished["toolHasLine121"], finished
 assert finished["toolHasLine200"], finished
 assert compaction["maxTokens"] is not None and compaction["maxTokens"] <= 4096, compaction
+assert compaction["reasoningEffort"] == "none", compaction
+assert working["reasoningEffort"] is None, working
 for item in observations:
     if item["tools"] and not item["isCompaction"]:
         assert item["rootInstructionCount"] == 1, item

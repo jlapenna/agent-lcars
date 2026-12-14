@@ -138,6 +138,7 @@ try {
   };
   await registered.get('compaction')(compaction);
   assert.equal(compaction.options.maxTokens, 4096);
+  assert.equal(compaction.options.reasoningEffort, 'none');
   assert(JSON.stringify(compaction.messages).includes('next concrete action'));
   const smaller = {
     sessionID: 'ses',
