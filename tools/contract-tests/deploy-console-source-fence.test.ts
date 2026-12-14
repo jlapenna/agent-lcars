@@ -50,6 +50,10 @@ interface Rollout {
   attempts?: Rollout[];
   missingStart?: boolean;
   missingSteps?: boolean;
+  /** Latest attempt start; defaults to absent like older API fixtures. */
+  started?: string;
+  /** Registers no jobs route, so any jobs read fails the guard. */
+  noJobs?: boolean;
 }
 function sourceDecision(
   source: string,
@@ -101,14 +105,16 @@ function sourceDecision(
             ],
           }),
     }));
-    routes[`actions/runs/${i + 1}/jobs?filter=all&per_page=100`] = {
-      total_count: jobs.length,
-      jobs,
-    };
+    if (!run.noJobs)
+      routes[`actions/runs/${i + 1}/jobs?filter=all&per_page=100`] = {
+        total_count: jobs.length,
+        jobs,
+      };
     return {
       id: i + 1,
       created_at: run.created ?? '2026-10-13T00:30:00Z',
       updated_at: run.updated ?? time,
+      ...(run.started ? { run_started_at: run.started } : {}),
       // Displayed workflow SHA intentionally differs from effect source.
       head_sha: main,
       display_title:
@@ -461,6 +467,38 @@ describe('serialized automatic deployment source fence', () => {
         { source: NEW },
       ]),
     ).toMatchObject({ status: 0, output: 'false' });
+  });
+
+  it('skips months-old runs whose updated_at retention cleanup advanced', () => {
+    // An August run whose logs expired reports a December updated_at. Its
+    // last attempt started beyond GitHub's 35-day run limit before the
+    // newest rollout, so the guard must not need its jobs.
+    expect(
+      sourceDecision(NEW, NEW, 'workflow_run', false, '', [
+        { source: NEW, started: '2026-10-13T00:58:00Z' },
+        {
+          source: OLD,
+          created: '2026-06-01T00:00:00Z',
+          started: '2026-06-01T00:00:00Z',
+          updated: '2026-10-13T02:00:00Z',
+          noJobs: true,
+        },
+      ]),
+    ).toMatchObject({ status: 0, output: 'true' });
+  });
+
+  it('still reads a recently started run that updated after the rollout', () => {
+    expect(
+      sourceDecision(NEW, NEW, 'workflow_run', false, '', [
+        { source: NEW, started: '2026-10-13T00:58:00Z' },
+        {
+          source: OLD,
+          started: '2026-10-12T00:00:00Z',
+          updated: '2026-10-13T02:00:00Z',
+          noJobs: true,
+        },
+      ]).status,
+    ).not.toBe(0);
   });
 
   it('includes actual rollout evidence from older rerun attempts', () => {
