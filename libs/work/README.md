@@ -27,8 +27,10 @@ fails when it is stale.
 
 ## Read-only lifecycle metrics
 
-`GET /api/work/v1/metrics/lifecycle` accepts `work.operator` or `work.cron`
-and returns a bounded durable observation plus Prometheus text. `work metrics`
+`GET /api/work/v1/metrics/lifecycle` returns the full observation and
+Prometheus text for `work.operator` or `work.cron`. With only
+`review-metrics.reader`, the response includes window metadata, completeness
+and the Codex review usage series only. `work metrics`
 prints the text; `work metrics --json` prints the response. Incomplete reads
 exit nonzero and suppress health series. These are rolling-window gauges,
 not counters or proof that a provider started. Exact clocks, unknown facts
@@ -42,6 +44,10 @@ is working a GitHub issue or pull request: the anchor's orchestrator task and
 runs, plus recent CLI session telemetry. It is read-only and records no
 claim; Console remains the claim source of truth. It accepts `work.operator`
 or `work.reader` and answers only for control-plane repositories.
+
+For a pull request, the optional `pullRequest.pausedReviewWait` field
+[explains the current review gate](../../docs/code-review-qualification.md#inspecting-the-current-review-gate)
+during a pause. It does not authorize approval.
 
 The verdict is `fleet-run` while the anchor's task is `running` (a live run,
 or a lost run still within its retry budget), `interactive-session` when a
