@@ -40,7 +40,7 @@
 # docs/image-publish-routing.md). Only the agent payload is copied out of it
 # -- none of its OS layers -- so the runtime environment stays exactly the
 # sandbox's.
-ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
 ARG SANDBOX_IMAGE
 
 FROM ${RUNNER_BASE} AS agent
