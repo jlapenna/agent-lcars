@@ -42,6 +42,12 @@ adapter either by content (`adapterFor`) or by name
 (`getTranscriptAdapter`) — see `apps/telemetry-watcher`'s `finalize.ts`
 (`finalizeSidecar`) for the name-keyed case.
 
+The Codex adapter takes the latest valid `token_usage_record` for the
+session's thread, falling back to the latest valid `token_count` event's
+`total_token_usage`. The optional `codexUsage` preserves `input`, `cached_input`,
+`output` and `reasoning` with null for missing counts. The shared token
+summary subtracts cached input from input and reports it as cache reads.
+
 Having a `TranscriptAdapter` (i.e. being summarizable into stats) is a
 _different_ capability from being _renderable_ as a raw timeline on the
 console's session detail page — `parseTranscriptTimeline`

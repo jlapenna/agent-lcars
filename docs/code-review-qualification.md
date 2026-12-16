@@ -112,7 +112,9 @@ dependency in the required `Verify` check.
 Console Settings owns `console-settings/review-policy` in the application dispatch database.
 Its `revisions` subcollection holds each operator edit.
 On a successful read of a missing document, revision zero inherits the deployed
-automatic review switch and manual label switch. Production starts with
+automatic review switch (`AGENT_LCARS_CODE_REVIEWS_ENABLED`, enabled if unset
+or `true`) and manual label switch (`AGENT_LCARS_MANUAL_REVIEW_LABELS_ENABLED`,
+enabled only if `true`). Production starts with
 automatic code reviews paused, manual labels enabled, and paused-mode automatic
 approval off. Policy rejects enabling automatic code reviews and paused-mode
 automatic approval together. The first operator save
@@ -156,7 +158,9 @@ a run, change GitHub state or claim publication.
 
 The fleet allowance bounds review attempts across providers. Set
 `AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR` on the Console to change it. Settings
-shows the current allowance and remaining rounds. The
+shows the current allowance and remaining rounds. Values that do not parse
+as nonnegative safe integers give a zero allowance. A limit below two cannot
+fund a claim. The
 unit is a provider execution round, not billed tokens, dollars, or account quota.
 The initial allowance is six rounds per UTC hour and reserves two rounds at
 claim time to cover the initial execution and the one supported correction. An

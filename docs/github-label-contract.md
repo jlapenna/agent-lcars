@@ -34,7 +34,10 @@ respective artifact facts.
   Same one-choice-within-its-own-namespace contract as `agent:*`, evaluated
   independently: a PR may carry an `agent:*` label, a `review:*` (or `review`)
   label, both, or neither, and each drives its own dispatch mode when applied.
-  Ready pull requests (`opened` or `reopened` with `draft: false`,
+  During a [review pause](code-review-qualification.md#emergency-code-review-stop),
+  only an eligible operator label can request a review when manual labels
+  are enabled. The `/review` comment command cannot use that exception.
+  With automatic reviews enabled, ready pull requests (`opened` or `reopened` with `draft: false`,
   `ready_for_review`, and every `synchronize` push), the unified `review`
   label, the `/review` PR comment command, and `review:*` labels all route
   through unified cross-model review selection (`pr-review-routing.ts`). Each

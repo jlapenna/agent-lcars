@@ -99,7 +99,10 @@ authoring model, then a recognized, supported authoring model last. A `codex`
 PR gets `claude` with `['agy', 'opencode', 'codex']`; a human PR gets `claude`
 with `['codex', 'agy', 'opencode']`. OpenCode is an opposite model for every
 hosted author and follows the hosted reviewers as one serialized local lane
-(#3701). Admission records the resulting order on
+(#3701). An operator label admitted during a
+[review pause](code-review-qualification.md#emergency-code-review-stop)
+authorizes only the selected provider on that head, with no fallback.
+For ordinary reviews, admission records the resulting order on
 `run.providerFallback.allowedPipelines`. That orders preference only; it does not
 guarantee every opposite model was tried first. Fallback prefers the first
 alternative that is available now, so when a `claude` review of an `agy` PR
@@ -678,14 +681,18 @@ conversation resolution, so a PR blocked only by them is labeled
 `status:needs-human` (`reason=untrusted-threads`), including one a delivery
 binding owns: the delivery monitor corrects trusted feedback only.
 
-The same check recovers a head's missing LCARS review. A push made while a
+The same check recovers a head's missing LCARS review only when policy
+permits automatic reviews. After a resume, recovery requires a caller-requested
+review for that head from the current policy epoch. Manual exceptions during
+the pause do not qualify. A push made while a
 run held the PR is refused `task-busy` and dropped, so after any run on the PR
 settles (other than a park), and on each maintenance sweep of a PR whose
 `reviewDecision` is `REVIEW_REQUIRED`, a current head without an LCARS
 verdict gets a `review` run bound to it (`params.reviewHead`). This covers any
 author class the intake reviews, including `github-actions[bot]`; only a
 trusted or fleet-claimed PR is also remediated. The first request shares the
-push's key (`pr-rereview:<n>:<head>`); each review lineage for that head that
+push's key (`pr-rereview:<n>:<first 16 characters of the head SHA>`).
+Each review lineage for that head that
 settled without a verdict earns a new key (`:retry<k>`), because admission
 refuses a key that ever had a run. After `MAX_REVIEW_RECOVERY_ATTEMPTS` (2)
 retries the PR is labeled `status:needs-human`

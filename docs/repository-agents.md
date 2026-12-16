@@ -193,8 +193,9 @@ Codex's approval and sandbox policy is not set in that file: it comes from
   session and fails the attempt unless its last run finished. A model
   attempt that failed before a fallback answered still finished. Neither
   that nor the Gateway's readiness is read from its log, so a definition's
-  logging and redaction settings do not affect them. An OpenClaw turn gets
-  ten minutes whatever timeout its config sets. Codex's adapter
+  logging and redaction settings do not affect them. An OpenClaw turn uses
+  `agents.defaults.timeoutSeconds` (default 600 seconds), capped by the
+  launcher's turn deadline. Codex's adapter
   does the same when its provider fails, and reports the failure only to a
   client that asks for it, so the launcher asks and fails the attempt on a
   failure Codex reports as an error. Codex's adapter
