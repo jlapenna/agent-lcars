@@ -125,7 +125,14 @@ time and before/after values atomically. An editor with a stale revision must
 reload before saving.
 
 Resuming automatic reviews establishes a cutoff. Earlier queued reviews stay
-ineligible, and recovery requires evidence of work on that head since resume.
+ineligible, and recovery requires evidence of work on that head since resume:
+an automatic review request for that head admitted since the cutoff, or a head
+commit committed at or after it. The second covers a push made while a run held
+the pull request, such as a remediation run's fix: Console refuses that push's
+`synchronize` as `task-busy`, so no request for the head exists, and recovery
+after the run settles (or the open-PR sweep) queues its review (#4098). A head
+committed before the cutoff and never requested since stays unreviewed until
+someone pushes or requests a review.
 An automatic review that policy blocks therefore can never be claimed. The
 five-minute maintenance pass cancels each such queued attempt under its exact
 run identity instead of rerouting it, and leaves the pull request anchor open

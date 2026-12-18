@@ -69,6 +69,7 @@ interface MockPrSnapshot {
   }[];
   checks?: { name: string; status: string; conclusion: string | null }[];
   checksOid?: string;
+  headCommittedDate?: string;
   reviews?: {
     databaseId?: number;
     state: string;
@@ -124,7 +125,8 @@ function makeGraphqlPr(overrides: MockPrSnapshot = {}) {
       pageInfo: { hasNextPage: false },
       nodes: (overrides.labels ?? []).map((name) => ({ name })),
     },
-    ...(overrides.checks === undefined
+    ...(overrides.checks === undefined &&
+    overrides.headCommittedDate === undefined
       ? {}
       : {
           headCommit: {
@@ -132,15 +134,21 @@ function makeGraphqlPr(overrides: MockPrSnapshot = {}) {
               {
                 commit: {
                   oid: overrides.checksOid ?? overrides.headRefOid ?? HEAD_1,
-                  statusCheckRollup: {
-                    contexts: {
-                      pageInfo: { hasNextPage: false },
-                      nodes: overrides.checks.map((check) => ({
-                        __typename: 'CheckRun',
-                        ...check,
-                      })),
-                    },
-                  },
+                  ...(overrides.headCommittedDate !== undefined && {
+                    committedDate: overrides.headCommittedDate,
+                  }),
+                  statusCheckRollup:
+                    overrides.checks === undefined
+                      ? null
+                      : {
+                          contexts: {
+                            pageInfo: { hasNextPage: false },
+                            nodes: overrides.checks.map((check) => ({
+                              __typename: 'CheckRun',
+                              ...check,
+                            })),
+                          },
+                        },
                 },
               },
             ],
@@ -607,6 +615,71 @@ describe('automatic pull-request review & conflict remediation', () => {
       ).toMatchObject({ reason: 'head-predates-review-resumption' });
       expect(await f.store.listRuns(anchor)).toEqual([]);
     });
+    it.each([
+      {
+        trigger: 'run-settled',
+        committed: '2026-11-23T02:05:00Z',
+        result: { action: 'rereviewed' },
+        reviewHeads: [HEAD_2],
+      },
+      {
+        trigger: 'open-sweep',
+        committed: '2026-11-23T02:05:00Z',
+        result: { action: 'rereviewed' },
+        reviewHeads: [HEAD_2],
+      },
+      {
+        trigger: 'open-sweep',
+        committed: '2026-11-23T01:55:00Z',
+        result: { reason: 'head-predates-review-resumption' },
+        reviewHeads: [],
+      },
+    ] as const)(
+      'reviews a head pushed after resumption while a run held the PR ($trigger, committed $committed) (#4098)',
+      async ({ trigger, committed, result: expected, reviewHeads }) => {
+        const f = fixture({ headRefOid: HEAD_2, headCommittedDate: committed });
+        f.remediationDeps.readReviewPolicy.mockResolvedValue({
+          ...initialReviewPolicy(),
+          automaticReviewsEnabledSince: T0,
+        });
+        // The remediation run that pushed HEAD_2 held the PR, so that
+        // push's synchronize was refused task-busy and named no request.
+        const remediation = await f.orchestrator.request({
+          taskId: anchor,
+          requestId: 'pr-remediation',
+          pipeline: 'claude',
+          params: { mode: 'implement', reviewPolicyEpoch: T0 },
+          work: {
+            origin: { principal: 'github:jlapenna', channel: 'github' },
+            spec: {
+              title: 'Remediate',
+              description: 'Fix review feedback',
+              pipeline: 'claude',
+              target: { repo: REPO },
+            },
+          },
+        });
+        if (!('run' in remediation) || !remediation.run)
+          throw Error('missing remediation run');
+        await f.orchestrator.report(remediation.run.runId, {
+          ok: true,
+          summary: 'comment',
+        });
+        const settled = await f.store.readRun(remediation.run.runId);
+        const result = await reconcilePullRequestRemediation(
+          f.remediationDeps,
+          anchor,
+          trigger === 'run-settled' ? { afterRun: settled } : { trigger },
+        );
+        const reviews = (await f.store.listRuns(anchor)).filter(
+          (run) => run.params?.['mode'] === 'review',
+        );
+        expect(result).toMatchObject(expected);
+        expect(reviews.map((run) => run.params?.['reviewHead'])).toEqual(
+          reviewHeads,
+        );
+      },
+    );
   });
 
   it('recovers review after PR remediation without a source delivery', async () => {
