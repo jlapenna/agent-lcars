@@ -223,6 +223,7 @@ const pullRequestSnapshotSchema = z.object({
           .object({
             commit: z.object({
               oid: sha,
+              committedDate: z.iso.datetime({ offset: true }).optional(),
               statusCheckRollup: z
                 .object({
                   contexts: z.object({
@@ -567,6 +568,7 @@ const PR_SNAPSHOT_QUERY = `
           nodes {
             commit {
               oid
+              committedDate
               statusCheckRollup {
                 contexts(first: 100) {
                   pageInfo { hasNextPage }
@@ -607,6 +609,15 @@ const FAILED_CHECK_CONCLUSIONS = new Set([
  * failure. Returns none while anything runs, for a truncated rollup, or when
  * the rollup belongs to another commit.
  */
+/** When the current head commit was committed, if the snapshot's newest
+ * commit is the head. */
+function headCommitCommittedDate(
+  snapshot: PullRequestSnapshot,
+): string | undefined {
+  const commit = snapshot.headCommit?.nodes.at(-1)?.commit;
+  return commit?.oid === snapshot.headRefOid ? commit.committedDate : undefined;
+}
+
 export function failingHeadChecks(snapshot: PullRequestSnapshot): string[] {
   const commit = snapshot.headCommit?.nodes.at(-1)?.commit;
   if (commit === undefined || commit.oid !== snapshot.headRefOid) return [];
@@ -2440,8 +2451,16 @@ async function reconcilePullRequestRemediationOnce(
     if (!policy.available || !policy.automaticModelReviewsEnabled)
       return { action: 'ignored', reason: 'automatic-reviews-disabled' };
     const since = policy.automaticReviewsEnabledSince;
+    // A push made while a run held this PR (a remediation fix) has its
+    // `synchronize` refused as task-busy, so no request names its head. A head
+    // committed since the cutoff was pushed since it too (#4098).
+    const headCommittedDate = headCommitCommittedDate(snapshot);
     if (
       since !== null &&
+      !(
+        headCommittedDate !== undefined &&
+        Date.parse(headCommittedDate) >= Date.parse(since)
+      ) &&
       !runs.some(
         (run) =>
           run.requestSource === 'caller' &&
