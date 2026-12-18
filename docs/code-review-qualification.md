@@ -174,6 +174,10 @@ claim time to cover the initial execution and the one supported correction. An
 unused correction reservation is kept until the window ends, including when a
 claim is lost. Each retry reserves its own rounds. Implementation does not
 read or consume the allowance. Explicit review-label requests also consume it.
+A provider under a cooldown is never claimed, so it spends no rounds: an
+unreachable OpenCode model backend reports `provider-capacity`, and repeated
+stops hold the lane for longer each time
+([lifecycle systems](lifecycle-systems.md#explicit-provider-fallback)).
 
 A budget-exhausted review waits in the queue for the next window. That wait is deliberate: queue backlog metrics count it as a provider
 wait, not stale backlog, until the window ends (#4069). Settlement

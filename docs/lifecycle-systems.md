@@ -191,6 +191,29 @@ final message, so an empty last message cannot degrade it to a generic agent fai
 provider for exactly one bounded probe and never parses a reset, and it keeps the provider's cause
 in the reported message. A cross-provider successor still requires the explicit policy and current
 grant above; without them the attempt stays failed and the only change is an honest cause.
+OpenCode reports `provider-capacity` when its local model backend is unreachable, as during a
+Spark maintenance shutdown. The runner's loopback LiteLLM proxy
+(`opencode-litellm-proxy.mjs`) keeps one `LiteLLM model backend unreachable: ...` event for each
+inference response that shows the backend did not answer: HTTP 502 or 503, a 5xx other than 504
+whose LiteLLM error names a connection failure, or the proxy failing to open a connection to
+LiteLLM at all. A gateway, header or request timeout is not counted, because a reachable backend
+can still be generating.
+A successful inference response clears those events. An OpenCode round that exits non-zero with
+events left is reported as `provider-capacity` with the message `Selected model backend is
+unreachable. ...`. OpenCode's own output never supplies this classification, because it also
+carries the agent's tool results.
+A capacity stop has no reset to parse, so a repeated stop backs off instead: a capacity stop
+observed after the provider's previous capacity hold expired, and at most six hours after it,
+holds twice as long as that hold, up to six hours (15, 30, 60, 120, 240, then 360 minutes;
+`escalateCapacityHold` in `libs/orchestrator/src/provider-cooldown.ts`). A capacity stop inside a
+live capacity hold comes from a run claimed before the hold began, so the hold and its step stand
+unchanged. The same applies when that capacity hold is kept under a longer probeable quota hold: the
+nested hold is the one that escalates, and a stop inside it changes neither record. The first stop after six quiet hours starts again at 15 minutes.
+While held, queue-stall rerouting and fallback skip the provider, so a down backend no longer
+spends review rounds on claims that cannot run. The provider resumes on its own when the last
+hold expires; no operator action clears it. A successful run of the provider removes its expired
+capacity hold, so only stops with no success between them escalate. When that expired hold is nested
+under a quota hold, the success removes it too and keeps the quota hold only while it is live.
 The runner submits the saved report body or, for a legacy two-line record, the provider's final
 response. A resumed follow-up saves the complete updated answer and changed findings in that body.
 The completion message, including a parked question or PR summary, is stored whole. `POST /runs/{runId}/complete` accepts it whole up to `RUN_MESSAGE_MAX_BYTES`
