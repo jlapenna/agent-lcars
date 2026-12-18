@@ -149,6 +149,12 @@ the sweep could have armed, whoever opened it. The console starts each repositor
 `workflow_dispatch` when it receives an approving review of a same-repository,
 non-draft PR, so the sweep arms it within minutes. A push to the base branch, a
 successful PR CI run and the daily schedule remain the backstop.
+GitHub refuses to queue auto-merge on a PR that is already mergeable
+(`Pull request is in clean status`), which happens when the PR turns
+mergeable after `gh` read its state. Both the event arm and the sweep report
+that refusal as a `Ready PR not armed` warning naming the PR and keep the run
+green; a later sweep merges it through the ruleset (#3820). Every other arm
+refusal still fails the run.
 
 `agent-automerge-reusable.yml`'s `reconcile-automerge` job also updates a
 BEHIND branch on any open, non-draft, non-parked PR that already has
