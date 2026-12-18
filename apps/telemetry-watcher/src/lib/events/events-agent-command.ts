@@ -71,7 +71,7 @@ herdr-core terminal still runs that session and can receive a notice.
 At a prompt it submits the notice and confirms a turn started. During a
 running Claude Code or Codex turn it offers notices to a PostToolUse hook
 and acknowledges after that hook writes its context response. It serves
-\`lcars session subscribe|subscriptions|unsubscribe\` on a Unix socket only
+\`lcars watch|watches|unwatch\` on a Unix socket only
 this user can open, forwarding each request to the LCARS Work API as this
 host's agent-events identity, and reports this host's sessions going idle
 or ending to LCARS as lcars:session events. A long-running user service; it
@@ -393,7 +393,7 @@ async function openLocalSocket(
   if (!config.socketPath) {
     log({
       level: 'warn',
-      msg: 'no runtime directory; lcars session subscribe is unavailable',
+      msg: 'no runtime directory; lcars watch is unavailable',
     });
     return undefined;
   }

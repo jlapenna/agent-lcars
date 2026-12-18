@@ -154,8 +154,9 @@ lcars watch 'github:pr:example-org/widget#71' --kinds merged
 
 `lcars watch --help` lists each source's kinds, outcomes and
 `attention` preset; `--kinds all` delivers every kind. `lcars watches` lists
-this session's watches and `lcars unwatch <id>` stops one. The older
-`lcars session subscribe|subscriptions|unsubscribe` forms still work.
+this session's watches and `lcars unwatch <id>` stops one. The retired
+`lcars session subscribe|watch|subscriptions|unsubscribe` forms exit 2 naming
+their replacement.
 
 For PRs outside App coverage, an updated host agent uses GitHub's preview
 stream with that host's existing `gh` identity. It confirms attachment and a

@@ -10,8 +10,8 @@ import { z } from 'zod';
 import { callEventsSocket, type SocketCallResult } from './local-socket-client';
 
 /**
- * The local protocol between `lcars session subscribe|subscriptions|
- * unsubscribe` and this host's delivery agent (#3538).
+ * The local protocol between `lcars watch|watches|unwatch` and this host's
+ * delivery agent (#3538).
  *
  * One connection carries one request line and one response line, each a
  * JSON object. The socket lives in a directory under the user's runtime

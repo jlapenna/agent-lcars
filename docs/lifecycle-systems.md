@@ -397,7 +397,7 @@ enqueue never appears in queue backlog telemetry.
 ## Event-resume for dispatched Work
 
 A dispatched run of native Work that must continue after an outside event
-subscribes the Work (`lcars session subscribe` with `LCARS_RUN_ID` and
+subscribes the Work (`lcars watch` with `LCARS_RUN_ID` and
 `LCARS_RUN_TOKEN`, which calls the subscription API with its run token) and
 parks with a `Waiting on event:` line (agent-protocol §4). The subscription's
 target is `{ type: 'work', workId }`, only ever the run's own Work.

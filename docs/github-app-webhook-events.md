@@ -81,7 +81,7 @@ Task. These pushes do not admit issue Work.
 
 Deliveries for fleet repositories also become `github:pr`, `github:issue` and
 `github:run` agent events for sessions subscribed with
-`lcars session subscribe` (#3569, step 2 of #3538). This comes after the
+`lcars watch` (#3569, step 2 of #3538). This comes after the
 existing handling and never changes it:
 
 - The process route (`webhook/process/route.ts`) calls
