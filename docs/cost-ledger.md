@@ -12,6 +12,31 @@ A failed stream makes the archive unavailable rather than returning partial
 results. Snapshot activity-clock exclusions still display a partial coverage
 warning.
 
+## Indexed per-session spend
+
+Every session writer stores `spend: { tokens, costUsd }` on the session
+document, derived by `sessionSpendForWrite` (`libs/telemetry`) from the same
+inputs this ledger prices: `tokens` is `totalTokens`, and `costUsd` is the
+reported cost or the rate-table estimate, zero when unpriced. Composite
+indexes on `lastActivityAt` plus each field (`infra/terraform/main.tf`) let
+Firestore sum them over an activity window without reading the sessions.
+
+The rail's 24-hour token figure is that indexed sum
+(`sumSessionTokensActiveSince`): one aggregation per render, not a read of
+every session active in the last day. Its window bound is the second-precision
+lower bound the session list uses, so it can include a session active up to a
+second before the cutoff. A session without the field is not counted, so the
+sum is only as complete as writer coverage; every writer path stores it and,
+on 2026-12-18, all 6,453 sessions in the 14-day window carried values equal
+to the derivation (#3539).
+
+Breakdowns that need more than a total (reported versus estimated cost,
+unpriced counts, merge evidence, repository or agent filters, free-text
+find) still read the selected sessions as described below. Sessions and
+Costs read the 14-day window through the in-memory archive, which a cold
+instance starts from the saved archive snapshot rather than the session
+store.
+
 ## Accounting
 
 Pipeline is the persisted adapter (`claude-code` → `claude`,
