@@ -51,22 +51,16 @@ function deps(
 }
 
 describe('checkTerminalTarget', () => {
-  it('resolves a legacy Codex thread before consulting its stale launching terminal', async () => {
+  it('checks a record without a runtime against its recorded terminal only', async () => {
     const d = {
       ...deps(state(), { ok: false, absent: false, error: 'finished' }),
-      isCodexThread: () => true,
-      findCodex: vi.fn(async () => ({
-        kind: 'ready' as const,
-        address: 't140',
-        turn: 2,
-        codex: true as const,
-      })),
+      findCodex: vi.fn(),
     };
-    expect(await checkTerminalTarget(d, SESSION)).toMatchObject({
-      address: 't140',
-      codex: true,
+    expect(await checkTerminalTarget(d, SESSION)).toEqual({
+      kind: 'gone',
+      reason: 'terminal-gone',
     });
-    expect(d.getTerminal).not.toHaveBeenCalled();
+    expect(d.findCodex).not.toHaveBeenCalled();
   });
   it('keeps the foreground-change verdict for a Claude terminal later used by Codex', async () => {
     const d = {

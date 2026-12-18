@@ -1,14 +1,9 @@
-import { randomBytes } from 'node:crypto';
-import {
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { parseAgentEventKey } from '@agent-lcars/work';
+
+import { writeJsonAtomic } from '../atomic-file';
 
 export interface GithubStreamCheckpoints {
   get(key: string): string | undefined;
@@ -65,27 +60,8 @@ export function fileGithubStreamCheckpoints(
         );
         for (const [id] of oldest.slice(0, next.size - 1024)) next.delete(id);
       }
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const temporary = path.join(
-        directory,
-        `.github-stream-checkpoints.${randomBytes(8).toString('hex')}.tmp`,
-      );
-      try {
-        writeFileSync(
-          temporary,
-          `${JSON.stringify(Object.fromEntries(next))}\n`,
-          { mode: 0o600 },
-        );
-        renameSync(temporary, file);
-        entries = next;
-      } catch (error) {
-        try {
-          unlinkSync(temporary);
-        } catch {
-          /* absent */
-        }
-        throw error;
-      }
+      writeJsonAtomic(file, Object.fromEntries(next));
+      entries = next;
     },
   };
 }

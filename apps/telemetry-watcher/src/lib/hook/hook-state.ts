@@ -1,9 +1,9 @@
-import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { isHerdrPaneId, type SessionEventKind } from '@agent-lcars/telemetry';
 
+import { writeJsonAtomic } from '../atomic-file';
 import type { HerdrForegroundProcess } from './herdr-pane';
 import { type HookRuntime, isHookRuntime } from './hook-payload';
 
@@ -129,31 +129,13 @@ function parseForeground(value: unknown): HerdrForegroundProcess | undefined {
     : undefined;
 }
 
-/** Crash-safe rename-into-place, mode 0700 directory, like the title CLI. */
+/** Crash-safe rename-into-place, mode 0700 directory. */
 export function writeHookSessionState(
   stateDirectory: string,
   state: HookSessionState,
 ): void {
   const directory = hookSessionStateDirectory(stateDirectory);
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const finalPath = path.join(directory, `${state.sessionId}.json`);
-  const temporaryPath = path.join(
-    directory,
-    `.${state.sessionId}.${crypto.randomBytes(8).toString('hex')}.tmp`,
-  );
-  try {
-    fs.writeFileSync(temporaryPath, `${JSON.stringify(state)}\n`, {
-      mode: 0o600,
-    });
-    fs.renameSync(temporaryPath, finalPath);
-  } catch (error) {
-    try {
-      fs.unlinkSync(temporaryPath);
-    } catch {
-      // Already gone or never created.
-    }
-    throw error;
-  }
+  writeJsonAtomic(path.join(directory, `${state.sessionId}.json`), state);
 }
 
 /** Whether this event kind should be appended now, given the last ship. */

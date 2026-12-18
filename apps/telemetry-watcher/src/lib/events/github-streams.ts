@@ -309,8 +309,6 @@ export class GithubStreams {
         );
         if (stream.stopped) return;
         for (const event of events) {
-          if (!this.deps.forwarder.reportGithub)
-            throw new Error('GitHub publisher unavailable');
           const result = await this.deps.forwarder.reportGithub(event);
           if (!result.ok) throw new Error('GitHub event publication failed');
           for (const s of [...stream.subscriptions.values()]) {

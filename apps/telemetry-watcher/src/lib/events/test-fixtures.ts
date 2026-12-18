@@ -3,6 +3,9 @@ import {
   agentEventDeliveryId,
   renderAgentEventNotice,
 } from '@agent-lcars/work';
+import { vi } from 'vitest';
+
+import type { SubscriptionForwarder } from './subscribe-forwarder';
 
 export const HOST = 'pike';
 export const SESSION = '00db4fb2-f273-4eb4-b7cf-7d84006b2d61';
@@ -43,5 +46,26 @@ export function deliveryMessage(
   return {
     attributes,
     data: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)),
+  };
+}
+
+/** The source-publishing forwarder methods, succeeding, for fakes whose test
+ * does not exercise them. */
+export function sourceForwarderStubs(): Pick<
+  SubscriptionForwarder,
+  'reportGithub' | 'reportOutline' | 'observeOutline' | 'fallbackOutline'
+> {
+  const reported = { ok: true as const, value: { eventId: 'e', delivered: 0 } };
+  return {
+    reportGithub: vi.fn(async () => reported),
+    reportOutline: vi.fn(async () => reported),
+    observeOutline: vi.fn(async () => ({
+      ok: true as const,
+      value: { ok: true as const },
+    })),
+    fallbackOutline: vi.fn(async () => ({
+      ok: true as const,
+      value: { ok: true as const },
+    })),
   };
 }
