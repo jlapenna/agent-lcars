@@ -4,9 +4,9 @@ import { openTimedJsonMap } from './timed-json-map';
 
 /**
  * Subscriptions this host knows have ended (via a terminal event or explicit
- * `lcars session unsubscribe`). Persisted beside `delivered.json` so stale
+ * `lcars unwatch`). Persisted beside `delivered.json` so stale
  * Pub/Sub redeliveries after a nack or restart are dropped rather than typed
- * in, and `lcars session unsubscribe <id>` can explain why an already-ended
+ * in, and `lcars unwatch <id>` can explain why an already-ended
  * subscription is gone from the console (#3745).
  */
 export type EndedSubscriptionRecord =

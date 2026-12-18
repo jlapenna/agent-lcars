@@ -1058,7 +1058,7 @@ describe('DeliveryAgent', () => {
       );
       expect(digest).toContain(`1. ${prKey} review by jlapenna`);
       expect(digest).toContain(
-        '   Subscription sub-a; stop it with: lcars session unsubscribe sub-a',
+        '   Subscription sub-a; stop it with: lcars unwatch sub-a',
       );
       expect(digest).toContain(`2. ${prKey} thread by jlapenna`);
       expect(digest).toContain('   Subscription sub-b;');

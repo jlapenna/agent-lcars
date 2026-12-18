@@ -301,8 +301,9 @@ any parked Work; do not subscribe for those.
 §9 still holds: never wait inside the run. Instead:
 
 1. Push finished work first (§6), then subscribe the Work:
-   `lcars session subscribe <key> --until <kind>` (`--help` lists keys and
-   kinds). Inside a run it binds to this run's own Work through
+   `lcars watch <key>` (the source's attention preset, ending when the object
+   is finished; narrow it with `--kinds <a,b>` and `--until <kind>`, or take
+   every kind with `--kinds all`; `--help` lists keys and kinds). Inside a run it binds to this run's own Work through
    `LCARS_RUN_ID` and `LCARS_RUN_TOKEN`. It is refused for another Work, for
    the Work's own `lcars:work` key, and on issue anchors.
 2. End the turn with the native PARK artifact (§4, the same two marker

@@ -37,7 +37,7 @@ interface SourceDefinition {
   /** The `attention` preset: the events a waiting agent has to act on,
    * plus the ones that finish the object. */
   readonly attention: readonly string[];
-  /** The kind `lcars session watch` ends on by default, besides the
+  /** The kind `lcars watch` ends on by default, besides the
    * terminal kinds. */
   readonly watchUntil?: string;
 }
@@ -955,7 +955,7 @@ function agentEventNoticeLines(
   lines.push(
     ended
       ? `Subscription ${subscription.id} has ended.`
-      : `Subscription ${subscription.id}; stop it with: lcars session unsubscribe ${subscription.id}`,
+      : `Subscription ${subscription.id}; stop it with: lcars unwatch ${subscription.id}`,
   );
   return lines;
 }

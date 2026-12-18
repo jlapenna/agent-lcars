@@ -43,10 +43,11 @@ printed only for `--help`.
   ([Session titles](#session-titles-issue-1212)).
 - `lcars session archive --consent <path>` / `--revoke`: consented transcript
   snapshot ([Archived CLI transcripts](#archived-cli-transcripts)).
-- `lcars watch` / `lcars watches` / `lcars unwatch` and
-  `lcars session <watch|subscribe|subscriptions|unsubscribe>`: subscribe the
-  current session (or dispatched Work) to event notices, list active watches,
-  or remove one (`src/lib/session-events-command.ts`).
+- `lcars watch` / `lcars watches` / `lcars unwatch`: subscribe the current
+  session (or dispatched Work) to event notices, list active watches, or
+  remove one (`src/lib/session-events-command.ts`). The retired
+  `lcars session <watch|subscribe|subscriptions|unsubscribe>` forms (#4081)
+  exit 2 with a usage error naming their replacement.
 - `lcars comment <key-or-uri> --body-file <path> [--parent-comment-id <uuid>]`:
   post a GitHub PR, issue, or Outline document comment and register its
   receipt with active `--exclude-self` watches (`src/lib/comment-command.ts`).

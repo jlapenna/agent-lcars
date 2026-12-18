@@ -170,7 +170,7 @@ function forwardStatus(
         error: 'conflict',
         message:
           said ??
-          'this session has too many subscriptions; remove one with lcars session unsubscribe',
+          'this session has too many subscriptions; remove one with lcars unwatch',
         retryable: false,
       };
     case 503:
