@@ -153,6 +153,15 @@ resets only the attempt history: the full policy order, admission provider
 first, carries into every later round, subject to current authority. When the wait budget runs out, the
 attempt stays queued for claiming and remains visible as stale backlog.
 
+Neither reroute applies to an automatic review that the
+[code-review policy](code-review-qualification.md#emergency-code-review-stop)
+makes unclaimable: one queued during a pause, or before the cutoff a resume
+establishes. No executor will claim it on any provider, so the maintenance
+pass settles it as canceled instead of moving it (#4070). The anchor stays
+open for a later admission. While the policy cannot be read, maintenance
+neither reroutes nor settles reviews. Operator label requests keep their own
+eligibility and are never settled this way.
+
 A GitHub review redispatch takes fallback alternatives from the explicit
 request, the stored Work policy, or the latest review's policy, in that order.
 The latest review's policy keeps the orchestrator's policy order (admission

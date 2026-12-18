@@ -6,6 +6,7 @@ import { MemoryStore } from './memory-store';
 import {
   providerFallbackSchema,
   type QueuePriority,
+  type ReviewClaimPolicy,
   type Run,
   RUN_ID_MAX_LENGTH,
   runSchema,
@@ -28,6 +29,7 @@ function runFallbackContract(
     const store = createStore();
     let grants = [...PIPELINES];
     let currentTime = NOW;
+    let reviewPolicy: ReviewClaimPolicy | undefined = {};
     const orchestrator = new Orchestrator(
       store,
       { now: () => currentTime },
@@ -35,12 +37,16 @@ function runFallbackContract(
         pipelines: PIPELINES,
         allowedPipelines: (_task, run) =>
           run.providerFallback?.principal === 'user:operator' ? grants : [],
+        reviewClaimPolicy: async () => reviewPolicy,
       },
     );
     return {
       store,
       orchestrator,
       now: () => currentTime,
+      setReviewPolicy(policy: ReviewClaimPolicy | undefined) {
+        reviewPolicy = policy;
+      },
       advanceMinutes(minutes: number) {
         currentTime = new Date(
           Date.parse(currentTime) + minutes * 60_000,
@@ -56,6 +62,7 @@ function runFallbackContract(
           priority?: QueuePriority;
           alternatives?: string[];
           params?: Record<string, string>;
+          operatorReviewRequest?: Run['operatorReviewRequest'];
         } = {},
       ) {
         const task = input.task ?? TASK;
@@ -66,6 +73,9 @@ function runFallbackContract(
           priority: input.priority,
           work: WORK,
           ...(input.params === undefined ? {} : { params: input.params }),
+          ...(input.operatorReviewRequest === undefined
+            ? {}
+            : { operatorReviewRequest: input.operatorReviewRequest }),
           ...(input.alternatives === undefined
             ? {}
             : {
@@ -144,6 +154,99 @@ function runFallbackContract(
       f.advanceMinutes(1);
       expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
       expect((await f.store.readActiveRun(TASK))?.pipeline).toBe('codex');
+    });
+
+    // Live 2026-12-14: with automatic reviews paused, ten merged PRs' reviews
+    // cycled 25-29 times through every provider, then sat queued for days.
+    it('settles an automatic review the code-review policy holds instead of rerouting it (#4070)', async () => {
+      const f = fixture();
+      f.setReviewPolicy({ excludeReviews: true });
+      const held = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: held.runId, now: NOW });
+      const other = await f.request({
+        task: { repo: 'octo/example', issue: 7 },
+        alternatives: ['codex'],
+      });
+      await f.store.enqueueRun({ runId: other.runId, now: NOW });
+
+      // No stall window: a held review can never be claimed on any provider.
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      expect(await f.store.readRun(held.runId)).toMatchObject({
+        state: 'canceled',
+        events: expect.arrayContaining([
+          expect.objectContaining({
+            to: 'canceled',
+            note: expect.stringContaining('code-review policy'),
+          }),
+        ]),
+      });
+      expect(await f.store.readActiveRun(TASK)).toBeUndefined();
+      // Ordinary work is untouched.
+      expect((await f.store.readRun(other.runId))?.state).not.toBe('canceled');
+    });
+
+    it('settles a review queued before the resume cutoff and reroutes one admitted after it', async () => {
+      const f = fixture();
+      const since = '2026-10-10T01:00:00.000Z';
+      f.setReviewPolicy({ automaticReviewsEnabledSince: since });
+      const stale = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex'],
+      });
+      await f.store.enqueueRun({ runId: stale.runId, now: NOW });
+      const current = await f.request({
+        task: { repo: 'octo/example', issue: 8 },
+        params: { mode: 'review', reviewPolicyEpoch: since },
+        alternatives: ['codex'],
+      });
+      await f.store.enqueueRun({ runId: current.runId, now: NOW });
+      f.advanceMinutes(30);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([
+        { fromRunId: current.runId, newRunId: expect.any(String) },
+      ]);
+      expect((await f.store.readRun(stale.runId))?.state).toBe('canceled');
+      expect(await f.store.readActiveRun(TASK)).toBeUndefined();
+    });
+
+    it('neither reroutes nor settles reviews while the policy cannot be read', async () => {
+      const f = fixture();
+      f.setReviewPolicy(undefined);
+      const review = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: review.runId, now: NOW });
+      f.advanceMinutes(30);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        runId: review.runId,
+        queue: { state: 'queued' },
+      });
+    });
+
+    it('never settles an operator label request held by the policy', async () => {
+      const f = fixture();
+      f.setReviewPolicy({ excludeReviews: true });
+      const head = 'a'.repeat(40);
+      const labelled = await f.request({
+        params: { mode: 'review', reviewHead: head },
+        operatorReviewRequest: {
+          actor: 'operator',
+          label: 'review',
+          deliveryId: 'caller-request',
+          head,
+        },
+      });
+      await f.store.enqueueRun({ runId: labelled.runId, now: NOW });
+      f.advanceMinutes(30);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      expect(await f.store.readActiveRun(TASK)).toMatchObject({
+        runId: labelled.runId,
+        queue: { state: 'queued' },
+      });
     });
 
     // Live 2026-12-05: claude, codex and agy were all cooling down for days

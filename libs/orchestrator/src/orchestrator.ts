@@ -37,10 +37,12 @@ import {
   type DeliveryBinding,
   type GithubAnchorProjection,
   isLive,
+  isPolicyHeldAutomaticReview,
   type OperationalIntervention,
   type ProviderFallbackRequest,
   type QueuePriority,
   type RequestSource,
+  type ReviewClaimPolicy,
   type Run,
   type RunResult,
   type Task,
@@ -96,6 +98,9 @@ export interface ProviderFallbackAuthority {
   readonly pipelines: readonly string[];
   /** Re-evaluates alternatives and the first provider for a round restart. */
   allowedPipelines(task: Task, run: Run): readonly string[];
+  /** The current code-review claim policy, or undefined when it cannot be
+   * read. Omitted, rerouting treats every review as claimable. */
+  reviewClaimPolicy?(): Promise<ReviewClaimPolicy | undefined>;
 }
 
 /**
@@ -679,7 +684,9 @@ export class Orchestrator {
   /** Only fresh unclaimed attempts can be rerouted, never a live provider
    * conversation. Each target stays within the deployment's fallback
    * pipelines and the requester's grant; an executor claims only the
-   * pipelines it serves. */
+   * pipelines it serves. An automatic review the code-review policy holds is
+   * never rerouted: no provider will claim it, so it settles as canceled
+   * instead (#4070). */
   async rerouteQueued(
     limit = 30,
   ): Promise<{ fromRunId: string; newRunId: string }[]> {
@@ -688,21 +695,37 @@ export class Orchestrator {
       return [];
     const batchLimit = Math.min(limit, 30);
     const selectionTime = this.clock.now();
-    const [queued, cooldowns] = await Promise.all([
+    const [queued, cooldowns, reviewPolicy] = await Promise.all([
       this.store.listQueuedRuns(),
       this.store.readProviderCooldowns(authority.pipelines),
+      authority.reviewClaimPolicy === undefined
+        ? ({} satisfies ReviewClaimPolicy)
+        : authority.reviewClaimPolicy(),
     ]);
+    // A policy read once per pass is safe for settlement: a hold only ends by
+    // admitting a new run, never by the held run becoming claimable.
+    const disposition = (run: Run): 'held' | 'unknown' | 'routable' =>
+      run.params?.['mode'] !== 'review'
+        ? 'routable'
+        : reviewPolicy === undefined
+          ? 'unknown'
+          : isPolicyHeldAutomaticReview(run, reviewPolicy)
+            ? 'held'
+            : 'routable';
     // Healthy older requests must not consume the bounded reroute batch.
     // This prefilter grants no authority: the transaction rechecks cooldown,
     // exact run identity, current requester grants and provider occupancy.
-    const candidates = queued.filter(
-      (run) =>
+    const candidates = queued.filter((run) => {
+      const kind = disposition(run);
+      if (kind !== 'routable') return kind === 'held';
+      return (
         run.providerFallback !== undefined &&
         (providerIsCoolingDown(cooldowns[run.pipeline], selectionTime) ||
           isStalledGithubReview(run, selectionTime)) &&
         (run.queue?.deferredUntil === undefined ||
-          run.queue.deferredUntil <= selectionTime),
-    );
+          run.queue.deferredUntil <= selectionTime)
+      );
+    });
     if (candidates.length === 0) return [];
     // Rotate even on refusals. A minute-based initial slot also advances
     // cold instances; warm instances reserve their next batch before yielding.
@@ -730,6 +753,20 @@ export class Orchestrator {
             queueEligibility === undefined
           )
             return refused('unknown-run');
+          const kind = disposition(run);
+          if (kind === 'unknown') return refused('work-spec-mismatch');
+          if (kind === 'held') {
+            if (task.task.activeRunId !== run.runId)
+              return refused('stale-lease');
+            if (run.queue?.state !== 'queued')
+              return refused('run-already-claimed');
+            return cancelRun({
+              now,
+              task: task.task,
+              run,
+              note: 'Automatic review held by the code-review policy; no provider can claim it',
+            });
+          }
           if (queueEligibility.reviewBudgetExhausted)
             return refused('work-spec-mismatch');
           const authorizedPipelines = authority
