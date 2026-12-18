@@ -5,10 +5,26 @@ set -e
 # runner-autoscaler launched directly for one claimed queue-executor run,
 # not a registered GitHub Actions runner at all.
 # Its stdout and stderr pass through a per-line byte cap (#3949) so no single
-# printed result line can exceed what the log collector carries.
+# printed result line can exceed what the log collector carries. Bash stays
+# PID 1 so it keeps reaping orphaned processes (node does not), and forwards
+# termination signals to the wrapper, which forwards them to the runner.
 if [ "${RUNNER_MODE:-}" = "direct" ]; then
-  exec /usr/bin/node /usr/local/lib/agent-lcars/runtime/cap-output-lines.mjs \
-    /usr/local/lib/agent-lcars/direct-runner.sh
+  "${CAP_OUTPUT_NODE:-/usr/bin/node}" \
+    "${CAP_OUTPUT_LINES:-/usr/local/lib/agent-lcars/runtime/cap-output-lines.mjs}" \
+    "${DIRECT_RUNNER:-/usr/local/lib/agent-lcars/direct-runner.sh}" &
+  capped_pid=$!
+  for signal in TERM INT HUP; do
+    # shellcheck disable=SC2064 # expand the signal name now
+    trap "kill -$signal $capped_pid 2>/dev/null || true" "$signal"
+  done
+  # A trapped signal interrupts wait; keep waiting until the wrapper exits.
+  status=0
+  while :; do
+    status=0
+    wait "$capped_pid" || status=$?
+    kill -0 "$capped_pid" 2>/dev/null || break
+  done
+  exit "$status"
 fi
 
 # The image-owned toolchain (Actions Node runtimes, Corepack pnpm, Java 21+,

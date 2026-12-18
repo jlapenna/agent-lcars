@@ -816,7 +816,8 @@ directory):
   that packaged output, under
   `/usr/local/lib/agent-lcars/agents/shared/skills/agent-protocol/reference/anthropic-code-review`.
 - `runtime/cap-output-lines.mjs`: `entrypoint.sh` runs `direct-runner.sh`
-  under it in direct mode. It caps every line the Job prints to its container
+  under it in direct mode, staying PID 1 itself so bash still reaps orphaned
+  processes and forwards termination signals to the wrapper. It caps every line the Job prints to its container
   stdout or stderr at 4096 bytes (the collector projection's own budget): an
   oversized line keeps its leading bytes, cut on a UTF-8 boundary, and ends
   with the marker

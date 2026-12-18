@@ -1,6 +1,9 @@
 /* eslint-disable vitest/no-import-node-test -- required runner-image shell suite runs this test with node --test, matching neighboring image tests. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import {
@@ -119,4 +122,43 @@ test('wrapper does not wait on a grandchild that keeps the output pipe open', as
   assert.equal(result.code, 3);
   assert.equal(result.stdout.toString(), 'done\n');
   assert.ok(Date.now() - started < 15_000);
+});
+
+test('direct-mode entrypoint caps the runner output and forwards SIGTERM to it', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cap-output-entrypoint-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const runner = path.join(dir, 'runner.sh');
+  await writeFile(
+    runner,
+    `#!/bin/bash
+trap 'echo cleanup; exit 143' TERM
+head -c 100000 /dev/zero | tr '\\0' x; echo
+echo ready
+sleep 30 & wait $!
+`,
+    { mode: 0o700 },
+  );
+  const entrypoint = new URL('../entrypoint.sh', import.meta.url).pathname;
+  const result = await new Promise((resolve) => {
+    const child = spawn('bash', [entrypoint], {
+      env: {
+        ...process.env,
+        RUNNER_MODE: 'direct',
+        CAP_OUTPUT_NODE: process.execPath,
+        CAP_OUTPUT_LINES: wrapper,
+        DIRECT_RUNNER: runner,
+      },
+    });
+    let stdout = '';
+    child.stdout.on('data', (data) => {
+      stdout += data;
+      if (stdout.includes('ready\n')) child.kill('SIGTERM');
+    });
+    child.on('close', (code) => resolve({ code, stdout }));
+  });
+  assert.equal(result.code, 143);
+  const lines = result.stdout.split('\n');
+  assert.match(lines[0], /^x+ …\[lcars: line truncated, \d+ bytes omitted;/);
+  assert.ok(Buffer.byteLength(lines[0]) <= LINE_MAX_BYTES);
+  assert.deepEqual(lines.slice(1), ['ready', 'cleanup', '']);
 });
