@@ -29,7 +29,7 @@
 #
 # The digest is the multi-arch INDEX digest, so both linux/amd64 and
 # linux/arm64 resolve from it.
-ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
 
 # Keep the Go compiler embedded in the JIT image aligned with the module the
 # Verify job tests. toolchain-health.test.sh compares this value with
