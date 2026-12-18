@@ -1,8 +1,8 @@
-import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { writeFileAtomic } from '../atomic-file';
 import { HOOK_RUNTIMES, type HookRuntime, isHookRuntime } from './hook-payload';
 import {
   OPENCODE_TELEMETRY_PLUGIN,
@@ -296,24 +296,10 @@ function writeAtomically(target: string, body: string, mode: number): void {
   } catch {
     // Not there yet.
   }
-  // Owner-only parent: the stub is executed by the owner's agent, and a
-  // directory anyone else could write to would let them replace it.
-  fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
-  const temporaryPath = `${filePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  try {
-    fs.writeFileSync(temporaryPath, body, { mode });
-    // The process umask would otherwise narrow `mode` (and drift a file
-    // another tool manages); set it exactly.
-    fs.chmodSync(temporaryPath, mode);
-    fs.renameSync(temporaryPath, filePath);
-  } catch (error) {
-    try {
-      fs.unlinkSync(temporaryPath);
-    } catch {
-      // Never created.
-    }
-    throw error;
-  }
+  // writeFileAtomic creates an owner-only parent: the stub is executed by
+  // the owner's agent, and a directory anyone else could write to would let
+  // them replace it.
+  writeFileAtomic(filePath, body, mode);
 }
 
 function hookIsOurs(hook: unknown): boolean {

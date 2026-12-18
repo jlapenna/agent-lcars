@@ -6,6 +6,7 @@ import type { GithubPreviewRead } from './github-stream-source';
 import { GithubStreams } from './github-streams';
 import { DeliveryMetrics } from './metrics';
 import type { SubscriptionForwarder } from './subscribe-forwarder';
+import { sourceForwarderStubs } from './test-fixtures';
 
 const now = Date.parse('2026-11-26T00:00:00.000Z');
 const subscriptions = new Set<GithubStreams>();
@@ -58,12 +59,11 @@ function setup({
       ok: true,
       value: { eventId: 'ended', delivered: 0 },
     })),
-    reportGithub: vi.fn<NonNullable<SubscriptionForwarder['reportGithub']>>(
-      async () => ({
-        ok: true,
-        value: { eventId: 'event', delivered: 1 },
-      }),
-    ),
+    ...sourceForwarderStubs(),
+    reportGithub: vi.fn<SubscriptionForwarder['reportGithub']>(async () => ({
+      ok: true,
+      value: { eventId: 'event', delivered: 1 },
+    })),
   };
   const handles: {
     attach: () => void;

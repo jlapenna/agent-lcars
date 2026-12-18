@@ -11,6 +11,7 @@ import {
   startPulling,
 } from './events-agent-command';
 import { DeliveryMetrics } from './metrics';
+import { sourceForwarderStubs } from './test-fixtures';
 
 const HOME = '/home/u';
 
@@ -242,6 +243,7 @@ describe('executeEventsAgentCommand', () => {
       list: vi.fn(async () => ({ ok: true as const, value: [] })),
       unsubscribe: vi.fn(),
       reportSession: vi.fn(),
+      ...sourceForwarderStubs(),
     };
     const createForwarder = vi.fn(() => forwarder);
     return {

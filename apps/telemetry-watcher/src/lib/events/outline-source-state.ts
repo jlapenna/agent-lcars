@@ -3,6 +3,7 @@ import * as path from 'node:path';
 
 import { z } from 'zod';
 
+import { writeFileAtomic } from '../atomic-file';
 import type { OutlineTextBaseline, OutlineTextHashes } from './outline-source';
 
 const stateSchema = z.array(
@@ -44,11 +45,7 @@ export function fileOutlineTextHashes(directory: string): OutlineTextHashes {
         if (oldest === undefined) break;
         next.delete(oldest);
       }
-      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const temporary = `${filename}.${process.pid}.tmp`;
-      fs.writeFileSync(temporary, JSON.stringify([...next]), { mode: 0o600 });
-      fs.chmodSync(temporary, 0o600);
-      fs.renameSync(temporary, filename);
+      writeFileAtomic(filename, JSON.stringify([...next]));
       hashes.clear();
       for (const [key, value] of next) hashes.set(key, value);
     },
