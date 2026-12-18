@@ -6,7 +6,12 @@ import {
   type LifecycleMetricRecords,
   lifecycleMetricSnapshot,
 } from './lifecycle-metrics';
-import { type DeliveryBinding, type OutboxEntry, type Run } from './model';
+import {
+  type DeliveryBinding,
+  type OutboxEntry,
+  type ReviewClaimPolicy,
+  type Run,
+} from './model';
 
 const NOW = '2026-10-10T12:00:00.000Z';
 const createdAt = '2026-10-10T11:40:00.000Z';
@@ -808,6 +813,85 @@ describe('durable lifecycle metric accounting', () => {
       ).toContain(
         'lcars_product_oldest_queued_seconds{pipeline="claude"} 1200\n',
       );
+  });
+  it('keeps automatic reviews the code-review policy holds out of queue age (#4070)', () => {
+    const records = (runs: Run[]): LifecycleMetricRecords => ({
+      recentRuns: runs,
+      liveRuns: runs,
+      outstandingOutbox: [],
+      complete: true,
+    });
+    const held = run({
+      runId: 'private/repo#45/r1',
+      createdAt: '2026-10-10T06:00:00.000Z',
+      params: { mode: 'review' },
+    });
+    const labelled = run({
+      runId: 'private/repo#46/r1',
+      createdAt: '2026-10-10T11:30:00.000Z',
+      params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+      requestSource: 'caller',
+      requestId: 'delivery-1',
+      operatorReviewRequest: {
+        actor: 'jlapenna',
+        label: 'review',
+        deliveryId: 'delivery-1',
+        head: 'a'.repeat(40),
+      },
+    });
+    const age = (reviewPolicy?: ReviewClaimPolicy) =>
+      lifecycleMetricSnapshot(
+        records([run(), held, labelled]),
+        NOW,
+        {},
+        reviewPolicy === undefined ? {} : { reviewPolicy },
+      ).prometheus;
+    // Paused: the six-hour automatic review is not a provider stall, but an
+    // operator label request keeps its own clock.
+    expect(age({ excludeReviews: true })).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 1800\n',
+    );
+    // Resumed with a cutoff the held review predates.
+    expect(
+      age({ automaticReviewsEnabledSince: '2026-10-10T08:00:00.000Z' }),
+    ).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 1800\n',
+    );
+    // Without a policy read the review still counts.
+    expect(age()).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 21600\n',
+    );
+  });
+  it('counts reviews waiting on an exhausted hourly review budget as waits (#4069)', () => {
+    const records = (runs: Run[]): LifecycleMetricRecords => ({
+      recentRuns: runs,
+      liveRuns: runs,
+      outstandingOutbox: [],
+      complete: true,
+    });
+    const review = run({
+      runId: 'private/repo#47/r1',
+      createdAt: '2026-10-10T11:10:00.000Z',
+      params: { mode: 'review' },
+    });
+    const exhausted = lifecycleMetricSnapshot(
+      records([run(), review]),
+      NOW,
+      {},
+      { reviewBudgetExhausted: true },
+    ).prometheus;
+    expect(exhausted).toContain(
+      'lcars_product_provider_wait_runs{pipeline="claude"} 1\n',
+    );
+    // Implementation work does not spend the review budget and still ages.
+    expect(exhausted).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 1200\n',
+    );
+    expect(
+      lifecycleMetricSnapshot(records([run(), review]), NOW).prometheus,
+    ).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 3000\n',
+    );
   });
   it('excludes capacity waits from silent loss and separates automatic retry admissions', () => {
     const expired = '2026-10-10T11:00:00.000Z';

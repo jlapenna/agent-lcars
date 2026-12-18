@@ -126,6 +126,12 @@ reload before saving.
 
 Resuming automatic reviews establishes a cutoff. Earlier queued reviews stay
 ineligible, and recovery requires evidence of work on that head since resume.
+An automatic review that policy blocks therefore can never be claimed. The
+five-minute maintenance pass cancels each such queued attempt under its exact
+run identity instead of rerouting it, and leaves the pull request anchor open
+([lifecycle](lifecycle-systems.md), #4070). A pause or cutoff does not
+register as a stale provider backlog. Merged or closed pull requests need no
+separate sweep: their held reviews settle the same way.
 General claims prefer eligible implementation work, and each provider can
 have one active code review at a time. Explicit label reviews and automatic
 approval while paused are independent options. A live accepted label request
@@ -168,7 +174,8 @@ unused correction reservation is kept until the window ends, including when a
 claim is lost. Each retry reserves its own rounds. Implementation does not
 read or consume the allowance. Explicit review-label requests also consume it.
 
-A budget-exhausted review waits in the queue for the next window. Settlement
+A budget-exhausted review waits in the queue for the next window. That wait is deliberate: queue backlog metrics count it as a provider
+wait, not stale backlog, until the window ends (#4069). Settlement
 retains the authorized fallback intent, while the budget blocks fallback claims
 and speculative rerouting of unclaimed reviews. Claim reservation and claim
 assignment must commit together; concurrent executors cannot both spend the

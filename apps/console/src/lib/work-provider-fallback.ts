@@ -2,8 +2,11 @@ import 'server-only';
 
 import {
   isWorkAnchor,
+  type OrchestratorStore,
   type ProviderFallbackAuthority,
   type ProviderFallbackRequest,
+  REVIEW_ROUNDS_PER_CLAIM,
+  type ReviewQueueHolds,
   type Run,
   type Task,
 } from '@agent-lcars/orchestrator';
@@ -14,6 +17,7 @@ import {
 } from '@agent-lcars/work';
 
 import { isControlPlaneRepository } from './deployment';
+import { readEffectiveReviewPolicy, reviewClaimPolicy } from './review-policy';
 import { repoKey, supportedAgentPipelines } from './watched-repo';
 import { getWatchedRepos } from './watched-repos-config';
 import { repositoryForbiddenReason } from './work-authorization';
@@ -170,8 +174,32 @@ export function currentFallbackPipelines(
   return admitCurrent(grant.pipelines);
 }
 
+/** The current code-review claim policy; undefined when it cannot be read. */
+export async function readReviewClaimPolicy() {
+  return reviewClaimPolicy(await readEffectiveReviewPolicy());
+}
+
+/** Deliberate review holds for the queue backlog projection (#4069, #4070).
+ * An unreadable budget or policy leaves the backlog counting those reviews. */
+export async function readReviewQueueHolds(
+  store: Pick<OrchestratorStore, 'readReviewBudget'>,
+  now: string,
+): Promise<ReviewQueueHolds> {
+  const [reviewPolicy, budget] = await Promise.all([
+    readReviewClaimPolicy(),
+    store.readReviewBudget?.(now),
+  ]);
+  return {
+    ...(reviewPolicy === undefined ? {} : { reviewPolicy }),
+    reviewBudgetExhausted:
+      typeof budget?.remaining === 'number' &&
+      budget.remaining < REVIEW_ROUNDS_PER_CLAIM,
+  };
+}
+
 export const providerFallbackAuthority: ProviderFallbackAuthority = {
   pipelines: PIPELINES,
   allowedPipelines: (task, run) =>
     currentFallbackPipelines(task, run, workGrants(), isControlPlaneRepository),
+  reviewClaimPolicy: readReviewClaimPolicy,
 };

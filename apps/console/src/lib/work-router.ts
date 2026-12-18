@@ -63,7 +63,10 @@ import {
   viewWithEvidence,
   type WorkContext,
 } from './work-mint';
-import { authorizeProviderFallback } from './work-provider-fallback';
+import {
+  authorizeProviderFallback,
+  readReviewQueueHolds,
+} from './work-provider-fallback';
 import { requestReply } from './work-reply';
 
 export type { WorkContext } from './work-mint';
@@ -309,9 +312,16 @@ export const workRouter = os.router({
         since,
         until: observedAt,
       });
-      const cooldowns =
-        await context.runtime.store.readProviderCooldowns(DISPATCH_PIPELINES);
-      const snapshot = lifecycleMetricSnapshot(records, observedAt, cooldowns);
+      const [cooldowns, holds] = await Promise.all([
+        context.runtime.store.readProviderCooldowns(DISPATCH_PIPELINES),
+        readReviewQueueHolds(context.runtime.store, observedAt),
+      ]);
+      const snapshot = lifecycleMetricSnapshot(
+        records,
+        observedAt,
+        cooldowns,
+        holds,
+      );
       const [cost, reviewUsage] = await Promise.all([
         readLifecycleCostMetrics(observedAt),
         readCodexReviewUsageMetrics(records, observedAt),

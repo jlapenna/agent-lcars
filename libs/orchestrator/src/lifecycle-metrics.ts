@@ -3,8 +3,10 @@ import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import {
   deliveryBindingSchema,
   isLive,
+  isPolicyHeldAutomaticReview,
   operationalInterventionSchema,
   type OutboxEntry,
+  type ReviewClaimPolicy,
   type Run,
   taskKey,
 } from './model';
@@ -12,13 +14,25 @@ import {
 export const LIFECYCLE_METRICS_WINDOW_SECONDS = 3_600;
 const PIPELINES = [...DISPATCH_PIPELINES, 'unknown'] as const;
 
-/** Project the durable backlog without counting intentional provider sleep as
- * a stall: a deferred provider wait, or a recorded provider cooldown that
- * claims skip (#3822). Once either ends, age counts from its end. */
+/** Deliberate review holds the claim path enforces, read beside the queue. */
+export interface ReviewQueueHolds {
+  /** The current code-review claim policy; omitted when it cannot be read. */
+  reviewPolicy?: ReviewClaimPolicy;
+  /** The hourly review budget cannot fund a claim until the next UTC hour. */
+  reviewBudgetExhausted?: boolean;
+}
+
+/** Project the durable backlog without counting intentional sleep as a
+ * stall: a deferred provider wait, or a recorded provider cooldown that
+ * claims skip (#3822). Once either ends, age counts from its end. A review
+ * waiting on an exhausted hourly review budget is the same kind of deliberate
+ * wait (#4069). An automatic review the code-review policy holds is not
+ * backlog at all; maintenance settles it (#4070). */
 export function projectQueuedBacklog(
   runs: readonly Run[],
   observedAt: string,
   cooldowns: Readonly<Record<string, unknown>> = {},
+  holds: ReviewQueueHolds = {},
 ) {
   const now = Date.parse(observedAt);
   return PIPELINES.map((pipeline) => {
@@ -30,9 +44,18 @@ export function projectQueuedBacklog(
         !isLive(run.state) ||
         run.queue?.state !== 'queued' ||
         (PIPELINES.find((known) => known === run.pipeline) ?? 'unknown') !==
-          pipeline
+          pipeline ||
+        (holds.reviewPolicy !== undefined &&
+          isPolicyHeldAutomaticReview(run, holds.reviewPolicy))
       )
         continue;
+      if (
+        holds.reviewBudgetExhausted === true &&
+        run.params?.['mode'] === 'review'
+      ) {
+        providerWaitRuns++;
+        continue;
+      }
       const queuedAt = Date.parse(run.createdAt);
       const retryAt =
         run.providerFallback?.providerWait === undefined
@@ -115,9 +138,9 @@ const HELP = {
   silent_loss_runs:
     'Non-queued live runs with leases overdue beyond the recovery interval.',
   provider_wait_runs:
-    'Queued runs in deliberate provider sleep: deferred provider waits and runs on a pipeline with an unexpired provider cooldown.',
+    'Queued runs in deliberate sleep: deferred provider waits, runs on a pipeline with an unexpired provider cooldown, and reviews waiting on an exhausted hourly review budget.',
   oldest_queued_seconds:
-    'Oldest queued run age in seconds, excluding time in provider waits.',
+    'Oldest queued run age in seconds, excluding provider and review-budget waits and automatic reviews held by the code-review policy.',
   latency_window_samples:
     'Known rolling-hour latency samples at or below upper_bound_seconds; a gauge, not a histogram.',
   latency_window_observations:
@@ -246,6 +269,7 @@ export function lifecycleMetricSnapshot(
   records: LifecycleMetricRecords,
   observedAt: string,
   cooldowns: Readonly<Record<string, unknown>> = {},
+  holds: ReviewQueueHolds = {},
 ) {
   const now = Date.parse(observedAt);
   if (!Number.isFinite(now)) throw new Error('Invalid observation clock');
@@ -288,6 +312,7 @@ export function lifecycleMetricSnapshot(
       [...byId.values()],
       observedAt,
       cooldowns,
+      holds,
     )) {
       const labels = { pipeline: entry.pipeline };
       gauge('provider_wait_runs', entry.providerWaitRuns, labels);

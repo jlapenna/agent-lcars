@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { ReviewClaimPolicy } from '@agent-lcars/orchestrator';
 import { required } from '@agent-lcars/util-server';
 import { Firestore } from '@google-cloud/firestore';
 import { z } from 'zod';
@@ -98,6 +99,20 @@ export async function readEffectiveReviewPolicy(): Promise<EffectiveReviewPolicy
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The claim policy for automatic reviews, or undefined when the effective
+ * policy could not be read. Maintenance settles held reviews only on a read. */
+export function reviewClaimPolicy(
+  policy: EffectiveReviewPolicy,
+): ReviewClaimPolicy | undefined {
+  return policy.available
+    ? {
+        excludeReviews: !policy.automaticModelReviewsEnabled,
+        allowOperatorReviewRequests: policy.manualReviewLabelsEnabled,
+        automaticReviewsEnabledSince: policy.automaticReviewsEnabledSince,
+      }
+    : undefined;
 }
 
 export async function writeReviewPolicy(
