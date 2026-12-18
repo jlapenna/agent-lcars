@@ -337,8 +337,8 @@ jobs:
       # defaults to Java 17. setup-java consults its own tool cache, not
       # PATH, so it re-downloads Temurin every run regardless -- detect
       # first and only fall back to install when the baked runtime isn't
-      # already 21.
-      - name: Detect Java 21 runtime
+      # already 25.
+      - name: Detect Java 25 runtime
         id: emulator-java-runtime
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -349,7 +349,7 @@ jobs:
         if: steps.emulator-java-runtime.outputs.ready != 'true'
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       # These isolated fixtures spend most of their time waiting for owned
       # child processes and emulator transactions. Both stay inside this

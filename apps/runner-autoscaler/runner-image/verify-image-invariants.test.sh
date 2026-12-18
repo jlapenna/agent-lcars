@@ -58,7 +58,7 @@ write_exe "$bin/pyflakes" "echo \"$PYFLAKES_VERSION Python 3.12 on Linux\""
 write_exe "$bin/terraform" 'exit 0'
 write_exe "$bin/python314" 'exit 0'
 write_exe "$bin/uv" 'command -v python314'
-write_exe "$bin/java" "echo 'openjdk version \"21.0.8\" 2025-07-15' >&2"
+write_exe "$bin/java" "echo 'openjdk version \"25.0.1\" 2025-07-15' >&2"
 write_exe "$bin/opencode" '[ "$1 $2" = "run --help" ] && echo "      --auto   auto-approve permissions"; exit 0'
 write_exe "$bin/agy" '[ "$1" = "--version" ] && echo "1.5.1"; exit 0'
 write_exe "$bin/lcars" 'exit 0'
@@ -151,8 +151,8 @@ write_exe "$tmp/externals/node24/bin/node" 'exit 0'
 write_exe "$bin/opencode" '[ "$1 $2" = "run --help" ] && echo "      --auto   auto-approve permissions"; exit 0'
 
 write_exe "$bin/java" "echo 'openjdk version \"17.0.16\" 2025-07-15' >&2"
-expect_failure "java 17" "Java 21+ runs"
-write_exe "$bin/java" "echo 'openjdk version \"21.0.8\" 2025-07-15' >&2"
+expect_failure "java 17" "Java 25+ runs"
+write_exe "$bin/java" "echo 'openjdk version \"25.0.1\" 2025-07-15' >&2"
 
 mkdir -p "$home/.codex" && : > "$home/.codex/auth.json"
 expect_failure "baked codex auth" "image carries no Codex authentication"

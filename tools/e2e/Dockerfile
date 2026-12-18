@@ -19,7 +19,7 @@ ARG COREPACK_VERSION=0.37.0
 # E2E workflows.
 RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \
-  && apt-get install -y --no-install-recommends default-jre-headless jq \
+  && apt-get install -y --no-install-recommends openjdk-25-jre-headless jq \
   && jq --version \
   && rm -rf /var/lib/apt/lists/*
 
