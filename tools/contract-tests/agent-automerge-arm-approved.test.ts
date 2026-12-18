@@ -256,6 +256,29 @@ describe('reconcile-automerge arm admission', () => {
     ]);
   });
 
+  it('warns about a ready PR GitHub refuses to queue and keeps the run green (#3820)', () => {
+    const { result, armed, labeled } = runArm(
+      [pull(1, 'jlapenna'), pull(2, 'jlapenna')],
+      { '1': 'APPROVED', '2': 'APPROVED' },
+      [],
+      {
+        pr: 1,
+        output:
+          'GraphQL: Pull request is in clean status (enablePullRequestAutoMerge)',
+      },
+    );
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(result.stdout).toContain(
+      '::warning title=Ready PR not armed::https://github.com/o/r/pull/1',
+    );
+    expect(result.stdout).not.toContain('::error::');
+    expect(labeled).toEqual([]);
+    expect(armed).toEqual(['2']);
+    expect(result.stdout).toContain(
+      'Reconciliation checked=2 armed=1 failed=0',
+    );
+  });
+
   it.each(['CLEAN', 'UNSTABLE', 'HAS_HOOKS'])(
     'surfaces a refused App-owned %s queue and preserves another actor’s queue',
     (mergeState) => {
@@ -282,4 +305,56 @@ describe('reconcile-automerge arm admission', () => {
       expect(human.labeled).toEqual([]);
     },
   );
+});
+
+describe('event-driven arm', () => {
+  const eventArm = Object.values(workflow.jobs)
+    .flatMap((job) => job.steps ?? [])
+    .find((step) => step.name === 'Enable squash auto-merge')?.run;
+  if (eventArm === undefined) throw new Error('event arm step not found');
+
+  const runEventArm = (mergeExit: number, mergeOutput: string) => {
+    const state = mkdtempSync(path.join(tmpdir(), 'automerge-event-'));
+    const bin = path.join(state, 'bin');
+    mkdirSync(bin);
+    writeFileSync(
+      path.join(bin, 'gh'),
+      String.raw`#!/usr/bin/env bash
+case "$1 $2" in
+  "pr merge") printf '%s\n' "$MERGE_OUTPUT" >&2; exit "$MERGE_EXIT" ;;
+  "pr view") echo '{"state":"OPEN","autoMergeRequest":{}}' ;;
+  *) echo "unexpected gh call: $*" >&2; exit 99 ;;
+esac
+`,
+    );
+    chmodSync(path.join(bin, 'gh'), 0o755);
+    return spawnSync('bash', ['-e', '-c', eventArm], {
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        PR: '7',
+        REPO: 'o/r',
+        MERGE_EXIT: String(mergeExit),
+        MERGE_OUTPUT: mergeOutput,
+      },
+      encoding: 'utf8',
+    });
+  };
+
+  it('treats a clean-status refusal as a ready PR, not a failure (#3820)', () => {
+    const result = runEventArm(
+      1,
+      'GraphQL: Pull request is in clean status (enablePullRequestAutoMerge)',
+    );
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(result.stdout).toContain(
+      '::warning title=Ready PR not armed::https://github.com/o/r/pull/7',
+    );
+  });
+
+  it('still fails on any other arm refusal', () => {
+    const result = runEventArm(1, 'GraphQL: Pull request head has changed');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Pull request head has changed');
+  });
 });

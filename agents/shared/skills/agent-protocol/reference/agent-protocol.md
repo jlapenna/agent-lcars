@@ -469,6 +469,11 @@ automatic review-comment or merge-conflict remediation):
    every addressed thread** via the GraphQL `resolveReviewThread` mutation
    (`input: {threadId: <PRRT_...>}`). Replying alone leaves `isResolved: false`
    and blocks protected merge.
+   Keep remediation commits to what the blocking findings require, plus
+   mechanical fixes (regenerated files, formatting, lockfiles). Do not
+   implement a review's `Follow-ups (non-blocking)` items or add revert,
+   rollback or recovery behaviour that no blocking finding requires: file them
+   as one follow-up issue and link it from the PR (#3804).
 3. On a bot-authored PR, ensure your `<!-- attempt-claim:$ATTEMPT_ID -->` marker
    is stamped in the PR body (or a bot-authored summary comment if no body edit
    is appropriate). On a **human-authored PR**, stamping the human-authored PR
