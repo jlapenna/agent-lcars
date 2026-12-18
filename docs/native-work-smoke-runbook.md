@@ -105,7 +105,7 @@ gh workflow run work-create.yml \
   -f title='<real task title>' \
   -f description='<authorized useful standalone outcome and acceptance>' \
   -f repo=<owner/repo> -f pipeline=<claude|codex|opencode|agy>
-lcars watch https://github.com/<owner>/<repo>/actions/runs/<actual-work-create-workflow-run-id>
+lcars watch https://github.com/jlapenna/agent-lcars/actions/runs/<actual-work-create-workflow-run-id>
 ```
 
 Select the actual workflow dispatch for this submission from its actor, time
