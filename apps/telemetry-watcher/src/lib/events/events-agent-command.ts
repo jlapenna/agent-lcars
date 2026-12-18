@@ -22,7 +22,6 @@ import {
   DeliveryAgent,
   type DeliveryLog,
   type InboundDelivery,
-  type UndeliverableHandler,
 } from './delivery-agent';
 import {
   githubPreviewApi,
@@ -342,11 +341,6 @@ export function startPulling(
   };
 }
 
-/** Logs the undeliverable delivery; the source's fallback (an Outline thread
- * reply, say) is wired here in a later slice. */
-export const recordOnlyUndeliverable: UndeliverableHandler = async () =>
-  undefined;
-
 export function jsonLineLog(write: (line: string) => void): DeliveryLog {
   return (record) => {
     write(`${JSON.stringify({ time: new Date().toISOString(), ...record })}\n`);
@@ -630,9 +624,9 @@ export async function executeEventsAgentCommand(
       ),
       delivered: fileDeliveredStore(eventsState),
       subscriptions: fileSubscriptionLedger(eventsState),
-      onUndeliverable: async (delivery, reason) => {
-        if (!delivery.event.key.startsWith('outline:doc:'))
-          return recordOnlyUndeliverable(delivery, reason);
+      onUndeliverable: async (delivery) => {
+        // Only Outline has a fallback; the delivery agent logs the rest.
+        if (!delivery.event.key.startsWith('outline:doc:')) return;
         if (
           !forwarder.fallbackOutline ||
           !(await forwarder.fallbackOutline(delivery.deliveryId)).ok

@@ -105,11 +105,12 @@ gh workflow run work-create.yml \
   -f title='<real task title>' \
   -f description='<authorized useful standalone outcome and acceptance>' \
   -f repo=<owner/repo> -f pipeline=<claude|codex|opencode|agy>
-gh run watch <actual-work-create-workflow-run-id>
+lcars watch https://github.com/<owner>/<repo>/actions/runs/<actual-work-create-workflow-run-id>
 ```
 
 Select the actual workflow dispatch for this submission from its actor, time
-and inputs; do not watch an unrelated latest dispatch. This admission workflow
+and inputs; do not watch an unrelated latest dispatch. The watch ends with the
+run's `completed` notice (lcars-usage "Wait for events"). This admission workflow
 is separate from the native execution Run.
 
 `work-create.yml`'s `create` action defaults to a plain implementation spec

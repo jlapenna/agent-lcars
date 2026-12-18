@@ -331,7 +331,7 @@ async function requireAvailableSource(
   if (value.source === 'outline:doc') {
     if (!context.outline)
       throw new ORPCError('FORBIDDEN', {
-        message: 'Outline event delivery is not available yet',
+        message: 'Outline event delivery is not configured',
       });
     const documentId = value.key.slice('outline:doc:'.length);
     const observed = await context.outline.store.document(documentId);

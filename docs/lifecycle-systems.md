@@ -394,6 +394,26 @@ Stable delivery IDs suppress repeats. A bounded `lcars-agent-events` enqueue
 failure outcome feeds the repository-owned GCP log alert, because a failed
 enqueue never appears in queue backlog telemetry.
 
+### Source scope
+
+- **`gh event` streams stay** for PRs in repositories without the App. They
+  carry real waits (upstream and non-fleet PRs) at a low volume, at most a few
+  streams per host. The per-account subscription cap is still undocumented;
+  reaching it is a source failure in `lcars_events_agent_github_errors_total`
+  and `github_sources_failed`, never a silent wait, and no second identity is
+  added to work around it.
+- **No workflow-and-branch key.** Waits name a run by its ID
+  (`github:run:<owner>/<repo>/<run-id>`) or a PR's `checks-finished`; callers
+  find the run ID with `gh run list --commit <sha>`. A key such as "the next
+  `deploy` run on `main`" is added only when a caller cannot name the run.
+- **No Linear or Decision Inbox source.** No agent waits on a Linear issue.
+  A Decision Inbox answer is a Work reply: it resumes the parked run and
+  changes the Work's state, which `lcars:work:<id>` subscribers already
+  receive. Add either source only for a concrete waiting caller.
+- **Kinds stay as listed.** `lcars watch` delivers each source's `attention`
+  preset by default, so a kind nobody acts on costs a routing match, not a
+  notice.
+
 ## Event-resume for dispatched Work
 
 A dispatched run of native Work that must continue after an outside event
@@ -808,11 +828,6 @@ The signing secret enables the receiver and subscription admission. Terraform
 owns its container and narrow App Hosting grants. App Hosting pins the version.
 Pike keeps the Outline API credential for administrator and creator checks, text
 hashes and ended-session replies.
-
-Cut over by updating the existing Outline webhook after the pinned receiver,
-pike source, observability and subscription migration are verified. Confirm a
-real live-session notice and a real ended-session reply before retiring the
-bridge. Restore the previous webhook settings if the new path fails verification.
 
 Signed identifier-only jobs share the existing `agent-event-deliveries`
 topic and pike's filtered pull.

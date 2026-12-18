@@ -10,6 +10,15 @@ in [deployment-boundary.md](deployment-boundary.md));
 `apps/telemetry-watcher/bin/install-session-title-cli.sh` is the development
 installer.
 
+The same release carries the host events agent (`lcars-events-agent`), which
+types routed event notices into the subscribing session's herdr-core terminal
+and, for Claude Code and Codex, hands them to the `PostToolUse` `notice`
+handler (section 5.1). Hook telemetry supplies what it checks before
+delivering: the session's host, its herdr-core terminal and foreground
+process, and whether it is live, idle or ended. Routing, sources and delivery
+rules are in [lifecycle-systems.md](lifecycle-systems.md#github-agent-events)
+and [event-subscriptions.md](event-subscriptions.md).
+
 ## GitHub actor observation for spend attribution
 
 The Claude CLI hook observes `githubActor` through GitHub's authenticated `/user`
