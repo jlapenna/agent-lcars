@@ -356,6 +356,14 @@ jobs:
       # job's existing CPU, memory and storage envelope.
       - name: Test direct-runner.sh and Firestore store contracts
         run: |
+          # firebase-tools 16 runs `java -version` from PATH, not JAVA_HOME.
+          # Put the selected JDK first and record what it resolves to, so a
+          # stale PATH entry cannot masquerade as an unsupported runtime.
+          if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then
+            export PATH="$JAVA_HOME/bin:$PATH"
+          fi
+          command -v java
+          java -version
           bash apps/runner-autoscaler/runner-image/direct-runner.test.sh &
           direct_runner_pid=$!
           direct_runner_status=0
