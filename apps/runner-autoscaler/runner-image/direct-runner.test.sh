@@ -3196,6 +3196,7 @@ bash "$(dirname "$0")/runtime/verify-outcome.test.sh"
 PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-process.test.mjs"
+"$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/cap-output-lines.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-executor.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/codex-job-auth.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/claude-job-auth.test.mjs"
