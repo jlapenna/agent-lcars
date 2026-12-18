@@ -86,6 +86,9 @@ export interface OrchestratorRouteDeps {
     mergedNumber: number;
   }) => Promise<void>;
   reconcileOpenPullRequestRemediations?: (deadline: number) => Promise<void>;
+  /** Cancels queued automatic reviews the review policy will never let an
+   *  executor claim, before provider fallback could reroute them (#4070). */
+  settlePolicyHeldReviews?: () => Promise<string[]>;
   /** Live review-object state of a pull request's current head, for the
    *  read-only anchor-owner query; `null` when the anchor is not a PR. */
   readPullRequestReviewState?: (
@@ -1036,6 +1039,16 @@ export async function handleReconcile(
     const modelDeadline = Date.now() + 45_000;
     const credentialRecovery = await deps.recoverCredentialOperations?.();
     const swept = await deps.orchestrator.sweepExpired();
+    // A policy hold is not a provider stall: settle held reviews first so the
+    // reroute below never moves them to another provider.
+    try {
+      await deps.settlePolicyHeldReviews?.();
+    } catch (error) {
+      logger.warn(
+        'agent-lcars: settling policy-held reviews failed during reconcile:',
+        error,
+      );
+    }
     // Keep provider-cooldown rerouting in maintenance, outside the executor's
     // ten-second claim request. Every choice rechecks the requesting grant;
     // the ordinary claim transaction still enforces the executor grant.

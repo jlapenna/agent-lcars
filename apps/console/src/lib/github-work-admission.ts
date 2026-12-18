@@ -38,7 +38,10 @@ import {
   selectCrossModelReviewer,
   UNIFIED_REVIEW_LABEL,
 } from './pr-review-routing';
-import { readEffectiveReviewPolicy } from './review-policy';
+import {
+  type EffectiveReviewPolicy,
+  readEffectiveReviewPolicy,
+} from './review-policy';
 import { repositoryForbiddenReason } from './work-authorization';
 import { normalizeWorkPayload } from './work-from-github';
 import { forbiddenReason, type GrantsPrincipal, sameSpec } from './work-mint';
@@ -423,14 +426,7 @@ export async function admitGithubWork(
   ) {
     const current = await readEffectiveReviewPolicy();
     if (current.available && current.revision === policy.revision) {
-      const stale = (run: Run) =>
-        run.params?.['mode'] === 'review' &&
-        run.queue?.state === 'queued' &&
-        !run.operatorReviewRequest &&
-        !reviewRunAllowed(run, {
-          excludeReviews: !current.automaticModelReviewsEnabled,
-          automaticReviewsEnabledSince: current.automaticReviewsEnabledSince,
-        });
+      const stale = (run: Run) => isPolicyHeldAutomaticReview(run, current);
       if (stale(outcome.existingRun)) {
         const canceled = await runtime.orchestrator.cancelUnclaimedAttempt({
           taskId: anchor,
@@ -693,6 +689,56 @@ export async function cancelGithubAttempt(
     anchor.issue,
   );
   return { kind: 'canceled', runId };
+}
+
+/** A queued automatic review the current policy will never let an executor
+ * claim: automatic reviews are paused, or the run predates their resumption
+ * cutoff. Operator label requests keep their own exception. */
+function isPolicyHeldAutomaticReview(
+  run: Run,
+  policy: Pick<
+    EffectiveReviewPolicy,
+    'automaticModelReviewsEnabled' | 'automaticReviewsEnabledSince'
+  >,
+): boolean {
+  return (
+    run.params?.['mode'] === 'review' &&
+    run.queue?.state === 'queued' &&
+    !run.operatorReviewRequest &&
+    !reviewRunAllowed(run, {
+      excludeReviews: !policy.automaticModelReviewsEnabled,
+      automaticReviewsEnabledSince: policy.automaticReviewsEnabledSince,
+    })
+  );
+}
+
+/** Maintenance settles queued automatic reviews held by policy (#4070).
+ * Nothing claims them, so provider fallback would otherwise reroute them
+ * round after round, their anchors would stay fleet-owned after the PR
+ * merged, and the stale-backlog alert would report the pause as a provider
+ * stall. An open PR still waiting for a review is recovered by the open-PR
+ * sweep once automatic reviews resume. A failed policy read settles nothing. */
+export async function settlePolicyHeldReviews(
+  runtime: Pick<OrchestratorRouteDeps, 'orchestrator' | 'store'>,
+  limit = 30,
+): Promise<string[]> {
+  const policy = await readEffectiveReviewPolicy();
+  if (!policy.available) return [];
+  const held = (run: Run) => isPolicyHeldAutomaticReview(run, policy);
+  const candidates = (await runtime.store.listQueuedRuns())
+    .filter(held)
+    .slice(0, limit);
+  const settled: string[] = [];
+  for (const run of candidates) {
+    const outcome = await runtime.orchestrator.cancelUnclaimedAttempt({
+      taskId: run.task,
+      runId: run.runId,
+      mayCancel: held,
+      note: 'Automatic code review held by the review policy; no executor may claim it',
+    });
+    if (!isRefusal(outcome)) settled.push(run.runId);
+  }
+  return settled;
 }
 
 /** Drains a fresh run, then moves it to its fallback at once when its

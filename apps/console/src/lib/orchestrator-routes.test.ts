@@ -1820,6 +1820,38 @@ describe('handleReconcile', () => {
     }
   });
 
+  it('settles policy-held reviews before rerouting, and continues when settling fails (#4070)', async () => {
+    const { deps } = fixture();
+    const order: string[] = [];
+    const reroute = vi
+      .spyOn(deps.orchestrator, 'rerouteQueued')
+      .mockImplementation(async () => {
+        order.push('reroute');
+        return [];
+      });
+    try {
+      await handleReconcile({
+        ...deps,
+        settlePolicyHeldReviews: async () => {
+          order.push('settle');
+          return [];
+        },
+      });
+      expect(order).toEqual(['settle', 'reroute']);
+
+      const failed = await handleReconcile({
+        ...deps,
+        settlePolicyHeldReviews: async () => {
+          throw new Error('firestore unavailable');
+        },
+      });
+      expect(failed.status).toBe(200);
+      expect(reroute).toHaveBeenCalledTimes(2);
+    } finally {
+      reroute.mockRestore();
+    }
+  });
+
   it('performs no GitHub lifecycle reads: a closed anchor is caught at claim time, not by a sweep', async () => {
     const { deps, store } = fixture();
     const runId = await dispatchedRun(deps, 'queued-before-close');

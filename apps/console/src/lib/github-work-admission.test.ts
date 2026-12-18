@@ -7,6 +7,7 @@ import {
   cancelGithubAttempt,
   previousReviewAlternatives,
   redispatchGithubWork,
+  settlePolicyHeldReviews,
 } from './github-work-admission';
 import {
   initialReviewPolicy,
@@ -869,5 +870,83 @@ describe('cancelGithubAttempt (#3710)', () => {
       state: 'pending',
       queue: { state: 'claimed', claimedBy: 'executor' },
     });
+  });
+});
+
+describe('settlePolicyHeldReviews (#4070)', () => {
+  async function queued(runtime: ReturnType<typeof fixture>, issue: number) {
+    const admitted = await admitGithubWork(runtime, {
+      anchor: { repo: REPO, issue },
+      requestId: `review-${issue}`,
+      params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+      work: work('opencode'),
+    });
+    if (admitted.kind !== 'accepted') throw new Error('admission failed');
+    await runtime.store.enqueueRun({
+      runId: admitted.runId,
+      now: '2026-08-31T00:00:00.000Z',
+    });
+    return admitted.runId;
+  }
+
+  it('cancels only unclaimed automatic reviews the paused policy holds', async () => {
+    const runtime = fixture();
+    const held = await queued(runtime, 4027);
+    const claimed = await queued(runtime, 4030);
+    await runtime.store.claimQueuedRun({
+      pipelines: ['opencode'],
+      now: '2026-08-31T00:00:00.000Z',
+      claimedBy: 'executor',
+      claimedBySubject: 'executor@example.com',
+      tokenHash: 'a'.repeat(64),
+    });
+    const claimedRun = (await runtime.store.readRun(claimed))?.queue?.state;
+    const [claimedId, heldId] =
+      claimedRun === 'claimed' ? [claimed, held] : [held, claimed];
+
+    // Enabled policy: nothing is held.
+    await expect(settlePolicyHeldReviews(runtime)).resolves.toEqual([]);
+
+    const reader = vi.mocked(readEffectiveReviewPolicy);
+    try {
+      reader.mockResolvedValue({
+        ...initialReviewPolicy(),
+        available: false,
+        automaticModelReviewsEnabled: false,
+      });
+      // An unreadable policy is not evidence of a pause.
+      await expect(settlePolicyHeldReviews(runtime)).resolves.toEqual([]);
+
+      reader.mockResolvedValue({
+        ...initialReviewPolicy(),
+        automaticModelReviewsEnabled: false,
+      });
+      await expect(settlePolicyHeldReviews(runtime)).resolves.toEqual([heldId]);
+      expect(await runtime.store.readRun(heldId)).toMatchObject({
+        state: 'canceled',
+      });
+      expect(await runtime.store.readRun(claimedId)).toMatchObject({
+        state: 'pending',
+        queue: { state: 'claimed' },
+      });
+    } finally {
+      reader.mockImplementation(async () => initialReviewPolicy());
+    }
+  });
+
+  it('settles a queued review that predates the resumption cutoff', async () => {
+    const runtime = fixture();
+    const runId = await queued(runtime, 4034);
+    const reader = vi.mocked(readEffectiveReviewPolicy);
+    try {
+      reader.mockResolvedValue({
+        ...initialReviewPolicy(),
+        revision: 2,
+        automaticReviewsEnabledSince: '2026-09-01T00:00:00.000Z',
+      });
+      await expect(settlePolicyHeldReviews(runtime)).resolves.toEqual([runId]);
+    } finally {
+      reader.mockImplementation(async () => initialReviewPolicy());
+    }
   });
 });

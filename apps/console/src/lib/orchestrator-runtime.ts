@@ -34,6 +34,7 @@ import { sessionDocsForRuns } from '@/lib/work-sessions';
 
 import { reconcileFleetTriage } from './fleet-triage-work';
 import { withdrawApprovalOrBlock } from './github-review-dismissal';
+import { settlePolicyHeldReviews } from './github-work-admission';
 import {
   type DismissedLcarsApproval,
   recoverStaleLcarsApproval,
@@ -356,6 +357,8 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
     executeModelWork: (deadline) =>
       executeSummaries(createOrchestratorRuntime(), undefined, deadline),
     endReturnedProviderHolds,
+    settlePolicyHeldReviews: () =>
+      settlePolicyHeldReviews({ store, orchestrator }),
     recoverCredentialOperations: () =>
       recoverCodexCredentialOperations({
         store,
