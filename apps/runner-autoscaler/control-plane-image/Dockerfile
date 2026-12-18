@@ -12,7 +12,7 @@
 # example -- this ARG is kept in lockstep with that one's digest.
 ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
 
-FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node-runtime
+FROM node:26-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b AS node-runtime
 FROM ${RUNNER_BASE}
 # renovate: datasource=npm depName=tar
 ARG NODE_TAR_VERSION=7.5.22

@@ -6,7 +6,7 @@
 #
 # LCARS supplies the pinned agent definition and tools in the run brief.
 # The launcher verifies and writes the files. The zone supplies credentials.
-FROM node:26-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255
+FROM node:26-bookworm@sha256:6b66aa7127c32ec7d85f8848f27144d574d5a8dae9616489ade726b912329eae
 
 ARG CACHE_BUST=unset
 LABEL org.opencontainers.image.title="claw-runner" \
