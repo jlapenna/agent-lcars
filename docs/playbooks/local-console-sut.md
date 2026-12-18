@@ -15,7 +15,7 @@ node --version
 java -version
 ```
 
-Use the Node/pnpm versions pinned in `package.json` and Java 21, matching the
+Use the Node/pnpm versions pinned in `package.json` and Java 25, matching the
 repository's emulator CI setup. Dependencies include the Firebase CLI
 and Playwright; browser journeys require an installed Playwright Chromium:
 

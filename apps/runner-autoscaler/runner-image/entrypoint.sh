@@ -27,7 +27,7 @@ if [ "${RUNNER_MODE:-}" = "direct" ]; then
   exit "$status"
 fi
 
-# The image-owned toolchain (Actions Node runtimes, Corepack pnpm, Java 21+,
+# The image-owned toolchain (Actions Node runtimes, Corepack pnpm, Java 25+,
 # the trusted OpenCode CLI and its --auto contract, the action-archive cache)
 # is proven once by verify-image-invariants.sh while the image is built
 # (#2033). Every container starts from that verified, content-addressed

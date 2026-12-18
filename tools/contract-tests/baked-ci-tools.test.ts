@@ -137,10 +137,10 @@ describe('baked CI tool selection', () => {
     ['go', 'go1.27.3', 'self-hosted', true],
     ['go', 'go1.27.2', 'self-hosted', false],
     ['go', 'go1.27.3', 'github-hosted', false],
-    ['java', '21.0.9', 'self-hosted', true],
     ['java', '25.0.1', 'self-hosted', true],
+    ['java', '21.0.9', 'self-hosted', false],
     ['java', '17.0.16', 'self-hosted', false],
-    ['java', '21.0.9', 'github-hosted', false],
+    ['java', '25.0.1', 'github-hosted', false],
   ])('%s version %s on %s: %s', (tool, version, runner, ready) => {
     const f = fixture();
     mkdirSync(`${f.dir}/.github/workflows`, { recursive: true });
@@ -156,7 +156,7 @@ describe('baked CI tool selection', () => {
               },
               {
                 uses: 'actions/setup-java@pin',
-                with: { distribution: 'temurin', 'java-version': '21' },
+                with: { distribution: 'temurin', 'java-version': '25' },
               },
             ],
           },

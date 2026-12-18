@@ -189,6 +189,29 @@ describe('Firestore emulator artifact bootstrap gate (#2592)', () => {
     expect(f.calls()).toBe(2);
   });
 
+  it('puts the selected JAVA_HOME JDK ahead of any earlier java on PATH', async () => {
+    const f = fixture('java-home-first', 0);
+    const jdk = path.join(scratch, 'jdk25');
+    const shadow = path.join(scratch, 'shadow-bin');
+    for (const [dir, major] of [
+      [path.join(jdk, 'bin'), '25'],
+      [shadow, '21'],
+    ]) {
+      fs.mkdirSync(dir, { recursive: true });
+      const java = path.join(dir, 'java');
+      fs.writeFileSync(java, `#!/usr/bin/env bash\necho java-${major}\n`);
+      fs.chmodSync(java, 0o755);
+    }
+    const run = await runGate(['run'], {
+      ...f.env,
+      JAVA_HOME: jdk,
+      PATH: `${shadow}:${process.env.PATH}`,
+      FIRESTORE_GATE_EXEC_CMD: '[ "$(java)" = java-25 ]',
+    });
+
+    expect(run.status).toBe(0);
+  });
+
   it('runs contracts with a cached nondefault version when setup would fail', async () => {
     const f = fixture('version-override', 99);
     const version = '9.9.8-test';

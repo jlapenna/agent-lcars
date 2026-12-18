@@ -90,7 +90,7 @@ check_final_stage_order() {
 }
 check_final_stage_order "$dockerfile" || exit 1
 # Boot must not quietly grow the retired per-container probes back (#2033).
-if grep -Eq 'trusted_opencode|pnpm_runs|java_21_runs|required_node_runtimes_run' "$entrypoint"; then
+if grep -Eq 'trusted_opencode|pnpm_runs|java_25_runs|required_node_runtimes_run' "$entrypoint"; then
   echo "runner entrypoint must not re-run build-proven toolchain probes on every boot (#2033)" >&2
   exit 1
 fi
@@ -139,7 +139,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/corepack" "$tmp/healthy" "$tmp/broken" "$tmp/missing" \
-  "$tmp/java21" "$tmp/java17" "$tmp/java-broken" "$tmp/java-malformed" \
+  "$tmp/java25" "$tmp/java17" "$tmp/java-broken" "$tmp/java-malformed" \
   "$tmp/opencode-healthy" "$tmp/opencode-broken"
 cat > "$tmp/healthy/pnpm" <<'PNPM'
 #!/bin/sh
@@ -211,9 +211,9 @@ if pinned "11.28.2 11.28.5" 11.28.5; then
   exit 1
 fi
 
-cat > "$tmp/java21/java" <<'JAVA'
+cat > "$tmp/java25/java" <<'JAVA'
 #!/bin/sh
-printf '%s\n' 'openjdk version "21.0.8" 2025-07-15' >&2
+printf '%s\n' 'openjdk version "25.0.1" 2025-07-15' >&2
 JAVA
 cat > "$tmp/java17/java" <<'JAVA'
 #!/bin/sh
@@ -267,23 +267,23 @@ if trusted_opencode_supports_auto "$tmp/missing/opencode"; then
   exit 1
 fi
 
-AGENT_LCARS_JAVA_COMMAND="$tmp/java21/java" java_21_runs || {
-  echo "Java 21 runtime was rejected" >&2
+AGENT_LCARS_JAVA_COMMAND="$tmp/java25/java" java_25_runs || {
+  echo "Java 25 runtime was rejected" >&2
   exit 1
 }
-if AGENT_LCARS_JAVA_COMMAND="$tmp/java17/java" java_21_runs; then
+if AGENT_LCARS_JAVA_COMMAND="$tmp/java17/java" java_25_runs; then
   echo "Java 17 runtime was accepted" >&2
   exit 1
 fi
-if AGENT_LCARS_JAVA_COMMAND="$tmp/java-broken/java" java_21_runs; then
+if AGENT_LCARS_JAVA_COMMAND="$tmp/java-broken/java" java_25_runs; then
   echo "broken Java runtime was accepted" >&2
   exit 1
 fi
-if AGENT_LCARS_JAVA_COMMAND="$tmp/java-malformed/java" java_21_runs; then
+if AGENT_LCARS_JAVA_COMMAND="$tmp/java-malformed/java" java_25_runs; then
   echo "malformed Java runtime was accepted" >&2
   exit 1
 fi
-if AGENT_LCARS_JAVA_COMMAND="$tmp/missing/java" java_21_runs; then
+if AGENT_LCARS_JAVA_COMMAND="$tmp/missing/java" java_25_runs; then
   echo "missing Java runtime was accepted" >&2
   exit 1
 fi

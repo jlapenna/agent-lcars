@@ -466,7 +466,7 @@ RUN set -eux; \
     apt-get update; \
     # Pull fixed OS packages from the base's security pocket before installing.
     apt-get upgrade -y --no-install-recommends; \
-    # The Firestore emulator requires Java 21+. Baking the JRE makes trusted
+    # The Firestore emulator requires Java 25+ (firebase-tools 16). Baking the JRE makes trusted
     # E2E runners ready without downloading a Temurin distribution per job. \
     # python3-yaml: GitHub-hosted ubuntu-latest ships PyYAML, and consumer
     # workflows (sprinkles deploy.py) assume it; with PEP 668 a job cannot
@@ -478,7 +478,7 @@ RUN set -eux; \
     # Garage S3 through repo-eval-history, which drives the standard rclone
     # client (repo-tools docs/evaluation-history.md); same apt package the
     # Homelab garage_client role installs on operator hosts. \
-    apt-get install -y --no-install-recommends nodejs git-lfs gh jq nmap rclone xz-utils python3-pip python3-yaml openjdk-21-jre-headless $EXTRA_APT_PACKAGES; \
+    apt-get install -y --no-install-recommends nodejs git-lfs gh jq nmap rclone xz-utils python3-pip python3-yaml openjdk-25-jre-headless $EXTRA_APT_PACKAGES; \
     test "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR"; \
     # Actions execute with their bundled Node, independently of PATH.
     cp /usr/bin/node /home/runner/externals/node24/bin/node; \

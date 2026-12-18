@@ -374,11 +374,26 @@ class BoundedBuffer {
   }
 }
 
+// firebase-tools 16 reads the JDK major from `java` on PATH, never JAVA_HOME.
+// Nx and pnpm prepend directories such as /usr/bin, so a baked older `java`
+// can shadow the JDK the job selected. Put the selected JDK first.
+export function withJavaHomeFirst(env) {
+  const javaHome = env.JAVA_HOME?.replace(/"/g, '').trim();
+  if (!javaHome || !fs.existsSync(path.join(javaHome, 'bin', 'java'))) {
+    return env;
+  }
+  const javaBin = path.join(javaHome, 'bin');
+  return {
+    ...env,
+    PATH: [javaBin, env.PATH].filter(Boolean).join(path.delimiter),
+  };
+}
+
 function runCommand(command, { env, onChunk }) {
   return new Promise((resolve, reject) => {
     const child = spawn('bash', ['-c', command], {
       cwd: REPO_ROOT,
-      env,
+      env: withJavaHomeFirst(env),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const stdout = createSanitizingLineWriter(process.stdout);

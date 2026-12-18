@@ -48,7 +48,7 @@ check "Actions Node 24 migration and runtime run" required_node_runtimes_run
 check "Corepack pnpm runs offline" pnpm_runs
 check "every fleet-pinned pnpm and the default resolve offline" pinned_pnpm_runs_offline
 check "pinned repository scanners run as runner" repo_checks_run
-check "Java 21+ runs" java_21_runs
+check "Java 25+ runs" java_25_runs
 check "Terraform CLI runs as runner" terraform version -json
 check "managed Python 3.14 runs as runner" bash -c '"$(uv python find --managed-python 3.14)" --version'
 check "trusted OpenCode CLI runs" trusted_opencode_runs "$opencode"
