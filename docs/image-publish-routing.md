@@ -65,10 +65,13 @@ external registry -- avoiding a registry-availability/rate-limit dependency
 during a fleet build, not a property of these images themselves.
 
 > [!NOTE]
-> The manual two-step mirror procedure below is superseded once
-> `jlapenna/homelab#4471` is deployed: Homelab's on-demand Zot mirror then
-> serves any consumer-pinned `RUNNER_BASE` digest, and Renovate updates the
-> three Dockerfiles together (`Actions runner base` group, automerge off).
+> The manual two-step mirror procedure below is superseded:
+> Homelab's on-demand Zot mirror (`jlapenna/homelab#4471`) serves any
+> consumer-pinned `RUNNER_BASE` digest, and Renovate updates the three
+> Dockerfiles together in the `Actions runner base` group, which automerges
+> like any other digest update. PR checks do not build the images; a base
+> that breaks the build stops promotion and the fleet keeps the previous
+> image.
 
 **Homelab example.** `jlapenna/homelab` mirrors the pinned upstream digest
 into its own registry and pins the mirror by the same digest

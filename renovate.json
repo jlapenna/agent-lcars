@@ -184,14 +184,11 @@
       "rangeStrategy": "bump"
     },
     {
-      "description": "Group RUNNER_BASE digest updates across the runner, control-plane and e2e-runner Dockerfiles into one PR. Homelab's Zot sync extension mirrors any requested ghcr.io/actions/actions-runner@<digest> on demand (jlapenna/homelab#4471). Automerge stays off until a Renovate RUNNER_BASE PR has been confirmed to publish through that path: a digest Homelab cannot mirror stops every runner image publish (#3319, jlapenna/homelab#3491). Remove it afterwards if unattended merges are wanted.",
+      "description": "Group RUNNER_BASE digest updates across the runner, control-plane and e2e-runner Dockerfiles into one PR. Homelab's Zot sync extension mirrors any requested ghcr.io/actions/actions-runner@<digest> on demand (jlapenna/homelab#4471); #3996's Renovate digest has published through it on every runner build since, so these updates automerge like any other digest. A base that breaks the image build stops promotion and the fleet keeps the previous image (docs/image-publish-routing.md).",
       "matchManagers": ["dockerfile"],
       "matchDepNames": ["ghcr.io/actions/actions-runner"],
       "groupName": "Actions runner base",
-      "groupSlug": "actions-runner-base",
-      "automerge": false,
-      "draftPR": true,
-      "addLabels": ["status:blocked"]
+      "groupSlug": "actions-runner-base"
     },
     {
       "description": "Group Node base image digest updates and major runtime bumps together across Dockerfiles and package.json engines.",
