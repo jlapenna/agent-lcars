@@ -794,6 +794,18 @@ failed cleanup never keeps an old key or audience alive.
 [OPERATIONS.md](../OPERATIONS.md#hook-event-sources) owns the publisher
 contract, registration and signals.
 
+The shipped contract deliberately differs from #3849's first design.
+Registration is an operator-owned entry in the registry secret, not a
+`lcars hook create` command, and the per-source key signs each request
+(HMAC) instead of riding in the URL. The receiver applies no per-source
+payload mapping: a publisher sends the LCARS body itself, and the event's
+`kind` carries any result, so there is no separate outcome field.
+`hook:<name>` already matches every object, so there is no `hook:<name>:*`
+form. A service that cannot shape its own body, such as Grafana's
+Alertmanager contact point, needs a small adapter that publishes this
+contract; none is built until a consumer needs one, since Homelab alerts
+already reach agents through on-call.
+
 ## Outline event delivery
 
 `/api/control-plane/outline/webhook` verifies Outline's raw-body HMAC and
