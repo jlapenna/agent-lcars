@@ -503,12 +503,14 @@ export function runOrchestratorStoreContract(
         { ok: false, summary: 'provider-capacity' },
         'c'.repeat(64),
       );
+      // The probe stopped on capacity again as the 15-minute hold expired,
+      // so this hold doubles to 30 minutes.
       const statusProbe = await store.readQueueAdmissionStatus({
         pipelines: ['codex'],
         now: clock.now(),
       });
       expect(statusProbe.providers[0]?.cooldown?.expiresAt).toBe(
-        '2026-08-15T12:31:00.000Z',
+        '2026-08-15T12:46:00.000Z',
       );
 
       const hasQuota = vi.fn(async () => true);
@@ -544,8 +546,77 @@ export function runOrchestratorStoreContract(
         now: clock.now(),
       });
       expect(remaining.providers[0]?.cooldown?.expiresAt).toBe(
-        '2026-08-15T12:31:00.000Z',
+        '2026-08-15T12:46:00.000Z',
       );
+    });
+
+    it('doubles a repeated capacity hold until a successful run ends the streak', async () => {
+      const store = await makeStore();
+      const clock = new TestClock(T0);
+      const orchestrator = new Orchestrator(store, clock);
+      await store.recordCredentialWindow({
+        pipeline: 'codex',
+        refreshDueAt: new Date(
+          Date.parse(T0) + 8 * 24 * 60 * 60_000,
+        ).toISOString(),
+        observedAt: T0,
+      });
+      const runOnce = async (
+        workId: string,
+        hash: string,
+        result: { ok: boolean; summary: string },
+      ) => {
+        const requested = await orchestrator.request({
+          taskId: { workId },
+          requestId: workId,
+          pipeline: 'codex',
+          work: TASK_WORK,
+        });
+        if (isRefusal(requested)) throw new Error(requested.reason);
+        const run = decidedRun(requested);
+        await store.enqueueRun({ runId: run.runId, now: clock.now() });
+        await orchestrator.confirmDispatch(run.runId);
+        const claimed = await store.claimQueuedRun({
+          pipelines: ['codex'],
+          now: clock.now(),
+          claimedBy: `runner-${hash}`,
+          claimedBySubject: 'executor@example.com',
+          tokenHash: hash.repeat(64),
+        });
+        expect(claimed?.runId).toBe(run.runId);
+        const reported = await orchestrator.report(
+          run.runId,
+          result,
+          hash.repeat(64),
+        );
+        if (isRefusal(reported)) throw new Error(reported.reason);
+      };
+      const cooldown = async () =>
+        (
+          await store.readQueueAdmissionStatus({
+            pipelines: ['codex'],
+            now: clock.now(),
+          })
+        ).providers[0]?.cooldown;
+      const capacity = { ok: false, summary: 'provider-capacity' };
+
+      await runOnce('01J5Z3K9QX8F0N2B4V6C8D1E7A', 'a', capacity);
+      expect((await cooldown())?.expiresAt).toBe('2026-08-15T12:15:00.000Z');
+      clock.advanceMinutes(20);
+      await runOnce('01J5Z3K9QX8F0N2B4V6C8D1E7B', 'b', capacity);
+      expect((await cooldown())?.expiresAt).toBe('2026-08-15T12:50:00.000Z');
+
+      // A success after the hold expired ends the streak: the next capacity
+      // stop is held for one probe again.
+      clock.advanceMinutes(31);
+      await runOnce('01J5Z3K9QX8F0N2B4V6C8D1E7C', 'c', {
+        ok: true,
+        summary: 'report',
+      });
+      expect(await cooldown()).toBeUndefined();
+      clock.advanceMinutes(1);
+      await runOnce('01J5Z3K9QX8F0N2B4V6C8D1E7D', 'd', capacity);
+      expect((await cooldown())?.expiresAt).toBe('2026-08-15T13:07:00.000Z');
     });
 
     it('ends a provider hold early only when the provider reports quota again', async () => {

@@ -190,7 +190,12 @@ Antigravity (`agy`) relative `Resets in ...` duration within seven days
 supplies the deadline; otherwise (including `provider-capacity`, when only the
 assistant's final message mentions a Codex limit, or when reset text is
 zone-less or unparseable) the provider is eligible for another probe after 15
-minutes.
+minutes. A `provider-capacity` stop observed after the provider's previous
+capacity hold expired (and within six hours of it) doubles that hold, up to six
+hours (`escalateCapacityHold`), so an unreachable model backend is re-probed
+by fewer and fewer runs until it answers again. A successful run of that
+provider deletes its expired capacity hold in the same transaction
+(`endsCapacityStreak`), so the next capacity stop starts again at 15 minutes.
 Each record identifies its source run and observation/deadline timestamps.
 Queued tasks retain their requested provider and do not consume execution
 leases or lost-run retries while held. Other granted providers remain eligible.

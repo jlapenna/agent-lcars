@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 
 import {
+  backendUnreachable,
   createLiteLLMProxy,
   resolvePhysicalModel,
 } from './opencode-litellm-proxy.mjs';
@@ -182,6 +183,114 @@ test('strips upstream content-encoding and content-length when streaming decoded
       new Promise((resolve) => upstream.close(resolve)),
       new Promise((resolve) => proxy.close(resolve)),
     ]);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+const SPARK_DOWN =
+  "litellm.InternalServerError: InternalServerError: OpenAIException - Connection error.\n\nLiteLLM: model group 'default' failed with the error above and no fallback model group was found for it.";
+
+test('classifies only gateway statuses and connection failures as an unreachable backend', () => {
+  assert.equal(backendUnreachable(500, SPARK_DOWN.split('\n')[0]), true);
+  assert.equal(backendUnreachable(503, 'anything'), true);
+  assert.equal(
+    backendUnreachable(500, 'litellm.InternalServerError: model crashed'),
+    false,
+  );
+  assert.equal(
+    backendUnreachable(400, 'litellm.BadRequestError: Connection error'),
+    false,
+  );
+  assert.equal(backendUnreachable(504, 'Gateway Timeout'), false);
+  assert.equal(
+    backendUnreachable(
+      500,
+      'litellm.Timeout: APITimeoutError - Request timed out.',
+    ),
+    false,
+  );
+});
+
+test('retains backend-unreachable events until an inference succeeds', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'opencode-litellm-proxy-'));
+  const outputFile = join(root, 'resolved-model');
+  const failureFile = join(root, 'backend-failures');
+  let sparkDown = true;
+  const upstream = createServer((request, response) => {
+    if (request.url === '/model/info') {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    if (sparkDown) {
+      response.writeHead(500, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({ error: { message: SPARK_DOWN, code: '500' } }),
+      );
+      return;
+    }
+    response.end('{"ok":true}');
+  });
+  const upstreamURL = await listen(upstream);
+  const proxy = createLiteLLMProxy({
+    upstream: upstreamURL,
+    outputFile,
+    failureFile,
+  });
+  const proxyURL = await listen(proxy);
+  const infer = () =>
+    fetch(`${proxyURL}/v1/chat/completions`, {
+      method: 'POST',
+      body: '{"model":"default"}',
+    });
+
+  try {
+    const failed = await infer();
+    assert.equal(failed.status, 500);
+    assert.equal((await failed.json()).error.message, SPARK_DOWN);
+    await (await infer()).text();
+    const event =
+      'LiteLLM model backend unreachable: HTTP 500: litellm.InternalServerError: InternalServerError: OpenAIException - Connection error.\n';
+    assert.equal(await readFile(failureFile, 'utf8'), event + event);
+
+    sparkDown = false;
+    assert.equal(await (await infer()).text(), '{"ok":true}');
+    assert.equal(await readFile(failureFile, 'utf8'), '');
+  } finally {
+    await Promise.all([
+      new Promise((resolve) => upstream.close(resolve)),
+      new Promise((resolve) => proxy.close(resolve)),
+    ]);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('records an unreachable LiteLLM edge as a backend failure', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'opencode-litellm-proxy-'));
+  const failureFile = join(root, 'backend-failures');
+  const closed = createServer();
+  const closedURL = await listen(closed);
+  await new Promise((resolve) => closed.close(resolve));
+  const proxy = createLiteLLMProxy({
+    upstream: closedURL,
+    outputFile: join(root, 'resolved-model'),
+    failureFile,
+  });
+  const proxyURL = await listen(proxy);
+
+  try {
+    const response = await fetch(`${proxyURL}/v1/chat/completions`, {
+      method: 'POST',
+      body: '{}',
+    });
+    assert.equal(response.status, 502);
+    await response.text();
+    assert.equal(
+      await readFile(failureFile, 'utf8'),
+      'LiteLLM model backend unreachable: proxy could not reach LiteLLM (ECONNREFUSED)\n',
+    );
+  } finally {
+    await new Promise((resolve) => proxy.close(resolve));
     await rm(root, { recursive: true, force: true });
   }
 });

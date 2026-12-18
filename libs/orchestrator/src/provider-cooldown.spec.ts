@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CAPACITY_HOLD_MAX_MS,
+  mergeProviderCooldown,
   providerCooldownForRun,
   providerIsCoolingDown,
   shouldWriteProviderCooldown,
@@ -353,5 +355,77 @@ describe('provider quota holds', () => {
     expect(shouldWriteProviderCooldown(shorterProbe, activeLong)).toBe(true);
     expect(shouldWriteProviderCooldown(activeLong, longerReset)).toBe(true);
     expect(shouldWriteProviderCooldown(activeLong, afterExpiry)).toBe(true);
+  });
+
+  describe('repeated capacity stops', () => {
+    const MINUTE = 60_000;
+    const start = Date.parse('2026-12-18T06:05:00.000Z');
+    const at = (minutes: number) =>
+      new Date(start + minutes * MINUTE).toISOString();
+    const capacityStop = (minutes: number, pipeline = 'opencode') =>
+      providerCooldownForRun({
+        ...run,
+        runId: `jlapenna/agent-lcars#4084/r${minutes}`,
+        pipeline,
+        updatedAt: at(minutes),
+        result: {
+          ok: false,
+          summary: 'provider-capacity',
+          message:
+            'Selected model backend is unreachable. The provider stopped this round before its final message; retained provider failure events: LiteLLM model backend unreachable: HTTP 500: litellm.InternalServerError: InternalServerError: OpenAIException - Connection error.',
+        },
+      })!;
+    const holdMinutes = (record: { observedAt: string; expiresAt: string }) =>
+      (Date.parse(record.expiresAt) - Date.parse(record.observedAt)) / MINUTE;
+
+    it('doubles the hold for each stop after the last hold expired, up to six hours', () => {
+      // An unreachable backend fails every probe the hourly stall reroute
+      // sends it: 15, 30, 60, 120, 240 minutes, then the six-hour ceiling.
+      let current = mergeProviderCooldown(undefined, capacityStop(0))!;
+      const holds = [holdMinutes(current)];
+      for (let index = 0; index < 6; index++) {
+        const nextStop = Date.parse(current.expiresAt) + 43 * MINUTE;
+        current = mergeProviderCooldown(
+          current,
+          capacityStop((nextStop - start) / MINUTE),
+        )!;
+        holds.push(holdMinutes(current));
+      }
+      expect(holds).toEqual([15, 30, 60, 120, 240, 360, 360]);
+      expect(CAPACITY_HOLD_MAX_MS).toBe(360 * MINUTE);
+    });
+
+    it('starts over at one probe after a quiet period', () => {
+      const previous = {
+        ...capacityStop(0),
+        expiresAt: at(240),
+      };
+      const quiet = mergeProviderCooldown(previous, capacityStop(240 + 361))!;
+      expect(holdMinutes(quiet)).toBe(15);
+    });
+
+    it('does not escalate a concurrent stop inside the current hold', () => {
+      const current = mergeProviderCooldown(undefined, capacityStop(0))!;
+      const concurrent = mergeProviderCooldown(current, capacityStop(5))!;
+      expect(concurrent.expiresAt).toBe(at(20));
+    });
+
+    it('escalates only capacity holds of the same provider', () => {
+      const limit = providerCooldownForRun({
+        ...run,
+        pipeline: 'opencode',
+        result: { ok: false, summary: 'provider-limit' },
+      })!;
+      const afterLimit = mergeProviderCooldown(
+        limit,
+        capacityStop((Date.parse(limit.expiresAt) - start) / MINUTE + 1),
+      )!;
+      expect(holdMinutes(afterLimit)).toBe(15);
+      const other = mergeProviderCooldown(
+        capacityStop(0, 'codex'),
+        capacityStop(20),
+      )!;
+      expect(holdMinutes(other)).toBe(15);
+    });
   });
 });

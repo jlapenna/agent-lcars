@@ -791,6 +791,10 @@ fi
 if [ -n "${FAKE_OPENCODE_RESOLVED_MODEL:-}" ]; then
   printf '%s' "$FAKE_OPENCODE_RESOLVED_MODEL" > "$RUNNER_TEMP/opencode-proxy/resolved-model"
 fi
+# Stands in for the loopback LiteLLM proxy's backend-unreachable record.
+if [ -n "${FAKE_OPENCODE_BACKEND_FAILURES:-}" ]; then
+  printf '%s\n' "$FAKE_OPENCODE_BACKEND_FAILURES" > "$RUNNER_TEMP/opencode-proxy/backend-failures"
+fi
 # Opt-in: proves direct-runner.sh no longer scrapes OpenCode's own formatted
 # stdout for the final message (issue #1784) -- opencode-last-message sets
 # this to something distinct from FAKE_OPENCODE_LAST_MESSAGE and asserts the
@@ -1982,6 +1986,25 @@ if [[ "$exit_message" == *test-token* || "$exit_message" == *"$FAKE_TOKEN"* || "
 fi
 
 echo "scenario opencode-exit-nonzero: OK"
+
+# An unreachable model backend behind LiteLLM (the Spark pair shut down) is a
+# provider-capacity stop, so the control plane holds the lane instead of
+# re-claiming it. Only the proxy's record counts: the same LiteLLM text in
+# OpenCode's own output stays an ordinary agent failure.
+spark_down="litellm.InternalServerError: InternalServerError: OpenAIException - Connection error."
+export FAKE_OPENCODE_EXIT_CODE=1 FAKE_GH_NO_MATCH=1
+export FAKE_OPENCODE_STDERR="Error: $spark_down"
+export FAKE_OPENCODE_BACKEND_FAILURES="LiteLLM model backend unreachable: HTTP 500: $spark_down"
+run_scenario opencode-backend-unreachable opencode
+unset FAKE_OPENCODE_BACKEND_FAILURES
+[ "$rc" -ne 0 ] || fail "opencode backend unreachable: expected failure"
+jq -e --arg event "LiteLLM model backend unreachable: HTTP 500: $spark_down" '.outcome == "provider-capacity" and (.message | startswith("Selected model backend is unreachable.")) and (.message | contains($event))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode backend unreachable: wrong classification ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+run_scenario opencode-backend-text-in-output opencode
+unset FAKE_OPENCODE_EXIT_CODE FAKE_GH_NO_MATCH FAKE_OPENCODE_STDERR
+jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode backend text in output: provider output forged a backend stop ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario opencode-backend-unreachable: OK"
 
 # Regression pin: a brief with no `resume` field must leave OpenCode's
 # dispatch byte-identical to today -- no `runner resume` invocation, and

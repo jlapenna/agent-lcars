@@ -41,6 +41,7 @@ import {
   wakeOutboxEntry,
 } from './model';
 import {
+  endsCapacityStreak,
   mergeProviderCooldown,
   type ProviderCooldown,
   providerCooldownForRun,
@@ -559,6 +560,10 @@ export class MemoryStore implements OrchestratorStore {
     });
     for (const run of [decision.run, ...(decision.additionalRuns ?? [])]) {
       if (run === undefined) continue;
+      if (endsCapacityStreak(this.#providerCooldowns.get(run.pipeline), run)) {
+        this.#providerCooldowns.delete(run.pipeline);
+        continue;
+      }
       const cooldown = providerCooldownForRun(run);
       if (cooldown === undefined) continue;
       const merged = mergeProviderCooldown(
