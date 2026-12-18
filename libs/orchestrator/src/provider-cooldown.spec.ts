@@ -419,6 +419,30 @@ describe('provider quota holds', () => {
       ).toBe(60);
     });
 
+    it('keeps a capacity hold nested under a longer quota hold, and its step', () => {
+      // A 30-minute capacity hold from minute 20, then a longer probeable
+      // quota hold at minute 21 keeps it nested.
+      const first = mergeProviderCooldown(undefined, capacityStop(0))!;
+      const escalated = mergeProviderCooldown(first, capacityStop(20))!;
+      const quota = {
+        pipeline: 'opencode',
+        runId: 'jlapenna/agent-lcars#4084/quota',
+        cause: 'provider-limit' as const,
+        probeQuota: true as const,
+        observedAt: at(21),
+        expiresAt: at(180),
+      };
+      const nested = mergeProviderCooldown(escalated, quota)!;
+      expect(nested.expiryOnly).toEqual(escalated);
+      // A concurrent capacity stop inside the nested hold changes neither.
+      expect(mergeProviderCooldown(nested, capacityStop(36))).toBeUndefined();
+      // The next stop after it steps from the nested hold to 60 minutes.
+      const next = mergeProviderCooldown(nested, capacityStop(51))!;
+      expect(next.probeQuota).toBe(true);
+      expect(next.expiresAt).toBe(quota.expiresAt);
+      expect(holdMinutes(next.expiryOnly!)).toBe(60);
+    });
+
     it('escalates only capacity holds of the same provider', () => {
       const limit = providerCooldownForRun({
         ...run,

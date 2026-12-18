@@ -198,7 +198,8 @@ observed after the provider's previous capacity hold expired, and at most six ho
 holds twice as long as that hold, up to six hours (15, 30, 60, 120, 240, then 360 minutes;
 `escalateCapacityHold` in `libs/orchestrator/src/provider-cooldown.ts`). A capacity stop inside a
 live capacity hold comes from a run claimed before the hold began, so the hold and its step stand
-unchanged. The first stop after six quiet hours starts again at 15 minutes.
+unchanged. The same applies when that capacity hold is kept under a longer probeable quota hold: the
+nested hold is the one that escalates, and a stop inside it changes neither record. The first stop after six quiet hours starts again at 15 minutes.
 While held, queue-stall rerouting and fallback skip the provider, so a down backend no longer
 spends review rounds on claims that cannot run. The provider resumes on its own when the last
 hold expires; no operator action clears it. A successful run of the provider removes its expired

@@ -276,7 +276,8 @@ export function parseProviderCooldown(
  * long as that hold, up to `CAPACITY_HOLD_MAX_MS`. A successful run in
  * between removes the expired hold (`endsCapacityStreak`), so only stops
  * with no success between them escalate, and a stop inside a live capacity
- * hold leaves that hold unchanged (`mergeProviderCooldown`). An outage that outlasts
+ * hold, even one nested under a longer quota hold, leaves that hold unchanged
+ * (`mergeProviderCooldown`). An outage that outlasts
  * one probe (an unreachable model backend) is then re-probed by ever fewer
  * runs, and the first stop after a quiet period starts again at one probe.
  * Recovery needs no operator: the last hold simply expires. */
@@ -333,17 +334,20 @@ export function mergeProviderCooldown(
   current: ProviderCooldownRecord | undefined,
   candidate: ProviderCooldownRecord,
 ): ProviderCooldownRecord | undefined {
+  // The provider's capacity hold is the record itself, or the one nested
+  // under a longer probeable quota hold.
+  const capacity = current?.probeQuota === true ? current.expiryOnly : current;
   // A capacity stop inside a live capacity hold came from a run claimed
-  // before that hold began. It adds no new evidence, and replacing the record
-  // would reset the escalation step, so the live hold stands.
+  // before that hold began. It adds no new evidence, and replacing either
+  // record would reset the escalation step, so the live hold stands.
   if (
     candidate.cause === 'provider-capacity' &&
-    current?.cause === 'provider-capacity' &&
-    current.pipeline === candidate.pipeline &&
-    providerIsCoolingDown(current, candidate.observedAt)
+    capacity?.cause === 'provider-capacity' &&
+    capacity.pipeline === candidate.pipeline &&
+    providerIsCoolingDown(capacity, candidate.observedAt)
   )
     return undefined;
-  const next = escalateCapacityHold(current, candidate);
+  const next = escalateCapacityHold(capacity, candidate);
   const replace = shouldWriteProviderCooldown(current, next);
   if (current === undefined) return next;
   if (replace && next.probeQuota !== true) return next;
