@@ -203,7 +203,8 @@ nested hold is the one that escalates, and a stop inside it changes neither reco
 While held, queue-stall rerouting and fallback skip the provider, so a down backend no longer
 spends review rounds on claims that cannot run. The provider resumes on its own when the last
 hold expires; no operator action clears it. A successful run of the provider removes its expired
-capacity hold, so only stops with no success between them escalate.
+capacity hold, so only stops with no success between them escalate. When that expired hold is nested
+under a quota hold, the success removes it too and keeps the quota hold only while it is live.
 The runner submits the saved report body or, for a legacy two-line record, the provider's final
 response. A resumed follow-up saves the complete updated answer and changed findings in that body.
 The completion message, including a parked question or PR summary, is stored whole. `POST /runs/{runId}/complete` accepts it whole up to `RUN_MESSAGE_MAX_BYTES`

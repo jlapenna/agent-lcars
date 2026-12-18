@@ -274,7 +274,7 @@ export function parseProviderCooldown(
  * provider keeps stopping: a stop observed after the previous capacity hold
  * expired, and no later than `CAPACITY_HOLD_MAX_MS` after it, holds twice as
  * long as that hold, up to `CAPACITY_HOLD_MAX_MS`. A successful run in
- * between removes the expired hold (`endsCapacityStreak`), so only stops
+ * between removes the expired hold (`endCapacityStreak`), so only stops
  * with no success between them escalate, and a stop inside a live capacity
  * hold, even one nested under a longer quota hold, leaves that hold unchanged
  * (`mergeProviderCooldown`). An outage that outlasts
@@ -312,20 +312,30 @@ export function escalateCapacityHold(
 }
 
 /** A successful run of the provider ends a capacity streak: its expired
- * capacity hold is dropped, so the provider's next capacity stop starts again
- * at one probe. A live hold is left alone. */
-export function endsCapacityStreak(
+ * capacity hold, top-level or nested under a probeable quota hold, is dropped,
+ * so the provider's next capacity stop starts again at one probe. A live
+ * capacity hold is left alone, and a live quota hold is kept without its
+ * nested capacity hold. Returns `undefined` when nothing changes, otherwise
+ * the record to keep (`next: undefined` deletes it). */
+export function endCapacityStreak(
   current: ProviderCooldownRecord | undefined,
   run: Pick<Run, 'state' | 'pipeline' | 'updatedAt' | 'result'>,
-): boolean {
-  return (
-    run.state === 'finished' &&
-    run.result?.ok === true &&
-    current?.cause === 'provider-capacity' &&
-    current.pipeline === run.pipeline &&
-    current.probeQuota !== true &&
-    !providerIsCoolingDown(current, run.updatedAt)
-  );
+): { next: ProviderCooldownRecord | undefined } | undefined {
+  if (run.state !== 'finished' || run.result?.ok !== true) return undefined;
+  const capacity = current?.probeQuota === true ? current.expiryOnly : current;
+  if (
+    current === undefined ||
+    capacity?.cause !== 'provider-capacity' ||
+    capacity.pipeline !== run.pipeline ||
+    providerIsCoolingDown(capacity, run.updatedAt)
+  )
+    return undefined;
+  if (current.probeQuota !== true) return { next: undefined };
+  if (!providerIsCoolingDown(current, run.updatedAt))
+    return { next: undefined };
+  const quota = { ...current };
+  delete quota.expiryOnly;
+  return { next: quota };
 }
 
 /** Keep an independently expiring stop under a longer, probeable quota

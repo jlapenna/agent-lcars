@@ -41,7 +41,7 @@ import {
   wakeOutboxEntry,
 } from './model';
 import {
-  endsCapacityStreak,
+  endCapacityStreak,
   mergeProviderCooldown,
   type ProviderCooldown,
   providerCooldownForRun,
@@ -560,8 +560,14 @@ export class MemoryStore implements OrchestratorStore {
     });
     for (const run of [decision.run, ...(decision.additionalRuns ?? [])]) {
       if (run === undefined) continue;
-      if (endsCapacityStreak(this.#providerCooldowns.get(run.pipeline), run)) {
-        this.#providerCooldowns.delete(run.pipeline);
+      const ended = endCapacityStreak(
+        this.#providerCooldowns.get(run.pipeline),
+        run,
+      );
+      if (ended !== undefined) {
+        if (ended.next === undefined)
+          this.#providerCooldowns.delete(run.pipeline);
+        else this.#providerCooldowns.set(run.pipeline, ended.next);
         continue;
       }
       const cooldown = providerCooldownForRun(run);

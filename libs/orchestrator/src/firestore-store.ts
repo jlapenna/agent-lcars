@@ -71,7 +71,7 @@ import {
   workRevisionSchema,
 } from './model';
 import {
-  endsCapacityStreak,
+  endCapacityStreak,
   mergeProviderCooldown,
   parseProviderCooldownRecord,
   type ProviderCooldown,
@@ -299,9 +299,10 @@ export class FirestoreStore implements OrchestratorStore {
       ]),
     );
     for (const run of settled) {
-      if (endsCapacityStreak(effective.get(run.pipeline), run)) {
-        effective.set(run.pipeline, undefined);
-        writes.set(run.pipeline, undefined);
+      const ended = endCapacityStreak(effective.get(run.pipeline), run);
+      if (ended !== undefined) {
+        effective.set(run.pipeline, ended.next);
+        writes.set(run.pipeline, ended.next);
         continue;
       }
       const candidate = providerCooldownForRun(run);

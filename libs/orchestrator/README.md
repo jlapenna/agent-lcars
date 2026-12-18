@@ -195,7 +195,9 @@ capacity hold expired (and within six hours of it) doubles that hold, up to six
 hours (`escalateCapacityHold`), so an unreachable model backend is re-probed
 by fewer and fewer runs until it answers again. A successful run of that
 provider deletes its expired capacity hold in the same transaction
-(`endsCapacityStreak`), so the next capacity stop starts again at 15 minutes.
+(`endCapacityStreak`), including one nested under a probeable quota hold, whose
+quota hold is kept only while it is live, so the next capacity stop starts
+again at 15 minutes.
 Each record identifies its source run and observation/deadline timestamps.
 Queued tasks retain their requested provider and do not consume execution
 leases or lost-run retries while held. Other granted providers remain eligible.

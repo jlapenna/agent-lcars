@@ -619,6 +619,91 @@ export function runOrchestratorStoreContract(
       expect((await cooldown())?.expiresAt).toBe('2026-08-15T13:07:00.000Z');
     });
 
+    it('ends a capacity streak nested under an expired quota hold on success', async () => {
+      const store = await makeStore();
+      const clock = new TestClock(T0);
+      const orchestrator = new Orchestrator(store, clock);
+      await store.recordCredentialWindow({
+        pipeline: 'codex',
+        refreshDueAt: new Date(
+          Date.parse(T0) + 8 * 24 * 60 * 60_000,
+        ).toISOString(),
+        observedAt: T0,
+      });
+      const claim = async (workId: string, hash: string) => {
+        const requested = await orchestrator.request({
+          taskId: { workId },
+          requestId: workId,
+          pipeline: 'codex',
+          work: TASK_WORK,
+        });
+        if (isRefusal(requested)) throw new Error(requested.reason);
+        const run = decidedRun(requested);
+        await store.enqueueRun({ runId: run.runId, now: clock.now() });
+        await orchestrator.confirmDispatch(run.runId);
+        const claimed = await store.claimQueuedRun({
+          pipelines: ['codex'],
+          now: clock.now(),
+          claimedBy: `runner-${hash}`,
+          claimedBySubject: 'executor@example.com',
+          tokenHash: hash.repeat(64),
+        });
+        expect(claimed?.runId).toBe(run.runId);
+        return run.runId;
+      };
+      const report = async (
+        runId: string,
+        hash: string,
+        result: { ok: boolean; summary: string; message?: string },
+      ) => {
+        const reported = await orchestrator.report(
+          runId,
+          result,
+          hash.repeat(64),
+        );
+        if (isRefusal(reported)) throw new Error(reported.reason);
+      };
+      const cooldown = async () =>
+        (
+          await store.readQueueAdmissionStatus({
+            pipelines: ['codex'],
+            now: clock.now(),
+          })
+        ).providers[0]?.cooldown;
+      const capacity = { ok: false, summary: 'provider-capacity' };
+
+      // Two runs claimed before any hold: a capacity stop holds Codex until
+      // 12:15, then a probeable quota stop holds it until 12:16 and keeps the
+      // capacity hold nested under it.
+      const first = await claim('01J5Z3K9QX8F0N2B4V6C8D1E8A', 'a');
+      const second = await claim('01J5Z3K9QX8F0N2B4V6C8D1E8B', 'b');
+      await report(first, 'a', capacity);
+      clock.advanceMinutes(1);
+      await report(second, 'b', {
+        ok: false,
+        summary: 'provider-limit',
+        message:
+          "Provider quota or usage limit reached. The provider stopped this round before its final message; retained provider failure events: You've hit your usage limit.",
+      });
+      expect((await cooldown())?.expiresAt).toBe('2026-08-15T12:16:00.000Z');
+
+      // Both holds expire on their own; a success then ends the streak, so
+      // the next capacity stop is held for one probe, not doubled.
+      clock.advanceMinutes(16);
+      await report(await claim('01J5Z3K9QX8F0N2B4V6C8D1E8C', 'c'), 'c', {
+        ok: true,
+        summary: 'report',
+      });
+      expect(await cooldown()).toBeUndefined();
+      clock.advanceMinutes(1);
+      await report(
+        await claim('01J5Z3K9QX8F0N2B4V6C8D1E8D', 'd'),
+        'd',
+        capacity,
+      );
+      expect((await cooldown())?.expiresAt).toBe('2026-08-15T12:33:00.000Z');
+    });
+
     it('ends a provider hold early only when the provider reports quota again', async () => {
       const store = await makeStore();
       const clock = new TestClock(T0);

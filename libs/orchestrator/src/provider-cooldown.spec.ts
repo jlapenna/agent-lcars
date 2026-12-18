@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CAPACITY_HOLD_MAX_MS,
+  endCapacityStreak,
   mergeProviderCooldown,
   providerCooldownForRun,
   providerIsCoolingDown,
@@ -441,6 +442,45 @@ describe('provider quota holds', () => {
       expect(next.probeQuota).toBe(true);
       expect(next.expiresAt).toBe(quota.expiresAt);
       expect(holdMinutes(next.expiryOnly!)).toBe(60);
+    });
+
+    it('drops an expired nested capacity hold on success, keeping only a live quota hold', () => {
+      const capacity = mergeProviderCooldown(undefined, capacityStop(0))!;
+      const quota = {
+        pipeline: 'opencode',
+        runId: 'jlapenna/agent-lcars#4084/quota',
+        cause: 'provider-limit' as const,
+        probeQuota: true as const,
+        observedAt: at(1),
+        expiresAt: at(30),
+      };
+      const nested = mergeProviderCooldown(capacity, quota)!;
+      expect(nested.expiryOnly).toEqual(capacity);
+      const success = (minutes: number) => ({
+        state: 'finished' as const,
+        pipeline: 'opencode',
+        updatedAt: at(minutes),
+        result: { ok: true, summary: 'report' },
+      });
+      // The nested capacity hold is still live: nothing changes.
+      expect(endCapacityStreak(nested, success(10))).toBeUndefined();
+      // Expired under a live quota hold: the quota hold stays without it.
+      const { expiryOnly: _nested, ...quotaOnly } = nested;
+      expect(endCapacityStreak(nested, success(20))).toEqual({
+        next: quotaOnly,
+      });
+      // Both expired: the record goes, so the next stop starts at one probe.
+      expect(endCapacityStreak(nested, success(31))).toEqual({
+        next: undefined,
+      });
+      expect(
+        holdMinutes(mergeProviderCooldown(undefined, capacityStop(32))!),
+      ).toBe(15);
+      // A failure, another provider, or a quota hold alone is not a streak end.
+      expect(
+        endCapacityStreak(nested, { ...success(31), pipeline: 'codex' }),
+      ).toBeUndefined();
+      expect(endCapacityStreak(quota, success(31))).toBeUndefined();
     });
 
     it('escalates only capacity holds of the same provider', () => {
