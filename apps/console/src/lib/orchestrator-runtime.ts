@@ -34,12 +34,12 @@ import { sessionDocsForRuns } from '@/lib/work-sessions';
 
 import { reconcileFleetTriage } from './fleet-triage-work';
 import { withdrawApprovalOrBlock } from './github-review-dismissal';
-import { settlePolicyHeldReviews } from './github-work-admission';
 import {
   type DismissedLcarsApproval,
   recoverStaleLcarsApproval,
   type StaleApprovalAttempt,
 } from './github-stale-review-recovery';
+import { settlePolicyHeldReviews } from './github-work-admission';
 import { executeSummaries } from './inbox-summary-work';
 import { observeJobCredentials } from './job-secrets-runtime';
 import {
