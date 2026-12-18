@@ -2,8 +2,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-/** Outline signs the exact body with a millisecond timestamp. Five-minute
- * freshness matches the existing bridge contract; it is not event age. */
+/** Outline signs the exact body with a millisecond timestamp. The five-minute
+ * window bounds signature freshness; it is not event age. */
 export const OUTLINE_SIGNATURE_SKEW_MS = 5 * 60_000;
 export const OUTLINE_AGENT_EVENTS = [
   'comments.create',

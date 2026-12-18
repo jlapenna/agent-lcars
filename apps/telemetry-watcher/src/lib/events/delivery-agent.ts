@@ -33,10 +33,10 @@ export interface InboundDelivery {
 }
 
 /**
- * Where an undeliverable delivery goes next. The source's fallback (a reply
- * in an Outline thread, say) is wired in a later slice; until then this
- * only records it. A failure here releases the message for retry, preserving
- * the source's fallback contract across a lost response or transport failure.
+ * Where an undeliverable delivery goes next: the source's fallback, such as
+ * a reply in an Outline thread. Sources without one only log it. A failure
+ * here releases the message for retry, preserving the source's fallback
+ * contract across a lost response or transport failure.
  */
 export type UndeliverableHandler = (
   delivery: AgentEventDelivery,

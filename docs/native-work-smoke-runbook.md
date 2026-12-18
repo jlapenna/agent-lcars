@@ -105,12 +105,19 @@ gh workflow run work-create.yml \
   -f title='<real task title>' \
   -f description='<authorized useful standalone outcome and acceptance>' \
   -f repo=<owner/repo> -f pipeline=<claude|codex|opencode|agy>
-gh run watch <actual-work-create-workflow-run-id>
+lcars watch https://github.com/jlapenna/agent-lcars/actions/runs/<actual-work-create-workflow-run-id>
+gh run view <actual-work-create-workflow-run-id> --repo jlapenna/agent-lcars \
+  --json status,conclusion
 ```
 
 Select the actual workflow dispatch for this submission from its actor, time
-and inputs; do not watch an unrelated latest dispatch. This admission workflow
-is separate from the native execution Run.
+and inputs; do not watch an unrelated latest dispatch. A watch does not replay
+an event that fired before it was registered, and this short admission workflow
+can finish while you identify the dispatch. So check the run once right after
+registering: if it already completed, remove the watch (`lcars watches`, then
+`lcars unwatch <id>`) and read the summary now. Otherwise the watch ends with
+the run's `completed` notice (lcars-usage "Wait for events"). This admission
+workflow is separate from the native execution Run.
 
 `work-create.yml`'s `create` action defaults to a plain implementation spec
 (PR delivery) and accepts `-f deliverable=report` for a `deliverable: report`
