@@ -337,7 +337,10 @@ including ubuntu-slim); actionlint, whose version a caller may choose, is
 verified against that release's checksums file.
 
 The runner image source bakes these scanners, with Pyflakes in the root-owned
-`/opt/runner-python-tools` venv and executables on ordinary PATH. Callers opt
+`/opt/runner-python-tools` venv and executables on ordinary PATH. Its Gitleaks
+is compiled from source at the `runtime-releases.json` version with the image's
+Go toolchain rather than taken from the release archive, whose embedded Go
+predates the image's (#3693). Callers opt
 into baked mode per job (including this repository's trusted `validation` job
 in `.github/workflows/ci.yml`), while fork PRs and callers without baked
 scanners use install mode.
