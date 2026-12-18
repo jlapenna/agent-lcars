@@ -4,6 +4,7 @@ import {
   isEmulator,
 } from '@agent-lcars/util-server';
 import {
+  AggregateField,
   Firestore,
   Query,
   type QueryDocumentSnapshot,
@@ -254,6 +255,23 @@ function sessionFromStored(stored: Record<string, unknown>): SessionDoc {
 
 function readSessionSnapshot(snapshot: QueryDocumentSnapshot): SessionDoc {
   return sessionFromStored(snapshot.data());
+}
+
+/** Sum of the indexed `spend.tokens` over sessions active at or after
+ * `activeSince`: one aggregation instead of reading every session in the
+ * window. Served by the `lastActivityAt` + `spend.tokens` composite index.
+ * The bound is the second-precision prefix `listSessionDocs` also uses, and
+ * sessions without a stored `spend` are not counted (docs/cost-ledger.md). */
+export async function sumSessionTokensActiveSince(
+  firestore: Firestore,
+  activeSince: string,
+): Promise<number> {
+  const snapshot = await firestore
+    .collection(SESSIONS_COLLECTION)
+    .where('lastActivityAt', '>=', activeSinceRangeLowerBound(activeSince))
+    .aggregate({ tokens: AggregateField.sum('spend.tokens') })
+    .get();
+  return snapshot.data().tokens;
 }
 
 /** Session documents written at or after `since`, with the time the read
