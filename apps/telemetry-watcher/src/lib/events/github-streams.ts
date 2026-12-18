@@ -245,9 +245,10 @@ export class GithubStreams {
           stream.dirty = true;
           void this.snapshot(stream).catch(() => this.retry(stream));
         },
-        () => {
+        (reason) => {
           stream.attached = false;
-          this.deps.metrics.githubErrors++;
+          if (reason === 'reconnect') this.deps.metrics.githubReconnects++;
+          else this.deps.metrics.githubErrors++;
           this.updateMetrics();
         },
       );

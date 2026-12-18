@@ -32,7 +32,7 @@ function state(
   return {
     version: 1,
     sessionId,
-    seq: 1,
+    seq: 2,
     lastKind: 'prompt',
     herdrPaneId: 't1',
     herdrForeground: { pid: 100, start: 'boot/1' },
@@ -216,6 +216,26 @@ describe('SessionReporter: ended', () => {
     await h.tick();
     expect(h.report).not.toHaveBeenCalled();
   });
+  it('waits on an end-only session LCARS never received, until one is delivered', async () => {
+    const h = harness();
+    const endOnly = state('s1', {
+      seq: 1,
+      lastKind: 'end',
+      herdrPaneId: undefined,
+      herdrForeground: undefined,
+    });
+    h.set({ sessions: [endOnly] });
+    await h.tick();
+    expect(h.report).not.toHaveBeenCalled();
+    expect(h.reported.has('ended:s1')).toBe(false);
+    expect(metric(h.metrics, 'ended', 'rejected')).toBe(0);
+
+    h.set({
+      sessions: [{ ...endOnly, lastDeliveredAt: '2026-11-25T11:59:30.000Z' }],
+    });
+    await h.tick();
+    expect(h.calls()).toEqual(['ended s1 2026-11-25T11:59:00.000Z']);
+  });
 });
 
 describe('SessionReporter: idle', () => {
@@ -309,6 +329,19 @@ describe('SessionReporter: idle', () => {
     h.set({ check: ready });
     await h.tick();
     await h.tick();
+    expect(h.report).not.toHaveBeenCalled();
+  });
+
+  it('never reports a Claude Code subagent idle at its parent prompt', async () => {
+    const h = harness();
+    const subagent =
+      '7b4f1e2a-0c3d-4e5f-8a9b-0c1d2e3f4a5b--subagent--a6bb0d791cd3ed813';
+    h.set({ sessions: [state(subagent)], check: busy });
+    await h.tick();
+    h.set({ check: ready });
+    await h.tick();
+    await h.tick(IDLE_SETTLE_MS);
+    expect(h.checkTarget).not.toHaveBeenCalled();
     expect(h.report).not.toHaveBeenCalled();
   });
 

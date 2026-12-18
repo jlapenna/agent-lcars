@@ -46,11 +46,14 @@ export interface PreviewListener {
   closed: Promise<void>;
   stop(): Promise<void>;
 }
+/** `reconnect`: gh's routine stream close, which it reattaches itself;
+ * `error`: an attach failure or a lost subscription. */
+export type PreviewDetach = 'reconnect' | 'error';
 export type OpenPreviewListener = (
   resource: string,
   onAttach: () => void,
   onEvent: (input: unknown) => void,
-  onDetach?: () => void,
+  onDetach?: (reason: PreviewDetach) => void,
 ) => PreviewListener;
 
 /** gh reconnects broken streams itself; each attach must resnapshot because
@@ -107,12 +110,14 @@ export const openGithubPreviewListener: OpenPreviewListener = (
   });
   err.on('line', (line) => {
     const status = line.trim();
-    if (
-      status.startsWith('Event stream ') ||
+    // GitHub closes a long-lived stream from time to time and gh reattaches;
+    // that is not a source failure.
+    if (status.startsWith('Event stream ')) onDetach?.('reconnect');
+    else if (
       status.startsWith('Could not attach the event stream,') ||
       status.startsWith('Subscription ')
     )
-      onDetach?.();
+      onDetach?.('error');
     if (
       status !== 'Listening for events.' &&
       status !== 'Listening for events on a new subscription.'

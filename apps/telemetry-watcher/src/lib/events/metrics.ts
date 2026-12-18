@@ -56,6 +56,7 @@ export class DeliveryMetrics {
   githubOldestSnapshot = 0;
   githubSnapshots = 0;
   githubErrors = 0;
+  githubReconnects = 0;
   configured = 0;
   streamOpen = 0;
   inFlight = 0;
@@ -189,6 +190,11 @@ export class DeliveryMetrics {
         'github_errors',
         'GitHub stream attach, state read or publication failures.',
         this.githubErrors,
+      ],
+      [
+        'github_reconnects',
+        'Routine GitHub stream closes that gh reattached; each is followed by a resnapshot.',
+        this.githubReconnects,
       ],
     ] as const)
       lines.push(

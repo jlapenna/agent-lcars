@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import { isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
 import { agentEventSessionIdSchema } from '@agent-lcars/work';
 
 import {
@@ -30,7 +31,11 @@ import type { TargetCheck } from './terminal-target';
  *
  * - `ended`: the hook state records the session's end (`lastKind` is
  *   `end`). Reported once per session; the ids already reported are kept in
- *   a small file, so a restart does not report them again.
+ *   a small file, so a restart does not report them again. A session whose
+ *   only hook event is its end, none of it delivered, has no telemetry in
+ *   LCARS (a short-lived invocation that wrote no transcript), so nobody
+ *   can be subscribed and LCARS refuses the report; it is not reported
+ *   unless a delivery is recorded later.
  * - `idle`: the session's terminal still runs the session and is at its
  *   prompt, after it was seen working (busy), or after the hook recorded a
  *   new `stop` since the last look, which catches a turn shorter than a
@@ -38,7 +43,8 @@ import type { TargetCheck } from './terminal-target';
  *   session is reported idle at most once per {@link IDLE_MIN_INTERVAL_MS};
  *   a later idle waits for that window and is sent if the session is still
  *   idle then. A session not in a herdr-core terminal has no status to read
- *   and is never reported idle.
+ *   and is never reported idle, nor is a Claude Code subagent: it shares its
+ *   parent's terminal, so the parent's prompt is not the subagent's.
  *
  * Whether anyone subscribed cannot be known on the host, so only sessions
  * with hook state on this host are looked at, and only recently active ones.
@@ -86,6 +92,13 @@ interface Pending {
   readonly occurredAt: string;
   attempts: number;
   nextAttemptAt: number;
+}
+
+/** Whether LCARS can have seen the session: the hook path delivered one of
+ * its events, or shipped one before its end (the transcript watcher may
+ * have delivered that). */
+function knownToLcars(state: HookSessionState): boolean {
+  return state.lastDeliveredAt !== undefined || state.seq > 1;
 }
 
 function isoOr(value: string | undefined, fallback: number): string {
@@ -142,11 +155,12 @@ export class SessionReporter {
       if (state.lastKind === 'end') {
         this.tracked.delete(sessionId);
         const key = `ended:${sessionId}`;
-        if (!this.deps.reported.has(key)) {
+        if (knownToLcars(state) && !this.deps.reported.has(key)) {
           this.enqueue(key, sessionId, 'ended', isoOr(state.updatedAt, now));
         }
         continue;
       }
+      if (isClaudeSubagentSessionId(sessionId)) continue;
       if (
         state.runtime !== 'codex' &&
         (!state.herdrPaneId || !state.herdrForeground)
