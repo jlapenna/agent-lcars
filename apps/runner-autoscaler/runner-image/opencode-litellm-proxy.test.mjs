@@ -9,6 +9,7 @@ import { gzipSync } from 'node:zlib';
 
 import {
   backendUnreachable,
+  connectFailureCode,
   createLiteLLMProxy,
   resolvePhysicalModel,
 } from './opencode-litellm-proxy.mjs';
@@ -202,6 +203,7 @@ test('classifies only gateway statuses and connection failures as an unreachable
     false,
   );
   assert.equal(backendUnreachable(504, 'Gateway Timeout'), false);
+  assert.equal(backendUnreachable(504, 'Connection error.'), false);
   assert.equal(
     backendUnreachable(
       500,
@@ -293,4 +295,20 @@ test('records an unreachable LiteLLM edge as a backend failure', async () => {
     await new Promise((resolve) => proxy.close(resolve));
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('counts only a failure to connect, never a response timeout', () => {
+  const failure = (code) =>
+    Object.assign(new TypeError('fetch failed'), { cause: { code } });
+  assert.equal(connectFailureCode(failure('ECONNREFUSED')), 'ECONNREFUSED');
+  assert.equal(
+    connectFailureCode(failure('UND_ERR_CONNECT_TIMEOUT')),
+    'UND_ERR_CONNECT_TIMEOUT',
+  );
+  assert.equal(
+    connectFailureCode(failure('UND_ERR_HEADERS_TIMEOUT')),
+    undefined,
+  );
+  assert.equal(connectFailureCode(failure('UND_ERR_BODY_TIMEOUT')), undefined);
+  assert.equal(connectFailureCode(new Error('aborted')), undefined);
 });

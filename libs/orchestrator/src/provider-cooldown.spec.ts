@@ -404,10 +404,19 @@ describe('provider quota holds', () => {
       expect(holdMinutes(quiet)).toBe(15);
     });
 
-    it('does not escalate a concurrent stop inside the current hold', () => {
-      const current = mergeProviderCooldown(undefined, capacityStop(0))!;
-      const concurrent = mergeProviderCooldown(current, capacityStop(5))!;
-      expect(concurrent.expiresAt).toBe(at(20));
+    it('keeps a live capacity hold, and its step, through a concurrent stop', () => {
+      const first = mergeProviderCooldown(undefined, capacityStop(0))!;
+      expect(mergeProviderCooldown(first, capacityStop(5))).toBeUndefined();
+      // A 30-minute hold from minute 20; a run claimed before it began stops
+      // at minute 40. The hold stands, so the next stop after it steps to 60.
+      const escalated = mergeProviderCooldown(first, capacityStop(20))!;
+      expect(holdMinutes(escalated)).toBe(30);
+      expect(
+        mergeProviderCooldown(escalated, capacityStop(40)),
+      ).toBeUndefined();
+      expect(
+        holdMinutes(mergeProviderCooldown(escalated, capacityStop(51))!),
+      ).toBe(60);
     });
 
     it('escalates only capacity holds of the same provider', () => {

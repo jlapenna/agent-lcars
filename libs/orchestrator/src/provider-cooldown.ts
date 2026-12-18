@@ -275,7 +275,8 @@ export function parseProviderCooldown(
  * expired, and no later than `CAPACITY_HOLD_MAX_MS` after it, holds twice as
  * long as that hold, up to `CAPACITY_HOLD_MAX_MS`. A successful run in
  * between removes the expired hold (`endsCapacityStreak`), so only stops
- * with no success between them escalate. An outage that outlasts
+ * with no success between them escalate, and a stop inside a live capacity
+ * hold leaves that hold unchanged (`mergeProviderCooldown`). An outage that outlasts
  * one probe (an unreachable model backend) is then re-probed by ever fewer
  * runs, and the first stop after a quiet period starts again at one probe.
  * Recovery needs no operator: the last hold simply expires. */
@@ -332,6 +333,16 @@ export function mergeProviderCooldown(
   current: ProviderCooldownRecord | undefined,
   candidate: ProviderCooldownRecord,
 ): ProviderCooldownRecord | undefined {
+  // A capacity stop inside a live capacity hold came from a run claimed
+  // before that hold began. It adds no new evidence, and replacing the record
+  // would reset the escalation step, so the live hold stands.
+  if (
+    candidate.cause === 'provider-capacity' &&
+    current?.cause === 'provider-capacity' &&
+    current.pipeline === candidate.pipeline &&
+    providerIsCoolingDown(current, candidate.observedAt)
+  )
+    return undefined;
   const next = escalateCapacityHold(current, candidate);
   const replace = shouldWriteProviderCooldown(current, next);
   if (current === undefined) return next;

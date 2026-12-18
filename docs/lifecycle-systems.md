@@ -185,9 +185,10 @@ grant above; without them the attempt stays failed and the only change is an hon
 OpenCode reports `provider-capacity` when its local model backend is unreachable, as during a
 Spark maintenance shutdown. The runner's loopback LiteLLM proxy
 (`opencode-litellm-proxy.mjs`) keeps one `LiteLLM model backend unreachable: ...` event for each
-inference response that shows the backend did not answer: HTTP 502 or 503, a 5xx whose LiteLLM
-error names a connection failure, or the proxy failing to reach LiteLLM at all. A gateway or
-request timeout is not counted, because a reachable backend can still be generating.
+inference response that shows the backend did not answer: HTTP 502 or 503, a 5xx other than 504
+whose LiteLLM error names a connection failure, or the proxy failing to open a connection to
+LiteLLM at all. A gateway, header or request timeout is not counted, because a reachable backend
+can still be generating.
 A successful inference response clears those events. An OpenCode round that exits non-zero with
 events left is reported as `provider-capacity` with the message `Selected model backend is
 unreachable. ...`. OpenCode's own output never supplies this classification, because it also
@@ -195,8 +196,9 @@ carries the agent's tool results.
 A capacity stop has no reset to parse, so a repeated stop backs off instead: a capacity stop
 observed after the provider's previous capacity hold expired, and at most six hours after it,
 holds twice as long as that hold, up to six hours (15, 30, 60, 120, 240, then 360 minutes;
-`escalateCapacityHold` in `libs/orchestrator/src/provider-cooldown.ts`). A stop inside a live hold
-never shortens or doubles it, and the first stop after six quiet hours starts again at 15 minutes.
+`escalateCapacityHold` in `libs/orchestrator/src/provider-cooldown.ts`). A capacity stop inside a
+live capacity hold comes from a run claimed before the hold began, so the hold and its step stand
+unchanged. The first stop after six quiet hours starts again at 15 minutes.
 While held, queue-stall rerouting and fallback skip the provider, so a down backend no longer
 spends review rounds on claims that cannot run. The provider resumes on its own when the last
 hold expires; no operator action clears it. A successful run of the provider removes its expired

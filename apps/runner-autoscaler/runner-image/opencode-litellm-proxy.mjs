@@ -14,6 +14,16 @@ export const BACKEND_UNREACHABLE_EVENT = 'LiteLLM model backend unreachable';
 const UNREACHABLE_STATUSES = new Set([502, 503]);
 const CONNECTION_FAILURE =
   /Connection error|APIConnectionError|ConnectError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/u;
+// Failures to open a connection to LiteLLM. A header or body timeout means
+// LiteLLM accepted the request and is still working, so it is not one.
+const CONNECT_FAILURE_CODES = new Set([
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
 const SAFE_MODEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 const HOP_BY_HOP = new Set([
   'connection',
@@ -125,7 +135,14 @@ function errorDetail(body) {
  * connection-failure errors count. */
 export function backendUnreachable(status, detail) {
   if (UNREACHABLE_STATUSES.has(status)) return true;
-  return status >= 500 && CONNECTION_FAILURE.test(detail);
+  return status >= 500 && status !== 504 && CONNECTION_FAILURE.test(detail);
+}
+
+/** The error code when `fetch` failed to open a connection to LiteLLM;
+ * `undefined` for any other failure, including a header or body timeout. */
+export function connectFailureCode(error) {
+  const code = error?.cause?.code;
+  return CONNECT_FAILURE_CODES.has(code) ? code : undefined;
 }
 
 /** Keeps the backend-unreachable responses observed since the last
@@ -188,10 +205,9 @@ export function createLiteLLMProxy({ upstream, outputFile, failureFile }) {
           redirect: 'manual',
         });
       } catch (error) {
-        if (inference) {
-          await failures.unreachable(
-            `proxy could not reach LiteLLM (${error?.cause?.code ?? error?.name ?? 'error'})`,
-          );
+        const code = connectFailureCode(error);
+        if (inference && code !== undefined) {
+          await failures.unreachable(`proxy could not reach LiteLLM (${code})`);
         }
         throw error;
       }
