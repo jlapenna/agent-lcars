@@ -365,8 +365,9 @@ Streams are shared by PR on each host. Each attach/reconnect resnapshots because
 GitHub does not replay gaps. GitHub closes a long-lived stream from time to
 time and `gh` reattaches it (`Event stream closed, reconnecting.`); that routine
 close counts in `lcars_events_agent_github_reconnects_total`, not as an error,
-so reconnects and their resnapshots track each other. Reads, failed
-attachments and lost subscriptions retry with bounded backoff; those errors
+so reconnects and their resnapshots track each other. Reads, stream read
+failures (`Event stream failed, reconnecting: ...`), failed attachments and lost
+subscriptions retry with bounded backoff; those errors
 stay visible in `lcars_events_agent_github_errors_total` and
 `github_sources_failed`. `github_restore_ready=0` means unknown or failed
 inventory restore. `github_streams_wanted=0` after successful restore is idle;
