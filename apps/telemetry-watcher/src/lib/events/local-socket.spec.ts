@@ -19,6 +19,7 @@ import {
   serveEventsSocket,
 } from './local-socket-server';
 import type { SubscriptionForwarder } from './subscribe-forwarder';
+import { sourceForwarderStubs } from './test-fixtures';
 
 const VIEW: AgentEventSubscriptionView = {
   id: '5f0c2a9e7b1d4c3a8e6f0b2d4c6a8e0f',
@@ -44,6 +45,7 @@ function forwarder(
       ok: true as const,
       value: { eventId: 'e', delivered: 0 },
     })),
+    ...sourceForwarderStubs(),
     ...overrides,
   };
 }

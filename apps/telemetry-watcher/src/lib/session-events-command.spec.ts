@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LocalCallResult, LocalRequest } from './events/local-protocol';
 import {
   executeSessionEventsCommand,
+  retiredSessionForm,
   sessionEventsUsage,
 } from './session-events-command';
 
@@ -47,10 +48,10 @@ function run(
   };
 }
 
-describe('lcars session subscribe', () => {
+describe('lcars watch requests', () => {
   it('sends a validated subscription for the calling session', async () => {
     const r = run([
-      'subscribe',
+      'watch',
       'lcars:session:other',
       '--kinds',
       'ended, idle',
@@ -92,7 +93,7 @@ describe('lcars session subscribe', () => {
 
   it('sends excluded actors, lowercased', async () => {
     const r = run([
-      'subscribe',
+      'watch',
       'github:pr:jlapenna/homelab#1',
       '--exclude-actors',
       'JLaPenna, agent-lcars[bot]',
@@ -104,7 +105,7 @@ describe('lcars session subscribe', () => {
   });
 
   it('normalizes a GitHub key and prints JSON on request', async () => {
-    const r = run(['subscribe', 'github:pr:JLapenna/Homelab#3827', '--json']);
+    const r = run(['watch', 'github:pr:JLapenna/Homelab#3827', '--json']);
     expect(await r.exit).toBe(0);
     expect(r.call.mock.calls[0][1]).toMatchObject({
       key: 'github:pr:jlapenna/homelab#3827',
@@ -113,18 +114,15 @@ describe('lcars session subscribe', () => {
   });
 
   it.each([
-    [['subscribe', 'nope'], 'not a key'],
+    [['watch', 'nope'], 'not a key'],
+    [['watch', 'lcars:session:x', '--kinds', 'merged'], 'has no kind merged'],
     [
-      ['subscribe', 'lcars:session:x', '--kinds', 'merged'],
-      'has no kind merged',
-    ],
-    [
-      ['subscribe', 'lcars:session:x', '--kinds', 'idle', '--until', 'ended'],
+      ['watch', 'lcars:session:x', '--kinds', 'idle', '--until', 'ended'],
       'is not covered by the subscribed kinds',
     ],
     [
       [
-        'subscribe',
+        'watch',
         'github:pr:jlapenna/homelab#1',
         '--exclude-actors',
         '@jlapenna',
@@ -139,13 +137,13 @@ describe('lcars session subscribe', () => {
   });
 
   it.each([
-    [['subscribe']],
-    [['subscribe', 'a', 'b']],
-    [['subscribe', 'lcars:session:x', '--all']],
-    [['subscribe', 'lcars:session:x', '--bogus']],
-    [['subscribe', 'lcars:session:x', '--kinds', ',']],
-    [['unsubscribe']],
-    [['subscriptions', 'extra']],
+    [['watch']],
+    [['watch', 'a', 'b']],
+    [['watch', 'lcars:session:x', '--all']],
+    [['watch', 'lcars:session:x', '--bogus']],
+    [['watch', 'lcars:session:x', '--kinds', ',']],
+    [['unwatch']],
+    [['watches', 'extra']],
     [['other']],
   ])('prints usage for %j', async (argv) => {
     const r = run(argv);
@@ -155,7 +153,7 @@ describe('lcars session subscribe', () => {
   });
 
   it('needs a session id', async () => {
-    const r = run(['subscribe', 'lcars:session:x'], undefined, {
+    const r = run(['watch', 'lcars:session:x'], undefined, {
       XDG_RUNTIME_DIR: '/run/user/1000',
     });
     expect(await r.exit).toBe(1);
@@ -163,7 +161,7 @@ describe('lcars session subscribe', () => {
   });
 
   it('explains an agent that is not running or not configured', async () => {
-    const notRunning = run(['subscribe', 'lcars:session:x'], {
+    const notRunning = run(['watch', 'lcars:session:x'], {
       ok: false,
       reason: 'not-running',
     });
@@ -172,7 +170,7 @@ describe('lcars session subscribe', () => {
       'the LCARS events agent is not running on this host',
     );
 
-    const notConfigured = run(['subscribe', 'lcars:session:x'], {
+    const notConfigured = run(['watch', 'lcars:session:x'], {
       ok: true,
       response: { ok: false, error: 'not-configured', message: 'x' },
     });
@@ -182,7 +180,7 @@ describe('lcars session subscribe', () => {
   });
 
   it('explains a session LCARS does not see on this host', async () => {
-    const r = run(['subscribe', 'lcars:session:x'], {
+    const r = run(['watch', 'lcars:session:x'], {
       ok: true,
       response: {
         ok: false,
@@ -197,7 +195,7 @@ describe('lcars session subscribe', () => {
   });
 });
 
-describe('lcars session watch', () => {
+describe('lcars watch defaults', () => {
   function watch(
     argv: string[],
     selfLogin?: () => Promise<string | undefined>,
@@ -326,14 +324,14 @@ describe('lcars session watch', () => {
   });
 });
 
-describe('lcars session subscriptions', () => {
+describe('lcars watches', () => {
   const listed: LocalCallResult = {
     ok: true,
     response: { ok: true, subscriptions: [VIEW] },
   };
 
   it("lists this session's subscriptions", async () => {
-    const r = run(['subscriptions'], listed);
+    const r = run(['watches'], listed);
     expect(await r.exit).toBe(0);
     expect(r.call.mock.calls[0][1]).toEqual({
       version: 1,
@@ -346,7 +344,7 @@ describe('lcars session subscriptions', () => {
   });
 
   it('lists the whole host with --all, without a session, as JSON', async () => {
-    const r = run(['subscriptions', '--all', '--json'], listed, {
+    const r = run(['watches', '--all', '--json'], listed, {
       XDG_RUNTIME_DIR: '/run/user/1000',
     });
     expect(await r.exit).toBe(0);
@@ -355,7 +353,7 @@ describe('lcars session subscriptions', () => {
   });
 
   it('says when there are none', async () => {
-    const r = run(['subscriptions'], {
+    const r = run(['watches'], {
       ok: true,
       response: { ok: true, subscriptions: [] },
     });
@@ -364,9 +362,9 @@ describe('lcars session subscriptions', () => {
   });
 });
 
-describe('lcars session unsubscribe', () => {
+describe('lcars unwatch', () => {
   it('removes one by id', async () => {
-    const r = run(['unsubscribe', VIEW.id], {
+    const r = run(['unwatch', VIEW.id], {
       ok: true,
       response: { ok: true, deleted: VIEW.id },
     });
@@ -380,7 +378,7 @@ describe('lcars session unsubscribe', () => {
   });
 
   it('reports when a subscription already ended via a terminal event', async () => {
-    const r = run(['unsubscribe', VIEW.id], {
+    const r = run(['unwatch', VIEW.id], {
       ok: true,
       response: {
         ok: true,
@@ -399,11 +397,11 @@ describe('lcars session unsubscribe', () => {
   });
 
   it('refuses a malformed id and reports a missing one', async () => {
-    const bad = run(['unsubscribe', '../etc']);
+    const bad = run(['unwatch', '../etc']);
     expect(await bad.exit).toBe(2);
     expect(bad.call).not.toHaveBeenCalled();
 
-    const missing = run(['unsubscribe', VIEW.id, '--json'], {
+    const missing = run(['unwatch', VIEW.id, '--json'], {
       ok: true,
       response: {
         ok: false,
@@ -416,9 +414,35 @@ describe('lcars session unsubscribe', () => {
   });
 });
 
+describe('retired lcars session forms', () => {
+  it.each([
+    ['subscribe', 'use lcars watch <key> --kinds all'],
+    ['watch', 'use lcars watch ('],
+    ['subscriptions', 'use lcars watches'],
+    ['unsubscribe', 'use lcars unwatch'],
+  ])('names the replacement for session %s', (subcommand, replacement) => {
+    expect(retiredSessionForm(subcommand)).toContain(
+      `lcars session ${subcommand} was retired; ${replacement}`,
+    );
+  });
+
+  it('leaves the other session subcommands alone', () => {
+    for (const subcommand of ['title', 'status', 'archive', '', 'toString'])
+      expect(retiredSessionForm(subcommand)).toBeUndefined();
+  });
+
+  it('does not accept the old names as top-level commands', async () => {
+    for (const argv of [['subscribe', 'lcars:session:x'], ['subscriptions']]) {
+      const r = run(argv);
+      expect(await r.exit).toBe(2);
+      expect(r.call).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe('help', () => {
   it('explains keys, kinds, --until and what a notice looks like', async () => {
-    const r = run(['subscribe', '--help']);
+    const r = run(['watch', '--help']);
     expect(await r.exit).toBe(0);
     const help = r.out();
     expect(help).toBe(sessionEventsUsage());
@@ -491,8 +515,10 @@ describe('inside a dispatched run (#3570)', () => {
   it('subscribes the run’s Work through LCARS with the run token, not the delivery agent', async () => {
     const r = inRun(
       [
-        'subscribe',
+        'watch',
         'github:run:jlapenna/agent-lcars/42',
+        '--kinds',
+        'all',
         '--until',
         'completed',
       ],
@@ -518,7 +544,7 @@ describe('inside a dispatched run (#3570)', () => {
   });
 
   it('lists and removes the Work’s subscriptions', async () => {
-    const listed = inRun(['subscriptions'], 200, {
+    const listed = inRun(['watches'], 200, {
       subscriptions: [WORK_VIEW],
     });
     expect(await listed.exit).toBe(0);
@@ -528,7 +554,7 @@ describe('inside a dispatched run (#3570)', () => {
     });
     expect(listed.out()).toContain('work=01J5Z3K9QX8F0N2B4V6C8D1E3G');
 
-    const removed = inRun(['unsubscribe', VIEW.id], 200, {
+    const removed = inRun(['unwatch', VIEW.id], 200, {
       id: VIEW.id,
       deleted: true,
     });
@@ -543,7 +569,7 @@ describe('inside a dispatched run (#3570)', () => {
 
   it('reports a refusal from LCARS', async () => {
     const forbidden = inRun(
-      ['subscribe', 'lcars:session:x'],
+      ['watch', 'lcars:session:x'],
       403,
       new ORPCError('FORBIDDEN', {
         message: 'A run may subscribe only its own Work',
@@ -553,7 +579,7 @@ describe('inside a dispatched run (#3570)', () => {
     expect(forbidden.err()).toContain('A run may subscribe only its own Work');
 
     const expired = inRun(
-      ['subscriptions'],
+      ['watches'],
       401,
       new ORPCError('UNAUTHORIZED', {
         message: 'Invalid or expired run token',
@@ -564,7 +590,7 @@ describe('inside a dispatched run (#3570)', () => {
   });
 
   it('refuses --all in a run', async () => {
-    const r = inRun(['subscriptions', '--all'], 200, { subscriptions: [] });
+    const r = inRun(['watches', '--all'], 200, { subscriptions: [] });
     expect(await r.exit).toBe(2);
   });
 });

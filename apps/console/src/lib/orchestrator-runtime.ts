@@ -29,7 +29,10 @@ import { issueTracker } from '@/lib/issue-trackers';
 import { drainOutbox } from '@/lib/orchestrator-dispatch';
 import type { OrchestratorRouteDeps } from '@/lib/orchestrator-routes';
 import { dispatchSessionExpiry } from '@/lib/session-expiry';
-import { providerFallbackAuthority } from '@/lib/work-provider-fallback';
+import {
+  providerFallbackAuthority,
+  readReviewQueueHolds,
+} from '@/lib/work-provider-fallback';
 import { sessionDocsForRuns } from '@/lib/work-sessions';
 
 import { reconcileFleetTriage } from './fleet-triage-work';
@@ -356,6 +359,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
     executeModelWork: (deadline) =>
       executeSummaries(createOrchestratorRuntime(), undefined, deadline),
     endReturnedProviderHolds,
+    readReviewQueueHolds: (now) => readReviewQueueHolds(store, now),
     recoverCredentialOperations: () =>
       recoverCodexCredentialOperations({
         store,

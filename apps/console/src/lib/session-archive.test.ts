@@ -2,7 +2,10 @@ import type {
   CliSessionDoc,
   IssueAgentSessionDoc,
 } from '@agent-lcars/telemetry';
-import { listSessionDocs } from '@agent-lcars/telemetry/server';
+import {
+  listSessionDocs,
+  sumSessionTokensActiveSince,
+} from '@agent-lcars/telemetry/server';
 import {
   afterEach,
   beforeEach,
@@ -22,6 +25,7 @@ import {
   archiveDaysParam,
   DEFAULT_ARCHIVE_DAYS,
   describeArchiveWindow,
+  getArchiveTokenTotal,
   getSessionArchive,
   MAX_ARCHIVE_DAYS,
   ONE_HOUR_DAYS,
@@ -58,6 +62,7 @@ vi.mock('@agent-lcars/telemetry/server', () => ({
   getAgentTelemetryReaderFirestore: vi.fn(),
   listSessionDocs: vi.fn(),
   listSessionDocsWrittenSince: vi.fn(),
+  sumSessionTokensActiveSince: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -630,5 +635,32 @@ describe('costs archive selection', () => {
     );
     expect(result.spend?.coverageLimited).toBe(true);
     expect(result.spend?.totals.costUsd).toBeUndefined();
+  });
+});
+
+describe('getArchiveTokenTotal', () => {
+  it('answers from the indexed spend sum without reading sessions', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-18T12:00:00.000Z') });
+    try {
+      (sumSessionTokensActiveSince as Mock).mockResolvedValueOnce(182_958_093);
+
+      await expect(getArchiveTokenTotal(1)).resolves.toBe(182_958_093);
+
+      expect(sumSessionTokensActiveSince).toHaveBeenCalledWith(
+        undefined,
+        '2026-12-17T12:00:00.000Z',
+      );
+      expect(listSessionDocs).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('throws when the store cannot be read, so the rail shows unavailable', async () => {
+    (sumSessionTokensActiveSince as Mock).mockRejectedValueOnce(
+      new Error('unavailable'),
+    );
+
+    await expect(getArchiveTokenTotal(1)).rejects.toThrow('unavailable');
   });
 });

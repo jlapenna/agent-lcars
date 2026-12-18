@@ -301,8 +301,9 @@ any parked Work; do not subscribe for those.
 §9 still holds: never wait inside the run. Instead:
 
 1. Push finished work first (§6), then subscribe the Work:
-   `lcars session subscribe <key> --until <kind>` (`--help` lists keys and
-   kinds). Inside a run it binds to this run's own Work through
+   `lcars watch <key>` (the source's attention preset, ending when the object
+   is finished; narrow it with `--kinds <a,b>` and `--until <kind>`, or take
+   every kind with `--kinds all`; `--help` lists keys and kinds). Inside a run it binds to this run's own Work through
    `LCARS_RUN_ID` and `LCARS_RUN_TOKEN`. It is refused for another Work, for
    the Work's own `lcars:work` key, and on issue anchors.
 2. End the turn with the native PARK artifact (§4, the same two marker
@@ -469,6 +470,11 @@ automatic review-comment or merge-conflict remediation):
    every addressed thread** via the GraphQL `resolveReviewThread` mutation
    (`input: {threadId: <PRRT_...>}`). Replying alone leaves `isResolved: false`
    and blocks protected merge.
+   Keep remediation commits to what the blocking findings require, plus
+   mechanical fixes (regenerated files, formatting, lockfiles). Do not
+   implement a review's `Follow-ups (non-blocking)` items or add revert,
+   rollback or recovery behaviour that no blocking finding requires: file them
+   as one follow-up issue and link it from the PR (#3804).
 3. On a bot-authored PR, ensure your `<!-- attempt-claim:$ATTEMPT_ID -->` marker
    is stamped in the PR body (or a bot-authored summary comment if no body edit
    is appropriate). On a **human-authored PR**, stamping the human-authored PR

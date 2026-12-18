@@ -45,6 +45,9 @@ describe('New work creation', () => {
     vi.useRealTimers();
     window.localStorage.clear();
     window.history.replaceState(null, '', '/agents');
+    // jsdom 31.3 Blobs are unreadable by Vitest's URL.createObjectURL wrapper.
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     (createItem as Mock).mockResolvedValue([undefined, { id: 'created' }]);
   });
 

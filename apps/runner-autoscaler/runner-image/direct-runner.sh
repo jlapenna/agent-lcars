@@ -1561,6 +1561,10 @@ else
   OPENCODE_PROXY_DIR="$RUNNER_TEMP/opencode-proxy"
   OPENCODE_PROXY_PORT_FILE="$OPENCODE_PROXY_DIR/port"
   OPENCODE_RESOLVED_MODEL_FILE="$OPENCODE_PROXY_DIR/resolved-model"
+  # The proxy keeps LiteLLM's backend-unreachable responses since the last
+  # successful inference here; a failed round with events left is a
+  # provider-capacity stop (see the outcome classification below).
+  OPENCODE_BACKEND_FAILURE_FILE="$OPENCODE_PROXY_DIR/backend-failures"
   OPENCODE_CONFIG_DIR="$OPENCODE_PROXY_DIR/config"
   mkdir -m 700 -p "$OPENCODE_PROXY_DIR" "$OPENCODE_CONFIG_DIR"
   OPENCODE_BASE_CONFIG_DIR="${OPENCODE_BASE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"
@@ -1571,6 +1575,7 @@ else
   OPENCODE_PROXY_UPSTREAM="$OPENCODE_PROXY_UPSTREAM" \
     OPENCODE_PROXY_RESOLVED_MODEL_FILE="$OPENCODE_RESOLVED_MODEL_FILE" \
     OPENCODE_PROXY_PORT_FILE="$OPENCODE_PROXY_PORT_FILE" \
+    OPENCODE_PROXY_FAILURE_FILE="$OPENCODE_BACKEND_FAILURE_FILE" \
     "$OPENCODE_PROXY_NODE" "$OPENCODE_PROXY_SCRIPT" &
   OPENCODE_PROXY_PID=$!
   for _ in $(seq 1 50); do
@@ -1891,6 +1896,12 @@ if [ "$PIPELINE" = agy ] && [ "$AGENT_EXIT" -ne 0 ] && [ -z "${PROVIDER_FAILURE_
     PROVIDER_FAILURE_FILE="$AGY_FAILURE_EVENTS"
   fi
 fi
+# OpenCode's events come from the runner's own loopback LiteLLM proxy, never
+# from OpenCode's output, which also carries the agent's tool results.
+if [ "$PIPELINE" = opencode ] && [ "$AGENT_EXIT" -ne 0 ] && [ -z "${PROVIDER_FAILURE_FILE:-}" ] &&
+  [ -s "${OPENCODE_BACKEND_FAILURE_FILE:-}" ]; then
+  PROVIDER_FAILURE_FILE="$OPENCODE_BACKEND_FAILURE_FILE"
+fi
 RAW_PROVIDER_FAILURES="$(tail -c 65536 "${PROVIDER_FAILURE_FILE:-/dev/null}" 2>/dev/null || true)"
 # A report's message is its deliverable: send it whole, or refuse it when it
 # is blank or past the completion bound (never a truncated tail).
@@ -2043,6 +2054,14 @@ if [[ "$OUTCOME" = no-deliverable || "$OUTCOME" = agent-failed || "$OUTCOME" = r
       fi
       AGENT_MESSAGE="Selected model is at capacity. The provider stopped this round before its final message; retained provider failure events: $PROVIDER_FAILURES"
     fi
+    AGENT_MESSAGE="${AGENT_MESSAGE:0:16384}"
+  elif [[ "$RAW_PROVIDER_FAILURES" == *"LiteLLM model backend unreachable: "* ]]; then
+    # The local model behind LiteLLM (for OpenCode, the Spark pair) did not
+    # answer through the provider's own retries: the same availability class
+    # as a capacity stop, so the lane is held instead of re-claimed.
+    OUTCOME=provider-capacity
+    PROVIDER_FAILURES="$(trim_tail_complete_lines "$RAW_PROVIDER_FAILURES" 8000)"
+    AGENT_MESSAGE="Selected model backend is unreachable. The provider stopped this round before its final message; retained provider failure events: $PROVIDER_FAILURES"
     AGENT_MESSAGE="${AGENT_MESSAGE:0:16384}"
   fi
 fi

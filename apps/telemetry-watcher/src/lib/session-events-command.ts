@@ -29,7 +29,7 @@ import {
 import { resolveSessionId } from './session-id';
 
 /**
- * `lcars session subscribe|subscriptions|unsubscribe` (#3538): a session
+ * `lcars watch|watches|unwatch` (#3538, #3847): a session
  * asks this host's delivery agent to route events to it. The agent forwards
  * the request to LCARS as the host's own identity, and LCARS accepts it only
  * for a session its telemetry reports live on that host.
@@ -39,21 +39,26 @@ import { resolveSessionId } from './session-id';
  * token, and the subscription belongs to the run's Work. A matching event
  * starts a new run of that Work with the notice as its input.
  */
-/** The top-level commands (`lcars watch|watches|unwatch`) and the
- * `lcars session` subcommands they stand for: a watch is on any event source,
- * not only on sessions, and the `session` forms remain for existing callers. */
-export const WATCH_COMMANDS: Readonly<Record<string, string>> = {
-  watch: 'watch',
-  watches: 'subscriptions',
-  unwatch: 'unsubscribe',
+/** The top-level commands: a watch is on any event source, not only on
+ * sessions. */
+export const WATCH_COMMANDS = ['watch', 'watches', 'unwatch'] as const;
+
+/** The retired `lcars session` forms (#4081) and the command that replaces
+ * each: `session subscribe` took every kind where `watch` takes the
+ * attention preset. */
+const RETIRED_SESSION_FORMS: Readonly<Record<string, string>> = {
+  subscribe: 'lcars watch <key> --kinds all',
+  watch: 'lcars watch',
+  subscriptions: 'lcars watches',
+  unsubscribe: 'lcars unwatch',
 };
 
-export const SESSION_EVENT_SUBCOMMANDS = [
-  'watch',
-  'subscribe',
-  'subscriptions',
-  'unsubscribe',
-] as const;
+/** The usage error for a retired `lcars session <subcommand>`, or undefined
+ * when the subcommand is not one of them. */
+export function retiredSessionForm(subcommand: string): string | undefined {
+  if (!Object.hasOwn(RETIRED_SESSION_FORMS, subcommand)) return undefined;
+  return `lcars session ${subcommand} was retired; use ${RETIRED_SESSION_FORMS[subcommand]} (see lcars watch --help)`;
+}
 
 function sourceLines(): string[] {
   return (Object.keys(AGENT_EVENT_SOURCES) as AgentEventSource[]).flatMap(
@@ -112,10 +117,6 @@ export function sessionEventsUsage(): string {
   lcars watches [--all] [--json]
   lcars unwatch <id> [--json]
 
-The older forms still work: lcars session subscribe (watch, but every kind
-unless --kinds narrows it), lcars session watch, lcars session subscriptions
-(watches) and lcars session unsubscribe (unwatch).
-
 Routes events about <key> to this session. Notices are typed into this
 herdr-core terminal by this host's LCARS events agent. With --deliver running
 (the default), Claude Code and Codex can also receive notices during a turn.
@@ -155,7 +156,7 @@ require an App source.
   --kinds a,b     only these selectors: a kind (review), a kind narrowed to
                   one outcome (review:changes_requested,
                   checks-finished:failed), the attention preset, or all.
-                  Default: attention for watch, all for session subscribe.
+                  Default: attention.
   --until <sel>   end the subscription after the first event matching this
                   kind or kind:outcome (--until checks-finished:passed); it
                   must be covered by --kinds when both are given. A
@@ -177,15 +178,15 @@ require an App source.
 A notice looks like:
 ${exampleNotice()}
 
-Subscribing again with the same key, kinds, --until, delivery mode and --exclude-actors
-returns the same subscription; a watch with the same flags does too. The session is the one named by LCARS_SESSION_ID,
+Watching again with the same key, kinds, --until, delivery mode and --exclude-actors
+returns the same subscription. The session is the one named by LCARS_SESSION_ID,
 CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID.
 
 Inside a dispatched LCARS run (LCARS_RUN_ID and LCARS_RUN_TOKEN set), the
 subscription belongs to the run's native Work instead: the run ends its turn
 with a waiting deliverable (agent-protocol "Waiting on an event"), and a
 matching event starts a new run of the Work with the notice as its input.
-subscriptions and unsubscribe then see that Work's subscriptions.`;
+watches and unwatch then see that Work's subscriptions.`;
 }
 
 export interface SessionEventsCommandDeps {
@@ -248,9 +249,7 @@ const USAGE_EXIT = 2;
 
 type Parsed =
   | {
-      readonly command: 'subscribe';
-      /** Started as `watch`, whose defaults are applied before validation. */
-      readonly watch: boolean;
+      readonly command: 'watch';
       readonly excludeSelf?: boolean;
       readonly deliver?: AgentEventDeliveryMode;
       readonly key: string;
@@ -260,12 +259,12 @@ type Parsed =
       readonly json: boolean;
     }
   | {
-      readonly command: 'subscriptions';
+      readonly command: 'watches';
       readonly all: boolean;
       readonly json: boolean;
     }
   | {
-      readonly command: 'unsubscribe';
+      readonly command: 'unwatch';
       readonly id: string;
       readonly json: boolean;
     }
@@ -299,8 +298,7 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
   const only = (allowed: readonly string[]) =>
     Object.keys(values).find((name) => !allowed.includes(name));
   switch (command) {
-    case 'watch':
-    case 'subscribe': {
+    case 'watch': {
       const extra = only([
         'kinds',
         'until',
@@ -349,30 +347,29 @@ function parse(argv: readonly string[]): Parsed | { error: string } {
       });
       if (!address.ok) return { error: address.error };
       return {
-        command: 'subscribe',
-        watch: command === 'watch',
+        command,
         ...address.value,
         json,
       };
     }
-    case 'subscriptions': {
+    case 'watches': {
       const extra = only(['all', 'json']);
-      if (extra) return { error: `subscriptions takes no --${extra}` };
+      if (extra) return { error: `watches takes no --${extra}` };
       if (positionals.length > 0) {
-        return { error: 'subscriptions takes no arguments' };
+        return { error: 'watches takes no arguments' };
       }
       return { command, all: values['all'] === true, json };
     }
-    case 'unsubscribe': {
+    case 'unwatch': {
       const extra = only(['json']);
-      if (extra) return { error: `unsubscribe takes no --${extra}` };
+      if (extra) return { error: `unwatch takes no --${extra}` };
       if (positionals.length !== 1) {
-        return { error: 'unsubscribe takes exactly one subscription <id>' };
+        return { error: 'unwatch takes exactly one subscription <id>' };
       }
       return { command, id: positionals[0], json };
     }
     default:
-      return { error: `unknown command session ${command ?? ''}`.trim() };
+      return { error: `unknown command ${command ?? ''}`.trim() };
   }
 }
 
@@ -423,23 +420,22 @@ function refused(response: Extract<LocalResponse, { ok: false }>): string {
   }
 }
 
-/** `--kinds all`: every kind of the source, the same as no `--kinds` on
- * `session subscribe`. */
+/** `--kinds all`: every kind of the source. */
 const ALL_KINDS = 'all';
 
-/** The subscription a `watch` or `subscribe` asks for: `watch` defaults to
- * the attention preset and to ending when the object is finished, and
+/** The subscription a `watch` asks for: it defaults to the attention preset
+ * and to ending when the object is finished, and
  * `--exclude-actors me` becomes the login gh is signed in as. */
 async function subscriptionRequest(
-  parsed: Extract<Parsed, { command: 'subscribe' }>,
+  parsed: Extract<Parsed, { command: 'watch' }>,
   deps: SessionEventsCommandDeps,
 ): Promise<
   { ok: true; value: ValidatedRequest } | { ok: false; error: string }
 > {
   let { kinds, until } = parsed;
   if (kinds?.length === 1 && kinds[0] === ALL_KINDS) kinds = undefined;
-  else if (parsed.watch && kinds === undefined) kinds = [ATTENTION_PRESET];
-  if (parsed.watch && until === undefined) {
+  else if (kinds === undefined) kinds = [ATTENTION_PRESET];
+  if (until === undefined) {
     // A watch ends when its object is finished whenever the chosen filter
     // delivers that event; `--kinds merged` keeps only its own lifetime.
     const key = parseAgentEventKey(parsed.key);
@@ -503,7 +499,7 @@ interface ValidatedRequest {
   readonly excludeActors?: string[];
 }
 
-/** Runs one `session watch|subscribe|subscriptions|unsubscribe`; resolves the
+/** Runs one `watch|watches|unwatch`; resolves the
  * exit code: 0 done, 1 refused or unreachable, 2 usage. */
 export async function executeSessionEventsCommand(
   argv: readonly string[],
@@ -511,7 +507,7 @@ export async function executeSessionEventsCommand(
 ): Promise<number> {
   const parsed = parse(argv);
   if ('error' in parsed) {
-    deps.stderr(`lcars session: ${parsed.error}`);
+    deps.stderr(`lcars: ${parsed.error}`);
     deps.stderr(sessionEventsUsage());
     return USAGE_EXIT;
   }
@@ -520,7 +516,7 @@ export async function executeSessionEventsCommand(
     return 0;
   }
   const fail = (message: string, code = 1) => {
-    deps.stderr(`lcars session ${parsed.command}: ${message}`);
+    deps.stderr(`lcars ${parsed.command}: ${message}`);
     return code;
   };
 
@@ -528,9 +524,9 @@ export async function executeSessionEventsCommand(
   if (run !== undefined) return executeForRun(parsed, run, deps, fail);
 
   let request: LocalRequest;
-  if (parsed.command === 'unsubscribe') {
+  if (parsed.command === 'unwatch') {
     request = { version: 1, op: 'unsubscribe', id: parsed.id };
-  } else if (parsed.command === 'subscriptions' && parsed.all) {
+  } else if (parsed.command === 'watches' && parsed.all) {
     request = { version: 1, op: 'list' };
   } else {
     const session = resolveSessionId(deps.env);
@@ -541,7 +537,7 @@ export async function executeSessionEventsCommand(
           : `${session.source} is not a valid session id`,
       );
     }
-    if (parsed.command === 'subscriptions') {
+    if (parsed.command === 'watches') {
       request = { version: 1, op: 'list', sessionId: session.sessionId };
     } else {
       const validated = await subscriptionRequest(parsed, deps);
@@ -578,7 +574,7 @@ export async function executeSessionEventsCommand(
   if ('hookNotice' in response) return fail('unexpected hook response');
   if ('subscription' in response) {
     const { subscription } = response;
-    if (parsed.command === 'subscribe' && parsed.json) {
+    if (parsed.command === 'watch' && parsed.json) {
       deps.stdout(JSON.stringify(subscription));
     } else {
       deps.stdout(`Subscribed ${subscription.id} to ${subscription.key}`);
@@ -596,7 +592,7 @@ export async function executeSessionEventsCommand(
   }
   if ('subscriptions' in response) {
     const { subscriptions } = response;
-    if (parsed.command === 'subscriptions' && parsed.json) {
+    if (parsed.command === 'watches' && parsed.json) {
       deps.stdout(JSON.stringify({ subscriptions }));
     } else if (subscriptions.length === 0) {
       deps.stdout('No subscriptions.');
@@ -607,7 +603,7 @@ export async function executeSessionEventsCommand(
     }
     return 0;
   }
-  if (parsed.command === 'unsubscribe' && parsed.json) {
+  if (parsed.command === 'unwatch' && parsed.json) {
     deps.stdout(
       JSON.stringify({
         id: response.deleted,
@@ -658,7 +654,7 @@ async function executeForRun(
   const options = { signal: AbortSignal.timeout(RUN_CALL_TIMEOUT_MS) };
   try {
     switch (parsed.command) {
-      case 'subscribe': {
+      case 'watch': {
         if (parsed.deliver !== undefined)
           return fail(
             '--deliver applies only to terminal sessions',
@@ -688,7 +684,7 @@ async function executeForRun(
         deps.stdout(`  Stop with: lcars unwatch ${subscription.id}`);
         return 0;
       }
-      case 'subscriptions': {
+      case 'watches': {
         if (parsed.all)
           return fail(
             '--all lists a host’s sessions; a dispatched run lists its own Work’s subscriptions',
@@ -703,7 +699,7 @@ async function executeForRun(
         else for (const s of subscriptions) deps.stdout(subscriptionLine(s));
         return 0;
       }
-      case 'unsubscribe': {
+      case 'unwatch': {
         if (!agentEventSubscriptionIdSchema.safeParse(parsed.id).success)
           return fail(`${parsed.id} is not a subscription id`, USAGE_EXIT);
         const removed = await client.unsubscribe(

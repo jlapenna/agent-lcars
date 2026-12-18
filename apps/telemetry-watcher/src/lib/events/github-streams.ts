@@ -245,9 +245,10 @@ export class GithubStreams {
           stream.dirty = true;
           void this.snapshot(stream).catch(() => this.retry(stream));
         },
-        () => {
+        (reason) => {
           stream.attached = false;
-          this.deps.metrics.githubErrors++;
+          if (reason === 'reconnect') this.deps.metrics.githubReconnects++;
+          else this.deps.metrics.githubErrors++;
           this.updateMetrics();
         },
       );
@@ -309,8 +310,6 @@ export class GithubStreams {
         );
         if (stream.stopped) return;
         for (const event of events) {
-          if (!this.deps.forwarder.reportGithub)
-            throw new Error('GitHub publisher unavailable');
           const result = await this.deps.forwarder.reportGithub(event);
           if (!result.ok) throw new Error('GitHub event publication failed');
           for (const s of [...stream.subscriptions.values()]) {

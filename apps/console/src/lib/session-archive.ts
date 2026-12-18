@@ -17,6 +17,7 @@ import {
   getAgentTelemetryReaderFirestore,
   listSessionDocs,
   listSessionDocsWrittenSince,
+  sumSessionTokensActiveSince,
 } from '@agent-lcars/telemetry/server';
 import { isE2eTesting } from '@agent-lcars/util-server';
 
@@ -350,7 +351,7 @@ function archiveSync(): SessionArchiveSync {
 }
 
 /** Windows longer than a day, up to the 14-day default, read the in-memory
- * archive. A day or less (Bridge, the rail's 24-hour figures) reads
+ * archive. A day or less (Bridge's readouts) reads
  * Firestore directly: about 500 documents in 0.4 s, where an instance that
  * has not loaded the archive yet would first read all 14 days. Wider
  * windows, a snapshot's own clock, and hermetic E2E fixtures (whose resets
@@ -370,14 +371,17 @@ async function readArchiveDocs(
   );
 }
 
-/** Tokens used by every session active within `days` (at most the 14-day
- * default window). Throws when the session store cannot be read. */
+/** Tokens used by every session active within `days`: the indexed
+ * `spend.tokens` sum, one aggregation rather than a read of the window
+ * (docs/cost-ledger.md). Throws when the session store cannot be read. */
 export async function getArchiveTokenTotal(days: number): Promise<number> {
   const activeSince = new Date(
     Date.now() - days * 24 * 60 * 60 * 1000,
   ).toISOString();
-  const docs = await readArchiveDocs({ activeSince }, days);
-  return docs.reduce((sum, doc) => sum + totalTokens(doc.tokens), 0);
+  return sumSessionTokensActiveSince(
+    await getAgentTelemetryReaderFirestore(),
+    activeSince,
+  );
 }
 
 /** Known session spend since UTC midnight, with the Costs ledger's valuation. */

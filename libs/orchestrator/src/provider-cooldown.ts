@@ -1,6 +1,9 @@
 import type { Run } from './model';
 
 export const PROVIDER_LIMIT_PROBE_MS = 15 * 60_000;
+/** Ceiling of a repeated capacity hold, the same as the longest provider
+ * wait (`PROVIDER_WAIT_MAX_MS`). */
+export const CAPACITY_HOLD_MAX_MS = 6 * 60 * 60_000;
 const MAX_RESET_MS = 7 * 24 * 60 * 60_000;
 const MONTHS = [
   'Jan',
@@ -267,12 +270,94 @@ export function parseProviderCooldown(
   };
 }
 
+/** A capacity stop has no reported reset, so its hold doubles while the
+ * provider keeps stopping: a stop observed after the previous capacity hold
+ * expired, and no later than `CAPACITY_HOLD_MAX_MS` after it, holds twice as
+ * long as that hold, up to `CAPACITY_HOLD_MAX_MS`. A successful run in
+ * between removes the expired hold (`endCapacityStreak`), so only stops
+ * with no success between them escalate, and a stop inside a live capacity
+ * hold, even one nested under a longer quota hold, leaves that hold unchanged
+ * (`mergeProviderCooldown`). An outage that outlasts
+ * one probe (an unreachable model backend) is then re-probed by ever fewer
+ * runs, and the first stop after a quiet period starts again at one probe.
+ * Recovery needs no operator: the last hold simply expires. */
+export function escalateCapacityHold(
+  current: ProviderCooldownRecord | undefined,
+  next: ProviderCooldownRecord,
+): ProviderCooldownRecord {
+  if (
+    next.cause !== 'provider-capacity' ||
+    current?.cause !== 'provider-capacity' ||
+    current.pipeline !== next.pipeline
+  )
+    return next;
+  const previousObserved = Date.parse(current.observedAt);
+  const previousExpiry = Date.parse(current.expiresAt);
+  const observed = Date.parse(next.observedAt);
+  const sinceExpiry = observed - previousExpiry;
+  if (
+    !(previousExpiry > previousObserved) ||
+    !(sinceExpiry >= 0) ||
+    sinceExpiry > CAPACITY_HOLD_MAX_MS
+  )
+    return next;
+  const hold = Math.min(
+    Math.max(
+      2 * (previousExpiry - previousObserved),
+      Date.parse(next.expiresAt) - observed,
+    ),
+    CAPACITY_HOLD_MAX_MS,
+  );
+  return { ...next, expiresAt: new Date(observed + hold).toISOString() };
+}
+
+/** A successful run of the provider ends a capacity streak: its expired
+ * capacity hold, top-level or nested under a probeable quota hold, is dropped,
+ * so the provider's next capacity stop starts again at one probe. A live
+ * capacity hold is left alone, and a live quota hold is kept without its
+ * nested capacity hold. Returns `undefined` when nothing changes, otherwise
+ * the record to keep (`next: undefined` deletes it). */
+export function endCapacityStreak(
+  current: ProviderCooldownRecord | undefined,
+  run: Pick<Run, 'state' | 'pipeline' | 'updatedAt' | 'result'>,
+): { next: ProviderCooldownRecord | undefined } | undefined {
+  if (run.state !== 'finished' || run.result?.ok !== true) return undefined;
+  const capacity = current?.probeQuota === true ? current.expiryOnly : current;
+  if (
+    current === undefined ||
+    capacity?.cause !== 'provider-capacity' ||
+    capacity.pipeline !== run.pipeline ||
+    providerIsCoolingDown(capacity, run.updatedAt)
+  )
+    return undefined;
+  if (current.probeQuota !== true) return { next: undefined };
+  if (!providerIsCoolingDown(current, run.updatedAt))
+    return { next: undefined };
+  const quota = { ...current };
+  delete quota.expiryOnly;
+  return { next: quota };
+}
+
 /** Keep an independently expiring stop under a longer, probeable quota
  * hold. The top-level expiry is still the latest expiry used by claims. */
 export function mergeProviderCooldown(
   current: ProviderCooldownRecord | undefined,
-  next: ProviderCooldownRecord,
+  candidate: ProviderCooldownRecord,
 ): ProviderCooldownRecord | undefined {
+  // The provider's capacity hold is the record itself, or the one nested
+  // under a longer probeable quota hold.
+  const capacity = current?.probeQuota === true ? current.expiryOnly : current;
+  // A capacity stop inside a live capacity hold came from a run claimed
+  // before that hold began. It adds no new evidence, and replacing either
+  // record would reset the escalation step, so the live hold stands.
+  if (
+    candidate.cause === 'provider-capacity' &&
+    capacity?.cause === 'provider-capacity' &&
+    capacity.pipeline === candidate.pipeline &&
+    providerIsCoolingDown(capacity, candidate.observedAt)
+  )
+    return undefined;
+  const next = escalateCapacityHold(capacity, candidate);
   const replace = shouldWriteProviderCooldown(current, next);
   if (current === undefined) return next;
   if (replace && next.probeQuota !== true) return next;

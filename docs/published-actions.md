@@ -149,6 +149,12 @@ the sweep could have armed, whoever opened it. The console starts each repositor
 `workflow_dispatch` when it receives an approving review of a same-repository,
 non-draft PR, so the sweep arms it within minutes. A push to the base branch, a
 successful PR CI run and the daily schedule remain the backstop.
+GitHub refuses to queue auto-merge on a PR that is already mergeable
+(`Pull request is in clean status`), which happens when the PR turns
+mergeable after `gh` read its state. Both the event arm and the sweep report
+that refusal as a `Ready PR not armed` warning naming the PR and keep the run
+green; a later sweep merges it through the ruleset (#3820). Every other arm
+refusal still fails the run.
 
 `agent-automerge-reusable.yml`'s `reconcile-automerge` job also updates a
 BEHIND branch on any open, non-draft, non-parked PR that already has
@@ -331,7 +337,10 @@ including ubuntu-slim); actionlint, whose version a caller may choose, is
 verified against that release's checksums file.
 
 The runner image source bakes these scanners, with Pyflakes in the root-owned
-`/opt/runner-python-tools` venv and executables on ordinary PATH. Callers opt
+`/opt/runner-python-tools` venv and executables on ordinary PATH. Its Gitleaks
+is compiled from source at the `runtime-releases.json` version with the image's
+Go toolchain rather than taken from the release archive, whose embedded Go
+predates the image's (#3693). Callers opt
 into baked mode per job (including this repository's trusted `validation` job
 in `.github/workflows/ci.yml`), while fork PRs and callers without baked
 scanners use install mode.

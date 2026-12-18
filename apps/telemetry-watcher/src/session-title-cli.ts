@@ -14,7 +14,7 @@ import {
 import {
   defaultSessionEventsCommandDeps,
   executeSessionEventsCommand,
-  SESSION_EVENT_SUBCOMMANDS,
+  retiredSessionForm,
   WATCH_COMMANDS,
 } from './lib/session-events-command';
 import { executeSessionTitleAnnotationCommand } from './lib/session-title-annotation-command';
@@ -45,23 +45,20 @@ void (async () => {
     process.exitCode = child.status === 0 ? 0 : 1;
     return;
   }
-  if (argv[0] !== undefined && Object.hasOwn(WATCH_COMMANDS, argv[0])) {
+  if ((WATCH_COMMANDS as readonly string[]).includes(argv[0] ?? '')) {
+    // Talks to this host's events agent over its local socket; the agent
+    // holds the host's credential and forwards to LCARS.
     process.exitCode = await executeSessionEventsCommand(
-      [WATCH_COMMANDS[argv[0]], ...argv.slice(1)],
+      argv,
       defaultSessionEventsCommandDeps(process.env),
     );
     return;
   }
-  if (
-    argv[0] === 'session' &&
-    (SESSION_EVENT_SUBCOMMANDS as readonly string[]).includes(argv[1] ?? '')
-  ) {
-    // Talks to this host's events agent over its local socket; the agent
-    // holds the host's credential and forwards to LCARS.
-    process.exitCode = await executeSessionEventsCommand(
-      argv.slice(1),
-      defaultSessionEventsCommandDeps(process.env),
-    );
+  const retired =
+    argv[0] === 'session' ? retiredSessionForm(argv[1] ?? '') : undefined;
+  if (retired !== undefined) {
+    process.stderr.write(`${retired}\n`);
+    process.exitCode = 2;
     return;
   }
   if (argv[0] === 'investigate') {

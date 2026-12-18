@@ -4,9 +4,9 @@
   "private": true,
   "description": "Image-only native CLI dependencies, updated by Renovate and installed with npm ci.",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.349",
+    "@anthropic-ai/claude-code": "2.1.351",
     "@openai/codex": "0.178.0",
-    "@opencode/cli": "2.5.1",
+    "@opencode/cli": "2.6.1",
     "@vectorize-io/hindsight-coding-agents": "0.9.1"
   }
 }

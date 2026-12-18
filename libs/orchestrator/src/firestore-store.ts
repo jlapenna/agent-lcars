@@ -71,6 +71,7 @@ import {
   workRevisionSchema,
 } from './model';
 import {
+  endCapacityStreak,
   mergeProviderCooldown,
   parseProviderCooldownRecord,
   type ProviderCooldown,
@@ -271,18 +272,21 @@ export class FirestoreStore implements OrchestratorStore {
     );
   }
 
+  /** Cooldown changes for settled runs, keyed by pipeline; `undefined`
+   * deletes the record (a success ending a capacity streak). */
   async #prepareProviderCooldownWrites(
     tx: Transaction,
     runs: readonly (Run | undefined)[],
-  ): Promise<ProviderCooldownRecord[]> {
-    const candidates: ProviderCooldownRecord[] = [];
-    for (const run of runs) {
-      if (run === undefined) continue;
-      const cooldown = providerCooldownForRun(run);
-      if (cooldown !== undefined) candidates.push(cooldown);
-    }
-    if (candidates.length === 0) return [];
-    const pipelines = [...new Set(candidates.map((c) => c.pipeline))];
+  ): Promise<Map<string, ProviderCooldownRecord | undefined>> {
+    const settled = runs.filter(
+      (run): run is Run =>
+        run !== undefined &&
+        run.state === 'finished' &&
+        (run.result?.ok === true || providerCooldownForRun(run) !== undefined),
+    );
+    const writes = new Map<string, ProviderCooldownRecord | undefined>();
+    if (settled.length === 0) return writes;
+    const pipelines = [...new Set(settled.map((run) => run.pipeline))];
     const snapshots = await Promise.all(
       pipelines.map((pipeline) =>
         tx.get(this.#providerCooldowns.doc(encodeURIComponent(pipeline))),
@@ -294,8 +298,15 @@ export class FirestoreStore implements OrchestratorStore {
         parseProviderCooldownRecord(snapshots[index]?.data(), pipeline),
       ]),
     );
-    const writes = new Map<string, ProviderCooldownRecord>();
-    for (const candidate of candidates) {
+    for (const run of settled) {
+      const ended = endCapacityStreak(effective.get(run.pipeline), run);
+      if (ended !== undefined) {
+        effective.set(run.pipeline, ended.next);
+        writes.set(run.pipeline, ended.next);
+        continue;
+      }
+      const candidate = providerCooldownForRun(run);
+      if (candidate === undefined) continue;
       const merged = mergeProviderCooldown(
         effective.get(candidate.pipeline),
         candidate,
@@ -305,18 +316,17 @@ export class FirestoreStore implements OrchestratorStore {
         writes.set(candidate.pipeline, merged);
       }
     }
-    return [...writes.values()];
+    return writes;
   }
 
   #commitProviderCooldownWrites(
     tx: Transaction,
-    writes: readonly ProviderCooldownRecord[],
+    writes: ReadonlyMap<string, ProviderCooldownRecord | undefined>,
   ): void {
-    for (const cooldown of writes) {
-      tx.set(
-        this.#providerCooldowns.doc(encodeURIComponent(cooldown.pipeline)),
-        cooldown,
-      );
+    for (const [pipeline, cooldown] of writes) {
+      const ref = this.#providerCooldowns.doc(encodeURIComponent(pipeline));
+      if (cooldown === undefined) tx.delete(ref);
+      else tx.set(ref, cooldown);
     }
   }
 
@@ -776,7 +786,7 @@ export class FirestoreStore implements OrchestratorStore {
         ? undefined
         : await this.#taskRunsIn(tx, outcome.task.task);
       const cooldownWrites = isRefusal(outcome)
-        ? []
+        ? new Map<string, ProviderCooldownRecord | undefined>()
         : await this.#prepareProviderCooldownWrites(tx, [
             outcome.run,
             ...(outcome.additionalRuns ?? []),

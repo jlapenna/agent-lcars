@@ -705,6 +705,21 @@ export function reviewRunAllowed(run: Run, policy: ReviewClaimPolicy): boolean {
   );
 }
 
+/** An automatic review the code-review policy will never let an executor
+ * claim (#4070). Paused or pre-cutoff reviews stay ineligible after a resume,
+ * because resuming sets a new cutoff epoch, so this hold is permanent.
+ * Operator label requests have their own eligibility and are never held here. */
+export function isPolicyHeldAutomaticReview(
+  run: Run,
+  policy: ReviewClaimPolicy,
+): boolean {
+  return (
+    run.params?.['mode'] === 'review' &&
+    run.operatorReviewRequest === undefined &&
+    !reviewRunAllowed(run, policy)
+  );
+}
+
 export function runRequestHistoryKey(
   run: Pick<Run, 'requestId' | 'requestSource'>,
 ): string {

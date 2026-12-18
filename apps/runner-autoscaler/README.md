@@ -672,8 +672,9 @@ The metrics endpoint exposes the queue worker's own health:
   `lcars_product_oldest_queued_seconds{pipeline}`, and
   `lcars_product_provider_wait_runs{pipeline}` (`queue_backlog_metrics.go`)
   export the Console's durable queue backlog observation: oldest queued run age
-  excluding provider waits, and per-pipeline provider-wait counts (deferred
-  reviews and queued runs under an unexpired provider cooldown). A missing
+  excluding provider waits and policy-held automatic reviews, and per-pipeline provider-wait counts (deferred
+  reviews, queued runs under an unexpired provider cooldown, and reviews
+  waiting on an exhausted hourly review budget). A missing
   or invalid observation drops the `lcars_product_*` series rather than
   reporting an idle queue.
 - `lcars_job_credentials_*` (`job_credential_metrics.go`) export the Console
@@ -815,6 +816,21 @@ directory):
   renders that revision into the LCARS reviewer instructions. The running image holds only
   that packaged output, under
   `/usr/local/lib/agent-lcars/agents/shared/skills/agent-protocol/reference/anthropic-code-review`.
+- `runtime/cap-output-lines.mjs`: `entrypoint.sh` runs `direct-runner.sh`
+  under it in direct mode, staying PID 1 itself so bash still reaps orphaned
+  processes and forwards termination signals to the wrapper. It caps every line the Job prints to its container
+  stdout or stderr at 4096 bytes (the collector projection's own budget): an
+  oversized line keeps its leading bytes, cut on a UTF-8 boundary, and ends
+  with the marker
+  `…[lcars: line truncated, N bytes omitted; full output is in the run transcript]`.
+  One unbounded print, such as a file listing, therefore can no
+  longer exceed the `lcars_workers` Vector source's merged-line ceiling and be
+  discarded whole (#3949); raising that ceiling is not the control. The cap
+  applies only to the container log: provider transcripts, the captured final
+  message and other result files are written upstream of it and stay
+  complete. It forwards `SIGTERM`/`SIGINT`/`SIGHUP` to the runner, exits with
+  its status, and waits at most two seconds after that exit for background
+  children's output to drain.
 - `runtime/goose-executor.mjs`: the Goose adapter `runtime/goose-job.mjs`
   uses for repository-job recipes; runs only inside a caller-owned, enforced
   job allocation and bounds the result it returns.

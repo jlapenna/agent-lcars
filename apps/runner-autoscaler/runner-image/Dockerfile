@@ -29,7 +29,7 @@
 #
 # The digest is the multi-arch INDEX digest, so both linux/amd64 and
 # linux/arm64 resolve from it.
-ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+ARG RUNNER_BASE=ghcr.io/actions/actions-runner@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
 
 # Keep the Go compiler embedded in the JIT image aligned with the module the
 # Verify job tests. toolchain-health.test.sh compares this value with
@@ -304,7 +304,11 @@ COPY --from=pnpm-regression-base /home/runner/.config/pnpm/config.yaml /proof/co
 # unpack Go for every job, then `go install` compiled actionlint from scratch.
 # Build both once per runner-image revision instead. Compile actionlint on
 # the builder platform for the final target so publishing arm64 does not pay
-# an avoidable QEMU compiler pass.
+# an avoidable QEMU compiler pass. Gitleaks is compiled the same way, at the
+# release runtime-releases.json pins (which setup-repo-checks also reads):
+# upstream release archives embed whatever Go was current at release time
+# (v8.30.1 embeds go1.24.11, CVE-2025-68121, #3693), while this stage's Go is
+# the image's patched toolchain.
 FROM --platform=$BUILDPLATFORM ${GO_BUILD_BASE} AS ci-tooling-build
 # One compiler at a time; bound Go heap growth inside the builder cgroup.
 ARG GOMAXPROCS=1
@@ -323,10 +327,9 @@ ARG TARGETARCH
 COPY runtime-releases.json install-github-release.sh /tmp/repo-checks/
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates jq xz-utils \
     && install_release() { bash /tmp/repo-checks/install-github-release.sh "$@" /out; } \
-    && install_release gitleaks/gitleaks "$(bash /tmp/repo-checks/install-github-release.sh --version-of gitleaks/gitleaks)" gitleaks \
     && install_release koalaman/shellcheck "$(bash /tmp/repo-checks/install-github-release.sh --version-of koalaman/shellcheck)" shellcheck \
     && install_release twpayne/chezmoi "$(bash /tmp/repo-checks/install-github-release.sh --version-of twpayne/chezmoi)" chezmoi \
-    && chown 0:0 /out/gitleaks /out/shellcheck /out/chezmoi \
+    && chown 0:0 /out/shellcheck /out/chezmoi \
     && rm -rf /var/lib/apt/lists/*
 COPY actionlint-version /tmp/actionlint-version
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -342,6 +345,16 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       install -m 0755 /go/bin/actionlint /out/actionlint; \
     else \
       install -m 0755 "/go/bin/${TARGETOS}_${TARGETARCH}/actionlint" /out/actionlint; \
+    fi; \
+    GITLEAKS_VERSION="$(bash /tmp/repo-checks/install-github-release.sh --version-of gitleaks/gitleaks)"; \
+    GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 \
+      go install -trimpath \
+        -ldflags "-X github.com/zricethezav/gitleaks/v8/version.Version=${GITLEAKS_VERSION#v}" \
+        "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}"; \
+    if [ -f /go/bin/gitleaks ]; then \
+      install -m 0755 /go/bin/gitleaks /out/gitleaks; \
+    else \
+      install -m 0755 "/go/bin/${TARGETOS}_${TARGETARCH}/gitleaks" /out/gitleaks; \
     fi
 
 # This stage deliberately follows the target platform. It has no RUN

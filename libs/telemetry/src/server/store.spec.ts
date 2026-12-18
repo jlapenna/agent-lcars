@@ -14,6 +14,7 @@ import {
   getAgentTelemetryWriterFirestore,
   listSessionDocsWrittenSince,
   setSessionExpiry,
+  sumSessionTokensActiveSince,
   upsertSession,
 } from './store';
 
@@ -274,6 +275,33 @@ describe('agent-telemetry store', () => {
       expect(result.docs).toHaveLength(1);
       expect(result.docs[0]).not.toHaveProperty('writtenAt');
       expect(result.docs[0]?.expireAt).toBe('2027-01-01T00:00:00.000Z');
+    });
+  });
+
+  describe('sumSessionTokensActiveSince', () => {
+    it('sums indexed spend.tokens over the second-precision activity bound', async () => {
+      const aggregate = vi.fn().mockReturnValue({
+        get: async () => ({ data: () => ({ tokens: 1_234 }) }),
+      });
+      const where = vi.fn().mockReturnValue({ aggregate });
+      const collection = vi.fn().mockReturnValue({ where });
+
+      const total = await sumSessionTokensActiveSince(
+        { collection } as never,
+        '2026-12-17T12:00:00.500Z',
+      );
+
+      expect(total).toBe(1_234);
+      expect(collection).toHaveBeenCalledWith('sessions');
+      expect(where).toHaveBeenCalledWith(
+        'lastActivityAt',
+        '>=',
+        '2026-12-17T12:00:00.',
+      );
+      const [spec] = aggregate.mock.calls[0] as [
+        Record<string, { aggregateType: string }>,
+      ];
+      expect(spec['tokens']?.aggregateType).toBe('sum');
     });
   });
 });

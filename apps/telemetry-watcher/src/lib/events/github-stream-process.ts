@@ -46,17 +46,43 @@ export interface PreviewListener {
   closed: Promise<void>;
   stop(): Promise<void>;
 }
+/** `reconnect`: gh's routine stream close, which it reattaches itself;
+ * `error`: an attach failure or a lost subscription. */
+export type PreviewDetach = 'reconnect' | 'error';
 export type OpenPreviewListener = (
   resource: string,
   onAttach: () => void,
   onEvent: (input: unknown) => void,
-  onDetach?: () => void,
+  onDetach?: (reason: PreviewDetach) => void,
 ) => PreviewListener;
 
 /** gh reconnects broken streams itself; each attach must resnapshot because
  * disconnected events are not replayed. Use a bounded lifetime so the owner
  * renews the 24-hour subscription. Idempotently reused account subscriptions
  * are never deleted here: other hosts/consumers can share them. */
+/** What a `gh event listen` stderr status line means for the stream. Only
+ * GitHub's routine close (`Event stream closed, reconnecting.`) is a
+ * reconnect; a read failure (`Event stream failed, reconnecting: ...`), a
+ * failed attach and a lost subscription are errors, even though gh retries. */
+export function classifyPreviewStatus(
+  line: string,
+): 'attached' | PreviewDetach | undefined {
+  const status = line.trim();
+  if (
+    status === 'Listening for events.' ||
+    status === 'Listening for events on a new subscription.'
+  )
+    return 'attached';
+  if (status === 'Event stream closed, reconnecting.') return 'reconnect';
+  if (
+    status.startsWith('Event stream ') ||
+    status.startsWith('Could not attach the event stream,') ||
+    status.startsWith('Subscription ')
+  )
+    return 'error';
+  return undefined;
+}
+
 export const openGithubPreviewListener: OpenPreviewListener = (
   resource,
   onAttach,
@@ -106,18 +132,9 @@ export const openGithubPreviewListener: OpenPreviewListener = (
     }
   });
   err.on('line', (line) => {
-    const status = line.trim();
-    if (
-      status.startsWith('Event stream ') ||
-      status.startsWith('Could not attach the event stream,') ||
-      status.startsWith('Subscription ')
-    )
-      onDetach?.();
-    if (
-      status !== 'Listening for events.' &&
-      status !== 'Listening for events on a new subscription.'
-    )
-      return;
+    const status = classifyPreviewStatus(line);
+    if (status === 'reconnect' || status === 'error') onDetach?.(status);
+    if (status !== 'attached') return;
     attached = true;
     clearTimeout(timeout);
     onAttach();

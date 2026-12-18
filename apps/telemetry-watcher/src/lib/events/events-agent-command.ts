@@ -16,7 +16,7 @@ import {
 import { readHookSessionState } from '../hook/hook-state';
 import { SESSION_STATE_DIRECTORY } from '../session-title-paths';
 import { sendCodexNotice } from './codex-notice';
-import { codexTerminalTargets, codexThreadId } from './codex-target';
+import { codexTerminalTargets } from './codex-target';
 import { fileDeliveredStore } from './delivered-store';
 import {
   DeliveryAgent,
@@ -70,7 +70,7 @@ herdr-core terminal still runs that session and can receive a notice.
 At a prompt it submits the notice and confirms a turn started. During a
 running Claude Code or Codex turn it offers notices to a PostToolUse hook
 and acknowledges after that hook writes its context response. It serves
-\`lcars session subscribe|subscriptions|unsubscribe\` on a Unix socket only
+\`lcars watch|watches|unwatch\` on a Unix socket only
 this user can open, forwarding each request to the LCARS Work API as this
 host's agent-events identity, and reports this host's sessions going idle
 or ending to LCARS as lcars:session events. A long-running user service; it
@@ -387,7 +387,7 @@ async function openLocalSocket(
   if (!config.socketPath) {
     log({
       level: 'warn',
-      msg: 'no runtime directory; lcars session subscribe is unavailable',
+      msg: 'no runtime directory; lcars watch is unavailable',
     });
     return undefined;
   }
@@ -462,9 +462,7 @@ export async function executeEventsAgentCommand(
         credentialsFile,
       })
     : undefined;
-  // Injected test forwarders keep their narrow transport; production ones
-  // also publish normalized native GitHub events.
-  const githubStreams = baseForwarder?.reportGithub
+  const githubStreams = baseForwarder
     ? new GithubStreams({
         forwarder: baseForwarder,
         api: githubPreviewApi,
@@ -533,15 +531,6 @@ export async function executeEventsAgentCommand(
         {
           readSession,
           findCodex,
-          isCodexThread: (id) =>
-            codexThreadId.test(id) &&
-            fs.existsSync(
-              path.join(
-                proc.env['CODEX_HOME'] || path.join(proc.home, '.codex'),
-                'thread-writer-locks',
-                id + '.lock',
-              ),
-            ),
           getTerminal: (address) =>
             callHerdrCore(socketPath, 'terminal.get', { terminal: address }),
           processStart: (pid) => processStartIdentity(pid),
@@ -551,13 +540,7 @@ export async function executeEventsAgentCommand(
     const outlineKey = proc.env['LCARS_OUTLINE_API_KEY'];
     const outlineUserId = proc.env['LCARS_OUTLINE_AGENT_USER_ID'];
     let outline: Parameters<typeof outlineJobHandler>[0]['outline'];
-    if (
-      config.host === 'pike' &&
-      outlineKey &&
-      outlineUserId &&
-      forwarder.reportOutline &&
-      forwarder.observeOutline
-    ) {
+    if (config.host === 'pike' && outlineKey && outlineUserId) {
       // A corrupt inbox or hash state disables Outline intake on this host.
       // Ordinary terminal notices can still progress.
       try {

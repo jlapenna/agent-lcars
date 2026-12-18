@@ -20,7 +20,11 @@ vi.mock('@google-cloud/firestore', () => ({
     }
   },
 }));
-import { readEffectiveReviewPolicy, writeReviewPolicy } from './review-policy';
+import {
+  readEffectiveReviewPolicy,
+  reviewClaimPolicy,
+  writeReviewPolicy,
+} from './review-policy';
 
 describe('durable review policy', () => {
   beforeEach(() => {
@@ -95,5 +99,18 @@ describe('durable review policy', () => {
         manualReviewLabelsEnabled: false,
         automaticApprovalEnabled: false,
       });
+  });
+
+  it('derives the claim policy maintenance settles held reviews with, only from a read (#4070)', async () => {
+    db.ref.get.mockResolvedValueOnce({ data: () => undefined });
+    expect(reviewClaimPolicy(await readEffectiveReviewPolicy())).toEqual({
+      excludeReviews: true,
+      allowOperatorReviewRequests: false,
+      automaticReviewsEnabledSince: null,
+    });
+    db.ref.get.mockRejectedValueOnce(new Error('unavailable'));
+    expect(
+      reviewClaimPolicy(await readEffectiveReviewPolicy()),
+    ).toBeUndefined();
   });
 });

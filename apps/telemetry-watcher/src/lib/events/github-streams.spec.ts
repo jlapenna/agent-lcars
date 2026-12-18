@@ -6,6 +6,7 @@ import type { GithubPreviewRead } from './github-stream-source';
 import { GithubStreams } from './github-streams';
 import { DeliveryMetrics } from './metrics';
 import type { SubscriptionForwarder } from './subscribe-forwarder';
+import { sourceForwarderStubs } from './test-fixtures';
 
 const now = Date.parse('2026-11-26T00:00:00.000Z');
 const subscriptions = new Set<GithubStreams>();
@@ -58,17 +59,16 @@ function setup({
       ok: true,
       value: { eventId: 'ended', delivered: 0 },
     })),
-    reportGithub: vi.fn<NonNullable<SubscriptionForwarder['reportGithub']>>(
-      async () => ({
-        ok: true,
-        value: { eventId: 'event', delivered: 1 },
-      }),
-    ),
+    ...sourceForwarderStubs(),
+    reportGithub: vi.fn<SubscriptionForwarder['reportGithub']>(async () => ({
+      ok: true,
+      value: { eventId: 'event', delivered: 1 },
+    })),
   };
   const handles: {
     attach: () => void;
     event: (e: unknown) => void;
-    detach: () => void;
+    detach: (reason?: 'reconnect' | 'error') => void;
     stop: ReturnType<typeof vi.fn>;
   }[] = [];
   const open: OpenPreviewListener = vi.fn((_url, attach, event, detach) => {
@@ -79,7 +79,12 @@ function setup({
     const stop = vi.fn(async () => {
       close();
     });
-    handles.push({ attach, event, detach: () => detach?.(), stop });
+    handles.push({
+      attach,
+      event,
+      detach: (reason = 'reconnect') => detach?.(reason),
+      stop,
+    });
     return {
       ready: attachFailure
         ? Promise.reject(new Error('offline'))
@@ -227,9 +232,14 @@ describe('host GitHub stream lifecycle', () => {
     await t.subscribe();
     t.handles[0].detach();
     expect(t.metrics.githubStreamsOpen).toBe(0);
+    // A routine close is a reconnect, not a source failure.
+    expect(t.metrics.githubReconnects).toBe(1);
+    expect(t.metrics.githubErrors).toBe(0);
     t.handles[0].attach();
     await vi.waitFor(() => expect(t.api.get).toHaveBeenCalledTimes(2));
     expect(t.metrics.githubStreamsOpen).toBe(1);
+    t.handles[0].detach('error');
+    expect(t.metrics.githubErrors).toBe(1);
     t.handles[0].event({
       type: 'com.github.pull_request.state.changed.v1',
       data: { api_url: 'https://evil.example/read' },

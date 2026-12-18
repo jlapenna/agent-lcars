@@ -69,7 +69,7 @@ const MAX_TURNS_DIAGNOSIS =
 const PROVIDER_LIMIT_DIAGNOSIS =
   'Provider quota, spend, or rate limit reached — stopped on a provider limit rather than an expired credential or task crash.';
 const PROVIDER_CAPACITY_DIAGNOSIS =
-  'Selected model is at provider capacity — stopped on transient model capacity rather than an expired credential or task crash.';
+  'Selected model is at provider capacity or its backend is unreachable — stopped on transient model availability rather than an expired credential or task crash.';
 const AUTH_ERROR_DIAGNOSIS =
   'Session errored during startup with ~$0 cost — looks like an expired or invalid OAuth token/API key.';
 const CRASH_DIAGNOSIS =

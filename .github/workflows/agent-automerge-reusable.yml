@@ -212,7 +212,18 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
-          gh pr merge "$PR" --repo "$REPO" --auto --squash
+          set -euo pipefail
+          if ! MERGE_OUTPUT=$(gh pr merge "$PR" --repo "$REPO" --auto --squash 2>&1); then
+            # #3820: a PR that became mergeable after gh read its state has
+            # nothing left to queue. Leave it to the reconcile sweep.
+            if [[ "$MERGE_OUTPUT" == *'Pull request is in clean status'* ]]; then
+              echo "::warning title=Ready PR not armed::https://github.com/$REPO/pull/$PR is mergeable; GitHub refused to queue auto-merge because nothing is left to wait for."
+              exit 0
+            fi
+            printf '%s\n' "$MERGE_OUTPUT" >&2
+            exit 1
+          fi
+          printf '%s\n' "$MERGE_OUTPUT"
 
           gh pr view "$PR" --repo "$REPO" --json state,autoMergeRequest \
             --jq 'if .state == "MERGED" or .autoMergeRequest != null then . else error("auto-merge is not armed") end'
@@ -462,6 +473,13 @@ jobs:
                 if [ "$WORKFLOW_BLOCKED" != true ] && ! mark_workflow_blocked "$PR"; then
                   echo "::error::Could not mark PR #$PR with $WORKFLOW_BLOCKED_LABEL."
                 fi
+              elif [[ "$MERGE_OUTPUT" == *'Pull request is in clean status'* ]]; then
+                # #3820: gh read a stale merge state and asked to queue, but the
+                # PR became mergeable first, so there is nothing to queue. The
+                # PR is ready, not broken: name it and keep the run green. A
+                # later sweep reads CLEAN and lets gh merge through the ruleset.
+                echo "::warning title=Ready PR not armed::https://github.com/$REPO/pull/$PR is approved and mergeable at $HEAD; GitHub refused to queue auto-merge because nothing is left to wait for."
+                continue
               else
                 printf '%s\n' "$MERGE_OUTPUT" >&2
                 echo "::error::Could not arm auto-merge for PR #$PR."

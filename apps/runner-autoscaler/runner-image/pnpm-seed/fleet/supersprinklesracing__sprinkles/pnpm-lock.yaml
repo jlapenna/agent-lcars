@@ -793,6 +793,9 @@ importers:
       '@repo/strava':
         specifier: workspace:*
         version: link:../../../libs/strava
+      '@repo/team-stories':
+        specifier: workspace:*
+        version: link:../../../libs/team-stories
       '@repo/test-utils':
         specifier: workspace:*
         version: link:../../../libs/test-utils
@@ -850,6 +853,9 @@ importers:
       '@repo/strava':
         specifier: workspace:*
         version: link:../../../libs/strava
+      '@repo/team-stories':
+        specifier: workspace:*
+        version: link:../../../libs/team-stories
       '@repo/test-utils':
         specifier: workspace:*
         version: link:../../../libs/test-utils
@@ -973,6 +979,9 @@ importers:
       '@repo/stripe':
         specifier: workspace:*
         version: link:../../../libs/stripe
+      '@repo/team-stories':
+        specifier: workspace:*
+        version: link:../../../libs/team-stories
       '@repo/test-utils':
         specifier: workspace:*
         version: link:../../../libs/test-utils
@@ -2571,6 +2580,24 @@ importers:
       '@repo/env':
         specifier: workspace:*
         version: link:../env-vars
+
+  libs/team-stories:
+    dependencies:
+      '@repo/firestore':
+        specifier: workspace:*
+        version: link:../firestore
+      '@repo/google':
+        specifier: workspace:*
+        version: link:../google
+      '@repo/logging':
+        specifier: workspace:*
+        version: link:../logging
+      '@repo/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
+      '@repo/util-server':
+        specifier: workspace:*
+        version: link:../util-server
 
   libs/test-utils:
     dependencies:

@@ -7,6 +7,8 @@ import {
 } from '@agent-lcars/work';
 import { z } from 'zod';
 
+import { fsyncDirectory, writeFileAtomic } from '../atomic-file';
+
 const entrySchema = z.strictObject({
   publishedAt: z.number().int().nonnegative(),
   job: outlineSourceJobSchema,
@@ -35,15 +37,7 @@ export function openOutlineJobInbox(stateDirectory: string) {
   fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   const directory = path.join(stateDirectory, 'outline-inbox');
   fs.mkdirSync(directory, { mode: 0o700, recursive: true });
-  const syncDirectory = (directory: string) => {
-    const fd = fs.openSync(directory, 'r');
-    try {
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-  };
-  syncDirectory(stateDirectory);
+  fsyncDirectory(stateDirectory);
   const filename = (id: string) => path.join(directory, `${id}.json`);
   const loaded = fs
     .readdirSync(directory)
@@ -66,14 +60,7 @@ export function openOutlineJobInbox(stateDirectory: string) {
       if (entries.has(id)) return;
       if (entries.size >= OUTLINE_INBOX_MAX_JOBS)
         throw new Error('Outline inbox is full');
-      const file = filename(id);
-      const temporary = `${file}.tmp`;
-      fs.writeFileSync(temporary, JSON.stringify(entry), {
-        mode: 0o600,
-        flush: true,
-      });
-      fs.renameSync(temporary, file);
-      syncDirectory(directory);
+      writeFileAtomic(filename(id), JSON.stringify(entry));
       entries.set(id, entry);
     },
     remove(id: string) {

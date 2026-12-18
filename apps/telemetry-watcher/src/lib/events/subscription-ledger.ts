@@ -1,17 +1,12 @@
-import * as crypto from 'node:crypto';
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import {
-  DELIVERED_MAX_ENTRIES,
-  DELIVERED_RETENTION_MS,
-} from './delivered-store';
+import { openTimedJsonMap } from './timed-json-map';
 
 /**
  * Subscriptions this host knows have ended (via a terminal event or explicit
- * `lcars session unsubscribe`). Persisted beside `delivered.json` so stale
+ * `lcars unwatch`). Persisted beside `delivered.json` so stale
  * Pub/Sub redeliveries after a nack or restart are dropped rather than typed
- * in, and `lcars session unsubscribe <id>` can explain why an already-ended
+ * in, and `lcars unwatch <id>` can explain why an already-ended
  * subscription is gone from the console (#3745).
  */
 export type EndedSubscriptionRecord =
@@ -53,13 +48,14 @@ export function fileSubscriptionLedger(
   now: () => number = Date.now,
   fileName: string = ENDED_SUBSCRIPTIONS_FILE,
 ): SubscriptionLedger {
-  const filePath = path.join(directory, fileName);
-  const entries = new Map<string, EndedSubscriptionRecord>(read(filePath));
-  prune(entries, now());
-  return subscriptionLedger(entries, () => {
-    prune(entries, now());
-    write(directory, filePath, fileName, entries);
+  const { entries, save } = openTimedJsonMap({
+    filePath: path.join(directory, fileName),
+    field: 'subscriptions',
+    isValid: isValidRecord,
+    at: (record) => record.at,
+    now,
   });
+  return subscriptionLedger(entries, save);
 }
 
 function subscriptionLedger(
@@ -111,64 +107,4 @@ function isValidRecord(value: unknown): value is EndedSubscriptionRecord {
     Number.isSafeInteger(r['supersededCount']) &&
     r['supersededCount'] >= 0
   );
-}
-
-function read(filePath: string): [string, EndedSubscriptionRecord][] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return [];
-  }
-  const ended =
-    typeof parsed === 'object' && parsed !== null
-      ? (parsed as Record<string, unknown>)['subscriptions']
-      : undefined;
-  if (typeof ended !== 'object' || ended === null) return [];
-  return Object.entries(ended).filter(
-    (entry): entry is [string, EndedSubscriptionRecord] =>
-      isValidRecord(entry[1]),
-  );
-}
-
-function prune(
-  entries: Map<string, EndedSubscriptionRecord>,
-  now: number,
-): void {
-  for (const [id, record] of entries) {
-    if (now - record.at > DELIVERED_RETENTION_MS) entries.delete(id);
-  }
-  if (entries.size <= DELIVERED_MAX_ENTRIES) return;
-  const oldest = [...entries].sort((a, b) => a[1].at - b[1].at);
-  for (const [id] of oldest.slice(0, entries.size - DELIVERED_MAX_ENTRIES)) {
-    entries.delete(id);
-  }
-}
-
-function write(
-  directory: string,
-  filePath: string,
-  fileName: string,
-  entries: Map<string, EndedSubscriptionRecord>,
-): void {
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const temporaryPath = path.join(
-    directory,
-    `.${fileName}.${crypto.randomBytes(8).toString('hex')}.tmp`,
-  );
-  try {
-    fs.writeFileSync(
-      temporaryPath,
-      `${JSON.stringify({ version: 1, subscriptions: Object.fromEntries(entries) })}\n`,
-      { mode: 0o600 },
-    );
-    fs.renameSync(temporaryPath, filePath);
-  } catch (error) {
-    try {
-      fs.unlinkSync(temporaryPath);
-    } catch {
-      // Already gone or never created.
-    }
-    throw error;
-  }
 }

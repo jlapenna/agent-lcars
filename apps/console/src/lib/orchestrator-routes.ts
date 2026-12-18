@@ -13,6 +13,7 @@ import {
   type Orchestrator,
   type OrchestratorStore,
   projectQueuedBacklog,
+  type ReviewQueueHolds,
   type Run,
   type TaskId,
 } from '@agent-lcars/orchestrator';
@@ -107,6 +108,9 @@ export interface OrchestratorRouteDeps {
    * ends that provider's hold if so. Runs when a review is admitted, never
    * on a timer; a provider with no hold is not asked. */
   endReturnedProviderHolds?: () => Promise<void>;
+  /** Deliberate review holds (code-review policy, hourly review budget) the
+   * queue backlog does not count as a provider stall (#4069, #4070). */
+  readReviewQueueHolds?: (now: string) => Promise<ReviewQueueHolds>;
   /** Dispatches `work-session-expiry.yml` for a native item whose open/
    * closed state changed outside the outbox: a parked item's close (no run
    * settles) or a closed item's reopen. The workflow applies whatever state
@@ -1073,11 +1077,12 @@ export async function handleReconcile(
       Promise.all([
         deps.store.listQueuedRuns(),
         deps.store.readProviderCooldowns(DISPATCH_PIPELINES),
-      ]).then(([runs, cooldowns]) => {
+        deps.readReviewQueueHolds?.(new Date().toISOString()),
+      ]).then(([runs, cooldowns, holds]) => {
         const observedAt = new Date().toISOString();
         return {
           observedAt,
-          providers: projectQueuedBacklog(runs, observedAt, cooldowns),
+          providers: projectQueuedBacklog(runs, observedAt, cooldowns, holds),
         };
       }),
       modelDeadline,

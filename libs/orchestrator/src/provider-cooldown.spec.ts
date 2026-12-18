@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CAPACITY_HOLD_MAX_MS,
+  endCapacityStreak,
+  mergeProviderCooldown,
   providerCooldownForRun,
   providerIsCoolingDown,
   shouldWriteProviderCooldown,
@@ -353,5 +356,149 @@ describe('provider quota holds', () => {
     expect(shouldWriteProviderCooldown(shorterProbe, activeLong)).toBe(true);
     expect(shouldWriteProviderCooldown(activeLong, longerReset)).toBe(true);
     expect(shouldWriteProviderCooldown(activeLong, afterExpiry)).toBe(true);
+  });
+
+  describe('repeated capacity stops', () => {
+    const MINUTE = 60_000;
+    const start = Date.parse('2026-12-18T06:05:00.000Z');
+    const at = (minutes: number) =>
+      new Date(start + minutes * MINUTE).toISOString();
+    const capacityStop = (minutes: number, pipeline = 'opencode') =>
+      providerCooldownForRun({
+        ...run,
+        runId: `jlapenna/agent-lcars#4084/r${minutes}`,
+        pipeline,
+        updatedAt: at(minutes),
+        result: {
+          ok: false,
+          summary: 'provider-capacity',
+          message:
+            'Selected model backend is unreachable. The provider stopped this round before its final message; retained provider failure events: LiteLLM model backend unreachable: HTTP 500: litellm.InternalServerError: InternalServerError: OpenAIException - Connection error.',
+        },
+      })!;
+    const holdMinutes = (record: { observedAt: string; expiresAt: string }) =>
+      (Date.parse(record.expiresAt) - Date.parse(record.observedAt)) / MINUTE;
+
+    it('doubles the hold for each stop after the last hold expired, up to six hours', () => {
+      // An unreachable backend fails every probe the hourly stall reroute
+      // sends it: 15, 30, 60, 120, 240 minutes, then the six-hour ceiling.
+      let current = mergeProviderCooldown(undefined, capacityStop(0))!;
+      const holds = [holdMinutes(current)];
+      for (let index = 0; index < 6; index++) {
+        const nextStop = Date.parse(current.expiresAt) + 43 * MINUTE;
+        current = mergeProviderCooldown(
+          current,
+          capacityStop((nextStop - start) / MINUTE),
+        )!;
+        holds.push(holdMinutes(current));
+      }
+      expect(holds).toEqual([15, 30, 60, 120, 240, 360, 360]);
+      expect(CAPACITY_HOLD_MAX_MS).toBe(360 * MINUTE);
+    });
+
+    it('starts over at one probe after a quiet period', () => {
+      const previous = {
+        ...capacityStop(0),
+        expiresAt: at(240),
+      };
+      const quiet = mergeProviderCooldown(previous, capacityStop(240 + 361))!;
+      expect(holdMinutes(quiet)).toBe(15);
+    });
+
+    it('keeps a live capacity hold, and its step, through a concurrent stop', () => {
+      const first = mergeProviderCooldown(undefined, capacityStop(0))!;
+      expect(mergeProviderCooldown(first, capacityStop(5))).toBeUndefined();
+      // A 30-minute hold from minute 20; a run claimed before it began stops
+      // at minute 40. The hold stands, so the next stop after it steps to 60.
+      const escalated = mergeProviderCooldown(first, capacityStop(20))!;
+      expect(holdMinutes(escalated)).toBe(30);
+      expect(
+        mergeProviderCooldown(escalated, capacityStop(40)),
+      ).toBeUndefined();
+      expect(
+        holdMinutes(mergeProviderCooldown(escalated, capacityStop(51))!),
+      ).toBe(60);
+    });
+
+    it('keeps a capacity hold nested under a longer quota hold, and its step', () => {
+      // A 30-minute capacity hold from minute 20, then a longer probeable
+      // quota hold at minute 21 keeps it nested.
+      const first = mergeProviderCooldown(undefined, capacityStop(0))!;
+      const escalated = mergeProviderCooldown(first, capacityStop(20))!;
+      const quota = {
+        pipeline: 'opencode',
+        runId: 'jlapenna/agent-lcars#4084/quota',
+        cause: 'provider-limit' as const,
+        probeQuota: true as const,
+        observedAt: at(21),
+        expiresAt: at(180),
+      };
+      const nested = mergeProviderCooldown(escalated, quota)!;
+      expect(nested.expiryOnly).toEqual(escalated);
+      // A concurrent capacity stop inside the nested hold changes neither.
+      expect(mergeProviderCooldown(nested, capacityStop(36))).toBeUndefined();
+      // The next stop after it steps from the nested hold to 60 minutes.
+      const next = mergeProviderCooldown(nested, capacityStop(51))!;
+      expect(next.probeQuota).toBe(true);
+      expect(next.expiresAt).toBe(quota.expiresAt);
+      expect(holdMinutes(next.expiryOnly!)).toBe(60);
+    });
+
+    it('drops an expired nested capacity hold on success, keeping only a live quota hold', () => {
+      const capacity = mergeProviderCooldown(undefined, capacityStop(0))!;
+      const quota = {
+        pipeline: 'opencode',
+        runId: 'jlapenna/agent-lcars#4084/quota',
+        cause: 'provider-limit' as const,
+        probeQuota: true as const,
+        observedAt: at(1),
+        expiresAt: at(30),
+      };
+      const nested = mergeProviderCooldown(capacity, quota)!;
+      expect(nested.expiryOnly).toEqual(capacity);
+      const success = (minutes: number) => ({
+        state: 'finished' as const,
+        pipeline: 'opencode',
+        updatedAt: at(minutes),
+        result: { ok: true, summary: 'report' },
+      });
+      // The nested capacity hold is still live: nothing changes.
+      expect(endCapacityStreak(nested, success(10))).toBeUndefined();
+      // Expired under a live quota hold: the quota hold stays without it.
+      const { expiryOnly: _nested, ...quotaOnly } = nested;
+      expect(endCapacityStreak(nested, success(20))).toEqual({
+        next: quotaOnly,
+      });
+      // Both expired: the record goes, so the next stop starts at one probe.
+      expect(endCapacityStreak(nested, success(31))).toEqual({
+        next: undefined,
+      });
+      expect(
+        holdMinutes(mergeProviderCooldown(undefined, capacityStop(32))!),
+      ).toBe(15);
+      // A failure, another provider, or a quota hold alone is not a streak end.
+      expect(
+        endCapacityStreak(nested, { ...success(31), pipeline: 'codex' }),
+      ).toBeUndefined();
+      expect(endCapacityStreak(quota, success(31))).toBeUndefined();
+    });
+
+    it('escalates only capacity holds of the same provider', () => {
+      const limit = providerCooldownForRun({
+        ...run,
+        pipeline: 'opencode',
+        result: { ok: false, summary: 'provider-limit' },
+      })!;
+      const afterLimit = mergeProviderCooldown(
+        limit,
+        capacityStop((Date.parse(limit.expiresAt) - start) / MINUTE + 1),
+      )!;
+      expect(holdMinutes(afterLimit)).toBe(15);
+      const other = mergeProviderCooldown(
+        capacityStop(0, 'codex'),
+        capacityStop(20),
+      )!;
+      expect(holdMinutes(other)).toBe(15);
+    });
   });
 });

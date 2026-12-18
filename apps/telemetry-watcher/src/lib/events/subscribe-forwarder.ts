@@ -49,15 +49,15 @@ export interface SubscriptionForwarder {
     sessionId: string | undefined,
   ): Promise<ForwardResult<readonly AgentEventSubscriptionView[]>>;
   unsubscribe(id: string): Promise<ForwardResult<{ readonly id: string }>>;
-  reportGithub?(event: AgentEvent): Promise<ForwardResult<SessionReportResult>>;
-  reportOutline?(
+  reportGithub(event: AgentEvent): Promise<ForwardResult<SessionReportResult>>;
+  reportOutline(
     report: OutlineSourceReport,
   ): Promise<ForwardResult<SessionReportResult>>;
-  observeOutline?(
+  observeOutline(
     documentId: string,
     agentCreated: boolean,
   ): Promise<ForwardResult<{ ok: true }>>;
-  fallbackOutline?(deliveryId: string): Promise<ForwardResult<{ ok: true }>>;
+  fallbackOutline(deliveryId: string): Promise<ForwardResult<{ ok: true }>>;
   /** Reports that a session on this host went idle or ended. */
   reportSession(
     sessionId: string,
@@ -170,7 +170,7 @@ function forwardStatus(
         error: 'conflict',
         message:
           said ??
-          'this session has too many subscriptions; remove one with lcars session unsubscribe',
+          'this session has too many subscriptions; remove one with lcars unwatch',
         retryable: false,
       };
     case 503:

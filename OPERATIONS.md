@@ -542,6 +542,14 @@ removing watches after a registry load failed and will be retried. Verified requ
 `source`, `kind` and event id; an unverified request never logs the name it
 asked for. The `LCARS hook event intake
 failed` alert policy (`infra/terraform/hook_events.tf`) fires on `failed`.
+Homelab's `homelab-lcars-webhooks` monitor turns the stream into
+`node_lcars_hook_events{source,outcome}`, `node_lcars_hook_events_invalid` and
+`node_lcars_hook_events_delivered` with the Runner fleet (ARC) dashboard
+panels and the `LcarsHookEventIntakeFailing`, `LcarsHookEventsRejected` and
+`LcarsHookEventMonitoringUnavailable` tickets
+([Homelab observability](https://github.com/jlapenna/homelab/blob/main/docs/observability.md#lcars-hook-event-sources)).
+Adding an outcome to the stream means extending that monitor's known
+outcomes in the same change, or its read fails closed.
 No traffic is idle, not failure. Do not post a synthetic event to a
 registered source as a health check: it would be typed into a watching
 session. Routed events appear in the same host delivery metrics as every
