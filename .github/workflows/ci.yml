@@ -364,6 +364,8 @@ jobs:
           fi
           command -v java
           java -version
+          node -e "require('firebase-tools/lib/emulator/commandUtils').checkJavaMajorVersion().then(v => console.log('firebase-tools java major', v))" || true
+          env | grep -i '^_\?JAVA' || true
           bash apps/runner-autoscaler/runner-image/direct-runner.test.sh &
           direct_runner_pid=$!
           direct_runner_status=0
