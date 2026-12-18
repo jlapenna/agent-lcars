@@ -807,6 +807,9 @@ export class Orchestrator {
     /** Caller authority over the exact run read in the transaction (its
      * pipeline, job parameters); false refuses `pipeline-forbidden`. */
     mayCancel?: (run: Run) => boolean;
+    /** Settle without the outcome comment, as a provider reroute does: for
+     * automation retiring an attempt nobody is waiting on. */
+    silent?: boolean;
   }): Promise<Decision | Refusal> {
     const now = this.clock.now();
     const anchorKey = taskKey(input.taskId);
@@ -821,7 +824,7 @@ export class Orchestrator {
       if (input.mayCancel !== undefined && !input.mayCancel(run)) {
         return refused('pipeline-forbidden');
       }
-      return cancelRun({
+      const decision = cancelRun({
         now,
         task,
         run,
@@ -830,6 +833,14 @@ export class Orchestrator {
           ? {}
           : { intervention: input.intervention }),
       });
+      return input.silent !== true || isRefusal(decision)
+        ? decision
+        : {
+            ...decision,
+            outbox: decision.outbox.filter(
+              (entry) => entry.kind !== 'report-outcome',
+            ),
+          };
     });
   }
 

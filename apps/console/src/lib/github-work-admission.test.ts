@@ -925,6 +925,17 @@ describe('settlePolicyHeldReviews (#4070)', () => {
       expect(await runtime.store.readRun(heldId)).toMatchObject({
         state: 'canceled',
       });
+      // No outcome comment: many held reviews belong to merged PRs.
+      const { outstandingOutbox } =
+        await runtime.store.readLifecycleMetricRecords({
+          since: '2026-08-30T00:00:00.000Z',
+          until: '2026-09-02T00:00:00.000Z',
+        });
+      expect(
+        outstandingOutbox.filter(
+          (entry) => entry.runId === heldId && entry.kind === 'report-outcome',
+        ),
+      ).toEqual([]);
       expect(await runtime.store.readRun(claimedId)).toMatchObject({
         state: 'pending',
         queue: { state: 'claimed' },

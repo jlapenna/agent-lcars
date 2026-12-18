@@ -129,8 +129,9 @@ ineligible, and recovery requires evidence of work on that head since resume.
 Maintenance cancels an unclaimed automatic review that the current policy holds,
 either because automatic reviews are paused or because the review predates the
 cutoff. Provider fallback therefore never reroutes a policy hold as a stalled
-provider. After a resume, the open-PR sweep recovers a review that an open head
-still needs. A failed policy read cancels nothing.
+provider. The cancellation posts no outcome comment. After a resume, new
+activity on an open head requests a fresh review. A failed policy read cancels
+nothing.
 General claims prefer eligible implementation work, and each provider can
 have one active code review at a time. Explicit label reviews and automatic
 approval while paused are independent options. A live accepted label request

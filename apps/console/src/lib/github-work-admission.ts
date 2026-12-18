@@ -716,8 +716,9 @@ function isPolicyHeldAutomaticReview(
  * Nothing claims them, so provider fallback would otherwise reroute them
  * round after round, their anchors would stay fleet-owned after the PR
  * merged, and the stale-backlog alert would report the pause as a provider
- * stall. An open PR still waiting for a review is recovered by the open-PR
- * sweep once automatic reviews resume. A failed policy read settles nothing. */
+ * stall. Settlement posts no outcome comment: many of these PRs have merged.
+ * After a resume, new activity on an open head requests a fresh review.
+ * A failed policy read settles nothing. */
 export async function settlePolicyHeldReviews(
   runtime: Pick<OrchestratorRouteDeps, 'orchestrator' | 'store'>,
   limit = 30,
@@ -734,6 +735,7 @@ export async function settlePolicyHeldReviews(
       taskId: run.task,
       runId: run.runId,
       mayCancel: held,
+      silent: true,
       note: 'Automatic code review held by the review policy; no executor may claim it',
     });
     if (!isRefusal(outcome)) settled.push(run.runId);
