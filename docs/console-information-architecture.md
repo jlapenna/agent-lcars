@@ -37,6 +37,10 @@ The row shows all four sub-pages to every visitor and marks the current one;
 and says so when a login lacks it: Jobs needs `work.operator` with the `goose`
 pipeline, its credentials view `secrets.admin`.
 
+Jobs and Schedules group visible entries alphabetically by full repository
+name, preserving list order within each group. Schedules without a readable
+target remain actionable in a final “Repository unavailable” group.
+
 `/agents`, `/jobs` and `/jobs/credentials` are retired. They redirect to `/`,
 `/work/jobs` and `/work/jobs/credentials`, keeping their query string, so a
 saved link still lands on the same content.

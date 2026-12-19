@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, TextInput } from '@mantine/core';
+import { Button, TextInput, VisuallyHidden } from '@mantine/core';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
@@ -8,6 +8,7 @@ import type { CatalogJob, JobOccurrence } from '@/lib/repository-job-store';
 
 import { ConsoleWorkspace } from '../../console-workspace';
 import { StateMark } from '../../ops-primitives';
+import { repositoryGroups } from '../repository-groups';
 import { JobDetail } from './job-detail';
 import { jobsApi, jobSchedule, jobTitle } from './job-presentation';
 import styles from './jobs.module.css';
@@ -78,7 +79,9 @@ export function JobsPanel({ repositories }: { repositories: string[] }) {
         (filter === 'disabled' && !job.enabled) ||
         (filter === 'issues' && Boolean(job.error))),
   );
-  const job = matches.find((entry) => entry.id === selected) ?? matches[0];
+  const groups = repositoryGroups(matches, (entry) => entry.repository);
+  const job =
+    matches.find((entry) => entry.id === selected) ?? groups[0]?.entries[0];
   const issues = catalog.filter((entry) => entry.error).length;
   function back() {
     setDetailOpen(false);
@@ -257,46 +260,53 @@ export function JobsPanel({ repositories }: { repositories: string[] }) {
                       {matches.length} of {catalog.length}
                     </span>
                   </div>
-                  <ul className={styles.list}>
-                    {matches.map((entry) => (
-                      <li key={entry.id}>
-                        <button
-                          className={styles.row}
-                          aria-current={
-                            job?.id === entry.id ? 'true' : undefined
-                          }
-                          onClick={() => {
-                            setSelected(entry.id);
-                            setDetailOpen(true);
-                          }}
-                        >
-                          <span className={styles.identity}>
-                            <strong>{jobTitle(entry.name)}</strong>
-                            <span className={styles.repo}>
-                              {entry.repository}
-                            </span>
-                          </span>
-                          <StateMark tone={entry.enabled ? 'ok' : 'idle'}>
-                            {entry.enabled ? 'Enabled' : 'Disabled'}
-                          </StateMark>
-                          <span className={styles.rowMeta}>
-                            {entry.error ? (
-                              <StateMark tone="warn">Source issue</StateMark>
-                            ) : (
-                              <span>{jobSchedule(entry)}</span>
-                            )}
-                            <span>
-                              {entry.active
-                                ? 'Run active'
-                                : entry.latest
-                                  ? 'Latest run available'
-                                  : 'No runs recorded'}
-                            </span>
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  {groups.map(({ repository: repo, entries }) => (
+                    <div key={repo}>
+                      <h3 className={styles.repositoryHeading}>{repo}</h3>
+                      <ul className={styles.list} aria-label={repo}>
+                        {entries.map((entry) => (
+                          <li key={entry.id}>
+                            <button
+                              className={styles.row}
+                              aria-current={
+                                job?.id === entry.id ? 'true' : undefined
+                              }
+                              onClick={() => {
+                                setSelected(entry.id);
+                                setDetailOpen(true);
+                              }}
+                            >
+                              <span className={styles.identity}>
+                                <strong>{jobTitle(entry.name)}</strong>
+                                <VisuallyHidden>
+                                  {entry.repository}
+                                </VisuallyHidden>
+                              </span>
+                              <StateMark tone={entry.enabled ? 'ok' : 'idle'}>
+                                {entry.enabled ? 'Enabled' : 'Disabled'}
+                              </StateMark>
+                              <span className={styles.rowMeta}>
+                                {entry.error ? (
+                                  <StateMark tone="warn">
+                                    Source issue
+                                  </StateMark>
+                                ) : (
+                                  <span>{jobSchedule(entry)}</span>
+                                )}
+                                <span>
+                                  {entry.active
+                                    ? 'Run active'
+                                    : entry.latest
+                                      ? 'Latest run available'
+                                      : 'No runs recorded'}
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
                   {!matches.length ? (
                     <div className={styles.empty}>
                       <h3>No matching jobs</h3>
