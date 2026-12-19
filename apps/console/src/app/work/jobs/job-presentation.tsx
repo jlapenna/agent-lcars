@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 import type { CatalogJob, JobOccurrence } from '@/lib/repository-job-store';
 
-import { StateMark } from '../ops-primitives';
+import { StateMark } from '../../ops-primitives';
 import styles from './jobs.module.css';
 
 export async function jobsApi<T>(path: string, body?: unknown): Promise<T> {

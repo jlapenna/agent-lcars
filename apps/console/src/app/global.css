@@ -1753,18 +1753,6 @@ a.lcars-readout .lcars-readout__detail {
   }
 }
 
-/* An inline link inside a header subtitle (Work's "schedules"): keeps the
-   subtitle's single line and size. */
-.console-subtitle-link {
-  color: var(--lcars-accent-ink);
-  text-decoration: none;
-}
-
-.console-subtitle-link:hover,
-.console-subtitle-link:focus-visible {
-  text-decoration: underline;
-}
-
 /* A route's filters beyond the mockup's four (Work: state, principal),
    folded behind one control so the toolbar band stays a single row. Open,
    it takes a row of its own in the band (in flow, so the workspace frame
@@ -1803,14 +1791,6 @@ a.lcars-readout .lcars-readout__detail {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-}
-
-/* Work's Schedules link: in the header subtitle on wide screens, where the
-   subtitle shows; in the toolbar band below that. */
-@media (min-width: 64em) {
-  .work-schedules-link--compact {
-    display: none;
-  }
 }
 
 /* The no-JavaScript Apply (console-toolbar.tsx). */
@@ -2035,7 +2015,8 @@ a.lcars-readout .lcars-readout__detail {
   border-radius: 0;
 }
 
-.sessions-view-toggle__option {
+.sessions-view-toggle__option,
+.console-subnav__option {
   display: inline-flex;
   min-height: 34px;
   align-items: center;
@@ -2048,9 +2029,34 @@ a.lcars-readout .lcars-readout__detail {
   text-transform: uppercase;
 }
 
-.sessions-view-toggle__option[data-active] {
+.sessions-view-toggle__option[data-active],
+.console-subnav__option[data-active] {
   color: var(--lcars-ink-on-accent);
   background: var(--lcars-accent);
+}
+
+/* A route's sub-navigation (work-subnav.tsx): the same segment group as a
+   row of links above the workspace, the current sub-page in the full accent.
+   It wraps rather than scrolls, so a narrow phone gets a second row, never
+   page overflow; below desktop each module is a full touch target. */
+.console-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: var(--lcars-space-3);
+}
+
+.console-subnav__option {
+  text-decoration: none;
+}
+
+@media (max-width: 63.99em) {
+  .console-subnav__option {
+    min-height: var(--lcars-target-min);
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 var(--lcars-space-3);
+  }
 }
 
 /* In the Sessions panel header, beside the meta it names: compact enough to

@@ -45,7 +45,16 @@ Decisions the prototype already carries:
 - Jobs exposes a Credentials administration view for secret metadata, version
   upload/promotion and credential-set consumers. The prototype uses only
   simulated values; production requires the explicit secrets administration grant.
-- Work includes an Issue sources subview for GitHub and Linear, with source links, current status, target repository, existing Work links, bounded refresh and explicit Run controls. The prototype shows its source panel below Work; production opens it from the Work toolbar. Source refresh never dispatches work.
+- Work includes an Issue sources subview for GitHub and Linear, with source links, current status, target repository, existing Work links, bounded refresh and explicit Run controls. The prototype shows its source panel below Work. Source refresh never dispatches work.
+- Jobs is a Work sub-page, not a destination
+  ([`docs/console-information-architecture.md`](../docs/console-information-architecture.md)).
+  Every Work sub-page (Items, Schedules, Jobs with its Credentials view, Issue
+  sources) opens with one sub-navigation row above its workspace: square
+  segment modules at the secondary strength, the current one at full accent,
+  wrapping onto a second row on a narrow phone, each a 44px target below 64em.
+  It replaces the toolbar's and subtitle's ad hoc Schedules and Issue sources
+  links. The prototype still draws Jobs as its own destination and the
+  schedules link in the Work subtitle; this decision outranks that drawing.
 - Work detail shows each round as its human turn, the agent's turn and, under
   the agent's turn, two small dim lines of what the run's worker saw the agent
   do: its tool calls by kind, then the harness, stop reason, tokens, context,
@@ -77,7 +86,7 @@ Decisions the prototype already carries:
   separate count button or the reason filter, with a return to decisions.
   Report permalinks remain readable without changing the list filter.
 - The header carries **New work** (omitted on `/work`, `/work/issues`,
-  `/jobs`, and `/jobs/credentials`, and gated on work-creation permission on
+  `/work/jobs`, and `/work/jobs/credentials`, and gated on work-creation permission on
   `/work/[id]`, `/work/schedules`, and `/settings`), Refresh, the ⋮ console
   menu (Share, **Settings** linking to `/settings` where users find browser
   preferences and account identity and admins also see **Review policy**

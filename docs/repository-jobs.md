@@ -209,8 +209,8 @@ To add a repository job, merge `.lcars/jobs/<name>/job.yaml` and `recipe.yaml`
 to a control-plane repository's default branch. Set
 `execution.profile: repository` and requests equal to limits at
 2 CPU / 6 GiB / 24 GiB. The next maintenance ticks discover and activate it; the
-pull request is the review. In `/jobs`, **Refresh jobs** reads a repository's
-catalog immediately instead of waiting for its turn. The screen lists all
+pull request is the review. In Work › Jobs (`/work/jobs`), **Refresh jobs**
+reads a repository's catalog immediately instead of waiting for its turn. The screen lists all
 registered jobs the operator may access, including disabled and invalid
 definitions; the repository selector chooses which catalog to refresh, not which
 jobs to display. Adding a job or changing its weekly cron is entirely
@@ -255,7 +255,7 @@ profile, as described below; credential sets do not change Goose tools.
 Do not add model credentials to repository recipes. The image publication lifecycle
 is the existing supported stack lifecycle; source merging does not bypass its publication or activation holds.
 
-The authenticated `/jobs` screen uses these Work API endpoints:
+The authenticated Work › Jobs screen (`/work/jobs`) uses these Work API endpoints:
 
 - `GET /api/work/v1/jobs` lists the jobs whose repositories the caller's grant
   covers.

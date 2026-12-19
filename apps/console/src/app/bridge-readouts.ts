@@ -424,7 +424,6 @@ export interface BridgeDestinationReadoutsInput {
   inboxHref: string;
   decisionCount: number;
   nativeInboxAvailable: boolean;
-  jobs: { count?: number; detail: string };
   spend?: { todayUsd: number; todayEstimated: boolean };
   costsHref: string;
   workHref: string;
@@ -490,13 +489,6 @@ export function bridgeDestinationReadouts(
         : !input.work.authorized
           ? 'Work grant required'
           : 'Admitted queue · native work',
-    },
-    {
-      id: 'jobs',
-      label: 'Jobs',
-      href: '/jobs',
-      value: input.jobs.count ?? UNAVAILABLE,
-      detail: input.jobs.detail,
     },
     {
       id: 'costs',

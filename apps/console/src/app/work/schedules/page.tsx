@@ -13,6 +13,7 @@ import { NavSuspense } from '../../nav-suspense';
 import { OpsPanel } from '../../ops-primitives';
 import { NavPageLoading, PageLoading } from '../../page-loading';
 import { withConsolePageShell } from '../../with-console-page-shell';
+import { WorkSubnav } from '../work-subnav';
 import { WorkReadWarnings, WorkWorkspace } from '../work-workspace';
 import {
   createSchedule,
@@ -69,22 +70,25 @@ async function SchedulesBody() {
 
 function SchedulesViewContent() {
   return (
-    <WorkWorkspace
-      ariaLabel="Work schedules"
-      warnings={
-        <WorkReadWarnings
-          read={() =>
-            readSchedules().then(([err]) =>
-              err ? { error: err } : { stoppedOn: undefined },
-            )
-          }
-        />
-      }
-    >
-      <NavSuspense fallback={<PageLoading rows={4} header={false} />}>
-        <SchedulesBody />
-      </NavSuspense>
-    </WorkWorkspace>
+    <>
+      <WorkSubnav current="schedules" />
+      <WorkWorkspace
+        ariaLabel="Work schedules"
+        warnings={
+          <WorkReadWarnings
+            read={() =>
+              readSchedules().then(([err]) =>
+                err ? { error: err } : { stoppedOn: undefined },
+              )
+            }
+          />
+        }
+      >
+        <NavSuspense fallback={<PageLoading rows={4} header={false} />}>
+          <SchedulesBody />
+        </NavSuspense>
+      </WorkWorkspace>
+    </>
   );
 }
 

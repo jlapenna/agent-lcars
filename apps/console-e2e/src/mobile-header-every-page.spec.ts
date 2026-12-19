@@ -33,7 +33,6 @@ const CONSOLE_DESTINATIONS = [
   'Agents',
   'Shuttlebay',
   'Work',
-  'Jobs',
   'Sessions',
   'Costs',
 ] as const;
@@ -54,7 +53,12 @@ const AUTHENTICATED_VIEWS = [
     overflowMenu: true,
   },
   { name: 'Work', path: '/work', current: 'work', overflowMenu: true },
-  { name: 'Jobs', path: '/jobs', current: 'jobs', overflowMenu: true },
+  {
+    name: 'Work jobs',
+    path: '/work/jobs',
+    current: 'work',
+    overflowMenu: true,
+  },
   {
     name: 'sessions by issue',
     path: '/sessions',
@@ -201,6 +205,16 @@ async function expectOneHeaderOverflowMenu(
   }
 }
 
+/* Work's sub-pages and the sub-navigation entry each one marks current
+   (docs/console-information-architecture.md); credentials counts as Jobs. */
+const WORK_SUBPAGES = [
+  { path: '/work', current: 'Items' },
+  { path: '/work/schedules', current: 'Schedules' },
+  { path: '/work/jobs', current: 'Jobs' },
+  { path: '/work/jobs/credentials', current: 'Jobs' },
+  { path: '/work/issues', current: 'Issue sources' },
+] as const;
+
 usePopulatedFixtures();
 
 test.describe('shared mobile header on every console page and view @mobile-layout', () => {
@@ -221,6 +235,46 @@ test.describe('shared mobile header on every console page and view @mobile-layou
             view.current,
             view.overflowMenu,
           );
+        });
+      }
+    });
+
+    test(`fits the Work sub-navigation at ${viewport.width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await setE2eAdminUser(page);
+
+      for (const subpage of WORK_SUBPAGES) {
+        await test.step(subpage.path, async () => {
+          await page.goto(subpage.path);
+          const subnav = page.getByRole('navigation', { name: 'Work pages' });
+          const links = subnav.getByRole('link');
+          await expect(links).toHaveText([
+            'Items',
+            'Schedules',
+            'Jobs',
+            'Issue sources',
+          ]);
+          await expect(subnav.locator('[aria-current="page"]')).toHaveText(
+            subpage.current,
+          );
+          // Every entry is a full touch target and inside the viewport; the
+          // row wraps rather than pushing the document sideways.
+          for (const box of await links.evaluateAll((elements) =>
+            elements.map((element) => {
+              const rect = element.getBoundingClientRect();
+              return { height: rect.height, right: rect.right };
+            }),
+          )) {
+            expect(box.height).toBeGreaterThanOrEqual(44);
+            expect(box.right).toBeLessThanOrEqual(viewport.width);
+          }
+          const widths = await page.evaluate(() => ({
+            document: document.documentElement.scrollWidth,
+            viewport: window.innerWidth,
+          }));
+          expect(widths.document).toBeLessThanOrEqual(widths.viewport);
         });
       }
     });

@@ -13,6 +13,7 @@ import { NavSuspense } from '../../nav-suspense';
 import { OpsPanel } from '../../ops-primitives';
 import { NavPageLoading } from '../../page-loading';
 import { withConsolePageShell } from '../../with-console-page-shell';
+import { WorkSubnav } from '../work-subnav';
 import { WorkWorkspace } from '../work-workspace';
 import { listSources } from './actions';
 import { RefreshIssueSources, RunIssue } from './issue-controls';
@@ -45,119 +46,126 @@ async function IssuesContent({ query }: { query: Query }) {
     limit: 50,
   });
   return (
-    <WorkWorkspace
-      ariaLabel="Issue sources"
-      warnings={false}
-      toolbar={
-        <ConsoleToolbar
-          action="/work/issues"
-          primary={
-            canRun ? (
-              <RefreshIssueSources tracker={tracker} teams={teams} />
-            ) : undefined
-          }
-        >
-          <ToolbarSelect
-            name="tracker"
-            label="Tracker"
-            value={tracker}
-            options={[
-              { value: 'github', label: 'GitHub' },
-              { value: 'linear', label: 'Linear' },
-            ]}
-          />
-          <ToolbarSelect
-            name="repo"
-            label="Repository"
-            value={query.repo}
-            options={[
-              { value: '', label: 'All repositories' },
-              ...repositories.map((value) => ({ value, label: value })),
-            ]}
-          />
-          <Anchor href="/work">Work history →</Anchor>
-        </ConsoleToolbar>
-      }
-    >
-      <OpsPanel
-        title="Issue sources"
-        count={page?.issues.length}
-        meta="Current tracker state"
+    <>
+      <WorkSubnav current="issues" />
+      <WorkWorkspace
+        ariaLabel="Issue sources"
+        warnings={false}
+        toolbar={
+          <ConsoleToolbar
+            action="/work/issues"
+            primary={
+              canRun ? (
+                <RefreshIssueSources tracker={tracker} teams={teams} />
+              ) : undefined
+            }
+          >
+            <ToolbarSelect
+              name="tracker"
+              label="Tracker"
+              value={tracker}
+              options={[
+                { value: 'github', label: 'GitHub' },
+                { value: 'linear', label: 'Linear' },
+              ]}
+            />
+            <ToolbarSelect
+              name="repo"
+              label="Repository"
+              value={query.repo}
+              options={[
+                { value: '', label: 'All repositories' },
+                ...repositories.map((value) => ({ value, label: value })),
+              ]}
+            />
+          </ConsoleToolbar>
+        }
       >
-        {error ? (
-          <Text role="alert">Could not read issues: {error.message}</Text>
-        ) : (
-          <Stack gap="lg">
-            {page.issues.length === 0 ? (
-              <Text c="dimmed">
-                No issues on this page. Refresh the tracker to load its current
-                issues.
-              </Text>
-            ) : null}
-            {page.issues.map((source) => {
-              const reference = source.issue.reference;
-              const choices =
-                reference.tracker === 'linear'
-                  ? (config?.routes ?? [])
-                      .filter(
-                        (route) =>
-                          route.teamId === source.issue.teamId &&
-                          principal?.pipelines.includes(route.pipeline),
-                      )
-                      .map(({ repo, pipeline }) => ({ repo, pipeline }))
-                  : (principal?.pipelines ?? [])
-                      .filter(isDispatchPipeline)
-                      .map((pipeline) => ({ repo: reference.repo, pipeline }));
-              return (
-                <Group
-                  key={source.issue.url}
-                  data-testid={`issue-source-${source.issue.identifier}`}
-                  justify="space-between"
-                  align="flex-start"
-                  wrap="wrap"
+        <OpsPanel
+          title="Issue sources"
+          count={page?.issues.length}
+          meta="Current tracker state"
+        >
+          {error ? (
+            <Text role="alert">Could not read issues: {error.message}</Text>
+          ) : (
+            <Stack gap="lg">
+              {page.issues.length === 0 ? (
+                <Text c="dimmed">
+                  No issues on this page. Refresh the tracker to load its
+                  current issues.
+                </Text>
+              ) : null}
+              {page.issues.map((source) => {
+                const reference = source.issue.reference;
+                const choices =
+                  reference.tracker === 'linear'
+                    ? (config?.routes ?? [])
+                        .filter(
+                          (route) =>
+                            route.teamId === source.issue.teamId &&
+                            principal?.pipelines.includes(route.pipeline),
+                        )
+                        .map(({ repo, pipeline }) => ({ repo, pipeline }))
+                    : (principal?.pipelines ?? [])
+                        .filter(isDispatchPipeline)
+                        .map((pipeline) => ({
+                          repo: reference.repo,
+                          pipeline,
+                        }));
+                return (
+                  <Group
+                    key={source.issue.url}
+                    data-testid={`issue-source-${source.issue.identifier}`}
+                    justify="space-between"
+                    align="flex-start"
+                    wrap="wrap"
+                  >
+                    <Stack gap={4}>
+                      <Anchor
+                        href={source.issue.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {source.issue.identifier} · {source.issue.title}
+                      </Anchor>
+                      <Text size="xs" c="dimmed">
+                        {reference.tracker === 'linear' ? 'Linear' : 'GitHub'} ·{' '}
+                        {source.repo ?? 'Repository not selected'} ·{' '}
+                        {source.issue.status?.name ?? source.issue.state}
+                      </Text>
+                      <Text size="xs">
+                        {source.issue.assignees
+                          .map((assignee) => assignee.name)
+                          .join(', ') || 'Unassigned'}
+                      </Text>
+                    </Stack>
+                    {source.workId ? (
+                      <Anchor href={`/work/${source.workId}`}>
+                        Open Work →
+                      </Anchor>
+                    ) : canRun ? (
+                      <RunIssue
+                        issue={reference}
+                        repository={source.repo}
+                        choices={choices}
+                      />
+                    ) : null}
+                  </Group>
+                );
+              })}
+              {page.nextCursor ? (
+                <Anchor
+                  href={`/work/issues?${new URLSearchParams({ tracker, ...(query.repo ? { repo: query.repo } : {}), cursor: page.nextCursor })}`}
                 >
-                  <Stack gap={4}>
-                    <Anchor
-                      href={source.issue.url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {source.issue.identifier} · {source.issue.title}
-                    </Anchor>
-                    <Text size="xs" c="dimmed">
-                      {reference.tracker === 'linear' ? 'Linear' : 'GitHub'} ·{' '}
-                      {source.repo ?? 'Repository not selected'} ·{' '}
-                      {source.issue.status?.name ?? source.issue.state}
-                    </Text>
-                    <Text size="xs">
-                      {source.issue.assignees
-                        .map((assignee) => assignee.name)
-                        .join(', ') || 'Unassigned'}
-                    </Text>
-                  </Stack>
-                  {source.workId ? (
-                    <Anchor href={`/work/${source.workId}`}>Open Work →</Anchor>
-                  ) : canRun ? (
-                    <RunIssue
-                      issue={reference}
-                      repository={source.repo}
-                      choices={choices}
-                    />
-                  ) : null}
-                </Group>
-              );
-            })}
-            {page.nextCursor ? (
-              <Anchor
-                href={`/work/issues?${new URLSearchParams({ tracker, ...(query.repo ? { repo: query.repo } : {}), cursor: page.nextCursor })}`}
-              >
-                Next issues →
-              </Anchor>
-            ) : null}
-          </Stack>
-        )}
-      </OpsPanel>
-    </WorkWorkspace>
+                  Next issues →
+                </Anchor>
+              ) : null}
+            </Stack>
+          )}
+        </OpsPanel>
+      </WorkWorkspace>
+    </>
   );
 }
 

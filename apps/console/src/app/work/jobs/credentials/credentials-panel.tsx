@@ -17,8 +17,8 @@ import {
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
-import { DetailWorkspace } from '../../detail-workspace';
-import { OpsPanel } from '../../ops-primitives';
+import { DetailWorkspace } from '../../../detail-workspace';
+import { OpsPanel } from '../../../ops-primitives';
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api/work/v1/credentials${path}`, {
@@ -100,7 +100,7 @@ export function JobCredentialsPanel() {
   return (
     <DetailWorkspace ariaLabel="Job credentials">
       <Group>
-        <Link href="/jobs">Repository jobs</Link>
+        <Link href="/work/jobs">Repository jobs</Link>
         <Button
           variant="light"
           disabled={busy}

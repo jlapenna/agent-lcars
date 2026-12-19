@@ -106,7 +106,7 @@ test('browse all registrations and review the exact definition before enabling a
       },
     });
   });
-  await page.goto('/jobs');
+  await page.goto('/work/jobs');
   await expect(page.getByText('3 registered', { exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: /Weekly security audit/ }),
@@ -195,7 +195,7 @@ for (const width of [390, 1280]) {
       route.fulfill({ json: jobs }),
     );
     await page.setViewportSize({ width, height: 700 });
-    await page.goto('/jobs');
+    await page.goto('/work/jobs');
     const sourceHeading = page.getByRole('heading', {
       name: 'Repository sources',
       exact: true,
@@ -250,7 +250,7 @@ for (const width of [390, 1280]) {
       route.fulfill({ json: jobs }),
     );
     await page.setViewportSize({ width, height: 700 });
-    await page.goto('/jobs');
+    await page.goto('/work/jobs');
     await page
       .getByRole('button', {
         name: /Frontend performance quality.*jlapenna\/agent-lcars/,
@@ -311,7 +311,7 @@ test('registry and selected detail fit phone, tablet and desktop in both themes'
     );
     for (const width of [320, 390, 768, 1024, 1280]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto('/jobs');
+      await page.goto('/work/jobs');
       await expect(
         page.getByText('3 registered', { exact: true }),
       ).toBeVisible();
@@ -356,4 +356,31 @@ test('registry and selected detail fit phone, tablet and desktop in both themes'
       }
     }
   }
+});
+
+test('retired Jobs addresses land on Work › Jobs with their query', async ({
+  page,
+}) => {
+  await page.route('**/api/work/v1/jobs**', (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.goto('/jobs?repo=jlapenna%2Fagent-lcars');
+  await expect(page).toHaveURL('/work/jobs?repo=jlapenna%2Fagent-lcars');
+  // Jobs is a Work sub-page: the rail highlights Work, the sub-navigation Jobs.
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Console sections' })
+      .getByRole('link', { name: 'Work', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Work pages' })
+      .getByRole('link', { name: 'Jobs', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
+
+  await page.goto('/jobs/credentials');
+  await expect(page).toHaveURL('/work/jobs/credentials');
+  await expect(
+    page.getByRole('heading', { name: 'Job credentials', exact: true }),
+  ).toBeVisible();
 });
