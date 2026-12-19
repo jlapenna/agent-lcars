@@ -393,7 +393,8 @@ Validation refuses to start the executor unless:
 
 - the runtime name matches `^claw-[a-z0-9-]+$`, so it can never shadow a
   provider pipeline;
-- `image` is pinned by digest (`<repository>@sha256:<64 hex>`);
+- `image` is tagged (`<registry>/<repository>:<tag>`, pulled with `Always`) or
+  pinned by digest (`<repository>@sha256:<64 hex>`, pulled with `IfNotPresent`);
 - `requests` equal `limits` for `cpu`, `memory` and `ephemeral-storage`, all
   three present and within 2 CPU / 6 GiB / 40 GiB;
 - `active_deadline_seconds` is at least 360 and strictly below the 7200 s run

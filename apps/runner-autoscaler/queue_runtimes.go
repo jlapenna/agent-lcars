@@ -38,9 +38,18 @@ const queueRuntimeWorkMountPath = "/work"
 // a runtime from shadowing any legacy provider pipeline.
 var queueRuntimeNamePattern = regexp.MustCompile(`^claw-[a-z0-9-]+$`)
 
-// queueRuntimeImagePattern requires an image pinned by digest. A tag can move
-// under a running deployment; a digest is the reviewed artifact.
-var queueRuntimeImagePattern = regexp.MustCompile(`^[^@\s]+@sha256:[a-f0-9]{64}$`)
+// queueRuntimeDigestPattern matches an image pinned by sha256 digest.
+var queueRuntimeDigestPattern = regexp.MustCompile(`^[^@\s]+@sha256:[a-f0-9]{64}$`)
+
+// queueRuntimeTagPattern matches an image with an explicit tag (e.g. :latest).
+var queueRuntimeTagPattern = regexp.MustCompile(`^[^@:\s]+(?::[0-9]+)?/[^@:\s]+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+
+func (r queueRuntimeConfig) imagePullPolicy() core.PullPolicy {
+	if queueRuntimeDigestPattern.MatchString(r.Image) {
+		return core.PullIfNotPresent
+	}
+	return core.PullAlways
+}
 
 // queueRuntimeCeiling is the per-Job k3s ceiling every declared runtime must
 // fit (requests equal limits): 2 CPU, 6 GiB memory, 40 GiB ephemeral storage.
@@ -164,8 +173,8 @@ func (r queueRuntimeConfig) validate(name, legacyCredentialsSecret string) error
 		return fmt.Errorf("kubernetes runtime name %q must match %s", name, queueRuntimeNamePattern)
 	}
 	prefix := "kubernetes runtimes." + name
-	if !queueRuntimeImagePattern.MatchString(r.Image) {
-		return fmt.Errorf("%s.image must be pinned by digest (<repository>@sha256:<64 hex>)", prefix)
+	if !queueRuntimeDigestPattern.MatchString(r.Image) && !queueRuntimeTagPattern.MatchString(r.Image) {
+		return fmt.Errorf("%s.image must be tagged (<registry>/<repo>:<tag>) or pinned by digest (<repository>@sha256:<64 hex>)", prefix)
 	}
 	for _, values := range []map[string]string{r.Requests, r.Limits} {
 		for resourceName := range values {
@@ -387,7 +396,7 @@ func (q *kubernetesQueue) runtimeJobShape(l directRunnerLaunch, rt queueRuntimeC
 		return q.isolatedRuntimeJobShape(rt, env), nil
 	}
 	return queueJobShape{
-		container: "claw", image: rt.Image, pullPolicy: core.PullIfNotPresent,
+		container: "claw", image: rt.Image, pullPolicy: rt.imagePullPolicy(),
 		env: env, volumes: volumes, mounts: mounts, readOnlyRootFilesystem: true,
 		requests: rt.Requests, limits: rt.Limits, deadline: rt.ActiveDeadlineSeconds,
 	}, nil
@@ -457,8 +466,9 @@ func (q *kubernetesQueue) isolatedRuntimeJobShape(rt queueRuntimeConfig, launche
 		return core.VolumeMount{Name: volume, MountPath: mountPath, SubPath: volume, ReadOnly: readOnly}
 	}
 	socketMount := core.VolumeMount{Name: "harness-socket", MountPath: path.Dir(queueRuntimeHarnessSocket)}
+	pullPolicy := rt.imagePullPolicy()
 	return queueJobShape{
-		container: "claw", image: rt.Image, pullPolicy: core.PullIfNotPresent,
+		container: "claw", image: rt.Image, pullPolicy: pullPolicy,
 		env: append(launcherEnv, socket), volumes: volumes, readOnlyRootFilesystem: true,
 		mounts: []core.VolumeMount{
 			shared("definition", queueRuntimeDefinitionMountPath, false),
@@ -469,7 +479,7 @@ func (q *kubernetesQueue) isolatedRuntimeJobShape(rt queueRuntimeConfig, launche
 		requests: launcher, limits: launcher, deadline: rt.ActiveDeadlineSeconds,
 		initContainers: []core.Container{
 			{
-				Name: "claw-home", Image: rt.Image, ImagePullPolicy: core.PullIfNotPresent,
+				Name: "claw-home", Image: rt.Image, ImagePullPolicy: pullPolicy,
 				Command: []string{"mkdir", "-m", "1775", "/claw/definition/definition", "/claw/home/home", "/claw/work/work"},
 				VolumeMounts: []core.VolumeMount{
 					{Name: "definition", MountPath: "/claw/definition"},
@@ -479,7 +489,7 @@ func (q *kubernetesQueue) isolatedRuntimeJobShape(rt queueRuntimeConfig, launche
 				Resources: resources(launcher), SecurityContext: security(nil),
 			},
 			{
-				Name: "harness", Image: rt.Image, ImagePullPolicy: core.PullIfNotPresent,
+				Name: "harness", Image: rt.Image, ImagePullPolicy: pullPolicy,
 				Command: []string{"node", "/opt/claw/claw-harness.mjs"}, RestartPolicy: &always,
 				Env: harnessEnv,
 				VolumeMounts: []core.VolumeMount{
