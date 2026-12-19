@@ -66,7 +66,7 @@
         },
         "AGENT_BOT_LOGINS": {
           "class": "shared-input",
-          "required": false
+          "required": true
         },
         "NX_CACHE_URL": {
           "class": "shared-input",
