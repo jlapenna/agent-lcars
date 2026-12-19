@@ -2487,6 +2487,12 @@ td.work-table__num {
   font-size: var(--lcars-text-sm);
 }
 
+.work-schedules-card__meta code {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .work-schedules-card__details {
   display: grid;
   gap: var(--lcars-space-2);

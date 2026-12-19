@@ -437,10 +437,12 @@ test.describe('Work schedule mutation journeys', () => {
     request,
   }) => {
     const id = '01J5Z3K9QX8F0N2B4V6C8D1E3K';
+    const longCron =
+      '0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57 * * * *';
     const created = await request.put(`/api/work/v1/schedules/${id}`, {
       headers: workAdminHeaders(baseURL),
       data: {
-        cron: '15 9 * * *',
+        cron: longCron,
         enabled: true,
         spec: {
           title: 'Mobile-friendly daily native audit schedule',
@@ -468,7 +470,7 @@ test.describe('Work schedule mutation journeys', () => {
       await expect(card).toContainText(
         'Mobile-friendly daily native audit schedule',
       );
-      await expect(card).toContainText('15 9 * * *');
+      await expect(card).toContainText(longCron);
       await expect(
         card.getByRole('link', { name: NATIVE_WORK_ID, exact: true }),
       ).toBeVisible();
