@@ -95,7 +95,7 @@ Goal: the agent runtime tells LCARS about its own session through native
 hooks, so that the host watcher daemon is no longer needed for Claude Code,
 Codex, OpenCode, or Antigravity sessions on workstations or runners. Session
 docs keep the exact `SessionDoc` contract (`libs/telemetry/src/lib/types.ts`),
-so the console, the Decision Inbox, `/agents`, `/sessions`, and
+so the console, the Decision Inbox, the Bridge, `/sessions`, and
 `displayLiveness` need no schema change.
 
 Non-goals:

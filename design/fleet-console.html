@@ -545,8 +545,6 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
 .dispatch-footer, .archive-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 .dispatch-footer { justify-content: flex-start; font-size: var(--text-md); }
 .dispatch-footer a, .decision-list summary, .admit summary, .ledger-pair summary { align-content: center; min-height: var(--target-min); cursor: pointer; }
-.section-label { margin: 0 0 var(--space-4); font: 600 var(--text-xl)/var(--leading-snug) var(--f-display); text-transform: uppercase; letter-spacing: var(--tracking-display); }
-.snapshot .readouts { padding-bottom: var(--space-4); border-bottom: 1px solid var(--hairline); }
 .claim-reason { font-weight: 600; color: var(--ink); }
 .decision-split { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.12fr); }
 .decision-list, .decision-detail { max-height: max(26rem, 68vh); overflow-y: auto; padding: var(--space-3); }
@@ -613,8 +611,7 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
 }
 @media (max-width: 47.99em) {
   .priority-panels { gap: var(--space-4); }
-  .snapshot > h2, .view-switch { margin-inline: var(--space-3); }
-  .snapshot .readouts { padding-inline: var(--space-3); }
+  .view-switch { margin-inline: var(--space-3); }
   .readouts { grid-template-columns: repeat(auto-fit, minmax(min(100%,8.5rem),1fr)); }
   .readout .sub { white-space: normal; overflow: visible; }
   .dispatch-table tbody tr { padding-block: var(--row-pad-y); }
@@ -679,7 +676,6 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
   .queue-table .item-title { margin-top: 0; }
   .queue-table td:nth-child(4) { display: contents; }
   .queue-table td:nth-child(4) .links { order: 1; flex-basis: 100%; margin: 0; }
-  .dispatch-table.record-table .dispatch-budget { flex: 1 0 100%; }
   .runner-table a { display: inline-flex; align-items: center; min-height: var(--target-min); min-width: var(--target-min); }
 }
 </style>
@@ -743,13 +739,12 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
    omits the readout rather than inventing one; this page shows only what the
    console renders. */
 const DEST = [
-  { key: 'deck', label: 'Bridge', accent: 'amber', w: 168, live: true, title: 'Bridge', sub: 'Fleet overview · 4 repos' },
+  { key: 'deck', label: 'Bridge', accent: 'amber', w: 168, count: 7, live: true, title: 'Bridge', sub: 'Fleet overview · 4 repos' },
   { key: 'inbox', label: 'Inbox', accent: 'blue', w: 132, count: 4, live: true, title: 'Decision Inbox', sub: 'Pending decisions and completed reports · 4 repos' },
-  { key: 'agents', label: 'Agents', accent: 'periwinkle', w: 132, count: 7, live: true, title: 'Agents', sub: 'Active runs, claimed work and recent outcomes · 4 repos' },
   { key: 'shuttlebay', label: 'Shuttlebay', accent: 'blue', w: 156, title: 'Shuttlebay', sub: 'Runner fleet · live runners and queue status' },
-  { key: 'work', label: 'Work', accent: 'violet', w: 112, count: 5, title: 'Work', sub: 'Admitted queue, capacity holds and <a href="#work">schedules</a>' },
+  { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Admitted queue, capacity holds and <a href="#work">schedules</a>' },
   { key: 'jobs', label: 'Jobs', accent: 'violet', title: 'Jobs', sub: 'Registered repository jobs · review, enable and run' },
-  { key: 'sessions', label: 'Sessions', accent: 'teal', w: 140, title: 'Session Archive', sub: 'Durable session records · last 14 days' },
+  { key: 'sessions', label: 'Sessions', accent: 'teal', w: 140, title: 'Session Archive', sub: 'Finished runs and durable session records · last 14 days' },
   { key: 'costs', label: 'Costs', accent: 'gold', w: 112, title: 'Costs', sub: 'Cost ledger · last 14 days · session attribution' },
 ];
 const REPOS = ['jlapenna/agent-lcars', 'jlapenna/homelab', 'supersprinklesracing/sprinkles', 'jlapenna/messages-control'];
@@ -865,36 +860,25 @@ function budgetCell(r) {
   return `<div class="meter ${c}"><i style="--v:${Math.min(pct, 100)}%"></i></div><div class="budget ${c}"><b>${money(r.used)}</b> / ${money(r.cap)} · ${r.tok} tok</div>`;
 }
 
-function runsPanel(full) {
+function runsPanel() {
   const rows = RUNS.map((r) => `<tr data-od-id="run-${r.repo}-${r.ref.replace('#', '')}">
     <td><span class="tag">${r.agent}</span></td>
     <td class="cell-clip"><a class="item-title" href="#" title="${r.title}">${r.title}</a><span class="links"><a class="ref" href="#">${r.repo}${r.ref}</a><a href="#">Task/run</a><a href="#">View run on GitHub ↗</a></span></td>
     <td>${phaseCell(r)}</td>
-    ${full ? `<td class="dispatch-runner mono dim t-sm">${r.runner}</td>` : ''}
+    <td class="dispatch-runner mono dim t-sm">${r.runner}</td>
     <td class="num">${r.el}</td>
     <td class="dispatch-budget" style="width:150px">${budgetCell(r)}</td>
   </tr>`).join('');
   return `<section class="panel" data-od-id="panel-active-dispatches"><div>
     <div class="panel-head"><h2>Active dispatches</h2><span class="count">${RUNS.length}</span><span class="meta">claude 4 · codex 2 · opencode 1 · updated 4 s ago</span></div>
-    <table class="dispatch-table${full ? ' record-table' : ''}"><thead><tr><th>Agent</th><th>Work item</th><th>Phase</th>${full ? '<th>Runner</th>' : ''}<th class="num">Elapsed</th><th>Budget</th></tr></thead><tbody>${rows}</tbody></table>
-    ${full ? '' : `<nav class="dispatch-footer" aria-label="Dispatch views">
+    <p class="dim t-sm" data-od-id="dispatch-lifecycle">9 tasks in flight · 6 queued · 3 claimed · 7 running</p>
+    <table class="dispatch-table"><thead><tr><th>Agent</th><th>Work item</th><th>Phase</th><th>Runner</th><th class="num">Elapsed</th><th>Budget</th></tr></thead><tbody>${rows}</tbody></table>
+    <nav class="dispatch-footer" aria-label="Dispatch views">
       <a href="#work">Work →</a>
       <a href="#work">Schedules →</a>
-      <a href="#agents">Run outcomes →</a>
+      <a href="#sessions">Run outcomes →</a>
       <a href="#work">Event-driven work →</a>
-    </nav>`}
-  </div></section>`;
-}
-
-function inboxPanel() {
-  const items = INBOX.map((d, i) => `<li data-od-id="decision-${i + 1}">
-    <div><div class="kind">${d.kind}</div><div class="t">${d.title}</div>
-    <div class="m"><span><a href="#" class="ref">${d.repo} ${d.ref}</a></span><span>${d.agent}</span><span class="${d.late ? 'late' : ''}">waiting ${d.age}${d.late ? ' · over SLA' : ''}</span></div></div>
-    <div class="acts"><button class="btn btn-secondary btn-sm" type="button" data-open-decision="${i}" data-od-id="decision-${i + 1}-open">Open</button></div>
-  </li>`).join('');
-  return `<section class="panel signalled" data-od-id="panel-decision-inbox"><div>
-    <div class="panel-head"><h2>Decision inbox</h2><span class="count">${INBOX.length} decisions</span><span class="meta">2 over SLA · oldest 3h 12m</span></div>
-    <ul class="inbox">${items}</ul>
+    </nav>
   </div></section>`;
 }
 
@@ -979,26 +963,16 @@ function cliPanel() {
 function destinationReadouts() {
   const cell = (id, label, value, detail) => `<a class="readout" href="#${id}"><div class="eyebrow">${label}</div><div class="val">${value}</div><div class="sub">${detail}</div></a>`;
   return `<section class="readouts" aria-label="Destination summaries">
-    ${cell('agents', 'Agents', '7', 'Live runs · 2 active CLI sessions')}
     ${cell('shuttlebay', 'Shuttlebay', '11 / 12', 'Runners online · fleet-wide')}
     ${cell('inbox', 'Inbox', String(INBOX.length), 'Decisions waiting')}
-    ${cell('work', 'Work', String(QUEUE.length), 'Admitted queue · native work')}
+    ${cell('sessions', 'Sessions', '14', 'Runs finished · 24h')}
+    ${cell('work', 'Work', String(QUEUE.length), `Admitted queue · ${WAITS.stopped.length} stopped`)}
     ${cell('jobs', 'Jobs', String(JOBS.length), JOBS.filter(j => j.enabled).length + ' enabled')}
     ${cell('costs', 'Costs', money(COSTS.reduce((sum, c) => sum + c[1], 0)), 'Estimated today · UTC')}
   </section>`;
 }
 
 /* ---- Other destinations ---- */
-function agentsReadouts() {
-  const cell = (id, label, val, sub) => `<div class="readout" data-od-id="agents-readout-${id}"><div class="eyebrow">${label}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
-  return `<div class="snapshot"><h2 class="section-label">Fleet snapshot</h2><section class="readouts wrap" aria-label="Fleet snapshot" data-od-id="fleet-snapshot">
-    ${cell('live', 'Live runs', '7', 'claude 4 · codex 2 · opencode 1')}
-    ${cell('cli', 'CLI sessions', '2', 'active')}
-    ${cell('runners', 'Runners busy', '7/11', '11 GitHub runners online (7 running) · Direct executor ready (limit 5)')}
-    ${cell('queue', 'Queue', '6', '6 queued · 3 claimed · 7 running')}
-    ${cell('logical', 'Logical tasks', '9', '6 queued runs · 7 running runs')}
-  </section></div>`;
-}
 function claimedPanel() {
   const rows = CLAIMED.map((c) => `<div class="op-row" data-od-id="claimed-${c.n}">
     <div><div class="line lead"><span class="tag badge">${c.kind}</span><span class="tag">${c.repo}</span><span class="t">#${c.n} ${c.title}</span></div>
@@ -1153,16 +1127,14 @@ const VIEWS = {
     body: () => `<div class="priority-panels" aria-label="Work needing attention">
       ${waitPanel('blocked', 'Blocked', 'External dependency', WAITS.blocked)}
       ${waitPanel('waiting-on-deploy', 'Waiting on deploy', 'Verification pending deployment', WAITS.deploy)}
-      ${stoppedPanel()}</div>${destinationReadouts()}
-      <div class="cols"><div class="stack">${runsPanel(false)}${inboxPanel()}</div><div class="stack">${fleetPanel()}${cliPanel()}</div></div>` },
+      </div>${destinationReadouts()}
+      <div class="cols"><div class="stack">${runsPanel()}</div><div class="stack">${cliPanel()}</div></div>` },
   inbox: { folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['1h', '24h', '7d', 'all'], 'all'), find('title, #, author, label', true), '<span class="asof desk-only">Data as of just now</span>'], primary: '<button class="btn btn-primary push wrap-start" type="button" data-od-id="primary-action">Respond to oldest</button>', body: () => `<div><div class="list-meta phone-only"><span class="eyebrow">4 repos</span><span>Updated just now</span></div>${inboxWorkspace()}</div>` },
-  agents: { folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['1h', '24h', '7d', 'all'], 'all'), find('issue, PR, run id'), asof],
-    body: () => `${agentsReadouts()}<div class="alert" role="alert" data-od-id="queue-health-alert">A run has been queued for 11m 0s — the runner autoscaler may not be supplying runners.</div>${runsPanel(true)}${cliPanel()}${claimedPanel()}${donePanel()}` },
   shuttlebay: { warn: true, folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['30m', '1h', '24h', '7d'], '30m', ['1h', '24h', '7d']), '<span class="tb-note">Runner telemetry keeps the last 30 minutes</span>', find('runner lane')],
     body: () => `${admissionPanel()}<div class="stack">${fleetPanel()}${runnersPanel()}</div>` },
   work: { create: false, folded: [repoSelect(), agentSelect(PIPES.map((p) => 'agent:' + p)), '<select class="field" aria-label="Activity"><option>All work</option><option>Event-driven work</option></select>', windowSeg(['1h', '24h', '7d', 'all'], 'all'), '<a class="compact-link" href="#work">Schedules →</a>'], after: [more('<select class="field" aria-label="State"><option>All states</option><option>running</option><option>done</option><option>parked</option><option>failed</option><option>canceled</option></select><input class="field" aria-label="Principal" placeholder="All principals"><a href="#work">Clear filters</a>')], tools: [find('title, repo, work id')],
-    primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New work</button>', body: () => `<div class="seg view-switch" role="group" aria-label="Work view">${[["tasks","Native work"],["sources","Issue sources"]].map(([value,label]) => `<button type="button" data-work-view="${value}" aria-pressed="${workView === value}">${label}</button>`).join('')}</div>${workView === 'sources' ? issueSourcesPanel() : queuePanel()+recentWorkPanel()+workDetailPanel()}` },
-  sessions: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [more(SOURCE)], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], body: () => sessionsPanel() },
+    primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New work</button>', body: () => `<div class="seg view-switch" role="group" aria-label="Work view">${[["tasks","Native work"],["sources","Issue sources"]].map(([value,label]) => `<button type="button" data-work-view="${value}" aria-pressed="${workView === value}">${label}</button>`).join('')}</div>${workView === 'sources' ? issueSourcesPanel() : queuePanel()+recentWorkPanel()+stoppedPanel()+claimedPanel()+workDetailPanel()}` },
+  sessions: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [more(SOURCE)], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], body: () => sessionsPanel() + donePanel() },
   costs: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [SOURCE], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">Export ledger</button>', body: () => `${ledgerPanels()}` },
 };
 

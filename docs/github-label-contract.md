@@ -177,9 +177,9 @@ they are not label-triggered admission.
   the Inbox on their own (a blocked item that also needs a human is still a
   decision, and reads as one with a Blocked badge).
 - The fleet's assignee (`agent-lcars-bot`) is a monotonic marker: dispatch adds
-  it and only a human removes it, so it outlives every hand-back. The Agents
-  page therefore reports a claim as stale only when the fleet is the _sole_
-  idle owner: no human assignee, no `status:needs-human` (that is the
+  it and only a human removes it, so it outlives every hand-back. Work's
+  Claimed, idle section therefore reports a claim as stale only when the
+  fleet is the _sole_ idle owner: no human assignee, no `status:needs-human` (that is the
   hand-back itself, and the Inbox's), no `status:blocked`, no `status:ledger`,
   and not the Renovate-maintained Dependency Dashboard (`bot:renovate`). A
   human never has to unassign the bot to make the console read correctly.
@@ -188,8 +188,8 @@ they are not label-triggered admission.
   body or a comment says the anchor is legitimately idle while it waits on a
   scheduled event - a systemd timer, a future check-in - rather than
   because nobody has looked at it. While that instant is still in the
-  future, the Agents page reports the claim as "Observing until `<date>`"
-  instead of a stale reason. A `status:needs-human` item with a future marker
+  future, Work's Claimed, idle section reports the claim as "Observing until
+  `<date>`" instead of a stale reason. A `status:needs-human` item with a future marker
   also stays out of the decision inbox, its count, and notifications until
   that instant. Keep the item open and its human-needed label in place so it
   returns automatically. Invalid or elapsed dates never defer a decision;
