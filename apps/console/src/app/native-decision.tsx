@@ -2,7 +2,7 @@
 
 import { workRepository } from '@agent-lcars/work';
 import { workTitle } from '@agent-lcars/work/derive';
-import { Anchor, Button, Stack, Text, Textarea, Title } from '@mantine/core';
+import { Button, Stack, Text, Textarea } from '@mantine/core';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -26,7 +26,7 @@ import {
   nativeCardTime,
   type NativeDecisionCard,
 } from './inbox-card';
-import { IssueSourceLink } from './issue-source';
+import { WorkItemSummary } from './item/item-summary';
 import { actionTypeMeta } from './queue-reason';
 import { RelativeTime } from './relative-time';
 import { replyAdmissionMessage } from './reply-admission-message';
@@ -178,13 +178,7 @@ export function NativeDecisionDetail({
       gap="md"
       data-testid="native-decision-detail"
     >
-      <Title order={2} size="h3">
-        {workTitle(work)}
-      </Title>
-      {work.issue ? <IssueSourceLink issue={work.issue} /> : null}
-      <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-        {workRepository(work.spec)} / {work.id}
-      </Text>
+      <WorkItemSummary work={work} anchor={work.anchor} />
       <Text size="sm" c="dimmed">
         {card.waitingOnEvent
           ? 'Waiting on event'
@@ -234,9 +228,6 @@ export function NativeDecisionDetail({
           {nativeCardText(card)}
         </Text>
       )}
-      <Anchor component={Link} href={`/work/${work.anchor.workId}`}>
-        Full history
-      </Anchor>
       {trajectory}
       {replyToWorkItem && (canReply || text || pending) ? (
         <>

@@ -27,6 +27,7 @@ import {
   useState,
 } from 'react';
 
+import { itemHref } from '../lib/item-href';
 import {
   captureQuickTaskSource,
   composeQuickTaskIssueBody,
@@ -355,7 +356,11 @@ export function QuickTaskDialog({
         id: submissionNotificationId(request),
         message: (
           <Stack gap={2}>
-            <Text component="a" href={`/work/${request.workId}`} c="inherit">
+            <Text
+              component="a"
+              href={itemHref({ workId: request.workId })}
+              c="inherit"
+            >
               Work item created as work:{request.workId}
             </Text>
             {issueNote}

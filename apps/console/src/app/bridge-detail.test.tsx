@@ -6,10 +6,10 @@ import type { ActionItem } from '../lib/action-items';
 import { BridgeDetail } from './bridge-detail';
 import type { BridgeDetail as Descriptor } from './bridge-rows';
 
-// The real detail renderers pull the 'use server' actions module (auth,
-// firestore, GitHub client) via ActionItemCard, which jsdom can't load -
-// mirror action-items-board.test.tsx and stub them; this suite is about the
-// pane's selection chrome, not the children's internals.
+// The real workspace card pulls the 'use server' actions module (auth,
+// firestore, GitHub client), which jsdom can't load; this suite is about the
+// pane, not the card's internals. The run and session rows have their own
+// suites.
 vi.mock('./action-item-card', () => ({
   ActionItemCard: ({ item }: { item: { number: number } }) => (
     <div data-testid="full-card">#{item.number}</div>
@@ -20,17 +20,45 @@ vi.mock('./agent-activity-panel', () => ({
   FinishedRunRow: () => <div data-testid="recent-run-detail" />,
   CliSessionRow: () => <div data-testid="session-detail" />,
 }));
-vi.mock('./parked-work-detail', () => ({
-  ParkedWorkDetail: ({ item }: { item: { id: string } }) => (
-    <div data-testid="parked-work-detail">{item.id}</div>
-  ),
+// WorkActions ('use client') calls useRouter() unconditionally - same
+// app-router-context workaround as work-actions.test.tsx.
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
+
+function parkedItem(anchor: Record<string, unknown>) {
+  return {
+    id:
+      'work' in anchor
+        ? 'work:01M107KR3X6VDH7NZ4JDXZNSS2'
+        : 'octo/example#1502',
+    anchor,
+    state: 'parked',
+    spec: {
+      title: 'Stopped thing',
+      description: 'd',
+      pipeline: 'claude',
+      target: { repo: 'jlapenna/agent-lcars' },
+    },
+    origin: { principal: 'user:jlapenna', channel: 'console' },
+    createdAt: '2026-08-27T04:00:00.000Z',
+    updatedAt: '2026-08-27T04:30:00.000Z',
+    runs: [],
+  } as never;
+}
 
 function renderItem(number: number): Descriptor {
   return {
     kind: 'item',
-    multiRepo: false,
-    card: { item: { number } as ActionItem },
+    card: {
+      item: {
+        number,
+        kind: 'issue',
+        title: 'Deploy wait',
+        repo: { owner: 'o', name: 'r' },
+        url: `https://github.com/o/r/issues/${number}`,
+      } as ActionItem,
+    },
   };
 }
 
@@ -116,19 +144,53 @@ describe('BridgeDetail', () => {
     expect(screen.getByTestId('live-run-detail')).toBeInTheDocument();
   });
 
-  it('renders the parked-work detail variant for a stopped item', () => {
-    const detail: Descriptor = {
-      kind: 'parkedWork',
-      item: { id: 'work:ulid1' } as never,
-    };
+  it('previews native stopped work with its cancel and redispatch controls', () => {
+    const cancel = vi.fn(async () => [null, undefined] as const);
+    const redispatch = vi.fn(async () => [null, undefined] as const);
     render(
       <MantineProvider>
-        <BridgeDetail detail={detail} />
+        <BridgeDetail
+          detail={{
+            kind: 'parkedWork',
+            item: parkedItem({ workId: '01M107KR3X6VDH7NZ4JDXZNSS2' }),
+          }}
+          cancel={cancel}
+          redispatch={redispatch}
+        />
       </MantineProvider>,
     );
-    expect(screen.getByTestId('parked-work-detail')).toHaveTextContent(
-      'work:ulid1',
-    );
     expect(screen.getByText('Stopped work')).toBeInTheDocument();
+    expect(screen.getByTestId('item-summary-state')).toHaveTextContent(
+      'parked',
+    );
+    expect(screen.getByRole('link', { name: 'Stopped thing' })).toHaveAttribute(
+      'href',
+      '/work/01M107KR3X6VDH7NZ4JDXZNSS2',
+    );
+    expect(
+      screen.getByRole('button', { name: /redispatch/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
+  });
+
+  it('points GitHub-anchored stopped work at its GitHub redispatch step', () => {
+    render(
+      <MantineProvider>
+        <BridgeDetail
+          detail={{
+            kind: 'parkedWork',
+            item: parkedItem({ repo: 'octo/example', issue: 1502 }),
+          }}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.queryByRole('button', { name: /redispatch/i })).toBeNull();
+    expect(
+      screen.getByRole('link', { name: /redispatch on github/i }),
+    ).toHaveAttribute('href', 'https://github.com/octo/example/issues/1502');
+    expect(screen.getByRole('link', { name: 'Stopped thing' })).toHaveAttribute(
+      'href',
+      '/task/octo/example/1502',
+    );
   });
 });

@@ -174,8 +174,9 @@ Route-specific rules may not restate the frame's appearance. When three routes
 each carried their own copy of the warning band, they drifted.
 
 This covers more than the primary destinations. Sub-routes use the same frame as
-their parent (`/work/schedules` reuses `WorkWorkspace`; the work item, task and
-session drill-downs use `DetailWorkspace`, with each section an `OpsPanel`),
+their parent (`/work/schedules` reuses `WorkWorkspace`; the work item page,
+at either of its two addresses, and the session drill-down use
+`DetailWorkspace`, with each section an `OpsPanel`),
 and the message
 states — loading, not found, the error boundary — use `ConsoleMessage`, which
 is the same frame with a panel spine. Anything rendering its content as bare

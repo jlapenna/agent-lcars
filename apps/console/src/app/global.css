@@ -4535,7 +4535,7 @@ td.costs-repo-spend__num {
   }
 }
 
-/* Dispatch brief snapshot (logical-work-card.tsx): what the agent's brief
+/* Dispatch brief snapshot (item/item-page.tsx): what the agent's brief
    actually saw, which may differ from the issue's current live title/body.
    A left border + dimmed background is enough to read as a quoted-past-
    state block, distinct from the live issue content below it. */

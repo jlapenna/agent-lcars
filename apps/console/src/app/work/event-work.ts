@@ -1,5 +1,7 @@
 import type { ItemRunView, ItemView } from '@agent-lcars/work/derive';
 
+import { itemHref } from '../../lib/item-href';
+
 export function isEventWork(item: {
   runs: readonly Pick<ItemRunView, 'sourceRevision'>[];
 }) {
@@ -39,10 +41,16 @@ export function eventSource(
   const key = 'sourceKey' in spec ? spec.sourceKey : undefined;
   if (typeof key !== 'string') return { label: 'Recorded source update' };
   const native = /^work:([0-9A-HJKMNP-TV-Z]{26})(?:\/r\d+)?$/u.exec(key);
-  if (native) return { label: key, href: `/work/${native[1]}` };
+  if (native) return { label: key, href: itemHref({ workId: native[1] }) };
   const github = /^([\w.-]+)\/([\w.-]+)#([1-9]\d*)(?:\/r\d+)?$/u.exec(key);
   if (github)
-    return { label: key, href: `/task/${github[1]}/${github[2]}/${github[3]}` };
+    return {
+      label: key,
+      href: itemHref({
+        repo: `${github[1]}/${github[2]}`,
+        issue: Number(github[3]),
+      }),
+    };
   return { label: key };
 }
 

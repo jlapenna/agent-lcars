@@ -82,7 +82,16 @@ for (const journey of journeys) {
         .getByRole('region', { name: 'Human work summary' })
         .getByRole('listitem'),
     ).toHaveCount(2);
-    await expect(history.getByTestId('task-detail-provenance')).toContainText(
+    // Both addresses render the one item page: summary, source, actions,
+    // then the history sections, under the Work destination.
+    await expect(
+      page
+        .locator(
+          '.console-header[data-current="work"]:not([data-streaming-fallback])',
+        )
+        .first(),
+    ).toBeVisible();
+    await expect(page.getByTestId('item-summary-state')).toContainText(
       'parked',
     );
     await expect(history.getByTestId('agent-turn')).toContainText(
@@ -132,7 +141,7 @@ for (const journey of journeys) {
           exact: true,
         }),
     ).toBeVisible();
-    await expect(page.getByTestId('task-detail-provenance')).toContainText(
+    await expect(page.getByTestId('item-summary-state')).toContainText(
       'running',
     );
   });

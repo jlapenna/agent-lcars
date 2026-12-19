@@ -28,6 +28,7 @@ import {
 
 import type { ActionItem, MergeableState } from '../lib/action-items';
 import { type HumanChoice, issueHumanDecision } from '../lib/human-ask';
+import { itemHref } from '../lib/item-href';
 import {
   localAgentCommand,
   localAgentDisplayName,
@@ -52,6 +53,7 @@ import {
 import { githubIssueUrl } from './format';
 import { HumanDecisionButtons } from './human-decision-buttons';
 import { HumanNeededSummary } from './human-needed-summary';
+import { ActionItemSummary } from './item/item-summary';
 import { ItemOverflowMenu } from './item-overflow-menu';
 import { beginOperatorReauth, takePendingReply } from './operator-reauth';
 import {
@@ -529,6 +531,33 @@ export function ActionItemCard({
     ? disclosureLabels
     : disclosureLabels.slice(0, 2);
   const hiddenLabelCount = disclosureLabels.length - visibleLabels.length;
+  const statusBadges = (
+    <>
+      {blockedReason && (
+        <Badge
+          color="yellow"
+          variant="light"
+          size="sm"
+          className="merge-blocked-reason-badge"
+        >
+          {blockedReason}
+        </Badge>
+      )}
+      {item.ciRunning && (
+        <Badge
+          color="blue"
+          variant="light"
+          size="sm"
+          className="ci-running-badge"
+        >
+          CI running
+        </Badge>
+      )}
+    </>
+  );
+  const overflowMenu = (
+    <ItemOverflowMenu item={item} muted={muted} onToggleMute={onToggleMute} />
+  );
 
   return (
     <Card
@@ -537,36 +566,11 @@ export function ActionItemCard({
       className={workspace ? 'queue-detail-card' : undefined}
     >
       <Stack gap={6}>
-        <Group justify="space-between" align="flex-start" gap="sm">
-          <div style={{ minWidth: 0 }}>
-            {workspace && (
-              <Text
-                component="div"
-                size="xs"
-                c="dimmed"
-                ff="monospace"
-                mb={4}
-                className="queue-detail-identity"
-              >
-                {repoDisplayName(item.repo)} / #{item.number}
-              </Text>
-            )}
-            <Anchor
-              href={`/task/${item.repo.owner}/${item.repo.name}/${item.number}`}
-              fw={600}
-              c="inherit"
-              className={workspace ? 'queue-detail-title' : undefined}
-              style={{ minWidth: 0, overflowWrap: 'break-word' }}
-            >
-              {workspace ? item.title : `#${item.number} ${item.title}`}
-            </Anchor>
-          </div>
-          <Group gap={6} wrap="wrap" style={{ flexShrink: 0 }}>
-            {workspace ? (
+        {workspace ? (
+          <ActionItemSummary
+            item={item}
+            badges={
               <>
-                <Badge variant="outline" color="gray" size="xs">
-                  {item.kind === 'pr' ? 'PR' : 'Issue'}
-                </Badge>
                 {queueReason && (
                   <Badge
                     color={queueReason.color}
@@ -577,84 +581,43 @@ export function ActionItemCard({
                     {queueReason.label}
                   </Badge>
                 )}
-                {blockedReason && (
-                  <Badge
-                    color="yellow"
-                    variant="light"
-                    size="sm"
-                    className="merge-blocked-reason-badge"
-                  >
-                    {blockedReason}
-                  </Badge>
-                )}
-                {item.ciRunning && (
-                  <Badge
-                    color="blue"
-                    variant="light"
-                    size="sm"
-                    className="ci-running-badge"
-                  >
-                    CI running
-                  </Badge>
-                )}
-                <Anchor
-                  href={item.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  size="xs"
-                  c="dimmed"
-                  className="queue-github-link"
+                {statusBadges}
+              </>
+            }
+            menu={overflowMenu}
+          />
+        ) : (
+          <Group justify="space-between" align="flex-start" gap="sm">
+            <Anchor
+              href={itemHref({ repo: repoKey(item.repo), issue: item.number })}
+              fw={600}
+              c="inherit"
+              style={{ minWidth: 0, overflowWrap: 'break-word' }}
+            >
+              {`#${item.number} ${item.title}`}
+            </Anchor>
+            <Group gap={6} wrap="wrap" style={{ flexShrink: 0 }}>
+              {multiRepo && (
+                <RepoScopeBadge
+                  repoKey={repoKey(item.repo)}
+                  display={repoDisplayName(item.repo)}
+                />
+              )}
+              {item.actionTypes.map((type) => (
+                <Badge
+                  key={type}
+                  color={actionTypeMeta(type).color}
+                  variant="light"
+                  size="sm"
                 >
-                  View on GitHub ↗
-                </Anchor>
-              </>
-            ) : (
-              <>
-                {multiRepo && (
-                  <RepoScopeBadge
-                    repoKey={repoKey(item.repo)}
-                    display={repoDisplayName(item.repo)}
-                  />
-                )}
-                {item.actionTypes.map((type) => (
-                  <Badge
-                    key={type}
-                    color={actionTypeMeta(type).color}
-                    variant="light"
-                    size="sm"
-                  >
-                    {actionTypeMeta(type).label}
-                  </Badge>
-                ))}
-                {blockedReason && (
-                  <Badge
-                    color="yellow"
-                    variant="light"
-                    size="sm"
-                    className="merge-blocked-reason-badge"
-                  >
-                    {blockedReason}
-                  </Badge>
-                )}
-                {item.ciRunning && (
-                  <Badge
-                    color="blue"
-                    variant="light"
-                    size="sm"
-                    className="ci-running-badge"
-                  >
-                    CI running
-                  </Badge>
-                )}
-              </>
-            )}
-            <ItemOverflowMenu
-              item={item}
-              muted={muted}
-              onToggleMute={onToggleMute}
-            />
+                  {actionTypeMeta(type).label}
+                </Badge>
+              ))}
+              {statusBadges}
+              {overflowMenu}
+            </Group>
           </Group>
-        </Group>
+        )}
 
         {/* One dimmed context line replaces the previous stack of label
             badges and relationship rows - context, not work, so it gets

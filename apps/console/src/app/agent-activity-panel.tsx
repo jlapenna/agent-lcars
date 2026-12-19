@@ -29,6 +29,7 @@ import {
   repoDisplayName,
   repoKey,
 } from '../lib/github-client';
+import { itemHref } from '../lib/item-href';
 import { classifyAgentRun } from '../lib/run-classification';
 import { ArtifactPreviewToggle } from './artifact-viewer';
 import { BridgePaneLink } from './bridge-pane-link';
@@ -139,30 +140,27 @@ export function RowTitle({
   );
 }
 
-export function taskHrefForRun(
+/** The item page a run belongs to: its native work id, else its GitHub
+ * issue (the projected item's number first). Undefined for a run with
+ * neither anchor. */
+export function runItemHref(
   run: AgentRun,
   item?: RunItemRef,
 ): string | undefined {
-  if (run.workId) return workHrefForRun(run);
-  const issueNumber = item?.number ?? run.issueNumber;
-  if (issueNumber === undefined) return workHrefForRun(run);
-  return `/task/${run.repo.owner}/${run.repo.name}/${issueNumber}`;
-}
-
-/**
- * A native work item's authoritative `workId` links directly to its detail
- * page, the same way `taskHrefForRun`/`issueUrlForRun` link issue-anchored
- * activity.
- */
-export function workHrefForRun(run: AgentRun): string | undefined {
-  return run.workId ? `/work/${run.workId}` : undefined;
+  if (run.workId) return itemHref({ workId: run.workId });
+  const issue = item?.number ?? run.issueNumber;
+  return issue === undefined
+    ? undefined
+    : itemHref({ repo: repoKey(run.repo), issue });
 }
 
 /** New title links need a known projection; existing explicit task actions
  * retain their task-history navigation contract. */
 export function titleHrefForRun(run: AgentRun, item?: RunItemRef): string {
-  if (run.workId || item) return taskHrefForRun(run, item)!;
-  return internalRunHref(run);
+  return (
+    (run.workId || item ? runItemHref(run, item) : undefined) ??
+    internalRunHref(run)
+  );
 }
 
 /** Inspect the existing run record without requiring a GitHub projection. */
@@ -385,10 +383,10 @@ export function LiveRunRow({
         />
         <PipelineBadge pipeline={run.pipeline} />
         <RepoBadge repo={run.repo} />
-        {(taskHrefForRun(run, item) ?? workHrefForRun(run)) && (
+        {runItemHref(run, item) && (
           <Anchor
             size="xs"
-            href={`${taskHrefForRun(run, item) ?? workHrefForRun(run)}#run-${encodeURIComponent(run.id)}`}
+            href={`${runItemHref(run, item)}#run-${encodeURIComponent(run.id)}`}
           >
             Task/run
           </Anchor>

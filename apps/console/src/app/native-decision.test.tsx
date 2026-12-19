@@ -337,10 +337,10 @@ describe('native decision Reply', () => {
       </MantineProvider>,
     );
     expect(screen.getByText('Which storage should I use?')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Full history' })).toHaveAttribute(
-      'href',
-      `/work/${card.work.anchor.workId}`,
-    );
+    // The item summary's title is the pane's one link to the item page.
+    expect(
+      screen.getByRole('link', { name: 'Choose storage' }),
+    ).toHaveAttribute('href', `/work/${card.work.anchor.workId}`);
     expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull();
   });
 });

@@ -1,5 +1,3 @@
-import type { TaskId } from '@agent-lcars/orchestrator';
-import { workRepository } from '@agent-lcars/work';
 import type { ItemView } from '@agent-lcars/work/derive';
 import {
   Anchor,
@@ -20,17 +18,8 @@ import type { ReactNode } from 'react';
 import { ExecutionStatus } from '../execution-status';
 import { OpsPanel } from '../ops-primitives';
 import { Conversation } from '../work/conversation';
-import { WorkSourceEvents } from '../work/event-work-activity';
 import { resultRefs } from '../work/result-refs';
 import { safeHttpUrl } from '../work/safe-url';
-
-const STATE_COLORS: Record<ItemView['state'], string> = {
-  parked: 'yellow',
-  failed: 'red',
-  running: 'blue',
-  done: 'green',
-  canceled: 'gray',
-};
 
 /** `run.result.ref` is agent-reported and opaque (see `model.ts`'s
  *  `runResultSchema`); render it as a link only once `safeHttpUrl` confirms
@@ -198,29 +187,19 @@ export function SessionsList({
   );
 }
 
-/** Common audit surface; the typed anchor is presentation metadata only.
- * Mutation controls are supplied by each authorized route, never inferred
- * from ItemView.id (which may be a GitHub task key rather than a work id). */
+/** The item page's history sections, in the order the information
+ * architecture fixes: Conversation, Runs, Sessions, Deliverables. The page
+ * renders the summary, source and actions above them. */
 export function TaskDetailHistory({
-  anchor,
   item,
-  revision,
-  actions,
   audit,
-  canViewSessions = true,
+  canViewSessions,
 }: {
-  anchor: TaskId;
   item: ItemView;
-  revision?: number;
-  actions?: ReactNode;
   audit?: ReactNode;
-  canViewSessions?: boolean;
+  /** Session links open `/sessions`, which is admin only. */
+  canViewSessions: boolean;
 }) {
-  const native = 'workId' in anchor;
-  const effectivePipeline =
-    item.providerRouting?.acceptedGeneration?.pipeline ??
-    item.providerRouting?.effectivePipeline ??
-    item.spec.pipeline;
   const deliverables = item.runs.filter(
     (run) => resultRefs(run.result).length > 0,
   );
@@ -230,47 +209,6 @@ export function TaskDetailHistory({
       data-testid="task-detail-history"
       style={{ minWidth: 0, overflowWrap: 'anywhere' }}
     >
-      <Group gap="xs" wrap="wrap" data-testid="task-detail-provenance">
-        <Badge color={STATE_COLORS[item.state]} size="lg">
-          {item.state}
-        </Badge>
-        <Text size="sm" c="dimmed">
-          {workRepository(item.spec)} · effective provider {effectivePipeline}
-        </Text>
-        <Text size="xs" c="dimmed">
-          {native ? 'Native work' : `GitHub · ${anchor.repo}#${anchor.issue}`} ·{' '}
-          {item.origin.principal} via {item.origin.channel}
-        </Text>
-        {revision !== undefined && (
-          <Text
-            size="xs"
-            c="dimmed"
-          >{`authoritative state rev ${revision}`}</Text>
-        )}
-      </Group>
-      {item.providerRouting !== undefined && (
-        <Text size="sm" role="status">
-          Requested provider {item.providerRouting.requestedPipeline} ·
-          effective provider {effectivePipeline} · handoff{' '}
-          {item.providerRouting.status}
-          {item.providerRouting.reason
-            ? ` (${item.providerRouting.reason})`
-            : ''}
-          {' · requested by '}
-          {item.providerRouting.actor}
-          {' at '}
-          <time dateTime={item.providerRouting.requestedAt}>
-            {item.providerRouting.requestedAt}
-          </time>
-          {item.providerRouting.status === 'refused' &&
-            (item.providerRouting.reason === 'run-newer-than-label'
-              ? ' · Reapply the intended label to confirm this change for the current work.'
-              : item.providerRouting.reason === 'unauthorized-provider-switch'
-                ? ' · An administrator must request this provider change.'
-                : ' · Reapply the intended label after ownership settles and physical retirement completes.')}
-        </Text>
-      )}
-      <WorkSourceEvents item={item} />
       <OpsPanel title="Conversation">
         {item.runs.length === 0 ? (
           <Text size="sm" c="dimmed">
@@ -280,7 +218,6 @@ export function TaskDetailHistory({
           <Conversation item={item} canViewSessions={canViewSessions} />
         )}
       </OpsPanel>
-      {actions}
       <OpsPanel title="Runs" count={item.runs.length}>
         <RunsTable runs={item.runs} />
         {audit}

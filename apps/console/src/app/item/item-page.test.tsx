@@ -1,0 +1,369 @@
+import type { Run as OrchestratorRun } from '@agent-lcars/orchestrator';
+import type { ItemView } from '@agent-lcars/work/derive';
+import { MantineProvider } from '@mantine/core';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { ActionItem } from '../../lib/action-items';
+import type { LogicalWork } from '../../lib/logical-work';
+import { closeIssue } from '../actions';
+import { type GithubItemDetail, ItemPageContent } from './item-page';
+
+// `../work/actions` and `../actions` are `'use server'` modules built on
+// `@orpc/next` and the GitHub client, whose imports only resolve under
+// Next.js's bundler; the page only passes them to its controls.
+vi.mock('../work/actions', () => ({
+  getItem: vi.fn(),
+  cancelItem: vi.fn(),
+  redispatchItem: vi.fn(),
+  replyToWorkItem: vi.fn(),
+  updateItem: vi.fn(),
+}));
+vi.mock('../actions', () => ({
+  approveAndRebase: vi.fn(),
+  assignPipeline: vi.fn(),
+  clearHumanNeeded: vi.fn(),
+  closeIssue: vi.fn(),
+  mergePr: vi.fn(),
+  rebasePr: vi.fn(),
+  replyToItem: vi.fn(),
+  retryReplyToItem: vi.fn(),
+  updateIssueContent: vi.fn(),
+}));
+vi.mock('../task/review-wait-action', () => ({ inspectReviewWait: vi.fn() }));
+vi.mock('./../agent-activity-panel', () => ({
+  PipelineBadge: ({ pipeline }: { pipeline: string }) => (
+    <span>{pipeline}</span>
+  ),
+}));
+// WorkActions and the GitHub reply call useRouter.
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+// No ModalsProvider is mounted, so openConfirmModal confirms immediately.
+vi.mock('@mantine/modals', () => ({
+  modals: {
+    openConfirmModal: vi.fn(({ onConfirm }) => onConfirm()),
+  },
+}));
+vi.mock('@mantine/notifications', () => ({
+  notifications: { show: vi.fn() },
+}));
+
+const parkedItem: ItemView = {
+  id: '01J5Z3K9QX8F0N2B4V6C8D1E3G',
+  state: 'parked',
+  spec: {
+    title: 'Add healthz',
+    description: 'd',
+    pipeline: 'claude',
+    target: { repo: 'jlapenna/agent-lcars' },
+  },
+  origin: { principal: 'user:jlapenna', channel: 'api' },
+  createdAt: '2026-08-26T10:00:00.000Z',
+  updatedAt: '2026-08-26T10:05:00.000Z',
+  runs: [
+    {
+      runId: 'work:x/r1',
+      state: 'finished',
+      pipeline: 'claude',
+      createdAt: '2026-08-26T10:00:00.000Z',
+      updatedAt: '2026-08-26T10:05:00.000Z',
+    },
+  ],
+  sessions: [
+    {
+      sessionId: 'sess_1',
+      runId: 'work:x/r1',
+      startedAt: '2026-08-26T10:00:00.000Z',
+      lastActivityAt: '2026-08-26T10:05:00.000Z',
+      transcriptGcsUri: 'gs://bucket/sess_1.jsonl',
+    },
+  ],
+};
+
+function renderDetail(item: ItemView, canViewSessions = false) {
+  render(
+    <MantineProvider>
+      <ItemPageContent
+        detail={{ status: 'ok', item }}
+        canViewSessions={canViewSessions}
+      />
+    </MantineProvider>,
+  );
+}
+
+const sectionOrder = () =>
+  screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+
+describe('native item page', () => {
+  it('renders the conversation view and a reply box for a parked item', () => {
+    renderDetail(parkedItem);
+    // The conversation view (Task 5) replaced the raw description block --
+    // round 1's human turn is the item's own description.
+    expect(screen.getByText('d')).toBeInTheDocument();
+    // `replyToWorkItem` is wired through, so a parked item offers a reply.
+    expect(screen.getByRole('button', { name: /Reply/i })).toBeInTheDocument();
+  });
+
+  it('orders source, actions, then the history sections, under one title heading', () => {
+    renderDetail(parkedItem);
+    expect(sectionOrder()).toEqual([
+      'Source',
+      'Actions',
+      'Conversation',
+      'Runs',
+      'Sessions',
+      'Deliverables',
+    ]);
+    expect(screen.queryByRole('link', { name: 'Add healthz' })).toBeNull();
+  });
+
+  it('links sessions only for a principal who may view them', () => {
+    renderDetail(parkedItem, false);
+    expect(screen.queryByRole('link', { name: 'sess_1' })).toBeNull();
+    cleanup();
+    renderDetail(parkedItem, true);
+    expect(screen.getByRole('link', { name: 'sess_1' })).toHaveAttribute(
+      'href',
+      '/sessions/sess_1',
+    );
+  });
+
+  it('shows the load error as the page', () => {
+    render(
+      <MantineProvider>
+        <ItemPageContent
+          detail={{
+            status: 'error',
+            message: 'Your GitHub login has no work grant.',
+          }}
+          canViewSessions={false}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('item-page-error')).toHaveTextContent(
+      'Your GitHub login has no work grant.',
+    );
+    expect(screen.queryByTestId('item-summary')).toBeNull();
+  });
+});
+
+describe('claw agent run detail', () => {
+  const first = 'Why did the backup alert fire?';
+  const second = 'And why did the restore check pass?';
+  const run = (n: number, question: string, message: string) => ({
+    runId: `work:01J5Z3K9QX8F0N2B4V6C8D1E3H/r${n}`,
+    state: 'finished' as const,
+    pipeline: 'claw-investigator',
+    createdAt: `2026-11-14T10:0${n}:00.000Z`,
+    updatedAt: `2026-11-14T10:0${n}:30.000Z`,
+    sourceRevision: {
+      key: String(n).repeat(64),
+      input: {
+        agent: 'jlapenna/homelab/investigator',
+        revision: 'c'.repeat(40),
+        digest: 'd'.repeat(64),
+        requireToolEvidence: true,
+        message: question,
+      },
+    },
+    revisionAttempt: 1,
+    result: { ok: true, summary: 'report', message },
+  });
+  const clawItem: ItemView = {
+    id: '01J5Z3K9QX8F0N2B4V6C8D1E3H',
+    state: 'done',
+    spec: {
+      title: `jlapenna/homelab/investigator: ${first}`,
+      description:
+        "Run of repository-owned agent jlapenna/homelab/investigator, source key alert:backup. Each round's message and pinned definition are its revision input.",
+      pipeline: 'claw-investigator',
+      priority: 'background',
+      agent: 'jlapenna/homelab/investigator',
+      sourceKey: 'alert:backup',
+    },
+    origin: { principal: 'user:jlapenna', channel: 'console' },
+    createdAt: '2026-11-14T10:00:00.000Z',
+    updatedAt: '2026-11-14T10:05:00.000Z',
+    runs: [
+      run(1, first, 'The backup job hit its two-hour timeout on riker.'),
+      run(2, second, 'The restore check read a cached snapshot.'),
+    ],
+    sessions: [],
+  };
+
+  it("shows each round's own question beside its report and offers no coding mutations", () => {
+    renderDetail(clawItem);
+    expect(screen.getAllByText(first)).toHaveLength(1);
+    expect(screen.getAllByText(second)).toHaveLength(1);
+    expect(
+      screen.getByText('The backup job hit its two-hour timeout on riker.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('The restore check read a cached snapshot.'),
+    ).toBeInTheDocument();
+    const turns = document.body.textContent ?? '';
+    expect(turns.indexOf(first)).toBeLessThan(
+      turns.indexOf('two-hour timeout'),
+    );
+    expect(turns.indexOf('two-hour timeout')).toBeLessThan(
+      turns.indexOf(second),
+    );
+    expect(turns.indexOf(second)).toBeLessThan(
+      turns.indexOf('cached snapshot'),
+    );
+    expect(screen.getAllByText('Claw job · claw-investigator')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /Reply/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Redispatch/i })).toBeNull();
+  });
+});
+
+const work: LogicalWork = {
+  task: {
+    repository: { owner: 'supersprinklesracing', name: 'sprinkles' },
+    issueNumber: 42,
+  },
+  title: 'Fix the thing',
+  url: 'https://github.com/supersprinklesracing/sprinkles/issues/42',
+  state: 'active',
+  runs: [],
+  anomalies: [],
+  provenance: { kind: 'authoritative', revision: 3 },
+};
+
+const run: OrchestratorRun = {
+  runId: 'supersprinklesracing/sprinkles#42/r1',
+  task: { repo: 'supersprinklesracing/sprinkles', issue: 42 },
+  state: 'running',
+  pipeline: 'claude',
+  requestId: 'request-1',
+  leaseExpiresAt: '2026-08-29T01:00:00Z',
+  events: [{ at: '2026-08-29T00:00:00Z', to: 'pending', by: 'request' }],
+  createdAt: '2026-08-29T00:00:00Z',
+  updatedAt: '2026-08-29T00:01:00Z',
+};
+
+const item: ActionItem = {
+  kind: 'issue',
+  repo: { owner: 'supersprinklesracing', name: 'sprinkles' },
+  number: 42,
+  title: 'Fix the thing',
+  url: 'https://github.com/supersprinklesracing/sprinkles/issues/42',
+  updatedAt: '2026-08-29T00:00:00Z',
+  actionTypes: [],
+  labels: [],
+  assigneeLogins: [],
+};
+
+function githubTask(
+  overrides: Partial<GithubItemDetail> = {},
+): GithubItemDetail {
+  return {
+    status: 'ok',
+    work,
+    runs: [],
+    item,
+    repo: { owner: 'supersprinklesracing', name: 'sprinkles' },
+    anchorState: 'open',
+    generatedAt: '2026-08-29T00:00:00Z',
+    ...overrides,
+  } as GithubItemDetail;
+}
+
+function renderGithub(task: GithubItemDetail) {
+  render(
+    <MantineProvider>
+      <ItemPageContent detail={{ status: 'ok', task }} canViewSessions />
+    </MantineProvider>,
+  );
+}
+
+describe('GitHub item page', () => {
+  it('heads the page with the GitHub anchor and its authoritative state', () => {
+    renderGithub(githubTask());
+    expect(
+      screen.getByText('supersprinklesracing/sprinkles / #42'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Fix the thing' })).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'View on GitHub ↗' }),
+    ).toHaveAttribute('href', work.url);
+    expect(screen.getByTestId('logical-work-state')).toHaveTextContent(
+      'active',
+    );
+    expect(screen.getByText('authoritative state rev 3')).toBeInTheDocument();
+    expect(screen.getByTestId('no-authoritative-runs')).toBeInTheDocument();
+  });
+
+  it('renders authoritative run history without an Actions-attempt fallback', () => {
+    renderGithub(githubTask({ runs: [run] }));
+    expect(screen.getByTestId('runs-section')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('logical-work-attempts'),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers the item's overflow actions in its summary", async () => {
+    vi.mocked(closeIssue).mockResolvedValue({ ok: true });
+    renderGithub(githubTask());
+    fireEvent.click(
+      screen.getByRole('button', { name: 'More actions for #42' }),
+    );
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Close issue' }),
+    );
+    await waitFor(() => expect(closeIssue).toHaveBeenCalledTimes(1));
+  });
+
+  it('offers the review wait only for an open pull request, and no native edit form', () => {
+    renderGithub(githubTask({ item: { ...item, kind: 'pr' } }));
+    expect(
+      screen.getByRole('button', { name: 'Check current review status' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save/i })).toBeNull();
+    cleanup();
+    renderGithub(githubTask());
+    expect(
+      screen.queryByRole('button', { name: 'Check current review status' }),
+    ).toBeNull();
+    cleanup();
+    renderGithub(
+      githubTask({ item: { ...item, kind: 'pr' }, anchorState: 'closed' }),
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Check current review status' }),
+    ).toBeNull();
+  });
+
+  it('shares the native page sections when the anchor has a work history', () => {
+    renderGithub(
+      githubTask({
+        runs: [run],
+        spec: parkedItem.spec,
+        history: { ...parkedItem, id: 'supersprinklesracing/sprinkles#42' },
+      }),
+    );
+    expect(sectionOrder()).toEqual([
+      'Source',
+      'Actions',
+      'Conversation',
+      'Runs',
+      'Sessions',
+      'Deliverables',
+    ]);
+    expect(screen.getByTestId('work-spec-snapshot')).toBeInTheDocument();
+    expect(screen.getByTestId('item-summary-state')).toHaveTextContent(
+      'parked',
+    );
+    expect(
+      screen.getByRole('textbox', { name: 'Reply to the agent' }),
+    ).toBeInTheDocument();
+  });
+});
