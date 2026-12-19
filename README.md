@@ -38,21 +38,21 @@ See [Operations](OPERATIONS.md) for Work API access and parked-item cleanup.
 Use the console for decisions and inspection; use the supporting services when
 working on a specific part of the fleet.
 
-| Surface                                     | Use                                                   |
-| ------------------------------------------- | ----------------------------------------------------- |
-| Console Bridge (`/`)                        | Fleet overview                                        |
-| Console Inbox (`/inbox`)                    | Pending decisions and completed reports               |
-| Console Agents (`/agents`)                  | Active runs, claimed work, and recent outcomes        |
-| Console Shuttlebay (`/shuttlebay`)          | Runner fleet: live runners and queue status           |
-| Console Work (`/work`)                      | Native Work items, issues, and schedules              |
-| Console Jobs (`/jobs`, `/jobs/credentials`) | Repository jobs, and job secrets and credential sets  |
-| Console Sessions (`/sessions`)              | Search and inspect session records                    |
-| Console Costs (`/costs`)                    | Session spend                                         |
-| `apps/telemetry-watcher`                    | Interactive and CI session telemetry                  |
-| `apps/runner-autoscaler`                    | QueueExecutor: claims, Kubernetes Jobs, and placement |
-| `apps/runner-autoscaler/claw-image`         | Runner image for repository-owned claw agents         |
-| `apps/github-actions-exporter`              | GitHub Actions metrics                                |
-| `infra/terraform`                           | GCP services, IAM, storage, secrets, and budget       |
+| Surface                             | Use                                                   |
+| ----------------------------------- | ----------------------------------------------------- |
+| Console Bridge (`/`)                | Fleet overview                                        |
+| Console Inbox (`/inbox`)            | Pending decisions and completed reports               |
+| Console Agents (`/agents`)          | Active runs, claimed work, and recent outcomes        |
+| Console Shuttlebay (`/shuttlebay`)  | Runner fleet: live runners and queue status           |
+| Console Work (`/work`)              | Native Work items, issues, schedules, and jobs        |
+| Console Work › Jobs (`/work/jobs`)  | Repository jobs, and job secrets and credential sets  |
+| Console Sessions (`/sessions`)      | Search and inspect session records                    |
+| Console Costs (`/costs`)            | Session spend                                         |
+| `apps/telemetry-watcher`            | Interactive and CI session telemetry                  |
+| `apps/runner-autoscaler`            | QueueExecutor: claims, Kubernetes Jobs, and placement |
+| `apps/runner-autoscaler/claw-image` | Runner image for repository-owned claw agents         |
+| `apps/github-actions-exporter`      | GitHub Actions metrics                                |
+| `infra/terraform`                   | GCP services, IAM, storage, secrets, and budget       |
 
 ## Console views
 

@@ -66,7 +66,7 @@ Before migrating another runtime secret:
 
 ## Administration
 
-Open **Jobs → Credentials** (`/jobs/credentials`). Administration requires the
+Open **Work › Jobs → Credentials** (`/work/jobs/credentials`). Administration requires the
 explicit `secrets.admin` Work scope, independently of `work.operator`, executor
 authority and repository membership. Browser mutations retain the Work API's
 same-origin check. Repository-bound GitHub Actions identities cannot administer

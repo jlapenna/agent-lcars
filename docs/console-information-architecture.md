@@ -32,6 +32,11 @@ Work has four sub-pages, shown as one sub-navigation row on each of them:
 | Jobs          | Repository jobs, their sources and credentials               | `/work/jobs`      |
 | Issue sources | Issue sources that admit work                                | `/work/issues`    |
 
+The row shows all four sub-pages to every visitor and marks the current one;
+`/work/jobs/credentials` marks Jobs. Each sub-page keeps its own access rule
+and says so when a login lacks it: Jobs needs `work.operator` with the `goose`
+pipeline, its credentials view `secrets.admin`.
+
 `/agents`, `/jobs` and `/jobs/credentials` are retired. They redirect to `/`,
 `/work/jobs` and `/work/jobs/credentials`, keeping their query string, so a
 saved link still lands on the same content.
