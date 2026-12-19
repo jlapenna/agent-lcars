@@ -603,26 +603,7 @@ describe('routeGithubAgentEvents', () => {
       ]);
       // A subsequent all-passed check_run on the same head coalesces via the
       // same per-head event ID and publishes nothing more.
-      await routeGithubAgentEvents(
-        {
-          event: 'check_run',
-          deliveryId: 'gh-check-ready-1',
-          receivedAt: '2026-11-25T12:00:05Z',
-          payload: {
-            action: 'completed',
-            repository,
-            check_run: {
-              id: 10,
-              name: 'Verify',
-              status: 'completed',
-              conclusion: 'success',
-              head_sha: SHA,
-              pull_requests: [{ number: 7 }],
-            },
-          },
-        },
-        deps,
-      );
+      await routeGithubAgentEvents(checkRun(), deps);
       expect(publish).toHaveBeenCalledTimes(1);
     });
 
@@ -702,6 +683,34 @@ describe('routeGithubAgentEvents', () => {
         deps,
       );
       expect(notices(publish).map((e) => e.kind)).toEqual(['ready-to-merge']);
+    });
+
+    it('still routes ready-to-merge when checkRuns fails during a completed check_run', async () => {
+      const { deps, publish } = await setup(
+        [
+          subscription('a', {
+            kinds: ['checks-finished:failed', 'ready-to-merge', 'merged'],
+          }),
+        ],
+        {
+          checkRuns: async () => {
+            throw new Error('transient listForRef error');
+          },
+        },
+      );
+      deps.readMergeability = async () => ({
+        state: 'open',
+        draft: false,
+        head: { sha: SHA },
+        base: { ref: 'main', sha: SHA },
+        mergeable: true,
+        mergeable_state: 'clean',
+        auto_merge: null,
+      });
+      await routeGithubAgentEvents(checkRun(), deps);
+      expect(notices(publish).map((e) => [e.kind, e.id])).toEqual([
+        ['ready-to-merge', `github.ready-to-merge.${SHA}`],
+      ]);
     });
   });
 
