@@ -1,5 +1,6 @@
 import { workRepository } from '@agent-lcars/work';
 import type { ItemView, WorkSummary } from '@agent-lcars/work/derive';
+import type { ReactNode } from 'react';
 
 import type { AgentActivity, AgentRun } from '../lib/agent-activity';
 import type { AutoscalerStatusResult } from '../lib/autoscaler-status';
@@ -379,7 +380,12 @@ export function bridgeWorkSummary(
 }
 
 export interface BridgeDestinationReadoutsInput {
-  runnerCount?: string | number;
+  /** Runners online; undefined when the fleet read has no current figure.
+   * A node lets a live island expire the figure in the browser. */
+  runnerCount?: ReactNode;
+  /** The producers' own status line (`FleetChip`), which expires with the
+   * figure; replaces the generic detail when given. */
+  runnerStatus?: ReactNode;
   inboxHref: string;
   decisionCount: number;
   nativeInboxAvailable: boolean;
@@ -418,9 +424,10 @@ export function bridgeDestinationReadouts(
       href: '/shuttlebay',
       value: input.runnerCount ?? UNAVAILABLE,
       detail:
-        input.runnerCount === undefined
+        input.runnerStatus ??
+        (input.runnerCount === undefined
           ? 'Runner status unavailable'
-          : 'Runners online · fleet-wide',
+          : 'Runners online · fleet-wide'),
     },
     {
       id: 'inbox',

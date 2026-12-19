@@ -65,6 +65,7 @@ import { ConsoleWorkspace } from './console-workspace';
 import { DataFreshness } from './data-freshness';
 import { DeckInboxSummary } from './deck-inbox-summary';
 import { SPEND_READ_FAILED } from './fleet-readouts';
+import { FleetChip, FleetOnlineCount } from './fleet-status';
 import { formatRelativeTime } from './format';
 import { inboxCardAgent, inboxCardMetadata } from './inbox-card';
 import { LiveDashboard } from './live-dashboard';
@@ -355,14 +356,9 @@ async function IndexBody({
   const inboxHref = inboxQuery.size ? `/inbox?${inboxQuery}` : '/inbox';
   const decisionCount = decisionCards.length;
   // The figure the frame's rail shows, from the activity read the Bridge
-  // already holds: no separate autoscaler read for one count.
+  // already holds: no separate autoscaler read for one count. Both islands
+  // expire it in the browser at the producers' own deadline.
   const fleet = activity.fleet;
-  const runnerCount =
-    fleet?.online === undefined
-      ? undefined
-      : fleet.capacity === undefined
-        ? fleet.online
-        : `${fleet.online} / ${fleet.capacity}`;
   const selectRun = (run: AgentRun) =>
     bridgeSelectionHref(runKey(run), repoFilterKey, view);
   const outcomesHref = finishedRunsHref(repoFilterKey, view);
@@ -438,7 +434,10 @@ async function IndexBody({
       <ConsoleReadouts
         label="Destination summaries"
         readouts={bridgeDestinationReadouts({
-          runnerCount,
+          ...(fleet?.online !== undefined && {
+            runnerCount: <FleetOnlineCount fleet={fleet} />,
+          }),
+          runnerStatus: <FleetChip fleet={fleet} />,
           inboxHref,
           decisionCount,
           nativeInboxAvailable: nativeInbox.available,
@@ -479,7 +478,7 @@ async function IndexBody({
             <ActiveDispatchesPanel
               liveRuns={liveRuns}
               showRunner
-              showLifecycle
+              lifecycle={{ queue: activity.queue }}
               updatedAt={activityFetchedAt}
               itemsByRunId={itemsByRunId}
               sessionsByRunId={sessionsByRunId}

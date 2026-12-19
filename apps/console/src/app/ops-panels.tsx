@@ -14,6 +14,7 @@ import {
   type AgentRun,
   groupLiveRunsByIssue,
   MAX_TURNS_BUDGET,
+  type QueueRunSummary,
   RUN_TIMEOUT_MINUTES,
 } from '../lib/agent-activity';
 import type { CliSession } from '../lib/cli-sessions';
@@ -279,22 +280,32 @@ function DispatchRow({
   );
 }
 
-/** How many logical tasks the live runs work, and those runs by lifecycle
- * stage: a duplicate attempt is a second run, never a second task. */
-function LifecycleLine({ liveRuns }: { liveRuns: AgentRun[] }) {
+/** How many logical tasks the shown live runs work, beside the fleet-wide
+ * queue by lifecycle stage: a duplicate attempt is a second run, never a
+ * second task (#306). The queue is unknown, not empty, when its read failed. */
+function LifecycleLine({
+  liveRuns,
+  queue,
+}: {
+  liveRuns: AgentRun[];
+  queue?: QueueRunSummary;
+}) {
   const { work } = deriveLogicalWork({ runs: liveRuns, taskMeta: new Map() });
   const { logicalTaskCount } = deriveActivityMetrics(work, liveRuns);
-  const claimed = liveRuns.filter(
-    (run) => run.status === 'queued' && run.queue?.state === 'claimed',
-  ).length;
-  const queued = liveRuns.filter((run) => run.status === 'queued').length;
-  const running = liveRuns.filter((run) => run.status === 'running').length;
   return (
-    <p className="ops-dim" data-testid="queue-lifecycle">
+    <p className="ops-dim" data-testid="dispatch-lifecycle">
       <span data-testid="metric-logical-tasks">
-        {logicalTaskCount} task{logicalTaskCount === 1 ? '' : 's'}
+        {logicalTaskCount} task{logicalTaskCount === 1 ? '' : 's'} in flight
       </span>
-      {` · ${queued - claimed} queued · ${claimed} claimed · ${running} running`}
+      {' · '}
+      {queue ? (
+        <span data-testid="queue-lifecycle">
+          {queue.queued} queued · {queue.claimed} claimed · {queue.running}{' '}
+          running
+        </span>
+      ) : (
+        'queue unavailable'
+      )}
     </p>
   );
 }
@@ -307,7 +318,7 @@ export function ActiveDispatchesPanel({
   selectHrefFor,
   showRunner = false,
   showQueueHealth = true,
-  showLifecycle = false,
+  lifecycle,
   testId = 'current-work',
   updatedAt,
 }: {
@@ -321,9 +332,9 @@ export function ActiveDispatchesPanel({
   showRunner?: boolean;
   /** Off where the page already shows the queue-health alert above. */
   showQueueHealth?: boolean;
-  /** The lifecycle line: logical tasks over the queued, claimed and running
-   * attempts (#306), kept distinct as `deriveActivityMetrics` defines. */
-  showLifecycle?: boolean;
+  /** Shows the lifecycle line: logical tasks in flight beside this fleet-wide
+   * queue (#306), kept distinct as `deriveActivityMetrics` defines. */
+  lifecycle?: { queue?: QueueRunSummary };
   testId?: string;
 }) {
   const byPipeline = new Map<string, number>();
@@ -352,8 +363,8 @@ export function ActiveDispatchesPanel({
       data-testid={testId}
     >
       {showQueueHealth && <QueueHealthAlert liveRuns={liveRuns} />}
-      {showLifecycle && liveRuns.length > 0 && (
-        <LifecycleLine liveRuns={liveRuns} />
+      {lifecycle && (
+        <LifecycleLine liveRuns={liveRuns} queue={lifecycle.queue} />
       )}
       {liveRuns.length === 0 ? (
         <p className="ops-empty">No agent runs queued or running.</p>

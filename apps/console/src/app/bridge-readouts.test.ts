@@ -300,6 +300,28 @@ describe('bridgeDestinationReadouts', () => {
     });
   });
 
+  it("counts runners online, with the producers' status line when given", () => {
+    expect(bridgeDestinationReadouts(healthyDestinations)[0]).toEqual({
+      id: 'shuttlebay',
+      label: 'Shuttlebay',
+      href: '/shuttlebay',
+      value: '16 / 21',
+      detail: 'Runners online · fleet-wide',
+    });
+    expect(
+      bridgeDestinationReadouts({
+        ...healthyDestinations,
+        runnerCount: undefined,
+      })[0],
+    ).toMatchObject({ value: '—', detail: 'Runner status unavailable' });
+    expect(
+      bridgeDestinationReadouts({
+        ...healthyDestinations,
+        runnerStatus: 'status line',
+      })[0],
+    ).toMatchObject({ value: '16 / 21', detail: 'status line' });
+  });
+
   it('shows unavailable finished runs and stopped work instead of zero', () => {
     const readouts = bridgeDestinationReadouts({
       ...healthyDestinations,

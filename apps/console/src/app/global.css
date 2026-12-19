@@ -1826,8 +1826,6 @@ a.lcars-readout .lcars-readout__detail {
   border-top: 1px solid var(--lcars-hairline);
 }
 
-/* ---- Agents operations workspace (#251) ---- */
-
 /* ---- Shuttlebay runner fleet ---- */
 
 .shuttlebay-scale-set {
@@ -4501,6 +4499,13 @@ td.costs-repo-spend__num {
     align-items: center;
   }
 
+  /* Work's Claimed, idle rows keep the touch-sized overflow menu they had
+     on the retired Agents page. */
+  .operations-panel .mantine-ActionIcon-root {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .operations-secondary-action {
     min-height: 44px;
   }
@@ -4573,10 +4578,9 @@ td.costs-repo-spend__num {
 
 /* ---- Operations panels (ops-panels.tsx) ----
    The panel language of design/fleet-console.html, shared by Bridge, Inbox,
-   Agents and Shuttlebay: a square accent spine, an uppercase head with count
-   and trailing meta, hairline tables, flat phase blocks and meters, and state
-   squares. The decision inbox also carries the signal bar down its trailing
-   edge. */
+   Shuttlebay, Work and Sessions: a square accent spine, an uppercase head
+   with count and trailing meta, hairline tables, flat phase blocks and
+   meters, and state squares. */
 .ops-panel {
   display: grid;
   min-width: 0;

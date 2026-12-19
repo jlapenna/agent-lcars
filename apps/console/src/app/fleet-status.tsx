@@ -46,11 +46,30 @@ function useFreshFleet(fleet: FleetSummary | undefined) {
       Number.isFinite(githubDeadline) && now <= githubDeadline
         ? fleet?.busy
         : undefined,
+    capacity:
+      Number.isFinite(githubDeadline) && now <= githubDeadline
+        ? fleet?.capacity
+        : undefined,
     directExecutor:
       Number.isFinite(executorDeadline) && now <= executorDeadline
         ? fleet?.directExecutor
         : undefined,
   };
+}
+
+/** Runners online, as `online / capacity` when the capacity is known: the
+ * Bridge's Shuttlebay figure. It expires with its producer like the chip. */
+export function FleetOnlineCount({ fleet }: { fleet?: FleetSummary }) {
+  const fresh = useFreshFleet(fleet);
+  return (
+    <span data-testid="fleet-online">
+      {fresh.online === undefined
+        ? '—'
+        : fresh.capacity === undefined
+          ? fresh.online
+          : `${fresh.online} / ${fresh.capacity}`}
+    </span>
+  );
 }
 
 /** Small live islands keep the server-owned activity tree out of the client
@@ -59,13 +78,13 @@ export function FleetChip({ fleet }: { fleet?: FleetSummary }) {
   const fresh = useFreshFleet(fleet);
   if (fleet === undefined) {
     return (
-      <Text size="xs" c="dimmed" data-testid="fleet-chip">
+      <Text component="span" size="xs" c="dimmed" data-testid="fleet-chip">
         Runner status unavailable
       </Text>
     );
   }
   return (
-    <Text size="xs" c="dimmed" data-testid="fleet-chip">
+    <Text component="span" size="xs" c="dimmed" data-testid="fleet-chip">
       {fresh.online === undefined
         ? 'GitHub runner status unavailable'
         : `${fresh.online} GitHub runner${fresh.online === 1 ? '' : 's'} online (${fresh.busy ?? 0} running)`}

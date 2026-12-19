@@ -57,27 +57,38 @@ describe('ActiveDispatchesPanel', () => {
     expect(head).not.toHaveTextContent('· updated');
   });
 
-  it('counts logical tasks apart from queued, claimed and running attempts', () => {
+  it('counts logical tasks in flight apart from the queue by stage', () => {
     const second = { ...run('b', 'codex'), issueNumber: 2 };
     render(
       <MantineProvider>
         <ActiveDispatchesPanel
-          showLifecycle
+          lifecycle={{ queue: { queued: 3, claimed: 1, running: 2 } }}
           liveRuns={[
             { ...run('a', 'claude'), status: 'running' },
             { ...run('a2', 'codex'), status: 'queued' },
-            {
-              ...second,
-              status: 'queued',
-              queue: { state: 'claimed' } as AgentRun['queue'],
-            },
+            { ...second, status: 'queued' },
           ]}
         />
       </MantineProvider>,
     );
-    expect(screen.getByTestId('queue-lifecycle')).toHaveTextContent(
-      '2 tasks · 1 queued · 1 claimed · 1 running',
+    expect(screen.getByTestId('metric-logical-tasks')).toHaveTextContent(
+      '2 tasks in flight',
     );
+    expect(screen.getByTestId('queue-lifecycle')).toHaveTextContent(
+      '3 queued · 1 claimed · 2 running',
+    );
+  });
+
+  it('marks an unread queue unavailable rather than empty', () => {
+    render(
+      <MantineProvider>
+        <ActiveDispatchesPanel lifecycle={{}} liveRuns={[]} />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('dispatch-lifecycle')).toHaveTextContent(
+      '0 tasks in flight · queue unavailable',
+    );
+    expect(screen.queryByTestId('queue-lifecycle')).toBeNull();
   });
 
   it('omits the lifecycle line unless asked', () => {
@@ -86,7 +97,7 @@ describe('ActiveDispatchesPanel', () => {
         <ActiveDispatchesPanel liveRuns={[run('a', 'claude')]} />
       </MantineProvider>,
     );
-    expect(screen.queryByTestId('queue-lifecycle')).toBeNull();
+    expect(screen.queryByTestId('dispatch-lifecycle')).toBeNull();
   });
 });
 
