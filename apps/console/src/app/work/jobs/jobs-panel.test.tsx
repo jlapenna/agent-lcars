@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { JobsPanel } from './jobs-panel';
@@ -63,4 +63,54 @@ it('sends a signed-out browser to sign in instead of showing a grant error', asy
   );
   await screen.findByText('Sign in again to manage jobs');
   expect(assign).toHaveBeenCalledWith('/login');
+});
+
+it('groups matching jobs by repository and selects the first visible job', async () => {
+  const job = (id: string, repository: string) => ({
+    id,
+    repository,
+    name: id,
+    enabled: false,
+    error: 'Source unavailable',
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify([
+            job('sync', 'org/z'),
+            job('audit', 'org/a'),
+            job('check', 'org/z'),
+          ]),
+        ),
+      ),
+  );
+  render(
+    <MantineProvider>
+      <JobsPanel repositories={['org/z', 'org/a']} />
+    </MantineProvider>,
+  );
+  await screen.findByText('3 registered');
+  const registry = within(
+    screen.getByRole('region', { name: 'Registered jobs' }),
+  );
+  expect(
+    registry.getAllByRole('heading', { level: 3 }).map((h) => h.textContent),
+  ).toEqual(['org/a', 'org/z']);
+  expect(
+    registry.getByRole('button', { name: /Audit.*org\/a/ }),
+  ).toHaveAttribute('aria-current', 'true');
+  const z = within(registry.getByRole('list', { name: 'org/z' }));
+  expect(z.getAllByRole('button')).toHaveLength(2);
+  fireEvent.click(z.getByRole('button', { name: /Check/ }));
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'org/z' },
+  });
+  expect(registry.queryByRole('heading', { name: 'org/a' })).toBeNull();
+  expect(registry.getByRole('button', { name: /Check/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
 });

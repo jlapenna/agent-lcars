@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ScheduleList, type ScheduleView } from './schedule-list';
@@ -55,6 +55,33 @@ describe('ScheduleList', () => {
       screen.getByRole('link', { name: '01M107KR3X6VDH7NZ4JDXZNSS3' }),
     ).toHaveAttribute('href', '/work/01M107KR3X6VDH7NZ4JDXZNSS3');
     expect(screen.getByRole('button', { name: 'Disable' })).toBeInTheDocument();
+  });
+
+  it('groups interleaved schedules and keeps unreadable targets actionable last', () => {
+    const spec = schedule().spec!;
+    renderList([
+      schedule({ id: 'invalid', spec: undefined }),
+      schedule({ id: 'first' }),
+      schedule({
+        id: 'other',
+        spec: { ...spec, target: { repo: 'abc/repo' } },
+      }),
+      schedule({ id: 'second', spec: { ...spec, title: 'Second sync' } }),
+    ]);
+    const [, other, grouped, unavailable] = screen.getAllByRole('rowgroup');
+    expect(other).toHaveAccessibleName('abc/repo');
+    expect(grouped).toHaveAccessibleName('jlapenna/agent-lcars');
+    expect(within(grouped).getByText('jlapenna/agent-lcars')).toHaveAttribute(
+      'rowspan',
+      '2',
+    );
+    const rows = within(grouped).getAllByRole('row');
+    expect(rows[0]).toHaveTextContent('Hourly sync');
+    expect(rows[1]).toHaveTextContent('Second sync');
+    expect(unavailable).toHaveAccessibleName('Repository unavailable');
+    expect(
+      within(unavailable).getByRole('button', { name: 'Edit' }),
+    ).toBeVisible();
   });
 
   it('offers Enable for a disabled schedule', () => {
