@@ -8,7 +8,7 @@ import { RecentOutcomesSection } from './recent-outcomes-section';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => '/agents',
+  usePathname: () => '/sessions',
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -35,14 +35,14 @@ describe('RecentOutcomesSection', () => {
       <MantineProvider>
         <RecentOutcomesSection
           recentRuns={[makeAgentRun()]}
-          olderHref="/agents?outcomes=abc"
+          olderHref="/sessions?outcomes=abc"
         />
       </MantineProvider>,
     );
     const pager = screen.getByTestId('outcome-history-pager');
     expect(
       within(pager).getByRole('link', { name: 'Older outcomes →' }),
-    ).toHaveAttribute('href', '/agents?outcomes=abc');
+    ).toHaveAttribute('href', '/sessions?outcomes=abc');
     expect(
       within(pager).queryByRole('link', { name: '← Newest outcomes' }),
     ).toBeNull();
@@ -53,7 +53,7 @@ describe('RecentOutcomesSection', () => {
       <MantineProvider>
         <RecentOutcomesSection
           recentRuns={[]}
-          olderHref="/agents?outcomes=ghi"
+          olderHref="/sessions?outcomes=ghi"
         />
       </MantineProvider>,
     );
@@ -63,7 +63,7 @@ describe('RecentOutcomesSection', () => {
     );
     expect(
       within(panel).getByRole('link', { name: 'Older outcomes →' }),
-    ).toHaveAttribute('href', '/agents?outcomes=ghi');
+    ).toHaveAttribute('href', '/sessions?outcomes=ghi');
   });
 
   it('keeps an empty history page navigable', () => {
@@ -71,8 +71,8 @@ describe('RecentOutcomesSection', () => {
       <MantineProvider>
         <RecentOutcomesSection
           recentRuns={[]}
-          newestHref="/agents"
-          olderHref="/agents?outcomes=def"
+          newestHref="/sessions"
+          olderHref="/sessions?outcomes=def"
         />
       </MantineProvider>,
     );
@@ -83,10 +83,10 @@ describe('RecentOutcomesSection', () => {
     );
     expect(
       within(panel).getByRole('link', { name: '← Newest outcomes' }),
-    ).toHaveAttribute('href', '/agents');
+    ).toHaveAttribute('href', '/sessions');
     expect(
       within(panel).getByRole('link', { name: 'Older outcomes →' }),
-    ).toHaveAttribute('href', '/agents?outcomes=def');
+    ).toHaveAttribute('href', '/sessions?outcomes=def');
   });
 
   it('omits itself when there are no recent runs', () => {

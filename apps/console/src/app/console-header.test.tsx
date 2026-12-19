@@ -118,7 +118,6 @@ describe('ConsoleHeader nav rail', () => {
     for (const [name, href] of [
       ['Bridge', '/'],
       ['Inbox', '/inbox'],
-      ['Agents', '/agents'],
       ['Shuttlebay', '/shuttlebay'],
       ['Work', '/work'],
       ['Sessions', '/sessions'],
@@ -128,6 +127,8 @@ describe('ConsoleHeader nav rail', () => {
         href,
       );
     }
+    // Agents is retired; its lists live on Bridge, Work and Sessions.
+    expect(screen.queryByRole('link', { name: 'Agents' })).toBeNull();
   });
 
   it('marks Work as current on the work pages', () => {
@@ -173,7 +174,7 @@ describe('ConsoleHeader nav rail', () => {
     ).toBe('/');
   });
 
-  it('preserves repository scope between Bridge, Inbox and Agents', () => {
+  it('preserves repository scope between Bridge and Inbox', () => {
     render(
       <MantineProvider>
         <ConsoleHeader
@@ -193,10 +194,6 @@ describe('ConsoleHeader nav rail', () => {
       'href',
       '/inbox?repo=example%2Fconsole',
     );
-    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute(
-      'href',
-      '/agents?repo=example%2Fconsole',
-    );
   });
 });
 
@@ -209,7 +206,7 @@ describe('ConsoleNavRail (standalone)', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Console sections' });
     const links = within(nav).getAllByRole('link');
-    expect(links).toHaveLength(7);
+    expect(links).toHaveLength(6);
     // Jobs is a Work sub-page, not a destination.
     expect(
       within(nav).queryByRole('link', { name: 'Jobs' }),

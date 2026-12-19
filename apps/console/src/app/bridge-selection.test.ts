@@ -51,7 +51,7 @@ describe('bridgeSelectionHref', () => {
 
   it('carries the toolbar view so a selection keeps the filters', () => {
     expect(
-      bridgeSelectionHref('run:r1', undefined, undefined, {
+      bridgeSelectionHref('run:r1', undefined, {
         agent: 'codex',
         q: 'heartbeat',
       }),

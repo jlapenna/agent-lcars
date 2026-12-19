@@ -109,7 +109,7 @@ describe('ConsoleToolbar', () => {
       .spyOn(HTMLFormElement.prototype, 'requestSubmit')
       .mockImplementation(() => undefined);
     render(
-      <ConsoleToolbar action="/agents">
+      <ConsoleToolbar action="/sessions">
         <ToolbarSearch name="q" label="Find" placeholder="issue" value="x" />
       </ConsoleToolbar>,
     );
@@ -123,7 +123,7 @@ describe('ConsoleToolbar', () => {
 
   it('folds the filters behind a toggle that counts active selects', () => {
     render(
-      <ConsoleToolbar action="/agents">
+      <ConsoleToolbar action="/sessions">
         <ToolbarSelect
           name="agent"
           label="Agent"

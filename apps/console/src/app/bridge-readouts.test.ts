@@ -9,10 +9,9 @@ import {
   bridgeReadouts,
   bridgeWorkSummary,
   dayOfHours,
+  finishedRunsLastDay,
   fleetReadoutInput,
   loadBridgeAdmittedWork,
-  loadBridgeStoppedPage,
-  STOPPED_WORK_PANEL_ERROR,
   WORK_SUMMARY_UNAVAILABLE_ERROR,
 } from './bridge-readouts';
 
@@ -259,13 +258,7 @@ describe('dayOfHours', () => {
 
 describe('bridgeDestinationReadouts', () => {
   const healthyDestinations: BridgeDestinationReadoutsInput = {
-    agentsHref: '/agents?repo=jlapenna%2Fagent-lcars',
-    liveRunCount: 5,
-    liveRunsAvailable: true,
-    activeCliSessionCount: 12,
-    cliSessionsAvailable: true,
     runnerCount: '16 / 21',
-    hasHostInventory: true,
     inboxHref: '/inbox?repo=jlapenna%2Fagent-lcars',
     decisionCount: 2,
     nativeInboxAvailable: true,
@@ -276,24 +269,49 @@ describe('bridgeDestinationReadouts', () => {
       authorized: true,
       admittedCount: 1,
       hasMoreAdmitted: false,
+      stopped: { count: 3, hasMore: false },
     },
+    sessionsHref: '/sessions?repo=jlapenna%2Fagent-lcars',
+    finishedRuns: { count: 14, partial: false },
   };
 
-  it('builds the five linked destination summaries including Work admitted queue', () => {
+  it('links every other destination with its count and none for Agents', () => {
     const readouts = bridgeDestinationReadouts(healthyDestinations);
     expect(readouts.map((r) => r.id)).toEqual([
-      'agents',
       'shuttlebay',
       'inbox',
+      'sessions',
       'work',
       'costs',
     ]);
+    expect(readouts[2]).toEqual({
+      id: 'sessions',
+      label: 'Sessions',
+      href: '/sessions?repo=jlapenna%2Fagent-lcars',
+      value: '14',
+      detail: 'Runs finished · 24h',
+    });
     expect(readouts[3]).toEqual({
       id: 'work',
       label: 'Work',
       href: '/work?repo=jlapenna%2Fagent-lcars',
       value: 1,
-      detail: 'Admitted queue · native work',
+      detail: 'Admitted queue · 3 stopped',
+    });
+  });
+
+  it('shows unavailable finished runs and stopped work instead of zero', () => {
+    const readouts = bridgeDestinationReadouts({
+      ...healthyDestinations,
+      finishedRuns: undefined,
+      work: { ...healthyDestinations.work, stopped: undefined },
+    });
+    expect(readouts[2]).toMatchObject({
+      value: '—',
+      detail: 'Finished runs unavailable',
+    });
+    expect(readouts[3]).toMatchObject({
+      detail: 'Admitted queue · stopped work unavailable',
     });
   });
 
@@ -304,11 +322,12 @@ describe('bridgeDestinationReadouts', () => {
         authorized: true,
         admittedCount: 200,
         hasMoreAdmitted: true,
+        stopped: { count: 3, hasMore: false },
       },
     });
     expect(readouts[3]).toMatchObject({
       value: '200+',
-      detail: 'Admitted queue · native work',
+      detail: 'Admitted queue · 3 stopped',
     });
   });
 
@@ -523,71 +542,64 @@ describe('bridgeDestinationReadouts', () => {
     });
   });
 
-  it('keeps the Stopped work panel isolated from admitted work across cursors and failures', async () => {
-    const githubParked = makeStoppedSummary({
-      id: 'jlapenna/agent-lcars#3662',
-      anchor: { repo: 'jlapenna/agent-lcars', issue: 3662 },
-      updatedAt: '2026-11-26T17:55:00.000Z',
+  it('counts stopped work with the agent and find Work applies', () => {
+    const work = bridgeWorkSummary({
+      authorized: true,
+      admittedItems: [],
+      hasMoreAdmitted: false,
+      stopped: {
+        items: [
+          makeStoppedSummary({
+            id: '01NATIVE000000000000000001',
+            updatedAt: '2026-11-26T17:50:00.000Z',
+            title: 'Bound the session listing',
+          }),
+          makeStoppedSummary({
+            id: '01NATIVE000000000000000002',
+            updatedAt: '2026-11-26T17:40:00.000Z',
+            pipeline: 'codex',
+          }),
+        ],
+        hasMore: true,
+      },
+      view: { agent: 'claude', q: 'session' },
     });
-    const nativeParked = makeStoppedSummary({
-      id: '01NATIVE000000000000000001',
-      updatedAt: '2026-11-26T17:50:00.000Z',
-    });
-    const page1Cursor = {
-      taskKey: 'work:01NATIVE000000000000000001',
-      updatedAt: '2026-11-26T17:50:00.000Z',
-    };
+    expect(work.stopped).toEqual({ count: 1, hasMore: true });
+    expect(
+      bridgeDestinationReadouts({ ...healthyDestinations, work })[3],
+    ).toMatchObject({ value: 0, detail: 'Admitted queue · 1+ stopped' });
+    expect(
+      bridgeWorkSummary({
+        authorized: true,
+        admittedItems: [],
+        hasMoreAdmitted: false,
+        view: {},
+      }).stopped,
+    ).toBeUndefined();
+  });
+});
 
-    // Valid cursor page keeps both GitHub and native stopped items for the panel.
-    const readPage = vi.fn(async () => ({
-      items: [githubParked, nativeParked],
-      nextCursor: page1Cursor,
-    }));
-    const excludeClosed = vi.fn(async (items: WorkSummary[]) => items);
-    const loaded = await loadBridgeStoppedPage({
-      rawCursor: JSON.stringify(page1Cursor),
-      repo: 'jlapenna/agent-lcars',
-      readPage,
-      excludeClosed,
+describe('finishedRunsLastDay', () => {
+  const now = Date.parse('2026-11-26T18:00:00.000Z');
+  it('counts the last day and marks a page that is all recent as a lower bound', () => {
+    const runs = [
+      { updatedAt: '2026-11-26T17:00:00.000Z' },
+      { updatedAt: '2026-11-26T01:00:00.000Z' },
+    ];
+    expect(finishedRunsLastDay(runs, true, now)).toEqual({
+      count: 2,
+      partial: true,
     });
-    expect(readPage).toHaveBeenCalledWith(page1Cursor);
-    expect(loaded.panelError).toBeUndefined();
-    expect(loaded.items.map((item) => item.id)).toEqual([
-      githubParked.id,
-      nativeParked.id,
-    ]);
-    expect(loaded.hasMoreTasks).toBe(true);
-    expect(loaded.nextCursor).toEqual(page1Cursor);
-
-    // Invalid cursor fails only the Stopped work panel without reading the store.
-    const invalidRead = vi.fn();
-    const onPanelError = vi.fn();
-    const invalid = await loadBridgeStoppedPage({
-      rawCursor: '{not-valid-json',
-      repo: 'jlapenna/agent-lcars',
-      readPage: invalidRead,
-      excludeClosed,
-      onPanelError,
+    expect(finishedRunsLastDay(runs, false, now)).toEqual({
+      count: 2,
+      partial: false,
     });
-    expect(invalidRead).not.toHaveBeenCalled();
-    expect(onPanelError).toHaveBeenCalledTimes(1);
-    expect(invalid.panelError).toBe(STOPPED_WORK_PANEL_ERROR);
-    expect(invalid.items).toEqual([]);
-    expect(invalid.hasMoreTasks).toBe(false);
-
-    // GitHub projection failure fails only the Stopped work panel.
-    const projectionError = new Error('GitHub projection read failed');
-    const onProjectionError = vi.fn();
-    const projectionFailed = await loadBridgeStoppedPage({
-      repo: 'jlapenna/agent-lcars',
-      readPage,
-      excludeClosed: vi.fn(async () => {
-        throw projectionError;
-      }),
-      onPanelError: onProjectionError,
-    });
-    expect(onProjectionError).toHaveBeenCalledWith(projectionError);
-    expect(projectionFailed.panelError).toBe(STOPPED_WORK_PANEL_ERROR);
-    expect(projectionFailed.items).toEqual([]);
+    expect(
+      finishedRunsLastDay(
+        [...runs, { updatedAt: '2026-11-24T00:00:00.000Z' }],
+        true,
+        now,
+      ),
+    ).toEqual({ count: 2, partial: false });
   });
 });

@@ -1,18 +1,17 @@
-import type { TaskListCursor } from '@agent-lcars/orchestrator';
 import { workRepository } from '@agent-lcars/work';
 import type { ItemView, WorkSummary } from '@agent-lcars/work/derive';
 
-import type { AgentActivity } from '../lib/agent-activity';
+import type { AgentActivity, AgentRun } from '../lib/agent-activity';
 import type { AutoscalerStatusResult } from '../lib/autoscaler-status';
 import type { CliSession } from '../lib/cli-sessions';
 import { runCountHistory } from '../lib/run-history';
 import { fleetRunnerHistory } from '../lib/runner-history';
 import type { SessionArchiveResult } from '../lib/session-archive';
 import { repoKey } from '../lib/watched-repo';
-import type { AgentsViewFilters } from './agents/agents-view-filters';
 import type { ConsoleReadout } from './console-readouts';
 import { formatCost, formatDuration } from './format';
-import { parseStoppedWorkCursor } from './stopped-work-query';
+import type { RunViewFilters } from './run-view-filters';
+import { matchesStoppedWork } from './stopped-work-query';
 import { matchesWorkView, parseWorkViewFilters } from './work/work-list-query';
 
 export interface BridgeReadoutInput {
@@ -297,19 +296,18 @@ export interface BridgeWorkSummaryInput {
   /** Whether older native tasks may hold additional admitted items past the
    *  bounded first page. */
   hasMoreAdmitted: boolean;
+  /** The first page of Work's Stopped work section, in the same repository
+   *  scope; `undefined` when that read failed. */
+  stopped?: {
+    items: readonly Pick<WorkSummary, 'id' | 'spec'>[];
+    hasMore: boolean;
+  };
   /** The same Bridge toolbar filters forwarded onto the Work destination link. */
-  view: AgentsViewFilters;
+  view: RunViewFilters;
   now?: number;
 }
 
-export const STOPPED_WORK_PANEL_ERROR =
-  'Could not load stopped work. Retry or reset the stopped-work page.';
 export const WORK_SUMMARY_UNAVAILABLE_ERROR = 'Work summary unavailable';
-
-export interface StoppedWorkPage {
-  items: WorkSummary[];
-  nextCursor?: TaskListCursor;
-}
 
 export interface AdmittedWorkPage {
   items: ItemView[];
@@ -317,50 +315,9 @@ export interface AdmittedWorkPage {
 }
 
 /**
- * Loads the Bridge's Stopped work panel page in its own failure boundary so
- * cursor parsing (`parseStoppedWorkCursor`), cursor page reads, and GitHub
- * projection enrichment (`excludeClosed`) degrade only `ParkedWorkPanel`.
- */
-export async function loadBridgeStoppedPage(input: {
-  rawCursor?: string;
-  repo?: string;
-  readPage: (cursor?: TaskListCursor) => Promise<StoppedWorkPage>;
-  excludeClosed: (items: WorkSummary[]) => Promise<WorkSummary[]>;
-  onPanelError?: (error: unknown) => void;
-}): Promise<{
-  items: WorkSummary[];
-  hasMoreTasks: boolean;
-  nextCursor?: TaskListCursor;
-  panelError?: string;
-}> {
-  try {
-    const cursor = parseStoppedWorkCursor(input.rawCursor);
-    const page = await input.readPage(cursor);
-    const candidates = page.items.filter(
-      (item) =>
-        (item.state === 'parked' || item.state === 'failed') &&
-        (!input.repo || workRepository(item.spec) === input.repo),
-    );
-    const items = await input.excludeClosed(candidates);
-    return {
-      items,
-      hasMoreTasks: page.nextCursor !== undefined,
-      nextCursor: page.nextCursor,
-    };
-  } catch (error) {
-    input.onPanelError?.(error);
-    return {
-      items: [],
-      hasMoreTasks: false,
-      panelError: STOPPED_WORK_PANEL_ERROR,
-    };
-  }
-}
-
-/**
  * Loads the Bridge's Work destination card summary (`Admitted queue`, native
  * items in `running` state) in its own failure boundary, independent of the
- * Stopped work panel's cursor, store read, and GitHub projection enrichment.
+ * stopped-work count's cursor, store read, and GitHub projection enrichment.
  */
 export async function loadBridgeAdmittedWork(input: {
   repo?: string;
@@ -393,9 +350,11 @@ export async function loadBridgeAdmittedWork(input: {
 }
 
 /**
- * Derives the Work destination readout's admitted-queue count from the preloaded
- * native running items using the exact Work destination view filter (`agent`,
- * `window`, `q`), matching what `/work`'s Admitted queue displays.
+ * Derives the Work destination readout's counts. Admitted work uses the exact
+ * Work destination view filter (`agent`, `window`, `q`), matching what
+ * `/work`'s Admitted queue displays; stopped work uses the agent and find
+ * Work's Stopped work section applies, so each count matches what the link
+ * opens.
  */
 export function bridgeWorkSummary(
   input: BridgeWorkSummaryInput,
@@ -410,17 +369,17 @@ export function bridgeWorkSummary(
     error: input.error,
     admittedCount,
     hasMoreAdmitted: input.hasMoreAdmitted,
+    stopped: input.stopped && {
+      count: input.stopped.items.filter((item) =>
+        matchesStoppedWork(item, input.view),
+      ).length,
+      hasMore: input.stopped.hasMore,
+    },
   };
 }
 
 export interface BridgeDestinationReadoutsInput {
-  agentsHref: string;
-  liveRunCount: number;
-  liveRunsAvailable: boolean;
-  activeCliSessionCount: number;
-  cliSessionsAvailable: boolean;
   runnerCount?: string | number;
-  hasHostInventory: boolean;
   inboxHref: string;
   decisionCount: number;
   nativeInboxAvailable: boolean;
@@ -432,28 +391,27 @@ export interface BridgeDestinationReadoutsInput {
     error?: string;
     admittedCount: number;
     hasMoreAdmitted: boolean;
+    /** Undefined when the stopped-work read failed. */
+    stopped?: { count: number; hasMore: boolean };
   };
+  sessionsHref: string;
+  /** Runs that finished in the last 24 hours, in scope; undefined when the
+   * run read failed. */
+  finishedRuns?: { count: number; partial: boolean };
 }
 
 /**
- * Linked destination summaries for the Bridge, drawn solely from reads
- * the Bridge already holds. Any failed or unauthorized source reports `—`
- * rather than zero.
+ * Linked destination summaries for the Bridge: a count and a link for each
+ * destination that owns a list the Bridge does not show
+ * (docs/console-information-architecture.md, "Figures"). Any failed or
+ * unauthorized source reports `—` rather than zero.
  */
 export function bridgeDestinationReadouts(
   input: BridgeDestinationReadoutsInput,
 ): ConsoleReadout[] {
   const workAvailable = input.work.authorized && !input.work.error;
+  const stopped = input.work.stopped;
   return [
-    {
-      id: 'agents',
-      label: 'Agents',
-      href: input.agentsHref,
-      value: input.liveRunsAvailable ? input.liveRunCount : UNAVAILABLE,
-      detail: input.cliSessionsAvailable
-        ? `Live runs · ${input.activeCliSessionCount} active CLI sessions`
-        : 'Live runs · CLI sessions unavailable',
-    },
     {
       id: 'shuttlebay',
       label: 'Shuttlebay',
@@ -461,10 +419,8 @@ export function bridgeDestinationReadouts(
       value: input.runnerCount ?? UNAVAILABLE,
       detail:
         input.runnerCount === undefined
-          ? 'Runner inventory unavailable'
-          : input.hasHostInventory
-            ? 'Runners online · fleet-wide'
-            : 'ARC runners registered · fleet-wide',
+          ? 'Runner status unavailable'
+          : 'Runners online · fleet-wide',
     },
     {
       id: 'inbox',
@@ -474,6 +430,17 @@ export function bridgeDestinationReadouts(
       detail: input.nativeInboxAvailable
         ? 'Decisions waiting'
         : 'Native decisions unavailable',
+    },
+    {
+      id: 'sessions',
+      label: 'Sessions',
+      href: input.sessionsHref,
+      value: input.finishedRuns
+        ? `${input.finishedRuns.count}${input.finishedRuns.partial ? '+' : ''}`
+        : UNAVAILABLE,
+      detail: input.finishedRuns
+        ? 'Runs finished · 24h'
+        : 'Finished runs unavailable',
     },
     {
       id: 'work',
@@ -488,7 +455,11 @@ export function bridgeDestinationReadouts(
         ? 'Work summary unavailable'
         : !input.work.authorized
           ? 'Work grant required'
-          : 'Admitted queue · native work',
+          : `Admitted queue · ${
+              stopped === undefined
+                ? 'stopped work unavailable'
+                : `${stopped.count}${stopped.hasMore ? '+' : ''} stopped`
+            }`,
     },
     {
       id: 'costs',
@@ -501,3 +472,19 @@ export function bridgeDestinationReadouts(
     },
   ];
 }
+
+/** Finished runs in the last 24 hours among the newest outcomes. The newest
+ * page is bounded, so when every run on it is that recent and older ones
+ * exist, the count is a lower bound. */
+export function finishedRunsLastDay(
+  recentRuns: readonly Pick<AgentRun, 'updatedAt'>[],
+  hasOlder: boolean,
+  now: number,
+): { count: number; partial: boolean } {
+  const count = recentRuns.filter(
+    (run) => now - Date.parse(run.updatedAt) <= DAY_MS,
+  ).length;
+  return { count, partial: hasOlder && count === recentRuns.length };
+}
+
+const DAY_MS = 86_400_000;

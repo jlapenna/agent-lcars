@@ -39,7 +39,7 @@ export interface ConsoleHeaderProps {
 
 /**
  * Shared top-of-page chrome for the console destinations (Bridge, Inbox,
- * Agents, Shuttlebay, Work, Sessions, Costs): title/subtitle row and the LCARS destination rail
+ * Shuttlebay, Work, Sessions, Costs): title/subtitle row and the LCARS destination rail
  * (the one page every page can jump from/to). Drill-down pages use the same
  * header with their logical parent marked active, so they retain both a
  * visible title and a route back to every console destination.
@@ -55,8 +55,8 @@ export interface ConsoleHeaderProps {
  * this outside that boundary and renders `DataWarnings` itself once its data
  * resolves (see those pages' `*PageShell`/body components) - the header
  * then never sits behind the streamed content's placeholder. `sessions`'
- * subtitle needs one fetched value (the row count) that dashboard/agents
- * don't; it wraps just that value in its own inline Suspense rather than
+ * subtitle needs one fetched value (the row count) that the Bridge
+ * doesn't; it wraps just that value in its own inline Suspense rather than
  * passing anything data-dependent through here (see its `SessionCount`).
  *
  * The subtitle is forced to a single truncated line (#243): every page

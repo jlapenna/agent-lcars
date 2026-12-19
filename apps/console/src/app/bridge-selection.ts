@@ -10,9 +10,10 @@ import { repoItemKey } from '../lib/watched-repo';
  * component state, exactly like the Inbox's `?item=` - so a shared link lands
  * on the same selected row and Back/Forward round-trips it. The key is a
  * kind-namespaced id, because the Bridge's left column is a *unified* list of
- * heterogeneous rows (live runs, recent outcomes, CLI sessions, parked work,
- * and the deploy-wait items), and a bare run id could otherwise collide with
- * a session id or an issue key.
+ * heterogeneous rows (live runs, CLI sessions and the deploy-wait and blocked
+ * items), and a bare run id could otherwise collide with a session id or an
+ * issue key. Work (`parked:`) and Sessions (`run:` for a finished run) reuse
+ * the same keys for their own `?sel=` previews.
  */
 export type BridgeSelectionKey = string;
 
@@ -60,7 +61,6 @@ export interface BridgeView {
 export function bridgeSelectionHref(
   key: BridgeSelectionKey | undefined,
   repoFilterKey?: string,
-  stoppedCursor?: string,
   view: BridgeView = {},
 ): string {
   const params = new URLSearchParams();
@@ -68,7 +68,6 @@ export function bridgeSelectionHref(
   if (view.agent) params.set('agent', view.agent);
   if (view.q) params.set('q', view.q);
   if (key) params.set(SEL_PARAM, key);
-  if (stoppedCursor) params.set('stoppedCursor', stoppedCursor);
   const query = params.toString();
   return query ? `/?${query}` : '/';
 }

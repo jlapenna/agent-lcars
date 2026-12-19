@@ -1,3 +1,4 @@
+import type { RunListCursor } from '@agent-lcars/orchestrator';
 import {
   CLI_SESSION_RETENTION_DAYS,
   ISSUE_AGENT_SESSION_RETENTION_DAYS,
@@ -26,6 +27,7 @@ import {
 } from '../../lib/session-archive';
 import { groupSessionsByIssue } from '../../lib/session-issue-groups';
 import { windowOptions } from '../archive-window-options';
+import { parseBridgeSelection } from '../bridge-selection';
 import { ConsoleCommandUtilities } from '../console-command-utilities';
 import { DataWarnings } from '../console-header';
 import {
@@ -39,7 +41,9 @@ import { NavSuspense } from '../nav-suspense';
 import { NavPageLoading, PageLoading } from '../page-loading';
 import { withConsolePageShell } from '../with-console-page-shell';
 import { windowFlatRows, windowIssueGroups } from './archive-window';
+import { FinishedRunsSection } from './finished-runs-section';
 import { IssueGroupedSessions } from './issue-grouped-sessions';
+import { encodeOutcomeCursor, parseOutcomeCursor } from './outcome-cursor';
 import { SessionTable } from './session-table';
 import {
   matchesSessionView,
@@ -72,11 +76,17 @@ function displayHref(
     path = '',
     filters,
     showAll = false,
+    outcomes,
+    sel,
   }: {
     view: SessionsView;
     path?: string;
     filters?: SessionsViewFilters;
     showAll?: boolean;
+    /** The finished-run history page (newest when absent). */
+    outcomes?: RunListCursor;
+    /** The previewed finished run. */
+    sel?: string;
   },
 ): string {
   const params = new URLSearchParams();
@@ -92,6 +102,10 @@ function displayHref(
   if (path !== '/costs' && view === 'flat') params.set('view', 'flat');
   if (filters) setViewFilterParams(params, filters);
   if (showAll && path === '') params.set('show', 'all');
+  if (outcomes && path === '') {
+    params.set('outcomes', encodeOutcomeCursor(outcomes));
+  }
+  if (sel && path === '') params.set('sel', sel);
   const qs = params.toString();
   return qs ? `${path}?${qs}` : path || '?';
 }
@@ -115,6 +129,8 @@ interface PageProps {
     agent?: string;
     q?: string;
     show?: string;
+    outcomes?: string;
+    sel?: string;
   }>;
 }
 
@@ -136,12 +152,16 @@ async function SessionsBody({
   filters,
   showAll,
   watchedRepos,
+  outcomesCursor,
+  selectedKey,
 }: {
   query: SessionArchiveQuery;
   view: SessionsView;
   filters: SessionsViewFilters;
   showAll: boolean;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
+  outcomesCursor?: RunListCursor;
+  selectedKey?: string;
 }) {
   const { rows: allRows, warnings } = await getArchive(query);
   const rows = allRows.filter((row) => matchesSessionView(row, filters));
@@ -280,6 +300,18 @@ async function SessionsBody({
           )}
         </div>
       </Card>
+      {/* After the archive, so its streamed arrival never shifts it. */}
+      <Suspense fallback={null}>
+        <FinishedRunsSection
+          query={query}
+          q={filters.q}
+          outcomesCursor={outcomesCursor}
+          selectedKey={selectedKey}
+          href={({ outcomes, sel }) =>
+            displayHref(query, { view, filters, showAll, outcomes, sel })
+          }
+        />
+      </Suspense>
     </SessionsWorkspace>
   );
 }
@@ -296,17 +328,17 @@ async function SessionsBody({
  * sessions-only (see getSessionArchive) - deliberately no filter chrome
  * beyond that (#2694/#3019's "no speculative widgets" rule still applies
  * here, even though this route can otherwise be denser than the dashboard).
- * `repo` matches the dashboard/`/agents` `?repo=owner/name` convention
+ * `repo` matches the Bridge's `?repo=owner/name` convention
  * (parseRepoFilterParam) and gets the same "show all repos" escape hatch
  * those pages show once it narrows the view. Query params are parsed
  * defensively by parseSessionArchiveQuery; there's no form to validate
  * against, a maintainer edits the URL bar directly.
  *
- * Unlike the dashboard/agents pages, the subtitle can't render eagerly in
+ * Unlike the Bridge, the subtitle can't render eagerly in
  * full - it includes the fetched row count. Only that count sits behind its
  * own inline Suspense (`SessionCount`, falling back to an ellipsis); the
  * title, window description, and nav render as soon as `auth()` +
- * `searchParams` resolve, same as those other two pages (see #160).
+ * `searchParams` resolve, same as the Bridge (see #160).
  */
 interface SessionsViewProps {
   query: SessionArchiveQuery;
@@ -315,6 +347,10 @@ interface SessionsViewProps {
   /** `?show=all`: render the whole window instead of its newest sessions. */
   showAll: boolean;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
+  /** `?outcomes=`: a page of the finished-run history. */
+  outcomesCursor?: RunListCursor;
+  /** `?sel=`: the previewed finished run. */
+  selectedKey?: string;
   mobileNavigationHrefs: { sessions: string; costs: string };
 }
 
@@ -324,6 +360,8 @@ function SessionsViewContent({
   filters,
   showAll,
   watchedRepos,
+  outcomesCursor,
+  selectedKey,
 }: SessionsViewProps) {
   return (
     <NavSuspense fallback={<PageLoading rows={6} header={false} />}>
@@ -333,6 +371,8 @@ function SessionsViewContent({
         filters={filters}
         showAll={showAll}
         watchedRepos={watchedRepos}
+        outcomesCursor={outcomesCursor}
+        selectedKey={selectedKey}
       />
     </NavSuspense>
   );
@@ -422,6 +462,8 @@ async function SessionsPageShell({ searchParams }: PageProps) {
       filters={parseViewFilters(rawParams)}
       showAll={rawParams.show === 'all'}
       watchedRepos={watchedRepos}
+      outcomesCursor={parseOutcomeCursor(rawParams.outcomes)}
+      selectedKey={parseBridgeSelection(rawParams.sel)}
       mobileNavigationHrefs={mobileNavigationHrefs}
     />
   );

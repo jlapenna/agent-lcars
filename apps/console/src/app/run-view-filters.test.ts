@@ -3,14 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { parseSessionArchiveQuery } from '@/lib/session-archive';
 
 import {
-  agentsViewHref,
   cliSessionsArchiveHref,
-  matchesAgentsRun,
-  matchesAgentsSession,
+  finishedRunsHref,
   matchesClaimedAgent,
+  matchesCliSessionView,
   matchesFind,
-  parseAgentsViewFilters,
-} from './agents-view-filters';
+  matchesRunView,
+  parseRunViewFilters,
+  pipelineForSessionAgent,
+} from './run-view-filters';
 
 const now = Date.parse('2026-10-13T12:00:00Z');
 const run = {
@@ -22,19 +23,19 @@ const run = {
   updatedAt: '2026-10-13T10:00:00Z',
 };
 
-describe('parseAgentsViewFilters', () => {
+describe('parseRunViewFilters', () => {
   it('keeps known values and ignores the rest', () => {
     expect(
-      parseAgentsViewFilters({ agent: 'codex', window: '24h', q: ' oom ' }),
+      parseRunViewFilters({ agent: 'codex', window: '24h', q: ' oom ' }),
     ).toEqual({ agent: 'codex', window: '24h', q: 'oom' });
     expect(
-      parseAgentsViewFilters({ agent: 'robot', window: '3d', q: '  ' }),
+      parseRunViewFilters({ agent: 'robot', window: '3d', q: '  ' }),
     ).toEqual({ agent: undefined, window: undefined, q: undefined });
   });
 
   it('takes the first of a repeated parameter instead of throwing', () => {
     expect(
-      parseAgentsViewFilters({ q: ['oom', 'leak'], agent: ['codex', 'x'] }),
+      parseRunViewFilters({ q: ['oom', 'leak'], agent: ['codex', 'x'] }),
     ).toEqual({ agent: 'codex', window: undefined, q: 'oom' });
   });
 });
@@ -54,17 +55,17 @@ describe('matchesClaimedAgent', () => {
   });
 });
 
-describe('matchesAgentsRun', () => {
+describe('matchesRunView', () => {
   it('narrows by agent and by find over title, anchor and run id', () => {
     const opts = { finished: false, now };
-    expect(matchesAgentsRun(run, { agent: 'codex' }, opts)).toBe(false);
-    expect(matchesAgentsRun(run, { agent: 'claude' }, opts)).toBe(true);
-    expect(matchesAgentsRun(run, { q: 'agent-lcars#2617' }, opts)).toBe(true);
-    expect(matchesAgentsRun(run, { q: 'SESSION' }, opts)).toBe(true);
-    expect(matchesAgentsRun(run, { q: 'run-1' }, opts)).toBe(true);
-    expect(matchesAgentsRun(run, { q: 'homelab' }, opts)).toBe(false);
+    expect(matchesRunView(run, { agent: 'codex' }, opts)).toBe(false);
+    expect(matchesRunView(run, { agent: 'claude' }, opts)).toBe(true);
+    expect(matchesRunView(run, { q: 'agent-lcars#2617' }, opts)).toBe(true);
+    expect(matchesRunView(run, { q: 'SESSION' }, opts)).toBe(true);
+    expect(matchesRunView(run, { q: 'run-1' }, opts)).toBe(true);
+    expect(matchesRunView(run, { q: 'homelab' }, opts)).toBe(false);
     expect(
-      matchesAgentsRun(
+      matchesRunView(
         run,
         { q: 'renamed' },
         { ...opts, shownTitle: 'Renamed issue title' },
@@ -73,14 +74,14 @@ describe('matchesAgentsRun', () => {
   });
 
   it('applies the window to finished runs only', () => {
+    expect(matchesRunView(run, { window: '1h' }, { finished: true, now })).toBe(
+      false,
+    );
     expect(
-      matchesAgentsRun(run, { window: '1h' }, { finished: true, now }),
-    ).toBe(false);
-    expect(
-      matchesAgentsRun(run, { window: '24h' }, { finished: true, now }),
+      matchesRunView(run, { window: '24h' }, { finished: true, now }),
     ).toBe(true);
     expect(
-      matchesAgentsRun(run, { window: '1h' }, { finished: false, now }),
+      matchesRunView(run, { window: '1h' }, { finished: false, now }),
     ).toBe(true);
   });
 });
@@ -93,26 +94,45 @@ describe('matchesFind', () => {
   });
 });
 
-describe('matchesAgentsSession', () => {
+describe('matchesCliSessionView', () => {
   it('maps the dispatch agent to its CLI adapter and finds by title', () => {
     const session = {
       agent: 'claude-code' as const,
       sessionId: 's-1',
       title: 'Console restyle',
     };
-    expect(matchesAgentsSession(session, { agent: 'claude' })).toBe(true);
-    expect(matchesAgentsSession(session, { agent: 'codex' })).toBe(false);
-    expect(matchesAgentsSession(session, { q: 'restyle' })).toBe(true);
-    expect(matchesAgentsSession(session, { q: 'deploy' })).toBe(false);
+    expect(matchesCliSessionView(session, { agent: 'claude' })).toBe(true);
+    expect(matchesCliSessionView(session, { agent: 'codex' })).toBe(false);
+    expect(matchesCliSessionView(session, { q: 'restyle' })).toBe(true);
+    expect(matchesCliSessionView(session, { q: 'deploy' })).toBe(false);
   });
 });
 
-describe('agentsViewHref', () => {
-  it('keeps the view filters and drops the repository', () => {
-    expect(agentsViewHref({})).toBe('/agents');
-    expect(agentsViewHref({ agent: 'codex', window: '24h', q: 'oom' })).toBe(
-      '/agents?agent=codex&window=24h&q=oom',
-    );
+describe('finishedRunsHref', () => {
+  it('opens Sessions in the same scope, naming the agent as Sessions does', () => {
+    expect(finishedRunsHref(undefined, {})).toBe('/sessions');
+    const href = finishedRunsHref('jlapenna/agent-lcars', {
+      agent: 'claude',
+      window: '24h',
+      q: 'oom',
+    });
+    const url = new URL(href, 'https://console.example');
+    expect(url.pathname).toBe('/sessions');
+    expect(
+      parseSessionArchiveQuery(Object.fromEntries(url.searchParams)),
+    ).toMatchObject({
+      repo: { owner: 'jlapenna', name: 'agent-lcars' },
+      agent: 'claude-code',
+    });
+    expect(url.searchParams.get('q')).toBe('oom');
+  });
+});
+
+describe('pipelineForSessionAgent', () => {
+  it('maps a CLI adapter back to its dispatch pipeline', () => {
+    expect(pipelineForSessionAgent('claude-code')).toBe('claude');
+    expect(pipelineForSessionAgent('antigravity')).toBe('agy');
+    expect(pipelineForSessionAgent('codex')).toBe('codex');
   });
 });
 

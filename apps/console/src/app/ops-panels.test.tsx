@@ -7,8 +7,6 @@ import type { CliSession } from '../lib/cli-sessions';
 import {
   ActiveDispatchesPanel,
   CliSessionsPanel,
-  DecisionInboxPanel,
-  type DecisionRow,
   RecentCompletionsPanel,
 } from './ops-panels';
 
@@ -58,6 +56,38 @@ describe('ActiveDispatchesPanel', () => {
     expect(head).toHaveTextContent('updated 4m ago');
     expect(head).not.toHaveTextContent('· updated');
   });
+
+  it('counts logical tasks apart from queued, claimed and running attempts', () => {
+    const second = { ...run('b', 'codex'), issueNumber: 2 };
+    render(
+      <MantineProvider>
+        <ActiveDispatchesPanel
+          showLifecycle
+          liveRuns={[
+            { ...run('a', 'claude'), status: 'running' },
+            { ...run('a2', 'codex'), status: 'queued' },
+            {
+              ...second,
+              status: 'queued',
+              queue: { state: 'claimed' } as AgentRun['queue'],
+            },
+          ]}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('queue-lifecycle')).toHaveTextContent(
+      '2 tasks · 1 queued · 1 claimed · 1 running',
+    );
+  });
+
+  it('omits the lifecycle line unless asked', () => {
+    render(
+      <MantineProvider>
+        <ActiveDispatchesPanel liveRuns={[run('a', 'claude')]} />
+      </MantineProvider>,
+    );
+    expect(screen.queryByTestId('queue-lifecycle')).toBeNull();
+  });
 });
 
 describe('RecentCompletionsPanel', () => {
@@ -84,42 +114,6 @@ describe('RecentCompletionsPanel', () => {
     expect(screen.getByTestId('latest-outcomes')).toHaveTextContent(
       '0 succeeded · last 0',
     );
-  });
-});
-
-describe('DecisionInboxPanel', () => {
-  const decision = (index: number): DecisionRow => ({
-    key: `d${index}`,
-    reason: 'Needs input',
-    title: `Decision ${index}`,
-    ref: `#${index}`,
-    refHref: `/work/${index}`,
-    waitingSince: '2026-10-14T07:00:00Z',
-    respondHref: `/inbox?select=${index}`,
-  });
-
-  it('lists the first rows and links to every waiting decision in the Inbox', () => {
-    render(
-      <MantineProvider>
-        <DecisionInboxPanel
-          rows={Array.from({ length: 8 }, (_, i) => decision(i + 1))}
-          inboxHref="/inbox?repo=octo%2Fexample"
-        />
-      </MantineProvider>,
-    );
-    expect(screen.getAllByTestId('decision-row')).toHaveLength(5);
-    const more = screen.getByTestId('decision-inbox-more');
-    expect(more).toHaveTextContent('Showing 5 of 8 · view all in Inbox →');
-    expect(more).toHaveAttribute('href', '/inbox?repo=octo%2Fexample');
-  });
-
-  it('omits the Inbox link while every decision is listed', () => {
-    render(
-      <MantineProvider>
-        <DecisionInboxPanel rows={[decision(1)]} />
-      </MantineProvider>,
-    );
-    expect(screen.queryByTestId('decision-inbox-more')).toBeNull();
   });
 });
 

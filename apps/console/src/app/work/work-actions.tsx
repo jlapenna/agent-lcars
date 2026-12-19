@@ -76,7 +76,7 @@ export function WorkActions({
   latestRunId?: string;
   cancel: WorkAction;
   redispatch: RedispatchAction;
-  /** Optional: the dashboard's `ParkedWorkPanel` renders `WorkActions`
+  /** Optional: Work's `ParkedWorkPanel` renders `WorkActions`
    *  without a reply channel (it has no per-item conversation view to
    *  return to) and keeps its existing Cancel/Redispatch-only behavior. */
   reply?: WorkDetailReplyAction;

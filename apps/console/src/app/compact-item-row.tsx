@@ -66,7 +66,7 @@ export function CompactItemRow({
 
 /**
  * Shared item-kind badge for compact operational rows. Its filled, small
- * treatment matches the live/queued badges in Active Agents, so stale-claim
+ * treatment matches the live/queued badges in Active dispatches, so stale-claim
  * rows do not introduce a competing badge vocabulary.
  */
 export function ItemKindBadge({ kind }: { kind: ActionItem['kind'] }) {

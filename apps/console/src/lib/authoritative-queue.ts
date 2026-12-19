@@ -21,7 +21,7 @@ import { createOrchestratorRuntime } from './orchestrator-runtime';
 const OPEN_ANCHOR_PAGE_SIZE = 200;
 
 /**
- * Bridge, Inbox, and Agents use this one server-owned queue projection. The
+ * Bridge, Inbox, and Work use this one server-owned queue projection. The
  * only GitHub-derived values are durable webhook snapshots already accepted
  * by the control plane; this function never constructs an Octokit client.
  */

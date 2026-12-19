@@ -391,8 +391,8 @@ describe('getAgentActivity', () => {
 
     const activity = await getAgentActivity();
 
-    // The Bridge's "Active dispatches" count and the Agents page both read
-    // this list, so an unrecoverable run stops being advertised as in-flight.
+    // The Bridge's "Active dispatches" panel and the rail's live-run count
+    // both read this list, so an unrecoverable run stops being advertised as in-flight.
     expect(activity.liveRuns.map((entry) => entry.id)).toEqual([live.runId]);
     // It still holds its admission slot until the sweep releases it, which is
     // what the store's own admission read and the queue view report.

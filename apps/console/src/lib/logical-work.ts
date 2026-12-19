@@ -65,7 +65,7 @@ function logicalTaskUrl(task: LogicalTaskRef): string {
   return 'workId' in task ? itemHref(task) : taskRefUrl(task);
 }
 
-/** Shared coarse lifecycle projection for Agents and task detail. Dispatch
+/** Shared coarse lifecycle projection for task detail. Dispatch
  * confirmation is admission, not execution: only the worker's explicit
  * provider-start milestone makes a live run active. Per-run placement and
  * bootstrap details remain in ExecutionStatus. */

@@ -5,8 +5,8 @@ import { IconCheck, IconCopy } from '@tabler/icons-react';
 
 /**
  * The copy-to-clipboard takeover command chip, shared between
- * `ActionItemCard`'s full-weight card and the `/agents` page's compact rows
- * (claimed-idle items, active CLI sessions) - extracted from the original
+ * `ActionItemCard`'s full-weight card and the compact rows (Work's
+ * claimed-idle items, the Bridge's active CLI sessions) - extracted from the original
  * `ActionItemCard`-only inline markup (#3024) so all three places render it
  * identically. Copy interactivity needs its own client boundary, same
  * pattern as `RefreshButton` elsewhere in this app.

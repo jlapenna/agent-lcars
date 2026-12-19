@@ -88,11 +88,13 @@ describe('console frame readouts', () => {
     expect(screen.getByRole('link', { name: 'Inbox' })).toHaveTextContent(
       '02 · 5Inbox',
     );
-    expect(screen.getByRole('link', { name: 'Agents' })).toHaveTextContent(
-      '03 · 7',
+    // Live runs ride the Bridge pill; Work carries none, since the rail's
+    // queue readout above already shows its depth.
+    expect(screen.getByRole('link', { name: 'Bridge' })).toHaveTextContent(
+      '01 · 7Bridge',
     );
     expect(screen.getByRole('link', { name: 'Work' })).toHaveTextContent(
-      '05 · 9',
+      /^04Work$/,
     );
   });
 

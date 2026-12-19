@@ -88,8 +88,8 @@ function firstValue(value: string | string[] | undefined): string | undefined {
  * rather than throwing - there's no form validation UI here, just query
  * params a maintainer edits by hand in the URL bar (per the "no filter
  * chrome beyond simple query params" UI philosophy - see #2694/#3019).
- * `repo` reuses the dashboard/`/agents` `?repo=owner/name` convention
- * (parseRepoFilterParam) so all three pages agree on the same param name
+ * `repo` reuses the Bridge's `?repo=owner/name` convention
+ * (parseRepoFilterParam) so the pages agree on the same param name
  * and fallback-to-"no filter" behavior for an unrecognized value.
  */
 export function parseSessionArchiveQuery(
@@ -469,8 +469,8 @@ export async function getSessionArchive(
 
   // No repo field on `listSessionDocs` to filter server-side by, unlike
   // source/issueNumber (which are indexed Firestore query params) - applied
-  // here instead, after the fetch, the same way the dashboard/`/agents`
-  // pages narrow their own already-fetched data (see page.tsx). Repo-less
+  // here instead, after the fetch, the same way the Bridge
+  // narrows its own already-fetched data (see page.tsx). Repo-less
   // CLI sessions are host-scoped and therefore do not match a repo filter.
   if (query.repo) {
     const repoFilter = query.repo;

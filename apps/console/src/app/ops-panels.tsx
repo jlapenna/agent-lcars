@@ -18,6 +18,7 @@ import {
 } from '../lib/agent-activity';
 import type { CliSession } from '../lib/cli-sessions';
 import { itemHref } from '../lib/item-href';
+import { deriveActivityMetrics, deriveLogicalWork } from '../lib/logical-work';
 import { classifyAgentRun } from '../lib/run-classification';
 import { docCost } from '../lib/session-ledger';
 import { repoKey } from '../lib/watched-repo';
@@ -36,7 +37,6 @@ import {
   titleHrefForRun,
 } from './agent-activity-panel';
 import { BridgePaneLink } from './bridge-pane-link';
-import { DecisionSlaMeta, DecisionWaiting } from './decision-waiting';
 import { ExecutionStatus } from './execution-status';
 import { formatCost, formatDuration } from './format';
 import { MobileHistoryDisclosure } from './mobile-history-disclosure';
@@ -60,8 +60,8 @@ export { RunnerFleetPanel } from './runner-fleet-panel';
 
 /**
  * The operations panels of design/fleet-console.html: Active dispatches,
- * Recent completions, Decision inbox and Runner fleet. Bridge, Inbox, Agents
- * and Shuttlebay compose them; each renders real data, and an element with no
+ * Recent completions, CLI sessions and Runner fleet. Bridge, Sessions and
+ * Shuttlebay compose them; each renders real data, and an element with no
  * source in this console says so instead of showing a number.
  */
 
@@ -279,6 +279,26 @@ function DispatchRow({
   );
 }
 
+/** How many logical tasks the live runs work, and those runs by lifecycle
+ * stage: a duplicate attempt is a second run, never a second task. */
+function LifecycleLine({ liveRuns }: { liveRuns: AgentRun[] }) {
+  const { work } = deriveLogicalWork({ runs: liveRuns, taskMeta: new Map() });
+  const { logicalTaskCount } = deriveActivityMetrics(work, liveRuns);
+  const claimed = liveRuns.filter(
+    (run) => run.status === 'queued' && run.queue?.state === 'claimed',
+  ).length;
+  const queued = liveRuns.filter((run) => run.status === 'queued').length;
+  const running = liveRuns.filter((run) => run.status === 'running').length;
+  return (
+    <p className="ops-dim" data-testid="queue-lifecycle">
+      <span data-testid="metric-logical-tasks">
+        {logicalTaskCount} task{logicalTaskCount === 1 ? '' : 's'}
+      </span>
+      {` · ${queued - claimed} queued · ${claimed} claimed · ${running} running`}
+    </p>
+  );
+}
+
 export function ActiveDispatchesPanel({
   liveRuns,
   footer,
@@ -287,6 +307,7 @@ export function ActiveDispatchesPanel({
   selectHrefFor,
   showRunner = false,
   showQueueHealth = true,
+  showLifecycle = false,
   testId = 'current-work',
   updatedAt,
 }: {
@@ -300,6 +321,9 @@ export function ActiveDispatchesPanel({
   showRunner?: boolean;
   /** Off where the page already shows the queue-health alert above. */
   showQueueHealth?: boolean;
+  /** The lifecycle line: logical tasks over the queued, claimed and running
+   * attempts (#306), kept distinct as `deriveActivityMetrics` defines. */
+  showLifecycle?: boolean;
   testId?: string;
 }) {
   const byPipeline = new Map<string, number>();
@@ -328,6 +352,9 @@ export function ActiveDispatchesPanel({
       data-testid={testId}
     >
       {showQueueHealth && <QueueHealthAlert liveRuns={liveRuns} />}
+      {showLifecycle && liveRuns.length > 0 && (
+        <LifecycleLine liveRuns={liveRuns} />
+      )}
       {liveRuns.length === 0 ? (
         <p className="ops-empty">No agent runs queued or running.</p>
       ) : (
@@ -596,93 +623,6 @@ export function RecentCompletionsPanel({
         table
       )}
       {footer}
-    </OpsPanel>
-  );
-}
-
-// ---- Decision inbox ----
-
-export interface DecisionRow {
-  key: string;
-  reason: string;
-  title: string;
-  ref: string;
-  refHref: string;
-  agent?: string;
-  waitingSince: string;
-  respondHref: string;
-}
-
-/**
- * The Bridge's decision panel: every waiting decision counts toward the
- * header's `N over SLA · oldest X`, and the first `limit` rows are listed.
- * When more are waiting, a link opens the Inbox, which lists every one.
- */
-export function DecisionInboxPanel({
-  rows: allRows,
-  limit = 5,
-  respondLabel = 'Open',
-  testId = 'decision-inbox-panel',
-  inboxHref = '/inbox',
-}: {
-  rows: DecisionRow[];
-  limit?: number;
-  respondLabel?: string;
-  testId?: string;
-  /** Where every waiting decision is listed. */
-  inboxHref?: string;
-}) {
-  const rows = allRows.slice(0, limit);
-  return (
-    <OpsPanel
-      title="Decision inbox"
-      count={allRows.length}
-      meta={
-        <DecisionSlaMeta
-          waitingSince={allRows.map((row) => row.waitingSince)}
-        />
-      }
-      signalled
-      data-testid={testId}
-    >
-      {rows.length === 0 ? (
-        <p className="ops-empty">No decisions waiting.</p>
-      ) : (
-        <ul className="ops-inbox">
-          {rows.map((row) => (
-            <li key={row.key} data-testid="decision-row">
-              <div className="ops-inbox__text">
-                <div className="ops-inbox__kind">{row.reason}</div>
-                <div className="ops-inbox__title">{row.title}</div>
-                <div className="ops-inbox__meta">
-                  <Anchor href={row.refHref} className="ops-ref">
-                    {row.ref}
-                  </Anchor>
-                  {row.agent && <span>{row.agent}</span>}
-                  <DecisionWaiting since={row.waitingSince} />
-                </div>
-              </div>
-              <Anchor
-                href={row.respondHref}
-                className="ops-row-action"
-                aria-label={`${respondLabel}: ${row.title}`}
-              >
-                {respondLabel}
-              </Anchor>
-            </li>
-          ))}
-        </ul>
-      )}
-      {allRows.length > rows.length && (
-        <Anchor
-          href={inboxHref}
-          size="sm"
-          className="operations-more-link"
-          data-testid="decision-inbox-more"
-        >
-          Showing {rows.length} of {allRows.length} · view all in Inbox →
-        </Anchor>
-      )}
     </OpsPanel>
   );
 }

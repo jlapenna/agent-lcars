@@ -1,0 +1,205 @@
+import { logger } from '@agent-lcars/logging';
+
+import { auth } from '@/auth';
+import type { ActionItem } from '@/lib/action-items';
+import { readAuthoritativeTaskStates } from '@/lib/authoritative-task-state';
+import { deriveClaimedIdle } from '@/lib/claimed-idle';
+import { getCliSessions } from '@/lib/cli-sessions';
+import {
+  getCachedAgentActivity,
+  getCachedQueueItems,
+} from '@/lib/dashboard-data';
+import { parseRepoFilterParam } from '@/lib/github-client';
+import { filterSessionsForRepo } from '@/lib/session-repo-filter';
+import { repoItemKey, repoKey } from '@/lib/watched-repo';
+
+import { isActiveCliSession } from '../agent-activity-panel';
+import { BridgeDetail } from '../bridge-detail';
+import { resolveBridgeDetail } from '../bridge-rows';
+import { parkedWorkKey } from '../bridge-selection';
+import { ParkedWorkPanel } from '../parked-work-panel';
+import {
+  matchesClaimedAgent,
+  matchesFind,
+  parseRunViewFilters,
+} from '../run-view-filters';
+import {
+  matchesStoppedWork,
+  STOPPED_WORK_PANEL_ERROR,
+  workSectionsHref,
+} from '../stopped-work-query';
+import { cancelItem, redispatchItem } from './actions';
+import { ClaimedIdleSection } from './claimed-idle-section';
+import { context as workContext } from './context';
+import { readStoppedWork } from './stopped-work';
+import type { WorkListParams } from './work-list-query';
+
+/** `/work`'s own section state beside the Work list's query: the stopped-work
+ * page and the previewed stopped row. */
+export interface WorkSectionParams {
+  stoppedCursor?: string;
+  sel?: string;
+}
+
+/**
+ * Work's "Stopped work" section (docs/console-information-architecture.md,
+ * "One home per list"): parked or failed work across every anchor, newest
+ * stop first, with cancel and redispatch, cursor paging and a `?sel=`
+ * preview of the item page.
+ *
+ * Shown only to a principal who could see it on Bridge before it moved
+ * here: a console admin who also holds the `work.operator` grant. `/work`
+ * itself admits any signed-in Work user, so both are checked here, before
+ * anything is read.
+ */
+export async function StoppedWorkSection({
+  query,
+  sections,
+}: {
+  query: WorkListParams;
+  sections: WorkSectionParams;
+}) {
+  const session = await auth();
+  if (!session?.user?.isAdmin) return null;
+
+  let work: Awaited<ReturnType<typeof workContext>>;
+  try {
+    work = await workContext();
+  } catch (error) {
+    logger.error('agent-lcars: stopped work unavailable:', error);
+    return (
+      <ParkedWorkPanel
+        items={[]}
+        hasMoreTasks={false}
+        error={STOPPED_WORK_PANEL_ERROR}
+        firstPageHref={workSectionsHref(query)}
+        cancel={cancelItem}
+        redispatch={redispatchItem}
+        selectHrefFor={() => workSectionsHref(query)}
+      />
+    );
+  }
+  if (!work.principal?.scopes.has('work.operator')) return null;
+
+  const { stoppedCursor, sel } = sections;
+  const page = await readStoppedWork(work, {
+    repo: query.repo?.trim() || undefined,
+    rawCursor: stoppedCursor,
+  });
+  const view = { agent: query.agent?.trim(), q: query.q?.trim() };
+  const items = page.items.filter((item) => matchesStoppedWork(item, view));
+  const detail = resolveBridgeDetail({
+    selectedKey: sel,
+    liveRuns: [],
+    cliSessions: [],
+    waitingOnDeploy: [],
+    parkedWork: items,
+  });
+
+  return (
+    <div className="console-workspace__section" data-testid="work-stopped">
+      {detail.kind !== 'none' && (
+        <BridgeDetail
+          detail={detail}
+          backHref={workSectionsHref(query, { stoppedCursor })}
+          cancel={cancelItem}
+          redispatch={redispatchItem}
+        />
+      )}
+      <ParkedWorkPanel
+        items={items}
+        hasMoreTasks={page.hasMoreTasks}
+        error={page.panelError}
+        nextPageHref={
+          page.nextCursor
+            ? workSectionsHref(query, { stoppedCursor: page.nextCursor })
+            : undefined
+        }
+        firstPageHref={
+          stoppedCursor || page.panelError ? workSectionsHref(query) : undefined
+        }
+        cancel={cancelItem}
+        redispatch={redispatchItem}
+        selectHrefFor={(item) =>
+          workSectionsHref(query, { stoppedCursor, sel: parkedWorkKey(item) })
+        }
+      />
+    </div>
+  );
+}
+
+/**
+ * Work's "Claimed, idle" section: open items the fleet has claimed with no
+ * live run or session working them. Admin only, as on the retired Agents
+ * page; nothing is read for anyone else. Filtered by the Work toolbar's
+ * repository, agent and find.
+ */
+export async function ClaimedIdleWorkSection({
+  query,
+}: {
+  query: WorkListParams;
+}) {
+  const session = await auth();
+  if (!session?.user?.isAdmin) return null;
+
+  const [
+    {
+      data: { items },
+    },
+    { data: activity },
+    { sessions: cliSessions },
+  ] = await Promise.all([
+    getCachedQueueItems(),
+    getCachedAgentActivity(),
+    getCliSessions(),
+  ]);
+
+  // Join only the exact GitHub identity; title equality cannot establish it.
+  const liveRunKeys = new Set(
+    activity.liveRuns
+      .filter((run) => !run.workId && run.issueNumber !== undefined)
+      .map((run) => repoItemKey(run.repo, run.issueNumber as number)),
+  );
+  const hasLiveRun = (item: ActionItem) =>
+    liveRunKeys.has(repoItemKey(item.repo, item.number));
+  // Every open item, before the repository filter, because `hasTaskRecord`
+  // must see any anchor the fleet might have claimed.
+  const authoritative = await readAuthoritativeTaskStates(
+    items.map((item) => ({ repository: item.repo, issueNumber: item.number })),
+  );
+  const claimedIdle = deriveClaimedIdle(
+    items,
+    hasLiveRun,
+    cliSessions.filter(isActiveCliSession),
+    (item) => authoritative.states.has(repoItemKey(item.repo, item.number)),
+  );
+
+  const repoFilter = parseRepoFilterParam(query.repo);
+  const filters = parseRunViewFilters({ agent: query.agent, q: query.q });
+  const shown = claimedIdle.filter(
+    (item) =>
+      (!repoFilter || repoKey(item.repo) === repoKey(repoFilter)) &&
+      matchesClaimedAgent(
+        item,
+        authoritative.states.get(repoItemKey(item.repo, item.number))?.spec
+          .pipeline,
+        filters.agent,
+      ) &&
+      matchesFind(
+        [item.title, `${repoKey(item.repo)}#${item.number}`],
+        filters.q,
+      ),
+  );
+  if (shown.length === 0) return null;
+
+  return (
+    <div className="console-workspace__section" data-testid="work-claimed-idle">
+      <ClaimedIdleSection
+        items={shown}
+        cliSessions={filterSessionsForRepo(cliSessions, repoFilter)}
+        authoritativeStates={authoritative.states}
+        unavailableTaskKeys={authoritative.unavailableTaskKeys}
+      />
+    </div>
+  );
+}

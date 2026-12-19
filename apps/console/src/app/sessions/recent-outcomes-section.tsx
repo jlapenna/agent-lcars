@@ -8,9 +8,10 @@ import { RecentCompletionsPanel } from '../ops-panels';
 const MOBILE_INITIAL_OUTCOME_COUNT = 5;
 
 /**
- * Recent conclusions across every agent (design/fleet-console.html #agents
- * "Recent completions"), with the agent as a column. Phones show the five
- * newest first, the rest behind a disclosure.
+ * Recent conclusions across every agent (design/fleet-console.html
+ * "Recent completions"), with the agent as a column: the finished runs
+ * Sessions owns. Phones show the five newest first, the rest behind a
+ * disclosure.
  */
 export function RecentOutcomesSection({
   recentRuns,
@@ -18,8 +19,11 @@ export function RecentOutcomesSection({
   merged,
   olderHref,
   newestHref,
+  selectHrefFor,
 }: {
   recentRuns: AgentRun[];
+  /** Where a row previews: its session page, or the run in `?sel=`. */
+  selectHrefFor?: (run: AgentRun) => string;
   /** The mockup's "N merged · 24h" head (see merged-last-day.tsx). */
   merged?: ReactNode;
   /** Joined `issue-agent` session docs, keyed by `AgentRun.id` - see
@@ -62,6 +66,7 @@ export function RecentOutcomesSection({
     <RecentCompletionsPanel
       runs={recentRuns}
       sessionsByRunId={sessionsByRunId}
+      selectHrefFor={selectHrefFor}
       testId="recent-outcomes"
       title={newestHref ? 'Earlier completions' : undefined}
       merged={merged}

@@ -81,6 +81,7 @@ function renderPanel(
         hasMoreTasks={hasMoreTasks}
         cancel={cancel}
         redispatch={redispatch}
+        selectHrefFor={(work) => `/work?sel=parked%3A${work.id}`}
       />
     </MantineProvider>,
   );

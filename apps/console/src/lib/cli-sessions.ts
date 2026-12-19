@@ -196,7 +196,7 @@ export interface CliSessionsResult {
 /**
  * Fetches recently-active `source: 'cli'` session docs from the
  * agent-telemetry store. A PR link comes only from the session's recorded
- * deliverable; Bridge and Agents never enumerate GitHub to infer one.
+ * deliverable; the Bridge never enumerates GitHub to infer one.
  *
  * A recorded deliverable never overrides liveness. CLI sessions are commonly
  * long-lived or resumed for later work, so a merged PR only describes one

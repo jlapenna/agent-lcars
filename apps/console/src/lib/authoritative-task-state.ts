@@ -137,8 +137,8 @@ export async function readAuthoritativeTaskStates(
 
   const { store } = createOrchestratorRuntime();
   // Two bounded datastore passes for the whole set instead of one document
-  // read and one run query per task: the Agents page asks for every queue
-  // item and recent run at once, so the per-task shape was ~2 reads per item
+  // read and one run query per task: Work's claimed-idle section asks for
+  // every queue item at once, so the per-task shape was ~2 reads per item
   // on the route's critical path.
   let versioned: Map<string, VersionedTask>;
   let runsByTask: Map<string, Run[]>;

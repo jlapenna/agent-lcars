@@ -22,10 +22,7 @@ function navHref(
   repoFilter: string | undefined,
 ): string {
   const repoScopedHrefs = repoScopedConsoleHrefs(repoFilter);
-  if (
-    repoScopedHrefs &&
-    (item.key === 'deck' || item.key === 'inbox' || item.key === 'agents')
-  ) {
+  if (repoScopedHrefs && (item.key === 'deck' || item.key === 'inbox')) {
     return repoScopedHrefs[item.key];
   }
 
@@ -48,8 +45,8 @@ function navHref(
 }
 
 /**
- * A rail pill that prefetches on intent, not on sight. Every page shows all
- * eight pills, and each section's App Shell is rendered per session on the
+ * A rail pill that prefetches on intent, not on sight. Every page shows every
+ * destination pill, and each section's App Shell is rendered per session on the
  * server, so viewport prefetching rendered every section on the instance
  * serving the page in view, for sections the user mostly never opened.
  * Hover, keyboard focus or touch switches the pill to the default
@@ -81,23 +78,23 @@ function IntentPrefetchLink({
   );
 }
 
-/** Per-destination counts beside the rail position: decisions waiting,
- * live runs and admitted-but-not-running work. Only these destinations can
- * ever carry one, so only they reserve a slot for it. */
-const NAV_COUNT_KEYS: readonly NavKey[] = ['inbox', 'agents', 'work'];
+/** Per-destination counts beside the rail position: live runs on Bridge and
+ * decisions waiting on Inbox (docs/console-information-architecture.md,
+ * "Figures"). Only these destinations can ever carry one, so only they
+ * reserve a slot for it. */
+const NAV_COUNT_KEYS: readonly NavKey[] = ['deck', 'inbox'];
 
 function navCounts(
   state: ReturnType<typeof useShellReadouts>,
 ): Partial<Record<NavKey, number | '—'>> {
   if (state.status !== 'ready') return {};
-  const { user, decisions, liveRuns, queueDepth } = state.readouts;
+  const { user, decisions, liveRuns } = state.readouts;
   // Maintainers see an explicit unavailable mark for a count that could not
   // be read; other sessions see no counts at all.
   if (!user.grants.includes('admin')) return {};
   return {
+    deck: liveRuns ?? '—',
     inbox: decisions ?? '—',
-    agents: liveRuns ?? '—',
-    work: queueDepth ?? '—',
   };
 }
 

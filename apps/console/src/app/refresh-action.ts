@@ -23,7 +23,7 @@ const requireAdmin = createAdminAction(auth);
  */
 export async function refreshDashboard(pathname = '/'): Promise<void> {
   await requireAdmin();
-  if (!['/', '/inbox', '/agents'].includes(pathname)) {
+  if (!['/', '/inbox'].includes(pathname)) {
     throw new Error('Invalid dashboard path');
   }
   revalidatePath(pathname);

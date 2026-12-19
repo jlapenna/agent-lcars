@@ -32,7 +32,6 @@ import { type WorkAction, WorkActions } from './work/work-actions';
 export function BridgeDetail({
   detail,
   repoFilterKey,
-  stoppedCursor,
   view,
   backHref: suppliedBackHref,
   cancel = async () => [null, undefined] as const,
@@ -40,7 +39,6 @@ export function BridgeDetail({
 }: {
   detail: BridgeDetailDescriptor;
   repoFilterKey?: string;
-  stoppedCursor?: string;
   view?: BridgeView;
   /** The owning surface can clear its selection without leaving that page. */
   backHref?: string;
@@ -65,8 +63,7 @@ export function BridgeDetail({
   }
 
   const backHref =
-    suppliedBackHref ??
-    bridgeSelectionHref(undefined, repoFilterKey, stoppedCursor, view);
+    suppliedBackHref ?? bridgeSelectionHref(undefined, repoFilterKey, view);
   const eyebrow =
     detail.kind === 'item'
       ? 'Post-deploy action'

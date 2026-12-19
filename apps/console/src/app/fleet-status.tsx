@@ -1,6 +1,6 @@
 'use client';
 
-import { Text, VisuallyHidden } from '@mantine/core';
+import { Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
 
 import type { FleetSummary } from '../lib/agent-activity';
@@ -46,10 +46,6 @@ function useFreshFleet(fleet: FleetSummary | undefined) {
       Number.isFinite(githubDeadline) && now <= githubDeadline
         ? fleet?.busy
         : undefined,
-    registered:
-      Number.isFinite(githubDeadline) && now <= githubDeadline
-        ? fleet?.registered
-        : undefined,
     directExecutor:
       Number.isFinite(executorDeadline) && now <= executorDeadline
         ? fleet?.directExecutor
@@ -78,19 +74,5 @@ export function FleetChip({ fleet }: { fleet?: FleetSummary }) {
         ? 'Direct executor status unavailable'
         : `Direct executor ${fresh.directExecutor.ready ? 'ready' : 'not ready'} (limit ${fresh.directExecutor.maxConcurrent})`}
     </Text>
-  );
-}
-
-/** Busy runners over registered ones, a readout's figure: "2/5", read
- * aloud in full. A dash once the producer's claim expires. */
-export function FleetRunnerOccupancy({ fleet }: { fleet?: FleetSummary }) {
-  const fresh = useFreshFleet(fleet);
-  if (fresh.online === undefined) return <>—</>;
-  return (
-    <span data-testid="metric-runner-occupancy">
-      {/* Running jobs over the lanes' registered runners: one producer. */}
-      {fresh.busy ?? 0}/{fresh.registered ?? fresh.online}
-      <VisuallyHidden> GitHub runners running</VisuallyHidden>
-    </span>
   );
 }

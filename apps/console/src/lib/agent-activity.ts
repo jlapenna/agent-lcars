@@ -54,7 +54,12 @@ const RECENT_RUN_FETCH_LIMIT = RECENT_RUN_LIMIT * 3;
  * median of 4 runs (p90 15) on 2026-11-25, so a 100-run first page read
  * about 800 KB of runs every render that nothing displayed. */
 const RUN_HISTORY_PAGE_SIZE = 100;
-/** Runs read per page of the Agents outcome history. */
+/** The warning a failed recent-run read leaves, so a count drawn from
+ * `recentRuns` can say unavailable instead of zero. */
+export const RECENT_RUNS_UNAVAILABLE =
+  'Authoritative recent run activity unavailable.';
+
+/** Runs read per page of the finished-run (outcome) history. */
 export const OUTCOME_PAGE_SIZE = 25;
 
 /** Newest-first runs back to `since` (ISO), paged until the feed passes it. */
@@ -349,8 +354,8 @@ export function duplicateLiveGroups<T, K extends string = string>(
  * renderers build their own formatting on top of this one counting rule
  * rather than each re-deriving it - the task/logical-work anomaly list
  * (`logical-work.ts`'s `duplicateRunAnomalies`, one anomaly line per
- * duplicated pipeline with the run IDs named) and the home/agents page's "In
- * Flight" duplicate badge (`agent-activity-panel.tsx`'s
+ * duplicated pipeline with the run IDs named) and the Bridge's "Active
+ * dispatches" duplicate badge (`agent-activity-panel.tsx`'s
  * `duplicatePipelineSummary`, a short `"2 claude"`-style summary).
  *
  * Generic over `T extends AgentRun` so a caller passing `ExecutionAttempt[]`
@@ -546,7 +551,7 @@ export async function getAgentActivity(): Promise<AgentActivity> {
       'agent-lcars: failed to list authoritative recent runs:',
       recentRead.reason,
     );
-    warnings.push('Authoritative recent run activity unavailable.');
+    warnings.push(RECENT_RUNS_UNAVAILABLE);
   }
 
   const invalidMetadata = { value: false };
@@ -695,7 +700,7 @@ export async function getAgentActivity(): Promise<AgentActivity> {
   };
 }
 
-/** One page of the Agents outcome history, older than `before`: the
+/** One page of the outcome history Sessions lists, older than `before`: the
  * terminal runs among the next {@link OUTCOME_PAGE_SIZE} runs of the global
  * feed, projected like the recent outcomes. `nextCursor` continues the feed
  * and is absent once it is exhausted. */

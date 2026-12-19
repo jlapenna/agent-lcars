@@ -9,7 +9,6 @@ export function repoScopedConsoleHrefs(repoFilter?: string):
   | {
       deck: string;
       inbox: string;
-      agents: string;
     }
   | undefined {
   if (!repoFilter) return undefined;
@@ -17,6 +16,5 @@ export function repoScopedConsoleHrefs(repoFilter?: string):
   return {
     deck: `/?${query}`,
     inbox: `/inbox?${query}`,
-    agents: `/agents?${query}`,
   };
 }

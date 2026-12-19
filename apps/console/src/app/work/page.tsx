@@ -1,7 +1,7 @@
 import { PIPELINES } from '@agent-lcars/work';
 import { Anchor, Group, Text } from '@mantine/core';
 import { redirect } from 'next/navigation';
-import { cache } from 'react';
+import { cache, Suspense } from 'react';
 
 import { auth } from '@/auth';
 import { getWatchedRepos } from '@/lib/github-client';
@@ -30,6 +30,11 @@ import {
   type WorkListParams,
 } from './work-list-query';
 import { scanWorkPages } from './work-list-scan';
+import {
+  ClaimedIdleWorkSection,
+  StoppedWorkSection,
+  type WorkSectionParams,
+} from './work-sections';
 import { WorkSubnav } from './work-subnav';
 import { WorkReadWarnings, WorkWorkspace } from './work-workspace';
 
@@ -145,6 +150,7 @@ async function WorkBody({ query }: { query: WorkListParams }) {
 
 function WorkViewContent({
   query,
+  sections,
   watchedRepos,
   canCreateWork,
 }: WorkViewProps) {
@@ -294,6 +300,14 @@ function WorkViewContent({
         >
           <WorkBody query={query} />
         </NavSuspense>
+        {/* Stopped and claimed-idle work, after the list so their streamed
+            arrival never shifts it. Each gates its own access. */}
+        <Suspense fallback={null}>
+          <StoppedWorkSection query={query} sections={sections} />
+        </Suspense>
+        <Suspense key={JSON.stringify(query)} fallback={null}>
+          <ClaimedIdleWorkSection query={query} />
+        </Suspense>
       </WorkWorkspace>
     </>
   );
@@ -301,6 +315,7 @@ function WorkViewContent({
 
 interface WorkViewProps {
   query: WorkListParams;
+  sections: WorkSectionParams;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
   canCreateWork: boolean;
 }
@@ -339,15 +354,23 @@ const WorkView = withConsolePageShell(
 async function WorkPageShell({
   searchParams,
 }: {
-  searchParams: Promise<WorkListParams>;
+  searchParams: Promise<WorkPageParams>;
 }) {
   const session = await auth();
   if (!session) redirect('/login');
   const watchedRepos = getWatchedRepos();
+  // The sections' own state stays out of the Work list's query, so paging
+  // stopped work or previewing a row does not re-read the list.
+  const { stoppedCursor, sel, ...query } = await searchParams;
 
   return (
     <WorkView
-      query={await searchParams}
+      query={query}
+      sections={{
+        stoppedCursor:
+          typeof stoppedCursor === 'string' ? stoppedCursor : undefined,
+        sel: typeof sel === 'string' ? sel : undefined,
+      }}
       watchedRepos={watchedRepos}
       canCreateWork={
         session.user?.login !== undefined &&
@@ -363,10 +386,12 @@ async function WorkPageShell({
 // Same streaming shape as every other console destination (see
 // shuttlebay/page.tsx): the header renders immediately behind
 // `NavPageLoading` while `auth()` and the items list resolve.
+type WorkPageParams = WorkListParams & WorkSectionParams;
+
 export default function WorkPage({
   searchParams,
 }: {
-  searchParams: Promise<WorkListParams>;
+  searchParams: Promise<WorkPageParams>;
 }) {
   return (
     <NavSuspense
