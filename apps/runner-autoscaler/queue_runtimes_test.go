@@ -54,9 +54,9 @@ func zoneQueueFixture(objects ...runtime.Object) (*kubernetesQueue, *fake.Client
 
 func TestQueueRuntimeValidation(t *testing.T) {
 	for name, mutate := range map[string]func(*queueKubernetesConfig){
-		"tag instead of digest": func(c *queueKubernetesConfig) {
+		"untagged image": func(c *queueKubernetesConfig) {
 			r := c.Runtimes["claw-investigator"]
-			r.Image = "registry.example.com/openclaw:2026.11.3"
+			r.Image = "registry.example.com/openclaw"
 			c.Runtimes["claw-investigator"] = r
 		},
 		"requests below limits": func(c *queueKubernetesConfig) {
@@ -303,6 +303,15 @@ func TestClawJobMountsOnlyDeclaredZoneMaterial(t *testing.T) {
 	container := pod.Containers[0]
 	if container.Image != testClawImage || container.ImagePullPolicy != core.PullIfNotPresent {
 		t.Fatalf("image=%s pull=%s, want pinned digest with IfNotPresent", container.Image, container.ImagePullPolicy)
+	}
+	tagged := testClawRuntime()
+	tagged.Image = "registry.example.com/openclaw:latest"
+	tagged.HarnessContainer = true
+	if err := tagged.validate("claw-investigator", ""); err != nil {
+		t.Fatalf("tagged image should validate: %v", err)
+	}
+	if tagged.imagePullPolicy() != core.PullAlways {
+		t.Fatalf("tagged pullPolicy=%s, want Always", tagged.imagePullPolicy())
 	}
 	if len(container.Command) != 0 || len(container.Args) != 0 {
 		t.Fatal("the image entrypoint must not be overridden")
