@@ -193,8 +193,8 @@ generated title.
 The hook client is the live telemetry path for workstations and dispatched
 workers, described in
 [docs/hooks-telemetry-design.md](../../docs/hooks-telemetry-design.md):
-each coding agent's own hooks run `lcars hook <runtime>` (Claude Code and
-Codex; OpenCode reports through its `lcars-telemetry/` plugin), which reads one hook payload on stdin, reduces the session's
+each coding agent's own hooks run `lcars hook <runtime>` (Claude Code, Codex
+and Antigravity; OpenCode reports through its `lcars-telemetry/` plugin), which reads one hook payload on stdin, reduces the session's
 transcript with the same summary-only reducer, and appends a
 `SessionEventV1` to a local spool. A detached `lcars hook flush` then writes
 each event to the `sessions` collection as the `telemetry-writer` service
@@ -253,9 +253,12 @@ always exits 0. Every decision is one line in
    lcars integration status all
    ```
 
-   This writes `~/.claude/hooks/lcars-hook.sh` and `~/.codex/lcars-hook.sh`
-   and registers the managed handlers in `~/.claude/settings.json` and
-   `~/.codex/hooks.json`. Reinstalling refreshes those handlers, removes
+   This writes `~/.claude/hooks/lcars-hook.sh`, `~/.codex/lcars-hook.sh` and
+   `~/.gemini/config/hooks/lcars-hook.sh` and registers the managed handlers in
+   `~/.claude/settings.json`, `~/.codex/hooks.json` and
+   `~/.gemini/config/hooks.json` (Antigravity: `SessionStart`,
+   `PreInvocation`, `PostToolUse` and `Stop`; `ANTIGRAVITY_CONFIG_DIR` moves
+   it), and installs the OpenCode plugin. Reinstalling refreshes those handlers, removes
    duplicate copies and preserves other hooks. For Claude Code and Codex,
    `PostToolUse` runs asynchronous telemetry alongside a synchronous notice
    hook. Review new or changed Codex handlers with `/hooks`. Until the
@@ -374,6 +377,14 @@ event notices into the sessions that subscribed to them. The workstation
 launcher sends `lcars events ...` to its own bundle
 (`src/events-agent-cli.ts`), so no other command loads the Pub/Sub client.
 
+- **Scope:** besides delivering Pub/Sub notices, the agent runs `gh event`
+  PR streams, runs Outline API jobs on pike (`LCARS_OUTLINE_API_KEY`,
+  `LCARS_OUTLINE_AGENT_USER_ID`), reports this host's sessions going idle or
+  ending as `lcars:session` events, and serves `lcars watch|watches|unwatch`
+  on the socket at `LCARS_EVENTS_SOCKET`. `lcars events agent --help`
+  (`EVENTS_AGENT_USAGE`) lists every environment variable;
+  [`docs/lifecycle-systems.md`](../../docs/lifecycle-systems.md) owns the
+  event contract.
 - **Input:** a streaming pull of the host's `agent-events-<host>` subscription
   (`infra/terraform/agent_events.tf`), authenticated with the host's
   `agent-events-<host>` key at `LCARS_EVENTS_CREDENTIALS_FILE` (default

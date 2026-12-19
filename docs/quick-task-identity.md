@@ -6,6 +6,21 @@ in #1902. This document records the former writer protocol so existing issue
 markers and stored evidence remain interpretable; it is not an active creation
 API. Historical marker readers and public bearer-UUID evidence retrieval remain.
 
+## Current tracking issues
+
+When the Quick Task dialog's "file a GitHub issue" option is set, the console
+first creates the native Work item and then calls `createTrackingIssue`
+(`apps/console/src/app/work/actions.ts`). That files a plain issue in the
+watched repository with the signed-in operator's GitHub OAuth token, so the
+operator is its author. It carries **no labels and no hidden marker**: without
+an `agent:*` label it never dispatches a second run, and the Work item stays
+the single execution anchor. The body ends with a
+`Tracks Agent LCARS work item [work:<workId>](<AUTH_URL>/work/<workId>)` footer
+linking back to it. The caller needs the `work.operator` scope; a rejected
+GitHub credential returns an error and no issue.
+
+The rest of this document describes the retired protocol.
+
 A Quick Task is identified by a canonical `TaskRef`:
 
 ```ts

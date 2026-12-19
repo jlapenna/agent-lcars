@@ -115,6 +115,6 @@ copies the exact pnpm configuration exercised by those cases.
 The pin is config baked into the image at `~/.config/pnpm/config.yaml`, keyed
 off the runner user's `$HOME`, not an environment variable threaded through a
 specific launch path -- so it applies equally to a QueueExecutor direct-runner
-session (`direct-runner.sh`, which runs this same image under plain Docker and
+session (`direct-runner.sh`, which runs this same image as a Kubernetes Job and
 never reassigns `$HOME`) and to a k3s ARC pod, with no launcher-specific
 handling needed in either.

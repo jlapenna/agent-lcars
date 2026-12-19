@@ -1,11 +1,17 @@
 # @agent-lcars/env
 
-This library was generated with [Nx](https://nx.dev).
+Typed environment-variable access shared by the Console and libraries
+(directory `libs/env-vars`, Nx project `@agent-lcars/env`).
 
-## Building
+- `src/env-vars.ts` declares `EnvVars`, the typed list of variables code may
+  read.
+- `src/index.ts` re-exports `required()`, `optional()` and `isTrue()` from
+  `@jlapenna/fleet-runtime/env`.
+- `src/logging-accessors.ts` provides `isOnGoogleCloud()` and
+  `forceStructuredLogging()`, which `@agent-lcars/logging` reads.
 
-Run `./tools/nx build @agent-lcars/env` to build the library.
+Add a variable to `EnvVars` before reading it. Deployment values and their
+owners are described in
+[`docs/deployment-boundary.md`](../../docs/deployment-boundary.md).
 
-## Running unit tests
-
-Run `./tools/nx test @agent-lcars/env` to execute the unit tests via [Vitest](https://vitest.dev).
+Run `./tools/nx test @agent-lcars/env` for the unit tests.

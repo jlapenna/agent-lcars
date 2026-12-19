@@ -45,14 +45,15 @@ Repository identity is explicit: the watched and control-plane sets are both
 required and must match exactly. `apphosting.yaml` records that shared set so
 what production runs with is visible in config rather than only in source.
 
-Five of the values above are `required()`: maintainer login, artifact share
-base URL, this console's own URL, control-plane repository, and the Codex
-central auth object (#1751).
+Six of the values above are `required()`: maintainer login, artifact share
+base URL, this console's own URL, control-plane repository, control-plane
+repositories, and the Codex central auth object (#1751).
 There is no fallback to this fleet's own values in source any more -- a
 fork that leaves one unset fails the process boot with a clear
 `process.env.<NAME> not defined` message
-(`validateDeploymentIdentity()`, called from `instrumentation.ts`'s
-`register()`), rather than silently inheriting `jlapenna`'s identity. The
+(`validateStartupConfiguration()` in `startup-configuration.ts`, called from
+`instrumentation.ts`'s `register()`; it runs `validateDeploymentIdentity()`
+and parses `AGENT_LCARS_CONTROL_PLANE_REPOSITORIES`), rather than silently inheriting `jlapenna`'s identity. The
 console description is the one exception, and deliberately so: it's read
 from `layout.tsx`'s static `export const metadata`, which Next.js evaluates
 during `next build` itself, before any runtime env is available -- a
@@ -199,25 +200,25 @@ check fail. Telemetry is the deliberate exception: the shared lane owns
 its non-secret fleet WIF/provider identity and uses that canonical default
 when a caller omits or empties the legacy override variables.
 
-| Variable                          | This deployment                                                                  | Used by                                                                                         |
-| --------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `E2E_ENABLED`                     | `true`                                                                           | CI E2E operational kill switch; unset/missing enables the job; only `false` disables it         |
-| `GCP_PROJECT_ID`                  | `agent-lcars`                                                                    | Console credential brokering                                                                    |
-| `GCP_WIF_PROVIDER`                | `projects/611425338852/…/providers/github`                                       | Console-adjacent GitHub workflows only                                                          |
-| `GCP_DEPLOYER_WIF_PROVIDER`       | `projects/611425338852/…/workloadIdentityPools/github-deployer/providers/github` | deploy-console only; provider accepts `deploy-console.yml` from `main`                          |
-| `GCP_DEPLOYER_SA`                 | `github-deployer@agent-lcars…`                                                   | deploy-console only; the App Hosting deploy impersonates it through `GCP_DEPLOYER_WIF_PROVIDER` |
-| `GCP_WEBHOOK_CONFIG_WIF_PROVIDER` | Terraform output `github_app_webhook_configurator_workload_identity_provider`    | configure-github-app-webhook only; provider accepts that workflow from `main`                   |
-| `GCP_TELEMETRY_WRITER_SA`         | `telemetry-writer@agent-lcars…` (required)                                       | `work-session-expiry.yml` and QueueExecutor telemetry                                           |
-| `GCP_CODEX_AGENT_SA`              | `codex-agent@agent-lcars…`                                                       | `work-create.yml`, QueueExecutor Codex auth broker, and console-session verification            |
-| `GCP_WEBHOOK_CONFIG_SA`           | Terraform output `github_app_webhook_configurator_service_account`               | configure-github-app-webhook; reads only the webhook HMAC secret                                |
-| `GCP_APP_AUDIT_WIF_PROVIDER`      | Terraform output `app_registration_audit_workload_identity_provider`             | onboarding-audit only; provider accepts that workflow from `main`                               |
-| `GCP_APP_AUDIT_SA`                | Terraform output `app_registration_audit_service_account`                        | onboarding-audit `app-registrations` job; reads only the reviewer App key                       |
-| `AGENT_FLEET_LOGIN`               | `agent-lcars-bot`                                                                | claim steps and queue hand-off                                                                  |
-| `AGENT_LCARS_CLIENT_ID`           | `Iv23liO6X8pLJLcTFzyv` (the Agent LCARS GitHub App)                              | Console labels/comments, configure-github-app-webhook, and label-contract-audit                 |
-| `APPHOSTING_BACKEND_ID`           | `agent-lcars`                                                                    | deploy-console                                                                                  |
-| `AGENT_BOT_LOGINS`                | `["claude[bot]","agent-lcars[bot]","agent-lcars-reviewer[bot]"]`                 | agent-automerge — REST-shaped, see `docs/bot-identity-formats.md`                               |
-| `NX_CACHE_URL`                    | homelab Nx cache                                                                 | CI jobs                                                                                         |
-| `ONBOARDING_AUDIT_REGISTRATIONS`  | optional                                                                         | `onboarding-audit.yml`                                                                          |
+| Variable                          | This deployment                                                                  | Used by                                                                                                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `E2E_ENABLED`                     | `true`                                                                           | CI E2E operational kill switch; unset/missing enables the job; only `false` disables it                                                                                                    |
+| `GCP_PROJECT_ID`                  | `agent-lcars`                                                                    | deploy-console, configure-github-app-webhook, onboarding-audit                                                                                                                             |
+| `GCP_WIF_PROVIDER`                | `projects/611425338852/…/providers/github`                                       | Console-adjacent GitHub workflows only                                                                                                                                                     |
+| `GCP_DEPLOYER_WIF_PROVIDER`       | `projects/611425338852/…/workloadIdentityPools/github-deployer/providers/github` | deploy-console only; provider accepts `deploy-console.yml` from `main`                                                                                                                     |
+| `GCP_DEPLOYER_SA`                 | `github-deployer@agent-lcars…`                                                   | deploy-console only; the App Hosting deploy impersonates it through `GCP_DEPLOYER_WIF_PROVIDER`                                                                                            |
+| `GCP_WEBHOOK_CONFIG_WIF_PROVIDER` | Terraform output `github_app_webhook_configurator_workload_identity_provider`    | configure-github-app-webhook only; provider accepts that workflow from `main`                                                                                                              |
+| `GCP_TELEMETRY_WRITER_SA`         | `telemetry-writer@agent-lcars…` (required)                                       | `work-session-expiry.yml` and QueueExecutor telemetry                                                                                                                                      |
+| `GCP_CODEX_AGENT_SA`              | `codex-agent@agent-lcars…`                                                       | `work-create.yml`, QueueExecutor Codex auth broker, and console-session verification                                                                                                       |
+| `GCP_WEBHOOK_CONFIG_SA`           | Terraform output `github_app_webhook_configurator_service_account`               | configure-github-app-webhook; reads only the webhook HMAC secret                                                                                                                           |
+| `GCP_APP_AUDIT_WIF_PROVIDER`      | Terraform output `app_registration_audit_workload_identity_provider`             | onboarding-audit only; provider accepts that workflow from `main`                                                                                                                          |
+| `GCP_APP_AUDIT_SA`                | Terraform output `app_registration_audit_service_account`                        | onboarding-audit `app-registrations` job; reads only the reviewer App key                                                                                                                  |
+| `AGENT_FLEET_LOGIN`               | `agent-lcars-bot`                                                                | agent-automerge, onboarding-audit                                                                                                                                                          |
+| `AGENT_LCARS_CLIENT_ID`           | `Iv23liO6X8pLJLcTFzyv` (the Agent LCARS GitHub App)                              | agent-automerge, configure-github-app-webhook, label-contract-audit, onboarding-audit, refresh-runner-pnpm-seed (the Console reads its own `AGENT_LCARS_APP_CLIENT_ID`, not this variable) |
+| `APPHOSTING_BACKEND_ID`           | `agent-lcars`                                                                    | deploy-console                                                                                                                                                                             |
+| `AGENT_BOT_LOGINS`                | `["claude[bot]","agent-lcars[bot]","agent-lcars-reviewer[bot]"]`                 | agent-automerge — REST-shaped, see `docs/bot-identity-formats.md`                                                                                                                          |
+| `NX_CACHE_URL`                    | homelab Nx cache                                                                 | CI jobs                                                                                                                                                                                    |
+| `ONBOARDING_AUDIT_REGISTRATIONS`  | optional                                                                         | `onboarding-audit.yml`                                                                                                                                                                     |
 
 `deploy-console.yml` runs admission, native container construction, and
 App Hosting import as three separate jobs. Admission runs on the

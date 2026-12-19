@@ -69,6 +69,7 @@ import type {
 import { createDispatchTokenProvider } from './github-app-tokens';
 import { formatGithubErrorDetail } from './github-error-detail';
 import { dismissGithubReview } from './github-review-dismissal';
+import { normalizeGraphqlActorLogin } from './graphql-actor';
 import { issueReferenceForTask, issueTracker } from './issue-trackers';
 import { workAtRun } from './issue-work-brief';
 import type { JobSecrets } from './job-secrets';
@@ -2207,7 +2208,7 @@ export const runsRouter = os.router({
           : undefined;
         const author =
           actor?.__typename === 'Bot'
-            ? `${actor.login.toLowerCase().replace(/\[bot\]$/u, '')}[bot]`
+            ? normalizeGraphqlActorLogin(actor)?.toLowerCase()
             : undefined;
         // Only this reviewer's own threads on this run's pull request: a
         // person's thread, or another PR's, is never the run's to resolve.

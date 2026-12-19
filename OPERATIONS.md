@@ -4,7 +4,8 @@
 
 The production Work API is `https://lcars.jlapenna.net/api/work/v1`.
 Its [OpenAPI contract](docs/api/work-v1.openapi.json) defines the supported
-operations. Use these application routes for maintenance; database edits are
+operations, except `GET /costs/budget`, which the route handler serves
+directly and this document describes below. Use these application routes for maintenance; database edits are
 not the normal operations path.
 
 Console admin status and Work authorization are separate. An authenticated
@@ -100,7 +101,7 @@ use the authorized application API operation.
 ## Worker investigation client
 
 `lcars investigate --request-id <key> (--question <text> | --question-file <path>) [--context … | --context-file …] [--agent <owner/repo/name>]`
-uses the runner bundle, `LCARS_RUN_ID` and `LCARS_RUN_TOKEN`; operator
+runs as the `lcars` CLI inside a run, with `LCARS_RUN_ID` and `LCARS_RUN_TOKEN`; operator
 credentials are not used. It admits one round of a repository-owned agent
 (default `jlapenna/homelab/investigator`, or `LCARS_INVESTIGATE_AGENT`) as
 `run:<runId>` through `POST /api/work/v1/runs/{runId}/agents/{owner}/{repo}/{name}`,

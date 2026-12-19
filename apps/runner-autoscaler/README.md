@@ -860,9 +860,10 @@ opens or updates one bot PR that auto-merges after normal CI.
 The actual runtime config (`orchestrator.yml`: the `kubernetes` stanza and
 ARC lane inventory) and the Ansible playbook that deploys this are owned by
 [`jlapenna/homelab`](https://github.com/jlapenna/homelab)
-(`github-runner-autoscaler/`), which pulls the images this repo's CI builds
-and publishes rather than building from source itself -- see that repo for
-operational docs (secrets, fleet topology).
+(`github-runner-autoscaler/`). Homelab also builds and publishes the images
+from this repository's source; GitHub Actions does not publish them (see
+[`docs/image-publish-routing.md`](../../docs/image-publish-routing.md)). See
+that repo for operational docs (secrets, fleet topology).
 
 Migrated from `jlapenna/homelab` -- see
 [agent-lcars#52](https://github.com/jlapenna/agent-lcars/issues/52).

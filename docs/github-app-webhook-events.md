@@ -60,19 +60,22 @@ single click.
 A checked event box only changes what GitHub _sends_. Whether the console
 _does_ anything with it is separate, ordinary code:
 
-- `ADMITTED_EVENTS` in
+- `ADMITTED_EVENTS` or `GITHUB_ACTIONS_EVENTS` (`workflow_job`,
+  `workflow_run`) in
   `apps/console/src/app/api/control-plane/webhook/route.ts` must include the
   event name, or the delivery is dropped at the door with a 202
   `"unsupported event"`.
-- Repository admission is a second, independent gate: the repository must
-  belong to `AGENT_LCARS_CONTROL_PLANE_REPOSITORIES`, which matches
-  `AGENT_LCARS_WATCHED_REPOS`.
+- Repository admission is a second, independent gate for `ADMITTED_EVENTS`:
+  the repository must belong to `AGENT_LCARS_CONTROL_PLANE_REPOSITORIES`,
+  which matches `AGENT_LCARS_WATCHED_REPOS`. Actions events skip it: they are
+  published to Pub/Sub for every repository the App is installed on (the
+  exporter keeps the repositories it watches), and a publish failure answers
+  503 so GitHub redelivers.
 
 `push` is admitted (`ADMITTED_EVENTS` in
 `apps/console/src/app/api/control-plane/webhook/route.ts`) and consumed by the
-console for agent-event delivery, though
-`tools/configure-github-app-webhook.mjs`'s `REQUIRED_EVENTS` does not yet
-assert `push`. A branch push schedules a delayed mergeability read for
+console for agent-event delivery, and
+`tools/configure-github-app-webhook.mjs`'s `REQUIRED_EVENTS` asserts it. A branch push schedules a delayed mergeability read for
 subscribed PRs targeting that base branch; a head update schedules the same
 check for that PR. Unknown mergeability retries through the durable Cloud
 Task. These pushes do not admit issue Work.
@@ -88,8 +91,11 @@ existing handling and never changes it:
   `queueGithubAgentEvents` once admission has answered, whatever the answer,
   including when admission fails and will be retried. `workflow_run` and
   `workflow_job` are not queued for admission, so the intake route queues a
-  completed run beside its Pub/Sub publish instead. Queuing never throws and
-  never changes either route's response; a failed enqueue is logged at error.
+  completed run beside its Pub/Sub publish instead. Queuing never throws, and
+  for those events it never changes either route's response; a failed enqueue
+  is logged at error. `push` is the exception: the intake route queues it
+  itself and answers 503 when the enqueue reports `failed`, so GitHub
+  redelivers it.
 - A delivery is queued only when the pure mapping
   (`apps/console/src/lib/github-agent-events.ts`) finds an event in it after
   the actor policy. It goes to the same `dispatch-webhooks` queue as

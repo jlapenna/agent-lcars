@@ -293,6 +293,14 @@
       "bindings": {
         "roles/iam.serviceAccountTokenCreator": ["user:jlapenna@gmail.com"]
       }
+    },
+    {
+      "project": "agent-lcars",
+      "serviceAccount": "job-secret-operator@agent-lcars.iam.gserviceaccount.com",
+      "rationale": "The maintainer's secret-administration identity for the protected-stdin CLI (docs/job-secrets.md). It holds no Google resource access and no key; its Google ID token resolves only to the Console's secrets.admin grant. Exactly one principal - the maintainer's Google account - may mint its tokens; another member would extend job-secret administration to that principal. Declared by google_service_account_iam_member.job_secret_operator_impersonation in infra/terraform/job_secrets.tf.",
+      "bindings": {
+        "roles/iam.serviceAccountTokenCreator": ["user:jlapenna@gmail.com"]
+      }
     }
   ]
 }

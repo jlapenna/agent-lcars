@@ -6,7 +6,7 @@ Status: proposed design, revised 2026-10-27; execute adapter amended 2026-11-14 
 
 Native work items made `work` the source of task text for every anchor (sub-project 5). Three things still fork on GitHub:
 
-1. **Identity.** A GitHub task is keyed `{repo, issue}` and a native task `{workId}`. Single-flight, claims and stale-anchor retirement follow the GitHub key, and outcome reporting branches on it: an issue comment (`orchestrator-dispatch.ts:582`) versus a channel webhook (`:715`).
+1. **Identity.** A GitHub task is keyed `{repo, issue}` and a native task `{workId}`. Single-flight, claims and stale-anchor retirement follow the GitHub key, and outcome reporting branches on it: an issue comment (`handleReportOutcome` in `orchestrator-dispatch.ts`) versus a channel webhook (`outcomeWebhookFor`).
 2. **Execution.** `pipeline` is a closed enum of three CLIs, each needing a repository checkout. Work can't go to an agent whose access lives outside GitHub, such as Joe's OpenClaw agents with their own workspaces, memory and host access.
 3. **Completion.** "Done" means the agent wrote `<!-- attempt-claim:<id> -->` into a bot-authored artifact, and `runtime/verify-outcome.sh` found it. That checks that a token was written, not that the requested state exists.
 
