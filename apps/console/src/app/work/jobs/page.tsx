@@ -10,6 +10,7 @@ import { ConsoleMessage } from '../../console-message';
 import { NavSuspense } from '../../nav-suspense';
 import { NavPageLoading } from '../../page-loading';
 import { withConsolePageShell } from '../../with-console-page-shell';
+import { WorkSubnav } from '../work-subnav';
 import { JobsPanel } from './jobs-panel';
 
 interface JobsViewProps {
@@ -19,19 +20,24 @@ interface JobsViewProps {
 }
 
 function JobsContent({ repositories, canManageJobs }: JobsViewProps) {
-  return canManageJobs ? (
-    <JobsPanel repositories={repositories} />
-  ) : (
-    <ConsoleMessage ariaLabel="Jobs access">
-      <p>A Goose operator grant is required.</p>
-    </ConsoleMessage>
+  return (
+    <>
+      <WorkSubnav current="jobs" />
+      {canManageJobs ? (
+        <JobsPanel repositories={repositories} />
+      ) : (
+        <ConsoleMessage ariaLabel="Jobs access">
+          <p>A Goose operator grant is required.</p>
+        </ConsoleMessage>
+      )}
+    </>
   );
 }
 
 const JobsView = withConsolePageShell(
   JobsContent,
   ({ watchedRepos }: JobsViewProps) => ({
-    current: 'jobs',
+    current: 'work',
     title: 'Repository jobs',
     subtitle: 'Recipes, schedules and results',
     utilities: (
@@ -75,7 +81,7 @@ export default function JobsPage() {
     <NavSuspense
       fallback={
         <NavPageLoading
-          current="jobs"
+          current="work"
           title="Repository jobs"
           className="jobs-page-loading"
         />

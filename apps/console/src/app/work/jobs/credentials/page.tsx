@@ -9,6 +9,7 @@ import { ConsoleMessage } from '../../../console-message';
 import { NavSuspense } from '../../../nav-suspense';
 import { NavPageLoading } from '../../../page-loading';
 import { withConsolePageShell } from '../../../with-console-page-shell';
+import { WorkSubnav } from '../../work-subnav';
 import { JobCredentialsPanel } from './credentials-panel';
 
 interface ViewProps {
@@ -16,16 +17,20 @@ interface ViewProps {
   watchedRepos: ReturnType<typeof getWatchedRepos>;
 }
 const View = withConsolePageShell(
-  ({ allowed }: ViewProps) =>
-    allowed ? (
-      <JobCredentialsPanel />
-    ) : (
-      <ConsoleMessage ariaLabel="Credential access">
-        <p>A secret administration grant is required.</p>
-      </ConsoleMessage>
-    ),
+  ({ allowed }: ViewProps) => (
+    <>
+      <WorkSubnav current="jobs" />
+      {allowed ? (
+        <JobCredentialsPanel />
+      ) : (
+        <ConsoleMessage ariaLabel="Credential access">
+          <p>A secret administration grant is required.</p>
+        </ConsoleMessage>
+      )}
+    </>
+  ),
   ({ watchedRepos }: ViewProps) => ({
-    current: 'jobs',
+    current: 'work',
     title: 'Job credentials',
     subtitle: 'Secrets, credential sets and job access',
     utilities: (
@@ -66,7 +71,7 @@ export default function JobCredentialsPage() {
     <NavSuspense
       fallback={
         <NavPageLoading
-          current="jobs"
+          current="work"
           title="Job credentials"
           className="jobs-page-loading"
         />

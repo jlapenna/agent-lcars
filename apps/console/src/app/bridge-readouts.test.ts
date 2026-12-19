@@ -269,7 +269,6 @@ describe('bridgeDestinationReadouts', () => {
     inboxHref: '/inbox?repo=jlapenna%2Fagent-lcars',
     decisionCount: 2,
     nativeInboxAvailable: true,
-    jobs: { count: 8, detail: '6 enabled · all permitted repos' },
     costsHref: '/costs?repo=jlapenna%2Fagent-lcars',
     spend: { todayUsd: 24.6, todayEstimated: false },
     workHref: '/work?repo=jlapenna%2Fagent-lcars',
@@ -280,14 +279,13 @@ describe('bridgeDestinationReadouts', () => {
     },
   };
 
-  it('builds the six linked destination summaries including Work admitted queue', () => {
+  it('builds the five linked destination summaries including Work admitted queue', () => {
     const readouts = bridgeDestinationReadouts(healthyDestinations);
     expect(readouts.map((r) => r.id)).toEqual([
       'agents',
       'shuttlebay',
       'inbox',
       'work',
-      'jobs',
       'costs',
     ]);
     expect(readouts[3]).toEqual({

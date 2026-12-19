@@ -353,7 +353,12 @@ test.describe('native Work mutation journeys', () => {
       data: { action: 'seed-populated' },
     });
     expect(response.ok()).toBe(true);
-    await page.goto('/work/issues');
+    await page.goto('/work');
+    await page
+      .getByRole('navigation', { name: 'Work pages' })
+      .getByRole('link', { name: 'Issue sources', exact: true })
+      .click();
+    await expect(page).toHaveURL('/work/issues');
     await expect(
       page.getByRole('heading', {
         name: 'Issue sources',

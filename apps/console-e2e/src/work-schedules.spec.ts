@@ -34,7 +34,16 @@ test.describe('Work schedule mutation journeys', () => {
     page,
     request,
   }) => {
-    await page.goto('/work/schedules');
+    // Reached from Work's sub-navigation, which then marks Schedules current.
+    await page.goto('/work');
+    const workPages = page.getByRole('navigation', { name: 'Work pages' });
+    await workPages
+      .getByRole('link', { name: 'Schedules', exact: true })
+      .click();
+    await expect(page).toHaveURL('/work/schedules');
+    await expect(
+      workPages.getByRole('link', { name: 'Schedules', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText('No schedules yet.')).toBeVisible();
     const form = page.getByRole('form', { name: 'Create schedule' });
     await form

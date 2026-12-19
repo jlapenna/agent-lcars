@@ -68,12 +68,25 @@ test.describe('Work operator access', () => {
     await expect(
       nav.getByRole('link', { name: 'Work', exact: true }),
     ).toBeVisible();
-    // The subtitle names schedules and links them (design/fleet-console.html).
-    await page.getByRole('link', { name: 'schedules', exact: true }).click();
+    // The Work sub-navigation reaches every Work sub-page.
+    const workPages = page.getByRole('navigation', { name: 'Work pages' });
+    await workPages
+      .getByRole('link', { name: 'Schedules', exact: true })
+      .click();
     await expect(page).toHaveURL('/work/schedules');
     await expect(
       page.getByRole('heading', { name: 'Schedules', exact: true }),
     ).toBeVisible();
+    // Jobs is linked for every Work visitor but still needs the Goose
+    // operator grant, which this codex-only operator does not hold.
+    await workPages.getByRole('link', { name: 'Jobs', exact: true }).click();
+    await expect(page).toHaveURL('/work/jobs');
+    await expect(
+      page.getByText('A Goose operator grant is required.', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Repository jobs' }),
+    ).toHaveCount(0);
     await page.goto(`/work/${NATIVE_WORK_ID}`);
     await expect(
       page.getByRole('heading', { name: NATIVE_WORK_TITLE, exact: true }),
@@ -202,10 +215,12 @@ test.describe('Work operator access', () => {
       page
         .getByRole('navigation', { name: 'Console sections' })
         .getByRole('link'),
-    ).toHaveCount(8);
+    ).toHaveCount(7);
     await expect(
-      page.getByRole('link', { name: 'Jobs', exact: true }),
-    ).toHaveAttribute('href', '/jobs');
+      page
+        .getByRole('navigation', { name: 'Work pages' })
+        .getByRole('link', { name: 'Jobs', exact: true }),
+    ).toHaveAttribute('href', '/work/jobs');
     const streamCheck = await page.evaluate(async () => {
       const controller = new AbortController();
       const response = await fetch('/api/runner-status/stream', {

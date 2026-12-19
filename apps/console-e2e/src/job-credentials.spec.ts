@@ -41,7 +41,7 @@ test('admin uploads and promotes a version without displaying stored values', as
         : [],
     });
   });
-  await page.goto('/jobs/credentials');
+  await page.goto('/work/jobs/credentials');
   await expect(
     page.getByRole('heading', { name: 'Job credentials', exact: true }),
   ).toBeVisible();

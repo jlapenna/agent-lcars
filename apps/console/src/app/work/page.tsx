@@ -30,6 +30,7 @@ import {
   type WorkListParams,
 } from './work-list-query';
 import { scanWorkPages } from './work-list-scan';
+import { WorkSubnav } from './work-subnav';
 import { WorkReadWarnings, WorkWorkspace } from './work-workspace';
 
 /**
@@ -148,162 +149,153 @@ function WorkViewContent({
   canCreateWork,
 }: WorkViewProps) {
   return (
-    <WorkWorkspace
-      warnings={
-        <WorkReadWarnings
-          key={JSON.stringify(query)}
-          read={() =>
-            readWorkView(JSON.stringify(query)).then((view) =>
-              'invalid' in view ? undefined : view.scan,
-            )
-          }
-        />
-      }
-      toolbar={
-        canCreateWork ? (
-          <ConsoleToolbar
-            action="/work"
-            folded={
-              [
-                query.repo,
-                query.agent,
-                query.state,
-                query.principal,
-                query.activity,
-              ].filter(Boolean).length
+    <>
+      <WorkSubnav current="items" />
+      <WorkWorkspace
+        warnings={
+          <WorkReadWarnings
+            key={JSON.stringify(query)}
+            read={() =>
+              readWorkView(JSON.stringify(query)).then((view) =>
+                'invalid' in view ? undefined : view.scan,
+              )
             }
-            primary={
-              <QuickTaskButton watchedRepos={watchedRepos} size="sm" primary />
-            }
-          >
-            <ToolbarSelect
-              name="repo"
-              label="Repository"
-              value={query.repo}
-              options={[
-                {
-                  value: '',
-                  label: `All repositories (${watchedRepos.length})`,
-                },
-                ...watchedRepos.map((repo) => ({
-                  value: `${repo.owner}/${repo.name}`,
-                  label: `${repo.owner}/${repo.name}`,
-                })),
-              ]}
-            />
-            <ToolbarSelect
-              name="agent"
-              label="Agent"
-              value={query.agent}
-              options={[
-                { value: '', label: 'All agents' },
-                ...PIPELINES.map((pipeline) => ({
-                  value: pipeline,
-                  label: `agent:${pipeline}`,
-                })),
-              ]}
-            />
-            <ToolbarSelect
-              name="activity"
-              label="Activity"
-              value={query.activity}
-              options={[
-                { value: '', label: 'All work' },
-                { value: 'events', label: 'Event-driven work' },
-              ]}
-            />
-            <ToolbarWindow
-              name="window"
-              label="Window"
-              value={query.window ?? ''}
-              options={[
-                ...WORK_WINDOWS.map((window) => ({
-                  value: window,
-                  label: window,
-                })),
-                { value: '', label: 'all' },
-              ]}
-            />
-            <ToolbarSearch
-              name="q"
-              label="Find"
-              placeholder="title, repo, work id"
-              value={query.q}
-            />
-            {/* Filters the mockup's toolbar does not draw, kept one click
+          />
+        }
+        toolbar={
+          canCreateWork ? (
+            <ConsoleToolbar
+              action="/work"
+              folded={
+                [
+                  query.repo,
+                  query.agent,
+                  query.state,
+                  query.principal,
+                  query.activity,
+                ].filter(Boolean).length
+              }
+              primary={
+                <QuickTaskButton
+                  watchedRepos={watchedRepos}
+                  size="sm"
+                  primary
+                />
+              }
+            >
+              <ToolbarSelect
+                name="repo"
+                label="Repository"
+                value={query.repo}
+                options={[
+                  {
+                    value: '',
+                    label: `All repositories (${watchedRepos.length})`,
+                  },
+                  ...watchedRepos.map((repo) => ({
+                    value: `${repo.owner}/${repo.name}`,
+                    label: `${repo.owner}/${repo.name}`,
+                  })),
+                ]}
+              />
+              <ToolbarSelect
+                name="agent"
+                label="Agent"
+                value={query.agent}
+                options={[
+                  { value: '', label: 'All agents' },
+                  ...PIPELINES.map((pipeline) => ({
+                    value: pipeline,
+                    label: `agent:${pipeline}`,
+                  })),
+                ]}
+              />
+              <ToolbarSelect
+                name="activity"
+                label="Activity"
+                value={query.activity}
+                options={[
+                  { value: '', label: 'All work' },
+                  { value: 'events', label: 'Event-driven work' },
+                ]}
+              />
+              <ToolbarWindow
+                name="window"
+                label="Window"
+                value={query.window ?? ''}
+                options={[
+                  ...WORK_WINDOWS.map((window) => ({
+                    value: window,
+                    label: window,
+                  })),
+                  { value: '', label: 'all' },
+                ]}
+              />
+              <ToolbarSearch
+                name="q"
+                label="Find"
+                placeholder="title, repo, work id"
+                value={query.q}
+              />
+              {/* Filters the mockup's toolbar does not draw, kept one click
                   away so the band stays one row. */}
-            <details className="console-toolbar__more">
-              <summary className="console-toolbar__field">
-                More filters
-                {query.state || query.principal
-                  ? ` · ${[query.state, query.principal, query.activity].filter(Boolean).length}`
-                  : ''}
-              </summary>
-              <div className="console-toolbar__more-panel">
-                <ToolbarSelect
-                  name="state"
-                  label="State"
-                  value={query.state}
-                  options={[
-                    '',
-                    'running',
-                    'done',
-                    'parked',
-                    'failed',
-                    'canceled',
-                  ].map((value) => ({ value, label: value || 'All states' }))}
-                />
-                <input
-                  className="console-toolbar__field work-principal-filter"
-                  name="principal"
-                  aria-label="Principal"
-                  defaultValue={query.principal ?? ''}
-                  maxLength={128}
-                  placeholder="All principals"
-                />
-                <Anchor href="/work" size="sm">
-                  Clear filters
-                </Anchor>
-              </div>
-            </details>
-            {/* The form's default button, so Enter in either text field
+              <details className="console-toolbar__more">
+                <summary className="console-toolbar__field">
+                  More filters
+                  {query.state || query.principal
+                    ? ` · ${[query.state, query.principal, query.activity].filter(Boolean).length}`
+                    : ''}
+                </summary>
+                <div className="console-toolbar__more-panel">
+                  <ToolbarSelect
+                    name="state"
+                    label="State"
+                    value={query.state}
+                    options={[
+                      '',
+                      'running',
+                      'done',
+                      'parked',
+                      'failed',
+                      'canceled',
+                    ].map((value) => ({ value, label: value || 'All states' }))}
+                  />
+                  <input
+                    className="console-toolbar__field work-principal-filter"
+                    name="principal"
+                    aria-label="Principal"
+                    defaultValue={query.principal ?? ''}
+                    maxLength={128}
+                    placeholder="All principals"
+                  />
+                  <Anchor href="/work" size="sm">
+                    Clear filters
+                  </Anchor>
+                </div>
+              </details>
+              {/* The form's default button, so Enter in either text field
                   submits (two text fields block implicit submission without
                   one). Hidden: the mockup's toolbar shows no Apply step. */}
-            <button
-              type="submit"
-              className="console-toolbar__implicit-submit"
-              tabIndex={-1}
-              aria-hidden="true"
-            >
-              Apply
-            </button>
-            {/* The header subtitle carries this link only on wide screens. */}
-            <Anchor href="/work/issues" size="sm">
-              Issue sources →
-            </Anchor>
-            <Anchor
-              href="/work/schedules"
-              size="sm"
-              className="work-schedules-link--compact"
-            >
-              Schedules →
-            </Anchor>
-          </ConsoleToolbar>
-        ) : (
-          // Without the Work grant there are no filters; Schedules stays.
-          <Anchor href="/work/schedules" size="sm">
-            Schedules →
-          </Anchor>
-        )
-      }
-    >
-      <NavSuspense
-        key={JSON.stringify(query)}
-        fallback={<PageLoading rows={4} header={false} />}
+              <button
+                type="submit"
+                className="console-toolbar__implicit-submit"
+                tabIndex={-1}
+                aria-hidden="true"
+              >
+                Apply
+              </button>
+            </ConsoleToolbar>
+          ) : undefined
+        }
       >
-        <WorkBody query={query} />
-      </NavSuspense>
-    </WorkWorkspace>
+        <NavSuspense
+          key={JSON.stringify(query)}
+          fallback={<PageLoading rows={4} header={false} />}
+        >
+          <WorkBody query={query} />
+        </NavSuspense>
+      </WorkWorkspace>
+    </>
   );
 }
 
@@ -319,14 +311,7 @@ const WorkView = withConsolePageShell(
     className: 'work-page-shell',
     current: 'work',
     title: 'Work',
-    subtitle: (
-      <>
-        Admitted queue, capacity holds and{' '}
-        <a href="/work/schedules" className="console-subtitle-link">
-          schedules
-        </a>
-      </>
-    ),
+    subtitle: 'Admitted queue and capacity holds',
     // Work was the one destination with no utility cluster at all, so create
     // and refresh were unreachable from it and the mobile overflow menu
     // - the only way to reach the other destinations on a phone - was too

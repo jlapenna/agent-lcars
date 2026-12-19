@@ -1,0 +1,40 @@
+import Link from 'next/link';
+
+export type WorkSubpage = 'items' | 'schedules' | 'jobs' | 'issues';
+
+/** Work's sub-pages, in the order docs/console-information-architecture.md
+ * lists them. Job credentials is part of Jobs and has no entry of its own. */
+export const WORK_SUBPAGES: ReadonlyArray<{
+  key: WorkSubpage;
+  href: string;
+  label: string;
+}> = [
+  { key: 'items', href: '/work', label: 'Items' },
+  { key: 'schedules', href: '/work/schedules', label: 'Schedules' },
+  { key: 'jobs', href: '/work/jobs', label: 'Jobs' },
+  { key: 'issues', href: '/work/issues', label: 'Issue sources' },
+];
+
+/**
+ * The one sub-navigation row every Work sub-page renders first in its body,
+ * above its workspace. Server-safe (plain `next/link`, no hooks), so a page
+ * renders it whatever its own access rule decided: a sub-page that refuses a
+ * login still shows where the other sub-pages are.
+ */
+export function WorkSubnav({ current }: { current: WorkSubpage }) {
+  return (
+    <nav className="console-subnav" aria-label="Work pages">
+      {WORK_SUBPAGES.map((page) => (
+        <Link
+          key={page.key}
+          href={page.href}
+          className="console-subnav__option"
+          data-active={page.key === current ? '' : undefined}
+          aria-current={page.key === current ? 'page' : undefined}
+        >
+          {page.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
