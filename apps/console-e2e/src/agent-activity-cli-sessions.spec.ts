@@ -66,3 +66,69 @@ test.describe('Agent Activity panel CLI sessions @smoke', () => {
     ]);
   });
 });
+
+test.describe('Bridge destination summaries @smoke', () => {
+  test('count and link each destination that owns a list the Bridge does not show', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const header = page.locator(
+      '.console-header:not([data-streaming-fallback])',
+    );
+    await expect(header).toHaveCount(1);
+    // Agents is retired: its live runs and CLI sessions are the Bridge's.
+    await expect(header.getByRole('link', { name: 'Agents' })).toHaveCount(0);
+    const summaries = page.getByRole('region', {
+      name: 'Destination summaries',
+    });
+    await expect(summaries.getByRole('link', { name: /Agents/ })).toHaveCount(
+      0,
+    );
+    await expect(
+      summaries.getByRole('link', { name: /Shuttlebay/ }),
+    ).toHaveAttribute('href', '/shuttlebay');
+    await expect(
+      summaries.getByRole('link', { name: /Inbox/ }),
+    ).toHaveAttribute('href', '/inbox');
+    const sessionsSummary = summaries.getByRole('link', { name: /Sessions/ });
+    await expect(sessionsSummary).toHaveAttribute('href', '/sessions');
+    await expect(sessionsSummary).toContainText('Runs finished · 24h');
+    const workSummary = summaries.getByRole('link', { name: /Work/ });
+    await expect(workSummary).toHaveAttribute('href', '/work');
+    await expect(workSummary).toContainText('Admitted queue');
+
+    const dispatches = page.getByTestId('current-work');
+    await expect(
+      dispatches.getByRole('heading', { name: 'Active dispatches' }),
+    ).toBeVisible();
+    await expect(
+      dispatches.getByRole('link', { name: /View schedules/ }),
+    ).toHaveAttribute('href', '/work/schedules');
+    await expect(
+      dispatches.getByRole('link', { name: /Run outcomes/ }),
+    ).toHaveAttribute('href', '/sessions');
+    await expect(
+      dispatches.getByRole('link', { name: /Event-driven work/ }),
+    ).toHaveAttribute('href', '/work?activity=events');
+    // Finished runs, stopped work, decisions and the runner fleet each live
+    // on their own destination, not as Bridge rows.
+    await expect(page.getByTestId('finished-run-row')).toHaveCount(0);
+    await expect(page.getByTestId('parked-work-panel')).toHaveCount(0);
+    await expect(page.getByTestId('runner-fleet-panel')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: 'Decision inbox', exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test('redirects the retired Agents route to the Bridge with its query', async ({
+    page,
+  }) => {
+    await page.goto('/agents?repo=supersprinklesracing%2Fsprinkles');
+    await expect(page).toHaveURL('/?repo=supersprinklesracing%2Fsprinkles');
+    await expect(
+      page.locator(
+        '.console-header[data-current="deck"]:not([data-streaming-fallback])',
+      ),
+    ).toHaveCount(1);
+  });
+});

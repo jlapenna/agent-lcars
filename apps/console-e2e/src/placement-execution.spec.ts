@@ -23,7 +23,7 @@ test.afterAll(async () => {
   await resetCliSessions();
 });
 
-test('placement and provider start remain distinct on Agents, Work and canonical history', async ({
+test('placement and provider start remain distinct on Bridge, Work and canonical history', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -67,8 +67,9 @@ test('placement and provider start remain distinct on Agents, Work and canonical
         .getByTestId(`work-card-${NATIVE_WORK_ID}`)
         .getByTestId('execution-status'),
     ).toContainText(label);
-    await page.goto('/agents');
+    await page.goto('/');
     const agent = page
+      .getByTestId('current-work')
       .getByTestId('current-run-row')
       .filter({ hasText: NATIVE_WORK_TITLE });
     await expect(agent.getByTestId('execution-status')).toContainText(label);

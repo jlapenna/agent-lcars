@@ -88,13 +88,12 @@ test('configured ARC inventory missing and restored reaches server and rendered 
       body: JSON.stringify(missing),
       contentType: 'application/json',
     });
-    for (const path of ['/', '/agents']) {
-      await page.goto(path);
-      await expect(page.getByTestId('fleet-chip')).toContainText(
-        'GitHub runner status unavailable',
-      );
-      await expect(page.getByTestId('metric-runner-occupancy')).toHaveCount(0);
-    }
+    // The Bridge's Shuttlebay summary carries the producers' status line.
+    await page.goto('/');
+    await expect(page.getByTestId('fleet-chip')).toContainText(
+      'GitHub runner status unavailable',
+    );
+    await expect(page.getByTestId('fleet-online')).toHaveCount(0);
 
     // Restore the never-published lane without changing either inventory.
     // This lane is genuinely idle in the fixture, not an unavailable zero.
@@ -128,12 +127,10 @@ test('configured ARC inventory missing and restored reaches server and rendered 
       body: JSON.stringify(complete),
       contentType: 'application/json',
     });
-    for (const path of ['/', '/agents']) {
-      await page.goto(path);
-      await expect(page.getByTestId('fleet-chip')).toContainText(
-        '2 GitHub runners online (1 running)',
-      );
-    }
+    await page.goto('/');
+    await expect(page.getByTestId('fleet-chip')).toContainText(
+      '2 GitHub runners online (1 running)',
+    );
 
     await survivor.update({
       ...zeroCounts,
@@ -151,12 +148,10 @@ test('configured ARC inventory missing and restored reaches server and rendered 
       body: JSON.stringify(zero),
       contentType: 'application/json',
     });
-    for (const path of ['/', '/agents']) {
-      await page.goto(path);
-      await expect(page.getByTestId('fleet-chip')).toContainText(
-        '0 GitHub runners online (0 running)',
-      );
-    }
+    await page.goto('/');
+    await expect(page.getByTestId('fleet-chip')).toContainText(
+      '0 GitHub runners online (0 running)',
+    );
   } finally {
     try {
       await restored.delete();

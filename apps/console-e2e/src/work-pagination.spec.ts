@@ -108,8 +108,9 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await expect(page.getByLabel('State', { exact: true })).toHaveValue('');
 
   // Stopped work is read by its stored sort key (#3566), so a park older than
-  // the newest 200 tasks is on the first Bridge page, not behind a cursor.
-  await page.goto(`/?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}`);
+  // the newest 200 tasks is on Work's first stopped-work page, not behind a
+  // cursor.
+  await page.goto(`/work?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}`);
   await expect(page.getByTestId('parked-work-panel')).toContainText(
     'Pagination fixture 1',
   );
@@ -120,7 +121,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
     taskKey: 'work:00000000000000000000000002',
   });
   await page.goto(
-    `/?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}&stoppedCursor=${encodeURIComponent(afterPark)}`,
+    `/work?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}&stoppedCursor=${encodeURIComponent(afterPark)}`,
   );
   await expect(page.getByTestId('parked-work-panel')).toContainText(
     'Pagination fixture 1',
@@ -164,7 +165,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await page.getByRole('link', { name: '← All activity', exact: true }).click();
   await expect(page).toHaveURL(stoppedPageUrl);
   await expect(olderRow).toBeVisible();
-  // With nothing selected the Bridge renders no detail pane at all.
+  // With nothing selected Work renders no stopped-work preview at all.
   await expect(page.getByTestId('bridge-detail')).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(selectedUrl);
@@ -176,7 +177,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await page.reload();
   await expect(olderRow).toBeVisible();
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto('/?stoppedCursor=invalid');
+  await page.goto('/work?stoppedCursor=invalid');
   await expect(
     page.getByTestId('parked-work-panel').getByRole('alert'),
   ).toContainText('Could not load stopped work');
@@ -313,7 +314,7 @@ async function selectRepositoryForm(page: Page) {
   await expectSelectedRepositoryForm(page);
 }
 
-test('repository selection and clearing remain reachable on phones across Bridge, Inbox and Agents', async ({
+test('repository selection and clearing remain reachable on phones across Bridge and Inbox', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 740 });
@@ -328,14 +329,6 @@ test('repository selection and clearing remain reachable on phones across Bridge
     },
     {
       route: '/inbox',
-      destination: 'Agents',
-      destinationPath: '/agents',
-      select: selectRepositoryForm,
-      expectSelected: expectSelectedRepositoryForm,
-      expectCleared: expectClearedRepositoryForm,
-    },
-    {
-      route: '/agents',
       destination: 'Bridge',
       destinationPath: '/',
       select: selectRepositoryForm,

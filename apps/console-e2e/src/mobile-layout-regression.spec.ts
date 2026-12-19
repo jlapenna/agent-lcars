@@ -108,7 +108,7 @@ test.describe('mobile console layout contracts @mobile-layout', () => {
       await expectWithinViewport(page, itemMenu);
       await expectNoHorizontalOverflow(page);
 
-      await page.goto('/agents');
+      await page.goto('/sessions');
       const outcomes = page.getByTestId('recent-outcomes');
       await expect(outcomes).toBeVisible();
       await expect(

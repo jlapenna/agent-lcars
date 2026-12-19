@@ -199,7 +199,9 @@ test.describe('/costs workspace @smoke', () => {
     await expect(header.getByRole('link', { name: 'Costs' })).toBeVisible();
     await expect(header.getByRole('link', { name: 'Bridge' })).toBeVisible();
     await expect(header.getByRole('link', { name: 'Inbox' })).toBeVisible();
-    await expect(header.getByRole('link', { name: 'Agents' })).toBeVisible();
+    await expect(
+      header.getByRole('link', { name: 'Shuttlebay' }),
+    ).toBeVisible();
     await expect(
       header.getByRole('button', { name: 'More console options' }),
     ).toBeVisible();

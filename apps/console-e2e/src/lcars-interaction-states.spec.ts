@@ -16,7 +16,7 @@ import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
 
 // Scoped to the nav rail landmark (not just `page.getByRole('link', ...)`)
 // because Playwright's role-name matching is a case-insensitive substring
-// unless `exact: true` - an unscoped 'Bridge'/'Inbox'/'Agents' link locator
+// unless `exact: true` - an unscoped 'Bridge'/'Inbox'/'Sessions' link locator
 // strict-mode-breaks the moment any other UI's accessible name merely
 // contains one of those words (agent-lcars#539).
 const nav = (page: Page) =>
@@ -26,8 +26,8 @@ const deckPill = (page: Page) =>
   nav(page).getByRole('link', { name: 'Bridge' });
 const inboxPill = (page: Page) =>
   nav(page).getByRole('link', { name: 'Inbox' });
-const agentsPill = (page: Page) =>
-  nav(page).getByRole('link', { name: 'Agents' });
+const sessionsPill = (page: Page) =>
+  nav(page).getByRole('link', { name: 'Sessions' });
 const shuttlebayPill = (page: Page) =>
   nav(page).getByRole('link', { name: 'Shuttlebay' });
 const workPill = (page: Page) => nav(page).getByRole('link', { name: 'Work' });
@@ -50,7 +50,7 @@ function longestCssTimeInSeconds(value: string): number | undefined {
 }
 
 const navTransitionSeconds = async (page: Page) => {
-  const duration = await agentsPill(page).evaluate(
+  const duration = await sessionsPill(page).evaluate(
     (el) => getComputedStyle(el).transitionDuration,
   );
   return longestCssTimeInSeconds(duration);
@@ -78,21 +78,21 @@ test.describe('LCARS pill nav interaction states', () => {
     page,
   }) => {
     await page.goto('/');
-    // Agents, not Deck: the active pill is filled, so it has a non
+    // Sessions, not Bridge: the active pill is filled, so it has a non
     // transparent background before any hover and can't show the change.
-    const before = await backgroundOf(page, 'Agents');
-    await agentsPill(page).hover();
-    await expect.poll(() => backgroundOf(page, 'Agents')).not.toBe(before);
+    const before = await backgroundOf(page, 'Sessions');
+    await sessionsPill(page).hover();
+    await expect.poll(() => backgroundOf(page, 'Sessions')).not.toBe(before);
 
     // Move the pointer well clear and confirm it returns — a hover rule
     // that never releases is its own bug.
     await page.mouse.move(0, 0);
-    await expect.poll(() => backgroundOf(page, 'Agents')).toBe(before);
+    await expect.poll(() => backgroundOf(page, 'Sessions')).toBe(before);
   });
 
   test('pressing a pill scales it down and releases', async ({ page }) => {
     await page.goto('/');
-    const pill = agentsPill(page);
+    const pill = sessionsPill(page);
     const box = await pill.boundingBox();
     expect(box).not.toBeNull();
 
@@ -129,7 +129,6 @@ test.describe('LCARS pill nav interaction states', () => {
     for (const name of [
       'Bridge',
       'Inbox',
-      'Agents',
       'Shuttlebay',
       'Work',
       'Sessions',
@@ -153,7 +152,7 @@ test.describe('LCARS pill nav interaction states', () => {
     await page.keyboard.press('Tab');
     await expect(inboxPill(page)).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(agentsPill(page)).toBeFocused();
+    await expect(sessionsPill(page)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(shuttlebayPill(page)).toBeFocused();
     await page.keyboard.press('Tab');
@@ -179,7 +178,7 @@ test.describe('pill nav transitions honor prefers-reduced-motion', () => {
 
     test('keeps its real transition duration', async ({ page }) => {
       await page.goto('/');
-      await expect(agentsPill(page)).toBeVisible();
+      await expect(sessionsPill(page)).toBeVisible();
       await expect.poll(() => navTransitionSeconds(page)).toBeGreaterThan(0.05);
     });
   });
@@ -191,7 +190,7 @@ test.describe('pill nav transitions honor prefers-reduced-motion', () => {
       await page.goto('/');
       // global.css clamps to 0.01ms rather than 0 (keeping transitionend
       // firing), so this is a threshold, not an equality.
-      await expect(agentsPill(page)).toBeVisible();
+      await expect(sessionsPill(page)).toBeVisible();
       await expect.poll(() => navTransitionSeconds(page)).toBeLessThan(0.001);
     });
   });
