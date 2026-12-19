@@ -274,7 +274,6 @@ async function IndexBody({
   view,
   selectedKey,
   stoppedCursor,
-  multiRepo,
 }: {
   repoFilter: WatchedRepo | undefined;
   repoFilterKey?: string;
@@ -282,7 +281,6 @@ async function IndexBody({
   view: AgentsViewFilters;
   selectedKey?: string;
   stoppedCursor?: string;
-  multiRepo: boolean;
 }) {
   const timings = readTimings('bridge');
   const activityRead = timings.time('activity', getCachedAgentActivity());
@@ -458,7 +456,6 @@ async function IndexBody({
     parkedWork: stoppedItems,
     itemsByRunId,
     sessionsByRunId,
-    multiRepo,
   });
   // Base the mobile detail swap on whether a *resolved* row exists, not on the
   // raw `?sel=`: a stale, filtered-out, or malformed key must leave the mobile
@@ -740,7 +737,6 @@ interface IndexViewProps {
   view: AgentsViewFilters;
   selectedKey?: string;
   stoppedCursor?: string;
-  multiRepo: boolean;
   subtitle: string;
 }
 
@@ -750,7 +746,6 @@ function IndexViewContent({
   view,
   selectedKey,
   stoppedCursor,
-  multiRepo,
 }: IndexViewProps) {
   return (
     <>
@@ -765,7 +760,6 @@ function IndexViewContent({
           view={view}
           selectedKey={selectedKey}
           stoppedCursor={stoppedCursor}
-          multiRepo={multiRepo}
         />
       </NavSuspense>
     </>
@@ -842,7 +836,6 @@ async function IndexShell({ searchParams }: PageProps) {
       view={view}
       selectedKey={selectedKey}
       stoppedCursor={params.stoppedCursor}
-      multiRepo={watchedRepos.length > 1}
       subtitle={subtitle}
     />
   );

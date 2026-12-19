@@ -2,6 +2,7 @@ import { isSourceManagedWork, workRepository } from '@agent-lcars/work';
 import type { WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Group, Stack, Text } from '@mantine/core';
 
+import { itemHref } from '../lib/item-href';
 import { BridgePaneLink } from './bridge-pane-link';
 import {
   bridgeSelectionHref,
@@ -12,21 +13,13 @@ import { formatRelativeTime } from './format';
 import { OpsPanel } from './ops-primitives';
 import { type WorkAction, WorkActions } from './work/work-actions';
 
-/** The item's own full page - the conversation transcript and complete runs
- *  table this panel's row, and the Bridge's detail pane, both stop short of.
- *  Exported for `parked-work-detail.tsx`'s escape hatch off the Bridge. */
-export function summaryHref(item: WorkSummary): string {
-  if ('workId' in item.anchor) return `/work/${item.anchor.workId}`;
-  const [owner, repo] = item.anchor.repo.split('/');
-  return `/task/${owner}/${repo}/${item.anchor.issue}`;
-}
-
 /** A GitHub-anchored parked item has no native `workId` for `redispatch`
  *  (see `workIdSchema`), so it never gets the native `WorkActions` button
  *  a native item does -- it can look, at a glance, like redispatch is
  *  broken for every row but the last (#1816). Point at the one recovery
  *  step that actually works for this anchor instead of rendering nothing.
- *  Exported for `parked-work-detail.tsx`, which repeats the same fallback. */
+ *  Exported for the Bridge's stopped-work preview, which repeats the same
+ *  fallback. */
 export function githubIssueHref(anchor: {
   repo: string;
   issue: number;
@@ -100,7 +93,7 @@ export function ParkedWorkPanel({
               >
                 <Stack gap={2} style={{ minWidth: 0, flex: '1 1 16rem' }}>
                   <BridgePaneLink
-                    mobileHref={summaryHref(item)}
+                    mobileHref={itemHref(item.anchor)}
                     paneHref={bridgeSelectionHref(
                       parkedWorkKey(item),
                       repoFilterKey,

@@ -116,8 +116,9 @@ test.describe('native and GitHub human decisions', () => {
     await expect(detail).toContainText(
       'Should native decisions use Firestore or GitHub?',
     );
+    // The summary's title is the preview's one link to the item page.
     await expect(
-      detail.getByRole('link', { name: 'Full history' }),
+      detail.getByTestId('item-summary').getByRole('link').first(),
     ).toHaveAttribute('href', `/work/${ID}`);
     await expect(
       detail.getByRole('button', { name: 'Reply', exact: true }),
@@ -151,7 +152,10 @@ test.describe('native and GitHub human decisions', () => {
     ).toHaveText(/Reply admitted for a fresh session/);
     await expect(page.getByTestId(`queue-row-${KEY}`)).toHaveCount(0);
     await expect(detail.getByRole('textbox')).toHaveCount(0);
-    await detail.getByRole('link', { name: 'Full history' }).click();
+    await page
+      .getByTestId('native-reply-confirmation')
+      .getByRole('link', { name: 'Full history of the answered work' })
+      .click();
     await expect(
       page.getByText('Use Firestore.', { exact: true }),
     ).toBeVisible();

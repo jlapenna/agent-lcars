@@ -71,15 +71,13 @@ describe('resolveBridgeDetail', () => {
     ).toBe('session');
   });
 
-  it('resolves a deploy-wait item and carries the repo multiplicity', () => {
+  it('resolves a deploy-wait item', () => {
     const detail = resolveBridgeDetail({
       ...base,
       selectedKey: 'item:jlapenna/agent-lcars#30',
-      multiRepo: true,
     });
     expect(detail).toMatchObject({
       kind: 'item',
-      multiRepo: true,
       card: { item: { number: 30 } },
     });
   });

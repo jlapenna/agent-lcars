@@ -1,3 +1,4 @@
+import { isSourceManagedWork } from '@agent-lcars/work';
 import { Anchor, Card, Stack, Text, Title } from '@mantine/core';
 
 import { ActionItemCard } from './action-item-card';
@@ -8,22 +9,25 @@ import {
 } from './agent-activity-panel';
 import type { BridgeDetail as BridgeDetailDescriptor } from './bridge-rows';
 import { bridgeSelectionHref, type BridgeView } from './bridge-selection';
-import { ParkedWorkDetail } from './parked-work-detail';
+import { WorkItemSummary } from './item/item-summary';
+import { githubIssueHref } from './parked-work-panel';
 import { renderCardMarkdown } from './render-card-markdown';
-import type { WorkAction } from './work/work-actions';
+import { type WorkAction, WorkActions } from './work/work-actions';
 
 /**
  * The Bridge's right-hand detail pane. It renders whatever the `?sel=`-keyed
- * row resolved to on the server (`resolveBridgeDetail`), reusing the exact
- * detail-variant renderers the operational rows already speak - an in-flight
- * or finished run gets its full budget/conclusion view, a CLI session gets its
- * host/artifact view, a deploy-wait item gets the same workspace card the Inbox
- * uses. Selection is a link (not state), so the pane is server-rendered and no
+ * row resolved to on the server (`resolveBridgeDetail`). A run or CLI session
+ * previews through the detail variant of the row the lists already render. A
+ * work item previews its item page through the page's own summary, whose
+ * title links to the page (docs/console-information-architecture.md, "One
+ * detail page per thing"): stopped work adds its cancel and redispatch
+ * controls; a deploy-wait or blocked item keeps the Inbox's workspace card,
+ * which heads with that summary.
+ * Selection is a link (not state), so the pane is server-rendered and no
  * client boundary is needed to show it.
  *
  * On phones there is no second column, so the "back" control is the only way
- * out of a selected row - it renders for every kind, including the item card,
- * which supplies no back affordance of its own.
+ * out of a selected row - it renders for every kind.
  */
 export function BridgeDetail({
   detail,
@@ -85,12 +89,48 @@ export function BridgeDetail({
         </Text>
       </div>
       {detail.kind === 'item' ? (
+        // The workspace card heads with the item page's summary. Its controls
+        // stay: retrigger, the local-agent prompt and the reply hand-off are
+        // not on the item page, and a wait-only item is not in the Inbox.
         <ActionItemCard
           {...renderCardMarkdown(detail.card)}
-          multiRepo={detail.multiRepo}
           muted={false}
           variant="workspace"
         />
+      ) : detail.kind === 'parkedWork' ? (
+        // Stopped work previews the item page: the same summary, plus only
+        // the cancel and redispatch controls this surface owns.
+        <Card
+          withBorder
+          padding="md"
+          className="lcars-panel bridge-detail-card"
+        >
+          <Stack gap="md">
+            <WorkItemSummary work={detail.item} anchor={detail.item.anchor} />
+            {isSourceManagedWork({
+              origin: detail.item.origin,
+              spec: detail.item.spec,
+            }) ? null : 'workId' in detail.item.anchor ? (
+              <WorkActions
+                id={detail.item.anchor.workId}
+                state={detail.item.state}
+                cancel={cancel}
+                redispatch={redispatch}
+              />
+            ) : (
+              <Anchor
+                href={githubIssueHref(detail.item.anchor)}
+                target="_blank"
+                rel="noreferrer"
+                size="xs"
+                c="dimmed"
+              >
+                Redispatch on GitHub (remove and re-add its <code>agent:*</code>{' '}
+                label) ↗
+              </Anchor>
+            )}
+          </Stack>
+        </Card>
       ) : (
         <Card
           withBorder
@@ -110,13 +150,6 @@ export function BridgeDetail({
             )}
             {detail.kind === 'session' && (
               <CliSessionRow session={detail.session} variant="detail" />
-            )}
-            {detail.kind === 'parkedWork' && (
-              <ParkedWorkDetail
-                item={detail.item}
-                cancel={cancel}
-                redispatch={redispatch}
-              />
             )}
           </Stack>
         </Card>

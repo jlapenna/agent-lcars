@@ -21,7 +21,7 @@ import {
  */
 export type BridgeDetail =
   | { kind: 'none' }
-  | { kind: 'item'; card: BoardCard; multiRepo: boolean }
+  | { kind: 'item'; card: BoardCard }
   | {
       kind: 'liveRun';
       run: AgentRun;
@@ -56,7 +56,6 @@ export function resolveBridgeDetail({
   parkedWork = [],
   itemsByRunId = {},
   sessionsByRunId = {},
-  multiRepo = false,
 }: {
   selectedKey: BridgeSelectionKey | undefined;
   liveRuns: AgentRun[];
@@ -67,7 +66,6 @@ export function resolveBridgeDetail({
   parkedWork?: WorkSummary[];
   itemsByRunId?: Record<string, RunItemRef>;
   sessionsByRunId?: Record<string, IssueAgentSessionDoc>;
-  multiRepo?: boolean;
 }): BridgeDetail {
   if (!selectedKey) return { kind: 'none' };
 
@@ -103,7 +101,7 @@ export function resolveBridgeDetail({
   const card = [...waitingOnDeploy, ...blocked].find(
     (candidate) => itemKey(candidate.item) === selectedKey,
   );
-  if (card) return { kind: 'item', card, multiRepo };
+  if (card) return { kind: 'item', card };
 
   return { kind: 'none' };
 }
