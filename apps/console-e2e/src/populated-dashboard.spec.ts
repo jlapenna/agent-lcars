@@ -401,7 +401,7 @@ test.describe('populated dashboard', () => {
       ),
     );
 
-    const card = page.getByTestId('logical-work-card');
+    const card = page.getByTestId('item-page');
     await expect(card).toBeVisible();
     await expect(card.getByTestId('logical-work-state')).toHaveText('anomaly');
 

@@ -73,9 +73,11 @@ address follows the item's anchor, which is either a native work id or a GitHub
 issue, never both. One helper turns an anchor into its address; call sites do
 not choose between the two routes.
 
-The item page has, in order: the source (issue or native description, with
-edit where allowed), the item's actions, then Conversation, Runs, Sessions and
-Deliverables.
+The item page has, in order: the summary, the source (issue or native
+description, with edit where allowed, then any source activity), the item's
+actions, then Conversation, Runs, Sessions and Deliverables. A section the
+anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
+wait) is absent rather than rendered differently.
 
 A selection pane (`?sel=` on Bridge, `?item=` on Inbox) is a preview of the
 page, not another page. It renders the item through the same summary component

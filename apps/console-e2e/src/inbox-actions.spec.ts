@@ -780,7 +780,7 @@ test.describe('Inbox authorized action journeys', () => {
     await expect(page).toHaveURL(
       `/task/${REPOSITORY}/${E2E_ITEM_NUMBERS.duplicateDispatch}`,
     );
-    const card = page.getByTestId('logical-work-card');
+    const card = page.getByTestId('item-page');
     await expect(card.getByTestId('logical-work-state')).toHaveText('anomaly');
     await expect(
       card.getByText('authoritative state rev 2', { exact: true }),
