@@ -58,15 +58,12 @@ async function TaskDetailPageContent({ params }: PageProps) {
       dataAt={
         task.status === 'ok' ? task.generatedAt : new Date().toISOString()
       }
-      title={
-        task.status === 'ok'
-          ? `Task #${task.item.number}`
-          : `Task #${issueNumber}`
-      }
+      // The item's own title, as on `/work/<id>`: the page's one heading.
+      title={task.status === 'ok' ? task.item.title : `#${issueNumber}`}
       subtitle={
         task.status === 'ok'
-          ? `${repoKey} · ${task.item.kind === 'pr' ? 'Pull request' : 'Issue'}`
-          : `${owner}/${repo}`
+          ? `${task.item.kind === 'pr' ? 'Pull request' : 'Issue'} · ${repoKey}#${task.item.number}`
+          : `${owner}/${repo}#${issueNumber}`
       }
       canViewSessions={session.user.isAdmin === true}
       utilities={{

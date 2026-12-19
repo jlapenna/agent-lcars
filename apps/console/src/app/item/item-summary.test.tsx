@@ -74,10 +74,11 @@ describe('WorkItemSummary', () => {
     });
   }
 
-  it('renders the title unlinked on the page itself, with its revision', () => {
+  it('leaves the title to the page heading on the page itself, with its revision', () => {
     renderWork({ linked: false, revision: 3 });
+    // The page shell's H1 names the item; a second heading would repeat it.
+    expect(screen.queryByRole('heading')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Retention' })).toBeNull();
-    expect(screen.getByText('Retention')).toBeInTheDocument();
     expect(screen.getByTestId('item-summary-meta')).toHaveTextContent(
       'authoritative state rev 3',
     );

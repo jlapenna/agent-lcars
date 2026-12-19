@@ -112,10 +112,9 @@ describe('native item page', () => {
     expect(screen.getByRole('button', { name: /Reply/i })).toBeInTheDocument();
   });
 
-  it('orders source, actions, then the history sections', () => {
+  it('orders source, actions, then the history sections, under one title heading', () => {
     renderDetail(parkedItem);
     expect(sectionOrder()).toEqual([
-      'Add healthz',
       'Source',
       'Actions',
       'Conversation',
@@ -352,7 +351,6 @@ describe('GitHub item page', () => {
       }),
     );
     expect(sectionOrder()).toEqual([
-      'Fix the thing',
       'Source',
       'Actions',
       'Conversation',

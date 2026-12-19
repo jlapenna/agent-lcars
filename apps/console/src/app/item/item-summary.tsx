@@ -30,7 +30,8 @@ export interface ItemSummaryProps {
   meta?: ReactNode;
   external?: { href: string; label: string };
   menu?: ReactNode;
-  /** A preview links its title to the item page; the page itself does not. */
+  /** A preview shows its title as a link to the item page. The page itself
+   * shows none: its H1 is the title. */
   linked?: boolean;
   children?: ReactNode;
 }
@@ -76,8 +77,11 @@ export function ItemSummary({
           >
             {identity}
           </Text>
-          <Title order={2} fz="inherit" fw={600}>
-            {linked ? (
+          {/* On the item page the shell's H1 already names the item; a
+              second heading would announce it twice. A preview carries the
+              title as its one link to that page. */}
+          {linked && (
+            <Title order={2} fz="inherit" fw={600}>
               <Anchor
                 href={itemHref(anchor)}
                 c="inherit"
@@ -85,10 +89,8 @@ export function ItemSummary({
               >
                 {title}
               </Anchor>
-            ) : (
-              <span className="queue-detail-title">{title}</span>
-            )}
-          </Title>
+            </Title>
+          )}
         </div>
         <Group gap={6} wrap="wrap" style={{ flexShrink: 0 }}>
           {state && (
