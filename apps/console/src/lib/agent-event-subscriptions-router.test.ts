@@ -1286,6 +1286,7 @@ describe('host GitHub preview admission', () => {
         'review:commented',
         'checks-finished:failed',
         'conflict',
+        'ready-to-merge',
         'closed',
         'merged',
       ],

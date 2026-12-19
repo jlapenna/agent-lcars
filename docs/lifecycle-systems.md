@@ -383,7 +383,7 @@ subscription admission requires `AGENT_LCARS_OUTLINE_WEBHOOK_SECRET` and pike
 creator verification; see [Outline event delivery](#outline-event-delivery).
 
 The preview source covers `review`, `merged`, `closed`, `reopened`,
-`checks-finished`, and `conflict`. Explicit requests for other kinds (including
+`checks-finished`, `conflict`, and `ready-to-merge`. Explicit requests for other kinds (including
 standalone comments, threads, pushed, behind, and auto-merge) fail rather than
 silently strand the caller. Work run tokens cannot opt into or publish a host
 source. `POST /events/github` accepts only the verified host identity and routes

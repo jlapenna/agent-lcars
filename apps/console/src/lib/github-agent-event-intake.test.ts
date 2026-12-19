@@ -133,7 +133,7 @@ async function setup(
         head: { sha: SHA },
         base: { ref: 'main', sha: SHA },
         mergeable: true,
-        mergeable_state: 'clean',
+        mergeable_state: 'blocked',
       }),
     },
   };
@@ -554,6 +554,164 @@ describe('routeGithubAgentEvents', () => {
       'jlapenna/homelab',
       7,
     );
+  });
+
+  describe('ready-to-merge', () => {
+    it('routes once per head when clean without auto-merge across review and checks', async () => {
+      const { deps, publish } = await setup(
+        [
+          subscription('a', {
+            kinds: [
+              'review:changes_requested',
+              'checks-finished:failed',
+              'ready-to-merge',
+              'merged',
+            ],
+          }),
+        ],
+        {
+          checkRuns: async () => [
+            {
+              id: 10,
+              name: 'Verify',
+              status: 'completed',
+              conclusion: 'success',
+            },
+          ],
+        },
+      );
+      deps.readMergeability = async () => ({
+        state: 'open',
+        draft: false,
+        head: { sha: SHA },
+        base: { ref: 'main', sha: SHA },
+        mergeable: true,
+        mergeable_state: 'clean',
+        auto_merge: null,
+      });
+      await routeGithubAgentEvents(
+        {
+          event: 'pull_request_review',
+          deliveryId: DELIVERY,
+          receivedAt: '2026-11-25T12:00:00Z',
+          payload: review('agent-lcars-reviewer[bot]', 'NONE'),
+        },
+        deps,
+      );
+      expect(notices(publish).map((e) => [e.kind, e.id])).toEqual([
+        ['ready-to-merge', `github.ready-to-merge.${SHA}`],
+      ]);
+      // A subsequent all-passed check_run on the same head coalesces via the
+      // same per-head event ID and publishes nothing more.
+      await routeGithubAgentEvents(checkRun(), deps);
+      expect(publish).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays silent when auto-merge is armed or the PR is a draft', async () => {
+      const { deps, publish } = await setup([
+        subscription('a', { kinds: ['ready-to-merge', 'merged'] }),
+      ]);
+      deps.readMergeability = async () => ({
+        state: 'open',
+        draft: false,
+        head: { sha: SHA },
+        base: { ref: 'main', sha: SHA },
+        mergeable: true,
+        mergeable_state: 'clean',
+        auto_merge: { merge_method: 'squash' },
+      });
+      await routeGithubAgentEvents(
+        {
+          event: 'pull_request_review',
+          deliveryId: DELIVERY,
+          receivedAt: '2026-11-25T12:00:00Z',
+          payload: review('jlapenna', 'OWNER'),
+        },
+        deps,
+      );
+      deps.readMergeability = async () => ({
+        state: 'open',
+        draft: true,
+        head: { sha: SHA },
+        base: { ref: 'main', sha: SHA },
+        mergeable: true,
+        mergeable_state: 'clean',
+        auto_merge: null,
+      });
+      await routeGithubAgentEvents(
+        {
+          event: 'pull_request_review',
+          deliveryId: 'gh-review-draft',
+          receivedAt: '2026-11-25T12:00:01Z',
+          payload: review('jlapenna', 'OWNER'),
+        },
+        deps,
+      );
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('routes ready-to-merge on ready_for_review when clean and no auto-merge is armed', async () => {
+      const { deps, publish } = await setup([
+        subscription('a', { kinds: ['ready-to-merge', 'merged'] }),
+      ]);
+      deps.readMergeability = async () => ({
+        state: 'open',
+        draft: false,
+        head: { sha: SHA },
+        base: { ref: 'main', sha: SHA },
+        mergeable: true,
+        mergeable_state: 'clean',
+        auto_merge: null,
+      });
+      await routeGithubAgentEvents(
+        {
+          event: 'pull_request',
+          deliveryId: 'gh-ready-for-review',
+          receivedAt: '2026-11-25T12:00:02Z',
+          payload: {
+            action: 'ready_for_review',
+            repository,
+            sender: { login: 'jlapenna' },
+            pull_request: {
+              number: 7,
+              html_url: repository.html_url + '/pull/7',
+              user: { login: 'jlapenna' },
+              author_association: 'OWNER',
+            },
+          },
+        },
+        deps,
+      );
+      expect(notices(publish).map((e) => e.kind)).toEqual(['ready-to-merge']);
+    });
+
+    it('still routes ready-to-merge when checkRuns fails during a completed check_run', async () => {
+      const { deps, publish } = await setup(
+        [
+          subscription('a', {
+            kinds: ['checks-finished:failed', 'ready-to-merge', 'merged'],
+          }),
+        ],
+        {
+          checkRuns: async () => {
+            throw new Error('transient listForRef error');
+          },
+        },
+      );
+      deps.readMergeability = async () => ({
+        state: 'open',
+        draft: false,
+        head: { sha: SHA },
+        base: { ref: 'main', sha: SHA },
+        mergeable: true,
+        mergeable_state: 'clean',
+        auto_merge: null,
+      });
+      await routeGithubAgentEvents(checkRun(), deps);
+      expect(notices(publish).map((e) => [e.kind, e.id])).toEqual([
+        ['ready-to-merge', `github.ready-to-merge.${SHA}`],
+      ]);
+    });
   });
 
   it('throws after a failed publish so the delivery is retried', async () => {

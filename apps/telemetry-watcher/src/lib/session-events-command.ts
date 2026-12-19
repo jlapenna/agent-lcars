@@ -130,8 +130,9 @@ object is finished (merged or closed for a pull request or issue). For
 example:
   lcars watch https://github.com/jlapenna/homelab/pull/3827
 delivers a change request, a commenting review, a comment, a reopened
-thread, failed checks, a conflict, and the merge or close; it skips
-approvals, passing checks, pushes, resolved threads and auto-merge toggles.
+thread, failed checks, a conflict, ready-to-merge (clean with no auto-merge
+armed), and the merge or close; it skips approvals, passing checks, pushes,
+resolved threads and auto-merge toggles.
 --kinds all delivers every kind.
 
 <key> accepts the keys below, a GitHub URL, or a subscription URI:

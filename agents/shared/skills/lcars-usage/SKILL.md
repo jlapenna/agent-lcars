@@ -130,7 +130,7 @@ lcars watch https://github.com/example-org/widget/pull/71
 `watch` delivers only the events you have to act on (the source's `attention`
 preset) and ends when the object is finished. For a pull request that is a
 change request, a commenting review, a conversation comment, a reopened
-thread, failed checks, a conflict, and the merge or an unmerged close.
+thread, failed checks, a conflict, `ready-to-merge` (clean with no auto-merge armed), and the merge or an unmerged close.
 Approvals, passing checks, pushes, resolved threads and auto-merge toggles are
 progress, not notices. An Actions run, session or Work item ends on
 `completed`, `ended` or `done`. Use one watch per object for its whole life:
@@ -161,7 +161,7 @@ their replacement.
 For PRs outside App coverage, an updated host agent uses GitHub's preview
 stream with that host's existing `gh` identity. It confirms attachment and a
 state read before reporting success. Supported kinds are `review`, `merged`,
-`closed`, `reopened`, `checks-finished`, and `conflict`; the `attention`
+`closed`, `reopened`, `checks-finished`, `conflict`, and `ready-to-merge`; the `attention`
 preset keeps only those, and explicit unsupported kinds are refused. Issue and
 Actions-run sources still require App coverage. Preview access/quota errors
 are source failures, not successful waits. Native Work cannot use a host

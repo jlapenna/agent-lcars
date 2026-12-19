@@ -25,9 +25,11 @@ import {
 } from './github-agent-events';
 import { getGithubClient } from './github-client';
 import {
+  isReadyToMerge,
   mergeabilityCandidates,
   mergeabilityTrigger,
   readPullRequestMergeability,
+  readyToMergeCandidate,
 } from './github-pr-mergeability-events';
 import {
   enqueueGitHubAgentEvents,
@@ -237,18 +239,21 @@ export async function routeGithubAgentEvents(
   deps: GithubAgentEventDeps,
   finalAttempt = false,
 ): Promise<GithubAgentEventResult> {
+  const subscriptionsByKey = new Map<string, StoredAgentEventSubscription[]>();
   const mergeability = await mergeabilityCandidates(
     delivery,
     deps.store,
     deps.readMergeability,
+    subscriptionsByKey,
   );
   const candidates = [
     ...githubAgentEventCandidates(delivery),
     ...mergeability.candidates,
   ];
-  const subscriptionsByKey = new Map<string, StoredAgentEventSubscription[]>();
-  for (const key of new Set(candidates.map((candidate) => candidate.key)))
-    subscriptionsByKey.set(key, await deps.store.listForKey(key));
+  for (const key of new Set(candidates.map((candidate) => candidate.key))) {
+    if (!subscriptionsByKey.has(key))
+      subscriptionsByKey.set(key, await deps.store.listForKey(key));
+  }
 
   const events: GithubAgentEventResult['events'][number][] = [];
   const failures: unknown[] = mergeability.retry
@@ -257,7 +262,8 @@ export async function routeGithubAgentEvents(
   let resumeQueued = false;
   for (const candidate of candidates) {
     const { key, kind } = candidate;
-    const subscriptions = (subscriptionsByKey.get(key) ?? []).filter(
+    const allForKey = subscriptionsByKey.get(key) ?? [];
+    const subscriptions = allForKey.filter(
       // A derived event's outcome is read below, so a `kind:outcome`
       // selector cannot rule it out yet; routing checks it once read.
       (subscription) =>
@@ -265,46 +271,112 @@ export async function routeGithubAgentEvents(
           outcomePending: candidate.derive !== undefined,
         }),
     );
-    if (subscriptions.length === 0) {
+    const readySubscriptions =
+      candidate.derive?.type === 'checks-finished'
+        ? allForKey.filter((subscription) =>
+            subscriptionMatches(subscription, {
+              key,
+              kind: 'ready-to-merge',
+            }),
+          )
+        : [];
+    if (subscriptions.length === 0 && readySubscriptions.length === 0) {
       events.push({ key, kind, outcome: 'no-subscriber' });
       continue;
     }
-    const derived =
-      candidate.derive === undefined
-        ? candidate
-        : await derive(candidate, candidate.derive, deps.reads);
-    const event =
-      derived === undefined ? undefined : finalizeGithubAgentEvent(derived);
-    if (event === undefined) {
-      events.push({ key, kind, outcome: 'not-derived' });
-      continue;
+    let derivedEvent: ReturnType<typeof finalizeGithubAgentEvent>;
+    if (subscriptions.length > 0) {
+      const derived =
+        candidate.derive === undefined
+          ? candidate
+          : await derive(candidate, candidate.derive, deps.reads);
+      derivedEvent =
+        derived === undefined ? undefined : finalizeGithubAgentEvent(derived);
+      if (derivedEvent === undefined) {
+        events.push({ key, kind, outcome: 'not-derived' });
+      } else {
+        try {
+          const routed = await routeAgentEventToSubscriptions(
+            derivedEvent,
+            subscriptions,
+            deps,
+            { createdCommentId: candidate.createdCommentId, finalAttempt },
+          );
+          if (
+            routed.deliveries.some(
+              (delivery) => delivery.outcome === 'resume-queued',
+            )
+          )
+            resumeQueued = true;
+          events.push({
+            key,
+            kind,
+            outcome: routed.deliveries.some(
+              (d) => d.outcome === 'receipt-pending',
+            )
+              ? 'receipt-pending'
+              : 'routed',
+            eventId: derivedEvent.id,
+            published: routed.deliveries.filter(
+              (delivery) => delivery.outcome === 'published',
+            ).length,
+          });
+        } catch (error) {
+          failures.push(error);
+        }
+      }
     }
-    try {
-      const routed = await routeAgentEventToSubscriptions(
-        event,
-        subscriptions,
-        deps,
-        { createdCommentId: candidate.createdCommentId, finalAttempt },
-      );
-      if (
-        routed.deliveries.some(
-          (delivery) => delivery.outcome === 'resume-queued',
-        )
-      )
-        resumeQueued = true;
-      events.push({
-        key,
-        kind,
-        outcome: routed.deliveries.some((d) => d.outcome === 'receipt-pending')
-          ? 'receipt-pending'
-          : 'routed',
-        eventId: event.id,
-        published: routed.deliveries.filter(
-          (delivery) => delivery.outcome === 'published',
-        ).length,
-      });
-    } catch (error) {
-      failures.push(error);
+    // Evaluate ready-to-merge independently of checks-finished aggregation so
+    // a transient listForRef failure cannot silently drop the readiness notice
+    // when CI clears the last merge gate; skip only when checks-finished
+    // already proved a check failed.
+    if (
+      candidate.derive?.type === 'checks-finished' &&
+      readySubscriptions.length > 0 &&
+      (derivedEvent === undefined || derivedEvent.detail === 'all passed')
+    ) {
+      const read = candidate.derive;
+      try {
+        const pr = await (deps.readMergeability ?? readPullRequestMergeability)(
+          read.repository,
+          read.number,
+        );
+        if (pr.mergeable === null || pr.mergeable_state === 'unknown') {
+          failures.push(
+            new Error('GitHub PR mergeability is still pending or unreadable'),
+          );
+        } else if (pr.head.sha === read.headSha && isReadyToMerge(pr)) {
+          const readyEvent = finalizeGithubAgentEvent(
+            readyToMergeCandidate(
+              read.repository,
+              read.number,
+              pr.head.sha,
+              delivery.receivedAt,
+            ),
+          );
+          if (readyEvent !== undefined) {
+            const routed = await routeAgentEventToSubscriptions(
+              readyEvent,
+              readySubscriptions,
+              deps,
+              { finalAttempt },
+            );
+            if (routed.deliveries.some((d) => d.outcome === 'resume-queued'))
+              resumeQueued = true;
+            events.push({
+              key,
+              kind: 'ready-to-merge',
+              outcome: 'routed',
+              eventId: readyEvent.id,
+              published: routed.deliveries.filter(
+                (d) => d.outcome === 'published',
+              ).length,
+            });
+          }
+        }
+      } catch (error) {
+        failures.push(error);
+      }
     }
   }
   // A queued resume is durable already; draining only starts it sooner,
@@ -360,7 +432,9 @@ export async function queueGithubAgentEvents(
     return (
       await enqueue({
         ...envelope,
-        ...(trigger ? { notBefore: new Date(Date.now() + 5_000) } : {}),
+        ...(trigger && !trigger.readyOnly
+          ? { notBefore: new Date(Date.now() + 5_000) }
+          : {}),
       })
     ).outcome;
   } catch (error) {

@@ -20,6 +20,7 @@ const user = z.object({ login: z.string() });
 const pull = z.object({
   number: z.number().int().positive(),
   state: z.enum(['open', 'closed']),
+  draft: z.boolean().optional(),
   merged: z.boolean(),
   merged_at: z.string().nullable(),
   closed_at: z.string().nullable(),
@@ -28,6 +29,8 @@ const pull = z.object({
   user: user.nullable(),
   author_association: z.string(),
   mergeable: z.boolean().nullable(),
+  mergeable_state: z.string().optional(),
+  auto_merge: z.unknown().nullable().optional(),
   head: z.object({
     sha: z.string().regex(/^[a-f0-9]{40}$/u),
     repo: z.object({ full_name: z.string() }).nullable(),
@@ -204,6 +207,13 @@ export async function readGithubPreviewEvents(
   }
   if (pr.mergeable === false && pr.state === 'open')
     add('conflict', `conflict:${pr.head.sha}:${pr.updated_at}`, now);
+  if (
+    pr.state === 'open' &&
+    !pr.draft &&
+    pr.mergeable_state === 'clean' &&
+    (pr.auto_merge === null || pr.auto_merge === undefined)
+  )
+    add('ready-to-merge', `ready-to-merge:${pr.head.sha}`, now);
   if (pr.head.repo?.full_name.toLowerCase() === repository.toLowerCase()) {
     const pages = await api.pages(
       `${root}/commits/${pr.head.sha}/check-runs?per_page=100`,
