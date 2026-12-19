@@ -162,6 +162,10 @@ block.
 
 ### 6. One frame
 
+What each destination shows, and where a thing can be opened, is owned by
+[`docs/console-information-architecture.md`](../docs/console-information-architecture.md).
+This rule covers the frame those destinations share.
+
 Every primary destination puts its content in `ConsoleWorkspace`. The frame
 owns the ground, the edge, the warning band and the toolbar band; a route
 decides only how information is arranged inside it.

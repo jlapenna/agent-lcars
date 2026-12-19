@@ -50,6 +50,7 @@ with the [local console/control-plane SUT](playbooks/local-console-sut.md).
 | Console and telemetry onboarding | [`onboarding-console-and-telemetry.md`](onboarding-console-and-telemetry.md) |
 | Fleet `fleet-*` commands         | [`../packages/fleet-tools/README.md`](../packages/fleet-tools/README.md)     |
 | Console visual system            | [`../design/DESIGN.md`](../design/DESIGN.md)                                 |
+| Console destinations and routes  | [`console-information-architecture.md`](console-information-architecture.md) |
 | Console design prototypes        | [`../design/README.md`](../design/README.md)                                 |
 | Inbox phone interaction budget   | [`inbox-phone-budget.md`](inbox-phone-budget.md)                             |
 | Fleet testing policy             | [`testing-policy.md`](testing-policy.md)                                     |
