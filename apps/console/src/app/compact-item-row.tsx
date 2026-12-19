@@ -1,6 +1,8 @@
 import { Anchor, Badge, Group, Stack, Text } from '@mantine/core';
 
 import type { ActionItem } from '../lib/action-items';
+import { itemHref } from '../lib/item-href';
+import { repoKey } from '../lib/watched-repo';
 import { RepoBadge } from './agent-activity-panel';
 
 /**
@@ -31,7 +33,7 @@ export function CompactItemRow({
         <RepoBadge repo={item.repo} />
       </Group>
       <Anchor
-        href={`/task/${item.repo.owner}/${item.repo.name}/${item.number}`}
+        href={itemHref({ repo: repoKey(item.repo), issue: item.number })}
         size="sm"
         fw={600}
         c="inherit"

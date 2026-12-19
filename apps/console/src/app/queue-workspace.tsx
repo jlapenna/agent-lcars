@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ActionType } from '../lib/action-items';
 import { SNOOZE_DURATIONS } from '../lib/decision-snooze-values';
+import { itemHref } from '../lib/item-href';
 import type { WatchedRepo } from '../lib/watched-repo';
 import { ActionItemCard } from './action-item-card';
 import { ToolbarFoldToggle } from './console-toolbar';
@@ -819,7 +820,7 @@ export function QueueWorkspace({
               </Text>
               <Anchor
                 component={Link}
-                href={`/work/${replyConfirmation.workId}`}
+                href={itemHref({ workId: replyConfirmation.workId })}
               >
                 Full history of the answered work
               </Anchor>

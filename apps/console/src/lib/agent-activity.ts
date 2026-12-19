@@ -15,6 +15,7 @@ import {
 } from './autoscaler-status';
 import { controlPlaneRepository } from './deployment';
 import { repoItemKey, type WatchedRepo } from './github-client';
+import { itemHref } from './item-href';
 import { createOrchestratorRuntime } from './orchestrator-runtime';
 import {
   RUN_HISTORY_MINUTES,
@@ -467,7 +468,7 @@ export function agentRunFromOrchestrator(
     ...(run.result?.summary === undefined
       ? {}
       : { outcomeSummary: run.result.summary }),
-    url: `/work/${run.task.workId}`,
+    url: itemHref(run.task),
     workId: run.task.workId,
     displayTitle: spec.title,
     createdAt: run.createdAt,

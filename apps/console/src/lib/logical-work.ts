@@ -5,6 +5,7 @@ import {
   duplicateLivePipelineGroups,
   type FleetSummary,
 } from './agent-activity';
+import { itemHref } from './item-href';
 import {
   repoItemKey,
   type TaskRef,
@@ -61,7 +62,7 @@ function logicalTaskKey(task: LogicalTaskRef): string {
 }
 
 function logicalTaskUrl(task: LogicalTaskRef): string {
-  return 'workId' in task ? `/work/${task.workId}` : taskRefUrl(task);
+  return 'workId' in task ? itemHref(task) : taskRefUrl(task);
 }
 
 /** Shared coarse lifecycle projection for Agents and task detail. Dispatch

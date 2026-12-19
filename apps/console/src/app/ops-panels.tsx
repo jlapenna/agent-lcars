@@ -17,8 +17,10 @@ import {
   RUN_TIMEOUT_MINUTES,
 } from '../lib/agent-activity';
 import type { CliSession } from '../lib/cli-sessions';
+import { itemHref } from '../lib/item-href';
 import { classifyAgentRun } from '../lib/run-classification';
 import { docCost } from '../lib/session-ledger';
+import { repoKey } from '../lib/watched-repo';
 import {
   budgetColor,
   CliSessionRow,
@@ -27,12 +29,11 @@ import {
   PipelineBadge,
   QueueHealthAlert,
   RowTitle,
+  runItemHref,
   type RunItemRef,
   ScreenshotStableDuration,
   STATUS_LABELS,
-  taskHrefForRun,
   titleHrefForRun,
-  workHrefForRun,
 } from './agent-activity-panel';
 import { BridgePaneLink } from './bridge-pane-link';
 import { DecisionSlaMeta, DecisionWaiting } from './decision-waiting';
@@ -169,11 +170,10 @@ function DispatchRow({
   showRunner: boolean;
 }) {
   const fraction = run.elapsedSeconds / (RUN_TIMEOUT_MINUTES * 60);
-  const taskHref = taskHrefForRun(run, item);
-  const actionHref = taskHref ?? internalRunHref(run);
+  const runHref = runItemHref(run, item);
+  const actionHref = runHref ?? internalRunHref(run);
   const title = bareTitle(item ? item.title : run.displayTitle);
   const cost = session ? docCost(session).costUsd : undefined;
-  const runHref = taskHref ?? workHrefForRun(run);
   return (
     <tr data-testid="current-run-row" data-status={run.status}>
       <td>
@@ -376,7 +376,10 @@ export function ActiveDispatchesPanel({
                       <>
                         {' · '}
                         <Anchor
-                          href={`/task/${repo.owner}/${repo.name}/${group.issueNumber}`}
+                          href={itemHref({
+                            repo: repoKey(repo),
+                            issue: group.issueNumber,
+                          })}
                           size="xs"
                           data-testid={`live-run-group-${group.issueNumber}-history`}
                         >
@@ -477,8 +480,7 @@ export function RecentCompletionsPanel({
       <tbody>
         {classified.map(({ run, session, classification }, index) => {
           const selectHref = selectHrefFor?.(run);
-          const taskHref = taskHrefForRun(run);
-          const actionHref = taskHref ?? internalRunHref(run);
+          const actionHref = runItemHref(run) ?? internalRunHref(run);
           const cost = session ? docCost(session).costUsd : undefined;
           return (
             <tr

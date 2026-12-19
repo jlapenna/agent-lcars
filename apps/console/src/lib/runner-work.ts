@@ -4,6 +4,7 @@ import { logger } from '@agent-lcars/logging';
 
 import { type AgentRun, agentRunFromOrchestrator } from './agent-activity';
 import type { AutoscalerStatusResult, RunnerWork } from './autoscaler-status';
+import { itemHref } from './item-href';
 import { createOrchestratorRuntime } from './orchestrator-runtime';
 
 /** A run's task never changes, so a resolved run stays resolved. The bound
@@ -18,13 +19,13 @@ export function runnerWorkFor(run: AgentRun): RunnerWork {
   return run.issueNumber !== undefined
     ? {
         label: `${run.repo.name}#${run.issueNumber}`,
-        href: `/task/${repo}/${run.issueNumber}`,
+        href: itemHref({ repo, issue: run.issueNumber }),
         repo,
         pipeline: run.pipeline,
       }
     : {
         label: `${run.repo.name} work`,
-        href: `/work/${run.workId}`,
+        href: itemHref({ workId: run.workId ?? '' }),
         repo,
         pipeline: run.pipeline,
       };

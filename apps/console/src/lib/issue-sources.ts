@@ -26,6 +26,7 @@ import {
   issueTracker,
   readSourceWorkBinding,
 } from './issue-trackers';
+import { itemHref } from './item-href';
 import {
   listLinearIssues,
   oversizedIssueReason,
@@ -379,14 +380,13 @@ export async function dispatchIssueSource(
           run.requestSource === 'caller' && run.requestId === `reply:${key}`,
       )
     : undefined;
-  if (replay)
-    return receipt(
-      replay.runId,
-      ref.tracker === 'github'
-        ? `/task/${repo}/${ref.issue}`
-        : `/work/${source.workId}`,
-      source.workId,
-    );
+  // A native replay implies `source.workId`: `taskId` needs it to list runs.
+  const replayLocation =
+    ref.tracker === 'github'
+      ? itemHref({ repo, issue: ref.issue })
+      : source.workId && itemHref({ workId: source.workId });
+  if (replay && replayLocation)
+    return receipt(replay.runId, replayLocation, source.workId);
   if (source.issue.state !== 'open')
     throw new ORPCError('CONFLICT', { message: 'Issue is closed' });
   if (source.issue.oversized)
@@ -413,7 +413,7 @@ export async function dispatchIssueSource(
       });
       if (!reply.ok)
         throw new ORPCError(reply.code, { message: reply.message });
-      return receipt(reply.runId, `/task/${repo}/${ref.issue}`);
+      return receipt(reply.runId, itemHref({ repo, issue: ref.issue }));
     }
     const result = await admitGithubWork(context.runtime, {
       anchor,
@@ -438,7 +438,7 @@ export async function dispatchIssueSource(
       throw new ORPCError('CONFLICT', {
         message: 'message' in result ? result.message : result.kind,
       });
-    return receipt(result.runId, `/task/${repo}/${ref.issue}`);
+    return receipt(result.runId, itemHref({ repo, issue: ref.issue }));
   }
   const config = linearConfig();
   if (config && linearIssueRouting(config, source.issue).ambiguous)
@@ -479,12 +479,12 @@ export async function dispatchIssueSource(
     });
     if (!result.ok)
       throw new ORPCError(result.code, { message: result.message });
-    return receipt(result.runId, `/work/${workId}`, workId);
+    return receipt(result.runId, itemHref({ workId }), workId);
   }
   await context.runtime.drain();
   const run = (await context.runtime.store.listRuns({ workId })).find(
     (run) => run.requestId === `reply:${key}`,
   );
   if (!run) throw new ORPCError('INTERNAL_SERVER_ERROR');
-  return receipt(run.runId, `/work/${workId}`, workId);
+  return receipt(run.runId, itemHref({ workId }), workId);
 }

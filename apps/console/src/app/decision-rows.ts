@@ -1,4 +1,5 @@
-import { repoItemKey } from '../lib/watched-repo';
+import { itemHref } from '../lib/item-href';
+import { repoItemKey, repoKey } from '../lib/watched-repo';
 import {
   type InboxCard,
   inboxCardAgent,
@@ -40,7 +41,7 @@ export function decisionRows(
           reason: actionTypeMeta(meta.actionTypes[0]).label,
           title: card.work.spec.title,
           ref: `${meta.repo.name} work`,
-          refHref: `/work/${card.work.id}`,
+          refHref: itemHref(card.work.anchor),
           agent: inboxCardAgent(card),
           waitingSince: meta.waitingSince,
           respondHref: inboxItemHref(card, repoFilterKey),
@@ -52,7 +53,7 @@ export function decisionRows(
         reason: queueReasonFor(item)?.label ?? 'Decision',
         title: item.title,
         ref: `${item.repo.name} ${item.kind === 'pr' ? 'PR ' : ''}#${item.number}`,
-        refHref: `/task/${item.repo.owner}/${item.repo.name}/${item.number}`,
+        refHref: itemHref({ repo: repoKey(item.repo), issue: item.number }),
         agent: inboxCardAgent(card),
         waitingSince: meta.waitingSince,
         respondHref: inboxItemHref(card, repoFilterKey),
