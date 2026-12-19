@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { CatalogJob, JobOccurrence } from '@/lib/repository-job-store';
 
-import { StateMark } from '../ops-primitives';
+import { StateMark } from '../../ops-primitives';
 import { jobsApi, jobSchedule, jobTitle, RunResult } from './job-presentation';
 import styles from './jobs.module.css';
 

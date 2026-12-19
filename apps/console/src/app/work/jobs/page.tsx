@@ -5,11 +5,11 @@ import { controlPlaneRepositories } from '@/lib/deployment';
 import { getWatchedRepos } from '@/lib/github-client';
 import { resolvePrincipal } from '@/lib/work-grants';
 
-import { ConsoleCommandUtilities } from '../console-command-utilities';
-import { ConsoleMessage } from '../console-message';
-import { NavSuspense } from '../nav-suspense';
-import { NavPageLoading } from '../page-loading';
-import { withConsolePageShell } from '../with-console-page-shell';
+import { ConsoleCommandUtilities } from '../../console-command-utilities';
+import { ConsoleMessage } from '../../console-message';
+import { NavSuspense } from '../../nav-suspense';
+import { NavPageLoading } from '../../page-loading';
+import { withConsolePageShell } from '../../with-console-page-shell';
 import { JobsPanel } from './jobs-panel';
 
 interface JobsViewProps {

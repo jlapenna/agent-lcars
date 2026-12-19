@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { CatalogJob, JobOccurrence } from '@/lib/repository-job-store';
 
-import { ConsoleWorkspace } from '../console-workspace';
-import { StateMark } from '../ops-primitives';
+import { ConsoleWorkspace } from '../../console-workspace';
+import { StateMark } from '../../ops-primitives';
 import { JobDetail } from './job-detail';
 import { jobsApi, jobSchedule, jobTitle } from './job-presentation';
 import styles from './jobs.module.css';
@@ -128,7 +128,7 @@ export function JobsPanel({ repositories }: { repositories: string[] }) {
               <option value="issues">Source issues</option>
             </select>
           </div>
-          <Link href="/jobs/credentials">Credentials</Link>
+          <Link href="/work/jobs/credentials">Credentials</Link>
           <Button variant="light" disabled={busy} onClick={() => void act()}>
             Refresh list
           </Button>
