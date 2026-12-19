@@ -23,7 +23,7 @@ import {
   listSchedules,
   updateSchedule,
 } from './actions';
-import { ScheduleCreateForm } from './schedule-create-form';
+import { ScheduleCreateButton } from './schedule-create-button';
 import { ScheduleList } from './schedule-list';
 
 /** One schedules read per request, shared by the body and the band. */
@@ -44,13 +44,6 @@ async function SchedulesBody() {
   }
   return (
     <Stack gap={28} className="work-panels">
-      <OpsPanel title="New schedule" meta="cron in UTC">
-        <ScheduleCreateForm
-          create={createSchedule}
-          defaultRepo={controlPlaneRepository()}
-          pipelines={PIPELINES}
-        />
-      </OpsPanel>
       <OpsPanel
         title="All schedules"
         count={data.schedules.length}
@@ -68,7 +61,7 @@ async function SchedulesBody() {
   );
 }
 
-function SchedulesViewContent() {
+function SchedulesViewContent({ canCreateWork }: SchedulesViewProps) {
   return (
     <>
       <WorkSubnav current="schedules" />
@@ -82,6 +75,19 @@ function SchedulesViewContent() {
               )
             }
           />
+        }
+        toolbar={
+          canCreateWork ? (
+            <div className="console-toolbar">
+              <div className="console-toolbar__primary">
+                <ScheduleCreateButton
+                  create={createSchedule}
+                  defaultRepo={controlPlaneRepository()}
+                  pipelines={PIPELINES}
+                />
+              </div>
+            </div>
+          ) : undefined
         }
       >
         <NavSuspense fallback={<PageLoading rows={4} header={false} />}>

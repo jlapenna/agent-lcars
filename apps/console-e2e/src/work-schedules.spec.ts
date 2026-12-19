@@ -45,7 +45,17 @@ test.describe('Work schedule mutation journeys', () => {
       workPages.getByRole('link', { name: 'Schedules', exact: true }),
     ).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText('No schedules yet.')).toBeVisible();
-    const form = page.getByRole('form', { name: 'Create schedule' });
+    await expect(
+      page.getByRole('form', { name: 'Create schedule' }),
+    ).toHaveCount(0);
+    await page
+      .getByRole('button', { name: 'New schedule', exact: true })
+      .click();
+    const createDialog = page.getByRole('dialog', {
+      name: 'New schedule',
+      exact: true,
+    });
+    const form = createDialog.getByRole('form', { name: 'Create schedule' });
     await form
       .getByRole('textbox', { name: 'Title', exact: true })
       .fill('Daily native audit');
@@ -57,9 +67,7 @@ test.describe('Work schedule mutation journeys', () => {
     await form
       .getByRole('button', { name: 'Create schedule', exact: true })
       .click();
-    await expect(
-      form.getByRole('textbox', { name: 'Title', exact: true }),
-    ).toHaveValue('');
+    await expect(createDialog).toHaveCount(0);
     await page.reload();
     const row = page.getByRole('row').filter({ hasText: 'Daily native audit' });
     await expect(row).toContainText('15 9 * * *');
@@ -115,7 +123,14 @@ test.describe('Work schedule mutation journeys', () => {
     request,
   }) => {
     await page.goto('/work/schedules');
-    const form = page.getByRole('form', { name: 'Create schedule' });
+    await page
+      .getByRole('button', { name: 'New schedule', exact: true })
+      .click();
+    const createDialog = page.getByRole('dialog', {
+      name: 'New schedule',
+      exact: true,
+    });
+    const form = createDialog.getByRole('form', { name: 'Create schedule' });
     await form
       .getByRole('textbox', { name: 'Title', exact: true })
       .fill('Rejected schedule');
@@ -212,6 +227,9 @@ test.describe('Work schedule mutation journeys', () => {
     await expect(
       page.getByText('Your GitHub login has no work grant.'),
     ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'New schedule', exact: true }),
+    ).toHaveCount(0);
     await expect(
       page.getByRole('form', { name: 'Create schedule' }),
     ).toHaveCount(0);
@@ -411,5 +429,61 @@ test.describe('Work schedule mutation journeys', () => {
         })
       ).ok(),
     ).toBe(true);
+  });
+
+  test('renders grouped mobile cards without horizontal overflow on phones', async ({
+    baseURL,
+    page,
+    request,
+  }) => {
+    const id = '01J5Z3K9QX8F0N2B4V6C8D1E3K';
+    const created = await request.put(`/api/work/v1/schedules/${id}`, {
+      headers: workAdminHeaders(baseURL),
+      data: {
+        cron: '15 9 * * *',
+        enabled: true,
+        spec: {
+          title: 'Mobile-friendly daily native audit schedule',
+          description: 'Verify card layout fits narrow phone viewports.',
+          pipeline: 'claude',
+          target: { repo: 'supersprinklesracing/sprinkles' },
+        },
+      },
+    });
+    expect(created.ok()).toBe(true);
+    await seedLastScheduleItem(id);
+
+    for (const viewport of [
+      { width: 320, height: 720 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/work/schedules');
+
+      await expect(page.getByRole('table')).toBeHidden();
+      const cards = page.getByTestId('schedule-cards');
+      await expect(cards).toBeVisible();
+      const card = cards.getByTestId(`schedule-card-${id}`);
+      await expect(card).toBeVisible();
+      await expect(card).toContainText(
+        'Mobile-friendly daily native audit schedule',
+      );
+      await expect(card).toContainText('15 9 * * *');
+      await expect(
+        card.getByRole('link', { name: NATIVE_WORK_ID, exact: true }),
+      ).toBeVisible();
+
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+    }
+
+    const card = page.getByTestId(`schedule-card-${id}`);
+    await card.getByRole('button', { name: 'Disable', exact: true }).click();
+    await expect(card).toContainText('Disabled');
+    await expect(
+      card.getByRole('button', { name: 'Enable', exact: true }),
+    ).toBeVisible();
   });
 });
