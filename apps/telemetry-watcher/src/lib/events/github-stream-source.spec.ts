@@ -197,4 +197,36 @@ describe('GitHub preview source', () => {
   it('does not turn draft readiness into a reopened notice', async () => {
     expect(await read(api())).toEqual([]);
   });
+
+  it('emits ready-to-merge for a clean open PR without auto-merge, and skips auto-merged or draft PRs', async () => {
+    const clean = api({
+      'repos/acme/widgets/pulls/8': {
+        ...pr,
+        draft: false,
+        mergeable_state: 'clean',
+        auto_merge: null,
+      },
+    });
+    const events = await read(clean);
+    expect(events).toMatchObject([{ kind: 'ready-to-merge' }]);
+    expect(await read(clean)).toEqual(events);
+    const autoMerged = api({
+      'repos/acme/widgets/pulls/8': {
+        ...pr,
+        draft: false,
+        mergeable_state: 'clean',
+        auto_merge: { merge_method: 'squash' },
+      },
+    });
+    expect(await read(autoMerged)).toEqual([]);
+    const draft = api({
+      'repos/acme/widgets/pulls/8': {
+        ...pr,
+        draft: true,
+        mergeable_state: 'clean',
+        auto_merge: null,
+      },
+    });
+    expect(await read(draft)).toEqual([]);
+  });
 });

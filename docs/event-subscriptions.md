@@ -12,6 +12,10 @@ lcars watch 'lcars://github/pr/example/widget%2371?kinds=comment,merged&exclude-
 
 Equivalent legacy keys, GitHub URLs and URI registrations share a subscription ID. An explicit account exclusion applies to everyone using that account. Exact self-exclusion compares a session ID and host, or a native Work ID across runs. An eligible event that ends the watch always reaches the subscriber.
 
+## Pull request `ready-to-merge`
+
+`github:pr` includes a coalesced `ready-to-merge` kind in both the `attention` preset and the host GitHub preview stream. A source adapter emits `ready-to-merge` at most once per head commit (`github.ready-to-merge.<sha>` for webhooks, stable per-head preview event ID for preview streams) when an open, non-draft pull request has `mergeable_state === 'clean'` and `auto_merge` is unset. When auto-merge is already armed, GitHub merges the pull request itself and emits `merged`, so `ready-to-merge` stays quiet. When auto-merge is not armed (for example Renovate PRs, external PRs, or PRs skipped by the automerge sweep), `attention` wakes the watching session once the last review, check, thread or mergeability gate clears.
+
 ## Attribute a comment
 
 `lcars comment <key-or-uri> --body-file <path>` posts a new conversation comment on a GitHub PR or issue, or a comment on an Outline document. For a threaded Outline reply, add `--parent-comment-id <uuid>` using the root comment ID of the thread. The receipt identifies the new reply. The writer uses its own GitHub CLI login or Outline Agents API credential. The body goes directly to the provider. LCARS receives identifiers only.

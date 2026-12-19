@@ -56,6 +56,7 @@ export const GITHUB_STREAM_KINDS = [
   'reopened',
   'checks-finished',
   'conflict',
+  'ready-to-merge',
 ] as const;
 
 export const AGENT_EVENT_SOURCES = {
@@ -93,6 +94,7 @@ export const AGENT_EVENT_SOURCES = {
       'pushed',
       'conflict',
       'behind',
+      'ready-to-merge',
       'auto-merge',
       'checks-finished',
     ],
@@ -101,6 +103,7 @@ export const AGENT_EVENT_SOURCES = {
       'pushed',
       'conflict',
       'behind',
+      'ready-to-merge',
       'auto-merge',
       'threads-resolved',
       'checks-finished',
@@ -115,8 +118,9 @@ export const AGENT_EVENT_SOURCES = {
       'auto-merge': ['enabled', 'disabled'],
     },
     // Approvals, passing checks, pushes, resolved threads and auto-merge
-    // toggles are progress, not something to act on; the merge itself and
-    // an unmerged close are delivered.
+    // toggles are progress, not something to act on; a clean PR with no
+    // auto-merge armed (`ready-to-merge`), the merge itself and an unmerged
+    // close are delivered.
     attention: [
       'review:changes_requested',
       'review:commented',
@@ -124,6 +128,7 @@ export const AGENT_EVENT_SOURCES = {
       'thread:unresolved',
       'checks-finished:failed',
       'conflict',
+      'ready-to-merge',
       'closed',
       'merged',
     ],
