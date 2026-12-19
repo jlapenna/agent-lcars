@@ -192,7 +192,7 @@ func TestOrchestratorConfigAcceptsZoneExecutor(t *testing.T) {
 func TestOrchestratorConfigRejectsInvalidRuntime(t *testing.T) {
 	for name, edit := range map[string][2]string{
 		"unknown runtime key": {"      active_deadline_seconds: 3300\n", "      active_deadline_seconds: 3300\n      command: [sh]\n"},
-		"tag image":           {"openclaw@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "openclaw:latest"},
+		"untagged image":      {"openclaw@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "openclaw"},
 		"deadline at lease":   {"active_deadline_seconds: 3300", "active_deadline_seconds: 7200"},
 		"unequal limits":      {"limits: { cpu: '2', memory: 3Gi", "limits: { cpu: '2', memory: 4Gi"},
 		"legacy name":         {"    claw-investigator:\n", "    claude:\n"},
