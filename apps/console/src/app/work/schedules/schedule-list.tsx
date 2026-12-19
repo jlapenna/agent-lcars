@@ -86,7 +86,16 @@ export function ScheduleList({
                   <TableTh
                     scope="rowgroup"
                     rowSpan={entries.length}
-                    style={{ verticalAlign: 'top', overflowWrap: 'anywhere' }}
+                    style={{
+                      verticalAlign: 'top',
+                      whiteSpace: 'normal',
+                      overflowWrap: 'anywhere',
+                      textTransform: 'none',
+                      letterSpacing: 'normal',
+                      fontFamily: 'inherit',
+                      fontSize: 'inherit',
+                      color: 'inherit',
+                    }}
                   >
                     {repo}
                   </TableTh>

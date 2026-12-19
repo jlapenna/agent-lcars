@@ -93,7 +93,7 @@
 .listHeading h2 {
   font-size: 20px;
 }
-.repositoryHeading {
+.body .repositoryHeading {
   margin: 0;
   padding: 12px;
   font-size: var(--lcars-text-sm);
