@@ -633,8 +633,10 @@ comments on the anchor, saying the run could not start for lack of room.
 loss is recorded as `placement wait budget exhausted`; past it, and for a claim the
 executor never reported on, the loss is charged as usual so an unplaceable
 run parks instead of holding the head of the queue. Accepted worker heartbeats then use the renewable run lease. Kubernetes' unchanged
-7200-second execution limit is an independent backstop (a Pod runtime deadline
-on every executor Job; the executor negotiates placement on every claim), not
+execution limit is an independent backstop (a Pod runtime deadline on every
+executor Job: 7200 seconds by default, a declared runtime's own
+`active_deadline_seconds` (at least 360 and below 7200), and 3000 seconds for
+Goose recipes; the executor negotiates placement on every claim), not
 permission to run after control-plane settlement. Exact-claim foreground retirement and Pod
 drain still precede admission of a successor. The one-Pending gate, provider
 serialization, requests, selectors, taints and `max_concurrent` are unchanged.

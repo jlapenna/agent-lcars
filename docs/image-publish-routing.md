@@ -109,10 +109,15 @@ homelab operation. Select:
 - `runner-autoscaler` and `control-plane-runner` for control-plane source or
   Dockerfile changes.
 - `homelab-runner` for any telemetry-watcher bundle input: the watcher app,
-  `libs/telemetry`, `libs/work`, `libs/dispatch-contracts`, `libs/logging`,
+  `libs/telemetry`, `libs/work`, `libs/orchestrator` (imported through
+  `libs/work`), `libs/dispatch-contracts`, `libs/logging`,
   `libs/env-vars`, `libs/util`, `libs/util-server`, `package.json`, or
   `pnpm-lock.yaml`.
-- `homelab-runner` alone for its runner-image-only inputs. These go beyond
+- `homelab-runner` and `e2e-runner` together when
+  `apps/runner-autoscaler/runner-image/repair-node-tar.sh` or
+  `apps/runner-autoscaler/runner-image/externals-health.sh` changes:
+  `tools/e2e-runner/Dockerfile` copies both.
+- `homelab-runner` alone for its other runner-image-only inputs. These go beyond
   `apps/runner-autoscaler/runner-image/**`: the image also bakes in
   `packages/fleet-tools/**` (installed globally via `npm install -g` from
   the same fresh-`main` checkout the telemetry stage builds from, #1328),

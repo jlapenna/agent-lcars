@@ -1,15 +1,31 @@
 # Agent LCARS infrastructure
 
-Terraform owns the project services, default Firestore database, transcript
-bucket, runtime secret containers, service accounts, GitHub Workload Identity
-Federation, and the $5/month billing budget. Secret _values_ are never stored
-in Terraform state. (The `Protect main` repository ruleset has its own
-repository-owned root — see the GitHub ruleset section below.)
+Terraform owns, by file:
 
-Bootstrap state once with `gcloud storage buckets create
-gs://agent-lcars-terraform-state --project agent-lcars --location us`, then add
-a GCS backend and run `terraform init -migrate-state`. Supply the billing account
-as `TF_VAR_billing_account`.
+- `main.tf`: project services, the default and `dispatch_controller` Firestore
+  databases with their indexes and TTL fields, the transcript,
+  `quick-task-evidence` and `codex-auth` buckets and their custom roles, the
+  `dispatch-webhooks` Cloud Tasks queue, runtime secret containers, service
+  accounts, GitHub Workload Identity Federation, and the $5/month billing
+  budget.
+- `job_secrets.tf`: the separate `agent-lcars-job-secrets` project (its own
+  billing link, Data Access audit config and `prevent_destroy`), job secret
+  containers, `job-secret-writer` and `job-secret-operator`
+  ([`docs/job-secrets.md`](../../docs/job-secrets.md)).
+- `agent_events.tf`: the agent-events Pub/Sub topic plus per-host
+  subscriptions and service accounts (`homelab`, `laforge`, `laptop`, `pike`).
+- `github_actions_events.tf`: the GitHub Actions events topic, subscription
+  and exporter service account.
+- `hook_events.tf` and `outline_events.tf`: TTL fields that expire hook
+  delivery records and Outline notices and receipts.
+- `monitoring.tf`: alert policies and the notification channel.
+
+Secret _values_ are never stored in Terraform state. Branch protection is
+not here; see the GitHub ruleset section below.
+
+State lives in the GCS backend declared in `versions.tf`
+(`gs://agent-lcars-terraform-state`, prefix `terraform/default`). Supply the
+billing account as `TF_VAR_billing_account`.
 
 Firebase App Hosting backend creation is a one-time bootstrap action: create
 backend id `agent-lcars` in region `us-central1` for project `agent-lcars`.

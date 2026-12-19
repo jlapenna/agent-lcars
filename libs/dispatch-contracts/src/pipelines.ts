@@ -140,9 +140,9 @@ export const REVIEWER_BOT_LOGIN = 'agent-lcars-reviewer[bot]';
 /**
  * REST-shaped logins of every pipeline that opens pull requests or comments
  * under its own identity, deduplicated. Must equal the `AGENT_BOT_LOGINS` repo
- * variable that agent-automerge.yml reads — that variable is deployment
- * configuration and cannot import this module, so `pipelines.contract.test.mjs`
- * pins the two together instead.
+ * variable that agent-automerge.yml reads. That variable is deployment
+ * configuration and cannot import this module, and no current check validates
+ * the live variable against this list; keep the two in step by hand.
  */
 export const AGENT_BOT_LOGINS: readonly string[] = Object.freeze([
   ...new Set([

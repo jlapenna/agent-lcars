@@ -19,8 +19,10 @@ calculate queue age and provider waits. The store pages through three feeds:
 runs updated during the last hour, all live runs, and outstanding pending/leased/failed outbox entries. Each is read to
 exhaustion in cursor pages of 1,000 documents using automatic single-field
 indexes, so every metric is computed from every matching record. A store that
-cannot read a feed completely reports `complete=false`; then only
-completeness, observation time and read-size diagnostics are emitted, and the
+cannot read a feed completely reports `complete=false`; then the core run and
+outbox gauges are withheld and only completeness, observation time and
+read-size diagnostics are emitted for them (the independently read session-cost
+and Codex review-usage series below are still appended), and the
 CLI exits nonzero while its stdout still contains the incomplete-observation
 signal. Errors return generic 500, not partial healthy metrics. No migration,
 backfill, new index, or data write is required.
@@ -214,7 +216,10 @@ The direct runner reports `Run.queue.providerProcessStartedAt` inside the
 existing workload timeout, after bootstrap and credential restore, around
 Claude's print workload, Codex's exec workload, OpenCode's run workload, and
 Antigravity's prompt workload (never session listing, import, credential waits,
-or telemetry setup). After Node's OS `spawn` event succeeds for the provider
+or telemetry setup). The Goose job (`runtime/goose-job.mjs`) and the Claw job
+(`claw-image/claw-job.mjs`) send the same `providerProcessStarted: true`
+heartbeat; their runs are counted under `pipeline="unknown"`, because the label
+set is `DISPATCH_PIPELINES` plus `unknown`. After Node's OS `spawn` event succeeds for the provider
 executable, the supervisor posts `providerProcessStarted: true` to
 `POST /api/work/v1/runs/{runId}/heartbeat` using its bearer token over `curl`
 stdin (no credential in `argv` or output), bounded to 5 seconds with a 6-second
@@ -265,6 +270,14 @@ five-second shared projection deadline; PRs unread by the deadline stay unknown
 and make coverage partial). This is a
 read-only, nontransactional snapshot. Future/invalid activity clocks are excluded
 and make coverage partial.
+
+Per pipeline the export emits `session_cost_sessions`,
+`session_cost_reported_usd`, `session_cost_estimated_usd`,
+`session_cost_unpriced_sessions`, `session_cost_merged_prs`,
+`session_cost_unknown_prs`, `session_cost_unqualified_pr_references` and
+`session_cost_per_merged_pr_proxy_usd`, plus the global
+`session_cost_read_available` and `session_cost_read_complete`
+(`apps/console/src/lib/lifecycle-cost-metrics.ts`).
 
 `session_cost_reported_usd` and `session_cost_estimated_usd` remain separate.
 Both are **whole cumulative session costs**, not charges incurred during that

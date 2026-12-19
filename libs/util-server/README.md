@@ -1,11 +1,9 @@
 # @agent-lcars/util-server
 
-This library was generated with [Nx](https://nx.dev).
+Server-only environment helpers (`src/env.ts`) built on `@agent-lcars/env`:
+`getProjectId()` (from `PROJECT_ID` or `GCLOUD_PROJECT`), the Firestore
+emulator checks `isEmulator()` and `getFirestoreEmulatorHost()`, and
+`isE2eTesting()` (`E2E_TESTING`). It re-exports `required`, `optional` and
+`isOnGoogleCloud`.
 
-## Building
-
-Run `./tools/nx build @agent-lcars/util-server` to build the library.
-
-## Running unit tests
-
-Run `./tools/nx test @agent-lcars/util-server` to execute the unit tests via [Vitest](https://vitest.dev).
+Run `./tools/nx test @agent-lcars/util-server` for the unit tests.

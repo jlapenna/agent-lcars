@@ -13,6 +13,8 @@ const REQUIRED_EVENTS = [
   'pull_request',
   'pull_request_review',
   'pull_request_review_thread',
+  // Agent-event delivery and delayed mergeability reads (#3569).
+  'push',
   // Forwarded to the GitHub Actions exporter over Pub/Sub (#3525).
   'workflow_job',
   'workflow_run',

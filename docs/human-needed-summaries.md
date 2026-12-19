@@ -77,7 +77,7 @@ deployment/credential workflow must provision and bind the dedicated secret;
 source publication alone does not enable this feature in production. Never
 put secret values in application configuration or Terraform.
 
-The request sends only the bounded final handoff message (up to 16 KiB),
+The request sends only the bounded final handoff message preview (up to 16,384 characters, `RUN_MESSAGE_PREVIEW_MAX`),
 requests JSON with a 1,200-token output cap, permits no tools or redirects,
 disables model reasoning for this short extraction task,
 and allows at most 120 seconds per attempt. Before calling the model, the

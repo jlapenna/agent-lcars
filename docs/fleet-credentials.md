@@ -487,8 +487,8 @@ it there directly; repos carry fan-out copies as Actions secrets).
 
 **One App, one lineage** (#1340 D3, settling a contradiction two documents
 carried): the Secret Manager secret and every fleet repository's
-`AGENT_LCARS_PRIVATE_KEY` Actions secret (the repositories declared in
-`config/github-variables.json`) are the same credential of the same App — verified by
+`AGENT_LCARS_PRIVATE_KEY` Actions secret (the repositories of the non-`jobs-only`
+profiles in `config/github-variables.json`) are the same credential of the same App — verified by
 minting an App JWT from the Secret Manager value and calling `GET /app`,
 which returns `agent-lcars` (App id `4457090`, client
 `Iv23liO6X8pLJLcTFzyv`), the same client id every repo's
@@ -519,8 +519,10 @@ Rotation / (re)provisioning:
      --rotate-secret --skip-labels --skip-installations
    ```
 
-3. Verify: any lane run's `mint-agent-token` step; the console's
-   `/api/health` covers the App-auth path in production.
+3. Verify: any lane run's `mint-agent-token` step. In production, the
+   Console's next GitHub write that uses an installation token
+   (`apps/console/src/lib/github-app-tokens.ts`), such as an outcome comment,
+   covers the App-auth path; the Console has no health route for it.
 
 ## Autoscaler App key (runner registration)
 
@@ -556,13 +558,15 @@ deleting the old key with `gcloud iam service-accounts keys delete`.
 
 ## Repo vars that ride along
 
-Every fleet repo also carries non-secret vars the lanes read:
-`AGENT_LCARS_CLIENT_ID` (fleet App client id), `AGENT_FLEET_LOGIN`
-(`agent-lcars-bot`), and `AGENT_BOT_LOGINS`.
+Every fleet repo (the `agent-lcars`, `sprinkles` and `fleet-member` profiles
+in `config/github-variables.json`) also carries non-secret vars the lanes
+read: `AGENT_LCARS_CLIENT_ID` (fleet App client id), `AGENT_FLEET_LOGIN`
+(`agent-lcars-bot`), and `AGENT_BOT_LOGINS`. Those profiles declare all three
+required, so the onboarding audit fails a repository missing one. The
+`jobs-only` repositories (`jlapenna/dev`, `jlapenna/fleet-runtime`) run only
+repository jobs and carry none of them.
 These are plain `gh variable set` calls and safe to provision from any
-session — the 2026-08 onboarding left all four new repos at 5/5 vars and
-2/2 automatable secrets, with only the maintainer-mintable tokens above
-outstanding.
+session.
 
 ### Provisioning them with `tools/fleet-onboard-github.mjs`
 

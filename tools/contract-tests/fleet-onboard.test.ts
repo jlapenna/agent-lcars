@@ -156,7 +156,13 @@ describe('admit', () => {
       checkVariables: assertVariables,
       api: async (route: string) => {
         if (route.includes('/actions/variables?'))
-          return { variables: [{ name: 'AGENT_FLEET_LOGIN', value: 'fleet' }] };
+          return {
+            variables: [
+              { name: 'AGENT_FLEET_LOGIN', value: 'fleet' },
+              { name: 'AGENT_LCARS_CLIENT_ID', value: 'Iv1.client' },
+              { name: 'AGENT_BOT_LOGINS', value: '["agent-lcars[bot]"]' },
+            ],
+          };
         throw new Error('Unrelated fact unavailable in this metadata fixture');
       },
     });

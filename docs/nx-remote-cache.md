@@ -141,7 +141,7 @@ A retired endpoint makes Nx recompute tasks locally while logging failed cache
 requests; a green CI result alone does not prove that the cache is working.
 
 CI gives the write capability to same-repository PRs as well as protected
-branch, merge-queue, and manual runs. Contributors opening those PRs already
+branch and manual runs. Contributors opening those PRs already
 have repository write access, and PRs are the predominant cache workload; a
 read-only policy there would prevent most useful cache warming. Fork PRs are
 routed off the private network and receive neither cache variable.

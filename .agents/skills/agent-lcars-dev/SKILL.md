@@ -139,8 +139,8 @@ These override any default behavior:
     interactive session runs `gh` under the maintainer's login, so an issue
     it invents is authored by `jlapenna` with no label, no marker, and no
     comment distinguishing it from one he wrote by hand -- unlike a headless
-    run (authored by `agent-lcars[bot]`) or a Quick Task (`intake:quick-task`
-    plus the hidden request marker in
+    run (authored by `agent-lcars[bot]`) or a Quick Task's tracking issue
+    (a `Tracks Agent LCARS work item [work:<id>]` footer; see
     [docs/quick-task-identity.md](../../../docs/quick-task-identity.md)).
     Name the session and its resume command in the body when the CLI supports
     one. Skipping it is how a maintainer finds work

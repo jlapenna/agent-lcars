@@ -29,7 +29,11 @@ function fixture(overrides: Record<string, unknown> = {}) {
       { name: 'type:bug', color: 'ABCDEF', description: 'Bug' },
     ],
     [`/repos/${repo}/actions/variables?per_page=100&page=1`]: {
-      variables: [{ name: 'AGENT_FLEET_LOGIN', value: 'fleet' }],
+      variables: [
+        { name: 'AGENT_FLEET_LOGIN', value: 'fleet' },
+        { name: 'AGENT_LCARS_CLIENT_ID', value: 'Iv1.client' },
+        { name: 'AGENT_BOT_LOGINS', value: '["agent-lcars[bot]"]' },
+      ],
     },
     [`/repos/${repo}`]: { default_branch: 'main' },
     [`/repos/${repo}/rules/branches/main?per_page=100&page=1`]: [

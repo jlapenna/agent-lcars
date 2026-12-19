@@ -114,6 +114,7 @@ Non-goals:
 | Claude Code 2.1.296 | `~/.claude/settings.json` (user), `--settings <file>` (runner), project settings | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `SessionEnd`              | stdin JSON: `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name`; `SessionStart` adds `source`, `model`, `session_title`. `async: true` supported. `SessionEnd` budget 1.5 s, raised by per-hook `timeout` up to 60 s.                                                                                     |
 | Codex 0.162.1       | `~/.codex/hooks.json`, `<repo>/.codex/hooks.json`, `requirements.toml` (managed) | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `Interrupt`, `SessionEnd` | Same field names plus `model`, `turn_id`; under `codex exec` `transcript_path` was a real rollout file (verified). Command hooks accept `"async": true` (docs; up to eight background hooks per session). Non-managed hooks need trust against their hash; `--dangerously-bypass-hook-trust` for automation. `SessionEnd` max 3 s. |
 | OpenCode 2.4.4      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `session.*` events from `ctx.event.subscribe` (mapping below)                                        | In-process JS (`setup(ctx)`). Reads the session through the SDK client, writes an export-shaped `{info, messages}` snapshot to a private temp file, and hands it to `lcars hook opencode` as `transcript_path` for `opencodeAdapter` to reduce.                                                                                    |
+| Antigravity         | `~/.gemini/config/hooks.json` (`$ANTIGRAVITY_CONFIG_DIR/hooks.json`)             | `SessionStart`, `PreInvocation`, `PostToolUse`, `Stop`                                               | stdin JSON uses `conversationId`, `transcriptPath`, `workspacePaths`, `modelName` and `terminationReason`; `lcars hook agy` normalizes them. `PreInvocation` maps to the prompt event. There is no `SessionEnd`.                                                                                                                   |
 
 Rejected: Claude Code `type: "http"` hooks posting straight to LCARS. They
 would send `prompt`/`tool_input` bodies off-host, cannot compute tokens
@@ -663,6 +664,18 @@ report can hold `opencode run` open: event delivery is not awaited. It
 waits up to 5 s (`DISPOSE_WAIT_MS`) for running reports. Without that wait
 a CPU-starved runner (`--cpus=1` plus busy loops) lost the `Stop` report in
 3 of 7 runs; with it, 16 of 16 recorded it.
+
+### 5.4 Antigravity (`~/.gemini/config/hooks.json`)
+
+`lcars integration install agy` writes the stub
+`~/.gemini/config/hooks/lcars-hook.sh` and registers `SessionStart`,
+`PreInvocation`, `PostToolUse` and `Stop` (10 s each) to run
+`lcars hook agy <event>`; `ANTIGRAVITY_CONFIG_DIR` moves both files
+(`apps/telemetry-watcher/src/lib/hook/integration.ts`). `parseHookPayload`
+accepts Antigravity's field names (`conversationId`, `transcriptPath`,
+`workspacePaths[0]`, `modelName`, `terminationReason`) and maps
+`PreInvocation` to the `prompt` kind. Antigravity sends no `SessionEnd`, so
+its sessions end through the ordinary idle and finalize paths.
 
 ## 6. Operations
 

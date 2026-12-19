@@ -246,9 +246,9 @@ pending, so per-PR cancellation on a Renovate PR blocks its merge indefinitely.
 
 ## Not consumer surfaces
 
-| Tier     | Names             |
-| -------- | ----------------- |
-| Internal | `setup-node-pnpm` |
+| Tier     | Names                                                                                   |
+| -------- | --------------------------------------------------------------------------------------- |
+| Internal | `setup-node-pnpm`, `console-browser-ci.yml` (reusable workflow called only by `ci.yml`) |
 
 ## Consume a published surface
 

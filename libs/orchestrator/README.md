@@ -99,8 +99,11 @@ grant and cannot be used to override provider/repository authorization.
 Fresh provider-fallback successors also retain the previous run's priority,
 including reroutes caused by another task's provider cooldown.
 
-`src/decide.ts` is pure: given current state and one input (`requestRun`,
-`confirmDispatch`, `renewLease`, `reportResult`, `cancelRun`, `expireLease`),
+`src/decide.ts` is pure: given current state and one input (for example
+`requestRun`, `requestRevisionRun`, `confirmDispatch`, `observeStartupPlacement`,
+`observePlacement`, `renewLease`, `reportResult`, `cancelRun`, `expireLease`,
+`executorExited`, `closeTask`, `updateTaskWork`, `queueEventResume` and
+`admitEventResume`; the exports of `decide.ts` are the complete list),
 it produces the next state and any outbox effects — no I/O, no clock reads,
 no randomness. Every function returns either a `Decision` or a `Refusal`; a
 refusal is a normal outcome, not an error — "this task is already being
@@ -111,17 +114,23 @@ read → decide → apply, with one retry on a lost compare-and-set.
 ## Leases, loss, and bounded auto-retry
 
 A QueueExecutor claim records `queue.startDeadlineAt`, fifteen minutes after
-`claimedAt`, separately from the two-hour execution lease. Placement, image
-pull, bootstrap, and the worker's initial five-minute heartbeat interval must
-fit inside that window. The first accepted heartbeat records
+`claimedAt`, separately from the two-hour execution lease. A placement-aware
+executor's observations move that deadline: `observeStartupPlacement` renews it
+while the Job waits for placement, capped at claim + `RUN_PLACEMENT_WAIT_MAX_MS`
+(one hour), and restarts a fresh fifteen-minute bootstrap clock once the Job is
+placed. A capacity wait requeues the run without charging the lost-run budget,
+bounded by `MAX_PLACEMENT_WAITS` (6) per streak. Callers that do not send
+placement observations keep the claim-time fifteen-minute window, which must
+cover placement, image pull, bootstrap and the first heartbeat.
+[`docs/lifecycle-systems.md`](../../docs/lifecycle-systems.md#queue-placement-and-startup-clocks)
+owns the full placement contract. The first accepted heartbeat records
 `queue.firstHeartbeatAt`; later heartbeats renew the ordinary execution lease
 without moving the startup deadline. A short worker may complete before its
 first heartbeat, provided it reports before the startup deadline.
 
 A claimed run with no heartbeat becomes eligible for loss settlement at that
-deadline. The five-minute maintenance tick normally settles it within twenty
-minutes of claim, using the existing atomic deterministic retry and maximum
-of two automatic retries. A maintenance outage delays settlement, but token
+deadline, and the five-minute maintenance tick settles it with the existing
+atomic deterministic retry. A maintenance outage delays settlement, but token
 routes and decisions reject late first heartbeats and completions immediately
 at the deadline, even before the sweep. The executor's startup recovery checks
 that same token fence before unsuspending a Job. Queued capacity/cooldown or
@@ -144,8 +153,11 @@ A live run must renew its lease (2 hours) or be presumed `lost` —
 and its only meaning is that the task's lock is released so it isn't wedged
 forever. `Orchestrator.sweepExpired()` (driven by a scheduled reconcile call,
 not by this library) settles every expired run, then immediately requests a
-fresh run for each task that hasn't gone `lost` more than `MAX_AUTO_RETRIES`
-(2) times in a row since its last `finished`/`canceled` settlement, using a
+fresh run for each task that hasn't gone `lost` more than `maxAutoRetries(run)`
+times in a row since its last `finished`/`canceled` settlement (ordinary runs
+get `MAX_AUTO_RETRIES` (2); effectful pipelines and `retry: terminal` source
+revisions get 0; a repository job's `params.maxAttempts` of 1 or 2 means 0 or 1
+retries), using a
 deterministic `retry:<lostRunId>` request ID. Loss settlement, retry creation,
 and both outbox entries commit atomically; a crash commits all or none, and a
 repeated or concurrent sweep cannot create a duplicate. Past that budget the
@@ -166,10 +178,12 @@ runs it against both implementations:
   and the default test double. In-process, no I/O.
 - **`FirestoreStore`** (`src/firestore-store.ts`) — the real backend.
   Collections default to
-  `orchestrator-{tasks,runs,issue-snapshots,outbox,work-sources,request-bindings,github-anchors,issue-sources,provider-cooldowns,provider-credential-windows,priority-positions}`
+  `orchestrator-{tasks,runs,issue-snapshots,outbox,work-sources,request-bindings,github-anchors,issue-sources,provider-cooldowns,provider-credential-windows,priority-positions,review-budget}`
   (configurable prefix, used by tests to avoid collisions in a shared
-  emulator; runs also store overflow `message-chunks` and `evidence`
-  subcollections).
+  emulator). Tasks store `paused-approvals` (each with a `refused-labels`
+  subcollection) and `source-revisions` subcollections; runs store overflow `message-chunks` and
+  `evidence` subcollections. `FirestoreScheduleStore`
+  (`src/firestore-schedule-store.ts`) uses `orchestrator-schedules`.
 
 Accepted GitHub anchor projection writes also retain a Firestore commit
 watermark, `streamChangedAt`, including when the projection is removed. The
