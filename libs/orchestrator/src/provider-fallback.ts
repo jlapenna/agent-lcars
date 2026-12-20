@@ -12,6 +12,7 @@ import {
   isWorkAnchor,
   MAX_PROVIDER_WAITS,
   type ProviderFallback,
+  queueOrderAt,
   type Run,
   RUN_ID_MAX_LENGTH,
   type RunResult,
@@ -118,6 +119,12 @@ function successor(input: {
     pipeline: input.pipeline,
     priority: previous.priority ?? 'normal',
     ...(params === undefined ? {} : { params }),
+    // No executor ever claimed the predecessor, so its successor keeps the
+    // predecessor's place in line, including a deferred new round. createdAt
+    // stays the reroute time: the stall clock and lifecycle ages restart.
+    ...(input.reason === 'queue-stall' || input.reason === 'provider-cooldown'
+      ? { queuedSince: queueOrderAt(previous) }
+      : {}),
     providerFallback: {
       ...policy,
       // Admission records its lane only in the first round's history. A new
