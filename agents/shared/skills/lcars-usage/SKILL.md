@@ -74,7 +74,7 @@ gate. Do not tell the maintainer to merge it or describe that as the design.
 Renovate and Dependabot PRs are the exception: they land through their own
 automerge, never this sweep.
 
-The landing path: a trusted approval makes the console run the repository's
+The landing path: a trusted approval or a resolved review thread makes the console run the repository's
 `agent-automerge.yml` sweep, which arms squash auto-merge on every open,
 same-repository, non-draft, non-parked PR that is agent-authored or approved,
 except dependency-bot PRs (the [admission contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/published-actions.md#published-reusable-workflows)).
@@ -90,7 +90,13 @@ Diagnose from live state, in this order:
 2. Compare failing checks with the ruleset's required ones
    (`gh api repos/<owner/repo>/rules/branches/<base>`). A failing check the
    ruleset does not require does not block the merge.
-3. With approval and required checks green but `autoMergeRequest` empty, read
+3. List unresolved review threads with `gh api graphql` on
+   `pullRequest.reviewThreads { nodes { id isResolved } }`. The ruleset
+   requires resolution, and GitHub withholds the `APPROVED` decision from the
+   sweep while any thread is open, even after an approval of the fixing head.
+   Resolve a thread whose concern the current head fixes; leave a real blocker
+   for its author. Resolving wakes the sweep.
+4. With approval and required checks green but `autoMergeRequest` empty, read
    the latest `agent-automerge.yml` runs and their `reconcile-automerge` log
    (`Armed squash auto-merge for PR #N` or an error). A missing run after the
    approval, or a sweep that skipped an eligible PR, is a defect in the

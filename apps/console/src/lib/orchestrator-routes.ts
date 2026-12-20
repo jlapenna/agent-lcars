@@ -27,6 +27,7 @@ import { z } from 'zod';
 
 import { CODE_REVIEW_DISABLED_MESSAGE } from '@/lib/code-review-control';
 import { isControlPlaneRepository } from '@/lib/deployment';
+import { trustedGitHubSender } from '@/lib/github-agent-events';
 import type { GithubAnchorLifecycle } from '@/lib/github-anchor-lifecycle';
 import {
   githubAnchorProjectionAnchorsFromDelivery,
@@ -456,30 +457,74 @@ async function withdrawFleetApproval(
   return true;
 }
 
+const resolvedThreadSchema = z.object({
+  action: z.literal('resolved'),
+  repository: approvalSchema.shape.repository,
+  sender: z.object({ login: z.string() }).nullable().optional(),
+  pull_request: approvalSchema.shape.pull_request.extend({
+    user: z.object({ login: z.string() }).nullable().optional(),
+    author_association: z.string().optional(),
+  }),
+});
+
+/** The repository whose sweep a delivery should wake, if any. */
+function automergeWakeRepository(input: {
+  event: string;
+  payload: unknown;
+}): { full_name: string; default_branch: string } | undefined {
+  let wake:
+    | {
+        repository: z.infer<typeof approvalSchema>['repository'];
+        pr: z.infer<typeof approvalSchema>['pull_request'];
+      }
+    | undefined;
+  if (input.event === 'pull_request_review') {
+    const parsed = approvalSchema.safeParse(input.payload);
+    if (parsed.success && isTrustedApprover(parsed.data.review))
+      wake = {
+        repository: parsed.data.repository,
+        pr: parsed.data.pull_request,
+      };
+  } else if (input.event === 'pull_request_review_thread') {
+    // Resolving takes write access or PR authorship, as closing a PR does.
+    const parsed = resolvedThreadSchema.safeParse(input.payload);
+    if (
+      parsed.success &&
+      trustedGitHubSender(parsed.data.sender?.login, {
+        login: parsed.data.pull_request.user?.login,
+        association: parsed.data.pull_request.author_association,
+      })
+    )
+      wake = {
+        repository: parsed.data.repository,
+        pr: parsed.data.pull_request,
+      };
+  }
+  if (
+    wake === undefined ||
+    !isControlPlaneRepository(wake.repository.full_name) ||
+    wake.pr.draft === true ||
+    wake.pr.head.repo?.full_name !== wake.repository.full_name
+  )
+    return undefined;
+  return wake.repository;
+}
+
 /** An approval is the request to land a pull request (jlapenna/agent-lcars#3508).
  * Nothing else wakes the auto-merge sweep when one arrives: CI usually finished
  * before the review did, so an approved PR waited for the next push to the
- * base branch or the daily run. Closed PRs, forks and drafts never reach the
- * sweep's arm, and only control-plane repositories are dispatched. */
+ * base branch or the daily run. A resolved review thread wakes it too: while
+ * a required thread stays open GitHub withholds the APPROVED decision, so the
+ * approval's own sweep skipped the PR (homelab#4695). Closed PRs, forks and
+ * drafts never reach the sweep's arm, and only control-plane repositories are
+ * dispatched. */
 async function reconcileAutomergeOnApproval(
   deps: OrchestratorRouteDeps,
   input: { event: string; deliveryId: string; payload: unknown },
 ): Promise<void> {
-  if (
-    input.event !== 'pull_request_review' ||
-    deps.reconcileAutomerge === undefined
-  )
-    return;
-  const parsed = approvalSchema.safeParse(input.payload);
-  if (!parsed.success) return;
-  const { repository, review, pull_request: pr } = parsed.data;
-  if (
-    !isControlPlaneRepository(repository.full_name) ||
-    !isTrustedApprover(review) ||
-    pr.draft === true ||
-    pr.head.repo?.full_name !== repository.full_name
-  )
-    return;
+  if (deps.reconcileAutomerge === undefined) return;
+  const repository = automergeWakeRepository(input);
+  if (repository === undefined) return;
   try {
     await deps.reconcileAutomerge(
       repository.full_name,

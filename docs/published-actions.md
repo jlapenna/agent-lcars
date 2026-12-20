@@ -147,8 +147,14 @@ Approval is the gate, and most maintainer-login PRs are agent-written
 Dependabot PRs are never armed this way. Adding `status:needs-human` disarms any PR
 the sweep could have armed, whoever opened it. The console starts each repository's `agent-automerge.yml` through
 `workflow_dispatch` when it receives an approving review of a same-repository,
-non-draft PR, so the sweep arms it within minutes. A push to the base branch, a
-successful PR CI run and the daily schedule remain the backstop.
+non-draft PR, so the sweep arms it within minutes. It does the same when a
+trusted sender resolves a review thread on such a PR: under
+`required_review_thread_resolution`, GitHub withholds the `APPROVED` decision
+while a thread stays unresolved, so the approval's own sweep skipped the PR
+(jlapenna/homelab#4695). For the same reason the Console refuses an LCARS
+reviewer approval while that reviewer's own threads on the PR are unresolved
+(jlapenna/x1c#190). A push to the base branch, a successful PR CI run and the
+daily schedule remain the backstop.
 GitHub refuses to queue auto-merge on a PR that is already mergeable
 (`Pull request is in clean status`), which happens when the PR turns
 mergeable after `gh` read its state. Both the event arm and the sweep report

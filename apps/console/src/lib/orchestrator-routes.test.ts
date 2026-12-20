@@ -875,6 +875,86 @@ describe('handleWebhookDelivery', () => {
       expect(result.status).toBe(500);
     });
 
+    describe('on a resolved review thread', () => {
+      const thread = ({
+        action = 'resolved',
+        sender = 'jlapenna',
+        pr = {},
+        repo = REPO,
+      }: {
+        action?: string;
+        sender?: string;
+        pr?: Record<string, unknown>;
+        repo?: string;
+      } = {}) => ({
+        action,
+        repository: { full_name: repo, default_branch: 'main' },
+        sender: { login: sender },
+        thread: { node_id: 'PRRT_1' },
+        pull_request: {
+          state: 'open',
+          number: 4695,
+          draft: false,
+          user: { login: 'jlapenna' },
+          author_association: 'OWNER',
+          head: { repo: { full_name: repo } },
+          ...pr,
+        },
+      });
+
+      async function deliverThread(payload: unknown) {
+        const { deps } = fixture();
+        const reconcileAutomerge = vi.fn().mockResolvedValue(undefined);
+        deps.reconcileAutomerge = reconcileAutomerge;
+        await handleWebhookDelivery(deps, {
+          event: 'pull_request_review_thread',
+          deliveryId: 'thread',
+          payload,
+        });
+        return reconcileAutomerge;
+      }
+
+      it.each([
+        ['the PR author', thread()],
+        ['the fleet App', thread({ sender: 'agent-lcars[bot]' })],
+        [
+          'a collaborator on another PR',
+          thread({
+            sender: 'someone',
+            pr: { user: { login: 'other' }, author_association: 'NONE' },
+          }),
+        ],
+      ])('runs the sweep when %s resolves it', async (_, payload) => {
+        expect(await deliverThread(payload)).toHaveBeenCalledExactlyOnceWith(
+          REPO,
+          'main',
+        );
+      });
+
+      it.each([
+        ['an unresolved thread', thread({ action: 'unresolved' })],
+        ['a draft', thread({ pr: { draft: true } })],
+        ['a closed PR', thread({ pr: { state: 'closed' } })],
+        [
+          'a fork',
+          thread({ pr: { head: { repo: { full_name: 'someone/fork' } } } }),
+        ],
+        [
+          'an outside PR author',
+          thread({
+            sender: 'drive-by',
+            pr: { user: { login: 'drive-by' }, author_association: 'NONE' },
+          }),
+        ],
+        [
+          'a repository outside the control plane',
+          thread({ repo: 'someone/elsewhere' }),
+        ],
+      ])('leaves the sweep alone for %s', async (_, payload) => {
+        expect(await deliverThread(payload)).not.toHaveBeenCalled();
+      });
+    });
+
     it('acknowledges the delivery when the dispatch fails', async () => {
       const { deps } = fixture();
       deps.reconcileAutomerge = vi
