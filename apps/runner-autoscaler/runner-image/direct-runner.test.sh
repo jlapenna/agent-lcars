@@ -2887,10 +2887,16 @@ export FAKE_AGY_STDERR='tool output: RESOURCE_EXHAUSTED (code 429): Individual q
 run_scenario agy-quota-prose-stderr agy
 [ "$rc" -ne 0 ] || fail "agy quota prose: expected failure"
 jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "agy quota prose: free stderr text forged a provider stop"
-if grep -Fq -- '--effort' "$AGY_ARGS_LOG"; then
-  fail "Antigravity implementation received an effort override"
-fi
 unset FAKE_GH_NO_MATCH FAKE_WORKER_EXIT FAKE_AGY_STDERR FAKE_BRIEF_NO_RESUME
+# A delivered Antigravity implementation round keeps the provider's default
+# effort: only review rounds pass --effort low.
+run_scenario agy-implement agy
+[ "$rc" -eq 0 ] || fail "agy implement: expected exit 0, got $rc"
+grep -Fq -- '--dangerously-skip-permissions' "$AGY_ARGS_LOG" || fail "agy implement: Antigravity was not invoked"
+if grep -Fq -- '--effort' "$AGY_ARGS_LOG"; then
+  fail "Antigravity implementation received an effort override ($(cat "$AGY_ARGS_LOG"))"
+fi
+echo "scenario agy-implement: OK"
 
 # Codex out of credits: the stderr banner (no JSON event) and the same banner
 # as a structured event are both provider limits, despite the typographic
