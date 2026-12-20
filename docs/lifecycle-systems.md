@@ -213,6 +213,11 @@ A successful inference response clears those events. An OpenCode round that exit
 events left is reported as `provider-capacity` with the message `Selected model backend is
 unreachable. ...`. OpenCode's own output never supplies this classification, because it also
 carries the agent's tool results.
+Goose repository jobs report `provider-capacity` for the same backend states. Goose has no
+proxy: the adapter (`goose-executor.mjs`) keeps only fixed cause words from Goose's stderr, and a
+Goose `Server error` with a `502 Bad Gateway`, `503 Service Unavailable` or LiteLLM connection
+failure cause (`Connection error`, `APIConnectionError`, `ECONNREFUSED`, `EHOSTUNREACH`,
+`ENETUNREACH`) is a capacity stop. A plain 500 or a 504 stays `agent-failed`.
 A capacity stop has no reset to parse, so a repeated stop backs off instead: a capacity stop
 observed after the provider's previous capacity hold expired, and at most six hours after it,
 holds twice as long as that hold, up to six hours (15, 30, 60, 120, 240, then 360 minutes;
