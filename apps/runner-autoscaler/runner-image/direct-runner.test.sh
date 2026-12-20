@@ -2888,6 +2888,15 @@ run_scenario agy-quota-prose-stderr agy
 [ "$rc" -ne 0 ] || fail "agy quota prose: expected failure"
 jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "agy quota prose: free stderr text forged a provider stop"
 unset FAKE_GH_NO_MATCH FAKE_WORKER_EXIT FAKE_AGY_STDERR FAKE_BRIEF_NO_RESUME
+# A delivered Antigravity implementation round keeps the provider's default
+# effort: only review rounds pass --effort low.
+run_scenario agy-implement agy
+[ "$rc" -eq 0 ] || fail "agy implement: expected exit 0, got $rc"
+grep -Fq -- '--dangerously-skip-permissions' "$AGY_ARGS_LOG" || fail "agy implement: Antigravity was not invoked"
+if grep -Fq -- '--effort' "$AGY_ARGS_LOG"; then
+  fail "Antigravity implementation received an effort override ($(cat "$AGY_ARGS_LOG"))"
+fi
+echo "scenario agy-implement: OK"
 
 # Codex out of credits: the stderr banner (no JSON event) and the same banner
 # as a structured event are both provider limits, despite the typographic
@@ -3165,6 +3174,10 @@ for shape in children ambiguous malformed; do
     [ "$rc" -eq 0 ] || fail "Antigravity review recovery did not deliver"
     [ "$(cat "$WORKER_RUN_COUNT_FILE")" -eq 2 ] || fail "Antigravity review recovery must run exactly twice"
     grep -Fq -- '--conversation 11111111-1111-4111-8111-111111111111' "$AGY_ARGS_LOG" || fail "Antigravity recovery did not resume the coordinator"
+    # Both the first round and the correction on the same conversation run
+    # at low effort.
+    [ "$(grep -Fc -- '--dangerously-skip-permissions --effort low ' "$AGY_ARGS_LOG")" -eq 2 ] ||
+      fail "Antigravity review rounds did not both pass --effort low ($(cat "$AGY_ARGS_LOG"))"
     mapfile -t round_timeouts < <(grep -E '[0-9]+s .*provider-process.mjs .*agy ' "$TIMEOUT_ARGS_LOG" | sed -nE 's/.* ([0-9]+)s .*provider-process.mjs .*agy .*/\1/p')
     [ "${round_timeouts[*]}" = '5 4' ] || fail "Antigravity recovery reset its deadline (${round_timeouts[*]})"
     assert_budget_receipt || fail "Antigravity recovery lost its original deadline"
