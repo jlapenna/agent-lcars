@@ -753,12 +753,16 @@ not get answered inline). A "success" conclusion on the job itself is not
 proof anything was delivered — see §5.
 
 The working directory is a fresh clone that belongs to this run and is
-destroyed with it. It is already your task checkout: create your branch in
-it, and do not create worktrees or second clones or run checkout cleanup
-(primary sync, prune, worktree removal). This overrides a repository's
-shared-workstation checkout procedure, and only that procedure. If a
-repository hook refuses commits from this clone, create one linked worktree
-from it and continue there; never bypass the hook.
+destroyed with it. Do not make a second clone of this repository or run
+checkout cleanup (primary sync, prune, worktree removal). This overrides a
+repository's shared-workstation checkout procedure, and only that procedure.
+Decide where to work before you edit or install anything. If the
+repository's commit hooks refuse commits from a primary checkout (hooks that
+call repo-tools' `repo-require-worktree` do, so
+`grep -rls repo-require-worktree .githooks .husky` finds them), create one
+linked worktree from this clone first, run the repository's worktree setup
+there, and do all the work in it. Otherwise create your branch in the clone.
+Never bypass a hook.
 
 Wait for a running command; do not poll it. Run installs, tests and hooks in
 the foreground with a timeout that covers them. If the tool hands back a

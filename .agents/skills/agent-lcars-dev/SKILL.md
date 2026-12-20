@@ -49,10 +49,13 @@ These override any default behavior:
   as a second line of defense.
 
   An explicitly dispatched LCARS run is the exception: its fresh clone is
-  already the task worktree. Branch in place and install with
-  `pnpm install --frozen-lockfile`, as
+  disposable, so it skips the fetch, primary sync and worktree cleanup. The
+  hooks still refuse commits from that clone, so before editing or installing
+  create one linked worktree from it
+  (`git worktree add ../agent-lcars-<task> -b <branch>`), run
+  `./tools/setup-worktree.sh` there and work in it, as
   [agent-protocol §9](../../../agents/shared/skills/agent-protocol/reference/agent-protocol.md#9-headless-synchronous-rule)
-  describes; `./tools/setup-worktree.sh` refuses that clone.
+  describes.
 
   After merging and safely removing the feature worktree, sync the primary
   checkout to the latest remote base with `repo-sync-primary <primary>`, as
