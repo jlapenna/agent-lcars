@@ -205,7 +205,7 @@ function ScheduleTableRow({
   group?: { repository: string; rows: number };
 }) {
   return (
-    <TableTr>
+    <TableTr data-testid={`schedule-row-${schedule.id}`}>
       {group && (
         <TableTh
           scope="rowgroup"

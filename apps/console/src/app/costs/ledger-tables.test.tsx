@@ -263,8 +263,7 @@ describe('LedgerTables', () => {
     expect(compactRow.textContent).not.toContain('12 turns');
   });
 
-  // The two compact lists trim alike (see IssueLedgerTableCompact's doc
-  // comment). They drifted for one commit when the week list gained tokens
+  // The two compact lists trim alike (see LedgerRow's doc comment). They drifted for one commit when the week list gained tokens
   // and the issue list didn't; this pins them together so the next trim to
   // either one has to be a deliberate decision about both.
   it('trims both compact ledgers the same way', () => {

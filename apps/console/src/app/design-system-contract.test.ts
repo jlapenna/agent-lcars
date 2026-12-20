@@ -810,21 +810,24 @@ describe('LCARS design system contract', () => {
     // item's `WorkCard`, `CompactItemRow`, stopped-work and Bridge wait
     // rows, a decision's `QueueItemRow` and `NativeDecisionRow`, a
     // schedule's `ScheduleCard`, the ledgers' compact lists) whose fields
-    // drifted. Each row's
-    // test ids and classes now appear in its one component; a list picks its
-    // form, never a second drawing.
+    // drifted. Each row's test ids and classes now appear only in its one
+    // component (`marker`), and that component draws each form and view's
+    // row once: `roots` matches every row's root test id or class, so a
+    // second drawing in the owner file changes its count.
     const ROWS = [
       {
         thing: 'live run',
         owner: 'run-rows.tsx',
         component: 'DispatchRow',
         marker: /\bcurrent-run-row\b/,
+        roots: [/data-testid="current-run-row"/g, 2],
       },
       {
         thing: 'finished run',
         owner: 'run-rows.tsx',
         component: 'FinishedRunRow',
         marker: /\bfinished-run-row\b/,
+        roots: [/data-testid="finished-run-row"/g, 2],
       },
       {
         thing: 'session',
@@ -832,38 +835,60 @@ describe('LCARS design system contract', () => {
         component: 'SessionRow',
         marker:
           /\b(?:session-row-|session-card(?!s)|cli-session-(?:\$\{|link\b|liveness\b|live-view\b)|item-session-)/,
+        roots: [
+          /data-testid=\{`(?:session-row|session-card|cli-session|item-session)-\$\{/g,
+          5,
+        ],
       },
       {
         thing: 'work item',
         owner: 'item-row.tsx',
         component: 'ItemRow',
         marker:
-          /\b(?:work-card-|compact-item-|parked-work-row|deploy-wait-item|blocked-item|item-priority|claimed-idle-(?:active-run|reason|session-link))\b/,
+          /\b(?:work-row-|work-card-|compact-item-|(?:parked-work-row|deploy-wait-item|blocked-item|item-priority|claimed-idle-(?:active-run|reason|session-link))\b)/,
+        roots: [
+          /data-testid=\{`(?:work-row|work-card|compact-item|\$\{WAIT_ROW_TEST_ID\[wait\]\})-|className="parked-work-row"/g,
+          5,
+        ],
       },
       {
         thing: 'decision',
         owner: 'decision-row.tsx',
         component: 'DecisionRow',
         marker: /\b(?:queue-row-|decision-row(?:__|--|-signal))/,
+        roots: [/data-testid=\{`queue-row-/g, 2],
       },
       {
         thing: 'item run',
         owner: 'task/runs-section.tsx',
         component: 'RunRow',
-        marker: /\brun-(?:state|result)\b|\brun-events-/,
+        marker: /\bitem-run-row-|\brun-(?:state|result)\b|\brun-events-/,
+        roots: [/data-testid=\{`(?:item-run-row-|\$\{anchorPrefix\}-)/g, 2],
       },
       {
         thing: 'schedule',
         owner: 'work/schedules/schedule-list.tsx',
         component: 'ScheduleRow',
-        marker: /\bschedule-card(?!s)/,
+        marker: /\bschedule-(?:card(?!s)|row-)/,
+        roots: [/data-testid=\{`schedule-(?:row|card)-/g, 2],
       },
       {
         thing: 'spend',
         owner: 'costs/ledger-tables.tsx',
         component: 'LedgerRow',
         marker:
-          /\b(?:ledger-card(?!s)|ledger-(?:issue|week)-row|repo-spend-|spend-by-repo__(?:card|bar|meter))/,
+          /\b(?:ledger-card(?!s)|ledger-(?:issue|week)-row|spend-breakdown-(?:row|card)-|repo-spend-|spend-by-repo__(?:card|bar|meter))/,
+        roots: [
+          /data-testid=\{(?:testId\}|`\$\{testId\}-compact`|`(?:spend-breakdown-row|spend-breakdown-card|repo-spend)-)|className="spend-by-repo__card"/g,
+          6,
+        ],
+      },
+      {
+        thing: 'runner',
+        owner: 'runner-rows.tsx',
+        component: 'RunnerRow',
+        marker: /(?<![\w-])runner-\$\{/,
+        roots: [/data-testid=\{`runner-\$\{/g, 1],
       },
     ] as const;
 
@@ -877,6 +902,13 @@ describe('LCARS design system contract', () => {
         expect(source(owner)).toMatch(
           new RegExp(`export function ${component}\\(`),
         );
+      },
+    );
+
+    it.each(ROWS)(
+      'draws each $thing form and view once in $component',
+      ({ owner, roots: [root, count] }) => {
+        expect(source(owner).match(root) ?? []).toHaveLength(count);
       },
     );
 

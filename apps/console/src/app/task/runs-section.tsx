@@ -197,7 +197,7 @@ function RunRef({ value }: { value: string | undefined }) {
 /** An item run's `table` row: the item page's Runs table. */
 function ItemRunTableRow({ run }: { run: ItemRunView }) {
   return (
-    <TableTr id={`run-${run.runId}`}>
+    <TableTr id={`run-${run.runId}`} data-testid={`item-run-row-${run.runId}`}>
       <TableTd>
         {run.runId}
         {run.sourceRevision && (

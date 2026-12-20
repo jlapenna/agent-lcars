@@ -244,7 +244,7 @@ export function LedgerRow(props: LedgerRowProps) {
 
 function BreakdownTableRow({ row }: { row: SpendBreakdown }) {
   return (
-    <TableTr>
+    <TableTr data-testid={`spend-breakdown-row-${row.key}`}>
       <TableTd>
         <span className="spend-identity">{row.key}</span>
       </TableTd>
@@ -273,7 +273,11 @@ function BreakdownTableRow({ row }: { row: SpendBreakdown }) {
 
 function BreakdownCard({ row }: { row: SpendBreakdown }) {
   return (
-    <article className="ledger-card" role="listitem">
+    <article
+      className="ledger-card"
+      role="listitem"
+      data-testid={`spend-breakdown-card-${row.key}`}
+    >
       <div className="ledger-card__primary">
         <Text fw={600} className="spend-identity">
           {row.key}

@@ -178,7 +178,7 @@ function WorkItemTableRow({
   admitted: boolean;
 }) {
   return (
-    <TableTr>
+    <TableTr data-testid={`work-row-${item.id}`}>
       <TableTd>
         <PriorityMark item={item} />
       </TableTd>

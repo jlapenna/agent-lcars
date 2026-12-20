@@ -416,15 +416,28 @@ cannot leave an element unstyled. Browser tests select panes by test id
 
 Recorded deviations:
 
-- Every thing above draws its rows with its one component;
-  `design-system-contract.test.ts` fails when another component draws one
-  of their rows (by its row test ids and classes) or when a retired row
+- Live runs, finished runs, sessions, work items, decisions, item runs,
+  schedules, spend and runners each draw their rows with their one
+  component. `design-system-contract.test.ts` fails when another file
+  draws one of their rows (by its row test ids and classes), when the
+  owner draws a form or view's row a second time (it counts each row's
+  root test id or class in the owner file), or when a retired row
   component (`LiveRunRow`, `CliSessionRow`, `SessionCard`, `SessionsList`,
   `WorkCard`, `CompactItemRow`, `QueueItemRow`, `NativeDecisionRow`,
   `ScheduleCard`, `IssueLedgerTableCompact`, `WeekLedgerTableCompact`)
   returns. A list keeps its own head, grouping, paging and disclosure;
   `RunsTable` and the ledgers' tables are lists that draw `RunRow` and
-  `LedgerRow`.
+  `LedgerRow`. The count cannot tell a second drawing from a new form
+  added on purpose; adding one updates its count.
+- Not under the guard, each drawn once by one list:
+  - A job's entry is an inline list item in `work/jobs/jobs-panel.tsx`
+    with no test id or class of its own to guard; it becomes a row
+    component when a second list draws jobs.
+  - Deliverable attribution (`DeliverableRows` in
+    `costs/spend-breakdowns.tsx`) lists publication references, not a
+    spend group: one form, one list, no table to keep in step with.
+  - The Codex token breakdown (`costs/codex-token-breakdown.tsx`) is a
+    matrix of token fields by work type, one table with no card form.
 - `SessionRow` takes one of three views of a session: the archive's row
   (`session`), a CLI session in flight (`cliSession`) or a session linked to
   a work item (`itemSession`, which carries only its title and status, and
