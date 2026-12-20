@@ -13,7 +13,12 @@ import {
   type TaskId,
 } from './model';
 import { Orchestrator } from './orchestrator';
-import { rerouteQueuedRun, rerouteStalledReview } from './provider-fallback';
+import { providerCooldownForRun } from './provider-cooldown';
+import {
+  rerouteQueuedRun,
+  rerouteStalledReview,
+  settleProviderFallback,
+} from './provider-fallback';
 import type { OrchestratorStore } from './store';
 
 const NOW = '2026-10-10T02:00:00.000Z';
@@ -96,6 +101,53 @@ function runFallbackContract(
       },
     };
   }
+
+  describe(`superseded review settlement: ${name}`, () => {
+    it.each(['agent-failed', 'agent-timeout', 'provider-limit'])(
+      'mints no successor for a superseded review that ends %s',
+      async (summary) => {
+        const f = fixture();
+        const original = await f.request({
+          params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+          alternatives: ['codex', 'opencode'],
+        });
+        const task = await f.store.readTask(TASK);
+        if (task === undefined) throw new Error('missing task');
+        const run: Run = {
+          ...original,
+          state: 'finished',
+          result: { ok: false, summary },
+          reviewSuperseded: { head: 'b'.repeat(40), observedAt: NOW },
+          updatedAt: NOW,
+        };
+        const settled = {
+          task: { ...task.task, activeRunId: undefined },
+          run,
+          outbox: [],
+        };
+        const fallback = {
+          now: NOW,
+          authorizedPipelines: PIPELINES,
+          availablePipelines: PIPELINES,
+          uncooledPipelines: PIPELINES,
+        };
+        expect(settleProviderFallback({ ...fallback, settled })).toBe(settled);
+        // Unmarked, the same settlement hands the round to another provider.
+        const { reviewSuperseded: _marker, ...unmarked } = run;
+        const handedOff = settleProviderFallback({
+          ...fallback,
+          settled: { ...settled, run: unmarked },
+        });
+        if (isRefusal(handedOff)) throw new Error(handedOff.reason);
+        expect(handedOff.task.activeRunId).toBeDefined();
+        expect(handedOff.task.activeRunId).not.toBe(run.runId);
+        // A provider stop keeps its summary, so its cooldown still opens.
+        expect(providerCooldownForRun(run) !== undefined).toBe(
+          summary === 'provider-limit',
+        );
+      },
+    );
+  });
 
   describe(`stalled review reroute: ${name}`, () => {
     it('leaves a review alone while the hourly review budget explains its wait', async () => {

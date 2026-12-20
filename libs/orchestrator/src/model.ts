@@ -601,6 +601,10 @@ export const runIssueSnapshotSchema = trackerIssueDisplaySchema.extend({
   id: issueSnapshotIdSchema,
 });
 
+/** Result summary of a review the Console refused as superseded mid-run
+ *  (`Run.reviewSuperseded`): a routine race, settled quietly. */
+export const REVIEW_SUPERSEDED_SUMMARY = 'review-superseded';
+
 export const runSchema = z.strictObject({
   runId: z.string().min(1).max(RUN_ID_MAX_LENGTH),
   task: taskIdSchema,
@@ -625,6 +629,15 @@ export const runSchema = z.strictObject({
       label: z.string().min(1),
       deliveryId: z.string().min(1).max(DEPENDENT_REQUEST_ID_MAX_LENGTH),
       head: z.string().regex(/^[0-9a-f]{40}$/u),
+    })
+    .optional(),
+  /** The Console refused this review's submission or park because the pull
+   *  request's head had moved past `params.reviewHead`: the head it observed
+   *  and when. Never copied to a successor. */
+  reviewSuperseded: z
+    .strictObject({
+      head: z.string().regex(/^[0-9a-f]{40}$/u),
+      observedAt: isoUtc,
     })
     .optional(),
   issueSnapshot: runIssueSnapshotSchema.optional(),

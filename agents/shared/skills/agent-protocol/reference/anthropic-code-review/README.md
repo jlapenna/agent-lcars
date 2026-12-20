@@ -298,7 +298,8 @@ review and comment-quality guidance applies.
      this run. End the run without a verdict. The Console dispatches a review
      of the new head once this run settles; a park would stop that recovery
      and hand the pull request to a human, so `lcars work review park` refuses
-     a run whose head has moved.
+     a run whose head has moved. The Console records the refusal, so the run
+     settles quietly as superseded and is not offered a correction round.
    - **Blocking defects only on inline threads:** Because `Protect main` enforces
      `required_review_thread_resolution = true`, every inline review comment
      opens an unresolved thread that blocks auto-merge. **Inline `comments` are

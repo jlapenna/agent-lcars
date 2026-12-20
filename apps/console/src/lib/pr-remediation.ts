@@ -1110,7 +1110,11 @@ export const MAX_REVIEW_RECOVERY_ATTEMPTS = 2;
 
 /** Review runs admitted for `head` that settled without a verdict: failed,
  * lost past their retries, or refused. A park is a human handoff, not a
- * failure, and a live or queued run has not settled. */
+ * failure, and a live or queued run has not settled. A `review-superseded`
+ * run counts too: counts are per `reviewHead`, so a run superseded by a newer
+ * head never touches that head's count, and one admitted for `head` that is
+ * now live again was superseded by a push that did not stick (a lagging read
+ * or a head that flapped back), which recovery cannot tell from a failure. */
 function failedHeadReviews(runs: readonly Run[], head: string): number {
   // One lineage is one attempt: its provider fallbacks and lost-run retries
   // are the orchestrator's own recovery inside it, so only the newest run of

@@ -19966,6 +19966,10 @@
                     },
                     "reviewerLogin": {
                       "type": "string"
+                    },
+                    "reviewSuperseded": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": ["runId", "expiresAt"],

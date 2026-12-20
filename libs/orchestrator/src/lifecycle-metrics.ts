@@ -105,6 +105,7 @@ const OUTCOMES = [
   'agent-failed',
   'agent-timeout',
   'no-deliverable',
+  'review-superseded',
   'verification-failed',
   'other',
 ] as const;

@@ -903,6 +903,40 @@ export function observePlacement(input: {
 }
 
 /**
+ * The Console refused this claimed review's submission or park because the
+ * pull request's head moved past `params.reviewHead`. Records the observed
+ * head on the live run so its completion settles as superseded rather than
+ * as a failed review. The first observation stands.
+ */
+export function markReviewSuperseded(input: {
+  now: string;
+  task: Task;
+  run: Run;
+  claimFingerprint: string;
+  head: string;
+}): Decision | Refusal {
+  const { now, task, run } = input;
+  if (!isClaimant(run, input.claimFingerprint)) return refused('not-claimant');
+  if (!isLive(run.state)) return refused('run-not-live');
+  if (task.activeRunId !== run.runId) return refused('stale-lease');
+  if (
+    run.reviewSuperseded !== undefined ||
+    run.params?.['mode'] !== 'review' ||
+    run.params['reviewHead'] === input.head
+  )
+    return { task, run, outbox: [] };
+  return {
+    task,
+    run: {
+      ...run,
+      reviewSuperseded: { head: input.head, observedAt: now },
+      updatedAt: now,
+    },
+    outbox: [],
+  };
+}
+
+/**
  * The run reports its result. The result is recorded verbatim; the lock is
  * released; reporting onward is an outbox effect. A report from a run that
  * already lost the lock is refused — its successor may be live, and a stale
