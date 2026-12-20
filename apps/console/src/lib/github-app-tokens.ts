@@ -148,8 +148,9 @@ export const DIRECT_RUNNER_PERMISSIONS: Record<string, string> = {
   issues: 'write',
   // Workers verify required check runs before readying, arming, or merging.
   // A private repository's check runs (`gh pr checks`, statusCheckRollup)
-  // are unreadable without this; public agent-lcars hid the gap. The App
-  // holds checks:write, so this is never optional; statuses stays unrequested.
+  // are unreadable without this; public agent-lcars hid the gap. Every fleet
+  // installation has approved checks:write, so this is required, not in
+  // OPTIONAL_PERMISSIONS; statuses stays unrequested.
   checks: 'read',
   // Lets a dispatched agent push `.github/workflows/*` changes its task
   // calls for (homelab#2397 parked on "refusing to allow a GitHub App to

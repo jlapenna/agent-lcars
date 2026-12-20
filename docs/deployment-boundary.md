@@ -405,9 +405,11 @@ The direct-run token's complete grant is `actions: write`, `contents: write`,
 `workflows: write`. `checks: read` lets a worker read the check runs it must
 see green before it readies, arms, or merges a pull request
 (`gh pr checks`, `statusCheckRollup`). A private repository's check runs are
-unreadable without it; public `agent-lcars` hid that gap. The App holds
-`checks: write`, so the grant never makes a mint fail. Commit statuses
-(`statuses`) are deliberately not requested.
+unreadable without it; public `agent-lcars` hid that gap. Every fleet
+installation has approved the App's `checks: write`, so the grant does not
+make a mint fail; a new installation must approve it, or every direct-run mint
+there fails with HTTP 422. Commit statuses (`statuses`) are deliberately not
+requested.
 
 The credential must never be an Actions workflow's own `GITHUB_TOKEN`: that is
 the control plane's credential, and handing it to agent code would let that
