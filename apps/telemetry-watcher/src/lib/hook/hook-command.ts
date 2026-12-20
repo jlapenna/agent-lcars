@@ -60,6 +60,7 @@ import {
   isHookFenced,
   readHookSessionState,
   shouldShipEvent,
+  shouldShipSubagentLiveness,
   writeHookSessionState,
 } from './hook-state';
 import {
@@ -592,6 +593,10 @@ async function handleRuntimeHook(
   let codexParentId: string | undefined;
   let claudeSubagent:
     { parentId: string; agentId: string; childSessionId: string } | undefined;
+  // A mid-turn Claude subagent tool call reports that its parent is still
+  // working. It ships for the parent as a liveness-only event, so an
+  // orchestrator waiting on long subagents does not age out of Console.
+  let parentLiveness = false;
   if (payload.isSubagent) {
     const initialPayload = payload;
     const skipSubagent = () => {
@@ -642,6 +647,9 @@ async function handleRuntimeHook(
         sessionId: childSessionId,
         transcriptPath: resolveClaudeChildTranscriptPath(payload),
       };
+    } else if (runtime === 'claude' && kind === 'tool') {
+      // `session_id` already names the parent; keep it.
+      parentLiveness = true;
     } else {
       return skipSubagent();
     }
@@ -661,6 +669,10 @@ async function handleRuntimeHook(
   let repo: { owner: string; name: string } | undefined;
   if (config.runner) {
     repo = config.runner.repo;
+  } else if (parentLiveness) {
+    // A liveness-only event carries no repository or branch, and the
+    // subagent may work in a checkout its parent never named. The parent's
+    // own hook state, checked under the lock, is the admission.
   } else {
     repo = payload.cwd
       ? await deps.resolveGitRepo(payload.cwd, config.repos)
@@ -716,21 +728,41 @@ async function handleRuntimeHook(
     // and the repository evidence that doc holds stays as it was.
     // Subagent children keep the skip: their events need a verified child
     // transcript.
-    const livenessOnly = !config.runner && !repo && state?.repoScoped === true;
-    if (livenessOnly && payload.isSubagent) {
+    if (parentLiveness && !state) {
+      // Nothing stored for the parent to apply liveness on top of; never
+      // start a summary-less parent from a child's tool call.
+      log('skipped-subagent', `session=${sessionTag} no parent state`);
+      return { action: 'skipped-subagent', detail: 'no parent state' };
+    }
+    if (parentLiveness && state?.lastKind === 'end') {
+      // A child's tool call that lost the race with its parent's end must
+      // not mark the ended parent live again.
+      log('skipped-subagent', `session=${sessionTag} parent ended`);
+      return { action: 'skipped-subagent', detail: 'parent ended' };
+    }
+    const livenessOnly =
+      parentLiveness || (!config.runner && !repo && state?.repoScoped === true);
+    if (livenessOnly && payload.isSubagent && !parentLiveness) {
       log(
         'skipped-unlisted',
         `session=${sessionTag} event=${payload.hookEventName} repo-scoped`,
       );
       return { action: 'skipped-unlisted' };
     }
-    if (!shouldShipEvent(kind, state, now)) {
+    // Liveness has its own, longer window so a busy subagent never takes
+    // the window the parent's own summary-bearing events ship in.
+    if (
+      parentLiveness
+        ? !shouldShipSubagentLiveness(state, now)
+        : !shouldShipEvent(kind, state, now)
+    ) {
       writeHookSessionState(stateDirectory, {
         version: 1,
         sessionId: payload.sessionId,
         runtime,
         seq: state?.seq ?? 0,
         ...(state?.lastShippedAt && { lastShippedAt: state.lastShippedAt }),
+        ...(state?.lastLivenessAt && { lastLivenessAt: state.lastLivenessAt }),
         ...(state?.lastKind && { lastKind: state.lastKind }),
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
@@ -764,7 +796,7 @@ async function handleRuntimeHook(
             transcriptPath,
             payload.sessionId,
           );
-    if (payload.isSubagent && !reduced) {
+    if (payload.isSubagent && !parentLiveness && !reduced) {
       log(
         'skipped-subagent',
         `session=${sessionTag} unverified child transcript`,
@@ -896,10 +928,20 @@ async function handleRuntimeHook(
       version: 1,
       sessionId: payload.sessionId,
       seq,
-      lastShippedAt: now,
+      ...(parentLiveness
+        ? {
+            ...(state?.lastShippedAt && {
+              lastShippedAt: state.lastShippedAt,
+            }),
+            lastLivenessAt: now,
+          }
+        : { lastShippedAt: now }),
       runtime,
       lastKind: kind,
-      ...((repo || state?.repoScoped) && { repoScoped: true }),
+      // A child's checkout says nothing about where its parent shipped.
+      ...(((repo && !parentLiveness) || state?.repoScoped) && {
+        repoScoped: true,
+      }),
       ...herdrPane,
       updatedAt: now,
     });
