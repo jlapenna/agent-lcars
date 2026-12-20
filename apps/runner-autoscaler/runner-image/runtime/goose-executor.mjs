@@ -276,8 +276,9 @@ const PROVIDER_LIMIT_CAUSES = new Set([
 // bad-gateway or unavailable status or LiteLLM's own connection failure means
 // the model backend behind LiteLLM (the Spark pair for `default`) did not
 // answer: the same availability class the OpenCode proxy reports as
-// `LiteLLM model backend unreachable`. A 504 or a plain 500 can be a reachable
-// backend still generating or refusing the request, so neither counts.
+// `LiteLLM model backend unreachable`. A 504 (whatever its body says) or a
+// plain 500 can be a reachable backend still generating or refusing the
+// request, so neither counts.
 const BACKEND_UNREACHABLE_CAUSES = new Set([
   '502 bad gateway',
   '503 service unavailable',
@@ -301,6 +302,7 @@ export function classifyGooseProviderFailure(error) {
   if (
     causes.includes('model is at capacity') ||
     (causes.includes('server error') &&
+      !causes.includes('504 gateway timeout') &&
       causes.some((cause) => BACKEND_UNREACHABLE_CAUSES.has(cause)))
   ) {
     return 'provider-capacity';
@@ -441,7 +443,7 @@ export async function subprocess(
         // container logs. Goose exits 1 once its provider retries are spent.
         const causes =
           stderr.match(
-            /No space left on device|Cannot allocate memory|Operation not permitted|Permission denied|Read-only file system|No such file or directory|out of memory|Network error|Could not connect|Request timed out|Rate limit exceeded|ResourceExhausted|RESOURCE_EXHAUSTED|insufficient_quota|exceeded your current quota|usage_limit_reached|service_spend_limit_reached|org_spend_cap_reached|Credit balance is too low|monthly spend limit|model is at capacity|Server error|502 Bad Gateway|503 Service Unavailable|Connection error|APIConnectionError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/giu,
+            /No space left on device|Cannot allocate memory|Operation not permitted|Permission denied|Read-only file system|No such file or directory|out of memory|Network error|Could not connect|Request timed out|Rate limit exceeded|ResourceExhausted|RESOURCE_EXHAUSTED|insufficient_quota|exceeded your current quota|usage_limit_reached|service_spend_limit_reached|org_spend_cap_reached|Credit balance is too low|monthly spend limit|model is at capacity|Server error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|Connection error|APIConnectionError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/giu,
           ) ?? [];
         reject(
           new Error(
