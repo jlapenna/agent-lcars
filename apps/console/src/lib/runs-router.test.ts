@@ -4418,7 +4418,7 @@ describe('submitReview', () => {
         message: expect.stringContaining('PRRT_0 are unresolved'),
       },
       status: 409,
-      calls: 1,
+      calls: 0,
     },
     {
       name: 'approval when review threads are unreadable',
@@ -4428,7 +4428,7 @@ describe('submitReview', () => {
         message: 'GitHub review threads unavailable',
       },
       status: 502,
-      calls: 1,
+      calls: 0,
     },
     {
       name: 'head moved during approval',
@@ -4681,12 +4681,16 @@ describe('submitReview', () => {
       );
       expect(result.status).toBe(scenario.status);
       expect(github).toHaveBeenCalledTimes(scenario.calls);
-      // Only an approval that reached publication reads the threads.
+      // An approval reads the threads before its final head and policy
+      // checks; a run refused before reaching GitHub reads nothing.
       expect(graphql).toHaveBeenCalledTimes(
         event === 'APPROVE' &&
-          !('policyUnavailable' in scenario) &&
-          scenario.calls > 0 &&
-          !('current' in scenario)
+          !('mode' in scenario) &&
+          !('binding' in scenario) &&
+          !('commit' in scenario) &&
+          !('invalidToken' in scenario) &&
+          !('foreignMarker' in scenario) &&
+          !('inline' in scenario)
           ? 1
           : 0,
       );

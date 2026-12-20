@@ -2264,6 +2264,26 @@ export const runsRouter = os.router({
     };
     const readHead = () => readPullRequestHead(url, headers);
 
+    if (event === 'APPROVE') {
+      // An approval says the reviewer's blockers are gone; its own open
+      // threads would still hold the merge, so resolve or keep them first.
+      // Read before the ownership, head and policy checks so they stay the
+      // last reads before publication.
+      const unresolved = await readUnresolvedReviewerThreads(
+        repo,
+        issue,
+        headers,
+      ).catch(() => {
+        throw errors.BAD_GATEWAY({
+          message: 'GitHub review threads unavailable',
+        });
+      });
+      if (unresolved.length > 0) {
+        throw errors.CONFLICT({
+          message: `Approval refused: your review threads ${unresolved.join(' ')} are unresolved, and GitHub holds the merge until they are. Resolve each one fixed at this head with \`lcars work review resolve-threads <thread-id>...\` and submit again, or request changes for a blocker that remains.`,
+        });
+      }
+    }
     // Recheck ownership before reading the live head, so the GitHub read
     // immediately precedes publication.
     const task = await context.store.readTask(run.task);
@@ -2281,24 +2301,6 @@ export const runsRouter = os.router({
       throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
     }
     await requireCodeReviewAllowed(context, renewed);
-    if (event === 'APPROVE') {
-      // An approval says the reviewer's blockers are gone; its own open
-      // threads would still hold the merge, so resolve or keep them first.
-      const unresolved = await readUnresolvedReviewerThreads(
-        repo,
-        issue,
-        headers,
-      ).catch(() => {
-        throw errors.BAD_GATEWAY({
-          message: 'GitHub review threads unavailable',
-        });
-      });
-      if (unresolved.length > 0) {
-        throw errors.CONFLICT({
-          message: `Approval refused: your review threads ${unresolved.join(' ')} are unresolved, and GitHub holds the merge until they are. Resolve each one fixed at this head with \`lcars work review resolve-threads <thread-id>...\` and submit again, or request changes for a blocker that remains.`,
-        });
-      }
-    }
     const response = await fetch(`${url}/reviews`, {
       method: 'POST',
       headers,
