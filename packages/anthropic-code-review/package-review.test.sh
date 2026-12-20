@@ -70,7 +70,9 @@ for hosted_text in '**Full 2-pass review (`bugs` + `guardrails`):**' \
   'Spawn one separate fresh validator session per' \
   'Wait for all spawned children before' \
   'Scoped guidance is the coordinator'"'"'s step 2 excerpts in the' \
-  'to open `AGENTS.md`, `CLAUDE.md` or repository `SKILL.md` files itself.' \
+  'to open `AGENTS.md`, `CLAUDE.md` or repository `SKILL.md` files for' \
+  'guidance; it reads one as source only when the diff changes it.' \
+  'diff and the coordinator'"'"'s excerpts, with file paths, for any rule the' \
   '`2-pass review:'; do
   grep -Fq "$hosted_text" "$out/README.md" || fail "hosted adapter lost: $hosted_text"
   if grep -Fq "$hosted_text" "$out/opencode.md"; then fail "OpenCode adapter carries hosted text: $hosted_text"; fi

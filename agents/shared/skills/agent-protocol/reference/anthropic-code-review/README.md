@@ -121,7 +121,8 @@ review and comment-quality guidance applies.
    assigned role. Scoped guidance is the coordinator's step 2 excerpts in the
    spawn message, each with its file path, including every hard guardrail
    from an imported skill or runbook. Tell every reviewer and validator not
-   to open `AGENTS.md`, `CLAUDE.md` or repository `SKILL.md` files itself.
+   to open `AGENTS.md`, `CLAUDE.md` or repository `SKILL.md` files for
+   guidance; it reads one as source only when the diff changes it.
    Share the remaining execution budget and reserve time for
    validation and publication. Child reviewers and validators return evidence
    only and never recursively delegate or write to GitHub.
@@ -130,7 +131,9 @@ review and comment-quality guidance applies.
    from `bugs` and `guardrails` that share one root cause in the coordinator
    _before_ spawning validators. Spawn one separate fresh validator session per
    distinct surviving candidate (0 validators when there are 0 candidates),
-   recording its native session ID. Wait for all spawned children before
+   recording its native session ID. Give each validator its candidate, the
+   diff and the coordinator's excerpts, with file paths, for any rule the
+   candidate cites. Wait for all spawned children before
    deciding.
 
    **The tier rules above decide the tier; the reviewer does not.** A small,
