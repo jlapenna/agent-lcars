@@ -55,6 +55,13 @@ if grep -Fq '@ANTHROPIC_REVIEW_REVISION@' "$out/README.md" "$out/opencode.md"; t
 grep -Fq "$revision" "$out/opencode.md" || fail 'OpenCode adapter does not name the revision'
 if grep -q '^ *<!-- provider:' "$out/README.md" "$out/opencode.md"; then fail 'provider markers leaked into a rendered adapter'; fi
 
+# Every review reads the adapter, so maintainer-only packaging notes live in
+# docs/code-review-qualification.md; the revision line reviewers cite stays.
+for adapter in "$out/README.md" "$out/opencode.md"; do
+  grep -Fq "Packaged upstream revision: \`$revision\`." "$adapter" || fail "$(basename "$adapter") lost the revision line"
+  if grep -Eq '^## (Dependency|Provider variants)$' "$adapter"; then fail "$(basename "$adapter") carries maintainer-only sections"; fi
+done
+
 # Hosted providers (Claude, Codex, Antigravity) keep the two independent passes
 # and one fresh validator per candidate (#3727); none of OpenCode's single-pass
 # text reaches them.
@@ -62,6 +69,8 @@ for hosted_text in '**Full 2-pass review (`bugs` + `guardrails`):**' \
   'Run **two** fresh review agents in parallel:' \
   'Spawn one separate fresh validator session per' \
   'Wait for all spawned children before' \
+  'Scoped guidance is the coordinator'"'"'s step 2 excerpts in the' \
+  'to open `AGENTS.md`, `CLAUDE.md` or repository `SKILL.md` files itself.' \
   '`2-pass review:'; do
   grep -Fq "$hosted_text" "$out/README.md" || fail "hosted adapter lost: $hosted_text"
   if grep -Fq "$hosted_text" "$out/opencode.md"; then fail "OpenCode adapter carries hosted text: $hosted_text"; fi
