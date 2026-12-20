@@ -416,8 +416,13 @@ export class JobSecrets {
           : record.promotedVersion;
       const version = snapshot ? snapshot.versions[name] : current;
       if (!version) throw new Error('No approved secret version');
-      if (record.kind === 'gcp-service-account' && version !== current)
-        throw new Error('Credential service account changed');
+      // The snapshot schema admits either shape under any binding, so the
+      // record's kind decides which one this binding may carry.
+      if (record.kind === 'gcp-service-account') {
+        if (version !== current)
+          throw new Error('Credential service account changed');
+      } else if (!/^[1-9][0-9]*$/u.test(version))
+        throw new Error('Credential snapshot version malformed');
       versions[name] = version;
       records.set(name, record);
     }

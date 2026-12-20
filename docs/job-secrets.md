@@ -254,6 +254,11 @@ with `crossRepo`; sets without a GitHub binding retain repository App checkout.
 Before minting Work, LCARS pins the promoted concrete versions in the occurrence.
 Replays and retries retain that snapshot; later occurrences use subsequent
 promotions. Snapshot persistence contains names and version numbers, not values.
+Delivery checks each snapshot binding against its record's kind: a static
+binding must carry a concrete numeric version, and a service-account binding
+must carry exactly the record's current email. Any other value is refused
+before Secret Manager is read or a token is minted, and the Secret Manager
+backend re-validates the version format before building a resource path.
 
 Both checkout-token delivery and `GET /runs/{runId}/job-secrets` verify the live
 run token, occurrence/repository binding, current profile, set revision, current
