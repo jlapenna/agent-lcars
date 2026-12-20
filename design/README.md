@@ -35,11 +35,12 @@ prototype updates it there too. A maintainer's decision about the console
 outranks an older drawing — record it here rather than let the two disagree.
 Decisions the prototype already carries:
 
-- The rail has seven destinations: Bridge, Inbox, Agents, Shuttlebay, Work,
-  Sessions and Costs, in the console's order and accents. Settings opens from
-  the ⋮ menu. Agents was retired in #4135 without the maintainer's approval
-  and is restored in the console, with the Bridge's decision inbox, runner
-  fleet and stopped work. The prototype (`fleet-console.html`) does not draw
+- The rail has eight destinations: Bridge, Inbox, Agents, Shuttlebay, Work,
+  Jobs, Sessions and Costs, in the console's order and accents. Jobs opens
+  Work's Jobs sub-page (`/work/jobs`). Settings opens from the ⋮ menu. Agents
+  (#4135) and the Jobs rail entry (#4104) were removed without the
+  maintainer's approval and are restored in the console, with the Bridge's
+  decision inbox, runner fleet and stopped work. The prototype (`fleet-console.html`) does not draw
   them yet; until it does, the console and
   `docs/console-information-architecture.md` are the reference for them.
 - Jobs lists all registered jobs, including disabled and invalid sources, with

@@ -16,7 +16,7 @@ in its pull request and waits for that approval.
 
 ## Destinations
 
-The rail has seven destinations. Settings is reached from the console menu.
+The rail has eight destinations. Settings is reached from the console menu.
 
 | Destination | Shows                                                                                                                             | Route         |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -25,6 +25,7 @@ The rail has seven destinations. Settings is reached from the console menu.
 | Agents      | The fleet snapshot, active dispatches with their runner, active CLI sessions, recent outcomes with history, and claimed idle work | `/agents`     |
 | Shuttlebay  | Runner lanes, hosts, admission and capacity                                                                                       | `/shuttlebay` |
 | Work        | Work items in every state, and what creates them                                                                                  | `/work`       |
+| Jobs        | Repository jobs, their sources and credentials (Work's Jobs sub-page)                                                             | `/work/jobs`  |
 | Sessions    | Finished runs and the session archive                                                                                             | `/sessions`   |
 | Costs       | Spend and token ledgers                                                                                                           | `/costs`      |
 
@@ -38,7 +39,9 @@ Work has four sub-pages, shown as one sub-navigation row on each of them:
 | Issue sources | Issue sources that admit work                                | `/work/issues`    |
 
 The row shows all four sub-pages to every visitor and marks the current one;
-`/work/jobs/credentials` marks Jobs. Each sub-page keeps its own access rule
+`/work/jobs/credentials` marks Jobs. The rail's Jobs destination opens
+`/work/jobs` and is the current rail entry there and on its credentials view;
+the other sub-pages mark Work. Each sub-page keeps its own access rule
 and says so when a login lacks it: Jobs needs `work.operator` with the `goose`
 pipeline, its credentials view `secrets.admin`.
 
@@ -232,7 +235,6 @@ for a `work.operator` login with the `goose` pipeline, as before Jobs moved.
 
 Recorded exceptions:
 
-- Jobs is one click deeper, a Work sub-page.
 - `/work` shows its sub-navigation to a login without the Work grant; Jobs
   refuses such a login with its own message.
 - Tasks in flight counts live runs only; the retired "logical tasks" figure

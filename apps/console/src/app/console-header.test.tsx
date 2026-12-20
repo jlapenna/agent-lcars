@@ -205,11 +205,12 @@ describe('ConsoleNavRail (standalone)', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Console sections' });
     const links = within(nav).getAllByRole('link');
-    expect(links).toHaveLength(7);
-    // Jobs is a Work sub-page, not a destination.
-    expect(
-      within(nav).queryByRole('link', { name: 'Jobs' }),
-    ).not.toBeInTheDocument();
+    expect(links).toHaveLength(8);
+    // Jobs is a destination that opens Work's Jobs sub-page.
+    expect(within(nav).getByRole('link', { name: 'Jobs' })).toHaveAttribute(
+      'href',
+      '/work/jobs',
+    );
     expect(within(nav).getByRole('link', { name: 'Sessions' })).toHaveAttribute(
       'aria-current',
       'page',

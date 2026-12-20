@@ -366,11 +366,11 @@ test('retired Jobs addresses land on Work › Jobs with their query', async ({
   );
   await page.goto('/jobs?repo=jlapenna%2Fagent-lcars');
   await expect(page).toHaveURL('/work/jobs?repo=jlapenna%2Fagent-lcars');
-  // Jobs is a Work sub-page: the rail highlights Work, the sub-navigation Jobs.
+  // The rail highlights Jobs, and Work's sub-navigation marks Jobs too.
   await expect(
     page
       .getByRole('navigation', { name: 'Console sections' })
-      .getByRole('link', { name: 'Work', exact: true }),
+      .getByRole('link', { name: 'Jobs', exact: true }),
   ).toHaveAttribute('aria-current', 'page');
   await expect(
     page

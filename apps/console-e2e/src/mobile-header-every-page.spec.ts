@@ -33,6 +33,7 @@ const CONSOLE_DESTINATIONS = [
   'Agents',
   'Shuttlebay',
   'Work',
+  'Jobs',
   'Sessions',
   'Costs',
 ] as const;
@@ -56,7 +57,7 @@ const AUTHENTICATED_VIEWS = [
   {
     name: 'Work jobs',
     path: '/work/jobs',
-    current: 'work',
+    current: 'jobs',
     overflowMenu: true,
   },
   {

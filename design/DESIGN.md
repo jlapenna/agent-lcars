@@ -248,7 +248,7 @@ and grows with the rail if navigation wraps. Never restore a fixed desktop
 height or place navigation beside the title: long session titles and refresh
 metadata must not squeeze each other out of the frame.
 
-The rail has seven destinations, in `CONSOLE_DESTINATIONS` order; Settings opens
+The rail has eight destinations, in `CONSOLE_DESTINATIONS` order; Settings opens
 from the console menu. A destination with sub-pages (Work: Items, Schedules,
 Jobs, Issue sources) opens each with one sub-navigation row above its
 workspace: square segment modules at the 52% accent, the current one at full

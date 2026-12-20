@@ -121,6 +121,7 @@ test.describe('Work operator access', () => {
       'Inbox',
       'Agents',
       'Shuttlebay',
+      'Jobs',
       'Sessions',
       'Costs',
     ]) {
@@ -219,7 +220,12 @@ test.describe('Work operator access', () => {
       page
         .getByRole('navigation', { name: 'Console sections' })
         .getByRole('link'),
-    ).toHaveCount(7);
+    ).toHaveCount(8);
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Console sections' })
+        .getByRole('link', { name: 'Jobs', exact: true }),
+    ).toHaveAttribute('href', '/work/jobs');
     await expect(
       page
         .getByRole('navigation', { name: 'Work pages' })

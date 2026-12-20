@@ -7,7 +7,7 @@ import { WorkSubnav } from '../work-subnav';
 import { JobsPanel } from './jobs-panel';
 
 export default consolePage({
-  current: 'work',
+  current: 'jobs',
   title: 'Repository jobs',
   access: 'login',
   render({ session }) {

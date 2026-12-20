@@ -4,8 +4,11 @@ export type NavKey =
   | 'agents'
   | 'shuttlebay'
   // 'work' joined the destinations in sub-project 2. Its sub-pages
-  // (/work/schedules, /work/jobs, /work/issues) set it as current too.
+  // (/work/schedules, /work/issues) set it as current too.
   | 'work'
+  // Jobs is a rail destination that opens Work's Jobs sub-page; /work/jobs
+  // and its credentials view set it as current.
+  | 'jobs'
   | 'sessions'
   | 'costs'
   // Settings is reached from the console menu, not the rail, so it has no
@@ -31,6 +34,7 @@ export const CONSOLE_DESTINATIONS: ReadonlyArray<{
     accent: 'blue',
   },
   { key: 'work', href: '/work', label: 'Work', accent: 'violet' },
+  { key: 'jobs', href: '/work/jobs', label: 'Jobs', accent: 'violet' },
   { key: 'sessions', href: '/sessions', label: 'Sessions', accent: 'teal' },
   { key: 'costs', href: '/costs', label: 'Costs', accent: 'gold' },
 ];
