@@ -1325,6 +1325,15 @@ grep -q -- '--resume sess_1' "$CLAUDE_ARGS_LOG" 2>/dev/null ||
 if grep -q 'A human replied on' "$CLAUDE_ARGS_LOG" 2>/dev/null; then
   fail "happy path: reply-round framing leaked into a dispatch with no reply ($(cat "$CLAUDE_ARGS_LOG"))"
 fi
+# An implementation reads the protocol's implementation companion, once each.
+grep -Fq 'the shared protocol at $AGENT_PROTOCOL_PATH, then its' "$CLAUDE_ARGS_LOG" ||
+  fail "happy path: implement prompt did not name the shared protocol"
+grep -Fq 'implementation reference at $AGENT_PROTOCOL_IMPLEMENT_PATH' "$CLAUDE_ARGS_LOG" ||
+  fail "happy path: implement prompt did not name the implementation reference"
+grep -Fq 'Read each file once, in its own read.' "$CLAUDE_ARGS_LOG" ||
+  fail "happy path: implement prompt did not ask for one read per file"
+grep -Fxq "AGENT_PROTOCOL_IMPLEMENT_PATH=$baked/agents/shared/skills/agent-protocol/reference/implement.md" "$scenario_runner_temp/runtime-env" ||
+  fail "happy path: implement dispatch did not export the implementation reference"
 
 # Production starts without RUNTIME_HELPERS_DIR in the QueueExecutor
 # container. Its default must be exported to prepare/verify helpers; the
@@ -2275,6 +2284,10 @@ if grep -Fq 'answer that follow-up directly' "$CODEX_ARGS_LOG"; then
 fi
 grep -Fq 'Produce the full report and address the reply within it' "$CODEX_ARGS_LOG" ||
   fail "codex native report fresh follow-up: prompt did not ask for the full report ($(cat "$CODEX_ARGS_LOG"))"
+# A reply round without the earlier conversation reads the protocol afresh,
+# implementation reference included.
+grep -Fq 'implementation reference at $AGENT_PROTOCOL_IMPLEMENT_PATH' "$CODEX_ARGS_LOG" ||
+  fail "codex native report fresh follow-up: fresh reply prompt did not name the implementation reference"
 echo "scenario codex-native-report-followup-fresh: OK"
 
 # The QueueExecutor adapter must enforce the OpenCode budget bound
@@ -2423,6 +2436,15 @@ grep -Fq 'the pull-request review body must contain this exact literal' "$OPENCO
   fail "github review: review prompt did not require the marker on the review body ($(cat "$OPENCODE_ARGS_LOG"))"
 grep -Fq 'the Anthropic review procedure at $AGENT_REVIEW_PATH' "$OPENCODE_ARGS_LOG" ||
   fail "github review: provider was not directed to the trusted review procedure"
+# A review reads the core protocol and the review procedure, never the
+# implementation companion (agent-protocol §0).
+grep -Fq 'the shared protocol at $AGENT_PROTOCOL_PATH' "$OPENCODE_ARGS_LOG" ||
+  fail "github review: review prompt did not name the shared protocol"
+grep -Fq 'Read each file once, in its own read.' "$OPENCODE_ARGS_LOG" ||
+  fail "github review: review prompt did not ask for one read per file"
+if grep -Fq 'AGENT_PROTOCOL_IMPLEMENT_PATH' "$OPENCODE_ARGS_LOG" "$scenario_runner_temp/runtime-env"; then
+  fail "github review: a review dispatch was given the implementation reference"
+fi
 expected_revision=$(cat "$baked/agents/shared/skills/agent-protocol/reference/anthropic-code-review/revision")
 grep -Fq "cite the packaged upstream revision $expected_revision." "$OPENCODE_ARGS_LOG" ||
   fail "github review: missing packaged revision in the coordinator prompt"
@@ -2638,6 +2660,26 @@ if grep -q 'A human replied on' "$CLAUDE_ARGS_LOG" 2>/dev/null; then
 fi
 
 echo "scenario event-prompt: OK"
+
+# Without a resumable session the event round is a fresh briefing: it names
+# both protocol files, and the wait instructions point at the implementation
+# reference that holds them.
+export FAKE_MODE=event FAKE_BRIEF_NO_RESUME=1
+export FAKE_REPLY='[lcars-event] github:run:octo/example/42 completed'
+run_scenario event-prompt-fresh
+unset FAKE_MODE FAKE_REPLY FAKE_BRIEF_NO_RESUME
+
+[ "$rc" -eq 0 ] || fail "event-prompt-fresh: expected exit 0, got $rc"
+grep -q 'The event arrived:' "$CLAUDE_ARGS_LOG" 2>/dev/null ||
+  fail "event-prompt-fresh: prompt did not carry the fresh event framing ($(cat "$CLAUDE_ARGS_LOG" 2>/dev/null))"
+grep -Fq 'the shared protocol at $AGENT_PROTOCOL_PATH, then its' "$CLAUDE_ARGS_LOG" ||
+  fail "event-prompt-fresh: prompt did not name the shared protocol"
+[ "$(grep -Fo 'implementation reference at $AGENT_PROTOCOL_IMPLEMENT_PATH' "$CLAUDE_ARGS_LOG" | wc -l)" -eq 2 ] ||
+  fail "event-prompt-fresh: prompt did not name the implementation reference for reading and waiting"
+grep -Fxq "AGENT_PROTOCOL_IMPLEMENT_PATH=$baked/agents/shared/skills/agent-protocol/reference/implement.md" "$scenario_runner_temp/runtime-env" ||
+  fail "event-prompt-fresh: event dispatch did not export the implementation reference"
+
+echo "scenario event-prompt-fresh: OK"
 
 # --- Scenario 2: no-deliverable ---------------------------------------------
 # The PR-marker lookup gh api call finds nothing, so the native verifier's
