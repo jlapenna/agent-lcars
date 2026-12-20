@@ -86,10 +86,13 @@ import {
   type ProviderCredentialWindow,
 } from './queue-admission-status';
 import {
+  cancelRefundsReviewCharge,
   REVIEW_ROUNDS_PER_CLAIM,
   reviewBudgetAt,
   reviewBudgetWindowAt,
+  reviewChargesAfter,
   reviewClaimsAfter,
+  reviewRefund,
 } from './review-budget';
 import { joinRunMessage } from './run-message';
 import {
@@ -233,6 +236,7 @@ export class FirestoreStore implements OrchestratorStore {
   readonly #readPageSize: number;
   readonly #reviewBudget: DocumentReference;
   readonly #reviewClaims: DocumentReference;
+  readonly #reviewCharges: DocumentReference;
   readonly #reviewRoundsPerHour: number | undefined;
 
   constructor(options: FirestoreStoreOptions) {
@@ -260,6 +264,11 @@ export class FirestoreStore implements OrchestratorStore {
     this.#reviewClaims = this.#firestore
       .collection(`${prefix}review-budget`)
       .doc('claims');
+    // Charged claims by run id, also beside the allowance: the only proof a
+    // canceled-before-start claim may give its rounds back.
+    this.#reviewCharges = this.#firestore
+      .collection(`${prefix}review-budget`)
+      .doc('charges');
     this.#sourceWorkIds = this.#firestore.collection(`${prefix}work-sources`);
     this.#tasks = this.#firestore.collection(`${prefix}tasks`);
     this.#runs = this.#firestore.collection(`${prefix}runs`);
@@ -997,6 +1006,24 @@ export class FirestoreStore implements OrchestratorStore {
       if (taskRef === undefined) {
         throw new Error('run transaction decision has no task reference');
       }
+      // Read before any write: a claimed review canceled before its provider
+      // started gives its rounds back in this same commit.
+      const refund =
+        run !== undefined &&
+        this.#reviewRoundsPerHour !== undefined &&
+        cancelRefundsReviewCharge(run, outcome.run)
+          ? await Promise.all([
+              tx.get(this.#reviewBudget),
+              tx.get(this.#reviewCharges),
+            ]).then(([budget, charges]) =>
+              reviewRefund({
+                budget: budget.data(),
+                charges: charges.data(),
+                runId: run.runId,
+                now: outcome.run?.updatedAt ?? '',
+              }),
+            )
+          : undefined;
       const storedRuns = await this.#taskRunsIn(tx, outcome.task.task);
       const cooldownWrites = await this.#prepareProviderCooldownWrites(tx, [
         outcome.run,
@@ -1019,6 +1046,10 @@ export class FirestoreStore implements OrchestratorStore {
         tx.set(this.#runRef(additionalRun.runId), additionalRun);
       }
       this.#commitProviderCooldownWrites(tx, cooldownWrites);
+      if (refund !== undefined) {
+        tx.set(this.#reviewBudget, refund.budget);
+        tx.set(this.#reviewCharges, refund.charges);
+      }
       for (const entry of [...outcome.outbox, ...written.events]) {
         tx.set(this.#outboxRef(entry.entryId), entry);
       }
@@ -1766,16 +1797,20 @@ export class FirestoreStore implements OrchestratorStore {
       const limit = this.#reviewRoundsPerHour;
       let budgetReservation: { hour: number; rounds: number } | undefined;
       let claimsRecord: unknown;
+      let chargesRecord: unknown;
       if (selected?.params?.['mode'] === 'review' && limit !== undefined) {
-        const [budgetSnapshot, claimsSnapshot] = await Promise.all([
-          tx.get(this.#reviewBudget),
-          tx.get(this.#reviewClaims),
-        ]).catch((cause: unknown) => {
-          throw new ReviewBudgetReadError('Review budget read failed', {
-            cause,
+        const [budgetSnapshot, claimsSnapshot, chargesSnapshot] =
+          await Promise.all([
+            tx.get(this.#reviewBudget),
+            tx.get(this.#reviewClaims),
+            tx.get(this.#reviewCharges),
+          ]).catch((cause: unknown) => {
+            throw new ReviewBudgetReadError('Review budget read failed', {
+              cause,
+            });
           });
-        });
         claimsRecord = claimsSnapshot.data();
+        chargesRecord = chargesSnapshot.data();
         const budget = reviewBudgetAt(budgetSnapshot.data(), input.now, limit);
         if (!budget || budget.remaining < REVIEW_ROUNDS_PER_CLAIM) {
           selected = selectRun(
@@ -1802,6 +1837,13 @@ export class FirestoreStore implements OrchestratorStore {
           claimed.pipeline,
         );
         if (claims) tx.set(this.#reviewClaims, claims);
+        // A full record leaves this claim charged with no refund path.
+        const charges = reviewChargesAfter(
+          chargesRecord,
+          input.now,
+          claimed.runId,
+        );
+        if (charges) tx.set(this.#reviewCharges, charges);
       }
       tx.set(first.doc.ref, claimed);
       tx.set(

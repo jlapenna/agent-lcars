@@ -303,6 +303,134 @@ describe.skipIf(emulatorHost === undefined)('FirestoreStore (emulator)', () => {
     });
   });
 
+  describe('refunds a review claim canceled before its provider started', () => {
+    const hour = Date.parse('2026-12-12T20:00:00.000Z') / 3_600_000;
+    const PIPELINES = ['claude', 'codex'];
+    async function charged(reviews: number) {
+      const collectionPrefix = `review-refund-${crypto.randomUUID()}-`;
+      const host = emulatorHost ?? 'localhost:8080';
+      const store = new FirestoreStore({
+        projectId: 'demo-orchestrator',
+        databaseId: '(default)',
+        collectionPrefix,
+        emulatorHost: host,
+        reviewRoundsPerHour: 20,
+      });
+      const budget = new Firestore({
+        projectId: 'demo-orchestrator',
+        host,
+        ssl: false,
+      }).collection(`${collectionPrefix}review-budget`);
+      let now = '2026-12-12T20:05:00.000Z';
+      const orchestrator = new Orchestrator(
+        store,
+        { now: () => now },
+        { pipelines: PIPELINES, allowedPipelines: () => PIPELINES },
+      );
+      const runIds: string[] = [];
+      // One live review per provider, so each claim takes its own lane.
+      for (let issue = 1; issue <= reviews; issue++) {
+        const pipeline = PIPELINES[issue - 1]!;
+        const outcome = await orchestrator.request({
+          taskId: { repo: 'octo/example', issue },
+          requestId: `refund-${issue}`,
+          pipeline,
+          params: { mode: 'review' },
+          work: { spec: { title: 'Review refund fixture' } },
+        });
+        if (isRefusal(outcome)) throw new Error('unexpected request refusal');
+        const runId = decidedRun(outcome).runId;
+        await store.enqueueRun({ runId, now });
+        expect(
+          await store.claimQueuedRun({
+            now,
+            pipelines: [pipeline],
+            claimedBy: 'executor',
+            claimedBySubject: 'test',
+            tokenHash: 'a'.repeat(64),
+            reviewOnly: true,
+          }),
+        ).toMatchObject({ runId });
+        runIds.push(runId);
+      }
+      return {
+        store,
+        orchestrator,
+        runIds,
+        setNow(next: string) {
+          now = next;
+        },
+        hourly: async () => (await budget.doc('hourly').get()).data(),
+        charges: async () => (await budget.doc('charges').get()).data(),
+        setHourly: (data: object) => budget.doc('hourly').set(data),
+      };
+    }
+
+    it('records each charged claim and refunds a canceled-before-start claim exactly once', async () => {
+      const f = await charged(2);
+      const [first, second] = f.runIds;
+      expect(await f.hourly()).toEqual({ hour, rounds: 4 });
+      expect(await f.charges()).toEqual({ hour, runIds: [first, second] });
+
+      expect(
+        isRefusal(await f.orchestrator.cancel(first!, 'pull request closed')),
+      ).toBe(false);
+      expect(await f.hourly()).toEqual({ hour, rounds: 2 });
+      expect(await f.charges()).toEqual({ hour, runIds: [second] });
+
+      // A retried cancel is refused and refunds nothing.
+      expect(await f.orchestrator.cancel(first!, 'retry')).toMatchObject({
+        refused: true,
+      });
+      expect(await f.hourly()).toEqual({ hour, rounds: 2 });
+      expect(
+        await f.store.readReviewBudget('2026-12-12T20:06:00.000Z'),
+      ).toMatchObject({ remaining: 18 });
+    });
+
+    it('keeps the charge of a review whose provider started before it was canceled', async () => {
+      const f = await charged(1);
+      const [runId] = f.runIds;
+      await f.store.transactRun({
+        runId: runId!,
+        decide: ({ task, run }) =>
+          task === undefined || run?.queue === undefined
+            ? refused('unknown-run')
+            : {
+                task: task.task,
+                run: {
+                  ...run,
+                  queue: {
+                    ...run.queue,
+                    providerProcessStartedAt: '2026-12-12T20:06:00.000Z',
+                  },
+                },
+                outbox: [],
+              },
+      });
+      expect(isRefusal(await f.orchestrator.cancel(runId!))).toBe(false);
+      expect(await f.hourly()).toEqual({ hour, rounds: 2 });
+      expect(await f.charges()).toEqual({ hour, runIds: [runId] });
+    });
+
+    it('does not refund into a window that has already ended', async () => {
+      const f = await charged(1);
+      f.setNow('2026-12-12T21:01:00.000Z');
+      expect(isRefusal(await f.orchestrator.cancel(f.runIds[0]!))).toBe(false);
+      expect(await f.hourly()).toEqual({ hour, rounds: 2 });
+      expect(
+        await f.store.readReviewBudget('2026-12-12T21:01:00.000Z'),
+      ).toMatchObject({ remaining: 20 });
+    });
+
+    it('never refunds below zero', async () => {
+      const f = await charged(1);
+      await f.setHourly({ hour, rounds: 1 });
+      expect(isRefusal(await f.orchestrator.cancel(f.runIds[0]!))).toBe(false);
+      expect(await f.hourly()).toEqual({ hour, rounds: 0 });
+    });
+  });
+
   it('falls back to raw native pages after an older writer replaces a task projection', async () => {
     const collectionPrefix = `native-state-rollback-${crypto.randomUUID()}-`;
     const projectId = 'demo-orchestrator';

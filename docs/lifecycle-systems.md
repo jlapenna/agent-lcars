@@ -827,8 +827,21 @@ claim never makes a second pull request read. Head-review recovery then reviews 
 right after the response, with the next maintenance sweep as the backstop. The
 read is bounded at 3.5 seconds, and an error or timeout returns the claim
 unchanged: the exact-head check at publication remains the guarantee, and a
-GitHub outage must not stall every review. The review budget rounds the claim
-reserved are not refunded.
+GitHub outage must not stall every review. Because no provider started, that
+cancellation refunds the review-budget rounds the claim reserved, once, and
+only into the still-current window that was charged
+([review budgets](code-review-qualification.md#review-budgets)). A review that
+was canceled after its provider started keeps its charge.
+
+A closed pull request does not wait for that claim. A confirmed close of the
+anchor (`handleIgnoredDelivery` in `apps/console/src/lib/orchestrator-routes.ts`)
+cancels its unclaimed active run if the run was created before the close.
+This applies to implementation work and to any review that has a full
+`reviewHead`, because the claim-time check would cancel that review anyway. It
+never takes a provider claim or budget rounds. A review with no `reviewHead`
+stays queued and is published or refused as before. A moved head is still
+caught at claim time, or for an older-head automatic review by the next push's
+admission.
 
 A push can also land while a claimed review is working. When the Console
 refuses that run's `submit` (or withdraws its approval) or `park` because the

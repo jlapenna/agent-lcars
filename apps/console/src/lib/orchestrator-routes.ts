@@ -712,9 +712,17 @@ async function handleIgnoredDelivery(
     });
     if (lifecycle?.state === 'closed') {
       const activeRun = await deps.store.readActiveRun(closure.taskId);
-      // Closed anchors still support explicit review and tagged-reply
-      // semantics. Only never-started implementation work is stale.
-      if (activeRun?.params?.['mode'] === 'implement') {
+      // Closed anchors still support tagged-reply semantics. Never-started
+      // implementation work is stale, and so is a review of a recorded head:
+      // the claim-time check would cancel it anyway, after spending a
+      // provider claim and its review-budget rounds.
+      const reviewHead = activeRun?.params?.['reviewHead'];
+      if (
+        activeRun?.params?.['mode'] === 'implement' ||
+        (activeRun?.params?.['mode'] === 'review' &&
+          typeof reviewHead === 'string' &&
+          /^[0-9a-f]{40}$/u.test(reviewHead))
+      ) {
         const canceled = await deps.orchestrator.cancelUnclaimedBefore({
           runId: activeRun.runId,
           notAfter: lifecycle.sourceUpdatedAt,
