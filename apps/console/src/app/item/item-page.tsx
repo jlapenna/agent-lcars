@@ -1,23 +1,20 @@
 import { isSourceManagedWork } from '@agent-lcars/work';
 import { type ItemView, latestRun } from '@agent-lcars/work/derive';
 import { Alert, Badge, Stack, Text } from '@mantine/core';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import type { ItemAnchor } from '../../lib/item-href';
 import type { LogicalWork, LogicalWorkState } from '../../lib/logical-work';
 import type { TaskDetailResult } from '../../lib/task-detail';
 import { PipelineBadge } from '../agent-activity-panel';
-import { ConsoleCommandUtilities } from '../console-command-utilities';
 import { DetailWorkspace } from '../detail-workspace';
 import { IssueSourcePanel } from '../issue-source';
 import { ItemOverflowMenu } from '../item-overflow-menu';
 import { OpsPanel } from '../ops-primitives';
-import { NavPageLoading } from '../page-loading';
 import { GithubDetailReply } from '../task/github-detail-reply';
 import { ReviewWait } from '../task/review-wait';
 import { RunsSection } from '../task/runs-section';
 import { TaskDetailHistory } from '../task/task-detail-history';
-import { withConsolePageShell } from '../with-console-page-shell';
 import {
   cancelItem,
   redispatchItem,
@@ -66,16 +63,17 @@ export type ItemDetail =
 
 export interface ItemPageProps {
   detail: ItemDetail;
-  title: string;
-  subtitle: string;
-  dataAt?: string;
   /** Session links open `/sessions`, which is admin only. */
   canViewSessions: boolean;
-  utilities: Omit<
-    ComponentProps<typeof ConsoleCommandUtilities>,
-    'includeNavigation'
-  >;
 }
+
+/** Both item routes declare the same frame, so the Work destination stays
+ * highlighted, under the same title, while either loads. */
+export const ITEM_PAGE = {
+  current: 'work',
+  title: 'Work item',
+  loadingRows: 4,
+} as const;
 
 interface Sections {
   summary: ReactNode;
@@ -256,10 +254,7 @@ function githubSections(task: GithubItemDetail): Sections {
  * support (a GitHub anchor's edit form, a native item's review wait) is
  * simply absent.
  */
-export function ItemPageContent({
-  detail,
-  canViewSessions,
-}: Pick<ItemPageProps, 'detail' | 'canViewSessions'>) {
+export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
   if (detail.status === 'error') {
     return (
       // The message is the page; a "No data warnings" band above it would
@@ -296,39 +291,5 @@ export function ItemPageContent({
         )}
       </Stack>
     </DetailWorkspace>
-  );
-}
-
-export const ItemPage = withConsolePageShell<ItemPageProps>(
-  ItemPageContent,
-  ({ title, subtitle, dataAt, utilities }) => ({
-    className: 'work-page-shell',
-    current: 'work',
-    dataAt,
-    title,
-    subtitle,
-    utilities: (
-      <>
-        <div className="console-utilities--desktop">
-          <ConsoleCommandUtilities {...utilities} />
-        </div>
-        <div className="console-utilities--mobile">
-          <ConsoleCommandUtilities {...utilities} includeNavigation />
-        </div>
-      </>
-    ),
-  }),
-);
-
-/** Both item routes stream behind the same fallback, so the Work destination
- * stays highlighted while either loads. */
-export function ItemPageLoading() {
-  return (
-    <NavPageLoading
-      current="work"
-      title="Work item"
-      className="work-page-shell"
-      rows={4}
-    />
   );
 }

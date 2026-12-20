@@ -1,18 +1,14 @@
 import { PIPELINES } from '@agent-lcars/work';
 import { Stack, Text } from '@mantine/core';
-import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
-import { auth } from '@/auth';
 import { controlPlaneRepository } from '@/lib/deployment';
-import { getWatchedRepos } from '@/lib/github-client';
 import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
-import { ConsoleCommandUtilities } from '../../console-command-utilities';
+import { consolePage } from '../../console-page';
 import { NavSuspense } from '../../nav-suspense';
 import { OpsPanel } from '../../ops-primitives';
-import { NavPageLoading, PageLoading } from '../../page-loading';
-import { withConsolePageShell } from '../../with-console-page-shell';
+import { PageLoading } from '../../page-loading';
 import { WorkSubnav } from '../work-subnav';
 import { WorkReadWarnings, WorkWorkspace } from '../work-workspace';
 import {
@@ -99,69 +95,27 @@ function SchedulesViewContent({ canCreateWork }: SchedulesViewProps) {
 }
 
 interface SchedulesViewProps {
-  watchedRepos: ReturnType<typeof getWatchedRepos>;
   /** Native creation requires the same work.operator grant as this route's
    * schedule operations. */
   canCreateWork: boolean;
 }
 
-const SchedulesView = withConsolePageShell(
-  SchedulesViewContent,
-  ({ watchedRepos, canCreateWork }: SchedulesViewProps) => ({
-    className: 'work-schedules-page-shell',
-    current: 'work',
-    title: 'Schedules',
-    subtitle: 'Recurring native work',
-    utilities: (
-      <>
-        <div className="work-utilities work-utilities--desktop console-utilities--desktop">
-          <ConsoleCommandUtilities
-            watchedRepos={watchedRepos}
-            includeQuickTask={canCreateWork}
-          />
-        </div>
-        <div className="work-utilities work-utilities--mobile console-utilities--mobile">
-          <ConsoleCommandUtilities
-            watchedRepos={watchedRepos}
-            includeNavigation
-            includeQuickTask={canCreateWork}
-          />
-        </div>
-      </>
-    ),
-  }),
-);
-
-async function SchedulesPageShell() {
-  const session = await auth();
-  if (!session) redirect('/login');
-  return (
-    <SchedulesView
-      watchedRepos={getWatchedRepos()}
-      canCreateWork={
-        session.user?.login !== undefined &&
-        resolvePrincipal(
-          `github:${session.user.login}`,
-          workGrants(),
-        )?.scopes.includes('work.operator') === true
-      }
-    />
-  );
-}
-
-export default function SchedulesPage() {
-  return (
-    <NavSuspense
-      fallback={
-        <NavPageLoading
-          current="work"
-          title="Schedules"
-          className="work-schedules-page-shell"
-          rows={4}
-        />
-      }
-    >
-      <SchedulesPageShell />
-    </NavSuspense>
-  );
-}
+export default consolePage({
+  current: 'work',
+  title: 'Schedules',
+  loadingRows: 4,
+  access: 'signed-in',
+  render({ session }) {
+    const canCreateWork =
+      session.user?.login !== undefined &&
+      resolvePrincipal(
+        `github:${session.user.login}`,
+        workGrants(),
+      )?.scopes.includes('work.operator') === true;
+    return {
+      subtitle: 'Recurring native work',
+      utilities: { includeQuickTask: canCreateWork },
+      body: <SchedulesViewContent canCreateWork={canCreateWork} />,
+    };
+  },
+});

@@ -1,10 +1,7 @@
 import { REVIEW_LABELS } from '@agent-lcars/dispatch-contracts';
 import { REVIEW_ROUNDS_PER_CLAIM } from '@agent-lcars/orchestrator';
 import { Text } from '@mantine/core';
-import { redirect } from 'next/navigation';
 
-import { auth } from '@/auth';
-import { getWatchedRepos } from '@/lib/github-client';
 import { createOrchestratorRuntime } from '@/lib/orchestrator-runtime';
 import { UNIFIED_REVIEW_LABEL } from '@/lib/pr-review-routing';
 import {
@@ -12,23 +9,19 @@ import {
   readEffectiveReviewPolicy,
 } from '@/lib/review-policy';
 
-import { ConsoleCommandUtilities } from '../console-command-utilities';
 import { AccountIdentity } from '../console-frame-readouts';
+import { consolePage } from '../console-page';
 import { DensityToggle } from '../density-toggle';
 import { DetailWorkspace } from '../detail-workspace';
 import { InboxNotificationsToggle } from '../inbox-notifications';
-import { NavSuspense } from '../nav-suspense';
 import { OpsPanel } from '../ops-primitives';
-import { NavPageLoading } from '../page-loading';
 import { ThemeToggle } from '../theme-toggle';
-import { withConsolePageShell } from '../with-console-page-shell';
 import { ReviewPolicyForm } from './review-policy-form';
 
 interface SettingsViewProps {
   policy?: EffectiveReviewPolicy;
   budget?: { limit: number; remaining: number | null };
   isAdmin: boolean;
-  watchedRepos: ReturnType<typeof getWatchedRepos>;
 }
 
 /** Browser and account preferences, moved off the console menu so the menu
@@ -74,66 +67,26 @@ function SettingsContent({ isAdmin, policy, budget }: SettingsViewProps) {
   );
 }
 
-const SettingsView = withConsolePageShell(
-  SettingsContent,
-  ({ isAdmin, watchedRepos }: SettingsViewProps) => ({
-    current: 'settings',
-    title: 'Settings',
-    subtitle: 'This browser and account',
-    utilities: (
-      <>
-        <div className="console-utilities--desktop">
-          <ConsoleCommandUtilities
-            watchedRepos={watchedRepos}
-            includeQuickTask={isAdmin}
-          />
-        </div>
-        <div className="console-utilities--mobile">
-          <ConsoleCommandUtilities
-            watchedRepos={watchedRepos}
-            includeNavigation
-            includeQuickTask={isAdmin}
-          />
-        </div>
-      </>
-    ),
-  }),
-);
-
-async function AuthenticatedSettingsPage() {
-  const session = await auth();
-  if (!session?.user?.login) redirect('/');
-  const isAdmin = session.user.isAdmin === true;
-  const [policy, budget] = isAdmin
-    ? await Promise.all([
-        readEffectiveReviewPolicy(),
-        createOrchestratorRuntime().store.readReviewBudget?.(
-          new Date().toISOString(),
-        ),
-      ])
-    : [];
-  return (
-    <SettingsView
-      policy={policy}
-      budget={budget}
-      isAdmin={isAdmin}
-      watchedRepos={getWatchedRepos()}
-    />
-  );
-}
-
-export default function SettingsPage() {
-  return (
-    <NavSuspense
-      fallback={
-        <NavPageLoading
-          current="settings"
-          title="Settings"
-          className="settings-page-loading"
-        />
-      }
-    >
-      <AuthenticatedSettingsPage />
-    </NavSuspense>
-  );
-}
+export default consolePage({
+  current: 'settings',
+  title: 'Settings',
+  access: 'login',
+  async render({ session }) {
+    const isAdmin = session.user?.isAdmin === true;
+    const [policy, budget] = isAdmin
+      ? await Promise.all([
+          readEffectiveReviewPolicy(),
+          createOrchestratorRuntime().store.readReviewBudget?.(
+            new Date().toISOString(),
+          ),
+        ])
+      : [];
+    return {
+      subtitle: 'This browser and account',
+      utilities: { includeQuickTask: isAdmin },
+      body: (
+        <SettingsContent isAdmin={isAdmin} policy={policy} budget={budget} />
+      ),
+    };
+  },
+});

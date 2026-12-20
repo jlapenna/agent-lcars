@@ -359,7 +359,7 @@ describe('LCARS design system contract', () => {
     });
 
     it('leaves no route rendering its content outside a frame', () => {
-      // Every `withConsolePageShell` view either composes a workspace itself
+      // Every routed page either composes a workspace itself
       // or delegates to one. `/work/schedules` was the last that did neither.
       for (const view of ['work/page.tsx', 'work/schedules/page.tsx']) {
         expect(source(view)).toMatch(/<(Work|Shuttlebay)Workspace/);

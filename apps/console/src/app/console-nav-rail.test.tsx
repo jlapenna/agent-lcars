@@ -134,12 +134,12 @@ describe('ConsoleNavRail repository scope', () => {
     expect(hrefOf(container, 'inbox')).toBe('/inbox?repo=octo%2Fapp');
     expect(hrefOf(container, 'work')).toBe('/work?repo=octo%2Fapp');
     expect(hrefOf(container, 'sessions')).toBe('/sessions?repo=octo%2Fapp');
-    // Spend and runner capacity are fleet-wide destinations.
-    expect(hrefOf(container, 'costs')).toBe('/costs');
+    expect(hrefOf(container, 'costs')).toBe('/costs?repo=octo%2Fapp');
+    // Runner capacity opens fleet-wide.
     expect(hrefOf(container, 'shuttlebay')).toBe('/shuttlebay');
   });
 
-  it("carries the archive's own repository to Sessions, not to Costs", () => {
+  it("carries the archive's own repository to Sessions and Costs", () => {
     const { container } = render(
       <ConsoleNavRail
         current="sessions"
@@ -152,6 +152,6 @@ describe('ConsoleNavRail repository scope', () => {
     expect(hrefOf(container, 'sessions')).toBe(
       '/sessions?days=7&repo=octo%2Fapp',
     );
-    expect(hrefOf(container, 'costs')).toBe('/costs?days=7');
+    expect(hrefOf(container, 'costs')).toBe('/costs?days=7&repo=octo%2Fapp');
   });
 });

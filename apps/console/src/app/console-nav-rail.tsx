@@ -3,10 +3,9 @@
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
 
-import { archiveDaysParam, DEFAULT_ARCHIVE_DAYS } from '@/lib/archive-window';
 import type { SessionArchiveQuery } from '@/lib/session-archive';
 
-import { repoScopedConsoleHrefs } from './console-hrefs';
+import { consoleNavigationHrefs } from './console-hrefs';
 import {
   CONSOLE_DESTINATIONS,
   consoleDestinations,
@@ -19,47 +18,6 @@ import {
   useShellReadouts,
 } from './console-shell-state';
 import { LinkPendingSignal } from './link-pending-signal';
-
-function navHref(
-  item: (typeof CONSOLE_DESTINATIONS)[number],
-  archiveQuery: SessionArchiveQuery | undefined,
-  repoFilter: string | undefined,
-): string {
-  const repoScopedHrefs = repoScopedConsoleHrefs(repoFilter);
-  if (
-    repoScopedHrefs &&
-    (item.key === 'deck' || item.key === 'inbox' || item.key === 'work')
-  ) {
-    return repoScopedHrefs[item.key];
-  }
-  if (item.key === 'sessions' && !archiveQuery) {
-    return repoScopedHrefs?.sessions ?? item.href;
-  }
-
-  if (!archiveQuery || (item.key !== 'sessions' && item.key !== 'costs')) {
-    return item.href;
-  }
-
-  const params = new URLSearchParams();
-  if (archiveQuery.days !== DEFAULT_ARCHIVE_DAYS) {
-    params.set('days', archiveDaysParam(archiveQuery.days));
-  }
-  if (archiveQuery.source) params.set('source', archiveQuery.source);
-  if (archiveQuery.issueNumber !== undefined) {
-    params.set('issue', String(archiveQuery.issueNumber));
-  }
-  // Sessions keeps a repository scope (the archive's own, or the page's);
-  // the cost ledger reads the archive fleet-wide.
-  const repo =
-    archiveQuery.repo !== undefined
-      ? `${archiveQuery.repo.owner}/${archiveQuery.repo.name}`
-      : repoFilter;
-  if (item.key === 'sessions' && repo) params.set('repo', repo);
-  if (archiveQuery.agent) params.set('agent', archiveQuery.agent);
-  if (archiveQuery.q) params.set('q', archiveQuery.q);
-  const queryString = params.toString();
-  return queryString ? `${item.href}?${queryString}` : item.href;
-}
 
 /**
  * A rail pill that prefetches on intent, not on sight. Every page shows every
@@ -136,6 +94,8 @@ export function ConsoleNavRail({
   repoFilter?: string;
 }) {
   const allowedKeys = useConsoleNavigationKeys();
+  // The phone menu reads the same links (console-page.tsx).
+  const hrefs = consoleNavigationHrefs({ archiveQuery, repoFilter });
   const counts = navCounts(useShellReadouts(), useShellFiguresStale());
   // The counts arrive from the readouts fetch after the server render, so a
   // count appended to the index line widens its pill and slides every sibling
@@ -151,7 +111,7 @@ export function ConsoleNavRail({
       {consoleDestinations(allowedKeys).map((item) => (
         <IntentPrefetchLink
           key={item.key}
-          href={navHref(item, archiveQuery, repoFilter)}
+          href={hrefs[item.key] ?? item.href}
           className="lcars-nav-pill"
           data-destination={item.key}
           data-accent={item.accent}

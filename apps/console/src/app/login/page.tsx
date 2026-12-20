@@ -4,9 +4,9 @@ import { redirect } from 'next/navigation';
 import { auth, signIn, signOut } from '../../auth';
 import { consoleLandingPath } from '../../lib/console-access';
 import { consoleDescription } from '../../lib/deployment';
+import { ConsoleAppShell } from '../console-app-shell';
 import { NavSuspense } from '../nav-suspense';
 import { PageLoading } from '../page-loading';
-import { withConsolePageShell } from '../with-console-page-shell';
 
 async function LoginContent({
   searchParams,
@@ -81,17 +81,8 @@ async function LoginContent({
 // The unauthenticated login route deliberately opts out of the shared
 // `ConsoleHeader` (#1809): its nav rail links to destinations the visitor
 // can't reach yet, which reads as broken rather than useful here. It still
-// goes through `withConsolePageShell` for the common page frame/contract.
-const LoginPageContent = withConsolePageShell(LoginContent, {
-  current: 'deck',
-  title: 'Agent LCARS',
-  subtitle: 'Sign in to the operations console.',
-  hideHeader: true,
-});
-
-// `cacheComponents` requires uncached data access to sit inside a Suspense
-// boundary, so the page body streams in behind 2-row placeholder rather
-// than blocking the whole route on the GitHub/Firestore reads.
+// renders inside the common page frame, without the page helper: it has no
+// access rule, since it is where every other rule sends a visitor.
 export default function LoginPage({
   searchParams,
 }: {
@@ -99,7 +90,14 @@ export default function LoginPage({
 }) {
   return (
     <NavSuspense fallback={<PageLoading rows={2} />}>
-      <LoginPageContent searchParams={searchParams} />
+      <ConsoleAppShell
+        current="deck"
+        title="Agent LCARS"
+        subtitle="Sign in to the operations console."
+        hideHeader
+      >
+        <LoginContent searchParams={searchParams} />
+      </ConsoleAppShell>
     </NavSuspense>
   );
 }

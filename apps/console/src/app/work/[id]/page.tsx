@@ -1,17 +1,15 @@
 import { workTitle } from '@agent-lcars/work/derive';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 
-import { auth } from '@/auth';
-import { getWatchedRepos } from '@/lib/github-client';
 import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
+import { consolePage } from '../../console-page';
 import { formatRelativeTime } from '../../format';
 import {
+  ITEM_PAGE,
   type ItemDetail,
-  ItemPage,
-  ItemPageLoading,
+  ItemPageContent,
 } from '../../item/item-page';
-import { NavSuspense } from '../../nav-suspense';
 import { getItem } from '../actions';
 
 interface PageProps {
@@ -24,44 +22,39 @@ interface PageProps {
  * `work.operator` and session links only to an admin. The page body is the
  * one item page `/task/<owner>/<repo>/<issue>` also renders.
  */
-async function WorkDetailPageContent({ params }: PageProps) {
-  const session = await auth();
-  if (!session) redirect('/login');
+export default consolePage<PageProps>({
+  ...ITEM_PAGE,
+  access: 'signed-in',
+  async render({ route, session }) {
+    const { id } = await route.params;
+    const [err, item] = await getItem({ id });
 
-  const { id } = await params;
-  const [err, item] = await getItem({ id });
+    if (err?.code === 'NOT_FOUND') {
+      notFound();
+    }
 
-  if (err?.code === 'NOT_FOUND') {
-    notFound();
-  }
+    // `item` is only `undefined` in the error branch below - the tuple's two
+    // shapes (`[null, ItemView]` / `[error, undefined]`) are correlated by
+    // construction (see `@orpc/next`'s `ServerFunctionResult`), just not by a
+    // TypeScript-visible discriminant once destructured into two bindings.
+    const detail: ItemDetail =
+      err || item === undefined
+        ? {
+            status: 'error',
+            message:
+              err?.code === 'UNAUTHORIZED'
+                ? 'Your GitHub login has no work grant.'
+                : `Could not load this work item: ${err?.message}`,
+          }
+        : { status: 'ok', item };
 
-  // `item` is only `undefined` in the error branch below - the tuple's two
-  // shapes (`[null, ItemView]` / `[error, undefined]`) are correlated by
-  // construction (see `@orpc/next`'s `ServerFunctionResult`), just not by a
-  // TypeScript-visible discriminant once destructured into two bindings.
-  const detail: ItemDetail =
-    err || item === undefined
-      ? {
-          status: 'error',
-          message:
-            err?.code === 'UNAUTHORIZED'
-              ? 'Your GitHub login has no work grant.'
-              : `Could not load this work item: ${err?.message}`,
-        }
-      : { status: 'ok', item };
-
-  return (
-    <ItemPage
-      detail={detail}
-      title={detail.status === 'ok' ? workTitle(detail.item) : 'Work item'}
-      subtitle={
+    return {
+      title: detail.status === 'ok' ? workTitle(detail.item) : undefined,
+      subtitle:
         detail.status === 'ok'
           ? `Work item · ${id} · updated ${formatRelativeTime(detail.item.updatedAt)}`
-          : `Work item · ${id}`
-      }
-      canViewSessions={session.user?.isAdmin === true}
-      utilities={{
-        watchedRepos: getWatchedRepos(),
+          : `Work item · ${id}`,
+      utilities: {
         // Like `/work` itself, this route admits signed-in users without a
         // work.operator grant, so creation is only offered when the
         // principal actually holds it (same resolution as work/page.tsx).
@@ -71,15 +64,13 @@ async function WorkDetailPageContent({ params }: PageProps) {
             `github:${session.user.login}`,
             workGrants(),
           )?.scopes.includes('work.operator') === true,
-      }}
-    />
-  );
-}
-
-export default function WorkDetailPage({ params }: PageProps) {
-  return (
-    <NavSuspense fallback={<ItemPageLoading />}>
-      <WorkDetailPageContent params={params} />
-    </NavSuspense>
-  );
-}
+      },
+      body: (
+        <ItemPageContent
+          detail={detail}
+          canViewSessions={session.user?.isAdmin === true}
+        />
+      ),
+    };
+  },
+});

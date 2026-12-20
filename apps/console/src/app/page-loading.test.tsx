@@ -13,11 +13,7 @@ describe('NavPageLoading', () => {
   it('renders the real header title and nav rail, not a skeleton', () => {
     render(
       <MantineProvider>
-        <NavPageLoading
-          current="sessions"
-          title="Session Archive"
-          className="sessions-page-shell"
-        />
+        <NavPageLoading current="sessions" title="Session Archive" />
       </MantineProvider>,
     );
 
@@ -40,11 +36,7 @@ describe('NavPageLoading', () => {
   it('keeps Inbox labelled and navigable while its command deck is unavailable', () => {
     render(
       <MantineProvider>
-        <NavPageLoading
-          current="inbox"
-          title="Decision Inbox"
-          className="inbox-page-shell"
-        />
+        <NavPageLoading current="inbox" title="Decision Inbox" />
       </MantineProvider>,
     );
 

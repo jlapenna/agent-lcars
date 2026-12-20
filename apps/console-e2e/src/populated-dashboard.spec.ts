@@ -422,8 +422,8 @@ test.describe('populated dashboard', () => {
     // A filter change keeps the window and the previewed run, as the retired
     // Agents toolbar did.
     await page.goto('/sessions?window=7d&sel=run%3Aunknown');
-    await page.getByLabel('Search', { exact: true }).fill('zzz-no-match');
-    await page.getByLabel('Search', { exact: true }).press('Enter');
+    await page.getByLabel('Find', { exact: true }).fill('zzz-no-match');
+    await page.getByLabel('Find', { exact: true }).press('Enter');
     await expect(page).toHaveURL(
       (url) =>
         url.searchParams.get('window') === '7d' &&

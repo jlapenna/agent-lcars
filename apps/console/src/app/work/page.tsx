@@ -1,9 +1,7 @@
 import { PIPELINES } from '@agent-lcars/work';
 import { Anchor, Group, Text } from '@mantine/core';
-import { redirect } from 'next/navigation';
 import { cache, Suspense } from 'react';
 
-import { auth } from '@/auth';
 import {
   getWatchedRepos,
   parseRepoFilterParam,
@@ -11,19 +9,13 @@ import {
 } from '@/lib/github-client';
 import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
-import { ConsoleCommandUtilities } from '../console-command-utilities';
-import { repoScopedConsoleHrefs } from '../console-hrefs';
-import {
-  ConsoleToolbar,
-  ToolbarSearch,
-  ToolbarSelect,
-  ToolbarWindow,
-} from '../console-toolbar';
+import { consolePage } from '../console-page';
+import { ToolbarSelect } from '../console-toolbar';
+import { FilterToolbar } from '../filter-toolbar';
 import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
-import { NavPageLoading, PageLoading } from '../page-loading';
+import { PageLoading } from '../page-loading';
 import { QuickTaskButton } from '../quick-task-button';
-import { withConsolePageShell } from '../with-console-page-shell';
 import { listItems } from './actions';
 import { WorkList } from './work-list';
 import {
@@ -46,8 +38,8 @@ import { WorkSubnav } from './work-subnav';
 import { WorkReadWarnings, WorkWorkspace } from './work-workspace';
 
 /**
- * Unlike every other console destination, this page is not admin-gated -
- * `WorkPageShell` below only checks that a session exists. `listItems`
+ * Unlike most console destinations, this page is not admin-gated - its
+ * `consolePage` access rule only checks that a session exists. `listItems`
  * itself still requires the `work.operator` grant (see `work-router.ts`'s
  * `operator` middleware); a signed-in user without one gets a 401 tuple
  * back, rendered here as a plain "no grant" message instead of the table.
@@ -190,20 +182,11 @@ function WorkViewContent({
           // An admin without the Work grant still filters stopped and
           // claimed-idle work; only the grant opens a quick task.
           canCreateWork || isAdmin ? (
-            <ConsoleToolbar
+            <FilterToolbar
               action="/work"
               // A filter change keeps the preview, as the old Bridge did;
               // it restarts stopped work's paging.
               preserve={{ sel: sections.sel }}
-              folded={
-                [
-                  query.repo,
-                  query.agent,
-                  query.state,
-                  query.principal,
-                  query.activity,
-                ].filter(Boolean).length
-              }
               primary={
                 canCreateWork ? (
                   <QuickTaskButton
@@ -213,109 +196,83 @@ function WorkViewContent({
                   />
                 ) : undefined
               }
-            >
-              <ToolbarSelect
-                name="repo"
-                label="Repository"
-                value={query.repo}
-                options={[
-                  {
-                    value: '',
-                    label: `All repositories (${watchedRepos.length})`,
-                  },
-                  ...watchedRepos.map((repo) => ({
-                    value: `${repo.owner}/${repo.name}`,
-                    label: `${repo.owner}/${repo.name}`,
-                  })),
-                ]}
-              />
-              <ToolbarSelect
-                name="agent"
-                label="Agent"
-                value={query.agent}
-                options={[
-                  { value: '', label: 'All agents' },
-                  ...PIPELINES.map((pipeline) => ({
-                    value: pipeline,
-                    label: `agent:${pipeline}`,
-                  })),
-                ]}
-              />
-              <ToolbarSelect
-                name="activity"
-                label="Activity"
-                value={query.activity}
-                options={[
-                  { value: '', label: 'All work' },
-                  { value: 'events', label: 'Event-driven work' },
-                ]}
-              />
-              <ToolbarWindow
-                name="window"
-                label="Window"
-                value={query.window ?? ''}
-                options={[
+              repo={{ value: query.repo, repos: watchedRepos }}
+              agent={{ value: query.agent, agents: PIPELINES }}
+              filters={{
+                active: query.activity ? 1 : 0,
+                children: (
+                  <ToolbarSelect
+                    name="activity"
+                    label="Activity"
+                    value={query.activity}
+                    options={[
+                      { value: '', label: 'All work' },
+                      { value: 'events', label: 'Event-driven work' },
+                    ]}
+                  />
+                ),
+              }}
+              window={{
+                value: query.window ?? '',
+                options: [
                   ...WORK_WINDOWS.map((window) => ({
                     value: window,
                     label: window,
                   })),
                   { value: '', label: 'all' },
-                ]}
-              />
-              <ToolbarSearch
-                name="q"
-                label="Find"
-                placeholder="title, repo, work id"
-                value={query.q}
-              />
-              {/* Filters the mockup's toolbar does not draw, kept one click
-                  away so the band stays one row. */}
-              <details className="console-toolbar__more">
-                <summary className="console-toolbar__field">
-                  More filters
-                  {query.state || query.principal
-                    ? ` · ${[query.state, query.principal, query.activity].filter(Boolean).length}`
-                    : ''}
-                </summary>
-                <div className="console-toolbar__more-panel">
-                  <ToolbarSelect
-                    name="state"
-                    label="State"
-                    value={query.state}
-                    options={[
-                      '',
-                      'running',
-                      'done',
-                      'parked',
-                      'failed',
-                      'canceled',
-                    ].map((value) => ({ value, label: value || 'All states' }))}
-                  />
-                  <input
-                    className="console-toolbar__field work-principal-filter"
-                    name="principal"
-                    aria-label="Principal"
-                    defaultValue={query.principal ?? ''}
-                    maxLength={128}
-                    placeholder="All principals"
-                  />
-                  <Anchor href="/work" size="sm">
-                    Clear filters
-                  </Anchor>
-                </div>
-              </details>
-              {/* The form's default button, so Enter in either text field
-                  submits (two text fields block implicit submission without
-                  one). Hidden: the mockup's toolbar shows no Apply step. */}
-              <button
-                type="submit"
-                className="console-toolbar__implicit-submit"
-                tabIndex={-1}
-                aria-hidden="true"
-              >
-                Apply
-              </button>
-            </ConsoleToolbar>
+                ],
+              }}
+              find={{ value: query.q, placeholder: 'title, repo, work id' }}
+              // Filters the mockup's toolbar does not draw, kept one click
+              // away so the band stays one row.
+              more={{
+                active: [query.state, query.principal].filter(Boolean).length,
+                children: (
+                  <>
+                    <ToolbarSelect
+                      name="state"
+                      label="State"
+                      value={query.state}
+                      options={[
+                        '',
+                        'running',
+                        'done',
+                        'parked',
+                        'failed',
+                        'canceled',
+                      ].map((value) => ({
+                        value,
+                        label: value || 'All states',
+                      }))}
+                    />
+                    <input
+                      className="console-toolbar__field work-principal-filter"
+                      name="principal"
+                      aria-label="Principal"
+                      defaultValue={query.principal ?? ''}
+                      maxLength={128}
+                      placeholder="All principals"
+                    />
+                    <Anchor href="/work" size="sm">
+                      Clear filters
+                    </Anchor>
+                  </>
+                ),
+              }}
+              trailing={
+                // The form's default button, so Enter in either text field
+                // submits (two text fields block implicit submission without
+                // one). Hidden: the mockup's toolbar shows no Apply step.
+                <button
+                  type="submit"
+                  className="console-toolbar__implicit-submit"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                >
+                  Apply
+                </button>
+              }
+            />
           ) : undefined
         }
       >
@@ -346,96 +303,43 @@ interface WorkViewProps {
   isAdmin: boolean;
 }
 
-const WorkView = withConsolePageShell(
-  WorkViewContent,
-  ({ watchedRepos, query }: WorkViewProps) => ({
-    className: 'work-page-shell',
-    current: 'work',
-    // The rail keeps the repository scope (console-hrefs.ts).
-    repoFilter: workRepoScope(query.repo),
-    title: 'Work',
-    subtitle: 'Admitted queue and capacity holds',
-    // Work was the one destination with no utility cluster at all, so create
-    // and refresh were unreachable from it and the mobile overflow menu
-    // - the only way to reach the other destinations on a phone - was too
-    // (#1810).
-    utilities: (
-      <>
-        <div className="work-utilities work-utilities--desktop console-utilities--desktop">
-          <ConsoleCommandUtilities
-            watchedRepos={watchedRepos}
-            includeQuickTask={false}
-          />
-        </div>
-        <div className="work-utilities work-utilities--mobile console-utilities--mobile">
-          <ConsoleCommandUtilities
-            watchedRepos={watchedRepos}
-            includeNavigation
-            includeQuickTask={false}
-            navigationHrefs={repoScopedConsoleHrefs(workRepoScope(query.repo))}
-          />
-        </div>
-      </>
-    ),
-  }),
-);
-
-async function WorkPageShell({
-  searchParams,
-}: {
-  searchParams: Promise<RawWorkPageParams>;
-}) {
-  const session = await auth();
-  if (!session) redirect('/login');
-  const watchedRepos = getWatchedRepos();
-  // The sections' own state stays out of the Work list's query, so paging
-  // stopped work or previewing a row does not re-read the list.
-  // Every reader below takes one string per filter: normalize once.
-  const { stoppedCursor, sel, ...query }: WorkPageParams = firstParamValues(
-    await searchParams,
-  );
-
-  return (
-    <WorkView
-      query={query}
-      sections={{ stoppedCursor, sel }}
-      watchedRepos={watchedRepos}
-      isAdmin={session.user?.isAdmin === true}
-      canCreateWork={
-        session.user?.login !== undefined &&
-        resolvePrincipal(
-          `github:${session.user.login}`,
-          workGrants(),
-        )?.scopes.includes('work.operator') === true
-      }
-    />
-  );
-}
-
-// Same streaming shape as every other console destination (see
-// shuttlebay/page.tsx): the header renders immediately behind
-// `NavPageLoading` while `auth()` and the items list resolve.
 type WorkPageParams = WorkListParams & WorkSectionParams;
 /** As Next delivers them: a repeated parameter arrives as an array. */
 type RawWorkPageParams = Record<string, string | string[] | undefined>;
 
-export default function WorkPage({
-  searchParams,
-}: {
-  searchParams: Promise<RawWorkPageParams>;
-}) {
-  return (
-    <NavSuspense
-      fallback={
-        <NavPageLoading
-          current="work"
-          title="Work"
-          className="work-page-shell"
-          rows={4}
+export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
+  current: 'work',
+  title: 'Work',
+  loadingRows: 4,
+  access: 'signed-in',
+  async render({ route, session }) {
+    // The sections' own state stays out of the Work list's query, so paging
+    // stopped work or previewing a row does not re-read the list.
+    // Every reader below takes one string per filter: normalize once.
+    const { stoppedCursor, sel, ...query }: WorkPageParams = firstParamValues(
+      await route.searchParams,
+    );
+    return {
+      subtitle: 'Admitted queue and capacity holds',
+      // The rail and phone menu keep the repository scope.
+      scope: { repoFilter: workRepoScope(query.repo) },
+      // New work is the toolbar's primary action here.
+      utilities: { includeQuickTask: false },
+      body: (
+        <WorkViewContent
+          query={query}
+          sections={{ stoppedCursor, sel }}
+          watchedRepos={getWatchedRepos()}
+          isAdmin={session.user?.isAdmin === true}
+          canCreateWork={
+            session.user?.login !== undefined &&
+            resolvePrincipal(
+              `github:${session.user.login}`,
+              workGrants(),
+            )?.scopes.includes('work.operator') === true
+          }
         />
-      }
-    >
-      <WorkPageShell searchParams={searchParams} />
-    </NavSuspense>
-  );
-}
+      ),
+    };
+  },
+});

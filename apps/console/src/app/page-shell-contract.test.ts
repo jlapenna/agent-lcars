@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,12 +27,49 @@ describe('console page-shell contract', () => {
     expect(existsSync(join(APP_DIRECTORY, 'loading.tsx'))).toBe(false);
   });
 
-  it('keeps the shell and higher-order wrapper server-renderable', () => {
+  it('keeps the shell and the page helper server-renderable', () => {
     expect(source(join(APP_DIRECTORY, 'console-app-shell.tsx'))).not.toContain(
       "'use client'",
     );
-    expect(
-      source(join(APP_DIRECTORY, 'with-console-page-shell.tsx')),
-    ).not.toContain("'use client'");
+    expect(source(join(APP_DIRECTORY, 'console-page.tsx'))).not.toContain(
+      "'use client'",
+    );
+  });
+
+  it('declares every routed page through the one page helper', () => {
+    // One helper owns the boundaries, gate, header and utilities
+    // (docs/console-information-architecture.md, "The page helper"). Login
+    // draws no header and the retired routes only redirect.
+    const exempt = new Set([
+      'login/page.tsx',
+      'agents/page.tsx',
+      'jobs/page.tsx',
+      'jobs/credentials/page.tsx',
+    ]);
+    const pages = readdirSync(APP_DIRECTORY, { recursive: true })
+      .map(String)
+      .filter((path) => /(^|\/)page\.tsx$/.test(path) && !exempt.has(path));
+    expect(pages.length).toBeGreaterThan(10);
+    // The helper renders the utilities and loading frame; a page never does.
+    const offenders = pages.filter((page) => {
+      const text = source(join(APP_DIRECTORY, page));
+      return (
+        !text.includes('export default consolePage') ||
+        /ConsoleCommandUtilities|NavPageLoading|ConsoleAppShell|-utilities--/.test(
+          text,
+        )
+      );
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  it('builds every filter form from the one toolbar', () => {
+    const pages = readdirSync(APP_DIRECTORY, { recursive: true })
+      .map(String)
+      .filter((path) => /\.tsx$/.test(path) && !/\.test\.tsx$/.test(path));
+    const users = pages.filter((path) =>
+      /<ConsoleToolbar\b/.test(source(join(APP_DIRECTORY, path))),
+    );
+    expect(users).toEqual(['filter-toolbar.tsx']);
   });
 });

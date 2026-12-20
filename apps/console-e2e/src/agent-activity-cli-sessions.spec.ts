@@ -217,9 +217,27 @@ test.describe('Bridge destination summaries @smoke', () => {
       'href',
       '/sessions?repo=supersprinklesracing%2Fsprinkles',
     );
+    // Costs filters by repository too; Shuttlebay's rail link is fleet-wide.
+    await expect(rail.locator('a[data-destination="costs"]')).toHaveAttribute(
+      'href',
+      '/costs?repo=supersprinklesracing%2Fsprinkles',
+    );
+    await expect(
+      rail.locator('a[data-destination="shuttlebay"]'),
+    ).toHaveAttribute('href', '/shuttlebay');
     await expect(page.getByTestId('readout-shuttlebay')).toHaveAttribute(
       'href',
       '/shuttlebay?repo=supersprinklesracing%2Fsprinkles&agent=claude',
+    );
+  });
+
+  test('keeps Find on the way from Sessions to Costs', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/sessions?q=4145');
+    const rail = page.getByRole('navigation', { name: 'Console sections' });
+    await expect(rail.locator('a[data-destination="costs"]')).toHaveAttribute(
+      'href',
+      '/costs?q=4145',
     );
   });
 });

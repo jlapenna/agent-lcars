@@ -1,7 +1,7 @@
 import { Container, Skeleton, Stack } from '@mantine/core';
 
+import { ConsoleAppShell } from './console-app-shell';
 import type { NavKey } from './console-header';
-import { withConsolePageShell } from './with-console-page-shell';
 
 /**
  * Streaming fallback for the console's pages.
@@ -72,25 +72,22 @@ export function PageLoading({
 interface NavPageLoadingProps {
   current: NavKey;
   title: string;
-  className: string;
   rows?: number;
 }
 
-function NavPageLoadingContent({ rows = 5 }: NavPageLoadingProps) {
-  return <PageLoading rows={rows} header={false} />;
-}
-
-const NavPageLoadingView = withConsolePageShell(
-  NavPageLoadingContent,
-  ({ current, title, className }) => ({
-    className,
-    current,
-    title,
-    subtitle: '…',
-    streamingFallback: true,
-  }),
-);
-
-export function NavPageLoading(props: NavPageLoadingProps) {
-  return <NavPageLoadingView {...props} />;
+export function NavPageLoading({
+  current,
+  title,
+  rows = 5,
+}: NavPageLoadingProps) {
+  return (
+    <ConsoleAppShell
+      current={current}
+      title={title}
+      subtitle="…"
+      streamingFallback
+    >
+      <PageLoading rows={rows} header={false} />
+    </ConsoleAppShell>
+  );
 }

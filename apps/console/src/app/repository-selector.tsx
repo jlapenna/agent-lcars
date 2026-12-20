@@ -1,13 +1,16 @@
 import { Anchor } from '@mantine/core';
 
-import { repoKey, type WatchedRepo } from '@/lib/watched-repo';
+import type { WatchedRepo } from '@/lib/watched-repo';
 
 import { ToolbarSelect } from './console-toolbar';
+import { repositoryOptions } from './filter-toolbar';
 
 /**
- * The workspace toolbar's repository control (design/fleet-console.html):
- * a select that navigates on change. GET navigation keeps the scope
- * shareable; without script the fallback Apply button submits it.
+ * The Inbox toolbar's repository control (design/fleet-console.html): the
+ * shared Repository select and options in a form of its own, because the
+ * rest of the Inbox toolbar filters in the browser. It navigates on change;
+ * GET navigation keeps the scope shareable, and without script the fallback
+ * Apply button submits it.
  */
 export function RepositorySelector({
   repos,
@@ -28,13 +31,7 @@ export function RepositorySelector({
         name="repo"
         label="Repository"
         value={selected ?? ''}
-        options={[
-          { value: '', label: `All repositories (${repos.length})` },
-          ...repos.map((repo) => ({
-            value: repoKey(repo),
-            label: repoKey(repo),
-          })),
-        ]}
+        options={repositoryOptions(repos)}
       />
       <noscript>
         <button type="submit">Apply repository</button>

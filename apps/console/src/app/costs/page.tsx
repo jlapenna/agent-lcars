@@ -2,9 +2,6 @@ import { SESSION_AGENTS } from '@agent-lcars/telemetry';
 import { Button, Text } from '@mantine/core';
 import { cache, Suspense } from 'react';
 
-import { assertAdmin } from '@/lib/auth-guards';
-
-import { auth } from '../../auth';
 import { getWatchedRepos, repoKey } from '../../lib/github-client';
 import {
   archiveDaysParam,
@@ -14,26 +11,17 @@ import {
 } from '../../lib/session-archive';
 import { parseCostBudget } from '../../lib/session-spend';
 import { windowOptions } from '../archive-window-options';
-import { ConsoleCommandUtilities } from '../console-command-utilities';
 import { DataWarnings } from '../console-header';
+import { archiveHref } from '../console-hrefs';
+import { consolePage } from '../console-page';
 import { ConsoleReadouts } from '../console-readouts';
-import {
-  ConsoleToolbar,
-  ToolbarApply,
-  ToolbarSearch,
-  ToolbarSelect,
-  ToolbarWindow,
-} from '../console-toolbar';
+import { FilterToolbar } from '../filter-toolbar';
 import { NavSuspense } from '../nav-suspense';
-import { NavPageLoading, PageLoading } from '../page-loading';
+import { PageLoading } from '../page-loading';
+import { SessionSourceSelect } from '../sessions/session-source-select';
 import { loadSpendTodayReadout } from '../spend-today-readout';
-import { withConsolePageShell } from '../with-console-page-shell';
 import { CodexTokenBreakdown } from './codex-token-breakdown';
-import {
-  archiveHref,
-  costsNavigationHrefs,
-  parseCostsQuery,
-} from './costs-query';
+import { parseCostsQuery } from './costs-query';
 import { CostsWorkspace } from './costs-workspace';
 import { LedgerTables } from './ledger-tables';
 import { SpendBreakdowns } from './spend-breakdowns';
@@ -73,9 +61,8 @@ function CostsToolbar({
   watchedRepos: ReturnType<typeof getWatchedRepos>;
 }) {
   return (
-    <ConsoleToolbar
+    <FilterToolbar
       action="/costs"
-      folded={[query.repo, query.agent, query.source].filter(Boolean).length}
       preserve={{
         issue:
           query.issueNumber === undefined
@@ -92,53 +79,23 @@ function CostsToolbar({
           Export ledger
         </Button>
       }
-    >
-      <ToolbarSelect
-        name="repo"
-        label="Repository"
-        value={query.repo ? repoKey(query.repo) : ''}
-        options={[
-          { value: '', label: `All repositories (${watchedRepos.length})` },
-          ...watchedRepos.map((repo) => ({
-            value: repoKey(repo),
-            label: repoKey(repo),
-          })),
-        ]}
-      />
-      <ToolbarSelect
-        name="agent"
-        label="Agent"
-        value={query.agent ?? ''}
-        options={[
-          { value: '', label: 'All agents' },
-          ...SESSION_AGENTS.map((agent) => ({ value: agent, label: agent })),
-        ]}
-      />
-      <ToolbarWindow
-        name="days"
-        label="Window"
-        value={archiveDaysParam(query.days)}
-        options={windowOptions(query.days)}
-      />
-      <ToolbarSearch
-        name="q"
-        label="Find"
-        placeholder="issue, PR, session id"
-        value={query.q}
-      />
-      <ToolbarSelect
-        name="source"
-        label="Source"
-        value={query.source ?? ''}
-        options={[
-          { value: '', label: 'All sources' },
-          { value: 'cli', label: 'CLI' },
-          { value: 'issue-agent', label: 'Dispatched agent' },
-        ]}
-      />
-      {/* Controls apply on change; Apply is for browsers without JavaScript (<noscript>). */}
-      <ToolbarApply label="Apply" />
-    </ConsoleToolbar>
+      repo={{
+        value: query.repo ? repoKey(query.repo) : undefined,
+        repos: watchedRepos,
+      }}
+      agent={{ value: query.agent, agents: SESSION_AGENTS }}
+      filters={{
+        active: query.source ? 1 : 0,
+        children: <SessionSourceSelect value={query.source} />,
+      }}
+      window={{
+        // The session archive's window, shared with /sessions.
+        name: 'days',
+        value: archiveDaysParam(query.days),
+        options: windowOptions(query.days),
+      }}
+      find={{ value: query.q, placeholder: 'issue, PR, session id' }}
+    />
   );
 }
 
@@ -220,98 +177,38 @@ async function CostsBody({
  * params (`parseSessionArchiveQuery`), so `/costs?days=90` narrows this the
  * same way `/sessions?days=90` narrows that - one window, two views of it.
  */
-interface CostsViewProps {
-  query: SessionArchiveQuery;
-  watchedRepos: ReturnType<typeof getWatchedRepos>;
-  showAllIssues: boolean;
-  mobileNavigationHrefs: ReturnType<typeof costsNavigationHrefs>;
-}
-
-function CostsViewContent({
-  query,
-  watchedRepos,
-  showAllIssues,
-}: CostsViewProps) {
-  return (
-    <NavSuspense fallback={<PageLoading rows={6} header={false} />}>
-      <CostsBody
-        query={query}
-        watchedRepos={watchedRepos}
-        showAllIssues={showAllIssues}
-      />
-    </NavSuspense>
-  );
-}
-
-const CostsPageView = withConsolePageShell(
-  CostsViewContent,
-  ({ query, watchedRepos, mobileNavigationHrefs }) => ({
-    className: 'costs-page-shell',
-    current: 'costs',
-    archiveQuery: query,
-    // The rail's Bridge, Inbox and Work keep the ledger's repository, so the
-    // repository's queue and running agents stay one click away on Bridge.
-    repoFilter: query.repo ? repoKey(query.repo) : undefined,
-    title: 'Costs',
-    subtitle: (
-      <>
-        Cost ledger · {describeArchiveWindow(query)} ·{' '}
-        <Suspense fallback="…">
-          <SessionCount query={query} />
-        </Suspense>
-      </>
-    ),
-    utilities: (
-      <>
-        <div className="costs-utilities costs-utilities--desktop console-utilities--desktop">
-          <ConsoleCommandUtilities watchedRepos={watchedRepos} />
-        </div>
-        <div className="costs-utilities costs-utilities--mobile console-utilities--mobile">
-          <ConsoleCommandUtilities
-            watchedRepos={watchedRepos}
-            includeNavigation
-            navigationHrefs={mobileNavigationHrefs}
+export default consolePage<PageProps>({
+  current: 'costs',
+  title: 'Costs',
+  loadingRows: 6,
+  access: 'admin',
+  async render({ route }) {
+    const params = await route.searchParams;
+    const query = parseCostsQuery(params);
+    return {
+      subtitle: (
+        <>
+          Cost ledger · {describeArchiveWindow(query)} ·{' '}
+          <Suspense fallback="…">
+            <SessionCount query={query} />
+          </Suspense>
+        </>
+      ),
+      // The rail and phone menu keep the ledger's repository, so the
+      // repository's queue and running agents stay one click away on Bridge.
+      scope: {
+        repoFilter: query.repo ? repoKey(query.repo) : undefined,
+        archiveQuery: query,
+      },
+      body: (
+        <NavSuspense fallback={<PageLoading rows={6} header={false} />}>
+          <CostsBody
+            query={query}
+            watchedRepos={getWatchedRepos()}
+            showAllIssues={params.ledger === 'all'}
           />
-        </div>
-      </>
-    ),
-  }),
-);
-
-async function CostsPageShell({ searchParams }: PageProps) {
-  const session = await auth();
-  assertAdmin(session, '/login');
-
-  const params = await searchParams;
-  const query = parseCostsQuery(params);
-  const watchedRepos = getWatchedRepos();
-  const mobileNavigationHrefs = costsNavigationHrefs(query);
-
-  return (
-    <CostsPageView
-      query={query}
-      watchedRepos={watchedRepos}
-      showAllIssues={params.ledger === 'all'}
-      mobileNavigationHrefs={mobileNavigationHrefs}
-    />
-  );
-}
-
-// `cacheComponents` requires uncached data access to sit inside a Suspense
-// boundary - see /sessions' page.tsx for the same shape and reasoning.
-export default function CostsPage({ searchParams }: PageProps) {
-  return (
-    <NavSuspense
-      fallback={
-        <NavPageLoading
-          current="costs"
-          title="Costs"
-          className="costs-page-shell"
-          rows={6}
-        />
-      }
-    >
-      <CostsPageShell searchParams={searchParams} />
-    </NavSuspense>
-  );
-}
+        </NavSuspense>
+      ),
+    };
+  },
+});

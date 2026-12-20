@@ -287,9 +287,7 @@ test.describe('shared mobile header on every console page and view @mobile-layou
       const header = page.locator(
         '.console-header[data-current="sessions"]:not([data-streaming-fallback])',
       );
-      const mobileUtilities = header.locator(
-        '.session-detail-utilities--mobile',
-      );
+      const mobileUtilities = header.locator('.console-utilities--mobile');
       const refreshButton = mobileUtilities.getByRole('button', {
         name: 'Refresh',
       });
@@ -345,7 +343,7 @@ test.describe('shared mobile header on every console page and view @mobile-layou
     const header = page.locator(
       '.console-header[data-current="sessions"]:not([data-streaming-fallback])',
     );
-    const mobileUtilities = header.locator('.session-detail-utilities--mobile');
+    const mobileUtilities = header.locator('.console-utilities--mobile');
     const refreshButton = mobileUtilities.getByRole('button', {
       name: 'Refresh',
     });

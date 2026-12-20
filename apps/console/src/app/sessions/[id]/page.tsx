@@ -2,20 +2,12 @@ import type { SessionDoc } from '@agent-lcars/telemetry';
 import { Code, Stack, Text } from '@mantine/core';
 import { notFound } from 'next/navigation';
 
-import { assertAdmin } from '@/lib/auth-guards';
-
-import { auth } from '../../../auth';
-import { getWatchedRepos } from '../../../lib/github-client';
 import type { QuickTaskSourceIdentity } from '../../../lib/quick-task-evidence';
 import { getSessionDetail } from '../../../lib/session-detail';
 import type { SessionTranscriptResult } from '../../../lib/session-transcript';
-import { ConsoleCommandUtilities } from '../../console-command-utilities';
-import { repoScopedConsoleHrefs } from '../../console-hrefs';
+import { consolePage } from '../../console-page';
 import { DetailWorkspace } from '../../detail-workspace';
-import { NavSuspense } from '../../nav-suspense';
 import { OpsPanel } from '../../ops-primitives';
-import { NavPageLoading } from '../../page-loading';
-import { withConsolePageShell } from '../../with-console-page-shell';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
 import { SessionHeader } from './session-header';
 import { TranscriptTimelineView } from './transcript-timeline-view';
@@ -119,12 +111,10 @@ export function ArchivedSessionTranscript({
 interface SessionDetailViewProps {
   detail: Awaited<ReturnType<typeof getSessionDetail>>;
   generatedAt: string;
-  title: string;
-  subtitle: string;
 }
 
-/** Session repository scope for the header's command cluster - factored out
- * since the desktop and mobile utility blocks both need it. */
+/** The session's repository: the quick task's initial repository and the
+ * scope the rail and phone menu keep. */
 function sessionRepoKey(
   detail: Awaited<ReturnType<typeof getSessionDetail>>,
 ): string | undefined {
@@ -133,8 +123,7 @@ function sessionRepoKey(
     : undefined;
 }
 
-/** Quick task evidence identities for a session detail page - factored out
- * since the header's desktop and mobile utility blocks both need it. */
+/** Quick task evidence identities for a session detail page. */
 function sessionSourceIdentities(
   detail: Awaited<ReturnType<typeof getSessionDetail>>,
 ): QuickTaskSourceIdentity[] {
@@ -191,35 +180,6 @@ function SessionDetailViewContent({
   );
 }
 
-const SessionDetailView = withConsolePageShell(
-  SessionDetailViewContent,
-  ({ detail, title, subtitle }) => ({
-    current: 'sessions',
-    title,
-    subtitle,
-    utilities: (
-      <>
-        <div className="session-detail-utilities session-detail-utilities--desktop console-utilities--desktop">
-          <ConsoleCommandUtilities
-            watchedRepos={getWatchedRepos()}
-            initialRepoKey={sessionRepoKey(detail)}
-            sourceIdentities={sessionSourceIdentities(detail)}
-          />
-        </div>
-        <div className="session-detail-utilities session-detail-utilities--mobile console-utilities--mobile">
-          <ConsoleCommandUtilities
-            watchedRepos={getWatchedRepos()}
-            initialRepoKey={sessionRepoKey(detail)}
-            sourceIdentities={sessionSourceIdentities(detail)}
-            includeNavigation
-            navigationHrefs={repoScopedConsoleHrefs(sessionRepoKey(detail))}
-          />
-        </div>
-      </>
-    ),
-  }),
-);
-
 /**
  * A single session's detail view: full header (identity, cost/token totals,
  * source-specific fields, deliverables, artifacts) plus - for a
@@ -230,53 +190,40 @@ const SessionDetailView = withConsolePageShell(
  * a warning rather than a 500 - see session-detail.ts/session-transcript.ts
  * for where each of those is absorbed.
  */
-async function SessionDetailPageContent({ params }: PageProps) {
-  const session = await auth();
-  assertAdmin(session, '/login');
+export default consolePage<PageProps>({
+  current: 'sessions',
+  title: 'Session detail',
+  loadingRows: 4,
+  access: 'admin',
+  async render({ route }) {
+    const { id } = await route.params;
+    const detail = await getSessionDetail(id);
 
-  const { id } = await params;
-  const detail = await getSessionDetail(id);
+    if (detail.status === 'not-found') {
+      notFound();
+    }
 
-  if (detail.status === 'not-found') {
-    notFound();
-  }
-
-  const generatedAt = new Date().toISOString();
-  const title =
-    detail.status === 'ok'
-      ? (detail.doc.title ?? detail.doc.sessionId)
-      : 'Session unavailable';
-  const subtitle =
-    detail.status === 'ok'
-      ? `${detail.doc.source === 'issue-agent' ? 'Automation' : 'CLI'} session · ${detail.doc.sessionId}`
-      : 'The session archive could not be read.';
-
-  return (
-    <SessionDetailView
-      detail={detail}
-      generatedAt={generatedAt}
-      title={title}
-      subtitle={subtitle}
-    />
-  );
-}
-
-// `cacheComponents` requires uncached data access to sit inside a Suspense
-// boundary, so the page body streams in behind 4-row placeholder rather
-// than blocking the whole route on the GitHub/Firestore reads.
-export default function SessionDetailPage({ params }: PageProps) {
-  return (
-    <NavSuspense
-      fallback={
-        <NavPageLoading
-          current="sessions"
-          title="Session detail"
-          className="sessions-page-shell"
-          rows={4}
+    const repoFilter = sessionRepoKey(detail);
+    return {
+      title:
+        detail.status === 'ok'
+          ? (detail.doc.title ?? detail.doc.sessionId)
+          : 'Session unavailable',
+      subtitle:
+        detail.status === 'ok'
+          ? `${detail.doc.source === 'issue-agent' ? 'Automation' : 'CLI'} session · ${detail.doc.sessionId}`
+          : 'The session archive could not be read.',
+      scope: { repoFilter },
+      utilities: {
+        initialRepoKey: repoFilter,
+        sourceIdentities: sessionSourceIdentities(detail),
+      },
+      body: (
+        <SessionDetailViewContent
+          detail={detail}
+          generatedAt={new Date().toISOString()}
         />
-      }
-    >
-      <SessionDetailPageContent params={params} />
-    </NavSuspense>
-  );
-}
+      ),
+    };
+  },
+});

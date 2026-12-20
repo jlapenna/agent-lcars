@@ -1,7 +1,7 @@
 import { Stack, Text } from '@mantine/core';
 
+import { ConsoleAppShell } from './console-app-shell';
 import { ConsoleMessage } from './console-message';
-import { withConsolePageShell } from './with-console-page-shell';
 
 /**
  * Styled 404 for the whole app - session detail and task pages call
@@ -23,8 +23,14 @@ function NotFoundContent() {
   );
 }
 
-export default withConsolePageShell(NotFoundContent, {
-  current: 'deck',
-  title: 'Not found',
-  subtitle: 'The requested console resource is unavailable.',
-});
+export default function NotFound() {
+  return (
+    <ConsoleAppShell
+      current="deck"
+      title="Not found"
+      subtitle="The requested console resource is unavailable."
+    >
+      <NotFoundContent />
+    </ConsoleAppShell>
+  );
+}

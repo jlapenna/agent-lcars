@@ -1,35 +1,34 @@
 import { isDispatchPipeline } from '@agent-lcars/dispatch-contracts';
 import { Anchor, Group, Stack, Text } from '@mantine/core';
-import { redirect } from 'next/navigation';
+import type { Session } from 'next-auth';
 
-import { auth } from '@/auth';
 import { getWatchedRepos } from '@/lib/github-client';
 import { linearConfig } from '@/lib/linear-config';
 import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
-import { ConsoleCommandUtilities } from '../../console-command-utilities';
-import { ConsoleToolbar, ToolbarSelect } from '../../console-toolbar';
-import { NavSuspense } from '../../nav-suspense';
+import { consolePage } from '../../console-page';
+import { ToolbarSelect } from '../../console-toolbar';
+import { FilterToolbar } from '../../filter-toolbar';
 import { OpsPanel } from '../../ops-primitives';
-import { NavPageLoading } from '../../page-loading';
-import { withConsolePageShell } from '../../with-console-page-shell';
 import { WorkSubnav } from '../work-subnav';
 import { WorkWorkspace } from '../work-workspace';
 import { listSources } from './actions';
 import { RefreshIssueSources, RunIssue } from './issue-controls';
 
 type Query = { tracker?: string; repo?: string; cursor?: string };
-async function IssuesContent({ query }: { query: Query }) {
-  const session = await auth();
-  if (!session) redirect('/login');
+async function IssuesContent({
+  query,
+  session,
+}: {
+  query: Query;
+  session: Session;
+}) {
   const tracker = query.tracker === 'linear' ? 'linear' : 'github';
   const principal = session.user?.login
     ? resolvePrincipal(`github:${session.user.login}`, workGrants())
     : undefined;
   const canRun = principal?.scopes.includes('work.operator') === true;
-  const repositories = getWatchedRepos().map(
-    (repo) => `${repo.owner}/${repo.name}`,
-  );
+  const watchedRepos = getWatchedRepos();
   const config = linearConfig();
   const teams = [...new Set(config?.routes.map((route) => route.teamId))].map(
     (id, index) => ({
@@ -52,33 +51,30 @@ async function IssuesContent({ query }: { query: Query }) {
         ariaLabel="Issue sources"
         warnings={false}
         toolbar={
-          <ConsoleToolbar
+          <FilterToolbar
             action="/work/issues"
             primary={
               canRun ? (
                 <RefreshIssueSources tracker={tracker} teams={teams} />
               ) : undefined
             }
-          >
-            <ToolbarSelect
-              name="tracker"
-              label="Tracker"
-              value={tracker}
-              options={[
-                { value: 'github', label: 'GitHub' },
-                { value: 'linear', label: 'Linear' },
-              ]}
-            />
-            <ToolbarSelect
-              name="repo"
-              label="Repository"
-              value={query.repo}
-              options={[
-                { value: '', label: 'All repositories' },
-                ...repositories.map((value) => ({ value, label: value })),
-              ]}
-            />
-          </ConsoleToolbar>
+            repo={{ value: query.repo, repos: watchedRepos }}
+            filters={{
+              // Always set: GitHub is the default tracker.
+              active: 0,
+              children: (
+                <ToolbarSelect
+                  name="tracker"
+                  label="Tracker"
+                  value={tracker}
+                  options={[
+                    { value: 'github', label: 'GitHub' },
+                    { value: 'linear', label: 'Linear' },
+                  ]}
+                />
+              ),
+            }}
+          />
         }
       >
         <OpsPanel
@@ -169,46 +165,17 @@ async function IssuesContent({ query }: { query: Query }) {
   );
 }
 
-const IssuesView = withConsolePageShell(IssuesContent, () => ({
+export default consolePage<{ searchParams: Promise<Query> }>({
   current: 'work',
   title: 'Issue sources',
-  subtitle: 'GitHub and Linear',
-  className: 'work-page-shell',
-  utilities: (
-    <>
-      <div className="console-utilities--desktop">
-        <ConsoleCommandUtilities
-          watchedRepos={getWatchedRepos()}
-          includeQuickTask={false}
-        />
-      </div>
-      <div className="console-utilities--mobile">
-        <ConsoleCommandUtilities
-          watchedRepos={getWatchedRepos()}
-          includeNavigation
-          includeQuickTask={false}
-        />
-      </div>
-    </>
-  ),
-}));
-export default async function IssuesPage({
-  searchParams,
-}: {
-  searchParams: Promise<Query>;
-}) {
-  return (
-    <NavSuspense
-      fallback={
-        <NavPageLoading
-          current="work"
-          title="Issue sources"
-          className="work-page-shell"
-          rows={4}
-        />
-      }
-    >
-      <IssuesView query={await searchParams} />
-    </NavSuspense>
-  );
-}
+  loadingRows: 4,
+  access: 'signed-in',
+  async render({ route, session }) {
+    const query = await route.searchParams;
+    return {
+      subtitle: 'GitHub and Linear',
+      utilities: { includeQuickTask: false },
+      body: <IssuesContent query={query} session={session} />,
+    };
+  },
+});
