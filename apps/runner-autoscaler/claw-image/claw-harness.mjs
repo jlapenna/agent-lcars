@@ -24,7 +24,8 @@
 //   host -> launcher  {"claw":"exit","code":0}   the agent and its group are gone
 //                     {"claw":"oversize"}  the agent wrote a line too long to relay
 //   launcher -> host  {"claw":"finish","turn":{sessionId,aborted,error}}
-//   host -> launcher  {"claw":"finished","refused":…,"changed":…,"reply":…}
+//   host -> launcher  {"claw":"finished","refused":…,"cause":…,"status":…,
+//                      "changed":…,"reply":…}
 //                     {"claw":"finished","failed":true,"message":…}
 // An agent's output only ever travels inside an "acp" string, so nothing it
 // prints can pass for one of the host's own frames.

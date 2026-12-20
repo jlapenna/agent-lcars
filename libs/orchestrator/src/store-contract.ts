@@ -1010,20 +1010,53 @@ export function runOrchestratorStoreContract(
       }
     });
 
-    it('settles a setup-failed round once and replays any other failed attempt within the budget', async () => {
+    it('settles a setup-failed or claw capacity round once and replays any other failed attempt within the budget', async () => {
+      const claw = 'claw-investigator';
       const cases = [
-        { summary: 'setup-failed', retry: undefined, attempts: 1 },
-        { summary: 'runner-failed', retry: undefined, attempts: 3 },
-        { summary: 'runner-failed', retry: 'terminal', attempts: 1 },
+        {
+          summary: 'setup-failed',
+          retry: undefined,
+          attempts: 1,
+          pipeline: claw,
+        },
+        {
+          summary: 'runner-failed',
+          retry: undefined,
+          attempts: 3,
+          pipeline: claw,
+        },
+        {
+          summary: 'runner-failed',
+          retry: 'terminal',
+          attempts: 1,
+          pipeline: claw,
+        },
+        // A claw round's unreachable model backend: the capacity hold, not a
+        // replay. Any other pipeline's capacity stop keeps its replays.
+        {
+          summary: 'provider-capacity',
+          retry: undefined,
+          attempts: 1,
+          pipeline: claw,
+        },
+        {
+          summary: 'provider-capacity',
+          retry: undefined,
+          attempts: 3,
+          pipeline: 'opencode',
+        },
       ] as const;
-      for (const [index, { summary, retry, attempts }] of cases.entries()) {
+      for (const [
+        index,
+        { summary, retry, attempts, pipeline },
+      ] of cases.entries()) {
         const store = await makeStore();
         const orchestrator = new Orchestrator(store, new TestClock(T0));
         const taskId = { workId: `01J5Z3K9QX8F0N2B4V6C8D1E5${index}` };
         const admitted = await orchestrator.request({
           taskId,
           requestId: 'question',
-          pipeline: 'claw-investigator',
+          pipeline,
           work: TASK_WORK,
           sourceRevision: {
             key: 'question',

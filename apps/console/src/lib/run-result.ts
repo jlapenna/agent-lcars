@@ -129,8 +129,11 @@ export function toRunResult(
  * have no repository, so no outcome reference is ever recorded. Everything
  * else is a failed attempt. `setup-failed` -- the pinned definition failed a
  * check the image decides by itself -- is kept as its own summary, which the
- * orchestrator settles without a replay (`TERMINAL_FAILURE_SUMMARIES`); any
- * other failure is `runner-failed`, which the finite retry policy owns. */
+ * orchestrator settles without a replay (`TERMINAL_FAILURE_SUMMARIES`);
+ * `provider-capacity` -- the model backend did not answer -- is kept too, so
+ * it opens the lane's capacity hold and is not replayed either
+ * (`isClawCapacityStop`); any other failure is `runner-failed`, which the
+ * finite retry policy owns. */
 export function toClawRunResult(
   outcome: unknown,
   message?: unknown,
@@ -138,7 +141,7 @@ export function toClawRunResult(
   const finalMessage =
     typeof message === 'string' && message.length > 0 ? message : undefined;
   const ok = outcome === 'report' && (finalMessage?.trim() ?? '') !== '';
-  // Only three summaries are ever stored for claw work. Any other outcome --
+  // Only four summaries are ever stored for claw work. Any other outcome --
   // a blank report, a repository outcome, or the reserved `park`, which
   // item-state derivation treats as a human handoff -- is normalized to
   // `runner-failed`, so an exhausted claw investigation reads as failed,
@@ -148,8 +151,8 @@ export function toClawRunResult(
     ok,
     summary: ok
       ? 'report'
-      : outcome === 'setup-failed'
-        ? 'setup-failed'
+      : outcome === 'setup-failed' || outcome === 'provider-capacity'
+        ? outcome
         : 'runner-failed',
     ...(finalMessage === undefined ? {} : { message: finalMessage }),
   };

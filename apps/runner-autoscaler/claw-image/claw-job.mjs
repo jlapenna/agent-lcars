@@ -39,7 +39,9 @@
 //      turn ended normally, the agent's last message is not empty and no
 //      tool call is unresolved; everything else is runner-failed, except a
 //      setup check the pinned definition fails on this image by itself
-//      (ClawSetupFailure), which is setup-failed and never replayed.
+//      (ClawSetupFailure), which is setup-failed and never replayed, and an
+//      OpenClaw turn whose model backend did not answer, which is
+//      provider-capacity.
 //   6. What the session showed (turnEvidence: tool calls by kind, usage,
 //      the stop reason) is reported beside the run, best effort, before the
 //      run completes.
@@ -407,6 +409,7 @@ export function settle(
     aborted,
     timedOut,
     error,
+    unreachable,
     failure,
     stopReason,
     final,
@@ -427,6 +430,13 @@ export function settle(
     outcome: 'runner-failed',
     message: `Claw turn failed: ${reason}.`,
   });
+  // The model backend behind LiteLLM did not answer: a capacity stop, which
+  // opens the lane's capacity hold instead of being replayed.
+  if (error && unreachable !== undefined)
+    return {
+      outcome: 'provider-capacity',
+      message: `Selected model backend is unreachable: OpenClaw's model call ended in HTTP ${unreachable} from LiteLLM.`,
+    };
   if (error) return failed(String(error).slice(0, 500));
   // A harness can end a turn its provider failed like any other; what it
   // then calls the answer may be an error message or half of one.
@@ -572,7 +582,9 @@ export function harnessChannel(stream, { turnDeadlineMs } = {}) {
     end: () => write({ claw: 'end' }),
     stop: () => write({ claw: 'stop' }),
     /** What the harness side has to say about a finished turn: a reason to
-     * refuse it (`refused`), whether what bounded the harness was changed
+     * refuse it (`refused`), with the HTTP `status` of a model backend that
+     * did not answer (`cause: 'provider-capacity'`), whether what bounded
+     * the harness was changed
      * (`changed`), and its own record of the final reply. `unreported` when
      * it said nothing, because it went away, took too long or the run was
      * cancelled meanwhile. A harness whose own finishing failed throws, as
@@ -591,8 +603,16 @@ export function harnessChannel(stream, { turnDeadlineMs } = {}) {
       }
       const text = (value) =>
         typeof value === 'string' ? value.slice(0, 500) : undefined;
+      const capacity =
+        reply.cause === 'provider-capacity' &&
+        Number.isInteger(reply.status) &&
+        reply.status >= 500 &&
+        reply.status <= 599;
       return {
         refused: text(reply.refused),
+        ...(capacity
+          ? { cause: 'provider-capacity', status: reply.status }
+          : {}),
         changed: text(reply.changed),
         reply:
           reply.reply && typeof reply.reply === 'object'
@@ -1088,6 +1108,14 @@ async function harnessTurn({
         "OpenClaw's final reply could not be told from what preceded it";
     else finished = { ...finished, final };
   }
+  // A turn the harness refused because its model backend did not answer is
+  // a capacity stop, unless something else also went wrong with it.
+  const unreachable =
+    verdict.cause === 'provider-capacity' &&
+    refused === verdict.refused &&
+    verdict.changed === undefined
+      ? verdict.status
+      : undefined;
   refused ??= verdict.changed;
   // A harness side that said nothing fails a turn that had not already
   // failed for a reason of its own.
@@ -1113,7 +1141,13 @@ async function harnessTurn({
         error: `the agent changed its harness settings (${file.path})`,
       };
   }
-  return refused === undefined ? finished : { ...finished, error: refused };
+  return refused === undefined
+    ? finished
+    : {
+        ...finished,
+        error: refused,
+        ...(unreachable === undefined ? {} : { unreachable }),
+      };
 }
 
 export async function main(env = process.env, deps = {}) {

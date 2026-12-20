@@ -97,6 +97,43 @@ export function turnBudgetExhausted(record) {
   return false;
 }
 
+// The OpenCode proxy's rule for a model backend that did not answer
+// (`backendUnreachable` in runner-image/opencode-litellm-proxy.mjs), which
+// this image cannot import. A contract test
+// (tools/contract-tests/claw-backend-unreachable.test.ts) holds the two to
+// the same answers. A gateway timeout (504) or a LiteLLM request timeout can
+// be a reachable backend still generating, so neither counts.
+const UNREACHABLE_STATUSES = new Set([502, 503]);
+const CONNECTION_FAILURE =
+  /Connection error|APIConnectionError|ConnectError|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/u;
+export function backendUnreachable(status, detail) {
+  if (UNREACHABLE_STATUSES.has(status)) return true;
+  return status >= 500 && status !== 504 && CONNECTION_FAILURE.test(detail);
+}
+
+/** The HTTP status LiteLLM answered a failed turn's last model call with,
+ * when that answer shows the model backend behind LiteLLM did not answer;
+ * otherwise undefined. `messages` is the tail of the Gateway's transcript of
+ * the session (`sessions.get`), where OpenClaw keeps each failed model call
+ * as an assistant message with `stopReason: 'error'`, the provider's status
+ * as `errorCode` and LiteLLM's error as `errorMessage` and `errorBody`. Only
+ * the last model call counts: a turn whose model answered last failed for
+ * another reason. A call that never got an HTTP answer (OpenClaw itself not
+ * reaching LiteLLM records `ECONNREFUSED`) does not count either, as in the
+ * Goose adapter. LiteLLM's text is matched, never repeated. */
+export function unreachableBackendStatus(messages) {
+  if (!Array.isArray(messages)) return undefined;
+  const last = messages.findLast((message) => message?.role === 'assistant');
+  if (last?.stopReason !== 'error') return undefined;
+  const code = String(last.errorCode ?? '');
+  if (!/^\d{3}$/u.test(code)) return undefined;
+  const status = Number(code);
+  const detail = [last.errorMessage, last.errorBody]
+    .filter((text) => typeof text === 'string')
+    .join('\n');
+  return backendUnreachable(status, detail) ? status : undefined;
+}
+
 // Asking the Gateway how the turn ended: one CLI call, repeated while the
 // run is still being recorded.
 const OUTCOME_CALL_MS = 60_000;
@@ -1049,7 +1086,9 @@ export function startGateway(openclaw, { env, cwd, port, signal }) {
 // fallback answered is still `done`. The record is asked of the Gateway
 // itself, not read from its log, which a definition's redaction settings
 // can rewrite. OpenClaw's text for the failure is never repeated.
-// Resolves with `{ refused }`, or with `{ runId }` for a run that finished.
+// Resolves with `{ refused }`, or with `{ runId }` for a run that finished. A
+// failed run whose model backend was unreachable also carries
+// `{ cause: 'provider-capacity', status }`.
 export async function turnOutcome(
   openclaw,
   { env, sessionId, signal, turnBudgetMs },
@@ -1087,6 +1126,19 @@ export async function turnOutcome(
     // attempt reports.
     if (turnBudgetExhausted(session))
       return { refused: turnBudgetRefused(turnBudgetMs) };
+    // A failed run whose model calls never reached the model backend is a
+    // capacity stop, not a failure of this runner or the agent.
+    if (session.status === 'failed') {
+      const status = await unreachableBackend(openclaw, {
+        env,
+        key: session.key,
+        signal,
+      });
+      return {
+        refused: 'OpenClaw reported the turn as failed',
+        ...(status === undefined ? {} : { cause: 'provider-capacity', status }),
+      };
+    }
     // Still being recorded: the ACP server answers as the run ends.
     if (
       (session.status !== 'running' && session.status !== 'queued') ||
@@ -1094,6 +1146,33 @@ export async function turnOutcome(
     )
       return { refused: 'OpenClaw reported the turn as failed' };
     await new Promise((done) => setTimeout(done, OUTCOME_RETRY_MS));
+  }
+}
+
+// The status of a failed turn's model backend, from the tail of the
+// Gateway's transcript of its session: see unreachableBackendStatus.
+// Undefined when the Gateway has no such record to give.
+const TRANSCRIPT_TAIL = 8;
+async function unreachableBackend(openclaw, { env, key, signal }) {
+  try {
+    const got = await run(
+      openclaw,
+      [
+        'gateway',
+        'call',
+        'sessions.get',
+        '--json',
+        '--params',
+        JSON.stringify({ key, limit: TRANSCRIPT_TAIL }),
+        '--timeout',
+        '20000',
+      ],
+      { env, timeoutMs: OUTCOME_CALL_MS, signal },
+    );
+    if (got.code !== 0 || got.timedOut) return undefined;
+    return unreachableBackendStatus(JSON.parse(got.stdout).messages);
+  } catch {
+    return undefined;
   }
 }
 
@@ -1286,6 +1365,9 @@ export async function openclawHarness({
       const changed = await verify();
       return {
         ...(outcome.refused === undefined ? {} : { refused: outcome.refused }),
+        ...(outcome.cause === undefined
+          ? {}
+          : { cause: outcome.cause, status: outcome.status }),
         ...(changed === undefined ? {} : { changed }),
         ...(reply === undefined ? {} : { reply }),
       };

@@ -410,6 +410,13 @@ that runtime.
     non-zero `approvals set` exit. A replay would fail the same way, so the
     round settles failed after one attempt. Any runtime that reports
     `setup-failed` is settled once; only the claw launcher reports it today.
+    An OpenClaw turn whose model backend did not answer settles
+    `provider-capacity` and is not replayed either: it opens the lane's
+    capacity hold ([lifecycle systems](lifecycle-systems.md)). The launcher
+    reports it when the Gateway recorded the turn as failed and the turn's
+    last model call got HTTP 502 or 503 from LiteLLM, or a 5xx other than 504
+    whose LiteLLM error names a connection failure. A plain 500, a 504 and
+    OpenClaw itself not reaching LiteLLM stay `runner-failed`.
     A command that timed out or was killed, a memory guard trip, a Gateway
     that was not ready, a failed LCARS call and an exhausted turn budget stay
     `runner-failed` and keep the replays.

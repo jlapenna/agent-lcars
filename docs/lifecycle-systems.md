@@ -219,6 +219,14 @@ Goose `Server error` with a `502 Bad Gateway`, `503 Service Unavailable` or Lite
 failure cause (`Connection error`, `APIConnectionError`, `ECONNREFUSED`, `EHOSTUNREACH`,
 `ENETUNREACH`) is a capacity stop. A plain 500 stays `agent-failed`, and so does a `504 Gateway
 Timeout` whatever its body names.
+Claw rounds on OpenClaw report `provider-capacity` for the same backend states. OpenClaw keeps
+each failed model call in the session's transcript with LiteLLM's status and error, so after a
+turn the Gateway recorded as failed the launcher reads the transcript's tail (`sessions.get`) and
+applies the OpenCode proxy's rule to the last model call (`unreachableBackendStatus` in
+`claw-image/openclaw-harness.mjs`; a contract test holds it to the proxy's `backendUnreachable`). A plain 500, a 504,
+a turn whose last model call answered and OpenClaw failing to reach LiteLLM itself (no HTTP status)
+stay `runner-failed`. A claw capacity stop is not replayed: the round settles failed, and the hold
+gates the lane until a later round finds the backend answering.
 A capacity stop has no reset to parse, so a repeated stop backs off instead: a capacity stop
 observed after the provider's previous capacity hold expired, and at most six hours after it,
 holds twice as long as that hold, up to six hours (15, 30, 60, 120, 240, then 360 minutes;
