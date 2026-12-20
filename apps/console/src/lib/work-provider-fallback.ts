@@ -5,7 +5,6 @@ import {
   type OrchestratorStore,
   type ProviderFallbackAuthority,
   type ProviderFallbackRequest,
-  REVIEW_ROUNDS_PER_CLAIM,
   type ReviewQueueHolds,
   type Run,
   type Task,
@@ -191,9 +190,9 @@ export async function readReviewQueueHolds(
   ]);
   return {
     ...(reviewPolicy === undefined ? {} : { reviewPolicy }),
-    reviewBudgetExhausted:
-      typeof budget?.remaining === 'number' &&
-      budget.remaining < REVIEW_ROUNDS_PER_CLAIM,
+    ...(budget?.window === undefined || budget.remaining === null
+      ? {}
+      : { reviewBudgetWindow: budget.window }),
   };
 }
 

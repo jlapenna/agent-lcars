@@ -13,7 +13,7 @@ import {
   type TaskId,
 } from './model';
 import { Orchestrator } from './orchestrator';
-import { rerouteQueuedRun } from './provider-fallback';
+import { rerouteQueuedRun, rerouteStalledReview } from './provider-fallback';
 import type { OrchestratorStore } from './store';
 
 const NOW = '2026-10-10T02:00:00.000Z';
@@ -98,6 +98,63 @@ function runFallbackContract(
   }
 
   describe(`stalled review reroute: ${name}`, () => {
+    it('leaves a review alone while the hourly review budget explains its wait', async () => {
+      const f = fixture();
+      // Admitted at 02:07; by 03:02 it is 55 minutes old.
+      f.advanceMinutes(7);
+      const queued = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: queued.runId, now: f.now() });
+      const task = (await f.store.readTask(TASK))?.task;
+      const run = await f.store.readRun(queued.runId);
+      if (task === undefined || run === undefined)
+        throw new Error('missing queued review');
+      const startedAt = '2026-10-10T03:00:00.000Z';
+      const reroute = (
+        now: string,
+        window?: { claimedPipelines: string[]; exhausted: boolean },
+      ) =>
+        rerouteStalledReview({
+          now,
+          task,
+          run,
+          authorizedPipelines: PIPELINES,
+          // A spent budget leaves no provider free to claim now.
+          availablePipelines: window?.exhausted === true ? [] : PIPELINES,
+          uncooledPipelines: PIPELINES,
+          ...(window === undefined
+            ? {}
+            : { reviewBudgetWindow: { startedAt, ...window } }),
+        });
+      const MINUTE_02 = '2026-10-10T03:02:00.000Z';
+      const MINUTE_31 = '2026-10-10T03:31:00.000Z';
+      const deliberate = { refused: true, reason: 'work-spec-mismatch' };
+      // The window just refilled: the wait was the budget, not the provider.
+      expect(
+        reroute(MINUTE_02, { claimedPipelines: [], exhausted: false }),
+      ).toEqual(deliberate);
+      // Spent again, and its provider has claimed in this window.
+      expect(
+        reroute(MINUTE_31, { claimedPipelines: ['claude'], exhausted: true }),
+      ).toEqual(deliberate);
+      // A provider that has claimed nothing in the window is rescued, and
+      // remaining budget still balances a backlog onto another provider.
+      for (const window of [
+        { claimedPipelines: ['opencode'], exhausted: true },
+        { claimedPipelines: ['claude'], exhausted: false },
+      ]) {
+        const moved = reroute(MINUTE_31, window);
+        if (isRefusal(moved)) throw new Error(moved.reason);
+        expect(moved.additionalRuns?.[0]).toMatchObject({
+          pipeline: 'codex',
+          providerFallback: { trigger: { reason: 'queue-stall' } },
+        });
+      }
+      // Without a configured budget the stall window alone decides.
+      expect(isRefusal(reroute(MINUTE_02))).toBe(false);
+    });
     it('moves a review left unclaimed for the stall window to a free provider, once per provider', async () => {
       const f = fixture();
       const original = await f.request({

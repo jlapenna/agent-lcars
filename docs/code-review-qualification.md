@@ -187,9 +187,21 @@ stops hold the lane for longer each time
 ([lifecycle systems](lifecycle-systems.md#explicit-provider-fallback)).
 
 A budget-exhausted review waits in the queue for the next window. That wait is deliberate: queue backlog metrics count it as a provider
-wait, not stale backlog, until the window ends (#4069). Settlement
+wait, not stale backlog (#4069). Settlement
 retains the authorized fallback intent, while the budget blocks fallback claims
-and speculative rerouting of unclaimed reviews. Claim reservation and claim
+and speculative rerouting of unclaimed reviews. Because the allowance refills
+at the top of each UTC hour, a review that aged while it was exhausted is not
+stalled when the new window opens. An unclaimed review is never rerouted in
+the first 30 minutes of a window, nor while the budget is exhausted if its
+provider has claimed a review in that window; backlog metrics count both as
+provider waits. Each claim records its provider in the window's claim record
+(`review-budget/claims`, `{hour, pipelines}`), a document separate from the
+hourly allowance (`review-budget/hourly`, `{hour, rounds}`), which keeps its
+shape. Past the first 30 minutes, a review on a provider that has claimed
+nothing in the window is still rerouted, and so is one on a busy provider
+while budget remains
+([lifecycle systems](lifecycle-systems.md#explicit-provider-fallback)).
+Claim reservation and claim
 assignment must commit together; concurrent executors cannot both spend the
 same allowance. An unavailable budget read prevents review claims and preserves
 ordinary work. The pause policy continues to govern whether any review is
