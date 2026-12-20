@@ -97,8 +97,6 @@ body:has(.console-header[data-current='deck']:not([data-streaming-fallback]))
   .console-header[data-current='deck'][data-streaming-fallback],
 body:has(.console-header[data-current='inbox']:not([data-streaming-fallback]))
   .console-header[data-current='inbox'][data-streaming-fallback],
-body:has(.console-header[data-current='agents']:not([data-streaming-fallback]))
-  .console-header[data-current='agents'][data-streaming-fallback],
 body:has(
     .console-header[data-current='shuttlebay']:not([data-streaming-fallback])
   )
@@ -678,10 +676,6 @@ body:has(.lcars-nav-progress) .lcars-header-bar-segment {
   --lcars-accent: var(--lcars-blue);
 }
 
-[data-accent='periwinkle'] {
-  --lcars-accent: var(--lcars-periwinkle);
-}
-
 [data-accent='violet'] {
   --lcars-accent: var(--lcars-violet);
 }
@@ -958,16 +952,15 @@ body:has(.console-header:not([data-streaming-fallback]))
    its hue in the text rather than in a tinted chip. */
 
 /* 4px on the top and trailing edges keeps the 2px focus ring and its 2px
-   offset inside the panel's `overflow: hidden`. The Agents columns and fleet
-   strip keep their own insets: they tile a grid with 1px dividers. */
-.lcars-panel.mantine-Card-root:not(.agents-panel, .agents-fleet-strip) {
+   offset inside the panel's `overflow: hidden`. */
+.lcars-panel.mantine-Card-root {
   padding: 4px 4px 4px calc(var(--lcars-spine-width) + 16px);
   border: 0;
 }
 
 /* The hairline goes under the whole head. A heading followed by its own
    description line draws it under that line instead. A
-   panel whose content is wrapped in a Stack (Operations, the Agents columns)
+   panel whose content is wrapped in a Stack (Operations)
    has its head as that Stack's first child. */
 :is(.lcars-panel, .lcars-panel > .mantine-Stack-root:first-child)
   > .mantine-Title-root:first-child:not(:has(+ .mantine-Text-root)),
@@ -1259,7 +1252,7 @@ a.lcars-readout .lcars-readout__detail {
      route shadows it via `[data-accent]` on the shell. */
   --lcars-accent: var(--lcars-amber);
   /* One width for every accent spine in the app, so the Bridge's panels, the
-     Agents columns and the Costs section headings all read as the same
+     Sessions panel and the Costs section headings all read as the same
      device rather than three bars that happen to be near each other. */
   --lcars-spine-width: 6px;
 
@@ -1833,8 +1826,6 @@ a.lcars-readout .lcars-readout__detail {
   border-top: 1px solid var(--lcars-hairline);
 }
 
-/* ---- Agents operations workspace (#251) ---- */
-
 /* ---- Shuttlebay runner fleet ---- */
 
 .shuttlebay-scale-set {
@@ -1965,45 +1956,6 @@ a.lcars-readout .lcars-readout__detail {
   }
 }
 
-.agents-fleet-strip {
-  padding-bottom: 20px;
-  background: var(--lcars-surface);
-  border-bottom: 1px solid var(--mantine-color-default-border) !important;
-}
-
-/* The strip's details are the producers' own status lines; they wrap rather
-   than clip mid-sentence. */
-.agents-fleet-strip .lcars-readout__detail {
-  white-space: normal;
-}
-
-.agents-fleet-strip [data-testid='queue-health-alert'] {
-  margin: 16px 20px 0;
-}
-
-.agents-workspace__operations {
-  min-width: 0;
-}
-
-.agents-workspace__operations:has(.agents-workspace__secondary) {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(20rem, 0.9fr);
-  gap: 1px;
-  background: var(--mantine-color-default-border);
-}
-
-.agents-workspace__primary,
-.agents-workspace__secondary {
-  min-width: 0;
-}
-
-.agents-workspace__secondary {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 1px;
-  background: var(--mantine-color-default-border);
-}
-
 /* ---- Sessions archive workspace (#253) ---- */
 
 /* A two-module LCARS segment group: flat blocks that meet, with a hairline
@@ -2053,6 +2005,9 @@ a.lcars-readout .lcars-readout__detail {
 @media (max-width: 63.99em) {
   .console-subnav__option {
     min-height: var(--lcars-target-min);
+    /* A two-character option (the finished runs' 1h, 7d) is still a full
+       touch target. */
+    min-width: var(--lcars-target-min);
     flex: 1 1 auto;
     justify-content: center;
     padding: 0 var(--lcars-space-3);
@@ -3931,40 +3886,6 @@ td.costs-repo-spend__num {
     gap: 4px;
   }
 
-  .agents-workspace {
-    border: 0;
-  }
-
-  /* Match the desktop selector's specificity. Without `:has(...)` here,
-     the populated workspace keeps its two desktop columns at phone widths
-     and squeezes Active Agents into a ~70px strip. */
-  .agents-workspace__operations,
-  .agents-workspace__operations:has(.agents-workspace__secondary),
-  .agents-workspace__secondary {
-    display: block;
-    background: transparent;
-  }
-
-  .agents-workspace a {
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-  }
-
-  .agents-workspace .mantine-ActionIcon-root,
-  .agents-workspace .mantine-Button-root {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  /* Run metadata can exceed the usable line at 320px once both destination
-     links are present. Move the links to their own full-width row rather than
-     letting the trailing session target escape the viewport. */
-  .agents-workspace .agent-run-meta__actions {
-    flex-basis: 100%;
-    margin-left: 0 !important;
-  }
-
   .mobile-history-disclosure:not([data-expanded])
     [data-mobile-history-extra='true'] {
     display: none;
@@ -4581,6 +4502,13 @@ td.costs-repo-spend__num {
     align-items: center;
   }
 
+  /* Work's Claimed, idle rows keep the touch-sized overflow menu they had
+     on the retired Agents page. */
+  .operations-panel .mantine-ActionIcon-root {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .operations-secondary-action {
     min-height: 44px;
   }
@@ -4653,10 +4581,9 @@ td.costs-repo-spend__num {
 
 /* ---- Operations panels (ops-panels.tsx) ----
    The panel language of design/fleet-console.html, shared by Bridge, Inbox,
-   Agents and Shuttlebay: a square accent spine, an uppercase head with count
-   and trailing meta, hairline tables, flat phase blocks and meters, and state
-   squares. The decision inbox also carries the signal bar down its trailing
-   edge. */
+   Shuttlebay, Work and Sessions: a square accent spine, an uppercase head
+   with count and trailing meta, hairline tables, flat phase blocks and
+   meters, and state squares. */
 .ops-panel {
   display: grid;
   min-width: 0;
@@ -4968,21 +4895,6 @@ td.costs-repo-spend__num {
   font-weight: 400;
 }
 
-.ops-inbox {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ops-inbox > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--lcars-hairline);
-}
-
 .ops-inbox__kind {
   color: var(--lcars-accent-ink);
   font-family: var(--font-display), sans-serif;
@@ -5280,34 +5192,6 @@ td.costs-repo-spend__num {
 
   .ops-panel__meta {
     margin-left: 0;
-  }
-}
-
-/* ---- Agents (design/fleet-console.html #agents) ----
-   The mockup stacks the panels full width: active dispatches (with CLI
-   sessions), recent completions, then claimed-but-idle work. */
-.agents-workspace__operations,
-.agents-workspace__operations:has(.agents-workspace__secondary) {
-  display: block;
-  padding: 20px;
-  background: none;
-}
-
-.agents-workspace__secondary {
-  display: block;
-  background: none;
-}
-
-.agents-workspace__operations > * + *,
-.agents-workspace__secondary > * + *,
-.agents-active > * + * {
-  margin-top: 28px;
-}
-
-@media (max-width: 47.99em) {
-  .agents-workspace__operations,
-  .agents-workspace__operations:has(.agents-workspace__secondary) {
-    padding: 4px;
   }
 }
 

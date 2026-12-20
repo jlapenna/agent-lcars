@@ -6,8 +6,8 @@ import { RelativeTime } from './relative-time';
 /**
  * The agent-declared "what it's doing right now" line, rendered directly
  * under a session's title wherever one is surfaced - the archive table
- * (session-table.tsx), the dashboard's In Flight panel and the /agents
- * Active Agents section (both via CliSessionRow in agent-activity-panel.tsx)
+ * (session-table.tsx) and the Bridge's CLI sessions panel and selection pane
+ * (both via CliSessionRow in agent-activity-panel.tsx)
  * - see issue #1257. A single shared component rather than duplicated per
  * surface: the hidden-when-ended rule and the long-status-degrades-
  * gracefully truncation only need to be gotten right once, and every

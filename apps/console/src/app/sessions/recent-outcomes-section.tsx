@@ -8,9 +8,10 @@ import { RecentCompletionsPanel } from '../ops-panels';
 const MOBILE_INITIAL_OUTCOME_COUNT = 5;
 
 /**
- * Recent conclusions across every agent (design/fleet-console.html #agents
- * "Recent completions"), with the agent as a column. Phones show the five
- * newest first, the rest behind a disclosure.
+ * Recent conclusions across every agent (design/fleet-console.html
+ * "Recent completions"), with the agent as a column: the finished runs
+ * Sessions owns. Phones show the five newest first, the rest behind a
+ * disclosure.
  */
 export function RecentOutcomesSection({
   recentRuns,
@@ -18,8 +19,14 @@ export function RecentOutcomesSection({
   merged,
   olderHref,
   newestHref,
+  selectHrefFor,
+  unavailable = false,
 }: {
   recentRuns: AgentRun[];
+  /** The run read failed: the panel stays, its count unavailable. */
+  unavailable?: boolean;
+  /** Where a row previews: its session page, or the run in `?sel=`. */
+  selectHrefFor?: (run: AgentRun) => string;
   /** The mockup's "N merged · 24h" head (see merged-last-day.tsx). */
   merged?: ReactNode;
   /** Joined `issue-agent` session docs, keyed by `AgentRun.id` - see
@@ -34,8 +41,10 @@ export function RecentOutcomesSection({
   // inspect. Suppressing the empty panel keeps the first viewport focused on
   // activity and exceptions, without hiding any actionable state. A page of
   // the history, or an empty newest page with older history behind it,
-  // always renders, so its navigation stays reachable.
+  // always renders, so its navigation stays reachable, and so does a failed
+  // read, so the outage is not mistaken for an empty history.
   if (
+    !unavailable &&
     recentRuns.length === 0 &&
     newestHref === undefined &&
     olderHref === undefined
@@ -62,13 +71,15 @@ export function RecentOutcomesSection({
     <RecentCompletionsPanel
       runs={recentRuns}
       sessionsByRunId={sessionsByRunId}
+      selectHrefFor={selectHrefFor}
       testId="recent-outcomes"
       title={newestHref ? 'Earlier completions' : undefined}
       merged={merged}
       mobileInitialCount={MOBILE_INITIAL_OUTCOME_COUNT}
+      unavailable={unavailable}
       footer={
         <>
-          {recentRuns.length === 0 && (
+          {recentRuns.length === 0 && !unavailable && (
             <Text size="sm" c="dimmed">
               {newestHref
                 ? 'No matching outcomes on this page of the history.'

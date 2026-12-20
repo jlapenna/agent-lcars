@@ -27,7 +27,6 @@ function IdleItemsSection({
   testId,
   rowTestIdPrefix,
   repoFilterKey,
-  stoppedCursor,
   view,
 }: {
   cards: BoardCard[];
@@ -37,7 +36,6 @@ function IdleItemsSection({
   testId: string;
   rowTestIdPrefix: string;
   repoFilterKey?: string;
-  stoppedCursor?: string;
   view?: BridgeView;
 }) {
   if (cards.length === 0) return null;
@@ -74,7 +72,6 @@ function IdleItemsSection({
                 paneHref={bridgeSelectionHref(
                   itemKey(item),
                   repoFilterKey,
-                  stoppedCursor,
                   view,
                 )}
                 target="_blank"
@@ -90,12 +87,7 @@ function IdleItemsSection({
             </Stack>
             <BridgePaneLink
               mobileHref={item.url}
-              paneHref={bridgeSelectionHref(
-                itemKey(item),
-                repoFilterKey,
-                stoppedCursor,
-                view,
-              )}
+              paneHref={bridgeSelectionHref(itemKey(item), repoFilterKey, view)}
               target="_blank"
               rel="noreferrer"
               size="sm"
@@ -112,7 +104,7 @@ function IdleItemsSection({
 
 /**
  * The Bridge's wait sections. Named distinctly from the native Work
- * orchestrator's "Stopped work" (see `ParkedWorkPanel`) - a GitHub item idle
+ * orchestrator's "Stopped work" (`ParkedWorkPanel`, on Work) - a GitHub item idle
  * only because it's waiting on the next deploy, or on an external
  * dependency, is not the same state as an agent explicitly parking itself
  * needing a human, and reusing that label for both made the Bridge look like
@@ -127,13 +119,11 @@ export function BridgeSections({
   waitingOnDeploy,
   blocked = [],
   repoFilterKey,
-  stoppedCursor,
   view,
 }: {
   waitingOnDeploy: BoardCard[];
   blocked?: BoardCard[];
   repoFilterKey?: string;
-  stoppedCursor?: string;
   view?: BridgeView;
 }) {
   return (
@@ -146,7 +136,6 @@ export function BridgeSections({
         testId="waiting-on-deploy"
         rowTestIdPrefix="deploy-wait-item"
         repoFilterKey={repoFilterKey}
-        stoppedCursor={stoppedCursor}
         view={view}
       />
       <IdleItemsSection
@@ -157,7 +146,6 @@ export function BridgeSections({
         testId="blocked-work"
         rowTestIdPrefix="blocked-item"
         repoFilterKey={repoFilterKey}
-        stoppedCursor={stoppedCursor}
         view={view}
       />
     </>

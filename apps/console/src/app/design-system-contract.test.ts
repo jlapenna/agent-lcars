@@ -139,7 +139,6 @@ describe('LCARS design system contract', () => {
       expect(table.map((match) => match[2])).toEqual([
         'amber',
         'blue',
-        'periwinkle',
         'violet',
         'teal',
         'gold',
@@ -339,7 +338,6 @@ describe('LCARS design system contract', () => {
       // frame, no warning band and no toolbar while their neighbours had all
       // three (#1814, #1828).
       for (const workspace of [
-        'agents/agents-workspace.tsx',
         'sessions/sessions-workspace.tsx',
         'costs/costs-workspace.tsx',
         'shuttlebay/shuttlebay-workspace.tsx',

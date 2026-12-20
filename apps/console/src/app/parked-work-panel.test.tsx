@@ -81,6 +81,7 @@ function renderPanel(
         hasMoreTasks={hasMoreTasks}
         cancel={cancel}
         redispatch={redispatch}
+        selectHrefFor={(work) => `/work?sel=parked%3A${work.id}`}
       />
     </MantineProvider>,
   );
@@ -210,5 +211,23 @@ describe('ParkedWorkPanel', () => {
     expect(
       screen.getByText('Older pages hold more stopped work.'),
     ).toBeInTheDocument();
+  });
+
+  it('shows the unavailable mark, not zero, when the read failed', () => {
+    render(
+      <MantineProvider>
+        <ParkedWorkPanel
+          items={[]}
+          hasMoreTasks={false}
+          error="Could not load stopped work."
+          cancel={vi.fn(async () => [null, undefined] as const)}
+          redispatch={vi.fn(async () => [null, undefined] as const)}
+          selectHrefFor={() => '/work'}
+        />
+      </MantineProvider>,
+    );
+    const panel = screen.getByTestId('parked-work-panel');
+    expect(panel).toHaveTextContent('—');
+    expect(panel).not.toHaveTextContent(/Stopped work\s*0/);
   });
 });

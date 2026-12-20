@@ -1,4 +1,5 @@
 import { isSourceManagedWork } from '@agent-lcars/work';
+import type { WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Card, Stack, Text, Title } from '@mantine/core';
 
 import { ActionItemCard } from './action-item-card';
@@ -13,6 +14,34 @@ import { WorkItemSummary } from './item/item-summary';
 import { githubIssueHref } from './parked-work-panel';
 import { renderCardMarkdown } from './render-card-markdown';
 import { type WorkAction, WorkActions } from './work/work-actions';
+
+/** Every run of a stopped item with its outcome, so the preview answers
+ * "why did it stop, and what did it try" before the item page is opened. */
+function StoppedWorkRuns({ runs }: { runs: WorkSummary['runs'] }) {
+  if (runs.length === 0) return null;
+  return (
+    <Stack gap={2} data-testid="stopped-work-runs">
+      <Text size="xs" fw={600} c="dimmed">
+        Runs ({runs.length})
+      </Text>
+      {runs.map((run) => (
+        <Text
+          key={run.runId}
+          size="xs"
+          c="dimmed"
+          style={{ overflowWrap: 'anywhere' }}
+        >
+          {run.runId} · {run.state}
+          {run.result
+            ? ` · ${run.result.ok ? 'ok' : 'not ok'}${
+                run.result.summary ? ` · ${run.result.summary}` : ''
+              }`
+            : ''}
+        </Text>
+      ))}
+    </Stack>
+  );
+}
 
 /**
  * The Bridge's right-hand detail pane. It renders whatever the `?sel=`-keyed
@@ -32,18 +61,19 @@ import { type WorkAction, WorkActions } from './work/work-actions';
 export function BridgeDetail({
   detail,
   repoFilterKey,
-  stoppedCursor,
   view,
   backHref: suppliedBackHref,
+  backLabel = 'All activity',
   cancel = async () => [null, undefined] as const,
   redispatch = async () => [null, undefined] as const,
 }: {
   detail: BridgeDetailDescriptor;
   repoFilterKey?: string;
-  stoppedCursor?: string;
   view?: BridgeView;
   /** The owning surface can clear its selection without leaving that page. */
   backHref?: string;
+  /** Names where `backHref` leads: the list the preview came from. */
+  backLabel?: string;
   /** Only ever invoked for the `parkedWork` kind; every other kind renders
    *  without them, so tests exercising those kinds need not supply either -
    *  the no-op defaults keep this pane's own contract self-sufficient. */
@@ -65,8 +95,7 @@ export function BridgeDetail({
   }
 
   const backHref =
-    suppliedBackHref ??
-    bridgeSelectionHref(undefined, repoFilterKey, stoppedCursor, view);
+    suppliedBackHref ?? bridgeSelectionHref(undefined, repoFilterKey, view);
   const eyebrow =
     detail.kind === 'item'
       ? 'Post-deploy action'
@@ -82,7 +111,7 @@ export function BridgeDetail({
     <div className="bridge-detail" data-testid="bridge-detail">
       <div className="bridge-detail__bar">
         <Anchor href={backHref} size="sm" className="bridge-detail-back">
-          ← All activity
+          ← {backLabel}
         </Anchor>
         <Text size="xs" c="dimmed" className="bridge-detail__scope">
           {eyebrow}
@@ -106,7 +135,9 @@ export function BridgeDetail({
           className="lcars-panel bridge-detail-card"
         >
           <Stack gap="md">
-            <WorkItemSummary work={detail.item} anchor={detail.item.anchor} />
+            <WorkItemSummary work={detail.item} anchor={detail.item.anchor}>
+              <StoppedWorkRuns runs={detail.item.runs} />
+            </WorkItemSummary>
             {isSourceManagedWork({
               origin: detail.item.origin,
               spec: detail.item.spec,

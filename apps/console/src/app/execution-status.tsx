@@ -7,7 +7,7 @@ import { ExecutionStatusClock } from './execution-status-clock';
 
 export { EXECUTION_CLOCK_TICK_MS } from './execution-status-clock';
 
-/** Shared placement/start presentation for Agents, canonical task and Work.
+/** Shared placement/start presentation for Bridge, Sessions, the item page and Work.
  *
  * Callers hold whole run records (results, evidence, transcripts). A client
  * component serializes every prop into the page payload, so this server-side

@@ -54,7 +54,24 @@ const RECENT_RUN_FETCH_LIMIT = RECENT_RUN_LIMIT * 3;
  * median of 4 runs (p90 15) on 2026-11-25, so a 100-run first page read
  * about 800 KB of runs every render that nothing displayed. */
 const RUN_HISTORY_PAGE_SIZE = 100;
-/** Runs read per page of the Agents outcome history. */
+/** The warning a failed recent-run read leaves, so a count drawn from
+ * `recentRuns` can say unavailable instead of zero. */
+export const RECENT_RUNS_UNAVAILABLE =
+  'Authoritative recent run activity unavailable.';
+
+/** The warning a failed live-run read leaves: anything judged idle for want
+ * of a live run may be busy. */
+export const LIVE_RUNS_UNAVAILABLE =
+  'Authoritative live run activity unavailable.';
+
+/** The warning a failed outcome-history page read leaves. */
+export const OLDER_OUTCOMES_UNAVAILABLE = 'Older run outcomes unavailable.';
+/** A run whose task metadata did not parse: the live list or outcome feed
+ * left it out. */
+export const INVALID_TASK_METADATA =
+  'Authoritative run activity contains invalid task metadata.';
+
+/** Runs read per page of the finished-run (outcome) history. */
 export const OUTCOME_PAGE_SIZE = 25;
 
 /** Newest-first runs back to `since` (ISO), paged until the feed passes it. */
@@ -349,8 +366,8 @@ export function duplicateLiveGroups<T, K extends string = string>(
  * renderers build their own formatting on top of this one counting rule
  * rather than each re-deriving it - the task/logical-work anomaly list
  * (`logical-work.ts`'s `duplicateRunAnomalies`, one anomaly line per
- * duplicated pipeline with the run IDs named) and the home/agents page's "In
- * Flight" duplicate badge (`agent-activity-panel.tsx`'s
+ * duplicated pipeline with the run IDs named) and the Bridge's "Active
+ * dispatches" duplicate badge (`agent-activity-panel.tsx`'s
  * `duplicatePipelineSummary`, a short `"2 claude"`-style summary).
  *
  * Generic over `T extends AgentRun` so a caller passing `ExecutionAttempt[]`
@@ -539,14 +556,14 @@ export async function getAgentActivity(): Promise<AgentActivity> {
       'agent-lcars: failed to list authoritative live runs:',
       liveRead.reason,
     );
-    warnings.push('Authoritative live run activity unavailable.');
+    warnings.push(LIVE_RUNS_UNAVAILABLE);
   }
   if (recentRead.status === 'rejected') {
     logger.error(
       'agent-lcars: failed to list authoritative recent runs:',
       recentRead.reason,
     );
-    warnings.push('Authoritative recent run activity unavailable.');
+    warnings.push(RECENT_RUNS_UNAVAILABLE);
   }
 
   const invalidMetadata = { value: false };
@@ -674,7 +691,7 @@ export async function getAgentActivity(): Promise<AgentActivity> {
       ? { updatedAt: lastShown.updatedAt, runId: lastShown.id }
       : windowEnd && { updatedAt: windowEnd.updatedAt, runId: windowEnd.runId };
   if (invalidMetadata.value) {
-    warnings.push('Authoritative run activity contains invalid task metadata.');
+    warnings.push(INVALID_TASK_METADATA);
   }
 
   // Preserve fresh independent producers even if another is stale or absent;
@@ -695,10 +712,11 @@ export async function getAgentActivity(): Promise<AgentActivity> {
   };
 }
 
-/** One page of the Agents outcome history, older than `before`: the
+/** One page of the outcome history Sessions lists, older than `before`: the
  * terminal runs among the next {@link OUTCOME_PAGE_SIZE} runs of the global
  * feed, projected like the recent outcomes. `nextCursor` continues the feed
- * and is absent once it is exhausted. */
+ * and is absent once it is exhausted: the read takes one run past the page to
+ * know. */
 export async function getRecentOutcomesPage(
   before: RunListCursor,
   limit = OUTCOME_PAGE_SIZE,
@@ -708,13 +726,16 @@ export async function getRecentOutcomesPage(
   warnings: string[];
 }> {
   const { store } = createOrchestratorRuntime();
-  let page: OrchestratorRun[];
+  let read: OrchestratorRun[];
   try {
-    page = await store.listRecentRuns(limit, before);
+    // One run past the page says whether the feed continues, so an "older"
+    // link never opens an empty page.
+    read = await store.listRecentRuns(limit + 1, before);
   } catch (error) {
     logger.error('agent-lcars: failed to list older run outcomes:', error);
-    return { runs: [], warnings: ['Older run outcomes unavailable.'] };
+    return { runs: [], warnings: [OLDER_OUTCOMES_UNAVAILABLE] };
   }
+  const page = read.slice(0, limit);
   const terminal = page.filter(
     (run) => run.state !== 'pending' && run.state !== 'running',
   );
@@ -744,11 +765,9 @@ export async function getRecentOutcomesPage(
   const last = page.at(-1);
   return {
     runs,
-    ...(page.length === limit && last !== undefined
+    ...(read.length > limit && last !== undefined
       ? { nextCursor: { updatedAt: last.updatedAt, runId: last.runId } }
       : {}),
-    warnings: invalid
-      ? ['Authoritative run activity contains invalid task metadata.']
-      : [],
+    warnings: invalid ? [INVALID_TASK_METADATA] : [],
   };
 }

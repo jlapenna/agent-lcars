@@ -1,22 +1,31 @@
 import type { SessionAgent } from '@agent-lcars/telemetry';
 import { PIPELINES } from '@agent-lcars/work';
 
-import type { AgentPipeline, AgentRun } from '../../lib/agent-activity';
-import { repoKey } from '../../lib/watched-repo';
+import type { AgentPipeline, AgentRun } from '../lib/agent-activity';
+import { repoKey } from '../lib/watched-repo';
 
 /** The toolbar's activity windows (design/fleet-console.html); absent is
  * all, so nothing is hidden unless asked. */
-export const AGENTS_WINDOWS = ['1h', '24h', '7d'] as const;
-export type AgentsWindow = (typeof AGENTS_WINDOWS)[number];
-const WINDOW_MS: Record<AgentsWindow, number> = {
+export const RUN_WINDOWS = ['1h', '24h', '7d'] as const;
+export type RunWindow = (typeof RUN_WINDOWS)[number];
+const WINDOW_MS: Record<RunWindow, number> = {
   '1h': 3_600_000,
   '24h': 86_400_000,
   '7d': 7 * 86_400_000,
 };
 
-export interface AgentsViewFilters {
+/** The oldest `updatedAt` (epoch ms) a finished run may have to fall inside
+ * `window`; undefined for all. */
+export function runWindowStart(
+  window: RunWindow | undefined,
+  now: number,
+): number | undefined {
+  return window === undefined ? undefined : now - WINDOW_MS[window];
+}
+
+export interface RunViewFilters {
   agent?: AgentPipeline;
-  window?: AgentsWindow;
+  window?: RunWindow;
   q?: string;
 }
 
@@ -29,18 +38,18 @@ function first(value: RawParam): string | undefined {
 }
 
 /** Unknown values are ignored rather than rejected, as on Work. */
-export function parseAgentsViewFilters(params: {
+export function parseRunViewFilters(params: {
   agent?: RawParam;
   window?: RawParam;
   q?: RawParam;
-}): AgentsViewFilters {
+}): RunViewFilters {
   const agentParam = first(params.agent) ?? '';
   const agent = (PIPELINES as readonly string[]).includes(agentParam)
     ? (agentParam as AgentPipeline)
     : undefined;
   const windowParam = first(params.window) ?? '';
-  const window = (AGENTS_WINDOWS as readonly string[]).includes(windowParam)
-    ? (windowParam as AgentsWindow)
+  const window = (RUN_WINDOWS as readonly string[]).includes(windowParam)
+    ? (windowParam as RunWindow)
     : undefined;
   const q = first(params.q)?.trim().slice(0, 128) || undefined;
   return { agent, window, q };
@@ -57,12 +66,12 @@ export function matchesFind(
 
 /** Agent and find narrow every run. The window narrows finished runs only:
  * a live run is current by definition. */
-export function matchesAgentsRun(
+export function matchesRunView(
   run: Pick<
     AgentRun,
     'id' | 'pipeline' | 'displayTitle' | 'repo' | 'issueNumber' | 'updatedAt'
   >,
-  filters: AgentsViewFilters,
+  filters: RunViewFilters,
   {
     finished,
     now,
@@ -76,10 +85,11 @@ export function matchesAgentsRun(
   },
 ): boolean {
   if (filters.agent && run.pipeline !== filters.agent) return false;
+  const windowStart = runWindowStart(filters.window, now);
   if (
     finished &&
-    filters.window &&
-    now - Date.parse(run.updatedAt) > WINDOW_MS[filters.window]
+    windowStart !== undefined &&
+    Date.parse(run.updatedAt) < windowStart
   ) {
     return false;
   }
@@ -111,6 +121,35 @@ const SESSION_AGENT: Record<AgentPipeline, SessionAgent> = {
   agy: 'antigravity',
 };
 
+/** The dispatch pipeline a Sessions agent filter names, if any: the Sessions
+ * archive filters by CLI adapter, its finished runs by pipeline. */
+export function pipelineForSessionAgent(
+  agent: SessionAgent,
+): AgentPipeline | undefined {
+  return (Object.keys(SESSION_AGENT) as AgentPipeline[]).find(
+    (pipeline) => SESSION_AGENT[pipeline] === agent,
+  );
+}
+
+/** The Sessions agent filter (a CLI adapter) naming a dispatch pipeline. */
+export function sessionAgentForPipeline(pipeline: AgentPipeline): SessionAgent {
+  return SESSION_AGENT[pipeline];
+}
+
+/** Finished runs live on Sessions; this is that list in a Bridge scope. */
+export function finishedRunsHref(
+  repo: string | undefined,
+  filters: RunViewFilters,
+): string {
+  const query = new URLSearchParams();
+  if (repo) query.set('repo', repo);
+  if (filters.agent) query.set('agent', SESSION_AGENT[filters.agent]);
+  if (filters.q) query.set('q', filters.q);
+  // Sessions' finished runs read the same window parameter.
+  if (filters.window) query.set('window', filters.window);
+  return query.size ? `/sessions?${query}` : '/sessions';
+}
+
 /** The Sessions archive uses CLI adapter names for its agent filter. */
 export function cliSessionsArchiveHref(
   repo: string | undefined,
@@ -124,7 +163,7 @@ export function cliSessionsArchiveHref(
 
 /** Agent and find narrow interactive sessions too; they are live, so the
  * window does not apply. */
-export function matchesAgentsSession(
+export function matchesCliSessionView(
   session: {
     agent: SessionAgent;
     sessionId: string;
@@ -132,7 +171,7 @@ export function matchesAgentsSession(
     branch?: string;
     repo?: { owner: string; name: string };
   },
-  filters: AgentsViewFilters,
+  filters: RunViewFilters,
 ): boolean {
   if (filters.agent && session.agent !== SESSION_AGENT[filters.agent]) {
     return false;
@@ -146,13 +185,4 @@ export function matchesAgentsSession(
     ],
     filters.q,
   );
-}
-
-/** `/agents` with these view filters and no repository scope. */
-export function agentsViewHref(filters: AgentsViewFilters): string {
-  const query = new URLSearchParams();
-  if (filters.agent) query.set('agent', filters.agent);
-  if (filters.window) query.set('window', filters.window);
-  if (filters.q) query.set('q', filters.q);
-  return query.size ? `/agents?${query}` : '/agents';
 }

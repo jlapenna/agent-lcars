@@ -94,6 +94,51 @@ describe('WorkItemSummary', () => {
     );
   });
 
+  it("shows a tracker issue's own status beside its source link", () => {
+    const issue = {
+      reference: { tracker: 'linear', id: 'issue-1' },
+      identifier: 'ENG-7',
+      url: 'https://linear.app/acme/issue/ENG-7',
+      title: 'Retention',
+      description: '',
+      state: 'open',
+      updatedAt: '2026-10-09T00:00:00Z',
+      labels: [],
+      assignees: [],
+    } as unknown as NonNullable<ItemView['issue']>;
+    renderWork({
+      anchor: { workId: work.id },
+      work: {
+        ...work,
+        issue: { ...issue, status: { id: 's', name: 'In Review', type: 'x' } },
+      },
+    });
+    expect(
+      screen.getByRole('link', { name: 'Linear · ENG-7 ↗' }),
+    ).toHaveAttribute('href', 'https://linear.app/acme/issue/ENG-7');
+    expect(screen.getByTestId('item-summary-source-status')).toHaveTextContent(
+      'In Review',
+    );
+  });
+
+  it('falls back to the issue state when the tracker reports no status', () => {
+    const issue = {
+      reference: { tracker: 'github', repo: 'jlapenna/agent-lcars', number: 9 },
+      identifier: '#9',
+      url: 'https://github.com/jlapenna/agent-lcars/issues/9',
+      title: 'Retention',
+      description: '',
+      state: 'closed',
+      updatedAt: '2026-10-09T00:00:00Z',
+      labels: [],
+      assignees: [],
+    } as unknown as NonNullable<ItemView['issue']>;
+    renderWork({ anchor: { workId: work.id }, work: { ...work, issue } });
+    expect(screen.getByTestId('item-summary-source-status')).toHaveTextContent(
+      'closed',
+    );
+  });
+
   it('shows requested versus effective provider and refused handoff without implying success', () => {
     renderWork({
       work: {

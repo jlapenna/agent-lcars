@@ -72,10 +72,11 @@ Decisions the prototype already carries:
   from the browser to the host, so it is one tap from the list on a phone. A
   row without such a terminal keeps the single action. When two sessions name
   one pane, only the one most recently seen in it carries the link.
-- Bridge shows active dispatches, post-deploy actions, blockers, stopped work,
-  decisions and live fleet status. The Active dispatches footer links to
-  Work, Schedules, run outcomes in Agents and event-driven Work. Agents and
-  Work carry their own time filters. Work details show admitted source
+- Bridge shows what is in flight: active dispatches, CLI sessions,
+  post-deploy actions and blockers, with a count linking to each other
+  destination. The Active dispatches footer links to Work, Schedules, run
+  outcomes in Sessions and event-driven Work. Work carries its own time
+  filter. Work details show admitted source
   revisions and activity.
 - The Bridge has no repository select; its panels summarise the whole fleet.
 - Every toolbar control applies on change; there is no Apply step.
@@ -107,11 +108,11 @@ Decisions the prototype already carries:
   ships in the page, so a disclosure is not a free place to put hundreds.
 - The data-warnings band says "All sources reporting" only when every read
   the page made completed.
-- Panels the first drawing lacked are drawn in its language: Agents' fleet
-  snapshot, CLI sessions and Claimed but idle; Shuttlebay's provider
-  admission; Work's recent work; Sessions' by-issue groups; the Bridge's
-  Stopped work, Post-Deploy Actions and Blocked; the Costs ledger (spend
-  summary, breakdowns, deliverable attribution, by issue and by week).
+- Panels the first drawing lacked are drawn in its language: the Bridge's
+  CLI sessions, Post-Deploy Actions and Blocked; Shuttlebay's provider
+  admission; Work's recent work, Stopped work and Claimed but idle; Sessions'
+  by-issue groups and recent completions; the Costs ledger (spend summary,
+  breakdowns, deliverable attribution, by issue and by week).
 
 The [console design rules](DESIGN.md) apply to both prototypes and the console.
 [`theme.ts`](../apps/console/src/app/theme.ts) defines the palette and type.

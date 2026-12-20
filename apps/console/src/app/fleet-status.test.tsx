@@ -7,8 +7,7 @@ import {
   type FleetSummary,
 } from '../lib/agent-activity';
 import { projectAutoscalerStatuses } from '../lib/autoscaler-status';
-import { FleetSnapshotBar } from './agents/fleet-snapshot-bar';
-import { FleetChip } from './fleet-status';
+import { FleetChip, FleetOnlineCount } from './fleet-status';
 import { LiveDashboard } from './live-dashboard';
 import { RunnerFleetPanel } from './ops-panels';
 
@@ -79,31 +78,17 @@ function records(now = T0, registered = 5) {
   ];
 }
 
-function view(surface: string, fleet: FleetSummary) {
-  const activity = { liveRuns: [], recentRuns: [], warnings: [], fleet };
+function view(fleet: FleetSummary) {
   return (
     <MantineProvider>
       <LiveDashboard />
-      {surface === 'Bridge' ? (
-        <RunnerFleetPanel chip={<FleetChip fleet={fleet} />} />
-      ) : (
-        <FleetSnapshotBar
-          activity={activity}
-          activeCliSessionCount={0}
-          metrics={{
-            logicalTaskCount: 1,
-            queuedRuns: 1,
-            runningRuns: 0,
-            onlineRunners: fleet.online,
-            busyRunners: fleet.busy,
-          }}
-        />
-      )}
+      <FleetOnlineCount fleet={fleet} />
+      <RunnerFleetPanel chip={<FleetChip fleet={fleet} />} />
     </MantineProvider>
   );
 }
 
-describe('producer freshness in Bridge and Agents', () => {
+describe('producer freshness in the fleet chip', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(T0);
@@ -117,80 +102,66 @@ describe('producer freshness in Bridge and Agents', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['Bridge', 'Agents'])(
-    '%s renders current totals with retained retired snapshots and still hides a configured outage',
-    (surface) => {
-      const current = records();
-      const retired = {
-        ...current[0],
-        lane: 'retired',
-        expectedLanes: 'retired,older-zero,standard',
-        updatedAt: new Date(T0 - 86_400_000).toISOString(),
-        registeredRunners: 100,
-        runningJobs: 100,
-      };
-      const rendered = render(
-        view(
-          surface,
-          fleetFromAutoscalerStatuses(
-            projectAutoscalerStatuses([...current, retired]),
-          ),
+  it('renders current totals with retained retired snapshots and still hides a configured outage', () => {
+    const current = records();
+    const retired = {
+      ...current[0],
+      lane: 'retired',
+      expectedLanes: 'retired,older-zero,standard',
+      updatedAt: new Date(T0 - 86_400_000).toISOString(),
+      registeredRunners: 100,
+      runningJobs: 100,
+    };
+    const rendered = render(
+      view(
+        fleetFromAutoscalerStatuses(
+          projectAutoscalerStatuses([...current, retired]),
         ),
-      );
-      expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
-        '5 GitHub runners online (2 running)',
-      );
-      const outage = current.map((record) =>
-        record.kind === 'arc-lane' && record.lane === 'standard'
-          ? { ...record, updatedAt: new Date(T0 - 180_001).toISOString() }
-          : record,
-      );
-      rendered.rerender(
-        view(
-          surface,
-          fleetFromAutoscalerStatuses(
-            projectAutoscalerStatuses([...outage, retired]),
-          ),
+      ),
+    );
+    expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
+      '5 GitHub runners online (2 running)',
+    );
+    const outage = current.map((record) =>
+      record.kind === 'arc-lane' && record.lane === 'standard'
+        ? { ...record, updatedAt: new Date(T0 - 180_001).toISOString() }
+        : record,
+    );
+    rendered.rerender(
+      view(
+        fleetFromAutoscalerStatuses(
+          projectAutoscalerStatuses([...outage, retired]),
         ),
-      );
-      expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
-        'GitHub runner status unavailable',
-      );
-      rendered.rerender(
-        view(
-          surface,
-          fleetFromAutoscalerStatuses(
-            projectAutoscalerStatuses([...current, retired]),
-          ),
+      ),
+    );
+    expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
+      'GitHub runner status unavailable',
+    );
+    rendered.rerender(
+      view(
+        fleetFromAutoscalerStatuses(
+          projectAutoscalerStatuses([...current, retired]),
         ),
-      );
-      expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
-        '5 GitHub runners online (2 running)',
-      );
-    },
-  );
+      ),
+    );
+    expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
+      '5 GitHub runners online (2 running)',
+    );
+  });
 
-  it.each([
-    ['Bridge', 'unchanged'],
-    ['Agents', 'unchanged'],
-    ['Bridge', 'disconnected'],
-    ['Agents', 'disconnected'],
-  ])(
-    '%s expires ARC and executor independently during %s streams',
-    async (surface, stream) => {
+  it.each(['unchanged', 'disconnected'])(
+    'expires ARC and executor independently during %s streams',
+    async (stream) => {
       const raw = records();
       const fleet = fleetFromAutoscalerStatuses(projectAutoscalerStatuses(raw));
       expect(fleet.githubExpiresAt).toBe(new Date(T0 + 120_000).toISOString());
       expect(fleet.directExecutor?.expiresAt).toBe(
         new Date(T0 + 240_000).toISOString(),
       );
-      const rendered = render(view(surface, fleet));
+      const rendered = render(view(fleet));
       expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
         '5 GitHub runners online (2 running)',
       );
-      expect(
-        screen.queryByTestId('metric-runner-occupancy')?.textContent ?? null,
-      ).toBe(surface === 'Agents' ? '2/5 GitHub runners running' : null);
       if (stream === 'disconnected') act(() => Source.instances[0].onerror?.());
       for (let i = 0; i < 13; i++) {
         await act(async () => {
@@ -206,7 +177,6 @@ describe('producer freshness in Bridge and Agents', () => {
       expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
         'GitHub runner status unavailable · Direct executor ready (limit 8)',
       );
-      expect(screen.queryByTestId('metric-runner-occupancy')).toBeNull();
       expect(screen.getByTestId('live-dashboard-status').textContent).toMatch(
         stream === 'unchanged'
           ? /^Live updates connected$/
@@ -214,7 +184,7 @@ describe('producer freshness in Bridge and Agents', () => {
       );
       expect(mocks.refresh).not.toHaveBeenCalled();
       // RSC re-delivery of the same producer snapshot must not renew its age.
-      rendered.rerender(view(surface, fleet));
+      rendered.rerender(view(fleet));
       expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
         'GitHub runner status unavailable',
       );
@@ -230,7 +200,6 @@ describe('producer freshness in Bridge and Agents', () => {
       // Only a genuinely fresh producer write restores capacity.
       rendered.rerender(
         view(
-          surface,
           fleetFromAutoscalerStatuses(
             projectAutoscalerStatuses(records(Date.now())),
           ),
@@ -245,7 +214,6 @@ describe('producer freshness in Bridge and Agents', () => {
   it('keeps genuine zero visible through the inclusive deadline, then becomes unavailable', async () => {
     render(
       view(
-        'Bridge',
         fleetFromAutoscalerStatuses(projectAutoscalerStatuses(records(T0, 0))),
       ),
     );
@@ -274,28 +242,27 @@ describe('producer freshness in Bridge and Agents', () => {
           ? { ...record, updatedAt: new Date(T0 - 60_000).toISOString() }
           : { ...record, expectedLanes: 'standard' },
       );
-    render(
-      view(
-        'Agents',
-        fleetFromAutoscalerStatuses(projectAutoscalerStatuses(raw)),
-      ),
-    );
+    render(view(fleetFromAutoscalerStatuses(projectAutoscalerStatuses(raw))));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(120_001);
     });
     expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
       '5 GitHub runners online (2 running) · Direct executor status unavailable',
     );
-    expect(screen.getByTestId('metric-runner-occupancy')).toHaveTextContent(
-      '2/5 GitHub runners running',
+    expect(screen.getByTestId('fleet-online')).toHaveTextContent(
+      /^5( \/ \d+)?$/,
     );
+    // The busy runners stay beside the figure, as the old chip read them.
+    expect(screen.getByTestId('fleet-busy')).toHaveTextContent('(2 running)');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
       'GitHub runner status unavailable · Direct executor status unavailable',
     );
-    expect(screen.queryByTestId('metric-runner-occupancy')).toBeNull();
+    // The Bridge's runner figure expires with the same producer deadline.
+    expect(screen.getByTestId('fleet-online')).toHaveTextContent('—');
+    expect(screen.queryByTestId('fleet-busy')).toBeNull();
   });
 
   it('fails closed when projected counts lack a valid producer deadline', () => {
@@ -317,6 +284,29 @@ describe('producer freshness in Bridge and Agents', () => {
     );
     expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
       'GitHub runner status unavailable · Direct executor status unavailable',
+    );
+  });
+
+  it('shows only the direct executor beside a figure that counts the ARC runners', () => {
+    render(
+      <MantineProvider>
+        <FleetChip
+          executorOnly
+          fleet={{
+            online: 4,
+            busy: 1,
+            githubExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+            directExecutor: {
+              ready: true,
+              maxConcurrent: 3,
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            },
+          }}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
+      /^Direct executor ready \(limit 3\)$/,
     );
   });
 });

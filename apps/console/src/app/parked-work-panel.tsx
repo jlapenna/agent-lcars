@@ -4,13 +4,8 @@ import { Anchor, Group, Stack, Text } from '@mantine/core';
 
 import { itemHref } from '../lib/item-href';
 import { BridgePaneLink } from './bridge-pane-link';
-import {
-  bridgeSelectionHref,
-  type BridgeView,
-  parkedWorkKey,
-} from './bridge-selection';
 import { formatRelativeTime } from './format';
-import { OpsPanel } from './ops-primitives';
+import { OpsPanel, UNAVAILABLE } from './ops-primitives';
 import { type WorkAction, WorkActions } from './work/work-actions';
 
 /** A GitHub-anchored parked item has no native `workId` for `redispatch`
@@ -18,7 +13,7 @@ import { type WorkAction, WorkActions } from './work/work-actions';
  *  a native item does -- it can look, at a glance, like redispatch is
  *  broken for every row but the last (#1816). Point at the one recovery
  *  step that actually works for this anchor instead of rendering nothing.
- *  Exported for the Bridge's stopped-work preview, which repeats the same
+ *  Exported for the stopped-work preview, which repeats the same
  *  fallback. */
 export function githubIssueHref(anchor: {
   repo: string;
@@ -43,9 +38,7 @@ export function ParkedWorkPanel({
   error,
   cancel,
   redispatch,
-  repoFilterKey,
-  stoppedCursor,
-  view,
+  selectHrefFor,
 }: {
   items: WorkSummary[];
   hasMoreTasks: boolean;
@@ -54,12 +47,9 @@ export function ParkedWorkPanel({
   error?: string;
   cancel: WorkAction;
   redispatch: WorkAction;
-  /** Threaded through to `bridgeSelectionHref` so a row's selection link
-   *  preserves the Bridge's active repo scope, matching every other
-   *  selectable row (`IdleItemsSection`, the operational rows). */
-  repoFilterKey?: string;
-  stoppedCursor?: string;
-  view?: BridgeView;
+  /** The row's `?sel=` preview on the page that lists it, keeping that
+   *  page's filters and stopped-work page. */
+  selectHrefFor: (item: WorkSummary) => string;
 }) {
   const parked = items
     .filter((item) => item.state === 'parked' || item.state === 'failed')
@@ -69,7 +59,7 @@ export function ParkedWorkPanel({
   return (
     <OpsPanel
       title="Stopped work"
-      count={parked.length}
+      count={error ? UNAVAILABLE : parked.length}
       meta="parked or failed native work"
       aria-label="Stopped work"
       className="operations-panel"
@@ -94,12 +84,7 @@ export function ParkedWorkPanel({
                 <Stack gap={2} style={{ minWidth: 0, flex: '1 1 16rem' }}>
                   <BridgePaneLink
                     mobileHref={itemHref(item.anchor)}
-                    paneHref={bridgeSelectionHref(
-                      parkedWorkKey(item),
-                      repoFilterKey,
-                      stoppedCursor,
-                      view,
-                    )}
+                    paneHref={selectHrefFor(item)}
                     size="sm"
                     fw={600}
                     c="inherit"

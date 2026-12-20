@@ -9,14 +9,19 @@ export function repoScopedConsoleHrefs(repoFilter?: string):
   | {
       deck: string;
       inbox: string;
-      agents: string;
+      work: string;
+      sessions: string;
     }
   | undefined {
   if (!repoFilter) return undefined;
   const query = new URLSearchParams({ repo: repoFilter }).toString();
+  // Every destination whose list filters by repository keeps the scope, so
+  // moving between them never drops it (docs/console-information-architecture.md,
+  // "Moving a list or a figure").
   return {
     deck: `/?${query}`,
     inbox: `/inbox?${query}`,
-    agents: `/agents?${query}`,
+    work: `/work?${query}`,
+    sessions: `/sessions?${query}`,
   };
 }

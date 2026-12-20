@@ -6,8 +6,8 @@ import { getAuthoritativeQueueItems } from './authoritative-queue';
 import { shareInFlight } from './in-flight';
 
 /**
- * The authoritative queue and agent activity that Bridge, Inbox, Agents and
- * the console frame render, read fresh for every request.
+ * The authoritative queue and agent activity that Bridge, Inbox, Work,
+ * Sessions and the console frame render, read fresh for every request.
  *
  * Both are Firestore reads of the control plane's own projections (Work,
  * Task, Run, webhook anchors and autoscaler status) and take about 0.3 s

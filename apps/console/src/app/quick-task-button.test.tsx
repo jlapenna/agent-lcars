@@ -44,7 +44,7 @@ describe('New work creation', () => {
     vi.clearAllMocks();
     vi.useRealTimers();
     window.localStorage.clear();
-    window.history.replaceState(null, '', '/agents');
+    window.history.replaceState(null, '', '/sessions');
     // jsdom 31.3 Blobs are unreadable by Vitest's URL.createObjectURL wrapper.
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
@@ -158,7 +158,7 @@ describe('New work creation', () => {
     await submit('Investigate this screen');
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
     expect((createItem as Mock).mock.calls[0][0].spec.description).toContain(
-      'Console route: `/agents`',
+      'Console route: `/sessions`',
     );
   });
 
@@ -198,7 +198,7 @@ describe('New work creation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
     expect((createItem as Mock).mock.calls[0][0].spec.description).toContain(
-      'Console route: `/agents`',
+      'Console route: `/sessions`',
     );
   });
 

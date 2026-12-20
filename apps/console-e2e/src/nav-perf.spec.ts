@@ -16,15 +16,14 @@ import { E2E_ADMIN_HEADERS } from './util/e2e-test-utils';
  * Ready = the URL reached the destination, the active pill is the target,
  * and no streaming fallback or loading status remains on screen.
  */
-const LOOP = ['Work', 'Inbox', 'Sessions', 'Agents', 'Costs', 'Bridge'];
+const LOOP = ['Work', 'Inbox', 'Sessions', 'Costs', 'Bridge'];
 const ROUNDS = process.env['E2E_GREP']?.includes('navperf') ? 5 : 1;
-// CI runs 12 navigations, normally under 1 s each, inside the default 90 s
-// ceiling. Only the measured run (5 rounds, 36 navigations) needs more.
+// CI runs 10 navigations, normally under 1 s each, inside the default 90 s
+// ceiling. Only the measured run (5 rounds, 30 navigations) needs more.
 const MEASURE_TIMEOUT_MS = ROUNDS > 1 ? 180_000 : 90_000;
 const PATHS: Record<string, string> = {
   Bridge: '/',
   Inbox: '/inbox',
-  Agents: '/agents',
   Work: '/work',
   Sessions: '/sessions',
   Costs: '/costs',
@@ -261,11 +260,11 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.setExtraHTTPHeaders(E2E_ADMIN_HEADERS);
-  const release = await holdRsc(page, '/agents');
+  const release = await holdRsc(page, '/sessions');
   await page.goto('/');
   const summaries = page.getByRole('region', { name: 'Destination summaries' });
-  const agents = summaries.getByRole('link', { name: /^Agents/ });
-  await expect(agents).toBeVisible();
+  const sessions = summaries.getByRole('link', { name: /^Sessions/ });
+  await expect(sessions).toBeVisible();
 
   const details = summaries.locator('.lcars-readout__detail');
   await expect(details).toHaveCount(5);
@@ -315,18 +314,19 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
   expect(cells[4]!.top).toBeGreaterThan(cells[2]!.top);
   expect(new Set(cells.map((cell) => cell.valueFontSize)).size).toBe(1);
 
-  const label = agents.locator('.lcars-readout__label');
+  const label = sessions.locator('.lcars-readout__label');
   const background = () =>
     label.evaluate((element) => getComputedStyle(element).backgroundColor);
   const resting = await background();
-  await agents.click();
-  await expect(agents.locator('.lcars-nav-pending')).toHaveCount(1);
+  await sessions.click();
+  await expect(sessions.locator('.lcars-nav-pending')).toHaveCount(1);
   await expect(summaries.locator('.lcars-nav-pending')).toHaveCount(1);
   await expect.poll(background).not.toBe(resting);
   release();
-  await page.waitForURL('/agents');
+  // The summary counts 24 hours and opens that window.
+  await page.waitForURL('/sessions?window=24h');
   await expect(
-    page.getByRole('heading', { name: 'Agents', level: 1 }),
+    page.getByRole('heading', { name: 'Session Archive', level: 1 }),
   ).toBeVisible();
   await expect(page.locator('.lcars-nav-pending')).toHaveCount(0);
 });
@@ -365,13 +365,13 @@ test.describe('Bridge summary pending cue with motion allowed', () => {
         prefetches.push(new URL(request.url()).pathname);
       }
     });
-    const release = await holdRsc(page, '/agents');
+    const release = await holdRsc(page, '/sessions');
     await page.goto('/');
     const summaries = page.getByRole('region', {
       name: 'Destination summaries',
     });
-    const agents = summaries.getByRole('link', { name: /^Agents/ });
-    await expect(agents).toBeVisible();
+    const sessions = summaries.getByRole('link', { name: /^Sessions/ });
+    await expect(sessions).toBeVisible();
     // Give IntersectionObserver two paint frames to settle: no Bridge link
     // should prefetch destinations or row details merely by entering view.
     await page.evaluate(
@@ -382,7 +382,7 @@ test.describe('Bridge summary pending cue with motion allowed', () => {
     );
     expect(prefetches).toEqual([]);
 
-    const label = agents.locator('.lcars-readout__label');
+    const label = sessions.locator('.lcars-readout__label');
     const styleOf = () =>
       label.evaluate((element) => {
         const style = getComputedStyle(element);
@@ -394,8 +394,8 @@ test.describe('Bridge summary pending cue with motion allowed', () => {
       });
     const resting = await styleOf();
 
-    await agents.click();
-    await expect(agents.locator('.lcars-nav-pending')).toHaveCount(1);
+    await sessions.click();
+    await expect(sessions.locator('.lcars-nav-pending')).toHaveCount(1);
     await expect
       .poll(async () => (await styleOf()).backgroundColor)
       .not.toBe(resting.backgroundColor);
@@ -444,9 +444,10 @@ test.describe('Bridge summary pending cue with motion allowed', () => {
     expect(observed[0]?.backgroundColor).not.toBe(resting.backgroundColor);
 
     release();
-    await page.waitForURL('/agents');
+    // The summary counts 24 hours and opens that window.
+    await page.waitForURL('/sessions?window=24h');
     await expect(
-      page.getByRole('heading', { name: 'Agents', level: 1 }),
+      page.getByRole('heading', { name: 'Session Archive', level: 1 }),
     ).toBeVisible();
     await expect(page.locator('.lcars-nav-pending')).toHaveCount(0);
   });

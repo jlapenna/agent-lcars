@@ -1,6 +1,6 @@
 'use client';
 
-import { Text, VisuallyHidden } from '@mantine/core';
+import { Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
 
 import type { FleetSummary } from '../lib/agent-activity';
@@ -46,9 +46,9 @@ function useFreshFleet(fleet: FleetSummary | undefined) {
       Number.isFinite(githubDeadline) && now <= githubDeadline
         ? fleet?.busy
         : undefined,
-    registered:
+    capacity:
       Number.isFinite(githubDeadline) && now <= githubDeadline
-        ? fleet?.registered
+        ? fleet?.capacity
         : undefined,
     directExecutor:
       Number.isFinite(executorDeadline) && now <= executorDeadline
@@ -57,40 +57,59 @@ function useFreshFleet(fleet: FleetSummary | undefined) {
   };
 }
 
+/** Runners online, as `online / capacity` when the capacity is known, with
+ * the runners running a job beside it: the Bridge's Shuttlebay figure. It
+ * expires with its producer like the chip. */
+export function FleetOnlineCount({ fleet }: { fleet?: FleetSummary }) {
+  const fresh = useFreshFleet(fleet);
+  return (
+    <>
+      <span data-testid="fleet-online">
+        {fresh.online === undefined
+          ? '—'
+          : fresh.capacity === undefined
+            ? fresh.online
+            : `${fresh.online} / ${fresh.capacity}`}
+      </span>
+      {fresh.online !== undefined && fresh.busy !== undefined && (
+        <span data-testid="fleet-busy"> ({fresh.busy} running)</span>
+      )}
+    </>
+  );
+}
+
 /** Small live islands keep the server-owned activity tree out of the client
  * bundle while expiring capacity even when streams stall or never change. */
-export function FleetChip({ fleet }: { fleet?: FleetSummary }) {
+export function FleetChip({
+  fleet,
+  executorOnly = false,
+}: {
+  fleet?: FleetSummary;
+  /** Only the direct executor's half, beside a figure that already counts
+   * the GitHub runners. */
+  executorOnly?: boolean;
+}) {
   const fresh = useFreshFleet(fleet);
   if (fleet === undefined) {
     return (
-      <Text size="xs" c="dimmed" data-testid="fleet-chip">
+      <Text component="span" size="xs" c="dimmed" data-testid="fleet-chip">
         Runner status unavailable
       </Text>
     );
   }
   return (
-    <Text size="xs" c="dimmed" data-testid="fleet-chip">
-      {fresh.online === undefined
-        ? 'GitHub runner status unavailable'
-        : `${fresh.online} GitHub runner${fresh.online === 1 ? '' : 's'} online (${fresh.busy ?? 0} running)`}
-      {' · '}
+    <Text component="span" size="xs" c="dimmed" data-testid="fleet-chip">
+      {!executorOnly && (
+        <>
+          {fresh.online === undefined
+            ? 'GitHub runner status unavailable'
+            : `${fresh.online} GitHub runner${fresh.online === 1 ? '' : 's'} online (${fresh.busy ?? 0} running)`}
+          {' · '}
+        </>
+      )}
       {fresh.directExecutor === undefined
         ? 'Direct executor status unavailable'
         : `Direct executor ${fresh.directExecutor.ready ? 'ready' : 'not ready'} (limit ${fresh.directExecutor.maxConcurrent})`}
     </Text>
-  );
-}
-
-/** Busy runners over registered ones, a readout's figure: "2/5", read
- * aloud in full. A dash once the producer's claim expires. */
-export function FleetRunnerOccupancy({ fleet }: { fleet?: FleetSummary }) {
-  const fresh = useFreshFleet(fleet);
-  if (fresh.online === undefined) return <>—</>;
-  return (
-    <span data-testid="metric-runner-occupancy">
-      {/* Running jobs over the lanes' registered runners: one producer. */}
-      {fresh.busy ?? 0}/{fresh.registered ?? fresh.online}
-      <VisuallyHidden> GitHub runners running</VisuallyHidden>
-    </span>
   );
 }

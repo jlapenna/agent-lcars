@@ -4,11 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRun } from '../lib/agent-activity';
 import type { CliSession } from '../lib/cli-sessions';
+import { runItemHref } from './agent-activity-panel';
 import {
   ActiveDispatchesPanel,
   CliSessionsPanel,
-  DecisionInboxPanel,
-  type DecisionRow,
   RecentCompletionsPanel,
 } from './ops-panels';
 
@@ -58,6 +57,81 @@ describe('ActiveDispatchesPanel', () => {
     expect(head).toHaveTextContent('updated 4m ago');
     expect(head).not.toHaveTextContent('· updated');
   });
+
+  it('counts logical tasks in flight apart from the queue by stage', () => {
+    const second = { ...run('b', 'codex'), issueNumber: 2 };
+    render(
+      <MantineProvider>
+        <ActiveDispatchesPanel
+          lifecycle={{ queue: { queued: 3, claimed: 1, running: 2 } }}
+          liveRuns={[
+            { ...run('a', 'claude'), status: 'running' },
+            { ...run('a2', 'codex'), status: 'queued' },
+            { ...second, status: 'queued' },
+          ]}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('metric-logical-tasks')).toHaveTextContent(
+      '2 tasks in flight',
+    );
+    // The shown runs' attempts, beside the tasks they work (#306).
+    expect(screen.getByTestId('metric-queued-attempts')).toHaveTextContent(
+      '2 queued runs',
+    );
+    expect(screen.getByTestId('metric-running-attempts')).toHaveTextContent(
+      '1 running run',
+    );
+    expect(screen.getByTestId('queue-lifecycle')).toHaveTextContent(
+      '3 queued · 1 claimed · 2 running',
+    );
+  });
+
+  it('marks a failed live-run read unavailable rather than zero', () => {
+    render(
+      <MantineProvider>
+        <ActiveDispatchesPanel
+          liveRuns={[]}
+          unavailable
+          lifecycle={{ queue: { queued: 3, claimed: 1, running: 2 } }}
+        />
+      </MantineProvider>,
+    );
+    const panel = screen.getByTestId('current-work');
+    expect(panel).toHaveTextContent('Live run activity unavailable.');
+    expect(panel).not.toHaveTextContent('No agent runs queued or running.');
+    expect(screen.getByTestId('metric-logical-tasks')).toHaveTextContent(
+      '— tasks in flight',
+    );
+    expect(screen.getByTestId('metric-queued-attempts')).toHaveTextContent(
+      '— queued runs',
+    );
+    expect(screen.getByTestId('metric-running-attempts')).toHaveTextContent(
+      '— running runs',
+    );
+    expect(panel).not.toHaveTextContent(/\b0 tasks/);
+  });
+
+  it('marks an unread queue unavailable rather than empty', () => {
+    render(
+      <MantineProvider>
+        <ActiveDispatchesPanel lifecycle={{}} liveRuns={[]} />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('dispatch-lifecycle')).toHaveTextContent(
+      '0 tasks in flight · 0 queued runs · 0 running runs · queue unavailable',
+    );
+    expect(screen.queryByTestId('queue-lifecycle')).toBeNull();
+  });
+
+  it('omits the lifecycle line unless asked', () => {
+    render(
+      <MantineProvider>
+        <ActiveDispatchesPanel liveRuns={[run('a', 'claude')]} />
+      </MantineProvider>,
+    );
+    expect(screen.queryByTestId('dispatch-lifecycle')).toBeNull();
+  });
 });
 
 describe('RecentCompletionsPanel', () => {
@@ -75,6 +149,43 @@ describe('RecentCompletionsPanel', () => {
     expect(head).toHaveTextContent('last 1');
   });
 
+  it('keeps the item page one click away where a row selects', () => {
+    render(
+      <MantineProvider>
+        <RecentCompletionsPanel
+          runs={[
+            { ...run('a', 'claude'), status: 'completed' },
+            {
+              ...run('b', 'codex'),
+              status: 'completed',
+              issueNumber: undefined,
+            },
+          ]}
+          selectHrefFor={(r) => `/sessions?sel=run%3A${r.id}`}
+        />
+      </MantineProvider>,
+    );
+    const links = screen.getAllByTestId('finished-run-item-link');
+    // Only the run with an issue has an item page.
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute(
+      'href',
+      runItemHref({ ...run('a', 'claude'), status: 'completed' }),
+    );
+  });
+
+  it('marks a failed run read unavailable rather than zero', () => {
+    render(
+      <MantineProvider>
+        <RecentCompletionsPanel runs={[]} unavailable />
+      </MantineProvider>,
+    );
+    const panel = screen.getByTestId('latest-outcomes');
+    expect(panel).toHaveTextContent('—');
+    expect(panel).not.toHaveTextContent('0 succeeded');
+    expect(panel).toHaveTextContent('Finished runs unavailable.');
+  });
+
   it('counts the listed runs when no merged count is given', () => {
     render(
       <MantineProvider>
@@ -84,42 +195,6 @@ describe('RecentCompletionsPanel', () => {
     expect(screen.getByTestId('latest-outcomes')).toHaveTextContent(
       '0 succeeded · last 0',
     );
-  });
-});
-
-describe('DecisionInboxPanel', () => {
-  const decision = (index: number): DecisionRow => ({
-    key: `d${index}`,
-    reason: 'Needs input',
-    title: `Decision ${index}`,
-    ref: `#${index}`,
-    refHref: `/work/${index}`,
-    waitingSince: '2026-10-14T07:00:00Z',
-    respondHref: `/inbox?select=${index}`,
-  });
-
-  it('lists the first rows and links to every waiting decision in the Inbox', () => {
-    render(
-      <MantineProvider>
-        <DecisionInboxPanel
-          rows={Array.from({ length: 8 }, (_, i) => decision(i + 1))}
-          inboxHref="/inbox?repo=octo%2Fexample"
-        />
-      </MantineProvider>,
-    );
-    expect(screen.getAllByTestId('decision-row')).toHaveLength(5);
-    const more = screen.getByTestId('decision-inbox-more');
-    expect(more).toHaveTextContent('Showing 5 of 8 · view all in Inbox →');
-    expect(more).toHaveAttribute('href', '/inbox?repo=octo%2Fexample');
-  });
-
-  it('omits the Inbox link while every decision is listed', () => {
-    render(
-      <MantineProvider>
-        <DecisionInboxPanel rows={[decision(1)]} />
-      </MantineProvider>,
-    );
-    expect(screen.queryByTestId('decision-inbox-more')).toBeNull();
   });
 });
 
@@ -138,6 +213,18 @@ function makeCliSession(overrides: Partial<CliSession> = {}): CliSession {
 }
 
 describe('CliSessionsPanel', () => {
+  it('marks a failed session read unavailable rather than zero', () => {
+    render(
+      <MantineProvider>
+        <CliSessionsPanel sessions={[]} unavailable />
+      </MantineProvider>,
+    );
+    const panel = screen.getByTestId('cli-sessions-panel');
+    expect(panel).toHaveTextContent('—');
+    expect(panel).toHaveTextContent('CLI session telemetry unavailable.');
+    expect(panel).not.toHaveTextContent('No interactive sessions');
+  });
+
   it('discloses the host sessions a repository filter left out', () => {
     render(
       <MantineProvider>

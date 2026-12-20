@@ -14,22 +14,24 @@ describe('NavPageLoading', () => {
     render(
       <MantineProvider>
         <NavPageLoading
-          current="agents"
-          title="Agent Status"
-          className="agents-page-shell"
+          current="sessions"
+          title="Session Archive"
+          className="sessions-page-shell"
         />
       </MantineProvider>,
     );
 
     expect(
-      screen.getAllByRole('heading', { name: 'Agent Status' }),
+      screen.getAllByRole('heading', { name: 'Session Archive' }),
     ).toHaveLength(1);
     expect(
-      screen.getByRole('link', { name: 'Agents' }).getAttribute('aria-current'),
+      screen
+        .getByRole('link', { name: 'Sessions' })
+        .getAttribute('aria-current'),
     ).toBe('page');
     expect(
       screen
-        .getByRole('link', { name: 'Agents' })
+        .getByRole('link', { name: 'Sessions' })
         .closest('.console-header')
         ?.hasAttribute('data-streaming-fallback'),
     ).toBe(true);

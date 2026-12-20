@@ -70,7 +70,7 @@ function toOwnerSession(
  * interactive sessions `readAnchorSessions` finds on the anchor -- the
  * sessions that wrote it, when it is a pull request, plus CLI session
  * telemetry matched by `sessionReferencesItemNumber` (the matcher the
- * Agents page's Claimed but Idle section uses). A live run wins over an
+ * Work's claimed-idle section uses). A live run wins over an
  * interactive session because the run holds the task's mutex; both are
  * still reported as evidence.
  */

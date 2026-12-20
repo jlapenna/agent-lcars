@@ -68,6 +68,10 @@ test.describe('Work operator access', () => {
     await expect(
       nav.getByRole('link', { name: 'Work', exact: true }),
     ).toBeVisible();
+    // Stopped work needs admin as well as work.operator; Claimed, idle is
+    // admin only. Neither section renders for this operator.
+    await expect(page.getByTestId('work-stopped')).toHaveCount(0);
+    await expect(page.getByTestId('work-claimed-idle')).toHaveCount(0);
     // The Work sub-navigation reaches every Work sub-page.
     const workPages = page.getByRole('navigation', { name: 'Work pages' });
     await workPages
@@ -112,14 +116,7 @@ test.describe('Work operator access', () => {
     await expect(
       page.getByRole('menuitem', { name: 'Work', exact: true }),
     ).toBeVisible();
-    for (const name of [
-      'Bridge',
-      'Inbox',
-      'Agents',
-      'Shuttlebay',
-      'Sessions',
-      'Costs',
-    ]) {
+    for (const name of ['Bridge', 'Inbox', 'Shuttlebay', 'Sessions', 'Costs']) {
       await expect(
         page.getByRole('menuitem', { name, exact: true }),
       ).toHaveCount(0);
@@ -215,7 +212,7 @@ test.describe('Work operator access', () => {
       page
         .getByRole('navigation', { name: 'Console sections' })
         .getByRole('link'),
-    ).toHaveCount(7);
+    ).toHaveCount(6);
     await expect(
       page
         .getByRole('navigation', { name: 'Work pages' })

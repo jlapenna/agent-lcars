@@ -26,73 +26,110 @@ useE2eAdminBeforeEach();
 usePopulatedFixtures();
 
 test.describe('populated dashboard', () => {
+  // A run in flight previews on Bridge; a finished run without a session
+  // page previews on Sessions (docs/console-information-architecture.md).
+  const RUN_HOMES = [
+    {
+      path: '/',
+      list: 'current-work',
+      row: 'current-run-row',
+      select: /^\/\?(.+&)?sel=run%3A.+$/,
+      back: /^\/(\?.*)?$/,
+      backLabel: '← All activity',
+    },
+    {
+      path: '/sessions',
+      list: 'finished-runs',
+      row: 'finished-run-row',
+      select: /^\/sessions\?(.+&)?sel=run%3A.+$/,
+      back: /^\/sessions(\?.*)?$/,
+      backLabel: '← Finished runs',
+    },
+  ];
+
   for (const width of [390, 1280]) {
-    test(`keeps Agents task titles onsite at ${width}px`, async ({ page }) => {
+    test(`keeps run titles onsite on their homes at ${width}px`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 900 });
-      for (const testId of ['live-run-issue-link', 'recent-run-issue-link']) {
-        await page.goto('/agents');
-        const workspace = page.getByRole('region', {
-          name: 'Agent operations',
-        });
-        const title = workspace.getByTestId(testId).first();
+      for (const { path, list } of RUN_HOMES) {
+        await page.goto(path);
+        const section = page.getByTestId(list);
+        const title = section.getByTestId('bridge-row-select').first();
         await expect(title).toBeVisible();
-        await expect(title).toHaveAttribute(
-          'href',
-          /^\/agents\?repo=.+&sel=run%3A.+$/,
-        );
+        await expect(title).toHaveAttribute('href', /^\/[^/]/);
         await expect(title).not.toHaveAttribute('target', '_blank');
-        for (const link of await workspace
+        for (const link of await section
           .locator('a[href^="https://github.com/"]')
           .all()) {
           await expect(link).toContainText('GitHub');
-        }
-        const href = await title.getAttribute('href');
-        await title.click();
-        await expect(page).toHaveURL(
-          (url) => `${url.pathname}${url.search}` === href,
-        );
-        {
-          const detail = page.getByTestId('bridge-detail');
-          await expect(detail).toBeVisible();
-          await expect(
-            detail.getByTestId(
-              testId === 'live-run-issue-link'
-                ? 'current-run-row'
-                : 'finished-run-row',
-            ),
-          ).toBeVisible();
-          const back = detail.getByRole('link', { name: '← All activity' });
-          const backHref = await back.getAttribute('href');
-          await expect(back).toHaveAttribute('href', /^\/agents\?repo=.+$/);
-          await back.click();
-          await expect(page).toHaveURL(
-            (url) => `${url.pathname}${url.search}` === backHref,
-          );
-          await expect(page.getByTestId('bridge-detail')).toHaveCount(0);
         }
       }
     });
   }
 
-  for (const path of ['/', '/agents']) {
-    test(`expires projected fleet capacity locally on ${path} while dashboard streaming is denied`, async ({
-      page,
-    }) => {
-      await page.route('**/api/dashboard/stream', (route) =>
-        route.fulfill({ status: 401, body: 'denied' }),
-      );
-      await page.clock.install();
+  for (const { path, list, row, select, back, backLabel } of RUN_HOMES) {
+    test(`previews a run in the desktop pane on ${path}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
       await page.goto(path);
-      await expect(page.getByTestId('fleet-chip')).toHaveText(
-        '2 GitHub runners online (1 running) · Direct executor ready (limit 3)',
+      const selectable = page
+        .getByTestId(list)
+        .locator('a[data-testid="bridge-row-select"][href*="sel=run%3A"]')
+        .first();
+      await expect(selectable).toHaveAttribute('href', select);
+      const href = new URL(
+        (await selectable.getAttribute('href')) ?? '',
+        'http://console.test',
       );
-      await page.clock.fastForward(195_000);
-      await expect(page.getByTestId('fleet-chip')).toHaveText(
-        'GitHub runner status unavailable · Direct executor status unavailable',
+      await selectable.click();
+      // Before hydration the link carries its phone target, a canonical run
+      // address that may also name the run's repository; after it, the
+      // pane's. Either opens the same run on this page.
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === href.pathname &&
+          url.searchParams.get('sel') === href.searchParams.get('sel'),
       );
-      await expect(page.getByTestId('metric-runner-occupancy')).toHaveCount(0);
+      const detail = page.getByTestId('bridge-detail');
+      await expect(detail).toBeVisible();
+      await expect(detail.getByTestId(row)).toBeVisible();
+      const backLink = detail.getByRole('link', { name: backLabel });
+      await expect(backLink).toHaveAttribute('href', back);
+      const backHref = await backLink.getAttribute('href');
+      await backLink.click();
+      await expect(page).toHaveURL(
+        (url) => `${url.pathname}${url.search}` === backHref,
+      );
+      await expect(page.getByTestId('bridge-detail')).toHaveCount(0);
     });
   }
+
+  test('expires projected fleet capacity locally on the Bridge while dashboard streaming is denied', async ({
+    page,
+  }) => {
+    await page.route('**/api/dashboard/stream', (route) =>
+      route.fulfill({ status: 401, body: 'denied' }),
+    );
+    await page.clock.install();
+    await page.goto('/');
+    // The figure counts the ARC runners and says so; the chip beside it adds
+    // only the direct executor.
+    await expect(page.getByTestId('readout-shuttlebay')).toContainText(
+      'ARC runners online / capacity',
+    );
+    await expect(page.getByTestId('fleet-chip')).toHaveText(
+      'Direct executor ready (limit 3)',
+    );
+    await expect(page.getByTestId('fleet-online')).toHaveText(/^2( \/ \d+)?$/);
+    // The busy runners stay beside the figure, as the old chip read them.
+    await expect(page.getByTestId('fleet-busy')).toHaveText('(1 running)');
+    await page.clock.fastForward(195_000);
+    await expect(page.getByTestId('fleet-chip')).toHaveText(
+      'Direct executor status unavailable',
+    );
+    await expect(page.getByTestId('fleet-online')).toHaveText('—');
+    await expect(page.getByTestId('fleet-busy')).toHaveCount(0);
+  });
 
   test('renders each Inbox reason against real items', async ({ page }) => {
     await page.goto('/inbox');
@@ -252,11 +289,13 @@ test.describe('populated dashboard', () => {
     // Claimed-but-idle rows are the remaining ActionItem surface and carry
     // the shared overflow menu alongside their optional session link. #9001
     // is not one of them: it is human-assigned and handed back
-    // (status:needs-human), so the fleet is not its sole idle owner and the
-    // Agents page no longer reports it as a stale claim. #9005 is - fleet
-    // assignee only, no hand-back, no live run.
-    await page.goto('/agents');
-    const claimedIdle = page.getByTestId('claimed-idle-section');
+    // (status:needs-human), so the fleet is not its sole idle owner and
+    // Work's Claimed, idle section does not report it as a stale claim.
+    // #9005 is - fleet assignee only, no hand-back, no live run.
+    await page.goto('/work');
+    const claimedIdle = page
+      .getByTestId('work-claimed-idle')
+      .getByTestId('claimed-idle-section');
     await expect(
       claimedIdle.getByRole('button', { name: 'More actions for #9001' }),
     ).toHaveCount(0);
@@ -266,16 +305,16 @@ test.describe('populated dashboard', () => {
       })
       .click();
     await page.getByRole('menuitem', { name: 'Edit issue' }).click();
-    const agentsEditor = page.getByRole('dialog', {
+    const claimedEditor = page.getByRole('dialog', {
       name: `Edit #${E2E_ITEM_NUMBERS.silentError}`,
     });
-    await expect(agentsEditor.getByLabel('Title')).toHaveValue(
+    await expect(claimedEditor.getByLabel('Title')).toHaveValue(
       'chore(telemetry): prune expired session docs',
     );
-    await agentsEditor.getByRole('button', { name: 'Cancel' }).click();
+    await claimedEditor.getByRole('button', { name: 'Cancel' }).click();
   });
 
-  test('shows live runs on Bridge and outcome statuses on Agents', async ({
+  test('shows live runs on Bridge and outcome statuses on Sessions', async ({
     page,
   }) => {
     await page.goto('/');
@@ -284,7 +323,7 @@ test.describe('populated dashboard', () => {
     // stalled past the threshold, which is what drives the queue alert.
     await expect(page.getByTestId('queue-health-alert')).toBeVisible();
     await expect(page.getByTestId('fleet-chip')).toHaveText(
-      '2 GitHub runners online (1 running) · Direct executor ready (limit 3)',
+      'Direct executor ready (limit 3)',
     );
 
     // #306: the fixture's duplicate live attempt on the same issue/pipeline
@@ -302,9 +341,22 @@ test.describe('populated dashboard', () => {
     await expect(duplicateAlert).toBeVisible();
     await expect(duplicateAlert).toContainText('2 claude');
 
+    // The live run's lifecycle line: logical tasks and the shown runs'
+    // queued and running attempts beside the fleet queue.
+    await expect(page.getByTestId('queue-lifecycle')).toBeVisible();
+    await expect(page.getByTestId('metric-logical-tasks')).toBeVisible();
+    await expect(page.getByTestId('metric-queued-attempts')).toHaveText(
+      /^\d+ queued runs?$/,
+    );
+    await expect(page.getByTestId('metric-running-attempts')).toHaveText(
+      /^\d+ running runs?$/,
+    );
+
     await page.getByRole('link', { name: 'Run outcomes →' }).click();
-    await expect(page).toHaveURL('/agents');
-    const recent = page.getByTestId('recent-outcomes');
+    await expect(page).toHaveURL('/sessions');
+    const recent = page
+      .getByTestId('finished-runs')
+      .getByTestId('recent-outcomes');
     await expect(recent).toBeVisible();
 
     // success / failed / timeout: the three data colors #40 calls out as
@@ -318,7 +370,7 @@ test.describe('populated dashboard', () => {
     ).toBeVisible();
   });
 
-  test('pages the Agents outcome history behind the newest outcomes', async ({
+  test('pages the Sessions outcome history behind the newest outcomes', async ({
     page,
   }) => {
     // A cursor after every seeded run reads the whole fixture feed as one
@@ -326,21 +378,57 @@ test.describe('populated dashboard', () => {
     const cursor = Buffer.from(
       JSON.stringify(['9999-12-31T23:59:59.999Z', 'zzzz']),
     ).toString('base64url');
-    await page.goto(`/agents?outcomes=${cursor}`);
+    await page.goto(`/sessions?outcomes=${cursor}`);
 
     const outcomes = page
-      .getByRole('region', { name: 'Agent operations' })
+      .getByTestId('finished-runs')
       .getByTestId('recent-outcomes');
     await expect(outcomes).toContainText('Earlier completions');
     expect(
       await outcomes.getByTestId('finished-run-row').count(),
     ).toBeGreaterThan(0);
+    // A row selects its session or preview; its item page stays a link.
+    await expect(
+      outcomes.getByTestId('finished-run-item-link').first(),
+    ).toHaveAttribute('href', /^\/(work|task)\//);
     const newest = outcomes.getByRole('link', { name: '← Newest outcomes' });
-    await expect(newest).toHaveAttribute('href', '/agents');
+    await expect(newest).toHaveAttribute('href', '/sessions');
     // The fixture feed fits one page, so the history ends here.
     await expect(
       outcomes.getByRole('link', { name: 'Older outcomes →' }),
     ).toHaveCount(0);
+  });
+
+  test("narrows Sessions' finished runs by their own window, all by default", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/sessions');
+    const finished = page.getByTestId('finished-runs');
+    const windows = finished.getByRole('navigation', {
+      name: 'Finished runs window',
+    });
+    await expect(
+      windows.getByRole('link', { name: 'all', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(finished.getByTestId('finished-runs-freshness')).toBeVisible();
+    await windows.getByRole('link', { name: '24h', exact: true }).click();
+    await expect(page).toHaveURL('/sessions?window=24h');
+    await expect(
+      windows.getByRole('link', { name: '24h', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+
+    // A filter change keeps the window and the previewed run, as the retired
+    // Agents toolbar did.
+    await page.goto('/sessions?window=7d&sel=run%3Aunknown');
+    await page.getByLabel('Search', { exact: true }).fill('zzz-no-match');
+    await page.getByLabel('Search', { exact: true }).press('Enter');
+    await expect(page).toHaveURL(
+      (url) =>
+        url.searchParams.get('window') === '7d' &&
+        url.searchParams.get('sel') === 'run:unknown' &&
+        url.searchParams.get('q') === 'zzz-no-match',
+    );
   });
 
   test('the primary Open task action opens the selected run in the desktop Bridge pane', async ({
@@ -602,7 +690,9 @@ test.describe('responsive decision inbox', () => {
     await expect(header).toBeVisible();
     await expect(header.getByRole('link', { name: 'Inbox' })).toBeVisible();
     await expect(header.getByRole('link', { name: 'Bridge' })).toBeVisible();
-    await expect(header.getByRole('link', { name: 'Agents' })).toBeVisible();
+    await expect(
+      header.getByRole('link', { name: 'Shuttlebay' }),
+    ).toBeVisible();
     await expect(workspace.locator('.queue-workspace__list')).toBeVisible();
     // The detail column opens beside the list once a decision is selected.
     await workspace
@@ -730,7 +820,9 @@ test.describe('responsive decision inbox', () => {
 
     await page.getByRole('button', { name: 'More console options' }).click();
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem', { name: 'Agents' })).toBeVisible();
+    await expect(
+      menu.getByRole('menuitem', { name: 'Shuttlebay' }),
+    ).toBeVisible();
     await expect(menu.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await page.keyboard.press('Escape');
 
@@ -858,12 +950,12 @@ test.describe('responsive decision inbox', () => {
   });
 });
 
-test.describe('responsive agent operations', () => {
+test.describe('responsive moved run sections', () => {
   for (const viewport of [
     { width: 320, height: 720 },
     { width: 390, height: 844 },
   ]) {
-    test(`keeps the populated Agents page usable at ${viewport.width}px @agents-mobile`, async ({
+    test(`keeps finished runs and claimed work usable at ${viewport.width}px @mobile-deep`, async ({
       page,
     }) => {
       const browserErrors: string[] = [];
@@ -871,22 +963,13 @@ test.describe('responsive agent operations', () => {
         if (message.type() === 'error') browserErrors.push(message.text());
       });
       page.on('pageerror', (error) => browserErrors.push(error.message));
-
       await page.setViewportSize(viewport);
-      await page.goto('/agents');
 
-      const workspace = page.getByRole('region', {
-        name: 'Agent operations',
-      });
-      await expect(workspace).toBeVisible();
-      await expect(workspace.getByTestId('fleet-snapshot-bar')).toBeVisible();
-      await expect(
-        workspace.getByTestId('active-agents-section'),
-      ).toBeVisible();
-      await expect(workspace.getByTestId('claimed-idle-section')).toBeVisible();
-      await expect(workspace.getByTestId('recent-outcomes')).toBeVisible();
-
-      const outcomes = workspace.getByTestId('recent-outcomes');
+      // Sessions' finished runs keep the phone history disclosure.
+      await page.goto('/sessions');
+      const outcomes = page
+        .getByTestId('finished-runs')
+        .getByTestId('recent-outcomes');
       const outcomesDisclosure = outcomes.getByTestId(
         'recent-outcomes-disclosure',
       );
@@ -910,35 +993,27 @@ test.describe('responsive agent operations', () => {
       await expect(
         outcomes.locator('[data-testid="finished-run-row"]:visible'),
       ).toHaveCount(5);
-
-      const operations = workspace.locator('.agents-workspace__operations');
-      await expect(operations).toHaveCSS('display', 'block');
-      // design/fleet-console.html #agents order: dispatches, then
-      // completions; claimed-but-idle work follows.
-      const sections = [
-        workspace.getByTestId('fleet-snapshot-bar'),
-        workspace.getByTestId('active-agents-section'),
-        workspace.getByTestId('recent-outcomes'),
-        workspace.getByTestId('claimed-idle-section'),
-      ];
-      const sectionBounds = await Promise.all(
-        sections.map(async (section) => section.boundingBox()),
-      );
-      const workspaceBounds = await workspace.boundingBox();
-      expect(workspaceBounds).not.toBeNull();
       expect(
-        sectionBounds.every(
-          (bounds) =>
-            (bounds?.width ?? 0) >= (workspaceBounds?.width ?? 0) - 10,
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
         ),
       ).toBe(true);
-      const sectionTops = sectionBounds.map((bounds) => bounds?.y ?? -1);
-      expect(sectionTops).toEqual([...sectionTops].sort((a, b) => a - b));
 
-      const badControls = await page
-        .locator(
-          '.console-header[data-current="agents"] a:visible, .console-header[data-current="agents"] button:visible, .agents-workspace a:visible, .agents-workspace button:visible',
-        )
+      // Work's Claimed, idle section spans the column with touch-sized
+      // controls, below the Work list.
+      await page.goto('/work');
+      const claimed = page.getByTestId('work-claimed-idle');
+      await expect(claimed.getByTestId('claimed-idle-section')).toBeVisible();
+      const [claimedBounds, listBounds] = await Promise.all([
+        claimed.boundingBox(),
+        page.locator('.work-workspace__list').boundingBox(),
+      ]);
+      expect(claimedBounds?.width ?? 0).toBeGreaterThanOrEqual(
+        (listBounds?.width ?? 0) - 10,
+      );
+      expect(claimedBounds?.y ?? 0).toBeGreaterThan(listBounds?.y ?? 0);
+      const badControls = await claimed
+        .locator('a:visible, button:visible')
         .evaluateAll((elements) =>
           elements
             .map((element) => {
@@ -969,41 +1044,8 @@ test.describe('responsive agent operations', () => {
         ),
       ).toBe(true);
       expect(browserErrors).toEqual([]);
-
-      await page.getByRole('button', { name: 'More console options' }).click();
-      await expect(
-        page.getByRole('menu').getByRole('menuitem', { name: 'Sessions' }),
-      ).toBeVisible();
-      await page.keyboard.press('Escape');
     });
   }
-
-  test('stacks populated agent panels full width on tablet @agents-mobile', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 820, height: 1180 });
-    await page.goto('/agents');
-
-    // design/fleet-console.html stacks the panels: dispatches above
-    // completions and claimed work, each the workspace's full width.
-    const workspace = page.getByRole('region', { name: 'Agent operations' });
-    const operations = workspace.locator('.agents-workspace__operations');
-    await expect(operations).toHaveCSS('display', 'block');
-    const primary = await workspace
-      .locator('.agents-workspace__primary')
-      .boundingBox();
-    const secondary = await workspace
-      .locator('.agents-workspace__secondary')
-      .boundingBox();
-    expect(primary?.width).toBeGreaterThan(600);
-    expect(secondary?.width).toBe(primary?.width);
-    expect(primary?.y ?? 0).toBeLessThan(secondary?.y ?? 0);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
-  });
 });
 
 test.describe('populated phone flows', () => {

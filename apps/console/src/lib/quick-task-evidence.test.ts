@@ -25,9 +25,9 @@ describe('sanitizeQuickTaskSourceRoute', () => {
   it('never carries origins, URL credentials, fragments, or arbitrary parameters', () => {
     expect(
       sanitizeQuickTaskSourceRoute(
-        'https://admin:secret@console.example/agents?repo=jlapenna%2Fagent-lcars&access_token=top-secret#private',
+        'https://admin:secret@console.example/sessions?repo=jlapenna%2Fagent-lcars&access_token=top-secret#private',
       ),
-    ).toBe('/agents?repo=jlapenna%2Fagent-lcars');
+    ).toBe('/sessions?repo=jlapenna%2Fagent-lcars');
   });
 
   it('rejects unknown and credential-shaped paths instead of guessing', () => {
@@ -99,7 +99,7 @@ describe('Quick Task evidence composition', () => {
           description: 'Update the stale docs',
           screenshot: '',
           source: {
-            route: '/agents?token=secret&repo=org%2Frepo',
+            route: '/sessions?token=secret&repo=org%2Frepo',
             identities: '',
             capturedAt: '2026-08-08T12:34:56.000Z',
           },
@@ -111,7 +111,7 @@ describe('Quick Task evidence composition', () => {
 ## Source context
 
 - Repository: \`org/repo\`
-- Console route: \`/agents?repo=org%2Frepo\`
+- Console route: \`/sessions?repo=org%2Frepo\`
 - Captured: 2026-08-08T12:34:56.000Z`);
   });
 

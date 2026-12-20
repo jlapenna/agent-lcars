@@ -1,4 +1,4 @@
-import { Anchor, Badge, Group } from '@mantine/core';
+import { Anchor, Badge, Group, Text } from '@mantine/core';
 
 import type { ActionItem } from '../../lib/action-items';
 import type { AuthoritativeTaskState } from '../../lib/authoritative-task-state';
@@ -10,7 +10,7 @@ import type { CliSession } from '../../lib/cli-sessions';
 import { repoItemKey, repoKey } from '../../lib/watched-repo';
 import { CompactItemRow } from '../compact-item-row';
 import { CloseIssueButton, ItemOverflowMenu } from '../item-overflow-menu';
-import { OpsPanel } from '../ops-primitives';
+import { OpsPanel, UNAVAILABLE } from '../ops-primitives';
 import { RelativeTime } from '../relative-time';
 
 /**
@@ -44,8 +44,12 @@ export function ClaimedIdleSection({
   cliSessions = [],
   authoritativeStates,
   unavailableTaskKeys,
+  warnings = [],
 }: {
   items: ActionItem[];
+  /** Reads that failed behind this list: a missing live run or session can
+   * make busy work look idle, so the list says it may be wrong. */
+  warnings?: readonly string[];
   /** Every fetched CLI session, any liveness - joined per item (via
    * `mostRecentSessionForItem`) so a maintainer can click into whatever the
    * fleet last did here, even after the session itself went idle/ended
@@ -66,16 +70,28 @@ export function ClaimedIdleSection({
   // "all clear" panel pushes the working set below the fold while adding no
   // decision or action, so let the live Fleet strip be the quiet healthy
   // state and reserve this space for actual stale claims.
-  if (items.length === 0) return null;
+  // A failed read is not an all-clear, so it keeps the panel.
+  if (items.length === 0 && warnings.length === 0) return null;
 
   return (
     <OpsPanel
       title="Claimed but idle"
-      count={items.length}
+      // A failed read behind the list makes its size unknown, not this count.
+      count={warnings.length > 0 ? UNAVAILABLE : items.length}
       meta="no live run or session"
       className="operations-panel"
       data-testid="claimed-idle-section"
     >
+      {warnings.map((warning) => (
+        <Text
+          key={warning}
+          role="alert"
+          size="sm"
+          data-testid="claimed-idle-warning"
+        >
+          {warning}
+        </Text>
+      ))}
       <div className="ops-rows">
         {items.map((item) => {
           const session = mostRecentSessionForItem(item, cliSessions);

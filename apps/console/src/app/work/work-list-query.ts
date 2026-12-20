@@ -17,6 +17,20 @@ export interface WorkListParams {
   activity?: string;
 }
 
+/** Next hands a repeated parameter (`?q=a&q=b`) over as an array. Work's
+ * readers take one string per filter, so the first value wins, as the old
+ * Bridge read them. */
+export function firstParamValues(
+  params: Record<string, string | string[] | undefined>,
+): Record<string, string | undefined> {
+  return Object.fromEntries(
+    Object.entries(params).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value[0] : value,
+    ]),
+  );
+}
+
 export const WORK_WINDOWS = ['1h', '24h', '7d'] as const;
 export type WorkWindow = (typeof WORK_WINDOWS)[number];
 const WINDOW_MS: Record<WorkWindow, number> = {

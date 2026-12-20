@@ -96,32 +96,28 @@ describe('BridgeDetail', () => {
     );
   });
 
-  it('clears an Agents selection on its owning page with the repository scope', () => {
+  it('clears a selection on its owning page with the repository scope', () => {
     render(
       <MantineProvider>
         <BridgeDetail
           detail={renderItem(30)}
           repoFilterKey="o/r"
-          backHref="/agents?repo=o%2Fr"
+          backHref="/work?repo=o%2Fr"
         />
       </MantineProvider>,
     );
     expect(
       screen.getByRole('link', { name: '← All activity' }),
-    ).toHaveAttribute('href', '/agents?repo=o%2Fr');
+    ).toHaveAttribute('href', '/work?repo=o%2Fr');
   });
 
-  it('clears a selected row while keeping the older stopped page and repo scope (#2236)', () => {
-    const cursor = JSON.stringify({
-      taskKey: 'work:older',
-      updatedAt: '2000-01-01T00:00:01.000Z',
-    });
+  it('clears a selected row while keeping the repo scope and view (#2236)', () => {
     render(
       <MantineProvider>
         <BridgeDetail
           detail={renderItem(30)}
           repoFilterKey="o/r"
-          stoppedCursor={cursor}
+          view={{ agent: 'codex' }}
         />
       </MantineProvider>,
     );
@@ -130,7 +126,7 @@ describe('BridgeDetail', () => {
       .getAttribute('href');
     const query = new URL(href!, 'http://localhost').searchParams;
     expect(query.get('repo')).toBe('o/r');
-    expect(query.get('stoppedCursor')).toBe(cursor);
+    expect(query.get('agent')).toBe('codex');
     expect(query.has('sel')).toBe(false);
   });
 
@@ -171,6 +167,39 @@ describe('BridgeDetail', () => {
       screen.getByRole('button', { name: /redispatch/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
+  });
+
+  it("lists each stopped item's runs with their outcome under the summary", () => {
+    render(
+      <MantineProvider>
+        <BridgeDetail
+          detail={{
+            kind: 'parkedWork',
+            item: {
+              ...parkedItem({ workId: '01M107KR3X6VDH7NZ4JDXZNSS2' }),
+              runs: [
+                {
+                  runId: 'run-a',
+                  state: 'finished',
+                  result: { ok: false, summary: 'park' },
+                },
+                { runId: 'run-b', state: 'running' },
+              ],
+            } as never,
+          }}
+          backHref="/work"
+          backLabel="Stopped work"
+        />
+      </MantineProvider>,
+    );
+    const runs = screen.getByTestId('stopped-work-runs');
+    expect(runs).toHaveTextContent('Runs (2)');
+    expect(runs).toHaveTextContent('run-a · finished · not ok · park');
+    expect(runs).toHaveTextContent('run-b · running');
+    // The back control names the list it returns to.
+    expect(
+      screen.getByRole('link', { name: '← Stopped work' }),
+    ).toHaveAttribute('href', '/work');
   });
 
   it('points GitHub-anchored stopped work at its GitHub redispatch step', () => {

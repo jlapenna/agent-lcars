@@ -101,7 +101,15 @@ describe('ConsoleNavRail count slot', () => {
   // from the first render for exactly the identities that will fill it.
   it('reserves a count slot for an admin before the readouts arrive', () => {
     const html = railWithIdentity(['admin']);
-    expect(html.match(/class="lcars-nav-count"/g)).toHaveLength(3);
+    // Live runs on Bridge and decisions on Inbox; Work carries none
+    // (docs/console-information-architecture.md, "Figures").
+    expect(html.match(/class="lcars-nav-count"/g)).toHaveLength(2);
+    const pillsWithCount = [
+      ...html.matchAll(/data-destination="([a-z]+)"[^]*?<\/a>/g),
+    ]
+      .filter(([pill]) => pill.includes('lcars-nav-count'))
+      .map(([, key]) => key);
+    expect(pillsWithCount).toEqual(['deck', 'inbox']);
     expect(html).toContain('lcars-nav-index');
   });
 
@@ -109,5 +117,41 @@ describe('ConsoleNavRail count slot', () => {
     expect(railWithIdentity(['work.operator'])).not.toContain(
       'lcars-nav-count',
     );
+  });
+});
+
+describe('ConsoleNavRail repository scope', () => {
+  const hrefOf = (container: HTMLElement, destination: string) =>
+    container
+      .querySelector(`a[data-destination="${destination}"]`)
+      ?.getAttribute('href');
+
+  it('keeps the scope on every destination whose list filters by repository', () => {
+    const { container } = render(
+      <ConsoleNavRail current="deck" repoFilter="octo/app" />,
+    );
+    expect(hrefOf(container, 'deck')).toBe('/?repo=octo%2Fapp');
+    expect(hrefOf(container, 'inbox')).toBe('/inbox?repo=octo%2Fapp');
+    expect(hrefOf(container, 'work')).toBe('/work?repo=octo%2Fapp');
+    expect(hrefOf(container, 'sessions')).toBe('/sessions?repo=octo%2Fapp');
+    // Spend and runner capacity are fleet-wide destinations.
+    expect(hrefOf(container, 'costs')).toBe('/costs');
+    expect(hrefOf(container, 'shuttlebay')).toBe('/shuttlebay');
+  });
+
+  it("carries the archive's own repository to Sessions, not to Costs", () => {
+    const { container } = render(
+      <ConsoleNavRail
+        current="sessions"
+        archiveQuery={{
+          days: 7,
+          repo: { owner: 'octo', name: 'app' } as never,
+        }}
+      />,
+    );
+    expect(hrefOf(container, 'sessions')).toBe(
+      '/sessions?days=7&repo=octo%2Fapp',
+    );
+    expect(hrefOf(container, 'costs')).toBe('/costs?days=7');
   });
 });

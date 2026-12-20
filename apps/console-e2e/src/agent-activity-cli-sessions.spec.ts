@@ -66,3 +66,160 @@ test.describe('Agent Activity panel CLI sessions @smoke', () => {
     ]);
   });
 });
+
+test.describe('Bridge destination summaries @smoke', () => {
+  test('count and link each destination that owns a list the Bridge does not show', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const header = page.locator(
+      '.console-header:not([data-streaming-fallback])',
+    );
+    await expect(header).toHaveCount(1);
+    // Agents is retired: its live runs and CLI sessions are the Bridge's.
+    await expect(header.getByRole('link', { name: 'Agents' })).toHaveCount(0);
+    const summaries = page.getByRole('region', {
+      name: 'Destination summaries',
+    });
+    await expect(summaries.getByRole('link', { name: /Agents/ })).toHaveCount(
+      0,
+    );
+    await expect(
+      summaries.getByRole('link', { name: /Shuttlebay/ }),
+    ).toHaveAttribute('href', '/shuttlebay');
+    await expect(
+      summaries.getByRole('link', { name: /Inbox/ }),
+    ).toHaveAttribute('href', '/inbox');
+    const sessionsSummary = summaries.getByRole('link', { name: /Sessions/ });
+    // The 24-hour count opens the 24-hour list.
+    await expect(sessionsSummary).toHaveAttribute(
+      'href',
+      '/sessions?window=24h',
+    );
+    await expect(sessionsSummary).toContainText('Runs finished · 24h');
+    const workSummary = summaries.getByRole('link', { name: /Work/ });
+    await expect(workSummary).toHaveAttribute('href', '/work');
+    await expect(workSummary).toContainText('Admitted queue');
+
+    const dispatches = page.getByTestId('current-work');
+    await expect(
+      dispatches.getByRole('heading', { name: 'Active dispatches' }),
+    ).toBeVisible();
+    await expect(
+      dispatches.getByRole('link', { name: /View schedules/ }),
+    ).toHaveAttribute('href', '/work/schedules');
+    await expect(
+      dispatches.getByRole('link', { name: /Run outcomes/ }),
+    ).toHaveAttribute('href', '/sessions');
+    await expect(
+      dispatches.getByRole('link', { name: /Event-driven work/ }),
+    ).toHaveAttribute('href', '/work?activity=events');
+    // Finished runs, stopped work, decisions and the runner fleet each live
+    // on their own destination, not as Bridge rows.
+    await expect(page.getByTestId('finished-run-row')).toHaveCount(0);
+    await expect(page.getByTestId('parked-work-panel')).toHaveCount(0);
+    await expect(page.getByTestId('runner-fleet-panel')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: 'Decision inbox', exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test('redirects the retired Agents route to the Bridge with its query', async ({
+    page,
+  }) => {
+    await page.goto('/agents?repo=supersprinklesracing%2Fsprinkles');
+    await expect(page).toHaveURL('/?repo=supersprinklesracing%2Fsprinkles');
+    await expect(
+      page.locator(
+        '.console-header[data-current="deck"]:not([data-streaming-fallback])',
+      ),
+    ).toHaveCount(1);
+  });
+
+  test('sends a saved Agents finished-run link to Sessions with its state', async ({
+    page,
+  }) => {
+    const cursor = Buffer.from(
+      JSON.stringify(['9999-12-31T23:59:59.999Z', 'zzzz']),
+    ).toString('base64url');
+    await page.goto(
+      `/agents?repo=supersprinklesracing%2Fsprinkles&agent=claude&window=7d&outcomes=${cursor}`,
+    );
+    await expect(page).toHaveURL(
+      `/sessions?repo=supersprinklesracing%2Fsprinkles&agent=claude-code&window=7d&outcomes=${cursor}`,
+    );
+    const finished = page.getByTestId('finished-runs');
+    await expect(
+      finished
+        .getByRole('navigation', { name: 'Finished runs window' })
+        .getByRole('link', { name: '7d', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(finished.getByTestId('recent-outcomes')).toContainText(
+      'Earlier completions',
+    );
+  });
+
+  test('sends a saved Bridge stopped-work link to Work with its scope', async ({
+    page,
+  }) => {
+    await page.goto(
+      '/?repo=supersprinklesracing%2Fsprinkles&q=flaky&sel=parked%3Awork%3A01MISSING',
+    );
+    await expect(page).toHaveURL(
+      '/work?repo=supersprinklesracing%2Fsprinkles&q=flaky&sel=parked%3Awork%3A01MISSING',
+    );
+  });
+
+  test('keeps a saved Bridge run preview whose link carried a stopped page', async ({
+    page,
+  }) => {
+    // The old Bridge put its stopped-work cursor on every row link.
+    await page.goto('/?sel=run%3Aabc&stoppedCursor=c');
+    await expect(page).toHaveURL(/^[^?]*\/\?sel=run%3Aabc&stoppedCursor=c$/);
+    await expect(
+      page.locator(
+        '.console-header[data-current="deck"]:not([data-streaming-fallback])',
+      ),
+    ).toHaveCount(1);
+  });
+
+  test('keeps the Sessions repository scope on the rail', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/sessions?repo=supersprinklesracing%2Fsprinkles');
+    const rail = page.getByRole('navigation', { name: 'Console sections' });
+    for (const [destination, path] of [
+      ['deck', '/'],
+      ['inbox', '/inbox'],
+      ['work', '/work'],
+    ]) {
+      await expect(
+        rail.locator(`a[data-destination="${destination}"]`),
+      ).toHaveAttribute(
+        'href',
+        `${path}?repo=supersprinklesracing%2Fsprinkles`,
+      );
+    }
+  });
+
+  test('keeps the repository scope on the rail and the Shuttlebay summary', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/?repo=supersprinklesracing%2Fsprinkles&agent=claude');
+    const rail = page.getByRole('navigation', { name: 'Console sections' });
+    await expect(rail.locator('a[data-destination="work"]')).toHaveAttribute(
+      'href',
+      '/work?repo=supersprinklesracing%2Fsprinkles',
+    );
+    await expect(
+      rail.locator('a[data-destination="sessions"]'),
+    ).toHaveAttribute(
+      'href',
+      '/sessions?repo=supersprinklesracing%2Fsprinkles',
+    );
+    await expect(page.getByTestId('readout-shuttlebay')).toHaveAttribute(
+      'href',
+      '/shuttlebay?repo=supersprinklesracing%2Fsprinkles&agent=claude',
+    );
+  });
+});

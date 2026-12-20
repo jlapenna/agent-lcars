@@ -14,10 +14,12 @@ import {
   type AgentRun,
   groupLiveRunsByIssue,
   MAX_TURNS_BUDGET,
+  type QueueRunSummary,
   RUN_TIMEOUT_MINUTES,
 } from '../lib/agent-activity';
 import type { CliSession } from '../lib/cli-sessions';
 import { itemHref } from '../lib/item-href';
+import { deriveActivityMetrics, deriveLogicalWork } from '../lib/logical-work';
 import { classifyAgentRun } from '../lib/run-classification';
 import { docCost } from '../lib/session-ledger';
 import { repoKey } from '../lib/watched-repo';
@@ -36,7 +38,6 @@ import {
   titleHrefForRun,
 } from './agent-activity-panel';
 import { BridgePaneLink } from './bridge-pane-link';
-import { DecisionSlaMeta, DecisionWaiting } from './decision-waiting';
 import { ExecutionStatus } from './execution-status';
 import { formatCost, formatDuration } from './format';
 import { MobileHistoryDisclosure } from './mobile-history-disclosure';
@@ -60,8 +61,8 @@ export { RunnerFleetPanel } from './runner-fleet-panel';
 
 /**
  * The operations panels of design/fleet-console.html: Active dispatches,
- * Recent completions, Decision inbox and Runner fleet. Bridge, Inbox, Agents
- * and Shuttlebay compose them; each renders real data, and an element with no
+ * Recent completions, CLI sessions and Runner fleet. Bridge, Sessions and
+ * Shuttlebay compose them; each renders real data, and an element with no
  * source in this console says so instead of showing a number.
  */
 
@@ -279,6 +280,56 @@ function DispatchRow({
   );
 }
 
+/** How many logical tasks the shown live runs work and how many of those
+ * runs are queued or running, beside the fleet-wide queue by lifecycle stage:
+ * a duplicate attempt is a second run, never a second task (#306). The run
+ * counts follow the panel's own filters (repository, agent, find). The queue
+ * is unknown, not empty, when its read failed. */
+function LifecycleLine({
+  liveRuns,
+  queue,
+  unavailable,
+}: {
+  liveRuns: AgentRun[];
+  queue?: QueueRunSummary;
+  /** The live-run read failed: the run counts are unknown, not zero. */
+  unavailable: boolean;
+}) {
+  const { work } = deriveLogicalWork({ runs: liveRuns, taskMeta: new Map() });
+  const { logicalTaskCount, queuedRuns, runningRuns } = deriveActivityMetrics(
+    work,
+    liveRuns,
+  );
+  const count = (n: number, noun: string) =>
+    unavailable
+      ? `${UNAVAILABLE} ${noun}s`
+      : `${n} ${noun}${n === 1 ? '' : 's'}`;
+  return (
+    <p className="ops-dim" data-testid="dispatch-lifecycle">
+      <span data-testid="metric-logical-tasks">
+        {count(logicalTaskCount, 'task')} in flight
+      </span>
+      {' · '}
+      <span data-testid="metric-queued-attempts">
+        {count(queuedRuns, 'queued run')}
+      </span>
+      {' · '}
+      <span data-testid="metric-running-attempts">
+        {count(runningRuns, 'running run')}
+      </span>
+      {' · '}
+      {queue ? (
+        <span data-testid="queue-lifecycle">
+          {queue.queued} queued · {queue.claimed} claimed · {queue.running}{' '}
+          running
+        </span>
+      ) : (
+        'queue unavailable'
+      )}
+    </p>
+  );
+}
+
 export function ActiveDispatchesPanel({
   liveRuns,
   footer,
@@ -287,10 +338,14 @@ export function ActiveDispatchesPanel({
   selectHrefFor,
   showRunner = false,
   showQueueHealth = true,
+  lifecycle,
   testId = 'current-work',
   updatedAt,
+  unavailable = false,
 }: {
   liveRuns: AgentRun[];
+  /** The live-run read failed: counts show the unavailable mark. */
+  unavailable?: boolean;
   footer?: ReactNode;
   /** When these runs were read: the mockup's `updated 4 s ago`. */
   updatedAt?: string;
@@ -300,6 +355,9 @@ export function ActiveDispatchesPanel({
   showRunner?: boolean;
   /** Off where the page already shows the queue-health alert above. */
   showQueueHealth?: boolean;
+  /** Shows the lifecycle line: logical tasks in flight beside this fleet-wide
+   * queue (#306), kept distinct as `deriveActivityMetrics` defines. */
+  lifecycle?: { queue?: QueueRunSummary };
   testId?: string;
 }) {
   const byPipeline = new Map<string, number>();
@@ -311,7 +369,7 @@ export function ActiveDispatchesPanel({
   return (
     <OpsPanel
       title="Active dispatches"
-      count={liveRuns.length}
+      count={unavailable ? UNAVAILABLE : liveRuns.length}
       meta={
         pipelines || updatedAt !== undefined ? (
           <>
@@ -328,8 +386,19 @@ export function ActiveDispatchesPanel({
       data-testid={testId}
     >
       {showQueueHealth && <QueueHealthAlert liveRuns={liveRuns} />}
+      {lifecycle && (
+        <LifecycleLine
+          liveRuns={liveRuns}
+          queue={lifecycle.queue}
+          unavailable={unavailable}
+        />
+      )}
       {liveRuns.length === 0 ? (
-        <p className="ops-empty">No agent runs queued or running.</p>
+        <p className="ops-empty">
+          {unavailable
+            ? 'Live run activity unavailable.'
+            : 'No agent runs queued or running.'}
+        </p>
       ) : (
         <table className="ops-table ops-dispatch-table">
           <thead>
@@ -440,8 +509,11 @@ export function RecentCompletionsPanel({
   footer,
   mobileInitialCount,
   merged,
+  unavailable = false,
 }: {
   runs: AgentRun[];
+  /** The run read failed: the head shows the unavailable mark, not zero. */
+  unavailable?: boolean;
   sessionsByRunId?: Record<string, IssueAgentSessionDoc>;
   selectHrefFor?: (run: AgentRun) => string;
   testId?: string;
@@ -480,7 +552,8 @@ export function RecentCompletionsPanel({
       <tbody>
         {classified.map(({ run, session, classification }, index) => {
           const selectHref = selectHrefFor?.(run);
-          const actionHref = runItemHref(run) ?? internalRunHref(run);
+          const itemPageHref = runItemHref(run);
+          const actionHref = itemPageHref ?? internalRunHref(run);
           const cost = session ? docCost(session).costUsd : undefined;
           return (
             <tr
@@ -543,6 +616,19 @@ export function RecentCompletionsPanel({
                     session
                   </Anchor>
                 )}
+                {/* Where the row selects (a session or a preview), its item
+                    page stays one click away, as the old reference link
+                    opened it. */}
+                {selectHref && itemPageHref && (
+                  <Anchor
+                    href={itemPageHref}
+                    size="xs"
+                    className="ops-subtle-link"
+                    data-testid="finished-run-item-link"
+                  >
+                    item
+                  </Anchor>
+                )}
                 <RunLogLink run={run} />
               </td>
               <td>
@@ -567,12 +653,19 @@ export function RecentCompletionsPanel({
   return (
     <OpsPanel
       title={title}
-      count={merged ?? `${succeeded} succeeded · last ${runs.length}`}
+      count={
+        merged ??
+        (unavailable
+          ? UNAVAILABLE
+          : `${succeeded} succeeded · last ${runs.length}`)
+      }
       meta={
         [
           merged === undefined
             ? undefined
-            : `${succeeded} succeeded · last ${runs.length}`,
+            : unavailable
+              ? 'finished runs unavailable'
+              : `${succeeded} succeeded · last ${runs.length}`,
           cycle === undefined
             ? undefined
             : `median cycle ${formatDuration(cycle)} · ${failed} failed`,
@@ -583,7 +676,11 @@ export function RecentCompletionsPanel({
       data-testid={testId}
     >
       {runs.length === 0 ? (
-        <p className="ops-empty">No finished agent runs yet.</p>
+        <p className="ops-empty">
+          {unavailable
+            ? 'Finished runs unavailable.'
+            : 'No finished agent runs yet.'}
+        </p>
       ) : mobileInitialCount !== undefined ? (
         <MobileHistoryDisclosure
           hiddenCount={Math.max(0, runs.length - mobileInitialCount)}
@@ -596,93 +693,6 @@ export function RecentCompletionsPanel({
         table
       )}
       {footer}
-    </OpsPanel>
-  );
-}
-
-// ---- Decision inbox ----
-
-export interface DecisionRow {
-  key: string;
-  reason: string;
-  title: string;
-  ref: string;
-  refHref: string;
-  agent?: string;
-  waitingSince: string;
-  respondHref: string;
-}
-
-/**
- * The Bridge's decision panel: every waiting decision counts toward the
- * header's `N over SLA · oldest X`, and the first `limit` rows are listed.
- * When more are waiting, a link opens the Inbox, which lists every one.
- */
-export function DecisionInboxPanel({
-  rows: allRows,
-  limit = 5,
-  respondLabel = 'Open',
-  testId = 'decision-inbox-panel',
-  inboxHref = '/inbox',
-}: {
-  rows: DecisionRow[];
-  limit?: number;
-  respondLabel?: string;
-  testId?: string;
-  /** Where every waiting decision is listed. */
-  inboxHref?: string;
-}) {
-  const rows = allRows.slice(0, limit);
-  return (
-    <OpsPanel
-      title="Decision inbox"
-      count={allRows.length}
-      meta={
-        <DecisionSlaMeta
-          waitingSince={allRows.map((row) => row.waitingSince)}
-        />
-      }
-      signalled
-      data-testid={testId}
-    >
-      {rows.length === 0 ? (
-        <p className="ops-empty">No decisions waiting.</p>
-      ) : (
-        <ul className="ops-inbox">
-          {rows.map((row) => (
-            <li key={row.key} data-testid="decision-row">
-              <div className="ops-inbox__text">
-                <div className="ops-inbox__kind">{row.reason}</div>
-                <div className="ops-inbox__title">{row.title}</div>
-                <div className="ops-inbox__meta">
-                  <Anchor href={row.refHref} className="ops-ref">
-                    {row.ref}
-                  </Anchor>
-                  {row.agent && <span>{row.agent}</span>}
-                  <DecisionWaiting since={row.waitingSince} />
-                </div>
-              </div>
-              <Anchor
-                href={row.respondHref}
-                className="ops-row-action"
-                aria-label={`${respondLabel}: ${row.title}`}
-              >
-                {respondLabel}
-              </Anchor>
-            </li>
-          ))}
-        </ul>
-      )}
-      {allRows.length > rows.length && (
-        <Anchor
-          href={inboxHref}
-          size="sm"
-          className="operations-more-link"
-          data-testid="decision-inbox-more"
-        >
-          Showing {rows.length} of {allRows.length} · view all in Inbox →
-        </Anchor>
-      )}
     </OpsPanel>
   );
 }
@@ -726,8 +736,11 @@ export function CliSessionsPanel({
   selectHrefFor,
   hiddenHostSessions,
   allSessionsHref,
+  unavailable = false,
 }: {
   sessions: CliSession[];
+  /** The session read failed or was partial: the count is not known. */
+  unavailable?: boolean;
   footer?: ReactNode;
   selectHrefFor?: (session: CliSession) => string;
   /** Active host-scoped sessions this view's repository filter left out. */
@@ -742,15 +755,17 @@ export function CliSessionsPanel({
   return (
     <OpsPanel
       title="CLI sessions"
-      count={sessions.length}
+      count={unavailable ? UNAVAILABLE : sessions.length}
       className="operations-panel"
       data-testid="cli-sessions-panel"
     >
       {sessions.length === 0 ? (
         <p className="ops-empty">
-          {hidden > 0
-            ? 'No interactive sessions are attributed to this repository.'
-            : 'No interactive sessions live or idle.'}
+          {unavailable
+            ? 'CLI session telemetry unavailable.'
+            : hidden > 0
+              ? 'No interactive sessions are attributed to this repository.'
+              : 'No interactive sessions live or idle.'}
         </p>
       ) : (
         <div className="ops-rows">

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  firstParamValues,
   matchesWorkView,
   parseWorkListQuery,
   parseWorkViewFilters,
@@ -18,6 +19,26 @@ const item = {
   origin: { principal: 'user:jlapenna' },
   runs: [{ pipeline: 'codex' }],
 };
+
+describe('firstParamValues', () => {
+  it('keeps the first of a repeated parameter, so no reader gets an array', () => {
+    const query = firstParamValues({
+      q: ['a', 'b'],
+      state: ['parked', 'done'],
+      repo: 'octo/app',
+      sel: undefined,
+    });
+    expect(query).toEqual({
+      q: 'a',
+      state: 'parked',
+      repo: 'octo/app',
+      sel: undefined,
+    });
+    // The readers that threw on an array now read a string.
+    expect(() => parseWorkViewFilters(query)).not.toThrow();
+    expect(parseWorkViewFilters(query).q).toBe('a');
+  });
+});
 
 describe('Work view filters', () => {
   it('filters source-driven work without mistaking ordinary coding for an event', () => {

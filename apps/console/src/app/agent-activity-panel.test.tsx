@@ -423,8 +423,9 @@ describe('LiveRunRow', () => {
     );
 
     const link = screen.getByTestId('live-run-issue-link');
+    // A run in flight previews on Bridge, the home of live runs.
     expect(link.getAttribute('href')).toBe(
-      '/agents?repo=supersprinklesracing%2Fsprinkles&sel=run%3A41',
+      '/?repo=supersprinklesracing%2Fsprinkles&sel=run%3A41',
     );
   });
 
@@ -631,7 +632,7 @@ describe('Badges and FleetChip', () => {
   });
 });
 
-describe('Agents title navigation', () => {
+describe('Run title navigation', () => {
   it('opens a known projected task title on its task page', () => {
     render(
       <MantineProvider>
@@ -671,12 +672,19 @@ describe('Agents title navigation', () => {
   });
 
   it.each([
-    ['live', LiveRunRow, 'live-run-issue-link'],
-    ['finished', FinishedRunRow, 'recent-run-issue-link'],
+    ['live', LiveRunRow, 'live-run-issue-link', 'running', '/'],
+    [
+      'finished',
+      FinishedRunRow,
+      'recent-run-issue-link',
+      'completed',
+      '/sessions',
+    ],
   ] as const)(
     'inspects %s GitHub runs onsite without a task projection',
-    (_name, Row, testId) => {
+    (_name, Row, testId, status, home) => {
       const run = makeAgentRun({
+        status,
         issueNumber: 42,
         url: 'https://github.com/supersprinklesracing/sprinkles/issues/42',
       });
@@ -686,9 +694,10 @@ describe('Agents title navigation', () => {
         </MantineProvider>,
       );
       const title = screen.getByTestId(testId);
+      // Each previews on the home of its list: Bridge or Sessions.
       expect(title).toHaveAttribute(
         'href',
-        '/agents?repo=supersprinklesracing%2Fsprinkles&sel=run%3Arun-1',
+        `${home}?repo=supersprinklesracing%2Fsprinkles&sel=run%3Arun-1`,
       );
       expect(title).not.toHaveAttribute('target');
       const githubLinks = screen

@@ -104,7 +104,7 @@ export function isActiveCliSession(session: CliSession): boolean {
  * responsive navigation control: its canonical detail route opens on mobile,
  * while desktop changes the Bridge's `?sel=` and opens the row in the right
  * pane. Everywhere else it stays the plain non-interactive text it has always
- * been. Only the operations variant passes `selectHref`, so the /agents detail
+ * been. Only the operations variant passes `selectHref`, so the detail-pane
  * rows - which render the same components at the `detail` variant - are
  * untouched.
  */
@@ -163,9 +163,15 @@ export function titleHrefForRun(run: AgentRun, item?: RunItemRef): string {
   );
 }
 
-/** Inspect the existing run record without requiring a GitHub projection. */
+/** Inspect the existing run record without requiring a GitHub projection:
+ * a run in flight previews on Bridge, a finished one on Sessions, each the
+ * home of its list (docs/console-information-architecture.md). */
 export function internalRunHref(run: AgentRun): string {
-  return `/agents?${new URLSearchParams({ repo: repoKey(run.repo), sel: runKey(run) })}`;
+  const query = new URLSearchParams({
+    repo: repoKey(run.repo),
+    sel: runKey(run),
+  });
+  return run.status === 'completed' ? `/sessions?${query}` : `/?${query}`;
 }
 
 type FixedPipeline = Exclude<StoredPipeline, `claw-${string}`>;
@@ -200,9 +206,8 @@ const isClawPipeline = (
 /**
  * Subtle pipeline source tag on run rows - context, not status, so it stays
  * small and outlined rather than competing visually with the
- * status/conclusion badge next to it. Exported (#3024) for reuse on the
- * /agents page, which needs the same badge outside a run/session row (e.g.
- * the fleet snapshot bar's per-pipeline live counts).
+ * status/conclusion badge next to it. Exported (#3024) for reuse outside a
+ * run/session row.
  */
 export function PipelineBadge({ pipeline }: { pipeline: StoredPipeline }) {
   return (

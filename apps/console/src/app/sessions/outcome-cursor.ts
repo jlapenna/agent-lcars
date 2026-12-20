@@ -1,6 +1,6 @@
 import type { RunListCursor } from '@agent-lcars/orchestrator';
 
-/** The `outcomes` query parameter: where the Agents outcome history resumes.
+/** The `outcomes` query parameter: where the Sessions outcome history resumes.
  * Base64url JSON of `[updatedAt, runId]`, so a run id's `#` and `/` survive
  * the URL unescaped by hand. */
 export function encodeOutcomeCursor(cursor: RunListCursor): string {

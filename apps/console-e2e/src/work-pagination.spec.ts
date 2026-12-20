@@ -108,8 +108,9 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await expect(page.getByLabel('State', { exact: true })).toHaveValue('');
 
   // Stopped work is read by its stored sort key (#3566), so a park older than
-  // the newest 200 tasks is on the first Bridge page, not behind a cursor.
-  await page.goto(`/?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}`);
+  // the newest 200 tasks is on Work's first stopped-work page, not behind a
+  // cursor.
+  await page.goto(`/work?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}`);
   await expect(page.getByTestId('parked-work-panel')).toContainText(
     'Pagination fixture 1',
   );
@@ -120,7 +121,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
     taskKey: 'work:00000000000000000000000002',
   });
   await page.goto(
-    `/?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}&stoppedCursor=${encodeURIComponent(afterPark)}`,
+    `/work?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}&stoppedCursor=${encodeURIComponent(afterPark)}`,
   );
   await expect(page.getByTestId('parked-work-panel')).toContainText(
     'Pagination fixture 1',
@@ -161,10 +162,10 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   expect(new URL(selectedUrl).searchParams.get('repo')).toBe(
     E2E_FIXTURE_REPOSITORY,
   );
-  await page.getByRole('link', { name: '← All activity', exact: true }).click();
+  await page.getByRole('link', { name: '← Stopped work', exact: true }).click();
   await expect(page).toHaveURL(stoppedPageUrl);
   await expect(olderRow).toBeVisible();
-  // With nothing selected the Bridge renders no detail pane at all.
+  // With nothing selected Work renders no stopped-work preview at all.
   await expect(page.getByTestId('bridge-detail')).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(selectedUrl);
@@ -176,7 +177,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await page.reload();
   await expect(olderRow).toBeVisible();
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto('/?stoppedCursor=invalid');
+  await page.goto('/work?stoppedCursor=invalid');
   await expect(
     page.getByTestId('parked-work-panel').getByRole('alert'),
   ).toContainText('Could not load stopped work');
@@ -196,12 +197,42 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await expect(
     page.getByText('Your GitHub login has no work grant.'),
   ).toBeVisible();
+  // An admin still filters the admin-only stopped and claimed-idle work;
+  // only the Work grant opens new work.
   await expect(
     page.getByRole('search', { name: 'Filters', exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole('button', { name: 'New work', exact: true }),
   ).toHaveCount(0);
   await expect(
     page.getByRole('link', { name: /^Pagination fixture / }),
   ).toHaveCount(0);
+});
+
+test('Work keeps a preview through a filter change and hides its sections under event activity', async ({
+  page,
+}) => {
+  await seedWorkPagination();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(
+    `/work?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}&sel=parked%3Awork%3A00000000000000000000000001`,
+  );
+  const filters = page.getByRole('search', { name: 'Filters', exact: true });
+  await expect(filters.locator('input[type="hidden"][name="sel"]')).toHaveValue(
+    'parked:work:00000000000000000000000001',
+  );
+  await expect(page.getByTestId('parked-work-panel')).toContainText(
+    'Pagination fixture 1',
+  );
+  // Bridge's "Event-driven work →" link: an events-only list, without the
+  // stopped and claimed-idle sections it cannot narrow.
+  await page.goto(
+    `/work?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}&activity=events`,
+  );
+  await expect(page.getByRole('search', { name: 'Filters' })).toBeVisible();
+  await expect(page.getByTestId('parked-work-panel')).toHaveCount(0);
+  await expect(page.getByTestId('work-claimed-idle')).toHaveCount(0);
 });
 
 /** The Inbox's repository select is in its toolbar band, which streams in
@@ -313,7 +344,7 @@ async function selectRepositoryForm(page: Page) {
   await expectSelectedRepositoryForm(page);
 }
 
-test('repository selection and clearing remain reachable on phones across Bridge, Inbox and Agents', async ({
+test('repository selection and clearing remain reachable on phones across Bridge and Inbox', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 740 });
@@ -328,14 +359,6 @@ test('repository selection and clearing remain reachable on phones across Bridge
     },
     {
       route: '/inbox',
-      destination: 'Agents',
-      destinationPath: '/agents',
-      select: selectRepositoryForm,
-      expectSelected: expectSelectedRepositoryForm,
-      expectCleared: expectClearedRepositoryForm,
-    },
-    {
-      route: '/agents',
       destination: 'Bridge',
       destinationPath: '/',
       select: selectRepositoryForm,

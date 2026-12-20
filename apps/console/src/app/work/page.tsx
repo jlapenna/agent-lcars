@@ -1,19 +1,25 @@
 import { PIPELINES } from '@agent-lcars/work';
 import { Anchor, Group, Text } from '@mantine/core';
 import { redirect } from 'next/navigation';
-import { cache } from 'react';
+import { cache, Suspense } from 'react';
 
 import { auth } from '@/auth';
-import { getWatchedRepos } from '@/lib/github-client';
+import {
+  getWatchedRepos,
+  parseRepoFilterParam,
+  repoKey,
+} from '@/lib/github-client';
 import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
 import { ConsoleCommandUtilities } from '../console-command-utilities';
+import { repoScopedConsoleHrefs } from '../console-hrefs';
 import {
   ConsoleToolbar,
   ToolbarSearch,
   ToolbarSelect,
   ToolbarWindow,
 } from '../console-toolbar';
+import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
 import { NavPageLoading, PageLoading } from '../page-loading';
 import { QuickTaskButton } from '../quick-task-button';
@@ -21,6 +27,7 @@ import { withConsolePageShell } from '../with-console-page-shell';
 import { listItems } from './actions';
 import { WorkList } from './work-list';
 import {
+  firstParamValues,
   matchesWorkView,
   parseWorkListQuery,
   parseWorkViewFilters,
@@ -30,6 +37,11 @@ import {
   type WorkListParams,
 } from './work-list-query';
 import { scanWorkPages } from './work-list-scan';
+import {
+  ClaimedIdleWorkSection,
+  StoppedWorkSection,
+  type WorkSectionParams,
+} from './work-sections';
 import { WorkSubnav } from './work-subnav';
 import { WorkReadWarnings, WorkWorkspace } from './work-workspace';
 
@@ -43,6 +55,12 @@ import { WorkReadWarnings, WorkWorkspace } from './work-workspace';
 type ListResult = Awaited<ReturnType<typeof listItems>>;
 type ListError = NonNullable<ListResult[0]>;
 type ListedWork = NonNullable<ListResult[1]>['items'][number];
+
+/** A watched repository named by `?repo=`, as the rail's scope. */
+function workRepoScope(repo: string | undefined): string | undefined {
+  const watched = parseRepoFilterParam(repo);
+  return watched ? repoKey(watched) : undefined;
+}
 
 /** One Work API read per request and view, shared by the body and the
  * warnings band. Invalid filters or cursor read nothing. */
@@ -145,11 +163,17 @@ async function WorkBody({ query }: { query: WorkListParams }) {
 
 function WorkViewContent({
   query,
+  sections,
   watchedRepos,
   canCreateWork,
+  isAdmin,
 }: WorkViewProps) {
   return (
     <>
+      {/* Stopped and claimed-idle work refresh live, as they did on the
+          retired Agents page. Only admins see them, and the stream and its
+          refresh are admin-only. */}
+      {isAdmin && <LiveDashboard />}
       <WorkSubnav current="items" />
       <WorkWorkspace
         warnings={
@@ -163,9 +187,14 @@ function WorkViewContent({
           />
         }
         toolbar={
-          canCreateWork ? (
+          // An admin without the Work grant still filters stopped and
+          // claimed-idle work; only the grant opens a quick task.
+          canCreateWork || isAdmin ? (
             <ConsoleToolbar
               action="/work"
+              // A filter change keeps the preview, as the old Bridge did;
+              // it restarts stopped work's paging.
+              preserve={{ sel: sections.sel }}
               folded={
                 [
                   query.repo,
@@ -176,11 +205,13 @@ function WorkViewContent({
                 ].filter(Boolean).length
               }
               primary={
-                <QuickTaskButton
-                  watchedRepos={watchedRepos}
-                  size="sm"
-                  primary
-                />
+                canCreateWork ? (
+                  <QuickTaskButton
+                    watchedRepos={watchedRepos}
+                    size="sm"
+                    primary
+                  />
+                ) : undefined
               }
             >
               <ToolbarSelect
@@ -294,6 +325,14 @@ function WorkViewContent({
         >
           <WorkBody query={query} />
         </NavSuspense>
+        {/* Stopped and claimed-idle work, after the list so their streamed
+            arrival never shifts it. Each gates its own access. */}
+        <Suspense fallback={null}>
+          <StoppedWorkSection query={query} sections={sections} />
+        </Suspense>
+        <Suspense key={JSON.stringify(query)} fallback={null}>
+          <ClaimedIdleWorkSection query={query} />
+        </Suspense>
       </WorkWorkspace>
     </>
   );
@@ -301,15 +340,19 @@ function WorkViewContent({
 
 interface WorkViewProps {
   query: WorkListParams;
+  sections: WorkSectionParams;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
   canCreateWork: boolean;
+  isAdmin: boolean;
 }
 
 const WorkView = withConsolePageShell(
   WorkViewContent,
-  ({ watchedRepos }: WorkViewProps) => ({
+  ({ watchedRepos, query }: WorkViewProps) => ({
     className: 'work-page-shell',
     current: 'work',
+    // The rail keeps the repository scope (console-hrefs.ts).
+    repoFilter: workRepoScope(query.repo),
     title: 'Work',
     subtitle: 'Admitted queue and capacity holds',
     // Work was the one destination with no utility cluster at all, so create
@@ -329,6 +372,7 @@ const WorkView = withConsolePageShell(
             watchedRepos={watchedRepos}
             includeNavigation
             includeQuickTask={false}
+            navigationHrefs={repoScopedConsoleHrefs(workRepoScope(query.repo))}
           />
         </div>
       </>
@@ -339,16 +383,24 @@ const WorkView = withConsolePageShell(
 async function WorkPageShell({
   searchParams,
 }: {
-  searchParams: Promise<WorkListParams>;
+  searchParams: Promise<RawWorkPageParams>;
 }) {
   const session = await auth();
   if (!session) redirect('/login');
   const watchedRepos = getWatchedRepos();
+  // The sections' own state stays out of the Work list's query, so paging
+  // stopped work or previewing a row does not re-read the list.
+  // Every reader below takes one string per filter: normalize once.
+  const { stoppedCursor, sel, ...query }: WorkPageParams = firstParamValues(
+    await searchParams,
+  );
 
   return (
     <WorkView
-      query={await searchParams}
+      query={query}
+      sections={{ stoppedCursor, sel }}
       watchedRepos={watchedRepos}
+      isAdmin={session.user?.isAdmin === true}
       canCreateWork={
         session.user?.login !== undefined &&
         resolvePrincipal(
@@ -363,10 +415,14 @@ async function WorkPageShell({
 // Same streaming shape as every other console destination (see
 // shuttlebay/page.tsx): the header renders immediately behind
 // `NavPageLoading` while `auth()` and the items list resolve.
+type WorkPageParams = WorkListParams & WorkSectionParams;
+/** As Next delivers them: a repeated parameter arrives as an array. */
+type RawWorkPageParams = Record<string, string | string[] | undefined>;
+
 export default function WorkPage({
   searchParams,
 }: {
-  searchParams: Promise<WorkListParams>;
+  searchParams: Promise<RawWorkPageParams>;
 }) {
   return (
     <NavSuspense

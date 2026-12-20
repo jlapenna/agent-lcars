@@ -15,7 +15,6 @@ test.describe('live authoritative dashboards', () => {
   for (const { route, issue } of [
     { route: '/', issue: E2E_ITEM_NUMBERS.postDeploy },
     { route: '/inbox', issue: E2E_ITEM_NUMBERS.humanNeeded },
-    { route: '/agents', issue: E2E_ITEM_NUMBERS.readyForAgent },
   ]) {
     test(`durable changes reach an already-open ${route} with scope intact`, async ({
       page,
@@ -85,10 +84,10 @@ test.describe('live authoritative dashboards', () => {
     );
   });
 
-  test('a durable run outcome reaches already-open Agents occupancy', async ({
+  test('a durable run outcome reaches the already-open Bridge queue line', async ({
     page,
   }) => {
-    await page.goto('/agents?repo=supersprinklesracing%2Fsprinkles');
+    await page.goto('/?repo=supersprinklesracing%2Fsprinkles');
     await expect(page.getByTestId('live-dashboard-status')).toHaveText(
       /Live updates connected/,
       { timeout: 20_000 },

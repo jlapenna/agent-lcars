@@ -408,7 +408,7 @@ export function ItemOverflowMenu({
 /**
  * "Close issue" promoted out of the overflow menu, for a row where the
  * orchestrator says the fleet finished and nothing closed the anchor (the
- * Agents page's "Finished, not closed" claims). Same confirm dialog and
+ * "Finished, not closed" claims in Work's claimed-idle section). Same confirm dialog and
  * server action as the menu item, so there is one way to close, not two.
  * Renders nothing when the item cannot be closed from here.
  */

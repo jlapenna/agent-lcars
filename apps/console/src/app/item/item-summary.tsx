@@ -28,7 +28,8 @@ export interface ItemSummaryProps {
   state?: { label: string; color: string };
   badges?: ReactNode;
   meta?: ReactNode;
-  external?: { href: string; label: string };
+  /** The source link; `status` is the tracker's own status beside it. */
+  external?: { href: string; label: string; status?: string };
   menu?: ReactNode;
   /** A preview shows its title as a link to the item page. The page itself
    * shows none: its H1 is the title. */
@@ -114,6 +115,16 @@ export function ItemSummary({
             >
               {external.label} ↗
             </Anchor>
+          )}
+          {external?.status && (
+            <Text
+              component="span"
+              size="xs"
+              c="dimmed"
+              data-testid="item-summary-source-status"
+            >
+              {external.status}
+            </Text>
           )}
           {menu}
         </Group>
@@ -217,6 +228,7 @@ export function WorkItemSummary({
           ? {
               href: work.issue.url,
               label: `${work.issue.reference.tracker === 'linear' ? 'Linear' : 'GitHub'} · ${work.issue.identifier}`,
+              status: work.issue.status?.name ?? work.issue.state,
             }
           : 'repo' in anchor
             ? {

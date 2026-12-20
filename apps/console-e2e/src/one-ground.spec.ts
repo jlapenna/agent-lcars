@@ -30,7 +30,6 @@ import { setE2eAdminUser } from './util/e2e-test-utils';
 const ROUTES = [
   { name: 'Bridge', path: '/' },
   { name: 'Inbox', path: '/inbox' },
-  { name: 'Agents', path: '/agents' },
   { name: 'Shuttlebay', path: '/shuttlebay' },
   { name: 'Work', path: '/work' },
   { name: 'Sessions', path: '/sessions' },
@@ -57,8 +56,8 @@ async function structuralSurfaces(page: Page): Promise<Record<string, string>> {
     record('header', document.querySelector('.console-header[data-current]'));
     record('workspace', document.querySelector('.console-workspace'));
     // A few panels deliberately carry an accent tint and are NOT structural
-    // surfaces: the Agents panels say "active"/"claimed"/"recent" that way
-    // (hence the `--` modifier filter), and the Bridge's inbox signpost is
+    // surfaces: a `--` modifier says "active"/"claimed"/"recent" that way
+    // (hence the modifier filter), and the Bridge's inbox signpost is
     // the toolbar's primary action rather than a panel. Everything else is
     // the plain ground.
     record(

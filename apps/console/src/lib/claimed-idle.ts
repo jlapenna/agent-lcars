@@ -103,8 +103,8 @@ function claimBelongsElsewhere(item: ActionItem): boolean {
  * say so"). A claim is the fleet's assignee (`agent-lcars-bot`, #2783) *or*
  * an orchestrator task record for the anchor (`hasTaskRecord`) - the
  * orchestrator dispatched it, so it is the fleet's claim even if a human
- * later removed the bot assignee without also closing the loop. Before the
- * /agents page existed, these were only discoverable by noticing silence on
+ * later removed the bot assignee without also closing the loop. Before this
+ * section existed (now on Work), these were only discoverable by noticing silence on
  * an issue. A claim that belongs to someone or something else (see
  * `claimBelongsElsewhere`) is not stale and stays out.
  */

@@ -1,3 +1,4 @@
+import type { RunListCursor } from '@agent-lcars/orchestrator';
 import {
   CLI_SESSION_RETENTION_DAYS,
   ISSUE_AGENT_SESSION_RETENTION_DAYS,
@@ -17,7 +18,6 @@ import {
 } from '../../lib/github-client';
 import {
   archiveDaysParam,
-  DEFAULT_ARCHIVE_DAYS,
   describeArchiveFilters,
   describeArchiveWindow,
   getSessionArchive,
@@ -26,8 +26,11 @@ import {
 } from '../../lib/session-archive';
 import { groupSessionsByIssue } from '../../lib/session-issue-groups';
 import { windowOptions } from '../archive-window-options';
+import { parseBridgeSelection } from '../bridge-selection';
 import { ConsoleCommandUtilities } from '../console-command-utilities';
 import { DataWarnings } from '../console-header';
+import { repoScopedConsoleHrefs } from '../console-hrefs';
+import type { NavKey } from '../console-navigation';
 import {
   ConsoleToolbar,
   ToolbarApply,
@@ -35,65 +38,27 @@ import {
   ToolbarSelect,
   ToolbarWindow,
 } from '../console-toolbar';
+import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
 import { NavPageLoading, PageLoading } from '../page-loading';
+import { parseRunViewFilters, type RunWindow } from '../run-view-filters';
 import { withConsolePageShell } from '../with-console-page-shell';
 import { windowFlatRows, windowIssueGroups } from './archive-window';
+import { displayHref, type SessionsView } from './display-href';
+import { FinishedRunsSection } from './finished-runs-section';
 import { IssueGroupedSessions } from './issue-grouped-sessions';
+import { parseOutcomeCursor } from './outcome-cursor';
 import { SessionTable } from './session-table';
 import {
   matchesSessionView,
   parseViewFilters,
   type SessionsViewFilters,
-  setViewFilterParams,
 } from './session-view-filters';
 import { SessionsWorkspace } from './sessions-workspace';
 import { ViewToggle } from './view-toggle';
 
-type SessionsView = 'flat' | 'by-issue';
-
 function parseView(searchParams: { view?: string }): SessionsView {
   return searchParams.view === 'flat' ? 'flat' : 'by-issue';
-}
-
-/** Serializes the archive query back into a query string, preserving the
- * data params while toggling `view` and/or dropping the `repo` filter (the
- * "show all repos" link) - kept next to parseView rather than in
- * session-archive.ts, since `view` and the presence of `repo` in the link
- * itself are purely display choices that never reach getSessionArchive's
- * Firestore query in this form (unlike days/source/issue/repo on `query`
- * itself). `path` is '' for a same-page link and '/costs' for the cost
- * ledger, which reads the same three data params (but not `repo` - see
- * getSessionArchive). */
-function displayHref(
-  query: SessionArchiveQuery,
-  {
-    view,
-    path = '',
-    filters,
-    showAll = false,
-  }: {
-    view: SessionsView;
-    path?: string;
-    filters?: SessionsViewFilters;
-    showAll?: boolean;
-  },
-): string {
-  const params = new URLSearchParams();
-  if (query.days !== DEFAULT_ARCHIVE_DAYS) {
-    params.set('days', archiveDaysParam(query.days));
-  }
-  if (query.source) params.set('source', query.source);
-  if (query.issueNumber !== undefined) {
-    params.set('issue', String(query.issueNumber));
-  }
-  if (query.repo) params.set('repo', repoKey(query.repo));
-  if (query.agent) params.set('agent', query.agent);
-  if (path !== '/costs' && view === 'flat') params.set('view', 'flat');
-  if (filters) setViewFilterParams(params, filters);
-  if (showAll && path === '') params.set('show', 'all');
-  const qs = params.toString();
-  return qs ? `${path}?${qs}` : path || '?';
 }
 
 // Request-scoped memoization (React's `cache`, not a `cacheLife`d Next.js
@@ -115,6 +80,9 @@ interface PageProps {
     agent?: string;
     q?: string;
     show?: string;
+    outcomes?: string;
+    sel?: string;
+    window?: string;
   }>;
 }
 
@@ -136,12 +104,18 @@ async function SessionsBody({
   filters,
   showAll,
   watchedRepos,
+  outcomesCursor,
+  selectedKey,
+  runWindow,
 }: {
   query: SessionArchiveQuery;
   view: SessionsView;
   filters: SessionsViewFilters;
   showAll: boolean;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
+  outcomesCursor?: RunListCursor;
+  selectedKey?: string;
+  runWindow?: RunWindow;
 }) {
   const { rows: allRows, warnings } = await getArchive(query);
   const rows = allRows.filter((row) => matchesSessionView(row, filters));
@@ -167,6 +141,10 @@ async function SessionsBody({
               query.issueNumber === undefined
                 ? undefined
                 : String(query.issueNumber),
+            // The finished runs' window and preview survive a filter change,
+            // as they did on the retired Agents toolbar.
+            window: runWindow,
+            sel: selectedKey,
           }}
         >
           <ToolbarSelect
@@ -254,8 +232,16 @@ async function SessionsBody({
           {/* The panel's own layout control, beside the meta it names. */}
           <ViewToggle
             view={view}
-            flatHref={displayHref(query, { view: 'flat', filters })}
-            byIssueHref={displayHref(query, { view: 'by-issue', filters })}
+            flatHref={displayHref(query, {
+              view: 'flat',
+              filters,
+              window: runWindow,
+            })}
+            byIssueHref={displayHref(query, {
+              view: 'by-issue',
+              filters,
+              window: runWindow,
+            })}
           />
         </Group>
         <div data-testid="sessions-archive-content">
@@ -270,7 +256,14 @@ async function SessionsBody({
           )}
           {hiddenSessions > 0 && (
             <Anchor
-              href={displayHref(query, { view, filters, showAll: true })}
+              href={displayHref(query, {
+                view,
+                filters,
+                showAll: true,
+                window: runWindow,
+                outcomes: outcomesCursor,
+                sel: selectedKey,
+              })}
               size="sm"
               className="sessions-show-all"
               data-testid="sessions-show-all"
@@ -280,6 +273,19 @@ async function SessionsBody({
           )}
         </div>
       </Card>
+      {/* After the archive, so its streamed arrival never shifts it. */}
+      <Suspense fallback={null}>
+        <FinishedRunsSection
+          query={query}
+          q={filters.q}
+          window={runWindow}
+          outcomesCursor={outcomesCursor}
+          selectedKey={selectedKey}
+          href={(state) =>
+            displayHref(query, { view, filters, showAll, ...state })
+          }
+        />
+      </Suspense>
     </SessionsWorkspace>
   );
 }
@@ -296,17 +302,17 @@ async function SessionsBody({
  * sessions-only (see getSessionArchive) - deliberately no filter chrome
  * beyond that (#2694/#3019's "no speculative widgets" rule still applies
  * here, even though this route can otherwise be denser than the dashboard).
- * `repo` matches the dashboard/`/agents` `?repo=owner/name` convention
+ * `repo` matches the Bridge's `?repo=owner/name` convention
  * (parseRepoFilterParam) and gets the same "show all repos" escape hatch
  * those pages show once it narrows the view. Query params are parsed
  * defensively by parseSessionArchiveQuery; there's no form to validate
  * against, a maintainer edits the URL bar directly.
  *
- * Unlike the dashboard/agents pages, the subtitle can't render eagerly in
+ * Unlike the Bridge, the subtitle can't render eagerly in
  * full - it includes the fetched row count. Only that count sits behind its
  * own inline Suspense (`SessionCount`, falling back to an ellipsis); the
  * title, window description, and nav render as soon as `auth()` +
- * `searchParams` resolve, same as those other two pages (see #160).
+ * `searchParams` resolve, same as the Bridge (see #160).
  */
 interface SessionsViewProps {
   query: SessionArchiveQuery;
@@ -315,7 +321,13 @@ interface SessionsViewProps {
   /** `?show=all`: render the whole window instead of its newest sessions. */
   showAll: boolean;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
-  mobileNavigationHrefs: { sessions: string; costs: string };
+  /** `?outcomes=`: a page of the finished-run history. */
+  outcomesCursor?: RunListCursor;
+  /** `?sel=`: the previewed finished run. */
+  selectedKey?: string;
+  /** `?window=`: the finished runs' window. */
+  runWindow?: RunWindow;
+  mobileNavigationHrefs: Partial<Record<NavKey, string>>;
 }
 
 function SessionsViewContent({
@@ -324,17 +336,27 @@ function SessionsViewContent({
   filters,
   showAll,
   watchedRepos,
+  outcomesCursor,
+  selectedKey,
+  runWindow,
 }: SessionsViewProps) {
   return (
-    <NavSuspense fallback={<PageLoading rows={6} header={false} />}>
-      <SessionsBody
-        query={query}
-        view={view}
-        filters={filters}
-        showAll={showAll}
-        watchedRepos={watchedRepos}
-      />
-    </NavSuspense>
+    <>
+      {/* Finished runs move as runs finish; the archive refreshes with them. */}
+      <LiveDashboard />
+      <NavSuspense fallback={<PageLoading rows={6} header={false} />}>
+        <SessionsBody
+          query={query}
+          view={view}
+          filters={filters}
+          showAll={showAll}
+          watchedRepos={watchedRepos}
+          outcomesCursor={outcomesCursor}
+          selectedKey={selectedKey}
+          runWindow={runWindow}
+        />
+      </NavSuspense>
+    </>
   );
 }
 
@@ -344,6 +366,8 @@ const SessionsPageView = withConsolePageShell(
     className: 'sessions-page-shell',
     current: 'sessions',
     archiveQuery: query,
+    // The rail keeps the archive's repository on Bridge, Inbox and Work.
+    repoFilter: query.repo && repoKey(query.repo),
     title: 'Session Archive',
     subtitle: (
       <>
@@ -397,7 +421,10 @@ async function SessionsPageShell({ searchParams }: PageProps) {
   const watchedRepos = getWatchedRepos();
   const sharedArchiveQuery = { ...query, repo: undefined };
   const mobileNavigationHrefs = {
-    sessions: displayHref(sharedArchiveQuery, {
+    // Bridge, Inbox and Work keep the archive's repository, as Sessions
+    // does; the cost ledger is fleet-wide.
+    ...repoScopedConsoleHrefs(query.repo && repoKey(query.repo)),
+    sessions: displayHref(query, {
       view: 'by-issue',
       path: '/sessions',
     }),
@@ -422,6 +449,9 @@ async function SessionsPageShell({ searchParams }: PageProps) {
       filters={parseViewFilters(rawParams)}
       showAll={rawParams.show === 'all'}
       watchedRepos={watchedRepos}
+      outcomesCursor={parseOutcomeCursor(rawParams.outcomes)}
+      selectedKey={parseBridgeSelection(rawParams.sel)}
+      runWindow={parseRunViewFilters({ window: rawParams.window }).window}
       mobileNavigationHrefs={mobileNavigationHrefs}
     />
   );
