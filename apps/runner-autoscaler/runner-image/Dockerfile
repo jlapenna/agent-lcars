@@ -450,6 +450,10 @@ ARG COREPACK_VERSION
 # ubuntu-latest. The #905 bake cost ~1.1GB of image for a job class this
 # image no longer serves.
 
+# gcloud runs on the base's python3 (3.12) rather than its bundled 3.14
+# interpreter, which the apt stage below deletes to keep the image small.
+ENV CLOUDSDK_PYTHON=/usr/bin/python3
+
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl gnupg; \
@@ -491,6 +495,11 @@ RUN set -eux; \
     # job receives only a short-lived access-token file from its granted
     # credential set (docs/job-secrets.md), never a Pod identity or key. \
     apt-get install -y --no-install-recommends nodejs git-lfs gh jq nmap rclone ripgrep xz-utils python3-pip python-is-python3 python3-yaml openjdk-25-jre-headless google-cloud-cli $EXTRA_APT_PACKAGES; \
+    # Trim google-cloud-cli from 826 MB to 394 MB: drop the bundled Python
+    # (CLOUDSDK_PYTHON above selects the base's python3) and the bytecode
+    # compiled for it, which python3 3.12 cannot load anyway. \
+    rm -rf /usr/lib/google-cloud-sdk/platform/bundledpythonunix /usr/lib/google-cloud-sdk/.install/.backup; \
+    find /usr/lib/google-cloud-sdk -name __pycache__ -prune -exec rm -rf {} +; \
     test "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR"; \
     # Actions execute with their bundled Node, independently of PATH.
     cp /usr/bin/node /home/runner/externals/node24/bin/node; \

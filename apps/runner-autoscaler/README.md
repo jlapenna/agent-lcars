@@ -788,7 +788,10 @@ authorization checks.
 ### Google Cloud CLI
 
 The image installs `google-cloud-cli` from Google's apt repository, unpinned
-like `gh`, and its build fails unless `gcloud --version` runs. The tool carries
+like `gh`, and its build fails unless `gcloud --version` runs. The image runs
+it on the base's `python3` (`CLOUDSDK_PYTHON`) and deletes the bundled
+interpreter and its bytecode, which cuts the SDK from 826 MB to 394 MB
+uncompressed. The tool carries
 no credential: there is no Pod identity, key or metadata credential. A Goose
 recipe whose credential set binds a `gcp-service-account` record receives a
 short-lived access-token file under `LCARS_JOB_SECRET_FILES_DIR` and points
