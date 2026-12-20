@@ -20,6 +20,7 @@ import {
   isRefusal,
   type Orchestrator,
   type OrchestratorStore,
+  REVIEW_SUPERSEDED_SUMMARY,
   type Run,
   type VersionedTask,
 } from '@agent-lcars/orchestrator';
@@ -1108,10 +1109,16 @@ function remediationRound(run: Run, runs: readonly Run[]): Run | undefined {
  * that head settled without a verdict. Past it the head goes to a human. */
 export const MAX_REVIEW_RECOVERY_ATTEMPTS = 2;
 
-/** Review runs admitted for `head` that settled without a verdict: failed,
- * lost past their retries, or refused. A park is a human handoff, not a
- * failure, and a live or queued run has not settled. */
-function failedHeadReviews(runs: readonly Run[], head: string): number {
+/** Review lineages admitted for `head` that settled without a verdict:
+ * failed, lost past their retries, refused, or refused by the Console as
+ * superseded. A park is a human handoff, not a failure, and a live or queued
+ * run has not settled. Every such lineage spent a request key (`settled`);
+ * only the failures count toward the human handoff (`failed`), because a
+ * superseded review only lost a race with a push. */
+function verdictlessHeadReviews(
+  runs: readonly Run[],
+  head: string,
+): { settled: number; failed: number } {
   // One lineage is one attempt: its provider fallbacks and lost-run retries
   // are the orchestrator's own recovery inside it, so only the newest run of
   // each lineage says how the attempt ended.
@@ -1129,27 +1136,33 @@ function failedHeadReviews(runs: readonly Run[], head: string): number {
       newestByLineage.set(origin, run);
     }
   }
-  return [...newestByLineage.values()].filter(
+  const settled = [...newestByLineage.values()].filter(
     (run) =>
       !isLive(run.state) &&
       run.result !== undefined &&
       run.result.ok !== true &&
       run.result.summary !== 'park',
-  ).length;
+  );
+  return {
+    settled: settled.length,
+    failed: settled.filter(
+      (run) => run.result?.summary !== REVIEW_SUPERSEDED_SUMMARY,
+    ).length,
+  };
 }
 
 /** Request id for recovering `head`'s missing review. The first admission
  * shares the push's key, so a push and its recovery never both run. Each
- * failed attempt earns a new key, because the orchestrator refuses any key
- * that ever had a run: otherwise one failed review would leave the head
- * unreviewed for good. */
+ * attempt that settled without a verdict earns a new key, because the
+ * orchestrator refuses any key that ever had a run: otherwise one failed
+ * review would leave the head unreviewed for good. */
 function headReviewRecoveryRequestId(
   number: number,
   head: string,
-  failedAttempts: number,
+  settledAttempts: number,
 ): string {
   const base = pullRequestHeadReviewRequestId(number, head);
-  return failedAttempts === 0 ? base : `${base}:retry${failedAttempts}`;
+  return settledAttempts === 0 ? base : `${base}:retry${settledAttempts}`;
 }
 
 /** Counts consecutive distinct automatic PR remediation rounds since the last
@@ -2472,7 +2485,8 @@ async function reconcilePullRequestRemediationOnce(
       )
     )
       return { action: 'ignored', reason: 'head-predates-review-resumption' };
-    const failedAttempts = failedHeadReviews(runs, snapshot.headRefOid);
+    const attempts = verdictlessHeadReviews(runs, snapshot.headRefOid);
+    const failedAttempts = attempts.failed;
     if (
       staleApprovalRefresh === undefined &&
       failedAttempts > MAX_REVIEW_RECOVERY_ATTEMPTS
@@ -2515,7 +2529,7 @@ async function reconcilePullRequestRemediationOnce(
         ? headReviewRecoveryRequestId(
             anchor.issue,
             snapshot.headRefOid,
-            failedAttempts,
+            attempts.settled,
           )
         : `pr-stale-base-review:${anchor.issue}:${snapshot.headRefOid}`;
     if (

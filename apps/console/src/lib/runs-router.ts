@@ -22,6 +22,7 @@ import {
   type OrchestratorStore,
   readFullRunMessage,
   readRunIssue,
+  REVIEW_SUPERSEDED_SUMMARY,
   reviewRunAllowed,
   type Run,
   runRecoveryDeadline,
@@ -298,6 +299,36 @@ async function reviewerPublication(
  *  human). Every publication route that refuses a moved head says so. */
 const SUPERSEDED_REVIEW_MESSAGE =
   'Pull request head changed: this review is superseded. Do not park. End the run without a verdict; LCARS reviews the new head after this run settles.';
+
+/** Records the head that superseded a claimed review before the Console
+ *  refuses its submission or park, so a no-deliverable completion settles
+ *  `review-superseded` and the runner skips its correction round
+ *  (docs/lifecycle-systems.md). Best effort: the refusal stands either way. */
+async function recordReviewSuperseded(
+  context: RunsContext,
+  run: Run,
+  head: string,
+): Promise<void> {
+  try {
+    const recorded = await context.orchestrator.markReviewSuperseded(
+      run.runId,
+      run.queue?.tokenHash ?? '',
+      head,
+    );
+    if (isRefusal(recorded))
+      logger.warn(
+        'agent-lcars: could not record superseded review %s: %s',
+        run.runId,
+        recorded.reason,
+      );
+  } catch (error) {
+    logger.warn(
+      'agent-lcars: could not record superseded review %s:',
+      run.runId,
+      error,
+    );
+  }
+}
 
 /** The pull request's live head commit, read immediately before publishing. */
 async function readPullRequestHead(
@@ -1574,6 +1605,11 @@ export const runsRouter = os.router({
       ...(usesReviewerCheckout(renewed)
         ? { reviewerLogin: REVIEWER_BOT_LOGIN }
         : {}),
+      // The Console refused this review as superseded: renew the lease so the
+      // run can finalize, but tell the runner not to spend a correction round.
+      ...(renewed.reviewSuperseded === undefined
+        ? {}
+        : { reviewSuperseded: true as const }),
     };
   }),
 
@@ -1874,6 +1910,16 @@ export const runsRouter = os.router({
         });
       }
     }
+    // The Console itself refused this review's verdict or park because the
+    // pull request moved on: a routine race, not a failed review. Read the
+    // marker from the stored run, never from the worker's report.
+    if (
+      run.reviewSuperseded !== undefined &&
+      !result.ok &&
+      result.summary === 'no-deliverable'
+    ) {
+      result = { ...result, summary: REVIEW_SUPERSEDED_SUMMARY };
+    }
     const deliveryCorrection =
       run.params?.deliveryPredecessor !== undefined ||
       (task !== undefined &&
@@ -2132,6 +2178,7 @@ export const runsRouter = os.router({
       throw errors.BAD_GATEWAY({ message: 'GitHub pull request unavailable' });
     });
     if (head !== commit_id) {
+      await recordReviewSuperseded(context, renewed, head);
       throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
     }
     await requireCodeReviewAllowed(context, renewed);
@@ -2211,6 +2258,7 @@ export const runsRouter = os.router({
             message: 'GitHub pull request unavailable after approval',
           });
         }
+        await recordReviewSuperseded(context, renewed, verifiedHead);
         throw errors.CONFLICT({
           message: `${SUPERSEDED_REVIEW_MESSAGE} The approval was withdrawn.`,
         });
@@ -2242,6 +2290,7 @@ export const runsRouter = os.router({
         });
       });
       if (head !== reviewHead) {
+        await recordReviewSuperseded(context, run, head);
         throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
       }
     }

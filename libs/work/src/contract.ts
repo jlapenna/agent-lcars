@@ -1830,6 +1830,9 @@ export const runsContract = {
         runId: runIdSchema,
         expiresAt: z.string(),
         reviewerLogin: z.string().optional(),
+        /** The Console refused this review's verdict or park because the
+         *  pull request moved on; the run settles without a correction. */
+        reviewSuperseded: z.literal(true).optional(),
       }),
     ),
   placement: runBase

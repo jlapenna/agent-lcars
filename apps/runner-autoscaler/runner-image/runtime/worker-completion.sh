@@ -127,12 +127,18 @@ worker_completion_needed() {
 worker_authorize_correction() {
   # A new execution round requires the still-live lease, not merely a saved
   # session id. Missing authorization leaves normal finalization in charge.
-  curl -sf --config - >/dev/null 2>&1 <<CURLCFG
+  # A review the Console already refused as superseded (the pull request
+  # moved on) is renewed but never corrected: the same verdict would be
+  # refused again, and the run settles review-superseded.
+  local acknowledgement
+  acknowledgement="$(curl -sf --max-filesize 65536 --config - 2>/dev/null <<CURLCFG
 url = "$RUNS_API/heartbeat"
 request = "POST"
 header = "$AUTH_HEADER"
 $CURL_TIMEOUT_CONFIG
 CURLCFG
+)" || return 1
+  ! jq -e '.reviewSuperseded == true' >/dev/null 2>&1 <<<"$acknowledgement"
 }
 
 # Consumed by all three provider branches in the sourcing direct runner.

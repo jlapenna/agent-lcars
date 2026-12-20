@@ -342,6 +342,10 @@ JSON
       printf '%s\n%s' "${FAKE_STARTUP_BODY-$startup_body}" "${FAKE_STARTUP_STATUS:-200}"
     else
       [ "${FAKE_HEARTBEAT_FAIL:-}" != 1 ] || exit 22
+      if [ "${FAKE_HEARTBEAT_REVIEW_SUPERSEDED:-}" = 1 ]; then
+        echo '{"runId":"work:01DIRECTRUNNERTESTFIXTURE1/r1","expiresAt":"2026-08-27T01:00:00.000Z","reviewSuperseded":true}'
+        exit 0
+      fi
       echo '{"runId":"work:01DIRECTRUNNERTESTFIXTURE1/r1","expiresAt":"2026-08-27T01:00:00.000Z"}'
     fi
     ;;
@@ -3183,10 +3187,13 @@ for provider in claude codex; do
   fi
   assert_budget_receipt || fail "$provider correction timing receipt did not preserve the original deadline"
 
-  for refusal in heartbeat lookup native exit deadline budget; do
+  for refusal in heartbeat superseded lookup native exit deadline budget; do
     export FAKE_GH_NO_MATCH=1
     case "$refusal" in
       heartbeat) export FAKE_HEARTBEAT_FAIL=1 ;;
+      # The Console refused this review as superseded: the lease renews, but
+      # re-asking for the verdict would only be refused again.
+      superseded) export FAKE_HEARTBEAT_REVIEW_SUPERSEDED=1 ;;
       lookup) export FAKE_GH_LOOKUP_FAIL=1 ;;
       native) export FAKE_NATIVE_OUTCOME=no-op ;;
       exit) export FAKE_WORKER_EXIT=1 ;;
@@ -3199,11 +3206,11 @@ for provider in claude codex; do
       budget) export FAKE_CLOCK=1 FAKE_WORKER_ELAPSED=5 CLAUDE_TIMEOUT_SECONDS=5 CODEX_TIMEOUT_SECONDS=5 ;;
     esac
     run_scenario "$provider-correction-refused-$refusal" "$provider"
-    unset FAKE_GH_NO_MATCH FAKE_HEARTBEAT_FAIL FAKE_GH_LOOKUP_FAIL FAKE_NATIVE_OUTCOME FAKE_WORKER_EXIT FAKE_WORKER_SLEEP CLAUDE_TIMEOUT_SECONDS CODEX_TIMEOUT_SECONDS FAKE_CLOCK FAKE_WORKER_ELAPSED
+    unset FAKE_GH_NO_MATCH FAKE_HEARTBEAT_FAIL FAKE_HEARTBEAT_REVIEW_SUPERSEDED FAKE_GH_LOOKUP_FAIL FAKE_NATIVE_OUTCOME FAKE_WORKER_EXIT FAKE_WORKER_SLEEP CLAUDE_TIMEOUT_SECONDS CODEX_TIMEOUT_SECONDS FAKE_CLOCK FAKE_WORKER_ELAPSED
     [ "$(cat "$WORKER_RUN_COUNT_FILE")" -eq 1 ] || fail "$provider incorrectly corrected after $refusal"
-    if [ "$refusal" = budget ]; then
+    if [ "$refusal" = budget ] || [ "$refusal" = superseded ]; then
       jq -e '.outcome == "no-deliverable"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
-        fail "$provider misreported an exhausted budget ($(tail -n1 "$COMPLETE_LOG"))"
+        fail "$provider misreported $refusal ($(tail -n1 "$COMPLETE_LOG"))"
     fi
     if [ "$refusal" = native ]; then
       [ "$rc" -eq 0 ] || fail "$provider lost the native terminal outcome"

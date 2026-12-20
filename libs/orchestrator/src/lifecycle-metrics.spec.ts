@@ -1034,6 +1034,7 @@ describe('durable lifecycle metric accounting', () => {
       'agent-failed',
       'agent-timeout',
       'no-deliverable',
+      'review-superseded',
       'verification-failed',
       'provider-capacity',
     ];

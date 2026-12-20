@@ -1493,3 +1493,61 @@ describe('startup deadline sweep race', () => {
     });
   });
 });
+
+describe('markReviewSuperseded', () => {
+  const REVIEWED = 'a'.repeat(40);
+  async function claimedReview(f = fixture()) {
+    const { run } = await started(f.orchestrator, 'review', {
+      mode: 'review',
+      reviewHead: REVIEWED,
+    });
+    await f.store.enqueueRun({ runId: run.runId, now: T0 });
+    await f.orchestrator.confirmDispatch(run.runId);
+    await f.store.claimQueuedRun({
+      pipelines: ['claude'],
+      now: T0,
+      claimedBy: 'executor',
+      claimedBySubject: 'executor@example.iam.gserviceaccount.com',
+      tokenHash: 'c'.repeat(64),
+    });
+    return { ...f, run };
+  }
+
+  it('records the first head the Console refused for the claimant only', async () => {
+    const f = await claimedReview();
+    expect(
+      await f.orchestrator.markReviewSuperseded(
+        f.run.runId,
+        'd'.repeat(64),
+        'b'.repeat(40),
+      ),
+    ).toEqual({ refused: true, reason: 'not-claimant' });
+    await f.orchestrator.markReviewSuperseded(
+      f.run.runId,
+      'c'.repeat(64),
+      'b'.repeat(40),
+    );
+    f.clock.advanceMinutes(1);
+    await f.orchestrator.markReviewSuperseded(
+      f.run.runId,
+      'c'.repeat(64),
+      'e'.repeat(40),
+    );
+    expect((await f.store.readRun(f.run.runId))?.reviewSuperseded).toEqual({
+      head: 'b'.repeat(40),
+      observedAt: T0,
+    });
+  });
+
+  it('ignores the reviewed head itself', async () => {
+    const f = await claimedReview();
+    await f.orchestrator.markReviewSuperseded(
+      f.run.runId,
+      'c'.repeat(64),
+      REVIEWED,
+    );
+    expect(
+      (await f.store.readRun(f.run.runId))?.reviewSuperseded,
+    ).toBeUndefined();
+  });
+});

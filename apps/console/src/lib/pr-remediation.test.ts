@@ -22,6 +22,7 @@ import {
   isConflictOnlyRound,
   MAX_AUTO_PR_REMEDIATION_ROUNDS,
   MAX_AUTO_PR_REMEDIATION_ROUNDS_TOTAL,
+  MAX_REVIEW_RECOVERY_ATTEMPTS,
   type PrRemediationDeps,
   readPullRequestReviewState,
   reconcileMergedPullRequestConflicts,
@@ -3723,6 +3724,45 @@ describe('review recovery gaps', () => {
     ).toEqual({ action: 'ignored', reason: 'review-recovery-exhausted' });
     expect(labelPosted(f, 4100)).toBe(true);
     expect(await f.store.readActiveRun(anchor)).toBeUndefined();
+  });
+
+  it('re-reviews a head whose reviews were superseded without handing it to a human', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4103 };
+    f.setPr(REPO, 4103, {
+      headRefOid: HEAD_2,
+      reviewDecision: 'REVIEW_REQUIRED',
+    });
+    const base = `pr-rereview:4103:${HEAD_2.slice(0, 16)}`;
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        trigger: 'open-sweep',
+      }),
+    ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+
+    // More superseded settlements than the failure limit: each spends its
+    // request key, none counts toward the human handoff.
+    for (
+      let attempt = 1;
+      attempt <= MAX_REVIEW_RECOVERY_ATTEMPTS + 2;
+      attempt++
+    ) {
+      const active = await f.store.readActiveRun(anchor);
+      if (active === undefined) throw new Error('missing review run');
+      await f.orchestrator.report(active.runId, {
+        ok: false,
+        summary: 'review-superseded',
+      });
+      expect(
+        await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+          afterRun: await f.store.readRun(active.runId),
+        }),
+      ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+      expect(await f.store.readActiveRun(anchor)).toMatchObject({
+        requestId: `${base}:retry${attempt}`,
+      });
+    }
+    expect(labelPosted(f, 4103)).toBe(false);
   });
 
   it('recovers a missing review on a github-actions[bot] pull request', async () => {
