@@ -1,6 +1,7 @@
 export type NavKey =
   | 'deck'
   | 'inbox'
+  | 'agents'
   | 'shuttlebay'
   // 'work' joined the destinations in sub-project 2. Its sub-pages
   // (/work/schedules, /work/jobs, /work/issues) set it as current too.
@@ -10,7 +11,8 @@ export type NavKey =
   // Settings is reached from the console menu, not the rail, so it has no
   // entry in CONSOLE_DESTINATIONS and takes the default accent.
   | 'settings';
-export type NavAccent = 'amber' | 'blue' | 'teal' | 'gold' | 'violet';
+export type NavAccent =
+  'amber' | 'blue' | 'periwinkle' | 'teal' | 'gold' | 'violet';
 
 /** One registry drives the desktop rail and the mobile overflow menu. */
 export const CONSOLE_DESTINATIONS: ReadonlyArray<{
@@ -21,6 +23,7 @@ export const CONSOLE_DESTINATIONS: ReadonlyArray<{
 }> = [
   { key: 'deck', href: '/', label: 'Bridge', accent: 'amber' },
   { key: 'inbox', href: '/inbox', label: 'Inbox', accent: 'blue' },
+  { key: 'agents', href: '/agents', label: 'Agents', accent: 'periwinkle' },
   {
     key: 'shuttlebay',
     href: '/shuttlebay',

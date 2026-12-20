@@ -7,7 +7,7 @@ import {
   type FleetSummary,
 } from '../lib/agent-activity';
 import { projectAutoscalerStatuses } from '../lib/autoscaler-status';
-import { FleetBusyCount, FleetChip } from './fleet-status';
+import { FleetChip, FleetOnlineCount } from './fleet-status';
 import { LiveDashboard } from './live-dashboard';
 import { RunnerFleetPanel } from './ops-panels';
 
@@ -82,7 +82,7 @@ function view(fleet: FleetSummary) {
   return (
     <MantineProvider>
       <LiveDashboard />
-      <FleetBusyCount fleet={fleet} />
+      <FleetOnlineCount fleet={fleet} />
       <RunnerFleetPanel chip={<FleetChip fleet={fleet} />} />
     </MantineProvider>
   );
@@ -249,9 +249,11 @@ describe('producer freshness in the fleet chip', () => {
     expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
       '5 GitHub runners online (2 running) · Direct executor status unavailable',
     );
-    // The Bridge's runner figure: runners running a job over the lanes'
-    // registered runners. Runners online is the frame's.
-    expect(screen.getByTestId('fleet-busy')).toHaveTextContent(/^2 \/ 5$/);
+    expect(screen.getByTestId('fleet-online')).toHaveTextContent(
+      /^5( \/ \d+)?$/,
+    );
+    // The busy runners stay beside the figure, as the old chip read them.
+    expect(screen.getByTestId('fleet-busy')).toHaveTextContent('(2 running)');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
@@ -259,7 +261,8 @@ describe('producer freshness in the fleet chip', () => {
       'GitHub runner status unavailable · Direct executor status unavailable',
     );
     // The Bridge's runner figure expires with the same producer deadline.
-    expect(screen.getByTestId('fleet-busy')).toHaveTextContent('—');
+    expect(screen.getByTestId('fleet-online')).toHaveTextContent('—');
+    expect(screen.queryByTestId('fleet-busy')).toBeNull();
   });
 
   it('fails closed when projected counts lack a valid producer deadline', () => {

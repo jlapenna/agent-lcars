@@ -70,6 +70,11 @@ describe('console page-shell contract', () => {
     const users = pages.filter((path) =>
       /<ConsoleToolbar\b/.test(source(join(APP_DIRECTORY, path))),
     );
-    expect(users).toEqual(['filter-toolbar.tsx']);
+    // TEMPORARY: the restored Agents page (as at 830c5a64^) keeps its own
+    // toolbar until it moves onto `FilterToolbar`.
+    expect([...users].sort()).toEqual([
+      'agents/page.tsx',
+      'filter-toolbar.tsx',
+    ]);
   });
 });

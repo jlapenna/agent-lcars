@@ -16,7 +16,7 @@ import { E2E_ADMIN_HEADERS } from './util/e2e-test-utils';
  * Ready = the URL reached the destination, the active pill is the target,
  * and no streaming fallback or loading status remains on screen.
  */
-const LOOP = ['Work', 'Inbox', 'Sessions', 'Costs', 'Bridge'];
+const LOOP = ['Work', 'Inbox', 'Sessions', 'Agents', 'Costs', 'Bridge'];
 const ROUNDS = process.env['E2E_GREP']?.includes('navperf') ? 5 : 1;
 // CI runs 10 navigations, normally under 1 s each, inside the default 90 s
 // ceiling. Only the measured run (5 rounds, 30 navigations) needs more.
@@ -24,6 +24,7 @@ const MEASURE_TIMEOUT_MS = ROUNDS > 1 ? 180_000 : 90_000;
 const PATHS: Record<string, string> = {
   Bridge: '/',
   Inbox: '/inbox',
+  Agents: '/agents',
   Work: '/work',
   Sessions: '/sessions',
   Costs: '/costs',
@@ -266,8 +267,11 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
   const sessions = summaries.getByRole('link', { name: /^Sessions/ });
   await expect(sessions).toBeVisible();
 
+  await expect(
+    summaries.getByRole('link', { name: /^Agents/ }),
+  ).toHaveAttribute('href', '/agents');
   const details = summaries.locator('.lcars-readout__detail');
-  await expect(details).toHaveCount(5);
+  await expect(details).toHaveCount(6);
   // Jobs is a Work sub-page, not a destination, so it has no summary.
   await expect(summaries.getByRole('link', { name: /^Jobs/ })).toHaveCount(0);
   await expect(summaries.getByRole('link', { name: /^Costs/ })).toHaveAttribute(
@@ -295,10 +299,9 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
       };
     }),
   );
-  expect(cells).toHaveLength(5);
-  // Two columns at 390px: two full rows, then the fifth summary starting a
-  // third row in the leading column.
-  for (const start of [0, 2]) {
+  expect(cells).toHaveLength(6);
+  // Two columns at 390px: three full rows.
+  for (const start of [0, 2, 4]) {
     const left = cells[start]!;
     const right = cells[start + 1]!;
     expect(left.top).toBe(right.top);
@@ -308,8 +311,6 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
     expect(left.borderLeftColor).toBe('rgba(0, 0, 0, 0)');
     expect(right.borderLeftColor).not.toBe('rgba(0, 0, 0, 0)');
   }
-  expect(cells[4]!.left).toBe(cells[0]!.left);
-  expect(cells[4]!.borderLeftColor).toBe('rgba(0, 0, 0, 0)');
   expect(cells[2]!.top).toBeGreaterThan(cells[0]!.top);
   expect(cells[4]!.top).toBeGreaterThan(cells[2]!.top);
   expect(new Set(cells.map((cell) => cell.valueFontSize)).size).toBe(1);

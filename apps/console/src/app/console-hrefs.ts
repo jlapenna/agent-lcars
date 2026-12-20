@@ -13,6 +13,7 @@ export function repoScopedConsoleHrefs(repoFilter?: string):
   | {
       deck: string;
       inbox: string;
+      agents: string;
       work: string;
       sessions: string;
       costs: string;
@@ -26,6 +27,7 @@ export function repoScopedConsoleHrefs(repoFilter?: string):
   return {
     deck: `/?${query}`,
     inbox: `/inbox?${query}`,
+    agents: `/agents?${query}`,
     work: `/work?${query}`,
     sessions: `/sessions?${query}`,
     costs: `/costs?${query}`,

@@ -196,6 +196,7 @@ test.describe('/sessions workspace @smoke', () => {
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('menuitem', { name: 'Bridge' })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Inbox' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Agents' })).toBeVisible();
     await expect(
       menu.getByRole('menuitem', { name: 'Shuttlebay' }),
     ).toBeVisible();
@@ -283,6 +284,7 @@ test.describe('/sessions workspace @smoke', () => {
     await expect(header.getByRole('link', { name: 'Sessions' })).toBeVisible();
     await expect(header.getByRole('link', { name: 'Bridge' })).toBeVisible();
     await expect(header.getByRole('link', { name: 'Inbox' })).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Agents' })).toBeVisible();
     await expect(
       header.getByRole('link', { name: 'Shuttlebay' }),
     ).toBeVisible();

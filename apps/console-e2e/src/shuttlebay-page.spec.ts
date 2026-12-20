@@ -48,6 +48,7 @@ test.describe('/shuttlebay workspace', () => {
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('menuitem', { name: 'Bridge' })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Inbox' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Agents' })).toBeVisible();
     await expect(
       menu.getByRole('menuitem', { name: 'Sessions' }),
     ).toBeVisible();

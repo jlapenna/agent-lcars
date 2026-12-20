@@ -90,10 +90,10 @@ test('configured ARC inventory missing and restored reaches server and rendered 
     });
     // The Bridge's Shuttlebay summary carries the producers' status line.
     await page.goto('/');
-    await expect(page.getByTestId('fleet-chip')).toContainText(
-      'GitHub runner status unavailable',
-    );
-    await expect(page.getByTestId('fleet-busy')).toHaveCount(0);
+    await expect(
+      page.getByTestId('readout-shuttlebay').getByTestId('fleet-chip'),
+    ).toContainText('GitHub runner status unavailable');
+    await expect(page.getByTestId('fleet-online')).toHaveCount(0);
 
     // Restore the never-published lane without changing either inventory.
     // This lane is genuinely idle in the fixture, not an unavailable zero.
@@ -127,12 +127,12 @@ test('configured ARC inventory missing and restored reaches server and rendered 
       body: JSON.stringify(complete),
       contentType: 'application/json',
     });
-    // The summary's figure is the ARC runners running a job, named as such;
-    // runners online is the frame's rail figure.
+    // The summary's figure is the ARC runners online, named as such.
     await page.goto('/');
-    await expect(page.getByTestId('fleet-busy')).toHaveText('1 / 2');
+    await expect(page.getByTestId('fleet-online')).toHaveText(/^2( \/ \d+)?$/);
+    await expect(page.getByTestId('fleet-busy')).toHaveText('(1 running)');
     await expect(page.getByTestId('readout-shuttlebay')).toContainText(
-      'ARC runners running a job',
+      'ARC runners online / capacity',
     );
     // Shuttlebay draws the same lanes' busy and registered runners.
     await page.goto('/shuttlebay');
@@ -159,7 +159,8 @@ test('configured ARC inventory missing and restored reaches server and rendered 
     });
     await page.goto('/');
     // A genuinely idle fleet is zero, not unavailable.
-    await expect(page.getByTestId('fleet-busy')).toHaveText('0 / 0');
+    await expect(page.getByTestId('fleet-online')).toHaveText(/^0( \/ \d+)?$/);
+    await expect(page.getByTestId('fleet-busy')).toHaveText('(0 running)');
   } finally {
     try {
       await restored.delete();

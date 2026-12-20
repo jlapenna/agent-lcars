@@ -7,7 +7,7 @@ useE2eAdminBeforeEach();
 usePopulatedFixtures();
 
 test.describe('authoritative queue projection', () => {
-  test('renders webhook-backed anchors on Bridge, Inbox, and Work without a GitHub warning', async ({
+  test('renders webhook-backed anchors on Bridge, Inbox, Agents and Work without a GitHub warning', async ({
     page,
   }) => {
     await page.goto('/');
@@ -20,6 +20,15 @@ test.describe('authoritative queue projection', () => {
       page.getByTestId(`queue-row-${E2E_ITEM_NUMBERS.humanNeeded}`),
     ).toBeVisible();
     await expect(page.getByText('Human needed').first()).toBeVisible();
+
+    await page.goto('/agents');
+    await expect(page.getByTestId('data-warnings')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Agents', exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(`#${E2E_ITEM_NUMBERS.humanNeeded}`).first(),
+    ).toBeVisible();
 
     await page.goto('/work');
     await expect(page.getByTestId('data-warnings')).toHaveCount(0);

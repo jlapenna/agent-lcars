@@ -687,7 +687,7 @@ permission to run after control-plane settlement. Exact-claim foreground retirem
 drain still precede admission of a successor. The one-Pending gate, provider
 serialization, requests, selectors, taints and `max_concurrent` are unchanged.
 
-Bridge, canonical task history and Work show the same execution phase and
+Bridge, Agents, canonical task history and Work show the same execution phase and
 source age; an open tab expires stale placement without replacing its source
 clock with a refresh time. Legacy claimed runs without observations show
 placement unavailable. Admission alone is no longer coarsened to active

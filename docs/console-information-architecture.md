@@ -3,25 +3,30 @@
 This document owns what each Console destination shows and where a thing can be
 opened. [`design/DESIGN.md`](../design/DESIGN.md) owns how it looks.
 
-The rule: **each thing has one list and one detail page. Every other screen
-links to it with a count.** A second rendering of a list, or a second page for
-the same item, is a bug even when both are correct.
+The rule: **one implementation per list, drawn on every page that shows it,
+and one detail page per thing.** A list, row, table or panel drawn by a second
+copy of its code, or a second page for the same item, is a bug even when both
+are correct. Showing the same list on more than one page is not: each page
+draws it with the one implementation.
 
-This is the contract the Console is being moved onto. Until the last change
-lands, a route that still differs from it is unfinished work, not an exception.
+**A page never loses a list, figure, section or destination without the
+maintainer's explicit approval of that removal.** Unifying code is not
+approval to remove what a page showed; a change that would remove one names it
+in its pull request and waits for that approval.
 
 ## Destinations
 
-The rail has six destinations. Settings is reached from the console menu.
+The rail has seven destinations. Settings is reached from the console menu.
 
-| Destination | Owns                                                            | Route         |
-| ----------- | --------------------------------------------------------------- | ------------- |
-| Bridge      | Runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
-| Inbox       | Decisions waiting on a person, and finished reports             | `/inbox`      |
-| Shuttlebay  | Runner lanes, hosts, admission and capacity                     | `/shuttlebay` |
-| Work        | Work items in every state, and what creates them                | `/work`       |
-| Sessions    | Finished runs and the session archive                           | `/sessions`   |
-| Costs       | Spend and token ledgers                                         | `/costs`      |
+| Destination | Shows                                                                                                                             | Route         |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Bridge      | Runs and CLI sessions in flight, deploy waits and blocked items, stopped work, the decision inbox and the runner fleet            | `/`           |
+| Inbox       | Decisions waiting on a person, and finished reports                                                                               | `/inbox`      |
+| Agents      | The fleet snapshot, active dispatches with their runner, active CLI sessions, recent outcomes with history, and claimed idle work | `/agents`     |
+| Shuttlebay  | Runner lanes, hosts, admission and capacity                                                                                       | `/shuttlebay` |
+| Work        | Work items in every state, and what creates them                                                                                  | `/work`       |
+| Sessions    | Finished runs and the session archive                                                                                             | `/sessions`   |
+| Costs       | Spend and token ledgers                                                                                                           | `/costs`      |
 
 Work has four sub-pages, shown as one sub-navigation row on each of them:
 
@@ -41,37 +46,41 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
-`/agents`, `/jobs` and `/jobs/credentials` are retired. `/jobs` and
-`/jobs/credentials` redirect to `/work/jobs` and `/work/jobs/credentials`,
-keeping their query string. `/agents` follows its state: a `sel` naming a
-live run opens `/` with `repo`, `agent`, `q` and `sel`; a link with
-`outcomes`, `window` or a `sel` naming a run that is no longer live opens
-`/sessions` with `repo`, `agent` (mapped to its CLI adapter), `q`, `window`,
-`outcomes` and `sel`; any other `/agents` link opens `/` with its query. A
-Bridge link to stopped work (`/?stoppedCursor=` with no other selection, or
-`/?sel=parked:<id>`) opens `/work` at the same stopped-work page and preview,
-keeping `repo`, `agent` and `q`. Each saved link lands on the page that now
-owns the state it names, with that state; the exceptions below say where a
-link lands on less than it showed.
+`/jobs` and `/jobs/credentials` are retired. They redirect to `/work/jobs` and
+`/work/jobs/credentials`, keeping their query string. `/agents` is a
+destination again, and a Bridge stopped-work link (`?stoppedCursor=`,
+`?sel=parked:<id>`) opens on the Bridge.
 
-## One home per list
+## One implementation per list
 
-| List                        | Home                   |
-| --------------------------- | ---------------------- |
-| Live runs                   | Bridge                 |
-| Active CLI sessions         | Bridge                 |
-| Deploy waits, blocked items | Bridge                 |
-| Decisions                   | Inbox                  |
-| Runner fleet                | Shuttlebay             |
-| Admitted work items         | Work                   |
-| Stopped work                | Work                   |
-| Claimed, idle work          | Work                   |
-| Recurring work              | Work › Schedules, Jobs |
-| Finished runs and outcomes  | Sessions               |
-| Spend                       | Costs                  |
+Each list has one implementation, and every page that shows the list draws it
+with that implementation. The full list is on the page named first; the
+others show it in their own filters, sometimes shorter.
 
-A destination that does not own a list may show its count as a link to the
-home, never its rows. Bridge does this through its destination summaries.
+| List                        | Drawn on                             |
+| --------------------------- | ------------------------------------ |
+| Live runs                   | Bridge, Agents                       |
+| Active CLI sessions         | Bridge, Agents                       |
+| Deploy waits, blocked items | Bridge                               |
+| Decisions                   | Inbox, Bridge (decision inbox panel) |
+| Runner fleet                | Shuttlebay, Bridge                   |
+| Admitted work items         | Work                                 |
+| Stopped work                | Work, Bridge                         |
+| Claimed, idle work          | Work, Agents                         |
+| Recurring work              | Work › Schedules, Jobs               |
+| Finished runs and outcomes  | Sessions, Agents                     |
+| Spend                       | Costs                                |
+
+Bridge also shows a count and link for each other destination through its
+destination summaries.
+
+Some lists are still drawn by code restored from before the unification
+(#4135, #4143) and are being moved onto the shared components: the Agents
+page's frame (`withConsolePageShell`, its `ConsoleToolbar`, `AgentsWorkspace`
+and its `agents-*` classes) and the Bridge decision inbox's `ops-inbox`
+markup. Until that move lands, `design-system-contract.test.ts` and
+`page-shell-contract.test.ts` carry a temporary allowance for each, marked
+TEMPORARY.
 
 Work lists items and Bridge lists runs. A running item appears in both: once as
 an item with its state, once as the run working it. That is two different
@@ -123,32 +132,32 @@ never 0. The frame never shows a figure it can no longer vouch for:
   which the readouts carry, even while refreshes succeed; a figure without a
   deadline shows `—`.
 
-| Figure                       | Definition                                                                                                                              | Frame location                   |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| CI runners online / capacity | ARC runner pods online over every ARC runner pod (the lanes' registered runners and configured maximum before the inventory lists pods) | Rail block 1, strip "CI runners" |
-| Queue depth                  | Admitted runs not yet running: queued + claimed, from the authoritative live-run read                                                   | Rail block 2, strip "queue"      |
-| Tokens · 24h sessions        | Lifetime tokens of sessions active in the last 24 hours; `+` when the archive hit its session cap                                       | Rail block 3, strip "tokens 24h" |
-| Merged · 24h                 | Pull requests merged in the last 24 hours across the watched repositories                                                               | Rail block 4, strip "merged 24h" |
-| Live runs                    | Every live run, queued or running                                                                                                       | Bridge destination pill          |
-| Decisions waiting            | Decisions in the Inbox notification snapshot; `—` while that snapshot is degraded                                                       | Inbox destination pill           |
+| Figure                       | Definition                                                                                                                              | Frame location                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| CI runners online / capacity | ARC runner pods online over every ARC runner pod (the lanes' registered runners and configured maximum before the inventory lists pods) | Rail block 1, strip "CI runners"    |
+| Queue depth                  | Admitted runs not yet running: queued + claimed, from the authoritative live-run read                                                   | Rail block 2, strip "queue"         |
+| Tokens · 24h sessions        | Lifetime tokens of sessions active in the last 24 hours; `+` when the archive hit its session cap                                       | Rail block 3, strip "tokens 24h"    |
+| Merged · 24h                 | Pull requests merged in the last 24 hours across the watched repositories                                                               | Rail block 4, strip "merged 24h"    |
+| Live runs                    | Every live run, queued or running                                                                                                       | Bridge and Agents destination pills |
+| Decisions waiting            | Decisions in the Inbox notification snapshot; `—` while that snapshot is degraded                                                       | Inbox destination pill              |
+| Queue depth                  | As the strip's queue depth                                                                                                              | Work destination pill               |
 
-A page body does not redraw one of these with the same definition and scope.
-Each body figure that resembles one is listed here with what was done:
+A page body may draw a figure that resembles one of these when the page
+showed it before; removing it needs the maintainer's approval (see the rule
+above). Each body figure that resembles one is listed here:
 
-| Body figure                                                     | Decision                                                                                                                                                                       |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Bridge Shuttlebay summary, runners online / capacity            | Removed: the rail's runner figure, same source, scope and `—`. The summary now counts **ARC runners running a job** (below).                                                   |
-| Costs readout "Runners online"                                  | Removed: the rail's runner figure. Its 30-minute history moved to Shuttlebay's Runner fleet panel.                                                                             |
-| Costs readout "Busy"                                            | Moved to Shuttlebay's Runner fleet panel (Shuttlebay owns capacity), with its utilisation, idle count and 30-minute history.                                                   |
-| Costs readout "Queue depth"                                     | Moved to Bridge's Active dispatches panel: its figure followed Costs' repository, which the frame cannot.                                                                      |
-| Costs readout "Agents running"                                  | Moved to Bridge's Active dispatches panel: live runs and CLI sessions are Bridge's list, and the figure counts CLI sessions, which the frame does not.                         |
-| Sessions' Recent completions "N merged · 24h"                   | Drawn only when Sessions is narrowed to a repository. Without one it is the rail's Merged · 24h (same read, scope and `—`), and the panel head counts its listed runs instead. |
-| Bridge Inbox summary, decisions waiting                         | Kept: it follows Bridge's repository, agent and find, and links the Inbox with them.                                                                                           |
-| Bridge Active dispatches count                                  | Kept: the list's own count, in Bridge's repository, agent and find.                                                                                                            |
-| Bridge lifecycle line, fleet queue "queued · claimed · running" | Kept: it breaks the queue into stages and adds running; the frame shows only queued + claimed.                                                                                 |
-| Shuttlebay Runner fleet and Runners panel counts                | Kept: the lists' own counts, narrowed by Shuttlebay's filters and updated live by the runner stream.                                                                           |
-| Shuttlebay tokens / min                                         | Kept: a 30-minute rate in Shuttlebay's scope, not the frame's 24-hour total.                                                                                                   |
-| Costs readout "Spend today"                                     | Kept: spend is Costs' subject and the frame carries none.                                                                                                                      |
+| Body figure                                                                    | Decision                                                                                                                                                                       |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Bridge Shuttlebay summary, runners online / capacity                           | Kept (restored after #4143): the ARC runners online over capacity, with the runners running a job beside it.                                                                   |
+| Costs fleet readouts "Runners online", "Busy", "Queue depth", "Agents running" | Kept (restored after #4143), each with its 30-minute history. Shuttlebay's Runner fleet panel and Bridge's Active dispatches panel also draw them in their own filters.        |
+| Agents fleet snapshot                                                          | Kept: live runs by pipeline, CLI sessions, runners busy, queue lifecycle and logical tasks, in Agents' filters.                                                                |
+| Sessions' Recent completions "N merged · 24h"                                  | Drawn only when Sessions is narrowed to a repository. Without one it is the rail's Merged · 24h (same read, scope and `—`), and the panel head counts its listed runs instead. |
+| Bridge Inbox summary, decisions waiting                                        | Kept: it follows Bridge's repository, agent and find, and links the Inbox with them.                                                                                           |
+| Bridge Active dispatches count                                                 | Kept: the list's own count, in Bridge's repository, agent and find.                                                                                                            |
+| Bridge lifecycle line, fleet queue "queued · claimed · running"                | Kept: it breaks the queue into stages and adds running; the frame shows only queued + claimed.                                                                                 |
+| Shuttlebay Runner fleet and Runners panel counts                               | Kept: the lists' own counts, narrowed by Shuttlebay's filters and updated live by the runner stream.                                                                           |
+| Shuttlebay tokens / min                                                        | Kept: a 30-minute rate in Shuttlebay's scope, not the frame's 24-hour total.                                                                                                   |
+| Costs readout "Spend today"                                                    | Kept: spend is Costs' subject and the frame carries none.                                                                                                                      |
 
 These figures are defined here because they moved:
 
@@ -172,13 +181,13 @@ These figures are defined here because they moved:
   finished in the last 24 hours in the Bridge's repository and agent scope.
   It links `/sessions` with `window=24h`, so the list it opens holds the runs
   it counts.
-- **ARC runners running a job** (Bridge's Shuttlebay summary) counts the ARC
-  lanes' runners running a job over their registered runners, fleet-wide. It
-  expires in the browser at its producers' deadline, and the Bridge's chip
-  beside it gives the direct executor's state. The runners online figure it
-  replaced is the rail's; Shuttlebay's Runner fleet panel counts the same
-  runners online in its filters, and its Runners panel also lists
-  direct-executor runners, so that count can be higher.
+- **ARC runners online / capacity** (Bridge's Shuttlebay summary) counts the
+  ARC runners online over their capacity, fleet-wide, with the runners
+  running a job beside it. It expires in the browser at its producers'
+  deadline, and the Bridge's chip beside it gives the direct executor's state.
+  Shuttlebay's Runner fleet panel counts the same runners online in its
+  filters, and its Runners panel also lists direct-executor runners, so that
+  count can be higher.
 - **Runners busy** and **Runners registered** (Shuttlebay's Runner fleet
   panel) are the same lanes' running and registered runners in Shuttlebay's
   filters, with utilisation, idle runners and 30-minute histories, updated
@@ -213,7 +222,7 @@ Claimed-idle work is open and unfinished, so it is hidden when the filter
 names any state other than running. Both are hidden under Work's `activity`
 and `principal` filters, which they cannot be matched against. Finished runs on `/sessions` narrow by
 `issue` and are hidden under `source=cli`, which lists interactive sessions
-only. The rail and the phone menu keep `repo` on Bridge, Inbox, Work,
+only. The rail and the phone menu keep `repo` on Bridge, Inbox, Agents, Work,
 Sessions and Costs ("The page helper"). Bridge's
 Shuttlebay summary links Shuttlebay in the Bridge's repository and agent
 scope. Bridge's data warnings say when the job registry cannot be read; to
@@ -237,23 +246,9 @@ Recorded exceptions:
   page; the row keeps an "item" link to the item page.
 - The item page puts Actions above Conversation.
 - A preview's meta line shows the effective provider.
-- The autoscaler and token-rate read warnings appear on Shuttlebay only.
-- The Work rail pill no longer shows queue depth; the frame's readout strip
-  does.
-- Costs no longer shows Queue depth or Agents running in its repository; the
-  rail's Bridge link from Costs, and the phone navigation's, keeps that
-  repository, and Bridge shows both in it. On Bridge they also follow agent and find, and Agents running counts
-  the CLI sessions Bridge lists, active in the last 24 hours, where Costs read
-  the 72-hour owner window.
-- Costs' runner figures were fleet-wide whatever its repository; Shuttlebay's
-  narrow with its own filters. Shuttlebay's rail link opens them fleet-wide.
-- Bridge's Work summary reads "Admitted queue · N stopped": it counts stopped
-  work beside the queue rather than listing it.
-- A plain `/agents` link opens Bridge, which shows its live runs only; its
-  claimed-idle work is on `/work` and its finished runs on `/sessions`.
-- When the live-run read fails, a saved `/agents?sel=run:<id>` link without
-  `outcomes` or `window` stays on Bridge, even for a finished run that Bridge
-  cannot preview; with either it opens Sessions, even for a live run.
+- On a phone, an Agents row's title opens the item page (or the Bridge or
+  Sessions preview when the run has no item); on a desktop it previews on
+  Agents, as before. Bridge's "Run outcomes" link opens Sessions.
 
 ## One scaffold
 
@@ -563,7 +558,9 @@ What folding to one table, one panel and one status mark changed on screen:
 ### The page helper
 
 `consolePage` (`apps/console/src/app/console-page.tsx`) is the only way a
-routed page builds its frame. A page declares:
+routed page builds its frame; the restored Agents page is the temporary
+exception until it moves onto it ("One implementation per list"). A page
+declares:
 
 - its destination (`current`, the rail position it highlights; a drill-down
   names its parent), its title, and how many skeleton rows its first load
@@ -573,7 +570,7 @@ routed page builds its frame. A page declares:
   without a GitHub login goes to `/`). Bridge adds one rule of its own: a
   login whose landing page is `/work` goes there;
 - optionally, saved-link redirects that run before the gate, for links that
-  move whoever follows them (Bridge's stopped-work links);
+  move whoever follows them;
 - a render step, given the session and the route's parameters, that returns
   the subtitle, a title that replaces the declared one once data names the
   page (a session or issue title), the data age when the page shows cached
@@ -588,7 +585,7 @@ over a skeleton of the declared rows; the gate; the rail, header and readout
 strip; the utility cluster at both breakpoints, with the phone's destination
 menu; and one function, `consoleNavigationHrefs`, that gives the rail and the
 phone menu the same links. Those links keep the page's repository on Bridge,
-Inbox, Work, Sessions and Costs, and the archive query (window `days`,
+Inbox, Agents, Work, Sessions and Costs, and the archive query (window `days`,
 `source`, `issue`, `agent`, `q`) on Sessions and Costs. Shuttlebay's link is
 always fleet-wide. Error, not-found and login pages use the frame without the
 helper: they have no access rule or data, and login draws no header (#1809).

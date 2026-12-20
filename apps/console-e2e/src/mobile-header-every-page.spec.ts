@@ -30,6 +30,7 @@ const DESKTOP_VIEWPORTS = [
 const CONSOLE_DESTINATIONS = [
   'Bridge',
   'Inbox',
+  'Agents',
   'Shuttlebay',
   'Work',
   'Sessions',
@@ -44,6 +45,7 @@ const AUTHENTICATED_VIEWS = [
     current: 'inbox',
     overflowMenu: true,
   },
+  { name: 'Agents', path: '/agents', current: 'agents', overflowMenu: true },
   {
     name: 'Shuttlebay',
     path: '/shuttlebay',

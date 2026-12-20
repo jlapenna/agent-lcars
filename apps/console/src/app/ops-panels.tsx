@@ -19,6 +19,7 @@ import {
 } from './agent-activity-panel';
 import type { DispatchFigures } from './bridge-readouts';
 import { DataTable } from './data-table';
+import { DecisionSlaMeta, DecisionWaiting } from './decision-waiting';
 import { formatDuration } from './format';
 import { MobileHistoryDisclosure } from './mobile-history-disclosure';
 import { OpsPanel, Sparkline, UNAVAILABLE } from './ops-primitives';
@@ -474,6 +475,93 @@ export function RecentCompletionsPanel({
         table
       )}
       {footer}
+    </OpsPanel>
+  );
+}
+
+// ---- Decision inbox ----
+
+export interface DecisionRow {
+  key: string;
+  reason: string;
+  title: string;
+  ref: string;
+  refHref: string;
+  agent?: string;
+  waitingSince: string;
+  respondHref: string;
+}
+
+/**
+ * The Bridge's decision panel: every waiting decision counts toward the
+ * header's `N over SLA · oldest X`, and the first `limit` rows are listed.
+ * When more are waiting, a link opens the Inbox, which lists every one.
+ */
+export function DecisionInboxPanel({
+  rows: allRows,
+  limit = 5,
+  respondLabel = 'Open',
+  testId = 'decision-inbox-panel',
+  inboxHref = '/inbox',
+}: {
+  rows: DecisionRow[];
+  limit?: number;
+  respondLabel?: string;
+  testId?: string;
+  /** Where every waiting decision is listed. */
+  inboxHref?: string;
+}) {
+  const rows = allRows.slice(0, limit);
+  return (
+    <OpsPanel
+      title="Decision inbox"
+      count={allRows.length}
+      meta={
+        <DecisionSlaMeta
+          waitingSince={allRows.map((row) => row.waitingSince)}
+        />
+      }
+      signalled
+      data-testid={testId}
+    >
+      {rows.length === 0 ? (
+        <p className="ops-empty">No decisions waiting.</p>
+      ) : (
+        <ul className="ops-inbox">
+          {rows.map((row) => (
+            <li key={row.key} data-testid="decision-row">
+              <div className="ops-inbox__text">
+                <div className="ops-inbox__kind">{row.reason}</div>
+                <div className="ops-inbox__title">{row.title}</div>
+                <div className="ops-inbox__meta">
+                  <Anchor href={row.refHref} className="ops-ref">
+                    {row.ref}
+                  </Anchor>
+                  {row.agent && <span>{row.agent}</span>}
+                  <DecisionWaiting since={row.waitingSince} />
+                </div>
+              </div>
+              <Anchor
+                href={row.respondHref}
+                className="ops-row-action"
+                aria-label={`${respondLabel}: ${row.title}`}
+              >
+                {respondLabel}
+              </Anchor>
+            </li>
+          ))}
+        </ul>
+      )}
+      {allRows.length > rows.length && (
+        <Anchor
+          href={inboxHref}
+          size="sm"
+          className="operations-more-link"
+          data-testid="decision-inbox-more"
+        >
+          Showing {rows.length} of {allRows.length} · view all in Inbox →
+        </Anchor>
+      )}
     </OpsPanel>
   );
 }

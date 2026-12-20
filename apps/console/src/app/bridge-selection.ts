@@ -50,6 +50,8 @@ export function parseBridgeSelection(
 export interface BridgeView {
   agent?: string;
   q?: string;
+  /** The Bridge's stopped-work page, kept on every row's selection link. */
+  stoppedCursor?: string;
 }
 
 /**
@@ -68,6 +70,7 @@ export function bridgeSelectionHref(
   if (view.agent) params.set('agent', view.agent);
   if (view.q) params.set('q', view.q);
   if (key) params.set(SEL_PARAM, key);
+  if (view.stoppedCursor) params.set('stoppedCursor', view.stoppedCursor);
   const query = params.toString();
   return query ? `/?${query}` : '/';
 }

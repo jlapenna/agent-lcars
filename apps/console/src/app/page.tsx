@@ -1,4 +1,5 @@
 import { logger } from '@agent-lcars/logging';
+import type { TaskListCursor } from '@agent-lcars/orchestrator';
 import { PIPELINES } from '@agent-lcars/work';
 import type { ItemView, WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Group } from '@mantine/core';
@@ -12,6 +13,7 @@ import {
   LIVE_RUNS_UNAVAILABLE,
   RECENT_RUNS_UNAVAILABLE,
 } from '../lib/agent-activity';
+import { getAutoscalerStatuses } from '../lib/autoscaler-status';
 import { getCliSessions } from '../lib/cli-sessions';
 import {
   getCachedAgentActivity,
@@ -37,8 +39,14 @@ import {
   countHiddenHostSessions,
   filterSessionsForRepo,
 } from '../lib/session-repo-filter';
+import { fleetTokenRate, TOKEN_RATE_READ_FAILED } from '../lib/token-rate';
+import { getTokenRateSnapshot } from '../lib/token-rate-data';
 import { type BoardCard, BridgeSections } from './action-items-board';
-import { isActiveCliSession, type RunItemRef } from './agent-activity-panel';
+import {
+  FleetChip,
+  isActiveCliSession,
+  type RunItemRef,
+} from './agent-activity-panel';
 import { BridgeDetail } from './bridge-detail';
 import {
   bridgeDestinationReadouts,
@@ -52,26 +60,34 @@ import {
 import { resolveBridgeDetail } from './bridge-rows';
 import {
   bridgeSelectionHref,
+  parkedWorkKey,
   parseBridgeSelection,
   runKey,
   sessionKey,
 } from './bridge-selection';
 import { DataWarnings } from './console-header';
+import { repoScopedConsoleHrefs } from './console-hrefs';
 import { consolePage } from './console-page';
 import { ConsoleReadouts } from './console-readouts';
 import { ConsoleWorkspace } from './console-workspace';
 import { DataFreshness } from './data-freshness';
+import { decisionRows } from './decision-rows';
 import { DeckInboxSummary } from './deck-inbox-summary';
 import { FilterToolbar } from './filter-toolbar';
-import { FleetBusyCount, FleetChip } from './fleet-status';
+import { FleetOnlineCount } from './fleet-status';
 import { formatRelativeTime } from './format';
 import { inboxCardAgent, inboxCardMetadata } from './inbox-card';
 import { jobRegistryWarning } from './job-registry-warning';
 import { LiveDashboard } from './live-dashboard';
 import { NavSuspense } from './nav-suspense';
-import { ActiveDispatchesPanel, CliSessionsPanel } from './ops-panels';
+import {
+  ActiveDispatchesPanel,
+  CliSessionsPanel,
+  DecisionInboxPanel,
+  RunnerFleetPanel,
+} from './ops-panels';
 import { PageLoading } from './page-loading';
-import { retiredBridgeStoppedWorkHref } from './retired-route';
+import { ParkedWorkPanel } from './parked-work-panel';
 import {
   cliSessionsArchiveHref,
   finishedRunsHref,
@@ -83,6 +99,11 @@ import {
   type RunViewFilters,
 } from './run-view-filters';
 import { SPEND_READ_FAILED } from './spend-today-readout';
+import {
+  matchesStoppedWork,
+  STOPPED_WORK_PANEL_ERROR,
+} from './stopped-work-query';
+import { cancelItem, redispatchItem } from './work/actions';
 import { context as workContext } from './work/context';
 import { readStoppedWork } from './work/stopped-work';
 import { WORK_PAGE_LIMIT, workListHref } from './work/work-list-query';
@@ -95,18 +116,31 @@ function toCard(item: ActionItem): BoardCard {
 }
 
 /**
- * The Work destination summary's two counts: admitted native work (`running`,
- * as `/work`'s Admitted queue) and the first page of stopped work (as Work's
- * Stopped work section). Only a `work.operator` principal reads either, the
- * grant that section requires. Each read keeps its own failure boundary.
+ * The Work destination summary's two counts and the Bridge's Stopped work
+ * panel: admitted native work (`running`, as `/work`'s Admitted queue) and
+ * one page of stopped work (at `stoppedCursor`, the panel's page; the first
+ * page otherwise, as Work's Stopped work section). Only a `work.operator`
+ * principal reads either, the grant that panel requires. Each read keeps its
+ * own failure boundary.
  */
-async function getWorkSummary(repo?: string): Promise<{
+async function getWorkSummary(
+  repo?: string,
+  stoppedCursor?: string,
+): Promise<{
   authorized: boolean;
   admittedItems: ItemView[];
   hasMoreAdmitted: boolean;
   error?: string;
   stopped?: { items: WorkSummary[]; hasMore: boolean };
+  /** The Stopped work panel's page. */
+  stoppedPage: {
+    items: WorkSummary[];
+    hasMoreTasks: boolean;
+    nextCursor?: TaskListCursor;
+    error?: string;
+  };
 }> {
+  const noStoppedPage = { items: [], hasMoreTasks: false };
   let work: Awaited<ReturnType<typeof workContext>>;
   try {
     work = await workContext();
@@ -119,14 +153,20 @@ async function getWorkSummary(repo?: string): Promise<{
       admittedItems: [],
       hasMoreAdmitted: false,
       error: WORK_SUMMARY_UNAVAILABLE_ERROR,
+      stoppedPage: { ...noStoppedPage, error: STOPPED_WORK_PANEL_ERROR },
     };
   }
   const { principal } = work;
   if (!principal?.scopes.has('work.operator')) {
-    return { authorized: false, admittedItems: [], hasMoreAdmitted: false };
+    return {
+      authorized: false,
+      admittedItems: [],
+      hasMoreAdmitted: false,
+      stoppedPage: noStoppedPage,
+    };
   }
   const [stopped, admitted] = await Promise.all([
-    readStoppedWork(work, { repo }),
+    readStoppedWork(work, { repo, rawCursor: stoppedCursor }),
     loadBridgeAdmittedWork({
       repo,
       readAdmitted: () =>
@@ -150,7 +190,39 @@ async function getWorkSummary(repo?: string): Promise<{
     stopped: stopped.panelError
       ? undefined
       : { items: stopped.items, hasMore: stopped.hasMoreTasks },
+    stoppedPage: {
+      items: stopped.items,
+      hasMoreTasks: stopped.hasMoreTasks,
+      nextCursor: stopped.nextCursor,
+      error: stopped.panelError,
+    },
   };
+}
+
+/** Agents in the Bridge's repository scope and view. */
+function agentsScopedHref(
+  repo: string | undefined,
+  view: RunViewFilters,
+): string {
+  const query = new URLSearchParams();
+  if (repo) query.set('repo', repo);
+  if (view.agent) query.set('agent', view.agent);
+  if (view.q) query.set('q', view.q);
+  return query.size ? `/agents?${query}` : '/agents';
+}
+
+/** The Bridge at another page of its Stopped work panel. */
+function stoppedWorkHref(
+  repo?: string,
+  cursor?: TaskListCursor,
+  view: RunViewFilters = {},
+) {
+  const query = new URLSearchParams();
+  if (repo) query.set('repo', repo);
+  if (view.agent) query.set('agent', view.agent);
+  if (view.q) query.set('q', view.q);
+  if (cursor) query.set('stoppedCursor', JSON.stringify(cursor));
+  return `/${query.size ? `?${query}` : ''}`;
 }
 
 interface PageProps {
@@ -159,7 +231,6 @@ interface PageProps {
     agent?: string;
     q?: string;
     sel?: string;
-    /** Retired: Bridge's stopped-work page, now on Work. */
     stoppedCursor?: string;
   }>;
 }
@@ -169,12 +240,14 @@ async function IndexBody({
   repoFilterKey,
   view,
   selectedKey,
+  stoppedCursor,
 }: {
   repoFilter: WatchedRepo | undefined;
   repoFilterKey?: string;
   /** The toolbar's agent and find. */
   view: RunViewFilters;
   selectedKey?: string;
+  stoppedCursor?: string;
 }) {
   const timings = readTimings('bridge');
   const activityRead = timings.time('activity', getCachedAgentActivity());
@@ -192,8 +265,11 @@ async function IndexBody({
       hasMoreAdmitted,
       error: workSummaryError,
       stopped: stoppedWork,
+      stoppedPage,
     },
     nativeInbox,
+    autoscaler,
+    tokenRateSnapshot,
     spend,
     jobRegistry,
   ] = await Promise.all([
@@ -206,7 +282,7 @@ async function IndexBody({
         getRunnerSessionsByRunId([...data.liveRuns, ...data.recentRuns]),
       ),
     ),
-    timings.time('workSummary', getWorkSummary(repoFilterKey)),
+    timings.time('workSummary', getWorkSummary(repoFilterKey, stoppedCursor)),
     timings.time(
       'nativeInbox',
       getNativeInboxEvidence(async () => {
@@ -214,6 +290,8 @@ async function IndexBody({
         return { store: context.runtime.store, principal: context.principal };
       }),
     ),
+    timings.time('autoscaler', getAutoscalerStatuses()),
+    timings.time('tokenRate', getTokenRateSnapshot()),
     timings.time(
       'spendToday',
       getArchiveSpendToday(repoFilterKey).catch((error: unknown) => {
@@ -233,6 +311,8 @@ async function IndexBody({
       ...cliSessionWarnings,
       ...runnerSessionWarnings,
       ...nativeInbox.warnings,
+      ...autoscaler.warnings,
+      ...(tokenRateSnapshot ? [] : [TOKEN_RATE_READ_FAILED]),
       ...(workSummaryError
         ? ['Work summary unavailable (admitted native work read failed).']
         : []),
@@ -323,6 +403,12 @@ async function IndexBody({
   const blockedCards = queueView.blocked
     .filter(matchesWaiting)
     .map((item) => toCard(item));
+  const stoppedItems = stoppedPage.items.filter((item) =>
+    matchesStoppedWork(item, view),
+  );
+  // Every row's selection link keeps the Stopped work panel's page.
+  const selectionView = { ...view, stoppedCursor };
+
   // Resolve the selection against the rows still visible on Bridge.
   const detail = resolveBridgeDetail({
     selectedKey,
@@ -330,6 +416,7 @@ async function IndexBody({
     cliSessions: activeCliSessions,
     waitingOnDeploy: deployCards,
     blocked: blockedCards,
+    parkedWork: stoppedItems,
     itemsByRunId,
     sessionsByRunId,
   });
@@ -365,7 +452,7 @@ async function IndexBody({
   // expire it in the browser at the producers' own deadline.
   const fleet = activity.fleet;
   const selectRun = (run: AgentRun) =>
-    bridgeSelectionHref(runKey(run), repoFilterKey, view);
+    bridgeSelectionHref(runKey(run), repoFilterKey, selectionView);
   const outcomesHref = finishedRunsHref(repoFilterKey, view);
   // The scope Shuttlebay narrows its lanes and token rate to.
   const shuttlebayQuery = new URLSearchParams();
@@ -431,10 +518,14 @@ async function IndexBody({
       <ConsoleReadouts
         label="Destination summaries"
         readouts={bridgeDestinationReadouts({
-          // Runners online is the frame's rail figure; the summary counts
-          // the ARC runners running a job.
+          agentsHref: agentsScopedHref(repoFilterKey, view),
+          liveRunCount: liveRuns.length,
+          liveRunsAvailable: activity.queue !== undefined,
+          activeCliSessionCount: activeCliSessions.length,
+          cliSessionsAvailable: cliSessionWarnings.length === 0,
+          // Runners online, with the runners running a job beside it.
           ...(fleet?.online !== undefined && {
-            runnerCount: <FleetBusyCount fleet={fleet} />,
+            runnerCount: <FleetOnlineCount fleet={fleet} />,
           }),
           // The figure is the ARC runners; the chip adds the direct
           // executor, which that figure does not count.
@@ -557,10 +648,51 @@ async function IndexBody({
               waitingOnDeploy={deployCards}
               blocked={blockedCards}
               repoFilterKey={repoFilterKey}
-              view={view}
+              view={selectionView}
+            />
+            <ParkedWorkPanel
+              items={stoppedItems}
+              hasMoreTasks={stoppedPage.hasMoreTasks}
+              error={stoppedPage.error}
+              nextPageHref={
+                stoppedPage.nextCursor
+                  ? stoppedWorkHref(repoFilterKey, stoppedPage.nextCursor, view)
+                  : undefined
+              }
+              firstPageHref={
+                stoppedCursor || stoppedPage.error
+                  ? stoppedWorkHref(repoFilterKey, undefined, view)
+                  : undefined
+              }
+              cancel={cancelItem}
+              redispatch={redispatchItem}
+              selectHrefFor={(item) =>
+                bridgeSelectionHref(
+                  parkedWorkKey(item),
+                  repoFilterKey,
+                  selectionView,
+                )
+              }
             />
           </div>
           <div className="ops-stack">
+            <DecisionInboxPanel
+              rows={decisionRows(decisionCards, repoFilterKey)}
+              inboxHref={
+                repoScopedConsoleHrefs(repoFilterKey)?.inbox ?? '/inbox'
+              }
+            />
+            <RunnerFleetPanel
+              lanes={autoscaler.lanes}
+              lanesIncomplete={autoscaler.lanesIncomplete}
+              executor={autoscaler.queueExecutor}
+              chip={<FleetChip fleet={activity.fleet} />}
+              tokenRate={fleetTokenRate(tokenRateSnapshot, {
+                repo: repoFilterKey,
+              })}
+              workApiLatency={autoscaler.queueExecutor?.workApiLatency}
+              hostInventory={autoscaler.hostInventory}
+            />
             <CliSessionsPanel
               sessions={activeCliSessions}
               unavailable={cliSessionWarnings.length > 0}
@@ -576,7 +708,11 @@ async function IndexBody({
                 </Anchor>
               }
               selectHrefFor={(session) =>
-                bridgeSelectionHref(sessionKey(session), repoFilterKey, view)
+                bridgeSelectionHref(
+                  sessionKey(session),
+                  repoFilterKey,
+                  selectionView,
+                )
               }
             />
           </div>
@@ -587,7 +723,9 @@ async function IndexBody({
             <BridgeDetail
               detail={detail}
               repoFilterKey={repoFilterKey}
-              view={view}
+              view={selectionView}
+              cancel={cancelItem}
+              redispatch={redispatchItem}
             />
           </div>
         )}
@@ -601,6 +739,7 @@ interface IndexContentProps {
   repoFilterKey?: string;
   view: RunViewFilters;
   selectedKey?: string;
+  stoppedCursor?: string;
 }
 
 function IndexContent({
@@ -608,12 +747,13 @@ function IndexContent({
   repoFilterKey,
   view,
   selectedKey,
+  stoppedCursor,
 }: IndexContentProps) {
   return (
     <>
       <LiveDashboard />
       <NavSuspense
-        key={`${repoFilterKey ?? ''}:${view.agent ?? ''}:${view.q ?? ''}`}
+        key={`${repoFilterKey ?? ''}:${view.agent ?? ''}:${view.q ?? ''}:${stoppedCursor ?? ''}`}
         fallback={<PageLoading rows={6} header={false} />}
       >
         <IndexBody
@@ -621,6 +761,7 @@ function IndexContent({
           repoFilterKey={repoFilterKey}
           view={view}
           selectedKey={selectedKey}
+          stoppedCursor={stoppedCursor}
         />
       </NavSuspense>
     </>
@@ -637,13 +778,7 @@ export default consolePage<PageProps>({
   title: 'Bridge',
   loadingRows: 6,
   access: 'admin',
-  async redirect({ route, session }) {
-    // Stopped work moved to Work: a saved Bridge stopped-work link opens
-    // there, whoever follows it (Work checks its own access).
-    const stoppedWorkHref = retiredBridgeStoppedWorkHref(
-      await route.searchParams,
-    );
-    if (stoppedWorkHref) return stoppedWorkHref;
+  redirect({ session }) {
     // A Work operator without the admin grant lands on Work.
     if (!session?.user?.isAdmin && consoleLandingPath(session) === '/work') {
       return '/work';
@@ -687,6 +822,7 @@ export default consolePage<PageProps>({
           repoFilterKey={repoFilterKey}
           view={view}
           selectedKey={parseBridgeSelection(params.sel)}
+          stoppedCursor={params.stoppedCursor}
         />
       ),
     };

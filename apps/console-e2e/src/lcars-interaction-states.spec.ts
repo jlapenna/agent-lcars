@@ -129,6 +129,7 @@ test.describe('LCARS pill nav interaction states', () => {
     for (const name of [
       'Bridge',
       'Inbox',
+      'Agents',
       'Shuttlebay',
       'Work',
       'Sessions',
@@ -151,6 +152,8 @@ test.describe('LCARS pill nav interaction states', () => {
     await deckPill(page).focus();
     await page.keyboard.press('Tab');
     await expect(inboxPill(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(nav(page).getByRole('link', { name: 'Agents' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(shuttlebayPill(page)).toBeFocused();
     await page.keyboard.press('Tab');

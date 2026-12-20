@@ -54,25 +54,27 @@ function IntentPrefetchLink({
 }
 
 /** Per-destination counts beside the rail position: live runs on Bridge and
- * decisions waiting on Inbox (docs/console-information-architecture.md,
- * "Figures"). Only these destinations can ever carry one, so only they
- * reserve a slot for it. */
-const NAV_COUNT_KEYS: readonly NavKey[] = ['deck', 'inbox'];
+ * Agents, decisions waiting on Inbox and admitted-but-not-running work on
+ * Work (docs/console-information-architecture.md, "Figures"). Only these
+ * destinations can ever carry one, so only they reserve a slot for it. */
+const NAV_COUNT_KEYS: readonly NavKey[] = ['deck', 'inbox', 'agents', 'work'];
 
 function navCounts(
   state: ReturnType<typeof useShellReadouts>,
   stale: boolean,
 ): Partial<Record<NavKey, number | '—'>> {
   if (state.status !== 'ready') return {};
-  const { user, decisions, liveRuns } = state.readouts;
+  const { user, decisions, liveRuns, queueDepth } = state.readouts;
   // Maintainers see an explicit unavailable mark for a count that could not
   // be read; other sessions see no counts at all.
   if (!user.grants.includes('admin')) return {};
   // Counts no refresh has vouched for lately are unavailable, not frozen.
-  if (stale) return { deck: '—', inbox: '—' };
+  if (stale) return { deck: '—', inbox: '—', agents: '—', work: '—' };
   return {
     deck: liveRuns ?? '—',
     inbox: decisions ?? '—',
+    agents: liveRuns ?? '—',
+    work: queueDepth ?? '—',
   };
 }
 

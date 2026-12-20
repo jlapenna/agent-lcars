@@ -30,6 +30,7 @@ import { setE2eAdminUser } from './util/e2e-test-utils';
 const ROUTES = [
   { name: 'Bridge', path: '/' },
   { name: 'Inbox', path: '/inbox' },
+  { name: 'Agents', path: '/agents' },
   { name: 'Shuttlebay', path: '/shuttlebay' },
   { name: 'Work', path: '/work' },
   { name: 'Sessions', path: '/sessions' },

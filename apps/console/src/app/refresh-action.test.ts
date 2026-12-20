@@ -15,7 +15,7 @@ describe('refreshDashboard', () => {
     revalidatePath.mockReset();
   });
 
-  it.each(['/', '/inbox', '/sessions', '/work'])(
+  it.each(['/', '/inbox', '/agents', '/sessions', '/work'])(
     'refreshes the live route %s',
     async (path) => {
       await refreshDashboard(path);
@@ -24,7 +24,7 @@ describe('refreshDashboard', () => {
   );
 
   it('refuses any other route and any non-admin', async () => {
-    await expect(refreshDashboard('/agents')).rejects.toThrow(
+    await expect(refreshDashboard('/costs')).rejects.toThrow(
       'Invalid dashboard path',
     );
     auth.mockResolvedValue({ user: { id: 'u', isAdmin: false } });

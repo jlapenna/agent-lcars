@@ -12,6 +12,7 @@ describe('consoleNavigationHrefs', () => {
     ).toEqual({
       deck: '/?repo=jlapenna%2Fagent-lcars',
       inbox: '/inbox?repo=jlapenna%2Fagent-lcars',
+      agents: '/agents?repo=jlapenna%2Fagent-lcars',
       work: '/work?repo=jlapenna%2Fagent-lcars',
       sessions: '/sessions?repo=jlapenna%2Fagent-lcars',
       costs: '/costs?repo=jlapenna%2Fagent-lcars',

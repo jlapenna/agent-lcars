@@ -96,6 +96,8 @@ body:has(.console-header[data-current='deck']:not([data-streaming-fallback]))
   .console-header[data-current='deck'][data-streaming-fallback],
 body:has(.console-header[data-current='inbox']:not([data-streaming-fallback]))
   .console-header[data-current='inbox'][data-streaming-fallback],
+body:has(.console-header[data-current='agents']:not([data-streaming-fallback]))
+  .console-header[data-current='agents'][data-streaming-fallback],
 body:has(
     .console-header[data-current='shuttlebay']:not([data-streaming-fallback])
   )
@@ -673,6 +675,10 @@ body:has(.lcars-nav-progress) .lcars-header-bar-segment {
 
 [data-accent='blue'] {
   --lcars-accent: var(--lcars-blue);
+}
+
+[data-accent='periwinkle'] {
+  --lcars-accent: var(--lcars-periwinkle);
 }
 
 [data-accent='violet'] {
@@ -1825,6 +1831,94 @@ a.lcars-readout .lcars-readout__detail {
    spacing on the page ground. */
 .console-workspace__section + .console-workspace__section {
   border-top: 1px solid var(--lcars-hairline);
+}
+
+/* ---- Agents operations workspace (#251) ---- */
+
+.agents-fleet-strip {
+  padding-bottom: 20px;
+  background: var(--lcars-surface);
+  border-bottom: 1px solid var(--mantine-color-default-border) !important;
+}
+
+/* The strip's details are the producers' own status lines; they wrap rather
+   than clip mid-sentence. */
+.agents-fleet-strip .lcars-readout__detail {
+  white-space: normal;
+}
+
+.agents-fleet-strip [data-testid='queue-health-alert'] {
+  margin: 16px 20px 0;
+}
+
+.agents-workspace__operations {
+  min-width: 0;
+}
+
+.agents-workspace__primary,
+.agents-workspace__secondary {
+  min-width: 0;
+}
+
+/* The mockup stacks the panels full width: active dispatches (with CLI
+   sessions), recent completions, then claimed-but-idle work
+   (design/fleet-console.html #agents). */
+.agents-workspace__operations,
+.agents-workspace__operations:has(.agents-workspace__secondary) {
+  display: block;
+  padding: 20px;
+  background: none;
+}
+
+.agents-workspace__secondary {
+  display: block;
+  background: none;
+}
+
+.agents-workspace__operations > * + *,
+.agents-workspace__secondary > * + *,
+.agents-active > * + * {
+  margin-top: 28px;
+}
+
+@media (max-width: 47.99em) {
+  .agents-workspace__operations,
+  .agents-workspace__operations:has(.agents-workspace__secondary) {
+    padding: 4px;
+  }
+}
+
+@media (max-width: 47.99em) {
+  .agents-workspace {
+    border: 0;
+  }
+
+  .agents-workspace__operations,
+  .agents-workspace__operations:has(.agents-workspace__secondary),
+  .agents-workspace__secondary {
+    display: block;
+    background: transparent;
+  }
+
+  .agents-workspace a {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .agents-workspace .mantine-ActionIcon-root,
+  .agents-workspace .mantine-Button-root {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Run metadata can exceed the usable line at 320px once both destination
+     links are present. Move the links to their own full-width row rather than
+     letting the trailing session target escape the viewport. */
+  .agents-workspace .agent-run-meta__actions {
+    flex-basis: 100%;
+    margin-left: 0 !important;
+  }
 }
 
 /* ---- Shuttlebay runner fleet ---- */
@@ -4601,6 +4695,21 @@ a.lcars-readout .lcars-readout__detail {
   border-left: 4px solid var(--mantine-color-red-5);
   color: var(--lcars-ink);
   font-weight: 400;
+}
+
+.ops-inbox {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-inbox > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--lcars-hairline);
 }
 
 .ops-inbox__kind {

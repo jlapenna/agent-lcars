@@ -68,7 +68,7 @@ test.describe('Agent Activity panel CLI sessions @smoke', () => {
 });
 
 test.describe('Bridge destination summaries @smoke', () => {
-  test('count and link each destination that owns a list the Bridge does not show', async ({
+  test("count and link each destination beside the Bridge's own panels", async ({
     page,
   }) => {
     await page.goto('/');
@@ -76,14 +76,16 @@ test.describe('Bridge destination summaries @smoke', () => {
       '.console-header:not([data-streaming-fallback])',
     );
     await expect(header).toHaveCount(1);
-    // Agents is retired: its live runs and CLI sessions are the Bridge's.
-    await expect(header.getByRole('link', { name: 'Agents' })).toHaveCount(0);
+    await expect(header.getByRole('link', { name: 'Agents' })).toHaveAttribute(
+      'href',
+      '/agents',
+    );
     const summaries = page.getByRole('region', {
       name: 'Destination summaries',
     });
-    await expect(summaries.getByRole('link', { name: /Agents/ })).toHaveCount(
-      0,
-    );
+    const agentsSummary = summaries.getByRole('link', { name: /Agents/ });
+    await expect(agentsSummary).toHaveAttribute('href', '/agents');
+    await expect(agentsSummary).toContainText('Live runs');
     await expect(
       summaries.getByRole('link', { name: /Shuttlebay/ }),
     ).toHaveAttribute('href', '/shuttlebay');
@@ -114,59 +116,34 @@ test.describe('Bridge destination summaries @smoke', () => {
     await expect(
       dispatches.getByRole('link', { name: /Event-driven work/ }),
     ).toHaveAttribute('href', '/work?activity=events');
-    // Finished runs, stopped work, decisions and the runner fleet each live
-    // on their own destination, not as Bridge rows.
-    await expect(page.getByTestId('finished-run-row')).toHaveCount(0);
-    await expect(page.getByTestId('parked-work-panel')).toHaveCount(0);
-    await expect(page.getByTestId('runner-fleet-panel')).toHaveCount(0);
-    await expect(
-      page.getByRole('heading', { name: 'Decision inbox', exact: true }),
-    ).toHaveCount(0);
+    // The Bridge draws its decision inbox and runner fleet beside the
+    // destinations that also list them.
+    await expect(page.getByTestId('decision-inbox-panel')).toBeVisible();
+    await expect(page.getByTestId('runner-fleet-panel')).toBeVisible();
   });
 
-  test('redirects the retired Agents route to the Bridge with its query', async ({
+  test('opens Agents itself with its query, not a redirect', async ({
     page,
   }) => {
     await page.goto('/agents?repo=supersprinklesracing%2Fsprinkles');
-    await expect(page).toHaveURL('/?repo=supersprinklesracing%2Fsprinkles');
+    await expect(page).toHaveURL(
+      '/agents?repo=supersprinklesracing%2Fsprinkles',
+    );
     await expect(
       page.locator(
-        '.console-header[data-current="deck"]:not([data-streaming-fallback])',
+        '.console-header[data-current="agents"]:not([data-streaming-fallback])',
       ),
     ).toHaveCount(1);
   });
 
-  test('sends a saved Agents finished-run link to Sessions with its state', async ({
-    page,
-  }) => {
-    const cursor = Buffer.from(
-      JSON.stringify(['9999-12-31T23:59:59.999Z', 'zzzz']),
-    ).toString('base64url');
-    await page.goto(
-      `/agents?repo=supersprinklesracing%2Fsprinkles&agent=claude&window=7d&outcomes=${cursor}`,
-    );
-    await expect(page).toHaveURL(
-      `/sessions?repo=supersprinklesracing%2Fsprinkles&agent=claude-code&window=7d&outcomes=${cursor}`,
-    );
-    const finished = page.getByTestId('finished-runs');
-    await expect(
-      finished
-        .getByRole('navigation', { name: 'Finished runs window' })
-        .getByRole('link', { name: '7d', exact: true }),
-    ).toHaveAttribute('aria-current', 'page');
-    await expect(finished.getByTestId('recent-outcomes')).toContainText(
-      'Earlier completions',
-    );
-  });
-
-  test('sends a saved Bridge stopped-work link to Work with its scope', async ({
+  test('keeps a saved Bridge stopped-work link on the Bridge', async ({
     page,
   }) => {
     await page.goto(
       '/?repo=supersprinklesracing%2Fsprinkles&q=flaky&sel=parked%3Awork%3A01MISSING',
     );
     await expect(page).toHaveURL(
-      '/work?repo=supersprinklesracing%2Fsprinkles&q=flaky&sel=parked%3Awork%3A01MISSING',
+      '/?repo=supersprinklesracing%2Fsprinkles&q=flaky&sel=parked%3Awork%3A01MISSING',
     );
   });
 
@@ -190,6 +167,7 @@ test.describe('Bridge destination summaries @smoke', () => {
     for (const [destination, path] of [
       ['deck', '/'],
       ['inbox', '/inbox'],
+      ['agents', '/agents'],
       ['work', '/work'],
     ]) {
       await expect(

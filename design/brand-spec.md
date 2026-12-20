@@ -19,8 +19,8 @@ flat square controls, and a single concentric elbow that frames the page.
 | `--accent`  | `#ff9f45`  | `oklch(0.79 0.15 62)`   | `--lcars-amber` (Bridge)  |
 
 Destination accents: amber `#ff9f45` (Bridge), blue `#6c8fe0` (Inbox,
-Shuttlebay), violet `#b15fc7` (Work, including Jobs), teal `#4fb8c4` (Sessions), gold
-`#e0b84b` (Costs). Ink on accent `#06070a`.
+Shuttlebay), periwinkle `#8c8fde` (Agents), violet `#b15fc7` (Work, including Jobs), teal
+`#4fb8c4` (Sessions), gold `#e0b84b` (Costs). Ink on accent `#06070a`.
 
 Status (never a route accent): success `#4fae8c`, warning `#b98e19`,
 failure `#d9694f`. Focus ring is always amber (`#ff9f45` orange-4 in dark,

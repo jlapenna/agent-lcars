@@ -101,15 +101,15 @@ describe('ConsoleNavRail count slot', () => {
   // from the first render for exactly the identities that will fill it.
   it('reserves a count slot for an admin before the readouts arrive', () => {
     const html = railWithIdentity(['admin']);
-    // Live runs on Bridge and decisions on Inbox; Work carries none
-    // (docs/console-information-architecture.md, "Figures").
-    expect(html.match(/class="lcars-nav-count"/g)).toHaveLength(2);
+    // Live runs on Bridge and Agents, decisions on Inbox and queue depth on
+    // Work (docs/console-information-architecture.md, "Figures").
+    expect(html.match(/class="lcars-nav-count"/g)).toHaveLength(4);
     const pillsWithCount = [
       ...html.matchAll(/data-destination="([a-z]+)"[^]*?<\/a>/g),
     ]
       .filter(([pill]) => pill.includes('lcars-nav-count'))
       .map(([, key]) => key);
-    expect(pillsWithCount).toEqual(['deck', 'inbox']);
+    expect(pillsWithCount).toEqual(['deck', 'inbox', 'agents', 'work']);
     expect(html).toContain('lcars-nav-index');
   });
 

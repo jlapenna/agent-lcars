@@ -17,10 +17,10 @@ import { consolePage } from '../console-page';
 import { ConsoleReadouts } from '../console-readouts';
 import { ConsoleWorkspace } from '../console-workspace';
 import { FilterToolbar } from '../filter-toolbar';
+import { loadFleetReadouts } from '../fleet-readouts';
 import { NavSuspense } from '../nav-suspense';
 import { PageLoading } from '../page-loading';
 import { SessionSourceSelect } from '../sessions/session-source-select';
-import { loadSpendTodayReadout } from '../spend-today-readout';
 import { CodexTokenBreakdown } from './codex-token-breakdown';
 import { parseCostsQuery } from './costs-query';
 import { LedgerTables } from './ledger-tables';
@@ -116,10 +116,10 @@ async function CostsBody({
       spendByRepository,
       codexSessionUsage,
     },
-    { readout: spendToday, warnings: readoutWarnings },
+    { readouts, warnings: readoutWarnings },
   ] = await Promise.all([
     getArchive(query),
-    loadSpendTodayReadout(query.repo ? repoKey(query.repo) : undefined),
+    loadFleetReadouts(query.repo ? repoKey(query.repo) : undefined),
   ]);
   const warnings = Array.from(
     new Set([...archiveWarnings, ...readoutWarnings]),
@@ -136,9 +136,10 @@ async function CostsBody({
       warnings={<DataWarnings warnings={warnings} />}
       toolbar={<CostsToolbar query={query} watchedRepos={watchedRepos} />}
     >
-      {/* Spend only: the fleet's runners and queue are drawn by the frame,
-          Bridge and Shuttlebay (docs/console-information-architecture.md). */}
-      <ConsoleReadouts label="Spend today" readouts={[spendToday]} />
+      {/* Runners online, busy, queue depth and agents running in Costs'
+          repository, then spend today (docs/console-information-architecture.md,
+          "Figures"). */}
+      <ConsoleReadouts label="Fleet readouts" readouts={readouts} />
       <Text size="sm" c="dimmed">
         Account quota usage is unavailable from LCARS session telemetry.
       </Text>
