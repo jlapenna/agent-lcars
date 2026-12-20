@@ -563,7 +563,7 @@ export function ActionItemCard({
     <Card
       withBorder={!workspace}
       padding={workspace ? 'lg' : 'md'}
-      className={workspace ? 'queue-detail-card' : undefined}
+      className={workspace ? 'decision-card' : undefined}
     >
       <Stack gap={6}>
         {workspace ? (
@@ -576,7 +576,7 @@ export function ActionItemCard({
                     color={queueReason.color}
                     variant="light"
                     size="sm"
-                    className="queue-reason-badge"
+                    className="decision-reason-badge"
                   >
                     {queueReason.label}
                   </Badge>
@@ -659,7 +659,7 @@ export function ActionItemCard({
         </Text>
 
         {workspace && disclosureLabels.length > 0 && (
-          <Group gap={6} wrap="wrap" className="queue-detail-labels">
+          <Group gap={6} wrap="wrap" className="decision-card__labels">
             {visibleLabels.map((label) => (
               <Badge key={label} variant="outline" color="gray" size="sm">
                 {label}
@@ -670,7 +670,7 @@ export function ActionItemCard({
                 variant="subtle"
                 color="gray"
                 size="compact-xs"
-                className="queue-label-disclosure"
+                className="decision-label-disclosure"
                 aria-expanded={labelsExpanded}
                 aria-label={
                   labelsExpanded
@@ -783,7 +783,7 @@ export function ActionItemCard({
           <Stack
             gap={6}
             mt={4}
-            className={workspace ? 'queue-detail-reply' : undefined}
+            className={workspace ? 'decision-card__reply' : undefined}
           >
             {replyTargets.length > 0 && (
               <Stack gap={4}>
@@ -884,12 +884,12 @@ export function ActionItemCard({
           gap="sm"
           wrap="wrap"
           mt={4}
-          className={workspace ? 'queue-detail-actions' : undefined}
+          className={workspace ? 'decision-card__actions' : undefined}
         >
           {primaryAction?.kind === 'approve-merge' && (
             <Button
               color={workspace ? 'orange' : 'dark'}
-              className={workspace ? 'queue-primary-action' : undefined}
+              className={workspace ? 'decision-primary-action' : undefined}
               // item.draft is belt-and-suspenders for the 'draft'
               // mergeable_state: merging a draft always 405s.
               disabled={mergeDisabled || !ready}
@@ -903,7 +903,7 @@ export function ActionItemCard({
           {primaryAction?.kind === 'approve-rebase' && (
             <Button
               color={workspace ? 'orange' : 'dark'}
-              className={workspace ? 'queue-primary-action' : undefined}
+              className={workspace ? 'decision-primary-action' : undefined}
               disabled={rebaseDisabled || !ready}
               loading={isPending}
               title={item.draft ? MERGEABLE_WARNINGS.draft : undefined}
@@ -920,7 +920,7 @@ export function ActionItemCard({
               rel="noreferrer"
               color="red"
               variant="light"
-              className={workspace ? 'queue-primary-action' : undefined}
+              className={workspace ? 'decision-primary-action' : undefined}
             >
               Open failing check on GitHub ↗
             </Button>

@@ -109,11 +109,11 @@ export function BridgeDetail({
 
   return (
     <div className="bridge-detail" data-testid="bridge-detail">
-      <div className="bridge-detail__bar">
-        <Anchor href={backHref} size="sm" className="bridge-detail-back">
+      <div className="preview-pane__bar">
+        <Anchor href={backHref} size="sm" className="preview-pane__back">
           ← {backLabel}
         </Anchor>
-        <Text size="xs" c="dimmed" className="bridge-detail__scope">
+        <Text size="xs" c="dimmed" className="preview-pane__scope">
           {eyebrow}
         </Text>
       </div>

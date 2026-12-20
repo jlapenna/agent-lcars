@@ -333,18 +333,64 @@ describe('LCARS design system contract', () => {
   });
 
   describe('one frame', () => {
-    it('puts every primary destination in the shared workspace', () => {
+    it('puts every routed page in the one shared workspace', () => {
       // Shuttlebay and Work rendered straight onto the page ground with no
       // frame, no warning band and no toolbar while their neighbours had all
-      // three (#1814, #1828).
-      for (const workspace of [
-        'sessions/sessions-workspace.tsx',
-        'costs/costs-workspace.tsx',
-        'shuttlebay/shuttlebay-workspace.tsx',
-        'work/work-workspace.tsx',
+      // three (#1814, #1828). Later four routes wrapped the frame in their
+      // own route-named copy; a page now names a variant instead.
+      for (const view of [
+        'page.tsx',
+        'inbox/page.tsx',
+        'runner-autoscaler-status.tsx',
+        'work/page.tsx',
+        'work/schedules/page.tsx',
+        'work/issues/page.tsx',
+        'work/jobs/jobs-panel.tsx',
+        'sessions/page.tsx',
+        'costs/page.tsx',
+        'item/item-page.tsx',
+        'sessions/[id]/page.tsx',
+        'settings/page.tsx',
       ]) {
-        expect(source(workspace)).toContain('<ConsoleWorkspace');
+        expect(source(view)).toContain('<ConsoleWorkspace');
       }
+    });
+
+    it('keeps no route-named copy of the frame', () => {
+      const offenders: string[] = [];
+      for (const file of componentFiles(APP_DIRECTORY)) {
+        const contents = readFileSync(file, 'utf8');
+        const name = file.split('/app/')[1];
+        // A wrapper component that only re-exports the frame under a
+        // route's name is the copy this rule removed. (A page cannot name
+        // its own frame class either: `ConsoleWorkspace` takes a variant,
+        // not a className, so the type rejects it.)
+        if (
+          name !== 'console-workspace.tsx' &&
+          name !== 'console-message.tsx' &&
+          /<ConsoleWorkspace\b/.test(contents) &&
+          /export function \w+Workspace\(/.test(contents)
+        ) {
+          offenders.push(name);
+        }
+      }
+      expect(offenders).toEqual([]);
+    });
+
+    it('names primitives and things in global.css, never a destination', () => {
+      // `.sessions-table`, `.work-table` and `.costs-ledger-table` were one
+      // table restated three times under three route names, and drifted.
+      const classes = new Set(
+        [...RULES.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((match) => match[1]),
+      );
+      const routeNamed = [...classes].filter(
+        (name) =>
+          /^(bridge|deck|inbox|queue|shuttlebay|work|sessions|costs|settings|jobs|schedules|task|agents|detail)[-_]/.test(
+            name,
+          ) ||
+          (/-workspace(__|--|$)/.test(name) && !name.startsWith('console-')),
+      );
+      expect(routeNamed).toEqual([]);
     });
 
     it('puts the message states in the frame too', () => {
@@ -362,7 +408,7 @@ describe('LCARS design system contract', () => {
       // Every routed page either composes a workspace itself
       // or delegates to one. `/work/schedules` was the last that did neither.
       for (const view of ['work/page.tsx', 'work/schedules/page.tsx']) {
-        expect(source(view)).toMatch(/<(Work|Shuttlebay)Workspace/);
+        expect(source(view)).toContain('<ConsoleWorkspace');
       }
       // Shuttlebay's polling island owns the frame so refreshed warnings
       // reach the same warning band as its initial server snapshot.
@@ -370,7 +416,7 @@ describe('LCARS design system contract', () => {
         '<RunnerAutoscalerStatus',
       );
       expect(source('runner-autoscaler-status.tsx')).toContain(
-        '<ShuttlebayWorkspace',
+        '<ConsoleWorkspace',
       );
     });
 

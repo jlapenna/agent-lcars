@@ -163,7 +163,7 @@ test.describe('/costs workspace @smoke', () => {
 
     const undersizedControls = await page
       .locator(
-        '.console-header[data-current="costs"] a:visible, .console-header[data-current="costs"] button:visible, .costs-workspace a:visible, .costs-workspace button:visible',
+        '.console-header[data-current="costs"] a:visible, .console-header[data-current="costs"] button:visible, [aria-label="Cost ledger"] a:visible, [aria-label="Cost ledger"] button:visible',
       )
       .evaluateAll((elements) =>
         elements

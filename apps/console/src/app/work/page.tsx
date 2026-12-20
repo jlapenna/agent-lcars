@@ -11,6 +11,7 @@ import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
 import { consolePage } from '../console-page';
 import { ToolbarSelect } from '../console-toolbar';
+import { ConsoleWorkspace } from '../console-workspace';
 import { FilterToolbar } from '../filter-toolbar';
 import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
@@ -29,13 +30,13 @@ import {
   type WorkListParams,
 } from './work-list-query';
 import { scanWorkPages } from './work-list-scan';
+import { WorkReadWarnings } from './work-read-warnings';
 import {
   ClaimedIdleWorkSection,
   StoppedWorkSection,
   type WorkSectionParams,
 } from './work-sections';
 import { WorkSubnav } from './work-subnav';
-import { WorkReadWarnings, WorkWorkspace } from './work-workspace';
 
 /**
  * Unlike most console destinations, this page is not admin-gated - its
@@ -101,7 +102,7 @@ async function WorkBody({ query }: { query: WorkListParams }) {
   if ('error' in scan) {
     const err = scan.error;
     return (
-      <div className="work-workspace__empty">
+      <div className="console-workspace__empty">
         <Text c="dimmed" size="sm">
           {err.code === 'UNAUTHORIZED'
             ? 'Your GitHub login has no work grant.'
@@ -116,7 +117,7 @@ async function WorkBody({ query }: { query: WorkListParams }) {
       : `${scan.pages} pages of up to ${WORK_PAGE_LIMIT} native tasks`;
   return (
     <>
-      <div className="console-workspace__section work-workspace__list">
+      <div className="console-workspace__section console-workspace__list">
         {scan.items.length === 0 ? (
           <Text c="dimmed" size="sm">
             {scan.nextCursor
@@ -167,7 +168,8 @@ function WorkViewContent({
           refresh are admin-only. */}
       {isAdmin && <LiveDashboard />}
       <WorkSubnav current="items" />
-      <WorkWorkspace
+      <ConsoleWorkspace
+        ariaLabel="Work items"
         warnings={
           <WorkReadWarnings
             key={JSON.stringify(query)}
@@ -246,7 +248,7 @@ function WorkViewContent({
                       }))}
                     />
                     <input
-                      className="console-toolbar__field work-principal-filter"
+                      className="console-toolbar__field principal-filter"
                       name="principal"
                       aria-label="Principal"
                       defaultValue={query.principal ?? ''}
@@ -290,7 +292,7 @@ function WorkViewContent({
         <Suspense key={JSON.stringify(query)} fallback={null}>
           <ClaimedIdleWorkSection query={query} />
         </Suspense>
-      </WorkWorkspace>
+      </ConsoleWorkspace>
     </>
   );
 }

@@ -168,18 +168,22 @@ This rule covers the frame those destinations share.
 
 Every primary destination puts its content in `ConsoleWorkspace`. The frame
 owns the ground, the edge, the warning band and the toolbar band; a route
-decides only how information is arranged inside it.
+decides only how information is arranged inside it, by naming one of the
+frame's variants (`list`, `detail`, `split`, `fixed`, `message`), never a class
+of its own.
 
 Route-specific rules may not restate the frame's appearance. When three routes
-each carried their own copy of the warning band, they drifted.
+each carried their own copy of the warning band, they drifted. Rules in
+`global.css` name a primitive or a thing, never a destination; the naming rule
+is in the information architecture's "One scaffold".
 
 This covers more than the primary destinations. Sub-routes use the same frame as
-their parent (`/work/schedules` reuses `WorkWorkspace`; the work item page,
-at either of its two addresses, and the session drill-down use
-`DetailWorkspace`, with each section an `OpsPanel`),
+their parent (`/work/schedules` uses the `list` variant; the work item page,
+at either of its two addresses, and the session drill-down use the `detail`
+variant, with each section an `OpsPanel`),
 and the message
 states — loading, not found, the error boundary — use `ConsoleMessage`, which
-is the same frame with a panel spine. Anything rendering its content as bare
+is the `message` variant with a panel spine. Anything rendering its content as bare
 text on the page ground is a bug, not a simpler case: it reads as an unstyled
 fragment under an otherwise complete LCARS header.
 

@@ -54,7 +54,7 @@ test.describe('mobile console layout contracts @mobile-layout', () => {
     ).not.toBeInViewport();
     await row.getByRole('link').click();
     await expect(
-      page.locator('.queue-workspace__detail').getByRole('link', {
+      page.getByTestId('decision-detail').getByRole('link', {
         name: 'feat(console): tap-icon refresh on the queue header',
         exact: true,
       }),
@@ -84,13 +84,13 @@ test.describe('mobile console layout contracts @mobile-layout', () => {
       const reviewRow = inbox.getByTestId(
         `queue-row-${E2E_ITEM_NUMBERS.reviewRequested}`,
       );
-      await expect(inbox.locator('.queue-workspace__list')).toBeVisible();
+      await expect(inbox.getByTestId('decision-list')).toBeVisible();
       await expect(reviewRow).toBeVisible();
       await expectWithinViewport(page, reviewRow);
       await expectNoHorizontalOverflow(page);
 
       await reviewRow.getByRole('link').click();
-      const detail = inbox.locator('.queue-workspace__detail');
+      const detail = inbox.getByTestId('decision-detail');
       await expect(detail).toBeVisible();
       await detail
         .getByRole('button', {

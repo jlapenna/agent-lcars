@@ -503,7 +503,7 @@ export function InboxNotificationsWatch() {
           c="dimmed"
           role="status"
           aria-label="Inbox notification status"
-          className="inbox-notification-status"
+          className="decision-notification-status"
         >
           {context.controller.status}
         </Text>
@@ -529,7 +529,7 @@ export function InboxNotificationsToggle() {
       <Button
         variant="subtle"
         size="compact-sm"
-        className="inbox-notifications__toggle"
+        className="decision-notifications__toggle"
         disabled={busy || !hydrated}
         aria-label={
           enabled ? 'Disable Inbox notifications' : 'Enable Inbox notifications'

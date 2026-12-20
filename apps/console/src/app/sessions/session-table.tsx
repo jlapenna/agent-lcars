@@ -56,7 +56,7 @@ function SessionCard({ row }: { row: SessionRow }) {
   const earlierPrCount = Math.max(0, row.prUrls.length - 1);
   return (
     <article
-      className="session-mobile-row"
+      className="session-card"
       data-testid={`session-card-${row.sessionId}`}
     >
       <Stack gap={6}>
@@ -243,13 +243,13 @@ export function SessionTable({
       <TableScrollContainer
         minWidth={fixedColumns ? 0 : 820}
         visibleFrom="sm"
-        className="sessions-table-scroll"
+        className="data-table-scroll"
       >
         <Table
           highlightOnHover
           verticalSpacing="xs"
           fz="sm"
-          className="sessions-table"
+          className="data-table"
           style={{ width: '100%' }}
         >
           <colgroup>
@@ -262,7 +262,7 @@ export function SessionTable({
               {SESSION_COLUMNS.map((column, index) => (
                 <TableTh
                   key={column}
-                  className={index >= 4 ? 'sessions-table__num' : undefined}
+                  className={index >= 4 ? 'data-table__num' : undefined}
                 >
                   {column}
                 </TableTh>
@@ -275,7 +275,7 @@ export function SessionTable({
                 key={row.sessionId}
                 data-testid={`session-row-${row.sessionId}`}
               >
-                <TableTd className="sessions-table__session">
+                <TableTd className="data-table__session">
                   <Group gap={6} wrap="nowrap" className="session-ref-line">
                     <SourceBadge source={row.source} size="xs" />
                     <SessionRef row={row} />
@@ -312,7 +312,7 @@ export function SessionTable({
                 </TableTd>
                 <TableTd>
                   <span
-                    className="session-outcome"
+                    className="outcome-mark"
                     data-tone={LIVENESS_TONE[row.liveness]}
                     data-testid="session-row-liveness"
                   >
@@ -343,18 +343,18 @@ export function SessionTable({
                     </Group>
                   )}
                 </TableTd>
-                <TableTd className="sessions-table__num">
+                <TableTd className="data-table__num">
                   {formatDuration(
                     sessionDurationSeconds(row.startedAt, row.lastActivityAt),
                   )}
                 </TableTd>
                 <TableTd
-                  className="sessions-table__num"
+                  className="data-table__num"
                   title={`${row.totalTokens.toLocaleString('en-US')} cost-weighted tokens`}
                 >
                   {formatTokenCount(row.totalTokens)}
                 </TableTd>
-                <TableTd className="sessions-table__num">
+                <TableTd className="data-table__num">
                   <RelativeTime iso={row.startedAt} variant="compact" />
                 </TableTd>
               </TableTr>

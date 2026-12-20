@@ -6,7 +6,7 @@ import type { QuickTaskSourceIdentity } from '../../../lib/quick-task-evidence';
 import { getSessionDetail } from '../../../lib/session-detail';
 import type { SessionTranscriptResult } from '../../../lib/session-transcript';
 import { consolePage } from '../../console-page';
-import { DetailWorkspace } from '../../detail-workspace';
+import { ConsoleWorkspace } from '../../console-workspace';
 import { OpsPanel } from '../../ops-primitives';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
 import { SessionHeader } from './session-header';
@@ -155,7 +155,8 @@ function SessionDetailViewContent({
   generatedAt,
 }: SessionDetailViewProps) {
   return (
-    <DetailWorkspace
+    <ConsoleWorkspace
+      variant="detail"
       ariaLabel="Session"
       warnings={detail.status === 'error' ? false : undefined}
     >
@@ -176,7 +177,7 @@ function SessionDetailViewContent({
           />
         </Stack>
       )}
-    </DetailWorkspace>
+    </ConsoleWorkspace>
   );
 }
 

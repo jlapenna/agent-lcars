@@ -26,6 +26,7 @@ import { windowOptions } from '../archive-window-options';
 import { parseBridgeSelection } from '../bridge-selection';
 import { DataWarnings } from '../console-header';
 import { consolePage } from '../console-page';
+import { ConsoleWorkspace } from '../console-workspace';
 import { FilterToolbar } from '../filter-toolbar';
 import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
@@ -43,7 +44,6 @@ import {
   parseViewFilters,
   type SessionsViewFilters,
 } from './session-view-filters';
-import { SessionsWorkspace } from './sessions-workspace';
 import { ViewToggle } from './view-toggle';
 
 function parseView(searchParams: { view?: string }): SessionsView {
@@ -116,7 +116,8 @@ async function SessionsBody({
   const hiddenSessions = (flat ?? grouped)?.hiddenSessions ?? 0;
 
   return (
-    <SessionsWorkspace
+    <ConsoleWorkspace
+      ariaLabel="Session archive"
       warnings={<DataWarnings warnings={warnings} />}
       toolbar={
         <FilterToolbar
@@ -153,12 +154,12 @@ async function SessionsBody({
         />
       }
     >
-      <Card withBorder className="lcars-panel sessions-panel">
+      <Card withBorder className="lcars-panel lcars-panel-inset">
         <Group
           gap={10}
           align="baseline"
           wrap="nowrap"
-          className="sessions-panel__head"
+          className="lcars-panel__head"
         >
           {/* The mockup's "Sessions · today": the toolbar's window label. */}
           <Title order={2}>
@@ -167,8 +168,8 @@ async function SessionsBody({
               (option) => option.value === archiveDaysParam(query.days),
             )?.label ?? `${query.days}d`}
           </Title>
-          <span className="sessions-panel__count">{rows.length}</span>
-          <span className="sessions-panel__meta">
+          <span className="lcars-panel__count">{rows.length}</span>
+          <span className="lcars-panel__meta">
             {[
               view === 'by-issue' ? 'grouped by issue' : 'flat',
               ...describeArchiveFilters(query),
@@ -211,7 +212,7 @@ async function SessionsBody({
                 sel: selectedKey,
               })}
               size="sm"
-              className="sessions-show-all"
+              className="show-all-link"
               data-testid="sessions-show-all"
             >
               Show all {rows.length} sessions ({hiddenSessions} more)
@@ -232,7 +233,7 @@ async function SessionsBody({
           }
         />
       </Suspense>
-    </SessionsWorkspace>
+    </ConsoleWorkspace>
   );
 }
 

@@ -154,7 +154,7 @@ test.describe('live authoritative dashboards', () => {
     );
     // The list is full width until a decision is selected; open the first.
     await page
-      .locator('.queue-item-row')
+      .locator('.decision-row')
       .first()
       .getByRole('link')
       .first()
@@ -200,11 +200,9 @@ test.describe('live authoritative dashboards', () => {
       { timeout: 20_000 },
     );
     const selectedUrl = page.url();
-    const identity = page.locator('.queue-detail-identity');
+    const identity = page.getByTestId('item-summary-identity');
     await expect(identity).toContainText(`#${E2E_ITEM_NUMBERS.humanNeeded}`);
-    const draft = page
-      .locator('.queue-workspace__detail')
-      .getByPlaceholder(/Reply/);
+    const draft = page.getByTestId('decision-detail').getByPlaceholder(/Reply/);
     await draft.fill('Keep this GitHub comment under its original identity.');
     await updateDashboardAnchor({
       issue: E2E_ITEM_NUMBERS.runFailed,
@@ -236,7 +234,7 @@ test.describe('live authoritative dashboards', () => {
       { timeout: 20_000 },
     );
     const selectedUrl = page.url();
-    const detail = page.locator('.queue-workspace__detail');
+    const detail = page.getByTestId('decision-detail');
     const draft = detail.getByPlaceholder(/Reply/);
     await draft.fill('Never transfer this GitHub draft.');
     await updateDashboardAnchor({
@@ -251,7 +249,7 @@ test.describe('live authoritative dashboards', () => {
     await expect(
       page.getByTestId(`queue-row-${E2E_ITEM_NUMBERS.humanNeeded}`),
     ).toHaveCount(0);
-    await expect(page.locator('.queue-detail-identity')).toContainText(
+    await expect(page.getByTestId('item-summary-identity')).toContainText(
       `#${E2E_ITEM_NUMBERS.humanNeeded}`,
     );
     await expect(draft).toHaveValue('Never transfer this GitHub draft.');
@@ -273,7 +271,7 @@ test.describe('live authoritative dashboards', () => {
       .getByTestId(`queue-row-${E2E_ITEM_NUMBERS.runFailed}`)
       .getByRole('link')
       .click();
-    await expect(page.locator('.queue-detail-identity')).toContainText(
+    await expect(page.getByTestId('item-summary-identity')).toContainText(
       `#${E2E_ITEM_NUMBERS.runFailed}`,
     );
     await detail.getByRole('button', { name: 'Reply…', exact: true }).click();

@@ -6,11 +6,12 @@ import { controlPlaneRepository } from '@/lib/deployment';
 import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
 import { consolePage } from '../../console-page';
+import { ConsoleWorkspace } from '../../console-workspace';
 import { NavSuspense } from '../../nav-suspense';
 import { OpsPanel } from '../../ops-primitives';
 import { PageLoading } from '../../page-loading';
+import { WorkReadWarnings } from '../work-read-warnings';
 import { WorkSubnav } from '../work-subnav';
-import { WorkReadWarnings, WorkWorkspace } from '../work-workspace';
 import {
   createSchedule,
   deleteSchedule,
@@ -29,7 +30,7 @@ async function SchedulesBody() {
   const [err, data] = await readSchedules();
   if (err) {
     return (
-      <div className="work-workspace__empty">
+      <div className="console-workspace__empty">
         <Text c="dimmed" size="sm">
           {err.code === 'UNAUTHORIZED'
             ? 'Your GitHub login has no work grant.'
@@ -39,7 +40,7 @@ async function SchedulesBody() {
     );
   }
   return (
-    <Stack gap={28} className="work-panels">
+    <Stack gap={28} className="lcars-panel-stack">
       <OpsPanel
         title="All schedules"
         count={data.schedules.length}
@@ -61,7 +62,7 @@ function SchedulesViewContent({ canCreateWork }: SchedulesViewProps) {
   return (
     <>
       <WorkSubnav current="schedules" />
-      <WorkWorkspace
+      <ConsoleWorkspace
         ariaLabel="Work schedules"
         warnings={
           <WorkReadWarnings
@@ -89,7 +90,7 @@ function SchedulesViewContent({ canCreateWork }: SchedulesViewProps) {
         <NavSuspense fallback={<PageLoading rows={4} header={false} />}>
           <SchedulesBody />
         </NavSuspense>
-      </WorkWorkspace>
+      </ConsoleWorkspace>
     </>
   );
 }

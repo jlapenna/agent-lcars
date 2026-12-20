@@ -7,7 +7,7 @@ import type { ItemAnchor } from '../../lib/item-href';
 import type { LogicalWork, LogicalWorkState } from '../../lib/logical-work';
 import type { TaskDetailResult } from '../../lib/task-detail';
 import { PipelineBadge } from '../agent-activity-panel';
-import { DetailWorkspace } from '../detail-workspace';
+import { ConsoleWorkspace } from '../console-workspace';
 import { IssueSourcePanel } from '../issue-source';
 import { ItemOverflowMenu } from '../item-overflow-menu';
 import { OpsPanel } from '../ops-primitives';
@@ -259,18 +259,18 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
     return (
       // The message is the page; a "No data warnings" band above it would
       // contradict it.
-      <DetailWorkspace ariaLabel="Work item" warnings={false}>
+      <ConsoleWorkspace variant="detail" ariaLabel="Work item" warnings={false}>
         <Text c="dimmed" size="sm" data-testid="item-page-error">
           {detail.message}
         </Text>
-      </DetailWorkspace>
+      </ConsoleWorkspace>
     );
   }
   const sections = detail.task
     ? githubSections(detail.task)
     : nativeSections(detail.item);
   return (
-    <DetailWorkspace ariaLabel="Work item">
+    <ConsoleWorkspace variant="detail" ariaLabel="Work item">
       <Stack gap={28} data-testid="item-page">
         {sections.summary}
         {sections.source && (
@@ -290,6 +290,6 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
           sections.runs
         )}
       </Stack>
-    </DetailWorkspace>
+    </ConsoleWorkspace>
   );
 }

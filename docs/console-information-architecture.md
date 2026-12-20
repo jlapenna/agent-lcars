@@ -263,17 +263,99 @@ Every routed page is declared the same way:
   header and the utility cluster. A page supplies its destination, title,
   subtitle, access rule and body. It does not render the utilities twice for
   desktop and phone, and it does not name its own utility or workspace classes.
-- One workspace frame (`ConsoleWorkspace`) with a detail variant. A route does
-  not wrap it in a route-named copy.
+- One workspace frame (`ConsoleWorkspace`). A page names one of its variants;
+  it does not wrap the frame in a route-named copy or give it a class.
 - One filter toolbar. Repository, agent, window and find use the query
   parameters `repo`, `agent`, `window` and `q` on every route that filters, with
   the same labels and option text. A route omits a control it cannot honor; it
   does not rename one.
-- One row component per thing: item, run, session. A list picks columns and
-  density, not a different component.
+- One row component per thing: item, run, session, decision. A list picks
+  columns and density, not a different component.
 - One table, one panel (`OpsPanel`) and one status mark (`StateMark`).
-- Route-named CSS is the exception. A rule in `global.css` names a primitive,
-  not a destination.
+- No route-named CSS. A rule in `global.css` names a primitive, a role or a
+  thing, never a destination.
+
+### The workspace frame
+
+`ConsoleWorkspace` (`apps/console/src/app/console-workspace.tsx`) owns the
+ground, the edge, the warning band and the toolbar band. A page passes its
+region name, warnings, toolbar and one variant:
+
+| Variant   | Arrangement                                                                                                             | Pages                                                                         |
+| --------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `list`    | The body sits in `__content`. On a phone the frame meets the screen's edges and its buttons are 44px targets.           | Shuttlebay, Work, Work › Schedules, Jobs, Issue sources, Sessions, Costs      |
+| `detail`  | The body sits in `__content`, inset 20px (12px on a phone).                                                             | Work item (both addresses), session, Settings, Work › Jobs › Credentials      |
+| `split`   | A list beside the preview of its selection (`.preview-split`); the frame clips without scrolling so the preview sticks. | Bridge                                                                        |
+| `fixed`   | A viewport-high list and preview that each scroll; on a phone the frame meets the screen's edges.                       | Inbox                                                                         |
+| `message` | A message state in a panel spine, with no warning band.                                                                 | Loading, not found, the error boundary, Jobs and its credentials when refused |
+
+The frame's toolbar band wraps rather than overflowing on every page.
+`SessionsWorkspace`, `CostsWorkspace`, `ShuttlebayWorkspace`, `WorkWorkspace`
+and `DetailWorkspace` are retired; Work's warnings band is
+`WorkReadWarnings` (`work/work-read-warnings.tsx`).
+
+### Rows, tables, panels and status marks
+
+Each thing has one row component, used by every list and preview of it:
+
+| Thing        | Row component (target)                                               | Lists and previews                                                                                                                                           |
+| ------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Live run     | `DispatchRow` (`ops-panels.tsx`)                                     | Bridge Active dispatches; Bridge preview (now `LiveRunRow`)                                                                                                  |
+| Finished run | `FinishedRunRow` (`agent-activity-panel.tsx`)                        | Sessions Recent completions (now an inline row in `RecentCompletionsPanel`); Bridge and Sessions preview                                                     |
+| Session      | `SessionRow`, from `SessionTable`'s row and `SessionCard`            | Sessions archive; Bridge CLI sessions (now `CliSessionRow`); item page Sessions (now `SessionsList`)                                                         |
+| Work item    | `ItemRow`, from `WorkTable`'s row and `WorkCard`                     | Work admitted and recent; Work stopped (now `parked-work-row`); Work claimed-idle (now `CompactItemRow`); Bridge post-deploy and blocked (now an inline row) |
+| Decision     | `DecisionRow`, from `QueueItemRow` and `NativeDecisionRow`           | Inbox                                                                                                                                                        |
+| Runner       | `RunnerRow` (`runner-rows.tsx`)                                      | Shuttlebay Runners                                                                                                                                           |
+| Schedule     | `ScheduleList`'s row and `ScheduleCard`                              | Work › Schedules                                                                                                                                             |
+| Spend        | The ledger tables and `ledger-card` rows (`costs/ledger-tables.tsx`) | Costs                                                                                                                                                        |
+
+One table treatment, one panel and one status mark serve them:
+
+- **Table.** `.data-table` is the one Mantine table treatment (Sessions, Work,
+  the Costs ledgers), with `.data-table__num` for figures; `.ops-table` is the
+  plain-table treatment the operations panels use, whose rows stack into
+  cards on a phone. The target is one table: the `.ops-table` phone stacking
+  with the `.data-table` density, sorting and paging hooks.
+- **Panel.** `OpsPanel` (`ops-primitives.tsx`). Panels still built from a
+  Mantine `Card` with `.lcars-panel` (Work's admitted and recent queues, the
+  Sessions archive, Spend by repository, Bridge's preview cards) share one
+  head: `.lcars-panel__head`, `__count` and `__meta`.
+- **Status mark.** `StateMark` (`.ops-state`). Work's and Sessions' tables
+  draw `.outcome-mark`, the same square and label in a darker mix of each
+  hue.
+
+### CSS names
+
+A class in `global.css` names a primitive (`console-workspace`,
+`console-toolbar`, `lcars-panel`, `ops-panel`, `ops-table`, `data-table`,
+`segment-toggle`), a role (`preview-split`, `preview-pane`, `decision-queue`,
+`show-all-link`) or a thing (`item-`, `session-`, `decision-`, `runner-`,
+`schedule-`, `ledger-`, `spend-`). It never starts with a destination or route
+name (`bridge`, `deck`, `inbox`, `queue`, `shuttlebay`, `work`, `sessions`,
+`costs`, `settings`, `jobs`, `schedules`, `task`, `agents`, `detail`), and no
+class but the frame's ends in `-workspace`. `design-system-contract.test.ts`
+fails on either. Browser tests select panes by test id
+(`decision-list`, `decision-detail`, `decision-rows`, `preview-list`,
+`preview-detail`, `item-summary-identity`) or by region name, not by a class.
+
+Recorded deviations:
+
+- Two table treatments (`.data-table`, `.ops-table`) and two status marks
+  (`StateMark`, `.outcome-mark`) remain, and the rows above marked "now" are
+  still separate components. Folding them is the next step. The status marks
+  differ in colour mix (`.outcome-mark` mixes 55% of the darker hue, `StateMark`
+  60% of the lighter), so folding them needs a contrast check on both grounds
+  first.
+- Bridge and the Inbox keep different list-and-preview layouts (`split` scrolls
+  with the page, `fixed` scrolls each pane), as before.
+
+What this changed on screen:
+
+- On a phone, Shuttlebay, Work and its sub-pages, and Jobs meet the screen's
+  edges and give every button a 44px target, as Sessions and Costs did.
+- Work's tables follow the compact density setting, as Sessions' and Costs'
+  did.
+- Costs' "no spend" note sits in the shared 14px inset (it was 18px).
 
 ### The page helper
 
@@ -358,8 +440,6 @@ Recorded deviations:
   `agent`, `window`, `q`), the same repository control and option text, and
   windows `1h`, `24h`, `7d` and `all`. Its agent list is the agents of the
   decisions loaded, and its find is labelled "Search the Inbox".
-- Sessions, Costs, Shuttlebay and Work still wrap `ConsoleWorkspace` in a
-  route-named workspace; folding those into the frame is the next step.
 
 What moving onto the one helper and toolbar changed on screen:
 

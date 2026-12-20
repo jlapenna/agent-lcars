@@ -80,7 +80,7 @@ function IdleItemsSection({
                 fw={600}
                 c="inherit"
                 td="none"
-                className="bridge-row-select operations-item-title"
+                className="preview-link operations-item-title"
               >
                 #{item.number} {item.title}
               </BridgePaneLink>

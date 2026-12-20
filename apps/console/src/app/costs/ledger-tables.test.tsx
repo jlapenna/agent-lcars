@@ -318,12 +318,10 @@ describe('LedgerTables', () => {
     });
 
     const compactRow = screen.getByTestId('ledger-issue-row-compact');
-    const identity = compactRow.querySelector('.costs-ledger-issue-identity');
+    const identity = compactRow.querySelector('.ledger-issue-identity');
     expect(identity?.getAttribute('title')).toBe(
       'very-long-organization-name/very-long-repository-name',
     );
-    expect(
-      compactRow.querySelector('.costs-ledger-mobile-row__primary'),
-    ).not.toBeNull();
+    expect(compactRow.querySelector('.ledger-card__primary')).not.toBeNull();
   });
 });

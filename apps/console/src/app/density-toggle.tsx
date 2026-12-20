@@ -36,7 +36,7 @@ export function DensityToggle() {
   };
 
   return (
-    <UnstyledButton onClick={toggleDensity} className="settings-control">
+    <UnstyledButton onClick={toggleDensity} className="lcars-control">
       {density === 'compact'
         ? 'Switch to comfortable table density'
         : 'Switch to compact table density'}

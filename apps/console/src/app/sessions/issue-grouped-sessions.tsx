@@ -119,7 +119,7 @@ export function IssueGroupedSessions({
           fixed layout so their columns line up as one table. */}
       <Box
         visibleFrom="sm"
-        className="sessions-group-header"
+        className="session-groups__header"
         aria-hidden="true"
       >
         {SESSION_COLUMNS.map((column) => (
@@ -134,7 +134,7 @@ export function IssueGroupedSessions({
         )}
         itemLabel="issue group"
         testId="issue-grouped-sessions"
-        className="sessions-issue-groups"
+        className="session-groups"
       >
         {groups.map((group, index) => (
           <Stack

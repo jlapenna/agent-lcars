@@ -72,12 +72,12 @@ export function QueueUtilityMenu({
           disabled={itemActions.isPending}
           loading={itemActions.isPending || navigating}
           aria-label="More console options"
-          className="queue-utility-trigger"
+          className="console-utility-trigger"
         >
           <IconDotsVertical aria-hidden="true" size={18} stroke={1.7} />
         </ActionIcon>
       </Menu.Target>
-      <Menu.Dropdown className="queue-utility-menu">
+      <Menu.Dropdown className="console-utility-menu">
         {itemActions.hasActions && (
           <>
             <Menu.Label>{`#${item?.number}`}</Menu.Label>
@@ -113,14 +113,14 @@ export function QueueUtilityMenu({
         >
           Settings
         </Menu.Item>
-        <div className="queue-utility-menu__control">{signOutControl}</div>
+        <div className="console-utility-menu__control">{signOutControl}</div>
         <Anchor
           href={repositoryUrl}
           target="_blank"
           rel="noreferrer"
           size="xs"
           c="dimmed"
-          className="queue-utility-menu__control"
+          className="console-utility-menu__control"
         >
           Open repository on GitHub ↗
         </Anchor>

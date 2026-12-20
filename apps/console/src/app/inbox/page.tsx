@@ -126,7 +126,7 @@ async function InboxBody({
   return (
     <ConsoleWorkspace
       ariaLabel="Inbox workspace"
-      className="inbox-frame"
+      variant="fixed"
       warnings={<DataWarnings warnings={warnings} />}
     >
       <DecisionInbox
@@ -162,7 +162,7 @@ async function InboxBody({
         toolbarEnd={
           <>
             <InboxNotificationsWatch />
-            <div className="inbox-data-freshness">
+            <div className="decision-data-freshness">
               <DataFreshness
                 fetchedAt={dataAsOf}
                 initialLabel={formatRelativeTime(dataAsOf)}

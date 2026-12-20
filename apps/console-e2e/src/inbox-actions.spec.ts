@@ -83,7 +83,7 @@ async function selectItem(page: Page, number: number) {
   await page.goto(`/inbox?repo=${REPO_QUERY}&sort=newest`);
   // Wait for the Inbox band to hydrate (its rows and controls act through
   // React) before Playwright computes the click point.
-  await expect(page.locator('.inbox-toolbar')).toHaveAttribute(
+  await expect(page.locator('.decision-toolbar')).toHaveAttribute(
     'data-hydrated',
     '',
   );
@@ -153,7 +153,7 @@ async function expectResolvedMergeRefusal(
     expect(response.headers()['content-type']).toContain('text/x-component');
     await expect(
       page
-        .locator('.queue-workspace__detail')
+        .getByTestId('decision-detail')
         .getByRole('button', { name: 'Approve & Merge', exact: true }),
     ).toBeDisabled({ timeout: renderTimeout });
     await new Promise((resolve) => setTimeout(resolve, controlledDelayMs));
@@ -181,7 +181,7 @@ async function expectResolvedMergeRefusal(
     await Promise.all([
       expect(
         page
-          .locator('.queue-workspace__detail')
+          .getByTestId('decision-detail')
           .getByRole('button', { name: 'Approve & Merge', exact: true }),
       ).toBeEnabled({ timeout: renderTimeout }),
       expect(page.getByText(message, { exact: true })).toBeVisible({
@@ -207,7 +207,7 @@ test.describe('Inbox authorized action journeys', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const number = E2E_ITEM_NUMBERS.humanNeededPostDeploy;
     const url = await selectItem(page, number);
-    const detail = page.locator('.queue-workspace__detail');
+    const detail = page.getByTestId('decision-detail');
     await detail.getByRole('button', { name: 'Reply…', exact: true }).click();
     const draft = detail.getByPlaceholder('Reply…', { exact: true });
     await expect(
@@ -335,13 +335,13 @@ test.describe('Inbox authorized action journeys', () => {
     ]);
     await expectScope(page, url);
     await expect(detail).toBeVisible();
-    await expect(page.locator('.queue-workspace__list')).toBeHidden();
+    await expect(page.getByTestId('decision-list')).toBeHidden();
     await page
       .getByRole('link', { name: 'Back to Inbox list', exact: true })
       .click();
     expect(new URL(page.url()).searchParams.get('repo')).toBe(REPOSITORY);
     expect(new URL(page.url()).searchParams.get('sort')).toBe('newest');
-    await expect(page.locator('.queue-workspace__list')).toBeVisible();
+    await expect(page.getByTestId('decision-list')).toBeVisible();
   });
 
   test('an assigned reply preserves its Work pipeline and carries the exact reply into a fresh run', async ({
@@ -350,7 +350,7 @@ test.describe('Inbox authorized action journeys', () => {
   }) => {
     const number = E2E_ITEM_NUMBERS.humanNeeded;
     const url = await selectItem(page, number);
-    const detail = page.locator('.queue-workspace__detail');
+    const detail = page.getByTestId('decision-detail');
     await detail.getByRole('button', { name: 'Reply…', exact: true }).click();
     await detail.getByPlaceholder(/Reply/).fill('Choose 90 days.');
     await detail.getByRole('button', { name: 'Reply', exact: true }).click();
@@ -401,7 +401,7 @@ test.describe('Inbox authorized action journeys', () => {
       labels: ['status:needs-human', 'agent:claude', 'agent-option:cross-repo'],
     });
     await selectItem(page, number);
-    const detail = page.locator('.queue-workspace__detail');
+    const detail = page.getByTestId('decision-detail');
     await expect(detail.getByLabel('Human ask')).toHaveText(ask);
     await expect(
       detail.getByRole('button', { name: 'Keep 30 days' }),
@@ -442,7 +442,7 @@ test.describe('Inbox authorized action journeys', () => {
       },
     });
     const url = await selectItem(page, number);
-    const detail = page.locator('.queue-workspace__detail');
+    const detail = page.getByTestId('decision-detail');
     await detail.getByRole('button', { name: 'Reply…', exact: true }).click();
     const draft = detail.getByPlaceholder(/Reply/);
     await draft.fill('Retain this rejected reply.');
@@ -503,7 +503,7 @@ test.describe('Inbox authorized action journeys', () => {
         });
         await fresh.goto(url, { waitUntil: 'commit' });
         const primary = fresh
-          .locator('.queue-workspace__detail')
+          .getByTestId('decision-detail')
           .getByRole('button', { name: label, exact: true });
         await expect(primary).toBeDisabled();
         expect(held.length).toBeGreaterThan(0);
@@ -538,7 +538,7 @@ test.describe('Inbox authorized action journeys', () => {
       `pulls/${number}/${action === 'merge' ? 'merge' : 'update-branch'}`,
     );
     const click = async (page: Page, request: APIRequestContext) => {
-      const detail = page.locator('.queue-workspace__detail');
+      const detail = page.getByTestId('decision-detail');
       if (action === 'rebase') {
         await detail
           .getByRole('button', { name: `More actions for #${number}` })
@@ -725,7 +725,7 @@ test.describe('Inbox authorized action journeys', () => {
       await configure(request, configuration);
       const url = await selectItem(page, E2E_ITEM_NUMBERS.runFailed);
       await page
-        .locator('.queue-workspace__detail')
+        .getByTestId('decision-detail')
         .getByRole('button', { name: 'Unstick', exact: true })
         .click();
       const context = page.getByRole('textbox', { name: /Optional context/ });
