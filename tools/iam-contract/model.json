@@ -301,6 +301,23 @@
       "bindings": {
         "roles/iam.serviceAccountTokenCreator": ["user:jlapenna@gmail.com"]
       }
+    },
+    {
+      "project": "supersprinklesracing",
+      "serviceAccount": "claude-agent-readonly@supersprinklesracing.iam.gserviceaccount.com",
+      "rationale": "The sprinkles production-read identity (agent-lcars#1599 retired its hosted agent lane). The Console runtime (firebase-app-hosting-compute@agent-lcars) mints short-lived tokens for it as the gcp-service-account job credential that docs/job-secrets.md describes, declared by Homelab terraform/google/gcp_sprinkles_wif.tf; the Console also requires the account in AGENT_LCARS_JOB_SERVICE_ACCOUNTS. The maintainer's token-creator, the self OpenID token-creator and the workloadIdentityUser principalSet for supersprinklesracing/sprinkles on claude-agent-pool predate that file and stay hand-managed. Another token creator would extend sprinkles production read to that principal.",
+      "bindings": {
+        "roles/iam.serviceAccountOpenIdTokenCreator": [
+          "serviceAccount:claude-agent-readonly@supersprinklesracing.iam.gserviceaccount.com"
+        ],
+        "roles/iam.serviceAccountTokenCreator": [
+          "serviceAccount:firebase-app-hosting-compute@agent-lcars.iam.gserviceaccount.com",
+          "user:jlapenna@gmail.com"
+        ],
+        "roles/iam.workloadIdentityUser": [
+          "principalSet://iam.googleapis.com/projects/972941236852/locations/global/workloadIdentityPools/claude-agent-pool/attribute.repository/supersprinklesracing/sprinkles"
+        ]
+      }
     }
   ]
 }

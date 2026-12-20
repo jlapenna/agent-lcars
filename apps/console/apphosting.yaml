@@ -394,3 +394,9 @@ env:
   - variable: AGENT_LCARS_JOB_SECRETS_WRITER
     value: job-secret-writer@agent-lcars-job-secrets.iam.gserviceaccount.com
     availability: [RUNTIME]
+  # Accounts a gcp-service-account job credential may mint short-lived tokens
+  # for (docs/job-secrets.md#short-lived-google-access-tokens). The account's
+  # owner must also grant this runtime roles/iam.serviceAccountTokenCreator.
+  - variable: AGENT_LCARS_JOB_SERVICE_ACCOUNTS
+    value: claude-agent-readonly@supersprinklesracing.iam.gserviceaccount.com
+    availability: [RUNTIME]

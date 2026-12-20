@@ -50,6 +50,20 @@ function secretNames(set: CredentialSet) {
   ];
 }
 
+/** Setup (checkout, fetch) that runs before a job's own timer starts. */
+const TOKEN_SETUP_MARGIN_SECONDS = 300;
+
+/** A minted token covers the job's declared timeout plus setup, at most 1h. */
+export function tokenLifetimeSeconds(job: SecretJob) {
+  const minutes = Number.parseInt(
+    job.definition.job.execution.timeout ?? '',
+    10,
+  );
+  if (!Number.isSafeInteger(minutes) || minutes <= 0)
+    throw new Error('Job timeout unavailable for token lifetime');
+  return Math.min(minutes * 60 + TOKEN_SETUP_MARGIN_SECONDS, 3600);
+}
+
 export class JobSecrets {
   constructor(
     readonly store: JobSecretStore,
@@ -72,7 +86,19 @@ export class JobSecrets {
         throw new Error('GitHub identity unavailable');
       return body.login;
     },
+    /** Deployment-declared accounts a `gcp-service-account` record may name. */
+    private readonly serviceAccounts: ReadonlySet<string> = new Set(),
   ) {}
+
+  private allowedServiceAccount(record: JobSecretRecord) {
+    if (
+      record.kind !== 'gcp-service-account' ||
+      !record.serviceAccount ||
+      !this.serviceAccounts.has(record.serviceAccount)
+    )
+      throw new Error('Service account is not allowed for job delivery');
+    return record.serviceAccount;
+  }
 
   private async record(
     name: string,
@@ -164,7 +190,15 @@ export class JobSecrets {
       };
       for (const record of records) {
         if (!record.enabled) counts.disabled++;
-        else if (!record.promotedVersion) counts.unpromoted++;
+        else if (record.kind === 'gcp-service-account') {
+          // Delivery refuses an account the deployment no longer allows.
+          if (
+            record.serviceAccount &&
+            this.serviceAccounts.has(record.serviceAccount)
+          )
+            counts.ready++;
+          else counts.unknown++;
+        } else if (!record.promotedVersion) counts.unpromoted++;
         else if (record.kind === 'github' && record.expiresAt === undefined)
           counts.unknown++;
         else if (
@@ -186,7 +220,9 @@ export class JobSecrets {
       // One bounded, rotating container-metadata read; never read a secret value
       // or contact GitHub/inference merely to manufacture health evidence.
       const candidates = records
-        .filter((record) => record.enabled)
+        .filter(
+          (record) => record.enabled && record.kind !== 'gcp-service-account',
+        )
         .sort((a, b) => a.name.localeCompare(b.name));
       let dependency: JobCredentialObservation['dependency'] = 'idle';
       if (candidates.length) {
@@ -221,12 +257,17 @@ export class JobSecrets {
     const record = jobSecretRecordSchema.parse(value);
     if (record.promotedVersion)
       throw new Error('Register first, then validate and promote a version');
-    await this.backend.checkContainer(record.name);
+    // A service-account record has no Secret Manager container to check.
+    if (record.kind === 'gcp-service-account')
+      this.allowedServiceAccount(record);
+    else await this.backend.checkContainer(record.name);
     await this.event(record.updatedBy, 'register', { secret: record.name });
     await this.store.put('secrets', record.name, record, true);
     return record;
   }
   private async validate(record: JobSecretRecord, value: string) {
+    if (record.kind === 'gcp-service-account')
+      throw new Error('Service-account records store no versions');
     jobSecretValueSchema.parse(value);
     if (record.kind === 'github') {
       const credential = githubJobSecretSchema.parse(JSON.parse(value));
@@ -252,6 +293,8 @@ export class JobSecrets {
   }
   async promote(name: string, version: string, actor: string) {
     const record = await this.record(name, false);
+    if (record.kind === 'gcp-service-account')
+      throw new Error('Service-account records store no versions');
     const credential = await this.validate(
       record,
       await this.backend.readVersion(name, version),
@@ -271,6 +314,8 @@ export class JobSecrets {
   }
   async setEnabled(name: string, enabled: boolean, actor: string) {
     const record = await this.record(name, false);
+    if (enabled && record.kind === 'gcp-service-account')
+      this.allowedServiceAccount(record);
     if (enabled && record.promotedVersion)
       await this.validate(
         record,
@@ -294,14 +339,20 @@ export class JobSecrets {
     const set = credentialSetSchema.parse(value);
     for (const name of secretNames(set)) {
       const record = await this.record(name);
-      const needsOpaque =
-        Object.values(set.environment).includes(name) ||
-        Object.values(set.files).includes(name);
+      const inEnvironment = Object.values(set.environment).includes(name);
+      const inFiles = Object.values(set.files).includes(name);
+      // A minted access token may only be a file; never an environment value.
+      const fileKinds =
+        record.kind === 'gcp-service-account' && !inEnvironment
+          ? ['opaque', 'gcp-service-account']
+          : ['opaque'];
       if (
         (name === set.github && record.kind !== 'github') ||
-        (needsOpaque && record.kind !== 'opaque')
+        ((inEnvironment || inFiles) && !fileKinds.includes(record.kind))
       )
         throw new Error('Credential binding type mismatch');
+      if (record.kind === 'gcp-service-account')
+        this.allowedServiceAccount(record);
     }
     await this.event(actor, 'publish-set', {
       set: set.name,
@@ -358,10 +409,15 @@ export class JobSecrets {
     const versions: Record<string, string> = {};
     for (const name of secretNames(set)) {
       const record = await this.record(name);
-      const version = snapshot
-        ? snapshot.versions[name]
-        : record.promotedVersion;
+      // A service-account binding pins its email in place of a version.
+      const current =
+        record.kind === 'gcp-service-account'
+          ? record.serviceAccount
+          : record.promotedVersion;
+      const version = snapshot ? snapshot.versions[name] : current;
       if (!version) throw new Error('No approved secret version');
+      if (record.kind === 'gcp-service-account' && version !== current)
+        throw new Error('Credential service account changed');
       versions[name] = version;
       records.set(name, record);
     }
@@ -385,7 +441,26 @@ export class JobSecrets {
       ...Object.values(set.files),
     ])) {
       const version = versions[name];
-      if (records.get(name)?.kind !== 'opaque' || !version)
+      const record = records.get(name);
+      if (!record || !version)
+        throw new Error('Credential binding type mismatch');
+      if (record.kind === 'gcp-service-account') {
+        if (Object.values(set.environment).includes(name))
+          throw new Error('Credential binding type mismatch');
+        const serviceAccount = this.allowedServiceAccount(record);
+        const token = await this.backend.mintAccessToken(
+          serviceAccount,
+          tokenLifetimeSeconds(job),
+        );
+        await this.event(job.principal, 'deliver-gcp-token', {
+          runOccurrence: job.id,
+          secret: name,
+          serviceAccount,
+        });
+        values.set(name, token);
+        continue;
+      }
+      if (record.kind !== 'opaque')
         throw new Error('Credential binding type mismatch');
       const value = await this.backend.readVersion(name, version);
       await this.event(job.principal, 'deliver', {
