@@ -835,16 +835,25 @@ The marker is the Console's own observation, never parsed from agent text,
 and is not copied to a successor. While it is set, every heartbeat answers
 with `reviewSuperseded: true` and still renews the lease, so the runner skips
 its same-session correction round (re-asking for a verdict the Console will
-refuse again) and finalizes normally. A `no-deliverable` completion of a
-marked run settles `finished` with `ok=false` and summary `review-superseded`:
-the outcome comment is omitted (no `❌ Run failed`), no provider fallback or
-auto-retry is minted from it, and it does not count toward
-`MAX_REVIEW_RECOVERY_ATTEMPTS` (it still earns its head a new `:retry<k>`
-key, since its key had a run). The settlement runs the same post-completion
-head-review recovery as any other settled run, which reviews the live head
-whose `synchronize` was dropped as `task-busy`. Any other completion of a
-marked run (a verdict published before the refusal, a provider failure)
-settles as reported.
+refuse again) and finalizes normally. The review is moot whatever then stops
+it, so every `ok=false` completion of a marked run settles `finished` with
+summary `review-superseded` (`no-deliverable`, `agent-failed`,
+`agent-timeout`, and the rest), except `review-head-mismatch`, which carries
+its approval withdrawal, and `provider-limit`/`provider-capacity`, which keep
+their summary so the provider cooldown still opens. For any failed marked run
+the outcome comment is omitted (no `❌ Run failed`) and no provider fallback,
+provider wait or auto-retry successor is minted, so the task is free for the
+same post-completion head-review recovery as any other settled run, which
+reviews the live head whose `synchronize` was dropped as `task-busy`. A
+verdict published before the refusal (`ok=true`) settles as reported.
+
+A superseded settlement counts toward `MAX_REVIEW_RECOVERY_ATTEMPTS` like any
+verdictless attempt and earns its head a new `:retry<k>` key. Counts are per
+`reviewHead`, so a run superseded by a newer head never touches that head's
+count; the count matters only when the superseded run's own head is live
+again (a force-push back, or a lagging pull request read at publication),
+which recovery cannot tell from a failure, so the limit still hands a head
+that keeps being refused to a human.
 
 When GitHub dismisses the dedicated reviewer's approval of the unchanged PR
 head because its merge base changed, the Console compares the stored SHA

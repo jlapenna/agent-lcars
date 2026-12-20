@@ -1068,6 +1068,16 @@ describe('outcomeCommentBody', () => {
         }),
       ),
     ).toBeUndefined();
+    // A provider stop keeps its summary for the cooldown, and stays quiet.
+    expect(
+      outcomeCommentBody(
+        run({
+          params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+          reviewSuperseded: { head: 'b'.repeat(40), observedAt: NOW },
+          result: { ok: false, summary: 'provider-limit' },
+        }),
+      ),
+    ).toBeUndefined();
     expect(
       outcomeCommentBody(
         run({
