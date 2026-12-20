@@ -79,6 +79,95 @@ function classTokens(source: string): string[] {
     .filter((token) => /^-?[_a-zA-Z][\w-]*$/.test(token));
 }
 
+/** Every TypeScript source under the app directory, tests excluded. */
+function appSourceFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return appSourceFiles(path);
+    return /\.tsx?$/.test(entry.name) && !entry.name.includes('.test.')
+      ? [path]
+      : [];
+  });
+}
+
+/** The attribute text of each `<name ...>` opening tag, read to its real
+ * end: `>` inside a `{...}` expression or a string does not close it. */
+function jsxOpenings(source: string, name: string): string[] {
+  const openings: string[] = [];
+  for (const match of source.matchAll(new RegExp(`<${name}\\b`, 'g'))) {
+    const start = (match.index ?? 0) + match[0].length;
+    let index = start;
+    while (index < source.length && source[index] !== '>') {
+      const char = source[index];
+      if (char === '{') index = expressionEnd(source, index);
+      else if (char === '"' || char === "'") {
+        index = source.indexOf(char, index + 1);
+      }
+      index++;
+    }
+    openings.push(source.slice(start, index));
+  }
+  return openings;
+}
+
+/** An attribute's value: a string literal as written, or the source of its
+ * `{...}` expression with whitespace collapsed. */
+function attributeExpression(
+  opening: string,
+  attribute: string,
+): string | undefined {
+  const match = new RegExp(`\\b${attribute}=`).exec(opening);
+  if (!match) return undefined;
+  const start = match.index + match[0].length;
+  if (opening[start] !== '{') {
+    return opening.slice(start).match(/^(?:'[^']*'|"[^"]*")/)?.[0];
+  }
+  return opening
+    .slice(start + 1, expressionEnd(opening, start))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Each `const NAME ... = { ... }` object literal: its name and body. */
+function objectLiterals(source: string): { name: string; body: string }[] {
+  return [...source.matchAll(/\bconst\s+(\w+)\b[^=]*=\s*\{/g)].map((match) => {
+    const open = (match.index ?? 0) + match[0].length - 1;
+    return {
+      name: match[1],
+      body: source.slice(open + 1, expressionEnd(source, open)),
+    };
+  });
+}
+
+/** The values of an object literal body's top-level properties. */
+function topLevelValues(body: string): string[] {
+  const values: string[] = [];
+  let depth = 0;
+  let entry = '';
+  for (let index = 0; index < body.length; index++) {
+    const char = body[index];
+    if (char === "'" || char === '"' || char === '`') {
+      const end = body.indexOf(char, index + 1);
+      entry += body.slice(index, end + 1);
+      index = end;
+      continue;
+    }
+    if ('{[('.includes(char)) depth++;
+    if ('}])'.includes(char)) depth--;
+    if (char === ',' && depth === 0) {
+      values.push(entry);
+      entry = '';
+      continue;
+    }
+    entry += char;
+  }
+  values.push(entry);
+  return values
+    .map((part) => part.replace(/\/\/.*$/gm, '').trim())
+    .filter(Boolean)
+    .map((part) => part.slice(part.indexOf(':') + 1).trim());
+}
+
 const GLOBAL_CSS = source('global.css');
 
 /** Declarations only, with comments stripped: the prose in this stylesheet
@@ -598,6 +687,121 @@ describe('LCARS design system contract', () => {
     });
   });
 
+  describe('one table, one panel, one status mark', () => {
+    // docs/console-information-architecture.md "Rows, tables, panels and
+    // status marks". Two table treatments, two panel builds and two status
+    // marks drifted apart in colour, padding and head rules (`.ops-table` vs
+    // `.data-table`, `Card.lcars-panel` vs `OpsPanel`, `.outcome-mark` vs
+    // `StateMark`); each primitive now has one owner.
+    const offendersOf = (
+      owner: string,
+      offends: (contents: string) => boolean,
+    ): string[] =>
+      componentFiles(APP_DIRECTORY)
+        .map((file) => [file.split('/app/')[1], readFileSync(file, 'utf8')])
+        .filter(([name, contents]) => name !== owner && offends(contents))
+        .map(([name]) => name);
+
+    it('draws every table through DataTable', () => {
+      expect(
+        offendersOf('data-table.tsx', (contents) =>
+          /<(?:table|Table|TableScrollContainer)[\s>]|<Table\.ScrollContainer\b/.test(
+            contents,
+          ),
+        ),
+      ).toEqual([]);
+      expect(RULES).not.toMatch(/\.ops-table\b|\.ops-num\b/);
+    });
+
+    it('builds every panel with OpsPanel', () => {
+      // The Inbox's decision list is the recorded exception
+      // (docs/console-information-architecture.md): its head borrows the
+      // panel head's title, count and meta type, and nothing else.
+      const borrowed: Record<string, readonly string[]> = {
+        'queue-workspace.tsx': [
+          'ops-panel__title',
+          'ops-panel__count',
+          'ops-panel__meta',
+        ],
+      };
+      const offenders = componentFiles(APP_DIRECTORY).flatMap((file) => {
+        const name = file.split('/app/')[1];
+        if (name === 'ops-primitives.tsx') return [];
+        return classTokens(readFileSync(file, 'utf8'))
+          .filter((token) =>
+            /^(?:lcars-panel|ops-panel(?:__\w+)?)$/.test(token),
+          )
+          .filter((token) => !borrowed[name]?.includes(token))
+          .map((token) => `${name}: ${token}`);
+      });
+      expect(offenders).toEqual([]);
+      expect(RULES).not.toMatch(/\.lcars-panel(?:[\s.:,{]|__)/);
+    });
+
+    it('draws every state with StateMark', () => {
+      expect(
+        offendersOf('ops-primitives.tsx', (contents) =>
+          classTokens(contents).some((token) =>
+            /^(?:ops-state|outcome-mark)$/.test(token),
+          ),
+        ),
+      ).toEqual([]);
+      expect(RULES).not.toMatch(/\.outcome-mark\b/);
+      // A state drawn as a Badge took a Mantine colour from a state map
+      // (`LIVENESS_COLORS`, `STATUS_COLORS`) or a ternary, with tones of its
+      // own. A Badge's colour is a literal or one of these identity maps.
+      const identityColours =
+        /^(?:isClawPipeline\(pipeline\) \? 'orange' : )?(?:PIPELINE_COLORS\[pipeline\]|AGENT_COLORS\[agent\]|SOURCE_COLORS\[source\]|queueReason\.color|actionTypeMeta\(type\)\.color)$/;
+      const badgeStates = componentFiles(APP_DIRECTORY).flatMap((file) =>
+        jsxOpenings(readFileSync(file, 'utf8'), 'Badge')
+          .map((opening) => attributeExpression(opening, 'color'))
+          .filter(
+            (colour): colour is string =>
+              colour !== undefined &&
+              !/^(?:'[^']*'|"[^"]*")$/.test(colour) &&
+              !identityColours.test(colour),
+          )
+          .map((colour) => `${file.split('/app/')[1]}: ${colour}`),
+      );
+      expect(badgeStates).toEqual([]);
+    });
+
+    it('gives each state one tone, declared beside StateMark', () => {
+      // A second map from states to tones, or to Mantine status colours, is
+      // a second answer to "what colour is this state". Identity maps
+      // (pipeline, agent, source) colour a name, not a state.
+      const identityMaps = new Set([
+        'PIPELINE_COLORS',
+        'AGENT_COLORS',
+        'SOURCE_COLORS',
+      ]);
+      const toneWord = /^'(?:ok|fail|warn|busy|idle|neutral)'$/;
+      const statusColour =
+        /^'(?:red|green|yellow|blue|gray|orange|teal|grape|violet|cyan|dark)'$/;
+      const offenders = appSourceFiles(APP_DIRECTORY)
+        .filter((file) => !file.endsWith('/ops-primitives.tsx'))
+        .flatMap((file) => {
+          const contents = readFileSync(file, 'utf8');
+          return objectLiterals(contents)
+            .filter(({ name, body }) => {
+              const values = topLevelValues(body);
+              const toneProperties =
+                body.match(/\btone:\s*'(?:ok|fail|warn|busy|idle|neutral)'/g) ??
+                [];
+              return (
+                toneProperties.length >= 2 ||
+                (values.length >= 2 &&
+                  (values.every((value) => toneWord.test(value)) ||
+                    (!identityMaps.has(name) &&
+                      values.every((value) => statusColour.test(value)))))
+              );
+            })
+            .map(({ name }) => `${file.split('/app/')[1]}: ${name}`);
+        });
+      expect(offenders).toEqual([]);
+    });
+  });
+
   describe('focus and scale tokens', () => {
     it('keeps the focus ring amber in both schemes with >=3:1 contrast on light', () => {
       // orange-4 (#ff9f45) measures 1.86:1 on the light ground (#f4f4f6),
@@ -627,7 +831,7 @@ describe('LCARS design system contract', () => {
 
     it('keeps Mantine table header borders on structural --lcars-hairline', () => {
       // Body rows use the quieter --lcars-hairline-subtle via
-      // --table-border-color; keep thead matching .ops-table th.
+      // --table-border-color; keep thead matching .data-table th.
       expect(RULES).toMatch(
         /\.mantine-Table-thead\s+\.mantine-Table-tr\s*\{[^}]*--table-border-color:\s*var\(--lcars-hairline\)/,
       );

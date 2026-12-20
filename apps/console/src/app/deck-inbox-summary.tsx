@@ -37,7 +37,7 @@ export function DeckInboxSummary({
       gap="md"
       align="center"
       wrap="wrap"
-      className="decision-summary lcars-panel"
+      className="decision-summary"
       data-testid="deck-inbox-summary"
       data-empty={count === 0 && nativeAvailable ? '' : undefined}
     >

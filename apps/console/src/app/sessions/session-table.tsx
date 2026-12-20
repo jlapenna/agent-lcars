@@ -1,10 +1,7 @@
 import {
   Anchor,
-  Badge,
   Group,
   Stack,
-  Table,
-  TableScrollContainer,
   TableTbody,
   TableTd,
   TableTh,
@@ -19,12 +16,13 @@ import {
 } from '../../lib/session-archive';
 import {
   AgentBadge,
-  LIVENESS_COLORS,
   LIVENESS_LABELS,
   RepoBadge,
   SourceBadge,
 } from '../agent-activity-panel';
+import { DataTable } from '../data-table';
 import { formatDuration } from '../format';
+import { SESSION_LIVENESS_TONE, StateMark } from '../ops-primitives';
 import { RelativeTime } from '../relative-time';
 import { SessionStatusLine } from '../session-status-line';
 
@@ -66,14 +64,12 @@ function SessionCard({ row }: { row: SessionRow }) {
             <AgentBadge agent={row.agent} />
             {row.repo && <RepoBadge repo={row.repo} />}
           </Group>
-          <Badge
-            variant="light"
-            size="xs"
-            color={LIVENESS_COLORS[row.liveness]}
+          <StateMark
+            tone={SESSION_LIVENESS_TONE[row.liveness]}
             data-testid="session-card-liveness"
           >
             {LIVENESS_LABELS[row.liveness]}
-          </Badge>
+          </StateMark>
         </Group>
 
         <Anchor
@@ -164,14 +160,6 @@ export const SESSION_COLUMNS = [
   'Started',
 ] as const;
 
-/** Status tone for a session's liveness (status colour, never the accent). */
-const LIVENESS_TONE: Record<SessionRow['liveness'], string> = {
-  live: 'busy',
-  idle: 'idle',
-  ended: 'ok',
-  stale: 'warn',
-};
-
 /** Compact token count for the archive's Tokens column ("1.11M", "88.2k"). */
 export function formatTokenCount(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(2)}M`;
@@ -240,128 +228,112 @@ export function SessionTable({
         ))}
       </Stack>
 
-      <TableScrollContainer
-        minWidth={fixedColumns ? 0 : 820}
-        visibleFrom="sm"
-        className="data-table-scroll"
-      >
-        <Table
-          highlightOnHover
-          verticalSpacing="xs"
-          fz="sm"
-          className="data-table"
-          style={{ width: '100%' }}
-        >
-          <colgroup>
-            {SESSION_COLUMNS.map((column) => (
-              <col key={column} />
-            ))}
-          </colgroup>
-          <TableThead>
-            <TableTr>
-              {SESSION_COLUMNS.map((column, index) => (
-                <TableTh
-                  key={column}
-                  className={index >= 4 ? 'data-table__num' : undefined}
-                >
-                  {column}
-                </TableTh>
-              ))}
-            </TableTr>
-          </TableThead>
-          <TableTbody>
-            {rows.map((row) => (
-              <TableTr
-                key={row.sessionId}
-                data-testid={`session-row-${row.sessionId}`}
+      <DataTable minWidth={fixedColumns ? 0 : 820} visibleFrom="sm">
+        <colgroup>
+          {SESSION_COLUMNS.map((column) => (
+            <col key={column} />
+          ))}
+        </colgroup>
+        <TableThead>
+          <TableTr>
+            {SESSION_COLUMNS.map((column, index) => (
+              <TableTh
+                key={column}
+                className={index >= 4 ? 'data-table__num' : undefined}
               >
-                <TableTd className="data-table__session">
-                  <Group gap={6} wrap="nowrap" className="session-ref-line">
-                    <SourceBadge source={row.source} size="xs" />
-                    <SessionRef row={row} />
-                  </Group>
-                  <Anchor
-                    href={`/sessions/${row.sessionId}`}
-                    size="sm"
-                    className="session-title-link operations-item-title"
-                    style={{ display: 'block' }}
-                  >
-                    {row.title}
-                  </Anchor>
-                  <SessionStatusLine
-                    status={row.status}
-                    statusUpdatedAt={row.statusUpdatedAt}
-                    liveness={row.liveness}
-                  />
-                </TableTd>
-                <TableTd>
-                  {row.issueNumber !== undefined && row.issueUrl && (
-                    <Anchor
-                      href={row.issueUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="session-ref"
-                      title="Open the issue on GitHub"
-                    >
-                      {issueRef(row)}
-                    </Anchor>
-                  )}
-                </TableTd>
-                <TableTd>
-                  <AgentBadge agent={row.agent} />
-                </TableTd>
-                <TableTd>
-                  <span
-                    className="outcome-mark"
-                    data-tone={LIVENESS_TONE[row.liveness]}
-                    data-testid="session-row-liveness"
-                  >
-                    {LIVENESS_LABELS[row.liveness]}
-                  </span>
-                  {row.prUrls.length > 0 && (
-                    <Group gap={6} wrap="wrap" className="session-prs">
-                      {tablePrs(row.prUrls, find).map((pr) => (
-                        <Anchor
-                          key={pr.number}
-                          href={pr.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="session-ref"
-                        >
-                          PR #{pr.number}
-                        </Anchor>
-                      ))}
-                      {row.prUrls.length >
-                        tablePrs(row.prUrls, find).length && (
-                        <Text span size="xs" c="dimmed">
-                          +
-                          {row.prUrls.length -
-                            tablePrs(row.prUrls, find).length}{' '}
-                          earlier
-                        </Text>
-                      )}
-                    </Group>
-                  )}
-                </TableTd>
-                <TableTd className="data-table__num">
-                  {formatDuration(
-                    sessionDurationSeconds(row.startedAt, row.lastActivityAt),
-                  )}
-                </TableTd>
-                <TableTd
-                  className="data-table__num"
-                  title={`${row.totalTokens.toLocaleString('en-US')} cost-weighted tokens`}
-                >
-                  {formatTokenCount(row.totalTokens)}
-                </TableTd>
-                <TableTd className="data-table__num">
-                  <RelativeTime iso={row.startedAt} variant="compact" />
-                </TableTd>
-              </TableTr>
+                {column}
+              </TableTh>
             ))}
-          </TableTbody>
-        </Table>
-      </TableScrollContainer>
+          </TableTr>
+        </TableThead>
+        <TableTbody>
+          {rows.map((row) => (
+            <TableTr
+              key={row.sessionId}
+              data-testid={`session-row-${row.sessionId}`}
+            >
+              <TableTd className="data-table__session">
+                <Group gap={6} wrap="nowrap" className="session-ref-line">
+                  <SourceBadge source={row.source} size="xs" />
+                  <SessionRef row={row} />
+                </Group>
+                <Anchor
+                  href={`/sessions/${row.sessionId}`}
+                  size="sm"
+                  className="session-title-link operations-item-title"
+                  style={{ display: 'block' }}
+                >
+                  {row.title}
+                </Anchor>
+                <SessionStatusLine
+                  status={row.status}
+                  statusUpdatedAt={row.statusUpdatedAt}
+                  liveness={row.liveness}
+                />
+              </TableTd>
+              <TableTd>
+                {row.issueNumber !== undefined && row.issueUrl && (
+                  <Anchor
+                    href={row.issueUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="session-ref"
+                    title="Open the issue on GitHub"
+                  >
+                    {issueRef(row)}
+                  </Anchor>
+                )}
+              </TableTd>
+              <TableTd>
+                <AgentBadge agent={row.agent} />
+              </TableTd>
+              <TableTd>
+                <StateMark
+                  tone={SESSION_LIVENESS_TONE[row.liveness]}
+                  data-testid="session-row-liveness"
+                >
+                  {LIVENESS_LABELS[row.liveness]}
+                </StateMark>
+                {row.prUrls.length > 0 && (
+                  <Group gap={6} wrap="wrap" className="session-prs">
+                    {tablePrs(row.prUrls, find).map((pr) => (
+                      <Anchor
+                        key={pr.number}
+                        href={pr.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="session-ref"
+                      >
+                        PR #{pr.number}
+                      </Anchor>
+                    ))}
+                    {row.prUrls.length > tablePrs(row.prUrls, find).length && (
+                      <Text span size="xs" c="dimmed">
+                        +{row.prUrls.length - tablePrs(row.prUrls, find).length}{' '}
+                        earlier
+                      </Text>
+                    )}
+                  </Group>
+                )}
+              </TableTd>
+              <TableTd className="data-table__num">
+                {formatDuration(
+                  sessionDurationSeconds(row.startedAt, row.lastActivityAt),
+                )}
+              </TableTd>
+              <TableTd
+                className="data-table__num"
+                title={`${row.totalTokens.toLocaleString('en-US')} cost-weighted tokens`}
+              >
+                {formatTokenCount(row.totalTokens)}
+              </TableTd>
+              <TableTd className="data-table__num">
+                <RelativeTime iso={row.startedAt} variant="compact" />
+              </TableTd>
+            </TableTr>
+          ))}
+        </TableTbody>
+      </DataTable>
     </>
   );
 }

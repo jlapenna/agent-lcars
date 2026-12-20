@@ -245,7 +245,7 @@ describe('ClaimedIdleSection', () => {
     expect(screen.queryByTestId('claimed-idle-reason')).toBeNull();
   });
 
-  it('renders an observing badge, in blue with the full instant as its title, while the window is open', () => {
+  it('renders an observing mark, busy with the full instant as its title, while the window is open', () => {
     renderSection([
       makeItem({ number: 5, observeUntil: '2099-01-01T00:00:00Z' }),
     ]);
@@ -253,7 +253,8 @@ describe('ClaimedIdleSection', () => {
     const badge = screen.getByTestId('claimed-idle-reason');
     expect(badge.textContent).toBe('Observing until Jan 1');
     expect(badge).toHaveAttribute('title', '2099-01-01T00:00:00Z');
-    expect(badge.style.getPropertyValue('--badge-bg')).toContain('blue');
+    expect(badge).toHaveClass('ops-state');
+    expect(badge).toHaveAttribute('data-tone', 'busy');
   });
 
   it('an open observation window wins over "never dispatched" even with a resolved absent task', () => {

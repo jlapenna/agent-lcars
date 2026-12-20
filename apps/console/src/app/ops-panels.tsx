@@ -3,10 +3,7 @@ import {
   type ExecutionPhase,
   executionPhase,
 } from '@agent-lcars/dispatch-contracts';
-import type {
-  IssueAgentSessionDoc,
-  RunStatusClassification,
-} from '@agent-lcars/telemetry';
+import type { IssueAgentSessionDoc } from '@agent-lcars/telemetry';
 import { Anchor } from '@mantine/core';
 import type { CSSProperties, ReactNode } from 'react';
 
@@ -39,6 +36,7 @@ import {
 } from './agent-activity-panel';
 import { BridgePaneLink } from './bridge-pane-link';
 import type { DispatchFigures } from './bridge-readouts';
+import { DataTable } from './data-table';
 import { ExecutionStatus } from './execution-status';
 import { formatCost, formatDuration } from './format';
 import { MobileHistoryDisclosure } from './mobile-history-disclosure';
@@ -46,6 +44,7 @@ import {
   formatTokens,
   Meter,
   OpsPanel,
+  RUN_OUTCOME_TONE,
   Sparkline,
   StateMark,
   UNAVAILABLE,
@@ -235,7 +234,7 @@ function DispatchRow({
           {run.queue?.claimedBy ?? UNAVAILABLE}
         </td>
       )}
-      <td className="ops-num">
+      <td className="data-table__num">
         <ScreenshotStableDuration seconds={run.elapsedSeconds} />
       </td>
       <td className="ops-budget-cell">
@@ -518,14 +517,14 @@ export function ActiveDispatchesPanel({
             : 'No agent runs queued or running.'}
         </p>
       ) : (
-        <table className="ops-table ops-dispatch-table">
+        <DataTable stack className="ops-dispatch-table">
           <thead>
             <tr>
               <th>Agent</th>
               <th>Work item</th>
               <th>Phase</th>
               {showRunner && <th>Runner</th>}
-              <th className="ops-num">Elapsed</th>
+              <th className="data-table__num">Elapsed</th>
               <th>Budget</th>
             </tr>
           </thead>
@@ -590,7 +589,7 @@ export function ActiveDispatchesPanel({
               </tbody>
             );
           })}
-        </table>
+        </DataTable>
       )}
       {footer}
     </OpsPanel>
@@ -598,18 +597,6 @@ export function ActiveDispatchesPanel({
 }
 
 // ---- Recent completions ----
-
-const OUTCOME_TONE: Record<
-  RunStatusClassification,
-  'ok' | 'fail' | 'warn' | 'neutral'
-> = {
-  succeeded: 'ok',
-  failed: 'fail',
-  timeout: 'warn',
-  'silent-error': 'warn',
-  cancelled: 'neutral',
-  running: 'neutral',
-};
 
 function median(values: number[]): number | undefined {
   if (values.length === 0) return undefined;
@@ -656,15 +643,15 @@ export function RecentCompletionsPanel({
   ).length;
   const cycle = median(runs.map((run) => run.elapsedSeconds));
   const table = (
-    <table className="ops-table">
+    <DataTable stack>
       <thead>
         <tr>
           <th>Outcome</th>
           <th>Item</th>
           <th>Agent</th>
-          <th className="ops-num">Cycle</th>
-          <th className="ops-num">Cost</th>
-          <th className="ops-num">At</th>
+          <th className="data-table__num">Cycle</th>
+          <th className="data-table__num">Cost</th>
+          <th className="data-table__num">At</th>
         </tr>
       </thead>
       <tbody>
@@ -686,7 +673,7 @@ export function RecentCompletionsPanel({
             >
               <td>
                 <StateMark
-                  tone={OUTCOME_TONE[classification.status]}
+                  tone={RUN_OUTCOME_TONE[classification.status]}
                   data-testid="recent-run-conclusion"
                 >
                   {STATUS_LABELS[classification.status]}
@@ -752,20 +739,20 @@ export function RecentCompletionsPanel({
               <td>
                 <PipelineBadge pipeline={run.pipeline} />
               </td>
-              <td className="ops-num">
+              <td className="data-table__num">
                 <ScreenshotStableDuration seconds={run.elapsedSeconds} />
               </td>
-              <td className="ops-num">
+              <td className="data-table__num">
                 {cost === undefined ? UNAVAILABLE : formatCost(cost)}
               </td>
-              <td className="ops-num ops-dim">
+              <td className="data-table__num ops-dim">
                 <RelativeTime iso={run.updatedAt} variant="compact" />
               </td>
             </tr>
           );
         })}
       </tbody>
-    </table>
+    </DataTable>
   );
 
   return (

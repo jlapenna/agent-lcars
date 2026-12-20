@@ -1,4 +1,14 @@
+import type { RunState } from '@agent-lcars/orchestrator';
+import type {
+  RunStatusClassification,
+  SessionLiveness,
+} from '@agent-lcars/telemetry';
+import type { ItemState } from '@agent-lcars/work/derive';
 import type { ReactNode } from 'react';
+
+import type { FleetRunnerState } from '../lib/autoscaler-status';
+import type { ClaimedIdleReasonKind } from '../lib/claimed-idle';
+import type { LogicalWorkState } from '../lib/logical-work';
 
 /** Building blocks of the operations panels (design/fleet-console.html).
  * Dependency-free so client islands such as Shuttlebay can use them. */
@@ -12,19 +22,24 @@ export function formatTokens(tokens: number): string {
   return String(tokens);
 }
 
-/** Panel chrome: spine, uppercase head with count and trailing meta. */
+/** The one panel (docs/console-information-architecture.md "One scaffold"):
+ * the spine, then an optional head - title, count, trailing meta and
+ * trailing actions. Without a title it is a spine around its body. */
 export function OpsPanel({
   title,
   count,
   meta,
+  actions,
   signalled = false,
   className,
   children,
   ...rest
 }: {
-  title: string;
+  title?: string;
   count?: ReactNode;
   meta?: ReactNode;
+  /** Head controls after the meta (the Sessions archive's view toggle). */
+  actions?: ReactNode;
   /** The decision inbox carries the signal bar down its trailing edge. */
   signalled?: boolean;
   className?: string;
@@ -39,27 +54,37 @@ export function OpsPanel({
       {...rest}
     >
       <div className="ops-panel__body">
-        <div className="ops-panel__head">
-          <h2 className="ops-panel__title">{title}</h2>
-          {count !== undefined && (
-            <span className="ops-panel__count">{count}</span>
-          )}
-          {meta && <span className="ops-panel__meta">{meta}</span>}
-        </div>
+        {title !== undefined && (
+          <div className="ops-panel__head">
+            <h2 className="ops-panel__title">{title}</h2>
+            {count !== undefined && (
+              <span className="ops-panel__count">{count}</span>
+            )}
+            {meta && <span className="ops-panel__meta">{meta}</span>}
+            {actions}
+          </div>
+        )}
         {children}
       </div>
     </section>
   );
 }
 
-/** A coloured square and its label: run and runner state. */
+export type StateTone = 'ok' | 'fail' | 'warn' | 'busy' | 'idle' | 'neutral';
+
+/** The one status mark: a coloured square and its label. Every state the
+ * console draws - a run's outcome, a work item's state, a session's
+ * liveness, a runner's state - is one of these, never a Badge. */
 export function StateMark({
   tone,
   children,
   ...rest
 }: {
-  tone: 'ok' | 'fail' | 'warn' | 'busy' | 'idle' | 'neutral';
+  tone: StateTone;
   children: ReactNode;
+  title?: string;
+  /** A client clock may relabel the mark after hydration. */
+  suppressHydrationWarning?: boolean;
   'data-testid'?: string;
 }) {
   return (
@@ -68,6 +93,77 @@ export function StateMark({
     </span>
   );
 }
+
+/** One tone per state, wherever the state is drawn. */
+export const RUN_OUTCOME_TONE: Record<RunStatusClassification, StateTone> = {
+  succeeded: 'ok',
+  failed: 'fail',
+  timeout: 'warn',
+  'silent-error': 'warn',
+  cancelled: 'neutral',
+  running: 'neutral',
+};
+
+export const ITEM_STATE_TONE: Record<ItemState, StateTone> = {
+  running: 'busy',
+  parked: 'warn',
+  failed: 'fail',
+  done: 'ok',
+  canceled: 'idle',
+};
+
+export const LOGICAL_WORK_TONE: Record<LogicalWorkState, StateTone> = {
+  dispatching: 'busy',
+  active: 'busy',
+  'human-needed': 'warn',
+  completed: 'ok',
+  anomaly: 'fail',
+  unavailable: 'idle',
+  unknown: 'idle',
+};
+
+/** `idle` is waiting on its user; `stale` has no watcher heartbeat, like an
+ * offline runner; `ended` also covers a frozen watcher, so it never reads
+ * healthy. */
+export const SESSION_LIVENESS_TONE: Record<SessionLiveness, StateTone> = {
+  live: 'busy',
+  idle: 'warn',
+  ended: 'neutral',
+  stale: 'fail',
+};
+
+/** An orchestrator run (an item's Runs). A finished run whose result is not
+ * ok is drawn as `failed`, `fail`, by its row. */
+export const RUN_STATE_TONE: Record<RunState, StateTone> = {
+  pending: 'neutral',
+  running: 'busy',
+  finished: 'ok',
+  canceled: 'warn',
+  lost: 'fail',
+};
+
+/** Why claimed work sits idle (Work › claimed-idle). */
+export const CLAIMED_IDLE_REASON_TONE: Record<
+  ClaimedIdleReasonKind,
+  StateTone
+> = {
+  finished: 'ok',
+  observing: 'busy',
+  'never-dispatched': 'neutral',
+  parked: 'neutral',
+  failed: 'neutral',
+  lost: 'neutral',
+  canceled: 'neutral',
+};
+
+export const RUNNER_STATE_TONE: Record<FleetRunnerState, StateTone> = {
+  starting: 'neutral',
+  idle: 'idle',
+  busy: 'busy',
+  online: 'ok',
+  draining: 'warn',
+  offline: 'fail',
+};
 
 /** A flat track with a fill: budget, load, share of a total. */
 export function Meter({

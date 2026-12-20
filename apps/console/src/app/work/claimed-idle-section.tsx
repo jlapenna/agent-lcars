@@ -1,4 +1,4 @@
-import { Anchor, Badge, Group, Text } from '@mantine/core';
+import { Anchor, Group, Text } from '@mantine/core';
 
 import type { ActionItem } from '../../lib/action-items';
 import type { AuthoritativeTaskState } from '../../lib/authoritative-task-state';
@@ -10,7 +10,12 @@ import type { CliSession } from '../../lib/cli-sessions';
 import { repoItemKey, repoKey } from '../../lib/watched-repo';
 import { CompactItemRow } from '../compact-item-row';
 import { CloseIssueButton, ItemOverflowMenu } from '../item-overflow-menu';
-import { OpsPanel, UNAVAILABLE } from '../ops-primitives';
+import {
+  CLAIMED_IDLE_REASON_TONE,
+  OpsPanel,
+  StateMark,
+  UNAVAILABLE,
+} from '../ops-primitives';
 import { RelativeTime } from '../relative-time';
 
 /**
@@ -121,26 +126,16 @@ export function ClaimedIdleSection({
                 action={
                   <Group gap={4} wrap="nowrap">
                     {activeRun && (
-                      <Badge
-                        variant="filled"
-                        color="blue"
-                        size="xs"
+                      <StateMark
+                        tone="busy"
                         data-testid="claimed-idle-active-run"
                       >
                         locked · {activeRun.state}
-                      </Badge>
+                      </StateMark>
                     )}
                     {reason && (
-                      <Badge
-                        variant="light"
-                        color={
-                          reason.kind === 'finished'
-                            ? 'green'
-                            : reason.kind === 'observing'
-                              ? 'blue'
-                              : 'gray'
-                        }
-                        size="xs"
+                      <StateMark
+                        tone={CLAIMED_IDLE_REASON_TONE[reason.kind]}
                         data-testid="claimed-idle-reason"
                         title={
                           reason.kind === 'observing' && item.observeUntil
@@ -149,7 +144,7 @@ export function ClaimedIdleSection({
                         }
                       >
                         {reason.label}
-                      </Badge>
+                      </StateMark>
                     )}
                     {session && (
                       <Anchor

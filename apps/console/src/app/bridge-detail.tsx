@@ -1,6 +1,6 @@
 import { isSourceManagedWork } from '@agent-lcars/work';
 import type { WorkSummary } from '@agent-lcars/work/derive';
-import { Anchor, Card, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Stack, Text, Title } from '@mantine/core';
 
 import { ActionItemCard } from './action-item-card';
 import {
@@ -11,6 +11,7 @@ import {
 import type { BridgeDetail as BridgeDetailDescriptor } from './bridge-rows';
 import { bridgeSelectionHref, type BridgeView } from './bridge-selection';
 import { WorkItemSummary } from './item/item-summary';
+import { OpsPanel } from './ops-primitives';
 import { githubIssueHref } from './parked-work-panel';
 import { renderCardMarkdown } from './render-card-markdown';
 import { type WorkAction, WorkActions } from './work/work-actions';
@@ -129,7 +130,7 @@ export function BridgeDetail({
       ) : detail.kind === 'parkedWork' ? (
         // Stopped work previews the item page: the same summary, plus only
         // the cancel and redispatch controls this surface owns.
-        <Card withBorder padding="md" className="lcars-panel">
+        <OpsPanel>
           <Stack gap="md">
             <WorkItemSummary work={detail.item} anchor={detail.item.anchor}>
               <StoppedWorkRuns runs={detail.item.runs} />
@@ -157,9 +158,9 @@ export function BridgeDetail({
               </Anchor>
             )}
           </Stack>
-        </Card>
+        </OpsPanel>
       ) : (
-        <Card withBorder padding="md" className="lcars-panel">
+        <OpsPanel>
           <Stack gap="sm">
             {detail.kind === 'liveRun' && (
               <LiveRunRow
@@ -175,7 +176,7 @@ export function BridgeDetail({
               <CliSessionRow session={detail.session} variant="detail" />
             )}
           </Stack>
-        </Card>
+        </OpsPanel>
       )}
     </div>
   );

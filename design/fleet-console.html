@@ -1394,8 +1394,9 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('a[href="#"]')) { e.preventDefault(); return; }
   const nav = e.target.closest('.nav a, .menu a[data-key]');
   // Navigation keeps the current page until the next is ready; the control
-  // that started it carries the wait (simulated here as 900 ms).
-  if (nav) { e.preventDefault(); closeMenu(); clearNavPending(); if (nav.dataset.key === document.body.dataset.destination) return; navCue = nav.closest('.menu') ? $('#menu-btn') : nav; navCue.setAttribute('data-pending', ''); const key = nav.dataset.key; navTimer = setTimeout(() => { clearNavPending(); location.hash = key; }, 900); return; }
+  // that started it carries the wait (simulated here as 900 ms). Only the
+  // current route itself is skipped: Work from a Work sub-page opens Items.
+  if (nav) { e.preventDefault(); closeMenu(); clearNavPending(); if (nav.dataset.key === (location.hash.slice(1) || start)) return; navCue = nav.closest('.menu') ? $('#menu-btn') : nav; navCue.setAttribute('data-pending', ''); const key = nav.dataset.key; navTimer = setTimeout(() => { clearNavPending(); location.hash = key; }, 900); return; }
   if (!e.target.closest('#menu')) closeMenu();
   const seg = e.target.closest('.seg button');
   if (seg && !seg.disabled) seg.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === seg)));

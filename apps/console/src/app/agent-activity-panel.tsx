@@ -36,6 +36,11 @@ import { BridgePaneLink } from './bridge-pane-link';
 import { runKey } from './bridge-selection';
 import { ExecutionStatus } from './execution-status';
 import { formatCost, formatDuration } from './format';
+import {
+  RUN_OUTCOME_TONE,
+  SESSION_LIVENESS_TONE,
+  StateMark,
+} from './ops-primitives';
 import { RelativeTime } from './relative-time';
 import { RepoScopeBadge } from './repo-scope-badge';
 import { SessionStatusLine } from './session-status-line';
@@ -49,8 +54,7 @@ export { FleetChip } from './fleet-status';
 // instead" special case now lives, moved into the classifier itself so
 // there's one source of truth instead of a UI-local re-derivation.
 // Exported (mirroring PipelineBadge/FleetChip's #3024 precedent) so
-// run rows reuse the identical mapping instead of a second hand-rolled
-// status-to-color ternary.
+// run rows reuse the identical labels; the tone is RUN_OUTCOME_TONE.
 export const STATUS_LABELS: Record<RunStatusClassification, string> = {
   running: 'running',
   succeeded: 'success',
@@ -58,15 +62,6 @@ export const STATUS_LABELS: Record<RunStatusClassification, string> = {
   timeout: 'timeout',
   cancelled: 'cancelled',
   'silent-error': 'silent error',
-};
-
-export const STATUS_COLORS: Record<RunStatusClassification, string> = {
-  running: 'blue',
-  succeeded: 'green',
-  failed: 'red',
-  timeout: 'yellow',
-  cancelled: 'yellow',
-  'silent-error': 'orange',
 };
 
 export function budgetColor(fraction: number): string {
@@ -522,15 +517,12 @@ export function FinishedRunRow({
         {run.displayTitle}
       </Anchor>
       <Group gap="xs" wrap="wrap">
-        <Badge
-          variant="light"
-          color={STATUS_COLORS[classification.status]}
-          size="xs"
-          style={{ flexShrink: 0 }}
+        <StateMark
+          tone={RUN_OUTCOME_TONE[classification.status]}
           data-testid="recent-run-conclusion"
         >
           {STATUS_LABELS[classification.status]}
-        </Badge>
+        </StateMark>
         <PipelineBadge pipeline={run.pipeline} />
         <RepoBadge repo={run.repo} />
       </Group>
@@ -586,14 +578,6 @@ export const LIVENESS_LABELS: Record<CliSession['liveness'], string> = {
   stale: 'stale',
 };
 
-export const LIVENESS_COLORS: Record<CliSession['liveness'], string> = {
-  live: 'green',
-  idle: 'yellow',
-  ended: 'gray',
-  // No watcher heartbeat at all - same severity class as an offline runner.
-  stale: 'red',
-};
-
 /** A transcript UUID is a routing key, not a useful label on the Bridge. */
 function cliSessionLabel(session: CliSession): string {
   return (
@@ -645,15 +629,12 @@ export function CliSessionRow({
             liveness={session.liveness}
           />
           <Group gap="xs" wrap="wrap">
-            <Badge
-              variant="filled"
-              color={LIVENESS_COLORS[session.liveness]}
-              size="xs"
-              style={{ flexShrink: 0 }}
+            <StateMark
+              tone={SESSION_LIVENESS_TONE[session.liveness]}
               data-testid="cli-session-liveness"
             >
               {LIVENESS_LABELS[session.liveness]}
-            </Badge>
+            </StateMark>
             <AgentBadge agent={session.agent} />
             {session.repo && <RepoBadge repo={session.repo} />}
           </Group>
@@ -702,15 +683,12 @@ export function CliSessionRow({
         liveness={session.liveness}
       />
       <Group gap="xs" wrap="wrap">
-        <Badge
-          variant="filled"
-          color={LIVENESS_COLORS[session.liveness]}
-          size="xs"
-          style={{ flexShrink: 0 }}
+        <StateMark
+          tone={SESSION_LIVENESS_TONE[session.liveness]}
           data-testid="cli-session-liveness"
         >
           {LIVENESS_LABELS[session.liveness]}
-        </Badge>
+        </StateMark>
         <AgentBadge agent={session.agent} />
         {session.repo && <RepoBadge repo={session.repo} />}
         {session.pr && (

@@ -18,6 +18,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 import { ConsoleWorkspace } from '../../../console-workspace';
+import { DataTable } from '../../../data-table';
 import { OpsPanel } from '../../../ops-primitives';
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -116,38 +117,36 @@ export function JobCredentialsPanel() {
           Values are accepted when uploading a version and are never shown in
           this list.
         </p>
-        <Table.ScrollContainer minWidth={700}>
-          <Table>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Name</Table.Th>
-                <Table.Th>Identity</Table.Th>
-                <Table.Th>Version</Table.Th>
-                <Table.Th>Status</Table.Th>
-                <Table.Th>Expiry</Table.Th>
-                <Table.Th>Last use</Table.Th>
+        <DataTable minWidth={700}>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Name</Table.Th>
+              <Table.Th>Identity</Table.Th>
+              <Table.Th>Version</Table.Th>
+              <Table.Th>Status</Table.Th>
+              <Table.Th>Expiry</Table.Th>
+              <Table.Th>Last use</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {registry?.secrets.map((secret) => (
+              <Table.Tr key={secret.name}>
+                <Table.Td>{secret.name}</Table.Td>
+                <Table.Td>
+                  {secret.login ?? secret.serviceAccount ?? secret.kind}
+                </Table.Td>
+                <Table.Td>
+                  {secret.kind === 'gcp-service-account'
+                    ? 'Minted at delivery'
+                    : (secret.promotedVersion ?? 'Not promoted')}
+                </Table.Td>
+                <Table.Td>{secret.enabled ? 'Enabled' : 'Disabled'}</Table.Td>
+                <Table.Td>{secret.expiresAt ?? 'Not declared'}</Table.Td>
+                <Table.Td>{secret.lastUsedAt ?? 'Never'}</Table.Td>
               </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {registry?.secrets.map((secret) => (
-                <Table.Tr key={secret.name}>
-                  <Table.Td>{secret.name}</Table.Td>
-                  <Table.Td>
-                    {secret.login ?? secret.serviceAccount ?? secret.kind}
-                  </Table.Td>
-                  <Table.Td>
-                    {secret.kind === 'gcp-service-account'
-                      ? 'Minted at delivery'
-                      : (secret.promotedVersion ?? 'Not promoted')}
-                  </Table.Td>
-                  <Table.Td>{secret.enabled ? 'Enabled' : 'Disabled'}</Table.Td>
-                  <Table.Td>{secret.expiresAt ?? 'Not declared'}</Table.Td>
-                  <Table.Td>{secret.lastUsedAt ?? 'Never'}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+            ))}
+          </Table.Tbody>
+        </DataTable>
         {registry && registry.secrets.length === 0 && (
           <p>No secrets registered.</p>
         )}
@@ -292,48 +291,46 @@ export function JobCredentialsPanel() {
           Set revisions are immutable. Grants authorize an exact repository,
           job, profile and set revision.
         </p>
-        <Table.ScrollContainer minWidth={600}>
-          <Table>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Set</Table.Th>
-                <Table.Th>Bindings</Table.Th>
-                <Table.Th>Consumers</Table.Th>
+        <DataTable minWidth={600}>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Set</Table.Th>
+              <Table.Th>Bindings</Table.Th>
+              <Table.Th>Consumers</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {registry?.sets.map((set) => (
+              <Table.Tr key={`${set.name}-${set.revision}`}>
+                <Table.Td>
+                  {set.name} · revision {set.revision}
+                </Table.Td>
+                <Table.Td>
+                  {[
+                    set.github,
+                    ...Object.values(set.environment),
+                    ...Object.values(set.files),
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                </Table.Td>
+                <Table.Td>
+                  {registry.grants
+                    .filter(
+                      (grant) =>
+                        grant.credentialSet.name === set.name &&
+                        grant.credentialSet.revision === set.revision,
+                    )
+                    .map(
+                      (grant) =>
+                        `${grant.repository}:${grant.job} (${grant.enabled ? (grant.allowScheduled ? 'manual and scheduled' : 'manual') : 'revoked'})`,
+                    )
+                    .join(', ') || 'None'}
+                </Table.Td>
               </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {registry?.sets.map((set) => (
-                <Table.Tr key={`${set.name}-${set.revision}`}>
-                  <Table.Td>
-                    {set.name} · revision {set.revision}
-                  </Table.Td>
-                  <Table.Td>
-                    {[
-                      set.github,
-                      ...Object.values(set.environment),
-                      ...Object.values(set.files),
-                    ]
-                      .filter(Boolean)
-                      .join(', ')}
-                  </Table.Td>
-                  <Table.Td>
-                    {registry.grants
-                      .filter(
-                        (grant) =>
-                          grant.credentialSet.name === set.name &&
-                          grant.credentialSet.revision === set.revision,
-                      )
-                      .map(
-                        (grant) =>
-                          `${grant.repository}:${grant.job} (${grant.enabled ? (grant.allowScheduled ? 'manual and scheduled' : 'manual') : 'revoked'})`,
-                      )
-                      .join(', ') || 'None'}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+            ))}
+          </Table.Tbody>
+        </DataTable>
         <form
           onSubmit={(event) => {
             event.preventDefault();

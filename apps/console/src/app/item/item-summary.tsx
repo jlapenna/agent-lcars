@@ -1,31 +1,20 @@
 import { workRepository } from '@agent-lcars/work';
-import {
-  type ItemState,
-  type WorkSummary,
-  workTitle,
-} from '@agent-lcars/work/derive';
+import { type WorkSummary, workTitle } from '@agent-lcars/work/derive';
 import { Anchor, Badge, Group, Stack, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
 
 import type { ActionItem } from '../../lib/action-items';
 import { type ItemAnchor, itemHref } from '../../lib/item-href';
 import { repoDisplayName, repoKey } from '../../lib/watched-repo';
+import { ITEM_STATE_TONE, StateMark, type StateTone } from '../ops-primitives';
 import { RelativeTime } from '../relative-time';
-
-export const WORK_STATE_COLORS: Record<ItemState, string> = {
-  parked: 'yellow',
-  failed: 'red',
-  running: 'blue',
-  done: 'green',
-  canceled: 'gray',
-};
 
 export interface ItemSummaryProps {
   anchor: ItemAnchor;
   /** `owner/name`, or a watched repository's alias. */
   repository: string;
   title: string;
-  state?: { label: string; color: string };
+  state?: { label: string; tone: StateTone };
   badges?: ReactNode;
   meta?: ReactNode;
   /** The source link; `status` is the tracker's own status beside it. */
@@ -96,13 +85,9 @@ export function ItemSummary({
         </div>
         <Group gap={6} wrap="wrap" style={{ flexShrink: 0 }}>
           {state && (
-            <Badge
-              color={state.color}
-              size="sm"
-              data-testid="item-summary-state"
-            >
+            <StateMark tone={state.tone} data-testid="item-summary-state">
               {state.label}
-            </Badge>
+            </StateMark>
           )}
           {badges}
           {external && (
@@ -146,7 +131,7 @@ type SummarizedWork = Pick<
 >;
 
 export function workState(work: Pick<WorkSummary, 'state'>) {
-  return { label: work.state, color: WORK_STATE_COLORS[work.state] };
+  return { label: work.state, tone: ITEM_STATE_TONE[work.state] };
 }
 
 function effectivePipeline(work: SummarizedWork): string {

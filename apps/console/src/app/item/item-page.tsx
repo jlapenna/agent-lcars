@@ -10,7 +10,7 @@ import { PipelineBadge } from '../agent-activity-panel';
 import { ConsoleWorkspace } from '../console-workspace';
 import { IssueSourcePanel } from '../issue-source';
 import { ItemOverflowMenu } from '../item-overflow-menu';
-import { OpsPanel } from '../ops-primitives';
+import { LOGICAL_WORK_TONE, OpsPanel, StateMark } from '../ops-primitives';
 import { GithubDetailReply } from '../task/github-detail-reply';
 import { ReviewWait } from '../task/review-wait';
 import { RunsSection } from '../task/runs-section';
@@ -40,16 +40,6 @@ const LOGICAL_STATE_LABELS: Record<LogicalWorkState, string> = {
   completed: 'completed',
   anomaly: 'anomaly',
   unknown: 'unknown',
-};
-
-const LOGICAL_STATE_COLORS: Record<LogicalWorkState, string> = {
-  unavailable: 'gray',
-  dispatching: 'blue',
-  active: 'blue',
-  'human-needed': 'orange',
-  completed: 'green',
-  anomaly: 'red',
-  unknown: 'gray',
 };
 
 export type GithubItemDetail = Extract<TaskDetailResult, { status: 'ok' }>;
@@ -156,14 +146,12 @@ function githubSections(task: GithubItemDetail): Sections {
             {(!history ||
               work.state === 'anomaly' ||
               work.state === 'unavailable') && (
-              <Badge
-                variant="filled"
-                color={LOGICAL_STATE_COLORS[work.state]}
-                size="sm"
+              <StateMark
+                tone={LOGICAL_WORK_TONE[work.state]}
                 data-testid="logical-work-state"
               >
                 {LOGICAL_STATE_LABELS[work.state]}
-              </Badge>
+              </StateMark>
             )}
             <Badge variant="outline" color="gray" size="sm">
               {anchorState}

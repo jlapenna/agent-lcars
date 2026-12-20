@@ -6,6 +6,7 @@ import { Anchor, Badge, Divider, Group, Stack, Text } from '@mantine/core';
 import type { AgentPipeline } from '../../lib/agent-activity';
 import { PipelineBadge } from '../agent-activity-panel';
 import { ExecutionStatus } from '../execution-status';
+import { RUN_STATE_TONE, StateMark, type StateTone } from '../ops-primitives';
 import { RelativeTime } from '../relative-time';
 import { ProviderFallbackSummary } from '../work/provider-fallback-summary';
 import { resultRefs } from '../work/result-refs';
@@ -17,14 +18,6 @@ const RUN_STATE_LABELS: Record<RunState, string> = {
   finished: 'finished',
   canceled: 'canceled',
   lost: 'lost',
-};
-
-const RUN_STATE_COLORS: Record<RunState, string> = {
-  pending: 'gray',
-  running: 'blue',
-  finished: 'green',
-  canceled: 'yellow',
-  lost: 'red',
 };
 
 /** Who caused a run event, in reader-facing terms - mirrors
@@ -52,13 +45,13 @@ function isKnownPipeline(pipeline: string): pipeline is AgentPipeline {
 
 /** A finished-but-unsuccessful run reads as "failed", the one place this
  * view diverges from a flat `RUN_STATE_LABELS` lookup. */
-function runStateBadge(run: Run): { label: string; color: string } {
+function runStateMark(run: Run): { label: string; tone: StateTone } {
   if (run.state === 'finished' && run.result && !run.result.ok) {
-    return { label: 'failed', color: 'red' };
+    return { label: 'failed', tone: 'fail' };
   }
   return {
     label: RUN_STATE_LABELS[run.state],
-    color: RUN_STATE_COLORS[run.state],
+    tone: RUN_STATE_TONE[run.state],
   };
 }
 
@@ -116,9 +109,9 @@ function RunResultView({ result }: { result: Run['result'] }) {
   if (!result) return null;
   return (
     <Group gap={6} wrap="wrap" data-testid="run-result">
-      <Badge variant="filled" color={result.ok ? 'green' : 'red'} size="xs">
+      <StateMark tone={result.ok ? 'ok' : 'fail'}>
         {result.ok ? 'ok' : 'not ok'}
-      </Badge>
+      </StateMark>
       {result.summary && (
         <Text size="xs" style={{ whiteSpace: 'pre-wrap' }}>
           {result.summary}
@@ -150,7 +143,7 @@ function RunResultView({ result }: { result: Run['result'] }) {
  * renders this whenever a task has recorded Runs.
  */
 function RunRow({ run, anchorPrefix }: { run: Run; anchorPrefix: string }) {
-  const badge = runStateBadge(run);
+  const mark = runStateMark(run);
   const generation = parseRunGeneration(run.runId);
   return (
     <Stack
@@ -159,14 +152,9 @@ function RunRow({ run, anchorPrefix }: { run: Run; anchorPrefix: string }) {
       data-testid={`${anchorPrefix}-${run.runId}`}
     >
       <Group gap="xs" wrap="wrap">
-        <Badge
-          variant="filled"
-          color={badge.color}
-          size="xs"
-          data-testid="run-state"
-        >
-          {badge.label}
-        </Badge>
+        <StateMark tone={mark.tone} data-testid="run-state">
+          {mark.label}
+        </StateMark>
         <RunPipelineBadge pipeline={run.pipeline} />
         {generation !== undefined && (
           <Badge variant="outline" color="gray" size="xs">

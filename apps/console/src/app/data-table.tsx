@@ -1,0 +1,64 @@
+import { Table, TableScrollContainer } from '@mantine/core';
+import type { CSSProperties, ReactNode } from 'react';
+
+/**
+ * The one table (docs/console-information-architecture.md "One scaffold"):
+ * every list the console draws as a table is a `DataTable`, and nothing else
+ * renders a `<table>`. One treatment, `.data-table`, in global.css; a list
+ * picks its columns, not a table of its own. Server-safe (no hooks), so
+ * server pages and client islands share it.
+ */
+export function DataTable({
+  children,
+  minWidth,
+  visibleFrom,
+  stack = false,
+  scrollLabel,
+  className,
+  style,
+  ...rest
+}: {
+  children: ReactNode;
+  /** Scrolls the table sideways below this width. */
+  minWidth?: number;
+  /** Hidden below this breakpoint, where the list draws its card rows. */
+  visibleFrom?: 'sm';
+  /** On a phone each row is laid out as a card with 44px link targets. */
+  stack?: boolean;
+  /** Names the scroll container as a focusable region, so a keyboard can
+   * scroll a table wider than the screen. */
+  scrollLabel?: string;
+  /** A thing's own column rules (`ops-dispatch-table`). */
+  className?: string;
+  style?: CSSProperties;
+  'data-testid'?: string;
+  'aria-label'?: string;
+}) {
+  const table = (
+    <Table
+      highlightOnHover
+      verticalSpacing="xs"
+      fz="sm"
+      className={['data-table', className].filter(Boolean).join(' ')}
+      data-stack={stack ? '' : undefined}
+      style={style}
+      visibleFrom={minWidth === undefined ? visibleFrom : undefined}
+      {...rest}
+    >
+      {children}
+    </Table>
+  );
+  if (minWidth === undefined) return table;
+  return (
+    <TableScrollContainer
+      minWidth={minWidth}
+      visibleFrom={visibleFrom}
+      className="data-table-scroll"
+      {...(scrollLabel === undefined
+        ? {}
+        : { role: 'region', 'aria-label': scrollLabel, tabIndex: 0 })}
+    >
+      {table}
+    </TableScrollContainer>
+  );
+}

@@ -4,7 +4,7 @@ import {
   ISSUE_AGENT_SESSION_RETENTION_DAYS,
   SESSION_AGENTS,
 } from '@agent-lcars/telemetry';
-import { Anchor, Card, Group, Title } from '@mantine/core';
+import { Anchor } from '@mantine/core';
 import { redirect } from 'next/navigation';
 import { cache, Suspense } from 'react';
 
@@ -30,6 +30,7 @@ import { ConsoleWorkspace } from '../console-workspace';
 import { FilterToolbar } from '../filter-toolbar';
 import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
+import { OpsPanel } from '../ops-primitives';
 import { PageLoading } from '../page-loading';
 import { parseRunViewFilters, type RunWindow } from '../run-view-filters';
 import { windowFlatRows, windowIssueGroups } from './archive-window';
@@ -154,29 +155,21 @@ async function SessionsBody({
         />
       }
     >
-      <Card withBorder className="lcars-panel lcars-panel-inset">
-        <Group
-          gap={10}
-          align="baseline"
-          wrap="nowrap"
-          className="lcars-panel__head"
-        >
-          {/* The mockup's "Sessions · today": the toolbar's window label. */}
-          <Title order={2}>
-            Sessions ·{' '}
-            {windowOptions(query.days).find(
-              (option) => option.value === archiveDaysParam(query.days),
-            )?.label ?? `${query.days}d`}
-          </Title>
-          <span className="lcars-panel__count">{rows.length}</span>
-          <span className="lcars-panel__meta">
-            {[
-              view === 'by-issue' ? 'grouped by issue' : 'flat',
-              ...describeArchiveFilters(query),
-              `retained ${ISSUE_AGENT_SESSION_RETENTION_DAYS} days · CLI ${CLI_SESSION_RETENTION_DAYS}`,
-            ].join(' · ')}
-          </span>
-          {/* The panel's own layout control, beside the meta it names. */}
+      <OpsPanel
+        // The mockup's "Sessions · today": the toolbar's window label.
+        title={`Sessions · ${
+          windowOptions(query.days).find(
+            (option) => option.value === archiveDaysParam(query.days),
+          )?.label ?? `${query.days}d`
+        }`}
+        count={rows.length}
+        meta={[
+          view === 'by-issue' ? 'grouped by issue' : 'flat',
+          ...describeArchiveFilters(query),
+          `retained ${ISSUE_AGENT_SESSION_RETENTION_DAYS} days · CLI ${CLI_SESSION_RETENTION_DAYS}`,
+        ].join(' · ')}
+        // The panel's own layout control, beside the meta it names.
+        actions={
           <ViewToggle
             view={view}
             flatHref={displayHref(query, {
@@ -190,7 +183,9 @@ async function SessionsBody({
               window: runWindow,
             })}
           />
-        </Group>
+        }
+        className="ops-panel--inset"
+      >
         <div data-testid="sessions-archive-content">
           {grouped ? (
             <IssueGroupedSessions
@@ -219,7 +214,7 @@ async function SessionsBody({
             </Anchor>
           )}
         </div>
-      </Card>
+      </OpsPanel>
       {/* After the archive, so its streamed arrival never shifts it. */}
       <Suspense fallback={null}>
         <FinishedRunsSection

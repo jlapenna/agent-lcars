@@ -270,8 +270,9 @@ Every routed page is declared the same way:
   the same labels and option text. A route omits a control it cannot honor; it
   does not rename one.
 - One row component per thing: item, run, session, decision. A list picks
-  columns and density, not a different component.
-- One table, one panel (`OpsPanel`) and one status mark (`StateMark`).
+  columns, density and form, not a different component.
+- One table (`DataTable`), one panel (`OpsPanel`) and one status mark
+  (`StateMark`).
 - No route-named CSS. A rule in `global.css` names a primitive, a role or a
   thing, never a destination.
 
@@ -296,39 +297,98 @@ and `DetailWorkspace` are retired; Work's warnings band is
 
 ### Rows, tables, panels and status marks
 
-Each thing has one row component, used by every list and preview of it:
+Each thing has one row component, used by every list and preview of it. A
+list chooses the row's form with props, never with a second component:
 
-| Thing        | Row component (target)                                               | Lists and previews                                                                                                                                           |
-| ------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live run     | `DispatchRow` (`ops-panels.tsx`)                                     | Bridge Active dispatches; Bridge preview (now `LiveRunRow`)                                                                                                  |
-| Finished run | `FinishedRunRow` (`agent-activity-panel.tsx`)                        | Sessions Recent completions (now an inline row in `RecentCompletionsPanel`); Bridge and Sessions preview                                                     |
-| Session      | `SessionRow`, from `SessionTable`'s row and `SessionCard`            | Sessions archive; Bridge CLI sessions (now `CliSessionRow`); item page Sessions (now `SessionsList`)                                                         |
-| Work item    | `ItemRow`, from `WorkTable`'s row and `WorkCard`                     | Work admitted and recent; Work stopped (now `parked-work-row`); Work claimed-idle (now `CompactItemRow`); Bridge post-deploy and blocked (now an inline row) |
-| Decision     | `DecisionRow`, from `QueueItemRow` and `NativeDecisionRow`           | Inbox                                                                                                                                                        |
-| Runner       | `RunnerRow` (`runner-rows.tsx`)                                      | Shuttlebay Runners                                                                                                                                           |
-| Schedule     | `ScheduleList`'s row and `ScheduleCard`                              | Work › Schedules                                                                                                                                             |
-| Spend        | The ledger tables and `ledger-card` rows (`costs/ledger-tables.tsx`) | Costs                                                                                                                                                        |
+- `form`: `table` (a row of a `DataTable`), `card` (the same fields laid out
+  as a block, for a phone and for lists drawn without a table) or `preview`
+  (the selection pane's heading row).
+- `density`: follows the Settings density (default or compact) through the
+  table and the row padding tokens; a row does not restate it.
 
-One table treatment, one panel and one status mark serve them:
+In every form a row keeps every field, link, action, menu, badge, selection
+and preview behaviour, unavailable state, accessible name and 44px phone
+target it has in any other. A `DataTable` with `stack` lays a `table` row out
+as a card on a phone, so a list that uses it needs no `card` form there.
 
-- **Table.** `.data-table` is the one Mantine table treatment (Sessions, Work,
-  the Costs ledgers), with `.data-table__num` for figures; `.ops-table` is the
-  plain-table treatment the operations panels use, whose rows stack into
-  cards on a phone. The target is one table: the `.ops-table` phone stacking
-  with the `.data-table` density, sorting and paging hooks.
-- **Panel.** `OpsPanel` (`ops-primitives.tsx`). Panels still built from a
-  Mantine `Card` with `.lcars-panel`: Work's admitted and recent queues, the
-  Sessions archive and Spend by repository share one head
-  (`.lcars-panel__head`, `__count` and `__meta`); Bridge's preview cards have
-  no count or meta and use the Card panel's title rule only.
-- **Status mark.** `StateMark` (`.ops-state`). Work's and Sessions' tables
-  draw `.outcome-mark`, the same square and label in a darker mix of each
-  hue.
+| Thing        | Row component (target)                                      | Forms                                   | Lists and previews; the component each uses now where it differs                                                                                             |
+| ------------ | ----------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Live run     | `DispatchRow` (`ops-panels.tsx`)                            | `table` (stacked on a phone), `preview` | Bridge Active dispatches; Bridge preview (now `LiveRunRow`)                                                                                                  |
+| Finished run | `FinishedRunRow` (`agent-activity-panel.tsx`)               | `table` (stacked on a phone), `preview` | Sessions Recent completions (now an inline row in `RecentCompletionsPanel`); Bridge and Sessions preview                                                     |
+| Session      | `SessionRow`, from `SessionTable`'s row and `SessionCard`   | `table`, `card`, `preview`              | Sessions archive; Bridge CLI sessions (now `CliSessionRow`, two variants); item page Sessions (now `SessionsList`); Bridge preview (now `CliSessionRow`)     |
+| Work item    | `ItemRow`, from `WorkTable`'s row and `WorkCard`            | `table`, `card`                         | Work admitted and recent; Work stopped (now `parked-work-row`); Work claimed-idle (now `CompactItemRow`); Bridge post-deploy and blocked (now an inline row) |
+| Item run     | `RunRow` (`task/runs-section.tsx`)                          | `table`, `card`                         | Item page Runs (now `RunsTable`'s row and `RunRow`)                                                                                                          |
+| Decision     | `DecisionRow`, from `QueueItemRow` and `NativeDecisionRow`  | `card`                                  | Inbox                                                                                                                                                        |
+| Runner       | `RunnerRow` (`runner-rows.tsx`)                             | `card`                                  | Shuttlebay Runners                                                                                                                                           |
+| Schedule     | `ScheduleRow`, from `ScheduleList`'s row and `ScheduleCard` | `table`, `card`                         | Work › Schedules                                                                                                                                             |
+| Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)            | `card`                                  | Work › Jobs                                                                                                                                                  |
+| Spend        | `LedgerRow`, from the ledger tables' rows and `ledger-card` | `table`, `card`                         | Costs ledgers (`costs/ledger-tables.tsx`); Spend by repository                                                                                               |
+
+One table, one panel and one status mark serve them:
+
+- **Table.** `DataTable` (`data-table.tsx`) draws every table, and no
+  component renders a `<table>` itself (rendered Markdown keeps its own
+  tables). It is one treatment, `.data-table`: a display-face column head
+  in dim ink over the structural hairline, rows on the subtle hairline with
+  the shared hover tint, 10px either side of each cell (a 20px gap between
+  columns, the first column on the panel's edge), a row head in the body
+  (`<th scope="row">`) drawn as a cell, `.data-table__num` for right-aligned
+  figures, and the compact density from Settings on every cell. Its props
+  are the only variation: `minWidth` scrolls the table below that width,
+  `visibleFrom` hides it below a breakpoint (where a list draws its `card`
+  rows instead), and `stack` lays each row out as a card on a phone, with
+  44px targets for its links (the operations panels'). A list keeps its own
+  order, grouping and paging; the table only draws them.
+- **Panel.** `OpsPanel` (`ops-primitives.tsx`) is every panel: the spine,
+  then an optional head with an `h2` title, a count, trailing meta and
+  trailing actions (the Sessions archive's view toggle). A panel without a
+  title is a spine around its body (the Bridge previews, the message
+  states). No component builds a panel from a Mantine `Card`.
+- **Status mark.** `StateMark` (`ops-primitives.tsx`, `.ops-state`) draws
+  every state: a run's outcome, state, result and execution phase, a work
+  item's state, a session's liveness, a runner's state. Its tones are `ok`,
+  `fail`, `warn`, `busy`, `idle` and `neutral`, and every state-to-tone map
+  lives beside it. A Badge's colour is a literal or an identity map
+  (pipeline, agent, source, decision kind), never a state (a GitHub issue's
+  own open or closed tag stays a Badge). Each tone is 55% of the hue's
+  `-6` step mixed into the scheme's ink (`--lcars-warning`, which is
+  `yellow-6`, for `warn`), `busy` is the ink and `idle` and `neutral` are the
+  dim ink. It is the mix the Work and Sessions tables' `.outcome-mark` drew,
+  because it is the one that passes AA for text on every surface a mark sits
+  on (WCAG 2 contrast ratio, computed from `theme.ts`; the tint is the 4%
+  hover tint, the strong tint the 8% one):
+
+| Tone (mix)                     | Dark: ground / tint / strong tint | Light: ground / tint / strong tint |
+| ------------------------------ | --------------------------------- | ---------------------------------- |
+| `ok`, green-6 55% (chosen)     | 9.64 / 9.09 / 8.37                | 7.79 / 7.15 / 6.55                 |
+| `fail`, red-6 55% (chosen)     | 7.33 / 6.91 / 6.36                | 10.61 / 9.75 / 8.93                |
+| `warn`, yellow-6 55% (chosen)  | 10.54 / 9.94 / 9.15               | 6.86 / 6.30 / 5.77                 |
+| `busy`, ink                    | 17.53 / 16.52 / 15.21             | 18.35 / 16.85 / 15.43              |
+| `idle`, `neutral`, dim ink     | 8.96 / 8.45 / 7.78                | 6.64 / 6.10 / 5.59                 |
+| `ok`, green-5 60% (retired)    | 10.64 / 10.03 / 9.24              | 5.65 / 5.19 / 4.75                 |
+| `fail`, red-5 60% (retired)    | 7.69 / 7.25 / 6.68                | 8.23 / 7.56 / 6.93                 |
+| `warn`, yellow-6 70% (retired) | 9.08 / 8.56 / 7.88                | 4.95 / 4.55 / **4.17**             |
+
+The retired `StateMark` mix put `warn` under 4.5:1 on the strong tint in
+light mode; the chosen mix clears 5.7:1 everywhere.
+
+A thing's state maps to one tone wherever it is drawn:
+
+| Thing             | State → tone                                                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                           |
+| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                  |
+| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                        |
+| Session           | live `busy`; idle `warn` (waiting on its user); stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
+| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                            |
+| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                    |
+| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
+| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
 
 ### CSS names
 
 A class in `global.css` names a primitive (`console-workspace`,
-`console-toolbar`, `lcars-panel`, `ops-panel`, `ops-table`, `data-table`,
+`console-toolbar`, `ops-panel`, `ops-state`, `data-table`,
 `segment-toggle`), a role (`preview-split`, `preview-pane`, `decision-queue`,
 `show-all-link`) or a thing (`item-`, `session-`, `decision-`, `runner-`,
 `schedule-`, `ledger-`, `spend-`). It never starts with a destination or route
@@ -343,14 +403,18 @@ cannot leave an element unstyled. Browser tests select panes by test id
 
 Recorded deviations:
 
-- Two table treatments (`.data-table`, `.ops-table`) and two status marks
-  (`StateMark`, `.outcome-mark`) remain, and the rows above marked "now" are
-  still separate components. Folding them is the next step. The status marks
-  differ in colour mix (`.outcome-mark` mixes 55% of the darker hue, `StateMark`
-  60% of the lighter), so folding them needs a contrast check on both grounds
-  first.
+- The rows above marked "now" are still separate components; folding each
+  into its one row component, with the forms above as props, is the next
+  step. Until then `SessionCard`, `WorkCard`, `ScheduleCard` and the
+  `ledger-card` rows are the `card` form of their tables' rows.
 - Bridge and the Inbox keep different list-and-preview layouts (`split` scrolls
   with the page, `fixed` scrolls each pane), as before.
+- The Inbox's decision list (`queue-workspace.tsx`, `.decision-queue__list`)
+  is not an `OpsPanel`. Its head carries the signal bar's underline, the
+  report toggle and the keyboard hint, and it sits in the `fixed` variant's
+  own scrolling pane with the signal bar down the list; it borrows only the
+  panel head's title, count and meta classes, which is all the contract test
+  allows it.
 
 What this changed on screen:
 
@@ -368,6 +432,39 @@ What this changed on screen:
 - Work's table hover tint is `!important`, as Sessions' was, so on a touch
   tablet at 48em or wider a tapped row keeps the tint until another is
   tapped.
+
+What folding to one table, one panel and one status mark changed on screen:
+
+- Every table draws the operations panels' column head: dim ink, 0.08em
+  tracking, weight 600. The Work, Sessions and Costs ledger tables' heads
+  were full ink at 0.04em. Every table's first column starts on the panel's
+  edge (the data tables had 10px before it), and the operations tables'
+  columns are 20px apart, as the data tables' were (they were 10px). Schedules, Spend by repository, the Codex token
+  breakdown, the item page's Runs and the job credentials tables, which
+  were plain Mantine tables, take the whole treatment, including the hover
+  tint on every row (Schedules' stripes were already transparent).
+- Text in an operations table that sets no size of its own is 14px, the
+  data tables' size, not the page's 16px.
+- `StateMark` draws the `.outcome-mark` mix (above). In dark mode `ok` and
+  `fail` are a shade darker and `warn` a shade lighter on Bridge, Shuttlebay,
+  Jobs and Schedules; in light mode all three are darker.
+- States that were Badges are marks: a finished run's outcome
+  (`FinishedRunRow`), a session's liveness (`CliSessionRow`, `SessionCard`,
+  the session page header), and a work item's state and logical state (the
+  item summary and the item page), and an item run's state and result, a
+  run's execution phase and claimed-idle work's lock and reason (the item
+  page's Runs, Work's claimed-idle list, every execution status). Their
+  tones follow the table above.
+- A session's liveness keeps the meaning its Badge had: idle `warn`, stale
+  `fail`, ended `neutral`. The Sessions archive table drew idle `idle`,
+  stale `warn` and ended `ok`; an ended session reading healthy was a wrong
+  signal, since a frozen watcher also reads ended.
+- Work's admitted queue and recent work, the Sessions archive, Spend by
+  repository and the Bridge previews are `OpsPanel`s: the spine is a grid
+  column rather than an inset bar, the head keeps its hairline without the
+  12px gap under it, and the head's meta wraps instead of truncating.
+- On a phone, Work's two groups are panels like the Sessions archive: the
+  panel's spine runs down the group and its cards no longer draw their own.
 
 ### The page helper
 
