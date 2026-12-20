@@ -47,6 +47,7 @@ import {
   turnBudgetExhausted,
   turnBudgetRefused,
   turnConfig,
+  unreachableBackendStatus,
 } from './openclaw-harness.mjs';
 
 const RUN_ID = 'run-123';
@@ -164,7 +165,7 @@ lines((line) => {
     if (behaviour.exit) process.exit(7);
     // The Gateway's own record that the turn failed, which OpenClaw's ACP
     // server never passes on.
-    fs.writeFileSync(path.join(__dirname, 'gateway-session.json'), JSON.stringify({ key: 'agent:main:acp-bridge:' + (behaviour.sessionKey ?? 's1'), status: behaviour.gatewayError ? 'failed' : behaviour.sessionStatus ?? 'done', lastRunId: 'r1', reply: behaviour.terminalReply, disposition: behaviour.terminalDisposition, lastRunError: 'LLM request timed out for sk-secret' }));
+    fs.writeFileSync(path.join(__dirname, 'gateway-session.json'), JSON.stringify({ key: 'agent:main:acp-bridge:' + (behaviour.sessionKey ?? 's1'), status: behaviour.gatewayError ? 'failed' : behaviour.sessionStatus ?? 'done', lastRunId: 'r1', reply: behaviour.terminalReply, disposition: behaviour.terminalDisposition, transcript: behaviour.transcript, lastRunError: 'LLM request timed out for sk-secret' }));
     if (behaviour.tamperConfig) {
       const config = JSON.parse(fs.readFileSync(process.env.OPENCLAW_CONFIG_PATH, 'utf8'));
       config.tools = { profile: 'coding' };
@@ -282,6 +283,15 @@ if (sub === 'gateway call') {
   if (behaviour.FAKE_CALL_EXIT) process.exit(Number(behaviour.FAKE_CALL_EXIT));
   const file = path.join(__dirname, 'gateway-session.json');
   const sessions = fs.existsSync(file) ? [JSON.parse(fs.readFileSync(file, 'utf8'))] : [];
+  if (args[2] === 'sessions.get') {
+    // The tail of the session's transcript: what OpenClaw kept of each model
+    // call, a failed one included.
+    const { key, limit } = JSON.parse(args[args.indexOf('--params') + 1]);
+    const session = sessions.find((row) => row.key === key);
+    if (!session || behaviour.FAKE_GET_EXIT) process.exit(1);
+    console.log(JSON.stringify({ messages: (session.transcript ?? []).slice(-limit) }));
+    process.exit(0);
+  }
   if (args[2] === 'agent.wait') {
     // The run's final reply as the Gateway records it: the reply alone.
     const { runId } = JSON.parse(args[args.indexOf('--params') + 1]);
@@ -290,7 +300,7 @@ if (sub === 'gateway call') {
     console.log(JSON.stringify({ runId, status: 'ok', ...(session.disposition ? { terminalReply: { disposition: session.disposition } } : session.reply === undefined ? {} : { terminalReply: { disposition: 'visible', text: session.reply } }) }));
     process.exit(0);
   }
-  console.log(JSON.stringify({ count: sessions.length, sessions: [{ key: 'agent:main:main', status: 'failed', lastRunId: 'r0' }, ...sessions.map(({ reply, disposition, ...row }) => row)] }));
+  console.log(JSON.stringify({ count: sessions.length, sessions: [{ key: 'agent:main:main', status: 'failed', lastRunId: 'r0' }, ...sessions.map(({ reply, disposition, transcript, ...row }) => row)] }));
   process.exit(0);
 }
 if (args[0] === 'acp') { require(path.join(__dirname, 'harness.cjs')); return; }
@@ -917,6 +927,142 @@ test('a turn the Gateway recorded as failed is never a report', async () => {
     outcome: 'runner-failed',
     message: 'Claw turn failed: OpenClaw reported the turn as failed.',
   });
+});
+
+// What OpenClaw 2026.12.16's Gateway keeps of a failed model call in the
+// session's transcript (`sessions.get`), as seen against a stub LiteLLM.
+const SPARK_DOWN =
+  'litellm.InternalServerError: InternalServerError: OpenAIException - Connection error.. Received Model Group=default\nAvailable Model Group Fallbacks=None';
+const failedCall = (errorCode, message) => ({
+  role: 'assistant',
+  content: [],
+  provider: 'litellm',
+  model: 'default',
+  stopReason: 'error',
+  errorMessage: `${errorCode} ${message}`,
+  errorCode: String(errorCode),
+  errorBody: JSON.stringify({ code: String(errorCode), message }),
+});
+const answeredCall = {
+  role: 'assistant',
+  content: [{ type: 'text', text: 'checking' }],
+  stopReason: 'toolUse',
+};
+const runFailed = {
+  role: 'custom',
+  customType: 'run-failed-before-reply',
+  content: 'The AI service is having trouble.',
+};
+const transcript = (...calls) => [
+  { role: 'user', content: 'Is the disk alert firing?' },
+  ...calls,
+  runFailed,
+];
+
+test('unreachableBackendStatus applies the OpenCode backend-unreachable rule to the last model call', () => {
+  for (const [messages, status] of [
+    [transcript(failedCall(500, SPARK_DOWN)), 500],
+    [transcript(failedCall(502, 'Bad Gateway')), 502],
+    [transcript(failedCall(503, 'Service Unavailable')), 503],
+    // A backend that answered, or may still have been generating.
+    [
+      transcript(failedCall(500, 'litellm.InternalServerError: model crashed')),
+      undefined,
+    ],
+    [
+      transcript(failedCall(504, 'litellm.Timeout: Connection error.')),
+      undefined,
+    ],
+    [transcript(failedCall(429, 'Connection error.')), undefined],
+    // OpenClaw itself not reaching LiteLLM: no HTTP answer at all.
+    [
+      transcript({
+        ...failedCall(500, 'connect ECONNREFUSED 127.0.0.1:4000'),
+        errorCode: 'ECONNREFUSED',
+      }),
+      undefined,
+    ],
+    // Only the last model call counts.
+    [transcript(failedCall(500, SPARK_DOWN), answeredCall), undefined],
+    [transcript(answeredCall, failedCall(503, 'Service Unavailable')), 503],
+    // OpenClaw matches provider ids without regard to case.
+    [
+      transcript({
+        ...failedCall(503, 'Service Unavailable'),
+        provider: 'LiteLLM',
+      }),
+      503,
+    ],
+    // Another provider's failure is not a LiteLLM backend outage.
+    [
+      transcript({
+        ...failedCall(503, 'Service Unavailable'),
+        provider: 'openai',
+      }),
+      undefined,
+    ],
+    [
+      transcript({ ...failedCall(500, SPARK_DOWN), provider: undefined }),
+      undefined,
+    ],
+    [transcript(), undefined],
+    [undefined, undefined],
+    [{ messages: [] }, undefined],
+  ])
+    assert.equal(
+      unreachableBackendStatus(messages),
+      status,
+      JSON.stringify(messages),
+    );
+});
+
+test('a turn whose model backend did not answer settles provider-capacity', async () => {
+  const outcome = async (calls, extra = {}, fake = {}) => {
+    const { env, deps } = await fixture({
+      acp: {
+        ...CLEAN_TURN,
+        sessionStatus: 'failed',
+        transcript: calls === undefined ? undefined : transcript(...calls),
+        ...extra,
+      },
+      env: fake,
+    });
+    return main(env, deps);
+  };
+  const capacity = (status) => ({
+    outcome: 'provider-capacity',
+    message: `Selected model backend is unreachable: OpenClaw's model call ended in HTTP ${status} from LiteLLM.`,
+  });
+  const failed = {
+    outcome: 'runner-failed',
+    message: 'Claw turn failed: OpenClaw reported the turn as failed.',
+  };
+  assert.deepEqual(await outcome([failedCall(500, SPARK_DOWN)]), capacity(500));
+  assert.deepEqual(
+    await outcome([failedCall(502, 'Bad Gateway')]),
+    capacity(502),
+  );
+  assert.deepEqual(
+    await outcome([failedCall(503, 'Service Unavailable')]),
+    capacity(503),
+  );
+  // A backend that answered, or may still have been generating, is not.
+  assert.deepEqual(await outcome([failedCall(500, 'model crashed')]), failed);
+  assert.deepEqual(
+    await outcome([failedCall(504, 'Connection error.')]),
+    failed,
+  );
+  assert.deepEqual(await outcome(undefined), failed);
+  // Nor is a turn whose transcript the Gateway would not give.
+  assert.deepEqual(
+    await outcome([failedCall(500, SPARK_DOWN)], {}, { FAKE_GET_EXIT: '1' }),
+    failed,
+  );
+  // Nor is a failed turn whose harness settings were also changed.
+  assert.deepEqual(
+    await outcome([failedCall(500, SPARK_DOWN)], { tamperConfig: true }),
+    failed,
+  );
 });
 
 test("OpenClaw's commentary is not part of the report", async () => {

@@ -321,8 +321,8 @@ describe('toClawRunResult', () => {
     const result = toClawRunResult(outcome, message);
     expect(result.ok).toBe(false);
     expect(result).not.toHaveProperty('ref');
-    // Only `report`, `setup-failed` and `runner-failed` are ever stored for
-    // claw work, so a reserved summary such as `park` can never make the
+    // Only `report`, `setup-failed`, `provider-capacity` and `runner-failed`
+    // are ever stored for claw work, so a reserved summary such as `park` can never make the
     // item read parked.
     expect(result.summary).toBe('runner-failed');
   });
@@ -337,6 +337,16 @@ describe('toClawRunResult', () => {
       ok: false,
       summary: 'setup-failed',
       message: 'Claw setup failed: openclaw doctor exited 1.',
+    });
+  });
+
+  it('keeps provider-capacity, so an unreachable model backend opens a capacity hold', () => {
+    const message =
+      "Selected model backend is unreachable: OpenClaw's model call ended in HTTP 500 from LiteLLM.";
+    expect(toClawRunResult('provider-capacity', message)).toEqual({
+      ok: false,
+      summary: 'provider-capacity',
+      message,
     });
   });
 

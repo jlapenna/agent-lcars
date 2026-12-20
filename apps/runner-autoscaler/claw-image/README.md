@@ -136,6 +136,14 @@ pinned `home/` file after the turn and refuses the result when one is no
 longer its blob; it does not see a file the agent added, or changed and put
 back.
 
+In both, the harness side's word decides one thing beyond its own run: a
+failed OpenClaw turn whose model backend did not answer settles
+`provider-capacity`, which opens a capacity hold on the run's whole `claw-*`
+lane (15 minutes, doubling on repeated stops up to 6 hours). The launcher
+cannot reach the Gateway to check that claim, so an agent that takes over its
+host, or reads the run token without a harness container, can hold its own
+lane for that long. It gains nothing else: the run still settles failed.
+
 In both, the zone Secret items are there for the agent's tools by design;
 scope each runtime's items to what that agent may use. A launcher SIGTERM
 (cancellation or pod deadline) has the host stop the harness's process group

@@ -172,6 +172,9 @@ replayed, and neither is an attempt whose summary is in
 `TERMINAL_FAILURE_SUMMARIES` (`setup-failed`): the runtime reports it only for
 a failure its pinned input decides, so the round settles failed at once. The
 rule is fleet-wide; any runtime that reports `setup-failed` is settled once.
+A claw round's `provider-capacity` attempt is not replayed either
+(`isClawCapacityStop`): its model backend did not answer, and the capacity hold
+it opened gates the lane until a later round finds the backend answering.
 
 ## The store contract
 

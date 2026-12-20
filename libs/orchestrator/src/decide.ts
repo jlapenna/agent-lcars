@@ -209,6 +209,20 @@ export const TERMINAL_FAILURE_SUMMARIES: ReadonlySet<string> = new Set([
   'setup-failed',
 ]);
 
+/** Whether a failed attempt is a claw round that stopped because its model
+ *  backend did not answer (`provider-capacity`). It is not replayed: a
+ *  replay would meet the same outage, and the capacity hold the stop opened
+ *  already gates the lane until a later round finds the backend answering. */
+export function isClawCapacityStop(run: {
+  pipeline: string;
+  result?: { summary?: string } | undefined;
+}): boolean {
+  return (
+    run.pipeline.startsWith('claw-') &&
+    run.result?.summary === 'provider-capacity'
+  );
+}
+
 /** Prefix of the `event-resume` outbox entries: `<prefix><runId>` when a run
  * settles with events waiting, `<prefix><taskKey>/e<seq>` when an event
  * arrives for an idle Work. */
@@ -560,6 +574,7 @@ function advanceSourceRevision(decision: Decision, now: string): Decision {
     run.state === 'finished' &&
     run.result?.ok === false &&
     !TERMINAL_FAILURE_SUMMARIES.has(run.result.summary ?? '') &&
+    !isClawCapacityStop(run) &&
     !isEffectfulRun(run) &&
     (run.revisionAttempt ?? 1) <= MAX_AUTO_RETRIES;
   if (!superseded && !retry) return decision;
