@@ -470,8 +470,16 @@ automatic review-comment or merge-conflict remediation):
    every addressed thread** via the GraphQL `resolveReviewThread` mutation
    (`input: {threadId: <PRRT_...>}`). Replying alone leaves `isResolved: false`
    and blocks protected merge.
-   Keep remediation commits to what the blocking findings require, plus
-   mechanical fixes (regenerated files, formatting, lockfiles). Do not
+   For each blocking finding, find and fix every other site of the same
+   defect in this PR's change, not only the cited line. Before pushing, run
+   the repository's focused test, typecheck and lint targets for the files you
+   changed, and push only once they pass; §6 still applies, so do not hold the
+   push for slow or E2E suites. When you decline part of a finding, reply in
+   its thread with the evidence. In the result you leave under step 3, name
+   the checks you ran and any you could not run, with the reason.
+   Keep remediation commits to what the blocking findings require, including
+   that same-defect sweep, plus mechanical fixes (regenerated files,
+   formatting, lockfiles). Do not
    implement a review's `Follow-ups (non-blocking)` items or add revert,
    rollback or recovery behaviour that no blocking finding requires: file them
    as one follow-up issue and link it from the PR (#3804).
