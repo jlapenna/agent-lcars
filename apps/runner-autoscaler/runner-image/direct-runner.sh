@@ -1871,13 +1871,17 @@ elif [ "$ANCHOR_TYPE" = "work" ]; then
   elif [ "$REPORT_DELIVERABLE" = 1 ] && [ "$AGENT_EXIT" -ne 0 ] && \
     [ -z "$RUNNER_FORCED_FAILURE" ] && \
     report_src="$(native_report_source "" 1)" && [ -n "$report_src" ] && \
+    report_message_usable "$report_src" && \
     report_src="$(recovered_report_source "$report_src" "$AGENT_EXIT")" && \
     report_message_usable "$report_src"; then
     # The saved body is the deliverable (#3450), so a failed or timed-out
     # provider exit after a complete write still settles it. Agents build
     # the record incrementally, so only a body ending in the report-end
     # marker proves that write finished; it is published under a recovered
-    # header and the run result records the exit. A legacy two-line record
+    # header and the run result records the exit. The saved body is judged
+    # usable before that header is added, so the header never supplies a
+    # blank body's only text; the annotated copy is checked again against
+    # the message bound. A legacy two-line record
     # has no body here and keeps the failure outcome; the provider stop
     # classification below still overrides a report. A runner-forced failure
     # (RUNNER_FORCED_FAILURE) is not a provider exit and keeps its failure

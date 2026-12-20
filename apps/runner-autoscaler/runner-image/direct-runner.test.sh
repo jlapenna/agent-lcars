@@ -2273,11 +2273,15 @@ jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
 grep -Fq 'recovered report exceeds RUN_MESSAGE_MAX_BYTES (60) once its recovered header is added' "$scenario_log" ||
   fail "opencode native report header oversized: the cause was not logged"
 # Agents build the record incrementally: a body without the end marker, or
-# with content appended after it, may be a draft and keeps the failure.
-for unfinished in no-end-marker appended-after-end-marker; do
+# with content appended after it, may be a draft and keeps the failure. A
+# blank body is judged before the recovered header is added, so the header
+# never supplies the only nonblank text.
+for unfinished in no-end-marker appended-after-end-marker whitespace-body end-marker-only; do
   case "$unfinished" in
     no-end-marker) export FAKE_REPORT_BODY="$finished_body" ;;
     appended-after-end-marker) export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n## Appended later\n' ;;
+    whitespace-body) export FAKE_REPORT_BODY=$'\n  \t\n\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' ;;
+    end-marker-only) export FAKE_REPORT_BODY=$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' ;;
   esac
   run_scenario "opencode-native-report-nonzero-exit-$unfinished" opencode
   [ "$rc" -ne 0 ] || fail "opencode native report nonzero exit unfinished: an unfinished body reported success"
