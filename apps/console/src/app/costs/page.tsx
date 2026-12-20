@@ -12,6 +12,7 @@ import {
 import { parseCostBudget } from '../../lib/session-spend';
 import { windowOptions } from '../archive-window-options';
 import { DataWarnings } from '../console-header';
+import { archiveHref } from '../console-hrefs';
 import { consolePage } from '../console-page';
 import { ConsoleReadouts } from '../console-readouts';
 import { FilterToolbar } from '../filter-toolbar';
@@ -20,7 +21,7 @@ import { PageLoading } from '../page-loading';
 import { SessionSourceSelect } from '../sessions/session-source-select';
 import { loadSpendTodayReadout } from '../spend-today-readout';
 import { CodexTokenBreakdown } from './codex-token-breakdown';
-import { archiveHref, parseCostsQuery } from './costs-query';
+import { parseCostsQuery } from './costs-query';
 import { CostsWorkspace } from './costs-workspace';
 import { LedgerTables } from './ledger-tables';
 import { SpendBreakdowns } from './spend-breakdowns';

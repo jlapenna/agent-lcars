@@ -40,11 +40,15 @@ export interface ConsoleNavigationScope {
   archiveQuery?: SessionArchiveQuery;
 }
 
-/** The archive query as Sessions and Costs read it, with `repo`. */
-function archiveHref(
-  path: string,
+/** `path` with the session archive query as Sessions and Costs read it
+ * (window, source, issue, repository, agent and find), plus `extra`. The
+ * repository is the query's own unless `repo` names one. */
+export function archiveHref(
   archiveQuery: SessionArchiveQuery,
-  repo: string | undefined,
+  path: string,
+  extra: Record<string, string> = {},
+  repo: string | undefined = archiveQuery.repo &&
+    `${archiveQuery.repo.owner}/${archiveQuery.repo.name}`,
 ): string {
   const params = new URLSearchParams();
   if (archiveQuery.days !== DEFAULT_ARCHIVE_DAYS) {
@@ -57,6 +61,7 @@ function archiveHref(
   if (repo) params.set('repo', repo);
   if (archiveQuery.agent) params.set('agent', archiveQuery.agent);
   if (archiveQuery.q) params.set('q', archiveQuery.q);
+  for (const [key, value] of Object.entries(extra)) params.set(key, value);
   const queryString = params.toString();
   return queryString ? `${path}?${queryString}` : path;
 }
@@ -80,7 +85,7 @@ export function consoleNavigationHrefs({
       : repoFilter;
   return {
     ...scoped,
-    sessions: archiveHref('/sessions', archiveQuery, repo),
-    costs: archiveHref('/costs', archiveQuery, repo),
+    sessions: archiveHref(archiveQuery, '/sessions', {}, repo),
+    costs: archiveHref(archiveQuery, '/costs', {}, repo),
   };
 }

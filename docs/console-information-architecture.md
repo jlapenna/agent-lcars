@@ -361,6 +361,23 @@ Recorded deviations:
 - Sessions, Costs, Shuttlebay and Work still wrap `ConsoleWorkspace` in a
   route-named workspace; folding those into the frame is the next step.
 
+What moving onto the one helper and toolbar changed on screen:
+
+- Sessions' find is labelled "Find", not "Search".
+- Work's agent options read `x`, not `agent:x`; their values are unchanged.
+- Issue sources' repository list starts "All repositories (N)", Repository
+  comes before Tracker, the phone Filters count includes the repository, and
+  browsers without JavaScript get an Apply button.
+- Costs' toolbar reads repository, agent, source, window, find.
+- Session detail and `/task` desktop rails keep the item's repository, as
+  their phone menus did.
+- Sessions' phone menu carries `q`, and its Costs link carries `repo`, as the
+  rail does.
+- Work's "More filters · N" counts only state and principal, the filters
+  behind it; it used to add activity too.
+- Work gains an Apply button for browsers without JavaScript, after its
+  hidden implicit-submit button.
+
 ## Changing this
 
 Adding a destination, a list or a detail route starts here. State the thing it
