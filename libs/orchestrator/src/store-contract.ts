@@ -4494,6 +4494,69 @@ export function runOrchestratorStoreContract(
         return decidedRun(outcome);
       }
 
+      it('claims a rerouted unclaimed review in its original place in line', async () => {
+        const clock = new TestClock(T0);
+        const store = await makeStore();
+        const pipelines = ['claude', 'codex'];
+        const orchestrator = new Orchestrator(store, clock, {
+          pipelines,
+          allowedPipelines: () => pipelines,
+        });
+        const review = async (
+          issue: number,
+          pipeline: string,
+          alternative?: string,
+        ) => {
+          const outcome = await orchestrator.request({
+            taskId: { repo: 'octo/example', issue },
+            requestId: `place-${issue}`,
+            pipeline,
+            params: { mode: 'review' },
+            ...(alternative === undefined
+              ? {}
+              : {
+                  providerFallback: {
+                    principal: 'user:operator',
+                    allowedPipelines: [alternative],
+                  },
+                }),
+            work: TASK_WORK,
+          });
+          if (isRefusal(outcome)) throw new Error(outcome.reason);
+          const run = decidedRun(outcome);
+          await store.enqueueRun({ runId: run.runId, now: clock.now() });
+          return run;
+        };
+        // C waits on claude from T; A is admitted to codex ten minutes later.
+        const waiting = await review(1, 'claude', 'codex');
+        clock.advanceMinutes(10);
+        const younger = await review(2, 'codex');
+        clock.advanceMinutes(30);
+        expect(await orchestrator.rerouteQueued()).toEqual([
+          { fromRunId: waiting.runId, newRunId: expect.any(String) },
+        ]);
+        const moved = await store.readActiveRun({
+          repo: 'octo/example',
+          issue: 1,
+        });
+        assert(moved);
+        expect(moved).toMatchObject({
+          pipeline: 'codex',
+          createdAt: clock.now(),
+          queuedSince: T0,
+        });
+        await store.enqueueRun({ runId: moved.runId, now: clock.now() });
+        const claim = await store.claimQueuedRun({
+          pipelines: ['codex'],
+          now: clock.now(),
+          claimedBy: 'fixture',
+          claimedBySubject: 'executor@example.com',
+          tokenHash: 'a'.repeat(64),
+        });
+        expect(claim?.runId).toBe(moved.runId);
+        expect(claim?.runId).not.toBe(younger.runId);
+      });
+
       it('commits priority service turns with concurrent claims, preserving the background bound', async () => {
         const { store, clock } = await fixture();
         // Keep every class eligible throughout all seven reservations without

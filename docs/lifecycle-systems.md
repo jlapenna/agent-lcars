@@ -266,6 +266,14 @@ once right after their drain, so a fresh review or remediation whose provider
 is already in a provider-reported cooldown moves to its fallback at once
 instead of waiting up to five minutes for the next maintenance tick.
 
+A successor that replaces a run no executor claimed, whether a queue-stall
+reroute, its deferred new round, or a queued-cooldown reroute, keeps its
+predecessor's place in line: it carries `queuedSince` from the predecessor's
+queue order, so a review rerouted after waiting is claimed ahead of younger
+reviews on its new provider. Its `createdAt` is the reroute time, so the
+stall window and lifecycle ages restart. Successors of a claimed run
+(provider limit, timeout or agent failure) queue from their creation.
+
 A recorded cooldown can outlive the provider's own reset. Before that
 admission-time batch, the Console asks the usage API of each provider that has
 one whether quota is available, using the fleet's own login for that provider,

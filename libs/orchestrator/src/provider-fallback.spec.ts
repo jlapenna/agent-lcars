@@ -464,6 +464,60 @@ function runFallbackContract(
       });
     });
 
+    it('keeps the original place in line across unclaimed reroutes, not after a provider limit', async () => {
+      const f = fixture();
+      const review = { mode: 'review' };
+      // Another task's limit puts claude in a cooldown.
+      await f.limit(
+        await f.request({ task: { repo: 'octo/example', issue: 1 } }),
+      );
+      const original = await f.request({
+        params: review,
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: f.now() });
+      const next = async (reason: string) => {
+        const run = await f.store.readActiveRun(TASK);
+        if (run === undefined) throw new Error('missing successor');
+        expect(run).toMatchObject({
+          createdAt: f.now(),
+          queuedSince: original.createdAt,
+          providerFallback: { trigger: { reason } },
+        });
+        await f.store.enqueueRun({ runId: run.runId, now: f.now() });
+        return run;
+      };
+      // Cooldown hop, then two stall hops; the last restarts the round.
+      f.advanceMinutes(1);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect((await next('provider-cooldown')).pipeline).toBe('codex');
+      // The stall window runs from the successor's own creation.
+      f.advanceMinutes(29);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      f.advanceMinutes(1);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect((await next('queue-stall')).pipeline).toBe('opencode');
+      f.advanceMinutes(30);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect(await next('queue-stall')).toMatchObject({
+        queue: { state: 'queued', deferredUntil: expect.any(String) },
+        providerFallback: { providerWait: { attempt: 1 } },
+      });
+      // A successor of a provider stop queues from its own creation.
+      const limited = await f.request({
+        task: { repo: 'octo/example', issue: 3 },
+        pipeline: 'codex',
+        params: review,
+        alternatives: ['opencode'],
+      });
+      await f.limit(limited);
+      const successor = await f.store.readActiveRun({
+        repo: 'octo/example',
+        issue: 3,
+      });
+      expect(successor?.pipeline).toBe('opencode');
+      expect(successor).not.toHaveProperty('queuedSince');
+    });
     it('leaves non-review work queued however long it waits', async () => {
       const f = fixture();
       const original = await f.request({

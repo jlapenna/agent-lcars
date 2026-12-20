@@ -283,6 +283,8 @@ export interface RequestRunInput {
   providerFallback?: ProviderFallbackRequest | ProviderFallback;
   sourceRevision?: WorkRevision;
   revisionAttempt?: number;
+  /** Server-only: a reroute of a never-claimed run keeps its place in line. */
+  queuedSince?: string;
 }
 
 /**
@@ -403,6 +405,9 @@ export function requestRun(input: RequestRunInput): Decision | Refusal {
     providerFallback: input.providerFallback,
     sourceRevision: input.sourceRevision,
     revisionAttempt: input.revisionAttempt,
+    ...(input.queuedSince === undefined
+      ? {}
+      : { queuedSince: input.queuedSince }),
   });
 }
 
@@ -590,7 +595,9 @@ function mintRun(input: {
   providerFallback?: ProviderFallbackRequest | ProviderFallback;
   sourceRevision?: WorkRevision;
   revisionAttempt?: number;
-  /** Only a capacity-wait requeue passes these (lostBeforePlacement). */
+  /** A capacity-wait requeue (lostBeforePlacement) and a reroute of a
+   * never-claimed run pass queuedSince; only the requeue passes
+   * placementWaits. */
   queuedSince?: string;
   placementWaits?: number;
 }): Decision {
