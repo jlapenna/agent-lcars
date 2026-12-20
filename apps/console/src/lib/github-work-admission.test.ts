@@ -767,6 +767,169 @@ it('preserves an explicit reply provider after handoff while a retry follows eff
   });
 });
 
+describe('a new-head review request and a queued review of an older head', () => {
+  const OLD = 'a'.repeat(40);
+  const NEW = 'b'.repeat(40);
+  const EVENT_AT = '2026-08-31T00:00:00.000Z';
+  const newHeadReview = {
+    anchor: ANCHOR,
+    requestId: `pr-rereview:${ANCHOR.issue}:${NEW.slice(0, 16)}`,
+    params: { mode: 'review', reviewHead: NEW },
+    work: work(),
+    pullRequestEventAt: EVENT_AT,
+  };
+
+  async function queued(params: Record<string, string>, requestId = 'first') {
+    const runtime = fixture();
+    const first = await admitGithubWork(runtime, {
+      anchor: ANCHOR,
+      requestId,
+      params,
+      work: work(),
+    });
+    if (first.kind !== 'accepted') throw new Error('admission failed');
+    await runtime.store.enqueueRun({ runId: first.runId, now: EVENT_AT });
+    return { runtime, runId: first.runId };
+  }
+
+  const claim = (runtime: ReturnType<typeof fixture>) =>
+    runtime.store.claimQueuedRun({
+      pipelines: ['claude'],
+      now: EVENT_AT,
+      claimedBy: 'runner-1',
+      claimedBySubject: 'executor@example.com',
+      tokenHash: 'hash',
+    });
+
+  it('retires the queued older-head review and admits the new head', async () => {
+    const { runtime, runId } = await queued({
+      mode: 'review',
+      reviewHead: OLD,
+    });
+    const next = await admitGithubWork(runtime, newHeadReview);
+    expect(next).toMatchObject({ kind: 'accepted' });
+    if (next.kind !== 'accepted') throw new Error('expected admission');
+    expect(next.runId).not.toBe(runId);
+    const retired = await runtime.store.readRun(runId);
+    expect(retired).toMatchObject({ state: 'canceled' });
+    expect(JSON.stringify(retired)).toContain(
+      `Superseded by a review request for ${NEW.slice(0, 12)}`,
+    );
+    expect(await runtime.store.readRun(next.runId)).toMatchObject({
+      params: { mode: 'review', reviewHead: NEW },
+    });
+  });
+
+  it('keeps a claimed older-head review', async () => {
+    const { runtime, runId } = await queued({
+      mode: 'review',
+      reviewHead: OLD,
+    });
+    expect(await claim(runtime)).toMatchObject({ runId });
+    await expect(admitGithubWork(runtime, newHeadReview)).resolves.toEqual({
+      kind: 'busy',
+      runId,
+    });
+  });
+
+  it.each([
+    ['implementation', { mode: 'implement' }],
+    ['remediation', { mode: 'remediate' }],
+    ['reply', { mode: 'reply', reply: 'please fix' }],
+  ])('keeps a queued %s run', async (_label, params) => {
+    const { runtime, runId } = await queued(params);
+    await expect(admitGithubWork(runtime, newHeadReview)).resolves.toEqual({
+      kind: 'busy',
+      runId,
+    });
+    expect((await runtime.store.readRun(runId))?.state).not.toBe('canceled');
+  });
+
+  it('answers a replay of the same head as a duplicate', async () => {
+    const { runtime, runId } = await queued(
+      { mode: 'review', reviewHead: NEW },
+      newHeadReview.requestId,
+    );
+    await expect(admitGithubWork(runtime, newHeadReview)).resolves.toEqual({
+      kind: 'duplicate',
+      runId,
+    });
+  });
+
+  it('keeps the queued review for a request that is not a signed PR event', async () => {
+    const { runtime, runId } = await queued({
+      mode: 'review',
+      reviewHead: OLD,
+    });
+    const { pullRequestEventAt: _omitted, ...sweep } = newHeadReview;
+    await expect(admitGithubWork(runtime, sweep)).resolves.toEqual({
+      kind: 'busy',
+      runId,
+    });
+  });
+
+  it.each([
+    ['an event older than the queued review', '2026-08-30T23:59:00.000Z'],
+    ['an event without a source clock', null],
+  ])('keeps the queued review for %s', async (_label, pullRequestEventAt) => {
+    const { runtime, runId } = await queued({
+      mode: 'review',
+      reviewHead: OLD,
+    });
+    await expect(
+      admitGithubWork(runtime, { ...newHeadReview, pullRequestEventAt }),
+    ).resolves.toEqual({ kind: 'busy', runId });
+  });
+
+  it('keeps a queued operator label review', async () => {
+    const runtime = fixture();
+    const admitted = await runtime.orchestrator.request({
+      taskId: ANCHOR,
+      requestId: 'operator-label',
+      pipeline: 'claude',
+      params: { mode: 'review', reviewHead: OLD },
+      operatorReviewRequest: {
+        actor: 'jlapenna',
+        label: 'review',
+        deliveryId: 'operator-label',
+        head: OLD,
+      },
+      work: work(),
+    });
+    if ('refused' in admitted || admitted.run === undefined)
+      throw new Error('operator review admission failed');
+    const { runId } = admitted.run;
+    await runtime.store.enqueueRun({ runId, now: EVENT_AT });
+    await expect(admitGithubWork(runtime, newHeadReview)).resolves.toEqual({
+      kind: 'busy',
+      runId,
+    });
+  });
+
+  it('keeps a review claimed between the refusal and the cancel', async () => {
+    const { runtime, runId } = await queued({
+      mode: 'review',
+      reviewHead: OLD,
+    });
+    const cancel = runtime.orchestrator.cancelUnclaimedAttempt.bind(
+      runtime.orchestrator,
+    );
+    vi.spyOn(runtime.orchestrator, 'cancelUnclaimedAttempt').mockImplementation(
+      async (input) => {
+        await claim(runtime);
+        return cancel(input);
+      },
+    );
+    await expect(admitGithubWork(runtime, newHeadReview)).resolves.toEqual({
+      kind: 'busy',
+      runId,
+    });
+    const kept = await runtime.store.readRun(runId);
+    expect(kept?.state).not.toBe('canceled');
+    expect(kept?.queue?.state).toBe('claimed');
+  });
+});
+
 describe('cancelGithubAttempt (#3710)', () => {
   async function admitted() {
     const runtime = fixture();

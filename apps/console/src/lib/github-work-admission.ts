@@ -410,10 +410,11 @@ export async function admitGithubWork(
     },
   };
   let outcome = await runtime.orchestrator.request(request);
-  // A paid run held across a pause can still own this anchor. Only a fresh
-  // signed PR event may retire that exact, still-unclaimed automatic attempt.
+  // Only a fresh signed PR event may retire a still-unclaimed automatic
+  // review that holds this anchor: one a pause left behind (policy-held), or
+  // one of an older head than the event's (it would only be refused at
+  // publication). Claimed runs and every other mode keep the PR.
   if (
-    policy?.available &&
     input.pullRequestEventAt !== undefined &&
     isRefusal(outcome) &&
     outcome.reason === 'task-busy' &&
@@ -421,26 +422,58 @@ export async function admitGithubWork(
     outcome.existingRun.params?.['mode'] === 'review' &&
     !outcome.existingRun.operatorReviewRequest
   ) {
-    const current = await readEffectiveReviewPolicy();
-    if (current.available && current.revision === policy.revision) {
-      const stale = (run: Run) =>
-        run.params?.['mode'] === 'review' &&
-        run.queue?.state === 'queued' &&
-        !run.operatorReviewRequest &&
+    const queuedAutomaticReview = (run: Run) =>
+      run.params?.['mode'] === 'review' &&
+      run.queue?.state === 'queued' &&
+      !run.operatorReviewRequest;
+    let retire: { mayCancel: (run: Run) => boolean; note: string } | undefined;
+    if (policy?.available) {
+      const current = await readEffectiveReviewPolicy();
+      const held = (run: Run) =>
+        queuedAutomaticReview(run) &&
         !reviewRunAllowed(run, {
           excludeReviews: !current.automaticModelReviewsEnabled,
           automaticReviewsEnabledSince: current.automaticReviewsEnabledSince,
         });
-      if (stale(outcome.existingRun)) {
-        const canceled = await runtime.orchestrator.cancelUnclaimedAttempt({
-          taskId: anchor,
-          runId: outcome.existingRun.runId,
-          mayCancel: stale,
+      if (
+        current.available &&
+        current.revision === policy.revision &&
+        held(outcome.existingRun)
+      )
+        retire = {
+          mayCancel: held,
           note: 'Fresh review request superseded a queued review held by policy',
-        });
-        if (!isRefusal(canceled))
-          outcome = await runtime.orchestrator.request(request);
-      }
+        };
+    }
+    const newHead = input.params['reviewHead'];
+    const eventAt = Date.parse(input.pullRequestEventAt ?? '');
+    if (
+      retire === undefined &&
+      input.params['mode'] === 'review' &&
+      newHead !== undefined &&
+      /^[0-9a-f]{40}$/u.test(newHead)
+    ) {
+      // A run admitted after the event (a late or redelivered webhook) may
+      // already name the newer head, so only an earlier run is retired.
+      const olderHead = (run: Run) =>
+        queuedAutomaticReview(run) &&
+        typeof run.params?.['reviewHead'] === 'string' &&
+        run.params['reviewHead'] !== newHead &&
+        Date.parse(run.createdAt) <= eventAt;
+      if (olderHead(outcome.existingRun))
+        retire = {
+          mayCancel: olderHead,
+          note: `Superseded by a review request for ${newHead.slice(0, 12)}`,
+        };
+    }
+    if (retire !== undefined) {
+      const canceled = await runtime.orchestrator.cancelUnclaimedAttempt({
+        taskId: anchor,
+        runId: outcome.existingRun.runId,
+        ...retire,
+      });
+      if (!isRefusal(canceled))
+        outcome = await runtime.orchestrator.request(request);
     }
   }
   if (isRefusal(outcome)) {
