@@ -37,7 +37,9 @@
 //      request is refused.
 //   5. Settle from the session's updates (settle): a report only when the
 //      turn ended normally, the agent's last message is not empty and no
-//      tool call is unresolved; everything else is runner-failed.
+//      tool call is unresolved; everything else is runner-failed, except a
+//      setup check the pinned definition fails on this image by itself
+//      (ClawSetupFailure), which is setup-failed and never replayed.
 //   6. What the session showed (turnEvidence: tool calls by kind, usage,
 //      the stop reason) is reported beside the run, best effort, before the
 //      run completes.
@@ -61,10 +63,21 @@ import {
   secretEnvironment,
   serveHarness,
 } from './claw-harness.mjs';
-import { ClawFailure, readLines, readSettingsFile } from './claw-process.mjs';
+import {
+  ClawFailure,
+  ClawSetupFailure,
+  readLines,
+  readSettingsFile,
+} from './claw-process.mjs';
 import { answerText } from './openclaw-harness.mjs';
 
-export { ClawFailure, HARNESSES, prepareWorkspace, secretEnvironment };
+export {
+  ClawFailure,
+  ClawSetupFailure,
+  HARNESSES,
+  prepareWorkspace,
+  secretEnvironment,
+};
 
 export const HEARTBEAT_INTERVAL_MS = 300_000;
 // The Work API stores a report of any size whole, up to its completion bound
@@ -325,7 +338,9 @@ function gitBlobSha(content) {
  * apply; paths cannot leave `dir`. */
 export async function materializeAgent(request, dir) {
   if (agentDigest(request.files) !== request.digest)
-    throw new ClawFailure('agent definition does not match its pinned digest');
+    throw new ClawSetupFailure(
+      'agent definition does not match its pinned digest',
+    );
   // Emptied, never removed: with an isolated harness this directory is a
   // volume the harness's container mounts read-only, and removing it here
   // would take that mount away.
@@ -340,7 +355,9 @@ export async function materializeAgent(request, dir) {
       throw new ClawFailure(`agent file is not a regular file: ${file.path}`);
     const content = Buffer.from(file.content, 'base64');
     if (gitBlobSha(content) !== file.sha)
-      throw new ClawFailure(`agent file does not match its blob: ${file.path}`);
+      throw new ClawSetupFailure(
+        `agent file does not match its blob: ${file.path}`,
+      );
     const target = join(dir, path);
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, content, {
@@ -531,7 +548,9 @@ export function harnessChannel(stream, { turnDeadlineMs } = {}) {
               : undefined,
         };
       if (reply?.claw === 'failed' && typeof reply.message === 'string')
-        throw new ClawFailure(reply.message.slice(0, 500));
+        throw new (reply.setup === true ? ClawSetupFailure : ClawFailure)(
+          reply.message.slice(0, 500),
+        );
       if (gone) throw new ClawFailure(disconnected);
       // The host's own unexpected failure, already on its stderr.
       throw new Error('the harness host could not start the harness');
@@ -1195,7 +1214,11 @@ export async function main(env = process.env, deps = {}) {
         };
       else
         result = {
-          outcome: 'runner-failed',
+          // A setup failure the definition decides is never replayed.
+          outcome:
+            error instanceof ClawSetupFailure
+              ? 'setup-failed'
+              : 'runner-failed',
           message:
             error instanceof ClawFailure
               ? `Claw setup failed: ${error.message}.`

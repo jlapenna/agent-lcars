@@ -284,14 +284,29 @@ describe('toClawRunResult', () => {
     ['pull-request', 'no repository'],
     ['park', 'needs a human'],
     ['no-op', 'nothing'],
+    ['setup', 'a near miss'],
     [undefined, 'no outcome'],
   ])('settles %s as a failed attempt', (outcome, message) => {
     const result = toClawRunResult(outcome, message);
     expect(result.ok).toBe(false);
     expect(result).not.toHaveProperty('ref');
-    // Only `report` and `runner-failed` are ever stored for claw work, so a
-    // reserved summary such as `park` can never make the item read parked.
+    // Only `report`, `setup-failed` and `runner-failed` are ever stored for
+    // claw work, so a reserved summary such as `park` can never make the
+    // item read parked.
     expect(result.summary).toBe('runner-failed');
+  });
+
+  it('keeps setup-failed as its own failed summary, which is never replayed', () => {
+    expect(
+      toClawRunResult(
+        'setup-failed',
+        'Claw setup failed: openclaw doctor exited 1.',
+      ),
+    ).toEqual({
+      ok: false,
+      summary: 'setup-failed',
+      message: 'Claw setup failed: openclaw doctor exited 1.',
+    });
   });
 
   it('keeps a long report whole for out-of-line storage', () => {

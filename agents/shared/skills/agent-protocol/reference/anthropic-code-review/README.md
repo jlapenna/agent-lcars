@@ -5,53 +5,8 @@ once and apply its independent review, finding validation and false-positive
 filtering steps with the adaptations below. The upstream command is reference
 material, not a plugin to install or a second dispatch entry point.
 
-## Dependency
-
-Anthropic's `code-review` plugin is a pnpm dependency of the
-`packages/anthropic-code-review` workspace package. Its manifest pins
-`github:anthropics/claude-plugins-official` to a full upstream commit, and
-`pnpm-lock.yaml` records that tarball's integrity hash; `pnpm install` installs
-it with every other dependency. Renovate proposes commit updates as their own
-ready PRs. One that leaves the packaged command and license byte-identical
-merges unattended; one that changes them fails `package-review.test.sh` until
-a worker has read the change and recorded its hashes in `reviewed.sha256`.
-
-The runner build packages the unmodified
-`plugins/code-review/commands/code-review.md` and its Apache-2.0 `LICENSE`
-from that installed dependency.
-`packages/anthropic-code-review/package-review.sh` refuses a manifest that does
-not pin a full commit or that the lockfile does not match, and writes the exact
-revision to `revision` beside this adapter. Use the packaged upstream revision
-below in the procedure receipt.
-
-Packaged upstream revision: `@ANTHROPIC_REVIEW_REVISION@`.
-
-The rest of the marketplace is excluded from the
-runtime image. No worker downloads or resolves the dependency at runtime.
-
-When Renovate updates the pinned commit, review the upstream command and
-reconcile these adaptations. The runner publisher tracks
-`packages/anthropic-code-review` as a Dockerfile COPY input, so a
-dependency-only update rebuilds the image.
-
-## Provider variants
-
-`package-review.sh` renders this adapter twice. `README.md` is the hosted
-providers' copy (Claude, Codex, Antigravity) and `opencode.md` is OpenCode's;
-`prepare-dispatch.sh` hands each run its own copy as `$AGENT_REVIEW_PATH`.
-Text between `<!-- provider:hosted -->` and `<!-- provider:end -->` appears
-only in the hosted copy; text between `<!-- provider:opencode -->` and
-`<!-- provider:end -->` only in OpenCode's. Everything else is shared.
-
-OpenCode runs a single combined review pass and validates its own findings
-instead of the hosted two independent passes and one validator per finding.
-That is a deliberate, OpenCode-only exception to the two-pass rule (#3727),
-authorized by the maintainer on 2026-12-05. OpenCode reviews on the local
-serial model with delegation disabled, so its passes and validators ran one
-after another: a full review took 45–55 model turns at 40–75 s each, 12 of
-23 consecutive runs reached the 40-minute review budget, and two runs
-(homelab#4198 round 11, homelab#4284 round 6) ended their turn waiting on a
-child that could never report and published no verdict.
+Packaged upstream revision: `@ANTHROPIC_REVIEW_REVISION@`. Name it in the
+procedure receipt.
 
 ## LCARS adaptations
 
@@ -163,7 +118,12 @@ review and comment-quality guidance applies.
    the parent's conversation or sibling outputs (`fork_turns: "none"` or
    `fork_context: false` on Codex). Give each reviewer only the common source
    inputs (`head`, PR title/description, diff, and scoped guidance) and its
-   assigned role. Share the remaining execution budget and reserve time for
+   assigned role. Scoped guidance is the coordinator's step 2 excerpts in the
+   spawn message, each with its file path, including every hard guardrail
+   from an imported skill or runbook. Tell every reviewer and validator not
+   to open `AGENTS.md`, `CLAUDE.md` or repository `SKILL.md` files for
+   guidance; it reads one as source only when the diff changes it.
+   Share the remaining execution budget and reserve time for
    validation and publication. Child reviewers and validators return evidence
    only and never recursively delegate or write to GitHub.
 
@@ -171,7 +131,9 @@ review and comment-quality guidance applies.
    from `bugs` and `guardrails` that share one root cause in the coordinator
    _before_ spawning validators. Spawn one separate fresh validator session per
    distinct surviving candidate (0 validators when there are 0 candidates),
-   recording its native session ID. Wait for all spawned children before
+   recording its native session ID. Give each validator its candidate, the
+   diff and the coordinator's excerpts, with file paths, for any rule the
+   candidate cites. Wait for all spawned children before
    deciding.
 
    **The tier rules above decide the tier; the reviewer does not.** A small,

@@ -1060,6 +1060,7 @@ describe('durable lifecycle metric accounting', () => {
   it('labels every failure outcome the runner emits instead of folding it into other', () => {
     const failures = [
       'runner-failed',
+      'setup-failed',
       'agent-failed',
       'agent-timeout',
       'no-deliverable',

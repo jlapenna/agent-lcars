@@ -56,6 +56,8 @@ write_exe "$bin/actionlint" 'echo v1.7.12'
 write_exe "$bin/shellcheck" "echo \"version: ${shellcheck_version#v}\""
 write_exe "$bin/pyflakes" "echo \"$PYFLAKES_VERSION Python 3.12 on Linux\""
 write_exe "$bin/terraform" 'exit 0'
+write_exe "$bin/rg" 'echo "ripgrep 14.1.0"'
+write_exe "$bin/python" 'echo "Python 3.12.3"'
 write_exe "$bin/python314" 'exit 0'
 write_exe "$bin/uv" 'command -v python314'
 write_exe "$bin/java" "echo 'openjdk version \"25.0.1\" 2025-07-15' >&2"
@@ -170,6 +172,15 @@ mkdir "$tmp/archive"
 printf '%s\n' 11.28.5 > "$tmp/corepack/cached"
 expect_failure "uncached fleet pnpm" "every fleet-pinned pnpm and the default resolve offline"
 printf '%s\n' 11.28.2 11.28.5 > "$tmp/corepack/cached"
+
+# A broken stub shadows any host copy on the gate's PATH.
+write_exe "$bin/rg" 'exit 127'
+expect_failure "ripgrep" "ripgrep (rg) runs as runner"
+write_exe "$bin/rg" 'echo "ripgrep 14.1.0"'
+
+write_exe "$bin/python" 'exit 127'
+expect_failure "python alias" "bare python runs as runner"
+write_exe "$bin/python" 'echo "Python 3.12.3"'
 
 rm "$bin/lcars"
 expect_failure "lcars" "lcars CLI is executable"
