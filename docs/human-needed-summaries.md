@@ -158,6 +158,43 @@ at most four attempts per background pass and one per maintenance tick. The
 queue's live-claim ceilings are 3 for `inbox-summary` and 1 for
 `handoff-summary` (`QUEUE_PIPELINE_MAX_LIVE_CLAIMS`).
 
+An `upstream-unavailable` failure (network error, HTTP 5xx or 429) does not
+settle the attempt. Console releases its claim with a 10-minute queue
+deferral (`queue.deferredUntil`), the attempt does not count toward the
+revision's automatic retries, and the current pass ends without claiming
+more summary Work. While the endpoint stays down, each deferred run is retried
+at most once per deferral, and the item keeps showing "Generating summary…"
+until the route recovers. The deferral has a ceiling: an attempt admitted more
+than 24 hours earlier settles an `upstream-unavailable` failure like any other
+reason and spends one automatic retry, whose successor gets its own 24 hours.
+An endpoint that fails one input with 5xx every time, or a host that stops
+resolving, therefore finishes the revision after about three days instead of
+staying pending. A newer source revision admitted while the attempt waits in
+the queue cancels the deferred attempt, whose input is obsolete, and is
+claimable at once. A revision admitted while the attempt is claimed is
+recorded as desired; releasing the claim checks that in the same transaction
+(`releaseQueuedRunClaim`), cancels the obsolete attempt and admits the desired
+revision without a deferral, as settlement would. Every other
+failure reason settles as `summary-unavailable` and spends one of the
+revision's automatic retries, so a permanent misconfiguration
+(`upstream-refused`) still finishes instead of waiting indefinitely. Queue age
+metrics treat the deferral as a provider wait (`provider_wait_runs` in
+[product lifecycle metrics](product-lifecycle-metrics.md)).
+
+A deferral also moves the run's queue position to its `deferredUntil`
+(`queuedSince`), so the summary queue is ordered by when each run is next
+eligible: an input that has never been probed, or whose deferral expired
+earlier, is claimed before a retry that became eligible after it queued.
+Without Inbox visits, the 5-minute maintenance tick
+(`apps/runner-autoscaler/schedule_ticker.go`) is the only pass and probes one
+run, so during an outage each of N deferred runs is retried about every
+N × 5 minutes, and a run waits about N × 5 − 10 minutes between its deferral
+expiring and its next claim. That wait counts toward `oldest_queued_seconds`,
+so beyond about eight deferred runs an outage lasting longer than that wait
+ages the queue past the queue-backlog alert's 30 minutes; at the observed
+outage volume (about 20) it does, which reports an endpoint that has stayed
+down. Inbox visits add passes and shorten the wait.
+
 Descriptions render behind Suspense, so the queue and reply controls do not
 wait. A pending description shows "Generating summary…" beside the fallback
 text. When configuration is absent or generation fails, native rows retain

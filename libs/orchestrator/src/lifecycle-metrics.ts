@@ -15,6 +15,12 @@ import type { ReviewBudgetWindow } from './review-budget';
 
 export const LIFECYCLE_METRICS_WINDOW_SECONDS = 3_600;
 const PIPELINES = [...DISPATCH_PIPELINES, 'unknown'] as const;
+/** Console defers these summary runs while their model endpoint is
+ * unavailable (docs/human-needed-summaries.md), a provider wait like #3300. */
+const UPSTREAM_DEFERRED_PIPELINES: ReadonlySet<string> = new Set([
+  'inbox-summary',
+  'handoff-summary',
+]);
 
 /** Deliberate review holds the claim path enforces, read beside the queue. */
 export interface ReviewQueueHolds {
@@ -26,7 +32,8 @@ export interface ReviewQueueHolds {
 }
 
 /** Project the durable backlog without counting intentional sleep as a
- * stall: a deferred provider wait, or a recorded provider cooldown that
+ * stall: a deferred provider wait (including a summary run deferred while its
+ * model endpoint is unavailable), or a recorded provider cooldown that
  * claims skip (#3822). Once either ends, age counts from its end. A review
  * waiting on the hourly review budget is the same kind of deliberate wait
  * (#4069), judged as the stall reroute judges it, so a review the reroute
@@ -63,7 +70,8 @@ export function projectQueuedBacklog(
       }
       const queuedAt = Date.parse(run.createdAt);
       const retryAt =
-        run.providerFallback?.providerWait === undefined
+        run.providerFallback?.providerWait === undefined &&
+        !UPSTREAM_DEFERRED_PIPELINES.has(run.pipeline)
           ? queuedAt
           : Date.parse(run.queue.deferredUntil ?? run.createdAt);
       if (retryAt > now || cooldownEndsAt > now) {

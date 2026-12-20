@@ -3,6 +3,7 @@ import {
   type Decision,
   isRefusal,
   type Refusal,
+  releaseQueuedClaim,
 } from './decide';
 import { itemStateEventOutbox, taskDerivedFrom } from './item-state';
 import {
@@ -28,7 +29,6 @@ import {
   GITHUB_ANCHOR_MERGE_EVIDENCE_FIELDS,
   githubAnchorMergeEvidenceSchema,
   githubAnchorProjectionSchema,
-  isClaimant,
   isLive,
   isWorkAnchor,
   queueOrderAt,
@@ -1084,27 +1084,14 @@ export class MemoryStore implements OrchestratorStore {
     now: string;
     deferredUntil?: string;
   }): Promise<boolean> {
-    const run = this.#runs.get(input.runId);
-    if (
-      run === undefined ||
-      !isLive(run.state) ||
-      run.credentialOperation !== undefined ||
-      !isClaimant(run, input.tokenHash) ||
-      run.queue?.claimedBy !== input.claimedBy
-    ) {
-      return false;
-    }
-    this.#runs.set(run.runId, {
-      ...run,
-      queue: {
-        state: 'queued',
-        ...(input.deferredUntil === undefined
-          ? {}
-          : { deferredUntil: input.deferredUntil }),
-      },
-      updatedAt: input.now,
+    const outcome = await this.transactRun({
+      runId: input.runId,
+      decide: ({ task, run }) =>
+        task === undefined || run === undefined
+          ? { refused: true, reason: 'unknown-run' }
+          : releaseQueuedClaim({ ...input, task: task.task, run }),
     });
-    return true;
+    return !isRefusal(outcome);
   }
 
   async listQueuedRuns(limit?: number): Promise<Run[]> {

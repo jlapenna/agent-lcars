@@ -7,6 +7,7 @@ import { SummaryFailure } from './human-needed-summary';
 import {
   admitInboxSummary as admit,
   executeSummaries as execute,
+  UPSTREAM_DEFERRAL_CEILING_MS,
 } from './inbox-summary-work';
 import { drainOutbox } from './orchestrator-dispatch';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
@@ -375,5 +376,238 @@ describe('Inbox summaries through Work', () => {
       { ok: false, summary: 'summary-unavailable', message: 'internal' },
     ]);
     expect(JSON.stringify(results)).not.toContain('Choose a');
+  });
+
+  it('defers an unavailable endpoint without spending an attempt and ends the pass', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { runtime } = fixture();
+    await admitInboxSummary(runtime, context('a', 1));
+    await admitInboxSummary(runtime, context('a', 2));
+    await runtime.drain();
+    const fetch = vi.fn(async () => new Response('down', { status: 500 }));
+    vi.stubGlobal('fetch', fetch);
+    const report = vi.spyOn(runtime.orchestrator, 'report');
+    await execute(runtime);
+    // One probe per pass: the second queued summary is not claimed.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(report).not.toHaveBeenCalled();
+    const queued = await runtime.store.listQueuedRuns();
+    expect(queued).toHaveLength(2);
+    const deferred = queued.find((run) => run.queue?.deferredUntil);
+    expect(deferred).toMatchObject({
+      runId: expect.stringMatching(/\/r1$/u),
+      queue: {
+        state: 'queued',
+        deferredUntil: new Date(Date.now() + 10 * 60_000).toISOString(),
+      },
+    });
+    expect(deferred?.revisionAttempt ?? 1).toBe(1);
+    expect(await admitInboxSummary(runtime, context('a', 1))).toEqual({
+      pending: true,
+    });
+
+    // The deferred run is skipped until its deferral passes; the other item
+    // is still probed, and an outage defers it too.
+    await execute(runtime);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await execute(runtime);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(report).not.toHaveBeenCalled();
+
+    // Once the route recovers, the same runs are claimed again and settle on
+    // their first attempt.
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    const generate = vi.fn(async () => 'Choose a.');
+    await execute(runtime, generate);
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(report.mock.calls.map(([runId]) => runId).sort()).toEqual(
+      queued.map((run) => run.runId).sort(),
+    );
+    expect(await runtime.store.listQueuedRuns()).toEqual([]);
+    for (const number of [1, 2])
+      expect(await admitInboxSummary(runtime, context('a', number))).toEqual({
+        pending: false,
+        description: 'Choose a.',
+      });
+  });
+
+  it('settles an unavailable endpoint once the attempt is past the deferral ceiling', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { runtime } = fixture();
+    await admitInboxSummary(runtime, context('a'));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('down', { status: 500 })),
+    );
+    const report = vi.spyOn(runtime.orchestrator, 'report');
+    await executeSummaries(runtime);
+    expect(report).not.toHaveBeenCalled();
+
+    // Still inside the ceiling: the run defers again.
+    vi.setSystemTime(Date.now() + UPSTREAM_DEFERRAL_CEILING_MS - 60_000);
+    await executeSummaries(runtime);
+    expect(report).not.toHaveBeenCalled();
+
+    // Past the ceiling: the failure settles and mints the next attempt, which
+    // gets its own ceiling and defers.
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await executeSummaries(runtime);
+    expect(report.mock.calls.map(([, result]) => result)).toEqual([
+      {
+        ok: false,
+        summary: 'summary-unavailable',
+        message: 'upstream-unavailable',
+      },
+    ]);
+    await executeSummaries(runtime);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(await runtime.store.listQueuedRuns()).toMatchObject([
+      {
+        runId: expect.stringMatching(/\/r2$/u),
+        revisionAttempt: 2,
+        queue: { deferredUntil: expect.any(String) },
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      reason: 'upstream-refused',
+      fail: () => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => new Response('bad key', { status: 401 })),
+        );
+        return undefined;
+      },
+    },
+    {
+      reason: 'invalid-summary',
+      fail: () =>
+        vi.fn(async () =>
+          Promise.reject(new SummaryFailure('invalid-summary')),
+        ),
+    },
+  ])(
+    'settles $reason and retries it immediately within the revision budget',
+    async ({ reason, fail }) => {
+      const { runtime } = fixture();
+      await admitInboxSummary(runtime, context('a'));
+      const report = vi.spyOn(runtime.orchestrator, 'report');
+      const generate = fail();
+      await executeSummaries(runtime, generate);
+      // The failure settles and mints its automatic retry.
+      expect(await runtime.store.listQueuedRuns()).toHaveLength(0);
+      await runtime.drain();
+      expect(await runtime.store.listQueuedRuns()).toMatchObject([
+        { runId: expect.stringMatching(/\/r2$/u), revisionAttempt: 2 },
+      ]);
+      await executeSummaries(runtime, generate);
+      await executeSummaries(runtime, generate);
+      await executeSummaries(runtime, generate);
+      expect(report.mock.calls.map(([, result]) => result)).toEqual(
+        Array.from({ length: 3 }, () => ({
+          ok: false,
+          summary: 'summary-unavailable',
+          message: reason,
+        })),
+      );
+      expect(await runtime.store.listQueuedRuns()).toEqual([]);
+      expect(await admitInboxSummary(runtime, context('a'))).toEqual({
+        pending: false,
+      });
+    },
+  );
+
+  it('replaces a deferred attempt with a revision admitted during the deferral', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { runtime } = fixture();
+    await admitInboxSummary(runtime, context('a'));
+    const generate = vi
+      .fn()
+      .mockRejectedValueOnce(new SummaryFailure('upstream-unavailable'))
+      .mockImplementation(
+        async (input: string) => `Choose ${JSON.parse(input).revision}.`,
+      );
+    await executeSummaries(runtime, generate);
+    const [deferred] = await runtime.store.listQueuedRuns();
+    expect(deferred?.queue?.deferredUntil).toBeDefined();
+    expect(await admitInboxSummary(runtime, context('b'))).toEqual({
+      pending: true,
+    });
+    // The obsolete deferred input never runs; the newer revision is not held
+    // by the old deferral.
+    expect(await runtime.store.readRun(deferred!.runId)).toMatchObject({
+      state: 'canceled',
+    });
+    await executeSummaries(runtime, generate);
+    expect(
+      generate.mock.calls.map(([input]) => JSON.parse(input).revision),
+    ).toEqual(['a', 'b']);
+    expect(await admitInboxSummary(runtime, context('b'))).toEqual({
+      pending: false,
+      description: 'Choose b.',
+    });
+  });
+  it('admits a revision that arrives while the attempt waits on an unavailable endpoint', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { runtime } = fixture();
+    await admitInboxSummary(runtime, context('a'));
+    const generate = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        // The claimed attempt only records B as desired.
+        expect(await admitInboxSummary(runtime, context('b'))).toEqual({
+          pending: true,
+        });
+        throw new SummaryFailure('upstream-unavailable');
+      })
+      .mockImplementation(
+        async (input: string) => `Choose ${JSON.parse(input).revision}.`,
+      );
+    const report = vi.spyOn(runtime.orchestrator, 'report');
+    await executeSummaries(runtime, generate);
+    expect(report).not.toHaveBeenCalled();
+    // Releasing the obsolete attempt admits B at once, with no deferral; a
+    // later refresh of B is a duplicate and could not do it.
+    await runtime.drain();
+    expect(await runtime.store.listQueuedRuns()).toMatchObject([
+      { runId: expect.stringMatching(/\/r2$/u), revisionAttempt: 1 },
+    ]);
+    expect((await runtime.store.listQueuedRuns())[0]?.queue).toEqual({
+      state: 'queued',
+    });
+    await executeSummaries(runtime, generate);
+    expect(
+      generate.mock.calls.map(([input]) => JSON.parse(input).revision),
+    ).toEqual(['a', 'b']);
+    expect(await admitInboxSummary(runtime, context('b'))).toEqual({
+      pending: false,
+      description: 'Choose b.',
+    });
+  });
+
+  it('probes waiting inputs before a deferred retry across maintenance ticks', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { runtime } = fixture();
+    for (const number of [1, 2, 3, 4]) {
+      await admitInboxSummary(runtime, context('a', number));
+      vi.setSystemTime(Date.now() + 1_000);
+    }
+    await runtime.drain();
+    const generate = vi.fn(async (input: string) => {
+      void input;
+      throw new SummaryFailure('upstream-unavailable');
+    });
+    const probed = () =>
+      generate.mock.calls.map(([input]) => JSON.parse(input).number);
+    // Maintenance claims one summary every five minutes.
+    for (let tick = 0; tick < 6; tick++) {
+      await execute(runtime, generate, Date.now() + 45_000);
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+    }
+    // The first deferral expires at minute 10, yet input 4 is probed before
+    // any retry, and retries follow their eligibility order.
+    expect(probed()).toEqual([1, 2, 3, 4, 1, 2]);
   });
 });

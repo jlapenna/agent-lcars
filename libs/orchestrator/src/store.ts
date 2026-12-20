@@ -694,7 +694,11 @@ export interface OrchestratorStore extends IssueSnapshotReader {
 
   /** Returns a still-live claim to the queue only when the exact claimant
    * and token hash still own it. Used when admission cannot verify an
-   * external precondition before exposing the token to a worker. */
+   * external precondition before exposing the token to a worker, and when a
+   * summary defers an unavailable endpoint. One transaction applies
+   * `releaseQueuedClaim`: a deferral queues the run from `deferredUntil`, and
+   * an attempt whose source revision was superseded while claimed is canceled
+   * and its desired revision admitted instead. */
   releaseQueuedRunClaim(input: {
     runId: string;
     claimedBy: string;

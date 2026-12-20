@@ -195,7 +195,9 @@ describe('handoff summary Work', () => {
   it('retains raw handoff after three failed attempts without retrying on reads or event redelivery', async () => {
     const { runtime, sourceId } = await fixture();
     const original = (await runtime.store.readRun(sourceId))!;
-    fetchSummary.mockRejectedValue(new Error('provider unavailable'));
+    fetchSummary.mockImplementation(
+      async () => new Response('bad key', { status: 401 }),
+    );
     for (let i = 0; i < 4; i++) {
       await runtime.drain();
       await executeSummaries(runtime);
@@ -209,7 +211,7 @@ describe('handoff summary Work', () => {
     expect(await runtime.store.readRun(sourceId)).toEqual(original);
   });
 
-  it('reports a changed source and an upstream failure with bounded reasons only', async () => {
+  it('reports a changed source and an upstream refusal with bounded reasons only', async () => {
     const message = 'Run `check --prod`, then reply with the secret plan.';
     const { runtime, sourceId } = await fixture(message);
     await runtime.drain();
@@ -231,7 +233,7 @@ describe('handoff summary Work', () => {
 
     vi.mocked(runtime.store.readRun).mockImplementation(read);
     fetchSummary.mockResolvedValue(
-      new Response(`upstream echoed: ${message}`, { status: 500 }),
+      new Response(`upstream echoed: ${message}`, { status: 403 }),
     );
     await runtime.drain();
     await executeSummaries(runtime, undefined, Date.now() + 45_000);
@@ -240,8 +242,26 @@ describe('handoff summary Work', () => {
     expect(reported).toEqual({
       ok: false,
       summary: 'summary-unavailable',
-      message: 'upstream-unavailable',
+      message: 'upstream-refused',
     });
     expect(JSON.stringify(reported)).not.toContain('secret plan');
+  });
+
+  it('defers a handoff summary while its endpoint is unavailable', async () => {
+    const { runtime } = await fixture();
+    await runtime.drain();
+    const report = vi.spyOn(runtime.orchestrator, 'report');
+    fetchSummary.mockImplementation(
+      async () => new Response('busy', { status: 429 }),
+    );
+    await executeSummaries(runtime, undefined, Date.now() + 45_000);
+    expect(fetchSummary).toHaveBeenCalledTimes(1);
+    expect(report).not.toHaveBeenCalled();
+    expect(await runtime.store.listQueuedRuns()).toMatchObject([
+      {
+        pipeline: 'handoff-summary',
+        queue: { deferredUntil: expect.any(String) },
+      },
+    ]);
   });
 });

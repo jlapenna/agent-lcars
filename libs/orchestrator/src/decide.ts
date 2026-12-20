@@ -1051,6 +1051,58 @@ export function reportResult(input: {
   return advanceSourceRevision(decision, now);
 }
 
+/** Returns a still-live claim to the queue when the exact claimant and token
+ * hash still own it. A deferral also moves the run's queue position to the
+ * time it becomes eligible again, so a retry waits behind runs that queued
+ * before then. An attempt whose source revision was superseded while it was
+ * claimed is not requeued: it is canceled and the desired revision is admitted
+ * in the same transaction, as settlement would. */
+export function releaseQueuedClaim(input: {
+  now: string;
+  task: Task;
+  run: Run;
+  claimedBy: string;
+  tokenHash: string;
+  deferredUntil?: string;
+}): Decision | Refusal {
+  const { now, task, run, deferredUntil } = input;
+  if (!isLive(run.state)) return refused('run-not-live');
+  if (run.credentialOperation !== undefined)
+    return refused('credential-operation-pending');
+  if (
+    !isClaimant(run, input.tokenHash) ||
+    run.queue?.claimedBy !== input.claimedBy
+  )
+    return refused('not-claimant');
+  const requeued: Run = { ...run, queue: { state: 'queued' }, updatedAt: now };
+  if (
+    run.sourceRevision !== undefined &&
+    task.activeRunId === run.runId &&
+    task.desiredRevision?.key !== run.sourceRevision.key
+  ) {
+    const canceled = cancelRun({
+      now,
+      task,
+      run: requeued,
+      note: 'Superseded by a newer source revision',
+    });
+    if (isRefusal(canceled)) return canceled;
+    return advanceSourceRevision(canceled, now);
+  }
+  return {
+    task,
+    run:
+      deferredUntil === undefined
+        ? requeued
+        : {
+            ...requeued,
+            queue: { state: 'queued', deferredUntil },
+            queuedSince: deferredUntil,
+          },
+    outbox: [],
+  };
+}
+
 /** An operator stops a run and releases the lock; reports onward. */
 export function cancelRun(input: {
   now: string;

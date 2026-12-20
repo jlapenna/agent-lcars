@@ -288,6 +288,12 @@ reviews on its new provider. Its `createdAt` is the reroute time, so the
 stall window and lifecycle ages restart. Successors of a claimed run
 (provider limit, timeout or agent failure) queue from their creation.
 
+A claim released with a deferral, whatever its pipeline, queues from its
+`deferredUntil` (`queuedSince`): an unavailable summary endpoint, or an
+implementation run whose issue status could not be read and is retried in five
+minutes, goes behind work that was already waiting when it becomes eligible
+again, so a run that keeps failing fast cannot hold the head of the queue.
+
 A recorded cooldown can outlive the provider's own reset. Before that
 admission-time batch, the Console asks the usage API of each provider that has
 one whether quota is available, using the fleet's own login for that provider,
