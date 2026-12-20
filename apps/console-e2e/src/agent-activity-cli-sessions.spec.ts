@@ -230,4 +230,14 @@ test.describe('Bridge destination summaries @smoke', () => {
       '/shuttlebay?repo=supersprinklesracing%2Fsprinkles&agent=claude',
     );
   });
+
+  test('keeps Find on the way from Sessions to Costs', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/sessions?q=4145');
+    const rail = page.getByRole('navigation', { name: 'Console sections' });
+    await expect(rail.locator('a[data-destination="costs"]')).toHaveAttribute(
+      'href',
+      '/costs?q=4145',
+    );
+  });
 });

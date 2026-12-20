@@ -314,6 +314,7 @@ export default consolePage<PageProps>({
     }
 
     const repoFilter = query.repo && repoKey(query.repo);
+    const filters = parseViewFilters(rawParams);
     return {
       subtitle: (
         <>
@@ -336,14 +337,15 @@ export default consolePage<PageProps>({
           )}
         </>
       ),
-      // The rail and phone menu keep the archive's repository and query.
-      scope: { repoFilter, archiveQuery: query },
+      // The rail and phone menu keep the archive's repository and query,
+      // including Find, so Costs opens on the same search.
+      scope: { repoFilter, archiveQuery: { ...query, ...filters } },
       utilities: { initialRepoKey: repoFilter },
       body: (
         <SessionsViewContent
           query={query}
           view={view}
-          filters={parseViewFilters(rawParams)}
+          filters={filters}
           showAll={rawParams.show === 'all'}
           watchedRepos={getWatchedRepos()}
           outcomesCursor={parseOutcomeCursor(rawParams.outcomes)}
