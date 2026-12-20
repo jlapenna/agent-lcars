@@ -2,12 +2,14 @@ import { logger } from '@agent-lcars/logging';
 
 import { auth } from '@/auth';
 import type { ActionItem } from '@/lib/action-items';
+import { LIVE_RUNS_UNAVAILABLE } from '@/lib/agent-activity';
 import { readAuthoritativeTaskStates } from '@/lib/authoritative-task-state';
 import { deriveClaimedIdle } from '@/lib/claimed-idle';
 import { getCliSessions } from '@/lib/cli-sessions';
 import {
   getCachedAgentActivity,
   getCachedQueueItems,
+  oldestFetchedAt,
 } from '@/lib/dashboard-data';
 import { parseRepoFilterParam } from '@/lib/github-client';
 import { filterSessionsForRepo } from '@/lib/session-repo-filter';
@@ -17,6 +19,8 @@ import { isActiveCliSession } from '../agent-activity-panel';
 import { BridgeDetail } from '../bridge-detail';
 import { resolveBridgeDetail } from '../bridge-rows';
 import { parkedWorkKey } from '../bridge-selection';
+import { DataFreshness } from '../data-freshness';
+import { formatRelativeTime } from '../format';
 import { ParkedWorkPanel } from '../parked-work-panel';
 import {
   matchesClaimedAgent,
@@ -33,6 +37,33 @@ import { ClaimedIdleSection } from './claimed-idle-section';
 import { context as workContext } from './context';
 import { readStoppedWork } from './stopped-work';
 import type { WorkListParams } from './work-list-query';
+
+/** The stopped state a Work `state` filter narrows the Stopped work section
+ * to: none (empty), `parked` or `failed`; any other state excludes it. */
+export function stoppedStateFilter(
+  state: string | undefined,
+): 'parked' | 'failed' | 'excluded' | undefined {
+  const value = state?.trim();
+  if (!value) return undefined;
+  return value === 'parked' || value === 'failed' ? value : 'excluded';
+}
+
+/** When a section's data was read, as the retired Agents page showed it. */
+function SectionFreshness({
+  fetchedAt,
+  testId,
+}: {
+  fetchedAt: string;
+  testId: string;
+}) {
+  return (
+    <DataFreshness
+      fetchedAt={fetchedAt}
+      initialLabel={formatRelativeTime(fetchedAt)}
+      dataTestId={testId}
+    />
+  );
+}
 
 /** `/work`'s own section state beside the Work list's query: the stopped-work
  * page and the previewed stopped row. */
@@ -59,6 +90,10 @@ export async function StoppedWorkSection({
   query: WorkListParams;
   sections: WorkSectionParams;
 }) {
+  // A Work state filter naming another state excludes stopped work; parked
+  // or failed narrows the section to that state.
+  const stoppedState = stoppedStateFilter(query.state);
+  if (stoppedState === 'excluded') return null;
   const session = await auth();
   if (!session?.user?.isAdmin) return null;
 
@@ -86,8 +121,13 @@ export async function StoppedWorkSection({
     repo: query.repo?.trim() || undefined,
     rawCursor: stoppedCursor,
   });
+  const readAt = new Date().toISOString();
   const view = { agent: query.agent?.trim(), q: query.q?.trim() };
-  const items = page.items.filter((item) => matchesStoppedWork(item, view));
+  const items = page.items.filter(
+    (item) =>
+      (stoppedState === undefined || item.state === stoppedState) &&
+      matchesStoppedWork(item, view),
+  );
   const detail = resolveBridgeDetail({
     selectedKey: sel,
     liveRuns: [],
@@ -98,10 +138,17 @@ export async function StoppedWorkSection({
 
   return (
     <div className="console-workspace__section" data-testid="work-stopped">
+      {(items.length > 0 ||
+        page.hasMoreTasks ||
+        stoppedCursor ||
+        page.panelError) && (
+        <SectionFreshness fetchedAt={readAt} testId="work-stopped-freshness" />
+      )}
       {detail.kind !== 'none' && (
         <BridgeDetail
           detail={detail}
           backHref={workSectionsHref(query, { stoppedCursor })}
+          backLabel="Stopped work"
           cancel={cancelItem}
           redispatch={redispatchItem}
         />
@@ -145,9 +192,10 @@ export async function ClaimedIdleWorkSection({
   const [
     {
       data: { items },
+      fetchedAt: itemsFetchedAt,
     },
-    { data: activity },
-    { sessions: cliSessions },
+    { data: activity, fetchedAt: activityFetchedAt },
+    { sessions: cliSessions, warnings: cliSessionWarnings },
   ] = await Promise.all([
     getCachedQueueItems(),
     getCachedAgentActivity(),
@@ -190,15 +238,32 @@ export async function ClaimedIdleWorkSection({
         filters.q,
       ),
   );
-  if (shown.length === 0) return null;
+  // The reads that decide "idle": without them a busy item can look idle,
+  // so the section says so, as the retired Agents page did.
+  const warnings = Array.from(
+    new Set([
+      ...activity.warnings.filter(
+        (warning) => warning === LIVE_RUNS_UNAVAILABLE,
+      ),
+      ...cliSessionWarnings,
+      ...authoritative.warnings,
+    ]),
+  );
+  if (shown.length === 0 && warnings.length === 0) return null;
+  const dataAsOf = oldestFetchedAt(itemsFetchedAt, activityFetchedAt);
 
   return (
     <div className="console-workspace__section" data-testid="work-claimed-idle">
+      <SectionFreshness
+        fetchedAt={dataAsOf}
+        testId="work-claimed-idle-freshness"
+      />
       <ClaimedIdleSection
         items={shown}
         cliSessions={filterSessionsForRepo(cliSessions, repoFilter)}
         authoritativeStates={authoritative.states}
         unavailableTaskKeys={authoritative.unavailableTaskKeys}
+        warnings={warnings}
       />
     </div>
   );

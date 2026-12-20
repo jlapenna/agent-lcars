@@ -21,7 +21,8 @@ export interface ConsoleHeaderProps {
    * copy during React's brief streamed handoff to the resolved header. */
   streamingFallback?: boolean;
   archiveQuery?: SessionArchiveQuery;
-  /** Active repository scope on Deck/Inbox; preserved between those routes. */
+  /** Active repository scope; the rail keeps it on Bridge, Inbox, Work and
+   * Sessions. */
   repoFilter?: string;
   /** Optional route-level global actions. Keeping this a slot lets each route
    * move its reachable utilities into the command rail without forcing the

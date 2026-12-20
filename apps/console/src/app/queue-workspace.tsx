@@ -304,7 +304,14 @@ export function QueueWorkspace({
           new Date(inboxCardMetadata(a).updatedAt).getTime();
         return sort === 'newest' ? delta : -delta;
       }
-      return inboxCardMetadata(a).rank - inboxCardMetadata(b).rank;
+      // Equal priority: the one waiting longest first.
+      const metaA = inboxCardMetadata(a);
+      const metaB = inboxCardMetadata(b);
+      return (
+        metaA.rank - metaB.rank ||
+        new Date(metaA.updatedAt).getTime() -
+          new Date(metaB.updatedAt).getTime()
+      );
     });
   }, [activityWindow, agent, cards, filter, isSnoozed, search, sort]);
 

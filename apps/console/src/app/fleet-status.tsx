@@ -74,7 +74,15 @@ export function FleetOnlineCount({ fleet }: { fleet?: FleetSummary }) {
 
 /** Small live islands keep the server-owned activity tree out of the client
  * bundle while expiring capacity even when streams stall or never change. */
-export function FleetChip({ fleet }: { fleet?: FleetSummary }) {
+export function FleetChip({
+  fleet,
+  executorOnly = false,
+}: {
+  fleet?: FleetSummary;
+  /** Only the direct executor's half, beside a figure that already counts
+   * the GitHub runners. */
+  executorOnly?: boolean;
+}) {
   const fresh = useFreshFleet(fleet);
   if (fleet === undefined) {
     return (
@@ -85,10 +93,14 @@ export function FleetChip({ fleet }: { fleet?: FleetSummary }) {
   }
   return (
     <Text component="span" size="xs" c="dimmed" data-testid="fleet-chip">
-      {fresh.online === undefined
-        ? 'GitHub runner status unavailable'
-        : `${fresh.online} GitHub runner${fresh.online === 1 ? '' : 's'} online (${fresh.busy ?? 0} running)`}
-      {' · '}
+      {!executorOnly && (
+        <>
+          {fresh.online === undefined
+            ? 'GitHub runner status unavailable'
+            : `${fresh.online} GitHub runner${fresh.online === 1 ? '' : 's'} online (${fresh.busy ?? 0} running)`}
+          {' · '}
+        </>
+      )}
       {fresh.directExecutor === undefined
         ? 'Direct executor status unavailable'
         : `Direct executor ${fresh.directExecutor.ready ? 'ready' : 'not ready'} (limit ${fresh.directExecutor.maxConcurrent})`}

@@ -5,7 +5,7 @@ import { Anchor, Group, Stack, Text } from '@mantine/core';
 import { itemHref } from '../lib/item-href';
 import { BridgePaneLink } from './bridge-pane-link';
 import { formatRelativeTime } from './format';
-import { OpsPanel } from './ops-primitives';
+import { OpsPanel, UNAVAILABLE } from './ops-primitives';
 import { type WorkAction, WorkActions } from './work/work-actions';
 
 /** A GitHub-anchored parked item has no native `workId` for `redispatch`
@@ -59,7 +59,7 @@ export function ParkedWorkPanel({
   return (
     <OpsPanel
       title="Stopped work"
-      count={parked.length}
+      count={error ? UNAVAILABLE : parked.length}
       meta="parked or failed native work"
       aria-label="Stopped work"
       className="operations-panel"

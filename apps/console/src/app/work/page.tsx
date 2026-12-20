@@ -4,16 +4,22 @@ import { redirect } from 'next/navigation';
 import { cache, Suspense } from 'react';
 
 import { auth } from '@/auth';
-import { getWatchedRepos } from '@/lib/github-client';
+import {
+  getWatchedRepos,
+  parseRepoFilterParam,
+  repoKey,
+} from '@/lib/github-client';
 import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
 import { ConsoleCommandUtilities } from '../console-command-utilities';
+import { repoScopedConsoleHrefs } from '../console-hrefs';
 import {
   ConsoleToolbar,
   ToolbarSearch,
   ToolbarSelect,
   ToolbarWindow,
 } from '../console-toolbar';
+import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
 import { NavPageLoading, PageLoading } from '../page-loading';
 import { QuickTaskButton } from '../quick-task-button';
@@ -48,6 +54,12 @@ import { WorkReadWarnings, WorkWorkspace } from './work-workspace';
 type ListResult = Awaited<ReturnType<typeof listItems>>;
 type ListError = NonNullable<ListResult[0]>;
 type ListedWork = NonNullable<ListResult[1]>['items'][number];
+
+/** A watched repository named by `?repo=`, as the rail's scope. */
+function workRepoScope(repo: string | undefined): string | undefined {
+  const watched = parseRepoFilterParam(repo);
+  return watched ? repoKey(watched) : undefined;
+}
 
 /** One Work API read per request and view, shared by the body and the
  * warnings band. Invalid filters or cursor read nothing. */
@@ -153,9 +165,14 @@ function WorkViewContent({
   sections,
   watchedRepos,
   canCreateWork,
+  isAdmin,
 }: WorkViewProps) {
   return (
     <>
+      {/* Stopped and claimed-idle work refresh live, as they did on the
+          retired Agents page. Only admins see them, and the stream and its
+          refresh are admin-only. */}
+      {isAdmin && <LiveDashboard />}
       <WorkSubnav current="items" />
       <WorkWorkspace
         warnings={
@@ -318,13 +335,16 @@ interface WorkViewProps {
   sections: WorkSectionParams;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
   canCreateWork: boolean;
+  isAdmin: boolean;
 }
 
 const WorkView = withConsolePageShell(
   WorkViewContent,
-  ({ watchedRepos }: WorkViewProps) => ({
+  ({ watchedRepos, query }: WorkViewProps) => ({
     className: 'work-page-shell',
     current: 'work',
+    // The rail keeps the repository scope (console-hrefs.ts).
+    repoFilter: workRepoScope(query.repo),
     title: 'Work',
     subtitle: 'Admitted queue and capacity holds',
     // Work was the one destination with no utility cluster at all, so create
@@ -344,6 +364,7 @@ const WorkView = withConsolePageShell(
             watchedRepos={watchedRepos}
             includeNavigation
             includeQuickTask={false}
+            navigationHrefs={repoScopedConsoleHrefs(workRepoScope(query.repo))}
           />
         </div>
       </>
@@ -372,6 +393,7 @@ async function WorkPageShell({
         sel: typeof sel === 'string' ? sel : undefined,
       }}
       watchedRepos={watchedRepos}
+      isAdmin={session.user?.isAdmin === true}
       canCreateWork={
         session.user?.login !== undefined &&
         resolvePrincipal(

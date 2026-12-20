@@ -283,4 +283,27 @@ describe('producer freshness in the fleet chip', () => {
       'GitHub runner status unavailable · Direct executor status unavailable',
     );
   });
+
+  it('shows only the direct executor beside a figure that counts the ARC runners', () => {
+    render(
+      <MantineProvider>
+        <FleetChip
+          executorOnly
+          fleet={{
+            online: 4,
+            busy: 1,
+            githubExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+            directExecutor: {
+              ready: true,
+              maxConcurrent: 3,
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            },
+          }}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('fleet-chip')).toHaveTextContent(
+      /^Direct executor ready \(limit 3\)$/,
+    );
+  });
 });

@@ -162,7 +162,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   expect(new URL(selectedUrl).searchParams.get('repo')).toBe(
     E2E_FIXTURE_REPOSITORY,
   );
-  await page.getByRole('link', { name: '← All activity', exact: true }).click();
+  await page.getByRole('link', { name: '← Stopped work', exact: true }).click();
   await expect(page).toHaveURL(stoppedPageUrl);
   await expect(olderRow).toBeVisible();
   // With nothing selected Work renders no stopped-work preview at all.

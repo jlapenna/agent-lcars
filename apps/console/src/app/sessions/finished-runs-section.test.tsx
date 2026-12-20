@@ -1,8 +1,11 @@
 import { MantineProvider } from '@mantine/core';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AgentRun } from '../../lib/agent-activity';
+import {
+  type AgentRun,
+  RECENT_RUNS_UNAVAILABLE,
+} from '../../lib/agent-activity';
 import type { SessionArchiveQuery } from '../../lib/session-archive';
 
 const mocks = vi.hoisted(() => ({
@@ -27,9 +30,29 @@ vi.mock('next/navigation', () => ({
 import {
   FinishedRunsSection,
   matchesFinishedRun,
+  olderOutcomesWithin,
 } from './finished-runs-section';
 
 const now = Date.parse('2026-11-26T18:00:00.000Z');
+
+const href = vi.fn(
+  ({
+    window,
+    outcomes,
+    sel,
+  }: {
+    window?: string;
+    outcomes?: unknown;
+    sel?: string;
+  }) => {
+    const query = new URLSearchParams({
+      ...(window ? { window } : {}),
+      ...(outcomes ? { outcomes: 'next' } : {}),
+      ...(sel ? { sel } : {}),
+    });
+    return query.size ? `/sessions?${query}` : '/sessions';
+  },
+);
 
 function run(overrides: Partial<AgentRun> = {}): AgentRun {
   return {
@@ -48,43 +71,58 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
   } as AgentRun;
 }
 
-const week: SessionArchiveQuery = { days: 7 };
+const all: SessionArchiveQuery = { days: 14 };
 
 describe('matchesFinishedRun', () => {
-  it('applies the Sessions repository, agent, issue, window and find', () => {
-    expect(matchesFinishedRun(run(), week, undefined, now)).toBe(true);
+  it('applies the Sessions repository, agent, issue and find', () => {
+    expect(matchesFinishedRun(run(), all, {}, now)).toBe(true);
     expect(
       matchesFinishedRun(
         run(),
-        { ...week, repo: { owner: 'jlapenna', name: 'homelab' } },
-        undefined,
+        { ...all, repo: { owner: 'jlapenna', name: 'homelab' } },
+        {},
         now,
       ),
     ).toBe(false);
     // Sessions names the CLI adapter; the run names its pipeline.
     expect(
-      matchesFinishedRun(run(), { ...week, agent: 'claude-code' }, '', now),
+      matchesFinishedRun(run(), { ...all, agent: 'claude-code' }, {}, now),
     ).toBe(true);
-    expect(
-      matchesFinishedRun(run(), { ...week, agent: 'codex' }, undefined, now),
-    ).toBe(false);
+    expect(matchesFinishedRun(run(), { ...all, agent: 'codex' }, {}, now)).toBe(
+      false,
+    );
     // An adapter with no dispatch pipeline matches no finished run.
     expect(
-      matchesFinishedRun(run(), { ...week, agent: 'gemini' }, undefined, now),
+      matchesFinishedRun(run(), { ...all, agent: 'gemini' }, {}, now),
     ).toBe(false);
-    expect(
-      matchesFinishedRun(run(), { ...week, issueNumber: 7 }, undefined, now),
-    ).toBe(false);
-    expect(
-      matchesFinishedRun(
-        run({ updatedAt: '2026-11-01T00:00:00.000Z' }),
-        week,
-        undefined,
-        now,
-      ),
-    ).toBe(false);
-    expect(matchesFinishedRun(run(), week, 'session', now)).toBe(true);
-    expect(matchesFinishedRun(run(), week, 'deploy', now)).toBe(false);
+    expect(matchesFinishedRun(run(), { ...all, issueNumber: 7 }, {}, now)).toBe(
+      false,
+    );
+    expect(matchesFinishedRun(run(), all, { q: 'session' }, now)).toBe(true);
+    expect(matchesFinishedRun(run(), all, { q: 'deploy' }, now)).toBe(false);
+  });
+
+  it("applies the section's own window, not the archive's days", () => {
+    const old = run({ updatedAt: '2026-01-01T00:00:00.000Z' });
+    // A run far older than the archive's 90-day cap is still listed by
+    // default: the window is all.
+    expect(matchesFinishedRun(old, { days: 1 }, {}, now)).toBe(true);
+    expect(matchesFinishedRun(old, all, { window: '7d' }, now)).toBe(false);
+    expect(matchesFinishedRun(run(), all, { window: '1h' }, now)).toBe(true);
+  });
+});
+
+describe('olderOutcomesWithin', () => {
+  const cursor = { updatedAt: '2026-11-26T10:00:00.000Z', runId: 'run-0' };
+
+  it('keeps the history link while runs behind it can be in the window', () => {
+    expect(olderOutcomesWithin(cursor, undefined, now)).toBe(cursor);
+    expect(olderOutcomesWithin(cursor, '24h', now)).toBe(cursor);
+  });
+
+  it('drops it once every run behind it is older than the window', () => {
+    expect(olderOutcomesWithin(cursor, '1h', now)).toBeUndefined();
+    expect(olderOutcomesWithin(undefined, undefined, now)).toBeUndefined();
   });
 });
 
@@ -92,7 +130,7 @@ describe('FinishedRunsSection', () => {
   it('omits finished runs from a CLI-only view without reading them', async () => {
     expect(
       await FinishedRunsSection({
-        query: { ...week, source: 'cli' },
+        query: { ...all, source: 'cli' },
         href: () => '/sessions',
       }),
     ).toBeNull();
@@ -104,22 +142,16 @@ describe('FinishedRunsSection', () => {
     const older = { updatedAt: '2026-11-26T10:00:00.000Z', runId: 'run-0' };
     mocks.activity.mockResolvedValue({
       data: { recentRuns: [run()], olderOutcomes: older, warnings: [] },
+      fetchedAt: '2026-11-26T17:59:00.000Z',
     });
     mocks.runnerSessions.mockResolvedValue({
       sessionsByRunId: new Map(),
       warnings: [],
     });
-    const href = vi.fn(
-      ({ outcomes, sel }: { outcomes?: unknown; sel?: string }) =>
-        `/sessions?${new URLSearchParams({
-          ...(outcomes ? { outcomes: 'next' } : {}),
-          ...(sel ? { sel } : {}),
-        })}`,
-    );
     render(
       <MantineProvider>
         {await FinishedRunsSection({
-          query: week,
+          query: all,
           selectedKey: 'run:run-1',
           href,
         })}
@@ -129,13 +161,99 @@ describe('FinishedRunsSection', () => {
       'Bound the session listing',
     );
     expect(screen.getByTestId('bridge-detail')).toBeInTheDocument();
-    expect(href).toHaveBeenCalledWith({ outcomes: older });
+    expect(href).toHaveBeenCalledWith({ window: undefined, outcomes: older });
     expect(href).toHaveBeenCalledWith({
+      window: undefined,
       outcomes: undefined,
       sel: 'run:run-1',
     });
     expect(
       screen.getByRole('link', { name: 'Older outcomes →' }),
     ).toHaveAttribute('href', '/sessions?outcomes=next');
+    // The preview names the list it returns to.
+    expect(
+      screen.getByRole('link', { name: '← Finished runs' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('finished-runs-freshness')).toBeInTheDocument();
+  });
+
+  it('offers every window, all included, and marks the current one', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    mocks.activity.mockResolvedValue({
+      data: { recentRuns: [run()], warnings: [] },
+      fetchedAt: '2026-11-26T17:59:00.000Z',
+    });
+    mocks.runnerSessions.mockResolvedValue({
+      sessionsByRunId: new Map(),
+      warnings: [],
+    });
+    render(
+      <MantineProvider>
+        {await FinishedRunsSection({ query: all, window: '24h', href })}
+      </MantineProvider>,
+    );
+    const nav = screen.getByRole('navigation', {
+      name: 'Finished runs window',
+    });
+    const links = within(nav).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      '1h',
+      '24h',
+      '7d',
+      'all',
+    ]);
+    expect(within(nav).getByRole('link', { name: 'all' })).toHaveAttribute(
+      'href',
+      '/sessions',
+    );
+    expect(within(nav).getByRole('link', { name: '24h' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('offers no older page when the history behind is outside the window', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    mocks.activity.mockResolvedValue({
+      data: {
+        recentRuns: [run()],
+        olderOutcomes: { updatedAt: '2026-11-26T10:00:00.000Z', runId: 'r0' },
+        warnings: [],
+      },
+      fetchedAt: '2026-11-26T17:59:00.000Z',
+    });
+    mocks.runnerSessions.mockResolvedValue({
+      sessionsByRunId: new Map(),
+      warnings: [],
+    });
+    render(
+      <MantineProvider>
+        {await FinishedRunsSection({ query: all, window: '1h', href })}
+      </MantineProvider>,
+    );
+    expect(screen.queryByRole('link', { name: 'Older outcomes →' })).toBeNull();
+  });
+
+  it('keeps the panel with an unavailable count when the run read failed', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    mocks.activity.mockResolvedValue({
+      data: { recentRuns: [], warnings: [RECENT_RUNS_UNAVAILABLE] },
+      fetchedAt: '2026-11-26T17:59:00.000Z',
+    });
+    mocks.runnerSessions.mockResolvedValue({
+      sessionsByRunId: new Map(),
+      warnings: [],
+    });
+    render(
+      <MantineProvider>
+        {await FinishedRunsSection({ query: all, href })}
+      </MantineProvider>,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      RECENT_RUNS_UNAVAILABLE,
+    );
+    expect(screen.getByTestId('recent-outcomes')).toHaveTextContent(
+      'Finished runs unavailable.',
+    );
   });
 });

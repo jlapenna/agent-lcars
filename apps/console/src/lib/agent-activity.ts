@@ -59,6 +59,14 @@ const RUN_HISTORY_PAGE_SIZE = 100;
 export const RECENT_RUNS_UNAVAILABLE =
   'Authoritative recent run activity unavailable.';
 
+/** The warning a failed live-run read leaves: anything judged idle for want
+ * of a live run may be busy. */
+export const LIVE_RUNS_UNAVAILABLE =
+  'Authoritative live run activity unavailable.';
+
+/** The warning a failed outcome-history page read leaves. */
+export const OLDER_OUTCOMES_UNAVAILABLE = 'Older run outcomes unavailable.';
+
 /** Runs read per page of the finished-run (outcome) history. */
 export const OUTCOME_PAGE_SIZE = 25;
 
@@ -544,7 +552,7 @@ export async function getAgentActivity(): Promise<AgentActivity> {
       'agent-lcars: failed to list authoritative live runs:',
       liveRead.reason,
     );
-    warnings.push('Authoritative live run activity unavailable.');
+    warnings.push(LIVE_RUNS_UNAVAILABLE);
   }
   if (recentRead.status === 'rejected') {
     logger.error(
@@ -703,7 +711,8 @@ export async function getAgentActivity(): Promise<AgentActivity> {
 /** One page of the outcome history Sessions lists, older than `before`: the
  * terminal runs among the next {@link OUTCOME_PAGE_SIZE} runs of the global
  * feed, projected like the recent outcomes. `nextCursor` continues the feed
- * and is absent once it is exhausted. */
+ * and is absent once it is exhausted: the read takes one run past the page to
+ * know. */
 export async function getRecentOutcomesPage(
   before: RunListCursor,
   limit = OUTCOME_PAGE_SIZE,
@@ -713,13 +722,16 @@ export async function getRecentOutcomesPage(
   warnings: string[];
 }> {
   const { store } = createOrchestratorRuntime();
-  let page: OrchestratorRun[];
+  let read: OrchestratorRun[];
   try {
-    page = await store.listRecentRuns(limit, before);
+    // One run past the page says whether the feed continues, so an "older"
+    // link never opens an empty page.
+    read = await store.listRecentRuns(limit + 1, before);
   } catch (error) {
     logger.error('agent-lcars: failed to list older run outcomes:', error);
-    return { runs: [], warnings: ['Older run outcomes unavailable.'] };
+    return { runs: [], warnings: [OLDER_OUTCOMES_UNAVAILABLE] };
   }
+  const page = read.slice(0, limit);
   const terminal = page.filter(
     (run) => run.state !== 'pending' && run.state !== 'running',
   );
@@ -749,7 +761,7 @@ export async function getRecentOutcomesPage(
   const last = page.at(-1);
   return {
     runs,
-    ...(page.length === limit && last !== undefined
+    ...(read.length > limit && last !== undefined
       ? { nextCursor: { updatedAt: last.updatedAt, runId: last.runId } }
       : {}),
     warnings: invalid

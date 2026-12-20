@@ -24,6 +24,7 @@ vi.mock('./actions', () => ({
 vi.mock('@/lib/dashboard-data', () => ({
   getCachedQueueItems: mocks.queueItems,
   getCachedAgentActivity: mocks.activity,
+  oldestFetchedAt: (...at: string[]) => [...at].sort()[0],
 }));
 vi.mock('@/lib/cli-sessions', () => ({ getCliSessions: mocks.cliSessions }));
 vi.mock('@/lib/authoritative-task-state', () => ({
@@ -35,7 +36,13 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-import { ClaimedIdleWorkSection, StoppedWorkSection } from './work-sections';
+import { LIVE_RUNS_UNAVAILABLE } from '@/lib/agent-activity';
+
+import {
+  ClaimedIdleWorkSection,
+  stoppedStateFilter,
+  StoppedWorkSection,
+} from './work-sections';
 
 const admin = { user: { isAdmin: true, login: 'jlapenna' } };
 const operator = { user: { isAdmin: false, login: 'operator' } };
@@ -122,6 +129,54 @@ describe('StoppedWorkSection', () => {
     expect(screen.getByTestId('bridge-detail')).toHaveTextContent(
       'Bound the session listing',
     );
+    // The preview names the list it goes back to.
+    expect(
+      screen.getByRole('link', { name: '← Stopped work' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('work-stopped-freshness')).toBeInTheDocument();
+  });
+
+  it('reads nothing when the Work state filter excludes stopped work', async () => {
+    mocks.auth.mockResolvedValue(admin);
+    mocks.context.mockResolvedValue(workOperator);
+    for (const state of ['running', 'done', 'canceled']) {
+      expect(
+        await StoppedWorkSection({ query: { state }, sections: {} }),
+      ).toBeNull();
+    }
+    expect(mocks.auth).not.toHaveBeenCalled();
+    expect(mocks.readStoppedWork).not.toHaveBeenCalled();
+  });
+
+  it('narrows to the stopped state the Work filter names', async () => {
+    mocks.auth.mockResolvedValue(admin);
+    mocks.context.mockResolvedValue(workOperator);
+    mocks.readStoppedWork.mockResolvedValue({
+      items: [
+        stopped('01AAAAAAAAAAAAAAAAAAAAAAAA', 'Parked one'),
+        {
+          ...stopped('01BBBBBBBBBBBBBBBBBBBBBBBB', 'Failed one'),
+          state: 'failed',
+        },
+      ],
+      hasMoreTasks: false,
+    });
+    show(
+      await StoppedWorkSection({ query: { state: 'failed' }, sections: {} }),
+    );
+    const panel = screen.getByTestId('parked-work-panel');
+    expect(panel).toHaveTextContent('Failed one');
+    expect(panel).not.toHaveTextContent('Parked one');
+  });
+});
+
+describe('stoppedStateFilter', () => {
+  it('keeps stopped work for no state, parked or failed', () => {
+    expect(stoppedStateFilter(undefined)).toBeUndefined();
+    expect(stoppedStateFilter('')).toBeUndefined();
+    expect(stoppedStateFilter('parked')).toBe('parked');
+    expect(stoppedStateFilter('failed')).toBe('failed');
+    expect(stoppedStateFilter('running')).toBe('excluded');
   });
 });
 
@@ -136,14 +191,58 @@ describe('ClaimedIdleWorkSection', () => {
 
   it('renders nothing when no claim is idle', async () => {
     mocks.auth.mockResolvedValue(admin);
-    mocks.queueItems.mockResolvedValue({ data: { items: [] } });
-    mocks.activity.mockResolvedValue({ data: { liveRuns: [] } });
-    mocks.cliSessions.mockResolvedValue({ sessions: [] });
+    mocks.queueItems.mockResolvedValue({
+      data: { items: [] },
+      fetchedAt: '2026-11-26T17:00:00.000Z',
+    });
+    mocks.activity.mockResolvedValue({
+      data: { liveRuns: [], warnings: [] },
+      fetchedAt: '2026-11-26T17:00:00.000Z',
+    });
+    mocks.cliSessions.mockResolvedValue({ sessions: [], warnings: [] });
     mocks.taskStates.mockResolvedValue({
       states: new Map(),
       unavailableTaskKeys: new Set(),
       warnings: [],
     });
     expect(await ClaimedIdleWorkSection({ query: {} })).toBeNull();
+  });
+
+  it('says which reads failed, so busy work is not taken for idle', async () => {
+    mocks.auth.mockResolvedValue(admin);
+    mocks.queueItems.mockResolvedValue({
+      data: { items: [] },
+      fetchedAt: '2026-11-26T17:00:00.000Z',
+    });
+    mocks.activity.mockResolvedValue({
+      data: {
+        liveRuns: [],
+        warnings: [
+          LIVE_RUNS_UNAVAILABLE,
+          'Runner autoscaler status unavailable.',
+        ],
+      },
+      fetchedAt: '2026-11-26T16:59:00.000Z',
+    });
+    mocks.cliSessions.mockResolvedValue({
+      sessions: [],
+      warnings: ['CLI session telemetry unavailable.'],
+    });
+    mocks.taskStates.mockResolvedValue({
+      states: new Map(),
+      unavailableTaskKeys: new Set(),
+      warnings: [],
+    });
+    show(await ClaimedIdleWorkSection({ query: {} }));
+    const warnings = screen
+      .getAllByTestId('claimed-idle-warning')
+      .map((warning) => warning.textContent);
+    expect(warnings).toEqual([
+      LIVE_RUNS_UNAVAILABLE,
+      'CLI session telemetry unavailable.',
+    ]);
+    expect(
+      screen.getByTestId('work-claimed-idle-freshness'),
+    ).toBeInTheDocument();
   });
 });

@@ -856,7 +856,16 @@ describe('getRecentOutcomesPage', () => {
         result: { ok: false, summary: 'agent-failed' },
       }),
     ];
-    store.listRecentRuns.mockResolvedValue(page);
+    // One run past the page proves the feed continues.
+    store.listRecentRuns.mockResolvedValue([
+      ...page,
+      run({
+        runId: 'octo/example#5/r1',
+        task: { repo: 'octo/example', issue: 5 },
+        state: 'finished',
+        result: { ok: true },
+      }),
+    ]);
     store.readTask.mockImplementation(async (task: Task['task']) => ({
       task: githubTask('issue' in task ? task.issue : 1),
       revision: 1,
@@ -864,7 +873,7 @@ describe('getRecentOutcomesPage', () => {
 
     const result = await getRecentOutcomesPage(before, 3);
 
-    expect(store.listRecentRuns).toHaveBeenCalledWith(3, before);
+    expect(store.listRecentRuns).toHaveBeenCalledWith(4, before);
     expect(result.runs.map((outcome) => outcome.id)).toEqual([
       'octo/example#2/r1',
       'octo/example#4/r1',
@@ -874,6 +883,27 @@ describe('getRecentOutcomesPage', () => {
       runId: 'octo/example#4/r1',
     });
     expect(result.warnings).toEqual([]);
+  });
+
+  it('ends the history when nothing follows a full page', async () => {
+    store.listRecentRuns.mockResolvedValue([
+      run({
+        runId: 'octo/example#2/r1',
+        task: { repo: 'octo/example', issue: 2 },
+        state: 'finished',
+        result: { ok: true },
+      }),
+    ]);
+    store.readTask.mockImplementation(async (task: Task['task']) => ({
+      task: githubTask('issue' in task ? task.issue : 1),
+      revision: 1,
+    }));
+    const result = await getRecentOutcomesPage(
+      { updatedAt: T0, runId: 'x' },
+      1,
+    );
+    expect(result.runs).toHaveLength(1);
+    expect(result.nextCursor).toBeUndefined();
   });
 
   it('ends the history at a short page and reports a failed read', async () => {

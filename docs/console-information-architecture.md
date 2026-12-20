@@ -41,9 +41,15 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
-`/agents`, `/jobs` and `/jobs/credentials` are retired. They redirect to `/`,
-`/work/jobs` and `/work/jobs/credentials`, keeping their query string, so a
-saved link still lands on the same content.
+`/agents`, `/jobs` and `/jobs/credentials` are retired. `/jobs` and
+`/jobs/credentials` redirect to `/work/jobs` and `/work/jobs/credentials`,
+keeping their query string. `/agents` follows its state: a link with
+`outcomes`, `window` or a `sel` naming a run that is no longer live opens
+`/sessions` with `repo`, `agent` (mapped to its CLI adapter), `q`, `window`,
+`outcomes` and `sel`; any other `/agents` link opens `/` with its query. A
+Bridge link to stopped work (`/?stoppedCursor=` or `/?sel=parked:<id>`) opens
+`/work` at the same stopped-work page and preview, keeping `repo`, `agent` and
+`q`. Each saved link lands on the same content.
 
 ## One home per list
 
@@ -107,11 +113,60 @@ Fleet-wide figures are drawn once, by the frame, on every route:
 - The destination rail carries decisions waiting on Inbox and live runs on
   Bridge.
 
+Two figures are defined here because they moved:
+
+- **Tasks in flight** (Bridge's Active dispatches lifecycle line) counts the
+  logical tasks the shown live runs work: a duplicate attempt is a second run,
+  never a second task. It counts live runs only. Beside it the same line shows
+  the shown runs' queued and running attempts and the fleet-wide queue by
+  stage (queued · claimed · running). The run counts follow the panel's
+  repository, agent and find.
+- **ARC runners online / capacity** (Bridge's Shuttlebay summary) counts ARC
+  runner pods online over every ARC runner pod in the inventory, or the
+  lanes' configured maximum before the inventory lists pods, fleet-wide. It
+  is the rail's runner figure and the count on Shuttlebay's Runner fleet
+  panel. Shuttlebay's Runners panel also lists direct-executor runners, so its
+  count can be higher; the Bridge's chip beside the figure gives the direct
+  executor's state.
+
 A route shows figures only for its own subject. Costs shows spend. Shuttlebay
 shows capacity. Bridge's subject is the fleet at a glance, so it shows one row
 of destination summaries: a count and a link for each other destination. A
 figure appears once on a page outside the frame; a summary does not repeat a
 count that a panel or toolbar on the same page already shows.
+
+## Moving a list or a figure
+
+Moving a list or a figure to its home keeps everything it did where it was:
+every filter, paging, the preview, live refresh and data age, error and
+unavailable states (a failed read shows the unavailable mark, never 0), the
+repository scope, and the saved-URL behaviour. A move that drops any of these
+records the exception below; an unrecorded loss is a bug.
+
+Finished runs on `/sessions` keep their own window (`window`: 1h, 24h, 7d,
+or all by default), not the archive's `days`, and offer an older page only
+while runs behind it can fall inside that window. Stopped and claimed-idle
+work on `/work` refresh live and show their data age for admins; stopped work
+is hidden when the Work state filter names a state other than parked or
+failed. The rail keeps `repo` on Bridge, Inbox, Work and Sessions. Bridge's
+Shuttlebay summary links Shuttlebay in the Bridge's repository and agent
+scope. Bridge's data warnings say when the job registry cannot be read.
+
+Recorded exceptions:
+
+- The Jobs count appears only on `/work/jobs`; Bridge has no Jobs summary.
+- Jobs is one click deeper, a Work sub-page.
+- `/work` shows its sub-navigation to a login without the Work grant; Jobs
+  refuses such a login with its own message.
+- Tasks in flight counts live runs only; the retired "logical tasks" figure
+  also counted open needs-human items.
+- Shuttlebay's CI wait, capacity and lanes narrow to the lanes serving a
+  selected repository.
+- Inbox SLA figures appear on the Inbox only.
+- A finished run with a session opens `/sessions/<id>` rather than a preview.
+- The item page puts Actions above Conversation.
+- A preview's meta line shows the effective provider.
+- The autoscaler and token-rate read warnings appear on Shuttlebay only.
 
 ## One scaffold
 

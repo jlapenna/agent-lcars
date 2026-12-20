@@ -14,6 +14,15 @@ const WINDOW_MS: Record<RunWindow, number> = {
   '7d': 7 * 86_400_000,
 };
 
+/** The oldest `updatedAt` (epoch ms) a finished run may have to fall inside
+ * `window`; undefined for all. */
+export function runWindowStart(
+  window: RunWindow | undefined,
+  now: number,
+): number | undefined {
+  return window === undefined ? undefined : now - WINDOW_MS[window];
+}
+
 export interface RunViewFilters {
   agent?: AgentPipeline;
   window?: RunWindow;
@@ -76,10 +85,11 @@ export function matchesRunView(
   },
 ): boolean {
   if (filters.agent && run.pipeline !== filters.agent) return false;
+  const windowStart = runWindowStart(filters.window, now);
   if (
     finished &&
-    filters.window &&
-    now - Date.parse(run.updatedAt) > WINDOW_MS[filters.window]
+    windowStart !== undefined &&
+    Date.parse(run.updatedAt) < windowStart
   ) {
     return false;
   }
@@ -119,6 +129,11 @@ export function pipelineForSessionAgent(
   return (Object.keys(SESSION_AGENT) as AgentPipeline[]).find(
     (pipeline) => SESSION_AGENT[pipeline] === agent,
   );
+}
+
+/** The Sessions agent filter (a CLI adapter) naming a dispatch pipeline. */
+export function sessionAgentForPipeline(pipeline: AgentPipeline): SessionAgent {
+  return SESSION_AGENT[pipeline];
 }
 
 /** Finished runs live on Sessions; this is that list in a Bridge scope. */

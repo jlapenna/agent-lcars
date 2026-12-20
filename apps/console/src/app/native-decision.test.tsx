@@ -51,6 +51,39 @@ const card: NativeDecisionCard = {
   },
 };
 
+describe('native decision question', () => {
+  it('points a question-less park at the summary title, the pane link to the item', () => {
+    render(
+      <MantineProvider>
+        <NativeDecisionDetail
+          card={{
+            ...card,
+            work: {
+              ...card.work,
+              runs: [
+                {
+                  ...card.work.runs[0],
+                  result: { ok: true, summary: 'park' },
+                },
+              ],
+            },
+          }}
+          replyToWorkItem={vi.fn()}
+        />
+      </MantineProvider>,
+    );
+    expect(
+      screen.getByText(
+        'Agent parked without a question. Open the item from its title for context.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Choose storage' }),
+    ).toHaveAttribute('href', `/work/${card.work.anchor.workId}`);
+    expect(screen.queryByText(/full history/iu)).toBeNull();
+  });
+});
+
 describe('native decision Reply', () => {
   it('labels a selected automatic wait without presenting a human decision, while allowing an optional reply', () => {
     render(

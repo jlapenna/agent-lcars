@@ -74,6 +74,13 @@ describe('ActiveDispatchesPanel', () => {
     expect(screen.getByTestId('metric-logical-tasks')).toHaveTextContent(
       '2 tasks in flight',
     );
+    // The shown runs' attempts, beside the tasks they work (#306).
+    expect(screen.getByTestId('metric-queued-attempts')).toHaveTextContent(
+      '2 queued runs',
+    );
+    expect(screen.getByTestId('metric-running-attempts')).toHaveTextContent(
+      '1 running run',
+    );
     expect(screen.getByTestId('queue-lifecycle')).toHaveTextContent(
       '3 queued · 1 claimed · 2 running',
     );
@@ -86,7 +93,7 @@ describe('ActiveDispatchesPanel', () => {
       </MantineProvider>,
     );
     expect(screen.getByTestId('dispatch-lifecycle')).toHaveTextContent(
-      '0 tasks in flight · queue unavailable',
+      '0 tasks in flight · 0 queued runs · 0 running runs · queue unavailable',
     );
     expect(screen.queryByTestId('queue-lifecycle')).toBeNull();
   });
@@ -114,6 +121,18 @@ describe('RecentCompletionsPanel', () => {
     const head = screen.getByTestId('latest-outcomes');
     expect(head).toHaveTextContent('14 merged · 24h');
     expect(head).toHaveTextContent('last 1');
+  });
+
+  it('marks a failed run read unavailable rather than zero', () => {
+    render(
+      <MantineProvider>
+        <RecentCompletionsPanel runs={[]} unavailable />
+      </MantineProvider>,
+    );
+    const panel = screen.getByTestId('latest-outcomes');
+    expect(panel).toHaveTextContent('—');
+    expect(panel).not.toHaveTextContent('0 succeeded');
+    expect(panel).toHaveTextContent('Finished runs unavailable.');
   });
 
   it('counts the listed runs when no merged count is given', () => {

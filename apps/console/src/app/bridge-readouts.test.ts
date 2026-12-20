@@ -259,6 +259,7 @@ describe('dayOfHours', () => {
 describe('bridgeDestinationReadouts', () => {
   const healthyDestinations: BridgeDestinationReadoutsInput = {
     runnerCount: '16 / 21',
+    shuttlebayHref: '/shuttlebay?repo=jlapenna%2Fagent-lcars&agent=claude',
     inboxHref: '/inbox?repo=jlapenna%2Fagent-lcars',
     decisionCount: 2,
     nativeInboxAvailable: true,
@@ -300,13 +301,15 @@ describe('bridgeDestinationReadouts', () => {
     });
   });
 
-  it("counts runners online, with the producers' status line when given", () => {
+  it("counts ARC runners online, named as such, linking Shuttlebay in the Bridge's scope", () => {
     expect(bridgeDestinationReadouts(healthyDestinations)[0]).toEqual({
       id: 'shuttlebay',
       label: 'Shuttlebay',
-      href: '/shuttlebay',
+      // Repository and agent carry over, so its lanes and token rate are in
+      // the same scope one click away.
+      href: '/shuttlebay?repo=jlapenna%2Fagent-lcars&agent=claude',
       value: '16 / 21',
-      detail: 'Runners online · fleet-wide',
+      detail: 'ARC runners online / capacity · fleet-wide',
     });
     expect(
       bridgeDestinationReadouts({

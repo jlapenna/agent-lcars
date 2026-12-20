@@ -44,6 +44,7 @@ import {
   bridgeWorkSummary,
   finishedRunsLastDay,
   loadBridgeAdmittedWork,
+  RUNNER_COUNT_LABEL,
   WORK_SUMMARY_UNAVAILABLE_ERROR,
 } from './bridge-readouts';
 import { resolveBridgeDetail } from './bridge-rows';
@@ -68,11 +69,13 @@ import { SPEND_READ_FAILED } from './fleet-readouts';
 import { FleetChip, FleetOnlineCount } from './fleet-status';
 import { formatRelativeTime } from './format';
 import { inboxCardAgent, inboxCardMetadata } from './inbox-card';
+import { jobRegistryWarning } from './job-registry-warning';
 import { LiveDashboard } from './live-dashboard';
 import { NavSuspense } from './nav-suspense';
 import { ActiveDispatchesPanel, CliSessionsPanel } from './ops-panels';
 import { NavPageLoading, PageLoading } from './page-loading';
 import { QueueConsoleUtilities } from './queue-console-utilities';
+import { retiredBridgeStoppedWorkHref } from './retired-route';
 import {
   cliSessionsArchiveHref,
   finishedRunsHref,
@@ -160,6 +163,8 @@ interface PageProps {
     agent?: string;
     q?: string;
     sel?: string;
+    /** Retired: Bridge's stopped-work page, now on Work. */
+    stoppedCursor?: string;
   }>;
 }
 
@@ -194,6 +199,7 @@ async function IndexBody({
     },
     nativeInbox,
     spend,
+    jobRegistry,
   ] = await Promise.all([
     timings.time('queue', getCachedQueueItems()),
     activityRead,
@@ -219,6 +225,8 @@ async function IndexBody({
         return undefined;
       }),
     ),
+    // A warning only: the Jobs count lives on /work/jobs.
+    timings.time('jobRegistry', jobRegistryWarning()),
   ]);
   timings.log();
   // Deduped: independent authoritative reads can fail independently, and
@@ -233,6 +241,7 @@ async function IndexBody({
         ? ['Work summary unavailable (admitted native work read failed).']
         : []),
       ...(spend === undefined ? [SPEND_READ_FAILED] : []),
+      ...(jobRegistry ? [jobRegistry] : []),
     ]),
   );
 
@@ -362,6 +371,13 @@ async function IndexBody({
   const selectRun = (run: AgentRun) =>
     bridgeSelectionHref(runKey(run), repoFilterKey, view);
   const outcomesHref = finishedRunsHref(repoFilterKey, view);
+  // The scope Shuttlebay narrows its lanes and token rate to.
+  const shuttlebayQuery = new URLSearchParams();
+  if (repoFilterKey) shuttlebayQuery.set('repo', repoFilterKey);
+  if (view.agent) shuttlebayQuery.set('agent', view.agent);
+  const shuttlebayHref = shuttlebayQuery.size
+    ? `/shuttlebay?${shuttlebayQuery}`
+    : '/shuttlebay';
   const workHref = workListHref({
     repo: repoFilterKey,
     agent: view.agent,
@@ -437,7 +453,17 @@ async function IndexBody({
           ...(fleet?.online !== undefined && {
             runnerCount: <FleetOnlineCount fleet={fleet} />,
           }),
-          runnerStatus: <FleetChip fleet={fleet} />,
+          // The figure is the ARC runners; the chip adds the direct
+          // executor, which that figure does not count.
+          runnerStatus:
+            fleet?.online === undefined ? (
+              <FleetChip fleet={fleet} />
+            ) : (
+              <>
+                {RUNNER_COUNT_LABEL} · <FleetChip fleet={fleet} executorOnly />
+              </>
+            ),
+          shuttlebayHref,
           inboxHref,
           decisionCount,
           nativeInboxAvailable: nativeInbox.available,
@@ -640,6 +666,12 @@ const IndexView = withConsolePageShell(
 );
 
 async function IndexShell({ searchParams }: PageProps) {
+  // Stopped work moved to Work: a saved Bridge stopped-work link opens there,
+  // whoever follows it (Work checks its own access).
+  const params = await searchParams;
+  const stoppedWorkHref = retiredBridgeStoppedWorkHref(params);
+  if (stoppedWorkHref) redirect(stoppedWorkHref);
+
   const session = await auth();
   if (!session?.user?.isAdmin && consoleLandingPath(session) === '/work') {
     redirect('/work');
@@ -647,7 +679,6 @@ async function IndexShell({ searchParams }: PageProps) {
   assertAdmin(session, '/login');
 
   const watchedRepos = getWatchedRepos();
-  const params = await searchParams;
 
   const repoFilter = parseRepoFilterParam(params.repo);
   const repoFilterKey = repoFilter ? repoKey(repoFilter) : undefined;

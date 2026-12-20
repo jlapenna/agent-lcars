@@ -35,6 +35,7 @@ test.describe('populated dashboard', () => {
       row: 'current-run-row',
       select: /^\/\?(.+&)?sel=run%3A.+$/,
       back: /^\/(\?.*)?$/,
+      backLabel: '← All activity',
     },
     {
       path: '/sessions',
@@ -42,6 +43,7 @@ test.describe('populated dashboard', () => {
       row: 'finished-run-row',
       select: /^\/sessions\?(.+&)?sel=run%3A.+$/,
       back: /^\/sessions(\?.*)?$/,
+      backLabel: '← Finished runs',
     },
   ];
 
@@ -66,7 +68,7 @@ test.describe('populated dashboard', () => {
     });
   }
 
-  for (const { path, list, row, select, back } of RUN_HOMES) {
+  for (const { path, list, row, select, back, backLabel } of RUN_HOMES) {
     test(`previews a run in the desktop pane on ${path}`, async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.goto(path);
@@ -83,7 +85,7 @@ test.describe('populated dashboard', () => {
       const detail = page.getByTestId('bridge-detail');
       await expect(detail).toBeVisible();
       await expect(detail.getByTestId(row)).toBeVisible();
-      const backLink = detail.getByRole('link', { name: '← All activity' });
+      const backLink = detail.getByRole('link', { name: backLabel });
       await expect(backLink).toHaveAttribute('href', back);
       const backHref = await backLink.getAttribute('href');
       await backLink.click();
@@ -102,13 +104,18 @@ test.describe('populated dashboard', () => {
     );
     await page.clock.install();
     await page.goto('/');
+    // The figure counts the ARC runners and says so; the chip beside it adds
+    // only the direct executor.
+    await expect(page.getByTestId('readout-shuttlebay')).toContainText(
+      'ARC runners online / capacity',
+    );
     await expect(page.getByTestId('fleet-chip')).toHaveText(
-      '2 GitHub runners online (1 running) · Direct executor ready (limit 3)',
+      'Direct executor ready (limit 3)',
     );
     await expect(page.getByTestId('fleet-online')).toHaveText(/^2( \/ \d+)?$/);
     await page.clock.fastForward(195_000);
     await expect(page.getByTestId('fleet-chip')).toHaveText(
-      'GitHub runner status unavailable · Direct executor status unavailable',
+      'Direct executor status unavailable',
     );
     await expect(page.getByTestId('fleet-online')).toHaveText('—');
   });
@@ -305,7 +312,7 @@ test.describe('populated dashboard', () => {
     // stalled past the threshold, which is what drives the queue alert.
     await expect(page.getByTestId('queue-health-alert')).toBeVisible();
     await expect(page.getByTestId('fleet-chip')).toHaveText(
-      '2 GitHub runners online (1 running) · Direct executor ready (limit 3)',
+      'Direct executor ready (limit 3)',
     );
 
     // #306: the fixture's duplicate live attempt on the same issue/pipeline
@@ -323,9 +330,16 @@ test.describe('populated dashboard', () => {
     await expect(duplicateAlert).toBeVisible();
     await expect(duplicateAlert).toContainText('2 claude');
 
-    // The live run's lifecycle line: logical tasks beside the fleet queue.
+    // The live run's lifecycle line: logical tasks and the shown runs'
+    // queued and running attempts beside the fleet queue.
     await expect(page.getByTestId('queue-lifecycle')).toBeVisible();
     await expect(page.getByTestId('metric-logical-tasks')).toBeVisible();
+    await expect(page.getByTestId('metric-queued-attempts')).toHaveText(
+      /^\d+ queued runs?$/,
+    );
+    await expect(page.getByTestId('metric-running-attempts')).toHaveText(
+      /^\d+ running runs?$/,
+    );
 
     await page.getByRole('link', { name: 'Run outcomes →' }).click();
     await expect(page).toHaveURL('/sessions');
@@ -368,6 +382,38 @@ test.describe('populated dashboard', () => {
     await expect(
       outcomes.getByRole('link', { name: 'Older outcomes →' }),
     ).toHaveCount(0);
+  });
+
+  test("narrows Sessions' finished runs by their own window, all by default", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/sessions');
+    const finished = page.getByTestId('finished-runs');
+    const windows = finished.getByRole('navigation', {
+      name: 'Finished runs window',
+    });
+    await expect(
+      windows.getByRole('link', { name: 'all', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(finished.getByTestId('finished-runs-freshness')).toBeVisible();
+    await windows.getByRole('link', { name: '24h', exact: true }).click();
+    await expect(page).toHaveURL('/sessions?window=24h');
+    await expect(
+      windows.getByRole('link', { name: '24h', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+
+    // A filter change keeps the window and the previewed run, as the retired
+    // Agents toolbar did.
+    await page.goto('/sessions?window=7d&sel=run%3Aunknown');
+    await page.getByLabel('Search', { exact: true }).fill('zzz-no-match');
+    await page.getByLabel('Search', { exact: true }).press('Enter');
+    await expect(page).toHaveURL(
+      (url) =>
+        url.searchParams.get('window') === '7d' &&
+        url.searchParams.get('sel') === 'run:unknown' &&
+        url.searchParams.get('q') === 'zzz-no-match',
+    );
   });
 
   test('the primary Open task action opens the selected run in the desktop Bridge pane', async ({

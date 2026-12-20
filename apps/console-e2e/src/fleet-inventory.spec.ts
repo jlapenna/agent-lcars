@@ -127,9 +127,11 @@ test('configured ARC inventory missing and restored reaches server and rendered 
       body: JSON.stringify(complete),
       contentType: 'application/json',
     });
+    // The summary's figure is the ARC runners online, named as such.
     await page.goto('/');
-    await expect(page.getByTestId('fleet-chip')).toContainText(
-      '2 GitHub runners online (1 running)',
+    await expect(page.getByTestId('fleet-online')).toHaveText(/^2( \/ \d+)?$/);
+    await expect(page.getByTestId('readout-shuttlebay')).toContainText(
+      'ARC runners online / capacity',
     );
 
     await survivor.update({
@@ -149,9 +151,7 @@ test('configured ARC inventory missing and restored reaches server and rendered 
       contentType: 'application/json',
     });
     await page.goto('/');
-    await expect(page.getByTestId('fleet-chip')).toContainText(
-      '0 GitHub runners online (0 running)',
-    );
+    await expect(page.getByTestId('fleet-online')).toHaveText(/^0( \/ \d+)?$/);
   } finally {
     try {
       await restored.delete();

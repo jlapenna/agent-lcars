@@ -22,8 +22,14 @@ function navHref(
   repoFilter: string | undefined,
 ): string {
   const repoScopedHrefs = repoScopedConsoleHrefs(repoFilter);
-  if (repoScopedHrefs && (item.key === 'deck' || item.key === 'inbox')) {
+  if (
+    repoScopedHrefs &&
+    (item.key === 'deck' || item.key === 'inbox' || item.key === 'work')
+  ) {
     return repoScopedHrefs[item.key];
+  }
+  if (item.key === 'sessions' && !archiveQuery) {
+    return repoScopedHrefs?.sessions ?? item.href;
   }
 
   if (!archiveQuery || (item.key !== 'sessions' && item.key !== 'costs')) {
@@ -38,6 +44,13 @@ function navHref(
   if (archiveQuery.issueNumber !== undefined) {
     params.set('issue', String(archiveQuery.issueNumber));
   }
+  // Sessions keeps a repository scope (the archive's own, or the page's);
+  // the cost ledger reads the archive fleet-wide.
+  const repo =
+    archiveQuery.repo !== undefined
+      ? `${archiveQuery.repo.owner}/${archiveQuery.repo.name}`
+      : repoFilter;
+  if (item.key === 'sessions' && repo) params.set('repo', repo);
   if (archiveQuery.agent) params.set('agent', archiveQuery.agent);
   if (archiveQuery.q) params.set('q', archiveQuery.q);
   const queryString = params.toString();

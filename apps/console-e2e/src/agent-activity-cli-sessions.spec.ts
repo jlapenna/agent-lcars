@@ -131,4 +131,60 @@ test.describe('Bridge destination summaries @smoke', () => {
       ),
     ).toHaveCount(1);
   });
+
+  test('sends a saved Agents finished-run link to Sessions with its state', async ({
+    page,
+  }) => {
+    const cursor = Buffer.from(
+      JSON.stringify(['9999-12-31T23:59:59.999Z', 'zzzz']),
+    ).toString('base64url');
+    await page.goto(
+      `/agents?repo=supersprinklesracing%2Fsprinkles&agent=claude&window=7d&outcomes=${cursor}`,
+    );
+    await expect(page).toHaveURL(
+      `/sessions?repo=supersprinklesracing%2Fsprinkles&agent=claude-code&window=7d&outcomes=${cursor}`,
+    );
+    const finished = page.getByTestId('finished-runs');
+    await expect(
+      finished
+        .getByRole('navigation', { name: 'Finished runs window' })
+        .getByRole('link', { name: '7d', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(finished.getByTestId('recent-outcomes')).toContainText(
+      'Earlier completions',
+    );
+  });
+
+  test('sends a saved Bridge stopped-work link to Work with its scope', async ({
+    page,
+  }) => {
+    await page.goto(
+      '/?repo=supersprinklesracing%2Fsprinkles&q=flaky&sel=parked%3Awork%3A01MISSING',
+    );
+    await expect(page).toHaveURL(
+      '/work?repo=supersprinklesracing%2Fsprinkles&q=flaky&sel=parked%3Awork%3A01MISSING',
+    );
+  });
+
+  test('keeps the repository scope on the rail and the Shuttlebay summary', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/?repo=supersprinklesracing%2Fsprinkles&agent=claude');
+    const rail = page.getByRole('navigation', { name: 'Console sections' });
+    await expect(rail.locator('a[data-destination="work"]')).toHaveAttribute(
+      'href',
+      '/work?repo=supersprinklesracing%2Fsprinkles',
+    );
+    await expect(
+      rail.locator('a[data-destination="sessions"]'),
+    ).toHaveAttribute(
+      'href',
+      '/sessions?repo=supersprinklesracing%2Fsprinkles',
+    );
+    await expect(page.getByTestId('readout-shuttlebay')).toHaveAttribute(
+      'href',
+      '/shuttlebay?repo=supersprinklesracing%2Fsprinkles&agent=claude',
+    );
+  });
 });

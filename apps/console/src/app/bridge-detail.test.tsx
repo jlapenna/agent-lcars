@@ -169,6 +169,39 @@ describe('BridgeDetail', () => {
     expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
   });
 
+  it("lists each stopped item's runs with their outcome under the summary", () => {
+    render(
+      <MantineProvider>
+        <BridgeDetail
+          detail={{
+            kind: 'parkedWork',
+            item: {
+              ...parkedItem({ workId: '01M107KR3X6VDH7NZ4JDXZNSS2' }),
+              runs: [
+                {
+                  runId: 'run-a',
+                  state: 'finished',
+                  result: { ok: false, summary: 'park' },
+                },
+                { runId: 'run-b', state: 'running' },
+              ],
+            } as never,
+          }}
+          backHref="/work"
+          backLabel="Stopped work"
+        />
+      </MantineProvider>,
+    );
+    const runs = screen.getByTestId('stopped-work-runs');
+    expect(runs).toHaveTextContent('Runs (2)');
+    expect(runs).toHaveTextContent('run-a · finished · not ok · park');
+    expect(runs).toHaveTextContent('run-b · running');
+    // The back control names the list it returns to.
+    expect(
+      screen.getByRole('link', { name: '← Stopped work' }),
+    ).toHaveAttribute('href', '/work');
+  });
+
   it('points GitHub-anchored stopped work at its GitHub redispatch step', () => {
     render(
       <MantineProvider>

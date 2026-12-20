@@ -37,8 +37,10 @@ import {
   ToolbarSelect,
   ToolbarWindow,
 } from '../console-toolbar';
+import { LiveDashboard } from '../live-dashboard';
 import { NavSuspense } from '../nav-suspense';
 import { NavPageLoading, PageLoading } from '../page-loading';
+import { parseRunViewFilters, type RunWindow } from '../run-view-filters';
 import { withConsolePageShell } from '../with-console-page-shell';
 import { windowFlatRows, windowIssueGroups } from './archive-window';
 import { FinishedRunsSection } from './finished-runs-section';
@@ -78,6 +80,7 @@ function displayHref(
     showAll = false,
     outcomes,
     sel,
+    window,
   }: {
     view: SessionsView;
     path?: string;
@@ -87,6 +90,8 @@ function displayHref(
     outcomes?: RunListCursor;
     /** The previewed finished run. */
     sel?: string;
+    /** The finished runs' own window (all when absent). */
+    window?: RunWindow;
   },
 ): string {
   const params = new URLSearchParams();
@@ -105,6 +110,7 @@ function displayHref(
   if (outcomes && path === '') {
     params.set('outcomes', encodeOutcomeCursor(outcomes));
   }
+  if (window && path === '') params.set('window', window);
   if (sel && path === '') params.set('sel', sel);
   const qs = params.toString();
   return qs ? `${path}?${qs}` : path || '?';
@@ -131,6 +137,7 @@ interface PageProps {
     show?: string;
     outcomes?: string;
     sel?: string;
+    window?: string;
   }>;
 }
 
@@ -154,6 +161,7 @@ async function SessionsBody({
   watchedRepos,
   outcomesCursor,
   selectedKey,
+  runWindow,
 }: {
   query: SessionArchiveQuery;
   view: SessionsView;
@@ -162,6 +170,7 @@ async function SessionsBody({
   watchedRepos: ReturnType<typeof getWatchedRepos>;
   outcomesCursor?: RunListCursor;
   selectedKey?: string;
+  runWindow?: RunWindow;
 }) {
   const { rows: allRows, warnings } = await getArchive(query);
   const rows = allRows.filter((row) => matchesSessionView(row, filters));
@@ -187,6 +196,10 @@ async function SessionsBody({
               query.issueNumber === undefined
                 ? undefined
                 : String(query.issueNumber),
+            // The finished runs' window and preview survive a filter change,
+            // as they did on the retired Agents toolbar.
+            window: runWindow,
+            sel: selectedKey,
           }}
         >
           <ToolbarSelect
@@ -305,10 +318,11 @@ async function SessionsBody({
         <FinishedRunsSection
           query={query}
           q={filters.q}
+          window={runWindow}
           outcomesCursor={outcomesCursor}
           selectedKey={selectedKey}
-          href={({ outcomes, sel }) =>
-            displayHref(query, { view, filters, showAll, outcomes, sel })
+          href={(state) =>
+            displayHref(query, { view, filters, showAll, ...state })
           }
         />
       </Suspense>
@@ -351,6 +365,8 @@ interface SessionsViewProps {
   outcomesCursor?: RunListCursor;
   /** `?sel=`: the previewed finished run. */
   selectedKey?: string;
+  /** `?window=`: the finished runs' window. */
+  runWindow?: RunWindow;
   mobileNavigationHrefs: { sessions: string; costs: string };
 }
 
@@ -362,19 +378,25 @@ function SessionsViewContent({
   watchedRepos,
   outcomesCursor,
   selectedKey,
+  runWindow,
 }: SessionsViewProps) {
   return (
-    <NavSuspense fallback={<PageLoading rows={6} header={false} />}>
-      <SessionsBody
-        query={query}
-        view={view}
-        filters={filters}
-        showAll={showAll}
-        watchedRepos={watchedRepos}
-        outcomesCursor={outcomesCursor}
-        selectedKey={selectedKey}
-      />
-    </NavSuspense>
+    <>
+      {/* Finished runs move as runs finish; the archive refreshes with them. */}
+      <LiveDashboard />
+      <NavSuspense fallback={<PageLoading rows={6} header={false} />}>
+        <SessionsBody
+          query={query}
+          view={view}
+          filters={filters}
+          showAll={showAll}
+          watchedRepos={watchedRepos}
+          outcomesCursor={outcomesCursor}
+          selectedKey={selectedKey}
+          runWindow={runWindow}
+        />
+      </NavSuspense>
+    </>
   );
 }
 
@@ -437,7 +459,8 @@ async function SessionsPageShell({ searchParams }: PageProps) {
   const watchedRepos = getWatchedRepos();
   const sharedArchiveQuery = { ...query, repo: undefined };
   const mobileNavigationHrefs = {
-    sessions: displayHref(sharedArchiveQuery, {
+    // Sessions keeps the repository scope; the cost ledger is fleet-wide.
+    sessions: displayHref(query, {
       view: 'by-issue',
       path: '/sessions',
     }),
@@ -464,6 +487,7 @@ async function SessionsPageShell({ searchParams }: PageProps) {
       watchedRepos={watchedRepos}
       outcomesCursor={parseOutcomeCursor(rawParams.outcomes)}
       selectedKey={parseBridgeSelection(rawParams.sel)}
+      runWindow={parseRunViewFilters({ window: rawParams.window }).window}
       mobileNavigationHrefs={mobileNavigationHrefs}
     />
   );

@@ -379,13 +379,24 @@ export function bridgeWorkSummary(
   };
 }
 
+/** What the Bridge's Shuttlebay figure counts: the ARC runner pods online
+ * over every ARC runner pod (or the lanes' configured maximum before the
+ * inventory lists pods), fleet-wide. It is the rail's figure and the count
+ * on Shuttlebay's Runner fleet panel; Shuttlebay's Runners panel also counts
+ * direct-executor runners, so it can be higher
+ * (docs/console-information-architecture.md, "Figures"). */
+export const RUNNER_COUNT_LABEL = 'ARC runners online / capacity';
+
 export interface BridgeDestinationReadoutsInput {
-  /** Runners online; undefined when the fleet read has no current figure.
-   * A node lets a live island expire the figure in the browser. */
+  /** ARC runners online / capacity (`RUNNER_COUNT_LABEL`); undefined when
+   * the fleet read has no current figure. A node lets a live island expire
+   * the figure in the browser. */
   runnerCount?: ReactNode;
   /** The producers' own status line (`FleetChip`), which expires with the
    * figure; replaces the generic detail when given. */
   runnerStatus?: ReactNode;
+  /** Shuttlebay in the Bridge's repository and agent scope. */
+  shuttlebayHref: string;
   inboxHref: string;
   decisionCount: number;
   nativeInboxAvailable: boolean;
@@ -421,13 +432,13 @@ export function bridgeDestinationReadouts(
     {
       id: 'shuttlebay',
       label: 'Shuttlebay',
-      href: '/shuttlebay',
+      href: input.shuttlebayHref,
       value: input.runnerCount ?? UNAVAILABLE,
       detail:
         input.runnerStatus ??
         (input.runnerCount === undefined
           ? 'Runner status unavailable'
-          : 'Runners online · fleet-wide'),
+          : `${RUNNER_COUNT_LABEL} · fleet-wide`),
     },
     {
       id: 'inbox',

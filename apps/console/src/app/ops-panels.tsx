@@ -280,9 +280,11 @@ function DispatchRow({
   );
 }
 
-/** How many logical tasks the shown live runs work, beside the fleet-wide
- * queue by lifecycle stage: a duplicate attempt is a second run, never a
- * second task (#306). The queue is unknown, not empty, when its read failed. */
+/** How many logical tasks the shown live runs work and how many of those
+ * runs are queued or running, beside the fleet-wide queue by lifecycle stage:
+ * a duplicate attempt is a second run, never a second task (#306). The run
+ * counts follow the panel's own filters (repository, agent, find). The queue
+ * is unknown, not empty, when its read failed. */
 function LifecycleLine({
   liveRuns,
   queue,
@@ -291,11 +293,22 @@ function LifecycleLine({
   queue?: QueueRunSummary;
 }) {
   const { work } = deriveLogicalWork({ runs: liveRuns, taskMeta: new Map() });
-  const { logicalTaskCount } = deriveActivityMetrics(work, liveRuns);
+  const { logicalTaskCount, queuedRuns, runningRuns } = deriveActivityMetrics(
+    work,
+    liveRuns,
+  );
   return (
     <p className="ops-dim" data-testid="dispatch-lifecycle">
       <span data-testid="metric-logical-tasks">
         {logicalTaskCount} task{logicalTaskCount === 1 ? '' : 's'} in flight
+      </span>
+      {' · '}
+      <span data-testid="metric-queued-attempts">
+        {queuedRuns} queued run{queuedRuns === 1 ? '' : 's'}
+      </span>
+      {' · '}
+      <span data-testid="metric-running-attempts">
+        {runningRuns} running run{runningRuns === 1 ? '' : 's'}
       </span>
       {' · '}
       {queue ? (
@@ -478,8 +491,11 @@ export function RecentCompletionsPanel({
   footer,
   mobileInitialCount,
   merged,
+  unavailable = false,
 }: {
   runs: AgentRun[];
+  /** The run read failed: the head shows the unavailable mark, not zero. */
+  unavailable?: boolean;
   sessionsByRunId?: Record<string, IssueAgentSessionDoc>;
   selectHrefFor?: (run: AgentRun) => string;
   testId?: string;
@@ -605,12 +621,19 @@ export function RecentCompletionsPanel({
   return (
     <OpsPanel
       title={title}
-      count={merged ?? `${succeeded} succeeded · last ${runs.length}`}
+      count={
+        merged ??
+        (unavailable
+          ? UNAVAILABLE
+          : `${succeeded} succeeded · last ${runs.length}`)
+      }
       meta={
         [
           merged === undefined
             ? undefined
-            : `${succeeded} succeeded · last ${runs.length}`,
+            : unavailable
+              ? 'finished runs unavailable'
+              : `${succeeded} succeeded · last ${runs.length}`,
           cycle === undefined
             ? undefined
             : `median cycle ${formatDuration(cycle)} · ${failed} failed`,
@@ -621,7 +644,11 @@ export function RecentCompletionsPanel({
       data-testid={testId}
     >
       {runs.length === 0 ? (
-        <p className="ops-empty">No finished agent runs yet.</p>
+        <p className="ops-empty">
+          {unavailable
+            ? 'Finished runs unavailable.'
+            : 'No finished agent runs yet.'}
+        </p>
       ) : mobileInitialCount !== undefined ? (
         <MobileHistoryDisclosure
           hiddenCount={Math.max(0, runs.length - mobileInitialCount)}

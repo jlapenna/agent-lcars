@@ -117,7 +117,7 @@ export function nativeDecisionQuestion(
 ): string {
   return (
     nativeDecisionRun(work)?.result?.message ??
-    'Agent parked without a question. Open full history for context.'
+    'Agent parked without a question. Open the item from its title for context.'
   );
 }
 
