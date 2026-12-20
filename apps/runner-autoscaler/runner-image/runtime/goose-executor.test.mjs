@@ -288,6 +288,30 @@ test('gooseExecutor tags provider-limit and provider-capacity failures on goose 
       ],
       ['Error: model is at capacity right now', 'provider-capacity'],
       ['Error: Server error 500 internal', undefined],
+      // Goose 1.64.0's stderr when LiteLLM answers `default` with the Spark
+      // pair off: a LiteLLM connection failure behind a 500.
+      [
+        'Error: Ran into this error: Server error: Server error (500 Internal Server Error) at https://llm.lan.jlapenna.net/v1/chat/completions: litellm.InternalServerError: InternalServerError: OpenAIException - Connection error.. Received Model Group=default (secret-key)',
+        'provider-capacity',
+      ],
+      [
+        'Error: Ran into this error: Server error: Server error (503 Service Unavailable) at https://llm.lan.jlapenna.net/v1/chat/completions',
+        'provider-capacity',
+      ],
+      [
+        'Error: Ran into this error: Server error: Server error (500 Internal Server Error) at https://llm.lan.jlapenna.net/v1/chat/completions: litellm.InternalServerError: model crashed',
+        undefined,
+      ],
+      [
+        'Error: Ran into this error: Server error: Server error (504 Gateway Timeout) at https://llm.lan.jlapenna.net/v1/chat/completions',
+        undefined,
+      ],
+      [
+        'Error: Ran into this error: Server error: Server error (504 Gateway Timeout) at https://llm.lan.jlapenna.net/v1/chat/completions: Connection error.',
+        undefined,
+      ],
+      // Goose's own transport failure to LiteLLM is not a backend verdict.
+      ['Error: Network error; Could not connect', undefined],
     ]) {
       await writeFile(
         executable,
