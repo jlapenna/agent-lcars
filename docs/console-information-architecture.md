@@ -68,11 +68,13 @@ dispatch pipeline (`AgentStateRow`, `agents/agent-state-row.tsx`, derived by
 | Now            | Dispatched runs running and queued, and the agent's live or idle CLI sessions                      |
 | Provider queue | The durable admission queue: queued, deferred and claimed                                          |
 | Last 24h       | Runs finished and failed in the last 24 hours                                                      |
-| Last run       | The latest finished run's conclusion and age                                                       |
+| Last run       | The day's latest finished run: its conclusion and age                                              |
 
 A cooldown outranks work in hand: the agent takes no new work until it clears.
-A failed read shows `—` for its figures, never 0. Idle needs both the live-run
-and the session reads; with either missing and nothing visibly busy, the state
+A failed read shows `—` for its figures, never 0. Running and queued count the
+broker's live runs per pipeline before their tasks are read
+(`liveByPipeline`), so a run whose task cannot be read still counts. Idle needs
+both the live-run and the session reads; with either missing and nothing visibly busy, the state
 is unavailable. A session read that stopped at its limit still counts the
 sessions it returned towards an agent's state, but its session total shows
 `—`.
@@ -82,7 +84,9 @@ Last 24h and Last run come from their own read (`getAgentRunDay` in
 busy agent can fill. It pages the run feed back past the start of the day and
 totals each pipeline's finished and failed runs by the pipeline that ran them,
 reading no tasks. A day of more than 600 runs, or a failed read, shows `—` for
-both columns rather than undercount.
+both columns rather than undercount; it reads one page past the start of the
+day, so a day of exactly 600 is complete. An agent that finished nothing today
+shows "no run in 24h".
 
 Below the table, Agents draws Bridge's Active dispatches and CLI sessions
 panels, narrowed by the toolbar's agent and find. Its reads are Bridge's

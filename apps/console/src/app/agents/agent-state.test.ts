@@ -1,26 +1,10 @@
 import type { QueueAdmissionStatus } from '@agent-lcars/orchestrator';
 import { describe, expect, it } from 'vitest';
 
-import type { AgentRun } from '../../lib/agent-activity';
 import type { CliSession } from '../../lib/cli-sessions';
 import { deriveAgentStates } from './agent-state';
 
 const NOW = Date.parse('2026-12-20T12:00:00.000Z');
-
-function run(overrides: Partial<AgentRun>): AgentRun {
-  return {
-    id: 'r',
-    repo: { owner: 'octo', name: 'app' },
-    pipeline: 'claude',
-    status: 'running',
-    url: 'https://example.test/r',
-    displayTitle: 'Run',
-    createdAt: '2026-12-20T11:00:00.000Z',
-    updatedAt: '2026-12-20T11:30:00.000Z',
-    elapsedSeconds: 60,
-    ...overrides,
-  };
-}
 
 function session(overrides: Partial<CliSession>): CliSession {
   return {
@@ -40,14 +24,24 @@ function admission(
 const complete = { cliSessions: [], sessionsComplete: true, now: NOW };
 
 describe('deriveAgentStates', () => {
+  it('counts a live run whose task could not be read', () => {
+    // liveByPipeline counts broker runs before task projection, so a queued
+    // run missing from the drawn list still keeps its agent out of idle.
+    const [claude] = deriveAgentStates({
+      pipelines: ['claude'],
+      live: { claude: { running: 0, queued: 1 } },
+      ...complete,
+    });
+    expect(claude).toMatchObject({ state: 'queued', queued: 1, running: 0 });
+  });
+
   it('counts each agent’s runs, sessions and day', () => {
     const [claude, codex] = deriveAgentStates({
       pipelines: ['claude', 'codex'],
-      liveRuns: [
-        run({ id: 'a', status: 'running' }),
-        run({ id: 'b', status: 'queued' }),
-        run({ id: 'c', pipeline: 'codex', status: 'queued' }),
-      ],
+      live: {
+        claude: { running: 1, queued: 1 },
+        codex: { running: 0, queued: 1 },
+      },
       day: new Map([
         [
           'claude',
@@ -88,7 +82,7 @@ describe('deriveAgentStates', () => {
   it('counts a partial session read towards the state, not the total', () => {
     const [claude] = deriveAgentStates({
       pipelines: ['claude'],
-      liveRuns: [],
+      live: {},
       cliSessions: [session({})],
       sessionsComplete: false,
       now: NOW,
@@ -103,7 +97,7 @@ describe('deriveAgentStates', () => {
     });
     const [noSessions] = deriveAgentStates({
       pipelines: ['claude'],
-      liveRuns: [],
+      live: {},
       cliSessions: [],
       sessionsComplete: false,
       now: NOW,
@@ -115,7 +109,7 @@ describe('deriveAgentStates', () => {
   it('puts a provider cooldown ahead of work in hand', () => {
     const [claude] = deriveAgentStates({
       pipelines: ['claude'],
-      liveRuns: [run({})],
+      live: { claude: { running: 1, queued: 0 } },
       ...complete,
       admission: admission([
         {
@@ -146,7 +140,7 @@ describe('deriveAgentStates', () => {
   it('ignores a cooldown that has already cleared', () => {
     const [claude] = deriveAgentStates({
       pipelines: ['claude'],
-      liveRuns: [],
+      live: {},
       ...complete,
       admission: admission([
         {

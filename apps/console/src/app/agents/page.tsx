@@ -74,7 +74,7 @@ async function AgentsBody({ view }: { view: RunViewFilters }) {
 
   const agents = deriveAgentStates({
     pipelines: view.agent ? [view.agent] : PIPELINES,
-    liveRuns: liveRunsFailed ? undefined : activity.liveRuns,
+    live: activity.liveByPipeline,
     day,
     cliSessions,
     sessionsComplete,

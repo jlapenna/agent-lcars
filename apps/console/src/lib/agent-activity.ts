@@ -184,6 +184,11 @@ export interface AgentActivity {
    * `liveRuns` this is the full store-side live set: past its deadline a run
    * still holds its admission slot until the sweep releases it. */
   queue?: QueueRunSummary;
+  /** The live runs `liveRuns` draws, counted per pipeline from the broker
+   * runs themselves, before task projection: a run whose task cannot be read
+   * drops out of `liveRuns` but still counts here. Absent when the live read
+   * failed. Agents' running and queued figures read this. */
+  liveByPipeline?: Readonly<Record<string, LivePipelineCount>>;
   /** Every run live at any point in the last RUN_HISTORY_MINUTES, for the
    * Queue depth and Agents running sparklines. Absent when a read failed,
    * a run's repository is unknown, or the bounded read did not reach back
@@ -239,6 +244,11 @@ export function fleetFromAutoscalerStatuses(
   };
 }
 
+export interface LivePipelineCount {
+  running: number;
+  queued: number;
+}
+
 export interface QueueRunSummary {
   queued: number;
   claimed: number;
@@ -263,6 +273,19 @@ export function queueFromLiveRuns(
     }
   }
   return summary;
+}
+
+/** Recoverable live runs per pipeline, by the status `liveRuns` gives them. */
+export function liveByPipeline(
+  runs: readonly OrchestratorRun[],
+): Record<string, LivePipelineCount> {
+  const counts: Record<string, LivePipelineCount> = {};
+  for (const run of runs) {
+    const count = (counts[run.pipeline] ??= { running: 0, queued: 0 });
+    if (statusFor(run) === 'running') count.running += 1;
+    else count.queued += 1;
+  }
+  return counts;
 }
 
 /**
@@ -705,7 +728,10 @@ export async function getAgentActivity(): Promise<AgentActivity> {
     ...(olderOutcomes ? { olderOutcomes } : {}),
     fleet,
     ...(liveRead.status === 'fulfilled'
-      ? { queue: queueFromLiveRuns(authoritativeLiveRuns) }
+      ? {
+          queue: queueFromLiveRuns(authoritativeLiveRuns),
+          liveByPipeline: liveByPipeline(liveRunsRead),
+        }
       : {}),
     ...(runHistory === undefined ? {} : { runHistory }),
     warnings: Array.from(new Set(warnings)),
@@ -716,7 +742,7 @@ export async function getAgentActivity(): Promise<AgentActivity> {
 export interface AgentDaySummary {
   finished: number;
   failed: number;
-  /** The latest of them, or of the read when none fell inside the day. */
+  /** The latest of them; absent when the agent finished none today. */
   last?: { conclusion: AgentRunConclusion; updatedAt: string };
 }
 
@@ -748,10 +774,15 @@ export async function getAgentRunDay(
     for (;;) {
       const page = await store.listRecentRuns(RUN_HISTORY_PAGE_SIZE, before);
       runs.push(...page);
+      // Only runs inside the day count against the limit: a day of exactly
+      // the limit is complete once the next page reaches past its start.
+      const inDay = runs.filter(
+        (run) => Date.parse(run.updatedAt) >= since,
+      ).length;
+      if (inDay > AGENT_DAY_RUN_LIMIT) return undefined;
       const last = page.at(-1);
       if (page.length < RUN_HISTORY_PAGE_SIZE || last === undefined) break;
       if (Date.parse(last.updatedAt) < since) break;
-      if (runs.length >= AGENT_DAY_RUN_LIMIT) return undefined;
       if (before?.runId === last.runId) return undefined;
       before = { updatedAt: last.updatedAt, runId: last.runId };
     }
@@ -762,14 +793,12 @@ export async function getAgentRunDay(
   const byPipeline = new Map<string, AgentDaySummary>();
   for (const run of runs) {
     const conclusion = conclusionFor(run);
-    if (conclusion === undefined) continue;
+    if (conclusion === undefined || Date.parse(run.updatedAt) < since) continue;
     const summary = byPipeline.get(run.pipeline) ?? { finished: 0, failed: 0 };
-    // Newest first: the first terminal run seen is the latest.
+    // Newest first: the first terminal run seen is the day's latest.
     summary.last ??= { conclusion, updatedAt: run.updatedAt };
-    if (Date.parse(run.updatedAt) >= since) {
-      summary.finished += 1;
-      if (conclusion === 'failure') summary.failed += 1;
-    }
+    summary.finished += 1;
+    if (conclusion === 'failure') summary.failed += 1;
     byPipeline.set(run.pipeline, summary);
   }
   return byPipeline;

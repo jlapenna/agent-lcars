@@ -10,6 +10,7 @@ import {
   getAgentRunDay,
   getRecentOutcomesPage,
   isRecoverableRun,
+  liveByPipeline,
   queueFromLiveRuns,
 } from './agent-activity';
 import { getAutoscalerStatuses } from './autoscaler-status';
@@ -972,6 +973,19 @@ describe('getAgentRunDay', () => {
     expect(day?.get('claude')?.finished).toBe(100);
   });
 
+  it('keeps a day of exactly the limit and only counts the day', async () => {
+    let n = 0;
+    store.listRecentRuns.mockImplementation(async () =>
+      n >= AGENT_DAY_RUN_LIMIT
+        ? [finished(`older${n++}`, 'claude', '2026-08-27T09:00:00.000Z')]
+        : Array.from({ length: 100 }, () =>
+            finished(`r${n++}`, 'claude', '2026-08-28T11:00:00.000Z'),
+          ),
+    );
+    const day = await getAgentRunDay(NOW);
+    expect(day?.get('claude')?.finished).toBe(AGENT_DAY_RUN_LIMIT);
+  });
+
   it('says unavailable rather than undercount a day past its limit', async () => {
     let n = 0;
     store.listRecentRuns.mockImplementation(async () =>
@@ -980,11 +994,27 @@ describe('getAgentRunDay', () => {
       ),
     );
     expect(await getAgentRunDay(NOW)).toBeUndefined();
-    expect(n).toBeLessThanOrEqual(AGENT_DAY_RUN_LIMIT);
+    // It reads one page past the limit to tell a full day from a busier one.
+    expect(n).toBeLessThanOrEqual(AGENT_DAY_RUN_LIMIT + 100);
   });
 
   it('says unavailable when the read fails', async () => {
     store.listRecentRuns.mockRejectedValueOnce(new Error('boom'));
     expect(await getAgentRunDay(NOW)).toBeUndefined();
+  });
+});
+
+describe('liveByPipeline', () => {
+  it('counts recoverable live runs per pipeline by status', () => {
+    expect(
+      liveByPipeline([
+        run({ runId: 'a', state: 'running' }),
+        run({ runId: 'b', state: 'pending' }),
+        run({ runId: 'c', state: 'pending', pipeline: 'codex' }),
+      ]),
+    ).toEqual({
+      claude: { running: 1, queued: 1 },
+      codex: { running: 0, queued: 1 },
+    });
   });
 });

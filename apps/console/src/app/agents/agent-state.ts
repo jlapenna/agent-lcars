@@ -3,7 +3,7 @@ import type { QueueAdmissionStatus } from '@agent-lcars/orchestrator';
 import type {
   AgentDaySummary,
   AgentPipeline,
-  AgentRun,
+  LivePipelineCount,
 } from '../../lib/agent-activity';
 import type { CliSession } from '../../lib/cli-sessions';
 import { isActiveCliSession } from '../agent-activity-panel';
@@ -42,7 +42,7 @@ export interface AgentStateView {
 /** One row per dispatch pipeline, from reads the page already holds. */
 export function deriveAgentStates({
   pipelines,
-  liveRuns,
+  live,
   day,
   cliSessions,
   sessionsComplete,
@@ -50,8 +50,9 @@ export function deriveAgentStates({
   now,
 }: {
   pipelines: readonly AgentPipeline[];
-  /** Undefined when the live-run read failed. */
-  liveRuns?: readonly AgentRun[];
+  /** Live runs per pipeline, counted before task projection; undefined when
+   * the live-run read failed. */
+  live?: Readonly<Record<string, LivePipelineCount>>;
   /** The last 24 hours per pipeline; undefined when unread or incomplete. */
   day?: ReadonlyMap<string, AgentDaySummary>;
   /** The sessions the CLI session read returned, complete or not. */
@@ -62,9 +63,8 @@ export function deriveAgentStates({
   now: number;
 }): AgentStateView[] {
   return pipelines.map((pipeline) => {
-    const live = liveRuns?.filter((run) => run.pipeline === pipeline);
-    const running = live?.filter((run) => run.status === 'running').length;
-    const queued = live?.filter((run) => run.status === 'queued').length;
+    const running = live && (live[pipeline]?.running ?? 0);
+    const queued = live && (live[pipeline]?.queued ?? 0);
     const agent = sessionAgentForPipeline(pipeline);
     const knownSessions = cliSessions.filter(
       (session) => session.agent === agent && isActiveCliSession(session),
