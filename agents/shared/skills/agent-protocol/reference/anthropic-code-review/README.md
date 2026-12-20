@@ -5,53 +5,8 @@ once and apply its independent review, finding validation and false-positive
 filtering steps with the adaptations below. The upstream command is reference
 material, not a plugin to install or a second dispatch entry point.
 
-## Dependency
-
-Anthropic's `code-review` plugin is a pnpm dependency of the
-`packages/anthropic-code-review` workspace package. Its manifest pins
-`github:anthropics/claude-plugins-official` to a full upstream commit, and
-`pnpm-lock.yaml` records that tarball's integrity hash; `pnpm install` installs
-it with every other dependency. Renovate proposes commit updates as their own
-ready PRs. One that leaves the packaged command and license byte-identical
-merges unattended; one that changes them fails `package-review.test.sh` until
-a worker has read the change and recorded its hashes in `reviewed.sha256`.
-
-The runner build packages the unmodified
-`plugins/code-review/commands/code-review.md` and its Apache-2.0 `LICENSE`
-from that installed dependency.
-`packages/anthropic-code-review/package-review.sh` refuses a manifest that does
-not pin a full commit or that the lockfile does not match, and writes the exact
-revision to `revision` beside this adapter. Use the packaged upstream revision
-below in the procedure receipt.
-
-Packaged upstream revision: `@ANTHROPIC_REVIEW_REVISION@`.
-
-The rest of the marketplace is excluded from the
-runtime image. No worker downloads or resolves the dependency at runtime.
-
-When Renovate updates the pinned commit, review the upstream command and
-reconcile these adaptations. The runner publisher tracks
-`packages/anthropic-code-review` as a Dockerfile COPY input, so a
-dependency-only update rebuilds the image.
-
-## Provider variants
-
-`package-review.sh` renders this adapter twice. `README.md` is the hosted
-providers' copy (Claude, Codex, Antigravity) and `opencode.md` is OpenCode's;
-`prepare-dispatch.sh` hands each run its own copy as `$AGENT_REVIEW_PATH`.
-Text between `<!-- provider:hosted -->` and `<!-- provider:end -->` appears
-only in the hosted copy; text between `<!-- provider:opencode -->` and
-`<!-- provider:end -->` only in OpenCode's. Everything else is shared.
-
-OpenCode runs a single combined review pass and validates its own findings
-instead of the hosted two independent passes and one validator per finding.
-That is a deliberate, OpenCode-only exception to the two-pass rule (#3727),
-authorized by the maintainer on 2026-12-05. OpenCode reviews on the local
-serial model with delegation disabled, so its passes and validators ran one
-after another: a full review took 45–55 model turns at 40–75 s each, 12 of
-23 consecutive runs reached the 40-minute review budget, and two runs
-(homelab#4198 round 11, homelab#4284 round 6) ended their turn waiting on a
-child that could never report and published no verdict.
+Packaged upstream revision: `@ANTHROPIC_REVIEW_REVISION@`. Name it in the
+procedure receipt.
 
 ## LCARS adaptations
 
@@ -74,20 +29,38 @@ review and comment-quality guidance applies.
    remaining budget or report the incomplete review with the unreviewed SHA.
    Never approve a head that was not reviewed.
 
+   **The PR's own delta (`Round 2+`).** When an earlier
+   `agent-lcars-reviewer[bot]` review carrying an `<!-- attempt-claim:... -->`
+   marker exists on this PR for the same `baseRefName` and its `commit_id`
+   (`prev_reviewed_sha`) is reachable in git, measure what changed since then
+   only in the files this PR changes against its base at either revision:
+
+   ```bash
+   mapfile -t pr_files < <({ git diff --name-only "$(git merge-base origin/<baseRefName> <prev_reviewed_sha>)" <prev_reviewed_sha>
+     git diff --name-only "$(git merge-base origin/<baseRefName> HEAD)" HEAD; } | sort -u)
+   [ "${#pr_files[@]}" -gt 0 ] && git diff --numstat <prev_reviewed_sha> HEAD -- "${pr_files[@]}"
+   ```
+
+   Merging or rebasing the base into the branch is not a base change: files
+   only the base changed drop out of this delta, so they count toward neither
+   the 200-line limit nor the listed paths below. A base commit's edits to a
+   file this PR also changes still count. An empty file set means an empty
+   delta: skip both `git diff --numstat` and the merge-resolution read below,
+   because without a pathspec they cover every file.
+
    Select the execution tier from concrete PR and git evidence:
    - **Coordinator fast-path (single session, 0 child subagents):**
-     - _Incremental re-review (`Round 2+`):_ Use when an earlier
-       `agent-lcars-reviewer[bot]` review carrying an `<!-- attempt-claim:... -->` marker
-       exists on this PR for the same `baseRefName`, its `commit_id`
-       (`prev_reviewed_sha`) is reachable in git (`git diff <prev_reviewed_sha>..HEAD`),
-       and that delta has $\le 200$ changed lines (`additions + deletions`)
+     - _Incremental re-review (`Round 2+`):_ Use when the PR's own delta
+       exists and has $\le 200$ changed lines (`additions + deletions`)
        without touching `.github/`, `infra/`, `agents/`, `.agents/`,
        `third_party/`, `renovate.json`, auth/credential/secret handling,
-       `runner-image`, or `claw-image` paths. Inspect
-       `prev_reviewed_sha..HEAD` (plus surrounding callers) and every unresolved
-       `agent-lcars-reviewer[bot]` review thread directly in the coordinator session. Do
-       **not** re-litigate untouched files or lines already reviewed at
-       `prev_reviewed_sha`.
+       `runner-image`, or `claw-image` paths. Inspect that delta (plus
+       surrounding callers), the conflict resolutions of any merge in
+       `prev_reviewed_sha..HEAD` that touch the PR's files
+       (`[ "${#pr_files[@]}" -gt 0 ] && git log --merges --remerge-diff <prev_reviewed_sha>..HEAD -- "${pr_files[@]}"`),
+       and every unresolved `agent-lcars-reviewer[bot]` review thread directly
+       in the coordinator session. Do **not** re-litigate untouched files or
+       lines already reviewed at `prev_reviewed_sha`.
      - _Docs-only or small low-risk diff:_ Use when either every changed file is
        non-executable documentation (`*.md` or `*.txt` outside `.agents/`,
        `agents/`, `.github/`, `infra/`, and `third_party/`), or total changed
@@ -99,20 +72,20 @@ review and comment-quality guidance applies.
 
    <!-- provider:hosted -->
    - **Full 2-pass review (`bugs` + `guardrails`):** Use for all other Round 1
-     reviews, whenever `prev_reviewed_sha` is unreachable or the base branch
-     changed, or when an incremental delta exceeds 200 lines or touches
-     `.github/`, `infra/`, `agents/`, `.agents/`, `third_party/`,
-     `renovate.json`, auth/credentials/secrets, `runner-image`, or `claw-image`
-     paths.
+     reviews, whenever `prev_reviewed_sha` is unreachable or `baseRefName`
+     differs from the previous review's (a retarget), or when the PR's own
+     delta exceeds 200 lines or touches `.github/`, `infra/`, `agents/`,
+     `.agents/`, `third_party/`, `renovate.json`, auth/credentials/secrets,
+     `runner-image`, or `claw-image` paths.
 
    <!-- provider:end -->
    <!-- provider:opencode -->
    - **Single-pass review (`bugs` + `guardrails` in this session):** Use for
      all other Round 1 reviews, whenever `prev_reviewed_sha` is unreachable or
-     the base branch changed, or when an incremental delta exceeds 200 lines or
-     touches `.github/`, `infra/`, `agents/`, `.agents/`, `third_party/`,
-     `renovate.json`, auth/credentials/secrets, `runner-image`, or `claw-image`
-     paths. It covers both roles in one pass, and the coordinator validates
+     `baseRefName` differs from the previous review's (a retarget), or when
+     the PR's own delta exceeds 200 lines or touches `.github/`, `infra/`,
+     `agents/`, `.agents/`, `third_party/`, `renovate.json`,
+     auth/credentials/secrets, `runner-image`, or `claw-image` paths. It covers both roles in one pass, and the coordinator validates
      its own candidates (step 3).
 
    <!-- provider:end -->
@@ -163,7 +136,12 @@ review and comment-quality guidance applies.
    the parent's conversation or sibling outputs (`fork_turns: "none"` or
    `fork_context: false` on Codex). Give each reviewer only the common source
    inputs (`head`, PR title/description, diff, and scoped guidance) and its
-   assigned role. Share the remaining execution budget and reserve time for
+   assigned role. Scoped guidance is the coordinator's step 2 excerpts in the
+   spawn message, each with its file path, including every hard guardrail
+   from an imported skill or runbook. Tell every reviewer and validator not
+   to open `AGENTS.md`, `CLAUDE.md` or repository `SKILL.md` files for
+   guidance; it reads one as source only when the diff changes it.
+   Share the remaining execution budget and reserve time for
    validation and publication. Child reviewers and validators return evidence
    only and never recursively delegate or write to GitHub.
 
@@ -171,7 +149,9 @@ review and comment-quality guidance applies.
    from `bugs` and `guardrails` that share one root cause in the coordinator
    _before_ spawning validators. Spawn one separate fresh validator session per
    distinct surviving candidate (0 validators when there are 0 candidates),
-   recording its native session ID. Wait for all spawned children before
+   recording its native session ID. Give each validator its candidate, the
+   diff and the coordinator's excerpts, with file paths, for any rule the
+   candidate cites. Wait for all spawned children before
    deciding.
 
    **The tier rules above decide the tier; the reviewer does not.** A small,
@@ -251,6 +231,35 @@ review and comment-quality guidance applies.
      machinery added only to answer an earlier recovery-path finding to the
      same bar, and when a fix would need new bespoke recovery logic, name the
      repository's existing shared mechanism instead of asking for more.
+   - **Re-review scope (`Round 2+`).** This applies on every tier when the
+     PR's own delta (step 1) exists; when there is no earlier
+     `agent-lcars-reviewer[bot]` review for the same `baseRefName`, or its
+     `prev_reviewed_sha` is unreachable, judge every finding by the rules
+     above alone. After validation, the coordinator classifies each validated
+     finding by cause, not by the line it is anchored on. For this it reads
+     the bodies and review threads of earlier `agent-lcars-reviewer[bot]`
+     reviews; child reviewers and validators keep the inputs step 3 gives
+     them and never see earlier findings:
+     - `prior-unfixed`: an earlier blocking LCARS finding (an unresolved
+       `agent-lcars-reviewer[bot]` inline thread or a requested change of a
+       `REQUEST_CHANGES` review), or a same-class sibling of one, still
+       present at `HEAD`. An earlier `Follow-ups (non-blocking)` item is not
+       one: it keeps its non-blocking status and is classified by its cause
+       like any other finding, normally `previously reviewed`;
+     - `delta-introduced`: a defect whose trigger is a change in the PR's own
+       delta, including breakage that surfaces in unchanged callers,
+       consumers or configuration readers;
+     - `previously reviewed`: a defect fully present at `prev_reviewed_sha`,
+       with the same trigger already there.
+
+     `prior-unfixed` and `delta-introduced` findings block as usual. A
+     `previously reviewed` finding, and any finding that contradicts this
+     reviewer's own earlier requested change, blocks only when it risks data
+     loss, two writers on the same state, a credential or security exposure,
+     or leaves the primary path broken (the #3804 bar). Otherwise approve and
+     list it under `Follow-ups (non-blocking)` in the review body. Nothing
+     files those follow-ups for an approved pull request, so the review body
+     is their only record.
 
 5. **Tools and failures.** The dedicated reviewer App has Actions read
    access. If an infrastructure check needs a rerun that the review credential
@@ -329,8 +338,10 @@ review and comment-quality guidance applies.
 Keep the review body concise: verdict, blocking findings (if any), reviewed SHA,
 material verification limits, and a short procedure receipt naming the packaged
 Anthropic revision, executed tier (`coordinator fast-path` or `2-pass review:
-bugs + guardrails`), validation counts, and any resolved `agent-lcars-reviewer[bot]`
-threads. End with `REVIEW <url>` or the shared protocol's
+bugs + guardrails`), validation counts, on `Round 2+`
+the re-review classification counts (`prior-unfixed`, `delta-introduced`,
+`previously reviewed`), and any resolved `agent-lcars-reviewer[bot]` threads.
+End with `REVIEW <url>` or the shared protocol's
 `PARK <blocker and resume trigger>`.
 
 <!-- provider:end -->
@@ -339,8 +350,9 @@ threads. End with `REVIEW <url>` or the shared protocol's
 Keep the review body concise: verdict, blocking findings (if any), reviewed SHA,
 material verification limits, and a short procedure receipt naming the packaged
 Anthropic revision, executed tier (`coordinator fast-path` or `single-pass
-review: bugs + guardrails`), coordinator validation counts, and any resolved
-`agent-lcars-reviewer[bot]` threads. End with `REVIEW <url>` or the shared
+review: bugs + guardrails`), coordinator validation counts, on `Round 2+`
+the re-review classification counts (`prior-unfixed`, `delta-introduced`,
+`previously reviewed`), and any resolved `agent-lcars-reviewer[bot]` threads. End with `REVIEW <url>` or the shared
 protocol's `PARK <blocker and resume trigger>`.
 
 <!-- provider:end -->

@@ -951,6 +951,56 @@ export function runOrchestratorStoreContract(
       }
     });
 
+    it('settles a setup-failed round once and replays any other failed attempt within the budget', async () => {
+      const cases = [
+        { summary: 'setup-failed', retry: undefined, attempts: 1 },
+        { summary: 'runner-failed', retry: undefined, attempts: 3 },
+        { summary: 'runner-failed', retry: 'terminal', attempts: 1 },
+      ] as const;
+      for (const [index, { summary, retry, attempts }] of cases.entries()) {
+        const store = await makeStore();
+        const orchestrator = new Orchestrator(store, new TestClock(T0));
+        const taskId = { workId: `01J5Z3K9QX8F0N2B4V6C8D1E5${index}` };
+        const admitted = await orchestrator.request({
+          taskId,
+          requestId: 'question',
+          pipeline: 'claw-investigator',
+          work: TASK_WORK,
+          sourceRevision: {
+            key: 'question',
+            input: {
+              agent: 'jlapenna/homelab/investigator',
+              message: 'why?',
+              ...(retry === undefined ? {} : { retry }),
+            },
+          },
+        });
+        if (isRefusal(admitted)) throw new Error(admitted.reason);
+        let runId: string | undefined = decidedRun(admitted).runId;
+        const seen: number[] = [];
+        while (runId !== undefined) {
+          const failed = await orchestrator.report(runId, {
+            ok: false,
+            summary,
+          });
+          if (isRefusal(failed)) throw new Error(failed.reason);
+          seen.push(failed.run?.revisionAttempt ?? 1);
+          runId = failed.additionalRuns?.[0]?.runId;
+        }
+        expect(seen).toEqual(
+          Array.from({ length: attempts }, (_, at) => at + 1),
+        );
+        const history = await store.listRuns(taskId);
+        expect(history).toHaveLength(attempts);
+        expect(history.every((run) => run.result?.summary === summary)).toBe(
+          true,
+        );
+        expect((await store.readTask(taskId))?.task.activeRunId).toBe(
+          undefined,
+        );
+      }
+    });
+
     it('never reruns a lost round its admission marked retry: terminal', async () => {
       const store = await makeStore();
       const clock = new TestClock(T0);
@@ -4493,6 +4543,69 @@ export function runOrchestratorStoreContract(
         if (isRefusal(outcome)) throw new Error('unexpected refusal');
         return decidedRun(outcome);
       }
+
+      it('claims a rerouted unclaimed review in its original place in line', async () => {
+        const clock = new TestClock(T0);
+        const store = await makeStore();
+        const pipelines = ['claude', 'codex'];
+        const orchestrator = new Orchestrator(store, clock, {
+          pipelines,
+          allowedPipelines: () => pipelines,
+        });
+        const review = async (
+          issue: number,
+          pipeline: string,
+          alternative?: string,
+        ) => {
+          const outcome = await orchestrator.request({
+            taskId: { repo: 'octo/example', issue },
+            requestId: `place-${issue}`,
+            pipeline,
+            params: { mode: 'review' },
+            ...(alternative === undefined
+              ? {}
+              : {
+                  providerFallback: {
+                    principal: 'user:operator',
+                    allowedPipelines: [alternative],
+                  },
+                }),
+            work: TASK_WORK,
+          });
+          if (isRefusal(outcome)) throw new Error(outcome.reason);
+          const run = decidedRun(outcome);
+          await store.enqueueRun({ runId: run.runId, now: clock.now() });
+          return run;
+        };
+        // C waits on claude from T; A is admitted to codex ten minutes later.
+        const waiting = await review(1, 'claude', 'codex');
+        clock.advanceMinutes(10);
+        const younger = await review(2, 'codex');
+        clock.advanceMinutes(30);
+        expect(await orchestrator.rerouteQueued()).toEqual([
+          { fromRunId: waiting.runId, newRunId: expect.any(String) },
+        ]);
+        const moved = await store.readActiveRun({
+          repo: 'octo/example',
+          issue: 1,
+        });
+        assert(moved);
+        expect(moved).toMatchObject({
+          pipeline: 'codex',
+          createdAt: clock.now(),
+          queuedSince: T0,
+        });
+        await store.enqueueRun({ runId: moved.runId, now: clock.now() });
+        const claim = await store.claimQueuedRun({
+          pipelines: ['codex'],
+          now: clock.now(),
+          claimedBy: 'fixture',
+          claimedBySubject: 'executor@example.com',
+          tokenHash: 'a'.repeat(64),
+        });
+        expect(claim?.runId).toBe(moved.runId);
+        expect(claim?.runId).not.toBe(younger.runId);
+      });
 
       it('commits priority service turns with concurrent claims, preserving the background bound', async () => {
         const { store, clock } = await fixture();

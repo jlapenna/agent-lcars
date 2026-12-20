@@ -7,8 +7,26 @@ adapter for Claude Code, Codex, OpenCode and Antigravity. The
 The packager renders it twice: `README.md` for the hosted providers, which run
 two independent passes and one fresh validator per candidate, and
 `opencode.md` for OpenCode, which runs one combined pass and validates its own
-candidates. That OpenCode-only exception to #3727 and its evidence are recorded
-in the adapter's "Provider variants" section.
+candidates.
+
+## Provider variants
+
+`package-review.sh` renders the adapter twice. `README.md` is the hosted
+providers' copy (Claude, Codex, Antigravity) and `opencode.md` is OpenCode's;
+`prepare-dispatch.sh` hands each run its own copy as `$AGENT_REVIEW_PATH`.
+Text between `<!-- provider:hosted -->` and `<!-- provider:end -->` appears
+only in the hosted copy; text between `<!-- provider:opencode -->` and
+`<!-- provider:end -->` only in OpenCode's. Everything else is shared.
+
+OpenCode runs a single combined review pass and validates its own findings
+instead of the hosted two independent passes and one validator per finding.
+That is a deliberate, OpenCode-only exception to the two-pass rule (#3727),
+authorized by the maintainer on 2026-12-05. OpenCode reviews on the local
+serial model with delegation disabled, so its passes and validators ran one
+after another: a full review took 45–55 model turns at 40–75 s each, 12 of
+23 consecutive runs reached the 40-minute review budget, and two runs
+(homelab#4198 round 11, homelab#4284 round 6) ended their turn waiting on a
+child that could never report and published no verdict.
 
 The four native CLI versions are image dependencies too. Renovate updates
 `runner-image/runtime-clis/package.json` and its npm lock for Codex, Claude and
@@ -90,6 +108,20 @@ upstream files, `plugins/code-review/commands/code-review.md` and
 bytes an agent last read and accepted. `package-review.sh` refuses to package
 any other bytes, and `package-review.test.sh` runs it against the installed
 dependency in the required `Verify` check.
+
+The dependency belongs to the `packages/anthropic-code-review` workspace
+package. Its manifest pins `github:anthropics/claude-plugins-official` to a
+full upstream commit, and `pnpm-lock.yaml` records that tarball's integrity
+hash, so `pnpm install` installs it with every other dependency.
+`package-review.sh` also refuses a manifest that does not pin a full commit
+or that the lockfile does not match, and writes the exact revision to
+`revision` beside the adapter, which fills the adapter's packaged upstream
+revision line for the procedure receipt. The rest of the marketplace is
+excluded from the runtime image, and no worker downloads or resolves the
+dependency at runtime. The runner publisher tracks
+`packages/anthropic-code-review` as a Dockerfile COPY input, so a
+dependency-only update rebuilds the image. When an update changes the
+packaged command, reconcile the adapter's LCARS adaptations with it.
 
 - **`Verify` passes.** The packaged procedure is byte-identical. Renovate
   opens the update ready, the control plane approves it like any other
@@ -187,9 +219,25 @@ stops hold the lane for longer each time
 ([lifecycle systems](lifecycle-systems.md#explicit-provider-fallback)).
 
 A budget-exhausted review waits in the queue for the next window. That wait is deliberate: queue backlog metrics count it as a provider
-wait, not stale backlog, until the window ends (#4069). Settlement
+wait, not stale backlog (#4069). Settlement
 retains the authorized fallback intent, while the budget blocks fallback claims
-and speculative rerouting of unclaimed reviews. Claim reservation and claim
+and the queued-cooldown reroute; the stall reroute moves an unclaimed review
+only as described below. Because the allowance refills
+at the top of each UTC hour, a review that aged while it was exhausted is not
+stalled when the new window opens. An unclaimed review is never rerouted in
+the first 30 minutes of a window, nor while the budget is exhausted if its
+provider has claimed a review in that window; backlog metrics count both as
+provider waits. Each claim records its provider in the window's claim record
+(`review-budget/claims`, `{hour, pipelines}`), a document separate from the
+hourly allowance (`review-budget/hourly`, `{hour, rounds}`), which keeps its
+shape. Past the first 30 minutes, a review on a provider that has claimed
+nothing in the window is still rerouted, and so is one on a busy provider
+while budget remains
+([lifecycle systems](lifecycle-systems.md#explicit-provider-fallback)).
+While the hourly allowance cannot be read (malformed, from a later hour, or
+written by a newer schema), no review is rerouted: claims fail closed, so the
+empty claim record says nothing about any provider.
+Claim reservation and claim
 assignment must commit together; concurrent executors cannot both spend the
 same allowance. An unavailable budget read prevents review claims and preserves
 ordinary work. The pause policy continues to govern whether any review is
@@ -203,5 +251,10 @@ request carries `reasoning_effort: "medium"`; a CLI variant without a declared
 model variant is not sufficient. Other worker modes send no effort, so the
 lane applies the model's default. Codex review rounds, including a correction
 on the same thread, set `model_reasoning_effort = "low"` through the Codex CLI.
-Other Codex run modes use their existing configuration. Claude print mode
+Other Codex run modes use their existing configuration. Antigravity review
+rounds, including a correction round on the same conversation, pass
+`--effort low` to agy, so the session runs on the low variant of the account's
+default model family (for example `gemini-4-neon-low`); the session's `model`
+field is the observable that confirms it. Other Antigravity modes keep the
+account default. Claude print mode
 keeps awaiting background reviewers under that bounded outer deadline.

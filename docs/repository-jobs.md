@@ -442,10 +442,10 @@ of them on exit. The last tells repo-skill-evals that this login is billed by
 subscription quota: Antigravity reports no USD usage, so the committed
 `--max-cost-usd` cap is ignored rather than stopping after the first prompt,
 and an exhausted quota still settles as `provider-limit`. `skill-evals-agy`
-is the Antigravity twin of `skill-evals`, on `gemini-4-argon` at Antigravity's
+is the Antigravity twin of `skill-evals`, on `gemini-4-carbon` at Antigravity's
 default `medium` thought level. `providerModel` must be a value of the ACP
 session's stable `model` config option (a model family such as
-`gemini-4-argon`), not a per-thought-level id such as `gemini-4-argon-medium`
+`gemini-4-carbon`), not a per-thought-level id such as `gemini-4-carbon-medium`
 from the unstable model list: repo-skill-evals refuses any other value before
 inference. It needs its own per-repository grants.
 

@@ -639,6 +639,11 @@ fi
 # the image's installed tools/skills. Coding dispatch prompts and provider auth
 # below are specific to the coding runtimes, not recipe execution.
 export WORKSPACE="$workspace"
+# repo-tools' runtime-neutral disposable-checkout contract: this clone is
+# discarded with the Pod, so repo-require-worktree lets the agent branch in
+# place here. Only this path is exempt; any other checkout the agent creates
+# in the Pod stays guarded.
+export REPO_DISPOSABLE_CHECKOUT="$workspace"
 export REPOSITORY="$TARGET_REPO"
 if [ "$PIPELINE" = goose ]; then
   "$PROVIDER_PROCESS_NODE" "$RUNTIME_HELPERS_DIR/goose-job.mjs" &
@@ -1071,6 +1076,10 @@ if [ "$PIPELINE" = codex ]; then
 fi
 
 AGENT_EXIT=1
+# Set where the runner itself, not the provider, forces AGENT_EXIT to fail:
+# a Codex credential fence or an unsaved rotated credential. Such a failure is
+# never settled by a saved report body (#4129).
+RUNNER_FORCED_FAILURE=''
 PROVIDER_TIMEOUT_RECEIPT="$RUNNER_TEMP/provider-kill-at-deadline"
 
 run_timed_provider() {
@@ -1369,6 +1378,7 @@ CURLCFG
   fi
   if [ -n "$CODEX_AUTH_FAILURE" ]; then
     AGENT_EXIT=1
+    RUNNER_FORCED_FAILURE="codex-auth-$CODEX_AUTH_FAILURE"
   fi
 
   # #2537: a provider that stops on structured stream events never writes its
@@ -1404,6 +1414,7 @@ CURLCFG
   if [ ! -s "$CODEX_AUTH_FILE" ]; then
     echo "FATAL: Codex auth.json is missing or empty after the run; refusing to persist" >&2
     AGENT_EXIT=1
+    RUNNER_FORCED_FAILURE=codex-auth-missing
   else
     codex_persist_payload="$CODEX_RUNTIME_DIR/codex-auth-persist.json"
     jq -n \
@@ -1425,6 +1436,7 @@ CURLCFG
     then
       echo "FATAL: Codex authentication persistence failed; refusing a successful outcome" >&2
       AGENT_EXIT=1
+      RUNNER_FORCED_FAILURE=codex-auth-persist-failed
     fi
   fi
 elif [ "$PIPELINE" = "agy" ]; then
@@ -1455,6 +1467,12 @@ elif [ "$PIPELINE" = "agy" ]; then
     fi
     AGY_RESUME_ARGS=(--conversation "$RESUME_SESSION_ID")
   fi
+  # Review rounds select the low variant of the account's model family;
+  # other modes keep the account default.
+  AGY_REVIEW_ARGS=()
+  if [ "$MODE" = review ]; then
+    AGY_REVIEW_ARGS=(--effort low)
+  fi
 
   AGY_TIMEOUT_SECONDS="${AGY_TIMEOUT_SECONDS:-$PROVIDER_TIMEOUT_SECONDS}"
   if ! [[ "$AGY_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || [ "$AGY_TIMEOUT_SECONDS" -lt 1 ]; then
@@ -1479,7 +1497,7 @@ elif [ "$PIPELINE" = "agy" ]; then
     AGY_ROUND_STDERR_OFFSET="$(stat -c %s "$PROVIDER_OUTPUT_FILE" 2>/dev/null || echo 0)"
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "$AGY_BIN" --dangerously-skip-permissions \
-      "$@" -p "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
+      "${AGY_REVIEW_ARGS[@]}" "$@" -p "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
     return "${PIPESTATUS[0]}"
   }
   agy_round_session() {
@@ -1839,6 +1857,18 @@ elif [ "$ANCHOR_TYPE" = "work" ]; then
   elif [ "$REPORT_DELIVERABLE" = 1 ] && [ "$AGENT_EXIT" -eq 0 ] && \
     REPORT_MESSAGE_FILE="$(native_report_source "${LAST_MESSAGE_FILE:-}")"; then
     OUTCOME=report
+  elif [ "$REPORT_DELIVERABLE" = 1 ] && [ "$AGENT_EXIT" -ne 0 ] && \
+    [ -z "$RUNNER_FORCED_FAILURE" ] && \
+    report_src="$(native_report_source "")" && [ -n "$report_src" ] && \
+    report_message_usable "$report_src"; then
+    # The saved body is the deliverable (#3450), so a failed or timed-out
+    # provider exit after a complete write still settles it. A legacy
+    # two-line record has no body here and keeps the failure outcome; the
+    # provider stop classification below still overrides a report. A
+    # runner-forced failure (RUNNER_FORCED_FAILURE) is not a provider exit
+    # and keeps its failure outcome.
+    REPORT_MESSAGE_FILE="$report_src"
+    OUTCOME=report
   else
     cat "$VERIFY_OUTPUT"
   fi
@@ -2082,7 +2112,9 @@ if [ "$OUTCOME" = report ]; then
   message_file="$REPORT_MESSAGE_FILE"
   if [ "$message_file" != "${LAST_MESSAGE_FILE:-}" ]; then
     digest="$(sha256sum < "$message_file")"
-    printf 'Submitted report attempt=%s sha256=%s\n' "$ATTEMPT_ID" "${digest%% *}"
+    report_exit_note=''
+    [ "$AGENT_EXIT" -eq 0 ] || report_exit_note=" after provider exit $AGENT_EXIT"
+    printf 'Submitted report attempt=%s sha256=%s%s\n' "$ATTEMPT_ID" "${digest%% *}" "$report_exit_note"
   fi
 else
   printf '%s' "$AGENT_MESSAGE" > "$message_file"

@@ -45,6 +45,7 @@ import { join } from 'node:path';
 
 import {
   ClawFailure,
+  ClawSetupFailure,
   endGroup,
   readLines,
   stopGroup,
@@ -409,6 +410,8 @@ export function serveHarness(
         write({
           claw: 'failed',
           ...(error instanceof ClawFailure ? { message: error.message } : {}),
+          // The launcher settles it as setup-failed, which is not replayed.
+          ...(error instanceof ClawSetupFailure ? { setup: true } : {}),
         });
       }
     } else if (frame.claw === 'end') {

@@ -376,7 +376,17 @@ them:
   ordinary Claude, Antigravity, and non-`SessionEnd` Codex hooks pass stdin
   directly to `exec "$lcars_bin" hook ...`.
 - **Skip what is not a session.** OpenCode payloads and mid-turn Claude
-  `PostToolUse` payloads with `agent_id` remain parent-owned. Claude Code
+  `PostToolUse` payloads with `agent_id` remain parent-owned. A mid-turn
+  Claude subagent `PostToolUse` ships for the parent `session_id` as a
+  liveness-only event: no summary, tokens, deliverables or child doc, so the
+  flusher applies it on top of the parent's stored doc and an orchestrator
+  waiting on subagents stays live instead of aging to ended. It ships at most
+  once a minute and only when the parent shipped nothing in that minute, and
+  it records `lastLivenessAt` rather than `lastShippedAt`, so it never takes
+  the 15-second window the parent's own summary-bearing events ship in. The
+  parent's hook state is its admission: the subagent's checkout is not
+  resolved, and the event is skipped when the parent has no hook state yet
+  (so it never starts a summary-less parent) or has already ended. Claude Code
   `SubagentStop` collects a verified `<parentSessionId>/subagents/agent-<agentId>.jsonl`
   child transcript under `<parentSessionId>--subagent--<agentId>` when every record
   is bound to the parent and child IDs and carries no non-sidechain turns. A Codex child is

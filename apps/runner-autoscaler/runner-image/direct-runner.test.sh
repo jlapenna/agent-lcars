@@ -304,6 +304,7 @@ JSON
   */codex-auth)
     if printf '%s\n' "$config_body" | grep -qF 'request = "PUT"'; then
       [ -n "$data_binary_file" ] && cat "$data_binary_file" >> "$CODEX_AUTH_PERSIST_LOG"
+      [ "${FAKE_CODEX_PERSIST_FAIL:-0}" != 1 ] || exit 22
       if [ -n "${FAKE_CODEX_PERSIST_ELAPSED:-}" ]; then
         read -r uptime _ < "$DIRECT_RUNNER_UPTIME_FILE"
         printf '%s.00 0.00\n' "$(( ${uptime%%.*} + FAKE_CODEX_PERSIST_ELAPSED ))" > "$DIRECT_RUNNER_UPTIME_FILE"
@@ -647,6 +648,9 @@ if [ -n "${FAKE_NATIVE_OUTCOME:-}" ]; then
   [ -n "${NATIVE_WORK_OUTCOME_FILE:-}" ] || exit 2
   printf '<!-- agent-result:v1:%s:%s -->\n<!-- attempt-claim:%s -->\n' \
     "$FAKE_NATIVE_OUTCOME" "$ATTEMPT_ID" "$ATTEMPT_ID" > "$NATIVE_WORK_OUTCOME_FILE"
+  if [ -n "${FAKE_REPORT_BODY:-}" ]; then
+    printf '%s' "$FAKE_REPORT_BODY" >> "$NATIVE_WORK_OUTCOME_FILE"
+  fi
 fi
 printf '%s' "$CODEX_HOME/sessions" > "$CODEX_SESSIONS_DIR_LOG"
 mkdir -p "$CODEX_HOME/sessions/2026/08/28"
@@ -757,6 +761,7 @@ printf '%s' "${OPENCODE_CONFIG_CONTENT:-null}" > "$OPENCODE_ENV_LOG.config"
 printf '%s' "${LCARS_REVIEWER_LOGIN:-}" > "$OPENCODE_ENV_LOG.reviewer"
 printf '%s\n' "${OPENCODE_LLM_API_KEY:-}|${GITHUB_TOKEN:-}|${GH_TOKEN:-}|${GITHUB_EVENT_NAME:-}|${MODEL:-}" > "$OPENCODE_ENV_LOG"
 printf '%s\n' "${LCARS_TELEMETRY_CREDENTIALS_FILE:-}|${LCARS_REPO:-}" > "$OPENCODE_ENV_LOG.hook"
+printf '%s|%s' "${REPO_DISPOSABLE_CHECKOUT:-}" "$PWD" > "$OPENCODE_ENV_LOG.disposable"
 echo run >> "${OPENCODE_SEQUENCE_LOG:-/dev/null}"
 run_count=1
 if [ -f "${OPENCODE_RUN_COUNT_FILE:-/nonexistent}" ]; then
@@ -775,6 +780,10 @@ if [ -n "${FAKE_NATIVE_OUTCOME:-}" ]; then
   printf '<!-- agent-result:v1:%s:%s -->\n<!-- attempt-claim:%s -->\n' \
     "$FAKE_NATIVE_OUTCOME" "$ATTEMPT_ID" "$ATTEMPT_ID" > "$NATIVE_WORK_OUTCOME_FILE"
 fi
+# A literal record whose @ATTEMPT@ placeholders name this attempt.
+if [ -n "${FAKE_NATIVE_RECORD:-}" ]; then
+  printf '%s' "${FAKE_NATIVE_RECORD//@ATTEMPT@/$ATTEMPT_ID}" > "$NATIVE_WORK_OUTCOME_FILE"
+fi
 if [ -n "${FAKE_REPORT_BODY:-}" ]; then
   printf '%s' "$FAKE_REPORT_BODY" >> "$NATIVE_WORK_OUTCOME_FILE"
 fi
@@ -783,6 +792,11 @@ if [ "${FAKE_OPENCODE_CREATE_AMBIGUOUS_SESSIONS:-}" = 1 ]; then
 elif [ ! -f "$OPENCODE_FAKE_SESSIONS_FILE" ] || [ "$(cat "$OPENCODE_FAKE_SESSIONS_FILE")" = '[]' ]; then
   printf '[{"id":"ses_new_1","directory":"%s"}]\n' "$PWD" > "$OPENCODE_FAKE_SESSIONS_FILE"
 fi
+# Stands in for the loopback LiteLLM proxy's backend-unreachable record,
+# written before the workload so a deadline kill still leaves it behind.
+if [ -n "${FAKE_OPENCODE_BACKEND_FAILURES:-}" ]; then
+  printf '%s\n' "$FAKE_OPENCODE_BACKEND_FAILURES" > "$RUNNER_TEMP/opencode-proxy/backend-failures"
+fi
 python3 "$FIXTURE_TIMING_HELPER" workload "${FAKE_OPENCODE_SLEEP_SECONDS:-}" || exit $?
 if [ -n "${FAKE_OPENCODE_ELAPSED:-}" ]; then
   read -r uptime _ < "$DIRECT_RUNNER_UPTIME_FILE"
@@ -790,10 +804,6 @@ if [ -n "${FAKE_OPENCODE_ELAPSED:-}" ]; then
 fi
 if [ -n "${FAKE_OPENCODE_RESOLVED_MODEL:-}" ]; then
   printf '%s' "$FAKE_OPENCODE_RESOLVED_MODEL" > "$RUNNER_TEMP/opencode-proxy/resolved-model"
-fi
-# Stands in for the loopback LiteLLM proxy's backend-unreachable record.
-if [ -n "${FAKE_OPENCODE_BACKEND_FAILURES:-}" ]; then
-  printf '%s\n' "$FAKE_OPENCODE_BACKEND_FAILURES" > "$RUNNER_TEMP/opencode-proxy/backend-failures"
 fi
 # Opt-in: proves direct-runner.sh no longer scrapes OpenCode's own formatted
 # stdout for the final message (issue #1784) -- opencode-last-message sets
@@ -1717,6 +1727,10 @@ grep -q -- 'run --standalone --model homelab/default --session sess_1 --auto' "$
   fail "opencode happy path: wrong invocation ($(cat "$OPENCODE_ARGS_LOG"))"
 [ "$(cat "$OPENCODE_ENV_LOG")" = "||||" ] ||
   fail "opencode happy path: OpenCode inherited the LiteLLM key in its environment ($(cat "$OPENCODE_ENV_LOG"))"
+# repo-require-worktree exempts only the runner's own throwaway clone, named
+# through the runtime-neutral REPO_DISPOSABLE_CHECKOUT contract.
+[ "$(cat "$OPENCODE_ENV_LOG.disposable")" = "$workspace|$workspace" ] ||
+  fail "opencode happy path: REPO_DISPOSABLE_CHECKOUT does not name the dispatch checkout ($(cat "$OPENCODE_ENV_LOG.disposable"))"
 [ ! -f "$CLAUDE_ARGS_LOG" ] || fail "opencode happy path: claude was invoked"
 [ ! -f "$CODEX_ARGS_LOG" ] || fail "opencode happy path: codex was invoked"
 grep -q '"outcome":"pull-request"' "$COMPLETE_LOG" ||
@@ -2128,6 +2142,39 @@ jq -e '.outcome == "report" and (.message | contains("RESOURCE_EXHAUSTED"))' < <
   fail "codex native report quota prose: report discussing quota errors was reclassified ($(cat "$COMPLETE_LOG"))"
 echo "scenario codex-native-report-quota-prose: OK"
 
+export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_WORKER_EXIT=1 FAKE_CODEX_LAST_MESSAGE=''
+run_scenario codex-native-report-nonzero-exit codex
+unset FAKE_REPORT_BODY FAKE_WORKER_EXIT
+[ "$rc" -eq 0 ] || fail "codex native report nonzero exit: expected exit 0, got $rc"
+jq -e '.outcome == "report" and .message == "# Codex saved findings\n"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex native report nonzero exit: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario codex-native-report-nonzero-exit: OK"
+
+# A runner-forced failure is not a provider exit: when Codex saves a body and
+# exits 0 but the rotated credential cannot be persisted, the saved body must
+# not turn that into a successful report.
+export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_PERSIST_FAIL=1
+run_scenario codex-native-report-persist-failed codex
+unset FAKE_REPORT_BODY FAKE_CODEX_PERSIST_FAIL
+[ "$rc" -ne 0 ] || fail "codex native report persist failed: a failed credential persist reported success"
+grep -Fq 'FATAL: Codex authentication persistence failed; refusing a successful outcome' "$scenario_log" ||
+  fail "codex native report persist failed: the persistence failure was not logged"
+if grep -q '^Submitted report' "$scenario_log"; then
+  fail "codex native report persist failed: the saved body was submitted"
+fi
+jq -e '.outcome != "report"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex native report persist failed: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario codex-native-report-persist-failed: OK"
+
+# A credential fence is likewise runner-forced, even with a saved body.
+export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_BURNED=1
+run_scenario codex-native-report-burned codex
+unset FAKE_REPORT_BODY FAKE_CODEX_BURNED
+[ "$rc" -ne 0 ] || fail "codex native report burned auth: a credential fence reported success"
+jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex native report burned auth: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario codex-native-report-burned: OK"
+
 # A long report settles whole: 200 KB of multi-byte text, far past the former
 # 16,384-unit cap and past the kernel's 128 KiB per-argument limit that the
 # completion payload must not pass through argv.
@@ -2171,7 +2218,47 @@ export FAKE_OPENCODE_LAST_MESSAGE="You've hit your weekly limit"
 run_scenario opencode-native-report-quota opencode
 jq -e '.outcome == "provider-limit"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "opencode native report: the submitted report masked a provider limit"
+# A saved body is the deliverable, so it settles even when the provider then
+# exits non-zero or is killed at its deadline; the exit stays in the run log.
+export FAKE_OPENCODE_LAST_MESSAGE='' FAKE_OPENCODE_EXIT_CODE=1
+run_scenario opencode-native-report-nonzero-exit opencode
+[ "$rc" -eq 0 ] || fail "opencode native report nonzero exit: expected exit 0, got $rc"
+jq -e --arg body "$FAKE_REPORT_BODY" '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report nonzero exit: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+grep -Eq '^Submitted report attempt=.* sha256=[0-9a-f]{64} after provider exit 1$' "$scenario_log" ||
+  fail "opencode native report nonzero exit: the run log did not record the provider exit"
+# The same body with a structured backend-unreachable stop is still a
+# provider-capacity failure, so the lane is held.
+export FAKE_OPENCODE_BACKEND_FAILURES='LiteLLM model backend unreachable: HTTP 500: Connection error.'
+run_scenario opencode-native-report-backend-unreachable opencode
+unset FAKE_OPENCODE_BACKEND_FAILURES FAKE_OPENCODE_EXIT_CODE
+jq -e '.outcome == "provider-capacity"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report backend unreachable: the saved body masked a capacity stop ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+export FAKE_OPENCODE_SLEEP_SECONDS=2 OPENCODE_TIMEOUT_SECONDS=1 FAKE_CLOCK=1
+run_scenario opencode-native-report-deadline opencode
+unset FAKE_OPENCODE_SLEEP_SECONDS OPENCODE_TIMEOUT_SECONDS FAKE_CLOCK
+jq -e --arg body "$FAKE_REPORT_BODY" '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report deadline: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+grep -Eq '^Submitted report attempt=.* after provider exit 124$' "$scenario_log" ||
+  fail "opencode native report deadline: the run log did not record the deadline exit"
+# A deadline kill is no exemption: a structured provider stop recorded before
+# it still classifies the round, so the lane is held rather than reported.
+export FAKE_OPENCODE_SLEEP_SECONDS=2 OPENCODE_TIMEOUT_SECONDS=1 FAKE_CLOCK=1
+export FAKE_OPENCODE_BACKEND_FAILURES='LiteLLM model backend unreachable: HTTP 500: Connection error.'
+run_scenario opencode-native-report-deadline-backend-unreachable opencode
+unset FAKE_OPENCODE_SLEEP_SECONDS OPENCODE_TIMEOUT_SECONDS FAKE_CLOCK FAKE_OPENCODE_BACKEND_FAILURES
+jq -e '.outcome == "provider-capacity"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report deadline backend unreachable: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
 unset FAKE_REPORT_BODY
+# A legacy two-line record has no saved body: its report is the final
+# message, so a failed exit keeps its failure outcome, never no-deliverable.
+export FAKE_OPENCODE_LAST_MESSAGE='# Partial findings' FAKE_OPENCODE_EXIT_CODE=1
+run_scenario opencode-native-report-legacy-nonzero-exit opencode
+unset FAKE_OPENCODE_EXIT_CODE
+[ "$rc" -ne 0 ] || fail "opencode native report legacy nonzero exit: a failed legacy record reported success"
+jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report legacy nonzero exit: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario opencode-native-report-any-exit: OK"
 export FAKE_OPENCODE_LAST_MESSAGE='# OpenCode findings'
 
 # A report record whose round ended without a usable message earns the same
@@ -2213,6 +2300,55 @@ unset FAKE_OPENCODE_LAST_MESSAGE
 jq -e '.outcome == "report" and (.message | length) == 40007 and (.message | startswith("# Title"))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "opencode native report long: a 40,007-character report was refused or cut ($(tail -n1 "$COMPLETE_LOG" | jq -c '{outcome, n: (.message | length)}'))"
 echo "scenario opencode-native-report-long: OK"
+
+# The report record's two marker lines are accepted in either order, bare or
+# wrapped, with surrounding whitespace and CR; each must name this attempt.
+export FAKE_REPORT_BODY=$'# Daily digest\nAll five findings\n\n' FAKE_OPENCODE_LAST_MESSAGE='Report saved.'
+for shape in reversed bare crlf; do
+  case "$shape" in
+    reversed) export FAKE_NATIVE_RECORD=$'<!-- attempt-claim:@ATTEMPT@ -->\n<!-- agent-result:v1:report:@ATTEMPT@ -->\n' ;;
+    bare) export FAKE_NATIVE_RECORD=$'agent-result:v1:report:@ATTEMPT@\nattempt-claim:@ATTEMPT@\n' ;;
+    crlf) export FAKE_NATIVE_RECORD=$'  <!-- agent-result:v1:report:@ATTEMPT@ -->  \r\n<!--attempt-claim:@ATTEMPT@-->\t\r\n' ;;
+  esac
+  run_scenario "opencode-native-report-marker-$shape" opencode
+  [ "$rc" -eq 0 ] || fail "opencode native report marker $shape: expected exit 0, got $rc"
+  jq -e --arg body "$FAKE_REPORT_BODY" '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+    fail "opencode native report marker $shape: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+  [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 1 ] ||
+    fail "opencode native report marker $shape: a reformatted record spent the correction round"
+done
+# A claim without the attempt's generation prefix, naming another attempt, or
+# padded with non-ASCII whitespace (NBSP) is not this attempt's record: it
+# never settles and, at exit 0, still earns the correction round.
+export FAKE_BRIEF_NO_RESUME=1 FAKE_CLOCK=1 FAKE_OPENCODE_ELAPSED=1 OPENCODE_TIMEOUT_SECONDS=5
+for shape in unprefixed other-attempt nbsp; do
+  case "$shape" in
+    nbsp) export FAKE_NATIVE_RECORD=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\xc2\xa0\n<!-- attempt-claim:@ATTEMPT@ -->\n' ;;
+    unprefixed) export FAKE_NATIVE_RECORD=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\n<!-- attempt-claim:work:01DIRECTRUNNERTESTFIXTURE1/r1 -->\n' ;;
+    other-attempt) export FAKE_NATIVE_RECORD=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\n<!-- attempt-claim:g1:work:01DIRECTRUNNERTESTFIXTURE1/r2 -->\n' ;;
+  esac
+  run_scenario "opencode-native-report-marker-$shape" opencode
+  jq -e '.outcome != "report"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+    fail "opencode native report marker $shape: a record for another attempt settled ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+  [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 2 ] ||
+    fail "opencode native report marker $shape: a misbound record did not earn the correction round"
+done
+unset FAKE_BRIEF_NO_RESUME FAKE_CLOCK FAKE_OPENCODE_ELAPSED OPENCODE_TIMEOUT_SECONDS
+# Park and no-op records stay byte-exact: their pair followed by a body is
+# not a report, and a bare park pair is not a park.
+for shape in park no-op; do
+  export FAKE_NATIVE_RECORD="<!-- agent-result:v1:$shape:@ATTEMPT@ -->"$'\n<!-- attempt-claim:@ATTEMPT@ -->\n'
+  run_scenario "opencode-native-report-marker-$shape-body" opencode
+  jq -e '.outcome != "report" and .outcome != "park" and .outcome != "no-op"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+    fail "opencode native report marker $shape with a body settled ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+done
+unset FAKE_REPORT_BODY FAKE_OPENCODE_LAST_MESSAGE
+export FAKE_NATIVE_RECORD=$'agent-result:v1:park:@ATTEMPT@\nattempt-claim:@ATTEMPT@\n'
+run_scenario opencode-native-report-marker-bare-park opencode
+unset FAKE_NATIVE_RECORD
+jq -e '.outcome != "park"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report marker bare park: a bare park pair settled ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario opencode-native-report-marker-forms: OK"
 
 export FAKE_CODEX_LAST_MESSAGE=$' \n '
 run_scenario codex-native-report-blank codex
@@ -2888,6 +3024,15 @@ run_scenario agy-quota-prose-stderr agy
 [ "$rc" -ne 0 ] || fail "agy quota prose: expected failure"
 jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null || fail "agy quota prose: free stderr text forged a provider stop"
 unset FAKE_GH_NO_MATCH FAKE_WORKER_EXIT FAKE_AGY_STDERR FAKE_BRIEF_NO_RESUME
+# A delivered Antigravity implementation round keeps the provider's default
+# effort: only review rounds pass --effort low.
+run_scenario agy-implement agy
+[ "$rc" -eq 0 ] || fail "agy implement: expected exit 0, got $rc"
+grep -Fq -- '--dangerously-skip-permissions' "$AGY_ARGS_LOG" || fail "agy implement: Antigravity was not invoked"
+if grep -Fq -- '--effort' "$AGY_ARGS_LOG"; then
+  fail "Antigravity implementation received an effort override ($(cat "$AGY_ARGS_LOG"))"
+fi
+echo "scenario agy-implement: OK"
 
 # Codex out of credits: the stderr banner (no JSON event) and the same banner
 # as a structured event are both provider limits, despite the typographic
@@ -3165,6 +3310,10 @@ for shape in children ambiguous malformed; do
     [ "$rc" -eq 0 ] || fail "Antigravity review recovery did not deliver"
     [ "$(cat "$WORKER_RUN_COUNT_FILE")" -eq 2 ] || fail "Antigravity review recovery must run exactly twice"
     grep -Fq -- '--conversation 11111111-1111-4111-8111-111111111111' "$AGY_ARGS_LOG" || fail "Antigravity recovery did not resume the coordinator"
+    # Both the first round and the correction on the same conversation run
+    # at low effort.
+    [ "$(grep -Fc -- '--dangerously-skip-permissions --effort low ' "$AGY_ARGS_LOG")" -eq 2 ] ||
+      fail "Antigravity review rounds did not both pass --effort low ($(cat "$AGY_ARGS_LOG"))"
     mapfile -t round_timeouts < <(grep -E '[0-9]+s .*provider-process.mjs .*agy ' "$TIMEOUT_ARGS_LOG" | sed -nE 's/.* ([0-9]+)s .*provider-process.mjs .*agy .*/\1/p')
     [ "${round_timeouts[*]}" = '5 4' ] || fail "Antigravity recovery reset its deadline (${round_timeouts[*]})"
     assert_budget_receipt || fail "Antigravity recovery lost its original deadline"

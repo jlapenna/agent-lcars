@@ -157,7 +157,17 @@ case. These failures retain the Work attempt's existing bounded retry policy.
 
 ## Launch sequence
 
-Each step fails the attempt closed with a `runner-failed` completion:
+Each step fails the attempt closed with a `runner-failed` completion, except
+the checks the pinned definition alone decides on this image. Those complete
+with `setup-failed`, which Console settles without an automatic retry
+([admission and delivery](../../../docs/repository-agents.md#admission-and-delivery)): a replay
+of the same definition on the same image fails the same way. They are a
+definition digest or file blob mismatch (step 2), and for OpenClaw
+`config validate` answering not valid, a non-zero `openclaw doctor` exit, a
+Doctor change the launcher refuses and a non-zero `approvals set` exit
+([below](#openclaw)). A command that timed out or was killed, a memory guard
+trip, a Gateway that was not ready, a failed LCARS call and an exhausted turn
+budget stay `runner-failed`, under the run's finite retry policy.
 
 1. Startup heartbeat must be acknowledged before anything else, then the
    brief must be a `claw` brief for this run: an agent round with its message
@@ -455,7 +465,7 @@ defaults, while OpenClaw already filters ineligible skills at load time in the
 turn itself. The turn runs with the source's own `skills` settings.
 
 Any other change, apart from OpenClaw's `meta`/`wizard` stamps, fails the
-attempt with `runner-failed` naming the changed settings, for example
+attempt with `setup-failed` naming the changed settings, for example
 `tools.profile`. Write the config's authority (tools, exec, approvals,
 providers) explicitly so Doctor has nothing else to fill in; a multi-agent
 roster (`agents.ownership: "explicit"`), for example, sets

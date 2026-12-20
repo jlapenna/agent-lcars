@@ -28,6 +28,9 @@ report_message_usable() {
 
 # The two marker lines bind a report to this attempt. Older workers wrote
 # only the markers and delivered the body through the provider's final turn.
+# Unlike the byte-exact park and no-op records, the report's two lines may
+# come in either order, with or without the `<!-- -->` wrapper, and with
+# surrounding whitespace or CR; each must still name this exact attempt.
 native_report_source() {
   python3 -I - "$NATIVE_WORK_OUTCOME_FILE" "$ATTEMPT_ID" "$RUN_MESSAGE_MAX_BYTES" "$RUNNER_TEMP" "$1" <<'PYTHON'
 import os
@@ -36,11 +39,31 @@ import sys
 import tempfile
 
 record, attempt, limit, directory, fallback = sys.argv[1:]
-header = f"<!-- agent-result:v1:report:{attempt} -->\n<!-- attempt-claim:{attempt} -->\n".encode()
+expected = sorted([f"agent-result:v1:report:{attempt}", f"attempt-claim:{attempt}"])
+# Bounds each marker line so a record without newlines cannot force an
+# unbounded read.
+MARKER_LINE_LIMIT = 1024
+ASCII_SPACE = " \t\r\n"
+
+
+def marker(line):
+    if not line.endswith(b"\n"):
+        sys.exit(1)
+    # ASCII whitespace only, as the contract states: other Unicode
+    # whitespace leaves the line unequal to its marker.
+    text = line.decode("utf-8", errors="strict").strip(ASCII_SPACE)
+    if text.startswith("<!--") and text.endswith("-->"):
+        text = text[4:-3].strip(ASCII_SPACE)
+    return text
+
+
 try:
     fd = os.open(record, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(fd).st_mode) or stream.read(len(header)) != header:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            sys.exit(1)
+        markers = [marker(stream.readline(MARKER_LINE_LIMIT)) for _ in range(2)]
+        if sorted(markers) != expected:
             sys.exit(1)
         body = stream.read(int(limit) + 1)
     if len(body) > int(limit):

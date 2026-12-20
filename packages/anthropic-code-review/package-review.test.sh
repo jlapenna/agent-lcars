@@ -55,6 +55,13 @@ if grep -Fq '@ANTHROPIC_REVIEW_REVISION@' "$out/README.md" "$out/opencode.md"; t
 grep -Fq "$revision" "$out/opencode.md" || fail 'OpenCode adapter does not name the revision'
 if grep -q '^ *<!-- provider:' "$out/README.md" "$out/opencode.md"; then fail 'provider markers leaked into a rendered adapter'; fi
 
+# Every review reads the adapter, so maintainer-only packaging notes live in
+# docs/code-review-qualification.md; the revision line reviewers cite stays.
+for adapter in "$out/README.md" "$out/opencode.md"; do
+  grep -Fq "Packaged upstream revision: \`$revision\`." "$adapter" || fail "$(basename "$adapter") lost the revision line"
+  if grep -Eq '^## (Dependency|Provider variants)$' "$adapter"; then fail "$(basename "$adapter") carries maintainer-only sections"; fi
+done
+
 # Hosted providers (Claude, Codex, Antigravity) keep the two independent passes
 # and one fresh validator per candidate (#3727); none of OpenCode's single-pass
 # text reaches them.
@@ -62,6 +69,10 @@ for hosted_text in '**Full 2-pass review (`bugs` + `guardrails`):**' \
   'Run **two** fresh review agents in parallel:' \
   'Spawn one separate fresh validator session per' \
   'Wait for all spawned children before' \
+  'Scoped guidance is the coordinator'"'"'s step 2 excerpts in the' \
+  'to open `AGENTS.md`, `CLAUDE.md` or repository `SKILL.md` files for' \
+  'guidance; it reads one as source only when the diff changes it.' \
+  'diff and the coordinator'"'"'s excerpts, with file paths, for any rule the' \
   '`2-pass review:'; do
   grep -Fq "$hosted_text" "$out/README.md" || fail "hosted adapter lost: $hosted_text"
   if grep -Fq "$hosted_text" "$out/opencode.md"; then fail "OpenCode adapter carries hosted text: $hosted_text"; fi
@@ -71,6 +82,34 @@ for opencode_text in 'Single-pass review' 'One combined pass and coordinator val
   'If any changed hunk is still unread, publish no verdict'; do
   grep -Fq "$opencode_text" "$out/opencode.md" || fail "OpenCode adapter lost: $opencode_text"
   if grep -Fq "$opencode_text" "$out/README.md"; then fail "hosted adapter carries OpenCode text: $opencode_text"; fi
+done
+# Both providers size a re-review by the PR's own delta, so a merge or rebase
+# of the base never forces the full tier, and both scope what a Round 2+
+# review may block on and report the classification in the receipt.
+for shared_text in 'git diff --name-only "$(git merge-base origin/<baseRefName> <prev_reviewed_sha>)" <prev_reviewed_sha>' \
+  'git diff --name-only "$(git merge-base origin/<baseRefName> HEAD)" HEAD' \
+  '[ "${#pr_files[@]}" -gt 0 ] && git diff --numstat <prev_reviewed_sha> HEAD -- "${pr_files[@]}"' \
+  'skip both `git diff --numstat` and the merge-resolution read below' \
+  'Merging or rebasing the base into the branch is not a base change' \
+  'differs from the previous review'"'"'s (a retarget)' \
+  '**Re-review scope (`Round 2+`).**' \
+  'the coordinator classifies each validated' \
+  'finding by cause, not by the line it is anchored on' \
+  'reviews; child reviewers and validators keep the inputs step 3 gives' \
+  '`prior-unfixed`: an earlier blocking LCARS finding' \
+  'one: it keeps its non-blocking status and is classified by its cause' \
+  'including breakage that surfaces in unchanged callers,' \
+  '`previously reviewed`: a defect fully present at `prev_reviewed_sha`,' \
+  'the re-review classification counts (`prior-unfixed`, `delta-introduced`,'; do
+  for adapter in "$out/README.md" "$out/opencode.md"; do
+    grep -Fq "$shared_text" "$adapter" || fail "$(basename "$adapter") lost: $shared_text"
+  done
+done
+# The raw commit range counts every base commit merged into the branch, and
+# "the base branch changed" reads as covering a merge of the base.
+for retired_text in 'reachable in git (`git diff <prev_reviewed_sha>..HEAD`)' 'the base branch changed' \
+  'base branch' 'an incremental delta exceeds'; do
+  if grep -Fq "$retired_text" "$out/README.md" "$out/opencode.md"; then fail "adapter still sizes re-review by: $retired_text"; fi
 done
 # OpenCode's review runs with delegation disabled, so a turn that waits on a
 # child never resumes (homelab#4198, homelab#4284). Its adapter must never

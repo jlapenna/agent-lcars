@@ -144,7 +144,18 @@ A GitHub PR review left unclaimed on its provider for `REVIEW_QUEUE_STALL_MS`
 unattempted provider (`queue-stall`), preferring one that can claim now and
 otherwise one that is busy but not cooling down. It never moves to a provider
 that is cooling down. When no other authorized provider is out of cooldown,
-the review keeps its queue position and remaining wait budget. The five-minute
+the review keeps its queue position and remaining wait budget. With a
+[review budget](code-review-qualification.md#review-budgets) configured, a
+wait the budget explains is not a stall: an unclaimed review is never moved in
+the first `REVIEW_QUEUE_STALL_MS` of a budget window, nor while the budget is
+exhausted if its provider has claimed a review in that window, nor while the
+allowance cannot be read. Each review
+claim records its provider in the window's claim record
+(`review-budget/claims`), beside the hourly allowance. Otherwise the stall rule
+above applies, including a move to an idle provider while budget remains and
+the rescue of a provider that has claimed nothing in the window. A queued
+review on a cooling-down provider still waits for an exhausted budget to
+refill before the cooldown reroute moves it. The five-minute
 maintenance pass handles both stalls and cooldowns. A review that
 exhausts its providers enters the same bounded provider backoff as a quota
 failure; that new round starts on its admission provider, or on the first
@@ -215,7 +226,10 @@ hold expires; no operator action clears it. A successful run of the provider rem
 capacity hold, so only stops with no success between them escalate. When that expired hold is nested
 under a quota hold, the success removes it too and keeps the quota hold only while it is live.
 The runner submits the saved report body or, for a legacy two-line record, the provider's final
-response. A resumed follow-up saves the complete updated answer and changed findings in that body.
+response. A nonblank saved body settles on any provider exit, including a deadline kill, and only a
+provider-limit or provider-capacity stop reclassifies it; a legacy two-line record still requires
+exit 0. A failure the runner forces itself, a Codex credential fence or a failed `/codex-auth`
+persistence, is not a provider exit and keeps its failure outcome. A resumed follow-up saves the complete updated answer and changed findings in that body.
 The completion message, including a parked question or PR summary, is stored whole. `POST /runs/{runId}/complete` accepts it whole up to `RUN_MESSAGE_MAX_BYTES`
 (4 MiB of UTF-8, `libs/dispatch-contracts/src/run-message.ts`); only a message past that bound is
 refused, and the direct runner refuses such a report before sending it so the round keeps its
@@ -265,6 +279,14 @@ admission and redispatch of a run with provider fallback run the same batch
 once right after their drain, so a fresh review or remediation whose provider
 is already in a provider-reported cooldown moves to its fallback at once
 instead of waiting up to five minutes for the next maintenance tick.
+
+A successor that replaces a run no executor claimed, whether a queue-stall
+reroute, its deferred new round, or a queued-cooldown reroute, keeps its
+predecessor's place in line: it carries `queuedSince` from the predecessor's
+queue order, so a review rerouted after waiting is claimed ahead of younger
+reviews on its new provider. Its `createdAt` is the reroute time, so the
+stall window and lifecycle ages restart. Successors of a claimed run
+(provider limit, timeout or agent failure) queue from their creation.
 
 A recorded cooldown can outlive the provider's own reset. Before that
 admission-time batch, the Console asks the usage API of each provider that has
@@ -767,8 +789,15 @@ binding owns: the delivery monitor corrects trusted feedback only.
 The same check recovers a head's missing LCARS review only when policy
 permits automatic reviews. After a resume, recovery requires a caller-requested
 review for that head from the current policy epoch. Manual exceptions during
-the pause do not qualify. A push made while a
-run held the PR is refused `task-busy` and dropped, so after any run on the PR
+the pause do not qualify. A signed pull request event that requests a review
+of a new head retires a still-unclaimed automatic review of an older head
+admitted before the event (or one a pause left held by policy) and is admitted
+in its place; an operator label review is never retired this way. If the
+replacement request is itself refused as a duplicate (a force-push back to a
+head whose request key already had a run), nothing is queued until the sweep
+below recovers that head. Otherwise a push made while a
+run held the PR is refused `task-busy` and dropped: a claimed run, and every
+run that is not a review, keeps the PR. So after any run on the PR
 settles (other than a park), and on each maintenance sweep of a PR whose
 `reviewDecision` is `REVIEW_REQUIRED`, a current head without an LCARS
 verdict gets a `review` run bound to it (`params.reviewHead`). This covers any
@@ -781,6 +810,25 @@ refuses a key that ever had a run. After `MAX_REVIEW_RECOVERY_ATTEMPTS` (2)
 retries the PR is labeled `status:needs-human`
 (`reason=review-recovery-exhausted`). A dependency draft whose qualification
 round pushed and then failed is labeled too (`reason=qualification-incomplete`).
+
+A queued review can wait long after its head was pushed over, and a provider
+fallback or auto-retry successor keeps its predecessor's `params.reviewHead`.
+So the QueueExecutor claim compares a claimed review of a GitHub pull request
+with the live pull request before any worker starts. When the pull request is
+no longer open, or its head is not `reviewHead` and the run was created at
+least two minutes before the claim, the Console cancels the run (`Review
+superseded before start: head <old> -> <new>`) and answers the claim with no
+run. A younger run is left to publication, because GitHub's pull request read
+can lag the push that admitted it. That lag belongs to the admitting push, so a
+`provider-fallback` or `auto-retry` successor, which inherits a head admitted
+before its own creation, is cancelled on a moved head whatever its age. A
+refused cancel of a run that already settled also answers with no run, so one
+claim never makes a second pull request read. Head-review recovery then reviews the live head:
+right after the response, with the next maintenance sweep as the backstop. The
+read is bounded at 3.5 seconds, and an error or timeout returns the claim
+unchanged: the exact-head check at publication remains the guarantee, and a
+GitHub outage must not stall every review. The review budget rounds the claim
+reserved are not refunded.
 
 When GitHub dismisses the dedicated reviewer's approval of the unchanged PR
 head because its merge base changed, the Console compares the stored SHA

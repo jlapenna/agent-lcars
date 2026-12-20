@@ -355,9 +355,14 @@ branch on the reference format:
 - **Report Work** (a native Work spec with `deliverable: report`): the
   findings are the deliverable. Make no PR, commit or GitHub write; record
   `<!-- agent-result:v1:report:$ATTEMPT_ID -->` with the attempt claim in
-  the same private outcome file. Write the complete report immediately below
+  the same private outcome file. The runner accepts these two report lines in
+  either order, bare or wrapped in `<!-- -->`, ignoring surrounding whitespace
+  and CR, as long as each names this exact attempt; park and no-op records
+  stay byte-exact. Write the complete report immediately below
   those two marker lines, then give the report as your final response. It is stored whole however long it is (the only bound is
-  4 MiB of UTF-8; a longer one is refused, never truncated). Only a report, park or no-op settles such an item; a PR fails it.
+  4 MiB of UTF-8; a longer one is refused, never truncated). The saved body
+  settles even if the provider then fails or hits its deadline, so write it
+  only once it is complete. Only a report, park or no-op settles such an item; a PR fails it.
   In a reply round that resumes the earlier conversation, a follow-up on a
   delivered report gets a self-contained answer in the saved body, including
   every changed finding; a reply that answers a parked question
@@ -470,8 +475,19 @@ automatic review-comment or merge-conflict remediation):
    every addressed thread** via the GraphQL `resolveReviewThread` mutation
    (`input: {threadId: <PRRT_...>}`). Replying alone leaves `isResolved: false`
    and blocks protected merge.
-   Keep remediation commits to what the blocking findings require, plus
-   mechanical fixes (regenerated files, formatting, lockfiles). Do not
+   For each blocking finding, find and fix every other site of the same
+   defect in this PR's change, not only the cited line. Before pushing, run
+   the repository's focused test, typecheck and lint targets for the files you
+   changed, and do not push a change that fails them because of your edit. A
+   failure that already exists on the base, or a check you cannot run, does
+   not hold the push: name it in the step-3 result. §6 still applies, so do
+   not hold the push for slow or E2E suites. When you decline part of a
+   finding, reply in its thread with the evidence. In the PR body note or
+   summary comment you leave under step 3, name the checks you ran and any you
+   could not run, with the reason.
+   Keep remediation commits to what the blocking findings require, including
+   that same-defect sweep, plus mechanical fixes (regenerated files,
+   formatting, lockfiles). Do not
    implement a review's `Follow-ups (non-blocking)` items or add revert,
    rollback or recovery behaviour that no blocking finding requires: file them
    as one follow-up issue and link it from the PR (#3804).
@@ -607,10 +623,14 @@ maintainer explicitly asked this run to merge it.
 
 GitHub refuses the queue-only mutation with `Pull request ... is in clean
 status` when the PR could merge now, which is the usual state of an approved
-PR. That refusal is not a failure to park on: with the head unchanged and the
-approval and required checks green on it, run the same guard chained to
+PR, or with `is in unstable status` when it could merge now but a
+non-required check is red or pending. Either refusal means there is nothing
+to queue, not a failure to park on: with the head unchanged and the approval
+and required checks (read from its check runs) green on it, run the same
+guard chained to
 `gh pr merge "$pr_number" --repo "$repository" --auto --squash --match-head-commit "$reviewed_head"`
-(never `--admin`), then verify the merge and its rules evaluation.
+(never `--admin`), then verify the merge and its rules evaluation. Name any
+red non-required check in your report.
 
 The repository's Agent PR Auto-Merge workflow is a reconciliation backstop,
 not a substitute for this worker-owned handoff. If arming or the readback
@@ -751,6 +771,24 @@ something to finish later, and never treat your own reasoning as if a user
 just replied (no live user is watching; questions go through §4, they do
 not get answered inline). A "success" conclusion on the job itself is not
 proof anything was delivered — see §5.
+
+The working directory is a fresh clone that belongs to this run and is
+destroyed with it. Do not make a second clone of this repository or run
+checkout cleanup (primary sync, prune, worktree removal). This overrides a
+repository's shared-workstation checkout procedure, and only that procedure.
+Decide where to work before you edit or install anything. If the
+repository's commit hooks refuse commits from a primary checkout (hooks that
+call repo-tools' `repo-require-worktree` do, so
+`grep -rls repo-require-worktree .githooks .husky` finds them), create one
+linked worktree from this clone first, run the repository's worktree setup
+there, and do all the work in it. Otherwise create your branch in the clone.
+Never bypass a hook.
+
+Wait for a running command; do not poll it. Run installs, tests and hooks in
+the foreground with a timeout that covers them. If the tool hands back a
+process that is still running, make one wait call with the longest wait the
+tool allows, and repeat it only when that wait expires. Never issue repeated
+short status checks, and finish background work before your final message.
 
 Review dispatches may delegate the independent passes required by the trusted
 Anthropic procedure, provided the coordinator waits for every child and

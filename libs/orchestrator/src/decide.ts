@@ -200,6 +200,15 @@ export function claimQueuedRun(
  *  (the original request plus this many retries). */
 export const MAX_AUTO_RETRIES = 2;
 
+/** Failed-run summaries that `advanceSourceRevision` never replays. A runtime
+ *  reports `setup-failed` only when its pinned input fails a check the image
+ *  decides by itself (docs/repository-agents.md, Admission and delivery), so
+ *  an unchanged replay fails the same way. Fleet-wide: any runtime that
+ *  reports one is settled once. */
+export const TERMINAL_FAILURE_SUMMARIES: ReadonlySet<string> = new Set([
+  'setup-failed',
+]);
+
 /** Prefix of the `event-resume` outbox entries: `<prefix><runId>` when a run
  * settles with events waiting, `<prefix><taskKey>/e<seq>` when an event
  * arrives for an idle Work. */
@@ -283,6 +292,8 @@ export interface RequestRunInput {
   providerFallback?: ProviderFallbackRequest | ProviderFallback;
   sourceRevision?: WorkRevision;
   revisionAttempt?: number;
+  /** Server-only: a reroute of a never-claimed run keeps its place in line. */
+  queuedSince?: string;
 }
 
 /**
@@ -403,6 +414,9 @@ export function requestRun(input: RequestRunInput): Decision | Refusal {
     providerFallback: input.providerFallback,
     sourceRevision: input.sourceRevision,
     revisionAttempt: input.revisionAttempt,
+    ...(input.queuedSince === undefined
+      ? {}
+      : { queuedSince: input.queuedSince }),
   });
 }
 
@@ -545,6 +559,7 @@ function advanceSourceRevision(decision: Decision, now: string): Decision {
     !superseded &&
     run.state === 'finished' &&
     run.result?.ok === false &&
+    !TERMINAL_FAILURE_SUMMARIES.has(run.result.summary ?? '') &&
     !isEffectfulRun(run) &&
     (run.revisionAttempt ?? 1) <= MAX_AUTO_RETRIES;
   if (!superseded && !retry) return decision;
@@ -590,7 +605,9 @@ function mintRun(input: {
   providerFallback?: ProviderFallbackRequest | ProviderFallback;
   sourceRevision?: WorkRevision;
   revisionAttempt?: number;
-  /** Only a capacity-wait requeue passes these (lostBeforePlacement). */
+  /** A capacity-wait requeue (lostBeforePlacement) and a reroute of a
+   * never-claimed run pass queuedSince; only the requeue passes
+   * placementWaits. */
   queuedSince?: string;
   placementWaits?: number;
 }): Decision {

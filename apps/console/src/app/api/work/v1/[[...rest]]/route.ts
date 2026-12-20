@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { after } from 'next/server';
+
 import { auth } from '@/auth';
 import {
   defaultAgentEventPublisher,
@@ -214,6 +216,7 @@ async function handle(request: Request): Promise<Response> {
             reconcilePullRequestRemediation:
               runtime.reconcilePullRequestRemediation,
           }),
+      afterResponse: after,
       // #1799: `complete` (the only run-token route that mutates the
       // outbox) drains it after a settled report, same as every other
       // mutating route -- reached through the same `runtime` this handler
