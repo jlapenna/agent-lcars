@@ -1,5 +1,6 @@
 import { MantineProvider } from '@mantine/core';
 import { act, render, screen } from '@testing-library/react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -45,6 +46,49 @@ describe('RunnerAutoscalerStatus', () => {
     FakeEventSource.instances = [];
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('renders the same clock-free markup on the server and before mount', () => {
+    const now = Date.parse(lane.updatedAt);
+    const withHistory = {
+      ...lane,
+      runnerHistory: [
+        { at: new Date(now - 5_000).toISOString(), registered: 2, running: 1 },
+      ],
+    };
+    // Observed long ago: stale on any real clock.
+    const tokenRate = {
+      perMinute: 1_200,
+      series: [1_200],
+      sessions: 1,
+      partial: false,
+      observedAt: '2026-10-03T00:00:00.000Z',
+    };
+    const view = (
+      <MantineProvider>
+        <RunnerAutoscalerStatus
+          initial={{
+            warnings: [],
+            lanes: [withHistory],
+            queueExecutor: executor,
+          }}
+          tokenRate={tokenRate}
+        />
+      </MantineProvider>
+    );
+    const server = renderToStaticMarkup(view);
+    // No clock yet: no history drawn, no expiry applied to the token rate.
+    expect(server).toContain('Busy runners, last 30 minutes: unavailable');
+    expect(server).not.toContain('stale · refresh to update');
+    expect(server).toContain('1 / 2');
+
+    render(view);
+    // Mounted: the effect sets the clock, so histories draw and the stale
+    // token rate expires.
+    expect(
+      screen.getByRole('img', { name: 'Busy runners, last 30 minutes' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/stale · refresh to update/)).toBeInTheDocument();
   });
 
   it('says a filter, not missing data, emptied the runner views', () => {

@@ -46,6 +46,7 @@ import { BridgeDetail } from './bridge-detail';
 import {
   bridgeDestinationReadouts,
   bridgeWorkSummary,
+  dispatchFigures,
   finishedRunsLastDay,
   loadBridgeAdmittedWork,
   RUNNER_COUNT_LABEL,
@@ -69,8 +70,7 @@ import {
 import { ConsoleWorkspace } from './console-workspace';
 import { DataFreshness } from './data-freshness';
 import { DeckInboxSummary } from './deck-inbox-summary';
-import { SPEND_READ_FAILED } from './fleet-readouts';
-import { FleetChip, FleetOnlineCount } from './fleet-status';
+import { FleetBusyCount, FleetChip } from './fleet-status';
 import { formatRelativeTime } from './format';
 import { inboxCardAgent, inboxCardMetadata } from './inbox-card';
 import { jobRegistryWarning } from './job-registry-warning';
@@ -90,6 +90,7 @@ import {
   parseRunViewFilters,
   type RunViewFilters,
 } from './run-view-filters';
+import { SPEND_READ_FAILED } from './spend-today-readout';
 import { withConsolePageShell } from './with-console-page-shell';
 import { context as workContext } from './work/context';
 import { readStoppedWork } from './work/stopped-work';
@@ -454,8 +455,10 @@ async function IndexBody({
       <ConsoleReadouts
         label="Destination summaries"
         readouts={bridgeDestinationReadouts({
+          // Runners online is the frame's rail figure; the summary counts
+          // the ARC runners running a job.
           ...(fleet?.online !== undefined && {
-            runnerCount: <FleetOnlineCount fleet={fleet} />,
+            runnerCount: <FleetBusyCount fleet={fleet} />,
           }),
           // The figure is the ARC runners; the chip adds the direct
           // executor, which that figure does not count.
@@ -514,7 +517,26 @@ async function IndexBody({
               liveRuns={liveRuns}
               unavailable={activity.warnings.includes(LIVE_RUNS_UNAVAILABLE)}
               showRunner
-              lifecycle={{ queue: activity.queue }}
+              lifecycle={{
+                queue: activity.queue,
+                figures: dispatchFigures({
+                  liveRuns,
+                  // The authoritative live read, as the frame's queue depth.
+                  liveRunsAvailable: activity.queue !== undefined,
+                  cliSessions:
+                    cliSessionWarnings.length === 0
+                      ? activeCliSessions
+                      : undefined,
+                  runHistory: activity.runHistory,
+                  repo: repoFilterKey,
+                  historyApplies: !view.agent && !view.q,
+                  now,
+                }),
+                historyNote:
+                  view.agent || view.q
+                    ? 'kept per repository, not per agent or find'
+                    : 'unavailable',
+              }}
               updatedAt={activityFetchedAt}
               itemsByRunId={itemsByRunId}
               sessionsByRunId={sessionsByRunId}

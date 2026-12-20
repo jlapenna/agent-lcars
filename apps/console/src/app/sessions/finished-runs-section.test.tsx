@@ -179,6 +179,39 @@ describe('FinishedRunsSection', () => {
     expect(screen.getByTestId('finished-runs-freshness')).toBeInTheDocument();
   });
 
+  it("counts merges only in a repository's scope, leaving the fleet's to the frame", async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    mocks.activity.mockResolvedValue({
+      data: { recentRuns: [run()], warnings: [] },
+      fetchedAt: '2026-11-26T17:59:00.000Z',
+    });
+    mocks.runnerSessions.mockResolvedValue({
+      sessionsByRunId: new Map(),
+      warnings: [],
+    });
+    const { unmount } = render(
+      <MantineProvider>
+        {await FinishedRunsSection({ query: all, href })}
+      </MantineProvider>,
+    );
+    // Fleet-wide, the rail's Merged · 24h is the same figure.
+    expect(screen.getByTestId('recent-outcomes')).not.toHaveTextContent(
+      'merged · 24h',
+    );
+    unmount();
+    render(
+      <MantineProvider>
+        {await FinishedRunsSection({
+          query: { ...all, repo: { owner: 'jlapenna', name: 'agent-lcars' } },
+          href,
+        })}
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('recent-outcomes')).toHaveTextContent(
+      '3 merged · 24h',
+    );
+  });
+
   it('offers every window, all included, and marks the current one', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(now);
     mocks.activity.mockResolvedValue({

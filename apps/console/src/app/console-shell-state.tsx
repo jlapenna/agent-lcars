@@ -54,11 +54,19 @@ export function useLiveState(): LiveState | undefined {
    rebuilds the decision snapshot, and the stream can refresh every 5s.) */
 
 const READOUTS_URL = '/api/console/shell-readouts';
-const READOUTS_REFRESH_MS = 30_000;
+export const READOUTS_REFRESH_MS = 30_000;
+/** How long a due refresh gets to answer before the figures it would have
+ * replaced read as unavailable. */
+export const READOUTS_REFRESH_GRACE_MS = 10_000;
 
 type ReadoutsState =
   | { status: 'loading' }
-  | { status: 'ready'; readouts: ShellReadouts }
+  | {
+      status: 'ready';
+      readouts: ShellReadouts;
+      /** When these figures were fetched (client clock). */
+      fetchedAt: number;
+    }
   | { status: 'unavailable' };
 
 const LOADING: ReadoutsState = { status: 'loading' };
@@ -80,10 +88,12 @@ export function refreshShellReadouts(): Promise<void> {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const readouts = (await response.json()) as ShellReadouts;
       fetchedAt = Date.now();
-      setReadouts({ status: 'ready', readouts });
+      setReadouts({ status: 'ready', readouts, fetchedAt });
     })
     .catch(() => {
-      // Keep the last good figures across a transient failure.
+      // Keep the last good identity across a transient failure; its
+      // figures go unavailable on their own once stale
+      // (`useShellFiguresStale`).
       if (readoutsState.status !== 'ready')
         setReadouts({ status: 'unavailable' });
     })
@@ -128,6 +138,56 @@ export function useShellReadouts(): ReadoutsState {
     () => readoutsState,
     () => LOADING,
   );
+}
+
+/** True once the frame's figures are older than one refresh period plus the
+ * refresh's grace: refreshes are failing (401, network) or hanging, so the
+ * last good figures can no longer be vouched for and show as unavailable,
+ * never as a frozen number. */
+export function useShellFiguresStale(): boolean {
+  const state = useShellReadouts();
+  const at = state.status === 'ready' ? state.fetchedAt : undefined;
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    if (at === undefined) {
+      setStale(false);
+      return;
+    }
+    const limit = READOUTS_REFRESH_MS + READOUTS_REFRESH_GRACE_MS;
+    const check = () => setStale(Date.now() - at > limit);
+    check();
+    const timer = setTimeout(check, Math.max(0, at + limit - Date.now() + 1));
+    return () => clearTimeout(timer);
+  }, [at]);
+  return stale;
+}
+
+/** True once `deadline` (an ISO instant) has passed. A missing or invalid
+ * deadline fails closed: only a producer's own deadline vouches for a
+ * figure. Re-checked at the deadline and when the page regains focus. */
+export function useDeadlinePassed(deadline: string | undefined): boolean {
+  const [passed, setPassed] = useState(false);
+  useEffect(() => {
+    const at = Date.parse(deadline ?? '');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      const now = Date.now();
+      setPassed(!Number.isFinite(at) || now > at);
+      if (Number.isFinite(at) && now <= at) {
+        timer = setTimeout(check, Math.min(at - now + 1, 2_147_483_647));
+      }
+    };
+    check();
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [deadline]);
+  return passed;
 }
 
 /* ---- Identity ----

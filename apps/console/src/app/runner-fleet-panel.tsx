@@ -12,6 +12,7 @@ import {
   type HistogramWindow,
   summarizeWindows,
 } from '../lib/histogram-window';
+import { laneRunnerFigures } from '../lib/runner-history';
 import { arcRunnerCount, fleetCapacity } from '../lib/runner-status-contract';
 import {
   TOKEN_RATE_AVERAGE_MINUTES,
@@ -72,7 +73,10 @@ export function RunnerFleetPanel({
   tokenRate,
   workApiLatency,
   hostInventory,
+  now,
 }: {
+  /** The clock the runner histories end at; without it they are not drawn. */
+  now?: number;
   lanes?: ArcLaneStatus[];
   lanesIncomplete?: boolean;
   executor?: QueueExecutorStatus;
@@ -197,6 +201,12 @@ export function RunnerFleetPanel({
             )}
         </tbody>
       </table>
+      <RunnerTelemetry
+        lanes={lanes}
+        lanesIncomplete={lanesIncomplete}
+        filteredOut={filteredOut}
+        now={now}
+      />
       <div className="ops-telemetry" data-testid="fleet-telemetry">
         <TokenRateTelemetry tokenRate={tokenRate} />
         <div data-testid="fleet-ci-wait">
@@ -229,6 +239,73 @@ export function RunnerFleetPanel({
         <WorkApiTelemetry window={workApiLatency} />
       </div>
     </OpsPanel>
+  );
+}
+
+/** The lanes' runners running a job and registered, in the page's filters,
+ * with their 30-minute histories (docs/console-information-architecture.md,
+ * "Figures"). Runners online is the frame's rail figure. */
+function RunnerTelemetry({
+  lanes,
+  lanesIncomplete,
+  filteredOut,
+  now,
+}: {
+  lanes?: ArcLaneStatus[];
+  lanesIncomplete?: boolean;
+  filteredOut: boolean;
+  now?: number;
+}) {
+  const { busy, registered, history } = laneRunnerFigures(
+    lanes,
+    lanesIncomplete,
+    // Counts do not depend on the clock; histories are drawn only with one.
+    now ?? 0,
+  );
+  const known = busy !== undefined && registered !== undefined;
+  const missing = filteredOut
+    ? 'no lane matches these filters'
+    : 'lane status unavailable';
+  const spark = (
+    values: readonly (number | undefined)[] | undefined,
+    label: string,
+  ) =>
+    values && now !== undefined ? (
+      <Sparkline values={values} label={label} />
+    ) : (
+      <span
+        className="ops-unavailable"
+        role="img"
+        aria-label={`${label}: unavailable`}
+      >
+        {UNAVAILABLE}
+      </span>
+    );
+  return (
+    <div className="ops-telemetry" data-testid="fleet-runner-telemetry">
+      <div data-testid="fleet-runners-busy">
+        <div className="lcars-eyebrow">Runners busy</div>
+        <div className="ops-telemetry__value">
+          {known ? `${busy} / ${registered}` : UNAVAILABLE}
+        </div>
+        <div className="ops-telemetry__detail">
+          {known
+            ? `${registered === 0 ? 0 : Math.round((busy / registered) * 100)}% utilisation · ${Math.max(0, registered - busy)} idle`
+            : missing}
+        </div>
+        {spark(history?.busy, 'Busy runners, last 30 minutes')}
+      </div>
+      <div data-testid="fleet-runners-registered">
+        <div className="lcars-eyebrow">Runners registered</div>
+        <div className="ops-telemetry__value">
+          {known ? registered : UNAVAILABLE}
+        </div>
+        <div className="ops-telemetry__detail">
+          {known ? 'ARC lanes' : missing}
+        </div>
+        {spark(history?.online, 'Registered runners, last 30 minutes')}
+      </div>
+    </div>
   );
 }
 

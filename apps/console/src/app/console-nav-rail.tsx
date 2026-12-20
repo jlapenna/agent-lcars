@@ -13,7 +13,11 @@ import {
   type NavKey,
 } from './console-navigation';
 import { useConsoleNavigationKeys } from './console-navigation-context';
-import { useShellIdentity, useShellReadouts } from './console-shell-state';
+import {
+  useShellFiguresStale,
+  useShellIdentity,
+  useShellReadouts,
+} from './console-shell-state';
 import { LinkPendingSignal } from './link-pending-signal';
 
 function navHref(
@@ -99,12 +103,15 @@ const NAV_COUNT_KEYS: readonly NavKey[] = ['deck', 'inbox'];
 
 function navCounts(
   state: ReturnType<typeof useShellReadouts>,
+  stale: boolean,
 ): Partial<Record<NavKey, number | '—'>> {
   if (state.status !== 'ready') return {};
   const { user, decisions, liveRuns } = state.readouts;
   // Maintainers see an explicit unavailable mark for a count that could not
   // be read; other sessions see no counts at all.
   if (!user.grants.includes('admin')) return {};
+  // Counts no refresh has vouched for lately are unavailable, not frozen.
+  if (stale) return { deck: '—', inbox: '—' };
   return {
     deck: liveRuns ?? '—',
     inbox: decisions ?? '—',
@@ -129,7 +136,7 @@ export function ConsoleNavRail({
   repoFilter?: string;
 }) {
   const allowedKeys = useConsoleNavigationKeys();
-  const counts = navCounts(useShellReadouts());
+  const counts = navCounts(useShellReadouts(), useShellFiguresStale());
   // The counts arrive from the readouts fetch after the server render, so a
   // count appended to the index line widens its pill and slides every sibling
   // along the nav row. Measured on the production bundle: 0.107 CLS on

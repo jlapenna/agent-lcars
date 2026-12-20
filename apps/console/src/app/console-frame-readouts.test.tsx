@@ -34,7 +34,7 @@ const admin: ShellReadouts = {
     grants: ['admin', 'work.operator'],
   },
   environment: 'lcars.example.test',
-  fleet: { online: 11, capacity: 12 },
+  fleet: { online: 11, capacity: 12, expiresAt: '2999-01-01T00:00:00.000Z' },
   queueDepth: 9,
   liveRuns: 7,
   decisions: 5,
@@ -266,6 +266,78 @@ describe('console frame readouts', () => {
       '—Queue depth',
     );
     expect(screen.queryByTestId('console-identity')).toBeNull();
+  });
+
+  it("expires the runner figure at its producers' deadline", async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      vi.setSystemTime(new Date('2026-10-13T10:00:00Z'));
+      respond({
+        ...admin,
+        fleet: { ...admin.fleet, expiresAt: '2026-10-13T10:00:05.000Z' },
+      });
+      await renderFrame();
+      expect(screen.getByTestId('rail-readout-fleet')).toHaveTextContent(
+        '11/12',
+      );
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      expect(screen.getByTestId('rail-readout-fleet')).toHaveTextContent(
+        '—CI runners online',
+      );
+      // The other figures have their own source and stay.
+      expect(screen.getByTestId('rail-readout-queue')).toHaveTextContent('09');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails closed on a runner figure without a producer deadline', async () => {
+    respond({ ...admin, fleet: { online: 11, capacity: 12 } });
+    await renderFrame();
+    expect(screen.getByTestId('rail-readout-fleet')).toHaveTextContent('—');
+  });
+
+  it('shows every figure unavailable once refreshes keep failing', async () => {
+    vi.useFakeTimers({
+      toFake: [
+        'Date',
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+      ],
+    });
+    try {
+      respond(admin);
+      await renderFrame();
+      expect(screen.getByTestId('rail-readout-queue')).toHaveTextContent('09');
+      // The session lapses: every later refresh is refused.
+      respond({}, false);
+      // The first failed refresh is inside its grace: figures still hold.
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('rail-readout-queue')).toHaveTextContent('09');
+      await act(() => vi.advanceTimersByTimeAsync(10_001));
+      for (const key of ['fleet', 'queue', 'tokens', 'merged']) {
+        expect(screen.getByTestId(`rail-readout-${key}`)).toHaveTextContent(
+          '—',
+        );
+      }
+      expect(screen.getByRole('link', { name: 'Inbox' })).toHaveTextContent(
+        '02 · —',
+      );
+      expect(screen.getByRole('link', { name: 'Bridge' })).toHaveTextContent(
+        '01 · —',
+      );
+      // The identity is not a figure and stays.
+      expect(screen.getByTestId('console-identity')).toBeInTheDocument();
+      // A refresh that answers again restores the figures.
+      respond(admin);
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(screen.getByTestId('rail-readout-queue')).toHaveTextContent('09');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reuses fresh figures when a navigation remounts the frame', async () => {

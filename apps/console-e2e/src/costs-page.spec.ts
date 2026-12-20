@@ -76,14 +76,15 @@ test.describe('/costs workspace @smoke', () => {
     ).toBeVisible();
   });
 
-  test('opens with the fleet readouts, spend by repository and a ledger export', async ({
+  test('opens with spend today, spend by repository and a ledger export', async ({
     page,
   }) => {
     await page.goto('/costs?days=30&days=7');
     const workspace = page.getByRole('region', { name: 'Cost ledger' });
-    // The same readout row as the Bridge (design/fleet-console.html#costs).
+    // Costs shows spend only: the fleet's runners and queue are the frame's,
+    // Bridge's and Shuttlebay's (docs/console-information-architecture.md).
     for (const id of ['online', 'busy', 'queue', 'running']) {
-      await expect(workspace.getByTestId(`readout-${id}`)).toBeVisible();
+      await expect(workspace.getByTestId(`readout-${id}`)).toHaveCount(0);
     }
     await expect(workspace.getByTestId('readout-spend')).toContainText(
       'since 00:00 UTC · no daily budget',

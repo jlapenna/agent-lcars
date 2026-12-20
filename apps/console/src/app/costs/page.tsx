@@ -8,7 +8,6 @@ import { auth } from '../../auth';
 import { getWatchedRepos, repoKey } from '../../lib/github-client';
 import {
   archiveDaysParam,
-  DEFAULT_ARCHIVE_DAYS,
   describeArchiveWindow,
   getSessionArchive,
   type SessionArchiveQuery,
@@ -25,12 +24,16 @@ import {
   ToolbarSelect,
   ToolbarWindow,
 } from '../console-toolbar';
-import { loadFleetReadouts } from '../fleet-readouts';
 import { NavSuspense } from '../nav-suspense';
 import { NavPageLoading, PageLoading } from '../page-loading';
+import { loadSpendTodayReadout } from '../spend-today-readout';
 import { withConsolePageShell } from '../with-console-page-shell';
 import { CodexTokenBreakdown } from './codex-token-breakdown';
-import { parseCostsQuery } from './costs-query';
+import {
+  archiveHref,
+  costsNavigationHrefs,
+  parseCostsQuery,
+} from './costs-query';
 import { CostsWorkspace } from './costs-workspace';
 import { LedgerTables } from './ledger-tables';
 import { SpendBreakdowns } from './spend-breakdowns';
@@ -156,10 +159,10 @@ async function CostsBody({
       spendByRepository,
       codexSessionUsage,
     },
-    { readouts, warnings: readoutWarnings },
+    { readout: spendToday, warnings: readoutWarnings },
   ] = await Promise.all([
     getArchive(query),
-    loadFleetReadouts(query.repo ? repoKey(query.repo) : undefined),
+    loadSpendTodayReadout(query.repo ? repoKey(query.repo) : undefined),
   ]);
   const warnings = Array.from(
     new Set([...archiveWarnings, ...readoutWarnings]),
@@ -175,7 +178,9 @@ async function CostsBody({
       warnings={<DataWarnings warnings={warnings} />}
       toolbar={<CostsToolbar query={query} watchedRepos={watchedRepos} />}
     >
-      <ConsoleReadouts label="Fleet readouts" readouts={readouts} />
+      {/* Spend only: the fleet's runners and queue are drawn by the frame,
+          Bridge and Shuttlebay (docs/console-information-architecture.md). */}
+      <ConsoleReadouts label="Spend today" readouts={[spendToday]} />
       <Text size="sm" c="dimmed">
         Account quota usage is unavailable from LCARS session telemetry.
       </Text>
@@ -202,27 +207,6 @@ async function CostsBody({
   );
 }
 
-function archiveHref(
-  query: SessionArchiveQuery,
-  path: string,
-  extra: Record<string, string> = {},
-): string {
-  const params = new URLSearchParams();
-  if (query.days !== DEFAULT_ARCHIVE_DAYS) {
-    params.set('days', archiveDaysParam(query.days));
-  }
-  if (query.source) params.set('source', query.source);
-  if (query.issueNumber !== undefined) {
-    params.set('issue', String(query.issueNumber));
-  }
-  if (query.repo) params.set('repo', repoKey(query.repo));
-  if (query.agent) params.set('agent', query.agent);
-  if (query.q) params.set('q', query.q);
-  for (const [key, value] of Object.entries(extra)) params.set(key, value);
-  const queryString = params.toString();
-  return queryString ? `${path}?${queryString}` : path;
-}
-
 /**
  * What the fleet costs, by issue and by week.
  *
@@ -240,7 +224,7 @@ interface CostsViewProps {
   query: SessionArchiveQuery;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
   showAllIssues: boolean;
-  mobileNavigationHrefs: { sessions: string; costs: string };
+  mobileNavigationHrefs: ReturnType<typeof costsNavigationHrefs>;
 }
 
 function CostsViewContent({
@@ -265,6 +249,9 @@ const CostsPageView = withConsolePageShell(
     className: 'costs-page-shell',
     current: 'costs',
     archiveQuery: query,
+    // The rail's Bridge, Inbox and Work keep the ledger's repository, so the
+    // repository's queue and running agents stay one click away on Bridge.
+    repoFilter: query.repo ? repoKey(query.repo) : undefined,
     title: 'Costs',
     subtitle: (
       <>
@@ -298,10 +285,7 @@ async function CostsPageShell({ searchParams }: PageProps) {
   const params = await searchParams;
   const query = parseCostsQuery(params);
   const watchedRepos = getWatchedRepos();
-  const mobileNavigationHrefs = {
-    sessions: archiveHref(query, '/sessions'),
-    costs: archiveHref(query, '/costs'),
-  };
+  const mobileNavigationHrefs = costsNavigationHrefs(query);
 
   return (
     <CostsPageView

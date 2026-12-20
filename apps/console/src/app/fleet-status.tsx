@@ -46,6 +46,10 @@ function useFreshFleet(fleet: FleetSummary | undefined) {
       Number.isFinite(githubDeadline) && now <= githubDeadline
         ? fleet?.busy
         : undefined,
+    registered:
+      Number.isFinite(githubDeadline) && now <= githubDeadline
+        ? fleet?.registered
+        : undefined,
     capacity:
       Number.isFinite(githubDeadline) && now <= githubDeadline
         ? fleet?.capacity
@@ -57,24 +61,21 @@ function useFreshFleet(fleet: FleetSummary | undefined) {
   };
 }
 
-/** Runners online, as `online / capacity` when the capacity is known, with
- * the runners running a job beside it: the Bridge's Shuttlebay figure. It
- * expires with its producer like the chip. */
-export function FleetOnlineCount({ fleet }: { fleet?: FleetSummary }) {
+/** ARC runners running a job over the lanes' registered runners: the
+ * Bridge's Shuttlebay figure. Runners online is the frame's rail figure
+ * (docs/console-information-architecture.md, "Figures"). Busy and its
+ * denominator come from one producer, the lanes; it falls back to `online`
+ * only where no registered count was reported. It expires with its producer
+ * like the chip. */
+export function FleetBusyCount({ fleet }: { fleet?: FleetSummary }) {
   const fresh = useFreshFleet(fleet);
+  const of = fresh.registered ?? fresh.online;
   return (
-    <>
-      <span data-testid="fleet-online">
-        {fresh.online === undefined
-          ? '—'
-          : fresh.capacity === undefined
-            ? fresh.online
-            : `${fresh.online} / ${fresh.capacity}`}
-      </span>
-      {fresh.online !== undefined && fresh.busy !== undefined && (
-        <span data-testid="fleet-busy"> ({fresh.busy} running)</span>
-      )}
-    </>
+    <span data-testid="fleet-busy">
+      {fresh.busy === undefined || of === undefined
+        ? '—'
+        : `${fresh.busy} / ${of}`}
+    </span>
   );
 }
 

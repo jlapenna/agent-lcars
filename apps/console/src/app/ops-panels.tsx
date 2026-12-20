@@ -38,6 +38,7 @@ import {
   titleHrefForRun,
 } from './agent-activity-panel';
 import { BridgePaneLink } from './bridge-pane-link';
+import type { DispatchFigures } from './bridge-readouts';
 import { ExecutionStatus } from './execution-status';
 import { formatCost, formatDuration } from './format';
 import { MobileHistoryDisclosure } from './mobile-history-disclosure';
@@ -45,6 +46,7 @@ import {
   formatTokens,
   Meter,
   OpsPanel,
+  Sparkline,
   StateMark,
   UNAVAILABLE,
 } from './ops-primitives';
@@ -280,11 +282,12 @@ function DispatchRow({
   );
 }
 
-/** How many logical tasks the shown live runs work and how many of those
- * runs are queued or running, beside the fleet-wide queue by lifecycle stage:
- * a duplicate attempt is a second run, never a second task (#306). The run
- * counts follow the panel's own filters (repository, agent, find). The queue
- * is unknown, not empty, when its read failed. */
+/** How many logical tasks the shown live runs work, beside the fleet-wide
+ * queue by lifecycle stage: a duplicate attempt is a second run, never a
+ * second task (#306). The task count follows the panel's own filters
+ * (repository, agent, find). The queue is unknown, not empty, when its read
+ * failed. The shown runs' queued and running counts are the figures below
+ * (`DispatchTelemetry`). */
 function LifecycleLine({
   liveRuns,
   queue,
@@ -292,32 +295,20 @@ function LifecycleLine({
 }: {
   liveRuns: AgentRun[];
   queue?: QueueRunSummary;
-  /** The live-run read failed: the run counts are unknown, not zero. */
+  /** The live-run read failed: the task count is unknown, not zero. */
   unavailable: boolean;
 }) {
   const { work } = deriveLogicalWork({ runs: liveRuns, taskMeta: new Map() });
-  const { logicalTaskCount, queuedRuns, runningRuns } = deriveActivityMetrics(
-    work,
-    liveRuns,
-  );
-  const count = (n: number, noun: string) =>
-    unavailable
-      ? `${UNAVAILABLE} ${noun}s`
-      : `${n} ${noun}${n === 1 ? '' : 's'}`;
+  const { logicalTaskCount } = deriveActivityMetrics(work, liveRuns);
   return (
     <p className="ops-dim" data-testid="dispatch-lifecycle">
       <span data-testid="metric-logical-tasks">
-        {count(logicalTaskCount, 'task')} in flight
+        {unavailable
+          ? `${UNAVAILABLE} tasks`
+          : `${logicalTaskCount} task${logicalTaskCount === 1 ? '' : 's'}`}{' '}
+        in flight
       </span>
-      {' · '}
-      <span data-testid="metric-queued-attempts">
-        {count(queuedRuns, 'queued run')}
-      </span>
-      {' · '}
-      <span data-testid="metric-running-attempts">
-        {count(runningRuns, 'running run')}
-      </span>
-      {' · '}
+      {' · fleet '}
       {queue ? (
         <span data-testid="queue-lifecycle">
           {queue.queued} queued · {queue.claimed} claimed · {queue.running}{' '}
@@ -327,6 +318,121 @@ function LifecycleLine({
         'queue unavailable'
       )}
     </p>
+  );
+}
+
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+/** One figure under the lifecycle line, with its 30-minute history or the
+ * unavailable mark in the sparkline's place. */
+function DispatchFigure({
+  testId,
+  label,
+  value,
+  detail,
+  spark,
+  sparkLabel,
+  sparkUnavailable,
+}: {
+  testId: string;
+  label: string;
+  value: ReactNode;
+  detail: ReactNode;
+  spark?: readonly number[];
+  sparkLabel: string;
+  sparkUnavailable: string;
+}) {
+  return (
+    <div data-testid={testId}>
+      <div className="lcars-eyebrow">{label}</div>
+      <div className="ops-telemetry__value">{value}</div>
+      <div className="ops-telemetry__detail">{detail}</div>
+      {spark ? (
+        <Sparkline values={spark} label={sparkLabel} />
+      ) : (
+        <span
+          className="ops-unavailable"
+          role="img"
+          aria-label={`${sparkLabel}: ${sparkUnavailable}`}
+          title={`${sparkLabel}: ${sparkUnavailable}`}
+        >
+          {UNAVAILABLE}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Queue depth and agents running in the panel's scope, with their
+ * 30-minute histories (docs/console-information-architecture.md,
+ * "Figures"). A failed read shows the unavailable mark, never 0. */
+function DispatchTelemetry({
+  figures,
+  historyNote,
+}: {
+  figures: DispatchFigures;
+  /** Why the history is missing when the figures are not. */
+  historyNote: string;
+}) {
+  const { queueDepth, agentsRunning, history } = figures;
+  return (
+    <div
+      className="ops-telemetry ops-telemetry--lead"
+      data-testid="dispatch-telemetry"
+    >
+      <DispatchFigure
+        testId="dispatch-queue-depth"
+        label="Queue depth"
+        value={
+          <span data-testid="metric-queued-attempts">
+            {queueDepth ? queueDepth.count : UNAVAILABLE}
+          </span>
+        }
+        detail={
+          queueDepth
+            ? `${queueDepth.claimed} claimed${
+                queueDepth.oldestSeconds === undefined
+                  ? ''
+                  : ` · oldest ${formatDuration(queueDepth.oldestSeconds)}`
+              }`
+            : 'live runs unavailable'
+        }
+        spark={history?.queued}
+        sparkLabel="Queue depth, last 30 minutes"
+        sparkUnavailable={historyNote}
+      />
+      <DispatchFigure
+        testId="dispatch-agents-running"
+        label="Agents running"
+        value={
+          <span data-testid="metric-agents-running">
+            {agentsRunning ? agentsRunning.count : UNAVAILABLE}
+          </span>
+        }
+        detail={
+          figures.runningRuns === undefined ? (
+            'live runs unavailable'
+          ) : (
+            <>
+              <span data-testid="metric-running-attempts">
+                {plural(figures.runningRuns, 'running run')}
+              </span>
+              {' · '}
+              {agentsRunning
+                ? `${plural(agentsRunning.cliSessions, 'CLI session')}${
+                    agentsRunning.byAgent ? ` · ${agentsRunning.byAgent}` : ''
+                  }`
+                : 'CLI sessions unavailable'}
+            </>
+          )
+        }
+        spark={history?.running}
+        sparkLabel="Dispatched agents running, last 30 minutes"
+        sparkUnavailable={historyNote}
+      />
+    </div>
   );
 }
 
@@ -356,8 +462,14 @@ export function ActiveDispatchesPanel({
   /** Off where the page already shows the queue-health alert above. */
   showQueueHealth?: boolean;
   /** Shows the lifecycle line: logical tasks in flight beside this fleet-wide
-   * queue (#306), kept distinct as `deriveActivityMetrics` defines. */
-  lifecycle?: { queue?: QueueRunSummary };
+   * queue (#306), kept distinct as `deriveActivityMetrics` defines; then,
+   * given `figures`, the panel's queue depth and agents running. */
+  lifecycle?: {
+    queue?: QueueRunSummary;
+    figures?: DispatchFigures;
+    /** Why `figures.history` is absent, for its unavailable mark. */
+    historyNote?: string;
+  };
   testId?: string;
 }) {
   const byPipeline = new Map<string, number>();
@@ -391,6 +503,12 @@ export function ActiveDispatchesPanel({
           liveRuns={liveRuns}
           queue={lifecycle.queue}
           unavailable={unavailable}
+        />
+      )}
+      {lifecycle?.figures && (
+        <DispatchTelemetry
+          figures={lifecycle.figures}
+          historyNote={lifecycle.historyNote ?? 'unavailable'}
         />
       )}
       {liveRuns.length === 0 ? (

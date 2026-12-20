@@ -78,3 +78,43 @@ export function fleetRunnerHistory(
   }
   return { online, busy };
 }
+
+/** The lanes' runners running a job and registered, now and over the last
+ * 30 minutes: Shuttlebay's Runners busy and Runners registered
+ * (docs/console-information-architecture.md, "Figures"). Undefined counts
+ * when no lane reports or any configured lane is missing or stale, as the
+ * fleet summary's: unknown capacity, never zero. */
+export function laneRunnerFigures(
+  lanes:
+    | readonly {
+        registeredRunners: number;
+        runningJobs: number;
+        runnerHistory?: RunnerSample[];
+      }[]
+    | undefined,
+  lanesIncomplete: boolean | undefined,
+  now: number,
+): {
+  busy?: number;
+  registered?: number;
+  history?: { online: (number | undefined)[]; busy: (number | undefined)[] };
+} {
+  if (!lanes || lanes.length === 0 || lanesIncomplete) return {};
+  const registered = lanes.reduce((n, lane) => n + lane.registeredRunners, 0);
+  const busy = lanes.reduce((n, lane) => n + lane.runningJobs, 0);
+  const history = fleetRunnerHistory(lanes, now);
+  return {
+    busy,
+    registered,
+    // The newest bar is the lanes' current count: their windows sample once
+    // a minute, so the last entry can trail it.
+    ...(history
+      ? {
+          history: {
+            online: [...history.online.slice(0, -1), registered],
+            busy: [...history.busy.slice(0, -1), busy],
+          },
+        }
+      : {}),
+  };
+}
