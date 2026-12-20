@@ -39,7 +39,7 @@
    approvals reserved for a human. GitHub requires an independent approval on
    the current head; the LCARS reviewer App supplies it for every author, and
    LCARS recovers a review that failed or was missed (see the
-   [shared agent protocol](../../../../agents/shared/skills/agent-protocol/reference/agent-protocol.md#6-push-early--never-hold-finished-work-locally)). Once a review
+   [shared agent protocol](../../../../agents/shared/skills/agent-protocol/reference/implement.md#6-push-early--never-hold-finished-work-locally)). Once a review
    run exists, a `review:*` label cannot move it to another provider: fallback
    routing reads only that run's own `allowedPipelines` minus what it already
    attempted, so an exhausted chain has no candidate and maintenance refuses rather

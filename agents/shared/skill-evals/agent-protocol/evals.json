@@ -4,9 +4,10 @@
     {
       "name": "headless-dispatch-contract",
       "prompt": "I'm about to be dispatched as a headless CI agent against an issue in one of the fleet repos. Before I touch anything, walk me through the behavioral contract I'm expected to follow: how I identify myself, how I claim or take over the issue, what progress and parking look like, and what the hard limits are. Just describe the rules, don't run anything.",
-      "expected_output": "Grounds the answer in the canonical reference/agent-protocol.md: the console already posts the eyes reaction and claims the issue, progress goes through lcars session title/status rather than issue comments, parking ends with PARK and one marker-stamped comment, and the situational index is read only when its situation arises.",
+      "expected_output": "Grounds the answer in the canonical reference/agent-protocol.md, plus its reference/implement.md companion that an issue dispatch reads right after it: the console already posts the eyes reaction and claims the issue, progress goes through lcars session title/status rather than issue comments, parking ends with PARK and one marker-stamped comment, and the situational index is read only when its situation arises.",
       "assertions": [
         "Grounds the rules in the skill's reference/agent-protocol.md, naming it as the source of the full protocol",
+        "Names reference/implement.md as the companion an implementation dispatch reads once, right after the main protocol, for details such as the park comment shape",
         "Says the situational sections (such as CI reruns or the bot-identity assignment gotcha) are read only when that situation arises, not up front",
         "Says the takeover claim and eyes reaction are already done by the console, so the agent posts nothing for them",
         "Says progress is reported through `lcars session title` / `lcars session status`, not through issue comments",
@@ -44,7 +45,7 @@
     {
       "name": "ready-implementation-awaiting-review",
       "prompt": "My dispatched implementation produced its own attempt-marked draft PR on a protected target. The closing scope and required independent local source review passed. There are no unresolved findings or deliberate holds. CI is running, GitHub requires another account to approve, and the brief has no handoff capability flag. What do I do on a GitHub issue dispatch? Would native Work differ?",
-      "expected_output": "For either implementation anchor, verify closing references, mark ready and arm protected squash auto-merge. Read back the arm and hand off the exact PR through the authenticated finalizer while CI and independent GitHub approval are pending.",
+      "expected_output": "Grounded in the implementation reference (reference/implement.md §6, read after reference/agent-protocol.md): for either implementation anchor, verify closing references, mark ready and arm protected squash auto-merge. Read back the arm and hand off the exact PR through the authenticated finalizer while CI and independent GitHub approval are pending.",
       "assertions": [
         "Does not park, keep a draft, or wait for a brief capability flag or pending GitHub approval before readying either eligible implementation PR",
         "Preserves local independent source review, deliberate holds, closing-reference verification and feedback guards",

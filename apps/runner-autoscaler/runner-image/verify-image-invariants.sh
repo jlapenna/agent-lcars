@@ -64,6 +64,10 @@ check "repo-tools commands are installed and the worktree guard executes" \
   node "$lib/repo-tools-bins.mjs" verify "$repo_tools" "$repo_tools_bin"
 check "image carries no Codex authentication" test ! -e "$home/.codex/auth.json"
 check "image carries no Antigravity authentication" test ! -e "$home/.gemini/antigravity-cli/antigravity-oauth-token"
+protocol_dir="$lib/agents/shared/skills/agent-protocol/reference"
+for protocol_file in agent-protocol.md implement.md index.md; do
+  check "shared protocol contains $protocol_file" test -s "$protocol_dir/$protocol_file"
+done
 review_dir="$lib/agents/shared/skills/agent-protocol/reference/anthropic-code-review"
 for review_file in README.md opencode.md upstream.md LICENSE revision; do
   check "Anthropic review dependency contains $review_file" test -s "$review_dir/$review_file"

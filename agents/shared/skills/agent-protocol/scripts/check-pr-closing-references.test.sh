@@ -5,6 +5,9 @@ set -euo pipefail
 protocol_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo_root="$(cd "$protocol_root/../../../.." && pwd)"
 export AGENT_PROTOCOL_PATH="$protocol_root/reference/agent-protocol.md"
+# The Ready/Arm recipes live in the implementation reference (§6), beside the
+# protocol, so their `dirname "$AGENT_PROTOCOL_PATH"` still finds the checker.
+implement_reference="$protocol_root/reference/implement.md"
 command -v jq >/dev/null || { echo "jq is required (normal runner-image toolchain)" >&2; exit 1; }
 temp_dir="$(mktemp -d)"
 trap 'rm -rf "$temp_dir"' EXIT
@@ -141,7 +144,7 @@ readback_absent() { [[ ! -e "$READBACK_WITNESS" ]]; }
 readback_present() { [[ -e "$READBACK_WITNESS" ]]; }
 checker_read() { [[ -e "$FAKE_GH_CALLS" ]]; }
 
-for document in "$AGENT_PROTOCOL_PATH" "$repo_root/.agents/skills/agent-lcars-dev/references/pr.md"; do
+for document in "$implement_reference" "$repo_root/.agents/skills/agent-lcars-dev/references/pr.md"; do
   for action in ready arm; do
     echo "published procedure: $document $action"
     run_published "$document" "$action" none "$reviewed_head" 2407 "$reviewed_head"
@@ -167,7 +170,7 @@ for document in "$AGENT_PROTOCOL_PATH" "$repo_root/.agents/skills/agent-lcars-de
       check 'concurrent push: arming precondition rejects new head' test "$CHAINED_STATUS" -ne 0
       check 'concurrent push: no mutation' mutation_absent
       check 'concurrent push: no dependent readback' readback_absent
-      if [[ "$document" = "$AGENT_PROTOCOL_PATH" ]]; then
+      if [[ "$document" = "$implement_reference" ]]; then
         run_published "$document" "$action" none "$reviewed_head" 0 "$reviewed_head" b
         check 'wrong readback: published predicate exits nonzero' test "$CHAINED_STATUS" -ne 0
         check 'wrong readback: arming mutation already occurred' mutation_present

@@ -47,8 +47,17 @@ if [ ! -f "$protocol_path" ]; then
   exit 1
 fi
 
+implement_path=""
 review_path=""
-if [ "${MODE:-implement}" = review ]; then
+if [ "${MODE:-implement}" != review ]; then
+  # Implementation, reply and event dispatches also read the protocol's
+  # implementation companion; review dispatches do not (agent-protocol §0).
+  implement_path="$(dirname "$protocol_path")/implement.md"
+  if [ ! -s "$implement_path" ]; then
+    echo "::error::Shared agent protocol implementation reference is missing or empty at $implement_path" >&2
+    exit 1
+  fi
+else
   # OpenCode gets its single-pass variant of the adapter; the hosted
   # providers keep README.md (package-review.sh renders both).
   review_adapter=README.md
@@ -245,6 +254,9 @@ jq -n \
 {
   echo "AGENT_DISPATCH_CONTEXT=$context_path"
   echo "AGENT_PROTOCOL_PATH=$protocol_path"
+  if [ -n "$implement_path" ]; then
+    echo "AGENT_PROTOCOL_IMPLEMENT_PATH=$implement_path"
+  fi
   if [ -n "$review_path" ]; then
     echo "AGENT_REVIEW_PATH=$review_path"
   fi
