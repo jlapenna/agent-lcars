@@ -153,9 +153,12 @@ plugin_tmp="$(mktemp -d)"
 mkdir -p "$plugin_tmp/home/.local/bin" "$plugin_tmp/tmp" "$plugin_tmp/capture" \
   "$plugin_tmp/tmp/lcars-opencode-stale01" "$plugin_tmp/tmp/lcars-opencode-fresh01"
 touch -d '1 hour ago' "$plugin_tmp/tmp/lcars-opencode-stale01"
+# Each fake client names its capture by the plugin's hand-off order
+# (LCARS_TEST_SEQ, set by the spawn wrapper below), not by when the detached
+# process happens to run: under load a later client can start first.
 cat > "$plugin_tmp/home/.local/bin/lcars" <<'FAKE'
 #!/bin/sh
-n="$(date +%s%N)"
+n="$LCARS_TEST_SEQ"
 cat > "$CAPTURE_DIR/$n.pending"
 snapshot="$(jq -r '.transcript_path // empty' "$CAPTURE_DIR/$n.pending")"
 case "$snapshot" in
@@ -170,7 +173,9 @@ chmod +x "$plugin_tmp/home/.local/bin/lcars"
 HOME="$plugin_tmp/home" TMPDIR="$plugin_tmp/tmp" CAPTURE_DIR="$plugin_tmp/capture" \
   LCARS_RUN_ID= node --input-type=module - "$telemetry" <<'NODE' ||
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -179,11 +184,26 @@ const sessions = {
   ses_main: { id: 'ses_main', location: { directory: '/work/main' } },
   ses_child: { id: 'ses_child', parentID: 'ses_main', location: { directory: '/work/main' } },
 };
+// Number every client the plugin starts, in the order it starts them.
+let spawned = 0;
+const spawn = childProcess.spawn;
+childProcess.spawn = (command, args, options) =>
+  spawn(command, args, {
+    ...options,
+    env: { ...process.env, LCARS_TEST_SEQ: String(++spawned).padStart(4, '0') },
+  });
+syncBuiltinESMExports();
 let contextCalls = 0;
 let releaseGet;
+let getHeld;
+const held = new Promise((resolve) => { getHeld = resolve; });
 let holdGet = false;
 const queue = [];
 let wake;
+// Resolves once the plugin has handled every pushed event: the subscription
+// only blocks after the consumer asked for the next event.
+let drained;
+const eventsHandled = () => new Promise((resolve) => { drained = resolve; });
 const push = (type, data) => {
   queue.push({ type, data });
   wake?.();
@@ -205,7 +225,11 @@ const cleanup = await module.default.setup({
   session: {
     get: async ({ sessionID }) => {
       const session = sessions[sessionID];
-      if (holdGet) await new Promise((resolve) => { releaseGet = resolve; });
+      if (holdGet) {
+        const release = new Promise((resolve) => { releaseGet = resolve; });
+        getHeld();
+        await release;
+      }
       return session;
     },
     context: async () => {
@@ -217,6 +241,7 @@ const cleanup = await module.default.setup({
     subscribe: async function* ({ signal }) {
       while (!signal?.aborted) {
         while (queue.length > 0) yield queue.shift();
+        drained?.();
         await new Promise((resolve) => {
           wake = resolve;
           signal?.addEventListener('abort', resolve, { once: true });
@@ -242,16 +267,18 @@ await until(4);
 // outranks a later Stop.
 holdGet = true;
 push('session.execution.succeeded', { sessionID: 'ses_main' });
-await sleep(50);
+await held;
 holdGet = false;
 delete sessions.ses_main;
+let handled = eventsHandled();
 push('session.deleted', { sessionID: 'ses_main', location: { directory: '/work/main' } });
 push('session.idle', { sessionID: 'ses_main' });
-await sleep(50);
+await handled;
 releaseGet();
-await until(6);
 await cleanup();
-await sleep(200);
+// cleanup() drained every report, so no client can start after this point.
+assert.equal(spawned, 6);
+await until(6);
 
 assert.deepEqual(
   payloads().map((p) => p.hook_event_name),
