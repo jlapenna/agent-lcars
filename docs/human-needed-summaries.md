@@ -92,12 +92,14 @@ report the summary attempt as `summary-unavailable` and leave the parked run and
 its complete original message untouched. The failed attempt's `result.message`
 carries exactly one bounded reason (`SummaryFailureReason` in
 `apps/console/src/lib/human-needed-summary.ts`), never source text, model
-output or an upstream body:
+output or an upstream body. `fetch` does not distinguish a transient network
+error from a configuration fault such as an unresolvable host or a rejected
+redirect, so both are `upstream-unavailable`:
 
 | Reason                 | Cause                                                                       |
 | ---------------------- | --------------------------------------------------------------------------- |
 | `timeout`              | The attempt's budget ran out before or while the endpoint answered          |
-| `upstream-unavailable` | Network error, HTTP 5xx or HTTP 429                                         |
+| `upstream-unavailable` | Any non-timeout error `fetch` throws, HTTP 5xx or HTTP 429                  |
 | `upstream-refused`     | Any other non-2xx status, such as 401, 403 or 404                           |
 | `invalid-response`     | Missing, oversized, undecodable or non-JSON body, or not exactly one choice |
 | `invalid-summary`      | The choice's content is not JSON matching the summary schema                |
