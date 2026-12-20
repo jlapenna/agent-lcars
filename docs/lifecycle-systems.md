@@ -770,7 +770,10 @@ review for that head from the current policy epoch. Manual exceptions during
 the pause do not qualify. A signed pull request event that requests a review
 of a new head retires a still-unclaimed automatic review of an older head
 admitted before the event (or one a pause left held by policy) and is admitted
-in its place; an operator label review is never retired this way. Otherwise a push made while a
+in its place; an operator label review is never retired this way. If the
+replacement request is itself refused as a duplicate (a force-push back to a
+head whose request key already had a run), nothing is queued until the sweep
+below recovers that head. Otherwise a push made while a
 run held the PR is refused `task-busy` and dropped: a claimed run, and every
 run that is not a review, keeps the PR. So after any run on the PR
 settles (other than a park), and on each maintenance sweep of a PR whose
