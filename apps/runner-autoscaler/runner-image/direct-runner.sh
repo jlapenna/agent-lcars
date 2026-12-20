@@ -639,6 +639,11 @@ fi
 # the image's installed tools/skills. Coding dispatch prompts and provider auth
 # below are specific to the coding runtimes, not recipe execution.
 export WORKSPACE="$workspace"
+# repo-tools' runtime-neutral disposable-checkout contract: this clone is
+# discarded with the Pod, so repo-require-worktree lets the agent branch in
+# place here. Only this path is exempt; any other checkout the agent creates
+# in the Pod stays guarded.
+export REPO_DISPOSABLE_CHECKOUT="$workspace"
 export REPOSITORY="$TARGET_REPO"
 if [ "$PIPELINE" = goose ]; then
   "$PROVIDER_PROCESS_NODE" "$RUNTIME_HELPERS_DIR/goose-job.mjs" &

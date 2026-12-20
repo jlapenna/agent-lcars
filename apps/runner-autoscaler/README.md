@@ -563,6 +563,13 @@ from the autoscaler process environment). The baked OpenCode config consumes the
 read-only key file directly, rather than exporting the key to the OpenCode
 process, so routine agent tool-shell environment inspection cannot recover it.
 
+The direct runner clones the target repository at `$RUNNER_TEMP/checkout`
+and discards it with the Pod. It exports that path to recipes and providers
+as `WORKSPACE` and as `REPO_DISPOSABLE_CHECKOUT`, repo-tools'
+runtime-neutral disposable-checkout contract: `repo-require-worktree` lets
+the agent branch and commit in place in that one checkout (never on `main`),
+and every other checkout in the Pod stays guarded.
+
 Before the provider starts, the direct runner synchronously initializes
 OpenCode's local store with a pure session listing, bounded to 30 seconds by
 default (`OPENCODE_BOOTSTRAP_TIMEOUT_SECONDS`, valid range 1-120), unless the

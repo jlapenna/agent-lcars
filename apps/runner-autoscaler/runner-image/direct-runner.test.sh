@@ -757,6 +757,7 @@ printf '%s' "${OPENCODE_CONFIG_CONTENT:-null}" > "$OPENCODE_ENV_LOG.config"
 printf '%s' "${LCARS_REVIEWER_LOGIN:-}" > "$OPENCODE_ENV_LOG.reviewer"
 printf '%s\n' "${OPENCODE_LLM_API_KEY:-}|${GITHUB_TOKEN:-}|${GH_TOKEN:-}|${GITHUB_EVENT_NAME:-}|${MODEL:-}" > "$OPENCODE_ENV_LOG"
 printf '%s\n' "${LCARS_TELEMETRY_CREDENTIALS_FILE:-}|${LCARS_REPO:-}" > "$OPENCODE_ENV_LOG.hook"
+printf '%s|%s' "${REPO_DISPOSABLE_CHECKOUT:-}" "$PWD" > "$OPENCODE_ENV_LOG.disposable"
 echo run >> "${OPENCODE_SEQUENCE_LOG:-/dev/null}"
 run_count=1
 if [ -f "${OPENCODE_RUN_COUNT_FILE:-/nonexistent}" ]; then
@@ -1717,6 +1718,10 @@ grep -q -- 'run --standalone --model homelab/default --session sess_1 --auto' "$
   fail "opencode happy path: wrong invocation ($(cat "$OPENCODE_ARGS_LOG"))"
 [ "$(cat "$OPENCODE_ENV_LOG")" = "||||" ] ||
   fail "opencode happy path: OpenCode inherited the LiteLLM key in its environment ($(cat "$OPENCODE_ENV_LOG"))"
+# repo-require-worktree exempts only the runner's own throwaway clone, named
+# through the runtime-neutral REPO_DISPOSABLE_CHECKOUT contract.
+[ "$(cat "$OPENCODE_ENV_LOG.disposable")" = "$workspace|$workspace" ] ||
+  fail "opencode happy path: REPO_DISPOSABLE_CHECKOUT does not name the dispatch checkout ($(cat "$OPENCODE_ENV_LOG.disposable"))"
 [ ! -f "$CLAUDE_ARGS_LOG" ] || fail "opencode happy path: claude was invoked"
 [ ! -f "$CODEX_ARGS_LOG" ] || fail "opencode happy path: codex was invoked"
 grep -q '"outcome":"pull-request"' "$COMPLETE_LOG" ||
