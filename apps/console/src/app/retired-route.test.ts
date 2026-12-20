@@ -80,6 +80,21 @@ describe('retiredAgentsHref', () => {
     expect(retiredAgentsHref({ sel: 'run:live-run' }, live)).toBe(
       '/?sel=run%3Alive-run',
     );
+    // A live selection saved with finished-run state keeps its preview on
+    // Bridge, which has no window or history page.
+    expect(
+      retiredAgentsHref(
+        {
+          sel: 'run:live-run',
+          repo: 'octo/app',
+          agent: 'codex',
+          q: 'oom',
+          window: '24h',
+          outcomes: 'abc',
+        },
+        live,
+      ),
+    ).toBe('/?repo=octo%2Fapp&agent=codex&q=oom&sel=run%3Alive-run');
     // Without the live runs a selection is not known to be finished.
     expect(retiredAgentsHref({ sel: 'run:done-run' })).toBe(
       '/?sel=run%3Adone-run',

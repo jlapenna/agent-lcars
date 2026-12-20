@@ -186,9 +186,14 @@ function WorkViewContent({
           />
         }
         toolbar={
-          canCreateWork ? (
+          // An admin without the Work grant still filters stopped and
+          // claimed-idle work; only the grant opens a quick task.
+          canCreateWork || isAdmin ? (
             <ConsoleToolbar
               action="/work"
+              // A filter change keeps the preview, as the old Bridge did;
+              // it restarts stopped work's paging.
+              preserve={{ sel: sections.sel }}
               folded={
                 [
                   query.repo,
@@ -199,11 +204,13 @@ function WorkViewContent({
                 ].filter(Boolean).length
               }
               primary={
-                <QuickTaskButton
-                  watchedRepos={watchedRepos}
-                  size="sm"
-                  primary
-                />
+                canCreateWork ? (
+                  <QuickTaskButton
+                    watchedRepos={watchedRepos}
+                    size="sm"
+                    primary
+                  />
+                ) : undefined
               }
             >
               <ToolbarSelect

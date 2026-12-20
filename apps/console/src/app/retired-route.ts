@@ -54,14 +54,26 @@ export function selectedRunId(
  * adapter), `q`, `window`, `outcomes` and `sel` carried over. Any other link
  * goes to Bridge with its query, as before.
  *
- * `liveRunIds` decides whether a selected run is finished; without it a
- * selection alone is not known to be finished and stays with Bridge.
+ * `liveRunIds` decides whether a selected run is finished; a live one opens
+ * on Bridge with `repo`, `agent`, `q` and `sel` whatever else the link held.
+ * Without it a selection alone is not known to be finished and stays with
+ * Bridge.
  */
 export function retiredAgentsHref(
   params: RetiredRouteSearchParams,
   liveRunIds?: ReadonlySet<string>,
 ): string {
   const runId = selectedRunId(params);
+  if (runId !== undefined && liveRunIds?.has(runId)) {
+    // A live run previews on Bridge, which has no finished-run window or
+    // history page to carry.
+    const bridge = new URLSearchParams();
+    for (const key of ['repo', 'agent', 'q', 'sel']) {
+      const value = first(params[key]);
+      if (value) bridge.set(key, value);
+    }
+    return `/?${bridge}`;
+  }
   const finishedSelection =
     runId !== undefined && liveRunIds !== undefined && !liveRunIds.has(runId);
   const outcomes = first(params['outcomes']);

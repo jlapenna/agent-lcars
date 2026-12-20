@@ -10,7 +10,11 @@ import { listAdmittedNativeWork } from '@/lib/work-summary';
 
 import { auth } from '../auth';
 import type { ActionItem } from '../lib/action-items';
-import { type AgentRun, RECENT_RUNS_UNAVAILABLE } from '../lib/agent-activity';
+import {
+  type AgentRun,
+  LIVE_RUNS_UNAVAILABLE,
+  RECENT_RUNS_UNAVAILABLE,
+} from '../lib/agent-activity';
 import { getCliSessions } from '../lib/cli-sessions';
 import {
   getCachedAgentActivity,
@@ -507,6 +511,7 @@ async function IndexBody({
           <div className="bridge-stack">
             <ActiveDispatchesPanel
               liveRuns={liveRuns}
+              unavailable={activity.warnings.includes(LIVE_RUNS_UNAVAILABLE)}
               showRunner
               lifecycle={{ queue: activity.queue }}
               updatedAt={activityFetchedAt}

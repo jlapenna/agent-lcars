@@ -86,6 +86,31 @@ describe('ActiveDispatchesPanel', () => {
     );
   });
 
+  it('marks a failed live-run read unavailable rather than zero', () => {
+    render(
+      <MantineProvider>
+        <ActiveDispatchesPanel
+          liveRuns={[]}
+          unavailable
+          lifecycle={{ queue: { queued: 3, claimed: 1, running: 2 } }}
+        />
+      </MantineProvider>,
+    );
+    const panel = screen.getByTestId('current-work');
+    expect(panel).toHaveTextContent('Live run activity unavailable.');
+    expect(panel).not.toHaveTextContent('No agent runs queued or running.');
+    expect(screen.getByTestId('metric-logical-tasks')).toHaveTextContent(
+      '— tasks in flight',
+    );
+    expect(screen.getByTestId('metric-queued-attempts')).toHaveTextContent(
+      '— queued runs',
+    );
+    expect(screen.getByTestId('metric-running-attempts')).toHaveTextContent(
+      '— running runs',
+    );
+    expect(panel).not.toHaveTextContent(/\b0 tasks/);
+  });
+
   it('marks an unread queue unavailable rather than empty', () => {
     render(
       <MantineProvider>

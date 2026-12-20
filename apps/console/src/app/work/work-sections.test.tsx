@@ -47,8 +47,10 @@ vi.mock('next/navigation', () => ({
 import { LIVE_RUNS_UNAVAILABLE } from '@/lib/agent-activity';
 
 import {
+  CLAIMED_IDLE_UNAVAILABLE,
   claimedIdleMatchesState,
   ClaimedIdleWorkSection,
+  hiddenByWorkListFilters,
   stoppedStateFilter,
   StoppedWorkSection,
 } from './work-sections';
@@ -306,5 +308,39 @@ describe('ClaimedIdleWorkSection', () => {
     expect(
       screen.getByTestId('work-claimed-idle-freshness'),
     ).toBeInTheDocument();
+    // Its size is unknown, not the rows that happened to read.
+    expect(screen.getByTestId('claimed-idle-section')).toHaveTextContent('—');
+  });
+
+  it('keeps /work up with a warning when a read throws', async () => {
+    mocks.auth.mockResolvedValue(admin);
+    mocks.queueItems.mockRejectedValue(new Error('github down'));
+    mocks.activity.mockResolvedValue({
+      data: { liveRuns: [], warnings: [] },
+      fetchedAt: '2026-11-26T16:59:00.000Z',
+    });
+    mocks.cliSessions.mockResolvedValue({ sessions: [], warnings: [] });
+    show(await ClaimedIdleWorkSection({ query: {} }));
+    expect(screen.getByTestId('claimed-idle-warning')).toHaveTextContent(
+      CLAIMED_IDLE_UNAVAILABLE,
+    );
+    expect(screen.getByTestId('claimed-idle-section')).toHaveTextContent('—');
+    expect(mocks.taskStates).not.toHaveBeenCalled();
+  });
+});
+
+describe('Work list filters the sections cannot match', () => {
+  it('hides both sections under activity or principal, before any read', async () => {
+    mocks.auth.mockResolvedValue(admin);
+    mocks.context.mockResolvedValue(workOperator);
+    for (const query of [{ activity: 'events' }, { principal: 'github:x' }]) {
+      expect(hiddenByWorkListFilters(query)).toBe(true);
+      expect(await StoppedWorkSection({ query, sections: {} })).toBeNull();
+      expect(await ClaimedIdleWorkSection({ query })).toBeNull();
+    }
+    expect(hiddenByWorkListFilters({ q: 'x' })).toBe(false);
+    expect(mocks.auth).not.toHaveBeenCalled();
+    expect(mocks.context).not.toHaveBeenCalled();
+    expect(mocks.queueItems).not.toHaveBeenCalled();
   });
 });

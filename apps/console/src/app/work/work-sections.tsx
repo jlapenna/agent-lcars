@@ -49,6 +49,47 @@ export function stoppedStateFilter(
   return value === 'parked' || value === 'failed' ? value : 'excluded';
 }
 
+/** Work's event-activity and principal filters narrow the list to work
+ * these sections cannot be matched against (event origin, the requesting
+ * principal), so either filter hides both sections rather than listing
+ * unrelated rows under a narrowed list. */
+export function hiddenByWorkListFilters(query: WorkListParams): boolean {
+  return Boolean(query.activity?.trim() || query.principal?.trim());
+}
+
+export const CLAIMED_IDLE_UNAVAILABLE =
+  'Claimed, idle work unavailable (its reads failed).';
+
+/** The reads that decide which claims are idle. */
+async function readClaimedIdleInputs() {
+  const [
+    {
+      data: { items },
+      fetchedAt: itemsFetchedAt,
+    },
+    { data: activity, fetchedAt: activityFetchedAt },
+    { sessions: cliSessions, warnings: cliSessionWarnings },
+  ] = await Promise.all([
+    getCachedQueueItems(),
+    getCachedAgentActivity(),
+    getCliSessions(),
+  ]);
+  // Every open item, before the repository filter, because `hasTaskRecord`
+  // must see any anchor the fleet might have claimed.
+  const authoritative = await readAuthoritativeTaskStates(
+    items.map((item) => ({ repository: item.repo, issueNumber: item.number })),
+  );
+  return {
+    items,
+    itemsFetchedAt,
+    activity,
+    activityFetchedAt,
+    cliSessions,
+    cliSessionWarnings,
+    authoritative,
+  };
+}
+
 /** Claimed, idle work is open and unfinished: it shows under no state
  * filter or `running`, and under no other state. */
 export function claimedIdleMatchesState(state: string | undefined): boolean {
@@ -110,6 +151,7 @@ export async function StoppedWorkSection({
 }) {
   // A Work state filter naming another state excludes stopped work; parked
   // or failed narrows the section to that state.
+  if (hiddenByWorkListFilters(query)) return null;
   const stoppedState = stoppedStateFilter(query.state);
   if (stoppedState === 'excluded') return null;
   const session = await auth();
@@ -213,22 +255,36 @@ export async function ClaimedIdleWorkSection({
 }) {
   // Claimed, idle work is open and unfinished: a state filter naming a
   // finished or stopped state excludes it.
+  if (hiddenByWorkListFilters(query)) return null;
   if (!claimedIdleMatchesState(query.state)) return null;
   const session = await auth();
   if (!session?.user?.isAdmin) return null;
 
-  const [
-    {
-      data: { items },
-      fetchedAt: itemsFetchedAt,
-    },
-    { data: activity, fetchedAt: activityFetchedAt },
-    { sessions: cliSessions, warnings: cliSessionWarnings },
-  ] = await Promise.all([
-    getCachedQueueItems(),
-    getCachedAgentActivity(),
-    getCliSessions(),
-  ]);
+  let reads: Awaited<ReturnType<typeof readClaimedIdleInputs>>;
+  try {
+    reads = await readClaimedIdleInputs();
+  } catch (error) {
+    // A failed read keeps the section with its warning, as stopped work
+    // does, rather than taking down /work.
+    logger.error('agent-lcars: claimed-idle work unavailable:', error);
+    return (
+      <div
+        className="console-workspace__section"
+        data-testid="work-claimed-idle"
+      >
+        <ClaimedIdleSection items={[]} warnings={[CLAIMED_IDLE_UNAVAILABLE]} />
+      </div>
+    );
+  }
+  const {
+    items,
+    itemsFetchedAt,
+    activity,
+    activityFetchedAt,
+    cliSessions,
+    cliSessionWarnings,
+    authoritative,
+  } = reads;
 
   // Join only the exact GitHub identity; title equality cannot establish it.
   const liveRunKeys = new Set(
@@ -238,11 +294,6 @@ export async function ClaimedIdleWorkSection({
   );
   const hasLiveRun = (item: ActionItem) =>
     liveRunKeys.has(repoItemKey(item.repo, item.number));
-  // Every open item, before the repository filter, because `hasTaskRecord`
-  // must see any anchor the fleet might have claimed.
-  const authoritative = await readAuthoritativeTaskStates(
-    items.map((item) => ({ repository: item.repo, issueNumber: item.number })),
-  );
   const claimedIdle = deriveClaimedIdle(
     items,
     hasLiveRun,

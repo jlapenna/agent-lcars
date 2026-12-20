@@ -66,6 +66,10 @@ export const LIVE_RUNS_UNAVAILABLE =
 
 /** The warning a failed outcome-history page read leaves. */
 export const OLDER_OUTCOMES_UNAVAILABLE = 'Older run outcomes unavailable.';
+/** A run whose task metadata did not parse: the live list or outcome feed
+ * left it out. */
+export const INVALID_TASK_METADATA =
+  'Authoritative run activity contains invalid task metadata.';
 
 /** Runs read per page of the finished-run (outcome) history. */
 export const OUTCOME_PAGE_SIZE = 25;
@@ -687,7 +691,7 @@ export async function getAgentActivity(): Promise<AgentActivity> {
       ? { updatedAt: lastShown.updatedAt, runId: lastShown.id }
       : windowEnd && { updatedAt: windowEnd.updatedAt, runId: windowEnd.runId };
   if (invalidMetadata.value) {
-    warnings.push('Authoritative run activity contains invalid task metadata.');
+    warnings.push(INVALID_TASK_METADATA);
   }
 
   // Preserve fresh independent producers even if another is stale or absent;
@@ -764,8 +768,6 @@ export async function getRecentOutcomesPage(
     ...(read.length > limit && last !== undefined
       ? { nextCursor: { updatedAt: last.updatedAt, runId: last.runId } }
       : {}),
-    warnings: invalid
-      ? ['Authoritative run activity contains invalid task metadata.']
-      : [],
+    warnings: invalid ? [INVALID_TASK_METADATA] : [],
   };
 }

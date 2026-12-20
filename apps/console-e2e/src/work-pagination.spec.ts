@@ -197,12 +197,42 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await expect(
     page.getByText('Your GitHub login has no work grant.'),
   ).toBeVisible();
+  // An admin still filters the admin-only stopped and claimed-idle work;
+  // only the Work grant opens new work.
   await expect(
     page.getByRole('search', { name: 'Filters', exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole('button', { name: 'New work', exact: true }),
   ).toHaveCount(0);
   await expect(
     page.getByRole('link', { name: /^Pagination fixture / }),
   ).toHaveCount(0);
+});
+
+test('Work keeps a preview through a filter change and hides its sections under event activity', async ({
+  page,
+}) => {
+  await seedWorkPagination();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(
+    `/work?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}&sel=parked%3Awork%3A00000000000000000000000001`,
+  );
+  const filters = page.getByRole('search', { name: 'Filters', exact: true });
+  await expect(filters.locator('input[type="hidden"][name="sel"]')).toHaveValue(
+    'parked:work:00000000000000000000000001',
+  );
+  await expect(page.getByTestId('parked-work-panel')).toContainText(
+    'Pagination fixture 1',
+  );
+  // Bridge's "Event-driven work →" link: an events-only list, without the
+  // stopped and claimed-idle sections it cannot narrow.
+  await page.goto(
+    `/work?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}&activity=events`,
+  );
+  await expect(page.getByRole('search', { name: 'Filters' })).toBeVisible();
+  await expect(page.getByTestId('parked-work-panel')).toHaveCount(0);
+  await expect(page.getByTestId('work-claimed-idle')).toHaveCount(0);
 });
 
 /** The Inbox's repository select is in its toolbar band, which streams in

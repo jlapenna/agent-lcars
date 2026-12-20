@@ -1,6 +1,8 @@
 import { auth } from '../../auth';
 import { LIVE_RUNS_UNAVAILABLE } from '../../lib/agent-activity';
 import { getCachedAgentActivity } from '../../lib/dashboard-data';
+import { NavSuspense } from '../nav-suspense';
+import { NavPageLoading } from '../page-loading';
 import {
   redirectRetiredRoute,
   retiredAgentsHref,
@@ -14,13 +16,7 @@ import {
 async function liveRunIdsFor(
   params: RetiredRouteSearchParams,
 ): Promise<ReadonlySet<string> | undefined> {
-  if (
-    selectedRunId(params) === undefined ||
-    params['outcomes'] ||
-    params['window']
-  ) {
-    return undefined;
-  }
+  if (selectedRunId(params) === undefined) return undefined;
   const session = await auth();
   if (!session?.user?.isAdmin) return undefined;
   const { data } = await getCachedAgentActivity();
@@ -30,9 +26,7 @@ async function liveRunIdsFor(
   return new Set(data.liveRuns.map((run) => run.id));
 }
 
-/** Agents is retired: its live lists are on Bridge, its finished runs on
- * Sessions and its stopped and claimed work on Work (retiredAgentsHref). */
-export default function RetiredAgentsPage({
+async function RetiredAgentsRedirect({
   searchParams,
 }: {
   searchParams: Promise<RetiredRouteSearchParams>;
@@ -40,5 +34,30 @@ export default function RetiredAgentsPage({
   return redirectRetiredRoute(
     async (params) => retiredAgentsHref(params, await liveRunIdsFor(params)),
     searchParams,
+  );
+}
+
+/** Agents is retired: its live lists are on Bridge, its finished runs on
+ * Sessions and its stopped and claimed work on Work (retiredAgentsHref).
+ * The redirect may wait on the live-run read, so a saved link shows the
+ * Bridge skeleton meanwhile, not a blank page. */
+export default function RetiredAgentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<RetiredRouteSearchParams>;
+}) {
+  return (
+    <NavSuspense
+      fallback={
+        <NavPageLoading
+          current="deck"
+          title="Bridge"
+          className="deck-page-shell"
+          rows={6}
+        />
+      }
+    >
+      <RetiredAgentsRedirect searchParams={searchParams} />
+    </NavSuspense>
   );
 }

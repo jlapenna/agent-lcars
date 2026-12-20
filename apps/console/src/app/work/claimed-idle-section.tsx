@@ -10,7 +10,7 @@ import type { CliSession } from '../../lib/cli-sessions';
 import { repoItemKey, repoKey } from '../../lib/watched-repo';
 import { CompactItemRow } from '../compact-item-row';
 import { CloseIssueButton, ItemOverflowMenu } from '../item-overflow-menu';
-import { OpsPanel } from '../ops-primitives';
+import { OpsPanel, UNAVAILABLE } from '../ops-primitives';
 import { RelativeTime } from '../relative-time';
 
 /**
@@ -76,7 +76,8 @@ export function ClaimedIdleSection({
   return (
     <OpsPanel
       title="Claimed but idle"
-      count={items.length}
+      // A failed read behind the list makes its size unknown, not this count.
+      count={warnings.length > 0 ? UNAVAILABLE : items.length}
       meta="no live run or session"
       className="operations-panel"
       data-testid="claimed-idle-section"

@@ -288,27 +288,34 @@ function DispatchRow({
 function LifecycleLine({
   liveRuns,
   queue,
+  unavailable,
 }: {
   liveRuns: AgentRun[];
   queue?: QueueRunSummary;
+  /** The live-run read failed: the run counts are unknown, not zero. */
+  unavailable: boolean;
 }) {
   const { work } = deriveLogicalWork({ runs: liveRuns, taskMeta: new Map() });
   const { logicalTaskCount, queuedRuns, runningRuns } = deriveActivityMetrics(
     work,
     liveRuns,
   );
+  const count = (n: number, noun: string) =>
+    unavailable
+      ? `${UNAVAILABLE} ${noun}s`
+      : `${n} ${noun}${n === 1 ? '' : 's'}`;
   return (
     <p className="ops-dim" data-testid="dispatch-lifecycle">
       <span data-testid="metric-logical-tasks">
-        {logicalTaskCount} task{logicalTaskCount === 1 ? '' : 's'} in flight
+        {count(logicalTaskCount, 'task')} in flight
       </span>
       {' · '}
       <span data-testid="metric-queued-attempts">
-        {queuedRuns} queued run{queuedRuns === 1 ? '' : 's'}
+        {count(queuedRuns, 'queued run')}
       </span>
       {' · '}
       <span data-testid="metric-running-attempts">
-        {runningRuns} running run{runningRuns === 1 ? '' : 's'}
+        {count(runningRuns, 'running run')}
       </span>
       {' · '}
       {queue ? (
@@ -334,8 +341,11 @@ export function ActiveDispatchesPanel({
   lifecycle,
   testId = 'current-work',
   updatedAt,
+  unavailable = false,
 }: {
   liveRuns: AgentRun[];
+  /** The live-run read failed: counts show the unavailable mark. */
+  unavailable?: boolean;
   footer?: ReactNode;
   /** When these runs were read: the mockup's `updated 4 s ago`. */
   updatedAt?: string;
@@ -359,7 +369,7 @@ export function ActiveDispatchesPanel({
   return (
     <OpsPanel
       title="Active dispatches"
-      count={liveRuns.length}
+      count={unavailable ? UNAVAILABLE : liveRuns.length}
       meta={
         pipelines || updatedAt !== undefined ? (
           <>
@@ -377,10 +387,18 @@ export function ActiveDispatchesPanel({
     >
       {showQueueHealth && <QueueHealthAlert liveRuns={liveRuns} />}
       {lifecycle && (
-        <LifecycleLine liveRuns={liveRuns} queue={lifecycle.queue} />
+        <LifecycleLine
+          liveRuns={liveRuns}
+          queue={lifecycle.queue}
+          unavailable={unavailable}
+        />
       )}
       {liveRuns.length === 0 ? (
-        <p className="ops-empty">No agent runs queued or running.</p>
+        <p className="ops-empty">
+          {unavailable
+            ? 'Live run activity unavailable.'
+            : 'No agent runs queued or running.'}
+        </p>
       ) : (
         <table className="ops-table ops-dispatch-table">
           <thead>

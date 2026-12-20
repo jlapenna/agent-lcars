@@ -43,13 +43,16 @@ target remain actionable in a final “Repository unavailable” group.
 
 `/agents`, `/jobs` and `/jobs/credentials` are retired. `/jobs` and
 `/jobs/credentials` redirect to `/work/jobs` and `/work/jobs/credentials`,
-keeping their query string. `/agents` follows its state: a link with
+keeping their query string. `/agents` follows its state: a `sel` naming a
+live run opens `/` with `repo`, `agent`, `q` and `sel`; a link with
 `outcomes`, `window` or a `sel` naming a run that is no longer live opens
 `/sessions` with `repo`, `agent` (mapped to its CLI adapter), `q`, `window`,
 `outcomes` and `sel`; any other `/agents` link opens `/` with its query. A
-Bridge link to stopped work (`/?stoppedCursor=` or `/?sel=parked:<id>`) opens
-`/work` at the same stopped-work page and preview, keeping `repo`, `agent` and
-`q`. Each saved link lands on the same content.
+Bridge link to stopped work (`/?stoppedCursor=` with no other selection, or
+`/?sel=parked:<id>`) opens `/work` at the same stopped-work page and preview,
+keeping `repo`, `agent` and `q`. Each saved link lands on the page that now
+owns the state it names, with that state; the exceptions below say where a
+link lands on less than it showed.
 
 ## One home per list
 
@@ -156,7 +159,8 @@ the Work toolbar's repository (a watched repository only), agent, find and
 window (by the item's last update). Stopped work honours the state filter: it
 is hidden when the filter names a state other than parked or failed.
 Claimed-idle work is open and unfinished, so it is hidden when the filter
-names any state other than running. Finished runs on `/sessions` narrow by
+names any state other than running. Both are hidden under Work's `activity`
+and `principal` filters, which they cannot be matched against. Finished runs on `/sessions` narrow by
 `issue` and are hidden under `source=cli`, which lists interactive sessions
 only. The rail keeps `repo` on Bridge, Inbox, Work and Sessions. Bridge's
 Shuttlebay summary links Shuttlebay in the Bridge's repository and agent
@@ -182,6 +186,11 @@ Recorded exceptions:
 - The autoscaler and token-rate read warnings appear on Shuttlebay only.
 - Bridge's Work summary reads "Admitted queue · N stopped": it counts stopped
   work beside the queue rather than listing it.
+- A plain `/agents` link opens Bridge, which shows its live runs only; its
+  claimed-idle work is on `/work` and its finished runs on `/sessions`.
+- When the live-run read fails, a saved `/agents?sel=run:<id>` link without
+  `outcomes` or `window` stays on Bridge, even for a finished run that Bridge
+  cannot preview; with either it opens Sessions, even for a live run.
 
 ## One scaffold
 

@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   type AgentRun,
+  INVALID_TASK_METADATA,
+  LIVE_RUNS_UNAVAILABLE,
   RECENT_RUNS_UNAVAILABLE,
 } from '../../lib/agent-activity';
 import type { SessionArchiveQuery } from '../../lib/session-archive';
@@ -255,5 +257,28 @@ describe('FinishedRunsSection', () => {
     expect(screen.getByTestId('recent-outcomes')).toHaveTextContent(
       'Finished runs unavailable.',
     );
+  });
+
+  it('keeps the invalid task metadata warning, not live-run warnings', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    mocks.activity.mockResolvedValue({
+      data: {
+        recentRuns: [],
+        warnings: [INVALID_TASK_METADATA, LIVE_RUNS_UNAVAILABLE],
+      },
+      fetchedAt: '2026-11-26T17:59:00.000Z',
+    });
+    mocks.runnerSessions.mockResolvedValue({
+      sessionsByRunId: new Map(),
+      warnings: [],
+    });
+    render(
+      <MantineProvider>
+        {await FinishedRunsSection({ query: all, href })}
+      </MantineProvider>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(INVALID_TASK_METADATA);
+    expect(alert).not.toHaveTextContent(LIVE_RUNS_UNAVAILABLE);
   });
 });

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   type AgentRun,
   getRecentOutcomesPage,
+  INVALID_TASK_METADATA,
   OLDER_OUTCOMES_UNAVAILABLE,
   RECENT_RUNS_UNAVAILABLE,
 } from '../../lib/agent-activity';
@@ -132,7 +133,9 @@ export async function FinishedRunsSection({
       ...(outcomePage
         ? outcomePage.warnings
         : activity.warnings.filter(
-            (warning) => warning === RECENT_RUNS_UNAVAILABLE,
+            (warning) =>
+              warning === RECENT_RUNS_UNAVAILABLE ||
+              warning === INVALID_TASK_METADATA,
           )),
       ...sessionWarnings,
     ]),
