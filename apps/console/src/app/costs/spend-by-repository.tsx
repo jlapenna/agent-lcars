@@ -72,7 +72,7 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
         gap={10}
         align="baseline"
         wrap="nowrap"
-        className="costs-repo-spend__head"
+        className="lcars-panel__head"
       >
         <Title order={2}>Spend by repository</Title>
         <span className="lcars-panel__count">
@@ -144,7 +144,6 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
           hiddenFrom="sm"
           role="list"
           aria-label="Spend by repository"
-          className="costs-repo-spend__cards"
         >
           {spend.rows.map((row) => (
             <article

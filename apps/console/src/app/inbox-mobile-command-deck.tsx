@@ -53,7 +53,7 @@ export function InboxMobileCommandDeck({
             size="xs"
             c="dimmed"
             truncate
-            className="queue-mobile-detail-identity"
+            data-testid="decision-mobile-identity"
           >
             {selectedIdentity ??
               (selectedItem

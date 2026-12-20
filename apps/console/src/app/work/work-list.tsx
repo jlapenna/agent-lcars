@@ -125,7 +125,7 @@ function ItemCell({ item }: { item: ItemView }) {
  *  row (same "cards below `sm`" split the sessions archive uses). */
 function WorkCard({ item, admitted }: { item: ItemView; admitted: boolean }) {
   return (
-    <article className="work-mobile-row" data-testid={`work-card-${item.id}`}>
+    <article className="item-card" data-testid={`work-card-${item.id}`}>
       <Stack gap={4}>
         <ItemCell item={item} />
         <Group align="center" wrap="wrap" gap={8} className="item-card__meta">
@@ -249,7 +249,7 @@ function WorkPanel({
   return (
     <Card
       withBorder
-      className="lcars-panel work-panel"
+      className="lcars-panel"
       data-testid={admitted ? 'work-admitted-queue' : 'work-recent'}
     >
       <WorkPanelHead title={title} count={items.length} meta={meta} />

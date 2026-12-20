@@ -52,7 +52,7 @@ export function RunsTable({ runs }: { runs: ItemView['runs'] }) {
     );
   }
   return (
-    <TableScrollContainer minWidth={560} className="work-runs-table-scroll">
+    <TableScrollContainer minWidth={560}>
       <Table verticalSpacing="xs" fz="sm">
         <TableThead>
           <TableTr>

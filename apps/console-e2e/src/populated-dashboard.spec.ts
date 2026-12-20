@@ -841,7 +841,7 @@ test.describe('responsive decision inbox', () => {
       '52px',
     );
     await expect(workspace.getByTestId('item-summary-identity')).toBeHidden();
-    await expect(workspace.locator('.queue-mobile-detail-identity')).toHaveText(
+    await expect(workspace.getByTestId('decision-mobile-identity')).toHaveText(
       `sprinkles / #${E2E_ITEM_NUMBERS.reviewRequested}`,
     );
     const replyInput = workspace.getByPlaceholder(/Reply/);

@@ -199,7 +199,7 @@ function githubSections(task: GithubItemDetail): Sections {
       </ActionItemSummary>
     ),
     source: spec && (
-      <div data-testid="work-spec-snapshot" className="work-spec-snapshot">
+      <div data-testid="work-spec-snapshot" className="item-spec-snapshot">
         <Text size="xs" c="dimmed">
           Dispatch brief snapshot
         </Text>

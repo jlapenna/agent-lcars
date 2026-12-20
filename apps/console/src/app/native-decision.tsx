@@ -87,7 +87,7 @@ export function NativeDecisionRow({
           </div>
         </div>
         <span
-          className="ops-row-action queue-item-row__respond"
+          className="ops-row-action decision-row__respond"
           aria-hidden="true"
         >
           {report ? 'Read' : 'Respond'}

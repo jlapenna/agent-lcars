@@ -317,9 +317,10 @@ One table treatment, one panel and one status mark serve them:
   cards on a phone. The target is one table: the `.ops-table` phone stacking
   with the `.data-table` density, sorting and paging hooks.
 - **Panel.** `OpsPanel` (`ops-primitives.tsx`). Panels still built from a
-  Mantine `Card` with `.lcars-panel` (Work's admitted and recent queues, the
-  Sessions archive, Spend by repository, Bridge's preview cards) share one
-  head: `.lcars-panel__head`, `__count` and `__meta`.
+  Mantine `Card` with `.lcars-panel`: Work's admitted and recent queues, the
+  Sessions archive and Spend by repository share one head
+  (`.lcars-panel__head`, `__count` and `__meta`); Bridge's preview cards have
+  no count or meta and use the Card panel's title rule only.
 - **Status mark.** `StateMark` (`.ops-state`). Work's and Sessions' tables
   draw `.outcome-mark`, the same square and label in a darker mix of each
   hue.
@@ -334,7 +335,9 @@ A class in `global.css` names a primitive (`console-workspace`,
 name (`bridge`, `deck`, `inbox`, `queue`, `shuttlebay`, `work`, `sessions`,
 `costs`, `settings`, `jobs`, `schedules`, `task`, `agents`, `detail`), and no
 class but the frame's ends in `-workspace`. `design-system-contract.test.ts`
-fails on either. Browser tests select panes by test id
+fails on either, and on any class a component writes that `global.css`, a
+CSS module or its short list of unstyled hooks does not define, so a rename
+cannot leave an element unstyled. Browser tests select panes by test id
 (`decision-list`, `decision-detail`, `decision-rows`, `preview-list`,
 `preview-detail`, `item-summary-identity`) or by region name, not by a class.
 
@@ -356,6 +359,15 @@ What this changed on screen:
 - Work's tables follow the compact density setting, as Sessions' and Costs'
   did.
 - Costs' "no spend" note sits in the shared 14px inset (it was 18px).
+- The Sessions archive's panel title no longer shrinks (`flex: 0 0 auto`, as
+  Work's did).
+- Panel-head counts never wrap (`white-space: nowrap`, as Spend by
+  repository's did).
+- Work's and Spend by repository's panel heads wrap on a phone, and Spend by
+  repository's title no longer shrinks, as the Sessions archive's head did.
+- Work's table hover tint is `!important`, as Sessions' was, so on a touch
+  tablet at 48em or wider a tapped row keeps the tint until another is
+  tapped.
 
 ### The page helper
 

@@ -109,7 +109,7 @@ export function QueueItemRow({
           />
         ) : (
           <span
-            className="ops-row-action queue-item-row__respond"
+            className="ops-row-action decision-row__respond"
             aria-hidden="true"
           >
             Respond

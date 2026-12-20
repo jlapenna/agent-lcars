@@ -433,7 +433,7 @@ export function RunnerAutoscalerStatus({
         )
       }
     >
-      <div data-testid="runner-autoscaler-status" className="shuttlebay-cols">
+      <div data-testid="runner-autoscaler-status" className="ops-columns">
         <div className="ops-stack">
           {runners === undefined ? (
             <OpsPanel

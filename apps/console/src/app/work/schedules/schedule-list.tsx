@@ -183,12 +183,7 @@ export function ScheduleList({
 
   return (
     <>
-      <Stack
-        gap={0}
-        hiddenFrom="sm"
-        data-testid="schedule-cards"
-        className="work-schedules-cards"
-      >
+      <Stack gap={0} hiddenFrom="sm" data-testid="schedule-cards">
         {groups.map(({ repository: repo, entries }) => (
           <section key={repo} aria-label={repo} className="schedule-group">
             <h3 className="schedule-group__repo">{repo}</h3>
@@ -206,11 +201,7 @@ export function ScheduleList({
         ))}
       </Stack>
 
-      <TableScrollContainer
-        minWidth={640}
-        visibleFrom="sm"
-        className="work-schedules-table-scroll"
-      >
+      <TableScrollContainer minWidth={640} visibleFrom="sm">
         <Table striped highlightOnHover verticalSpacing="xs" fz="sm">
           <TableThead>
             <TableTr>

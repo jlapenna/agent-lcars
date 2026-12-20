@@ -82,7 +82,7 @@ export function BridgeDetail({
 }) {
   if (detail.kind === 'none') {
     return (
-      <div className="bridge-detail-state" data-testid="bridge-detail-empty">
+      <div className="preview-pane__state" data-testid="bridge-detail-empty">
         <Title order={2} size="h3">
           No row selected
         </Title>
@@ -108,7 +108,7 @@ export function BridgeDetail({
             : 'CLI session';
 
   return (
-    <div className="bridge-detail" data-testid="bridge-detail">
+    <div data-testid="bridge-detail">
       <div className="preview-pane__bar">
         <Anchor href={backHref} size="sm" className="preview-pane__back">
           ← {backLabel}
@@ -129,11 +129,7 @@ export function BridgeDetail({
       ) : detail.kind === 'parkedWork' ? (
         // Stopped work previews the item page: the same summary, plus only
         // the cancel and redispatch controls this surface owns.
-        <Card
-          withBorder
-          padding="md"
-          className="lcars-panel bridge-detail-card"
-        >
+        <Card withBorder padding="md" className="lcars-panel">
           <Stack gap="md">
             <WorkItemSummary work={detail.item} anchor={detail.item.anchor}>
               <StoppedWorkRuns runs={detail.item.runs} />
@@ -163,11 +159,7 @@ export function BridgeDetail({
           </Stack>
         </Card>
       ) : (
-        <Card
-          withBorder
-          padding="md"
-          className="lcars-panel bridge-detail-card"
-        >
+        <Card withBorder padding="md" className="lcars-panel">
           <Stack gap="sm">
             {detail.kind === 'liveRun' && (
               <LiveRunRow

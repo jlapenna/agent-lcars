@@ -204,7 +204,6 @@ export function SpendBreakdowns({
         title="Known session spend"
         count={money(spend.totals.costUsd)}
         meta={spend.totals.costEstimated ? 'includes estimates' : undefined}
-        className="costs-spend-summary"
         aria-label="Spend summary"
       >
         <Text size="sm" mt="xs">

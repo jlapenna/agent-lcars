@@ -525,7 +525,7 @@ export function InboxNotificationsToggle() {
   if (!context || !controller) return null;
   const { enabled, busy, status, enable, disable } = controller;
   return (
-    <div className="inbox-notifications" data-testid="inbox-notifications">
+    <div className="decision-notifications" data-testid="inbox-notifications">
       <Button
         variant="subtle"
         size="compact-sm"
