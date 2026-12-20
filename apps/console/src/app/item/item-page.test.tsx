@@ -152,6 +152,28 @@ describe('native item page', () => {
       'Your GitHub login has no work grant.',
     );
     expect(screen.queryByTestId('item-summary')).toBeNull();
+    expect(screen.queryByTestId('task-detail-error')).toBeNull();
+  });
+
+  it('warns in orange when the GitHub anchor cannot be read', () => {
+    render(
+      <MantineProvider>
+        <ItemPageContent
+          detail={{
+            status: 'error',
+            message: 'Task detail unavailable.',
+            warning: true,
+          }}
+          canViewSessions={false}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('task-detail-error')).toHaveTextContent(
+      'Task detail unavailable.',
+    );
+    expect(screen.getByTestId('item-page-error')).toHaveTextContent(
+      'Task detail unavailable.',
+    );
   });
 });
 
@@ -324,9 +346,15 @@ describe('GitHub item page', () => {
 
   it('offers the review wait only for an open pull request, and no native edit form', () => {
     renderGithub(githubTask({ item: { ...item, kind: 'pr' } }));
+    const wait = screen.getByRole('button', {
+      name: 'Check current review status',
+    });
+    expect(wait).toBeInTheDocument();
+    // Above the card, as the task page drew it.
     expect(
-      screen.getByRole('button', { name: 'Check current review status' }),
-    ).toBeInTheDocument();
+      wait.compareDocumentPosition(screen.getByTestId('item-summary')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Save/i })).toBeNull();
     cleanup();
     renderGithub(githubTask());

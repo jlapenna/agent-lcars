@@ -22,6 +22,10 @@ interface PageProps {
  */
 export default consolePage<PageProps>({
   ...ITEM_PAGE,
+  // The task address keeps the frame it had before it shared the item
+  // page's body: the Bridge highlighted, `Task #<n>` over its repository.
+  current: 'deck',
+  title: 'Task detail',
   access: 'admin',
   async render({ route, session }) {
     const { owner, repo, issue } = await route.params;
@@ -39,7 +43,7 @@ export default consolePage<PageProps>({
     const detail: ItemDetail =
       task.status === 'ok'
         ? { status: 'ok', task }
-        : { status: 'error', message: task.warning };
+        : { status: 'error', message: task.warning, warning: true };
     const repoKey =
       task.status === 'ok' ? `${task.repo.owner}/${task.repo.name}` : undefined;
 
@@ -50,12 +54,14 @@ export default consolePage<PageProps>({
       // falls back to the render time.
       dataAt:
         task.status === 'ok' ? task.generatedAt : new Date().toISOString(),
-      // The item's own title, as on `/work/<id>`: the page's one heading.
-      title: task.status === 'ok' ? task.item.title : `#${issueNumber}`,
+      title:
+        task.status === 'ok'
+          ? `Task #${task.item.number}`
+          : `Task #${issueNumber}`,
       subtitle:
         task.status === 'ok'
-          ? `${task.item.kind === 'pr' ? 'Pull request' : 'Issue'} · ${repoKey}#${task.item.number}`
-          : `${owner}/${repo}#${issueNumber}`,
+          ? `${repoKey} · ${task.item.kind === 'pr' ? 'Pull request' : 'Issue'}`
+          : `${owner}/${repo}`,
       // The rail and phone menu keep the item's repository.
       scope: { repoFilter: `${owner}/${repo}` },
       utilities: {

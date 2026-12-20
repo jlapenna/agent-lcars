@@ -38,6 +38,10 @@ Work has four sub-pages, shown as one sub-navigation row on each of them:
 | Jobs          | Repository jobs, their sources and credentials               | `/work/jobs`      |
 | Issue sources | Issue sources that admit work                                | `/work/issues`    |
 
+Beside the row, Work's toolbar keeps its "Issue sources →" and "Schedules →"
+links (Schedules only on a phone when the subtitle's "schedules" link shows),
+and Issue sources keeps "Work history →", as before the row existed.
+
 The row shows all four sub-pages to every visitor and marks the current one;
 `/work/jobs/credentials` marks Jobs. The rail's Jobs destination opens
 `/work/jobs` and is the current rail entry there and on its credentials view;
@@ -97,17 +101,24 @@ things, not a duplicate.
 | Session   | `/sessions/<id>`                                                                 |
 | Job       | selected within `/work/jobs`                                                     |
 
-The two work item routes are two addresses for one page: the same component,
-the same sections in the same order, and the Work destination highlighted. The
+The two work item routes are two addresses for one page body: the same
+component, the same sections in the same order. Each address keeps the frame it
+had before the two shared that body: `/work/<id>` highlights Work under the
+item's title; `/task/<owner>/<repo>/<issue>` highlights the Bridge under
+"Task #<n>" with "<owner>/<repo> · Issue" (or "Pull request") as its subtitle,
+and says an unreadable anchor in an orange warning (`task-detail-error`). The
 address follows the item's anchor, which is either a native work id or a GitHub
 issue, never both. One helper turns an anchor into its address; call sites do
 not choose between the two routes.
 
-The item page has, in order: the summary, the source (issue or native
+The item page has, in order: an open pull request's review wait, the summary, the source (issue or native
 description, with edit where allowed, then any source activity), the item's
 actions, then Conversation, Runs, Sessions and Deliverables. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
-wait) is absent rather than rendered differently.
+wait) is absent rather than rendered differently. A native decision in the
+Inbox, and a stopped-work preview on the Bridge, link the item page as "Full
+history" and "View full history ↗"; a park without a question says "Open full
+history for context."
 
 A selection pane (`?sel=` on Bridge, `?item=` on Inbox) is a preview of the
 page, not another page. It renders the item through the same summary component
@@ -151,13 +162,13 @@ above). Each body figure that resembles one is listed here:
 
 | Body figure                                                                    | Decision                                                                                                                                                                |
 | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bridge Shuttlebay summary, runners online / capacity                           | Kept (restored after #4143): the ARC runners online over capacity, with the runners running a job beside it.                                                            |
+| Bridge Shuttlebay summary, runners online / total                              | Kept (restored after #4143, in its pre-#4135 form): host-inventory runners online over total, else ARC registered runners, fleet-wide, linking bare `/shuttlebay`.      |
 | Costs fleet readouts "Runners online", "Busy", "Queue depth", "Agents running" | Kept (restored after #4143), each with its 30-minute history. Shuttlebay's Runner fleet panel and Bridge's Active dispatches panel also draw them in their own filters. |
 | Agents fleet snapshot                                                          | Kept: live runs by pipeline, CLI sessions, runners busy, queue lifecycle and logical tasks, in Agents' filters.                                                         |
 | Sessions' and Agents' Recent completions "N merged · 24h"                      | Kept (Sessions' unfiltered figure restored after #4143): in the page's repository, fleet-wide without one, the same read as the rail's Merged · 24h.                    |
 | Bridge Inbox summary, decisions waiting                                        | Kept: it follows Bridge's repository, agent and find, and links the Inbox with them.                                                                                    |
 | Bridge Active dispatches count                                                 | Kept: the list's own count, in Bridge's repository, agent and find.                                                                                                     |
-| Bridge lifecycle line, fleet queue "queued · claimed · running"                | Kept: it breaks the queue into stages and adds running; the frame shows only queued + claimed.                                                                          |
+| Bridge lifecycle line, "N queued runs · N running runs" and the fleet queue    | Kept (restored after #4143): the shown runs' attempts beside the tasks they work, then the queue by stage; the frame shows only queued + claimed.                       |
 | Shuttlebay Runner fleet and Runners panel counts                               | Kept: the lists' own counts, narrowed by Shuttlebay's filters and updated live by the runner stream.                                                                    |
 | Shuttlebay tokens / min                                                        | Kept: a 30-minute rate in Shuttlebay's scope, not the frame's 24-hour total.                                                                                            |
 | Costs readout "Spend today"                                                    | Kept: spend is Costs' subject and the frame carries none.                                                                                                               |
@@ -184,13 +195,15 @@ These figures are defined here because they moved:
   finished in the last 24 hours in the Bridge's repository and agent scope.
   It links `/sessions` with `window=24h`, so the list it opens holds the runs
   it counts.
-- **ARC runners online / capacity** (Bridge's Shuttlebay summary) counts the
-  ARC runners online over their capacity, fleet-wide, with the runners
-  running a job beside it. It expires in the browser at its producers'
-  deadline, and the Bridge's chip beside it gives the direct executor's state.
-  Shuttlebay's Runner fleet panel counts the same runners online in its
-  filters, and its Runners panel also lists direct-executor runners, so that
-  count can be higher.
+- **Runners online** (Bridge's Shuttlebay summary) counts the host
+  inventory's runner pods online over all of them, fleet-wide ("Runners
+  online · fleet-wide"); without the inventory it shows the ARC lanes'
+  registered runners ("ARC runners registered · fleet-wide"), and
+  "Runner inventory unavailable" with neither. It links bare `/shuttlebay`.
+  The Bridge's Runner fleet panel carries the fleet chip, which expires in
+  the browser at its producers' deadline, and omits the busy and registered
+  runner histories it did not draw before; Shuttlebay's Runner fleet panel
+  draws them.
 - **Runners busy** and **Runners registered** (Shuttlebay's Runner fleet
   panel) are the same lanes' running and registered runners in Shuttlebay's
   filters, with utilisation, idle runners and 30-minute histories, updated
@@ -198,11 +211,12 @@ These figures are defined here because they moved:
   histories, and the token rate's expiry, wait for the browser's clock, so
   the server render and hydration agree.
 
-A route shows figures only for its own subject. Costs shows spend. Shuttlebay
-shows capacity. Bridge's subject is the fleet at a glance, so it shows one row
-of destination summaries: a count and a link for each other destination. A
-figure appears once on a page outside the frame; a summary does not repeat a
-count that a panel or toolbar on the same page already shows.
+Costs shows spend. Shuttlebay shows capacity. Bridge's subject is the fleet at
+a glance: one row of destination summaries (a count and a link for each other
+destination), beside the panels it drew before the unification (Active
+dispatches, Decision Inbox, Runner fleet, Stopped work). A summary and a panel
+on the Bridge may count the same thing; each was there before, and removing
+either needs the maintainer's approval.
 
 ## Moving a list or a figure
 
@@ -226,19 +240,18 @@ names any state other than running. Both are hidden under Work's `activity`
 and `principal` filters, which they cannot be matched against. Finished runs on `/sessions` narrow by
 `issue` and are hidden under `source=cli`, which lists interactive sessions
 only. The rail and the phone menu keep `repo` on Bridge, Inbox, Agents, Work,
-Sessions and Costs ("The page helper"). Bridge's
-Shuttlebay summary links Shuttlebay in the Bridge's repository and agent
-scope. Bridge's Jobs summary counts the registered jobs and the enabled
-ones and opens `/work/jobs`; its data warnings say when the job registry
-cannot be read. Both come from one job-registry list read per render, only
+Sessions and Costs ("The page helper"). Bridge's Work summary reads
+"Admitted queue · native work". Bridge's Jobs summary counts the registered
+jobs and the enabled ones and opens `/work/jobs`; its data warnings say when
+the job registry cannot be read, including when the Work context fails. Both come from one job-registry list read per render, only
 for a `work.operator` login with the `goose` pipeline, as before Jobs moved.
 
 Recorded exceptions:
 
 - `/work` shows its sub-navigation to a login without the Work grant; Jobs
   refuses such a login with its own message.
-- Tasks in flight counts live runs only; the retired "logical tasks" figure
-  also counted open needs-human items.
+- The Bridge's "tasks in flight" counts live runs only; Agents' Logical
+  tasks figure also counts open needs-human items.
 - Shuttlebay's CI wait, capacity and lanes narrow to the lanes serving a
   selected repository.
 - Inbox SLA figures appear on the Inbox only.
@@ -247,7 +260,6 @@ Recorded exceptions:
   Agents; the row keeps an "item" link to the item page.
 - The item page puts Actions above Conversation.
 - A preview's meta line shows the effective provider.
-- Bridge's "Run outcomes" link opens Sessions rather than Agents.
 
 ## One scaffold
 
@@ -310,18 +322,18 @@ run's title link), so a fix to one reaches every list. A `DataTable` with
 `stack` lays a `table` row out as a card on a phone, so a list that uses it
 needs no `card` form there.
 
-| Thing        | Row component                                      | Forms                                   | Lists and previews (form; the view each holds where a thing has several)                                                                                                                   |
-| ------------ | -------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live run     | `DispatchRow` (`run-rows.tsx`)                     | `table` (stacked on a phone), `preview` | Bridge Active dispatches (`table`); Bridge preview (`preview`)                                                                                                                             |
-| Finished run | `FinishedRunRow` (`run-rows.tsx`)                  | `table` (stacked on a phone), `preview` | Sessions Recent completions (`table`); Bridge and Sessions preview (`preview`)                                                                                                             |
-| Session      | `SessionRow` (`session-row.tsx`)                   | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                                                       |
-| Work item    | `ItemRow` (`item-row.tsx`)                         | `table`, `card`                         | Work admitted and recent (`item`: `table`, `card` on a phone); Work stopped (`stopped`: `card`); Work claimed-idle (`claimed`: `card`); Bridge post-deploy and blocked (`waiting`: `card`) |
-| Item run     | `RunRow` (`task/runs-section.tsx`)                 | `table`, `card`                         | Item page Runs (`itemRun`: `table`); a GitHub anchor's run timeline and its Runs without native history (`run`: `card`)                                                                    |
-| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard` or a native `NativeDecisionCard`)                                                                                                                       |
-| Runner       | `RunnerRow` (`runner-rows.tsx`)                    | `card`                                  | Shuttlebay Runners                                                                                                                                                                         |
-| Schedule     | `ScheduleRow` (`work/schedules/schedule-list.tsx`) | `table`, `card`                         | Work › Schedules (`table`, `card` on a phone)                                                                                                                                              |
-| Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)   | `card`                                  | Work › Jobs                                                                                                                                                                                |
-| Spend        | `LedgerRow` (`costs/ledger-tables.tsx`)            | `table`, `card`                         | Costs By issue (`issue`), By week (`week`), By pipeline and by model (`breakdown`), Spend by repository (`repository`); each `table`, `card` on a phone                                    |
+| Thing        | Row component                                      | Forms                                   | Lists and previews (form; the view each holds where a thing has several)                                                                                                                                         |
+| ------------ | -------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live run     | `DispatchRow` (`run-rows.tsx`)                     | `table` (stacked on a phone), `preview` | Bridge and Agents Active dispatches (`table`); Bridge and Agents preview (`preview`)                                                                                                                             |
+| Finished run | `FinishedRunRow` (`run-rows.tsx`)                  | `table` (stacked on a phone), `preview` | Agents Recent outcomes and Sessions Recent completions (`table`); Bridge, Agents and Sessions preview (`preview`)                                                                                                |
+| Session      | `SessionRow` (`session-row.tsx`)                   | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge and Agents CLI sessions (`card`); Bridge and Agents preview (`preview`); item page Sessions (`card`)                                                       |
+| Work item    | `ItemRow` (`item-row.tsx`)                         | `table`, `card`                         | Work admitted and recent (`item`: `table`, `card` on a phone); Work and Bridge stopped (`stopped`: `card`); Work and Agents claimed-idle (`claimed`: `card`); Bridge post-deploy and blocked (`waiting`: `card`) |
+| Item run     | `RunRow` (`task/runs-section.tsx`)                 | `table`, `card`                         | Item page Runs (`itemRun`: `table`); a GitHub anchor's run timeline and its Runs without native history (`run`: `card`)                                                                                          |
+| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard` or a native `NativeDecisionCard`)                                                                                                                                             |
+| Runner       | `RunnerRow` (`runner-rows.tsx`)                    | `card`                                  | Shuttlebay Runners                                                                                                                                                                                               |
+| Schedule     | `ScheduleRow` (`work/schedules/schedule-list.tsx`) | `table`, `card`                         | Work › Schedules (`table`, `card` on a phone)                                                                                                                                                                    |
+| Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)   | `card`                                  | Work › Jobs                                                                                                                                                                                                      |
+| Spend        | `LedgerRow` (`costs/ledger-tables.tsx`)            | `table`, `card`                         | Costs By issue (`issue`), By week (`week`), By pipeline and by model (`breakdown`), Spend by repository (`repository`); each `table`, `card` on a phone                                                          |
 
 One table, one panel and one status mark serve them:
 

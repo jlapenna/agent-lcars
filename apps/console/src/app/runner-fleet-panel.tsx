@@ -75,7 +75,11 @@ export function RunnerFleetPanel({
   workApiLatency,
   hostInventory,
   now,
+  showRunnerTelemetry = true,
 }: {
+  /** The busy and registered runner figures with their histories; off on
+   * the Bridge, which drew the panel without them before they existed. */
+  showRunnerTelemetry?: boolean;
   /** The clock the runner histories end at; without it they are not drawn. */
   now?: number;
   lanes?: ArcLaneStatus[];
@@ -202,12 +206,14 @@ export function RunnerFleetPanel({
             )}
         </tbody>
       </DataTable>
-      <RunnerTelemetry
-        lanes={lanes}
-        lanesIncomplete={lanesIncomplete}
-        filteredOut={filteredOut}
-        now={now}
-      />
+      {showRunnerTelemetry && (
+        <RunnerTelemetry
+          lanes={lanes}
+          lanesIncomplete={lanesIncomplete}
+          filteredOut={filteredOut}
+          now={now}
+        />
+      )}
       <div className="ops-telemetry" data-testid="fleet-telemetry">
         <TokenRateTelemetry tokenRate={tokenRate} />
         <div data-testid="fleet-ci-wait">

@@ -63,7 +63,7 @@ function IdleItemsSection({
 
 /**
  * The Bridge's wait sections. Named distinctly from the native Work
- * orchestrator's "Stopped work" (`ParkedWorkPanel`, on Work) - a GitHub item idle
+ * orchestrator's "Stopped work" (`ParkedWorkPanel`, on the Bridge and Work) - a GitHub item idle
  * only because it's waiting on the next deploy, or on an external
  * dependency, is not the same state as an agent explicitly parking itself
  * needing a human, and reusing that label for both made the Bridge look like

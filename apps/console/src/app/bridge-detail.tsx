@@ -2,6 +2,8 @@ import { isSourceManagedWork } from '@agent-lcars/work';
 import type { WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Stack, Text, Title } from '@mantine/core';
 
+import type { AgentRun } from '../lib/agent-activity';
+import { itemHref } from '../lib/item-href';
 import { ActionItemCard } from './action-item-card';
 import type { BridgeDetail as BridgeDetailDescriptor } from './bridge-rows';
 import { bridgeSelectionHref, type BridgeView } from './bridge-selection';
@@ -64,6 +66,7 @@ export function BridgeDetail({
   backLabel = 'All activity',
   cancel = async () => [null, undefined] as const,
   redispatch = async () => [null, undefined] as const,
+  runPreviewHref,
 }: {
   detail: BridgeDetailDescriptor;
   repoFilterKey?: string;
@@ -77,6 +80,9 @@ export function BridgeDetail({
    *  the no-op defaults keep this pane's own contract self-sufficient. */
   cancel?: WorkAction;
   redispatch?: WorkAction;
+  /** Where a previewed run without an item page links (`previewHref` on the
+   * run rows); the Bridge and Agents pass `agentsRunHref`. */
+  runPreviewHref?: (run: AgentRun) => string;
 }) {
   if (detail.kind === 'none') {
     return (
@@ -154,6 +160,9 @@ export function BridgeDetail({
                 label) ↗
               </Anchor>
             )}
+            <Anchor href={itemHref(detail.item.anchor)} size="xs">
+              View full history ↗
+            </Anchor>
           </Stack>
         </OpsPanel>
       ) : (
@@ -165,6 +174,7 @@ export function BridgeDetail({
                 run={detail.run}
                 item={detail.item}
                 session={detail.session}
+                previewHref={runPreviewHref?.(detail.run)}
               />
             )}
             {detail.kind === 'recentRun' && (
@@ -172,6 +182,7 @@ export function BridgeDetail({
                 form="preview"
                 run={detail.run}
                 session={detail.session}
+                previewHref={runPreviewHref?.(detail.run)}
               />
             )}
             {detail.kind === 'session' && (

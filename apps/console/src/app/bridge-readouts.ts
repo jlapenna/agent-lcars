@@ -1,6 +1,5 @@
 import { workRepository } from '@agent-lcars/work';
-import type { ItemView, WorkSummary } from '@agent-lcars/work/derive';
-import type { ReactNode } from 'react';
+import type { ItemView } from '@agent-lcars/work/derive';
 
 import type { AgentActivity, AgentRun } from '../lib/agent-activity';
 import type { AutoscalerStatusResult } from '../lib/autoscaler-status';
@@ -12,7 +11,6 @@ import { repoKey } from '../lib/watched-repo';
 import type { ConsoleReadout } from './console-readouts';
 import { formatCost, formatDuration } from './format';
 import type { RunViewFilters } from './run-view-filters';
-import { matchesStoppedWork } from './stopped-work-query';
 import { matchesWorkView, parseWorkViewFilters } from './work/work-list-query';
 
 const UNAVAILABLE = '—';
@@ -404,12 +402,6 @@ export interface BridgeWorkSummaryInput {
   /** Whether older native tasks may hold additional admitted items past the
    *  bounded first page. */
   hasMoreAdmitted: boolean;
-  /** The first page of Work's Stopped work section, in the same repository
-   *  scope; `undefined` when that read failed. */
-  stopped?: {
-    items: readonly Pick<WorkSummary, 'id' | 'spec'>[];
-    hasMore: boolean;
-  };
   /** The same Bridge toolbar filters forwarded onto the Work destination link. */
   view: RunViewFilters;
   now?: number;
@@ -460,8 +452,7 @@ export async function loadBridgeAdmittedWork(input: {
 /**
  * Derives the Work destination readout's counts. Admitted work uses the exact
  * Work destination view filter (`agent`, `window`, `q`), matching what
- * `/work`'s Admitted queue displays; stopped work uses the agent and find
- * Work's Stopped work section applies, so each count matches what the link
+ * `/work`'s Admitted queue displays, so the count matches what the link
  * opens.
  */
 export function bridgeWorkSummary(
@@ -477,19 +468,8 @@ export function bridgeWorkSummary(
     error: input.error,
     admittedCount,
     hasMoreAdmitted: input.hasMoreAdmitted,
-    stopped: input.stopped && {
-      count: input.stopped.items.filter((item) =>
-        matchesStoppedWork(item, input.view),
-      ).length,
-      hasMore: input.stopped.hasMore,
-    },
   };
 }
-
-/** What the Bridge's Shuttlebay figure counts: the ARC runners online over
- * their capacity, fleet-wide, with the runners running a job beside it
- * (docs/console-information-architecture.md, "Figures"). */
-export const RUNNER_COUNT_LABEL = 'ARC runners online / capacity';
 
 export interface BridgeDestinationReadoutsInput {
   /** Agents in the Bridge's repository scope and view. */
@@ -498,15 +478,11 @@ export interface BridgeDestinationReadoutsInput {
   liveRunsAvailable: boolean;
   activeCliSessionCount: number;
   cliSessionsAvailable: boolean;
-  /** ARC runners online / capacity (`RUNNER_COUNT_LABEL`); undefined when
-   * the fleet read has no current figure. A node lets a live island expire
-   * the figure in the browser. */
-  runnerCount?: ReactNode;
-  /** The producers' own status line (`FleetChip`), which expires with the
-   * figure; replaces the generic detail when given. */
-  runnerStatus?: ReactNode;
-  /** Shuttlebay in the Bridge's repository and agent scope. */
-  shuttlebayHref: string;
+  /** Runners online / total from the host inventory, or the ARC lanes'
+   * registered runners without it; undefined when neither was read. */
+  runnerCount?: string | number;
+  /** Whether `runnerCount` came from the host inventory. */
+  hasHostInventory: boolean;
   inboxHref: string;
   decisionCount: number;
   nativeInboxAvailable: boolean;
@@ -520,8 +496,6 @@ export interface BridgeDestinationReadoutsInput {
     error?: string;
     admittedCount: number;
     hasMoreAdmitted: boolean;
-    /** Undefined when the stopped-work read failed. */
-    stopped?: { count: number; hasMore: boolean };
   };
   sessionsHref: string;
   /** Runs that finished in the last 24 hours, in scope; undefined when the
@@ -539,7 +513,6 @@ export function bridgeDestinationReadouts(
   input: BridgeDestinationReadoutsInput,
 ): ConsoleReadout[] {
   const workAvailable = input.work.authorized && !input.work.error;
-  const stopped = input.work.stopped;
   return [
     {
       id: 'agents',
@@ -553,13 +526,14 @@ export function bridgeDestinationReadouts(
     {
       id: 'shuttlebay',
       label: 'Shuttlebay',
-      href: input.shuttlebayHref,
+      href: '/shuttlebay',
       value: input.runnerCount ?? UNAVAILABLE,
       detail:
-        input.runnerStatus ??
-        (input.runnerCount === undefined
-          ? 'Runner status unavailable'
-          : `${RUNNER_COUNT_LABEL} · fleet-wide`),
+        input.runnerCount === undefined
+          ? 'Runner inventory unavailable'
+          : input.hasHostInventory
+            ? 'Runners online · fleet-wide'
+            : 'ARC runners registered · fleet-wide',
     },
     {
       id: 'inbox',
@@ -594,11 +568,7 @@ export function bridgeDestinationReadouts(
         ? 'Work summary unavailable'
         : !input.work.authorized
           ? 'Work grant required'
-          : `Admitted queue · ${
-              stopped === undefined
-                ? 'stopped work unavailable'
-                : `${stopped.count}${stopped.hasMore ? '+' : ''} stopped`
-            }`,
+          : 'Admitted queue · native work',
     },
     {
       id: 'jobs',

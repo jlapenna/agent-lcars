@@ -43,6 +43,7 @@ import { fleetTokenRate, TOKEN_RATE_READ_FAILED } from '../lib/token-rate';
 import { getTokenRateSnapshot } from '../lib/token-rate-data';
 import { type BoardCard, BridgeSections } from './action-items-board';
 import {
+  agentsRunHref,
   FleetChip,
   isActiveCliSession,
   type RunItemRef,
@@ -54,7 +55,6 @@ import {
   dispatchFigures,
   finishedRunsLastDay,
   loadBridgeAdmittedWork,
-  RUNNER_COUNT_LABEL,
   WORK_SUMMARY_UNAVAILABLE_ERROR,
 } from './bridge-readouts';
 import { resolveBridgeDetail } from './bridge-rows';
@@ -75,7 +75,6 @@ import { decisionRows } from './decision-rows';
 import { DeckInboxSummary } from './deck-inbox-summary';
 import { FilterToolbar } from './filter-toolbar';
 import { SPEND_READ_FAILED } from './fleet-readouts';
-import { FleetOnlineCount } from './fleet-status';
 import { formatRelativeTime } from './format';
 import { inboxCardAgent, inboxCardMetadata } from './inbox-card';
 import { jobsSummary } from './jobs-summary';
@@ -99,6 +98,7 @@ import {
   parseRunViewFilters,
   type RunViewFilters,
 } from './run-view-filters';
+import { onlineRunnerCount } from './runner-rows';
 import {
   matchesStoppedWork,
   STOPPED_WORK_PANEL_ERROR,
@@ -131,7 +131,6 @@ async function getWorkSummary(
   admittedItems: ItemView[];
   hasMoreAdmitted: boolean;
   error?: string;
-  stopped?: { items: WorkSummary[]; hasMore: boolean };
   /** The Stopped work panel's page. */
   stoppedPage: {
     items: WorkSummary[];
@@ -187,9 +186,6 @@ async function getWorkSummary(
     admittedItems: admitted.admittedItems,
     hasMoreAdmitted: admitted.hasMoreAdmitted,
     error: admitted.error,
-    stopped: stopped.panelError
-      ? undefined
-      : { items: stopped.items, hasMore: stopped.hasMoreTasks },
     stoppedPage: {
       items: stopped.items,
       hasMoreTasks: stopped.hasMoreTasks,
@@ -264,7 +260,6 @@ async function IndexBody({
       admittedItems,
       hasMoreAdmitted,
       error: workSummaryError,
-      stopped: stoppedWork,
       stoppedPage,
     },
     nativeInbox,
@@ -299,7 +294,8 @@ async function IndexBody({
         return undefined;
       }),
     ),
-    // A warning only: the Jobs count lives on /work/jobs.
+    // The Jobs summary's count, and its warning when the registry is
+    // unreadable.
     timings.time('jobs', jobsSummary()),
   ]);
   timings.log();
@@ -447,20 +443,13 @@ async function IndexBody({
   if (view.q) inboxQuery.set('q', view.q);
   const inboxHref = inboxQuery.size ? `/inbox?${inboxQuery}` : '/inbox';
   const decisionCount = decisionCards.length;
-  // The figure the frame's rail shows, from the activity read the Bridge
-  // already holds: no separate autoscaler read for one count. Both islands
-  // expire it in the browser at the producers' own deadline.
-  const fleet = activity.fleet;
+  const runners = autoscaler.hostInventory?.runners;
+  const runnerCount = runners
+    ? `${onlineRunnerCount(runners)} / ${runners.length}`
+    : activity.fleet?.registered;
   const selectRun = (run: AgentRun) =>
     bridgeSelectionHref(runKey(run), repoFilterKey, selectionView);
-  const outcomesHref = finishedRunsHref(repoFilterKey, view);
-  // The scope Shuttlebay narrows its lanes and token rate to.
-  const shuttlebayQuery = new URLSearchParams();
-  if (repoFilterKey) shuttlebayQuery.set('repo', repoFilterKey);
-  if (view.agent) shuttlebayQuery.set('agent', view.agent);
-  const shuttlebayHref = shuttlebayQuery.size
-    ? `/shuttlebay?${shuttlebayQuery}`
-    : '/shuttlebay';
+  const outcomesHref = agentsScopedHref(repoFilterKey, view);
   const workHref = workListHref({
     repo: repoFilterKey,
     agent: view.agent,
@@ -518,26 +507,13 @@ async function IndexBody({
       <ConsoleReadouts
         label="Destination summaries"
         readouts={bridgeDestinationReadouts({
-          agentsHref: agentsScopedHref(repoFilterKey, view),
+          agentsHref: outcomesHref,
           liveRunCount: liveRuns.length,
           liveRunsAvailable: activity.queue !== undefined,
           activeCliSessionCount: activeCliSessions.length,
           cliSessionsAvailable: cliSessionWarnings.length === 0,
-          // Runners online, with the runners running a job beside it.
-          ...(fleet?.online !== undefined && {
-            runnerCount: <FleetOnlineCount fleet={fleet} />,
-          }),
-          // The figure is the ARC runners; the chip adds the direct
-          // executor, which that figure does not count.
-          runnerStatus:
-            fleet?.online === undefined ? (
-              <FleetChip fleet={fleet} />
-            ) : (
-              <>
-                {RUNNER_COUNT_LABEL} · <FleetChip fleet={fleet} executorOnly />
-              </>
-            ),
-          shuttlebayHref,
+          runnerCount,
+          hasHostInventory: runners !== undefined,
           inboxHref,
           decisionCount,
           nativeInboxAvailable: nativeInbox.available,
@@ -552,7 +528,6 @@ async function IndexBody({
             error: workSummaryError,
             admittedItems,
             hasMoreAdmitted,
-            stopped: stoppedWork,
             view,
             now,
           }),
@@ -586,6 +561,7 @@ async function IndexBody({
           <div className="ops-stack">
             <ActiveDispatchesPanel
               liveRuns={liveRuns}
+              previewHrefFor={agentsRunHref}
               unavailable={activity.warnings.includes(LIVE_RUNS_UNAVAILABLE)}
               showRunner
               lifecycle={{
@@ -693,6 +669,7 @@ async function IndexBody({
               })}
               workApiLatency={autoscaler.queueExecutor?.workApiLatency}
               hostInventory={autoscaler.hostInventory}
+              showRunnerTelemetry={false}
             />
             <CliSessionsPanel
               sessions={activeCliSessions}
@@ -727,6 +704,7 @@ async function IndexBody({
               view={selectionView}
               cancel={cancelItem}
               redispatch={redispatchItem}
+              runPreviewHref={agentsRunHref}
             />
           </div>
         )}

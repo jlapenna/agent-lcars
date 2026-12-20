@@ -60,10 +60,12 @@ export function runnerFitMeta(
 
 function RunnerJob({ runner }: { runner: FleetRunner }) {
   if (runner.work) {
-    return (
+    return runner.work.href ? (
       <Anchor href={runner.work.href} className="ops-ref">
         {runner.work.label}
       </Anchor>
+    ) : (
+      <>{runner.work.label}</>
     );
   }
   if (runner.runId) return <>run {runner.runId.slice(0, 8)}</>;

@@ -53,7 +53,7 @@ const card: NativeDecisionCard = {
 };
 
 describe('native decision question', () => {
-  it('points a question-less park at the summary title, the pane link to the item', () => {
+  it('points a question-less park at the full history', () => {
     render(
       <MantineProvider>
         <NativeDecisionDetail
@@ -75,13 +75,16 @@ describe('native decision question', () => {
     );
     expect(
       screen.getByText(
-        'Agent parked without a question. Open the item from its title for context.',
+        'Agent parked without a question. Open full history for context.',
       ),
     ).toBeTruthy();
     expect(
       screen.getByRole('link', { name: 'Choose storage' }),
     ).toHaveAttribute('href', `/work/${card.work.anchor.workId}`);
-    expect(screen.queryByText(/full history/iu)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Full history' })).toHaveAttribute(
+      'href',
+      `/work/${card.work.anchor.workId}`,
+    );
   });
 });
 
@@ -371,10 +374,13 @@ describe('native decision Reply', () => {
       </MantineProvider>,
     );
     expect(screen.getByText('Which storage should I use?')).toBeVisible();
-    // The item summary's title is the pane's one link to the item page.
     expect(
       screen.getByRole('link', { name: 'Choose storage' }),
     ).toHaveAttribute('href', `/work/${card.work.anchor.workId}`);
+    expect(screen.getByRole('link', { name: 'Full history' })).toHaveAttribute(
+      'href',
+      `/work/${card.work.anchor.workId}`,
+    );
     expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull();
   });
 });

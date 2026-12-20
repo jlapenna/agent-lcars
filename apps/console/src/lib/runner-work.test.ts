@@ -64,6 +64,10 @@ describe('runner work', () => {
     expect(
       runnerWorkFor({ repo, pipeline: 'codex', workId: 'w-1' } as never),
     ).toMatchObject({ label: 'agent-lcars work', href: '/work/w-1' });
+    // Neither anchor: no page, rather than a link to `/work/`.
+    expect(
+      runnerWorkFor({ repo, pipeline: 'codex' } as never).href,
+    ).toBeUndefined();
   });
 
   it('resolves each run once and attaches it to its row', async () => {

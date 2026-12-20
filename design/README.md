@@ -40,8 +40,13 @@ Decisions the prototype already carries:
   Work's Jobs sub-page (`/work/jobs`). Settings opens from the ⋮ menu. Agents
   (#4135) and the Jobs rail entry (#4104) were removed without the
   maintainer's approval and are restored in the console, with the Bridge's
-  decision inbox, runner fleet and stopped work. The prototype (`fleet-console.html`) does not draw
-  them yet; until it does, the console and
+  Agents summary, decision inbox, runner fleet, stopped work and lifecycle
+  line, and the `/task` frame. The prototype (`fleet-console.html`) does not
+  draw them yet, and its Bridge destination summaries
+  (`destinationReadouts()`) still show the Shuttlebay figure as "ARC runners
+  running a job" and Work as "Admitted queue · N stopped"; the console shows
+  "Runners online · fleet-wide" and "Admitted queue · native work", as before
+  #4135. Until the prototype is redrawn, the console and
   `docs/console-information-architecture.md` are the reference for them.
 - Jobs lists all registered jobs, including disabled and invalid sources, with
   search and state filters. One selected detail holds the overview, definition
@@ -60,8 +65,10 @@ Decisions the prototype already carries:
   sources) opens with one sub-navigation row above its workspace: square
   segment modules at the secondary strength, the current one at full accent,
   wrapping onto a second row on a narrow phone, each a 44px target below 64em.
-  It replaces the toolbar's and subtitle's ad hoc Schedules and Issue sources
-  links. The prototype opens on Work › Jobs; `#work/schedules`, `#work/jobs`
+  The toolbar's Issue sources and Schedules links, the subtitle's schedules
+  link and Issue sources' Work history link stay beside it: they were there
+  before the row and are restored (#4104 removed them without approval). The
+  prototype draws only the row. The prototype opens on Work › Jobs; `#work/schedules`, `#work/jobs`
   and `#work/issues` open the other sub-pages.
 - Work detail shows each round as its human turn, the agent's turn and, under
   the agent's turn, two small dim lines of what the run's worker saw the agent

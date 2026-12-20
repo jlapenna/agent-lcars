@@ -74,6 +74,7 @@ async function IssuesContent({
                 />
               ),
             }}
+            trailing={<Anchor href="/work">Work history →</Anchor>}
           />
         }
       >

@@ -1,4 +1,4 @@
-import type { ItemView, WorkSummary } from '@agent-lcars/work/derive';
+import type { ItemView } from '@agent-lcars/work/derive';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { RunTimeline } from '../lib/run-history';
@@ -419,7 +419,7 @@ describe('bridgeDestinationReadouts', () => {
     activeCliSessionCount: 2,
     cliSessionsAvailable: true,
     runnerCount: '16 / 21',
-    shuttlebayHref: '/shuttlebay?repo=jlapenna%2Fagent-lcars&agent=claude',
+    hasHostInventory: true,
     inboxHref: '/inbox?repo=jlapenna%2Fagent-lcars',
     decisionCount: 2,
     nativeInboxAvailable: true,
@@ -431,7 +431,6 @@ describe('bridgeDestinationReadouts', () => {
       authorized: true,
       admittedCount: 1,
       hasMoreAdmitted: false,
-      stopped: { count: 3, hasMore: false },
     },
     sessionsHref: '/sessions?repo=jlapenna%2Fagent-lcars',
     finishedRuns: { count: 14, partial: false },
@@ -460,7 +459,7 @@ describe('bridgeDestinationReadouts', () => {
       label: 'Work',
       href: '/work?repo=jlapenna%2Fagent-lcars',
       value: 1,
-      detail: 'Admitted queue · 3 stopped',
+      detail: 'Admitted queue · native work',
     });
     expect(readouts[5]).toEqual({
       id: 'jobs',
@@ -504,42 +503,41 @@ describe('bridgeDestinationReadouts', () => {
     });
   });
 
-  it("counts ARC runners online, named as such, linking Shuttlebay in the Bridge's scope", () => {
+  it('counts runners online from the host inventory, else ARC registered runners', () => {
     expect(bridgeDestinationReadouts(healthyDestinations)[1]).toEqual({
       id: 'shuttlebay',
       label: 'Shuttlebay',
-      // Repository and agent carry over, so its lanes and token rate are in
-      // the same scope one click away.
-      href: '/shuttlebay?repo=jlapenna%2Fagent-lcars&agent=claude',
+      href: '/shuttlebay',
       value: '16 / 21',
-      detail: 'ARC runners online / capacity · fleet-wide',
+      detail: 'Runners online · fleet-wide',
+    });
+    expect(
+      bridgeDestinationReadouts({
+        ...healthyDestinations,
+        runnerCount: 5,
+        hasHostInventory: false,
+      })[1],
+    ).toMatchObject({
+      value: 5,
+      detail: 'ARC runners registered · fleet-wide',
     });
     expect(
       bridgeDestinationReadouts({
         ...healthyDestinations,
         runnerCount: undefined,
+        hasHostInventory: false,
       })[1],
-    ).toMatchObject({ value: '—', detail: 'Runner status unavailable' });
-    expect(
-      bridgeDestinationReadouts({
-        ...healthyDestinations,
-        runnerStatus: 'status line',
-      })[1],
-    ).toMatchObject({ value: '16 / 21', detail: 'status line' });
+    ).toMatchObject({ value: '—', detail: 'Runner inventory unavailable' });
   });
 
-  it('shows unavailable finished runs and stopped work instead of zero', () => {
+  it('shows unavailable finished runs instead of zero', () => {
     const readouts = bridgeDestinationReadouts({
       ...healthyDestinations,
       finishedRuns: undefined,
-      work: { ...healthyDestinations.work, stopped: undefined },
     });
     expect(readouts[3]).toMatchObject({
       value: '—',
       detail: 'Finished runs unavailable',
-    });
-    expect(readouts[4]).toMatchObject({
-      detail: 'Admitted queue · stopped work unavailable',
     });
   });
 
@@ -550,12 +548,11 @@ describe('bridgeDestinationReadouts', () => {
         authorized: true,
         admittedCount: 200,
         hasMoreAdmitted: true,
-        stopped: { count: 3, hasMore: false },
       },
     });
     expect(readouts[4]).toMatchObject({
       value: '200+',
-      detail: 'Admitted queue · 3 stopped',
+      detail: 'Admitted queue · native work',
     });
   });
 
@@ -618,34 +615,6 @@ describe('bridgeDestinationReadouts', () => {
       updatedAt: overrides.updatedAt,
     })),
     sessions: [],
-    createdAt: overrides.updatedAt,
-    updatedAt: overrides.updatedAt,
-  });
-
-  const makeStoppedSummary = (overrides: {
-    id: string;
-    anchor?: WorkSummary['anchor'];
-    updatedAt: string;
-    repo?: string;
-    pipeline?: WorkSummary['spec']['pipeline'];
-    title?: string;
-    principal?: string;
-    state?: WorkSummary['state'];
-  }): WorkSummary => ({
-    id: overrides.id,
-    anchor: overrides.anchor ?? { workId: overrides.id },
-    state: overrides.state ?? 'parked',
-    spec: {
-      title: overrides.title ?? `Stopped ${overrides.id}`,
-      description: 'Description',
-      target: { repo: overrides.repo ?? 'jlapenna/agent-lcars' },
-      pipeline: overrides.pipeline ?? 'claude',
-    },
-    origin: {
-      channel: 'console',
-      principal: overrides.principal ?? 'github:jlapenna',
-    },
-    runs: [],
     createdAt: overrides.updatedAt,
     updatedAt: overrides.updatedAt,
   });
@@ -768,42 +737,6 @@ describe('bridgeDestinationReadouts', () => {
       value: '—',
       detail: 'Work summary unavailable',
     });
-  });
-
-  it('counts stopped work with the agent and find Work applies', () => {
-    const work = bridgeWorkSummary({
-      authorized: true,
-      admittedItems: [],
-      hasMoreAdmitted: false,
-      stopped: {
-        items: [
-          makeStoppedSummary({
-            id: '01NATIVE000000000000000001',
-            updatedAt: '2026-11-26T17:50:00.000Z',
-            title: 'Bound the session listing',
-          }),
-          makeStoppedSummary({
-            id: '01NATIVE000000000000000002',
-            updatedAt: '2026-11-26T17:40:00.000Z',
-            pipeline: 'codex',
-          }),
-        ],
-        hasMore: true,
-      },
-      view: { agent: 'claude', q: 'session' },
-    });
-    expect(work.stopped).toEqual({ count: 1, hasMore: true });
-    expect(
-      bridgeDestinationReadouts({ ...healthyDestinations, work })[4],
-    ).toMatchObject({ value: 0, detail: 'Admitted queue · 1+ stopped' });
-    expect(
-      bridgeWorkSummary({
-        authorized: true,
-        admittedItems: [],
-        hasMoreAdmitted: false,
-        view: {},
-      }).stopped,
-    ).toBeUndefined();
   });
 });
 

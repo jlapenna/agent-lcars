@@ -35,6 +35,7 @@ describe('jobsSummary', () => {
     context.mockRejectedValue(new Error('no runtime'));
     expect(await jobsSummary()).toEqual({
       detail: 'Job registry unavailable',
+      warning: JOB_REGISTRY_UNAVAILABLE,
     });
     expect(listFor).not.toHaveBeenCalled();
   });

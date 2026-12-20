@@ -112,7 +112,7 @@ test.describe('Bridge destination summaries @smoke', () => {
     ).toHaveAttribute('href', '/work/schedules');
     await expect(
       dispatches.getByRole('link', { name: /Run outcomes/ }),
-    ).toHaveAttribute('href', '/sessions');
+    ).toHaveAttribute('href', '/agents');
     await expect(
       dispatches.getByRole('link', { name: /Event-driven work/ }),
     ).toHaveAttribute('href', '/work?activity=events');
@@ -195,7 +195,7 @@ test.describe('Bridge destination summaries @smoke', () => {
       'href',
       '/sessions?repo=supersprinklesracing%2Fsprinkles',
     );
-    // Costs filters by repository too; Shuttlebay's rail link is fleet-wide.
+    // Costs filters by repository too; Shuttlebay's links are fleet-wide.
     await expect(rail.locator('a[data-destination="costs"]')).toHaveAttribute(
       'href',
       '/costs?repo=supersprinklesracing%2Fsprinkles',
@@ -205,7 +205,7 @@ test.describe('Bridge destination summaries @smoke', () => {
     ).toHaveAttribute('href', '/shuttlebay');
     await expect(page.getByTestId('readout-shuttlebay')).toHaveAttribute(
       'href',
-      '/shuttlebay?repo=supersprinklesracing%2Fsprinkles&agent=claude',
+      '/shuttlebay',
     );
   });
 

@@ -16,7 +16,9 @@ vi.mock('./action-item-card', () => ({
   ),
 }));
 vi.mock('./run-rows', () => ({
-  DispatchRow: () => <div data-testid="live-run-detail" />,
+  DispatchRow: ({ previewHref }: { previewHref?: string }) => (
+    <div data-testid="live-run-detail" data-preview-href={previewHref} />
+  ),
   FinishedRunRow: () => <div data-testid="recent-run-detail" />,
 }));
 vi.mock('./session-row', () => ({
@@ -142,6 +144,22 @@ describe('BridgeDetail', () => {
     expect(screen.getByTestId('live-run-detail')).toBeInTheDocument();
   });
 
+  it("passes the page's run preview target to the previewed row", () => {
+    const detail: Descriptor = { kind: 'liveRun', run: { id: 'r1' } };
+    render(
+      <MantineProvider>
+        <BridgeDetail
+          detail={detail}
+          runPreviewHref={(run) => `/agents?sel=run:${run.id}`}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('live-run-detail')).toHaveAttribute(
+      'data-preview-href',
+      '/agents?sel=run:r1',
+    );
+  });
+
   it('previews native stopped work with its cancel and redispatch controls', () => {
     const cancel = vi.fn(async () => [null, undefined] as const);
     const redispatch = vi.fn(async () => [null, undefined] as const);
@@ -169,6 +187,9 @@ describe('BridgeDetail', () => {
       screen.getByRole('button', { name: /redispatch/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /view full history/i }),
+    ).toHaveAttribute('href', '/work/01M107KR3X6VDH7NZ4JDXZNSS2');
   });
 
   it("lists each stopped item's runs with their outcome under the summary", () => {

@@ -73,7 +73,8 @@ export type FleetRunnerState = (typeof FLEET_RUNNER_STATES)[number];
 /** The work item a direct runner runs, resolved by the console server. */
 export interface RunnerWork {
   label: string;
-  href: string;
+  /** Undefined when the run names neither an issue nor a Work item. */
+  href?: string;
   /** `owner/name`. */
   repo: string;
   pipeline: string;

@@ -76,26 +76,6 @@ test.describe('populated dashboard', () => {
     });
   }
 
-  for (const path of ['/agents']) {
-    test(`expires projected fleet capacity locally on ${path} while dashboard streaming is denied`, async ({
-      page,
-    }) => {
-      await page.route('**/api/dashboard/stream', (route) =>
-        route.fulfill({ status: 401, body: 'denied' }),
-      );
-      await page.clock.install();
-      await page.goto(path);
-      await expect(page.getByTestId('fleet-chip')).toHaveText(
-        '2 GitHub runners online (1 running) · Direct executor ready (limit 3)',
-      );
-      await page.clock.fastForward(195_000);
-      await expect(page.getByTestId('fleet-chip')).toHaveText(
-        'GitHub runner status unavailable · Direct executor status unavailable',
-      );
-      await expect(page.getByTestId('metric-runner-occupancy')).toHaveCount(0);
-    });
-  }
-
   // A run in flight previews on Bridge; a finished run without a session
   // page previews on Sessions (docs/console-information-architecture.md).
   const RUN_HOMES = [
@@ -174,32 +154,25 @@ test.describe('populated dashboard', () => {
     });
   }
 
-  test('expires projected fleet capacity locally on the Bridge while dashboard streaming is denied', async ({
-    page,
-  }) => {
-    await page.route('**/api/dashboard/stream', (route) =>
-      route.fulfill({ status: 401, body: 'denied' }),
-    );
-    await page.clock.install();
-    await page.goto('/');
-    // The figure counts the ARC runners and says so; the chip beside it adds
-    // only the direct executor.
-    await expect(page.getByTestId('readout-shuttlebay')).toContainText(
-      'ARC runners online / capacity',
-    );
-    await expect(
-      page.getByTestId('readout-shuttlebay').getByTestId('fleet-chip'),
-    ).toHaveText('Direct executor ready (limit 3)');
-    await expect(page.getByTestId('fleet-online')).toHaveText(/^2( \/ \d+)?$/);
-    // The busy runners stay beside the figure, as the old chip read them.
-    await expect(page.getByTestId('fleet-busy')).toHaveText('(1 running)');
-    await page.clock.fastForward(195_000);
-    await expect(
-      page.getByTestId('readout-shuttlebay').getByTestId('fleet-chip'),
-    ).toHaveText('Direct executor status unavailable');
-    await expect(page.getByTestId('fleet-online')).toHaveText('—');
-    await expect(page.getByTestId('fleet-busy')).toHaveCount(0);
-  });
+  for (const path of ['/', '/agents']) {
+    test(`expires projected fleet capacity locally on ${path} while dashboard streaming is denied`, async ({
+      page,
+    }) => {
+      await page.route('**/api/dashboard/stream', (route) =>
+        route.fulfill({ status: 401, body: 'denied' }),
+      );
+      await page.clock.install();
+      await page.goto(path);
+      await expect(page.getByTestId('fleet-chip')).toHaveText(
+        '2 GitHub runners online (1 running) · Direct executor ready (limit 3)',
+      );
+      await page.clock.fastForward(195_000);
+      await expect(page.getByTestId('fleet-chip')).toHaveText(
+        'GitHub runner status unavailable · Direct executor status unavailable',
+      );
+      await expect(page.getByTestId('metric-runner-occupancy')).toHaveCount(0);
+    });
+  }
 
   test('renders each Inbox reason against real items', async ({ page }) => {
     await page.goto('/inbox');
@@ -392,9 +365,9 @@ test.describe('populated dashboard', () => {
     // Live: a running row (with its elapsed/turn gauges) and a queued row
     // stalled past the threshold, which is what drives the queue alert.
     await expect(page.getByTestId('queue-health-alert')).toBeVisible();
-    await expect(
-      page.getByTestId('readout-shuttlebay').getByTestId('fleet-chip'),
-    ).toHaveText('Direct executor ready (limit 3)');
+    await expect(page.getByTestId('fleet-chip')).toHaveText(
+      '2 GitHub runners online (1 running) · Direct executor ready (limit 3)',
+    );
 
     // #306: the fixture's duplicate live attempt on the same issue/pipeline
     // is no longer collapsed away - both rows render, grouped under one
@@ -411,14 +384,19 @@ test.describe('populated dashboard', () => {
     await expect(duplicateAlert).toBeVisible();
     await expect(duplicateAlert).toContainText('2 claude');
 
-    // The live run's lifecycle line: logical tasks beside the fleet queue;
-    // under it, the shown runs' queue depth and agents running.
+    // The live run's lifecycle line: logical tasks and the shown runs'
+    // attempts beside the fleet queue; under it, queue depth and agents
+    // running.
     await expect(page.getByTestId('queue-lifecycle')).toBeVisible();
     await expect(page.getByTestId('metric-logical-tasks')).toBeVisible();
     await expect(page.getByTestId('metric-queued-attempts')).toHaveText(
-      /^\d+$/,
+      /^\d+ queued runs?$/,
     );
     await expect(page.getByTestId('metric-running-attempts')).toHaveText(
+      /^\d+ running runs?$/,
+    );
+    await expect(page.getByTestId('metric-queue-depth')).toHaveText(/^\d+$/);
+    await expect(page.getByTestId('metric-agents-running-runs')).toHaveText(
       /^\d+ running runs?$/,
     );
     await expect(page.getByTestId('dispatch-agents-running')).toContainText(
@@ -426,10 +404,8 @@ test.describe('populated dashboard', () => {
     );
 
     await page.getByRole('link', { name: 'Run outcomes →' }).click();
-    await expect(page).toHaveURL('/sessions');
-    const recent = page
-      .getByTestId('finished-runs')
-      .getByTestId('recent-outcomes');
+    await expect(page).toHaveURL('/agents');
+    const recent = page.getByTestId('recent-outcomes');
     await expect(recent).toBeVisible();
 
     // success / failed / timeout: the three data colors #40 calls out as

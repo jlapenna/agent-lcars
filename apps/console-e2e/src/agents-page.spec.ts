@@ -50,7 +50,7 @@ test.describe('/agents page @smoke', () => {
     ).toHaveAttribute('href', '/work/schedules');
     await expect(
       dispatches.getByRole('link', { name: /Run outcomes/ }),
-    ).toHaveAttribute('href', '/sessions');
+    ).toHaveAttribute('href', '/agents');
     await expect(
       dispatches.getByRole('link', { name: /Event-driven work/ }),
     ).toHaveAttribute('href', '/work?activity=events');

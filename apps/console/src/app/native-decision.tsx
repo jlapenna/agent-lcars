@@ -1,6 +1,7 @@
 'use client';
 
-import { Button, Stack, Text, Textarea } from '@mantine/core';
+import { Anchor, Button, Stack, Text, Textarea } from '@mantine/core';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   useEffect,
@@ -144,6 +145,9 @@ export function NativeDecisionDetail({
           {nativeCardText(card)}
         </Text>
       )}
+      <Anchor component={Link} href={`/work/${work.anchor.workId}`}>
+        Full history
+      </Anchor>
       {trajectory}
       {replyToWorkItem && (canReply || text || pending) ? (
         <>

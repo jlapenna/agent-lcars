@@ -26,9 +26,13 @@ export async function jobsSummary(): Promise<JobsSummary> {
   try {
     work = await workContext();
   } catch (error) {
-    // No principal, so no read: Bridge's Work panels report this failure.
-    logger.error('agent-lcars: Bridge job registry context failed:', error);
-    return { detail: 'Job registry unavailable' };
+    // No principal, so no read; the registry is as unreadable as when the
+    // list read fails, and says so the same way.
+    logger.error('agent-lcars: Bridge jobs summary unavailable:', error);
+    return {
+      detail: 'Job registry unavailable',
+      warning: JOB_REGISTRY_UNAVAILABLE,
+    };
   }
   const { principal, runtime } = work;
   if (

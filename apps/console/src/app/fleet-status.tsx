@@ -50,10 +50,6 @@ function useFreshFleet(fleet: FleetSummary | undefined) {
       Number.isFinite(githubDeadline) && now <= githubDeadline
         ? fleet?.registered
         : undefined,
-    capacity:
-      Number.isFinite(githubDeadline) && now <= githubDeadline
-        ? fleet?.capacity
-        : undefined,
     directExecutor:
       Number.isFinite(executorDeadline) && now <= executorDeadline
         ? fleet?.directExecutor
@@ -63,15 +59,7 @@ function useFreshFleet(fleet: FleetSummary | undefined) {
 
 /** Small live islands keep the server-owned activity tree out of the client
  * bundle while expiring capacity even when streams stall or never change. */
-export function FleetChip({
-  fleet,
-  executorOnly = false,
-}: {
-  fleet?: FleetSummary;
-  /** Only the direct executor's half, beside a figure that already counts
-   * the GitHub runners. */
-  executorOnly?: boolean;
-}) {
+export function FleetChip({ fleet }: { fleet?: FleetSummary }) {
   const fresh = useFreshFleet(fleet);
   if (fleet === undefined) {
     return (
@@ -82,39 +70,14 @@ export function FleetChip({
   }
   return (
     <Text component="span" size="xs" c="dimmed" data-testid="fleet-chip">
-      {!executorOnly && (
-        <>
-          {fresh.online === undefined
-            ? 'GitHub runner status unavailable'
-            : `${fresh.online} GitHub runner${fresh.online === 1 ? '' : 's'} online (${fresh.busy ?? 0} running)`}
-          {' · '}
-        </>
-      )}
+      {fresh.online === undefined
+        ? 'GitHub runner status unavailable'
+        : `${fresh.online} GitHub runner${fresh.online === 1 ? '' : 's'} online (${fresh.busy ?? 0} running)`}
+      {' · '}
       {fresh.directExecutor === undefined
         ? 'Direct executor status unavailable'
         : `Direct executor ${fresh.directExecutor.ready ? 'ready' : 'not ready'} (limit ${fresh.directExecutor.maxConcurrent})`}
     </Text>
-  );
-}
-
-/** Runners online, as `online / capacity` when the capacity is known, with
- * the runners running a job beside it: the Bridge's Shuttlebay figure. It
- * expires with its producer like the chip. */
-export function FleetOnlineCount({ fleet }: { fleet?: FleetSummary }) {
-  const fresh = useFreshFleet(fleet);
-  return (
-    <>
-      <span data-testid="fleet-online">
-        {fresh.online === undefined
-          ? '—'
-          : fresh.capacity === undefined
-            ? fresh.online
-            : `${fresh.online} / ${fresh.capacity}`}
-      </span>
-      {fresh.online !== undefined && fresh.busy !== undefined && (
-        <span data-testid="fleet-busy"> ({fresh.busy} running)</span>
-      )}
-    </>
   );
 }
 

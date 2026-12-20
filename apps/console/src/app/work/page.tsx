@@ -265,17 +265,36 @@ function WorkViewContent({
                 // The form's default button, so Enter in either text field
                 // submits (two text fields block implicit submission without
                 // one). Hidden: the mockup's toolbar shows no Apply step.
-                <button
-                  type="submit"
-                  className="console-toolbar__implicit-submit"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                >
-                  Apply
-                </button>
+                <>
+                  <button
+                    type="submit"
+                    className="console-toolbar__implicit-submit"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  >
+                    Apply
+                  </button>
+                  {/* The header subtitle carries Schedules only on wide
+                      screens. */}
+                  <Anchor href="/work/issues" size="sm">
+                    Issue sources →
+                  </Anchor>
+                  <Anchor
+                    href="/work/schedules"
+                    size="sm"
+                    className="toolbar-link--phone-only"
+                  >
+                    Schedules →
+                  </Anchor>
+                </>
               }
             />
-          ) : undefined
+          ) : (
+            // Without the Work grant there are no filters; Schedules stays.
+            <Anchor href="/work/schedules" size="sm">
+              Schedules →
+            </Anchor>
+          )
         }
       >
         <NavSuspense
@@ -322,7 +341,14 @@ export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
       await route.searchParams,
     );
     return {
-      subtitle: 'Admitted queue and capacity holds',
+      subtitle: (
+        <>
+          Admitted queue, capacity holds and{' '}
+          <a href="/work/schedules" className="console-subtitle-link">
+            schedules
+          </a>
+        </>
+      ),
       // The rail and phone menu keep the repository scope.
       scope: { repoFilter: workRepoScope(query.repo) },
       // New work is the toolbar's primary action here.

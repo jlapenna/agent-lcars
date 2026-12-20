@@ -38,10 +38,10 @@ import {
   countHiddenHostSessions,
   filterSessionsForRepo,
 } from '../../lib/session-repo-filter';
-import type { RunItemRef } from '../agent-activity-panel';
+import { agentsRunHref, type RunItemRef } from '../agent-activity-panel';
 import { BridgeDetail } from '../bridge-detail';
 import { resolveBridgeDetail } from '../bridge-rows';
-import { parseBridgeSelection, runKey } from '../bridge-selection';
+import { parseBridgeSelection } from '../bridge-selection';
 import { ConsoleCommandUtilities } from '../console-command-utilities';
 import { DataWarnings } from '../console-header';
 import { repoScopedConsoleHrefs } from '../console-hrefs';
@@ -105,13 +105,6 @@ function outcomesHref(
   if (filters.q) query.set('q', filters.q);
   if (outcomes) query.set('outcomes', encodeOutcomeCursor(outcomes));
   return query.size ? `/agents?${query}` : '/agents';
-}
-
-/** A run without an item page previews on Agents, in its repository, as
- * Agents' rows did before the shared rows' fallback moved to the Bridge and
- * Sessions. */
-function agentsRunHref(run: AgentRun): string {
-  return `/agents?${new URLSearchParams({ repo: repoKey(run.repo), sel: runKey(run) })}`;
 }
 
 async function AgentsPageBody({
@@ -429,6 +422,7 @@ async function AgentsPageBody({
                 )?.agents ?? '/agents'
               }
               repoFilterKey={repoFilter ? repoKey(repoFilter) : undefined}
+              runPreviewHref={agentsRunHref}
             />
           )}
           <ActiveAgentsSection
@@ -532,7 +526,6 @@ const AgentsView = withConsolePageShell(
   ({ watchedRepos, repoFilter, subtitle }) => {
     const repoFilterKey = repoFilter ? repoKey(repoFilter) : undefined;
     return {
-      className: 'agents-page-shell',
       current: 'agents',
       title: 'Agents',
       repoFilter: repoFilterKey,

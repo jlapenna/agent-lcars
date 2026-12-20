@@ -987,6 +987,9 @@ function cliPanel() {
   </div></section>`;
 }
 
+// Out of date: the console's Shuttlebay summary reads "Runners online ·
+// fleet-wide" and its Work summary "Admitted queue · native work", as before
+// #4135, and the Bridge also has an Agents summary (design/README.md).
 function destinationReadouts() {
   const cell = (id, label, value, detail) => `<a class="readout" href="#${id}"><div class="eyebrow">${label}</div><div class="val">${value}</div><div class="sub">${detail}</div></a>`;
   return `<section class="readouts" aria-label="Destination summaries">

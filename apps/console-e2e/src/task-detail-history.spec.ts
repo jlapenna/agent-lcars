@@ -28,6 +28,7 @@ const journeys = [
   {
     name: 'native',
     path: `/work/${NATIVE_WORK_ID}`,
+    current: 'work',
     issue: undefined,
     question: 'Should native decisions use Firestore or GitHub?',
     verifyReply: async (page: Page) => {
@@ -45,6 +46,8 @@ const journeys = [
   {
     name: 'GitHub',
     path: `/task/supersprinklesracing/sprinkles/${E2E_ITEM_NUMBERS.humanNeeded}`,
+    // The task address keeps the Bridge highlighted, as before #4103.
+    current: 'deck',
     issue: E2E_ITEM_NUMBERS.humanNeeded,
     question: 'Which retention window?',
     verifyReply: async (page: Page) => {
@@ -83,11 +86,11 @@ for (const journey of journeys) {
         .getByRole('listitem'),
     ).toHaveCount(2);
     // Both addresses render the one item page: summary, source, actions,
-    // then the history sections, under the Work destination.
+    // then the history sections, each under its own destination.
     await expect(
       page
         .locator(
-          '.console-header[data-current="work"]:not([data-streaming-fallback])',
+          `.console-header[data-current="${journey.current}"]:not([data-streaming-fallback])`,
         )
         .first(),
     ).toBeVisible();

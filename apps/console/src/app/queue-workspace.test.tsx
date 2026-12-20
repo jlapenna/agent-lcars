@@ -482,14 +482,13 @@ describe('QueueWorkspace', () => {
     );
   });
 
-  it('breaks a priority tie with the oldest decision first', () => {
+  it('keeps the input order for decisions of equal priority', () => {
     renderWorkspace([
       makeCard({ number: 260, updatedAt: '2026-07-30T05:00:00Z' }),
       makeCard({ number: 261, updatedAt: '2026-07-29T05:00:00Z' }),
     ]);
-    // Both need a human; the one waiting longer leads, as on the Bridge.
     expect(screen.getByTestId('selected-detail')).toHaveTextContent(
-      'Detail #261',
+      'Detail #260',
     );
   });
 

@@ -13,7 +13,8 @@ const resolved = new Map<string, RunnerWork>();
 const RESOLVED_LIMIT = 256;
 
 /** The Runners row's Job cell for a direct run: `repo #N` opens the task,
- * a Work item opens its page (decision-rows.ts uses the same references). */
+ * a Work item opens its page (decision-rows.ts uses the same references);
+ * a run with neither has no page to open. */
 export function runnerWorkFor(run: AgentRun): RunnerWork {
   const repo = `${run.repo.owner}/${run.repo.name}`;
   return run.issueNumber !== undefined
@@ -25,7 +26,7 @@ export function runnerWorkFor(run: AgentRun): RunnerWork {
       }
     : {
         label: `${run.repo.name} work`,
-        href: itemHref({ workId: run.workId ?? '' }),
+        href: run.workId ? itemHref({ workId: run.workId }) : undefined,
         repo,
         pipeline: run.pipeline,
       };

@@ -74,8 +74,15 @@ describe('ActiveDispatchesPanel', () => {
         />
       </MantineProvider>,
     );
-    expect(screen.getByTestId('dispatch-lifecycle')).toHaveTextContent(
-      '2 tasks in flight · fleet 3 queued · 1 claimed · 2 running',
+    expect(screen.getByTestId('metric-logical-tasks')).toHaveTextContent(
+      '2 tasks in flight',
+    );
+    // The shown runs' attempts, beside the tasks they work (#306).
+    expect(screen.getByTestId('metric-queued-attempts')).toHaveTextContent(
+      '2 queued runs',
+    );
+    expect(screen.getByTestId('metric-running-attempts')).toHaveTextContent(
+      '1 running run',
     );
     expect(screen.getByTestId('queue-lifecycle')).toHaveTextContent(
       '3 queued · 1 claimed · 2 running',
@@ -105,16 +112,14 @@ describe('ActiveDispatchesPanel', () => {
         />
       </MantineProvider>,
     );
-    expect(screen.getByTestId('metric-queued-attempts')).toHaveTextContent(
-      /^2$/,
-    );
+    expect(screen.getByTestId('metric-queue-depth')).toHaveTextContent(/^2$/);
     expect(screen.getByTestId('dispatch-queue-depth')).toHaveTextContent(
       '1 claimed · oldest 18m 0s',
     );
     expect(screen.getByTestId('metric-agents-running')).toHaveTextContent(
       /^4$/,
     );
-    expect(screen.getByTestId('metric-running-attempts')).toHaveTextContent(
+    expect(screen.getByTestId('metric-agents-running-runs')).toHaveTextContent(
       '1 running run',
     );
     expect(screen.getByTestId('dispatch-agents-running')).toHaveTextContent(
@@ -148,12 +153,10 @@ describe('ActiveDispatchesPanel', () => {
       }),
     ).toBeInTheDocument();
     // Queue depth read; the CLI sessions were not.
-    expect(screen.getByTestId('metric-queued-attempts')).toHaveTextContent(
-      /^0$/,
-    );
+    expect(screen.getByTestId('metric-queue-depth')).toHaveTextContent(/^0$/);
     expect(screen.getByTestId('metric-agents-running')).toHaveTextContent('—');
     // The running runs stay visible when only the CLI read failed.
-    expect(screen.getByTestId('metric-running-attempts')).toHaveTextContent(
+    expect(screen.getByTestId('metric-agents-running-runs')).toHaveTextContent(
       '2 running runs',
     );
     expect(screen.getByTestId('dispatch-agents-running')).toHaveTextContent(
@@ -180,7 +183,13 @@ describe('ActiveDispatchesPanel', () => {
     expect(screen.getByTestId('metric-logical-tasks')).toHaveTextContent(
       '— tasks in flight',
     );
-    expect(screen.getByTestId('metric-queued-attempts')).toHaveTextContent('—');
+    expect(screen.getByTestId('metric-queued-attempts')).toHaveTextContent(
+      '— queued runs',
+    );
+    expect(screen.getByTestId('metric-running-attempts')).toHaveTextContent(
+      '— running runs',
+    );
+    expect(screen.getByTestId('metric-queue-depth')).toHaveTextContent('—');
     expect(screen.getByTestId('metric-agents-running')).toHaveTextContent('—');
     expect(screen.getByTestId('dispatch-queue-depth')).toHaveTextContent(
       'live runs unavailable',
@@ -195,7 +204,7 @@ describe('ActiveDispatchesPanel', () => {
       </MantineProvider>,
     );
     expect(screen.getByTestId('dispatch-lifecycle')).toHaveTextContent(
-      '0 tasks in flight · fleet queue unavailable',
+      '0 tasks in flight · 0 queued runs · 0 running runs · queue unavailable',
     );
     expect(screen.queryByTestId('queue-lifecycle')).toBeNull();
   });

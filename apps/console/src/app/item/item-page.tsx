@@ -47,7 +47,13 @@ export type GithubItemDetail = Extract<TaskDetailResult, { status: 'ok' }>;
 /** What an item route loaded. The anchor decides which data exists; the page
  * renders whatever sections that data supports. */
 export type ItemDetail =
-  | { status: 'error'; message: string }
+  | {
+      status: 'error';
+      message: string;
+      /** The GitHub anchor's read failed (`/task/...`): an orange warning,
+       * as that route drew it, rather than a dimmed note. */
+      warning?: boolean;
+    }
   | { status: 'ok'; item: ItemView; task?: undefined }
   | { status: 'ok'; task: GithubItemDetail; item?: undefined };
 
@@ -66,6 +72,9 @@ export const ITEM_PAGE = {
 } as const;
 
 interface Sections {
+  /** Above the summary: an open pull request's review wait, as the task
+   * page drew it above its card. */
+  lead?: ReactNode;
   summary: ReactNode;
   source?: ReactNode;
   actions?: ReactNode;
@@ -199,19 +208,13 @@ function githubSections(task: GithubItemDetail): Sections {
         </Text>
       </div>
     ),
+    lead:
+      open && item.kind === 'pr' ? (
+        <ReviewWait repo={anchor.repo} number={item.number} />
+      ) : undefined,
     actions:
-      open && (item.kind === 'pr' || history) ? (
-        <Stack gap="md">
-          {item.kind === 'pr' && (
-            <ReviewWait repo={anchor.repo} number={item.number} />
-          )}
-          {history && (
-            <GithubDetailReply
-              key={`${anchor.repo}#${item.number}`}
-              item={item}
-            />
-          )}
-        </Stack>
+      open && history ? (
+        <GithubDetailReply key={`${anchor.repo}#${item.number}`} item={item} />
       ) : undefined,
     history,
     audit:
@@ -248,9 +251,17 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
       // The message is the page; a "No data warnings" band above it would
       // contradict it.
       <ConsoleWorkspace variant="detail" ariaLabel="Work item" warnings={false}>
-        <Text c="dimmed" size="sm" data-testid="item-page-error">
-          {detail.message}
-        </Text>
+        {detail.warning ? (
+          <div data-testid="task-detail-error">
+            <Text c="orange" size="sm" data-testid="item-page-error">
+              {detail.message}
+            </Text>
+          </div>
+        ) : (
+          <Text c="dimmed" size="sm" data-testid="item-page-error">
+            {detail.message}
+          </Text>
+        )}
       </ConsoleWorkspace>
     );
   }
@@ -260,6 +271,7 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
   return (
     <ConsoleWorkspace variant="detail" ariaLabel="Work item">
       <Stack gap={28} data-testid="item-page">
+        {sections.lead}
         {sections.summary}
         {sections.source && (
           <OpsPanel title="Source">{sections.source}</OpsPanel>

@@ -1793,6 +1793,26 @@ a.lcars-readout .lcars-readout__detail {
   gap: 12px;
 }
 
+/* An inline link inside a header subtitle (Work's "schedules"): keeps the
+   subtitle's single line and size. */
+.console-subtitle-link {
+  color: var(--lcars-accent-ink);
+  text-decoration: none;
+}
+
+.console-subtitle-link:hover,
+.console-subtitle-link:focus-visible {
+  text-decoration: underline;
+}
+
+/* Work's Schedules link: in the header subtitle on wide screens, where the
+   subtitle shows; in the toolbar band below that. */
+@media (min-width: 64em) {
+  .toolbar-link--phone-only {
+    display: none;
+  }
+}
+
 /* The no-JavaScript Apply (console-toolbar.tsx). */
 .console-toolbar__apply {
   height: 36px;

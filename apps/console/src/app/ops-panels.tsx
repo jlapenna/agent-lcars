@@ -45,12 +45,11 @@ export { RunnerFleetPanel } from './runner-fleet-panel';
 
 // ---- Active dispatches ----
 
-/** How many logical tasks the shown live runs work, beside the fleet-wide
- * queue by lifecycle stage: a duplicate attempt is a second run, never a
- * second task (#306). The task count follows the panel's own filters
- * (repository, agent, find). The queue is unknown, not empty, when its read
- * failed. The shown runs' queued and running counts are the figures below
- * (`DispatchTelemetry`). */
+/** How many logical tasks the shown live runs work and how many of those
+ * runs are queued or running, beside the fleet-wide queue by lifecycle stage:
+ * a duplicate attempt is a second run, never a second task (#306). The run
+ * counts follow the panel's own filters (repository, agent, find). The queue
+ * is unknown, not empty, when its read failed. */
 function LifecycleLine({
   liveRuns,
   queue,
@@ -58,20 +57,32 @@ function LifecycleLine({
 }: {
   liveRuns: AgentRun[];
   queue?: QueueRunSummary;
-  /** The live-run read failed: the task count is unknown, not zero. */
+  /** The live-run read failed: the run counts are unknown, not zero. */
   unavailable: boolean;
 }) {
   const { work } = deriveLogicalWork({ runs: liveRuns, taskMeta: new Map() });
-  const { logicalTaskCount } = deriveActivityMetrics(work, liveRuns);
+  const { logicalTaskCount, queuedRuns, runningRuns } = deriveActivityMetrics(
+    work,
+    liveRuns,
+  );
+  const count = (n: number, noun: string) =>
+    unavailable
+      ? `${UNAVAILABLE} ${noun}s`
+      : `${n} ${noun}${n === 1 ? '' : 's'}`;
   return (
     <p className="ops-dim" data-testid="dispatch-lifecycle">
       <span data-testid="metric-logical-tasks">
-        {unavailable
-          ? `${UNAVAILABLE} tasks`
-          : `${logicalTaskCount} task${logicalTaskCount === 1 ? '' : 's'}`}{' '}
-        in flight
+        {count(logicalTaskCount, 'task')} in flight
       </span>
-      {' · fleet '}
+      {' · '}
+      <span data-testid="metric-queued-attempts">
+        {count(queuedRuns, 'queued run')}
+      </span>
+      {' · '}
+      <span data-testid="metric-running-attempts">
+        {count(runningRuns, 'running run')}
+      </span>
+      {' · '}
       {queue ? (
         <span data-testid="queue-lifecycle">
           {queue.queued} queued · {queue.claimed} claimed · {queue.running}{' '}
@@ -149,7 +160,7 @@ function DispatchTelemetry({
         testId="dispatch-queue-depth"
         label="Queue depth"
         value={
-          <span data-testid="metric-queued-attempts">
+          <span data-testid="metric-queue-depth">
             {queueDepth ? queueDepth.count : UNAVAILABLE}
           </span>
         }
@@ -179,7 +190,7 @@ function DispatchTelemetry({
             'live runs unavailable'
           ) : (
             <>
-              <span data-testid="metric-running-attempts">
+              <span data-testid="metric-agents-running-runs">
                 {plural(figures.runningRuns, 'running run')}
               </span>
               {' · '}

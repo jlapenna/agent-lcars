@@ -147,6 +147,13 @@ export function internalRunHref(run: AgentRun): string {
   return run.status === 'completed' ? `/sessions?${query}` : `/?${query}`;
 }
 
+/** The run's preview on Agents, in its repository: where the Bridge and
+ * Agents linked a run without an item page before the unification, and
+ * still do (`previewHref` on the run rows). */
+export function agentsRunHref(run: AgentRun): string {
+  return `/agents?${new URLSearchParams({ repo: repoKey(run.repo), sel: runKey(run) })}`;
+}
+
 type FixedPipeline = Exclude<StoredPipeline, `claw-${string}`>;
 
 const PIPELINE_LABELS: Record<FixedPipeline, string> = {

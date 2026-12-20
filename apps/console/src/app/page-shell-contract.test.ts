@@ -42,6 +42,8 @@ describe('console page-shell contract', () => {
     // draws no header and the retired routes only redirect.
     const exempt = new Set([
       'login/page.tsx',
+      // TEMPORARY: the restored Agents page keeps its pre-#4145 frame until
+      // the follow-up moves it onto consolePage; remove this entry then.
       'agents/page.tsx',
       'jobs/page.tsx',
       'jobs/credentials/page.tsx',

@@ -88,7 +88,7 @@ const AUTHENTICATED_VIEWS = [
   {
     name: 'task detail',
     path: `/task/supersprinklesracing/sprinkles/${E2E_ITEM_NUMBERS.humanNeeded}`,
-    current: 'work',
+    current: 'deck',
     overflowMenu: true,
   },
   // The shared 404 is a message state: its nav rail is the way back, and it
