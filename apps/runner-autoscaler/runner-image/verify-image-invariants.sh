@@ -51,6 +51,8 @@ check "pinned repository scanners run as runner" repo_checks_run
 check "Java 25+ runs" java_25_runs
 check "Terraform CLI runs as runner" terraform version -json
 check "managed Python 3.14 runs as runner" bash -c '"$(uv python find --managed-python 3.14)" --version'
+check "ripgrep (rg) runs as runner" rg --version
+check "bare python runs as runner" python --version
 check "trusted OpenCode CLI runs" trusted_opencode_runs "$opencode"
 check "trusted OpenCode CLI supports QueueExecutor's --auto mode" \
   trusted_opencode_supports_auto "$opencode"
