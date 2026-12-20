@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { workReadWarnings } from './work-workspace';
+import { workReadWarnings } from './work-read-warnings';
 
 describe('workReadWarnings', () => {
   it('reports every source once the read completed', () => {

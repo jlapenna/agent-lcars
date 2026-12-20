@@ -25,6 +25,60 @@ function componentFiles(directory: string): string[] {
   });
 }
 
+/** Every CSS module under the app directory. */
+function cssModuleFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return cssModuleFiles(path);
+    return entry.name.endsWith('.module.css') ? [path] : [];
+  });
+}
+
+/** The end of the `{...}` expression opening at `start`, skipping strings. */
+function expressionEnd(source: string, start: number): number {
+  let depth = 0;
+  for (let index = start; index < source.length; index++) {
+    const char = source[index];
+    if (char === '"' || char === "'" || char === '`') {
+      index = source.indexOf(char, index + 1);
+      if (index < 0) return source.length;
+      continue;
+    }
+    if (char === '{') depth++;
+    if (char === '}' && --depth === 0) return index;
+  }
+  return source.length;
+}
+
+/**
+ * The static class tokens a component writes: `className="a b"`, every
+ * string literal inside `className={...}` and `classNames={{...}}`, and the
+ * static parts of template literals there. A token cut off by an
+ * interpolation (`x--${state}`) is the prefix up to it.
+ */
+function classTokens(source: string): string[] {
+  const literals: string[] = [];
+  for (const match of source.matchAll(/\bclassNames?=/g)) {
+    const start = (match.index ?? 0) + match[0].length;
+    if (source[start] === '"') {
+      literals.push(source.slice(start + 1, source.indexOf('"', start + 1)));
+      continue;
+    }
+    if (source[start] !== '{') continue;
+    const expression = source.slice(start, expressionEnd(source, start) + 1);
+    for (const literal of expression.matchAll(
+      /'([^']*)'|"([^"]*)"|`([^`]*)`/g,
+    )) {
+      const text = literal[1] ?? literal[2] ?? literal[3] ?? '';
+      // A template literal's interpolations are not class names.
+      literals.push(text.replace(/\$\{[^}]*\}[\w-]*/g, ' '));
+    }
+  }
+  return literals
+    .flatMap((literal) => literal.split(/\s+/))
+    .filter((token) => /^-?[_a-zA-Z][\w-]*$/.test(token));
+}
+
 const GLOBAL_CSS = source('global.css');
 
 /** Declarations only, with comments stripped: the prose in this stylesheet
@@ -333,18 +387,127 @@ describe('LCARS design system contract', () => {
   });
 
   describe('one frame', () => {
-    it('puts every primary destination in the shared workspace', () => {
+    it('puts every routed page in the one shared workspace', () => {
       // Shuttlebay and Work rendered straight onto the page ground with no
       // frame, no warning band and no toolbar while their neighbours had all
-      // three (#1814, #1828).
-      for (const workspace of [
-        'sessions/sessions-workspace.tsx',
-        'costs/costs-workspace.tsx',
-        'shuttlebay/shuttlebay-workspace.tsx',
-        'work/work-workspace.tsx',
+      // three (#1814, #1828). Later four routes wrapped the frame in their
+      // own route-named copy; a page now names a variant instead.
+      for (const view of [
+        'page.tsx',
+        'inbox/page.tsx',
+        'runner-autoscaler-status.tsx',
+        'work/page.tsx',
+        'work/schedules/page.tsx',
+        'work/issues/page.tsx',
+        'work/jobs/jobs-panel.tsx',
+        'sessions/page.tsx',
+        'costs/page.tsx',
+        'item/item-page.tsx',
+        'sessions/[id]/page.tsx',
+        'settings/page.tsx',
       ]) {
-        expect(source(workspace)).toContain('<ConsoleWorkspace');
+        expect(source(view)).toContain('<ConsoleWorkspace');
       }
+    });
+
+    it('keeps no route-named copy of the frame', () => {
+      const offenders: string[] = [];
+      for (const file of componentFiles(APP_DIRECTORY)) {
+        const contents = readFileSync(file, 'utf8');
+        const name = file.split('/app/')[1];
+        // A wrapper component that only re-exports the frame under a
+        // route's name is the copy this rule removed. (A page cannot name
+        // its own frame class either: `ConsoleWorkspace` takes a variant,
+        // not a className, so the type rejects it.)
+        if (
+          name !== 'console-workspace.tsx' &&
+          name !== 'console-message.tsx' &&
+          /<ConsoleWorkspace\b/.test(contents) &&
+          /export function \w+Workspace\(/.test(contents)
+        ) {
+          offenders.push(name);
+        }
+      }
+      expect(offenders).toEqual([]);
+    });
+
+    it('styles every class a component names', () => {
+      // A renamed rule whose element kept the old name renders unstyled and
+      // no browser test notices: the one-scaffold rename left five such
+      // orphans (Work's phone cards, Shuttlebay's columns, ...). Every
+      // literal class a component writes must be defined in global.css or a
+      // CSS module, or be a deliberate unstyled hook listed here.
+      const defined = new Set(
+        [
+          RULES,
+          ...cssModuleFiles(APP_DIRECTORY).map((file) =>
+            readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+          ),
+        ].flatMap((css) =>
+          [...css.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((match) => match[1]),
+        ),
+      );
+      // Hooks that carry no rule of their own: tests or other selectors find
+      // them, or they predate this guard. Adding one is a decision, not a
+      // way to silence an orphan.
+      const unstyled = new Set([
+        'agent-run-meta',
+        'agent-run-meta__actions',
+        'blocked-work',
+        'cli-session-title-link',
+        'console-identity__login',
+        'console-utility-trigger',
+        'decision-kind-badge',
+        'decision-list-controls',
+        'decision-row__chevron',
+        'decision-row__respond',
+        'lcars-nav-label',
+        'lcars-readout-strip__date',
+        'lcars-tab-nav',
+        'merge-blocked-reason-badge',
+        'ops-run-group',
+        'remainder-disclosure',
+        'session-ref-line',
+        'waiting-on-deploy',
+      ]);
+      // Mantine's own classes, and the frame's per-variant modifier (the
+      // `message` variant has no rule of its own).
+      const unstyledPrefixes = [
+        'mantine-',
+        'lcars-rail-block--',
+        'console-workspace--',
+      ];
+      const offenders: string[] = [];
+      for (const file of componentFiles(APP_DIRECTORY)) {
+        const name = file.split('/app/')[1];
+        for (const token of classTokens(readFileSync(file, 'utf8'))) {
+          if (
+            defined.has(token) ||
+            unstyled.has(token) ||
+            unstyledPrefixes.some((prefix) => token.startsWith(prefix))
+          ) {
+            continue;
+          }
+          offenders.push(`${name}: ${token}`);
+        }
+      }
+      expect([...new Set(offenders)]).toEqual([]);
+    });
+
+    it('names primitives and things in global.css, never a destination', () => {
+      // `.sessions-table`, `.work-table` and `.costs-ledger-table` were one
+      // table restated three times under three route names, and drifted.
+      const classes = new Set(
+        [...RULES.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((match) => match[1]),
+      );
+      const routeNamed = [...classes].filter(
+        (name) =>
+          /^(bridge|deck|inbox|queue|shuttlebay|work|sessions|costs|settings|jobs|schedules|task|agents|detail)[-_]/.test(
+            name,
+          ) ||
+          (/-workspace(__|--|$)/.test(name) && !name.startsWith('console-')),
+      );
+      expect(routeNamed).toEqual([]);
     });
 
     it('puts the message states in the frame too', () => {
@@ -362,7 +525,7 @@ describe('LCARS design system contract', () => {
       // Every routed page either composes a workspace itself
       // or delegates to one. `/work/schedules` was the last that did neither.
       for (const view of ['work/page.tsx', 'work/schedules/page.tsx']) {
-        expect(source(view)).toMatch(/<(Work|Shuttlebay)Workspace/);
+        expect(source(view)).toContain('<ConsoleWorkspace');
       }
       // Shuttlebay's polling island owns the frame so refreshed warnings
       // reach the same warning band as its initial server snapshot.
@@ -370,7 +533,7 @@ describe('LCARS design system contract', () => {
         '<RunnerAutoscalerStatus',
       );
       expect(source('runner-autoscaler-status.tsx')).toContain(
-        '<ShuttlebayWorkspace',
+        '<ConsoleWorkspace',
       );
     });
 

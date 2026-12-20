@@ -15,6 +15,7 @@ import {
 } from '../lib/runner-status-contract';
 import { expireTokenRate, type TokenRate } from '../lib/token-rate';
 import { DataWarnings } from './console-header';
+import { ConsoleWorkspace } from './console-workspace';
 import { formatDuration } from './format';
 import { OpsPanel, StateMark, UNAVAILABLE } from './ops-primitives';
 import { RelativeTime } from './relative-time';
@@ -26,7 +27,6 @@ import {
   runnerMatches,
   type ShuttlebayFilters,
 } from './shuttlebay/shuttlebay-view-filters';
-import { ShuttlebayWorkspace } from './shuttlebay/shuttlebay-workspace';
 
 export const RUNNER_STATUS_STREAM_URL = '/api/runner-status/stream';
 /** Local clock only: re-checks the last snapshot's age. No network. */
@@ -160,7 +160,7 @@ function ProviderAdmissionRows({
           return (
             <div
               key={pipeline}
-              className="console-workspace__section shuttlebay-scale-set"
+              className="console-workspace__section runner-scale-set"
               data-testid={`provider-admission-${pipeline}`}
             >
               <Stack gap={4}>
@@ -411,7 +411,8 @@ export function RunnerAutoscalerStatus({
   }, []);
 
   return (
-    <ShuttlebayWorkspace
+    <ConsoleWorkspace
+      ariaLabel="Runner fleet"
       warnings={
         <DataWarnings
           warnings={[...result.warnings, ...readWarnings]}
@@ -432,8 +433,8 @@ export function RunnerAutoscalerStatus({
         )
       }
     >
-      <div data-testid="runner-autoscaler-status" className="shuttlebay-cols">
-        <div className="shuttlebay-stack">
+      <div data-testid="runner-autoscaler-status" className="ops-columns">
+        <div className="ops-stack">
           {runners === undefined ? (
             <OpsPanel
               title="Runners"
@@ -531,7 +532,7 @@ export function RunnerAutoscalerStatus({
             <ProviderAdmissionRows result={live} agent={filters.agent} />
           </OpsPanel>
         </div>
-        <div className="shuttlebay-stack">
+        <div className="ops-stack">
           <RunnerFleetPanel
             lanes={result.lanes}
             lanesIncomplete={result.lanesIncomplete}
@@ -548,6 +549,6 @@ export function RunnerAutoscalerStatus({
           />
         </div>
       </div>
-    </ShuttlebayWorkspace>
+    </ConsoleWorkspace>
   );
 }

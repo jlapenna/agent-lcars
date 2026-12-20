@@ -42,9 +42,9 @@ function BreakdownRows({
       <TableScrollContainer
         minWidth={600}
         visibleFrom="sm"
-        className="costs-ledger-scroll"
+        className="data-table-scroll"
       >
-        <Table verticalSpacing="xs" fz="sm" className="costs-ledger-table">
+        <Table verticalSpacing="xs" fz="sm" className="data-table">
           <TableThead>
             <TableTr>
               <TableTh>{label}</TableTh>
@@ -60,7 +60,7 @@ function BreakdownRows({
             {rows.map((row) => (
               <TableTr key={row.key}>
                 <TableTd>
-                  <span className="costs-spend-identity">{row.key}</span>
+                  <span className="spend-identity">{row.key}</span>
                 </TableTd>
                 <TableTd>{row.sessions}</TableTd>
                 <TableTd>{money(row.reportedCostUsd)}</TableTd>
@@ -69,7 +69,7 @@ function BreakdownRows({
                 <TableTd>
                   {row.mergedPRs}
                   {row.unknownPRs || row.unqualifiedPRReferences ? (
-                    <span className="costs-ledger-table__aside">
+                    <span className="data-table__aside">
                       {' '}
                       · {row.unknownPRs} unknown · {row.unqualifiedPRReferences}{' '}
                       unqualified
@@ -90,15 +90,11 @@ function BreakdownRows({
           </TableTbody>
         </Table>
       </TableScrollContainer>
-      <div className="costs-ledger-mobile-list" role="list" aria-label={title}>
+      <div className="ledger-cards" role="list" aria-label={title}>
         {rows.map((row) => (
-          <article
-            key={row.key}
-            className="costs-ledger-mobile-row"
-            role="listitem"
-          >
-            <div className="costs-ledger-mobile-row__primary">
-              <Text fw={600} className="costs-spend-identity">
+          <article key={row.key} className="ledger-card" role="listitem">
+            <div className="ledger-card__primary">
+              <Text fw={600} className="spend-identity">
                 {row.key}
               </Text>
               <Text size="xs" c="dimmed">
@@ -141,7 +137,7 @@ function Breakdown({
       title={title}
       count={rows.length}
       meta="reported · estimated · per merged PR"
-      className="costs-ledger-section"
+      className="ledger-section"
       aria-label={title}
     >
       <BreakdownRows title={title} label={label} rows={shown} />
@@ -171,12 +167,12 @@ function DeliverableRows({
   return (
     <div role="list" aria-label={label}>
       {rows.map((row) => (
-        <div key={row.key} role="listitem" className="costs-spend-deliverable">
+        <div key={row.key} role="listitem" className="spend-deliverable">
           <Anchor
             href={row.url}
             target="_blank"
             rel="noreferrer"
-            className="costs-spend-identity"
+            className="spend-identity"
           >
             GitHub {row.key}
           </Anchor>
@@ -208,7 +204,6 @@ export function SpendBreakdowns({
         title="Known session spend"
         count={money(spend.totals.costUsd)}
         meta={spend.totals.costEstimated ? 'includes estimates' : undefined}
-        className="costs-spend-summary"
         aria-label="Spend summary"
       >
         <Text size="sm" mt="xs">
@@ -242,7 +237,7 @@ export function SpendBreakdowns({
         </Text>
       </OpsPanel>
       {/* One column: seven-column tables need the full panel width. */}
-      <div className="costs-ledger-grid costs-ledger-grid--stacked">
+      <div className="ledger-grid ledger-grid--stacked">
         <Breakdown
           title="By pipeline"
           label="Pipeline"
@@ -263,7 +258,7 @@ export function SpendBreakdowns({
         title="Deliverable attribution"
         count={spend.deliverables.length}
         meta="known cost split across publication references"
-        className="costs-ledger-section costs-deliverables"
+        className="ledger-section spend-deliverables"
         aria-label="Deliverable attribution"
       >
         <Text size="xs" c="dimmed">

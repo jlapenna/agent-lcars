@@ -24,13 +24,13 @@ export function ViewToggle({
     { key: 'by-issue' as const, href: byIssueHref, label: 'By issue' },
   ];
   return (
-    <nav className="sessions-view-toggle" aria-label="Archive view">
+    <nav className="segment-toggle" aria-label="Archive view">
       {options.map((option) => (
         <Anchor
           key={option.key}
           component={Link}
           href={option.href}
-          className="sessions-view-toggle__option"
+          className="segment-toggle__option"
           data-active={option.key === view ? '' : undefined}
           aria-current={option.key === view ? 'page' : undefined}
           underline="never"

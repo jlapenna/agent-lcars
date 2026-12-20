@@ -33,7 +33,7 @@ export function InboxMobileCommandDeck({
     <>
       {view === 'detail' && (
         <div
-          className="queue-mobile-bar"
+          className="decision-mobile-bar"
           data-testid="inbox-mobile-command-deck"
         >
           <Button
@@ -41,7 +41,7 @@ export function InboxMobileCommandDeck({
             href={backHref}
             variant="default"
             leftSection={<IconChevronLeft aria-hidden="true" size={18} />}
-            className="lcars-action-button queue-mobile-back"
+            className="lcars-action-button decision-mobile-back"
             data-accent="blue"
             aria-label="Back to Inbox list"
           >
@@ -53,7 +53,7 @@ export function InboxMobileCommandDeck({
             size="xs"
             c="dimmed"
             truncate
-            className="queue-mobile-detail-identity"
+            data-testid="decision-mobile-identity"
           >
             {selectedIdentity ??
               (selectedItem
@@ -64,13 +64,13 @@ export function InboxMobileCommandDeck({
       )}
 
       {dataFreshness && (
-        <div className="queue-mobile-meta">
+        <div className="decision-mobile-meta">
           {scopeLabel && (
-            <Text component="span" className="queue-mobile-scope">
+            <Text component="span" className="decision-mobile-scope">
               {scopeLabel}
             </Text>
           )}
-          <div className="queue-mobile-freshness">{dataFreshness}</div>
+          <div className="decision-mobile-freshness">{dataFreshness}</div>
         </div>
       )}
     </>

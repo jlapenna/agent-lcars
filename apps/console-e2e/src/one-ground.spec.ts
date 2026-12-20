@@ -63,7 +63,7 @@ async function structuralSurfaces(page: Page): Promise<Record<string, string>> {
     record(
       'panel',
       document.querySelector(
-        '.lcars-panel:not([class*="--"]):not(.deck-inbox-summary)',
+        '.lcars-panel:not([class*="--"]):not(.decision-summary)',
       ),
     );
 

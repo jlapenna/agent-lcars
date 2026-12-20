@@ -390,7 +390,7 @@ async function IndexBody({
   return (
     <ConsoleWorkspace
       ariaLabel="Bridge"
-      className="bridge-frame"
+      variant="split"
       warnings={<DataWarnings warnings={warnings} />}
       toolbar={
         <FilterToolbar
@@ -484,11 +484,14 @@ async function IndexBody({
         })}
       />
       <section
-        className="bridge-workspace"
+        className="preview-split"
         data-sel={hasSelection ? '' : undefined}
       >
-        <div className="bridge-workspace__list bridge-cols">
-          <div className="bridge-stack">
+        <div
+          className="preview-split__list ops-columns"
+          data-testid="preview-list"
+        >
+          <div className="ops-stack">
             <ActiveDispatchesPanel
               liveRuns={liveRuns}
               unavailable={activity.warnings.includes(LIVE_RUNS_UNAVAILABLE)}
@@ -557,7 +560,7 @@ async function IndexBody({
               view={view}
             />
           </div>
-          <div className="bridge-stack">
+          <div className="ops-stack">
             <CliSessionsPanel
               sessions={activeCliSessions}
               unavailable={cliSessionWarnings.length > 0}
@@ -580,7 +583,7 @@ async function IndexBody({
         </div>
 
         {hasSelection && (
-          <div className="bridge-workspace__detail">
+          <div className="preview-split__detail" data-testid="preview-detail">
             <BridgeDetail
               detail={detail}
               repoFilterKey={repoFilterKey}

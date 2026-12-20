@@ -11,8 +11,8 @@ import {
 
 import { AccountIdentity } from '../console-frame-readouts';
 import { consolePage } from '../console-page';
+import { ConsoleWorkspace } from '../console-workspace';
 import { DensityToggle } from '../density-toggle';
-import { DetailWorkspace } from '../detail-workspace';
 import { InboxNotificationsToggle } from '../inbox-notifications';
 import { OpsPanel } from '../ops-primitives';
 import { ThemeToggle } from '../theme-toggle';
@@ -29,20 +29,20 @@ interface SettingsViewProps {
  * session that owns the Inbox (layout.tsx mounts their provider). */
 function SettingsContent({ isAdmin, policy, budget }: SettingsViewProps) {
   return (
-    <DetailWorkspace ariaLabel="Settings">
-      <OpsPanel title="Appearance" className="settings-panel">
-        <div className="settings-controls">
+    <ConsoleWorkspace variant="detail" ariaLabel="Settings">
+      <OpsPanel title="Appearance" className="ops-panel--stacked">
+        <div className="lcars-control-row">
           <ThemeToggle />
           <DensityToggle />
         </div>
       </OpsPanel>
       {isAdmin && (
-        <OpsPanel title="Inbox notifications" className="settings-panel">
+        <OpsPanel title="Inbox notifications" className="ops-panel--stacked">
           <InboxNotificationsToggle />
         </OpsPanel>
       )}
       {isAdmin && policy && (
-        <OpsPanel title="Review policy" className="settings-panel">
+        <OpsPanel title="Review policy" className="ops-panel--stacked">
           {budget && (
             <Text size="sm">
               {budget.remaining === null
@@ -60,10 +60,10 @@ function SettingsContent({ isAdmin, policy, budget }: SettingsViewProps) {
           />
         </OpsPanel>
       )}
-      <OpsPanel title="Account" className="settings-panel">
+      <OpsPanel title="Account" className="ops-panel--stacked">
         <AccountIdentity />
       </OpsPanel>
-    </DetailWorkspace>
+    </ConsoleWorkspace>
   );
 }
 

@@ -52,7 +52,7 @@ export function NativeDecisionRow({
   const ask = report ? undefined : humanAskFromHandoff(original);
   return (
     <div
-      className="queue-item-row queue-item-row--native"
+      className="decision-row decision-row--native"
       data-selected={selected ? '' : undefined}
       data-reason={reason}
       data-testid={`queue-row-${work.id}`}
@@ -60,16 +60,16 @@ export function NativeDecisionRow({
       <Link
         href={href}
         scroll={false}
-        className="queue-item-row__link"
+        className="decision-row__link"
         aria-current={selected ? 'true' : undefined}
         onClick={onNavigate}
       >
-        <div className="queue-item-row__text">
+        <div className="decision-row__text">
           <div className="ops-inbox__kind">{actionTypeMeta(reason).label}</div>
-          <span className="ops-inbox__title queue-item-row__title">
+          <span className="ops-inbox__title decision-row__title">
             {workTitle(work)}
           </span>
-          <span className="queue-item-row__question">
+          <span className="decision-row__question">
             {ask ?? card.decisionSummary ?? original}
           </span>
           <div className="ops-inbox__meta">
@@ -87,7 +87,7 @@ export function NativeDecisionRow({
           </div>
         </div>
         <span
-          className="ops-row-action queue-item-row__respond"
+          className="ops-row-action decision-row__respond"
           aria-hidden="true"
         >
           {report ? 'Read' : 'Respond'}
@@ -174,7 +174,7 @@ export function NativeDecisionDetail({
   };
   return (
     <Stack
-      className="queue-detail-state"
+      className="decision-pane-state"
       gap="md"
       data-testid="native-decision-detail"
     >

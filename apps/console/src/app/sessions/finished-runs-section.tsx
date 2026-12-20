@@ -131,7 +131,7 @@ export async function FinishedRunsSection({
     // taking down the Sessions archive above it.
     logger.error('agent-lcars: finished runs unavailable:', error);
     return (
-      <div className="sessions-finished-runs" data-testid="finished-runs">
+      <div data-testid="finished-runs">
         <Text role="alert" size="sm">
           {RECENT_RUNS_UNAVAILABLE}
         </Text>
@@ -187,7 +187,7 @@ export async function FinishedRunsSection({
   const dataAsOf = outcomePage ? new Date(now).toISOString() : fetchedAt;
 
   return (
-    <div className="sessions-finished-runs" data-testid="finished-runs">
+    <div data-testid="finished-runs">
       {warnings.map((warning) => (
         <Text key={warning} role="alert" size="sm">
           {warning}

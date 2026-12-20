@@ -8,10 +8,10 @@ import { resolvePrincipal, workGrants } from '@/lib/work-grants';
 
 import { consolePage } from '../../console-page';
 import { ToolbarSelect } from '../../console-toolbar';
+import { ConsoleWorkspace } from '../../console-workspace';
 import { FilterToolbar } from '../../filter-toolbar';
 import { OpsPanel } from '../../ops-primitives';
 import { WorkSubnav } from '../work-subnav';
-import { WorkWorkspace } from '../work-workspace';
 import { listSources } from './actions';
 import { RefreshIssueSources, RunIssue } from './issue-controls';
 
@@ -47,7 +47,7 @@ async function IssuesContent({
   return (
     <>
       <WorkSubnav current="issues" />
-      <WorkWorkspace
+      <ConsoleWorkspace
         ariaLabel="Issue sources"
         warnings={false}
         toolbar={
@@ -160,7 +160,7 @@ async function IssuesContent({
             </Stack>
           )}
         </OpsPanel>
-      </WorkWorkspace>
+      </ConsoleWorkspace>
     </>
   );
 }

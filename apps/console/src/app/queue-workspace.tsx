@@ -452,7 +452,7 @@ export function QueueWorkspace({
     if (!keyboardNavigated.current) return;
     keyboardNavigated.current = false;
     document
-      .querySelector('.queue-item-row[data-selected]')
+      .querySelector('.decision-row[data-selected]')
       ?.scrollIntoView({ block: 'nearest' });
   }, [selectedItemKey]);
 
@@ -474,12 +474,12 @@ export function QueueWorkspace({
 
   return (
     <section
-      className="inbox-region"
+      className="decision-region"
       data-mobile-view={mobileView}
       aria-label="Decision Inbox"
     >
       <div
-        className="console-workspace__toolbar inbox-toolbar"
+        className="console-workspace__toolbar decision-toolbar"
         data-hydrated={toolbarHydrated ? '' : undefined}
       >
         <ToolbarFoldToggle active={foldedActive} />
@@ -487,7 +487,7 @@ export function QueueWorkspace({
         {agentOptions.length > 0 && (
           <select
             aria-label="Agent"
-            className="console-toolbar__field console-toolbar__select inbox-agent-select"
+            className="console-toolbar__field console-toolbar__select decision-agent-select"
             value={agent}
             onChange={(event) => applyAgent(event.currentTarget.value)}
           >
@@ -521,7 +521,7 @@ export function QueueWorkspace({
           ))}
         </div>
         {/* The mockup's FIND field; the refine menu rides at its end. */}
-        <div className="console-toolbar__field console-toolbar__search queue-search-input">
+        <div className="console-toolbar__field console-toolbar__search decision-search-input">
           <span className="lcars-eyebrow" aria-hidden="true">
             Find
           </span>
@@ -559,7 +559,7 @@ export function QueueWorkspace({
                 }
                 size="xs"
                 aria-label="Filter and sort"
-                className="queue-refine-control"
+                className="decision-refine-control"
               >
                 <IconAdjustments aria-hidden="true" size={14} />
               </ActionIcon>
@@ -596,14 +596,14 @@ export function QueueWorkspace({
           <Link
             href={queueSelectionHref(currentSearch, inboxCardKey(oldestCard))}
             scroll={false}
-            className="inbox-respond-oldest"
+            className="decision-respond-oldest"
           >
             Respond to oldest
           </Link>
         )}
       </div>
       <div
-        className="queue-workspace"
+        className="decision-queue"
         ref={workspaceRef}
         data-mobile-view={mobileView}
         data-detail={showDetail ? '' : undefined}
@@ -625,13 +625,13 @@ export function QueueWorkspace({
           dataFreshness={mobileDataFreshness}
         />
 
-        <div className="queue-workspace__list">
+        <div className="decision-queue__list" data-testid="decision-list">
           {error && (
             <Text role="alert" size="sm" p="xs">
               {error}
             </Text>
           )}
-          <div className="queue-workspace__list-header">
+          <div className="decision-queue__list-header">
             <h2 className="ops-panel__title">Decision inbox</h2>
             <span className="ops-panel__count">
               {decisionCards.length} decision
@@ -659,16 +659,16 @@ export function QueueWorkspace({
                   (card) => inboxCardMetadata(card).waitingSince,
                 )}
               />
-              <span className="queue-kbd-hint">
+              <span className="decision-kbd-hint">
                 {' '}
                 · j/k to move · / to search
               </span>
             </span>
           </div>
 
-          <div className="queue-workspace__rows">
+          <div className="decision-queue__rows" data-testid="decision-rows">
             {visibleCards.length === 0 ? (
-              <div className="queue-workspace__empty">
+              <div className="decision-queue__empty">
                 <Text fw={600}>
                   {search.trim()
                     ? `No matches for “${search.trim()}”.`
@@ -763,7 +763,7 @@ export function QueueWorkspace({
 
           {snoozedItems.length > 0 && (
             <PersistedDetails
-              className="queue-muted-items"
+              className="decision-muted-items"
               storageKey="inbox:muted"
               summary={<>Snoozed ({snoozedItems.length})</>}
             >
@@ -813,7 +813,11 @@ export function QueueWorkspace({
           )}
         </div>
 
-        <div className="queue-workspace__detail" ref={detailRef}>
+        <div
+          className="decision-queue__detail"
+          data-testid="decision-detail"
+          ref={detailRef}
+        >
           {draftLeftQueue && (
             <Text role="status" size="sm">
               The selected item left the queue. Your pending reply is preserved.
@@ -888,7 +892,7 @@ export function QueueWorkspace({
               onReplyDraftChange={onReplyDraftChange}
             />
           ) : explicitDetail ? (
-            <div className="queue-detail-state" role="status">
+            <div className="decision-pane-state" role="status">
               <Title order={2} size="h3">
                 Item unavailable
               </Title>
@@ -900,7 +904,7 @@ export function QueueWorkspace({
               </Button>
             </div>
           ) : (
-            <div className="queue-detail-state">
+            <div className="decision-pane-state">
               <Title order={2} size="h3">
                 Inbox clear
               </Title>

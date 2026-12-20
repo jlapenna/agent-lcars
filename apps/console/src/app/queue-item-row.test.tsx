@@ -74,7 +74,7 @@ describe('QueueItemRow', () => {
   it('renders the Respond affordance inside the one row link', () => {
     renderRow();
     const link = screen.getByRole('link', { name: /Responsive Inbox/ });
-    const respond = link.querySelector('.queue-item-row__respond');
+    const respond = link.querySelector('.decision-row__respond');
     expect(respond).toHaveTextContent('Respond');
     // Visual only: the row link is the single control, so locators stay
     // unambiguous and the accessible name stays the decision itself.

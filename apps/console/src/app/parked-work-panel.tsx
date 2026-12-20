@@ -89,7 +89,7 @@ export function ParkedWorkPanel({
                     fw={600}
                     c="inherit"
                     td="none"
-                    className="bridge-row-select operations-item-title"
+                    className="preview-link operations-item-title"
                   >
                     {item.spec.title}
                   </BridgePaneLink>

@@ -35,7 +35,7 @@ export function NoIssueSessionGroup({
           aria-expanded={!collapsed}
           aria-label={`${collapsed ? 'Expand' : 'Collapse'} No issue sessions`}
           data-testid="no-issue-group-toggle"
-          className="sessions-no-issue-toggle"
+          className="session-groups__no-issue-toggle"
           style={{
             display: 'flex',
             alignItems: 'center',

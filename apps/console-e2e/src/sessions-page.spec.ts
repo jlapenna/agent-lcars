@@ -218,7 +218,7 @@ test.describe('/sessions workspace @smoke', () => {
 
     const undersizedControls = await page
       .locator(
-        '.console-header[data-current="sessions"] a:visible, .console-header[data-current="sessions"] button:visible, .sessions-workspace a:visible, .sessions-workspace button:visible',
+        '.console-header[data-current="sessions"] a:visible, .console-header[data-current="sessions"] button:visible, [aria-label="Session archive"] a:visible, [aria-label="Session archive"] button:visible',
       )
       .evaluateAll((elements) =>
         elements

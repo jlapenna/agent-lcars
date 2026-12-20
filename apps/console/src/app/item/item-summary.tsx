@@ -74,7 +74,8 @@ export function ItemSummary({
             c="dimmed"
             ff="monospace"
             mb={4}
-            className="queue-detail-identity"
+            className="item-summary__identity"
+            data-testid="item-summary-identity"
           >
             {identity}
           </Text>
@@ -86,7 +87,7 @@ export function ItemSummary({
               <Anchor
                 href={itemHref(anchor)}
                 c="inherit"
-                className="queue-detail-title"
+                className="item-summary__title"
               >
                 {title}
               </Anchor>
@@ -111,7 +112,7 @@ export function ItemSummary({
               rel="noreferrer"
               size="xs"
               c="dimmed"
-              className="queue-github-link"
+              className="item-summary__source-link"
             >
               {external.label} ↗
             </Anchor>

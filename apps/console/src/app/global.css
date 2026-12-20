@@ -63,8 +63,7 @@
   --table-vertical-spacing: var(--lcars-row-pad-y);
 }
 
-:root[data-density='compact'] .sessions-table td,
-:root[data-density='compact'] .costs-ledger-table td {
+:root[data-density='compact'] .data-table td {
   padding-top: var(--lcars-row-pad-y);
   padding-bottom: var(--lcars-row-pad-y);
 }
@@ -224,12 +223,12 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   color: var(--mantine-color-yellow-4);
 }
 
-.queue-muted-items > .lcars-disclosure__summary {
+.decision-muted-items > .lcars-disclosure__summary {
   margin: -8px -14px;
   padding: 8px 14px;
 }
 
-.queue-muted-items[open] > .lcars-disclosure__summary {
+.decision-muted-items[open] > .lcars-disclosure__summary {
   margin-bottom: 8px;
 }
 
@@ -441,7 +440,7 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   overflow-wrap: anywhere;
 }
 
-.queue-utility-menu {
+.console-utility-menu {
   max-width: calc(100vw - 16px);
 }
 
@@ -729,7 +728,7 @@ body:has(.lcars-nav-progress) .lcars-header-bar-segment {
    by several different components depending on the route — `QueueUtilityMenu`
    supplies the overflow trigger on most routes, `ItemOverflowMenu` on the
    task page — and they had disagreed: one carried the LCARS module treatment
-   via its own `.queue-utility-trigger` class, the other was a bare
+   via its own `.console-utility-trigger` class, the other was a bare
    `variant="subtle" color="gray"` glyph sitting in the same slot, on the same
    header, one route away (#1815). A rule keyed on where a control *is*
    cannot be missed by the next component that lands there. */
@@ -1491,14 +1490,64 @@ a.lcars-readout .lcars-readout__detail {
   flex: 0 0 auto;
 }
 
-/* The one frame every primary destination's content sits in. Route-specific
-   workspace rules decide only how information is arranged inside it; they do
-   not get to restate its ground, contrast, or edge. */
+/* The one frame every routed page's content sits in (console-workspace.tsx).
+   A page picks a variant, never a class of its own: `list` (the default) and
+   `detail` wrap the body in `__content`; `split` (a list beside its preview)
+   and `fixed` (a viewport-high list and preview, each scrolling) arrange
+   their panes directly in the frame; `message` holds a message state.
+   Variant rules decide only how content is arranged inside; they do not get
+   to restate the frame's ground, contrast, or edge. */
 .console-workspace {
   overflow: hidden;
   color: var(--lcars-ink);
   background: var(--lcars-surface);
   border: 1px solid var(--lcars-hairline);
+}
+
+.console-workspace__content {
+  min-width: 0;
+}
+
+/* A drill-down page: panels inside the frame, with the destinations' panel
+   rhythm. */
+.console-workspace--detail > .console-workspace__content {
+  padding: 20px;
+}
+
+/* A list section or an empty note inset from the frame's edge. */
+.console-workspace__list,
+.console-workspace__empty {
+  padding: 14px 16px;
+}
+
+/* `clip` rather than the frame's `hidden`, so the frame stays clipped without
+   becoming the scroll container that would stop the split's preview pane
+   from sticking. */
+.console-workspace--split {
+  overflow: clip;
+}
+
+.console-workspace--split > .preview-split {
+  padding: 20px;
+}
+
+/* Column layouts that sit straight in a list frame take its inset. */
+.console-workspace__content > .ops-columns {
+  padding: 20px;
+}
+
+@media (max-width: 47.99em) {
+  .console-workspace--detail > .console-workspace__content {
+    padding: 12px;
+  }
+
+  .console-workspace--split > .preview-split {
+    padding-inline: 12px;
+  }
+
+  .console-workspace__content > .ops-columns {
+    padding: 12px;
+  }
 }
 
 /* The frame's two standard bands, owned here rather than restated by each
@@ -1517,6 +1566,7 @@ a.lcars-readout .lcars-readout__detail {
   align-items: center;
   justify-content: flex-start;
   gap: var(--mantine-spacing-sm);
+  flex-wrap: wrap;
   padding: 10px 16px;
   border-bottom: 1px solid var(--lcars-hairline);
   background: var(--lcars-surface);
@@ -1828,7 +1878,7 @@ a.lcars-readout .lcars-readout__detail {
 
 /* ---- Shuttlebay runner fleet ---- */
 
-.shuttlebay-scale-set {
+.runner-scale-set {
   padding: 12px 16px;
 }
 
@@ -1936,38 +1986,18 @@ a.lcars-readout .lcars-readout__detail {
   text-decoration: underline;
 }
 
-/* ---- Work items (#1814) ---- */
-
-.work-workspace__list,
-.work-workspace__empty {
-  padding: 14px 16px;
-}
-
-/* Drill-down pages (detail-workspace.tsx): panels inside the frame, with the
-   destinations' panel rhythm. */
-.detail-workspace__content {
-  min-width: 0;
-  padding: 20px;
-}
-
-@media (max-width: 47.99em) {
-  .detail-workspace__content {
-    padding: 12px;
-  }
-}
-
-/* ---- Sessions archive workspace (#253) ---- */
+/* ---- Sessions archive (#253) ---- */
 
 /* A two-module LCARS segment group: flat blocks that meet, with a hairline
    gap rather than an outline around the pair. */
-.sessions-view-toggle {
+.segment-toggle {
   display: inline-flex;
   overflow: hidden;
   gap: 2px;
   border-radius: 0;
 }
 
-.sessions-view-toggle__option,
+.segment-toggle__option,
 .console-subnav__option {
   display: inline-flex;
   min-height: 34px;
@@ -1981,7 +2011,7 @@ a.lcars-readout .lcars-readout__detail {
   text-transform: uppercase;
 }
 
-.sessions-view-toggle__option[data-active],
+.segment-toggle__option[data-active],
 .console-subnav__option[data-active] {
   color: var(--lcars-ink-on-accent);
   background: var(--lcars-accent);
@@ -2016,71 +2046,101 @@ a.lcars-readout .lcars-readout__detail {
 
 /* In the Sessions panel header, beside the meta it names: compact enough to
    share the title row. */
-.sessions-panel__head .sessions-view-toggle {
+.lcars-panel__head .segment-toggle {
   flex: none;
   align-self: center;
 }
 
-.sessions-panel__head .sessions-view-toggle__option {
+.lcars-panel__head .segment-toggle__option {
   min-height: 26px;
   padding: 0 12px;
 }
 
-.sessions-workspace__content {
+.console-workspace__content > [data-testid='sessions-archive-content'] {
   min-width: 0;
 }
 
-.sessions-workspace__content > [data-testid='sessions-archive-content'] {
-  min-width: 0;
-}
-
-.sessions-table-scroll {
+/* ---- Data table ----
+   The one Mantine table treatment (Sessions, Work, the Costs ledgers): the
+   panel's ground and ink, a display-face head over the structural hairline,
+   quieter row rules, and the shared hover tint. A list picks its columns,
+   not a table of its own. */
+.data-table-scroll {
   margin: 0;
 }
 
-.sessions-table {
+.data-table {
+  width: 100%;
   color: var(--lcars-ink);
   background: var(--lcars-surface);
 }
 
-.sessions-table thead {
+.data-table thead {
   font-family: var(--font-display), sans-serif;
   font-size: 0.6875rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-.sessions-table th,
-.sessions-table td {
-  border-color: var(--mantine-color-default-border);
+.data-table th {
+  border: 0;
+  border-bottom: 1px solid var(--lcars-hairline);
 }
 
-.sessions-table tbody tr:hover {
+.data-table td {
+  border: 0;
+  border-bottom: 1px solid var(--lcars-hairline-subtle);
+}
+
+.data-table tbody tr:hover {
   background: var(--lcars-surface-tint) !important;
 }
 
-.sessions-workspace .session-title-link {
+.data-table__num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+td.data-table__num {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.8125rem;
+}
+
+.data-table__aside {
+  color: var(--lcars-ink-dim);
+  font-size: 0.75rem;
+}
+
+.data-table__item {
+  width: 46%;
+}
+
+.data-table__session {
+  max-width: 22rem;
+}
+
+.console-workspace__content .session-title-link {
   color: var(--lcars-ink);
   font-weight: 600;
 }
 
-.sessions-workspace .session-title-link:hover {
+.console-workspace__content .session-title-link:hover {
   color: var(--lcars-accent-ink);
 }
 
-.sessions-issue-groups {
+.session-groups {
   padding: 4px 0;
 }
 
 /* Desktop by-issue view: each issue heading sits on the rows it names, so
    the groups read as one dense table (design/fleet-console.html). */
-.sessions-issue-groups > .mantine-Stack-root > .mantine-Group-root:first-child {
+.session-groups > .mantine-Stack-root > .mantine-Group-root:first-child {
   padding: 12px 10px 2px;
 }
 
 /* By-issue view: the group tables share fixed column widths and one visual
    header strip, so the groups read as one table divided by issue headings. */
-.sessions-group-header {
+.session-groups__header {
   display: grid;
   grid-template-columns: 34% 13% 12% 15% 9% 8% 9%;
   padding: 10px 0 8px;
@@ -2093,45 +2153,45 @@ a.lcars-readout .lcars-readout__detail {
   text-transform: uppercase;
 }
 
-.sessions-group-header > span {
+.session-groups__header > span {
   padding: 0 10px;
 }
 
-.sessions-group-header > span:nth-child(n + 5) {
+.session-groups__header > span:nth-child(n + 5) {
   text-align: right;
 }
 
-.sessions-issue-groups .sessions-table {
+.session-groups .data-table {
   table-layout: fixed;
 }
 
-.sessions-issue-groups .sessions-table col:nth-child(1) {
+.session-groups .data-table col:nth-child(1) {
   width: 34%;
 }
 
-.sessions-issue-groups .sessions-table col:nth-child(2) {
+.session-groups .data-table col:nth-child(2) {
   width: 13%;
 }
 
-.sessions-issue-groups .sessions-table col:nth-child(3) {
+.session-groups .data-table col:nth-child(3) {
   width: 12%;
 }
 
-.sessions-issue-groups .sessions-table col:nth-child(4) {
+.session-groups .data-table col:nth-child(4) {
   width: 15%;
 }
 
-.sessions-issue-groups .sessions-table col:nth-child(5),
-.sessions-issue-groups .sessions-table col:nth-child(7) {
+.session-groups .data-table col:nth-child(5),
+.session-groups .data-table col:nth-child(7) {
   width: 9%;
 }
 
-.sessions-issue-groups .sessions-table col:nth-child(6) {
+.session-groups .data-table col:nth-child(6) {
   width: 8%;
 }
 
 /* Kept for assistive technology; the strip above is the visual header. */
-.sessions-issue-groups .sessions-table thead {
+.session-groups .data-table thead {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2140,20 +2200,33 @@ a.lcars-readout .lcars-readout__detail {
   white-space: nowrap;
 }
 
-/* The spec's Sessions panel (design/fleet-console.html#sessions): one panel
-   head over the archive, mono refs, status-coloured outcome marks. */
-.sessions-panel.mantine-Card-root {
+/* A Card panel set straight in a list frame keeps the frame's inset (the
+   Sessions archive). */
+.lcars-panel-inset.mantine-Card-root {
   margin: 20px;
 }
 
-.sessions-panel__count {
+/* The head of a Card panel (design/fleet-console.html `.panel-head`): its
+   title, a count, then trailing meta that truncates first. The panel title
+   rule holds at every width: the phone's card lists set their heads outside
+   the panel card, where the card's title rule does not reach. */
+.lcars-panel__head .mantine-Title-root {
+  flex: 0 0 auto;
+  font-size: 1.1875rem;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.lcars-panel__count {
   color: var(--lcars-accent-ink);
   font-family: var(--font-mono), monospace;
   font-size: 0.875rem;
   font-weight: 500;
+  white-space: nowrap;
 }
 
-.sessions-panel__meta {
+.lcars-panel__meta {
   min-width: 0;
   margin-left: auto;
   overflow: hidden;
@@ -2172,21 +2245,10 @@ a.lcars-readout .lcars-readout__detail {
   overflow-wrap: anywhere;
 }
 
-.sessions-table__session {
-  max-width: 22rem;
-}
-
-.sessions-table__num {
-  text-align: right;
-  white-space: nowrap;
-}
-
-td.sessions-table__num {
-  font-family: var(--font-mono), monospace;
-  font-size: 0.8125rem;
-}
-
-.session-outcome {
+/* The state or outcome beside its label in the Work and Sessions tables: a
+   square of the status colour (mockup `.state`). Each hue mixes with the
+   scheme's ink so the label clears AA on both grounds. */
+.outcome-mark {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -2194,27 +2256,30 @@ td.sessions-table__num {
   white-space: nowrap;
 }
 
-.session-outcome::before {
+.outcome-mark::before {
   content: '';
   width: 8px;
   height: 8px;
   background: currentColor;
 }
 
-/* Each hue mixes with the scheme's ink so it clears AA on both grounds. */
-.session-outcome[data-tone='ok'] {
+.outcome-mark[data-tone='ok'] {
   color: color-mix(in srgb, var(--mantine-color-green-6) 55%, var(--lcars-ink));
 }
 
-.session-outcome[data-tone='warn'] {
+.outcome-mark[data-tone='fail'] {
+  color: color-mix(in srgb, var(--mantine-color-red-6) 55%, var(--lcars-ink));
+}
+
+.outcome-mark[data-tone='warn'] {
   color: color-mix(in srgb, var(--lcars-warning) 55%, var(--lcars-ink));
 }
 
-.session-outcome[data-tone='busy'] {
+.outcome-mark[data-tone='busy'] {
   color: var(--lcars-ink);
 }
 
-.session-outcome[data-tone='idle'] {
+.outcome-mark[data-tone='idle'] {
   color: var(--lcars-ink-dim);
 }
 
@@ -2223,7 +2288,7 @@ td.sessions-table__num {
 }
 
 /* Rows sit inside the Sessions panel's spine, so they draw no bar. */
-.session-mobile-row {
+.session-card {
   position: relative;
   padding: 14px 0;
   border-bottom: 1px solid var(--mantine-color-default-border);
@@ -2241,37 +2306,17 @@ td.sessions-table__num {
   display: none;
 }
 
-/* ---- Work workspace (#1814) ---- */
+/* ---- Work items (#1814) ---- */
 
-.work-table-scroll {
-  margin: 0;
-}
-
-.work-table {
-  color: var(--lcars-ink);
-  background: var(--lcars-surface);
-}
-
-.work-table thead {
-  font-family: var(--font-display), sans-serif;
-  font-size: 0.6875rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.work-table th,
-.work-table td {
-  border-color: var(--lcars-hairline);
-}
-
-.work-mobile-row {
+/* A work item on a phone: the card the Work tables become below 48em. */
+.item-card {
   position: relative;
   padding: 14px 16px;
   border-bottom: 1px solid var(--lcars-hairline);
   background: var(--lcars-surface);
 }
 
-.work-mobile-row::before {
+.item-card::before {
   content: '';
   position: absolute;
   inset-block: 0;
@@ -2280,47 +2325,18 @@ td.sessions-table__num {
   background: var(--lcars-accent);
 }
 
-/* The mockup's Work view (design/fleet-console.html#work): an admitted
-   queue panel and recent work in Pri · Item · Agent · State · Waiting
-   columns, with filters, window and the primary action in the toolbar. */
-.work-panels {
+/* Stacked panels inside a list frame (Work's admitted queue and recent
+   work, the schedules): the mockup's panel rhythm. */
+.lcars-panel-stack {
   padding: 6px 4px 12px;
 }
 
-/* The panel title at every width: the phone's card list sets its heads
-   outside the panel card, where the card's title rule does not reach. */
-.work-panel__head .mantine-Title-root {
-  flex: 0 0 auto;
-  font-size: 1.1875rem;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.work-panel__count {
-  color: var(--lcars-accent-ink);
-  font-family: var(--font-mono), monospace;
-  font-size: 0.875rem;
-  font-weight: 500;
-}
-
-.work-panel__meta {
-  min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
-  color: var(--lcars-ink-dim);
-  font-family: var(--font-mono), monospace;
-  font-size: 0.75rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.work-priority {
+.item-priority {
   font-family: var(--font-mono), monospace;
   font-size: 0.8125rem;
 }
 
-.work-item-ref {
+.item-ref {
   display: block;
   color: var(--lcars-accent-ink);
   font-family: var(--font-mono), monospace;
@@ -2329,90 +2345,38 @@ td.sessions-table__num {
   overflow-wrap: anywhere;
 }
 
-.work-item-title {
+.item-title {
   display: block;
   margin-top: 2px;
   color: var(--lcars-ink);
 }
 
-.work-table__item {
-  width: 46%;
-}
-
-.work-table__num {
-  text-align: right;
-  white-space: nowrap;
-}
-
-td.work-table__num {
-  font-family: var(--font-mono), monospace;
-  font-size: 0.8125rem;
-}
-
-/* State: a square of the status colour beside the label (mockup `.state`).
-   Each hue is mixed with the scheme's ink so the label clears AA on both
-   grounds: darker on light, lighter on dark. */
-.work-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 0.8125rem;
-  white-space: nowrap;
-}
-
-.work-state::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  background: currentColor;
-}
-
-.work-state[data-tone='ok'] {
-  color: color-mix(in srgb, var(--mantine-color-green-6) 55%, var(--lcars-ink));
-}
-
-.work-state[data-tone='fail'] {
-  color: color-mix(in srgb, var(--mantine-color-red-6) 55%, var(--lcars-ink));
-}
-
-.work-state[data-tone='warn'] {
-  color: color-mix(in srgb, var(--lcars-warning) 55%, var(--lcars-ink));
-}
-
-.work-state[data-tone='busy'] {
-  color: var(--lcars-ink);
-}
-
-.work-state[data-tone='idle'] {
-  color: var(--lcars-ink-dim);
-}
-
-.work-principal-filter {
+.principal-filter {
   width: 11rem;
   max-width: 100%;
 }
 
-.work-cards__group {
+.item-cards__group {
   padding: 14px 16px 6px;
 }
 
-.work-cards__empty {
+.item-cards__empty {
   padding: 4px 16px 12px;
 }
 
-.work-mobile-row__meta {
+.item-card__meta {
   font-family: var(--font-mono), monospace;
 }
 
-.work-schedules-group {
+.schedule-group {
   padding-top: var(--lcars-space-3);
 }
 
-.work-schedules-group + .work-schedules-group {
+.schedule-group + .schedule-group {
   border-top: 1px solid var(--lcars-hairline);
 }
 
-.work-schedules-group__repo {
+.schedule-group__repo {
   margin: 0 0 var(--lcars-space-2);
   color: var(--lcars-accent-ink);
   font-family: var(--font-mono), monospace;
@@ -2421,40 +2385,40 @@ td.work-table__num {
   overflow-wrap: anywhere;
 }
 
-.work-schedules-card {
+.schedule-card {
   padding: var(--lcars-space-3) 0;
   border-bottom: 1px solid var(--lcars-hairline-subtle);
   background: var(--lcars-surface);
 }
 
-.work-schedules-card:last-child {
+.schedule-card:last-child {
   border-bottom: 0;
 }
 
-.work-schedules-card__title {
+.schedule-card__title {
   min-width: 0;
   color: var(--lcars-ink);
   overflow-wrap: anywhere;
 }
 
-.work-schedules-card__meta {
+.schedule-card__meta {
   font-family: var(--font-mono), monospace;
   font-size: var(--lcars-text-sm);
 }
 
-.work-schedules-card__meta code {
+.schedule-card__meta code {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 
-.work-schedules-card__details {
+.schedule-card__details {
   display: grid;
   gap: var(--lcars-space-2);
   margin: 0;
 }
 
-.work-schedules-card__details dt {
+.schedule-card__details dt {
   color: var(--lcars-ink-dim);
   font-family: var(--font-display), sans-serif;
   font-size: var(--lcars-text-xs);
@@ -2462,52 +2426,29 @@ td.work-table__num {
   text-transform: uppercase;
 }
 
-.work-schedules-card__details dd {
+.schedule-card__details dd {
   margin: 2px 0 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.work-schedules-card__id {
+.schedule-card__id {
   font-family: var(--font-mono), monospace;
   overflow-wrap: anywhere;
 }
 
-.work-schedules-card__actions {
+.schedule-card__actions {
   padding-top: var(--lcars-space-1);
 }
 
-/* ---- Costs ledger workspace (#255) ---- */
-
-.costs-workspace__content {
-  min-width: 0;
-}
+/* ---- Spend ledgers (#255) ---- */
 
 /* "Spend by repository" (design/fleet-console.html#costs). */
-.costs-repo-spend.mantine-Card-root {
+.spend-by-repo.mantine-Card-root {
   margin: 20px 20px 4px;
 }
 
-.costs-repo-spend__count {
-  color: var(--lcars-accent-ink);
-  font-family: var(--font-mono), monospace;
-  font-size: 0.875rem;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.costs-repo-spend__meta {
-  min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
-  color: var(--lcars-ink-dim);
-  font-family: var(--font-mono), monospace;
-  font-size: 0.75rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.costs-repo-spend__repo {
+.spend-by-repo__repo {
   font-family: var(--font-mono), monospace;
   font-size: 0.8125rem;
   /* Breaks after owner/ (a <wbr> in the markup), mid-word only as a last
@@ -2515,21 +2456,11 @@ td.work-table__num {
   overflow-wrap: break-word;
 }
 
-.costs-repo-spend__num {
-  text-align: right;
-  white-space: nowrap;
-}
-
-td.costs-repo-spend__num {
-  font-family: var(--font-mono), monospace;
-  font-size: 0.8125rem;
-}
-
-.costs-repo-spend__week {
+.spend-by-repo__week {
   width: 38%;
 }
 
-.costs-repo-spend__bar {
+.spend-by-repo__bar {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
@@ -2539,136 +2470,96 @@ td.costs-repo-spend__num {
   color: var(--lcars-ink-dim);
 }
 
-.costs-repo-spend__bar > span {
+.spend-by-repo__bar > span {
   white-space: nowrap;
 }
 
 /* Below desktop the table has no room for the bar: keep its value. The
    phone rows keep theirs. */
 @media (max-width: 63.99em) {
-  .costs-repo-spend__week .costs-repo-spend__bar {
+  .spend-by-repo__week .spend-by-repo__bar {
     grid-template-columns: auto;
   }
 
-  .costs-repo-spend__week .costs-repo-spend__meter {
+  .spend-by-repo__week .spend-by-repo__meter {
     display: none;
   }
 
-  .costs-repo-spend__week {
+  .spend-by-repo__week {
     width: auto;
   }
 }
 
 /* Phones read each repository as one row, as the mockup reflows tables. */
-.costs-repo-spend__card {
+.spend-by-repo__card {
   display: grid;
   gap: 4px;
   padding: 10px 0;
   border-bottom: 1px solid var(--lcars-hairline);
 }
 
-.costs-repo-spend__card:last-child {
+.spend-by-repo__card:last-child {
   border-bottom: 0;
 }
 
-.costs-repo-spend__meter {
+.spend-by-repo__meter {
   height: 6px;
   background: var(--lcars-hairline);
 }
 
-.costs-repo-spend__meter > i {
+.spend-by-repo__meter > i {
   display: block;
   height: 100%;
   background: var(--lcars-accent);
 }
 
-.costs-workspace__empty {
-  padding: 18px 16px;
-}
-
 /* The written summary under the readouts keeps the frame's inset rather than
    running into its edge. */
-.costs-workspace__content
+.console-workspace__content
   > [data-testid='spend-breakdowns']
   > section:first-child {
   padding: 16px 16px 0;
 }
 
-.costs-ledger-grid {
+.ledger-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(18px, 3vw, 32px);
   padding: 16px;
 }
 
-.costs-ledger-section {
+.ledger-section {
   min-width: 0;
 }
 
 /* The deliverables panel sits outside the ledger grid; it keeps the same
    inset from the frame's edge. */
-[data-testid='spend-breakdowns'] > .costs-deliverables {
+[data-testid='spend-breakdowns'] > .spend-deliverables {
   margin: 0 16px;
-}
-
-.costs-ledger-scroll {
-  margin: 0;
-}
-
-.costs-ledger-table {
-  width: 100%;
-  color: var(--lcars-ink);
-  background: var(--lcars-surface);
-}
-
-.costs-ledger-table thead {
-  font-family: var(--font-display), sans-serif;
-  font-size: 0.6875rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.costs-ledger-table th {
-  border: 0;
-  border-bottom: 1px solid var(--lcars-hairline);
-}
-
-.costs-ledger-table td {
-  border: 0;
-  border-bottom: 1px solid var(--lcars-hairline-subtle);
 }
 
 /* Stacked breakdowns: counts and money stay on one line, and the auto
    table layout gives the identity column what is left. */
-.costs-ledger-grid--stacked .costs-ledger-table td + td,
-.costs-ledger-grid--stacked .costs-ledger-table th + th {
+.ledger-grid--stacked .data-table td + td,
+.ledger-grid--stacked .data-table th + th {
   white-space: nowrap;
 }
 
-.costs-ledger-table__aside {
-  color: var(--lcars-ink-dim);
-  font-size: 0.75rem;
-}
-
-.costs-ledger-grid--stacked {
+.ledger-grid--stacked {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.costs-ledger-table tbody tr:hover {
-  background: var(--lcars-surface-tint) !important;
-}
-
-.costs-ledger-mobile-list {
+.ledger-cards {
   display: none;
 }
 
-.costs-estimated-value {
+.estimated-value {
   display: inline-flex;
   align-items: baseline;
   gap: 0.25rem;
 }
 
-.costs-estimated-value__label {
+.estimated-value__label {
   color: var(--lcars-accent-ink);
   font-family: var(--font-display), sans-serif;
   font-size: 0.625rem;
@@ -2676,7 +2567,7 @@ td.costs-repo-spend__num {
   text-transform: uppercase;
 }
 
-.costs-ledger-note {
+.ledger-note {
   margin: 0 16px 16px;
   padding: 4px 0 4px 12px;
   border-left: 4px solid var(--lcars-accent);
@@ -2684,44 +2575,44 @@ td.costs-repo-spend__num {
 
 /* ---- Queue bridge / decision Inbox (#249) ---- */
 
-.inbox-data-freshness {
+.decision-data-freshness {
   min-height: 20px;
   margin-left: auto;
 }
 
 /* Inbox notifications on the Settings page (inbox-notifications.tsx). Each
    status line wraps under its toggle. */
-.inbox-notifications {
+.decision-notifications {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
 }
 
-.inbox-notifications__toggle {
+.decision-notifications__toggle {
   min-height: 44px;
   justify-content: flex-start;
 }
 
 /* The Inbox toolbar's delivery line for an opted-in browser
    (InboxNotificationsWatch); it wraps instead of widening a phone toolbar. */
-.inbox-notification-status {
+.decision-notification-status {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 /* Settings page (settings/page.tsx): stacked panels, framed LCARS controls. */
-.settings-panel + .settings-panel {
+.ops-panel--stacked + .ops-panel--stacked {
   margin-top: 20px;
 }
 
-.settings-controls {
+.lcars-control-row {
   display: flex;
   flex-wrap: wrap;
   gap: var(--lcars-space-2);
 }
 
-.settings-control {
+.lcars-control {
   display: inline-flex;
   min-height: var(--lcars-target-min);
   align-items: center;
@@ -2742,7 +2633,7 @@ td.costs-repo-spend__num {
     color 140ms ease;
 }
 
-.settings-control:hover {
+.lcars-control:hover {
   border-color: var(--lcars-accent);
   background: var(--lcars-surface-tint-strong);
 }
@@ -2784,23 +2675,23 @@ td.costs-repo-spend__num {
   min-height: 36px;
 }
 
-.queue-utility-menu__control {
+.console-utility-menu__control {
   display: flex;
   min-height: 36px;
   align-items: center;
   padding: 8px 12px;
 }
 
-.queue-utility-menu__control form,
-.queue-utility-menu__control .mantine-UnstyledButton-root {
+.console-utility-menu__control form,
+.console-utility-menu__control .mantine-UnstyledButton-root {
   width: 100%;
 }
 
-.queue-utility-menu__control:hover {
+.console-utility-menu__control:hover {
   background: var(--mantine-color-default-hover);
 }
 
-.queue-workspace {
+.decision-queue {
   display: grid;
   grid-template-columns: minmax(21rem, 38%) minmax(0, 1fr);
   /* A definite row, not the implicit auto one: an auto row grows to the
@@ -2816,15 +2707,15 @@ td.costs-repo-spend__num {
   background: var(--lcars-surface);
 }
 
-.queue-mobile-bar {
+.decision-mobile-bar {
   display: none;
 }
 
-.queue-mobile-meta {
+.decision-mobile-meta {
   display: none;
 }
 
-.queue-workspace__list {
+.decision-queue__list {
   position: relative;
   display: flex;
   min-width: 0;
@@ -2834,7 +2725,7 @@ td.costs-repo-spend__num {
   padding-right: 12px;
 }
 
-.queue-workspace__list::after {
+.decision-queue__list::after {
   position: absolute;
   top: 58px;
   right: -9px;
@@ -2844,7 +2735,7 @@ td.costs-repo-spend__num {
   content: '';
 }
 
-.queue-workspace__list-header {
+.decision-queue__list-header {
   position: relative;
   min-height: 58px;
   padding: 9px 14px 15px;
@@ -2854,7 +2745,7 @@ td.costs-repo-spend__num {
   gap: var(--mantine-spacing-sm);
 }
 
-.queue-workspace__list-header::after {
+.decision-queue__list-header::after {
   position: absolute;
   right: 14px;
   bottom: 3px;
@@ -2864,20 +2755,20 @@ td.costs-repo-spend__num {
   content: '';
 }
 
-.queue-workspace__list-header h2 {
+.decision-queue__list-header h2 {
   font-family: var(--font-display), sans-serif;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
-.queue-list-controls .mantine-Button-root {
+.decision-list-controls .mantine-Button-root {
   font-family: var(--font-display), sans-serif;
   font-size: 0.6875rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-.queue-workspace__rows {
+.decision-queue__rows {
   min-height: 0;
   padding-block: 4px 8px;
   overflow-y: auto;
@@ -2887,8 +2778,8 @@ td.costs-repo-spend__num {
   overscroll-behavior-y: contain;
 }
 
-.queue-workspace__empty,
-.queue-detail-state {
+.decision-queue__empty,
+.decision-pane-state {
   display: flex;
   min-height: 12rem;
   padding: var(--mantine-spacing-xl);
@@ -2898,60 +2789,60 @@ td.costs-repo-spend__num {
   gap: var(--mantine-spacing-sm);
 }
 
-.queue-item-row {
-  --queue-row-accent: var(--mantine-color-dark-4);
+.decision-row {
+  --decision-row-accent: var(--mantine-color-dark-4);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 36px;
   min-height: 78px;
-  border-left: 4px solid var(--queue-row-accent);
+  border-left: 4px solid var(--decision-row-accent);
   background: transparent;
   transition: background-color 140ms ease;
 }
 
-.queue-item-row + .queue-item-row {
+.decision-row + .decision-row {
   margin-top: 2px;
 }
 
-.queue-item-row[data-reason='needs-human'] {
-  --queue-row-accent: var(--mantine-color-blue-5);
+.decision-row[data-reason='needs-human'] {
+  --decision-row-accent: var(--mantine-color-blue-5);
 }
 
-.queue-item-row[data-reason='review-requested'] {
-  --queue-row-accent: var(--mantine-color-grape-5);
+.decision-row[data-reason='review-requested'] {
+  --decision-row-accent: var(--mantine-color-grape-5);
 }
 
-.queue-item-row[data-reason='run-failed'] {
-  --queue-row-accent: var(--mantine-color-red-5);
+.decision-row[data-reason='run-failed'] {
+  --decision-row-accent: var(--mantine-color-red-5);
 }
 
-.queue-item-row[data-reason='silent-error'] {
-  --queue-row-accent: var(--mantine-color-orange-5);
+.decision-row[data-reason='silent-error'] {
+  --decision-row-accent: var(--mantine-color-orange-5);
 }
 
-.queue-item-row:hover,
-.queue-item-row:focus-within,
-.queue-item-row[data-selected] {
+.decision-row:hover,
+.decision-row:focus-within,
+.decision-row[data-selected] {
   background: color-mix(
     in srgb,
-    var(--queue-row-accent) 10%,
+    var(--decision-row-accent) 10%,
     var(--mantine-color-body)
   );
 }
 
-.queue-item-row[data-selected] {
-  box-shadow: inset 3px 0 0 var(--queue-row-accent);
+.decision-row[data-selected] {
+  box-shadow: inset 3px 0 0 var(--decision-row-accent);
 }
 
-.queue-item-row[data-loading] {
+.decision-row[data-loading] {
   background: color-mix(
     in srgb,
-    var(--queue-row-accent) 16%,
+    var(--decision-row-accent) 16%,
     var(--mantine-color-body)
   );
 }
 
-.queue-item-row__link {
+.decision-row__link {
   display: block;
   min-width: 0;
   padding: 8px 8px 8px 12px;
@@ -2959,7 +2850,7 @@ td.costs-repo-spend__num {
   text-decoration: none;
 }
 
-.queue-item-row__title {
+.decision-row__title {
   display: -webkit-box;
   overflow: hidden;
   line-height: 1.25;
@@ -2967,7 +2858,7 @@ td.costs-repo-spend__num {
   -webkit-line-clamp: 2;
 }
 
-.queue-item-row__overflow {
+.decision-row__overflow {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2975,37 +2866,37 @@ td.costs-repo-spend__num {
   transition: opacity 140ms ease;
 }
 
-.queue-item-row:hover .queue-item-row__overflow,
-.queue-item-row:focus-within .queue-item-row__overflow,
-.queue-item-row[data-selected] .queue-item-row__overflow {
+.decision-row:hover .decision-row__overflow,
+.decision-row:focus-within .decision-row__overflow,
+.decision-row[data-selected] .decision-row__overflow {
   opacity: 1;
 }
 
-.queue-item-row__chevron {
+.decision-row__chevron {
   flex: 0 0 auto;
-  color: var(--queue-row-accent);
+  color: var(--decision-row-accent);
   opacity: 0.55;
   transition:
     opacity 140ms ease,
     transform 140ms ease;
 }
 
-.queue-item-row__loader {
-  color: var(--queue-row-accent);
+.decision-row__loader {
+  color: var(--decision-row-accent);
 }
 
-.queue-item-row:hover .queue-item-row__chevron,
-.queue-item-row:focus-within .queue-item-row__chevron,
-.queue-item-row[data-selected] .queue-item-row__chevron {
+.decision-row:hover .decision-row__chevron,
+.decision-row:focus-within .decision-row__chevron,
+.decision-row[data-selected] .decision-row__chevron {
   opacity: 1;
   transform: translateX(2px);
 }
 
-.queue-kind-badge,
-.queue-reason-badge,
-.queue-label-count,
+.decision-kind-badge,
+.decision-reason-badge,
+.decision-label-count,
 .ci-running-badge,
-.queue-detail-labels .mantine-Badge-root {
+.decision-card__labels .mantine-Badge-root {
   min-height: 20px;
   font-family: var(--font-display), sans-serif;
   font-size: 0.625rem;
@@ -3013,11 +2904,11 @@ td.costs-repo-spend__num {
   text-transform: uppercase;
 }
 
-.queue-reason-badge {
+.decision-reason-badge {
   max-width: 9rem;
 }
 
-.queue-row-signal {
+.decision-row-signal {
   width: 20px;
   height: 20px;
   display: inline-flex;
@@ -3030,7 +2921,7 @@ td.costs-repo-spend__num {
   background: color-mix(in srgb, var(--mantine-color-blue-5) 16%, transparent);
 }
 
-.queue-row-signal > span {
+.decision-row-signal > span {
   width: 6px;
   height: 6px;
   border-radius: 0;
@@ -3039,7 +2930,7 @@ td.costs-repo-spend__num {
     color-mix(in srgb, var(--mantine-color-blue-5) 18%, transparent);
 }
 
-.queue-muted-items {
+.decision-muted-items {
   margin-top: 4px;
   padding: 8px 14px;
   color: var(--mantine-color-dimmed);
@@ -3047,11 +2938,11 @@ td.costs-repo-spend__num {
   font-size: var(--mantine-font-size-xs);
 }
 
-.queue-muted-items summary {
+.decision-muted-items summary {
   cursor: pointer;
 }
 
-.queue-workspace__detail {
+.decision-queue__detail {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -3059,16 +2950,16 @@ td.costs-repo-spend__num {
   background: var(--lcars-surface);
 }
 
-.queue-detail-card {
+.decision-card {
   min-height: 100%;
   background: transparent;
 }
 
-.queue-detail-card > .mantine-Stack-root {
+.decision-card > .mantine-Stack-root {
   min-height: calc(100% - 2px);
 }
 
-.queue-detail-title {
+.item-summary__title {
   display: block;
   font-family: var(--font-display), sans-serif;
   font-size: clamp(1.35rem, 2.2vw, 1.9rem);
@@ -3077,7 +2968,7 @@ td.costs-repo-spend__num {
   text-transform: uppercase;
 }
 
-.queue-github-link {
+.item-summary__source-link {
   min-height: 28px;
   display: inline-flex;
   align-items: center;
@@ -3085,7 +2976,7 @@ td.costs-repo-spend__num {
   border-left: 3px solid var(--mantine-color-blue-5);
 }
 
-.queue-detail-labels {
+.decision-card__labels {
   padding-block: 4px;
 }
 
@@ -3095,43 +2986,28 @@ td.costs-repo-spend__num {
    detail in place of the list (mobile), so nothing about the narrow layout
    changes unless a row is tapped. At 1024px+ the grid activates the second
    pane and pins the detail so the list stays browsable beside it. */
-.bridge-workspace {
+.preview-split {
   display: block;
 }
 
-.bridge-workspace__list {
+.preview-split__list {
   min-width: 0;
 }
 
-.bridge-workspace__detail {
+.preview-split__detail {
   display: none;
   min-width: 0;
 }
 
-/* Inside the workspace frame. `clip` rather than the frame's `hidden`, so the
-   frame stays clipped without becoming the scroll container that would stop
-   the desktop detail pane from sticking. */
-.bridge-frame {
-  overflow: clip;
-}
-
-.bridge-frame > .bridge-workspace {
-  padding: 20px;
-}
-
-.bridge-frame__toolbar {
-  flex-wrap: wrap;
-}
-
-.bridge-workspace[data-sel] .bridge-workspace__list {
+.preview-split[data-sel] .preview-split__list {
   display: none;
 }
 
-.bridge-workspace[data-sel] .bridge-workspace__detail {
+.preview-split[data-sel] .preview-split__detail {
   display: block;
 }
 
-.bridge-detail__bar {
+.preview-pane__bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3139,7 +3015,7 @@ td.costs-repo-spend__num {
   margin-bottom: var(--mantine-spacing-sm);
 }
 
-.bridge-detail-back {
+.preview-pane__back {
   font-family: var(--font-display), sans-serif;
   font-size: 0.6875rem;
   letter-spacing: 0.05em;
@@ -3147,13 +3023,13 @@ td.costs-repo-spend__num {
   color: var(--lcars-accent-ink);
 }
 
-.bridge-detail__scope {
+.preview-pane__scope {
   font-family: var(--font-display), sans-serif;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
-.bridge-detail-state {
+.preview-pane__state {
   display: flex;
   min-height: 12rem;
   padding: var(--mantine-spacing-lg);
@@ -3164,12 +3040,12 @@ td.costs-repo-spend__num {
   border-left: var(--lcars-spine-width) solid var(--lcars-accent);
 }
 
-.bridge-row-select:hover {
+.preview-link:hover {
   text-decoration: underline;
 }
 
 @media (min-width: 64em) {
-  .bridge-workspace[data-sel] {
+  .preview-split[data-sel] {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
     align-items: start;
@@ -3178,11 +3054,11 @@ td.costs-repo-spend__num {
 
   /* A selection on desktop is additive, not a swap: the list stays visible
      while the detail opens beside it. */
-  .bridge-workspace[data-sel] .bridge-workspace__list {
+  .preview-split[data-sel] .preview-split__list {
     display: block;
   }
 
-  .bridge-workspace__detail {
+  .preview-split__detail {
     position: sticky;
     top: var(--mantine-spacing-md);
     display: block;
@@ -3191,7 +3067,7 @@ td.costs-repo-spend__num {
   }
 }
 
-.queue-label-disclosure {
+.decision-label-disclosure {
   min-height: 24px;
   font-family: var(--font-display), sans-serif;
   font-size: 0.625rem;
@@ -3199,7 +3075,7 @@ td.costs-repo-spend__num {
   text-transform: uppercase;
 }
 
-.queue-detail-actions {
+.decision-card__actions {
   position: sticky;
   bottom: calc(-1 * var(--mantine-spacing-lg));
   z-index: 2;
@@ -3209,7 +3085,7 @@ td.costs-repo-spend__num {
   background: var(--lcars-surface-raised);
 }
 
-.queue-detail-actions::before {
+.decision-card__actions::before {
   position: absolute;
   top: 0;
   right: var(--mantine-spacing-lg);
@@ -3219,7 +3095,7 @@ td.costs-repo-spend__num {
   content: '';
 }
 
-.queue-detail-actions .mantine-Button-root {
+.decision-card__actions .mantine-Button-root {
   min-height: 38px;
   font-family: var(--font-display), sans-serif;
   font-size: 0.75rem;
@@ -3227,7 +3103,7 @@ td.costs-repo-spend__num {
   text-transform: uppercase;
 }
 
-.queue-primary-action {
+.decision-primary-action {
   min-width: 10rem;
 }
 
@@ -3910,7 +3786,9 @@ td.costs-repo-spend__num {
     background: color-mix(in srgb, var(--lcars-accent) 18%, transparent);
   }
 
-  .sessions-workspace {
+  /* A list frame meets the phone's edges: its panels carry their own
+     spine, so the frame draws no box of its own. */
+  .console-workspace--list {
     border: 0;
   }
 
@@ -3918,96 +3796,89 @@ td.costs-repo-spend__num {
     min-height: 56px;
   }
 
-  .sessions-panel__head {
+  .lcars-panel__head {
     flex-wrap: wrap;
   }
 
-  .sessions-panel__head .sessions-view-toggle {
+  .lcars-panel__head .segment-toggle {
     width: 100%;
   }
 
-  .sessions-panel__head .sessions-view-toggle__option {
+  .lcars-panel__head .segment-toggle__option {
     min-height: 44px;
     flex: 1;
     justify-content: center;
   }
 
-  .sessions-issue-groups {
+  .session-groups {
     gap: 20px;
     padding: 14px 0;
   }
 
-  .sessions-issue-groups > .mantine-Stack-root {
+  .session-groups > .mantine-Stack-root {
     gap: 0;
   }
 
-  .sessions-issue-groups
-    > .mantine-Stack-root
-    > .mantine-Group-root:first-child {
+  .session-groups > .mantine-Stack-root > .mantine-Group-root:first-child {
     min-height: 48px;
     padding: 4px 0;
     border-bottom: 1px solid var(--mantine-color-default-border);
   }
 
-  .sessions-no-issue-toggle {
+  .session-groups__no-issue-toggle {
     min-height: 44px;
   }
 
-  .session-mobile-row {
+  .session-card {
     border-radius: 0;
   }
 
-  .session-mobile-row a,
-  .sessions-show-all,
-  .costs-ledger-show-all {
+  .session-card a,
+  .show-all-link {
     display: inline-flex;
     min-width: 44px;
     min-height: 44px;
     align-items: center;
   }
 
-  .session-mobile-row > .mantine-Stack-root > a {
+  .session-card > .mantine-Stack-root > a {
     display: flex !important;
   }
 
   /* The work title is the session card's primary datum. Let it use two
      deliberate lines instead of competing with the card's provenance and
      status chips for a single truncated line. */
-  .session-mobile-row > .mantine-Stack-root > .session-card__title {
+  .session-card > .mantine-Stack-root > .session-card__title {
     min-height: 44px;
     align-items: center;
   }
 
-  .session-mobile-row > .mantine-Stack-root > .session-card__title > span {
+  .session-card > .mantine-Stack-root > .session-card__title > span {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
 
-  .sessions-workspace .mantine-ActionIcon-root,
-  .sessions-workspace .mantine-Button-root {
+  .console-workspace--list .mantine-ActionIcon-root,
+  .console-workspace--list .mantine-Button-root {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .costs-workspace {
-    border: 0;
-  }
-
-  .costs-ledger-grid {
+  .ledger-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
     padding: 16px;
   }
 
-  .costs-ledger-mobile-list {
+  .ledger-cards {
     display: block;
   }
 
   /* Rows sit inside a spined panel, so they draw no bar of their own. */
-  .costs-ledger-mobile-row {
+  .ledger-card {
     display: flex;
     min-height: 68px;
     align-items: center;
@@ -4018,60 +3889,54 @@ td.costs-repo-spend__num {
     background: var(--lcars-surface);
   }
 
-  .costs-ledger-mobile-row:nth-child(even) {
+  .ledger-card:nth-child(even) {
     background: var(--lcars-surface);
   }
 
-  .costs-ledger-mobile-row__identity a {
+  .ledger-card__identity a {
     display: inline-flex;
     min-width: 44px;
     min-height: 44px;
     align-items: center;
   }
 
-  .costs-ledger-mobile-row__primary,
-  .costs-ledger-issue-identity {
+  .ledger-card__primary,
+  .ledger-issue-identity {
     min-width: 0;
   }
 
-  .costs-ledger-mobile-row__primary {
+  .ledger-card__primary {
     flex: 1 1 auto;
   }
 
-  .costs-ledger-issue-identity {
+  .ledger-issue-identity {
     width: 100%;
   }
 
-  .costs-ledger-issue-identity [data-testid='repo-badge'] {
+  .ledger-issue-identity [data-testid='repo-badge'] {
     min-width: 0;
     max-width: calc(100% - 3.25rem);
     overflow: hidden;
   }
 
-  .costs-ledger-issue-identity [data-testid='repo-badge'] .mantine-Badge-label {
+  .ledger-issue-identity [data-testid='repo-badge'] .mantine-Badge-label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .costs-ledger-mobile-row__cost {
+  .ledger-card__cost {
     flex: 0 0 auto;
     font-size: 1rem;
     font-weight: 600;
   }
 
-  .costs-ledger-note {
+  .ledger-note {
     margin: 14px 16px 0;
     padding-left: 12px;
   }
 
-  .costs-workspace .mantine-ActionIcon-root,
-  .costs-workspace .mantine-Button-root {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .queue-workspace {
+  .decision-queue {
     display: block;
     width: 100%;
     /* Phones use the document as their single vertical scroll surface. The
@@ -4084,15 +3949,15 @@ td.costs-repo-spend__num {
     overflow: visible;
   }
 
-  .queue-workspace__list {
+  .decision-queue__list {
     padding-right: 0;
   }
 
-  .queue-workspace__list::after {
+  .decision-queue__list::after {
     display: none;
   }
 
-  .queue-mobile-bar {
+  .decision-mobile-bar {
     position: sticky;
     top: 0;
     z-index: 20;
@@ -4107,12 +3972,12 @@ td.costs-repo-spend__num {
     border-bottom: 1px solid var(--mantine-color-default-border);
   }
 
-  .queue-detail-reply .mantine-Input-input,
-  .queue-detail-reply .mantine-Button-root {
+  .decision-card__reply .mantine-Input-input,
+  .decision-card__reply .mantine-Button-root {
     min-height: 44px;
   }
 
-  .queue-mobile-back {
+  .decision-mobile-back {
     align-self: stretch;
     min-width: 7.25rem;
     min-height: 44px;
@@ -4123,7 +3988,7 @@ td.costs-repo-spend__num {
     text-transform: uppercase;
   }
 
-  .queue-mobile-meta {
+  .decision-mobile-meta {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -4134,7 +3999,7 @@ td.costs-repo-spend__num {
     background: var(--lcars-surface);
   }
 
-  .queue-mobile-scope {
+  .decision-mobile-scope {
     min-width: 0;
     overflow: hidden;
     color: var(--mantine-color-dark-2);
@@ -4146,42 +4011,42 @@ td.costs-repo-spend__num {
     white-space: nowrap;
   }
 
-  .queue-mobile-freshness {
+  .decision-mobile-freshness {
     min-width: 0;
     margin-left: auto;
   }
 
-  .queue-mobile-freshness [data-testid='mobile-data-freshness'] {
+  .decision-mobile-freshness [data-testid='mobile-data-freshness'] {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .inbox-data-freshness {
+  .decision-data-freshness {
     display: none;
   }
 
-  .inbox-frame {
+  .console-workspace--fixed {
     border: 0;
     /* Clip horizontally without creating an ancestor scroll container for
        the sticky Back bar. */
     overflow: clip;
   }
 
-  .queue-workspace__list,
-  .queue-workspace__detail {
+  .decision-queue__list,
+  .decision-queue__detail {
     height: auto;
     border: 0;
   }
 
-  .queue-workspace__rows,
-  .queue-workspace__detail {
+  .decision-queue__rows,
+  .decision-queue__detail {
     overflow: visible;
     overscroll-behavior-y: auto;
   }
 
-  .queue-workspace[data-mobile-view='list'] .queue-workspace__detail,
-  .queue-workspace[data-mobile-view='detail'] .queue-workspace__list {
+  .decision-queue[data-mobile-view='list'] .decision-queue__detail,
+  .decision-queue[data-mobile-view='detail'] .decision-queue__list {
     display: none;
   }
 
@@ -4189,59 +4054,59 @@ td.costs-repo-spend__num {
      duplicates the mobile bar's identity and hides (Codex review on #494:
      a shared ?q=/?reason= URL must not silently filter an uncontrollable
      list). */
-  .queue-workspace__list-header {
+  .decision-queue__list-header {
     min-height: 0;
     padding: 6px 12px 10px;
   }
 
-  .queue-workspace__list-header > div:first-child {
+  .decision-queue__list-header > div:first-child {
     display: none;
   }
 
-  .queue-list-controls {
+  .decision-list-controls {
     width: 100%;
   }
 
-  .queue-list-controls .queue-search-input {
+  .decision-list-controls .decision-search-input {
     width: 100%;
     flex-basis: 100%;
     max-width: none;
   }
 
-  .queue-search-input .queue-refine-control {
+  .decision-search-input .decision-refine-control {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .queue-workspace__rows {
+  .decision-queue__rows {
     flex: 1;
   }
 
-  .queue-item-row {
+  .decision-row {
     grid-template-columns: minmax(0, 1fr) 44px;
     min-height: 104px;
   }
 
-  .queue-item-row__link {
+  .decision-row__link {
     min-height: 104px;
     padding: 10px 6px 10px 12px;
   }
 
-  .queue-item-row__overflow {
+  .decision-row__overflow {
     min-width: 44px;
     opacity: 1;
   }
 
-  .queue-item-row__overflow .mantine-ActionIcon-root {
+  .decision-row__overflow .mantine-ActionIcon-root {
     width: 44px;
     height: 44px;
   }
 
-  .queue-reason-badge {
+  .decision-reason-badge {
     max-width: 8rem;
   }
 
-  .queue-workspace__list-header::after {
+  .decision-queue__list-header::after {
     right: 12px;
     bottom: 3px;
     left: 12px;
@@ -4249,51 +4114,51 @@ td.costs-repo-spend__num {
     background: linear-gradient(to right, var(--lcars-signal-stops));
   }
 
-  .queue-detail-card {
+  .decision-card {
     padding: 16px;
   }
 
-  .queue-detail-card > .mantine-Stack-root {
+  .decision-card > .mantine-Stack-root {
     min-height: calc(100dvh - var(--lcars-mobile-header-height, 74px) - 96px);
   }
 
-  .queue-detail-title {
+  .item-summary__title {
     font-size: 1.35rem;
   }
 
   /* The phone command deck already names the selected repository and item.
      Repeating that breadcrumb above the detail title makes the first fold
      read like three headers instead of one selected record. */
-  .queue-detail-identity {
+  .item-summary__identity {
     display: none;
   }
 
-  .queue-github-link {
+  .item-summary__source-link {
     min-height: 44px;
   }
 
-  .queue-label-disclosure {
+  .decision-label-disclosure {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .queue-detail-actions {
+  .decision-card__actions {
     bottom: -16px;
     margin: auto -16px -16px;
     padding: 10px 16px;
   }
 
-  .queue-detail-actions .mantine-Button-root {
+  .decision-card__actions .mantine-Button-root {
     min-height: 44px;
   }
 
-  .queue-primary-action {
+  .decision-primary-action {
     width: 100%;
     min-width: 100%;
     order: -1;
   }
 
-  .queue-detail-state .mantine-Button-root {
+  .decision-pane-state .mantine-Button-root {
     min-height: 44px;
   }
 }
@@ -4315,17 +4180,17 @@ td.costs-repo-spend__num {
    of operational context.
    It sits at the trailing end of the workspace toolbar, where the mockup puts
    a page's primary action, so it carries no panel box or spine of its own. */
-.deck-inbox-summary.lcars-panel {
+.decision-summary.lcars-panel {
   margin-left: auto;
   padding: 0;
   overflow: visible;
 }
 
-.deck-inbox-summary.lcars-panel::before {
+.decision-summary.lcars-panel::before {
   display: none;
 }
 
-.deck-inbox-summary__count {
+.decision-summary__count {
   color: var(--lcars-accent-ink);
   font-family: var(--font-mono), monospace;
   font-size: 1.5rem;
@@ -4333,7 +4198,7 @@ td.costs-repo-spend__num {
   line-height: 1;
 }
 
-.deck-inbox-summary__label {
+.decision-summary__label {
   min-width: 0;
   font-family: var(--font-display), sans-serif;
   font-size: 0.9375rem;
@@ -4345,7 +4210,7 @@ td.costs-repo-spend__num {
    every other control (see "Operational controls"). They used a hardcoded
    blue, so a Bridge full of amber chrome answered every action in a color
    belonging to a different destination (#1815). */
-.deck-inbox-summary__action,
+.decision-summary__action,
 .operations-primary-action {
   display: inline-flex;
   flex-shrink: 0;
@@ -4364,12 +4229,12 @@ td.costs-repo-spend__num {
 
 /* The signpost's action is the Bridge's one primary control, so it alone
    gets full signal strength. */
-.deck-inbox-summary__action {
+.decision-summary__action {
   color: var(--lcars-ink-on-accent);
   background: var(--lcars-accent);
 }
 
-.deck-inbox-summary__action:hover {
+.decision-summary__action:hover {
   color: var(--lcars-ink-on-accent);
   background: color-mix(in srgb, var(--lcars-accent) 82%, white);
   text-decoration: none;
@@ -4391,15 +4256,15 @@ td.costs-repo-spend__num {
   text-decoration: none;
 }
 
-.deck-inbox-summary[data-empty] {
+.decision-summary[data-empty] {
   border-left-color: var(--lcars-hairline);
 }
 
-.deck-inbox-summary[data-empty] .mantine-Text-root {
+.decision-summary[data-empty] .mantine-Text-root {
   color: var(--lcars-ink-dim);
 }
 
-.deck-inbox-summary[data-empty] .deck-inbox-summary__action {
+.decision-summary[data-empty] .decision-summary__action {
   color: var(--lcars-accent-ink);
   background: color-mix(in srgb, var(--lcars-accent) 20%, var(--lcars-surface));
 }
@@ -4462,13 +4327,13 @@ td.costs-repo-spend__num {
 }
 
 @media (max-width: 47.99em) {
-  .deck-inbox-summary.lcars-panel {
+  .decision-summary.lcars-panel {
     gap: 0.65rem;
     width: 100%;
     margin-left: 0;
   }
 
-  .deck-inbox-summary__action {
+  .decision-summary__action {
     width: 100%;
     min-height: 44px;
   }
@@ -4524,7 +4389,7 @@ td.costs-repo-spend__num {
 
 /* Inbox search (queue-workspace.tsx): compact enough to share the header
    row with its refine menu; grows only on wide viewports. */
-.queue-search-input {
+.decision-search-input {
   flex: 1 1 9rem;
   min-width: 7rem;
   max-width: 14rem;
@@ -4532,12 +4397,12 @@ td.costs-repo-spend__num {
 
 /* Keyboard-hint tail of the Inbox count line: pointless on touch, hidden
    until a hover-capable pointer is present. */
-.queue-kbd-hint {
+.decision-kbd-hint {
   display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .queue-kbd-hint {
+  .decision-kbd-hint {
     display: inline;
   }
 }
@@ -4546,7 +4411,7 @@ td.costs-repo-spend__num {
    actually saw, which may differ from the issue's current live title/body.
    A left border + dimmed background is enough to read as a quoted-past-
    state block, distinct from the live issue content below it. */
-.work-spec-snapshot {
+.item-spec-snapshot {
   border-left: 3px solid var(--mantine-color-dark-4);
   background: var(--lcars-surface-raised);
   padding: 8px 12px;
@@ -4557,21 +4422,18 @@ td.costs-repo-spend__num {
   flex: 0 1 auto;
   min-width: 0;
 }
-.work-workspace__toolbar {
-  flex-wrap: wrap;
-}
 
-.costs-spend-identity {
+.spend-identity {
   overflow-wrap: anywhere;
 }
 
-.costs-spend-deliverable {
+.spend-deliverable {
   min-width: 0;
   padding-block: var(--mantine-spacing-xs);
   border-bottom: 1px solid var(--lcars-hairline);
 }
 
-.costs-spend-deliverable a {
+.spend-deliverable a {
   max-width: 100%;
   display: inline-flex;
   align-items: center;
@@ -4721,7 +4583,7 @@ td.costs-repo-spend__num {
   white-space: nowrap;
 }
 
-.ops-cell-clip :is(.ops-item-title, .bridge-row-select) {
+.ops-cell-clip :is(.ops-item-title, .preview-link) {
   display: block;
   overflow: hidden;
   margin-top: 2px;
@@ -4732,7 +4594,7 @@ td.costs-repo-spend__num {
   white-space: nowrap;
 }
 
-.ops-dispatch-item :is(.ops-item-title, .bridge-row-select) {
+.ops-dispatch-item :is(.ops-item-title, .preview-link) {
   overflow: visible;
   overflow-wrap: anywhere;
   text-overflow: clip;
@@ -5083,15 +4945,16 @@ td.costs-repo-spend__num {
   border-top: 1px solid var(--lcars-hairline);
 }
 
-/* Bridge: readouts, then a wide stack beside a narrow one. The detail pane
-   appears only once a row is selected. */
-.bridge-cols {
+/* Operations columns (Bridge, Shuttlebay): a wide stack of panels beside a
+   narrow one on wide screens, one column below. On Bridge the preview pane
+   takes the second column once a row is selected. */
+.ops-columns {
   display: grid;
   gap: 28px;
   align-items: start;
 }
 
-.bridge-stack {
+.ops-stack {
   display: grid;
   min-width: 0;
   gap: 28px;
@@ -5099,8 +4962,12 @@ td.costs-repo-spend__num {
 }
 
 @media (min-width: 82.5em) {
-  .bridge-workspace:not([data-sel]) .bridge-cols {
+  .ops-columns {
     grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  }
+
+  .preview-split[data-sel] .ops-columns {
+    grid-template-columns: none;
   }
 }
 
@@ -5135,7 +5002,7 @@ td.costs-repo-spend__num {
     max-width: none;
   }
 
-  .ops-table :is(.ops-ref, .ops-item-title, .bridge-row-select) {
+  .ops-table :is(.ops-ref, .ops-item-title, .preview-link) {
     display: block;
     min-height: 44px;
     padding-block: 12px;
@@ -5160,10 +5027,6 @@ td.costs-repo-spend__num {
     padding-block: 6px;
   }
 
-  .bridge-frame > .bridge-workspace {
-    padding-inline: 12px;
-  }
-
   .ops-dispatch-table td {
     min-inline-size: 0;
   }
@@ -5178,7 +5041,7 @@ td.costs-repo-spend__num {
     width: auto;
   }
 
-  .ops-dispatch-table .ops-cell-clip :is(.ops-item-title, .bridge-row-select) {
+  .ops-dispatch-table .ops-cell-clip :is(.ops-item-title, .preview-link) {
     align-content: center;
     margin-top: 0;
     padding-block: 2px;
@@ -5200,47 +5063,20 @@ td.costs-repo-spend__num {
   }
 }
 
-/* ---- Shuttlebay (design/fleet-console.html #shuttlebay) ----
-   Runners and provider admission beside the runner fleet panel. */
-.shuttlebay-cols {
-  display: grid;
-  align-items: start;
-  gap: 28px;
-  padding: 20px;
-}
-
-.shuttlebay-stack {
-  display: grid;
-  min-width: 0;
-  gap: 28px;
-}
-
-@media (min-width: 82.5em) {
-  .shuttlebay-cols {
-    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 47.99em) {
-  .shuttlebay-cols {
-    padding: 12px;
-  }
-}
-
 /* ---- Inbox (design/fleet-console.html #inbox) ----
    queue-workspace.tsx: a toolbar band (repository, agent, find with its
    reason/sort menu, freshness, "Respond to oldest"), then the decision inbox
    as one signalled panel. The detail column opens only for a selected
    decision, a pending reply draft, or a reply confirmation. */
-.inbox-region {
+.decision-region {
   min-width: 0;
 }
 
-.inbox-toolbar {
+.decision-toolbar {
   flex-wrap: wrap;
 }
 
-.inbox-toolbar .queue-search-input {
+.decision-toolbar .decision-search-input {
   flex: 1 1 14rem;
   max-width: 18rem;
 }
@@ -5248,16 +5084,16 @@ td.costs-repo-spend__num {
 /* Compact desktops: a smaller basis keeps search, the data-age line and
    Respond to oldest on the toolbar's one row. */
 @media (min-width: 48em) and (max-width: 89.99em) {
-  .inbox-toolbar .queue-search-input {
+  .decision-toolbar .decision-search-input {
     flex-basis: 10rem;
   }
 }
 
-.inbox-agent-select {
+.decision-agent-select {
   width: 9rem;
 }
 
-.inbox-respond-oldest {
+.decision-respond-oldest {
   display: inline-flex;
   min-height: 40px;
   align-items: center;
@@ -5272,21 +5108,21 @@ td.costs-repo-spend__num {
   text-transform: uppercase;
 }
 
-.inbox-respond-oldest:hover {
+.decision-respond-oldest:hover {
   color: var(--lcars-ink-on-accent);
   background: color-mix(in srgb, var(--lcars-accent) 86%, white);
   text-decoration: none;
 }
 
-.inbox-region > .queue-workspace {
+.decision-region > .decision-queue {
   padding: 20px;
 }
 
-.queue-workspace__list {
+.decision-queue__list {
   padding-left: calc(var(--lcars-spine-width) + 16px);
 }
 
-.queue-workspace__list::before {
+.decision-queue__list::before {
   content: '';
   position: absolute;
   inset-block: 0;
@@ -5295,12 +5131,12 @@ td.costs-repo-spend__num {
   background: var(--lcars-accent);
 }
 
-.queue-workspace__list::after {
+.decision-queue__list::after {
   top: 0;
   bottom: 0;
 }
 
-.queue-workspace__list-header {
+.decision-queue__list-header {
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: flex-start;
@@ -5310,45 +5146,45 @@ td.costs-repo-spend__num {
   border-bottom: 1px solid var(--lcars-hairline);
 }
 
-.queue-workspace__list-header::after {
+.decision-queue__list-header::after {
   display: none;
 }
 
-.queue-workspace__list-header .ops-panel__meta {
+.decision-queue__list-header .ops-panel__meta {
   margin-left: auto;
 }
 
-.queue-item-row {
+.decision-row {
   min-height: 0;
   border-left: 0;
   border-bottom: 1px solid var(--lcars-hairline);
 }
 
-.queue-item-row--native {
+.decision-row--native {
   grid-template-columns: minmax(0, 1fr) max-content;
 }
 
-.queue-item-row--native .ops-ref {
+.decision-row--native .ops-ref {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.queue-item-row + .queue-item-row {
+.decision-row + .decision-row {
   margin-top: 0;
 }
 
-.queue-item-row:hover,
-.queue-item-row:focus-within,
-.queue-item-row[data-selected],
-.queue-item-row[data-loading] {
+.decision-row:hover,
+.decision-row:focus-within,
+.decision-row[data-selected],
+.decision-row[data-loading] {
   background: var(--lcars-surface-raised);
 }
 
-.queue-item-row[data-selected] {
+.decision-row[data-selected] {
   box-shadow: inset var(--lcars-spine-width) 0 0 var(--lcars-accent);
 }
 
-.queue-item-row__link {
+.decision-row__link {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -5356,16 +5192,16 @@ td.costs-repo-spend__num {
   padding: 12px 0 12px 12px;
 }
 
-.queue-item-row__text {
+.decision-row__text {
   min-width: 0;
 }
 
-.queue-item-row__title {
+.decision-row__title {
   margin: 5px 0 4px;
   color: var(--lcars-ink);
 }
 
-.queue-item-row__question {
+.decision-row__question {
   display: -webkit-box;
   overflow: hidden;
   margin-bottom: 4px;
@@ -5375,7 +5211,7 @@ td.costs-repo-spend__num {
   -webkit-line-clamp: 2;
 }
 
-.queue-label-count {
+.decision-label-count {
   color: var(--lcars-ink-dim);
 }
 
@@ -5387,33 +5223,33 @@ td.costs-repo-spend__num {
    really take, which adds a third, document-level scroller around the two
    panes. Short viewports need room to scroll past the header and filters. */
 @media (min-width: 48em) and (min-height: 36em) {
-  .console-page-shell:has(.inbox-frame) {
+  .console-page-shell:has(.console-workspace--fixed) {
     height: 100vh;
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
   }
 
-  .console-page-shell:has(.inbox-frame) > .console-page-content {
+  .console-page-shell:has(.console-workspace--fixed) > .console-page-content {
     display: flex;
     min-height: 0;
     flex-direction: column;
   }
 
-  .console-page-content > .inbox-frame,
-  .inbox-frame > .inbox-region {
+  .console-page-content > .console-workspace--fixed,
+  .console-workspace--fixed > .decision-region {
     display: flex;
     min-height: 0;
     flex: 1 1 auto;
     flex-direction: column;
   }
 
-  .inbox-frame .console-workspace__warnings,
-  .inbox-region > .inbox-toolbar {
+  .console-workspace--fixed .console-workspace__warnings,
+  .decision-region > .decision-toolbar {
     flex: 0 0 auto;
   }
 
-  .inbox-region > .queue-workspace {
+  .decision-region > .decision-queue {
     height: auto;
     min-height: 0;
     flex: 1 1 auto;
@@ -5423,88 +5259,88 @@ td.costs-repo-spend__num {
 /* Keep the wide list/detail arrangement on landscape phones, but let both
    panes grow with their contents so a swipe anywhere scrolls the page. */
 @media (min-width: 48em) and (height < 36em) {
-  .queue-workspace {
+  .decision-queue {
     height: auto;
     min-height: 0;
     grid-template-rows: auto;
     overflow: visible;
   }
 
-  .queue-workspace__rows,
-  .queue-workspace__detail {
+  .decision-queue__rows,
+  .decision-queue__detail {
     overflow: visible;
     overscroll-behavior-y: auto;
   }
 }
 
 @media (min-width: 48em) {
-  .queue-workspace:not([data-detail]) {
+  .decision-queue:not([data-detail]) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .queue-workspace:not([data-detail]) .queue-workspace__detail {
+  .decision-queue:not([data-detail]) .decision-queue__detail {
     display: none;
   }
 }
 
 @media (max-width: 47.99em) {
-  .inbox-region[data-mobile-view='detail'] > .inbox-toolbar {
+  .decision-region[data-mobile-view='detail'] > .decision-toolbar {
     display: none;
   }
 
-  .inbox-toolbar {
+  .decision-toolbar {
     padding: 10px 12px;
   }
 
-  .inbox-toolbar .queue-search-input {
+  .decision-toolbar .decision-search-input {
     flex: 1 1 100%;
     max-width: none;
   }
 
-  .inbox-agent-select {
+  .decision-agent-select {
     flex: 1 1 auto;
   }
 
   /* The same phone fold as every workspace toolbar (console-toolbar.tsx). */
-  .inbox-toolbar > .console-toolbar__toggle {
+  .decision-toolbar > .console-toolbar__toggle {
     display: inline-flex;
   }
 
-  .inbox-toolbar:not(
+  .decision-toolbar:not(
       :has(> .console-toolbar__toggle > .console-toolbar__fold:checked)
     )
-    > :is(.console-repository-selector, .inbox-agent-select) {
+    > :is(.console-repository-selector, .decision-agent-select) {
     display: none;
   }
 
-  .inbox-respond-oldest {
+  .decision-respond-oldest {
     min-height: 44px;
   }
 
-  .inbox-region > .queue-workspace {
+  .decision-region > .decision-queue {
     padding: 0;
   }
 
-  .queue-workspace__list {
+  .decision-queue__list {
     padding-left: 12px;
   }
 
-  .queue-workspace__list::before {
+  .decision-queue__list::before {
     display: none;
   }
 
-  .queue-item-row {
+  .decision-row {
     min-height: 0;
   }
 
-  .queue-item-row__link {
+  .decision-row__link {
     min-height: 44px;
     padding: 10px 6px 10px 0;
   }
 
   /* The selection bar is drawn inside the row; the selected row's text
      steps in past it rather than running under it. */
-  .queue-item-row[data-selected] .queue-item-row__link {
+  .decision-row[data-selected] .decision-row__link {
     padding-left: 12px;
   }
 }

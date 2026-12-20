@@ -11,12 +11,7 @@ import {
 /** The decision list is full width until a decision is selected
  * (design/fleet-console.html); open the first row's detail. */
 async function openFirstDecision(page: Page) {
-  await page
-    .locator('.queue-item-row')
-    .first()
-    .getByRole('link')
-    .first()
-    .click();
+  await page.locator('.decision-row').first().getByRole('link').first().click();
   await expect(page).toHaveURL(/item=/);
 }
 

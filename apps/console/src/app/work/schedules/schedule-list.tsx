@@ -88,12 +88,12 @@ function ScheduleCard({
 }) {
   return (
     <article
-      className="work-schedules-card"
+      className="schedule-card"
       data-testid={`schedule-card-${schedule.id}`}
     >
       <Stack gap={6}>
         <Group justify="space-between" align="flex-start" gap={8} wrap="wrap">
-          <Text size="sm" fw={600} className="work-schedules-card__title">
+          <Text size="sm" fw={600} className="schedule-card__title">
             {schedule.spec?.title ?? '—'}
           </Text>
           <StateMark tone={schedule.enabled ? 'ok' : 'idle'}>
@@ -104,7 +104,7 @@ function ScheduleCard({
           align="center"
           wrap="wrap"
           gap={8}
-          className="work-schedules-card__meta"
+          className="schedule-card__meta"
         >
           <code>{schedule.cron}</code>
           <Badge variant="default" size="xs">
@@ -112,7 +112,7 @@ function ScheduleCard({
           </Badge>
         </Group>
         <ScheduleStatusNotes schedule={schedule} />
-        <dl className="work-schedules-card__details">
+        <dl className="schedule-card__details">
           <div>
             <dt>Next occurrence</dt>
             <dd>
@@ -126,7 +126,7 @@ function ScheduleCard({
                 <Anchor
                   href={`/work/${schedule.lastItemId}`}
                   size="xs"
-                  className="work-schedules-card__id"
+                  className="schedule-card__id"
                 >
                   {schedule.lastItemId}
                 </Anchor>
@@ -138,7 +138,7 @@ function ScheduleCard({
             </dd>
           </div>
         </dl>
-        <div className="work-schedules-card__actions">
+        <div className="schedule-card__actions">
           <ScheduleActions
             schedule={schedule}
             enable={enable}
@@ -183,19 +183,10 @@ export function ScheduleList({
 
   return (
     <>
-      <Stack
-        gap={0}
-        hiddenFrom="sm"
-        data-testid="schedule-cards"
-        className="work-schedules-cards"
-      >
+      <Stack gap={0} hiddenFrom="sm" data-testid="schedule-cards">
         {groups.map(({ repository: repo, entries }) => (
-          <section
-            key={repo}
-            aria-label={repo}
-            className="work-schedules-group"
-          >
-            <h3 className="work-schedules-group__repo">{repo}</h3>
+          <section key={repo} aria-label={repo} className="schedule-group">
+            <h3 className="schedule-group__repo">{repo}</h3>
             {entries.map((schedule) => (
               <ScheduleCard
                 key={schedule.id}
@@ -210,11 +201,7 @@ export function ScheduleList({
         ))}
       </Stack>
 
-      <TableScrollContainer
-        minWidth={640}
-        visibleFrom="sm"
-        className="work-schedules-table-scroll"
-      >
+      <TableScrollContainer minWidth={640} visibleFrom="sm">
         <Table striped highlightOnHover verticalSpacing="xs" fz="sm">
           <TableThead>
             <TableTr>

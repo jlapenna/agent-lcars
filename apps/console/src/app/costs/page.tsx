@@ -15,6 +15,7 @@ import { DataWarnings } from '../console-header';
 import { archiveHref } from '../console-hrefs';
 import { consolePage } from '../console-page';
 import { ConsoleReadouts } from '../console-readouts';
+import { ConsoleWorkspace } from '../console-workspace';
 import { FilterToolbar } from '../filter-toolbar';
 import { NavSuspense } from '../nav-suspense';
 import { PageLoading } from '../page-loading';
@@ -22,7 +23,6 @@ import { SessionSourceSelect } from '../sessions/session-source-select';
 import { loadSpendTodayReadout } from '../spend-today-readout';
 import { CodexTokenBreakdown } from './codex-token-breakdown';
 import { parseCostsQuery } from './costs-query';
-import { CostsWorkspace } from './costs-workspace';
 import { LedgerTables } from './ledger-tables';
 import { SpendBreakdowns } from './spend-breakdowns';
 import { SpendByRepository } from './spend-by-repository';
@@ -131,7 +131,8 @@ async function CostsBody({
   );
 
   return (
-    <CostsWorkspace
+    <ConsoleWorkspace
+      ariaLabel="Cost ledger"
       warnings={<DataWarnings warnings={warnings} />}
       toolbar={<CostsToolbar query={query} watchedRepos={watchedRepos} />}
     >
@@ -155,12 +156,12 @@ async function CostsBody({
           size="sm"
           c="dimmed"
           data-testid="session-ledger-empty"
-          className="costs-workspace__empty"
+          className="console-workspace__empty"
         >
           No cost data in this window.
         </Text>
       )}
-    </CostsWorkspace>
+    </ConsoleWorkspace>
   );
 }
 

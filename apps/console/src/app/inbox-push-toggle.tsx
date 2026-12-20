@@ -162,7 +162,7 @@ export function InboxPushToggle({
       <Button
         variant="subtle"
         size="compact-sm"
-        className="inbox-notifications__toggle"
+        className="decision-notifications__toggle"
         disabled={busy}
         onClick={() => void toggle()}
       >

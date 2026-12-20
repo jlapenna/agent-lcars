@@ -50,7 +50,7 @@ export function QueueItemRow({
 
   return (
     <div
-      className="queue-item-row"
+      className="decision-row"
       data-selected={selected ? '' : undefined}
       data-loading={loading ? '' : undefined}
       data-reason={reason?.type}
@@ -59,22 +59,20 @@ export function QueueItemRow({
       <Link
         href={href}
         scroll={false}
-        className="queue-item-row__link"
+        className="decision-row__link"
         aria-current={selected ? 'true' : undefined}
         aria-busy={loading || undefined}
         onClick={handleNavigate}
       >
-        <div className="queue-item-row__text">
+        <div className="decision-row__text">
           <div className="ops-inbox__kind">{reason?.label ?? 'Decision'}</div>
           <span
-            className="ops-inbox__title queue-item-row__title"
+            className="ops-inbox__title decision-row__title"
             title={item.title}
           >
             {item.title}
           </span>
-          {preview && (
-            <span className="queue-item-row__question">{preview}</span>
-          )}
+          {preview && <span className="decision-row__question">{preview}</span>}
           <div className="ops-inbox__meta">
             <span className="ops-ref">
               {repoDisplayName(item.repo)} {item.kind === 'pr' ? 'PR ' : ''}#
@@ -85,7 +83,7 @@ export function QueueItemRow({
             {item.author && <span>by {item.author}</span>}
             {item.ciRunning && (
               <span
-                className="queue-row-signal"
+                className="decision-row-signal"
                 role="status"
                 aria-label="CI running"
                 title="CI running"
@@ -95,7 +93,7 @@ export function QueueItemRow({
             )}
             {hiddenLabels.length > 0 && (
               <span
-                className="queue-label-count"
+                className="decision-label-count"
                 aria-label={`${hiddenLabels.length} labels shown in detail`}
               >
                 +{hiddenLabels.length}
@@ -106,12 +104,12 @@ export function QueueItemRow({
         {loading ? (
           <Loader
             size={16}
-            className="queue-item-row__loader"
+            className="decision-row__loader"
             aria-label="Loading item details"
           />
         ) : (
           <span
-            className="ops-row-action queue-item-row__respond"
+            className="ops-row-action decision-row__respond"
             aria-hidden="true"
           >
             Respond
@@ -119,7 +117,7 @@ export function QueueItemRow({
         )}
       </Link>
 
-      <div className="queue-item-row__overflow">
+      <div className="decision-row__overflow">
         <ItemOverflowMenu
           item={item}
           muted={muted}

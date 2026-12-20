@@ -37,17 +37,17 @@ export function DeckInboxSummary({
       gap="md"
       align="center"
       wrap="wrap"
-      className="deck-inbox-summary lcars-panel"
+      className="decision-summary lcars-panel"
       data-testid="deck-inbox-summary"
       data-empty={count === 0 && nativeAvailable ? '' : undefined}
     >
       {compact ? null : (
-        <Text component="span" fw={700} className="deck-inbox-summary__count">
+        <Text component="span" fw={700} className="decision-summary__count">
           {count}
         </Text>
       )}
       {compact && nativeAvailable ? null : (
-        <Text component="span" fw={600} className="deck-inbox-summary__label">
+        <Text component="span" fw={600} className="decision-summary__label">
           {!nativeAvailable
             ? 'GitHub decisions waiting · native unavailable'
             : count === 0
@@ -66,7 +66,7 @@ export function DeckInboxSummary({
         prefetch={false}
         size="sm"
         fw={700}
-        className="deck-inbox-summary__action"
+        className="decision-summary__action"
       >
         {!nativeAvailable
           ? 'Review queue'

@@ -222,7 +222,7 @@ test.describe('populated dashboard', () => {
       .getByTestId(`queue-row-${E2E_ITEM_NUMBERS.humanNeeded}`)
       .getByRole('link')
       .click();
-    const detail = page.locator('.queue-workspace__detail');
+    const detail = page.getByTestId('decision-detail');
 
     const retrigger = detail.getByRole('button', { name: 'Retrigger' });
     await retrigger.click();
@@ -250,7 +250,7 @@ test.describe('populated dashboard', () => {
       .getByTestId(`queue-row-${E2E_ITEM_NUMBERS.humanNeeded}`)
       .getByRole('link')
       .click();
-    const detail = page.locator('.queue-workspace__detail');
+    const detail = page.getByTestId('decision-detail');
     await detail
       .getByRole('button', { name: 'More actions for #9001' })
       .click();
@@ -451,7 +451,7 @@ test.describe('populated dashboard', () => {
 
     await expect(page).toHaveURL(/\bsel=run%3A/);
     await expect(duplicateGroup).toBeVisible();
-    const detail = page.locator('.bridge-workspace__detail');
+    const detail = page.getByTestId('preview-detail');
     await expect(detail.getByTestId('bridge-detail')).toBeVisible();
     await expect(
       detail.getByRole('link', {
@@ -460,7 +460,7 @@ test.describe('populated dashboard', () => {
     ).toBeVisible();
 
     await page
-      .locator('.bridge-workspace__list')
+      .getByTestId('preview-list')
       .getByTestId('cli-session-link')
       .first()
       .click();
@@ -610,13 +610,13 @@ test.describe('responsive decision inbox', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     // The decision list is full width until a decision is selected
     // (design/fleet-console.html).
-    await expect(workspace.locator('.queue-workspace__detail')).toBeHidden();
+    await expect(workspace.getByTestId('decision-detail')).toBeHidden();
 
     await workspace
       .getByTestId(`queue-row-${E2E_ITEM_NUMBERS.reviewRequested}`)
       .getByRole('link')
       .click();
-    await expect(workspace.locator('.queue-workspace__detail')).toBeVisible();
+    await expect(workspace.getByTestId('decision-detail')).toBeVisible();
 
     await expect(page).toHaveURL(
       new RegExp(`\\bitem=[^&]*${E2E_ITEM_NUMBERS.reviewRequested}`),
@@ -694,13 +694,13 @@ test.describe('responsive decision inbox', () => {
     await expect(
       header.getByRole('link', { name: 'Shuttlebay' }),
     ).toBeVisible();
-    await expect(workspace.locator('.queue-workspace__list')).toBeVisible();
+    await expect(workspace.getByTestId('decision-list')).toBeVisible();
     // The detail column opens beside the list once a decision is selected.
     await workspace
       .getByTestId(`queue-row-${E2E_ITEM_NUMBERS.reviewRequested}`)
       .getByRole('link')
       .click();
-    await expect(workspace.locator('.queue-workspace__detail')).toBeVisible();
+    await expect(workspace.getByTestId('decision-detail')).toBeVisible();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -768,8 +768,8 @@ test.describe('responsive decision inbox', () => {
     await expect(
       header.getByRole('heading', { name: 'Decision Inbox' }),
     ).toBeVisible();
-    await expect(workspace.locator('.queue-workspace__list')).toBeVisible();
-    await expect(workspace.locator('.queue-workspace__detail')).toBeHidden();
+    await expect(workspace.getByTestId('decision-list')).toBeVisible();
+    await expect(workspace.getByTestId('decision-detail')).toBeHidden();
     await expect(
       workspace.getByTestId(`queue-row-${E2E_ITEM_NUMBERS.reviewRequested}`),
     ).toBeVisible();
@@ -794,7 +794,7 @@ test.describe('responsive decision inbox', () => {
     await expect(runningRow.locator('.ci-running-badge')).toHaveCount(0);
 
     // The FIND field (its label, input and refine controls) as one box.
-    const search = workspace.locator('.queue-search-input', {
+    const search = workspace.locator('.decision-search-input', {
       has: page.getByRole('textbox', { name: 'Search the Inbox' }),
     });
     const searchBounds = await search.boundingBox();
@@ -832,16 +832,16 @@ test.describe('responsive decision inbox', () => {
       .getByRole('link')
       .click();
 
-    await expect(workspace.locator('.queue-workspace__list')).toBeHidden();
-    await expect(workspace.locator('.queue-workspace__detail')).toBeVisible();
+    await expect(workspace.getByTestId('decision-list')).toBeHidden();
+    await expect(workspace.getByTestId('decision-detail')).toBeVisible();
     await expect(header).toBeVisible();
     await expect(freshness).toBeVisible();
-    await expect(workspace.locator('.queue-mobile-bar')).toHaveCSS(
+    await expect(workspace.locator('.decision-mobile-bar')).toHaveCSS(
       'height',
       '52px',
     );
-    await expect(workspace.locator('.queue-detail-identity')).toBeHidden();
-    await expect(workspace.locator('.queue-mobile-detail-identity')).toHaveText(
+    await expect(workspace.getByTestId('item-summary-identity')).toBeHidden();
+    await expect(workspace.getByTestId('decision-mobile-identity')).toHaveText(
       `sprinkles / #${E2E_ITEM_NUMBERS.reviewRequested}`,
     );
     const replyInput = workspace.getByPlaceholder(/Reply/);
@@ -859,7 +859,7 @@ test.describe('responsive decision inbox', () => {
 
     await backLink.click();
     await expect(page).not.toHaveURL(/\bitem=/);
-    await expect(workspace.locator('.queue-workspace__list')).toBeVisible();
+    await expect(workspace.getByTestId('decision-list')).toBeVisible();
   });
 
   for (const viewport of [
@@ -896,7 +896,7 @@ test.describe('responsive decision inbox', () => {
       await expect(page.getByTestId('finished-run-row')).toHaveCount(0);
 
       const directActions = page.locator(
-        '.deck-inbox-summary__action:visible, .operations-panel a:visible, .operations-panel button:visible',
+        '.decision-summary__action:visible, .operations-panel a:visible, .operations-panel button:visible',
       );
       expect(await directActions.count()).toBeGreaterThan(1);
       const badActions = await directActions.evaluateAll((elements) =>
@@ -1007,7 +1007,7 @@ test.describe('responsive moved run sections', () => {
       await expect(claimed.getByTestId('claimed-idle-section')).toBeVisible();
       const [claimedBounds, listBounds] = await Promise.all([
         claimed.boundingBox(),
-        page.locator('.work-workspace__list').boundingBox(),
+        page.locator('.console-workspace__list').boundingBox(),
       ]);
       expect(claimedBounds?.width ?? 0).toBeGreaterThanOrEqual(
         (listBounds?.width ?? 0) - 10,
@@ -1061,7 +1061,7 @@ test.describe('populated phone flows', () => {
     await expect(
       workspace.getByTestId(`queue-row-${E2E_ITEM_NUMBERS.reviewRequested}`),
     ).toBeVisible();
-    const rows = workspace.locator('.queue-workspace__rows');
+    const rows = workspace.getByTestId('decision-rows');
     // A swipe over the list must move the page, rather than consume it in
     // a second viewport below the header and filter bands.
     await expect(rows).toHaveCSS('overflow-y', 'visible');
@@ -1084,10 +1084,10 @@ test.describe('populated phone flows', () => {
       .getByTestId(`queue-row-${E2E_ITEM_NUMBERS.reviewRequested}`)
       .getByRole('link')
       .click();
-    const detail = workspace.locator('.queue-workspace__detail');
+    const detail = workspace.getByTestId('decision-detail');
     await expect(detail).toBeVisible();
     await expect(detail).toHaveCSS('overflow-y', 'visible');
-    await expect(workspace.locator('.queue-detail-identity')).toBeHidden();
+    await expect(workspace.getByTestId('item-summary-identity')).toBeHidden();
     // Start a selected detail at its command bar after leaving a scrolled list.
     const back = workspace.getByRole('link', { name: 'Back to Inbox list' });
     await expect(back).toBeInViewport();
@@ -1110,6 +1110,6 @@ test.describe('populated phone flows', () => {
       .toBeGreaterThan(500);
     await expect(back).toBeInViewport();
     await back.click();
-    await expect(workspace.locator('.queue-workspace__list')).toBeVisible();
+    await expect(workspace.getByTestId('decision-list')).toBeVisible();
   });
 });

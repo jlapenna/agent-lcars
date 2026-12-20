@@ -46,9 +46,9 @@ type RepositoryRow = RepositorySpend['rows'][number];
 function SevenDayBar({ row, max }: { row: RepositoryRow; max: number }) {
   const share = max > 0 ? (row.sevenDayUsd / max) * 100 : 0;
   return (
-    <div className="costs-repo-spend__bar">
+    <div className="spend-by-repo__bar">
       <div
-        className="costs-repo-spend__meter"
+        className="spend-by-repo__meter"
         role="img"
         aria-label={`${Math.round(share)}% of the largest repository`}
       >
@@ -65,20 +65,20 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
   return (
     <Card
       withBorder
-      className="lcars-panel costs-repo-spend"
+      className="lcars-panel spend-by-repo"
       data-testid="spend-by-repository"
     >
       <Group
         gap={10}
         align="baseline"
         wrap="nowrap"
-        className="costs-repo-spend__head"
+        className="lcars-panel__head"
       >
         <Title order={2}>Spend by repository</Title>
-        <span className="costs-repo-spend__count">
+        <span className="lcars-panel__count">
           {spend.todayUnavailable ? '—' : money(spend.todayUsd)} today
         </span>
-        <span className="costs-repo-spend__meta">
+        <span className="lcars-panel__meta">
           {spend.todayUnavailable
             ? 'today unavailable · window under 1 day · '
             : ''}
@@ -98,29 +98,27 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
             <TableThead>
               <TableTr>
                 <TableTh>Repository</TableTh>
-                <TableTh className="costs-repo-spend__num">Today</TableTh>
+                <TableTh className="data-table__num">Today</TableTh>
                 <TableTh>7 days</TableTh>
-                <TableTh className="costs-repo-spend__num">
-                  Sessions · 7d
-                </TableTh>
-                <TableTh className="costs-repo-spend__num">Per session</TableTh>
+                <TableTh className="data-table__num">Sessions · 7d</TableTh>
+                <TableTh className="data-table__num">Per session</TableTh>
               </TableTr>
             </TableThead>
             <TableTbody>
               {spend.rows.map((row) => (
                 <TableTr key={row.repo} data-testid={`repo-spend-${row.repo}`}>
-                  <TableTd className="costs-repo-spend__repo">
+                  <TableTd className="spend-by-repo__repo">
                     <RepoName repo={row.repo} />
                   </TableTd>
-                  <TableTd className="costs-repo-spend__num">
+                  <TableTd className="data-table__num">
                     {spend.todayUnavailable
                       ? '—'
                       : money(row.todayUsd, row.estimated)}
                   </TableTd>
-                  <TableTd className="costs-repo-spend__week">
+                  <TableTd className="spend-by-repo__week">
                     {unavailable ? '—' : <SevenDayBar row={row} max={max} />}
                   </TableTd>
-                  <TableTd className="costs-repo-spend__num">
+                  <TableTd className="data-table__num">
                     {unavailable ? '—' : row.sessions7d}
                     {!unavailable && row.unpriced > 0 && (
                       <Text span size="xs" c="dimmed">
@@ -129,7 +127,7 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
                       </Text>
                     )}
                   </TableTd>
-                  <TableTd className="costs-repo-spend__num">
+                  <TableTd className="data-table__num">
                     {unavailable
                       ? '—'
                       : money(row.perSessionUsd, row.estimated)}
@@ -146,15 +144,14 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
           hiddenFrom="sm"
           role="list"
           aria-label="Spend by repository"
-          className="costs-repo-spend__cards"
         >
           {spend.rows.map((row) => (
             <article
               key={row.repo}
               role="listitem"
-              className="costs-repo-spend__card"
+              className="spend-by-repo__card"
             >
-              <span className="costs-repo-spend__repo">
+              <span className="spend-by-repo__repo">
                 <RepoName repo={row.repo} />
               </span>
               {unavailable ? null : <SevenDayBar row={row} max={max} />}

@@ -74,10 +74,10 @@ describe('PersistedDetails', () => {
   });
 
   it('gives persisted disclosures the shared console treatment', () => {
-    renderDisclosure({ className: 'queue-muted-items' });
+    renderDisclosure({ className: 'decision-muted-items' });
     expect(screen.getByTestId('disclosure')).toHaveClass(
       'lcars-disclosure',
-      'queue-muted-items',
+      'decision-muted-items',
     );
     expect(screen.getByText('Section').closest('summary')).toHaveClass(
       'lcars-disclosure__summary',

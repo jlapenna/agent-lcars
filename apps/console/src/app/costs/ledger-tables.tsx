@@ -36,13 +36,13 @@ function CostCell({ row }: { row: LedgerTotals }) {
   if (row.costEstimated) {
     return (
       <span
-        className="costs-estimated-value"
+        className="estimated-value"
         aria-label={`Estimated cost ${cost}`}
         title="Estimated from published model rates"
       >
         <span aria-hidden="true">~</span>
         {cost}
-        <span className="costs-estimated-value__label" aria-hidden="true">
+        <span className="estimated-value__label" aria-hidden="true">
           est.
         </span>
       </span>
@@ -89,7 +89,7 @@ function IssueCell({ row }: { row: IssueLedgerRow }) {
     <Group
       gap={6}
       wrap="nowrap"
-      className="costs-ledger-issue-identity"
+      className="ledger-issue-identity"
       title={`${repo.owner}/${repo.name}`}
     >
       <Anchor
@@ -117,9 +117,9 @@ function IssueLedgerTable({ rows }: { rows: IssueLedgerRow[] }) {
     <TableScrollContainer
       minWidth={360}
       visibleFrom="sm"
-      className="costs-ledger-scroll"
+      className="data-table-scroll"
     >
-      <Table verticalSpacing="xs" fz="sm" className="costs-ledger-table">
+      <Table verticalSpacing="xs" fz="sm" className="data-table">
         <TableThead>
           <TableTr>
             <TableTh>Issue</TableTh>
@@ -173,20 +173,16 @@ function IssueLedgerTable({ rows }: { rows: IssueLedgerRow[] }) {
  */
 function IssueLedgerTableCompact({ rows }: { rows: IssueLedgerRow[] }) {
   return (
-    <div
-      className="costs-ledger-mobile-list"
-      role="list"
-      aria-label="Costs by issue"
-    >
+    <div className="ledger-cards" role="list" aria-label="Costs by issue">
       {rows.map((row) => (
         <article
           key={issueRowKey(row)}
-          className="costs-ledger-mobile-row"
+          className="ledger-card"
           role="listitem"
           data-testid="ledger-issue-row-compact"
         >
-          <div className="costs-ledger-mobile-row__primary">
-            <div className="costs-ledger-mobile-row__identity">
+          <div className="ledger-card__primary">
+            <div className="ledger-card__identity">
               <IssueCell row={row} />
             </div>
             <Text size="xs" c="dimmed">
@@ -194,7 +190,7 @@ function IssueLedgerTableCompact({ rows }: { rows: IssueLedgerRow[] }) {
               {row.tokens.toLocaleString('en-US')} cost-weighted tokens
             </Text>
           </div>
-          <Text className="costs-ledger-mobile-row__cost">
+          <Text className="ledger-card__cost">
             <CostCell row={row} />
           </Text>
         </article>
@@ -208,9 +204,9 @@ function WeekLedgerTable({ rows }: { rows: WeekLedgerRow[] }) {
     <TableScrollContainer
       minWidth={360}
       visibleFrom="sm"
-      className="costs-ledger-scroll"
+      className="data-table-scroll"
     >
-      <Table verticalSpacing="xs" fz="sm" className="costs-ledger-table">
+      <Table verticalSpacing="xs" fz="sm" className="data-table">
         <TableThead>
           <TableTr>
             <TableTh>Week</TableTh>
@@ -243,26 +239,22 @@ function WeekLedgerTable({ rows }: { rows: WeekLedgerRow[] }) {
  * comment for why; the two are one decision, not two. */
 function WeekLedgerTableCompact({ rows }: { rows: WeekLedgerRow[] }) {
   return (
-    <div
-      className="costs-ledger-mobile-list"
-      role="list"
-      aria-label="Costs by week"
-    >
+    <div className="ledger-cards" role="list" aria-label="Costs by week">
       {rows.map((row) => (
         <article
           key={row.isoWeek}
-          className="costs-ledger-mobile-row"
+          className="ledger-card"
           role="listitem"
           data-testid="ledger-week-row-compact"
         >
-          <div className="costs-ledger-mobile-row__primary">
+          <div className="ledger-card__primary">
             <Text fw={600}>{row.isoWeek}</Text>
             <Text size="xs" c="dimmed">
               {row.sessions} session{row.sessions === 1 ? '' : 's'} ·{' '}
               {row.tokens.toLocaleString('en-US')} cost-weighted tokens
             </Text>
           </div>
-          <Text className="costs-ledger-mobile-row__cost">
+          <Text className="ledger-card__cost">
             <CostCell row={row} />
           </Text>
         </article>
@@ -313,12 +305,12 @@ export function LedgerTables({
 
   return (
     <Stack gap={0} data-testid="session-ledger">
-      <div className="costs-ledger-grid">
+      <div className="ledger-grid">
         <OpsPanel
           title="By issue"
           count={ledger.byIssue.length}
           meta="sessions · turns · cost"
-          className="costs-ledger-section"
+          className="ledger-section"
           aria-label="By issue"
         >
           <IssueLedgerTable rows={byIssue} />
@@ -336,7 +328,7 @@ export function LedgerTables({
               <Anchor
                 href={showAllIssuesHref}
                 size="sm"
-                className="costs-ledger-show-all"
+                className="show-all-link"
                 data-testid="ledger-issue-show-all"
               >
                 Show all {ledger.byIssue.length} issues ({omittedIssues} more)
@@ -348,7 +340,7 @@ export function LedgerTables({
           title="By week"
           count={ledger.byWeek.length}
           meta="ISO weeks"
-          className="costs-ledger-section"
+          className="ledger-section"
           aria-label="By week"
         >
           <WeekLedgerTable rows={byWeek} />
@@ -364,7 +356,7 @@ export function LedgerTables({
           </RemainderDisclosure>
         </OpsPanel>
       </div>
-      <Text size="xs" c="dimmed" className="costs-ledger-note">
+      <Text size="xs" c="dimmed" className="ledger-note">
         Costs use recorded spend when available; <code>est.</code> uses
         published model rates. Unpriced sessions are excluded, so a mixed bucket
         can still be partial.

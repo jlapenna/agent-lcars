@@ -86,7 +86,7 @@ function pipelineLabel(item: ItemView): string {
 function PriorityMark({ item }: { item: ItemView }) {
   const priority = priorityOf(item);
   return (
-    <span className="work-priority" title={priority}>
+    <span className="item-priority" title={priority}>
       {PRIORITY_LABEL[priority]}
     </span>
   );
@@ -97,7 +97,7 @@ function StateMark({ item }: { item: ItemView }) {
   const report =
     item.state === 'done' && item.runs.at(-1)?.result?.summary === 'report';
   return (
-    <span className="work-state" data-tone={STATE_TONE[item.state]}>
+    <span className="outcome-mark" data-tone={STATE_TONE[item.state]}>
       {report ? 'done · report' : item.state}
     </span>
   );
@@ -107,14 +107,14 @@ function ItemCell({ item }: { item: ItemView }) {
   const run = latestRun(item.runs);
   return (
     <>
-      <span className="work-item-ref">
+      <span className="item-ref">
         {workRepository(item.spec)} · {item.origin.principal}
       </span>
       {item.issue ? <IssueSourceLink issue={item.issue} /> : null}
       {run?.sourceRevision && (
         <Text size="xs">Event-driven · {eventOperation(run)}</Text>
       )}
-      <Anchor href={`/work/${item.id}`} className="work-item-title">
+      <Anchor href={`/work/${item.id}`} className="item-title">
         {workTitle(item)}
       </Anchor>
     </>
@@ -125,15 +125,10 @@ function ItemCell({ item }: { item: ItemView }) {
  *  row (same "cards below `sm`" split the sessions archive uses). */
 function WorkCard({ item, admitted }: { item: ItemView; admitted: boolean }) {
   return (
-    <article className="work-mobile-row" data-testid={`work-card-${item.id}`}>
+    <article className="item-card" data-testid={`work-card-${item.id}`}>
       <Stack gap={4}>
         <ItemCell item={item} />
-        <Group
-          align="center"
-          wrap="wrap"
-          gap={8}
-          className="work-mobile-row__meta"
-        >
+        <Group align="center" wrap="wrap" gap={8} className="item-card__meta">
           <PriorityMark item={item} />
           <Badge variant="default" size="xs">
             {pipelineLabel(item)}
@@ -161,12 +156,12 @@ function WorkTable({
   admitted: boolean;
 }) {
   return (
-    <TableScrollContainer minWidth={640} className="work-table-scroll">
+    <TableScrollContainer minWidth={640} className="data-table-scroll">
       <Table
         highlightOnHover
         verticalSpacing="xs"
         fz="sm"
-        className="work-table"
+        className="data-table"
       >
         <TableThead>
           <TableTr>
@@ -174,7 +169,7 @@ function WorkTable({
             <TableTh>Item</TableTh>
             <TableTh>Agent</TableTh>
             <TableTh>State</TableTh>
-            <TableTh className="work-table__num">
+            <TableTh className="data-table__num">
               {admitted ? 'Waiting' : 'Updated'}
             </TableTh>
           </TableTr>
@@ -185,7 +180,7 @@ function WorkTable({
               <TableTd>
                 <PriorityMark item={item} />
               </TableTd>
-              <TableTd className="work-table__item">
+              <TableTd className="data-table__item">
                 <ItemCell item={item} />
               </TableTd>
               <TableTd>
@@ -197,7 +192,7 @@ function WorkTable({
                 <StateMark item={item} />
                 <WorkExecution item={item} />
               </TableTd>
-              <TableTd className="work-table__num">
+              <TableTd className="data-table__num">
                 <RelativeTime
                   iso={admitted ? admittedAt(item) : item.updatedAt}
                   variant="compact"
@@ -231,11 +226,11 @@ function WorkPanelHead({
       gap={10}
       align="baseline"
       wrap={wrap}
-      className={['work-panel__head', className].filter(Boolean).join(' ')}
+      className={['lcars-panel__head', className].filter(Boolean).join(' ')}
     >
       <Title order={2}>{title}</Title>
-      <span className="work-panel__count">{count}</span>
-      <span className="work-panel__meta">{meta}</span>
+      <span className="lcars-panel__count">{count}</span>
+      <span className="lcars-panel__meta">{meta}</span>
     </Group>
   );
 }
@@ -254,7 +249,7 @@ function WorkPanel({
   return (
     <Card
       withBorder
-      className="lcars-panel work-panel"
+      className="lcars-panel"
       data-testid={admitted ? 'work-admitted-queue' : 'work-recent'}
     >
       <WorkPanelHead title={title} count={items.length} meta={meta} />
@@ -333,11 +328,11 @@ export function WorkList({ items }: { items: ItemView[] }) {
           title="Admitted queue"
           count={queue.length}
           meta={queueMeta}
-          className="work-cards__group"
+          className="item-cards__group"
           wrap="wrap"
         />
         {queue.length === 0 ? (
-          <Text c="dimmed" size="sm" className="work-cards__empty">
+          <Text c="dimmed" size="sm" className="item-cards__empty">
             Nothing admitted is waiting or running.
           </Text>
         ) : (
@@ -347,11 +342,11 @@ export function WorkList({ items }: { items: ItemView[] }) {
           title="Recent work"
           count={recent.length}
           meta={recentMeta}
-          className="work-cards__group"
+          className="item-cards__group"
           wrap="wrap"
         />
         {recent.length === 0 ? (
-          <Text c="dimmed" size="sm" className="work-cards__empty">
+          <Text c="dimmed" size="sm" className="item-cards__empty">
             None.
           </Text>
         ) : (
@@ -361,7 +356,7 @@ export function WorkList({ items }: { items: ItemView[] }) {
         )}
       </Stack>
 
-      <Stack gap={28} visibleFrom="sm" className="work-panels">
+      <Stack gap={28} visibleFrom="sm" className="lcars-panel-stack">
         <WorkPanel
           title="Admitted queue"
           items={queue}

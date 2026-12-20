@@ -17,7 +17,7 @@ import {
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
-import { DetailWorkspace } from '../../../detail-workspace';
+import { ConsoleWorkspace } from '../../../console-workspace';
 import { OpsPanel } from '../../../ops-primitives';
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -98,7 +98,7 @@ export function JobCredentialsPanel() {
   }
   const secretOptions = registry?.secrets.map((secret) => secret.name) ?? [];
   return (
-    <DetailWorkspace ariaLabel="Job credentials">
+    <ConsoleWorkspace variant="detail" ariaLabel="Job credentials">
       <Group>
         <Link href="/work/jobs">Repository jobs</Link>
         <Button
@@ -111,7 +111,7 @@ export function JobCredentialsPanel() {
       </Group>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
-      <OpsPanel title="Secrets" className="settings-panel">
+      <OpsPanel title="Secrets" className="ops-panel--stacked">
         <p>
           Values are accepted when uploading a version and are never shown in
           this list.
@@ -152,7 +152,7 @@ export function JobCredentialsPanel() {
           <p>No secrets registered.</p>
         )}
       </OpsPanel>
-      <OpsPanel title="Register a secret" className="settings-panel">
+      <OpsPanel title="Register a secret" className="ops-panel--stacked">
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -197,7 +197,7 @@ export function JobCredentialsPanel() {
           </Stack>
         </form>
       </OpsPanel>
-      <OpsPanel title="Manage versions" className="settings-panel">
+      <OpsPanel title="Manage versions" className="ops-panel--stacked">
         <Stack>
           <Select
             label="Registered secret"
@@ -286,7 +286,7 @@ export function JobCredentialsPanel() {
       </OpsPanel>
       <OpsPanel
         title="Credential sets and job access"
-        className="settings-panel"
+        className="ops-panel--stacked"
       >
         <p>
           Set revisions are immutable. Grants authorize an exact repository,
@@ -369,6 +369,6 @@ export function JobCredentialsPanel() {
           </Stack>
         </form>
       </OpsPanel>
-    </DetailWorkspace>
+    </ConsoleWorkspace>
   );
 }
