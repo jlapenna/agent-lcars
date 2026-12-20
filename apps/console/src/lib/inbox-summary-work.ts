@@ -19,6 +19,8 @@ import {
   handoffSummaryConfig,
   MAX_SUMMARY_MS,
   summarizeHumanNeeded,
+  SummaryFailure,
+  summaryFailureReason,
 } from './human-needed-summary';
 import { summarizeInboxDecision } from './inbox-summary-model';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
@@ -145,10 +147,7 @@ export async function executeSummaries(
       return;
     }
     const modelDeadline = Date.now() + timeoutMs;
-    let result: RunResult = {
-      ok: false,
-      summary: 'summary-unavailable',
-    };
+    let result: RunResult;
     try {
       if (run.pipeline === 'handoff-summary') {
         const input = handoffInputSchema.parse(run.sourceRevision?.input);
@@ -159,7 +158,7 @@ export async function executeSummaries(
           source.result.message === undefined ||
           handoffMessageHash(source.result.message) !== input.messageHash
         )
-          throw new Error('Handoff source changed or unavailable');
+          throw new SummaryFailure('source-changed');
         if (Date.now() >= modelDeadline) {
           await runtime.store.releaseQueuedRunClaim({
             runId: run.runId,
@@ -173,20 +172,26 @@ export async function executeSummaries(
           deadline: modelDeadline + 5_000,
           now: () => new Date(),
         });
-        if (summarized.humanNeededActions !== undefined)
-          result = {
-            ok: true,
-            summary: 'handoff-summary',
-            humanNeededActions: summarized.humanNeededActions,
-          };
+        if (summarized.humanNeededActions === undefined)
+          throw new SummaryFailure('internal');
+        result = {
+          ok: true,
+          summary: 'handoff-summary',
+          humanNeededActions: summarized.humanNeededActions,
+        };
       } else {
         const input = inputSchema.parse(run.sourceRevision?.input);
         const description = await generate(input.context, timeoutMs);
-        if (description !== undefined)
-          result = { ok: true, summary: 'inbox-summary', message: description };
+        if (description === undefined) throw new SummaryFailure('internal');
+        result = { ok: true, summary: 'inbox-summary', message: description };
       }
-    } catch {
-      // Persist a bounded failure, never raw source text or provider output.
+    } catch (error) {
+      // Persist a bounded reason, never raw source text or provider output.
+      result = {
+        ok: false,
+        summary: 'summary-unavailable',
+        message: summaryFailureReason(error),
+      };
     }
     await runtime.orchestrator.report(run.runId, result, fingerprint);
   }
