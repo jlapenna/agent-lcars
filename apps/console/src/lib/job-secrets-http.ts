@@ -66,6 +66,7 @@ export async function jobSecretsHttp(
           name: jobSecretNameSchema,
           kind: jobSecretRecordSchema.shape.kind,
           login: jobSecretRecordSchema.shape.login,
+          serviceAccount: jobSecretRecordSchema.shape.serviceAccount,
         })
         .parse(body);
       return Response.json(

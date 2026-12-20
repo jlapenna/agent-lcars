@@ -13,6 +13,7 @@ import {
   type OrchestratorStore,
   OUTBOX_LEASE_MS,
   PLACEMENT_WAIT_EXCEEDED_NOTE,
+  REVIEW_SUPERSEDED_SUMMARY,
   type Run,
   type Task,
 } from '@agent-lcars/orchestrator';
@@ -1459,6 +1460,15 @@ export function outcomeCommentBody(
       if (!waiting && isSameAnchorDeliverable(run)) {
         return undefined;
       }
+      // The Console refused this review because the pull request moved on;
+      // head-review recovery reviews the new head, so nothing needs saying,
+      // whatever then stopped the run (a provider stop keeps its own summary
+      // for the cooldown but mints no fallback).
+      if (
+        run.result?.summary === REVIEW_SUPERSEDED_SUMMARY ||
+        (run.reviewSuperseded !== undefined && run.result?.ok === false)
+      )
+        return undefined;
       const lines = waiting
         ? [`⏳ Run ${run.runId} stopped on a provider limit.`]
         : run.result?.ok

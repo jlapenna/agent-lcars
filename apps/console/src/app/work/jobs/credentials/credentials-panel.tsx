@@ -132,9 +132,13 @@ export function JobCredentialsPanel() {
               {registry?.secrets.map((secret) => (
                 <Table.Tr key={secret.name}>
                   <Table.Td>{secret.name}</Table.Td>
-                  <Table.Td>{secret.login ?? secret.kind}</Table.Td>
                   <Table.Td>
-                    {secret.promotedVersion ?? 'Not promoted'}
+                    {secret.login ?? secret.serviceAccount ?? secret.kind}
+                  </Table.Td>
+                  <Table.Td>
+                    {secret.kind === 'gcp-service-account'
+                      ? 'Minted at delivery'
+                      : (secret.promotedVersion ?? 'Not promoted')}
                   </Table.Td>
                   <Table.Td>{secret.enabled ? 'Enabled' : 'Disabled'}</Table.Td>
                   <Table.Td>{secret.expiresAt ?? 'Not declared'}</Table.Td>

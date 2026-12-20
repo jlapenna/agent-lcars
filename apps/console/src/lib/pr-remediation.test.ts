@@ -22,6 +22,7 @@ import {
   isConflictOnlyRound,
   MAX_AUTO_PR_REMEDIATION_ROUNDS,
   MAX_AUTO_PR_REMEDIATION_ROUNDS_TOTAL,
+  MAX_REVIEW_RECOVERY_ATTEMPTS,
   type PrRemediationDeps,
   readPullRequestReviewState,
   reconcileMergedPullRequestConflicts,
@@ -3722,6 +3723,51 @@ describe('review recovery gaps', () => {
       }),
     ).toEqual({ action: 'ignored', reason: 'review-recovery-exhausted' });
     expect(labelPosted(f, 4100)).toBe(true);
+    expect(await f.store.readActiveRun(anchor)).toBeUndefined();
+  });
+
+  it('bounds superseded reviews of a head that is live again like failures', async () => {
+    const f = createFixture();
+    const anchor = { repo: REPO, issue: 4103 };
+    f.setPr(REPO, 4103, {
+      headRefOid: HEAD_2,
+      reviewDecision: 'REVIEW_REQUIRED',
+    });
+    const base = `pr-rereview:4103:${HEAD_2.slice(0, 16)}`;
+    expect(
+      await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        trigger: 'open-sweep',
+      }),
+    ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+
+    // Each review of HEAD_2 was refused as superseded, yet HEAD_2 is the live
+    // head again (a lagging read or a head that flapped back): the push that
+    // superseded it did not stick, so each settlement counts like a failure.
+    const settle = async () => {
+      const active = await f.store.readActiveRun(anchor);
+      if (active === undefined) throw new Error('missing review run');
+      await f.orchestrator.report(active.runId, {
+        ok: false,
+        summary: 'review-superseded',
+      });
+      return reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        afterRun: await f.store.readRun(active.runId),
+      });
+    };
+    for (let attempt = 1; attempt <= MAX_REVIEW_RECOVERY_ATTEMPTS; attempt++) {
+      expect(await settle()).toMatchObject({
+        action: 'rereviewed',
+        outcome: { kind: 'accepted' },
+      });
+      expect(await f.store.readActiveRun(anchor)).toMatchObject({
+        requestId: `${base}:retry${attempt}`,
+      });
+    }
+    expect(await settle()).toEqual({
+      action: 'ignored',
+      reason: 'review-recovery-exhausted',
+    });
+    expect(labelPosted(f, 4103)).toBe(true);
     expect(await f.store.readActiveRun(anchor)).toBeUndefined();
   });
 

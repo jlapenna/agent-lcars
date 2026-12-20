@@ -20,6 +20,7 @@ import {
   expireLeaseAndRetry,
   invalidateSourceRevision,
   isRefusal,
+  markReviewSuperseded,
   observePlacement,
   observeStartupPlacement,
   queueEventResume,
@@ -430,6 +431,23 @@ export class Orchestrator {
         providerProcessStarted,
         firstHeartbeatNote,
         ...(claimFingerprint === undefined ? {} : { claimFingerprint }),
+      }),
+    );
+  }
+
+  /** Records the Console's superseded-review refusal on a claimed review. */
+  async markReviewSuperseded(
+    runId: string,
+    claimFingerprint: string,
+    head: string,
+  ): Promise<Decision | Refusal> {
+    return this.transactOnRun(runId, (task, run) =>
+      markReviewSuperseded({
+        now: this.clock.now(),
+        task,
+        run,
+        claimFingerprint,
+        head,
       }),
     );
   }

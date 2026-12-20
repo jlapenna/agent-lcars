@@ -1058,6 +1058,35 @@ describe('outcome comment refusals', () => {
 });
 
 describe('outcomeCommentBody', () => {
+  it('says nothing for a review the Console refused as superseded', () => {
+    expect(
+      outcomeCommentBody(
+        run({
+          params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+          reviewSuperseded: { head: 'b'.repeat(40), observedAt: NOW },
+          result: { ok: false, summary: 'review-superseded' },
+        }),
+      ),
+    ).toBeUndefined();
+    // A provider stop keeps its summary for the cooldown, and stays quiet.
+    expect(
+      outcomeCommentBody(
+        run({
+          params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+          reviewSuperseded: { head: 'b'.repeat(40), observedAt: NOW },
+          result: { ok: false, summary: 'provider-limit' },
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      outcomeCommentBody(
+        run({
+          params: { mode: 'review', reviewHead: 'a'.repeat(40) },
+          result: { ok: false, summary: 'no-deliverable' },
+        }),
+      ),
+    ).toContain('Review run failed.');
+  });
   it('says an exhausted review is waiting for quota and when it retries (#3300)', () => {
     const limited = run({
       runId: `${TASK.repo}#${TASK.issue}/r2`,

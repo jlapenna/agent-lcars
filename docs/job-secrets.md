@@ -130,12 +130,13 @@ containers have deletion protection and 30-day delayed version destruction.
 
 Deployment configuration:
 
-| Variable                          | Meaning                                                      |
-| --------------------------------- | ------------------------------------------------------------ |
-| `AGENT_LCARS_JOB_SECRETS_PROJECT` | Dedicated Secret Manager project, distinct from `PROJECT_ID` |
-| `AGENT_LCARS_JOB_SECRETS_WRITER`  | Dedicated uploader service-account email                     |
+| Variable                           | Meaning                                                      |
+| ---------------------------------- | ------------------------------------------------------------ |
+| `AGENT_LCARS_JOB_SECRETS_PROJECT`  | Dedicated Secret Manager project, distinct from `PROJECT_ID` |
+| `AGENT_LCARS_JOB_SECRETS_WRITER`   | Dedicated uploader service-account email                     |
+| `AGENT_LCARS_JOB_SERVICE_ACCOUNTS` | Comma-separated service accounts jobs may receive tokens for |
 
-Both variables must be present together. Omitting both disables the feature;
+The first two variables must be present together. Omitting both disables the feature;
 ordinary GitHub App jobs continue to work. No Secret Manager credential or
 resource selector reaches a worker. The backend constructs every resource in
 the configured project and accepts only concrete numeric versions. Registration
@@ -150,6 +151,44 @@ Example registration metadata:
 Upload validates structure, expiry and GitHub identity before adding a version.
 Promotion revalidates the selected version before changing the registry pointer.
 Uploaded versions do not become available merely because they are newest.
+
+### Short-lived Google access tokens
+
+A `gcp-service-account` record stores no value. It names one Google service
+account whose short-lived access token LCARS mints at delivery:
+
+```json
+{
+  "name": "sprinkles-gcp-readonly",
+  "kind": "gcp-service-account",
+  "serviceAccount": "claude-agent-readonly@supersprinklesracing.iam.gserviceaccount.com"
+}
+```
+
+The record requires `serviceAccount` and accepts no login, upload, promotion
+or secret container. Register it with `lcars work secrets register` or
+`POST /secrets`; the Console form registers only opaque and GitHub records, and
+its list shows the account with "Minted at delivery" in place of a version. Registration, set publication, enabling and every
+delivery also require the email to appear in the deployment's
+`AGENT_LCARS_JOB_SERVICE_ACCOUNTS` allowlist, so a registry record alone cannot
+widen the accounts the Console mints for. The Console runtime identity also
+needs `roles/iam.serviceAccountTokenCreator` on that one account, declared by
+the account's owner (Homelab declares the sprinkles grant) and modelled in
+`tools/iam-contract/model.json`.
+
+A set may bind the record only under `files`, never `environment` or `github`.
+Pinning records the service-account email in place of a version. Each delivery
+then mints one token with the `cloud-platform` scope through the existing
+`Impersonated` client. Its lifetime is the job's declared `execution.timeout`
+plus 300 seconds for the setup that runs before the job's own timer starts,
+capped at 3600 seconds; the token is not refreshed. The file contains only the
+bare access token, suitable for `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`.
+
+The Pod still holds no cloud identity, key or metadata credential; it receives
+one bearer token the account's own IAM roles bound. Delivery reaches only Goose
+recipe jobs, the one runtime that applies credential sets. The job's model can
+read the token and transcripts may capture it; redaction is not a security
+boundary, so bind only read-only accounts.
 
 ## Credential sets and job grants
 
@@ -232,6 +271,8 @@ emit its own credentials; redaction is not a security boundary.
 
 Backend Data Access logs and LCARS access records identify reads. LCARS records
 the principal, occurrence, logical secret and concrete version without payloads.
+A minted token's record carries the service-account email instead of a version
+and never the token.
 The resolver and administration routes sanitize authenticated errors.
 
 For routine rotation: upload, validate/promote, allow existing occurrences to
@@ -255,16 +296,16 @@ permissions.
 All administration paths below are under `/api/work/v1/credentials`, require
 `secrets.admin`, and return metadata only. All Work responses use `no-store`.
 
-| Method/path                        | Operation                                                                |
-| ---------------------------------- | ------------------------------------------------------------------------ |
-| `GET /secrets`, `/sets`, `/grants` | List bounded metadata                                                    |
-| `POST /secrets`                    | Register a provisioned container's name/type/login                       |
-| `POST /secrets/{name}/versions`    | Upload `{"value":"..."}` and return `{"version":"N"}`                    |
-| `POST /secrets/{name}/promote`     | Validate/promote `{"version":"N"}`                                       |
-| `POST /secrets/{name}/disable`     | Stop further delivery; body `{}`                                         |
-| `POST /secrets/{name}/enable`      | Resume delivery; validates the promoted version if one exists; body `{}` |
-| `POST /sets`                       | Create an immutable set revision                                         |
-| `POST /grants`                     | Create/update/revoke an exact job grant                                  |
+| Method/path                        | Operation                                                                 |
+| ---------------------------------- | ------------------------------------------------------------------------- |
+| `GET /secrets`, `/sets`, `/grants` | List bounded metadata                                                     |
+| `POST /secrets`                    | Register a container's name/type/login, or an allowlisted service account |
+| `POST /secrets/{name}/versions`    | Upload `{"value":"..."}` and return `{"version":"N"}`                     |
+| `POST /secrets/{name}/promote`     | Validate/promote `{"version":"N"}`                                        |
+| `POST /secrets/{name}/disable`     | Stop further delivery; body `{}`                                          |
+| `POST /secrets/{name}/enable`      | Resume delivery; validates the promoted version if one exists; body `{}`  |
+| `POST /sets`                       | Create an immutable set revision                                          |
+| `POST /grants`                     | Create/update/revoke an exact job grant                                   |
 
 The separate runtime delivery route uses the existing run-token contract,
 documented in the generated Work OpenAPI. No runtime route lists the store.
@@ -281,7 +322,10 @@ no secret-store access is granted by a historical read.
 The existing five-minute control-plane maintenance tick produces an aggregate
 credential observation. The queue executor caches this reply and exports
 `lcars_job_credentials_*` through its existing metrics endpoint; scraping never
-fetches a secret, invokes GitHub or runs inference. One rotating enabled secret
+fetches a secret, invokes GitHub or runs inference. An enabled
+`gcp-service-account` record counts as ready while its account is in the
+deployment allowlist, and as unknown otherwise; it is never minted for
+observation. One rotating enabled secret
 container gets a bounded metadata check per observation. This establishes only
 that sampled container's metadata access, not every secret's value permission or
 the continued validity of a GitHub token. Actual admission and delivery refusals

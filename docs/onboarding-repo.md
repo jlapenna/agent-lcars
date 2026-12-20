@@ -240,7 +240,10 @@ installation's other approved repositories. The selected-repository list is
 the installation's complete access set, so replacing it with just the new
 repository would silently revoke access from existing fleet members. Verify
 membership with an installation token and `/installation/repositories` rather
-than assuming that an account-wide installation includes it. The exact App
+than assuming that an account-wide installation includes it. A new Fleet App
+installation must approve every permission the App requests, including
+`checks: write`: direct-run tokens require `checks: read`, so a mint on an
+installation without it fails with HTTP 422. The exact App
 identifiers and installation guidance live in
 [fleet credentials](fleet-credentials.md).
 

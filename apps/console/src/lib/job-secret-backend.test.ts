@@ -2,7 +2,12 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import { GoogleJobSecretBackend } from './job-secret-backend';
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
+  write: vi.fn(),
+  impersonate: vi.fn(),
+  token: vi.fn(),
+}));
 vi.mock('google-auth-library', () => ({
   GoogleAuth: class {
     async getClient() {
@@ -10,7 +15,11 @@ vi.mock('google-auth-library', () => ({
     }
   },
   Impersonated: class {
+    constructor(options: unknown) {
+      mocks.impersonate(options);
+    }
     request = mocks.write;
+    getAccessToken = mocks.token;
   },
 }));
 let backend: GoogleJobSecretBackend;
@@ -96,3 +105,43 @@ it.each([
     );
   },
 );
+
+const account =
+  'claude-agent-readonly@supersprinklesracing.iam.gserviceaccount.com';
+it('mints one cloud-platform token for the exact account and bounded lifetime', async () => {
+  mocks.token.mockResolvedValue({ token: 'fixture-access-token' });
+  expect(await backend.mintAccessToken(account, 1800)).toBe(
+    'fixture-access-token',
+  );
+  expect(mocks.impersonate).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      targetPrincipal: account,
+      targetScopes: ['https://www.googleapis.com/auth/cloud-platform'],
+      lifetime: 1800,
+    }),
+  );
+  expect(mocks.token).toHaveBeenCalledOnce();
+});
+it.each([
+  ['user@example.com', 1800],
+  [account, 3601],
+  [account, 0],
+  [account, 1.5],
+])(
+  'refuses account %s or lifetime %s before minting',
+  async (email, lifetime) => {
+    await expect(backend.mintAccessToken(email, lifetime)).rejects.toThrow();
+    expect(mocks.impersonate).not.toHaveBeenCalled();
+    expect(mocks.token).not.toHaveBeenCalled();
+  },
+);
+it('sanitizes mint failures and refuses an empty token', async () => {
+  mocks.token.mockRejectedValueOnce(
+    new Error('Authorization: Bearer fixture-private-token'),
+  );
+  await expect(backend.mintAccessToken(account, 600)).rejects.toThrow(
+    /^LCARS secret backend operation failed$/u,
+  );
+  mocks.token.mockResolvedValueOnce({ token: null });
+  await expect(backend.mintAccessToken(account, 600)).rejects.toThrow();
+});

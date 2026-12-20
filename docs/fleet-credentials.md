@@ -36,6 +36,13 @@ Three GitHub Apps serve separate roles:
   `agent-lcars[bot]`. Since 2026-11-19 it also carries `checks: write`
   (App settings UI) so it can publish code-review check runs on Homelab PRs
   (jlapenna/homelab#3647); modelled in `tools/iam-contract/model.json`.
+  Each dispatched implementation run gets a repository-scoped installation
+  token downscoped to `DIRECT_RUNNER_PERMISSIONS`: `actions: write`,
+  `contents: write`, `pull_requests: write`, `issues: write`, `checks: read`,
+  and the optional `workflows: write` (retried without it when an
+  installation has not approved it). `checks: read` is what lets a worker
+  read a private repository's check runs; see
+  [Agent CI reruns](deployment-boundary.md#agent-ci-reruns).
   Installations:
   [jlapenna 150568943](https://github.com/settings/installations/150568943),
   [supersprinklesracing 150568991](https://github.com/organizations/supersprinklesracing/settings/installations/150568991).

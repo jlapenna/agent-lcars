@@ -4355,7 +4355,13 @@ describe('submitReview', () => {
     { name: 'implementation run', mode: 'implement', status: 403, calls: 0 },
     { name: 'unbound run', binding: undefined, status: 409, calls: 0 },
     { name: 'wrong reviewed commit', commit: 'b', status: 409, calls: 0 },
-    { name: 'moved PR head', current: 'b', status: 409, calls: 1 },
+    {
+      name: 'moved PR head',
+      current: 'b',
+      status: 409,
+      calls: 1,
+      superseded: true,
+    },
     { name: 'invalid run token', invalidToken: true, status: 401, calls: 0 },
     {
       name: 'foreign attempt marker',
@@ -4396,6 +4402,7 @@ describe('submitReview', () => {
       postApprovalHead: 'b',
       status: 409,
       calls: 4,
+      superseded: true,
     },
     {
       name: 'post-approval head unavailable',
@@ -4662,6 +4669,21 @@ describe('submitReview', () => {
       expect(github.mock.calls[3]).toEqual(
         scenario.calls === 4 ? expectedDismissal : undefined,
       );
+      // Only the Console's own superseded refusal marks the run, with the
+      // head it observed; the next heartbeat tells the runner not to correct.
+      expect((await store.readRun(runId))?.reviewSuperseded).toEqual(
+        'superseded' in scenario
+          ? { head: 'b'.repeat(40), observedAt: NOW }
+          : undefined,
+      );
+      const heartbeat = await call(
+        reviewContext,
+        'POST',
+        runPath(runId, '/heartbeat'),
+      );
+      expect(
+        (heartbeat.json as { reviewSuperseded?: true }).reviewSuperseded,
+      ).toBe('superseded' in scenario ? true : undefined);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
@@ -4670,12 +4692,33 @@ describe('submitReview', () => {
 });
 
 describe('brokered review publication (#3595)', () => {
-  async function brokeredReviewRun() {
-    const { store, orchestrator, now } = fixture();
+  async function brokeredReviewRun(options: { fallback?: boolean } = {}) {
+    const base = fixture();
+    const { store, now } = base;
+    // With fallback authority an aborted review would hand its round to the
+    // next provider, so a marked run must still mint no successor.
+    const orchestrator = options.fallback
+      ? new Orchestrator(
+          store,
+          { now: () => now().toISOString() },
+          {
+            pipelines: ['claude', 'codex'],
+            allowedPipelines: () => ['claude', 'codex'],
+          },
+        )
+      : base.orchestrator;
     const request = await orchestrator.request({
       taskId: { repo: 'jlapenna/agent-lcars', issue: 42 },
       requestId: 'review',
       pipeline: 'claude',
+      ...(options.fallback
+        ? {
+            providerFallback: {
+              principal: 'github:jlapenna',
+              allowedPipelines: ['codex'],
+            },
+          }
+        : {}),
       work: {
         origin: { principal: 'github:jlapenna', channel: 'github' },
         spec: {
@@ -4812,9 +4855,168 @@ describe('brokered review publication (#3595)', () => {
         'https://api.github.com/repos/jlapenna/agent-lcars/pulls/42',
         expect.objectContaining({ cache: 'no-store' }),
       );
+      expect(
+        (await reviewContext.store.readRun(runId))?.reviewSuperseded,
+      ).toEqual({ head: 'b'.repeat(40), observedAt: NOW });
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('settles a superseded review quietly and recovers the new head', async () => {
+    const { runId, reviewContext } = await brokeredReviewRun();
+    const { store, orchestrator, now } = reviewContext;
+    vi.stubGlobal('fetch', parkGithub('b'.repeat(40)));
+    try {
+      expect(
+        (
+          await call(reviewContext, 'POST', runPath(runId, '/review-park'), {
+            body: 'The head moved.',
+          })
+        ).status,
+      ).toBe(409);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // The lease still renews, so the run can finalize; the runner reads the
+    // flag and skips its correction round.
+    const heartbeat = await call(
+      reviewContext,
+      'POST',
+      runPath(runId, '/heartbeat'),
+    );
+    expect(heartbeat.status).toBe(200);
+    expect(heartbeat.json).toMatchObject({ reviewSuperseded: true });
+
+    const comments: string[] = [];
+    const drain = () =>
+      drainOutbox({
+        store,
+        orchestrator,
+        tokens: { tokenFor: async () => 'gh-test-token' },
+        fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          comments.push(`${String(input)} ${String(init?.body)}`);
+          return new Response(null, { status: 201 });
+        }) as typeof fetch,
+        now: () => now().toISOString(),
+      });
+    const reconcilePullRequestRemediation = vi.fn(async () => undefined);
+    const completed = await call(
+      { ...reviewContext, drain, reconcilePullRequestRemediation },
+      'POST',
+      runPath(runId, '/complete'),
+      { outcome: 'no-deliverable', outcomeReference: null },
+    );
+    expect(completed.status).toBe(200);
+    const settled = await store.readRun(runId);
+    expect(settled).toMatchObject({
+      state: 'finished',
+      result: { ok: false, summary: 'review-superseded' },
+    });
+    // No "Run failed" comment, no provider fallback or retry: the PR is free
+    // for head-review recovery, which runs right after settlement.
+    expect(comments).toEqual([]);
+    expect(
+      await store.readActiveRun({ repo: 'jlapenna/agent-lcars', issue: 42 }),
+    ).toBeUndefined();
+    expect(reconcilePullRequestRemediation).toHaveBeenCalledWith(
+      { repo: 'jlapenna/agent-lcars', issue: 42 },
+      { afterRun: expect.objectContaining({ runId }) },
+    );
+  });
+
+  it.each(['agent-failed', 'agent-timeout'] as const)(
+    'settles a superseded review that then ends %s quietly, with no fallback',
+    async (outcome) => {
+      const { runId, reviewContext } = await brokeredReviewRun({
+        fallback: true,
+      });
+      const { store, orchestrator, now } = reviewContext;
+      vi.stubGlobal('fetch', parkGithub('b'.repeat(40)));
+      try {
+        expect(
+          (
+            await call(reviewContext, 'POST', runPath(runId, '/review-park'), {
+              body: 'The head moved.',
+            })
+          ).status,
+        ).toBe(409);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      const comments: string[] = [];
+      const drain = () =>
+        drainOutbox({
+          store,
+          orchestrator,
+          tokens: { tokenFor: async () => 'gh-test-token' },
+          fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+            comments.push(`${String(input)} ${String(init?.body)}`);
+            return new Response(null, { status: 201 });
+          }) as typeof fetch,
+          now: () => now().toISOString(),
+        });
+      const completed = await call(
+        {
+          ...reviewContext,
+          drain,
+          reconcilePullRequestRemediation: vi.fn(async () => undefined),
+        },
+        'POST',
+        runPath(runId, '/complete'),
+        { outcome, outcomeReference: null },
+      );
+      expect(completed.status).toBe(200);
+      expect((await store.readRun(runId))?.result).toMatchObject({
+        ok: false,
+        summary: 'review-superseded',
+      });
+      expect(comments).toEqual([]);
+      expect(
+        await store.listRuns({ repo: 'jlapenna/agent-lcars', issue: 42 }),
+      ).toHaveLength(1);
+      expect(
+        await store.readActiveRun({ repo: 'jlapenna/agent-lcars', issue: 42 }),
+      ).toBeUndefined();
+    },
+  );
+
+  it('mints a fallback for an unmarked review that ends agent-failed', async () => {
+    const { runId, reviewContext } = await brokeredReviewRun({
+      fallback: true,
+    });
+    const completed = await call(
+      reviewContext,
+      'POST',
+      runPath(runId, '/complete'),
+      { outcome: 'agent-failed', outcomeReference: null },
+    );
+    expect(completed.status).toBe(200);
+    expect((await reviewContext.store.readRun(runId))?.result).toMatchObject({
+      ok: false,
+      summary: 'agent-failed',
+    });
+    expect(
+      await reviewContext.store.listRuns({
+        repo: 'jlapenna/agent-lcars',
+        issue: 42,
+      }),
+    ).toHaveLength(2);
+  });
+
+  it('settles an unmarked no-deliverable review as a failed review', async () => {
+    const { runId, reviewContext } = await brokeredReviewRun();
+    const completed = await call(
+      reviewContext,
+      'POST',
+      runPath(runId, '/complete'),
+      { outcome: 'no-deliverable', outcomeReference: null },
+    );
+    expect(completed.status).toBe(200);
+    expect((await reviewContext.store.readRun(runId))?.result).toMatchObject({
+      ok: false,
+      summary: 'no-deliverable',
+    });
   });
 
   it("resolves only the reviewer's own threads on this run's pull request", async () => {
