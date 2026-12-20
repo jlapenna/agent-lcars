@@ -117,14 +117,23 @@ export function backendUnreachable(status, detail) {
  * the session (`sessions.get`), where OpenClaw keeps each failed model call
  * as an assistant message with `stopReason: 'error'`, the provider's status
  * as `errorCode` and LiteLLM's error as `errorMessage` and `errorBody`. Only
- * the last model call counts: a turn whose model answered last failed for
- * another reason. A call that never got an HTTP answer (OpenClaw itself not
+ * the last model call counts, and only when it went to the `litellm`
+ * provider: a turn whose model answered last failed for another reason, and
+ * another provider's failure is not LiteLLM's. A call that never got an HTTP
+ * answer (OpenClaw itself not
  * reaching LiteLLM records `ECONNREFUSED`) does not count either, as in the
  * Goose adapter. LiteLLM's text is matched, never repeated. */
 export function unreachableBackendStatus(messages) {
   if (!Array.isArray(messages)) return undefined;
   const last = messages.findLast((message) => message?.role === 'assistant');
   if (last?.stopReason !== 'error') return undefined;
+  // The rule is LiteLLM's: a call to any other provider failed on its own
+  // terms. OpenClaw matches provider ids without regard to case.
+  if (
+    typeof last.provider !== 'string' ||
+    last.provider.trim().toLowerCase() !== 'litellm'
+  )
+    return undefined;
   const code = String(last.errorCode ?? '');
   if (!/^\d{3}$/u.test(code)) return undefined;
   const status = Number(code);

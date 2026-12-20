@@ -985,6 +985,26 @@ test('unreachableBackendStatus applies the OpenCode backend-unreachable rule to 
     // Only the last model call counts.
     [transcript(failedCall(500, SPARK_DOWN), answeredCall), undefined],
     [transcript(answeredCall, failedCall(503, 'Service Unavailable')), 503],
+    // OpenClaw matches provider ids without regard to case.
+    [
+      transcript({
+        ...failedCall(503, 'Service Unavailable'),
+        provider: 'LiteLLM',
+      }),
+      503,
+    ],
+    // Another provider's failure is not a LiteLLM backend outage.
+    [
+      transcript({
+        ...failedCall(503, 'Service Unavailable'),
+        provider: 'openai',
+      }),
+      undefined,
+    ],
+    [
+      transcript({ ...failedCall(500, SPARK_DOWN), provider: undefined }),
+      undefined,
+    ],
     [transcript(), undefined],
     [undefined, undefined],
     [{ messages: [] }, undefined],

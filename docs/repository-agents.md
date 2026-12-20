@@ -414,7 +414,7 @@ that runtime.
     `provider-capacity` and is not replayed either: it opens the lane's
     capacity hold ([lifecycle systems](lifecycle-systems.md)). The launcher
     reports it when the Gateway recorded the turn as failed and the turn's
-    last model call got HTTP 502 or 503 from LiteLLM, or a 5xx other than 504
+    last model call, to the `litellm` provider, got HTTP 502 or 503, or a 5xx other than 504
     whose LiteLLM error names a connection failure. A plain 500, a 504 and
     OpenClaw itself not reaching LiteLLM stay `runner-failed`.
     A command that timed out or was killed, a memory guard trip, a Gateway
