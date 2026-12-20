@@ -607,10 +607,14 @@ maintainer explicitly asked this run to merge it.
 
 GitHub refuses the queue-only mutation with `Pull request ... is in clean
 status` when the PR could merge now, which is the usual state of an approved
-PR. That refusal is not a failure to park on: with the head unchanged and the
-approval and required checks green on it, run the same guard chained to
+PR, or with `is in unstable status` when it could merge now but a
+non-required check is red or pending. Either refusal means there is nothing
+to queue, not a failure to park on: with the head unchanged and the approval
+and required checks (read from its check runs) green on it, run the same
+guard chained to
 `gh pr merge "$pr_number" --repo "$repository" --auto --squash --match-head-commit "$reviewed_head"`
-(never `--admin`), then verify the merge and its rules evaluation.
+(never `--admin`), then verify the merge and its rules evaluation. Name any
+red non-required check in your report.
 
 The repository's Agent PR Auto-Merge workflow is a reconciliation backstop,
 not a substitute for this worker-owned handoff. If arming or the readback
