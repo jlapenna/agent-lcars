@@ -786,6 +786,11 @@ if [ "${FAKE_OPENCODE_CREATE_AMBIGUOUS_SESSIONS:-}" = 1 ]; then
 elif [ ! -f "$OPENCODE_FAKE_SESSIONS_FILE" ] || [ "$(cat "$OPENCODE_FAKE_SESSIONS_FILE")" = '[]' ]; then
   printf '[{"id":"ses_new_1","directory":"%s"}]\n' "$PWD" > "$OPENCODE_FAKE_SESSIONS_FILE"
 fi
+# Stands in for the loopback LiteLLM proxy's backend-unreachable record,
+# written before the workload so a deadline kill still leaves it behind.
+if [ -n "${FAKE_OPENCODE_BACKEND_FAILURES:-}" ]; then
+  printf '%s\n' "$FAKE_OPENCODE_BACKEND_FAILURES" > "$RUNNER_TEMP/opencode-proxy/backend-failures"
+fi
 python3 "$FIXTURE_TIMING_HELPER" workload "${FAKE_OPENCODE_SLEEP_SECONDS:-}" || exit $?
 if [ -n "${FAKE_OPENCODE_ELAPSED:-}" ]; then
   read -r uptime _ < "$DIRECT_RUNNER_UPTIME_FILE"
@@ -793,10 +798,6 @@ if [ -n "${FAKE_OPENCODE_ELAPSED:-}" ]; then
 fi
 if [ -n "${FAKE_OPENCODE_RESOLVED_MODEL:-}" ]; then
   printf '%s' "$FAKE_OPENCODE_RESOLVED_MODEL" > "$RUNNER_TEMP/opencode-proxy/resolved-model"
-fi
-# Stands in for the loopback LiteLLM proxy's backend-unreachable record.
-if [ -n "${FAKE_OPENCODE_BACKEND_FAILURES:-}" ]; then
-  printf '%s\n' "$FAKE_OPENCODE_BACKEND_FAILURES" > "$RUNNER_TEMP/opencode-proxy/backend-failures"
 fi
 # Opt-in: proves direct-runner.sh no longer scrapes OpenCode's own formatted
 # stdout for the final message (issue #1784) -- opencode-last-message sets
@@ -2205,6 +2206,14 @@ jq -e --arg body "$FAKE_REPORT_BODY" '.outcome == "report" and .message == $body
   fail "opencode native report deadline: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
 grep -Eq '^Submitted report attempt=.* after provider exit 124$' "$scenario_log" ||
   fail "opencode native report deadline: the run log did not record the deadline exit"
+# A deadline kill is no exemption: a structured provider stop recorded before
+# it still classifies the round, so the lane is held rather than reported.
+export FAKE_OPENCODE_SLEEP_SECONDS=2 OPENCODE_TIMEOUT_SECONDS=1 FAKE_CLOCK=1
+export FAKE_OPENCODE_BACKEND_FAILURES='LiteLLM model backend unreachable: HTTP 500: Connection error.'
+run_scenario opencode-native-report-deadline-backend-unreachable opencode
+unset FAKE_OPENCODE_SLEEP_SECONDS OPENCODE_TIMEOUT_SECONDS FAKE_CLOCK FAKE_OPENCODE_BACKEND_FAILURES
+jq -e '.outcome == "provider-capacity"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report deadline backend unreachable: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
 unset FAKE_REPORT_BODY
 # A legacy two-line record has no saved body: its report is the final
 # message, so a failed exit keeps its failure outcome, never no-deliverable.
