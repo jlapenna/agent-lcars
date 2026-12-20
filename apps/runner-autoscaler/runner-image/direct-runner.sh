@@ -1071,6 +1071,10 @@ if [ "$PIPELINE" = codex ]; then
 fi
 
 AGENT_EXIT=1
+# Set where the runner itself, not the provider, forces AGENT_EXIT to fail:
+# a Codex credential fence or an unsaved rotated credential. Such a failure is
+# never settled by a saved report body (#4129).
+RUNNER_FORCED_FAILURE=''
 PROVIDER_TIMEOUT_RECEIPT="$RUNNER_TEMP/provider-kill-at-deadline"
 
 run_timed_provider() {
@@ -1369,6 +1373,7 @@ CURLCFG
   fi
   if [ -n "$CODEX_AUTH_FAILURE" ]; then
     AGENT_EXIT=1
+    RUNNER_FORCED_FAILURE="codex-auth-$CODEX_AUTH_FAILURE"
   fi
 
   # #2537: a provider that stops on structured stream events never writes its
@@ -1404,6 +1409,7 @@ CURLCFG
   if [ ! -s "$CODEX_AUTH_FILE" ]; then
     echo "FATAL: Codex auth.json is missing or empty after the run; refusing to persist" >&2
     AGENT_EXIT=1
+    RUNNER_FORCED_FAILURE=codex-auth-missing
   else
     codex_persist_payload="$CODEX_RUNTIME_DIR/codex-auth-persist.json"
     jq -n \
@@ -1425,6 +1431,7 @@ CURLCFG
     then
       echo "FATAL: Codex authentication persistence failed; refusing a successful outcome" >&2
       AGENT_EXIT=1
+      RUNNER_FORCED_FAILURE=codex-auth-persist-failed
     fi
   fi
 elif [ "$PIPELINE" = "agy" ]; then
@@ -1840,12 +1847,15 @@ elif [ "$ANCHOR_TYPE" = "work" ]; then
     REPORT_MESSAGE_FILE="$(native_report_source "${LAST_MESSAGE_FILE:-}")"; then
     OUTCOME=report
   elif [ "$REPORT_DELIVERABLE" = 1 ] && [ "$AGENT_EXIT" -ne 0 ] && \
+    [ -z "$RUNNER_FORCED_FAILURE" ] && \
     report_src="$(native_report_source "")" && [ -n "$report_src" ] && \
     report_message_usable "$report_src"; then
     # The saved body is the deliverable (#3450), so a failed or timed-out
     # provider exit after a complete write still settles it. A legacy
     # two-line record has no body here and keeps the failure outcome; the
-    # provider stop classification below still overrides a report.
+    # provider stop classification below still overrides a report. A
+    # runner-forced failure (RUNNER_FORCED_FAILURE) is not a provider exit
+    # and keeps its failure outcome.
     REPORT_MESSAGE_FILE="$report_src"
     OUTCOME=report
   else

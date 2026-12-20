@@ -304,6 +304,7 @@ JSON
   */codex-auth)
     if printf '%s\n' "$config_body" | grep -qF 'request = "PUT"'; then
       [ -n "$data_binary_file" ] && cat "$data_binary_file" >> "$CODEX_AUTH_PERSIST_LOG"
+      [ "${FAKE_CODEX_PERSIST_FAIL:-0}" != 1 ] || exit 22
       if [ -n "${FAKE_CODEX_PERSIST_ELAPSED:-}" ]; then
         read -r uptime _ < "$DIRECT_RUNNER_UPTIME_FILE"
         printf '%s.00 0.00\n' "$(( ${uptime%%.*} + FAKE_CODEX_PERSIST_ELAPSED ))" > "$DIRECT_RUNNER_UPTIME_FILE"
@@ -2139,6 +2140,31 @@ unset FAKE_REPORT_BODY FAKE_WORKER_EXIT
 jq -e '.outcome == "report" and .message == "# Codex saved findings\n"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "codex native report nonzero exit: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
 echo "scenario codex-native-report-nonzero-exit: OK"
+
+# A runner-forced failure is not a provider exit: when Codex saves a body and
+# exits 0 but the rotated credential cannot be persisted, the saved body must
+# not turn that into a successful report.
+export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_PERSIST_FAIL=1
+run_scenario codex-native-report-persist-failed codex
+unset FAKE_REPORT_BODY FAKE_CODEX_PERSIST_FAIL
+[ "$rc" -ne 0 ] || fail "codex native report persist failed: a failed credential persist reported success"
+grep -Fq 'FATAL: Codex authentication persistence failed; refusing a successful outcome' "$scenario_log" ||
+  fail "codex native report persist failed: the persistence failure was not logged"
+if grep -q '^Submitted report' "$scenario_log"; then
+  fail "codex native report persist failed: the saved body was submitted"
+fi
+jq -e '.outcome != "report"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex native report persist failed: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario codex-native-report-persist-failed: OK"
+
+# A credential fence is likewise runner-forced, even with a saved body.
+export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_BURNED=1
+run_scenario codex-native-report-burned codex
+unset FAKE_REPORT_BODY FAKE_CODEX_BURNED
+[ "$rc" -ne 0 ] || fail "codex native report burned auth: a credential fence reported success"
+jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex native report burned auth: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario codex-native-report-burned: OK"
 
 # A long report settles whole: 200 KB of multi-byte text, far past the former
 # 16,384-unit cap and past the kernel's 128 KiB per-argument limit that the
