@@ -5,7 +5,14 @@ import { pathToFileURL } from 'node:url';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { executeJobSecretsCommand } from './job-secrets-command';
+import { readProtectedStdin } from './protected-stdin';
 import type { WorkCommandDeps } from './work-command';
+
+// The real-pipe test below runs the reader in its own child process; this
+// in-process mock only proves the command uses that reader by default.
+vi.mock('./protected-stdin', () => ({
+  readProtectedStdin: vi.fn(async () => 'fixture-delayed-value'),
+}));
 
 let deps: WorkCommandDeps;
 beforeEach(() => {
@@ -38,6 +45,18 @@ it('uploads only protected stdin and prints only a validated version identifier'
   );
   expect(deps.stdout).toHaveBeenCalledExactlyOnceWith('{"version":"2"}');
   expect(deps.stderr).not.toHaveBeenCalled();
+});
+it('reads protected stdin by default when no reader is injected', async () => {
+  expect(await executeJobSecretsCommand(['upload', 'example'], deps)).toEqual({
+    ok: true,
+  });
+  expect(readProtectedStdin).toHaveBeenCalledOnce();
+  expect(deps.fetchImpl).toHaveBeenCalledWith(
+    'https://console.test/api/work/v1/credentials/secrets/example/versions',
+    expect.objectContaining({
+      body: JSON.stringify({ value: 'fixture-delayed-value' }),
+    }),
+  );
 });
 it.each(['sdk-error', 'error-body', 'invalid-success'])(
   'does not reflect secrets from %s',
