@@ -963,7 +963,7 @@ function cliPanel() {
 function destinationReadouts() {
   const cell = (id, label, value, detail) => `<a class="readout" href="#${id}"><div class="eyebrow">${label}</div><div class="val">${value}</div><div class="sub">${detail}</div></a>`;
   return `<section class="readouts" aria-label="Destination summaries">
-    ${cell('shuttlebay', 'Shuttlebay', '11 / 12', 'Runners online · fleet-wide')}
+    ${cell('shuttlebay', 'Shuttlebay', '7 / 11', 'ARC runners running a job · fleet-wide')}
     ${cell('inbox', 'Inbox', String(INBOX.length), 'Decisions waiting')}
     ${cell('sessions', 'Sessions', '14', 'Runs finished · 24h')}
     ${cell('work', 'Work', String(QUEUE.length), `Admitted queue · ${WAITS.stopped.length} stopped`)}

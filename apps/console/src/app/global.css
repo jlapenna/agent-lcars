@@ -5040,6 +5040,11 @@ td.costs-repo-spend__num {
   margin-top: 16px;
 }
 
+/* Telemetry heading a panel's list rather than closing it. */
+.ops-telemetry--lead {
+  margin-block: 8px 16px;
+}
+
 .ops-telemetry > div {
   padding: 0 14px;
   border-left: 1px solid var(--lcars-hairline);

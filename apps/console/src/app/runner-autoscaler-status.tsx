@@ -537,6 +537,7 @@ export function RunnerAutoscalerStatus({
             tokenRate={expireTokenRate(tokenRate, clock, STALENESS_MS)}
             workApiLatency={live.queueExecutor?.workApiLatency}
             hostInventory={noMatch ? undefined : live.hostInventory}
+            now={clock}
           />
         </div>
       </div>

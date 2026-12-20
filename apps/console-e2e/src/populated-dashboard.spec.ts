@@ -112,23 +112,21 @@ test.describe('populated dashboard', () => {
     );
     await page.clock.install();
     await page.goto('/');
-    // The figure counts the ARC runners and says so; the chip beside it adds
-    // only the direct executor.
+    // The figure counts the ARC runners running a job and says so; runners
+    // online is the frame's rail figure. The chip beside it adds only the
+    // direct executor.
     await expect(page.getByTestId('readout-shuttlebay')).toContainText(
-      'ARC runners online / capacity',
+      'ARC runners running a job',
     );
     await expect(page.getByTestId('fleet-chip')).toHaveText(
       'Direct executor ready (limit 3)',
     );
-    await expect(page.getByTestId('fleet-online')).toHaveText(/^2( \/ \d+)?$/);
-    // The busy runners stay beside the figure, as the old chip read them.
-    await expect(page.getByTestId('fleet-busy')).toHaveText('(1 running)');
+    await expect(page.getByTestId('fleet-busy')).toHaveText(/^1 \/ \d+$/);
     await page.clock.fastForward(195_000);
     await expect(page.getByTestId('fleet-chip')).toHaveText(
       'Direct executor status unavailable',
     );
-    await expect(page.getByTestId('fleet-online')).toHaveText('—');
-    await expect(page.getByTestId('fleet-busy')).toHaveCount(0);
+    await expect(page.getByTestId('fleet-busy')).toHaveText('—');
   });
 
   test('renders each Inbox reason against real items', async ({ page }) => {
@@ -341,15 +339,18 @@ test.describe('populated dashboard', () => {
     await expect(duplicateAlert).toBeVisible();
     await expect(duplicateAlert).toContainText('2 claude');
 
-    // The live run's lifecycle line: logical tasks and the shown runs'
-    // queued and running attempts beside the fleet queue.
+    // The live run's lifecycle line: logical tasks beside the fleet queue;
+    // under it, the shown runs' queue depth and agents running.
     await expect(page.getByTestId('queue-lifecycle')).toBeVisible();
     await expect(page.getByTestId('metric-logical-tasks')).toBeVisible();
     await expect(page.getByTestId('metric-queued-attempts')).toHaveText(
-      /^\d+ queued runs?$/,
+      /^\d+$/,
     );
     await expect(page.getByTestId('metric-running-attempts')).toHaveText(
       /^\d+ running runs?$/,
+    );
+    await expect(page.getByTestId('dispatch-agents-running')).toContainText(
+      'CLI session',
     );
 
     await page.getByRole('link', { name: 'Run outcomes →' }).click();

@@ -67,6 +67,77 @@ describe('RunnerFleetPanel', () => {
     ).toBe('1/2');
   });
 
+  it('shows runners busy and registered with their histories, in the lanes shown', () => {
+    const now = Date.parse(lane.updatedAt);
+    const sample = (
+      minutesAgo: number,
+      registered: number,
+      running: number,
+    ) => ({
+      at: new Date(now - minutesAgo * 60_000 - 5_000).toISOString(),
+      registered,
+      running,
+    });
+    render(
+      <MantineProvider>
+        <RunnerFleetPanel
+          now={now}
+          lanes={[
+            {
+              ...lane,
+              runnerHistory: [sample(1, 2, 0), sample(0, 2, 2)],
+            },
+            {
+              ...lane,
+              lane: 'other',
+              runningJobs: 2,
+              registeredRunners: 3,
+              runnerHistory: [sample(1, 3, 1), sample(0, 3, 3)],
+            },
+          ]}
+        />
+      </MantineProvider>,
+    );
+    const busy = screen.getByTestId('fleet-runners-busy');
+    expect(busy).toHaveTextContent('3 / 5');
+    expect(busy).toHaveTextContent('60% utilisation · 2 idle');
+    expect(screen.getByTestId('fleet-runners-registered')).toHaveTextContent(
+      'Runners registered5ARC lanes',
+    );
+    const spark = screen.getByRole('img', {
+      name: 'Busy runners, last 30 minutes',
+    });
+    // The newest bar is the lanes' current count, not the trailing sample.
+    expect(spark.querySelectorAll('rect')).toHaveLength(2);
+    expect(
+      screen.getByRole('img', { name: 'Registered runners, last 30 minutes' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows runner figures unavailable rather than zero while a lane is missing', () => {
+    render(
+      <MantineProvider>
+        <RunnerFleetPanel now={0} lanes={[lane]} lanesIncomplete />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('fleet-runners-busy')).toHaveTextContent(
+      'Runners busy—lane status unavailable',
+    );
+    expect(
+      screen.getByRole('img', {
+        name: 'Busy runners, last 30 minutes: unavailable',
+      }),
+    ).toBeInTheDocument();
+    render(
+      <MantineProvider>
+        <RunnerFleetPanel now={0} lanes={[]} filteredOut />
+      </MantineProvider>,
+    );
+    expect(screen.getAllByTestId('fleet-runners-busy')[1]).toHaveTextContent(
+      'no lane matches these filters',
+    );
+  });
+
   it('draws a bounded number of slots however large the maximum', () => {
     render(
       <MantineProvider>

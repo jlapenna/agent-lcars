@@ -25,9 +25,9 @@ import {
   ToolbarSelect,
   ToolbarWindow,
 } from '../console-toolbar';
-import { loadFleetReadouts } from '../fleet-readouts';
 import { NavSuspense } from '../nav-suspense';
 import { NavPageLoading, PageLoading } from '../page-loading';
+import { loadSpendTodayReadout } from '../spend-today-readout';
 import { withConsolePageShell } from '../with-console-page-shell';
 import { CodexTokenBreakdown } from './codex-token-breakdown';
 import { parseCostsQuery } from './costs-query';
@@ -156,10 +156,10 @@ async function CostsBody({
       spendByRepository,
       codexSessionUsage,
     },
-    { readouts, warnings: readoutWarnings },
+    { readout: spendToday, warnings: readoutWarnings },
   ] = await Promise.all([
     getArchive(query),
-    loadFleetReadouts(query.repo ? repoKey(query.repo) : undefined),
+    loadSpendTodayReadout(query.repo ? repoKey(query.repo) : undefined),
   ]);
   const warnings = Array.from(
     new Set([...archiveWarnings, ...readoutWarnings]),
@@ -175,7 +175,9 @@ async function CostsBody({
       warnings={<DataWarnings warnings={warnings} />}
       toolbar={<CostsToolbar query={query} watchedRepos={watchedRepos} />}
     >
-      <ConsoleReadouts label="Fleet readouts" readouts={readouts} />
+      {/* Spend only: the fleet's runners and queue are drawn by the frame,
+          Bridge and Shuttlebay (docs/console-information-architecture.md). */}
+      <ConsoleReadouts label="Spend today" readouts={[spendToday]} />
       <Text size="sm" c="dimmed">
         Account quota usage is unavailable from LCARS session telemetry.
       </Text>
@@ -265,6 +267,9 @@ const CostsPageView = withConsolePageShell(
     className: 'costs-page-shell',
     current: 'costs',
     archiveQuery: query,
+    // The rail's Bridge, Inbox and Work keep the ledger's repository, so the
+    // repository's queue and running agents stay one click away on Bridge.
+    repoFilter: query.repo ? repoKey(query.repo) : undefined,
     title: 'Costs',
     subtitle: (
       <>
