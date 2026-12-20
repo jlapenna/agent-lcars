@@ -144,7 +144,18 @@ A GitHub PR review left unclaimed on its provider for `REVIEW_QUEUE_STALL_MS`
 unattempted provider (`queue-stall`), preferring one that can claim now and
 otherwise one that is busy but not cooling down. It never moves to a provider
 that is cooling down. When no other authorized provider is out of cooldown,
-the review keeps its queue position and remaining wait budget. The five-minute
+the review keeps its queue position and remaining wait budget. With a
+[review budget](code-review-qualification.md#review-budgets) configured, a
+wait the budget explains is not a stall: an unclaimed review is never moved in
+the first `REVIEW_QUEUE_STALL_MS` of a budget window, nor while the budget is
+exhausted if its provider has claimed a review in that window, nor while the
+allowance cannot be read. Each review
+claim records its provider in the window's claim record
+(`review-budget/claims`), beside the hourly allowance. Otherwise the stall rule
+above applies, including a move to an idle provider while budget remains and
+the rescue of a provider that has claimed nothing in the window. A queued
+review on a cooling-down provider still waits for an exhausted budget to
+refill before the cooldown reroute moves it. The five-minute
 maintenance pass handles both stalls and cooldowns. A review that
 exhausts its providers enters the same bounded provider backoff as a quota
 failure; that new round starts on its admission provider, or on the first

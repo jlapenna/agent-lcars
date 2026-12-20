@@ -85,7 +85,12 @@ import {
   projectQueueAdmissionStatus,
   type ProviderCredentialWindow,
 } from './queue-admission-status';
-import { REVIEW_ROUNDS_PER_CLAIM, reviewBudgetAt } from './review-budget';
+import {
+  REVIEW_ROUNDS_PER_CLAIM,
+  reviewBudgetAt,
+  reviewBudgetWindowAt,
+  reviewClaimsAfter,
+} from './review-budget';
 import { joinRunMessage } from './run-message';
 import {
   fitsReviewSlot,
@@ -227,6 +232,7 @@ export class FirestoreStore implements OrchestratorStore {
   readonly #priorityPositions: CollectionReference;
   readonly #readPageSize: number;
   readonly #reviewBudget: DocumentReference;
+  readonly #reviewClaims: DocumentReference;
   readonly #reviewRoundsPerHour: number | undefined;
 
   constructor(options: FirestoreStoreOptions) {
@@ -249,6 +255,11 @@ export class FirestoreStore implements OrchestratorStore {
     this.#reviewBudget = this.#firestore
       .collection(`${prefix}review-budget`)
       .doc('hourly');
+    // Beside, never inside, the strict hourly allowance: an older revision
+    // that parses `hourly` strictly must keep claiming reviews.
+    this.#reviewClaims = this.#firestore
+      .collection(`${prefix}review-budget`)
+      .doc('claims');
     this.#sourceWorkIds = this.#firestore.collection(`${prefix}work-sources`);
     this.#tasks = this.#firestore.collection(`${prefix}tasks`);
     this.#runs = this.#firestore.collection(`${prefix}runs`);
@@ -890,6 +901,7 @@ export class FirestoreStore implements OrchestratorStore {
   async transactRun(input: {
     runId: string;
     queueEligibilityPipelines?: readonly string[];
+    queueEligibilityAt?: string;
     shouldReadQueueEligibility?: (
       state: Pick<RunTransactionState, 'task' | 'run'>,
     ) => boolean;
@@ -940,15 +952,17 @@ export class FirestoreStore implements OrchestratorStore {
           limit !== undefined &&
           run?.queue?.state === 'queued' &&
           run.params?.['mode'] === 'review'
-            ? tx
-                .get(this.#reviewBudget)
-                .then((snapshot) =>
-                  reviewBudgetAt(
-                    snapshot.data(),
-                    new Date().toISOString(),
-                    limit,
-                  ),
-                )
+            ? Promise.all([
+                tx.get(this.#reviewBudget),
+                tx.get(this.#reviewClaims),
+              ]).then(([budgetSnapshot, claimsSnapshot]) =>
+                reviewBudgetWindowAt({
+                  budget: budgetSnapshot.data(),
+                  claims: claimsSnapshot.data(),
+                  now: input.queueEligibilityAt ?? new Date().toISOString(),
+                  limit,
+                }),
+              )
             : undefined,
         ]);
         queueEligibility = {
@@ -956,8 +970,8 @@ export class FirestoreStore implements OrchestratorStore {
           run?.queue?.state === 'queued' &&
           run.params?.['mode'] === 'review'
             ? {
-                reviewBudgetExhausted:
-                  (budget?.remaining ?? 0) < REVIEW_ROUNDS_PER_CLAIM,
+                reviewBudgetExhausted: budget?.exhausted ?? true,
+                ...(budget === undefined ? {} : { reviewBudgetWindow: budget }),
               }
             : {}),
           cooldowns: Object.fromEntries(
@@ -1751,18 +1765,18 @@ export class FirestoreStore implements OrchestratorStore {
       let selected = selectRun(queued.map(({ run }) => run));
       const limit = this.#reviewRoundsPerHour;
       let budgetReservation: { hour: number; rounds: number } | undefined;
+      let claimsRecord: unknown;
       if (selected?.params?.['mode'] === 'review' && limit !== undefined) {
-        const budget = reviewBudgetAt(
-          (
-            await tx.get(this.#reviewBudget).catch((cause: unknown) => {
-              throw new ReviewBudgetReadError('Review budget read failed', {
-                cause,
-              });
-            })
-          ).data(),
-          input.now,
-          limit,
-        );
+        const [budgetSnapshot, claimsSnapshot] = await Promise.all([
+          tx.get(this.#reviewBudget),
+          tx.get(this.#reviewClaims),
+        ]).catch((cause: unknown) => {
+          throw new ReviewBudgetReadError('Review budget read failed', {
+            cause,
+          });
+        });
+        claimsRecord = claimsSnapshot.data();
+        const budget = reviewBudgetAt(budgetSnapshot.data(), input.now, limit);
         if (!budget || budget.remaining < REVIEW_ROUNDS_PER_CLAIM) {
           selected = selectRun(
             queued.flatMap(({ run }) =>
@@ -1778,8 +1792,17 @@ export class FirestoreStore implements OrchestratorStore {
       }
       const first = queued.find(({ run }) => run.runId === selected?.runId);
       if (first === undefined) return undefined;
-      if (budgetReservation) tx.set(this.#reviewBudget, budgetReservation);
       const claimed = claimQueuedRun(first.run, input);
+      if (budgetReservation) {
+        tx.set(this.#reviewBudget, budgetReservation);
+        // The stall reroute reads which providers claimed in this window.
+        const claims = reviewClaimsAfter(
+          claimsRecord,
+          input.now,
+          claimed.pipeline,
+        );
+        if (claims) tx.set(this.#reviewClaims, claims);
+      }
       tx.set(first.doc.ref, claimed);
       tx.set(
         this.#priorityPositions.doc(encodeURIComponent(claimed.pipeline)),
@@ -1891,11 +1914,24 @@ export class FirestoreStore implements OrchestratorStore {
     const limit = this.#reviewRoundsPerHour;
     if (limit === undefined) return undefined;
     try {
-      const snapshot = await this.#reviewBudget.get();
+      // An unreadable claim record withholds only the window.
+      const [budget, claims] = await Promise.all([
+        this.#reviewBudget.get(),
+        this.#reviewClaims.get().catch(() => undefined),
+      ]);
+      const window =
+        claims === undefined
+          ? undefined
+          : reviewBudgetWindowAt({
+              budget: budget.data(),
+              claims: claims.data(),
+              now,
+              limit,
+            });
       return {
         limit,
-        remaining:
-          reviewBudgetAt(snapshot.data(), now, limit)?.remaining ?? null,
+        remaining: reviewBudgetAt(budget.data(), now, limit)?.remaining ?? null,
+        ...(window === undefined ? {} : { window }),
       };
     } catch {
       return { limit, remaining: null };
