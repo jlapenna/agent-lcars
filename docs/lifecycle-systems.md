@@ -767,8 +767,15 @@ binding owns: the delivery monitor corrects trusted feedback only.
 The same check recovers a head's missing LCARS review only when policy
 permits automatic reviews. After a resume, recovery requires a caller-requested
 review for that head from the current policy epoch. Manual exceptions during
-the pause do not qualify. A push made while a
-run held the PR is refused `task-busy` and dropped, so after any run on the PR
+the pause do not qualify. A signed pull request event that requests a review
+of a new head retires a still-unclaimed automatic review of an older head
+admitted before the event (or one a pause left held by policy) and is admitted
+in its place; an operator label review is never retired this way. If the
+replacement request is itself refused as a duplicate (a force-push back to a
+head whose request key already had a run), nothing is queued until the sweep
+below recovers that head. Otherwise a push made while a
+run held the PR is refused `task-busy` and dropped: a claimed run, and every
+run that is not a review, keeps the PR. So after any run on the PR
 settles (other than a park), and on each maintenance sweep of a PR whose
 `reviewDecision` is `REVIEW_REQUIRED`, a current head without an LCARS
 verdict gets a `review` run bound to it (`params.reviewHead`). This covers any
