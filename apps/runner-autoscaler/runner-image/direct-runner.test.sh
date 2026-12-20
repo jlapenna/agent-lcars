@@ -775,6 +775,10 @@ if [ -n "${FAKE_NATIVE_OUTCOME:-}" ]; then
   printf '<!-- agent-result:v1:%s:%s -->\n<!-- attempt-claim:%s -->\n' \
     "$FAKE_NATIVE_OUTCOME" "$ATTEMPT_ID" "$ATTEMPT_ID" > "$NATIVE_WORK_OUTCOME_FILE"
 fi
+# A literal record whose @ATTEMPT@ placeholders name this attempt.
+if [ -n "${FAKE_NATIVE_RECORD:-}" ]; then
+  printf '%s' "${FAKE_NATIVE_RECORD//@ATTEMPT@/$ATTEMPT_ID}" > "$NATIVE_WORK_OUTCOME_FILE"
+fi
 if [ -n "${FAKE_REPORT_BODY:-}" ]; then
   printf '%s' "$FAKE_REPORT_BODY" >> "$NATIVE_WORK_OUTCOME_FILE"
 fi
@@ -2213,6 +2217,55 @@ unset FAKE_OPENCODE_LAST_MESSAGE
 jq -e '.outcome == "report" and (.message | length) == 40007 and (.message | startswith("# Title"))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "opencode native report long: a 40,007-character report was refused or cut ($(tail -n1 "$COMPLETE_LOG" | jq -c '{outcome, n: (.message | length)}'))"
 echo "scenario opencode-native-report-long: OK"
+
+# The report record's two marker lines are accepted in either order, bare or
+# wrapped, with surrounding whitespace and CR; each must name this attempt.
+export FAKE_REPORT_BODY=$'# Daily digest\nAll five findings\n\n' FAKE_OPENCODE_LAST_MESSAGE='Report saved.'
+for shape in reversed bare crlf; do
+  case "$shape" in
+    reversed) export FAKE_NATIVE_RECORD=$'<!-- attempt-claim:@ATTEMPT@ -->\n<!-- agent-result:v1:report:@ATTEMPT@ -->\n' ;;
+    bare) export FAKE_NATIVE_RECORD=$'agent-result:v1:report:@ATTEMPT@\nattempt-claim:@ATTEMPT@\n' ;;
+    crlf) export FAKE_NATIVE_RECORD=$'  <!-- agent-result:v1:report:@ATTEMPT@ -->  \r\n<!--attempt-claim:@ATTEMPT@-->\t\r\n' ;;
+  esac
+  run_scenario "opencode-native-report-marker-$shape" opencode
+  [ "$rc" -eq 0 ] || fail "opencode native report marker $shape: expected exit 0, got $rc"
+  jq -e --arg body "$FAKE_REPORT_BODY" '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+    fail "opencode native report marker $shape: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+  [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 1 ] ||
+    fail "opencode native report marker $shape: a reformatted record spent the correction round"
+done
+# A claim without the attempt's generation prefix, naming another attempt, or
+# padded with non-ASCII whitespace (NBSP) is not this attempt's record: it
+# never settles and, at exit 0, still earns the correction round.
+export FAKE_BRIEF_NO_RESUME=1 FAKE_CLOCK=1 FAKE_OPENCODE_ELAPSED=1 OPENCODE_TIMEOUT_SECONDS=5
+for shape in unprefixed other-attempt nbsp; do
+  case "$shape" in
+    nbsp) export FAKE_NATIVE_RECORD=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\xc2\xa0\n<!-- attempt-claim:@ATTEMPT@ -->\n' ;;
+    unprefixed) export FAKE_NATIVE_RECORD=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\n<!-- attempt-claim:work:01DIRECTRUNNERTESTFIXTURE1/r1 -->\n' ;;
+    other-attempt) export FAKE_NATIVE_RECORD=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\n<!-- attempt-claim:g1:work:01DIRECTRUNNERTESTFIXTURE1/r2 -->\n' ;;
+  esac
+  run_scenario "opencode-native-report-marker-$shape" opencode
+  jq -e '.outcome != "report"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+    fail "opencode native report marker $shape: a record for another attempt settled ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+  [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 2 ] ||
+    fail "opencode native report marker $shape: a misbound record did not earn the correction round"
+done
+unset FAKE_BRIEF_NO_RESUME FAKE_CLOCK FAKE_OPENCODE_ELAPSED OPENCODE_TIMEOUT_SECONDS
+# Park and no-op records stay byte-exact: their pair followed by a body is
+# not a report, and a bare park pair is not a park.
+for shape in park no-op; do
+  export FAKE_NATIVE_RECORD="<!-- agent-result:v1:$shape:@ATTEMPT@ -->"$'\n<!-- attempt-claim:@ATTEMPT@ -->\n'
+  run_scenario "opencode-native-report-marker-$shape-body" opencode
+  jq -e '.outcome != "report" and .outcome != "park" and .outcome != "no-op"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+    fail "opencode native report marker $shape with a body settled ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+done
+unset FAKE_REPORT_BODY FAKE_OPENCODE_LAST_MESSAGE
+export FAKE_NATIVE_RECORD=$'agent-result:v1:park:@ATTEMPT@\nattempt-claim:@ATTEMPT@\n'
+run_scenario opencode-native-report-marker-bare-park opencode
+unset FAKE_NATIVE_RECORD
+jq -e '.outcome != "park"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report marker bare park: a bare park pair settled ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario opencode-native-report-marker-forms: OK"
 
 export FAKE_CODEX_LAST_MESSAGE=$' \n '
 run_scenario codex-native-report-blank codex

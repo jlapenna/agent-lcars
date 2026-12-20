@@ -158,7 +158,10 @@ The runner accepts a marker-bound `report` record only
 for an opted-in native item, the Console completion boundary re-checks the
 stored opt-in and requires a nonblank message, and the run settles
 `summary: 'report'` with the item `done`, not `parked`. Without the opt-in a
-read-only audit can only park. A finished report is listed in the Inbox as
+read-only audit can only park. The report record's two marker lines may come
+in either order, bare or wrapped in `<!-- -->`, with surrounding whitespace or
+CR ignored; each must still name the exact attempt id. Park and no-op records
+stay byte-exact. A finished report is listed in the Inbox as
 "Report ready" for seven days after it settles, with a follow-up reply;
 Dismiss hides it for that whole window. This is a temporary bridge to the unified
 dataflow design's `intent: report`
