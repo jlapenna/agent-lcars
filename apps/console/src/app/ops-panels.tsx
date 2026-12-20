@@ -552,7 +552,8 @@ export function RecentCompletionsPanel({
       <tbody>
         {classified.map(({ run, session, classification }, index) => {
           const selectHref = selectHrefFor?.(run);
-          const actionHref = runItemHref(run) ?? internalRunHref(run);
+          const itemPageHref = runItemHref(run);
+          const actionHref = itemPageHref ?? internalRunHref(run);
           const cost = session ? docCost(session).costUsd : undefined;
           return (
             <tr
@@ -613,6 +614,19 @@ export function RecentCompletionsPanel({
                     data-testid="finished-run-session-link"
                   >
                     session
+                  </Anchor>
+                )}
+                {/* Where the row selects (a session or a preview), its item
+                    page stays one click away, as the old reference link
+                    opened it. */}
+                {selectHref && itemPageHref && (
+                  <Anchor
+                    href={itemPageHref}
+                    size="xs"
+                    className="ops-subtle-link"
+                    data-testid="finished-run-item-link"
+                  >
+                    item
                   </Anchor>
                 )}
                 <RunLogLink run={run} />

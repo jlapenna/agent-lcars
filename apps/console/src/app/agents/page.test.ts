@@ -98,6 +98,13 @@ describe('retired Agents route', () => {
     ).rejects.toThrow('NEXT_REDIRECT /?sel=run%3Alive-run');
   });
 
+  it('keeps a run on Bridge when the live-runs read throws', async () => {
+    activity.mockRejectedValue(new Error('firestore down'));
+    await expect(
+      visit(Promise.resolve({ sel: 'run:finished-run' })),
+    ).rejects.toThrow('NEXT_REDIRECT /?sel=run%3Afinished-run');
+  });
+
   it('reads nothing for a login that could open neither page', async () => {
     auth.mockResolvedValue({ user: { isAdmin: false } });
     activity.mockClear();

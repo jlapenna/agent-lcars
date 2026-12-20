@@ -259,6 +259,21 @@ describe('FinishedRunsSection', () => {
     );
   });
 
+  it('keeps the panel unavailable when a read throws', async () => {
+    mocks.activity.mockRejectedValue(new Error('firestore down'));
+    render(
+      <MantineProvider>
+        {await FinishedRunsSection({ query: all, href })}
+      </MantineProvider>,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      RECENT_RUNS_UNAVAILABLE,
+    );
+    expect(screen.getByTestId('recent-outcomes')).toHaveTextContent(
+      'Finished runs unavailable.',
+    );
+  });
+
   it('keeps the invalid task metadata warning, not live-run warnings', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(now);
     mocks.activity.mockResolvedValue({

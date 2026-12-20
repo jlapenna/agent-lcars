@@ -606,25 +606,39 @@ describe('bridgeDestinationReadouts', () => {
 
 describe('finishedRunsLastDay', () => {
   const now = Date.parse('2026-11-26T18:00:00.000Z');
+  const runs = [
+    { updatedAt: '2026-11-26T17:00:00.000Z' },
+    { updatedAt: '2026-11-26T01:00:00.000Z' },
+  ];
   it('counts the last day and marks a page that is all recent as a lower bound', () => {
-    const runs = [
-      { updatedAt: '2026-11-26T17:00:00.000Z' },
-      { updatedAt: '2026-11-26T01:00:00.000Z' },
-    ];
-    expect(finishedRunsLastDay(runs, true, now)).toEqual({
+    expect(finishedRunsLastDay(runs, runs, true, now)).toEqual({
       count: 2,
       partial: true,
     });
-    expect(finishedRunsLastDay(runs, false, now)).toEqual({
+    expect(finishedRunsLastDay(runs, runs, false, now)).toEqual({
       count: 2,
       partial: false,
     });
-    expect(
-      finishedRunsLastDay(
-        [...runs, { updatedAt: '2026-11-24T00:00:00.000Z' }],
-        true,
-        now,
-      ),
-    ).toEqual({ count: 2, partial: false });
+    const withOld = [...runs, { updatedAt: '2026-11-24T00:00:00.000Z' }];
+    expect(finishedRunsLastDay(withOld, withOld, true, now)).toEqual({
+      count: 2,
+      partial: false,
+    });
+  });
+
+  it('decides the bound from the unfiltered page, not the filtered rows', () => {
+    const newest = [...runs, { updatedAt: '2026-11-24T00:00:00.000Z' }];
+    // A filter that keeps only recent runs: the page still reaches back
+    // past 24 hours, so the count is exact.
+    expect(finishedRunsLastDay(runs.slice(0, 1), newest, true, now)).toEqual({
+      count: 1,
+      partial: false,
+    });
+    // An all-recent unfiltered page with older history stays a lower bound
+    // under a filter too.
+    expect(finishedRunsLastDay([], runs, true, now)).toEqual({
+      count: 0,
+      partial: true,
+    });
   });
 });

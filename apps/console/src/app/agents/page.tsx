@@ -1,3 +1,5 @@
+import { logger } from '@agent-lcars/logging';
+
 import { auth } from '../../auth';
 import { LIVE_RUNS_UNAVAILABLE } from '../../lib/agent-activity';
 import { getCachedAgentActivity } from '../../lib/dashboard-data';
@@ -19,7 +21,13 @@ async function liveRunIdsFor(
   if (selectedRunId(params) === undefined) return undefined;
   const session = await auth();
   if (!session?.user?.isAdmin) return undefined;
-  const { data } = await getCachedAgentActivity();
+  let data: Awaited<ReturnType<typeof getCachedAgentActivity>>['data'];
+  try {
+    ({ data } = await getCachedAgentActivity());
+  } catch (error) {
+    logger.error('agent-lcars: /agents live-run read failed:', error);
+    return undefined;
+  }
   // Without the live-runs read no run is known to be finished: stay on
   // Bridge, which can still show it, rather than guess Sessions.
   if (data.warnings.includes(LIVE_RUNS_UNAVAILABLE)) return undefined;

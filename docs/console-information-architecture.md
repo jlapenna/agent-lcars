@@ -154,7 +154,9 @@ records the exception below; an unrecorded loss is a bug.
 Finished runs on `/sessions` keep their own window (`window`: 1h, 24h, 7d,
 or all by default), not the archive's `days`, and offer an older page only
 while runs behind it can fall inside that window. Stopped and claimed-idle
-work on `/work` refresh live and show their data age for admins. Both honour
+work on `/work` refresh live and show their data age for admins; like the
+finished runs on `/sessions`, each live refresh re-runs that page's reads.
+Both honour
 the Work toolbar's repository (a watched repository only), agent, find and
 window (by the item's last update). Stopped work honours the state filter: it
 is hidden when the filter names a state other than parked or failed.
@@ -180,10 +182,14 @@ Recorded exceptions:
 - Shuttlebay's CI wait, capacity and lanes narrow to the lanes serving a
   selected repository.
 - Inbox SLA figures appear on the Inbox only.
-- A finished run with a session opens `/sessions/<id>` rather than a preview.
+- A finished run's reference and title open its session page, or a preview
+  when it has no session, rather than its item page as on the old Agents
+  page; the row keeps an "item" link to the item page.
 - The item page puts Actions above Conversation.
 - A preview's meta line shows the effective provider.
 - The autoscaler and token-rate read warnings appear on Shuttlebay only.
+- The Work rail pill no longer shows queue depth; the frame's readout strip
+  does.
 - Bridge's Work summary reads "Admitted queue · N stopped": it counts stopped
   work beside the queue rather than listing it.
 - A plain `/agents` link opens Bridge, which shows its live runs only; its

@@ -27,6 +27,7 @@ import { withConsolePageShell } from '../with-console-page-shell';
 import { listItems } from './actions';
 import { WorkList } from './work-list';
 import {
+  firstParamValues,
   matchesWorkView,
   parseWorkListQuery,
   parseWorkViewFilters,
@@ -382,23 +383,22 @@ const WorkView = withConsolePageShell(
 async function WorkPageShell({
   searchParams,
 }: {
-  searchParams: Promise<WorkPageParams>;
+  searchParams: Promise<RawWorkPageParams>;
 }) {
   const session = await auth();
   if (!session) redirect('/login');
   const watchedRepos = getWatchedRepos();
   // The sections' own state stays out of the Work list's query, so paging
   // stopped work or previewing a row does not re-read the list.
-  const { stoppedCursor, sel, ...query } = await searchParams;
+  // Every reader below takes one string per filter: normalize once.
+  const { stoppedCursor, sel, ...query }: WorkPageParams = firstParamValues(
+    await searchParams,
+  );
 
   return (
     <WorkView
       query={query}
-      sections={{
-        stoppedCursor:
-          typeof stoppedCursor === 'string' ? stoppedCursor : undefined,
-        sel: typeof sel === 'string' ? sel : undefined,
-      }}
+      sections={{ stoppedCursor, sel }}
       watchedRepos={watchedRepos}
       isAdmin={session.user?.isAdmin === true}
       canCreateWork={
@@ -416,11 +416,13 @@ async function WorkPageShell({
 // shuttlebay/page.tsx): the header renders immediately behind
 // `NavPageLoading` while `auth()` and the items list resolve.
 type WorkPageParams = WorkListParams & WorkSectionParams;
+/** As Next delivers them: a repeated parameter arrives as an array. */
+type RawWorkPageParams = Record<string, string | string[] | undefined>;
 
 export default function WorkPage({
   searchParams,
 }: {
-  searchParams: Promise<WorkPageParams>;
+  searchParams: Promise<RawWorkPageParams>;
 }) {
   return (
     <NavSuspense

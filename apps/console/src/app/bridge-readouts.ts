@@ -491,18 +491,23 @@ export function bridgeDestinationReadouts(
   ];
 }
 
-/** Finished runs in the last 24 hours among the newest outcomes. The newest
- * page is bounded, so when every run on it is that recent and older ones
- * exist, the count is a lower bound. */
+/** Finished runs in the last 24 hours among the newest outcomes, counted
+ * over `shownRuns` (the Bridge's filters applied). The newest page is
+ * bounded over every run, so the count is a lower bound only when older
+ * outcomes exist and every run on that unfiltered page is that recent: a
+ * filter that drops runs does not make an exact count partial. */
 export function finishedRunsLastDay(
-  recentRuns: readonly Pick<AgentRun, 'updatedAt'>[],
+  shownRuns: readonly Pick<AgentRun, 'updatedAt'>[],
+  newestRuns: readonly Pick<AgentRun, 'updatedAt'>[],
   hasOlder: boolean,
   now: number,
 ): { count: number; partial: boolean } {
-  const count = recentRuns.filter(
-    (run) => now - Date.parse(run.updatedAt) <= DAY_MS,
-  ).length;
-  return { count, partial: hasOlder && count === recentRuns.length };
+  const recent = (run: Pick<AgentRun, 'updatedAt'>) =>
+    now - Date.parse(run.updatedAt) <= DAY_MS;
+  return {
+    count: shownRuns.filter(recent).length,
+    partial: hasOlder && newestRuns.every(recent),
+  };
 }
 
 const DAY_MS = 86_400_000;

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRun } from '../lib/agent-activity';
 import type { CliSession } from '../lib/cli-sessions';
+import { runItemHref } from './agent-activity-panel';
 import {
   ActiveDispatchesPanel,
   CliSessionsPanel,
@@ -146,6 +147,31 @@ describe('RecentCompletionsPanel', () => {
     const head = screen.getByTestId('latest-outcomes');
     expect(head).toHaveTextContent('14 merged · 24h');
     expect(head).toHaveTextContent('last 1');
+  });
+
+  it('keeps the item page one click away where a row selects', () => {
+    render(
+      <MantineProvider>
+        <RecentCompletionsPanel
+          runs={[
+            { ...run('a', 'claude'), status: 'completed' },
+            {
+              ...run('b', 'codex'),
+              status: 'completed',
+              issueNumber: undefined,
+            },
+          ]}
+          selectHrefFor={(r) => `/sessions?sel=run%3A${r.id}`}
+        />
+      </MantineProvider>,
+    );
+    const links = screen.getAllByTestId('finished-run-item-link');
+    // Only the run with an issue has an item page.
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute(
+      'href',
+      runItemHref({ ...run('a', 'claude'), status: 'completed' }),
+    );
   });
 
   it('marks a failed run read unavailable rather than zero', () => {

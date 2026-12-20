@@ -498,6 +498,7 @@ async function IndexBody({
                     matchesFilter(run.repo) &&
                     matchesRunView(run, view, { finished: true, now }),
                 ),
+                activity.recentRuns,
                 activity.olderOutcomes !== undefined,
                 now,
               ),

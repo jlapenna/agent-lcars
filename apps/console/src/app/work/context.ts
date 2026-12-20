@@ -1,3 +1,5 @@
+import { cache } from 'react';
+
 import { auth } from '@/auth';
 import { anchorSessionReads } from '@/lib/anchor-sessions';
 import { controlPlaneRepository } from '@/lib/deployment';
@@ -33,7 +35,12 @@ import {
  * (`fleet/use-server-actions-only` requires every export of a file-level
  * `'use server'` module to be a literal async function usable as one).
  */
-export async function context(): Promise<WorkContext> {
+export const context = cache(buildContext);
+
+/** One context per server request: Bridge alone asks for it from three
+ * reads (the Work summary, native decisions and the job-registry signal).
+ * Outside a request scope `cache` calls through. */
+async function buildContext(): Promise<WorkContext> {
   const principal = await authenticateWorkRequest(
     new Request('https://console.local/'),
     {

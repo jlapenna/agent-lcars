@@ -379,6 +379,10 @@ test.describe('populated dashboard', () => {
     expect(
       await outcomes.getByTestId('finished-run-row').count(),
     ).toBeGreaterThan(0);
+    // A row selects its session or preview; its item page stays a link.
+    await expect(
+      outcomes.getByTestId('finished-run-item-link').first(),
+    ).toHaveAttribute('href', /^\/(work|task)\//);
     const newest = outcomes.getByRole('link', { name: '← Newest outcomes' });
     await expect(newest).toHaveAttribute('href', '/sessions');
     // The fixture feed fits one page, so the history ends here.

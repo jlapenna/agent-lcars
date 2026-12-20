@@ -1,3 +1,4 @@
+import { logger } from '@agent-lcars/logging';
 import type { RunListCursor } from '@agent-lcars/orchestrator';
 import { Group, Text } from '@mantine/core';
 import Link from 'next/link';
@@ -84,6 +85,25 @@ export interface FinishedRunsLinkState {
  * its count unavailable. Dispatched runs are not CLI sessions, so a CLI-only
  * view omits the list.
  */
+/** The newest outcomes (or one history page) and their sessions. */
+async function readFinishedRuns(outcomesCursor: RunListCursor | undefined) {
+  const [{ data: activity, fetchedAt }, outcomePage] = await Promise.all([
+    getCachedAgentActivity(),
+    outcomesCursor ? getRecentOutcomesPage(outcomesCursor) : undefined,
+  ]);
+  const runs = outcomePage ? outcomePage.runs : activity.recentRuns;
+  const { sessionsByRunId: runnerSessions, warnings: sessionWarnings } =
+    await getRunnerSessionsByRunId(runs);
+  return {
+    activity,
+    fetchedAt,
+    outcomePage,
+    runs,
+    runnerSessions,
+    sessionWarnings,
+  };
+}
+
 export async function FinishedRunsSection({
   query,
   q,
@@ -103,17 +123,30 @@ export async function FinishedRunsSection({
 }) {
   if (query.source === 'cli') return null;
 
-  const activityRead = getCachedAgentActivity();
-  const outcomeRead = outcomesCursor
-    ? getRecentOutcomesPage(outcomesCursor)
-    : undefined;
-  const [{ data: activity, fetchedAt }, outcomePage] = await Promise.all([
-    activityRead,
-    outcomeRead,
-  ]);
-  const runs = outcomePage ? outcomePage.runs : activity.recentRuns;
-  const { sessionsByRunId: runnerSessions, warnings: sessionWarnings } =
-    await getRunnerSessionsByRunId(runs);
+  let reads: Awaited<ReturnType<typeof readFinishedRuns>>;
+  try {
+    reads = await readFinishedRuns(outcomesCursor);
+  } catch (error) {
+    // A thrown read keeps the panel with its count unavailable rather than
+    // taking down the Sessions archive above it.
+    logger.error('agent-lcars: finished runs unavailable:', error);
+    return (
+      <div className="sessions-finished-runs" data-testid="finished-runs">
+        <Text role="alert" size="sm">
+          {RECENT_RUNS_UNAVAILABLE}
+        </Text>
+        <RecentOutcomesSection recentRuns={[]} unavailable />
+      </div>
+    );
+  }
+  const {
+    activity,
+    fetchedAt,
+    outcomePage,
+    runs,
+    runnerSessions,
+    sessionWarnings,
+  } = reads;
   const sessionsByRunId = indexSessionsByRunId(runs, runnerSessions);
 
   const now = Date.now();
