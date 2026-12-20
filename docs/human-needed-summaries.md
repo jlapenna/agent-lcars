@@ -162,13 +162,23 @@ deferral (`queue.deferredUntil`), the attempt does not count toward the
 revision's automatic retries, and the current pass ends without claiming
 more summary Work. While the endpoint stays down, each deferred run is retried
 at most once per deferral, and the item keeps showing "Generating summary…"
-until the route recovers. A newer source revision admitted meanwhile cancels
+until the route recovers. The deferral has a ceiling: an attempt admitted more
+than 24 hours earlier settles an `upstream-unavailable` failure like any other
+reason and spends one automatic retry, whose successor gets its own 24 hours.
+An endpoint that fails one input with 5xx every time, or a host that stops
+resolving, therefore finishes the revision after about three days instead of
+staying pending. A newer source revision admitted meanwhile cancels
 the deferred attempt, whose input is obsolete, and is claimable at once. Every other
 failure reason settles as `summary-unavailable` and spends one of the
 revision's automatic retries, so a permanent misconfiguration
 (`upstream-refused`) still finishes instead of waiting indefinitely. Queue age
 metrics treat the deferral as a provider wait (`provider_wait_runs` in
-[product lifecycle metrics](product-lifecycle-metrics.md)).
+[product lifecycle metrics](product-lifecycle-metrics.md)). Probing drains a
+deferred backlog at about one run per pass, so a run whose deferral has expired
+waits roughly one minute per other deferred run before its next claim. Past
+about 40 deferred runs that wait can age `oldest_queued_seconds` beyond the
+queue-backlog alert's 30 minutes; at the observed outage volume (about 20) it
+does not.
 
 Descriptions render behind Suspense, so the queue and reply controls do not
 wait. A pending description shows "Generating summary…" beside the fallback

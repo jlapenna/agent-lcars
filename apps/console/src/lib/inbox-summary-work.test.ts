@@ -7,6 +7,7 @@ import { SummaryFailure } from './human-needed-summary';
 import {
   admitInboxSummary as admit,
   executeSummaries as execute,
+  UPSTREAM_DEFERRAL_CEILING_MS,
 } from './inbox-summary-work';
 import { drainOutbox } from './orchestrator-dispatch';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
@@ -428,6 +429,45 @@ describe('Inbox summaries through Work', () => {
         pending: false,
         description: 'Choose a.',
       });
+  });
+
+  it('settles an unavailable endpoint once the attempt is past the deferral ceiling', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { runtime } = fixture();
+    await admitInboxSummary(runtime, context('a'));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('down', { status: 500 })),
+    );
+    const report = vi.spyOn(runtime.orchestrator, 'report');
+    await executeSummaries(runtime);
+    expect(report).not.toHaveBeenCalled();
+
+    // Still inside the ceiling: the run defers again.
+    vi.setSystemTime(Date.now() + UPSTREAM_DEFERRAL_CEILING_MS - 60_000);
+    await executeSummaries(runtime);
+    expect(report).not.toHaveBeenCalled();
+
+    // Past the ceiling: the failure settles and mints the next attempt, which
+    // gets its own ceiling and defers.
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await executeSummaries(runtime);
+    expect(report.mock.calls.map(([, result]) => result)).toEqual([
+      {
+        ok: false,
+        summary: 'summary-unavailable',
+        message: 'upstream-unavailable',
+      },
+    ]);
+    await executeSummaries(runtime);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(await runtime.store.listQueuedRuns()).toMatchObject([
+      {
+        runId: expect.stringMatching(/\/r2$/u),
+        revisionAttempt: 2,
+        queue: { deferredUntil: expect.any(String) },
+      },
+    ]);
   });
 
   it.each([

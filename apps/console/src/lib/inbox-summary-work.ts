@@ -37,6 +37,9 @@ const inputSchema = z.strictObject({ context: z.string().min(1) });
 /** How long an attempt whose model endpoint is unavailable waits in the queue
  * before it is claimed again (docs/human-needed-summaries.md). */
 export const UPSTREAM_DEFERRAL_MS = 10 * 60_000;
+/** An attempt admitted longer ago than this settles an unavailable endpoint
+ * like any other failure, so no run is deferred without bound. */
+export const UPSTREAM_DEFERRAL_CEILING_MS = 24 * 60 * 60_000;
 
 export async function admitInboxSummary(
   runtime: OrchestratorRouteDeps,
@@ -108,7 +111,8 @@ export async function admitInboxSummary(
 /** Uses the same durable claims, token fencing and completion transactions as
  * coding work. Background passes execute at most four attempts. Maintenance
  * executes one within its request deadline, reserving five seconds to settle.
- * An unavailable endpoint defers the attempt and ends the pass. */
+ * An unavailable endpoint defers the attempt, up to a ceiling measured from
+ * the attempt's admission, and ends the pass. */
 export async function executeSummaries(
   runtime: OrchestratorRouteDeps,
   generate: typeof summarizeInboxDecision = summarizeInboxDecision,
@@ -191,10 +195,13 @@ export async function executeSummaries(
       }
     } catch (error) {
       const reason = summaryFailureReason(error);
-      if (reason === 'upstream-unavailable') {
+      const now = Date.now();
+      if (
+        reason === 'upstream-unavailable' &&
+        now - Date.parse(run.createdAt) < UPSTREAM_DEFERRAL_CEILING_MS
+      ) {
         // An unavailable endpoint fails every input alike. Keep this attempt
         // and its retry budget for the route's recovery, and stop the pass.
-        const now = Date.now();
         await runtime.store.releaseQueuedRunClaim({
           runId: run.runId,
           claimedBy: 'console-model-call',
