@@ -243,99 +243,6 @@ const reviewThreadSchema = z.object({
   }),
 });
 
-const pullRequestReviewThreadsSchema = z.object({
-  repository: z.object({
-    pullRequest: z.object({
-      reviewThreads: z.object({
-        nodes: z.array(
-          z.object({
-            id: z.string(),
-            isResolved: z.boolean(),
-            comments: reviewThreadSchema.shape.comments,
-          }),
-        ),
-        pageInfo: z.object({
-          hasNextPage: z.boolean(),
-          endCursor: z.string().nullable(),
-        }),
-      }),
-    }),
-  }),
-});
-
-/** The LCARS reviewer's own unresolved threads on a pull request. Under
- *  `required_review_thread_resolution` GitHub withholds the APPROVED review
- *  decision while one stays open, so the auto-merge sweep never arms the
- *  approval (homelab#4695, x1c#190). Throws when GitHub cannot answer. */
-async function readUnresolvedReviewerThreads(
-  repo: string,
-  issue: number,
-  headers: Record<string, string>,
-): Promise<string[]> {
-  const [owner, name] = repo.split('/');
-  const unresolved: string[] = [];
-  let after: string | null = null;
-  do {
-    const response: Response = await fetch('https://api.github.com/graphql', {
-      method: 'POST',
-      headers,
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({
-        query: `
-          query ($owner: String!, $name: String!, $issue: Int!, $after: String) {
-            repository(owner: $owner, name: $name) {
-              pullRequest(number: $issue) {
-                reviewThreads(first: 100, after: $after) {
-                  nodes {
-                    id
-                    isResolved
-                    comments(first: 1) {
-                      nodes {
-                        author {
-                          __typename
-                          login
-                        }
-                      }
-                    }
-                  }
-                  pageInfo {
-                    hasNextPage
-                    endCursor
-                  }
-                }
-              }
-            }
-          }
-        `,
-        variables: { owner, name, issue, after },
-      }),
-    });
-    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-    const page: z.infer<
-      typeof pullRequestReviewThreadsSchema
-    >['repository']['pullRequest']['reviewThreads'] =
-      pullRequestReviewThreadsSchema.parse(
-        ((await response.json()) as { data?: unknown }).data,
-      ).repository.pullRequest.reviewThreads;
-    for (const thread of page.nodes) {
-      const actor = thread.comments.nodes[0]?.author;
-      const author =
-        actor?.__typename === 'Bot'
-          ? normalizeGraphqlActorLogin(actor)?.toLowerCase()
-          : undefined;
-      if (
-        !thread.isResolved &&
-        author !== undefined &&
-        LCARS_REVIEW_THREAD_AUTHORS.has(author)
-      )
-        unresolved.push(thread.id);
-    }
-    after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
-  } while (after !== null);
-  return unresolved;
-}
-
 /** The claimed, live review run that owns its pull request, and the
  *  reviewer App credential the Console publishes with on its behalf. */
 async function reviewerPublication(
@@ -2264,26 +2171,6 @@ export const runsRouter = os.router({
     };
     const readHead = () => readPullRequestHead(url, headers);
 
-    if (event === 'APPROVE') {
-      // An approval says the reviewer's blockers are gone; its own open
-      // threads would still hold the merge, so resolve or keep them first.
-      // Read before the ownership, head and policy checks so they stay the
-      // last reads before publication.
-      const unresolved = await readUnresolvedReviewerThreads(
-        repo,
-        issue,
-        headers,
-      ).catch(() => {
-        throw errors.BAD_GATEWAY({
-          message: 'GitHub review threads unavailable',
-        });
-      });
-      if (unresolved.length > 0) {
-        throw errors.CONFLICT({
-          message: `Approval refused: your review threads ${unresolved.join(' ')} are unresolved, and GitHub holds the merge until they are. Resolve each one fixed at this head with \`lcars work review resolve-threads <thread-id>...\` and submit again, or request changes for a blocker that remains.`,
-        });
-      }
-    }
     // Recheck ownership before reading the live head, so the GitHub read
     // immediately precedes publication.
     const task = await context.store.readTask(run.task);
