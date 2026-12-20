@@ -752,6 +752,20 @@ just replied (no live user is watching; questions go through §4, they do
 not get answered inline). A "success" conclusion on the job itself is not
 proof anything was delivered — see §5.
 
+The working directory is a fresh clone that belongs to this run and is
+destroyed with it. It is already your task checkout: create your branch in
+it, and do not create worktrees or second clones or run checkout cleanup
+(primary sync, prune, worktree removal). This overrides a repository's
+shared-workstation checkout procedure, and only that procedure. If a
+repository hook refuses commits from this clone, create one linked worktree
+from it and continue there; never bypass the hook.
+
+Wait for a running command; do not poll it. Run installs, tests and hooks in
+the foreground with a timeout that covers them. If the tool hands back a
+process that is still running, make one wait call with the longest wait the
+tool allows, and repeat it only when that wait expires. Never issue repeated
+short status checks, and finish background work before your final message.
+
 Review dispatches may delegate the independent passes required by the trusted
 Anthropic procedure, provided the coordinator waits for every child and
 collects its results before publishing a review or ending the turn. Child
