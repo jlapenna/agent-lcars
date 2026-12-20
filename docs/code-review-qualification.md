@@ -211,7 +211,22 @@ The default allowance is six rounds per UTC hour; production sets 20 in
 `apps/console/apphosting.yaml`. Each claim reserves two rounds at
 claim time to cover the initial execution and the one supported correction. An
 unused correction reservation is kept until the window ends, including when a
-claim is lost. Each retry reserves its own rounds. Implementation does not
+claim is lost. Each retry reserves its own rounds.
+
+A claim that is canceled before its provider starts gives its two rounds back.
+This happens when the claim-time check finds the pull request closed or its head
+moved, or when the run is canceled. "Before its provider starts" means no
+`providerProcessStartedAt` was recorded, so no model was called. The refund is
+written in the same transaction as the cancellation, so a retried cancel cannot
+refund twice. It only goes into the window that was charged, while that window
+is still current, and never takes the allowance below zero. A refund for an
+earlier window does nothing, because that window's allowance has already
+refilled. Each charged claim's run id is recorded for its window in
+`review-budget/charges`, beside the strict hourly allowance, and a refund
+removes it. A claim with no record there (an older revision made it, or the
+record was full) keeps its charge. A review whose provider started keeps its
+charge even if it is canceled later, as do a lost claim and a run that fails
+or times out before starting. Implementation does not
 read or consume the allowance. Explicit review-label requests also consume it.
 A provider under a cooldown is never claimed, so it spends no rounds: an
 unreachable OpenCode model backend reports `provider-capacity`, and repeated

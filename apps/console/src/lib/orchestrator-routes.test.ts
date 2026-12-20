@@ -328,6 +328,43 @@ describe('handleWebhookDelivery', () => {
     expect((await store.readTask(ISSUE))?.task.activeRunId).toBeUndefined();
   });
 
+  it.each([
+    { params: { mode: 'review', reviewHead: 'a'.repeat(40) }, canceled: true },
+    { params: { mode: 'review' }, canceled: false },
+  ])(
+    'cancels a queued review of a recorded head when its pull request closes ($params)',
+    async ({ params, canceled }) => {
+      const { deps, store, orchestrator } = fixture();
+      deps.loadIssueLifecycle = vi.fn().mockResolvedValue({
+        state: 'closed',
+        sourceUpdatedAt: T0,
+      });
+      const admitted = await orchestrator.request({
+        taskId: ISSUE,
+        requestId: 'queued-review',
+        pipeline: 'claude',
+        params,
+        work: { spec: { title: 'review' } },
+      });
+      if (isRefusal(admitted)) throw new Error(admitted.reason);
+      const runId = decidedRun(admitted).runId;
+      await store.enqueueRun({ runId, now: T0 });
+
+      const result = await handleWebhookDelivery(deps, {
+        event: 'issues',
+        deliveryId: 'review-anchor-closed',
+        payload: closedIssuePayload(),
+      });
+
+      expect(result.body['canceledRunId']).toBe(canceled ? runId : undefined);
+      expect(await store.readRun(runId)).toMatchObject(
+        canceled
+          ? { state: 'canceled', queue: { state: 'retired' } }
+          : { queue: { state: 'queued' } },
+      );
+    },
+  );
+
   it('wakes a waiting delivery monitor when its pull request changes, then drains', async () => {
     const { deps, store, orchestrator, clock } = fixture();
     const admitted = await orchestrator.request({
