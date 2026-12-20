@@ -951,6 +951,56 @@ export function runOrchestratorStoreContract(
       }
     });
 
+    it('settles a setup-failed round once and replays any other failed attempt within the budget', async () => {
+      const cases = [
+        { summary: 'setup-failed', retry: undefined, attempts: 1 },
+        { summary: 'runner-failed', retry: undefined, attempts: 3 },
+        { summary: 'runner-failed', retry: 'terminal', attempts: 1 },
+      ] as const;
+      for (const [index, { summary, retry, attempts }] of cases.entries()) {
+        const store = await makeStore();
+        const orchestrator = new Orchestrator(store, new TestClock(T0));
+        const taskId = { workId: `01J5Z3K9QX8F0N2B4V6C8D1E5${index}` };
+        const admitted = await orchestrator.request({
+          taskId,
+          requestId: 'question',
+          pipeline: 'claw-investigator',
+          work: TASK_WORK,
+          sourceRevision: {
+            key: 'question',
+            input: {
+              agent: 'jlapenna/homelab/investigator',
+              message: 'why?',
+              ...(retry === undefined ? {} : { retry }),
+            },
+          },
+        });
+        if (isRefusal(admitted)) throw new Error(admitted.reason);
+        let runId: string | undefined = decidedRun(admitted).runId;
+        const seen: number[] = [];
+        while (runId !== undefined) {
+          const failed = await orchestrator.report(runId, {
+            ok: false,
+            summary,
+          });
+          if (isRefusal(failed)) throw new Error(failed.reason);
+          seen.push(failed.run?.revisionAttempt ?? 1);
+          runId = failed.additionalRuns?.[0]?.runId;
+        }
+        expect(seen).toEqual(
+          Array.from({ length: attempts }, (_, at) => at + 1),
+        );
+        const history = await store.listRuns(taskId);
+        expect(history).toHaveLength(attempts);
+        expect(history.every((run) => run.result?.summary === summary)).toBe(
+          true,
+        );
+        expect((await store.readTask(taskId))?.task.activeRunId).toBe(
+          undefined,
+        );
+      }
+    });
+
     it('never reruns a lost round its admission marked retry: terminal', async () => {
       const store = await makeStore();
       const clock = new TestClock(T0);

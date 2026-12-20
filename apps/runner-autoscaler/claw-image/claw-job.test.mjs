@@ -22,6 +22,7 @@ import { serveHarness } from './claw-harness.mjs';
 import {
   agentDigest,
   ClawFailure,
+  ClawSetupFailure,
   HARNESSES,
   main,
   materializeAgent,
@@ -236,6 +237,8 @@ if (sub === 'config validate') {
 }
 if (args[0] === 'doctor') {
   if (behaviour.FAKE_DOCTOR_SLEEP) { setTimeout(() => process.exit(0), Number(behaviour.FAKE_DOCTOR_SLEEP)); return; }
+  if (behaviour.FAKE_DOCTOR_EXIT === 'kill') process.kill(process.pid, 'SIGKILL');
+  if (behaviour.FAKE_DOCTOR_EXIT) process.exit(Number(behaviour.FAKE_DOCTOR_EXIT));
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   config.meta = { lastTouchedVersion: 'fake' };
   config.wizard = { lastRunAt: new Date().toISOString() };
@@ -340,7 +343,10 @@ async function fixture(overrides = {}) {
       return overrides.refuseHeartbeat
         ? json({ error: 'stale' }, 409)
         : json({ runId: RUN_ID, expiresAt: '2026-11-14T20:00:00Z' });
-    if (path === 'brief') return json(brief);
+    if (path === 'brief')
+      return overrides.briefStatus
+        ? json({ error: 'unavailable' }, overrides.briefStatus)
+        : json(brief);
     if (path === 'complete') return json({ ok: true });
     // A Console from before evidence has no such route; one that has it
     // answers, or (`hang`) never does.
@@ -526,8 +532,9 @@ test('an invalid pinned config fails closed before the Gateway starts', async ()
     env: { FAKE_INVALID: '1' },
   });
   const result = await main(env, deps);
+  // The definition decides it on this image, so it is never replayed.
   assert.deepEqual(result, {
-    outcome: 'runner-failed',
+    outcome: 'setup-failed',
     message: 'Claw setup failed: pinned OpenClaw config failed validation.',
   });
   assert.deepEqual(completion(calls), result);
@@ -539,7 +546,7 @@ test('a Doctor change that would widen the agent fails closed, naming it', async
     env: { FAKE_DOCTOR_WIDENS: '1' },
   });
   const result = await main(env, deps);
-  assert.equal(result.outcome, 'runner-failed');
+  assert.equal(result.outcome, 'setup-failed');
   assert.match(
     result.message,
     /beyond narrowing it: tools\.exec\.mode, tools\.profile\.$/,
@@ -548,6 +555,61 @@ test('a Doctor change that would widen the agent fails closed, naming it', async
     'config validate',
     'doctor --fix',
   ]);
+  assert.deepEqual(completion(calls), result);
+});
+
+test('a Doctor exit settles setup-failed only when Doctor answered for itself', async () => {
+  for (const [exit, expected] of [
+    [
+      '1',
+      {
+        outcome: 'setup-failed',
+        message: 'Claw setup failed: openclaw doctor exited 1.',
+      },
+    ],
+    // Killed by a signal (the OOM killer, a stop): nothing the definition
+    // decides, so the finite retry policy keeps it.
+    [
+      'kill',
+      {
+        outcome: 'runner-failed',
+        message: 'Claw setup failed: openclaw doctor exited null.',
+      },
+    ],
+  ]) {
+    const { env, calls, deps, openclawLog } = await fixture({
+      env: { FAKE_DOCTOR_EXIT: exit },
+    });
+    const result = await main(env, deps);
+    assert.deepEqual(result, expected);
+    assert.deepEqual(completion(calls), result);
+    assert.deepEqual(ran(await openclawLog()), [
+      'config validate',
+      'doctor --fix',
+    ]);
+  }
+});
+
+test('a definition that does not match its pin settles setup-failed', async () => {
+  const { env, calls, fetchImpl } = await fixture({
+    brief: agentBrief(agentFiles, { digest: '0'.repeat(64) }),
+  });
+  const result = await main(env, { fetchImpl });
+  assert.deepEqual(result, {
+    outcome: 'setup-failed',
+    message:
+      'Claw setup failed: agent definition does not match its pinned digest.',
+  });
+  assert.deepEqual(completion(calls), result);
+});
+
+test('a brief the Work API does not serve stays runner-failed', async () => {
+  const { env, calls, fetchImpl } = await fixture({ briefStatus: 503 });
+  const result = await main(env, { fetchImpl });
+  assert.deepEqual(result, {
+    outcome: 'runner-failed',
+    message: 'Claw setup failed: Work API brief HTTP 503.',
+  });
   assert.deepEqual(completion(calls), result);
 });
 
@@ -2163,6 +2225,38 @@ test('an OpenClaw setup failure samples the kernel OOM counter before replying',
     openclaw: async () => {
       await memory.setKills(4);
       throw new ClawFailure('OpenClaw Gateway exited null before it was ready');
+    },
+  };
+  const host = await socketHost(made, undefined, memory.path);
+  const result = await main(host.env, host.deps);
+  assert.deepEqual(result, {
+    outcome: 'runner-failed',
+    message:
+      'Claw setup failed: OpenClaw harness cgroup recorded a kernel OOM kill (memory.events oom_kill increased).',
+  });
+  assert.deepEqual(completion(made.calls), result);
+});
+
+test('a setup failure crosses the harness socket as setup-failed', async () => {
+  const made = await fixture({ env: { FAKE_DOCTOR_EXIT: '1' } });
+  const memory = await memoryFixture(made.root);
+  const host = await socketHost(made, undefined, memory.path);
+  const result = await main(host.env, host.deps);
+  assert.deepEqual(result, {
+    outcome: 'setup-failed',
+    message: 'Claw setup failed: openclaw doctor exited 1.',
+  });
+  assert.deepEqual(completion(made.calls), result);
+});
+
+test('a memory guard trip during setup stays runner-failed whatever setup reported', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const made = await fixture();
+  const memory = await memoryFixture(made.root);
+  made.deps.harnesses = {
+    openclaw: async () => {
+      await memory.setKills(4);
+      throw new ClawSetupFailure('openclaw doctor exited 1');
     },
   };
   const host = await socketHost(made, undefined, memory.path);

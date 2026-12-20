@@ -119,8 +119,10 @@ export function toRunResult(
 /** A claw run's completion. Its spec permits exactly one successful
  * outcome, a nonblank `report` whose message is the deliverable; claw runs
  * have no repository, so no outcome reference is ever recorded. Everything
- * else -- `runner-failed`, a blank report, or any repository outcome -- is a
- * failed attempt that the finite retry policy owns. */
+ * else is a failed attempt. `setup-failed` -- the pinned definition failed a
+ * check the image decides by itself -- is kept as its own summary, which the
+ * orchestrator settles without a replay (`TERMINAL_FAILURE_SUMMARIES`); any
+ * other failure is `runner-failed`, which the finite retry policy owns. */
 export function toClawRunResult(
   outcome: unknown,
   message?: unknown,
@@ -128,14 +130,19 @@ export function toClawRunResult(
   const finalMessage =
     typeof message === 'string' && message.length > 0 ? message : undefined;
   const ok = outcome === 'report' && (finalMessage?.trim() ?? '') !== '';
-  // Only two summaries are ever stored for claw work. Any other outcome --
-  // including the reserved `park`, which item-state derivation treats as a
-  // human handoff -- is normalized to `runner-failed`, so an exhausted claw
-  // investigation reads as failed, never as parked (claw work refuses the
-  // reply/redispatch controls a parked item would offer).
+  // Only three summaries are ever stored for claw work. Any other outcome --
+  // a blank report, a repository outcome, or the reserved `park`, which
+  // item-state derivation treats as a human handoff -- is normalized to
+  // `runner-failed`, so an exhausted claw investigation reads as failed,
+  // never as parked (claw work refuses the reply/redispatch controls a
+  // parked item would offer).
   return {
     ok,
-    summary: ok ? 'report' : 'runner-failed',
+    summary: ok
+      ? 'report'
+      : outcome === 'setup-failed'
+        ? 'setup-failed'
+        : 'runner-failed',
     ...(finalMessage === undefined ? {} : { message: finalMessage }),
   };
 }

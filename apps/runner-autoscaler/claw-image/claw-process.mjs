@@ -7,6 +7,13 @@ import { open } from 'node:fs/promises';
 /** A failure with a message safe to settle the attempt with. */
 export class ClawFailure extends Error {}
 
+/** A failure the pinned definition decides on this image by itself, so an
+ * unchanged replay fails the same way: the attempt settles `setup-failed`,
+ * which LCARS never replays. Only a check whose answer depends on nothing
+ * but the definition and the image throws it; a timeout, a killed command,
+ * the memory guard or anything reached over the network never does. */
+export class ClawSetupFailure extends ClawFailure {}
+
 /** Calls `onLine` with each line of `stream`, split on `\n` and nothing
  * else. Node's readline also splits on U+2028 and U+2029, which JSON leaves
  * unescaped inside a string, so it would cut a frame that carries one in
