@@ -149,10 +149,15 @@ The reference format branches on the anchor type:
   either order, bare or wrapped in `<!-- -->`, ignoring surrounding whitespace
   and CR, as long as each names this exact attempt; park and no-op records
   stay byte-exact. Write the complete report immediately below
-  those two marker lines, then give the report as your final response. It is stored whole however long it is (the only bound is
-  4 MiB of UTF-8; a longer one is refused, never truncated). The saved body
-  settles even if the provider then fails or hits its deadline, so write it
-  only once it is complete. Only a report, park or no-op settles such an item; a PR fails it.
+  those two marker lines, then end the file with
+  `<!-- agent-result:v1:report-end:$ATTEMPT_ID -->` as its last line, and
+  give the report as your final response. Write that end marker only after
+  the whole report is in the file; if you later append or edit, keep it last.
+  It is stored whole however long it is (the only bound is
+  4 MiB of UTF-8; a longer one is refused, never truncated). A saved body that
+  ends with the end marker settles even if the provider then fails or hits
+  its deadline, published under a header saying it was recovered; one without
+  it does not. Only a report, park or no-op settles such an item; a PR fails it.
   In a reply round that resumes the earlier conversation, a follow-up on a
   delivered report gets a self-contained answer in the saved body, including
   every changed finding; a reply that answers a parked question

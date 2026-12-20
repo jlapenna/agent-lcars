@@ -20805,6 +20805,12 @@
                   "message": {
                     "type": "string",
                     "description": "The whole final message, stored and returned whole; at most 4194304 UTF-8 bytes."
+                  },
+                  "recoveredAfterProviderExit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 255,
+                    "description": "The non-zero provider exit a report was recovered after; set only with outcome report."
                   }
                 },
                 "required": ["outcome"],

@@ -9,6 +9,8 @@
  * `Run.result.messageOverflow`; single-item reads return it whole.
  */
 
+import { z } from 'zod';
+
 /** The one completion bound: UTF-8 bytes of the message a runner may send.
  * Sized well under the Console proxy's 10 MB request-body ceiling even after
  * JSON escaping, and far above any useful agent report. A message over it is
@@ -27,3 +29,9 @@ const encoder = new TextEncoder();
 export function runMessageBytes(message: string): number {
   return encoder.encode(message).byteLength;
 }
+
+/** The non-zero provider exit a report settled after, from its saved body
+ * ending in the report-end marker. The runner publishes such a report under
+ * a "Recovered after the provider exited N" header; the run result records
+ * the exit so readers need not parse that header. */
+export const recoveredProviderExitSchema = z.number().int().min(1).max(255);

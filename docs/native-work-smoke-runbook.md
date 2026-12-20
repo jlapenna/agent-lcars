@@ -160,7 +160,9 @@ path, not as one green light:
   `state: complete`, before treating the Task as complete.
 - **Report path:** follow the exact worker pod's log while it runs. Before
   posting completion, the runner logs `Submitted report attempt=<id> sha256=<digest>`
-  for the saved body. Retain this line with the Run ID and pod UID. The log
+  for the saved body as submitted: without this attempt's marker lines and,
+  after a non-zero provider exit, with the recovered header above it.
+  Retain this line with the Run ID and pod UID. The log
   contains only the digest and attempt ID. After settlement, check that the
   same attempt finished with outcome `report`. Hash the full UTF-8
   `result.message` from the single-item API response, for example with

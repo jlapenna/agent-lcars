@@ -5,6 +5,7 @@ import {
   issueCommentSchema,
   issueReferenceSchema,
   providerRoutingSchema,
+  recoveredProviderExitSchema,
   RUN_MESSAGE_MAX_BYTES,
   runEvidenceReportSchema,
   runEvidenceSchema,
@@ -2019,6 +2020,13 @@ export const runsContract = {
           })
           .describe(
             `The whole final message, stored and returned whole; at most ${RUN_MESSAGE_MAX_BYTES} UTF-8 bytes.`,
+          )
+          .optional(),
+        /** A report settled from its saved body after this non-zero
+         *  provider exit (libs/work/README.md "Report deliverable"). */
+        recoveredAfterProviderExit: recoveredProviderExitSchema
+          .describe(
+            'The non-zero provider exit a report was recovered after; set only with outcome report.',
           )
           .optional(),
       }),

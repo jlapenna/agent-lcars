@@ -226,9 +226,13 @@ hold expires; no operator action clears it. A successful run of the provider rem
 capacity hold, so only stops with no success between them escalate. When that expired hold is nested
 under a quota hold, the success removes it too and keeps the quota hold only while it is live.
 The runner submits the saved report body or, for a legacy two-line record, the provider's final
-response. A nonblank saved body settles on any provider exit, including a deadline kill, and only a
-provider-limit or provider-capacity stop reclassifies it; a legacy two-line record still requires
-exit 0. A failure the runner forces itself, a Codex credential fence or a failed `/codex-auth`
+response. A nonblank saved body settles at exit 0; after a non-zero provider exit, including a
+deadline kill, it settles only when its last nonblank line is the end marker
+`<!-- agent-result:v1:report-end:$ATTEMPT_ID -->`, which proves the agent finished writing it. Such a
+recovered report carries the header line
+`> Recovered after the provider exited N before finishing; the content may be incomplete.` and the
+run result records `recoveredAfterProviderExit: N`. Only a provider-limit or provider-capacity stop
+reclassifies a settled report; a legacy two-line record still requires exit 0. A failure the runner forces itself, a Codex credential fence or a failed `/codex-auth`
 persistence, is not a provider exit and keeps its failure outcome. A resumed follow-up saves the complete updated answer and changed findings in that body.
 The completion message, including a parked question or PR summary, is stored whole. `POST /runs/{runId}/complete` accepts it whole up to `RUN_MESSAGE_MAX_BYTES`
 (4 MiB of UTF-8, `libs/dispatch-contracts/src/run-message.ts`); only a message past that bound is

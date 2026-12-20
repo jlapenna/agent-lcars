@@ -2,6 +2,7 @@ import {
   humanNeededActionsSchema,
   providerRoutingSchema,
   QUEUE_PRIORITIES,
+  recoveredProviderExitSchema,
   RUN_MESSAGE_MAX_BYTES,
   RUN_MESSAGE_PREVIEW_MAX,
   runPlacementSchema,
@@ -343,6 +344,10 @@ export const runResultSchema = z.strictObject({
   /** Present only when `message` is a preview of a longer message stored
    * beside this run. Absent on every run whose message fit inline. */
   messageOverflow: runMessageOverflowSchema.optional(),
+  /** A `report` settled from its saved body after this non-zero provider
+   * exit; its message starts with the runner's recovered header. Absent on
+   * every report delivered by a clean exit. */
+  recoveredAfterProviderExit: recoveredProviderExitSchema.optional(),
   /** Optional LLM reading aid derived by Console from this parked message. */
   humanNeededActions: humanNeededActionsSchema.optional(),
 });

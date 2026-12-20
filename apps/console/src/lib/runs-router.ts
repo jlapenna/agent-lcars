@@ -1844,6 +1844,7 @@ export const runsRouter = os.router({
                   isWorkAnchor(run.task) &&
                   workPayloadSchema.safeParse(task?.work).data?.spec
                     .deliverable === 'report',
+                recoveredAfterProviderExit: input.recoveredAfterProviderExit,
               },
             );
     let publishTriage = false;

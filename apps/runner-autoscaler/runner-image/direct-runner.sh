@@ -795,13 +795,20 @@ write. When the report is finished, write these two lines to
 <!-- attempt-claim:$ATTEMPT_ID -->
 
 Immediately below the two marker lines write $report_final in full, in the same file.
+Only once all of it is in the file, end the file with this line, and keep it
+last if you later append or edit:
+
+<!-- agent-result:v1:report-end:$ATTEMPT_ID -->
+
 The saved body is authoritative even if the provider continues the conversation.
+If the provider then fails, only a body ending with that line is published,
+marked as recovered.
 End with $report_final as your final response. The report is the
 deliverable and is stored whole, never truncated, however long it is (the
 only bound is 4 MiB).
 A finished report is not a park. Park only for a real blocker.$report_followup"
     # A correction must publish the complete report for this round.
-    WORKER_COMPLETION_PROMPT="$WORKER_COMPLETION_PROMPT For this report item, write the complete answer below the two report marker lines and end with $report_final repeated as your final response."
+    WORKER_COMPLETION_PROMPT="$WORKER_COMPLETION_PROMPT For this report item, write the complete answer below the two report marker lines, then the report-end marker line last, and end with $report_final repeated as your final response."
   fi
 fi
 
@@ -1863,15 +1870,24 @@ elif [ "$ANCHOR_TYPE" = "work" ]; then
     OUTCOME=report
   elif [ "$REPORT_DELIVERABLE" = 1 ] && [ "$AGENT_EXIT" -ne 0 ] && \
     [ -z "$RUNNER_FORCED_FAILURE" ] && \
-    report_src="$(native_report_source "")" && [ -n "$report_src" ] && \
+    report_src="$(native_report_source "" 1)" && [ -n "$report_src" ] && \
+    report_message_usable "$report_src" && \
+    report_src="$(recovered_report_source "$report_src" "$AGENT_EXIT")" && \
     report_message_usable "$report_src"; then
     # The saved body is the deliverable (#3450), so a failed or timed-out
-    # provider exit after a complete write still settles it. A legacy
-    # two-line record has no body here and keeps the failure outcome; the
-    # provider stop classification below still overrides a report. A
-    # runner-forced failure (RUNNER_FORCED_FAILURE) is not a provider exit
-    # and keeps its failure outcome.
+    # provider exit after a complete write still settles it. Agents build
+    # the record incrementally, so only a body ending in the report-end
+    # marker proves that write finished; it is published under a recovered
+    # header and the run result records the exit. The saved body is judged
+    # usable before that header is added, so the header never supplies a
+    # blank body's only text; the annotated copy is checked again against
+    # the message bound. A legacy two-line record
+    # has no body here and keeps the failure outcome; the provider stop
+    # classification below still overrides a report. A runner-forced failure
+    # (RUNNER_FORCED_FAILURE) is not a provider exit and keeps its failure
+    # outcome.
     REPORT_MESSAGE_FILE="$report_src"
+    REPORT_RECOVERED_EXIT="$AGENT_EXIT"
     OUTCOME=report
   else
     cat "$VERIFY_OUTPUT"
@@ -2123,10 +2139,15 @@ if [ "$OUTCOME" = report ]; then
 else
   printf '%s' "$AGENT_MESSAGE" > "$message_file"
 fi
+# A report recovered after a non-zero provider exit records that exit, so the
+# Console can show it beside the report's own header.
+recovered_exit=''
+[ "$OUTCOME" = report ] && recovered_exit="${REPORT_RECOVERED_EXIT:-}"
 jq -cn --arg outcome "$OUTCOME" --argjson ref "$OUTCOME_REFERENCE" \
-  --rawfile message "$message_file" \
+  --rawfile message "$message_file" --arg recovered "$recovered_exit" \
   '{outcome: $outcome, outcomeReference: $ref}
-   + (if $message == "" then {} else {message: $message} end)' > "$payload_file"
+   + (if $message == "" then {} else {message: $message} end)
+   + (if $recovered == "" then {} else {recoveredAfterProviderExit: ($recovered | tonumber)} end)' > "$payload_file"
 
 # Preserve the same payload for one retry on explicit throttling or
 # unavailability. Capture the acknowledgement privately and emit only known

@@ -653,7 +653,7 @@ if [ -n "${FAKE_NATIVE_OUTCOME:-}" ]; then
   printf '<!-- agent-result:v1:%s:%s -->\n<!-- attempt-claim:%s -->\n' \
     "$FAKE_NATIVE_OUTCOME" "$ATTEMPT_ID" "$ATTEMPT_ID" > "$NATIVE_WORK_OUTCOME_FILE"
   if [ -n "${FAKE_REPORT_BODY:-}" ]; then
-    printf '%s' "$FAKE_REPORT_BODY" >> "$NATIVE_WORK_OUTCOME_FILE"
+    printf '%s' "${FAKE_REPORT_BODY//@ATTEMPT@/$ATTEMPT_ID}" >> "$NATIVE_WORK_OUTCOME_FILE"
   fi
 fi
 printf '%s' "$CODEX_HOME/sessions" > "$CODEX_SESSIONS_DIR_LOG"
@@ -789,7 +789,7 @@ if [ -n "${FAKE_NATIVE_RECORD:-}" ]; then
   printf '%s' "${FAKE_NATIVE_RECORD//@ATTEMPT@/$ATTEMPT_ID}" > "$NATIVE_WORK_OUTCOME_FILE"
 fi
 if [ -n "${FAKE_REPORT_BODY:-}" ]; then
-  printf '%s' "$FAKE_REPORT_BODY" >> "$NATIVE_WORK_OUTCOME_FILE"
+  printf '%s' "${FAKE_REPORT_BODY//@ATTEMPT@/$ATTEMPT_ID}" >> "$NATIVE_WORK_OUTCOME_FILE"
 fi
 if [ "${FAKE_OPENCODE_CREATE_AMBIGUOUS_SESSIONS:-}" = 1 ]; then
   printf '[{"id":"ses_new_1","directory":"%s"},{"id":"ses_new_2","directory":"%s"}]\n' "$PWD" "$PWD" > "$OPENCODE_FAKE_SESSIONS_FILE"
@@ -2155,18 +2155,28 @@ jq -e '.outcome == "report" and (.message | contains("RESOURCE_EXHAUSTED"))' < <
   fail "codex native report quota prose: report discussing quota errors was reclassified ($(cat "$COMPLETE_LOG"))"
 echo "scenario codex-native-report-quota-prose: OK"
 
-export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_WORKER_EXIT=1 FAKE_CODEX_LAST_MESSAGE=''
+# After a non-zero exit only a body ending in the report-end marker settles,
+# published under the recovered header with the exit in the result.
+recovered_header='> Recovered after the provider exited 1 before finishing; the content may be incomplete.'
+export FAKE_REPORT_BODY=$'# Codex saved findings\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' FAKE_WORKER_EXIT=1 FAKE_CODEX_LAST_MESSAGE=''
 run_scenario codex-native-report-nonzero-exit codex
-unset FAKE_REPORT_BODY FAKE_WORKER_EXIT
 [ "$rc" -eq 0 ] || fail "codex native report nonzero exit: expected exit 0, got $rc"
-jq -e '.outcome == "report" and .message == "# Codex saved findings\n"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
-  fail "codex native report nonzero exit: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+jq -e --arg header "$recovered_header" '.outcome == "report" and .message == ($header + "\n\n# Codex saved findings\n") and .recoveredAfterProviderExit == 1' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex native report nonzero exit: the saved body did not settle as recovered ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+# A body without the end marker may be a draft, so it keeps the failure.
+export FAKE_REPORT_BODY=$'# Codex saved findings\n'
+run_scenario codex-native-report-nonzero-exit-unfinished codex
+unset FAKE_REPORT_BODY FAKE_WORKER_EXIT
+[ "$rc" -ne 0 ] || fail "codex native report nonzero exit unfinished: an unfinished body reported success"
+jq -e '.outcome == "agent-failed" and (has("recoveredAfterProviderExit") | not)' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex native report nonzero exit unfinished: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
 echo "scenario codex-native-report-nonzero-exit: OK"
 
 # A runner-forced failure is not a provider exit: when Codex saves a body and
 # exits 0 but the rotated credential cannot be persisted, the saved body must
-# not turn that into a successful report.
-export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_PERSIST_FAIL=1
+# not turn that into a successful report. The body is finished (it ends in the
+# report-end marker), so only the runner-forced guard keeps it unsettled.
+export FAKE_REPORT_BODY=$'# Codex saved findings\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_PERSIST_FAIL=1
 run_scenario codex-native-report-persist-failed codex
 unset FAKE_REPORT_BODY FAKE_CODEX_PERSIST_FAIL
 [ "$rc" -ne 0 ] || fail "codex native report persist failed: a failed credential persist reported success"
@@ -2180,7 +2190,7 @@ jq -e '.outcome != "report"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
 echo "scenario codex-native-report-persist-failed: OK"
 
 # A credential fence is likewise runner-forced, even with a saved body.
-export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_BURNED=1
+export FAKE_REPORT_BODY=$'# Codex saved findings\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_BURNED=1
 run_scenario codex-native-report-burned codex
 unset FAKE_REPORT_BODY FAKE_CODEX_BURNED
 [ "$rc" -ne 0 ] || fail "codex native report burned auth: a credential fence reported success"
@@ -2231,15 +2241,80 @@ export FAKE_OPENCODE_LAST_MESSAGE="You've hit your weekly limit"
 run_scenario opencode-native-report-quota opencode
 jq -e '.outcome == "provider-limit"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "opencode native report: the submitted report masked a provider limit"
-# A saved body is the deliverable, so it settles even when the provider then
-# exits non-zero or is killed at its deadline; the exit stays in the run log.
+# The end marker is optional at exit 0 and stripped from the settled body.
+finished_body="$FAKE_REPORT_BODY"
+export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' FAKE_OPENCODE_LAST_MESSAGE='Already delivered'
+run_scenario opencode-native-report-end-marker opencode
+jq -e --arg body "$finished_body" '.outcome == "report" and .message == $body and (has("recoveredAfterProviderExit") | not)' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report end marker: exit 0 did not settle the stripped body ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+# Content appended after the end marker still settles at exit 0, and the
+# marker line is dropped wherever it sits rather than published.
+export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n## Appended later\n'
+run_scenario opencode-native-report-end-marker-appended opencode
+jq -e --arg body "$finished_body"$'## Appended later\n' '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report end marker appended: exit 0 published the marker or lost the appended content ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+# A repeated start-marker line is this attempt's marker too, so it is dropped
+# like the end marker; another attempt's marker and other comments stay, and
+# the content is otherwise byte-identical.
+export FAKE_REPORT_BODY=$'agent-result:v1:report:@ATTEMPT@\n'"$finished_body"$'  <!-- attempt-claim:@ATTEMPT@ -->\r\n<!-- attempt-claim:g1:work:01DIRECTRUNNERTESTFIXTURE1/r2 -->\n<!-- note -->\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n'
+run_scenario opencode-native-report-repeated-start-marker opencode
+jq -e --arg body "$finished_body"$'<!-- attempt-claim:g1:work:01DIRECTRUNNERTESTFIXTURE1/r2 -->\n<!-- note -->\n' \
+  '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report repeated start marker: exit 0 published this attempt's marker or changed the content ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+# A body of this attempt's markers alone is blank, not a report, and not a
+# legacy two-line record either: the provider's final message never stands
+# in for it.
+export FAKE_REPORT_BODY=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\nattempt-claim:@ATTEMPT@\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n'
+run_scenario opencode-native-report-markers-only opencode
+jq -e '.outcome == "no-deliverable"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report markers only: exit 0 settled a marker-only body ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+if grep -q '^Submitted report' "$scenario_log"; then
+  fail "opencode native report markers only: the marker-only body was submitted"
+fi
+export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n'
+# A saved body ending in the report-end marker is the deliverable, so it
+# settles even when the provider then exits non-zero or is killed at its
+# deadline: published under the recovered header, with the exit recorded in
+# the result and the run log.
 export FAKE_OPENCODE_LAST_MESSAGE='' FAKE_OPENCODE_EXIT_CODE=1
 run_scenario opencode-native-report-nonzero-exit opencode
 [ "$rc" -eq 0 ] || fail "opencode native report nonzero exit: expected exit 0, got $rc"
-jq -e --arg body "$FAKE_REPORT_BODY" '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
-  fail "opencode native report nonzero exit: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+jq -e --arg body "> Recovered after the provider exited 1 before finishing; the content may be incomplete."$'\n\n'"$finished_body" \
+  '.outcome == "report" and .message == $body and .recoveredAfterProviderExit == 1' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report nonzero exit: the saved body did not settle as recovered ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
 grep -Eq '^Submitted report attempt=.* sha256=[0-9a-f]{64} after provider exit 1$' "$scenario_log" ||
   fail "opencode native report nonzero exit: the run log did not record the provider exit"
+# A body that fits the bound only without the recovered header keeps the
+# failure outcome, and the log names why.
+export RUN_MESSAGE_MAX_BYTES=60
+run_scenario opencode-native-report-nonzero-exit-header-oversized opencode
+unset RUN_MESSAGE_MAX_BYTES
+[ "$rc" -ne 0 ] || fail "opencode native report header oversized: an oversized recovered report reported success"
+jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report header oversized: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+grep -Fq 'recovered report exceeds RUN_MESSAGE_MAX_BYTES (60) once its recovered header is added' "$scenario_log" ||
+  fail "opencode native report header oversized: the cause was not logged"
+# Agents build the record incrementally: a body without the end marker, or
+# with content appended after it, may be a draft and keeps the failure. A
+# blank body is judged before the recovered header is added, so the header
+# never supplies the only nonblank text.
+for unfinished in no-end-marker appended-after-end-marker whitespace-body end-marker-only markers-only; do
+  case "$unfinished" in
+    no-end-marker) export FAKE_REPORT_BODY="$finished_body" ;;
+    appended-after-end-marker) export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n## Appended later\n' ;;
+    whitespace-body) export FAKE_REPORT_BODY=$'\n  \t\n\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' ;;
+    end-marker-only) export FAKE_REPORT_BODY=$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' ;;
+    markers-only) export FAKE_REPORT_BODY=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\nattempt-claim:@ATTEMPT@\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' ;;
+  esac
+  run_scenario "opencode-native-report-nonzero-exit-$unfinished" opencode
+  [ "$rc" -ne 0 ] || fail "opencode native report nonzero exit unfinished: an unfinished body reported success"
+  jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+    fail "opencode native report nonzero exit unfinished: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+  if grep -q '^Submitted report' "$scenario_log"; then
+    fail "opencode native report nonzero exit unfinished: the unfinished body was submitted"
+  fi
+done
+export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n'
 # The same body with a structured backend-unreachable stop is still a
 # provider-capacity failure, so the lane is held.
 export FAKE_OPENCODE_BACKEND_FAILURES='LiteLLM model backend unreachable: HTTP 500: Connection error.'
@@ -2250,8 +2325,9 @@ jq -e '.outcome == "provider-capacity"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null
 export FAKE_OPENCODE_SLEEP_SECONDS=2 OPENCODE_TIMEOUT_SECONDS=1 FAKE_CLOCK=1
 run_scenario opencode-native-report-deadline opencode
 unset FAKE_OPENCODE_SLEEP_SECONDS OPENCODE_TIMEOUT_SECONDS FAKE_CLOCK
-jq -e --arg body "$FAKE_REPORT_BODY" '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
-  fail "opencode native report deadline: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+jq -e --arg body "> Recovered after the provider exited 124 before finishing; the content may be incomplete."$'\n\n'"$finished_body" \
+  '.outcome == "report" and .message == $body and .recoveredAfterProviderExit == 124' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report deadline: the saved body did not settle as recovered ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
 grep -Eq '^Submitted report attempt=.* after provider exit 124$' "$scenario_log" ||
   fail "opencode native report deadline: the run log did not record the deadline exit"
 # A deadline kill is no exemption: a structured provider stop recorded before
