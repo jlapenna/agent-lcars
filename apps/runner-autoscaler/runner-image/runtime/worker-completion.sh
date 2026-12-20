@@ -33,7 +33,8 @@ report_message_usable() {
 # surrounding whitespace or CR; each must still name this exact attempt.
 # The record's last nonblank line may be the end marker
 # `agent-result:v1:report-end:<attempt>` (same forms), written only once the
-# report is whole; it is stripped from the body. Agents do build the record
+# report is whole; every end-marker line is stripped from the body, wherever
+# it sits. Agents do build the record
 # incrementally, so with a second argument of 1 a body without it is refused:
 # after a non-zero provider exit nothing else proves the body was finished.
 native_report_source() {
@@ -85,6 +86,14 @@ try:
         body = content[:start]
     elif require_end == "1":
         sys.exit(1)
+    # An agent may append after writing the end marker (`>>`). A clean exit
+    # still settles that body, so drop every end-marker line wherever it
+    # sits; the published report never carries one. A body without one
+    # stays byte-exact.
+    lines = body.splitlines(keepends=True)
+    kept = [line for line in lines if unwrap(line.decode("utf-8", errors="strict")) != end_marker]
+    if len(kept) != len(lines):
+        body = b"".join(kept)
     if len(body) > int(limit):
         sys.exit(1)
     if body:
@@ -109,6 +118,12 @@ recovered_report_source() {
     printf '> Recovered after the provider exited %s before finishing; the content may be incomplete.\n\n' "$provider_exit"
     cat "$source"
   } > "$annotated" || return 1
+  # The header counts against the message bound; name the cause rather than
+  # letting the run fall to agent-failed silently.
+  if [ "$(stat -c %s "$annotated")" -gt "$RUN_MESSAGE_MAX_BYTES" ]; then
+    echo "::warning::recovered report exceeds RUN_MESSAGE_MAX_BYTES ($RUN_MESSAGE_MAX_BYTES) once its recovered header is added; keeping the failure outcome" >&2
+    return 1
+  fi
   printf '%s\n' "$annotated"
 }
 

@@ -2161,8 +2161,9 @@ echo "scenario codex-native-report-nonzero-exit: OK"
 
 # A runner-forced failure is not a provider exit: when Codex saves a body and
 # exits 0 but the rotated credential cannot be persisted, the saved body must
-# not turn that into a successful report.
-export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_PERSIST_FAIL=1
+# not turn that into a successful report. The body is finished (it ends in the
+# report-end marker), so only the runner-forced guard keeps it unsettled.
+export FAKE_REPORT_BODY=$'# Codex saved findings\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_PERSIST_FAIL=1
 run_scenario codex-native-report-persist-failed codex
 unset FAKE_REPORT_BODY FAKE_CODEX_PERSIST_FAIL
 [ "$rc" -ne 0 ] || fail "codex native report persist failed: a failed credential persist reported success"
@@ -2176,7 +2177,7 @@ jq -e '.outcome != "report"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
 echo "scenario codex-native-report-persist-failed: OK"
 
 # A credential fence is likewise runner-forced, even with a saved body.
-export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_BURNED=1
+export FAKE_REPORT_BODY=$'# Codex saved findings\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' FAKE_CODEX_LAST_MESSAGE='' FAKE_CODEX_BURNED=1
 run_scenario codex-native-report-burned codex
 unset FAKE_REPORT_BODY FAKE_CODEX_BURNED
 [ "$rc" -ne 0 ] || fail "codex native report burned auth: a credential fence reported success"
@@ -2233,6 +2234,13 @@ export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEM
 run_scenario opencode-native-report-end-marker opencode
 jq -e --arg body "$finished_body" '.outcome == "report" and .message == $body and (has("recoveredAfterProviderExit") | not)' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "opencode native report end marker: exit 0 did not settle the stripped body ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+# Content appended after the end marker still settles at exit 0, and the
+# marker line is dropped wherever it sits rather than published.
+export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n## Appended later\n'
+run_scenario opencode-native-report-end-marker-appended opencode
+jq -e --arg body "$finished_body"$'## Appended later\n' '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report end marker appended: exit 0 published the marker or lost the appended content ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n'
 # A saved body ending in the report-end marker is the deliverable, so it
 # settles even when the provider then exits non-zero or is killed at its
 # deadline: published under the recovered header, with the exit recorded in
@@ -2245,6 +2253,16 @@ jq -e --arg body "> Recovered after the provider exited 1 before finishing; the 
   fail "opencode native report nonzero exit: the saved body did not settle as recovered ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
 grep -Eq '^Submitted report attempt=.* sha256=[0-9a-f]{64} after provider exit 1$' "$scenario_log" ||
   fail "opencode native report nonzero exit: the run log did not record the provider exit"
+# A body that fits the bound only without the recovered header keeps the
+# failure outcome, and the log names why.
+export RUN_MESSAGE_MAX_BYTES=60
+run_scenario opencode-native-report-nonzero-exit-header-oversized opencode
+unset RUN_MESSAGE_MAX_BYTES
+[ "$rc" -ne 0 ] || fail "opencode native report header oversized: an oversized recovered report reported success"
+jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report header oversized: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+grep -Fq 'recovered report exceeds RUN_MESSAGE_MAX_BYTES (60) once its recovered header is added' "$scenario_log" ||
+  fail "opencode native report header oversized: the cause was not logged"
 # Agents build the record incrementally: a body without the end marker, or
 # with content appended after it, may be a draft and keeps the failure.
 for unfinished in no-end-marker appended-after-end-marker; do

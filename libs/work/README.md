@@ -156,9 +156,12 @@ report" checkbox). The direct runner submits the saved report body, even if the 
 replies again. The record ends with the end marker
 `<!-- agent-result:v1:report-end:$ATTEMPT_ID -->` as its last nonblank line
 (bare or wrapped, surrounding ASCII whitespace and CR ignored), which the
-agent writes only once the whole report is in place; the runner strips it
-from the submitted body. After a provider exit of 0 the end marker is
-optional and the report settles as before. After a non-zero provider exit,
+agent writes only once the whole report is in place; the runner strips every
+end-marker line, wherever it sits, from the submitted body. After a provider
+exit of 0 the end marker is optional and the report settles as before, even
+when content was appended after it. A recovered report whose body fits the
+message bound only without the header keeps the failure outcome, and the
+run log names that cause. After a non-zero provider exit,
 including a deadline kill (124, or 137 with a timeout receipt), only a
 nonblank saved body that ends with the end marker settles as `report`: agents
 do build the record incrementally (write, then append or edit), so a body
