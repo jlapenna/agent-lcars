@@ -244,6 +244,13 @@ and grows with the rail if navigation wraps. Never restore a fixed desktop
 height or place navigation beside the title: long session titles and refresh
 metadata must not squeeze each other out of the frame.
 
+The rail has six destinations, in `CONSOLE_DESTINATIONS` order; Settings opens
+from the console menu. A destination with sub-pages (Work: Items, Schedules,
+Jobs, Issue sources) opens each with one sub-navigation row above its
+workspace: square segment modules at the 52% accent, the current one at full
+accent, while the rail keeps the destination current. The row wraps rather
+than scrolls, and below 1024px each module is a 44px target.
+
 Below 768px the title and compact actions share one row; navigation is in the
 utility menu. Routes without utilities keep their active destination link.
 Utility variants use `console-utilities--desktop` and

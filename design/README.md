@@ -35,6 +35,10 @@ prototype updates it there too. A maintainer's decision about the console
 outranks an older drawing — record it here rather than let the two disagree.
 Decisions the prototype already carries:
 
+- The rail has six destinations: Bridge, Inbox, Shuttlebay, Work, Sessions
+  and Costs, in the console's order and accents. Settings opens from the ⋮
+  menu. Agents is retired: its live runs are on the Bridge, its stopped and
+  claimed-idle work on Work, its finished runs on Sessions.
 - Jobs lists all registered jobs, including disabled and invalid sources, with
   search and state filters. One selected detail holds the overview, definition
   review and latest run; phones return to the list with All jobs. Repository
@@ -45,7 +49,7 @@ Decisions the prototype already carries:
 - Jobs exposes a Credentials administration view for secret metadata, version
   upload/promotion and credential-set consumers. The prototype uses only
   simulated values; production requires the explicit secrets administration grant.
-- Work includes an Issue sources subview for GitHub and Linear, with source links, current status, target repository, existing Work links, bounded refresh and explicit Run controls. The prototype shows its source panel below Work. Source refresh never dispatches work.
+- Work includes an Issue sources sub-page for GitHub and Linear, with source links, current status, target repository, existing Work links, bounded refresh and explicit Run controls. Source refresh never dispatches work.
 - Jobs is a Work sub-page, not a destination
   ([`docs/console-information-architecture.md`](../docs/console-information-architecture.md)).
   Every Work sub-page (Items, Schedules, Jobs with its Credentials view, Issue
@@ -53,8 +57,8 @@ Decisions the prototype already carries:
   segment modules at the secondary strength, the current one at full accent,
   wrapping onto a second row on a narrow phone, each a 44px target below 64em.
   It replaces the toolbar's and subtitle's ad hoc Schedules and Issue sources
-  links. The prototype still draws Jobs as its own destination and the
-  schedules link in the Work subtitle; this decision outranks that drawing.
+  links. The prototype opens on Work › Jobs; `#work/schedules`, `#work/jobs`
+  and `#work/issues` open the other sub-pages.
 - Work detail shows each round as its human turn, the agent's turn and, under
   the agent's turn, two small dim lines of what the run's worker saw the agent
   do: its tool calls by kind, then the harness, stop reason, tokens, context,
@@ -72,9 +76,10 @@ Decisions the prototype already carries:
   from the browser to the host, so it is one tap from the list on a phone. A
   row without such a terminal keeps the single action. When two sessions name
   one pane, only the one most recently seen in it carries the link.
-- Bridge shows what is in flight: active dispatches, CLI sessions,
-  post-deploy actions and blockers, with a count linking to each other
-  destination. The Active dispatches footer links to Work, Schedules, run
+- Bridge shows what is in flight: active dispatches with the deploy waits
+  and blocked items beneath them, and CLI sessions beside, after one row of
+  destination summaries, a count linking to each other destination (no Jobs
+  summary). The Active dispatches footer links to Work, Schedules, run
   outcomes in Sessions and event-driven Work. Work carries its own time
   filter. Work details show admitted source
   revisions and activity.
@@ -100,6 +105,9 @@ Decisions the prototype already carries:
   control that started it carries the wait: the clicked pill flashes once the
   wait outlasts 120 ms (held lit under reduced motion), and a destination
   chosen from the ⋮ menu spins its trigger. Hard loads still stream page skeletons.
+- Sessions' finished runs keep their own window (1h, 24h, 7d, all) in a
+  sub-navigation row above Recent completions, whose head counts the listed
+  runs; "N merged · 24h" appears there only for a selected repository.
 - Sessions renders its newest ~200 sessions (whole issue groups, each
   capped at its 50 newest with the rest counted) and links **Show all** to
   the full window. Group headings always count the issue's real total.
@@ -110,9 +118,10 @@ Decisions the prototype already carries:
   the page made completed.
 - Panels the first drawing lacked are drawn in its language: the Bridge's
   CLI sessions, Post-Deploy Actions and Blocked; Shuttlebay's provider
-  admission; Work's recent work, Stopped work and Claimed but idle; Sessions'
-  by-issue groups and recent completions; the Costs ledger (spend summary,
-  breakdowns, deliverable attribution, by issue and by week).
+  admission; Work's recent work, Stopped work and Claimed but idle, and its
+  Schedules sub-page; Sessions' by-issue groups and recent completions; the
+  Costs ledger (spend summary, breakdowns, deliverable attribution, by issue
+  and by week).
 
 The [console design rules](DESIGN.md) apply to both prototypes and the console.
 [`theme.ts`](../apps/console/src/app/theme.ts) defines the palette and type.

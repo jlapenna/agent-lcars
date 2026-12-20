@@ -174,7 +174,13 @@ h1 { font: 700 var(--text-display)/var(--leading-flat) var(--f-display); letter-
 .signal-key { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font: 400 var(--text-sm)/var(--leading-body) var(--f-mono); color: var(--ink-dim); }
 .signal-key span { white-space: nowrap; }
 
-/* Section tabs (Jobs detail) */
+/* Sub-navigation (Work pages): square segment modules, current at full accent. */
+.subnav { display: flex; flex-wrap: wrap; gap: 2px; }
+.subnav a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 var(--space-4); background: var(--accent-muted); color: var(--ink-on-muted); font: 600 var(--text-sm)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; text-decoration: none; }
+.subnav a[aria-current="page"] { background: var(--accent); color: var(--ink-on-accent); }
+@media (max-width: 63.99em) { .subnav a { min-height: var(--target-min); min-width: var(--target-min); flex: 1 1 auto; justify-content: center; padding: 0 var(--space-3); } }
+
+/* Section tabs (Work › Jobs detail) */
 .tabs { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); border-bottom: 1px solid var(--hairline); }
 .tabs button { min-height: var(--target-min); padding: var(--space-2) 0; background: var(--surface); color: var(--ink-dim); border: 0; border-bottom: 2px solid transparent; border-radius: 0; font: 400 var(--text-md) var(--f-body); cursor: pointer; }
 .tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
@@ -529,7 +535,7 @@ select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: poi
                 <div class="acc-cells"><div class="acc acc-full"><span class="lbl">Block</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-muted"><span class="lbl">52%</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-ink"><span class="lbl">Ink</span><span class="ratio" data-contrast>—</span></div></div>
               </li>
               <li data-accent="violet">
-                <div class="acc-head"><b>Violet</b><code data-hex>#b15fc7</code><span class="where">Work · Jobs</span></div>
+                <div class="acc-head"><b>Violet</b><code data-hex>#b15fc7</code><span class="where">Work</span></div>
                 <div class="acc-cells"><div class="acc acc-full"><span class="lbl">Block</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-muted"><span class="lbl">52%</span><span class="ratio" data-contrast>—</span></div><div class="acc acc-ink"><span class="lbl">Ink</span><span class="ratio" data-contrast>—</span></div></div>
               </li>
               <li data-accent="teal">
@@ -659,18 +665,30 @@ select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: poi
 
         <section class="panel" data-od-id="nav-primary">
           <div>
-            <div class="panel-head"><h3>Destination rail</h3><span class="count">7</span><span class="meta">production order</span></div>
+            <div class="panel-head"><h3>Destination rail</h3><span class="count">6</span><span class="meta">production order</span></div>
             <nav class="nav" id="dest-rail" aria-label="Destinations, specimen">
               <a href="#navigation" data-key="deck" data-accent="amber" aria-current="true"><small>01</small>Bridge</a>
               <a href="#navigation" data-key="inbox" data-accent="blue"><small>02</small>Inbox</a>
               <a href="#navigation" data-key="shuttlebay" data-accent="blue"><small>03</small>Shuttlebay</a>
               <a href="#navigation" data-key="work" data-accent="violet"><small>04</small>Work</a>
-              <a href="#navigation" data-key="jobs" data-accent="violet"><small>05</small>Jobs</a>
-              <a href="#navigation" data-key="sessions" data-accent="teal"><small>06</small>Sessions</a>
-              <a href="#navigation" data-key="costs" data-accent="gold"><small>07</small>Costs</a>
+              <a href="#navigation" data-key="sessions" data-accent="teal"><small>05</small>Sessions</a>
+              <a href="#navigation" data-key="costs" data-accent="gold"><small>06</small>Costs</a>
             </nav>
             <p id="dest-readback" role="status" aria-live="polite">Current destination: Bridge · amber</p>
-            <p class="note">Select a destination and this sheet takes its accent, the way a route takes it from the page shell. A resting module is its own accent at 52%; the current one reaches full signal. The selected module carries the wait: it flashes between the two once a navigation outlasts 120 ms, and holds full signal under reduced motion. Below 48em the modules move into the ⋯ menu.</p>
+            <p class="note">Select a destination and this sheet takes its accent, the way a route takes it from the page shell. A resting module is its own accent at 52%; the current one reaches full signal. The selected module carries the wait: it flashes between the two once a navigation outlasts 120 ms, and holds full signal under reduced motion. Below 48em the modules move into the ⋯ menu. Settings is not a destination; it opens from that menu.</p>
+          </div>
+        </section>
+
+        <section class="panel" data-od-id="subnav-specimen">
+          <div>
+            <div class="panel-head"><h3>Sub-navigation</h3><span class="count">4</span><span class="meta">Work pages</span></div>
+            <nav class="subnav" id="work-subnav" data-accent="violet" aria-label="Work pages, specimen">
+              <a href="#navigation" aria-current="page">Items</a>
+              <a href="#navigation">Schedules</a>
+              <a href="#navigation">Jobs</a>
+              <a href="#navigation">Issue sources</a>
+            </nav>
+            <p class="note">A destination with sub-pages opens each of them with one row of square segment modules above its workspace: every module at the 52% accent, the current one at full signal. Work has four, and its rail module stays current on each, so the row takes Work’s violet. The row wraps onto a second line on a narrow phone rather than scrolling, and below 64em every module is a 44px target.</p>
           </div>
         </section>
 
@@ -686,7 +704,7 @@ select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: poi
 
           <section class="panel" data-od-id="tabs-specimen">
             <div>
-              <div class="panel-head"><h3>Section tabs</h3><span class="meta">Jobs detail</span></div>
+              <div class="panel-head"><h3>Section tabs</h3><span class="meta">Work › Jobs detail</span></div>
               <div class="tabs" id="tabs" role="group" aria-label="Selected job sections">
                 <button type="button" aria-pressed="true" data-tab="Schedule, repository and current state of the selected job.">Overview</button>
                 <button type="button" aria-pressed="false" data-tab="The installed definition and its recipe, reviewed before the job is enabled.">Definition &amp; recipe</button>
@@ -1139,6 +1157,15 @@ select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: poi
       readback.textContent = 'Current destination: ' + label(a) + ' · ' + a.dataset.accent;
       measure();
     }, 900);
+  });
+
+  /* ---- Sub-navigation: a sub-page keeps its destination's accent ---- */
+  var subnav = $('#work-subnav');
+  subnav.addEventListener('click', function (e) {
+    var a = e.target.closest('a');
+    if (!a) return;
+    e.preventDefault();
+    $$('a', subnav).forEach(function (x) { if (x === a) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
   });
 
   /* ---- Density: one attribute on the list or table changes its rows ---- */

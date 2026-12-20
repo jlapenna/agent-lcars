@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent LCARS — Jobs</title>
-<meta name="description" content="Agent LCARS console design prototype. Browse registered jobs, review repository definitions and simulate manual Work admission.">
+<title>Agent LCARS — Repository jobs</title>
+<meta name="description" content="Agent LCARS console design prototype: the six destinations, opening on Work › Jobs to browse registered jobs, review repository definitions and simulate manual Work admission.">
 <link rel="stylesheet" href="lcars-core.css">
 <style>
 /* Font faces, core tokens (surfaces, ink, accents, status, signal stops,
@@ -137,6 +137,16 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
 /* ---- Workspace frame ---- */
 .body { grid-row: 2; grid-column: 2; padding: var(--gutter-frame) 0 var(--space-6); min-width: 0; }
 .frame { border: 1px solid var(--hairline); }
+/* A destination's sub-navigation (Work › Items, Schedules, Jobs, Issue
+   sources): one row of square segment modules above the workspace, each at
+   the secondary strength, the current one at full accent. It wraps rather
+   than scrolls; below 64em each module is a full touch target. */
+.subnav { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: var(--space-3); }
+.subnav[hidden] { display: none; }
+.finished-runs { min-width: 0; }
+.subnav a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 var(--space-4); background: var(--accent-muted); color: var(--ink-on-muted); font: 600 var(--text-sm)/var(--leading-flat) var(--f-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; text-decoration: none; }
+.subnav a[aria-current="page"] { background: var(--accent); color: var(--ink-on-accent); }
+@media (max-width: 63.99em) { .subnav a { min-height: var(--target-min); min-width: var(--target-min); flex: 1 1 auto; justify-content: center; padding: 0 var(--space-3); } }
 .warnband { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--gutter-frame); border-left: 4px solid var(--warn); border-bottom: 1px solid var(--hairline); color: var(--warn-ink); font-size: var(--text-md); }
 .warnband .eyebrow { color: var(--warn-ink); }
 .warnband .sep { align-self: stretch; width: 1px; background: var(--hairline); }
@@ -168,7 +178,6 @@ details.more[open] .more-panel { position: absolute; z-index: 5; top: calc(100% 
 .phone-only { display: none; }
 /* Keyboard hints only where a hover-capable pointer is present. */
 @media not ((hover: hover) and (pointer: fine)) { .kbd-hint { display: none; } }
-.compact-link { display: none; font-size: var(--text-base); white-space: nowrap; }
 /* The Inbox's phone meta line sits on the list it describes, sharing its edge. */
 .list-meta { justify-content: space-between; align-items: baseline; padding: 0 var(--space-3) var(--space-2); border-bottom: 1px solid var(--hairline); margin-bottom: var(--space-3); font-size: var(--text-sm); color: var(--ink-dim); }
 .toolbar .push { margin-left: auto; }
@@ -355,7 +364,6 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
   .strip { display: block; padding: var(--space-3) 0 0; }
   .body { padding: var(--space-3) var(--space-3) var(--space-5) 64px; }
   .refresh-label { display: none; }
-  .compact-link { display: inline; }
   .cost-7d { width: auto; }
   .cost-bar { grid-template-columns: minmax(40px, 1fr) auto; }
   .cost-bar .meter { min-width: 40px; }
@@ -434,15 +442,15 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 }
 /* Jobs extends the existing frame. Both schemes read lcars-core.css, and the
    focus ring is the shared one. */
-body[data-destination="jobs"] .page { min-height: 100dvh; }
-body[data-destination="jobs"] .content { padding: var(--gutter-frame); gap: var(--space-4); }
-body[data-destination="jobs"] .fold-toggle { display: none; }
-body[data-destination="jobs"] .toolbar { gap: var(--space-3); }
-body[data-destination="jobs"] .toolbar .field, .jobs .field { min-height: var(--target-min); height: auto; font-size: var(--text-lg); min-width: 0; max-width: 100%; border-color: var(--control-border); border-radius: 0; }
-body[data-destination="jobs"] .toolbar .search { flex: 1 1 220px; }
-body[data-destination="jobs"] .btn, .jobs .btn { min-height: var(--target-min); height: auto; padding: var(--space-3); white-space: normal; line-height: var(--leading-snug); }
-body[data-destination="jobs"] .title-row { gap: var(--space-3); }
-body[data-destination="jobs"] .sync-compact { white-space: normal; }
+body[data-work-page="jobs"] .page { min-height: 100dvh; }
+body[data-work-page="jobs"] .content { padding: var(--gutter-frame); gap: var(--space-4); }
+body[data-work-page="jobs"] .fold-toggle { display: none; }
+body[data-work-page="jobs"] .toolbar { gap: var(--space-3); }
+body[data-work-page="jobs"] .toolbar .field, .jobs .field { min-height: var(--target-min); height: auto; font-size: var(--text-lg); min-width: 0; max-width: 100%; border-color: var(--control-border); border-radius: 0; }
+body[data-work-page="jobs"] .toolbar .search { flex: 1 1 220px; }
+body[data-work-page="jobs"] .btn, .jobs .btn { min-height: var(--target-min); height: auto; padding: var(--space-3); white-space: normal; line-height: var(--leading-snug); }
+body[data-work-page="jobs"] .title-row { gap: var(--space-3); }
+body[data-work-page="jobs"] .sync-compact { white-space: normal; }
 .jobs { min-width: 0; }
 .jobs p { max-width: 65ch; text-wrap: pretty; }
 .jobs :is(h2,h3,p) { margin: 0; }
@@ -520,7 +528,7 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
 .job-feedback { position: sticky; bottom: 0; z-index: 2; background: var(--surface-raised); color: var(--ink); border-top: 1px solid var(--hairline); padding: var(--space-3) var(--space-4); font-size: var(--text-md); }
 .job-feedback:empty { display: none; }
 @media (min-width: 48em) and (max-width: 70em) { .job-grid { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: var(--space-4); } .job-detail { padding-left: var(--space-3); } .job-row { grid-template-columns: minmax(0, 1fr); } .job-state { grid-row: 2; } }
-@media (max-width: 47.99em) { body[data-destination="jobs"] .content { padding: var(--space-4) var(--space-3); } .job-grid { display: block; margin-top: var(--space-4); } .job-grid:not(.show-detail) .job-detail { display: none; } .job-grid.show-detail .job-registry { display: none; } .job-detail { padding-left: var(--space-3); } .job-back { display: flex; margin-bottom: var(--space-4); position: sticky; top: 0; z-index: 2; background: var(--surface); color: var(--ink); border: 1px solid var(--control-border); } .job-summary .job-caption { margin-left: 0; } .job-detail-head h2 { font-size: clamp(var(--text-xl), 7vw, var(--text-2xl)); } .job-row { padding: var(--space-3) var(--space-2); gap: var(--space-2); } .job-row .job-repo { font-size: var(--text-xs); } .job-source { padding-left: var(--space-3); } .job-facts > div { gap: var(--space-3); } .job-demo { align-items: stretch; } .job-demo label { width: 100%; } .job-demo select { width: 100%; } body[data-destination="jobs"] .toolbar > button { width: 100%; margin: 0; } }
+@media (max-width: 47.99em) { body[data-work-page="jobs"] .content { padding: var(--space-4) var(--space-3); } .job-grid { display: block; margin-top: var(--space-4); } .job-grid:not(.show-detail) .job-detail { display: none; } .job-grid.show-detail .job-registry { display: none; } .job-detail { padding-left: var(--space-3); } .job-back { display: flex; margin-bottom: var(--space-4); position: sticky; top: 0; z-index: 2; background: var(--surface); color: var(--ink); border: 1px solid var(--control-border); } .job-summary .job-caption { margin-left: 0; } .job-detail-head h2 { font-size: clamp(var(--text-xl), 7vw, var(--text-2xl)); } .job-row { padding: var(--space-3) var(--space-2); gap: var(--space-2); } .job-row .job-repo { font-size: var(--text-xs); } .job-source { padding-left: var(--space-3); } .job-facts > div { gap: var(--space-3); } .job-demo { align-items: stretch; } .job-demo label { width: 100%; } .job-demo select { width: 100%; } body[data-work-page="jobs"] .toolbar > button { width: 100%; margin: 0; } }
 /* The panels keep one ground. Type, alignment and structural rules separate
    work needing attention from the routine fleet readouts below. */
 .content, .stack, .job-section, .job-form { grid-template-columns: minmax(0, 1fr); }
@@ -541,7 +549,7 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
 .priority-panels .op-row .t { flex-basis: 100%; }
 .priority-panels .acts { flex-wrap: wrap; }
 .priority-panels .acts .btn { flex: none; }
-.priority-panels + .readouts { padding-block: var(--space-4); border-block: 1px solid var(--hairline); }
+[data-destination="deck"] .readouts:first-child { padding-block-end: var(--space-4); border-block-end: 1px solid var(--hairline); }
 .dispatch-footer, .archive-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 .dispatch-footer { justify-content: flex-start; font-size: var(--text-md); }
 .dispatch-footer a, .decision-list summary, .admit summary, .ledger-pair summary { align-content: center; min-height: var(--target-min); cursor: pointer; }
@@ -578,7 +586,6 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
 .admit summary { color: var(--ink-dim); }
 .admit details p { margin: 0 0 var(--space-2); }
 .work-title { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.view-switch { justify-self: start; }
 .round + .round { border-top: 1px solid var(--hairline); }
 .round .seen { border-top: 1px solid var(--hairline-subtle); padding-top: var(--space-2); }
 .round .seen b { font-weight: 600; }
@@ -611,7 +618,6 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
 }
 @media (max-width: 47.99em) {
   .priority-panels { gap: var(--space-4); }
-  .view-switch { margin-inline: var(--space-3); }
   .readouts { grid-template-columns: repeat(auto-fit, minmax(min(100%,8.5rem),1fr)); }
   .readout .sub { white-space: normal; overflow: visible; }
   .dispatch-table tbody tr { padding-block: var(--row-pad-y); }
@@ -637,7 +643,6 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
   .credential-table td:first-child::before { display: block; }
   .spend-readouts { grid-template-columns: 1fr; }
   .spend-readouts .readout { padding: 0; border: 0; }
-  .view-switch button { white-space: normal; }
   details.more[open] .more-panel { inset-inline: auto 0; max-width: min(15rem,75vw); }
   .utilities { flex-shrink: 0; }
   .title-row { gap: var(--space-1); }
@@ -658,7 +663,7 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
   .priority-panels .wait-ref .tag { white-space: normal; }
   .priority-panels .line.lead + .acts { grid-area: 1 / 2; }
   [data-destination="deck"] .content { gap: var(--space-4); }
-  .priority-panels + .readouts { padding-block: var(--space-2); }
+  [data-destination="deck"] .readouts:first-child { padding-block-end: var(--space-3); }
   .job-overview { gap: var(--space-2); }
   .job-overview .job-facts > div { padding-block: max(var(--space-1), calc(var(--row-pad-y) - var(--space-1))); }
 }
@@ -668,9 +673,9 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
   .title-block h1 { grid-area: 1 / 1; overflow-wrap: anywhere; }
   .utilities { grid-area: 1 / 2; }
   .sync-compact { grid-area: 2 / 1 / auto / -1; margin: 0; white-space: normal; overflow: visible; }
-  [data-destination="work"] .toolbar { gap: var(--space-2); }
-  [data-destination="work"] .toolbar .search { flex: 1 1 6rem; min-width: 5rem; }
-  [data-destination="work"] .toolbar .btn-primary { padding-inline: var(--space-3); }
+  [data-work-page="items"] .toolbar { gap: var(--space-2); }
+  [data-work-page="items"] .toolbar .search { flex: 1 1 6rem; min-width: 5rem; }
+  [data-work-page="items"] .toolbar .btn-primary { padding-inline: var(--space-3); }
   .record-table .cell-clip, .sess.record-table td:first-child, .runner-table td:first-child { flex-basis: 100%; order: -1; }
   .queue-table .cell-clip { display: flex; flex-direction: column-reverse; }
   .queue-table .item-title { margin-top: 0; }
@@ -725,6 +730,7 @@ body[data-destination="jobs"] .sync-compact { white-space: normal; }
   </header>
 
   <main class="body" id="main-content" tabindex="-1">
+    <nav class="subnav" id="subnav" aria-label="Work pages" data-od-id="work-subnav" hidden></nav>
     <section class="frame" data-od-id="workspace-frame">
       <div class="warnband" id="warnband" role="status" data-od-id="warning-band"></div>
       <form class="toolbar" id="toolbar" data-od-id="toolbar-band" onsubmit="return false"></form>
@@ -742,11 +748,19 @@ const DEST = [
   { key: 'deck', label: 'Bridge', accent: 'amber', w: 168, count: 7, live: true, title: 'Bridge', sub: 'Fleet overview · 4 repos' },
   { key: 'inbox', label: 'Inbox', accent: 'blue', w: 132, count: 4, live: true, title: 'Decision Inbox', sub: 'Pending decisions and completed reports · 4 repos' },
   { key: 'shuttlebay', label: 'Shuttlebay', accent: 'blue', w: 156, title: 'Shuttlebay', sub: 'Runner fleet · live runners and queue status' },
-  { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Admitted queue, capacity holds and <a href="#work">schedules</a>' },
-  { key: 'jobs', label: 'Jobs', accent: 'violet', title: 'Jobs', sub: 'Registered repository jobs · review, enable and run' },
+  { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Admitted queue and capacity holds' },
   { key: 'sessions', label: 'Sessions', accent: 'teal', w: 140, title: 'Session Archive', sub: 'Finished runs and durable session records · last 14 days' },
   { key: 'costs', label: 'Costs', accent: 'gold', w: 112, title: 'Costs', sub: 'Cost ledger · last 14 days · session attribution' },
 ];
+/* Work's sub-pages, one sub-navigation row on each. Jobs' credentials view is
+   part of Jobs and has no entry of its own. */
+const WORK_PAGES = [
+  { key: 'items', label: 'Items', title: 'Work', sub: 'Admitted queue and capacity holds' },
+  { key: 'schedules', label: 'Schedules', title: 'Schedules', sub: 'Recurring native work' },
+  { key: 'jobs', label: 'Jobs', title: 'Repository jobs', sub: 'Recipes, schedules and results' },
+  { key: 'issues', label: 'Issue sources', title: 'Issue sources', sub: 'GitHub and Linear' },
+];
+const workHref = (page) => page === 'items' ? '#work' : `#work/${page}`;
 const REPOS = ['jlapenna/agent-lcars', 'jlapenna/homelab', 'supersprinklesracing/sprinkles', 'jlapenna/messages-control'];
 
 const RUNS = [
@@ -878,8 +892,8 @@ function runsPanel() {
     </div>
     <table class="dispatch-table"><thead><tr><th>Agent</th><th>Work item</th><th>Phase</th><th>Runner</th><th class="num">Elapsed</th><th>Budget</th></tr></thead><tbody>${rows}</tbody></table>
     <nav class="dispatch-footer" aria-label="Dispatch views">
-      <a href="#work">Work →</a>
-      <a href="#work">Schedules →</a>
+      <a href="#work">Browse Work →</a>
+      <a href="#work/schedules">View schedules →</a>
       <a href="#sessions">Run outcomes →</a>
       <a href="#work">Event-driven work →</a>
     </nav>
@@ -924,10 +938,15 @@ function donePanel() {
     <td><span class="tag">${d.agent}</span></td>
     <td class="num">${d.dur}</td><td class="num">${money(d.cost)}</td><td class="num dim">${d.at}</td>
   </tr>`).join('');
-  return `<section class="panel" data-od-id="panel-recent-completions"><div>
-    <div class="panel-head"><h2>Recent completions</h2><span class="count">14 merged · 24h</span><span class="meta">5 succeeded · last 6 · median cycle 52m · 1 failed</span></div>
+  /* Finished runs, which Sessions owns, keep their own window. Fleet-wide the
+     head counts the listed runs; "N merged · 24h" is the rail's figure and is
+     drawn here only once Sessions is narrowed to a repository. */
+  const succeeded = DONE.filter((d) => d.out === 'ok').length;
+  return `<div class="finished-runs" data-od-id="sessions-finished-runs"><nav class="subnav" aria-label="Finished runs window" data-od-id="finished-runs-window">${['1h', '24h', '7d', 'all'].map((w) => `<a href="#sessions" ${w === 'all' ? 'aria-current="page"' : ''}>${w}</a>`).join('')}</nav>
+    <section class="panel" data-od-id="panel-recent-completions"><div>
+    <div class="panel-head"><h2>Recent completions</h2><span class="count">${succeeded} succeeded · last ${DONE.length}</span><span class="meta">median cycle 52m · ${DONE.filter((d) => d.out === 'fail').length} failed</span></div>
     <table class="record-table"><thead><tr><th>Outcome</th><th>Item</th><th>Agent</th><th class="num">Cycle</th><th class="num">Cost</th><th class="num">At</th></tr></thead><tbody>${rows}</tbody></table>
-  </div></section>`;
+  </div></section></div>`;
 }
 
 function fleetPanel() {
@@ -975,7 +994,6 @@ function destinationReadouts() {
     ${cell('inbox', 'Inbox', String(INBOX.length), 'Decisions waiting')}
     ${cell('sessions', 'Sessions', '14', 'Runs finished · 24h')}
     ${cell('work', 'Work', String(QUEUE.length), `Admitted queue · ${WAITS.stopped.length} stopped`)}
-    ${cell('jobs', 'Jobs', String(JOBS.length), JOBS.filter(j => j.enabled).length + ' enabled')}
     ${cell('costs', 'Costs', money(COSTS.reduce((sum, c) => sum + c[1], 0)), 'Estimated today · UTC')}
   </section>`;
 }
@@ -1127,21 +1145,40 @@ const SESSION_AGENTS = ['claude-code', 'codex', 'gemini', 'antigravity', 'openco
 const SOURCE = '<select class="field" aria-label="Source"><option>All sources</option><option>CLI</option><option>Dispatched agent</option></select>';
 const ARCHIVE_WINDOWS = ['1h', '24h', '7d', '14d', '30d', '90d'];
 
-let workView = 'tasks';
 let sourceAdmitted = false;
+/* Recurring native work, grouped alphabetically by full repository name. */
+const SCHEDULES = [
+  { repo: 'jlapenna/agent-lcars', rows: [['Nightly dependency audit', '0 6 * * *', 'claude', true, 'tomorrow 06:00 UTC', '#4127 · done'], ['Weekly flaky-test sweep', '0 15 * * 5', 'codex', true, 'Fri 15:00 UTC', '#4098 · parked']] },
+  { repo: 'jlapenna/homelab', rows: [['Backup chain verification', '30 4 * * *', 'opencode', false, '—', '#2601 · done']] },
+];
+function schedulesPanel() {
+  const count = SCHEDULES.reduce((n, g) => n + g.rows.length, 0);
+  const row = (s) => `<tr><td><strong class="work-title">${s[0]}</strong></td><td class="mono t-sm">${s[1]}</td><td><span class="tag">${s[2]}</span></td>
+    <td><span class="state ${s[3] ? 'ok' : 'neutral'}">${s[3] ? 'Enabled' : 'Disabled'}</span></td><td class="mono t-sm">${s[4]}</td><td><a class="ref" href="#work">${s[5]}</a></td></tr>`;
+  const groups = SCHEDULES.map((g) => `<tbody><tr class="session-group"><th colspan="6" scope="rowgroup"><span class="group-head"><strong>${g.repo}</strong><small>${g.rows.length} ${g.rows.length === 1 ? 'schedule' : 'schedules'}</small></span></th></tr>${g.rows.map(row).join('')}</tbody>`).join('');
+  return `<section class="panel" data-od-id="panel-schedules"><div><div class="panel-head"><h2>Schedules</h2><span class="count">${count}</span><span class="meta">cron in UTC · each occurrence admits one Work item</span></div>
+    <table class="record-table"><thead><tr><th>Title</th><th>Cron</th><th>Pipeline</th><th>Enabled</th><th>Next occurrence</th><th>Last item</th></tr></thead>${groups}</table></div></section>`;
+}
 const VIEWS = {
   /* No repository select on the Bridge: its panels summarise the whole fleet. */
   deck: { warn: true, folded: [agentSelect(PIPES)], tools: [find('issue, PR, session id'), asof], primary: '<a class="btn btn-primary push" href="#inbox" data-od-id="primary-action">Review 4 decisions</a>',
-    body: () => `<div class="priority-panels" aria-label="Work needing attention">
-      ${waitPanel('blocked', 'Blocked', 'External dependency', WAITS.blocked)}
+    /* What is in flight: runs, then the deploy waits and blocked items beneath
+       them, CLI sessions beside. Stopped and claimed-idle work live on Work,
+       finished runs on Sessions; the summaries link each with a count. */
+    body: () => `${destinationReadouts()}
+      <div class="cols"><div class="stack">${runsPanel()}<div class="priority-panels" aria-label="Work needing attention">
       ${waitPanel('waiting-on-deploy', 'Waiting on deploy', 'Verification pending deployment', WAITS.deploy)}
-      </div>${destinationReadouts()}
-      <div class="cols"><div class="stack">${runsPanel()}</div><div class="stack">${cliPanel()}</div></div>` },
+      ${waitPanel('blocked', 'Blocked', 'External dependency', WAITS.blocked)}
+      </div></div><div class="stack">${cliPanel()}</div></div>` },
   inbox: { folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['1h', '24h', '7d', 'all'], 'all'), find('title, #, author, label', true), '<span class="asof desk-only">Data as of just now</span>'], primary: '<button class="btn btn-primary push wrap-start" type="button" data-od-id="primary-action">Respond to oldest</button>', body: () => `<div><div class="list-meta phone-only"><span class="eyebrow">4 repos</span><span>Updated just now</span></div>${inboxWorkspace()}</div>` },
   shuttlebay: { warn: true, folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['30m', '1h', '24h', '7d'], '30m', ['1h', '24h', '7d']), '<span class="tb-note">Runner telemetry keeps the last 30 minutes</span>', find('runner lane')],
     body: () => `${admissionPanel()}<div class="stack">${fleetPanel()}${runnersPanel()}</div>` },
-  work: { create: false, folded: [repoSelect(), agentSelect(PIPES.map((p) => 'agent:' + p)), '<select class="field" aria-label="Activity"><option>All work</option><option>Event-driven work</option></select>', windowSeg(['1h', '24h', '7d', 'all'], 'all'), '<a class="compact-link" href="#work">Schedules →</a>'], after: [more('<select class="field" aria-label="State"><option>All states</option><option>running</option><option>done</option><option>parked</option><option>failed</option><option>canceled</option></select><input class="field" aria-label="Principal" placeholder="All principals"><a href="#work">Clear filters</a>')], tools: [find('title, repo, work id')],
-    primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New work</button>', body: () => `<div class="seg view-switch" role="group" aria-label="Work view">${[["tasks","Native work"],["sources","Issue sources"]].map(([value,label]) => `<button type="button" data-work-view="${value}" aria-pressed="${workView === value}">${label}</button>`).join('')}</div>${workView === 'sources' ? issueSourcesPanel() : queuePanel()+recentWorkPanel()+stoppedPanel()+claimedPanel()+workDetailPanel()}` },
+  work: { create: false, folded: [repoSelect(), agentSelect(PIPES.map((p) => 'agent:' + p)), '<select class="field" aria-label="Activity"><option>All work</option><option>Event-driven work</option></select>', windowSeg(['1h', '24h', '7d', 'all'], 'all')], after: [more('<select class="field" aria-label="State"><option>All states</option><option>running</option><option>done</option><option>parked</option><option>failed</option><option>canceled</option></select><input class="field" aria-label="Principal" placeholder="All principals"><a href="#work">Clear filters</a>')], tools: [find('title, repo, work id')],
+    primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New work</button>', body: () => queuePanel()+recentWorkPanel()+stoppedPanel()+claimedPanel()+workDetailPanel() },
+  /* Work sub-pages: render() picks these for #work/schedules and #work/issues;
+     Jobs (#work/jobs) is VIEWS.jobs below. */
+  schedules: { folded: [repoSelect()], tools: [find('title, repo, cron')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New schedule</button>', body: () => schedulesPanel() },
+  issues: { create: false, folded: [], tools: ['<select class="field" aria-label="Tracker"><option>GitHub</option><option>Linear</option></select>', `<select class="field" aria-label="Repository"><option>All repositories</option>${REPOS.map((r) => `<option>${r}</option>`).join('')}</select>`], primary: '<button class="btn btn-secondary push" type="button" data-od-id="primary-action">Refresh issues</button>', body: () => issueSourcesPanel() },
   sessions: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [more(SOURCE)], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], body: () => sessionsPanel() + donePanel() },
   costs: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [SOURCE], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">Export ledger</button>', body: () => `${ledgerPanels()}` },
 };
@@ -1160,7 +1197,7 @@ let jobTimer, jobLongTimer, jobTimeout;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const job = () => JOBS.find(j => j.id === jobUI.selected);
 const jobButton = (action, label, primary = false, disabled = false) => `<button type="button" class="btn ${primary ? 'btn-primary' : 'btn-secondary'}" data-job-action="${action}" data-od-id="jobs-${action}" ${disabled ? 'disabled' : ''}>${label}</button>`;
-const jobMessage = text => { if(document.body.dataset.destination === 'jobs') $('#job-feedback').textContent = `${text} · Simulated`; };
+const jobMessage = text => { if(document.body.dataset.workPage === 'jobs') $('#job-feedback').textContent = `${text} · Simulated`; };
 const jobRepo = j => jobUI.demo === 'edge' && j.id === JOBS[0].id ? j.repo.replace('/sprinkles', '/sprinkles-frontend-platform-accessibility-and-performance-quality-reference') : j.repo;
 const jobMatches = () => JOBS.filter(j => (!jobUI.query || `${jobRepo(j)} ${j.name} ${j.title}`.toLowerCase().includes(jobUI.query.toLowerCase())) && (jobUI.filter === 'all' || (jobUI.filter === 'enabled' && j.enabled) || (jobUI.filter === 'disabled' && !j.enabled) || (jobUI.filter === 'issues' && j.invalid)));
 // Bind each local acknowledgement to the installed example's executable content.
@@ -1172,7 +1209,7 @@ async function initializeExampleDigests() {
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
     exampleDigests.set(j.id, Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join(''));
   }
-  if (document.body.dataset.destination === 'jobs' && jobUI.tab === 'definition') drawJobs();
+  if (document.body.dataset.workPage === 'jobs' && jobUI.tab === 'definition') drawJobs();
 }
 const reviewedDefinition = j => Boolean(exampleDigests.get(j.id)) && jobUI.reviewed[j.id] === exampleDigests.get(j.id);
 const jobState = j => j.invalid ? 'Invalid source' : j.enabled ? 'Enabled' : 'Disabled';
@@ -1182,7 +1219,7 @@ function jobDefinition(j) { return `<div class="job-section" data-od-id="jobs-de
   <div class="job-caption">Example digest · SHA-256</div><code class="digest">${exampleDigests.get(j.id) || 'Digest unavailable'}</code>
   <label class="job-review"><input type="checkbox" id="job-reviewed" data-od-id="jobs-reviewed" ${exampleDigests.has(j.id) ? '' : 'disabled'} ${reviewedDefinition(j) ? 'checked' : ''}><span>I reviewed the definition and recipe for this digest.</span></label>
   ${!j.enabled ? jobButton('toggle','Enable reviewed job',true,!reviewedDefinition(j)) : '<p class="job-caption">This job is enabled.</p>'}</section></div>`; }
-function issueSourcesPanel() { return `<section class="panel" data-od-id="panel-issue-sources"><div><div class="panel-head"><h2>Issue sources</h2><span class="count">2</span><span class="meta">GitHub · Linear</span></div><div class="ops-rows"><div class="op-row"><div><strong>Document credential rotation</strong><div class="ref">SPR-84</div><div class="line">Linear · Tech · jlapenna/agent-lcars · Backlog</div></div><a class="source-link" href="#work" data-work-view="tasks">Open Work →</a></div><div class="op-row"><div><strong>Improve issue routing</strong><div class="ref">agent-lcars#3200</div><div class="line">GitHub · jlapenna/agent-lcars · Open · ${sourceAdmitted ? 'Work queued locally' : 'no Work admitted'}</div></div><button class="btn btn-secondary" type="button" id="source-run" ${sourceAdmitted ? 'disabled' : ''}>${sourceAdmitted ? 'Queued · simulated' : 'Run'}</button></div></div><div class="empty-note" id="source-result" role="status">Issue status comes from the source. Run admits a separate Work item.</div></div></section>`; }
+function issueSourcesPanel() { return `<section class="panel" data-od-id="panel-issue-sources"><div><div class="panel-head"><h2>Issue sources</h2><span class="count">2</span><span class="meta">GitHub · Linear</span></div><div class="ops-rows"><div class="op-row"><div><strong>Document credential rotation</strong><div class="ref">SPR-84</div><div class="line">Linear · Tech · jlapenna/agent-lcars · Backlog</div></div><a class="source-link" href="#work">Open Work →</a></div><div class="op-row"><div><strong>Improve issue routing</strong><div class="ref">agent-lcars#3200</div><div class="line">GitHub · jlapenna/agent-lcars · Open · ${sourceAdmitted ? 'Work queued locally' : 'no Work admitted'}</div></div><button class="btn btn-secondary" type="button" id="source-run" ${sourceAdmitted ? 'disabled' : ''}>${sourceAdmitted ? 'Queued · simulated' : 'Run'}</button></div></div><div class="empty-note" id="source-result" role="status">Issue status comes from the source. Run admits a separate Work item.</div></div></section>`; }
 function jobLatest(j) { const run = jobUI.runs[j.id]; return `<div class="job-section" data-od-id="jobs-latest"><h3>${jobUI.work ? 'Work detail · simulated' : 'Latest run'}</h3>${run ? `<div class="job-notice"><strong>Queued · simulated</strong><p>This interaction created a local example only. No Work was admitted and no execution has started.</p></div><dl class="job-facts"><div><dt>Trigger</dt><dd>Manual · this prototype session</dd></div><div><dt>Parameters</dt><dd>${Object.entries(run).map(([k,v]) => `${esc(k)}: ${esc(v || 'Not set')}`).join('<br>')}</dd></div><div><dt>Result</dt><dd>Not available</dd></div></dl>${jobUI.work ? jobButton('latest', 'Back to latest run') : jobButton('work', 'Open simulated Work')}<h3>Artifacts</h3><p class="job-caption">No validated artifacts yet. When returned, artifact names and links belong here, tied to this occurrence.</p>` : `<p>No run history supplied.</p><p class="job-caption">Latest status, Work and artifacts appear together when an occurrence is available. No completed audits or results are implied.</p><dl class="job-facts"><div><dt>Work</dt><dd>Not supplied</dd></div><div><dt>Artifacts</dt><dd>Not supplied</dd></div></dl>`}</div>`; }
 function jobParameters(j) { if (j.id === 'sprinkles-heal') return [{ key:'pull_request', label:'Pull request number', hint:'Required · positive whole number', required:true, pattern:'[1-9][0-9]*', value:'' }]; if (j.id === 'sprinkles-verify') return [{ key:'deployment_url', label:'Deployment URL', hint:'Required · HTTPS address', required:true, pattern:'https://.+', value:'' },{ key:'expected_revision', label:'Expected revision', hint:'Required · commit or release reference', required:true, value:'' }]; return [{ key:'target_ref', label:'Target revision', hint:'Required · branch, tag or commit', required:true, value:'main' }]; }
 function jobRunForm(j) { const draft = jobUI.drafts[j.id] || {}; return `<form class="job-form" id="job-run-form" novalidate data-od-id="jobs-run-form"><h3>Run once</h3><p class="job-caption">Example parameters for interaction review; the real form must come from the installed recipe schema. Scheduled runs stay unchanged.</p>${jobParameters(j).map(p => `<label for="job-param-${p.key}">${p.label}<input class="field" id="job-param-${p.key}" name="${p.key}" data-job-param="${p.key}" data-od-id="jobs-param-${p.key}" value="${esc(draft[p.key] ?? p.value)}" maxlength="2048" ${p.required ? 'required' : ''} ${p.pattern ? `pattern="${p.pattern}"` : ''} aria-describedby="job-hint-${p.key} job-error-${p.key}"><span class="job-caption" id="job-hint-${p.key}">${p.hint}</span><span class="job-issue" id="job-error-${p.key}" role="alert"></span></label>`).join('')}<label for="job-note">Run note <span class="job-caption">Optional · local context for this example</span><textarea class="field" id="job-note" name="note" data-job-param="note" maxlength="2048" data-od-id="jobs-run-note">${esc(draft.note || '')}</textarea></label><p class="job-caption">Repository: ${esc(j.repo)}<br>Execution: one manual occurrence · simulated</p><div id="job-form-error" role="alert"></div><div class="job-actions"><button class="btn btn-primary" type="submit" data-od-id="jobs-queue-run">Queue simulated run</button>${jobButton('cancel-run','Cancel')}</div></form>`; }
@@ -1212,7 +1249,7 @@ function updateRegistryAction() {
 }
 phoneJobs.addEventListener('change', updateRegistryAction);
 function drawJobs(focus) {
-  if(document.body.dataset.destination !== 'jobs') return;
+  if(document.body.dataset.workPage !== 'jobs') return;
   $('#content').innerHTML=jobsPanel(); labelTableFigures(); $('.jobs').setAttribute('aria-busy',String(jobUI.pending));
   if($('#job-search')) { $('#job-search').value=jobUI.query; $('#job-filter').value=jobUI.filter; $('#toolbar').hidden=jobUI.sources||jobUI.credentials; }
   document.querySelectorAll('#toolbar :is(button,input,select), #refresh').forEach(el=>el.disabled=jobUI.pending);
@@ -1233,7 +1270,7 @@ document.addEventListener('click',e=>{ const selection=e.target.closest('[data-j
 function renderMenu(d) {
   $('#menu').innerHTML = `<div class="nav-group"><span class="eyebrow">Navigate</span>${DEST.map((x) => `<a role="menuitem" href="#${x.key}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''}>${x.label}</a>`).join('')}<hr></div>
     <span class="eyebrow">Preferences</span><button class="item" role="menuitem" type="button" id="scheme-toggle" data-od-id="scheme-toggle">Switch to ${document.documentElement.dataset.mantineColorScheme === 'light' ? 'dark' : 'light'} mode</button><button class="item lcars-density-control" role="menuitemcheckbox" type="button" id="density-toggle" data-od-id="compact-tables" aria-checked="${document.documentElement.dataset.density === 'compact'}">Compact tables <span aria-hidden="true">${document.documentElement.dataset.density === 'compact' ? 'On' : 'Off'}</span></button><button class="item" role="menuitem" type="button">Enable decision notifications</button>
-    <hr><span class="eyebrow">Console</span><div class="ident"><span class="av">JL</span><span>jlapenna <span class="dim">admin · work.operator</span></span></div>`;
+    <hr><span class="eyebrow">Console</span><a role="menuitem" href="#" data-od-id="menu-settings">Settings</a><div class="ident"><span class="av">JL</span><span>jlapenna <span class="dim">admin · work.operator</span></span></div>`;
 }
 
 function labelTableFigures() {
@@ -1245,16 +1282,25 @@ function labelTableFigures() {
     }
   }
 }
-function render(key) {
-  const d = DEST.find((x) => x.key === key) || DEST[0], v = VIEWS[d.key];
+function render(route) {
+  // `#work/<page>` opens a Work sub-page; the rail marks Work on each of them.
+  const [key, sub] = route.split('/');
+  const d = DEST.find((x) => x.key === key) || DEST[0];
+  const page = d.key === 'work' ? WORK_PAGES.find((p) => p.key === sub) || WORK_PAGES[0] : undefined;
+  const v = page && page.key !== 'items' ? VIEWS[page.key] : VIEWS[d.key];
+  const title = page ? page.title : d.title;
   document.body.dataset.destination = d.key;
+  if (page) document.body.dataset.workPage = page.key; else delete document.body.dataset.workPage;
+  const subnav = $('#subnav');
+  subnav.hidden = !page;
+  subnav.innerHTML = page ? WORK_PAGES.map((p) => `<a href="${workHref(p.key)}" ${p.key === page.key ? 'aria-current="page"' : ''} data-od-id="work-subnav-${p.key}">${p.label}</a>`).join('') : '';
   $('#refresh').disabled = false;
   $('#toolbar').hidden = false;
   $('#job-feedback').textContent = '';
   document.body.dataset.accent = d.accent;
-  document.title = `Agent LCARS — ${d.title}`;
-  $('#page-title').textContent = d.title;
-  $('#page-sub').innerHTML = d.key === 'sessions' ? `Durable session records · last 14 days · ${sessionTotal} sessions` : d.sub;
+  document.title = `Agent LCARS — ${title}`;
+  $('#page-title').textContent = title;
+  $('#page-sub').innerHTML = d.key === 'sessions' ? `Durable session records · last 14 days · ${sessionTotal} sessions` : page ? page.sub : d.sub;
   const status = d.live ? ['<b>■ LIVE</b> · synced 14:32:08', 'auto-refresh 5 s'] : ['<b class="snap">■ Snapshot</b> · loaded 14:32:08', 'refresh to update'];
   $('#sync').innerHTML = `${status[0]}<br>${status[1]}`;
   $('#sync-compact').innerHTML = status[0];
@@ -1277,12 +1323,12 @@ function render(key) {
     ${v.primary || ''}`;
   $('#content').innerHTML = v.body();
   labelTableFigures();
-  if(d.key === 'jobs') {
+  if(page?.key === 'jobs') {
     $('#sync').textContent = 'Design prototype · sample data';
     $('#sync-compact').textContent = 'Prototype · sample data';
     drawJobs();
   }
-  try { localStorage.setItem('lcars.dest', d.key); } catch (e) {}
+  try { localStorage.setItem('lcars.dest', page ? workHref(page.key).slice(1) : d.key); } catch (e) {}
 }
 
 // One simulated navigation at a time: a newer click, any route change and a
@@ -1321,18 +1367,9 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (document.body.dataset.destination === 'inbox' && e.target.closest('[data-od-id="primary-action"]')) { openDecision(0); return; }
-  const workSwitch = e.target.closest('[data-work-view]');
-  if (workSwitch) {
-    e.preventDefault();
-    workView = workSwitch.dataset.workView;
-    $('#content').innerHTML = VIEWS.work.body();
-    labelTableFigures();
-    $(`button[data-work-view="${workView}"]`).focus();
-    return;
-  }
   if (e.target.closest('#source-run')) {
     sourceAdmitted = true;
-    $('#content').innerHTML = VIEWS.work.body();
+    $('#content').innerHTML = VIEWS.issues.body();
     labelTableFigures();
     $('#source-result').textContent = 'Work queued locally for agent-lcars#3200 · simulated';
     return;
@@ -1348,7 +1385,7 @@ document.addEventListener('click', (e) => {
     return;
   }
   if(e.target.closest('#scheme-toggle')) { const light = document.documentElement.dataset.mantineColorScheme !== 'light'; document.documentElement.dataset.mantineColorScheme = light ? 'light' : 'dark'; try { localStorage.setItem('lcars.scheme', light ? 'light' : 'dark'); } catch {} renderMenu(DEST.find(d=>d.key===document.body.dataset.destination)); $('#scheme-toggle').focus(); return; }
-  if(e.target.closest('#refresh') && document.body.dataset.destination === 'jobs') { jobStartLoading(); jobBusy(()=>{ clearTimeout(jobLongTimer); clearTimeout(jobTimeout); jobUI.demo='populated'; drawJobs('#job-search'); jobMessage('Example registry refreshed; repository definitions unchanged'); },'Refreshing registry'); return; }
+  if(e.target.closest('#refresh') && document.body.dataset.workPage === 'jobs') { jobStartLoading(); jobBusy(()=>{ clearTimeout(jobLongTimer); clearTimeout(jobTimeout); jobUI.demo='populated'; drawJobs('#job-search'); jobMessage('Example registry refreshed; repository definitions unchanged'); },'Refreshing registry'); return; }
   if (e.target.closest('#menu-btn')) {
     const open = !$('#menu').hasAttribute('data-open');
     $('#menu').toggleAttribute('data-open', open); $('#menu-btn').setAttribute('aria-expanded', String(open)); return;
@@ -1369,7 +1406,7 @@ window.addEventListener('hashchange', () => { clearNavPending(); render(location
 try {
   if (localStorage.getItem('lcars.density') === 'compact') document.documentElement.dataset.density = 'compact';
 } catch {}
-let start = 'jobs';
+let start = 'work/jobs';
 try { document.documentElement.dataset.mantineColorScheme = localStorage.getItem('lcars.scheme') || 'dark'; } catch (e) {}
 render(location.hash.slice(1) || start);
 initializeExampleDigests().catch(() => {});
