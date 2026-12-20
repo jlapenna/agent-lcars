@@ -1839,6 +1839,15 @@ elif [ "$ANCHOR_TYPE" = "work" ]; then
   elif [ "$REPORT_DELIVERABLE" = 1 ] && [ "$AGENT_EXIT" -eq 0 ] && \
     REPORT_MESSAGE_FILE="$(native_report_source "${LAST_MESSAGE_FILE:-}")"; then
     OUTCOME=report
+  elif [ "$REPORT_DELIVERABLE" = 1 ] && [ "$AGENT_EXIT" -ne 0 ] && \
+    report_src="$(native_report_source "")" && [ -n "$report_src" ] && \
+    report_message_usable "$report_src"; then
+    # The saved body is the deliverable (#3450), so a failed or timed-out
+    # provider exit after a complete write still settles it. A legacy
+    # two-line record has no body here and keeps the failure outcome; the
+    # provider stop classification below still overrides a report.
+    REPORT_MESSAGE_FILE="$report_src"
+    OUTCOME=report
   else
     cat "$VERIFY_OUTPUT"
   fi
@@ -2082,7 +2091,9 @@ if [ "$OUTCOME" = report ]; then
   message_file="$REPORT_MESSAGE_FILE"
   if [ "$message_file" != "${LAST_MESSAGE_FILE:-}" ]; then
     digest="$(sha256sum < "$message_file")"
-    printf 'Submitted report attempt=%s sha256=%s\n' "$ATTEMPT_ID" "${digest%% *}"
+    report_exit_note=''
+    [ "$AGENT_EXIT" -eq 0 ] || report_exit_note=" after provider exit $AGENT_EXIT"
+    printf 'Submitted report attempt=%s sha256=%s%s\n' "$ATTEMPT_ID" "${digest%% *}" "$report_exit_note"
   fi
 else
   printf '%s' "$AGENT_MESSAGE" > "$message_file"

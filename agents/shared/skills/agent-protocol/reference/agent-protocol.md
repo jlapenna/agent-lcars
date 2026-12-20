@@ -357,7 +357,9 @@ branch on the reference format:
   `<!-- agent-result:v1:report:$ATTEMPT_ID -->` with the attempt claim in
   the same private outcome file. Write the complete report immediately below
   those two marker lines, then give the report as your final response. It is stored whole however long it is (the only bound is
-  4 MiB of UTF-8; a longer one is refused, never truncated). Only a report, park or no-op settles such an item; a PR fails it.
+  4 MiB of UTF-8; a longer one is refused, never truncated). The saved body
+  settles even if the provider then fails or hits its deadline, so write it
+  only once it is complete. Only a report, park or no-op settles such an item; a PR fails it.
   In a reply round that resumes the earlier conversation, a follow-up on a
   delivered report gets a self-contained answer in the saved body, including
   every changed finding; a reply that answers a parked question

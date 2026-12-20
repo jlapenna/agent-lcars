@@ -647,6 +647,9 @@ if [ -n "${FAKE_NATIVE_OUTCOME:-}" ]; then
   [ -n "${NATIVE_WORK_OUTCOME_FILE:-}" ] || exit 2
   printf '<!-- agent-result:v1:%s:%s -->\n<!-- attempt-claim:%s -->\n' \
     "$FAKE_NATIVE_OUTCOME" "$ATTEMPT_ID" "$ATTEMPT_ID" > "$NATIVE_WORK_OUTCOME_FILE"
+  if [ -n "${FAKE_REPORT_BODY:-}" ]; then
+    printf '%s' "$FAKE_REPORT_BODY" >> "$NATIVE_WORK_OUTCOME_FILE"
+  fi
 fi
 printf '%s' "$CODEX_HOME/sessions" > "$CODEX_SESSIONS_DIR_LOG"
 mkdir -p "$CODEX_HOME/sessions/2026/08/28"
@@ -2128,6 +2131,14 @@ jq -e '.outcome == "report" and (.message | contains("RESOURCE_EXHAUSTED"))' < <
   fail "codex native report quota prose: report discussing quota errors was reclassified ($(cat "$COMPLETE_LOG"))"
 echo "scenario codex-native-report-quota-prose: OK"
 
+export FAKE_REPORT_BODY=$'# Codex saved findings\n' FAKE_WORKER_EXIT=1 FAKE_CODEX_LAST_MESSAGE=''
+run_scenario codex-native-report-nonzero-exit codex
+unset FAKE_REPORT_BODY FAKE_WORKER_EXIT
+[ "$rc" -eq 0 ] || fail "codex native report nonzero exit: expected exit 0, got $rc"
+jq -e '.outcome == "report" and .message == "# Codex saved findings\n"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex native report nonzero exit: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario codex-native-report-nonzero-exit: OK"
+
 # A long report settles whole: 200 KB of multi-byte text, far past the former
 # 16,384-unit cap and past the kernel's 128 KiB per-argument limit that the
 # completion payload must not pass through argv.
@@ -2171,7 +2182,39 @@ export FAKE_OPENCODE_LAST_MESSAGE="You've hit your weekly limit"
 run_scenario opencode-native-report-quota opencode
 jq -e '.outcome == "provider-limit"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "opencode native report: the submitted report masked a provider limit"
+# A saved body is the deliverable, so it settles even when the provider then
+# exits non-zero or is killed at its deadline; the exit stays in the run log.
+export FAKE_OPENCODE_LAST_MESSAGE='' FAKE_OPENCODE_EXIT_CODE=1
+run_scenario opencode-native-report-nonzero-exit opencode
+[ "$rc" -eq 0 ] || fail "opencode native report nonzero exit: expected exit 0, got $rc"
+jq -e --arg body "$FAKE_REPORT_BODY" '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report nonzero exit: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+grep -Eq '^Submitted report attempt=.* sha256=[0-9a-f]{64} after provider exit 1$' "$scenario_log" ||
+  fail "opencode native report nonzero exit: the run log did not record the provider exit"
+# The same body with a structured backend-unreachable stop is still a
+# provider-capacity failure, so the lane is held.
+export FAKE_OPENCODE_BACKEND_FAILURES='LiteLLM model backend unreachable: HTTP 500: Connection error.'
+run_scenario opencode-native-report-backend-unreachable opencode
+unset FAKE_OPENCODE_BACKEND_FAILURES FAKE_OPENCODE_EXIT_CODE
+jq -e '.outcome == "provider-capacity"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report backend unreachable: the saved body masked a capacity stop ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+export FAKE_OPENCODE_SLEEP_SECONDS=2 OPENCODE_TIMEOUT_SECONDS=1 FAKE_CLOCK=1
+run_scenario opencode-native-report-deadline opencode
+unset FAKE_OPENCODE_SLEEP_SECONDS OPENCODE_TIMEOUT_SECONDS FAKE_CLOCK
+jq -e --arg body "$FAKE_REPORT_BODY" '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report deadline: the saved body did not settle ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+grep -Eq '^Submitted report attempt=.* after provider exit 124$' "$scenario_log" ||
+  fail "opencode native report deadline: the run log did not record the deadline exit"
 unset FAKE_REPORT_BODY
+# A legacy two-line record has no saved body: its report is the final
+# message, so a failed exit keeps its failure outcome, never no-deliverable.
+export FAKE_OPENCODE_LAST_MESSAGE='# Partial findings' FAKE_OPENCODE_EXIT_CODE=1
+run_scenario opencode-native-report-legacy-nonzero-exit opencode
+unset FAKE_OPENCODE_EXIT_CODE
+[ "$rc" -ne 0 ] || fail "opencode native report legacy nonzero exit: a failed legacy record reported success"
+jq -e '.outcome == "agent-failed"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report legacy nonzero exit: wrong outcome ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+echo "scenario opencode-native-report-any-exit: OK"
 export FAKE_OPENCODE_LAST_MESSAGE='# OpenCode findings'
 
 # A report record whose round ended without a usable message earns the same
