@@ -401,6 +401,18 @@ that runtime.
   - Work runs on the profile's runtime pipeline. Grants and stored specs accept
     any `claw-*` pipeline instead of a closed enum.
   - The manifest's `retry: terminal` makes lost and failed attempts terminal.
+  - Under `retry: finite`, a lost or failed attempt is replayed unchanged, at
+    most twice. An attempt that settles `setup-failed` is not replayed. The
+    launcher reports `setup-failed` only when the pinned definition fails a
+    check the image decides by itself: a definition digest or file blob
+    mismatch, OpenClaw's `config validate` answering not valid, a non-zero
+    `openclaw doctor` exit, a Doctor change the launcher refuses, or a
+    non-zero `approvals set` exit. A replay would fail the same way, so the
+    round settles failed after one attempt. Any runtime that reports
+    `setup-failed` is settled once; only the claw launcher reports it today.
+    A command that timed out or was killed, a memory guard trip, a Gateway
+    that was not ready, a failed LCARS call and an exhausted turn budget stay
+    `runner-failed` and keep the replays.
 - **Delivery:**
   - The Job's existing run brief (`GET /runs/{id}/brief`) carries the pinned
     definition and the message. LCARS reads each file from GitHub by its blob

@@ -34,7 +34,12 @@ import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { ClawFailure, readSettingsFile, stopGroup } from './claw-process.mjs';
+import {
+  ClawFailure,
+  ClawSetupFailure,
+  readSettingsFile,
+  stopGroup,
+} from './claw-process.mjs';
 
 // Room for OpenClaw to have rewritten its config with its own additions.
 const SETTINGS_SLACK_BYTES = 64 * 1024;
@@ -333,6 +338,13 @@ export async function providerAuthEnv(openclaw, { env, signal } = {}) {
       ]),
     ),
   };
+}
+
+// Whether a command ran to its own exit, so what it answered is the pinned
+// definition's on this image: one that timed out or was killed by a signal
+// (the memory guard, the OOM killer) says nothing about the definition.
+function answered(result) {
+  return !result.timedOut && Number.isInteger(result.code);
 }
 
 // Runs one OpenClaw command to completion in its own process group, so a
@@ -840,7 +852,10 @@ export async function prepareState({
   } catch {
     valid = false;
   }
-  if (!valid) throw new ClawFailure('pinned OpenClaw config failed validation');
+  if (!valid)
+    throw new (answered(validation) ? ClawSetupFailure : ClawFailure)(
+      'pinned OpenClaw config failed validation',
+    );
 
   const doctor = await run(openclaw, ['doctor', '--fix', '--non-interactive'], {
     env: childEnv,
@@ -848,7 +863,9 @@ export async function prepareState({
     signal,
   });
   if (doctor.code !== 0 || doctor.timedOut)
-    throw new ClawFailure(`openclaw doctor exited ${doctor.code}`);
+    throw new (answered(doctor) ? ClawSetupFailure : ClawFailure)(
+      `openclaw doctor exited ${doctor.code}`,
+    );
   // The agent runs Doctor's normalized copy; the verified source stays
   // untouched under the locked agent directory.
   const normalized = JSON.parse(await readFile(configPath, 'utf8'));
@@ -858,7 +875,7 @@ export async function prepareState({
     await bundledPluginProviders(openclaw, childEnv.PATH),
   );
   if (refused.length > 0)
-    throw new ClawFailure(
+    throw new ClawSetupFailure(
       `openclaw doctor would change this agent's config.json on this image beyond narrowing it: ${refused.join(', ')}`,
     );
   // Stage the turn's workspace again after Doctor, so its file repairs (for
@@ -872,7 +889,9 @@ export async function prepareState({
     { env: childEnv, timeoutMs: 120_000, signal },
   );
   if (approvals.code !== 0 || approvals.timedOut)
-    throw new ClawFailure(`openclaw approvals set exited ${approvals.code}`);
+    throw new (answered(approvals) ? ClawSetupFailure : ClawFailure)(
+      `openclaw approvals set exited ${approvals.code}`,
+    );
 
   const gateway = {
     port: await freePort(),
