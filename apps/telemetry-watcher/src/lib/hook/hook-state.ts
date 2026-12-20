@@ -21,6 +21,10 @@ export interface HookSessionState {
   readonly seq: number;
   /** When an event was last appended to the spool, ISO. */
   readonly lastShippedAt?: string;
+  /** When a subagent's liveness-only event for this session was last
+   * appended, ISO. Kept apart from `lastShippedAt` so liveness never takes
+   * the throttle window from the session's own summary-bearing events. */
+  readonly lastLivenessAt?: string;
   /** When the flusher last got a 2xx for one of this session's events, ISO.
    * Unlike `updatedAt`, this records that the hook path really delivered. */
   readonly lastDeliveredAt?: string;
@@ -47,6 +51,11 @@ export interface HookSessionState {
 /** `PostToolUse` fires per tool call; a session summary rarely changes in
  * a meaningful way faster than this. Lifecycle kinds always ship. */
 export const TOOL_EVENT_THROTTLE_MS = 15_000;
+
+/** A subagent tool call only proves its parent is still working, and idle
+ * detection works on a scale of minutes, so one such event a minute is
+ * enough. */
+export const SUBAGENT_LIVENESS_THROTTLE_MS = 60_000;
 
 export function hookSessionStateDirectory(stateDirectory: string): string {
   return path.join(stateDirectory, HOOK_SESSIONS_SUBDIRECTORY);
@@ -84,6 +93,7 @@ export function readHookSessionState(
       return undefined;
     }
     const lastShippedAt = record['lastShippedAt'];
+    const lastLivenessAt = record['lastLivenessAt'];
     const lastDeliveredAt = record['lastDeliveredAt'];
     const lastKind = record['lastKind'];
     const repoScoped = record['repoScoped'] === true;
@@ -98,6 +108,7 @@ export function readHookSessionState(
       seq,
       updatedAt,
       ...(typeof lastShippedAt === 'string' && { lastShippedAt }),
+      ...(typeof lastLivenessAt === 'string' && { lastLivenessAt }),
       ...(typeof lastDeliveredAt === 'string' && { lastDeliveredAt }),
       ...(typeof lastKind === 'string' && {
         lastKind: lastKind as SessionEventKind,
@@ -149,6 +160,23 @@ export function shouldShipEvent(
   if (!state?.lastShippedAt) return true;
   const elapsed = Date.parse(now) - Date.parse(state.lastShippedAt);
   return !Number.isFinite(elapsed) || elapsed >= throttleMs;
+}
+
+/** Whether a subagent's liveness-only event for its parent should be
+ * appended now. Any event the parent shipped recently already proves it is
+ * live; the parent's own throttle never reads this. */
+export function shouldShipSubagentLiveness(
+  state: HookSessionState | undefined,
+  now: string,
+  throttleMs = SUBAGENT_LIVENESS_THROTTLE_MS,
+): boolean {
+  const last = Math.max(
+    ...[state?.lastShippedAt, state?.lastLivenessAt].map((at) =>
+      at ? Date.parse(at) : Number.NEGATIVE_INFINITY,
+    ),
+  );
+  const elapsed = Date.parse(now) - last;
+  return Number.isNaN(elapsed) || elapsed >= throttleMs;
 }
 
 /** Lock file guarding one session's read-modify-write of its state, so two

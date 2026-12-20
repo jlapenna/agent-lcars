@@ -813,25 +813,73 @@ describe('lcars hook claude', () => {
       });
     });
 
-    it("shares the parent's tool-event throttle", async () => {
+    it("never takes the parent's own throttle window", async () => {
+      const home = tempHome();
+      const parentTool = (time: string) =>
+        executeHookCommand(
+          ['claude'],
+          deps(home, payload('PostToolUse'), { now: at(time) }),
+        ).then((r) => r.action);
+      const child = (time: string) =>
+        subagentTool(home, time)
+          .run()
+          .then((r) => r.action);
+      // A background subagent calls tools between the parent's own calls.
+      expect(await parentTool('12:00:00')).toBe('spooled');
+      expect(await child('12:00:10')).toBe('throttled');
+      expect(await parentTool('12:00:15')).toBe('spooled');
+      expect(await child('12:01:20')).toBe('spooled');
+      expect(await parentTool('12:01:30')).toBe('spooled');
+      expect(await child('12:01:40')).toBe('throttled');
+      expect(await parentTool('12:01:45')).toBe('spooled');
+      expect(await child('12:02:30')).toBe('throttled');
+      expect(await child('12:02:50')).toBe('spooled');
+      expect(spooledEvents(home).map((e) => [e.seq, !!e.summary])).toEqual([
+        [1, true],
+        [2, true],
+        [3, false],
+        [4, true],
+        [5, true],
+        [6, false],
+      ]);
+    });
+
+    it('skips an ended parent', async () => {
       const home = tempHome();
       await executeHookCommand(
         ['claude'],
-        deps(home, payload('PostToolUse'), { now: at('12:00:00') }),
+        deps(home, payload('SessionEnd'), { now: at('12:00:00') }),
       );
-      expect((await subagentTool(home, '12:00:05').run()).action).toBe(
-        'throttled',
+      expect(await subagentTool(home, '12:30:00').run()).toEqual({
+        action: 'skipped-subagent',
+        detail: 'parent ended',
+      });
+      expect(spooledEvents(home)).toHaveLength(1);
+    });
+
+    it("admits on the parent's hook state, not the subagent's checkout", async () => {
+      const home = tempHome();
+      await executeHookCommand(
+        ['claude'],
+        deps(home, payload('Stop'), { now: at('12:00:00') }),
       );
-      expect((await subagentTool(home, '12:00:20').run()).action).toBe(
-        'spooled',
+      const resolveGitRepo = vi.fn(async () => ({
+        owner: 'someone',
+        name: 'scratch',
+      }));
+      const result = await executeHookCommand(
+        ['claude'],
+        deps(
+          home,
+          payload('PostToolUse', {
+            agent_id: 'a070d6e9a0f98',
+            cwd: '/tmp/scratch-clone',
+          }),
+          { now: at('12:30:00'), resolveGitRepo },
+        ),
       );
-      expect((await subagentTool(home, '12:00:25').run()).action).toBe(
-        'throttled',
-      );
-      expect(spooledEvents(home).map((e) => [e.seq, !!e.summary])).toEqual([
-        [1, true],
-        [2, false],
-      ]);
+      expect(result.action).toBe('spooled');
+      expect(resolveGitRepo).not.toHaveBeenCalled();
     });
 
     it('never starts a summary-less parent that has no hook state', async () => {

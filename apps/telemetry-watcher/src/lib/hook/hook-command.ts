@@ -60,6 +60,7 @@ import {
   isHookFenced,
   readHookSessionState,
   shouldShipEvent,
+  shouldShipSubagentLiveness,
   writeHookSessionState,
 } from './hook-state';
 import {
@@ -668,6 +669,10 @@ async function handleRuntimeHook(
   let repo: { owner: string; name: string } | undefined;
   if (config.runner) {
     repo = config.runner.repo;
+  } else if (parentLiveness) {
+    // A liveness-only event carries no repository or branch, and the
+    // subagent may work in a checkout its parent never named. The parent's
+    // own hook state, checked under the lock, is the admission.
   } else {
     repo = payload.cwd
       ? await deps.resolveGitRepo(payload.cwd, config.repos)
@@ -729,6 +734,12 @@ async function handleRuntimeHook(
       log('skipped-subagent', `session=${sessionTag} no parent state`);
       return { action: 'skipped-subagent', detail: 'no parent state' };
     }
+    if (parentLiveness && state?.lastKind === 'end') {
+      // A child's tool call that lost the race with its parent's end must
+      // not mark the ended parent live again.
+      log('skipped-subagent', `session=${sessionTag} parent ended`);
+      return { action: 'skipped-subagent', detail: 'parent ended' };
+    }
     const livenessOnly =
       parentLiveness || (!config.runner && !repo && state?.repoScoped === true);
     if (livenessOnly && payload.isSubagent && !parentLiveness) {
@@ -738,13 +749,20 @@ async function handleRuntimeHook(
       );
       return { action: 'skipped-unlisted' };
     }
-    if (!shouldShipEvent(kind, state, now)) {
+    // Liveness has its own, longer window so a busy subagent never takes
+    // the window the parent's own summary-bearing events ship in.
+    if (
+      parentLiveness
+        ? !shouldShipSubagentLiveness(state, now)
+        : !shouldShipEvent(kind, state, now)
+    ) {
       writeHookSessionState(stateDirectory, {
         version: 1,
         sessionId: payload.sessionId,
         runtime,
         seq: state?.seq ?? 0,
         ...(state?.lastShippedAt && { lastShippedAt: state.lastShippedAt }),
+        ...(state?.lastLivenessAt && { lastLivenessAt: state.lastLivenessAt }),
         ...(state?.lastKind && { lastKind: state.lastKind }),
         ...(state?.repoScoped && { repoScoped: true }),
         ...herdrPaneState(state),
@@ -910,7 +928,14 @@ async function handleRuntimeHook(
       version: 1,
       sessionId: payload.sessionId,
       seq,
-      lastShippedAt: now,
+      ...(parentLiveness
+        ? {
+            ...(state?.lastShippedAt && {
+              lastShippedAt: state.lastShippedAt,
+            }),
+            lastLivenessAt: now,
+          }
+        : { lastShippedAt: now }),
       runtime,
       lastKind: kind,
       // A child's checkout says nothing about where its parent shipped.
