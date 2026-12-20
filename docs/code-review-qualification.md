@@ -235,5 +235,10 @@ request carries `reasoning_effort: "medium"`; a CLI variant without a declared
 model variant is not sufficient. Other worker modes send no effort, so the
 lane applies the model's default. Codex review rounds, including a correction
 on the same thread, set `model_reasoning_effort = "low"` through the Codex CLI.
-Other Codex run modes use their existing configuration. Claude print mode
+Other Codex run modes use their existing configuration. Antigravity review
+rounds, including a correction round on the same conversation, pass
+`--effort low` to agy, so the session runs on the low variant of the account's
+default model family (for example `gemini-4-neon-low`); the session's `model`
+field is the observable that confirms it. Other Antigravity modes keep the
+account default. Claude print mode
 keeps awaiting background reviewers under that bounded outer deadline.
