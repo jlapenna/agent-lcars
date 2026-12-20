@@ -77,11 +77,18 @@ done
 # review may block on and report the classification in the receipt.
 for shared_text in 'git diff --name-only "$(git merge-base origin/<baseRefName> <prev_reviewed_sha>)" <prev_reviewed_sha>' \
   'git diff --name-only "$(git merge-base origin/<baseRefName> HEAD)" HEAD' \
-  'git diff --numstat <prev_reviewed_sha> HEAD -- $pr_files' \
+  '[ "${#pr_files[@]}" -gt 0 ] && git diff --numstat <prev_reviewed_sha> HEAD -- "${pr_files[@]}"' \
+  'skip both `git diff --numstat` and the merge-resolution read below' \
   'Merging or rebasing the base into the branch is not a base change' \
   'differs from the previous review'"'"'s (a retarget)' \
   '**Re-review scope (`Round 2+`).**' \
   'the coordinator classifies each validated' \
+  'finding by cause, not by the line it is anchored on' \
+  'reviews; child reviewers and validators keep the inputs step 3 gives' \
+  '`prior-unfixed`: an earlier blocking LCARS finding' \
+  'one: it keeps its non-blocking status and is classified by its cause' \
+  'including breakage that surfaces in unchanged callers,' \
+  '`previously reviewed`: a defect fully present at `prev_reviewed_sha`,' \
   'the re-review classification counts (`prior-unfixed`, `delta-introduced`,'; do
   for adapter in "$out/README.md" "$out/opencode.md"; do
     grep -Fq "$shared_text" "$adapter" || fail "$(basename "$adapter") lost: $shared_text"

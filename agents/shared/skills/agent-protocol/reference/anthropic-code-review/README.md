@@ -81,16 +81,17 @@ review and comment-quality guidance applies.
    only in the files this PR changes against its base at either revision:
 
    ```bash
-   pr_files=$({ git diff --name-only "$(git merge-base origin/<baseRefName> <prev_reviewed_sha>)" <prev_reviewed_sha>
+   mapfile -t pr_files < <({ git diff --name-only "$(git merge-base origin/<baseRefName> <prev_reviewed_sha>)" <prev_reviewed_sha>
      git diff --name-only "$(git merge-base origin/<baseRefName> HEAD)" HEAD; } | sort -u)
-   git diff --numstat <prev_reviewed_sha> HEAD -- $pr_files
+   [ "${#pr_files[@]}" -gt 0 ] && git diff --numstat <prev_reviewed_sha> HEAD -- "${pr_files[@]}"
    ```
 
    Merging or rebasing the base into the branch is not a base change: files
    only the base changed drop out of this delta, so they count toward neither
    the 200-line limit nor the listed paths below. A base commit's edits to a
    file this PR also changes still count. An empty file set means an empty
-   delta.
+   delta: skip both `git diff --numstat` and the merge-resolution read below,
+   because without a pathspec they cover every file.
 
    Select the execution tier from concrete PR and git evidence:
    - **Coordinator fast-path (single session, 0 child subagents):**
@@ -101,7 +102,7 @@ review and comment-quality guidance applies.
        `runner-image`, or `claw-image` paths. Inspect that delta (plus
        surrounding callers), the conflict resolutions of any merge in
        `prev_reviewed_sha..HEAD` that touch the PR's files
-       (`git log --merges --remerge-diff <prev_reviewed_sha>..HEAD -- $pr_files`),
+       (`[ "${#pr_files[@]}" -gt 0 ] && git log --merges --remerge-diff <prev_reviewed_sha>..HEAD -- "${pr_files[@]}"`),
        and every unresolved `agent-lcars-reviewer[bot]` review thread directly
        in the coordinator session. Do **not** re-litigate untouched files or
        lines already reviewed at `prev_reviewed_sha`.
@@ -273,12 +274,21 @@ review and comment-quality guidance applies.
      `agent-lcars-reviewer[bot]` review for the same `baseRefName`, or its
      `prev_reviewed_sha` is unreachable, judge every finding by the rules
      above alone. After validation, the coordinator classifies each validated
-     finding; child reviewers and validators keep the inputs step 3 gives
+     finding by cause, not by the line it is anchored on. For this it reads
+     the bodies and review threads of earlier `agent-lcars-reviewer[bot]`
+     reviews; child reviewers and validators keep the inputs step 3 gives
      them and never see earlier findings:
-     - `prior-unfixed`: an earlier LCARS finding, or a same-class sibling of
-       one, still present at `HEAD`;
-     - `delta-introduced`: in the PR's own delta;
-     - `previously reviewed`: on code unchanged since `prev_reviewed_sha`.
+     - `prior-unfixed`: an earlier blocking LCARS finding (an unresolved
+       `agent-lcars-reviewer[bot]` inline thread or a requested change of a
+       `REQUEST_CHANGES` review), or a same-class sibling of one, still
+       present at `HEAD`. An earlier `Follow-ups (non-blocking)` item is not
+       one: it keeps its non-blocking status and is classified by its cause
+       like any other finding, normally `previously reviewed`;
+     - `delta-introduced`: a defect whose trigger is a change in the PR's own
+       delta, including breakage that surfaces in unchanged callers,
+       consumers or configuration readers;
+     - `previously reviewed`: a defect fully present at `prev_reviewed_sha`,
+       with the same trigger already there.
 
      `prior-unfixed` and `delta-introduced` findings block as usual. A
      `previously reviewed` finding, and any finding that contradicts this
