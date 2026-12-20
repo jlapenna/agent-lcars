@@ -476,15 +476,13 @@ describe('lcars hook claude', () => {
       (
         await executeHookCommand(
           ['claude'],
-          deps(home, payload('PostToolUse', { agent_id: 'sub-1' })),
+          deps(home, payload('Stop', { agent_id: 'sub-1' })),
         )
       ).action,
     ).toBe('skipped-subagent');
     expect(
       fs.readFileSync(path.join(home, STATE_DIR, 'hook.log'), 'utf8'),
-    ).toContain(
-      'skipped-subagent parent=session- child=sub-1 event=PostToolUse',
-    );
+    ).toContain('skipped-subagent parent=session- child=sub-1 event=Stop');
     expect(
       (await executeHookCommand(['claude'], deps(home, payload('PreCompact'))))
         .action,
@@ -693,7 +691,8 @@ describe('lcars hook claude', () => {
       ].join('\n'),
     );
 
-    // Mid-turn PostToolUse inside a subagent stays skipped to avoid per-tool hook churn.
+    // Mid-turn PostToolUse inside a subagent never produces a child doc; with
+    // no parent state it ships nothing at all.
     const midTurn = deps(
       home,
       payload('PostToolUse', {
@@ -749,6 +748,124 @@ describe('lcars hook claude', () => {
     expect(await executeHookCommand(['claude'], unverified)).toEqual({
       action: 'skipped-subagent',
       detail: 'unverified child transcript',
+    });
+  });
+
+  describe('a subagent tool call keeps its parent live', () => {
+    const at = (time: string) => () => new Date(`2026-10-10T${time}.000Z`);
+    const subagentTool = (home: string, time: string) => {
+      const readTranscriptLines = vi.fn(() => [] as string[]);
+      return {
+        readTranscriptLines,
+        run: () =>
+          executeHookCommand(
+            ['claude'],
+            deps(home, payload('PostToolUse', { agent_id: 'a070d6e9a0f98' }), {
+              now: at(time),
+              readTranscriptLines,
+            }),
+          ),
+      };
+    };
+
+    it('ships a liveness-only event for the parent that the flusher applies on top of its doc', async () => {
+      const home = tempHome();
+      await executeHookCommand(
+        ['claude'],
+        deps(home, payload('Stop'), { now: at('12:00:00') }),
+      );
+      const call = subagentTool(home, '12:30:00');
+      expect((await call.run()).action).toBe('spooled');
+      expect(call.readTranscriptLines).not.toHaveBeenCalled();
+
+      const [parentStop, liveness] = spooledEvents(home);
+      expect(liveness).toMatchObject({
+        sessionId: SESSION_ID,
+        kind: 'tool',
+        seq: 2,
+        runtime: { hookEvent: 'PostToolUse' },
+      });
+      expect(liveness).not.toHaveProperty('summary');
+      expect(
+        readHookSessionState(
+          path.join(home, STATE_DIR),
+          `${SESSION_ID}--subagent--a070d6e9a0f98`,
+        ),
+      ).toBeUndefined();
+
+      const stored = sessionWriteForEvent(
+        parentStop,
+        undefined,
+        parentStop.occurredAt,
+      );
+      const write = sessionWriteForEvent(
+        liveness,
+        stored?.doc,
+        liveness.occurredAt,
+      );
+      expect(write?.doc).toMatchObject({
+        sessionId: SESSION_ID,
+        liveness: 'live',
+        lastActivityAt: '2026-10-10T12:30:00.000Z',
+        tokens: stored?.doc.tokens,
+        deliverables: stored?.doc.deliverables,
+        repo: stored?.doc.repo,
+      });
+    });
+
+    it("shares the parent's tool-event throttle", async () => {
+      const home = tempHome();
+      await executeHookCommand(
+        ['claude'],
+        deps(home, payload('PostToolUse'), { now: at('12:00:00') }),
+      );
+      expect((await subagentTool(home, '12:00:05').run()).action).toBe(
+        'throttled',
+      );
+      expect((await subagentTool(home, '12:00:20').run()).action).toBe(
+        'spooled',
+      );
+      expect((await subagentTool(home, '12:00:25').run()).action).toBe(
+        'throttled',
+      );
+      expect(spooledEvents(home).map((e) => [e.seq, !!e.summary])).toEqual([
+        [1, true],
+        [2, false],
+      ]);
+    });
+
+    it('never starts a summary-less parent that has no hook state', async () => {
+      const home = tempHome();
+      expect(await subagentTool(home, '12:00:00').run()).toEqual({
+        action: 'skipped-subagent',
+        detail: 'no parent state',
+      });
+      expect(spooledEvents(home)).toEqual([]);
+      expect(
+        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID),
+      ).toBeUndefined();
+    });
+
+    it("leaves a workspace parent's scope as it was", async () => {
+      const home = tempHome();
+      fs.writeFileSync(
+        path.join(home, '.config/agent-lcars/config.json'),
+        JSON.stringify({ repos: ['jlapenna/*'], workspaces: ['~/p'] }),
+      );
+      await executeHookCommand(
+        ['claude'],
+        deps(home, payload('Stop', { cwd: path.join(home, 'p') }), {
+          now: at('12:00:00'),
+          resolveGitRepo: async () => undefined,
+          isInsideGitCheckout: () => false,
+        }),
+      );
+      expect((await subagentTool(home, '12:30:00').run()).action).toBe(
+        'spooled',
+      );
+      expect(
+        readHookSessionState(path.join(home, STATE_DIR), SESSION_ID),
+      ).not.toHaveProperty('repoScoped');
     });
   });
 });

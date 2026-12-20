@@ -592,6 +592,10 @@ async function handleRuntimeHook(
   let codexParentId: string | undefined;
   let claudeSubagent:
     { parentId: string; agentId: string; childSessionId: string } | undefined;
+  // A mid-turn Claude subagent tool call reports that its parent is still
+  // working. It ships for the parent as a liveness-only event, so an
+  // orchestrator waiting on long subagents does not age out of Console.
+  let parentLiveness = false;
   if (payload.isSubagent) {
     const initialPayload = payload;
     const skipSubagent = () => {
@@ -642,6 +646,9 @@ async function handleRuntimeHook(
         sessionId: childSessionId,
         transcriptPath: resolveClaudeChildTranscriptPath(payload),
       };
+    } else if (runtime === 'claude' && kind === 'tool') {
+      // `session_id` already names the parent; keep it.
+      parentLiveness = true;
     } else {
       return skipSubagent();
     }
@@ -716,8 +723,15 @@ async function handleRuntimeHook(
     // and the repository evidence that doc holds stays as it was.
     // Subagent children keep the skip: their events need a verified child
     // transcript.
-    const livenessOnly = !config.runner && !repo && state?.repoScoped === true;
-    if (livenessOnly && payload.isSubagent) {
+    if (parentLiveness && !state) {
+      // Nothing stored for the parent to apply liveness on top of; never
+      // start a summary-less parent from a child's tool call.
+      log('skipped-subagent', `session=${sessionTag} no parent state`);
+      return { action: 'skipped-subagent', detail: 'no parent state' };
+    }
+    const livenessOnly =
+      parentLiveness || (!config.runner && !repo && state?.repoScoped === true);
+    if (livenessOnly && payload.isSubagent && !parentLiveness) {
       log(
         'skipped-unlisted',
         `session=${sessionTag} event=${payload.hookEventName} repo-scoped`,
@@ -764,7 +778,7 @@ async function handleRuntimeHook(
             transcriptPath,
             payload.sessionId,
           );
-    if (payload.isSubagent && !reduced) {
+    if (payload.isSubagent && !parentLiveness && !reduced) {
       log(
         'skipped-subagent',
         `session=${sessionTag} unverified child transcript`,
@@ -899,7 +913,10 @@ async function handleRuntimeHook(
       lastShippedAt: now,
       runtime,
       lastKind: kind,
-      ...((repo || state?.repoScoped) && { repoScoped: true }),
+      // A child's checkout says nothing about where its parent shipped.
+      ...(((repo && !parentLiveness) || state?.repoScoped) && {
+        repoScoped: true,
+      }),
       ...herdrPane,
       updatedAt: now,
     });
