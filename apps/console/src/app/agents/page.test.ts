@@ -13,12 +13,15 @@ vi.mock('../../lib/dashboard-data', () => ({
   getCachedAgentActivity: activity,
 }));
 
+import { LIVE_RUNS_UNAVAILABLE } from '../../lib/agent-activity';
 import RetiredAgentsPage from './page';
 
 describe('retired Agents route', () => {
   beforeEach(() => {
     auth.mockResolvedValue({ user: { isAdmin: true } });
-    activity.mockResolvedValue({ data: { liveRuns: [{ id: 'live-run' }] } });
+    activity.mockResolvedValue({
+      data: { liveRuns: [{ id: 'live-run' }], warnings: [] },
+    });
   });
 
   it('sends /agents to Bridge with its query', async () => {
@@ -51,6 +54,17 @@ describe('retired Agents route', () => {
         searchParams: Promise.resolve({ sel: 'run:finished-run' }),
       }),
     ).rejects.toThrow('NEXT_REDIRECT /sessions?sel=run%3Afinished-run');
+    await expect(
+      RetiredAgentsPage({
+        searchParams: Promise.resolve({ sel: 'run:live-run' }),
+      }),
+    ).rejects.toThrow('NEXT_REDIRECT /?sel=run%3Alive-run');
+  });
+
+  it('keeps a run on Bridge when the live-runs read failed', async () => {
+    activity.mockResolvedValue({
+      data: { liveRuns: [], warnings: [LIVE_RUNS_UNAVAILABLE] },
+    });
     await expect(
       RetiredAgentsPage({
         searchParams: Promise.resolve({ sel: 'run:live-run' }),

@@ -124,6 +124,21 @@ describe('retiredBridgeStoppedWorkHref', () => {
     );
   });
 
+  it('moves a stopped-work page with no selection', () => {
+    expect(retiredBridgeStoppedWorkHref({ stoppedCursor: 'c' })).toBe(
+      '/work?stoppedCursor=c',
+    );
+  });
+
+  it('keeps a run or session preview on Bridge, ignoring its stale cursor', () => {
+    expect(
+      retiredBridgeStoppedWorkHref({ sel: 'run:abc', stoppedCursor: 'c' }),
+    ).toBeUndefined();
+    expect(
+      retiredBridgeStoppedWorkHref({ sel: 'session:s1', stoppedCursor: 'c' }),
+    ).toBeUndefined();
+  });
+
   it('leaves every other Bridge address alone', () => {
     expect(retiredBridgeStoppedWorkHref({ sel: 'run:r1' })).toBeUndefined();
     expect(retiredBridgeStoppedWorkHref({ repo: 'octo/app' })).toBeUndefined();

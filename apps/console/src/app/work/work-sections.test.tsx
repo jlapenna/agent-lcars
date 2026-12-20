@@ -27,6 +27,14 @@ vi.mock('@/lib/dashboard-data', () => ({
   oldestFetchedAt: (...at: string[]) => [...at].sort()[0],
 }));
 vi.mock('@/lib/cli-sessions', () => ({ getCliSessions: mocks.cliSessions }));
+vi.mock('@/lib/github-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/github-client')>()),
+  // The one watched repository; any other `?repo=` scopes nothing.
+  parseRepoFilterParam: (raw: string | undefined) =>
+    raw === 'jlapenna/agent-lcars'
+      ? { owner: 'jlapenna', name: 'agent-lcars' }
+      : undefined,
+}));
 vi.mock('@/lib/authoritative-task-state', () => ({
   readAuthoritativeTaskStates: mocks.taskStates,
 }));
@@ -39,6 +47,7 @@ vi.mock('next/navigation', () => ({
 import { LIVE_RUNS_UNAVAILABLE } from '@/lib/agent-activity';
 
 import {
+  claimedIdleMatchesState,
   ClaimedIdleWorkSection,
   stoppedStateFilter,
   StoppedWorkSection,
@@ -170,6 +179,50 @@ describe('StoppedWorkSection', () => {
   });
 });
 
+describe('StoppedWorkSection scope', () => {
+  it('scopes only by a watched repository and honours the Work window', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(
+      Date.parse('2026-11-26T18:00:00.000Z'),
+    );
+    mocks.auth.mockResolvedValue(admin);
+    mocks.context.mockResolvedValue(workOperator);
+    mocks.readStoppedWork.mockResolvedValue({
+      items: [
+        stopped('01AAAAAAAAAAAAAAAAAAAAAAAA', 'Recent stop'),
+        {
+          ...stopped('01BBBBBBBBBBBBBBBBBBBBBBBB', 'Old stop'),
+          updatedAt: '2026-11-01T00:00:00.000Z',
+        },
+      ],
+      hasMoreTasks: false,
+    });
+    show(
+      await StoppedWorkSection({
+        query: { repo: 'someone/unwatched', window: '24h' },
+        sections: {},
+      }),
+    );
+    expect(mocks.readStoppedWork).toHaveBeenCalledWith(workOperator, {
+      repo: undefined,
+      rawCursor: undefined,
+    });
+    const panel = screen.getByTestId('parked-work-panel');
+    expect(panel).toHaveTextContent('Recent stop');
+    expect(panel).not.toHaveTextContent('Old stop');
+    vi.restoreAllMocks();
+  });
+});
+
+describe('claimedIdleMatchesState', () => {
+  it('keeps claimed, idle work only under no state or running', () => {
+    expect(claimedIdleMatchesState(undefined)).toBe(true);
+    expect(claimedIdleMatchesState('running')).toBe(true);
+    for (const state of ['done', 'parked', 'failed', 'canceled']) {
+      expect(claimedIdleMatchesState(state)).toBe(false);
+    }
+  });
+});
+
 describe('stoppedStateFilter', () => {
   it('keeps stopped work for no state, parked or failed', () => {
     expect(stoppedStateFilter(undefined)).toBeUndefined();
@@ -187,6 +240,15 @@ describe('ClaimedIdleWorkSection', () => {
     expect(mocks.queueItems).not.toHaveBeenCalled();
     expect(mocks.activity).not.toHaveBeenCalled();
     expect(mocks.taskStates).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing under a Work state that excludes open work', async () => {
+    mocks.auth.mockResolvedValue(admin);
+    expect(
+      await ClaimedIdleWorkSection({ query: { state: 'done' } }),
+    ).toBeNull();
+    expect(mocks.auth).not.toHaveBeenCalled();
+    expect(mocks.queueItems).not.toHaveBeenCalled();
   });
 
   it('renders nothing when no claim is idle', async () => {

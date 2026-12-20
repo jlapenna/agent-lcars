@@ -252,6 +252,8 @@ describe('producer freshness in the fleet chip', () => {
     expect(screen.getByTestId('fleet-online')).toHaveTextContent(
       /^5( \/ \d+)?$/,
     );
+    // The busy runners stay beside the figure, as the old chip read them.
+    expect(screen.getByTestId('fleet-busy')).toHaveTextContent('(2 running)');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
@@ -260,6 +262,7 @@ describe('producer freshness in the fleet chip', () => {
     );
     // The Bridge's runner figure expires with the same producer deadline.
     expect(screen.getByTestId('fleet-online')).toHaveTextContent('—');
+    expect(screen.queryByTestId('fleet-busy')).toBeNull();
   });
 
   it('fails closed when projected counts lack a valid producer deadline', () => {

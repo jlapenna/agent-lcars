@@ -481,7 +481,11 @@ async function IndexBody({
             view,
             now,
           }),
-          sessionsHref: outcomesHref,
+          // The figure counts the last 24 hours; the link opens that window.
+          sessionsHref: finishedRunsHref(repoFilterKey, {
+            ...view,
+            window: '24h',
+          }),
           finishedRuns: activity.warnings.includes(RECENT_RUNS_UNAVAILABLE)
             ? undefined
             : finishedRunsLastDay(
@@ -552,6 +556,7 @@ async function IndexBody({
           <div className="bridge-stack">
             <CliSessionsPanel
               sessions={activeCliSessions}
+              unavailable={cliSessionWarnings.length > 0}
               hiddenHostSessions={hiddenHostSessions}
               allSessionsHref={cliSessionsArchiveHref(undefined, view.agent)}
               footer={

@@ -17,14 +17,22 @@ export const JOB_REGISTRY_UNAVAILABLE =
  * the same single list read that page makes.
  */
 export async function jobRegistryWarning(): Promise<string | undefined> {
+  let work: Awaited<ReturnType<typeof workContext>>;
   try {
-    const { principal, runtime } = await workContext();
-    if (
-      !principal?.scopes.has('work.operator') ||
-      !principal.pipelines.includes('goose')
-    ) {
-      return undefined;
-    }
+    work = await workContext();
+  } catch (error) {
+    // No principal, so no read: Bridge's Work panels report this failure.
+    logger.error('agent-lcars: Bridge job registry context failed:', error);
+    return undefined;
+  }
+  const { principal, runtime } = work;
+  if (
+    !principal?.scopes.has('work.operator') ||
+    !principal.pipelines.includes('goose')
+  ) {
+    return undefined;
+  }
+  try {
     await repositoryJobs(runtime).listFor(principal);
     return undefined;
   } catch (error) {

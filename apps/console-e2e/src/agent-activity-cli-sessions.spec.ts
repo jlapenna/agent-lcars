@@ -91,7 +91,11 @@ test.describe('Bridge destination summaries @smoke', () => {
       summaries.getByRole('link', { name: /Inbox/ }),
     ).toHaveAttribute('href', '/inbox');
     const sessionsSummary = summaries.getByRole('link', { name: /Sessions/ });
-    await expect(sessionsSummary).toHaveAttribute('href', '/sessions');
+    // The 24-hour count opens the 24-hour list.
+    await expect(sessionsSummary).toHaveAttribute(
+      'href',
+      '/sessions?window=24h',
+    );
     await expect(sessionsSummary).toContainText('Runs finished · 24h');
     const workSummary = summaries.getByRole('link', { name: /Work/ });
     await expect(workSummary).toHaveAttribute('href', '/work');
@@ -164,6 +168,37 @@ test.describe('Bridge destination summaries @smoke', () => {
     await expect(page).toHaveURL(
       '/work?repo=supersprinklesracing%2Fsprinkles&q=flaky&sel=parked%3Awork%3A01MISSING',
     );
+  });
+
+  test('keeps a saved Bridge run preview whose link carried a stopped page', async ({
+    page,
+  }) => {
+    // The old Bridge put its stopped-work cursor on every row link.
+    await page.goto('/?sel=run%3Aabc&stoppedCursor=c');
+    await expect(page).toHaveURL(/^[^?]*\/\?sel=run%3Aabc&stoppedCursor=c$/);
+    await expect(
+      page.locator(
+        '.console-header[data-current="deck"]:not([data-streaming-fallback])',
+      ),
+    ).toHaveCount(1);
+  });
+
+  test('keeps the Sessions repository scope on the rail', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/sessions?repo=supersprinklesracing%2Fsprinkles');
+    const rail = page.getByRole('navigation', { name: 'Console sections' });
+    for (const [destination, path] of [
+      ['deck', '/'],
+      ['inbox', '/inbox'],
+      ['work', '/work'],
+    ]) {
+      await expect(
+        rail.locator(`a[data-destination="${destination}"]`),
+      ).toHaveAttribute(
+        'href',
+        `${path}?repo=supersprinklesracing%2Fsprinkles`,
+      );
+    }
   });
 
   test('keeps the repository scope on the rail and the Shuttlebay summary', async ({

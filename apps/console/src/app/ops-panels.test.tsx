@@ -162,6 +162,18 @@ function makeCliSession(overrides: Partial<CliSession> = {}): CliSession {
 }
 
 describe('CliSessionsPanel', () => {
+  it('marks a failed session read unavailable rather than zero', () => {
+    render(
+      <MantineProvider>
+        <CliSessionsPanel sessions={[]} unavailable />
+      </MantineProvider>,
+    );
+    const panel = screen.getByTestId('cli-sessions-panel');
+    expect(panel).toHaveTextContent('—');
+    expect(panel).toHaveTextContent('CLI session telemetry unavailable.');
+    expect(panel).not.toHaveTextContent('No interactive sessions');
+  });
+
   it('discloses the host sessions a repository filter left out', () => {
     render(
       <MantineProvider>

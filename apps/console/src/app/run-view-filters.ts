@@ -145,6 +145,8 @@ export function finishedRunsHref(
   if (repo) query.set('repo', repo);
   if (filters.agent) query.set('agent', SESSION_AGENT[filters.agent]);
   if (filters.q) query.set('q', filters.q);
+  // Sessions' finished runs read the same window parameter.
+  if (filters.window) query.set('window', filters.window);
   return query.size ? `/sessions?${query}` : '/sessions';
 }
 

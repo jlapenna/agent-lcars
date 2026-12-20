@@ -26,6 +26,7 @@ import {
   matchesClaimedAgent,
   matchesFind,
   parseRunViewFilters,
+  runWindowStart,
 } from '../run-view-filters';
 import {
   matchesStoppedWork,
@@ -46,6 +47,23 @@ export function stoppedStateFilter(
   const value = state?.trim();
   if (!value) return undefined;
   return value === 'parked' || value === 'failed' ? value : 'excluded';
+}
+
+/** Claimed, idle work is open and unfinished: it shows under no state
+ * filter or `running`, and under no other state. */
+export function claimedIdleMatchesState(state: string | undefined): boolean {
+  const value = state?.trim();
+  return !value || value === 'running';
+}
+
+/** The Work toolbar's window (`?window=`, 1h/24h/7d) as the oldest update a
+ * section row may have; undefined for all. Both sections apply it to the
+ * row's `updatedAt`, as the Work list does. */
+function workWindowStart(
+  window: string | undefined,
+  now: number,
+): number | undefined {
+  return runWindowStart(parseRunViewFilters({ window }).window, now);
 }
 
 /** When a section's data was read, as the retired Agents page showed it. */
@@ -117,15 +135,22 @@ export async function StoppedWorkSection({
   if (!work.principal?.scopes.has('work.operator')) return null;
 
   const { stoppedCursor, sel } = sections;
+  // Only a watched repository scopes the section, as on the old Bridge and
+  // in the claimed-idle section below.
+  const repoFilter = parseRepoFilterParam(query.repo);
   const page = await readStoppedWork(work, {
-    repo: query.repo?.trim() || undefined,
+    repo: repoFilter ? repoKey(repoFilter) : undefined,
     rawCursor: stoppedCursor,
   });
-  const readAt = new Date().toISOString();
+  const now = Date.now();
+  const readAt = new Date(now).toISOString();
   const view = { agent: query.agent?.trim(), q: query.q?.trim() };
+  const windowStart = workWindowStart(query.window, now);
   const items = page.items.filter(
     (item) =>
       (stoppedState === undefined || item.state === stoppedState) &&
+      (windowStart === undefined ||
+        Date.parse(item.updatedAt) >= windowStart) &&
       matchesStoppedWork(item, view),
   );
   const detail = resolveBridgeDetail({
@@ -186,6 +211,9 @@ export async function ClaimedIdleWorkSection({
 }: {
   query: WorkListParams;
 }) {
+  // Claimed, idle work is open and unfinished: a state filter naming a
+  // finished or stopped state excludes it.
+  if (!claimedIdleMatchesState(query.state)) return null;
   const session = await auth();
   if (!session?.user?.isAdmin) return null;
 
@@ -224,9 +252,12 @@ export async function ClaimedIdleWorkSection({
 
   const repoFilter = parseRepoFilterParam(query.repo);
   const filters = parseRunViewFilters({ agent: query.agent, q: query.q });
+  const windowStart = workWindowStart(query.window, Date.now());
   const shown = claimedIdle.filter(
     (item) =>
       (!repoFilter || repoKey(item.repo) === repoKey(repoFilter)) &&
+      (windowStart === undefined ||
+        Date.parse(item.updatedAt) >= windowStart) &&
       matchesClaimedAgent(
         item,
         authoritative.states.get(repoItemKey(item.repo, item.number))?.spec

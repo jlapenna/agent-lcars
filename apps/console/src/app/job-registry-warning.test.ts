@@ -31,9 +31,10 @@ describe('jobRegistryWarning', () => {
     expect(await jobRegistryWarning()).toBe(JOB_REGISTRY_UNAVAILABLE);
   });
 
-  it('warns when the Work context cannot be built', async () => {
+  it('reads nothing when the Work context cannot name the login', async () => {
     context.mockRejectedValue(new Error('no runtime'));
-    expect(await jobRegistryWarning()).toBe(JOB_REGISTRY_UNAVAILABLE);
+    expect(await jobRegistryWarning()).toBeUndefined();
+    expect(listFor).not.toHaveBeenCalled();
   });
 
   it('says nothing when the registry reads', async () => {
@@ -44,11 +45,14 @@ describe('jobRegistryWarning', () => {
   });
 
   it('reads nothing for a login that cannot open Jobs', async () => {
-    context.mockResolvedValue({
-      principal: { scopes: new Set(['work.operator']), pipelines: ['claude'] },
-      runtime: {},
-    });
-    expect(await jobRegistryWarning()).toBeUndefined();
+    for (const principal of [
+      { scopes: new Set(['work.operator']), pipelines: ['claude'] },
+      { scopes: new Set(['work.viewer']), pipelines: ['goose'] },
+      undefined,
+    ]) {
+      context.mockResolvedValue({ principal, runtime: {} });
+      expect(await jobRegistryWarning()).toBeUndefined();
+    }
     expect(listFor).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,5 @@
 import { auth } from '../../auth';
+import { LIVE_RUNS_UNAVAILABLE } from '../../lib/agent-activity';
 import { getCachedAgentActivity } from '../../lib/dashboard-data';
 import {
   redirectRetiredRoute,
@@ -9,7 +10,7 @@ import {
 
 /** The live runs, read only to place a saved `?sel=run:` link: a live run
  * stays on Bridge, a finished one opens on Sessions. Only an admin, who
- * could open either, gets the read. */
+ * could open either, gets the read; a failed read places nothing. */
 async function liveRunIdsFor(
   params: RetiredRouteSearchParams,
 ): Promise<ReadonlySet<string> | undefined> {
@@ -23,6 +24,9 @@ async function liveRunIdsFor(
   const session = await auth();
   if (!session?.user?.isAdmin) return undefined;
   const { data } = await getCachedAgentActivity();
+  // Without the live-runs read no run is known to be finished: stay on
+  // Bridge, which can still show it, rather than guess Sessions.
+  if (data.warnings.includes(LIVE_RUNS_UNAVAILABLE)) return undefined;
   return new Set(data.liveRuns.map((run) => run.id));
 }
 

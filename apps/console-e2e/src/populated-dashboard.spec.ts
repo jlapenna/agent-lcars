@@ -113,11 +113,14 @@ test.describe('populated dashboard', () => {
       'Direct executor ready (limit 3)',
     );
     await expect(page.getByTestId('fleet-online')).toHaveText(/^2( \/ \d+)?$/);
+    // The busy runners stay beside the figure, as the old chip read them.
+    await expect(page.getByTestId('fleet-busy')).toHaveText('(1 running)');
     await page.clock.fastForward(195_000);
     await expect(page.getByTestId('fleet-chip')).toHaveText(
       'Direct executor status unavailable',
     );
     await expect(page.getByTestId('fleet-online')).toHaveText('—');
+    await expect(page.getByTestId('fleet-busy')).toHaveCount(0);
   });
 
   test('renders each Inbox reason against real items', async ({ page }) => {

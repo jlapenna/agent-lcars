@@ -704,8 +704,11 @@ export function CliSessionsPanel({
   selectHrefFor,
   hiddenHostSessions,
   allSessionsHref,
+  unavailable = false,
 }: {
   sessions: CliSession[];
+  /** The session read failed or was partial: the count is not known. */
+  unavailable?: boolean;
   footer?: ReactNode;
   selectHrefFor?: (session: CliSession) => string;
   /** Active host-scoped sessions this view's repository filter left out. */
@@ -720,15 +723,17 @@ export function CliSessionsPanel({
   return (
     <OpsPanel
       title="CLI sessions"
-      count={sessions.length}
+      count={unavailable ? UNAVAILABLE : sessions.length}
       className="operations-panel"
       data-testid="cli-sessions-panel"
     >
       {sessions.length === 0 ? (
         <p className="ops-empty">
-          {hidden > 0
-            ? 'No interactive sessions are attributed to this repository.'
-            : 'No interactive sessions live or idle.'}
+          {unavailable
+            ? 'CLI session telemetry unavailable.'
+            : hidden > 0
+              ? 'No interactive sessions are attributed to this repository.'
+              : 'No interactive sessions live or idle.'}
         </p>
       ) : (
         <div className="ops-rows">

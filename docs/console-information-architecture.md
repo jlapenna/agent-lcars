@@ -121,12 +121,17 @@ Two figures are defined here because they moved:
   the shown runs' queued and running attempts and the fleet-wide queue by
   stage (queued · claimed · running). The run counts follow the panel's
   repository, agent and find.
+- **Runs finished · 24h** (Bridge's Sessions summary) counts the runs that
+  finished in the last 24 hours in the Bridge's repository and agent scope.
+  It links `/sessions` with `window=24h`, so the list it opens holds the runs
+  it counts.
 - **ARC runners online / capacity** (Bridge's Shuttlebay summary) counts ARC
   runner pods online over every ARC runner pod in the inventory, or the
   lanes' configured maximum before the inventory lists pods, fleet-wide. It
   is the rail's runner figure and the count on Shuttlebay's Runner fleet
   panel. Shuttlebay's Runners panel also lists direct-executor runners, so its
-  count can be higher; the Bridge's chip beside the figure gives the direct
+  count can be higher. Beside the figure, "(M running)" counts the online
+  ARC runners running a job, and the Bridge's chip gives the direct
   executor's state.
 
 A route shows figures only for its own subject. Costs shows spend. Shuttlebay
@@ -146,11 +151,19 @@ records the exception below; an unrecorded loss is a bug.
 Finished runs on `/sessions` keep their own window (`window`: 1h, 24h, 7d,
 or all by default), not the archive's `days`, and offer an older page only
 while runs behind it can fall inside that window. Stopped and claimed-idle
-work on `/work` refresh live and show their data age for admins; stopped work
-is hidden when the Work state filter names a state other than parked or
-failed. The rail keeps `repo` on Bridge, Inbox, Work and Sessions. Bridge's
+work on `/work` refresh live and show their data age for admins. Both honour
+the Work toolbar's repository (a watched repository only), agent, find and
+window (by the item's last update). Stopped work honours the state filter: it
+is hidden when the filter names a state other than parked or failed.
+Claimed-idle work is open and unfinished, so it is hidden when the filter
+names any state other than running. Finished runs on `/sessions` narrow by
+`issue` and are hidden under `source=cli`, which lists interactive sessions
+only. The rail keeps `repo` on Bridge, Inbox, Work and Sessions. Bridge's
 Shuttlebay summary links Shuttlebay in the Bridge's repository and agent
-scope. Bridge's data warnings say when the job registry cannot be read.
+scope. Bridge's data warnings say when the job registry cannot be read; to
+learn that, Bridge pays one job-registry list read per render, only for a
+`work.operator` login with the `goose` pipeline, as it did before Jobs
+moved.
 
 Recorded exceptions:
 
@@ -167,6 +180,8 @@ Recorded exceptions:
 - The item page puts Actions above Conversation.
 - A preview's meta line shows the effective provider.
 - The autoscaler and token-rate read warnings appear on Shuttlebay only.
+- Bridge's Work summary reads "Admitted queue · N stopped": it counts stopped
+  work beside the queue rather than listing it.
 
 ## One scaffold
 

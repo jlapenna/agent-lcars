@@ -87,7 +87,8 @@ export function retiredAgentsHref(
  * Where a saved Bridge stopped-work link lands now that stopped work lives
  * on Work: `/?stoppedCursor=` and `/?sel=parked:<id>` open Work's Stopped
  * work section at the same page and preview, keeping `repo`, `agent` and
- * `q`. Undefined for any other Bridge address.
+ * `q`. Undefined for any other Bridge address, including a cursor beside a
+ * selection that is not stopped work.
  */
 export function retiredBridgeStoppedWorkHref(
   params: RetiredRouteSearchParams,
@@ -96,6 +97,10 @@ export function retiredBridgeStoppedWorkHref(
   const sel = first(params['sel']);
   const stoppedSel = sel?.startsWith(STOPPED_SELECTION) ? sel : undefined;
   if (!stoppedCursor && !stoppedSel) return undefined;
+  // The old Bridge carried its stopped-work page on every row link, so a
+  // cursor beside another row's selection (a run, a session) belongs to that
+  // row: Bridge keeps it and ignores the cursor.
+  if (sel && !stoppedSel) return undefined;
   return workSectionsHref(
     {
       repo: first(params['repo']),

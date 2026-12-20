@@ -125,6 +125,8 @@ describe('finishedRunsHref', () => {
       agent: 'claude-code',
     });
     expect(url.searchParams.get('q')).toBe('oom');
+    // The finished runs' own window, so a 24h count opens a 24h list.
+    expect(url.searchParams.get('window')).toBe('24h');
   });
 });
 

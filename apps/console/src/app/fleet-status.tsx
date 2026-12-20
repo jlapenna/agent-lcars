@@ -57,18 +57,24 @@ function useFreshFleet(fleet: FleetSummary | undefined) {
   };
 }
 
-/** Runners online, as `online / capacity` when the capacity is known: the
- * Bridge's Shuttlebay figure. It expires with its producer like the chip. */
+/** Runners online, as `online / capacity` when the capacity is known, with
+ * the runners running a job beside it: the Bridge's Shuttlebay figure. It
+ * expires with its producer like the chip. */
 export function FleetOnlineCount({ fleet }: { fleet?: FleetSummary }) {
   const fresh = useFreshFleet(fleet);
   return (
-    <span data-testid="fleet-online">
-      {fresh.online === undefined
-        ? '—'
-        : fresh.capacity === undefined
-          ? fresh.online
-          : `${fresh.online} / ${fresh.capacity}`}
-    </span>
+    <>
+      <span data-testid="fleet-online">
+        {fresh.online === undefined
+          ? '—'
+          : fresh.capacity === undefined
+            ? fresh.online
+            : `${fresh.online} / ${fresh.capacity}`}
+      </span>
+      {fresh.online !== undefined && fresh.busy !== undefined && (
+        <span data-testid="fleet-busy"> ({fresh.busy} running)</span>
+      )}
+    </>
   );
 }
 

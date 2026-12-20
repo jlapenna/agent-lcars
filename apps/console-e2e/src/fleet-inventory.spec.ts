@@ -130,6 +130,7 @@ test('configured ARC inventory missing and restored reaches server and rendered 
     // The summary's figure is the ARC runners online, named as such.
     await page.goto('/');
     await expect(page.getByTestId('fleet-online')).toHaveText(/^2( \/ \d+)?$/);
+    await expect(page.getByTestId('fleet-busy')).toHaveText('(1 running)');
     await expect(page.getByTestId('readout-shuttlebay')).toContainText(
       'ARC runners online / capacity',
     );
@@ -152,6 +153,7 @@ test('configured ARC inventory missing and restored reaches server and rendered 
     });
     await page.goto('/');
     await expect(page.getByTestId('fleet-online')).toHaveText(/^0( \/ \d+)?$/);
+    await expect(page.getByTestId('fleet-busy')).toHaveText('(0 running)');
   } finally {
     try {
       await restored.delete();
