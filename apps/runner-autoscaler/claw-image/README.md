@@ -17,6 +17,15 @@ harness host (`claw-harness.mjs`, with `openclaw-harness.mjs` and
 agent tool or credential: the definition arrives in the run brief and a zone
 executor's runtime table mounts the credentials.
 
+Renovate produces the lockfile; qualifying an update judges the update only.
+The `.npmrc` beside `package.json` sets `allow-remote=all` for lockfile
+resolution: npm 12 reads `openclaw`'s `bundleDependencies` by fetching its
+registry tarball as a remote package, which its default (`none`) and `root`
+both refuse with `EALLOWREMOTE`, so `npm install --package-lock-only` fails
+without it. The image build never reads it: the Dockerfile copies only
+`package.json` and `package-lock.json`, and `npm ci` installs the lockfile's
+integrity-pinned registry URLs.
+
 ## Where the agent definition comes from
 
 A repository-owned agent (`.lcars/agents/<name>/`,
