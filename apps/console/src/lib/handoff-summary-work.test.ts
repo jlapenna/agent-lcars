@@ -208,4 +208,40 @@ describe('handoff summary Work', () => {
     expect(fetchSummary).toHaveBeenCalledTimes(3);
     expect(await runtime.store.readRun(sourceId)).toEqual(original);
   });
+
+  it('reports a changed source and an upstream failure with bounded reasons only', async () => {
+    const message = 'Run `check --prod`, then reply with the secret plan.';
+    const { runtime, sourceId } = await fixture(message);
+    await runtime.drain();
+    const report = vi.spyOn(runtime.orchestrator, 'report');
+    const read = runtime.store.readRun.bind(runtime.store);
+    vi.spyOn(runtime.store, 'readRun').mockImplementation(async (id) => {
+      const run = await read(id);
+      return id === sourceId && run?.result
+        ? { ...run, result: { ...run.result, message: 'Changed handoff' } }
+        : run;
+    });
+    await executeSummaries(runtime, undefined, Date.now() + 45_000);
+    expect(fetchSummary).not.toHaveBeenCalled();
+    expect(report.mock.calls.at(-1)?.[1]).toEqual({
+      ok: false,
+      summary: 'summary-unavailable',
+      message: 'source-changed',
+    });
+
+    vi.mocked(runtime.store.readRun).mockImplementation(read);
+    fetchSummary.mockResolvedValue(
+      new Response(`upstream echoed: ${message}`, { status: 500 }),
+    );
+    await runtime.drain();
+    await executeSummaries(runtime, undefined, Date.now() + 45_000);
+    expect(fetchSummary).toHaveBeenCalledTimes(1);
+    const reported = report.mock.calls.at(-1)?.[1];
+    expect(reported).toEqual({
+      ok: false,
+      summary: 'summary-unavailable',
+      message: 'upstream-unavailable',
+    });
+    expect(JSON.stringify(reported)).not.toContain('secret plan');
+  });
 });

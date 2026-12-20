@@ -13,7 +13,7 @@ import {
   type TaskId,
 } from './model';
 import { Orchestrator } from './orchestrator';
-import { rerouteQueuedRun } from './provider-fallback';
+import { rerouteQueuedRun, rerouteStalledReview } from './provider-fallback';
 import type { OrchestratorStore } from './store';
 
 const NOW = '2026-10-10T02:00:00.000Z';
@@ -98,6 +98,76 @@ function runFallbackContract(
   }
 
   describe(`stalled review reroute: ${name}`, () => {
+    it('leaves a review alone while the hourly review budget explains its wait', async () => {
+      const f = fixture();
+      // Admitted at 02:07; by 03:02 it is 55 minutes old.
+      f.advanceMinutes(7);
+      const queued = await f.request({
+        params: { mode: 'review' },
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: queued.runId, now: f.now() });
+      const task = (await f.store.readTask(TASK))?.task;
+      const run = await f.store.readRun(queued.runId);
+      if (task === undefined || run === undefined)
+        throw new Error('missing queued review');
+      const startedAt = '2026-10-10T03:00:00.000Z';
+      const reroute = (
+        now: string,
+        window?: {
+          claimedPipelines: string[];
+          exhausted: boolean;
+          unreadable?: true;
+        },
+      ) =>
+        rerouteStalledReview({
+          now,
+          task,
+          run,
+          authorizedPipelines: PIPELINES,
+          // A spent budget leaves no provider free to claim now.
+          availablePipelines: window?.exhausted === true ? [] : PIPELINES,
+          uncooledPipelines: PIPELINES,
+          ...(window === undefined
+            ? {}
+            : { reviewBudgetWindow: { startedAt, ...window } }),
+        });
+      const MINUTE_02 = '2026-10-10T03:02:00.000Z';
+      const MINUTE_31 = '2026-10-10T03:31:00.000Z';
+      const deliberate = { refused: true, reason: 'work-spec-mismatch' };
+      // The window just refilled: the wait was the budget, not the provider.
+      expect(
+        reroute(MINUTE_02, { claimedPipelines: [], exhausted: false }),
+      ).toEqual(deliberate);
+      // Spent again, and its provider has claimed in this window.
+      expect(
+        reroute(MINUTE_31, { claimedPipelines: ['claude'], exhausted: true }),
+      ).toEqual(deliberate);
+      // An unreadable allowance lets no provider claim, so the empty claim
+      // record proves nothing about this lane: hold, as before.
+      expect(
+        reroute(MINUTE_31, {
+          claimedPipelines: [],
+          exhausted: true,
+          unreadable: true,
+        }),
+      ).toEqual(deliberate);
+      // A provider that has claimed nothing in the window is rescued, and
+      // remaining budget still balances a backlog onto another provider.
+      for (const window of [
+        { claimedPipelines: ['opencode'], exhausted: true },
+        { claimedPipelines: ['claude'], exhausted: false },
+      ]) {
+        const moved = reroute(MINUTE_31, window);
+        if (isRefusal(moved)) throw new Error(moved.reason);
+        expect(moved.additionalRuns?.[0]).toMatchObject({
+          pipeline: 'codex',
+          providerFallback: { trigger: { reason: 'queue-stall' } },
+        });
+      }
+      // Without a configured budget the stall window alone decides.
+      expect(isRefusal(reroute(MINUTE_02))).toBe(false);
+    });
     it('moves a review left unclaimed for the stall window to a free provider, once per provider', async () => {
       const f = fixture();
       const original = await f.request({
@@ -464,6 +534,60 @@ function runFallbackContract(
       });
     });
 
+    it('keeps the original place in line across unclaimed reroutes, not after a provider limit', async () => {
+      const f = fixture();
+      const review = { mode: 'review' };
+      // Another task's limit puts claude in a cooldown.
+      await f.limit(
+        await f.request({ task: { repo: 'octo/example', issue: 1 } }),
+      );
+      const original = await f.request({
+        params: review,
+        alternatives: ['codex', 'opencode'],
+      });
+      await f.store.enqueueRun({ runId: original.runId, now: f.now() });
+      const next = async (reason: string) => {
+        const run = await f.store.readActiveRun(TASK);
+        if (run === undefined) throw new Error('missing successor');
+        expect(run).toMatchObject({
+          createdAt: f.now(),
+          queuedSince: original.createdAt,
+          providerFallback: { trigger: { reason } },
+        });
+        await f.store.enqueueRun({ runId: run.runId, now: f.now() });
+        return run;
+      };
+      // Cooldown hop, then two stall hops; the last restarts the round.
+      f.advanceMinutes(1);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect((await next('provider-cooldown')).pipeline).toBe('codex');
+      // The stall window runs from the successor's own creation.
+      f.advanceMinutes(29);
+      expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+      f.advanceMinutes(1);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect((await next('queue-stall')).pipeline).toBe('opencode');
+      f.advanceMinutes(30);
+      expect(await f.orchestrator.rerouteQueued()).toHaveLength(1);
+      expect(await next('queue-stall')).toMatchObject({
+        queue: { state: 'queued', deferredUntil: expect.any(String) },
+        providerFallback: { providerWait: { attempt: 1 } },
+      });
+      // A successor of a provider stop queues from its own creation.
+      const limited = await f.request({
+        task: { repo: 'octo/example', issue: 3 },
+        pipeline: 'codex',
+        params: review,
+        alternatives: ['opencode'],
+      });
+      await f.limit(limited);
+      const successor = await f.store.readActiveRun({
+        repo: 'octo/example',
+        issue: 3,
+      });
+      expect(successor?.pipeline).toBe('opencode');
+      expect(successor).not.toHaveProperty('queuedSince');
+    });
     it('leaves non-review work queued however long it waits', async () => {
       const f = fixture();
       const original = await f.request({

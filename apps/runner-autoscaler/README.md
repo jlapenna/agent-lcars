@@ -583,6 +583,13 @@ from the autoscaler process environment). The baked OpenCode config consumes the
 read-only key file directly, rather than exporting the key to the OpenCode
 process, so routine agent tool-shell environment inspection cannot recover it.
 
+The direct runner clones the target repository at `$RUNNER_TEMP/checkout`
+and discards it with the Pod. It exports that path to recipes and providers
+as `WORKSPACE` and as `REPO_DISPOSABLE_CHECKOUT`, repo-tools'
+runtime-neutral disposable-checkout contract: `repo-require-worktree` lets
+the agent branch and commit in place in that one checkout (never on `main`),
+and every other checkout in the Pod stays guarded.
+
 Before the provider starts, the direct runner synchronously initializes
 OpenCode's local store with a pure session listing, bounded to 30 seconds by
 default (`OPENCODE_BOOTSTRAP_TIMEOUT_SECONDS`, valid range 1-120), unless the
@@ -804,6 +811,24 @@ repository-prefix-preserving runtime grant on `agent-lcars-codex-auth` and a
 single-run canary before activation. This repository does not make that IAM
 change; queue readiness does not bypass the broker's lease and repository
 authorization checks.
+
+### Google Cloud CLI
+
+The image installs `google-cloud-cli` from Google's apt repository, unpinned
+like `gh`, and its build fails unless `gcloud --version` runs. The image runs
+it on the base's `python3` (`CLOUDSDK_PYTHON`) and deletes the bundled
+interpreter and its bytecode, which cuts the SDK from 826 MB to 394 MB
+uncompressed. The tool carries
+no credential: there is no Pod identity, key or metadata credential. A Goose
+recipe whose credential set binds a `gcp-service-account` record receives a
+short-lived access-token file under `LCARS_JOB_SECRET_FILES_DIR` and points
+`CLOUDSDK_AUTH_ACCESS_TOKEN_FILE` at it
+([job secrets](../../docs/job-secrets.md)).
+The `sprinkles-verify` profile is the first consumer: it admits only sprinkles'
+`verify-deployment` recipe, runs its tools on the Claude subscription login
+(`providerAuth: "claude"`) and selects the `sprinkles-verify` credential set.
+`sprinkles-jobs`, which runs `heal-pr` on pull-request code, holds no
+credential set.
 
 ## Runner-image helpers
 

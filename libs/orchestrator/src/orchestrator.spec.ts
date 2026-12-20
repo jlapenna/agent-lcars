@@ -4,6 +4,7 @@ import { decidedRun, isRefusal } from './decide';
 import { MemoryStore } from './memory-store';
 import type { TaskId } from './model';
 import { Orchestrator } from './orchestrator';
+import { type ReviewBudgetWindow, reviewBudgetWindowAt } from './review-budget';
 import { OUTBOX_LEASE_MS } from './store';
 
 const TASK: TaskId = { repo: 'octo/example', issue: 7 };
@@ -1491,5 +1492,132 @@ describe('startup deadline sweep race', () => {
     expect(await store.readTask(TASK)).toMatchObject({
       task: { activeRunId: run.runId, consecutiveLost: 0, runCount: 1 },
     });
+  });
+});
+
+class BudgetedMemoryStore extends MemoryStore {
+  window: ReviewBudgetWindow | undefined;
+
+  override async transactRun(input: Parameters<MemoryStore['transactRun']>[0]) {
+    return super.transactRun({
+      ...input,
+      decide: (state) => {
+        const window = this.window;
+        return input.decide(
+          state.queueEligibility === undefined ||
+            window === undefined ||
+            state.run?.params?.['mode'] !== 'review'
+            ? state
+            : {
+                ...state,
+                queueEligibility: {
+                  ...state.queueEligibility,
+                  reviewBudgetExhausted: window.exhausted,
+                  reviewBudgetWindow: window,
+                },
+              },
+        );
+      },
+    });
+  }
+
+  async readReviewBudget(_now: string) {
+    const window = this.window;
+    return window === undefined
+      ? undefined
+      : { limit: 20, remaining: window.exhausted ? 0 : 20, window };
+  }
+}
+
+describe('stalled review reroute under the hourly review budget', () => {
+  const pipelines = ['claude', 'codex', 'opencode'];
+  async function admitTenCodexReviews() {
+    const clock = new Clock(T0);
+    const store = new BudgetedMemoryStore();
+    const orchestrator = new Orchestrator(store, clock, {
+      pipelines,
+      allowedPipelines: () => pipelines,
+    });
+    for (let issue = 1; issue <= 10; issue++) {
+      const outcome = await orchestrator.request({
+        taskId: { repo: 'octo/example', issue },
+        requestId: `review-${issue}`,
+        pipeline: 'codex',
+        params: { mode: 'review' },
+        providerFallback: {
+          principal: 'user:operator',
+          allowedPipelines: ['claude', 'opencode'],
+        },
+        work: TASK_WORK,
+      });
+      if (isRefusal(outcome)) throw new Error(outcome.reason);
+      await store.enqueueRun({
+        runId: decidedRun(outcome).runId,
+        now: clock.now(),
+      });
+      clock.advanceMinutes(1);
+    }
+    const queuedIds = async () =>
+      (await store.listQueuedRuns()).map((run) => run.runId).sort();
+    return { clock, store, orchestrator, queuedIds };
+  }
+
+  it('replays the refill burst: reviews that aged on a spent budget keep their runs', async () => {
+    const f = await admitTenCodexReviews();
+    const admitted = await f.queuedIds();
+    expect(admitted).toHaveLength(10);
+    // Codex claimed in this window and spent the allowance at minute 10.
+    f.clock.set('2026-08-15T12:45:00.000Z');
+    f.store.window = {
+      startedAt: T0,
+      claimedPipelines: ['codex'],
+      exhausted: true,
+    };
+    expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+    // Minute 03 of the next window: the allowance refilled, nothing claimed yet.
+    f.clock.set('2026-08-15T13:03:00.000Z');
+    f.store.window = {
+      startedAt: '2026-08-15T13:00:00.000Z',
+      claimedPipelines: [],
+      exhausted: false,
+    };
+    expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+    expect(await f.queuedIds()).toEqual(admitted);
+  });
+
+  it('holds every review while the hourly allowance cannot be read', async () => {
+    const f = await admitTenCodexReviews();
+    const admitted = await f.queuedIds();
+    f.clock.set('2026-08-15T13:31:00.000Z');
+    // A malformed, future-hour or newer-schema hourly document: claims fail
+    // closed, so nothing has claimed, and nothing may be rerouted either.
+    f.store.window = reviewBudgetWindowAt({
+      budget: { hour: 'x', rounds: 0 },
+      claims: undefined,
+      now: '2026-08-15T13:31:00.000Z',
+      limit: 20,
+    });
+    expect(f.store.window?.unreadable).toBe(true);
+    expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+    expect(await f.queuedIds()).toEqual(admitted);
+  });
+
+  it('still rescues a provider that has claimed nothing in a spent window', async () => {
+    const f = await admitTenCodexReviews();
+    f.clock.set('2026-08-15T13:31:00.000Z');
+    f.store.window = {
+      startedAt: '2026-08-15T13:00:00.000Z',
+      claimedPipelines: ['claude'],
+      exhausted: true,
+    };
+    const moved = await f.orchestrator.rerouteQueued();
+    expect(moved).toHaveLength(10);
+    for (let issue = 1; issue <= 10; issue++)
+      expect(
+        await f.store.readActiveRun({ repo: 'octo/example', issue }),
+      ).toMatchObject({
+        pipeline: 'claude',
+        providerFallback: { trigger: { reason: 'queue-stall' } },
+      });
   });
 });

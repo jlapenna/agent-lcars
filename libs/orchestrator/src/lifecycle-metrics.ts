@@ -10,6 +10,8 @@ import {
   type Run,
   taskKey,
 } from './model';
+import { reviewWaitIsDeliberate } from './provider-fallback';
+import type { ReviewBudgetWindow } from './review-budget';
 
 export const LIFECYCLE_METRICS_WINDOW_SECONDS = 3_600;
 const PIPELINES = [...DISPATCH_PIPELINES, 'unknown'] as const;
@@ -18,15 +20,17 @@ const PIPELINES = [...DISPATCH_PIPELINES, 'unknown'] as const;
 export interface ReviewQueueHolds {
   /** The current code-review claim policy; omitted when it cannot be read. */
   reviewPolicy?: ReviewClaimPolicy;
-  /** The hourly review budget cannot fund a claim until the next UTC hour. */
-  reviewBudgetExhausted?: boolean;
+  /** The current hourly review budget window; omitted when no budget is
+   * configured or it cannot be read. */
+  reviewBudgetWindow?: ReviewBudgetWindow;
 }
 
 /** Project the durable backlog without counting intentional sleep as a
  * stall: a deferred provider wait, or a recorded provider cooldown that
  * claims skip (#3822). Once either ends, age counts from its end. A review
- * waiting on an exhausted hourly review budget is the same kind of deliberate
- * wait (#4069). An automatic review the code-review policy holds is not
+ * waiting on the hourly review budget is the same kind of deliberate wait
+ * (#4069), judged as the stall reroute judges it, so a review the reroute
+ * leaves alone never reads as stale and a silent provider still does. An automatic review the code-review policy holds is not
  * backlog at all; maintenance settles it (#4070). */
 export function projectQueuedBacklog(
   runs: readonly Run[],
@@ -50,8 +54,9 @@ export function projectQueuedBacklog(
       )
         continue;
       if (
-        holds.reviewBudgetExhausted === true &&
-        run.params?.['mode'] === 'review'
+        holds.reviewBudgetWindow !== undefined &&
+        run.params?.['mode'] === 'review' &&
+        reviewWaitIsDeliberate(run, observedAt, holds.reviewBudgetWindow)
       ) {
         providerWaitRuns++;
         continue;

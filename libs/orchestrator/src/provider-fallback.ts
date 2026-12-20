@@ -12,6 +12,7 @@ import {
   isWorkAnchor,
   MAX_PROVIDER_WAITS,
   type ProviderFallback,
+  queueOrderAt,
   type Run,
   RUN_ID_MAX_LENGTH,
   type RunResult,
@@ -21,6 +22,7 @@ import {
   providerCooldownForRun,
   providerIsCoolingDown,
 } from './provider-cooldown';
+import type { ReviewBudgetWindow } from './review-budget';
 
 /** First quota wait; each later wait doubles it up to the cap. Bounded so a
  * wait never invents a long provider reset (#2537): MAX_PROVIDER_WAITS waits
@@ -117,6 +119,12 @@ function successor(input: {
     pipeline: input.pipeline,
     priority: previous.priority ?? 'normal',
     ...(params === undefined ? {} : { params }),
+    // No executor ever claimed the predecessor, so its successor keeps the
+    // predecessor's place in line, including a deferred new round. createdAt
+    // stays the reroute time: the stall clock and lifecycle ages restart.
+    ...(input.reason === 'queue-stall' || input.reason === 'provider-cooldown'
+      ? { queuedSince: queueOrderAt(previous) }
+      : {}),
     providerFallback: {
       ...policy,
       // Admission records its lane only in the first round's history. A new
@@ -425,6 +433,26 @@ export function rerouteQueuedRun(input: {
  *  being recorded, and the review then waited for hours (#3705). */
 export const REVIEW_QUEUE_STALL_MS = 30 * 60_000;
 
+/** The hourly review budget, not a silent provider, explains this wait. The
+ * allowance refills at the top of each UTC hour, so a review that aged while
+ * it was spent is not stalled when the window opens: the first claims of a
+ * window land in its first minutes. While the budget is spent, a provider
+ * that claimed a review in this window is serving its queue, not stalled.
+ * A provider that has claimed nothing, or any provider while budget remains,
+ * is judged by the ordinary stall window. An unreadable allowance explains
+ * every wait: no provider can claim, so no lane can be judged silent. */
+export function reviewWaitIsDeliberate(
+  run: Pick<Run, 'pipeline'>,
+  now: string,
+  window: ReviewBudgetWindow,
+): boolean {
+  return (
+    window.unreadable === true ||
+    Date.parse(now) - Date.parse(window.startedAt) < REVIEW_QUEUE_STALL_MS ||
+    (window.exhausted && window.claimedPipelines.includes(run.pipeline))
+  );
+}
+
 /** Give each provider one full claim window, then back off after an exhausted
  * round. The existing provider-wait budget bounds the number of rounds. */
 export function rerouteStalledReview(input: {
@@ -435,6 +463,8 @@ export function rerouteStalledReview(input: {
   availablePipelines: readonly string[];
   /** Pipelines not cooling down, whatever their occupancy. */
   uncooledPipelines: readonly string[];
+  /** Absent when no review budget is configured. */
+  reviewBudgetWindow?: ReviewBudgetWindow;
 }): Decision | Refusal {
   const { now, task, run } = input;
   if (task.activeRunId !== run.runId) return refused('stale-lease');
@@ -445,7 +475,12 @@ export function rerouteStalledReview(input: {
     (run.queue.deferredUntil !== undefined && run.queue.deferredUntil > now)
   )
     return refused('run-not-live');
-  if (!isStalledGithubReview(run, now)) return refused('work-spec-mismatch');
+  if (
+    !isStalledGithubReview(run, now) ||
+    (input.reviewBudgetWindow !== undefined &&
+      reviewWaitIsDeliberate(run, now, input.reviewBudgetWindow))
+  )
+    return refused('work-spec-mismatch');
   // Never move a stalled review onto a provider that is cooling down: it
   // cannot claim there, and the move costs the review its queue position.
   const pipeline =

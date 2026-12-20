@@ -1724,5 +1724,27 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     expect(profiles.map((p) => p.name)).toEqual(
       expect.arrayContaining(['sprinkles-jobs', 'sync-padd-jobs']),
     );
+    // Production read reaches only the verify recipe's profile; heal-pr runs
+    // PR code under sprinkles-jobs, which must never hold a credential set.
+    const verify = profiles.find((p) => p.name === 'sprinkles-verify');
+    expect(verify).toMatchObject({
+      repositories: ['supersprinklesracing/sprinkles'],
+      providerAuth: 'claude',
+      credentialSet: { name: 'sprinkles-verify', revision: 1 },
+      allocation: { cpu: 2, memory: '6Gi', storage: '24Gi' },
+    });
+    expect(verify?.principals.toSorted()).toEqual([
+      'user:jlapenna',
+      'workflow:member-automation',
+    ]);
+    expect(verify?.inputSets).toEqual([
+      {
+        repository: 'supersprinklesracing/sprinkles',
+        policyRevision: expect.stringMatching(/^[0-9a-f]{40}$/u),
+      },
+    ]);
+    const sprinklesJobs = profiles.find((p) => p.name === 'sprinkles-jobs');
+    expect(sprinklesJobs?.credentialSet).toBeUndefined();
+    expect(sprinklesJobs?.providerAuth).toBeUndefined();
   });
 });
