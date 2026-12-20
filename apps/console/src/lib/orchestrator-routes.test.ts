@@ -746,26 +746,13 @@ describe('handleWebhookDelivery', () => {
     ]);
   });
 
-  describe('auto-merge sweep on approval', () => {
-    const review = (
-      state: string,
-      {
-        pr = {},
-        action = 'submitted',
-        reviewer = { login: 'jlapenna', association: 'OWNER' },
-        repo = REPO,
-      }: {
-        pr?: Record<string, unknown>;
-        action?: string;
-        reviewer?: { login: string; association: string };
-        repo?: string;
-      } = {},
-    ) => ({
-      action,
-      repository: { full_name: repo, default_branch: 'main' },
+  describe('fleet approval withdrawal', () => {
+    const review = (reviewer: { login: string; association: string }) => ({
+      action: 'submitted',
+      repository: { full_name: REPO, default_branch: 'main' },
       review: {
         id: 7,
-        state,
+        state: 'approved',
         author_association: reviewer.association,
         user: { login: reviewer.login },
       },
@@ -773,61 +760,8 @@ describe('handleWebhookDelivery', () => {
         state: 'open',
         number: 3800,
         draft: false,
-        head: { repo: { full_name: repo } },
-        ...pr,
+        head: { repo: { full_name: REPO } },
       },
-    });
-
-    async function deliver(payload: unknown) {
-      const { deps } = fixture();
-      const reconcileAutomerge = vi.fn().mockResolvedValue(undefined);
-      deps.reconcileAutomerge = reconcileAutomerge;
-      const result = await handleWebhookDelivery(deps, {
-        event: 'pull_request_review',
-        deliveryId: 'approval',
-        payload,
-      });
-      return { result, reconcileAutomerge };
-    }
-
-    it.each([
-      ['the maintainer', { login: 'jlapenna', association: 'OWNER' }],
-      ['a collaborator', { login: 'someone', association: 'COLLABORATOR' }],
-      // App reviews arrive with no association.
-      ['the fleet App', { login: 'agent-lcars[bot]', association: 'NONE' }],
-    ])('runs the sweep once for an approval by %s', async (_, reviewer) => {
-      const { reconcileAutomerge } = await deliver(
-        review('approved', { reviewer }),
-      );
-      expect(reconcileAutomerge).toHaveBeenCalledExactlyOnceWith(REPO, 'main');
-    });
-
-    it.each([
-      ['a comment review', review('commented')],
-      ['a change request', review('changes_requested')],
-      ['a dismissed approval', review('approved', { action: 'dismissed' })],
-      ['a draft', review('approved', { pr: { draft: true } })],
-      ['a closed PR', review('approved', { pr: { state: 'closed' } })],
-      [
-        'a fork',
-        review('approved', {
-          pr: { head: { repo: { full_name: 'someone/agent-lcars' } } },
-        }),
-      ],
-      ['a deleted fork', review('approved', { pr: { head: { repo: null } } })],
-      [
-        'an outside reviewer',
-        review('approved', {
-          reviewer: { login: 'drive-by', association: 'NONE' },
-        }),
-      ],
-      [
-        'a repository outside the control plane',
-        review('approved', { repo: 'someone/elsewhere' }),
-      ],
-    ])('leaves the sweep alone for %s', async (_, payload) => {
-      const { reconcileAutomerge } = await deliver(payload);
-      expect(reconcileAutomerge).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -839,14 +773,12 @@ describe('handleWebhookDelivery', () => {
       'withdraws an approval only from a fleet implementation identity: %s',
       async (_, login, association, withdrawn) => {
         const { deps } = fixture();
-        const reconcileAutomerge = vi.fn().mockResolvedValue(undefined);
         const dismissPullRequestReview = vi.fn().mockResolvedValue(undefined);
-        deps.reconcileAutomerge = reconcileAutomerge;
         deps.dismissPullRequestReview = dismissPullRequestReview;
         await handleWebhookDelivery(deps, {
           event: 'pull_request_review',
           deliveryId: `approval-${login}`,
-          payload: review('approved', { reviewer: { login, association } }),
+          payload: review({ login, association }),
         });
         expect(
           dismissPullRequestReview.mock.calls.map(([call]) => [
@@ -855,8 +787,6 @@ describe('handleWebhookDelivery', () => {
             call.reviewId,
           ]),
         ).toEqual(withdrawn ? [[REPO, 3800, 7]] : []);
-        // A withdrawn approval does not wake the auto-merge sweep.
-        expect(reconcileAutomerge).toHaveBeenCalledTimes(withdrawn ? 0 : 1);
       },
     );
 
@@ -868,106 +798,9 @@ describe('handleWebhookDelivery', () => {
       const result = await handleWebhookDelivery(deps, {
         event: 'pull_request_review',
         deliveryId: 'approval-withdrawal-fails',
-        payload: review('approved', {
-          reviewer: { login: 'agent-lcars[bot]', association: 'NONE' },
-        }),
+        payload: review({ login: 'agent-lcars[bot]', association: 'NONE' }),
       });
       expect(result.status).toBe(500);
-    });
-
-    describe('on a resolved review thread', () => {
-      const thread = ({
-        action = 'resolved',
-        sender = 'jlapenna',
-        pr = {},
-        repo = REPO,
-      }: {
-        action?: string;
-        sender?: string;
-        pr?: Record<string, unknown>;
-        repo?: string;
-      } = {}) => ({
-        action,
-        repository: { full_name: repo, default_branch: 'main' },
-        sender: { login: sender },
-        thread: { node_id: 'PRRT_1' },
-        pull_request: {
-          state: 'open',
-          number: 4695,
-          draft: false,
-          user: { login: 'jlapenna' },
-          author_association: 'OWNER',
-          head: { repo: { full_name: repo } },
-          ...pr,
-        },
-      });
-
-      async function deliverThread(payload: unknown) {
-        const { deps } = fixture();
-        const reconcileAutomerge = vi.fn().mockResolvedValue(undefined);
-        deps.reconcileAutomerge = reconcileAutomerge;
-        await handleWebhookDelivery(deps, {
-          event: 'pull_request_review_thread',
-          deliveryId: 'thread',
-          payload,
-        });
-        return reconcileAutomerge;
-      }
-
-      it.each([
-        ['the PR author', thread()],
-        ['the fleet App', thread({ sender: 'agent-lcars[bot]' })],
-        [
-          'a collaborator on another PR',
-          thread({
-            sender: 'someone',
-            pr: { user: { login: 'other' }, author_association: 'NONE' },
-          }),
-        ],
-      ])('runs the sweep when %s resolves it', async (_, payload) => {
-        expect(await deliverThread(payload)).toHaveBeenCalledExactlyOnceWith(
-          REPO,
-          'main',
-        );
-      });
-
-      it.each([
-        ['an unresolved thread', thread({ action: 'unresolved' })],
-        ['a draft', thread({ pr: { draft: true } })],
-        ['a closed PR', thread({ pr: { state: 'closed' } })],
-        [
-          'a fork',
-          thread({ pr: { head: { repo: { full_name: 'someone/fork' } } } }),
-        ],
-        [
-          'an outside PR author',
-          thread({
-            sender: 'drive-by',
-            pr: { user: { login: 'drive-by' }, author_association: 'NONE' },
-          }),
-        ],
-        [
-          'a repository outside the control plane',
-          thread({ repo: 'someone/elsewhere' }),
-        ],
-      ])('leaves the sweep alone for %s', async (_, payload) => {
-        expect(await deliverThread(payload)).not.toHaveBeenCalled();
-      });
-    });
-
-    it('acknowledges the delivery when the dispatch fails', async () => {
-      const { deps } = fixture();
-      deps.reconcileAutomerge = vi
-        .fn()
-        .mockRejectedValue(new Error('403 Resource not accessible'));
-
-      const result = await handleWebhookDelivery(deps, {
-        event: 'pull_request_review',
-        deliveryId: 'approval-dispatch-fails',
-        payload: review('approved'),
-      });
-
-      expect(result.status).toBe(200);
     });
   });
 

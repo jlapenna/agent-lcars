@@ -36,9 +36,11 @@ if (stepAnchor < 0) {
   );
 }
 // The next step's comment header bounds the step body so extraction and
-// assertions below cannot accidentally match the behind-branch sweep's
-// similar predicates.
-const stepEnd = workflowText.indexOf('\n      # #1748: the fleet', stepAnchor);
+// assertions below cannot match a later step.
+const stepEnd = workflowText.indexOf(
+  '\n      # Keep independent maintenance running',
+  stepAnchor,
+);
 if (stepEnd < 0) {
   throw new Error('could not find the end of the stale-review-dismissal step');
 }

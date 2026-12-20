@@ -29,9 +29,11 @@ The exact webhook, mode, lease, outbox, and provider telemetry behavior is in
 workflow. Bot identities come from the repository's `AGENT_BOT_LOGINS` variable;
 add a new pipeline's login there rather than forking the workflow logic.
 Workers arm squash auto-merge directly as part of the headless handoff. The
-workflow handles event-driven arming and reconciles ready open bot PRs on
-push to main and PR check success, plus a daily backstop, so a missed or
-unavailable Actions event cannot strand one. Fleet callers must explicitly
+workflow also arms every non-draft, unparked, same-repository PR other than a
+dependency bot's when it opens or becomes ready, whoever opened it; the
+ruleset's approval, thread resolution and required checks gate the merge. It
+repeats that arm on PR check success, push to main and a daily backstop, so a
+missed or unavailable Actions event cannot strand a PR. Fleet callers must explicitly
 enable App mode and supply its credential; false or omitted mode fails before
 mutation. Repository-scoped Agent LCARS App tokens preserve the normal
 main-branch push chain, linked-issue closure and repository branch deletion.

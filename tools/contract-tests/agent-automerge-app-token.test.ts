@@ -66,7 +66,9 @@ describe('agent auto-merge App identity trust boundary', () => {
       for (const step of workflow.jobs[name].steps ?? []) {
         if (step.env?.GH_TOKEN === undefined) continue;
         expect(step.env.GH_TOKEN).toBe(
-          name === 'reconcile-automerge' && step.name?.startsWith('Arm ready')
+          (name === 'reconcile-automerge' &&
+            step.name?.startsWith('Arm ready')) ||
+            (name === 'automerge' && step.name === 'Enable squash auto-merge')
             ? '${{ steps.mint-workflow-merge-token.outputs.token || steps.mint-app-token.outputs.token }}'
             : '${{ steps.mint-app-token.outputs.token }}',
         );
@@ -74,23 +76,26 @@ describe('agent auto-merge App identity trust boundary', () => {
     }
   });
 
-  it('requests the workflow grant for the arm, with the existing App token as fallback', async () => {
-    const steps = (await readReusable()).jobs['reconcile-automerge'].steps;
-    const elevated = steps?.find(
-      (step) => step.id === 'mint-workflow-merge-token',
-    );
-    expect(elevated?.with).toMatchObject({
-      'private-key': '${{ secrets.APP_PRIVATE_KEY }}',
-      repositories: '${{ github.event.repository.name }}',
-      'permission-workflows': 'write',
-    });
-    expect(elevated?.['continue-on-error']).toBe(true);
-    expect(
-      steps?.find((step) => step.id === 'mint-app-token')?.with?.[
-        'permission-workflows'
-      ],
-    ).toBeUndefined();
-  });
+  it.each(['automerge', 'reconcile-automerge'])(
+    'requests the workflow grant for the %s arm, with the existing App token as fallback',
+    async (name) => {
+      const steps = (await readReusable()).jobs[name].steps;
+      const elevated = steps?.find(
+        (step) => step.id === 'mint-workflow-merge-token',
+      );
+      expect(elevated?.with).toMatchObject({
+        'private-key': '${{ secrets.APP_PRIVATE_KEY }}',
+        repositories: '${{ github.event.repository.name }}',
+        'permission-workflows': 'write',
+      });
+      expect(elevated?.['continue-on-error']).toBe(true);
+      expect(
+        steps?.find((step) => step.id === 'mint-app-token')?.with?.[
+          'permission-workflows'
+        ],
+      ).toBeUndefined();
+    },
+  );
 
   it('admits only successful same-repository PR runs to the App private key', async () => {
     const reconcileIf =

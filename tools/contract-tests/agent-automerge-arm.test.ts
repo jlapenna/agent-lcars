@@ -12,10 +12,12 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
-// Runs reconcile-automerge's real arm script against a fake `gh` to pin who
-// the App arms: agent-authored PRs, and any other same-repository PR once it
-// is approved (jlapenna/homelab#3800 sat approved and unarmed because it was
-// opened under the maintainer's login).
+// Runs the real arm scripts against a fake `gh` to pin who the App arms:
+// every non-draft, unparked PR that is agent-authored or from the same
+// repository, whoever opened it and before any approval. GitHub's auto-merge
+// then waits for the ruleset's approval, thread resolution and checks
+// (homelab#4695 and x1c#190 sat approved and unarmed behind an
+// approval-gated sweep).
 
 interface Step {
   name?: string;
@@ -24,9 +26,9 @@ interface Step {
 
 const workflow = parseYaml(
   readFileSync('.github/workflows/agent-automerge-reusable.yml', 'utf8'),
-) as { jobs: Record<string, { steps?: Step[] }> };
+) as { jobs: Record<string, { if?: string; steps?: Step[] }> };
 const armScript = workflow.jobs['reconcile-automerge'].steps?.find((step) =>
-  step.name?.startsWith('Arm ready open agent PRs'),
+  step.name?.startsWith('Arm ready open PRs'),
 )?.run;
 if (armScript === undefined) throw new Error('arm step not found');
 
@@ -79,8 +81,6 @@ case "$args" in
       out='{"autoMergeRequest":null}'
     fi
     if [ -n "$jq_prog" ]; then jq -e "$jq_prog" <<<"$out"; else echo "$out"; fi ;;
-  "pr view "*"--json reviewDecision"*)
-    jq -r --arg pr "$3" '.[$pr] // ""' "$STATE/decisions.json" ;;
   "pr view "*"--json state,autoMergeRequest"*)
     if is_armed "$3"; then
       out='{"state":"OPEN","autoMergeRequest":{"enabledBy":{"login":"app/agent-lcars"}}}'
@@ -119,7 +119,6 @@ const pull = (
 
 function runArm(
   pulls: unknown[],
-  decisions: Record<string, string>,
   prearmed: number[] = [],
   refusal?: { pr: number; output: string },
   workflowFiles: Record<string, string[]> = {},
@@ -132,7 +131,6 @@ function runArm(
   writeFileSync(path.join(bin, 'gh'), FAKE_GH);
   chmodSync(path.join(bin, 'gh'), 0o755);
   writeFileSync(path.join(state, 'pulls.json'), JSON.stringify(pulls));
-  writeFileSync(path.join(state, 'decisions.json'), JSON.stringify(decisions));
   writeFileSync(
     path.join(state, 'workflow-files.json'),
     JSON.stringify(workflowFiles),
@@ -176,15 +174,12 @@ function runArm(
 }
 
 describe('reconcile-automerge arm admission', () => {
-  it('arms agent PRs and approved same-repository PRs', () => {
-    const { result, armed, cleared } = runArm(
-      [
-        pull(1, 'claude[bot]'),
-        pull(2, 'jlapenna'), // approved: homelab#3800
-        pull(9, 'agent-lcars[bot]'), // the fleet App's own PR
-      ],
-      { '2': 'APPROVED' },
-    );
+  it('arms agent PRs and every other same-repository PR without waiting for approval', () => {
+    const { result, armed, cleared } = runArm([
+      pull(1, 'claude[bot]'),
+      pull(2, 'jlapenna'), // unapproved: the ruleset, not the arm, gates it
+      pull(9, 'agent-lcars[bot]'), // the fleet App's own PR
+    ]);
     expect(result.status, result.stderr + result.stdout).toBe(0);
     expect(armed).toEqual(['1', '2', '9']);
     expect(new Set(cleared)).toEqual(new Set(['1', '9']));
@@ -193,24 +188,15 @@ describe('reconcile-automerge arm admission', () => {
     );
   });
 
-  it('disarms parked PRs and skips unapproved, fork, dependency, and draft PRs', () => {
+  it('disarms parked PRs and skips fork, dependency, and draft PRs', () => {
     const { result, armed, cleared, disarmed } = runArm(
       [
-        pull(3, 'jlapenna'),
         pull(4, 'jlapenna', { fork: true }),
         pull(5, 'renovate[bot]'),
         pull(6, 'jlapenna', { draft: true }),
         pull(7, 'jlapenna', { parked: true }),
-        pull(8, 'jlapenna'),
+        pull(8, 'dependabot[bot]'),
       ],
-      {
-        '3': 'REVIEW_REQUIRED',
-        '4': 'APPROVED',
-        '5': 'APPROVED',
-        '6': 'APPROVED',
-        '7': 'APPROVED',
-        '8': 'CHANGES_REQUESTED',
-      },
       [7],
     );
     expect(result.status, result.stderr + result.stdout).toBe(0);
@@ -225,7 +211,6 @@ describe('reconcile-automerge arm admission', () => {
   it('labels a workflow permission refusal, fails for alerting, and still arms other PRs', () => {
     const { result, armed, labeled } = runArm(
       [pull(1, 'jlapenna'), pull(2, 'jlapenna')],
-      { '1': 'APPROVED', '2': 'APPROVED' },
       [],
       {
         pr: 1,
@@ -244,7 +229,6 @@ describe('reconcile-automerge arm admission', () => {
   it('leaves an unrelated arm failure unlabeled and clears an old permission label after recovery', () => {
     const { result, labeled, unlabeled } = runArm(
       [pull(1, 'jlapenna'), pull(2, 'jlapenna', { workflowBlocked: true })],
-      { '1': 'APPROVED', '2': 'APPROVED' },
       [],
       { pr: 1, output: 'GraphQL: Pull request head has changed' },
     );
@@ -259,7 +243,6 @@ describe('reconcile-automerge arm admission', () => {
   it('warns about a ready PR GitHub refuses to queue and keeps the run green (#3820)', () => {
     const { result, armed, labeled } = runArm(
       [pull(1, 'jlapenna'), pull(2, 'jlapenna')],
-      { '1': 'APPROVED', '2': 'APPROVED' },
       [],
       {
         pr: 1,
@@ -290,7 +273,6 @@ describe('reconcile-automerge arm admission', () => {
       const execute = (actor: string) =>
         runArm(
           [pull(1, 'jlapenna')],
-          { '1': 'APPROVED' },
           [1],
           refusal,
           { '1': ['.github/workflows/ci.yml'] },
@@ -308,30 +290,146 @@ describe('reconcile-automerge arm admission', () => {
 });
 
 describe('event-driven arm', () => {
-  const eventArm = Object.values(workflow.jobs)
-    .flatMap((job) => job.steps ?? [])
-    .find((step) => step.name === 'Enable squash auto-merge')?.run;
+  const job = workflow.jobs['automerge'];
+  const eventArm = job.steps?.find(
+    (step) => step.name === 'Enable squash auto-merge',
+  )?.run;
   if (eventArm === undefined) throw new Error('event arm step not found');
 
-  const runEventArm = (mergeExit: number, mergeOutput: string) => {
+  // Evaluates the job's `if:` with jq. The two GitHub functions it uses are
+  // rewritten to their jq equivalents; anything else fails the rewrite check.
+  const admits = (
+    login: string,
+    {
+      draft = false,
+      parked = false,
+      fork = false,
+      state = 'open',
+      event = 'pull_request_target',
+    } = {},
+  ) => {
+    const rewrites: [string, string][] = [
+      [
+        'contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login)',
+        '(.github.event.pull_request.user.login as $l | .bots | index($l) != null)',
+      ],
+      [
+        "!contains(github.event.pull_request.labels.*.name, 'status:needs-human')",
+        '([.github.event.pull_request.labels[].name] | index("status:needs-human") == null)',
+      ],
+    ];
+    let filter = job.if ?? '';
+    for (const [from, to] of rewrites) {
+      expect(filter).toContain(from);
+      filter = filter.replaceAll(from, to);
+    }
+    filter = filter
+      .replaceAll('inputs.app-token-enabled', 'true')
+      .replace(/(?<![.\w])github\./g, '.github.')
+      .replaceAll("'", '"')
+      .replaceAll('&&', ' and ')
+      .replaceAll('||', ' or ');
+    expect(filter).not.toMatch(/\b(contains|fromJSON|startsWith)\(/);
+    const context = {
+      bots: ['claude[bot]', 'agent-lcars[bot]'],
+      github: {
+        event_name: event,
+        repository: 'o/r',
+        event: {
+          pull_request: {
+            state,
+            draft,
+            user: { login },
+            labels: parked ? [{ name: 'status:needs-human' }] : [],
+            head: { repo: { full_name: fork ? 'someone/r' : 'o/r' } },
+          },
+        },
+      },
+    };
+    const result = spawnSync('jq', ['-c', filter], {
+      input: JSON.stringify(context),
+      encoding: 'utf8',
+    });
+    expect(result.status, `${filter}\n${result.stderr}`).toBe(0);
+    return JSON.parse(result.stdout) as boolean;
+  };
+
+  it('admits agent and same-repository PRs, whoever opened them', () => {
+    expect(admits('claude[bot]')).toBe(true);
+    expect(admits('jlapenna')).toBe(true);
+    expect(admits('someone')).toBe(true);
+  });
+
+  it.each([
+    ['a draft', admits.bind(null, 'jlapenna', { draft: true })],
+    ['a parked PR', admits.bind(null, 'jlapenna', { parked: true })],
+    ['a parked agent PR', admits.bind(null, 'claude[bot]', { parked: true })],
+    ['a fork', admits.bind(null, 'someone', { fork: true })],
+    ['a closed PR', admits.bind(null, 'jlapenna', { state: 'closed' })],
+    ['Renovate', admits.bind(null, 'renovate[bot]')],
+    ['Dependabot', admits.bind(null, 'dependabot[bot]')],
+    [
+      'a pull_request event',
+      admits.bind(null, 'jlapenna', { event: 'pull_request' }),
+    ],
+  ])('does not arm %s', (_, admitted) => {
+    expect(admitted()).toBe(false);
+  });
+
+  it('claims and clears review requests only on agent-authored PRs', () => {
+    for (const name of [
+      'Claim the PR as the fleet login',
+      'Clear outstanding review requests',
+    ]) {
+      expect(
+        (job.steps?.find((step) => step.name === name) as { if?: string })?.if,
+      ).toBe(
+        'contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login)',
+      );
+    }
+  });
+
+  const runEventArm = (
+    mergeExit: number,
+    mergeOutput: string,
+    live: Record<string, unknown> = {},
+  ) => {
     const state = mkdtempSync(path.join(tmpdir(), 'automerge-event-'));
     const bin = path.join(state, 'bin');
     mkdirSync(bin);
     writeFileSync(
+      path.join(state, 'live.json'),
+      JSON.stringify({
+        state: 'OPEN',
+        isDraft: false,
+        labels: [],
+        autoMergeRequest: null,
+        ...live,
+      }),
+    );
+    writeFileSync(
       path.join(bin, 'gh'),
       String.raw`#!/usr/bin/env bash
 case "$1 $2" in
-  "pr merge") printf '%s\n' "$MERGE_OUTPUT" >&2; exit "$MERGE_EXIT" ;;
-  "pr view") echo '{"state":"OPEN","autoMergeRequest":{}}' ;;
+  "pr merge")
+    echo merge >>"$STATE/calls"
+    printf '%s\n' "$MERGE_OUTPUT" >&2; exit "$MERGE_EXIT" ;;
+  "pr view")
+    if [ -e "$STATE/calls" ]; then
+      echo '{"state":"OPEN","autoMergeRequest":{}}'
+    else
+      cat "$STATE/live.json"
+    fi ;;
   *) echo "unexpected gh call: $*" >&2; exit 99 ;;
 esac
 `,
     );
     chmodSync(path.join(bin, 'gh'), 0o755);
-    return spawnSync('bash', ['-e', '-c', eventArm], {
+    const result = spawnSync('bash', ['-e', '-c', eventArm], {
       env: {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
+        STATE: state,
         PR: '7',
         REPO: 'o/r',
         MERGE_EXIT: String(mergeExit),
@@ -339,10 +437,40 @@ esac
       },
       encoding: 'utf8',
     });
+    let merged = false;
+    try {
+      merged = readFileSync(path.join(state, 'calls'), 'utf8').includes(
+        'merge',
+      );
+    } catch {
+      merged = false;
+    }
+    return { result, merged };
   };
 
+  it('arms an unarmed open PR', () => {
+    const { result, merged } = runEventArm(0, 'armed');
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(merged).toBe(true);
+  });
+
+  it.each([
+    [
+      'an existing arm',
+      { autoMergeRequest: { enabledBy: { login: 'jlapenna' } } },
+    ],
+    ['a park after the event', { labels: [{ name: 'status:needs-human' }] }],
+    ['a return to draft', { isDraft: true }],
+    ['a closed PR', { state: 'CLOSED' }],
+  ])('leaves %s alone', (_, live) => {
+    const { result, merged } = runEventArm(0, 'armed', live);
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(merged).toBe(false);
+    expect(result.stdout).toContain('Leaving PR #7 as is');
+  });
+
   it('treats a clean-status refusal as a ready PR, not a failure (#3820)', () => {
-    const result = runEventArm(
+    const { result } = runEventArm(
       1,
       'GraphQL: Pull request is in clean status (enablePullRequestAutoMerge)',
     );
@@ -353,7 +481,7 @@ esac
   });
 
   it('still fails on any other arm refusal', () => {
-    const result = runEventArm(1, 'GraphQL: Pull request head has changed');
+    const { result } = runEventArm(1, 'GraphQL: Pull request head has changed');
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Pull request head has changed');
   });

@@ -404,16 +404,10 @@ ready, re-arm, or restore the reference until the hold's stated gate is met
 and your PR comment says how. Agent-fixable feedback is work, not a park —
 park only for access or a maintainer-reserved action (§4).
 
-That backstop also keeps an armed PR moving once `main` moves out from under
-it: under a strict "up to date" ruleset, GitHub's own auto-merge never
-updates a BEHIND branch on its own, so the `reconcile-automerge` sweep
-(run when `main` moves and when a PR's checks succeed in App-enabled repos, on
-a schedule in legacy repos) rebases (falling back to a merge update if rebase is
-refused) any open, non-draft, non-parked PR with auto-merge armed and green,
-non-running checks and no unresolved review thread, capped at a few updates
-per run (#1748). Do not manually rebase an armed, green, unparked PR to chase
-a moving `main` — that sweep will pick it up;
-spend your own turn budget on the actual work instead.
+No fleet ruleset requires an up-to-date branch, so an armed PR that falls
+`BEHIND` a moving `main` still merges once its approval, threads and required
+checks are satisfied. Do not manually rebase an armed, green, unparked PR to
+chase `main`; spend your own turn budget on the actual work instead.
 
 ### Ready delivery handoff
 

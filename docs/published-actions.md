@@ -121,7 +121,7 @@ also use it.
 GitHub change requests, unresolved threads, and dismissal vetoes still apply.
 Implementation authors remain unchanged, including `agent-lcars[bot]`, and
 GitHub's ordinary approving review counts because author and reviewer differ.
-The existing fleet App webhook receives these reviews and wakes auto-merge.
+GitHub's auto-merge, armed when the PR opened, acts on these approvals.
 Actions' `can_approve_pull_request_reviews` remains off in every gated repository.
 
 Enabling the gate in a repository is one change to its entry in Homelab's
@@ -130,58 +130,44 @@ applied by Homelab's deploy.
 
 ## Published reusable workflows
 
-| Workflow                       | Purpose                                             |
-| ------------------------------ | --------------------------------------------------- |
-| `agent-automerge-reusable.yml` | Arm and reconcile agent and approved PR auto-merge. |
-| `repo-validation.yml`          | Run actionlint, runner-label, schedule checks.      |
-| `codeql-reusable.yml`          | Run the caller-configured CodeQL analysis job.      |
+| Workflow                       | Purpose                                           |
+| ------------------------------ | ------------------------------------------------- |
+| `agent-automerge-reusable.yml` | Arm PR auto-merge on open and repair missed arms. |
+| `repo-validation.yml`          | Run actionlint, runner-label, schedule checks.    |
+| `codeql-reusable.yml`          | Run the caller-configured CodeQL analysis job.    |
 
 Hosted provider workflows are retired; providers execute through the Console
 QueueExecutor instead.
 
-`reconcile-automerge` arms squash auto-merge on every open, non-draft,
-non-parked PR that is either agent-authored (`bot-logins`) or a
-same-repository PR whose `reviewDecision` is `APPROVED`, whoever opened it.
-Approval is the gate, and most maintainer-login PRs are agent-written
-(jlapenna/homelab#3800 sat approved and unarmed). Fork PRs and Renovate or
-Dependabot PRs are never armed this way. Adding `status:needs-human` disarms any PR
-the sweep could have armed, whoever opened it. The console starts each repository's `agent-automerge.yml` through
-`workflow_dispatch` when it receives an approving review of a same-repository,
-non-draft PR, so the sweep arms it within minutes. It does the same when a
-trusted sender resolves a review thread on such a PR: under
-`required_review_thread_resolution`, GitHub withholds the `APPROVED` decision
-while a thread stays unresolved, so the approval's own sweep skipped the PR
-(jlapenna/homelab#4695). A push to the base branch, a successful PR CI run and
-the daily schedule remain the backstop.
+The `automerge` job arms squash auto-merge, as the Agent LCARS App, on every
+open, non-draft PR that does not carry `status:needs-human` and is either
+agent-authored (`bot-logins`) or from the same repository, whoever opened it,
+as soon as it opens, is reopened or becomes ready. No approval is needed to
+arm: the arm is not the merge gate. `Protect main`'s required approving review,
+review-thread resolution and required checks are, and GitHub's native
+auto-merge waits for all of them. Arming on approval instead left PRs approved
+and unarmed whenever GitHub withheld `APPROVED` behind an open thread
+(jlapenna/homelab#4695, jlapenna/x1c#190). Fork PRs and Renovate or Dependabot
+PRs are never armed this way; dependency bots keep their own automerge. Only
+agent-authored PRs are assigned to `fleet-login` and have their review requests
+cleared. An existing arm is kept whoever made it, and the arm re-reads the live
+PR so a park or draft that lands after the event is honoured.
+
+Adding `status:needs-human` disarms the PR; removing it (`unlabeled`) re-arms
+it. A caller that does not yet subscribe to `unlabeled` re-arms at the PR's
+next push, label change, CI completion or the sweep.
+
+`reconcile-automerge` is the repair path for an arm lost to event delivery: on
+a successful PR CI run, a push to the base branch, the daily schedule or a
+manual dispatch it arms exactly the PRs the event job would, and disarms
+parked ones. The ruleset does not require up-to-date branches, so the sweep
+no longer updates `BEHIND` branches; the merge does not wait for them.
 GitHub refuses to queue auto-merge on a PR that is already mergeable
 (`Pull request is in clean status`), which happens when the PR turns
 mergeable after `gh` read its state. Both the event arm and the sweep report
 that refusal as a `Ready PR not armed` warning naming the PR and keep the run
 green; a later sweep merges it through the ruleset (#3820). Every other arm
 refusal still fails the run.
-
-`agent-automerge-reusable.yml`'s `reconcile-automerge` job also updates a
-BEHIND branch on any open, non-draft, non-parked PR that already has
-auto-merge armed (arming auto-merge is the opt-in, except for dependency
-bots such as Renovate and Dependabot, which retain branch ownership):
-GitHub's own auto-merge arms a PR but never updates its branch, so under a strict "up to date" ruleset a PR whose head falls behind
-`main` after another merge stalls indefinitely until a human rebases it
-(#1748; jlapenna/homelab#1121 sat 16 hours this way with green checks and
-auto-merge armed). The sweep only acts once the checks on the PR head are all green with
-none still running and it has no unresolved review thread, re-checks a
-stale `UNKNOWN` mergeability up to three times, prefers `gh pr update-branch --rebase`
-and falls back to the default merge-commit update if the rebase form is
-refused, and is capped at 5 updates per run. GitHub separately enforces the
-required check on the test merge commit when it has check results.
-
-The sweep never updates Renovate or Dependabot PRs (#2049). Updating a
-Renovate branch with `GITHUB_TOKEN` can suppress follow-up CI and cause
-Renovate to treat the branch as externally modified. The shared Renovate
-preset sets `rebaseWhen: "auto"` so Renovate handles behind-branch updates
-for strict up-to-date rulesets itself. Consumers overriding that setting
-with `"conflicted"` must remove the override or use `"behind-base-branch"`.
-This leaves branch updates and the resulting CI events under Renovate's
-own identity.
 
 The workflow's required `runs-on` input selects the short-lived glue-job
 pool. It no longer runs persistent post-merge CI/deploy monitors.
@@ -231,16 +217,16 @@ and their inputs are retired: `restore-runs-on`, `ci-workflow`,
 `restore-timeout-minutes`, `monitor-pr`, `monitor-head-sha`, and
 `required-checks`.
 
-An App-enabled caller reconciles on events instead of a short poll: `push` to
-main (when an armed PR falls behind) and `workflow_run` `completed` for every
-workflow that posts checks on a PR head (when an armed PR turns green; the
-reusable admits successful same-repository `pull_request` runs). An approving
-review needs no trigger: GitHub's own auto-merge acts on it.
-The sweep waits for all checks to pass. App merges and App-pushed PR heads
-emit both events. A late thread resolution, a late arm, mergeability still
-`UNKNOWN` after the sweep's bounded re-reads, or a transiently failed sweep
-emits nothing subscribable, so keep at most a daily `schedule` backstop plus
-`workflow_dispatch` for manual repair. Pass no restore-chain inputs.
+An App-enabled caller subscribes `pull_request_target` to `opened`,
+`reopened`, `synchronize`, `ready_for_review`, `labeled` and `unlabeled`, and
+reconciles on events instead of a short poll: `workflow_run` `completed` for
+every workflow that posts checks on a PR head (when an armed PR turns green,
+the moment the stale-review dismissal and the workflow-file merge can act; the
+reusable admits successful same-repository `pull_request` runs) and `push` to
+main. Approvals and thread resolution need no trigger: GitHub's own auto-merge
+acts on them. An arm event lost to an Actions outage or a transiently failed
+sweep emits nothing subscribable, so keep at most a daily `schedule` backstop
+plus `workflow_dispatch` for manual repair. Pass no restore-chain inputs.
 
 The caller's workflow-level concurrency may supersede `pull_request_target`
 runs only for PRs whose author is in `AGENT_BOT_LOGINS`; every other run keeps

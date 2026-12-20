@@ -7,9 +7,12 @@ name: Agent PR Auto-Merge (Reusable)
 # preserve GitHub's normal CI/deploy events, linked-issue closure and branch
 # deletion. Native repository rulesets remain the merge authority.
 #
-# Workers own the initial squash arm; reconciliation repairs missed arms,
-# arms approved same-repository PRs whoever opened them, updates eligible
-# behind branches and dismisses stale bot review objections.
+# The event job arms squash auto-merge on every non-draft, unparked,
+# same-repository PR when it opens or becomes ready, whoever opened it, so
+# GitHub's native auto-merge lands it once the ruleset's required approval,
+# review-thread resolution and required checks are met. Reconciliation
+# repairs arms missed by event delivery, completes App-owned workflow-file
+# merges and dismisses stale bot review objections.
 # Required inputs, the App trust boundary and live predicates are exercised by
 # tools/contract-tests/agent-automerge-*.test.ts and actionlint.
 
@@ -116,13 +119,27 @@ jobs:
   automerge:
     # App credentials are admitted only from pull_request_target, whose
     # workflow code comes from the trusted default branch.
+    # Every PR the ruleset gates is armed when it opens or becomes ready:
+    # agent-authored PRs (bot-logins) and any other same-repository PR,
+    # whoever opened it -- most maintainer-login PRs are agent-written. The
+    # arm is not the merge gate: Protect main's required approval, review
+    # thread resolution and required checks are, and GitHub's auto-merge
+    # waits for all of them (homelab#4695 and x1c#190 sat approved and
+    # unarmed behind an approval-gated sweep). Forks never receive the App's
+    # arm, and dependency bots keep their own automerge. Parked
+    # (status:needs-human) and draft PRs are left alone; removing the label
+    # (unlabeled) or marking the PR ready re-arms it.
     # The membership test reads the caller-supplied JSON directly (fromJSON,
     # no fallback), so an empty bot-logins fails loudly rather than skipping.
     if: >
       inputs.app-token-enabled && github.event_name == 'pull_request_target' &&
-      contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login) &&
+      github.event.pull_request.state == 'open' &&
       github.event.pull_request.draft == false &&
-      !contains(github.event.pull_request.labels.*.name, 'status:needs-human')
+      !contains(github.event.pull_request.labels.*.name, 'status:needs-human') &&
+      (contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login) ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'renovate[bot]' &&
+        github.event.pull_request.user.login != 'dependabot[bot]'))
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 5
     permissions:
@@ -130,7 +147,7 @@ jobs:
       issues: write
       pull-requests: write
     # Multiple admission events for the same PR can land close together;
-    # serialize their `gh pr ready`/`gh pr merge --auto` calls per PR.
+    # serialize their `gh pr merge --auto` calls per PR.
     concurrency:
       group: automerge-pr-${{ github.event.pull_request.number }}
       cancel-in-progress: false
@@ -169,6 +186,24 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
 
+      # An App-armed merge of a PR that changes .github/workflows needs the
+      # workflows grant when GitHub performs it. A pending installation grant
+      # must not stop ordinary PRs from being armed, so fall back to the
+      # standard token; the reconcile sweep surfaces a refused workflow merge.
+      - name: Mint repository-scoped Agent LCARS workflow merge token
+        id: mint-workflow-merge-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+          permission-workflows: write
+
       # Ownership spine, matching the fleet lanes' own "Claim the issue as
       # agent-lcars-bot" step: agent-authored PRs carry the fleet's assignee
       # just like the anchor issues they came from. The fleet login is the
@@ -177,6 +212,7 @@ jobs:
       # idempotent; non-blocking so a hiccup can't cost the auto-merge arm
       # below.
       - name: Claim the PR as the fleet login
+        if: contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login)
         env:
           GH_TOKEN: ${{ steps.mint-app-token.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -189,8 +225,10 @@ jobs:
             || echo "::warning::Could not assign $FLEET_LOGIN to #$PR"
 
       # The dedicated LCARS reviewer App approves every agent PR, the fleet
-      # App's own included, so no agent PR waits on a person's review.
+      # App's own included, so no agent PR waits on a person's review. Other
+      # authors keep the review requests they made.
       - name: Clear outstanding review requests
+        if: contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login)
         env:
           GH_TOKEN: ${{ steps.mint-app-token.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -208,11 +246,22 @@ jobs:
 
       - name: Enable squash auto-merge
         env:
-          GH_TOKEN: ${{ steps.mint-app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.mint-workflow-merge-token.outputs.token || steps.mint-app-token.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # Synchronize, labeled and reopened events repeat the arm. An
+          # existing arm, whoever made it, is kept as is. The live read also
+          # catches a park or draft that landed after this event fired.
+          VIEW=$(gh pr view "$PR" --repo "$REPO" --json state,isDraft,labels,autoMergeRequest)
+          if jq -e '
+            .state != "OPEN" or .isDraft or .autoMergeRequest != null or
+            ([.labels[].name] | index("status:needs-human") != null)
+          ' <<<"$VIEW" >/dev/null; then
+            jq -r --arg pr "$PR" '"Leaving PR #\($pr) as is: \(.state), draft=\(.isDraft), labels=\([.labels[].name]), auto-merge by \(.autoMergeRequest.enabledBy.login // "nobody")."' <<<"$VIEW"
+            exit 0
+          fi
           if ! MERGE_OUTPUT=$(gh pr merge "$PR" --repo "$REPO" --auto --squash 2>&1); then
             # #3820: a PR that became mergeable after gh read its state has
             # nothing left to queue. Leave it to the reconcile sweep.
@@ -228,19 +277,18 @@ jobs:
           gh pr view "$PR" --repo "$REPO" --json state,autoMergeRequest \
             --jq 'if .state == "MERGED" or .autoMergeRequest != null then . else error("auto-merge is not armed") end'
 
-  # Event delivery is not durable across an Actions outage. Workers own the
-  # primary arm, and this sweep is the independent repair path for an agent
-  # that timed out before handoff or a pull_request event that never ran. It
-  # intentionally leaves drafts alone: draft is the fleet's parked/WIP state.
-  # Event-driven for App-enabled callers: a push to main is when an armed PR
-  # falls BEHIND, and a successful PR CI completion is when an armed PR's
-  # checks turn green (the two moments the behind-branch and stale-review
-  # steps can act). App merges and App-pushed PR heads emit both events
-  # normally, so these callers need no short poll, only a daily backstop for
-  # transitions that emit no event (docs/published-actions.md).
+  # Event delivery is not durable across an Actions outage. The event job
+  # owns the arm, and this sweep is the independent repair path for a
+  # pull_request_target event that never ran or failed. It arms exactly the
+  # PRs the event job would and intentionally leaves drafts alone: draft is
+  # the fleet's parked/WIP state. Event-driven for App-enabled callers: a
+  # successful PR CI completion is when an armed PR's checks turn green, the
+  # moment the stale-review and workflow-merge steps can act; push to main
+  # and a daily backstop cover transitions that emit no event
+  # (docs/published-actions.md).
   # workflow_run executes with secrets even when
   # the triggering CI ran for a fork PR, so only same-repository PR runs are
-  # admitted; fork PRs are never agent-authored here anyway. No job reachable
+  # admitted; fork PRs are never armed here anyway. No job reachable
   # from workflow_run or pull_request_target checks out or runs PR content,
   # and no run script interpolates `${{ }}` (contract-tested).
   reconcile-automerge:
@@ -328,7 +376,7 @@ jobs:
           permission-pull-requests: write
           permission-workflows: write
 
-      - name: Arm ready open agent PRs and approved PRs missed by event delivery
+      - name: Arm ready open PRs missed by event delivery
         id: arm-ready
         continue-on-error: true
         env:
@@ -372,28 +420,16 @@ jobs:
               AGENT=true
             fi
 
-            # Any other same-repository PR lands once it is approved: approval
-            # is the gate (jlapenna/agent-lcars#3508), and most such PRs are
-            # agent-written under the maintainer's login (homelab#3800 sat
-            # approved and unarmed). Forks never reach the App's arm, and
-            # dependency bots keep their own automerge. A parked PR skips the
-            # approval read and falls through to the disarm below, so parking
-            # holds every PR this sweep could have armed.
+            # The event job's admission: agent-authored PRs and any other
+            # same-repository PR, whoever opened it. Forks never reach the
+            # App's arm, and dependency bots keep their own automerge. The
+            # ruleset's approval, thread resolution and checks gate the merge.
+            # A parked PR falls through to the disarm below.
             if [ "$AGENT" = false ]; then
               case "$AUTHOR" in
                 renovate\[bot\] | dependabot\[bot\]) continue ;;
               esac
               if [ "$SAME_REPO" != true ]; then
-                continue
-              fi
-            fi
-            if [ "$AGENT" = false ] && [ "$PARKED" != true ]; then
-              if ! DECISION=$(gh pr view "$PR" --repo "$REPO" --json reviewDecision --jq .reviewDecision); then
-                echo "::error::Could not read the review decision of PR #$PR."
-                FAILED=$((FAILED + 1))
-                continue
-              fi
-              if [ "$DECISION" != APPROVED ]; then
                 continue
               fi
             fi
@@ -478,7 +514,7 @@ jobs:
                 # PR became mergeable first, so there is nothing to queue. The
                 # PR is ready, not broken: name it and keep the run green. A
                 # later sweep reads CLEAN and lets gh merge through the ruleset.
-                echo "::warning title=Ready PR not armed::https://github.com/$REPO/pull/$PR is approved and mergeable at $HEAD; GitHub refused to queue auto-merge because nothing is left to wait for."
+                echo "::warning title=Ready PR not armed::https://github.com/$REPO/pull/$PR is mergeable at $HEAD; GitHub refused to queue auto-merge because nothing is left to wait for."
                 continue
               else
                 printf '%s\n' "$MERGE_OUTPUT" >&2
@@ -515,8 +551,7 @@ jobs:
       # reviewDecision blocked across EVERY later push. An auto-merge-armed PR
       # then parks forever with green checks and no error anywhere:
       # mergeStateStatus never reaches CLEAN (measured on supersprinklesracing
-      # PR #5577, 2026-09-13). Same silent-stall family as the behind-branch
-      # stall below, but the trigger is the review gate, not a behind head.
+      # PR #5577, 2026-09-13).
       # This self-heals only where it cannot be wrong. The PR must be
       # agent-authored (the same bot-logins admission gate as the arm step --
       # a human PR keeps human review), auto-merge already armed (the opt-in),
@@ -526,11 +561,9 @@ jobs:
       # before the current head commit's committer date. A review of the live
       # head is a live objection and is kept; a human-authored review is never
       # touched. The REST dismissals endpoint needs `message`
-      # (`dismissal_message` 422s). Bounded to a handful per run, matching the
-      # behind-branch sweep; a GITHUB_TOKEN refusal is tallied as a failure
-      # rather than a warning, because surfacing the stuck state is half the
-      # point here (the app-token follow-up is only needed if that refusal is
-      # ever actually observed).
+      # (`dismissal_message` 422s). Bounded to a handful per run; a refusal
+      # is tallied as a failure rather than a warning, because surfacing the
+      # stuck state is half the point here.
       - name: Dismiss stale bot CHANGES_REQUESTED reviews on armed green agent PRs
         env:
           AGENT_BOT_LOGINS: ${{ inputs.bot-logins }}
@@ -580,9 +613,8 @@ jobs:
             fi
 
             # Every completed check must be green and none may still be
-            # running -- the same gate the behind-branch sweep uses, so a
-            # review is never dismissed while the fix that addressed it is
-            # still validating. StatusContext (legacy commit status) carries
+            # running, so a review is never dismissed while the fix that
+            # addressed it is still validating. StatusContext (legacy commit status) carries
             # `state` instead of CheckRun's status/conclusion.
             if ! jq -e '
               ([.statusCheckRollup[]?] | all(.status == null or .status == "COMPLETED")) and
@@ -595,9 +627,9 @@ jobs:
               continue
             fi
 
-            # An unresolved thread is a reviewer still asking for something --
-            # the same guard the behind-branch sweep applies. --paginate so a
-            # busier PR's threads past the first 50 are not silently dropped.
+            # An unresolved thread is a reviewer still asking for something.
+            # --paginate so a busier PR's threads past the first 50 are not
+            # silently dropped.
             # shellcheck disable=SC2016
             UNRESOLVED=$(gh api graphql --paginate \
               -f query='query($owner:String!,$name:String!,$pr:Int!,$endCursor:String){
@@ -666,144 +698,6 @@ jobs:
           done
 
           echo "Stale-bot-review sweep: candidates=$CANDIDATES reviews_dismissed=$DISMISSED failed=$FAILED (cap=$MAX_DISMISSALS)"
-          [ "$FAILED" -eq 0 ]
-
-      # #1748: the fleet's `Protect main` ruleset requires an up-to-date
-      # head, and GitHub's auto-merge never updates a branch on its own --
-      # so once any other PR merges, every armed PR behind it sits forever
-      # until a human rebases it (jlapenna/homelab#1121 sat 16h behind a
-      # green, armed, no-review-comments PR for exactly this reason). This
-      # is the opt-in half of the mechanism: auto-merge already being armed
-      # is the opt-in, so this also acts on human-authored PRs.
-      # Dependency bots retain ownership of their branches (#2049).
-      # Parked (status:needs-human) and draft PRs are left alone, matching the arm step above. A branch update restarts
-      # CI, so this only touches a PR whose checks are already green with
-      # nothing still running, to avoid manufacturing churn on one that is
-      # mid-flight. Bounded to a handful of updates per run so one sweep
-      # cannot rewrite half the queue's heads at once.
-      - name: Update behind branches of auto-merge-armed PRs
-        env:
-          GH_TOKEN: ${{ steps.mint-app-token.outputs.token }}
-          GH_READ_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-
-          MAX_UPDATES=5
-          CANDIDATES=0
-          UPDATED=0
-          FAILED=0
-
-          OPEN_PRS_FILE="$RUNNER_TEMP/agent-automerge-behind-prs.tsv"
-          gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
-            --jq '.[] | select(.draft == false) | .number' \
-            >"$OPEN_PRS_FILE"
-          mapfile -t OPEN_PRS <"$OPEN_PRS_FILE"
-
-          for PR in "${OPEN_PRS[@]}"; do
-            if [ "$UPDATED" -ge "$MAX_UPDATES" ]; then
-              echo "Reached the per-run cap of $MAX_UPDATES branch update(s); stopping."
-              break
-            fi
-
-            VIEW=$(GH_TOKEN="$GH_READ_TOKEN" gh pr view "$PR" --repo "$REPO" \
-              --json author,autoMergeRequest,labels,mergeStateStatus,statusCheckRollup)
-
-            # Auto-merge armed by anyone is the opt-in for this sweep --
-            # unlike the arm step above, this is not limited to agent
-            # bot-logins. Dependency bots must rebase under their own identity:
-            # a GITHUB_TOKEN update can suppress CI and make Renovate treat
-            # the branch as externally modified (#2049).
-            if ! jq -e '
-              ((.author.login // "" | ascii_downcase) as $author |
-                ["renovate[bot]", "app/renovate", "dependabot[bot]", "app/dependabot"] | index($author) == null) and
-              .autoMergeRequest != null and
-              ([.labels[].name] | index("status:needs-human") == null)
-            ' <<<"$VIEW" >/dev/null; then
-              continue
-            fi
-
-            # Every completed check must be green and none may still be
-            # running. A StatusContext (legacy commit status) carries
-            # `state` instead of CheckRun's `status`/`conclusion`; handle
-            # both GitHub check-run and commit-status shapes.
-            if ! jq -e '
-              ([.statusCheckRollup[]?] | all(.status == null or .status == "COMPLETED")) and
-              ([.statusCheckRollup[]?] | all(
-                if has("conclusion") and .conclusion != "" then .conclusion == "SUCCESS"
-                elif has("state") then .state == "SUCCESS"
-                else true end
-              ))
-            ' <<<"$VIEW" >/dev/null; then
-              continue
-            fi
-
-            # A stale UNKNOWN is GitHub still computing mergeability, which
-            # is typical right after the push to main that triggered this
-            # sweep. Re-view a few times, briefly apart, before giving up on
-            # this PR: event-driven callers may not sweep again soon.
-            STATUS=$(jq -r '.mergeStateStatus' <<<"$VIEW")
-            UNKNOWN_READS=0
-            while [ "$STATUS" = UNKNOWN ] && [ "$UNKNOWN_READS" -lt 3 ]; do
-              UNKNOWN_READS=$((UNKNOWN_READS + 1))
-              sleep 5
-              STATUS=$(gh pr view "$PR" --repo "$REPO" \
-                --json mergeStateStatus --jq '.mergeStateStatus')
-            done
-            if [ "$STATUS" != BEHIND ]; then
-              continue
-            fi
-            CANDIDATES=$((CANDIDATES + 1))
-
-            # gh pr view has no reviewThreads field (unlike GraphQL); ask
-            # GraphQL directly, the same way the PR-workflow doc's
-            # thread-resolution recipe does. --paginate walks every page so
-            # a busier PR's threads past the first 50 are not silently
-            # dropped.
-            # shellcheck disable=SC2016
-            UNRESOLVED=$(gh api graphql --paginate \
-              -f query='query($owner:String!,$name:String!,$pr:Int!,$endCursor:String){
-                repository(owner:$owner,name:$name){
-                  pullRequest(number:$pr){
-                    reviewThreads(first:50, after:$endCursor){
-                      nodes { isResolved }
-                      pageInfo { hasNextPage endCursor }
-                    }
-                  }
-                }
-              }' \
-              -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR" \
-              --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)' \
-              | wc -l)
-            if [ "$UNRESOLVED" -gt 0 ]; then
-              echo "PR #$PR is BEHIND but has $UNRESOLVED unresolved review thread(s); leaving it for a human."
-              continue
-            fi
-
-            UPDATE_ERR="$RUNNER_TEMP/agent-automerge-update-branch-$PR.err"
-            if gh pr update-branch "$PR" --repo "$REPO" --rebase >/dev/null 2>"$UPDATE_ERR"; then
-              METHOD=rebase
-            elif gh pr update-branch "$PR" --repo "$REPO" >/dev/null 2>"$UPDATE_ERR"; then
-              # The rebase form of the update-branch API is refused for some
-              # PRs (e.g. a merge conflict rebase cannot resolve); fall back
-              # to GitHub's default merge-commit update rather than leaving
-              # the PR stuck.
-              echo "::warning::Rebase update-branch was refused for PR #$PR ($(tr '\n' ' ' <"$UPDATE_ERR")); used the default merge update instead."
-              METHOD=merge
-            else
-              echo "::error::Could not update behind branch for PR #$PR: $(tr '\n' ' ' <"$UPDATE_ERR")"
-              rm -f "$UPDATE_ERR"
-              FAILED=$((FAILED + 1))
-              continue
-            fi
-            rm -f "$UPDATE_ERR"
-
-            NEW_HEAD=$(gh pr view "$PR" --repo "$REPO" --json headRefOid --jq '.headRefOid')
-            echo "Updated behind branch for PR #$PR via $METHOD; new head $NEW_HEAD."
-            UPDATED=$((UPDATED + 1))
-          done
-
-          echo "Behind-branch update sweep: candidates=$CANDIDATES updated=$UPDATED failed=$FAILED (cap=$MAX_UPDATES)"
           [ "$FAILED" -eq 0 ]
 
       # Keep independent maintenance running when one PR needs an operator,

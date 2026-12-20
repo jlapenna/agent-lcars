@@ -13,7 +13,6 @@ import { isE2eTesting, required } from '@agent-lcars/util-server';
 import { type DocumentData, Firestore } from '@google-cloud/firestore';
 
 import { anchorSessionReads } from '@/lib/anchor-sessions';
-import { dispatchAutomergeReconcile } from '@/lib/automerge-dispatch';
 import { claudeHasQuota, claudeQuotaLoginStore } from '@/lib/claude-quota';
 import { codexAuthStore } from '@/lib/codex-auth-store';
 import { recoverCodexCredentialOperations } from '@/lib/codex-credential-operations';
@@ -396,18 +395,6 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
         reviewerToken: await github.reviewerTokens.tokenFor(repo),
         labelToken: () => github.tokens.tokenFor(repo),
       });
-    },
-    reconcileAutomerge: async (repo: string, ref: string) => {
-      const outcome = await dispatchAutomergeReconcile(
-        orchestratorGithubRuntimeDeps(process.env),
-        repo,
-        ref,
-      );
-      logger.info(
-        'agent-lcars: auto-merge sweep %s for %s after an approval or resolved thread',
-        outcome,
-        repo,
-      );
     },
     drain: (limit?: number) => {
       const github = orchestratorGithubRuntimeDeps(process.env);
