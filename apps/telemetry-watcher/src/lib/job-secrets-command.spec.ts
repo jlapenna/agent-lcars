@@ -5,7 +5,14 @@ import { pathToFileURL } from 'node:url';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { executeJobSecretsCommand } from './job-secrets-command';
+import { readProtectedStdin } from './protected-stdin';
 import type { WorkCommandDeps } from './work-command';
+
+// The real-pipe test below runs the reader in its own child process; this
+// in-process mock only proves the command uses that reader by default.
+vi.mock('./protected-stdin', () => ({
+  readProtectedStdin: vi.fn(async () => 'fixture-delayed-value'),
+}));
 
 let deps: WorkCommandDeps;
 beforeEach(() => {
@@ -38,6 +45,18 @@ it('uploads only protected stdin and prints only a validated version identifier'
   );
   expect(deps.stdout).toHaveBeenCalledExactlyOnceWith('{"version":"2"}');
   expect(deps.stderr).not.toHaveBeenCalled();
+});
+it('reads protected stdin by default when no reader is injected', async () => {
+  expect(await executeJobSecretsCommand(['upload', 'example'], deps)).toEqual({
+    ok: true,
+  });
+  expect(readProtectedStdin).toHaveBeenCalledOnce();
+  expect(deps.fetchImpl).toHaveBeenCalledWith(
+    'https://console.test/api/work/v1/credentials/secrets/example/versions',
+    expect.objectContaining({
+      body: JSON.stringify({ value: 'fixture-delayed-value' }),
+    }),
+  );
 });
 it.each(['sdk-error', 'error-body', 'invalid-success'])(
   'does not reflect secrets from %s',
@@ -77,20 +96,18 @@ it('does not accept a secret value as an extra argument', async () => {
 });
 
 it('waits for delayed protected pipe input instead of treating EAGAIN as failure', async () => {
+  // The child loads only the dependency-free reader: importing the whole
+  // command (and @agent-lcars/work) cold under tsx took over 10 s on a loaded
+  // 2-CPU runner, so the spawn timeout killed it before input was written.
+  // It signals only once the reader is already waiting on the empty pipe.
   const moduleUrl = pathToFileURL(
-    resolve(__dirname, 'job-secrets-command.ts'),
+    resolve(__dirname, 'protected-stdin.ts'),
   ).href;
   const root = resolve(__dirname, '../../../..');
-  const script = `import { executeJobSecretsCommand } from ${JSON.stringify(moduleUrl)};
-    process.send('ready');
-    const result = await executeJobSecretsCommand(['upload','example'], {
-      origin:'https://fixture.invalid', token:async()=> 'fixture-admin-token',
-      fetchImpl:async (_url,init)=> {
-        if(JSON.parse(init.body).value !== 'fixture-delayed-value') throw new Error('fixture input mismatch');
-        return Response.json({version:'3'});
-      }, stdout:line=>process.stdout.write(line+'\\n'), stderr:()=>undefined
-    });
-    if(!result.ok) process.exitCode=1;
+  const script = `import { readProtectedStdin } from ${JSON.stringify(moduleUrl)};
+    const pending = readProtectedStdin();
+    process.send('reading');
+    process.stdout.write(JSON.stringify({ value: await pending }));
     process.disconnect();`;
   const child = spawn(
     process.execPath,
@@ -103,6 +120,7 @@ it('waits for delayed protected pipe input instead of treating EAGAIN as failure
   );
   const output: Buffer[] = [];
   child.stdout!.on('data', (chunk: Buffer) => output.push(chunk));
+  child.stderr!.resume();
   child.stdin!.on('error', () => undefined);
   child.once('message', () =>
     setTimeout(() => child.stdin!.end('fixture-delayed-value'), 75),
@@ -112,5 +130,7 @@ it('waits for delayed protected pipe input instead of treating EAGAIN as failure
     child.once('close', resolve);
   });
   expect(code).toBe(0);
-  expect(Buffer.concat(output).toString('utf8').trim()).toBe('{"version":"3"}');
+  expect(JSON.parse(Buffer.concat(output).toString('utf8'))).toEqual({
+    value: 'fixture-delayed-value',
+  });
 }, 15000);

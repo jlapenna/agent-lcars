@@ -7,33 +7,15 @@ import {
 } from '@agent-lcars/work';
 import { z } from 'zod';
 
+import { readProtectedStdin } from './protected-stdin';
 import type { WorkCommandDeps } from './work-command-deps';
-
-async function stdin(maximum = 65536): Promise<string> {
-  if (process.stdin.isTTY)
-    throw new Error(
-      'Pipe secret input on stdin; values are never accepted as arguments',
-    );
-  const chunks: Buffer[] = [];
-  let length = 0;
-  for await (const chunk of process.stdin) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    length += bytes.length;
-    if (length > maximum) {
-      process.stdin.destroy();
-      throw new Error('Credential input exceeds supported size');
-    }
-    chunks.push(bytes);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
 
 /** Only non-secret metadata reaches stdout. Upload errors are deliberately
  * independent of the response body and input, including malformed JSON. */
 export async function executeJobSecretsCommand(
   argv: string[],
   deps: WorkCommandDeps,
-  readInput: () => string | Promise<string> = stdin,
+  readInput: () => string | Promise<string> = readProtectedStdin,
 ): Promise<{ ok: boolean }> {
   try {
     const { positionals, values } = parseArgs({
