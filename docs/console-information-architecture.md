@@ -308,14 +308,18 @@ list chooses the row's form with props, never with a second component:
 
 In every form a row keeps every field, link, action, menu, badge, selection
 and preview behaviour, unavailable state, accessible name and 44px phone
-target it has in any other. A `DataTable` with `stack` lays a `table` row out
-as a card on a phone, so a list that uses it needs no `card` form there.
+target it has in any other; the gaps a folded row still has are recorded
+below. Folding a row into its one component dropped nothing a list had, test
+ids included. A folded row's forms share its status mark and its badges (and a
+run's title link), so a fix to one reaches every list. A `DataTable` with
+`stack` lays a `table` row out as a card on a phone, so a list that uses it
+needs no `card` form there.
 
 | Thing        | Row component (target)                                      | Forms                                   | Lists and previews; the component each uses now where it differs                                                                                             |
 | ------------ | ----------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live run     | `DispatchRow` (`ops-panels.tsx`)                            | `table` (stacked on a phone), `preview` | Bridge Active dispatches; Bridge preview (now `LiveRunRow`)                                                                                                  |
-| Finished run | `FinishedRunRow` (`agent-activity-panel.tsx`)               | `table` (stacked on a phone), `preview` | Sessions Recent completions (now an inline row in `RecentCompletionsPanel`); Bridge and Sessions preview                                                     |
-| Session      | `SessionRow`, from `SessionTable`'s row and `SessionCard`   | `table`, `card`, `preview`              | Sessions archive; Bridge CLI sessions (now `CliSessionRow`, two variants); item page Sessions (now `SessionsList`); Bridge preview (now `CliSessionRow`)     |
+| Live run     | `DispatchRow` (`run-rows.tsx`)                              | `table` (stacked on a phone), `preview` | Bridge Active dispatches (`table`); Bridge preview (`preview`)                                                                                               |
+| Finished run | `FinishedRunRow` (`run-rows.tsx`)                           | `table` (stacked on a phone), `preview` | Sessions Recent completions (`table`); Bridge and Sessions preview (`preview`)                                                                               |
+| Session      | `SessionRow` (`session-row.tsx`)                            | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                         |
 | Work item    | `ItemRow`, from `WorkTable`'s row and `WorkCard`            | `table`, `card`                         | Work admitted and recent; Work stopped (now `parked-work-row`); Work claimed-idle (now `CompactItemRow`); Bridge post-deploy and blocked (now an inline row) |
 | Item run     | `RunRow` (`task/runs-section.tsx`)                          | `table`, `card`                         | Item page Runs (now `RunsTable`'s row and `RunRow`)                                                                                                          |
 | Decision     | `DecisionRow`, from `QueueItemRow` and `NativeDecisionRow`  | `card`                                  | Inbox                                                                                                                                                        |
@@ -385,6 +389,13 @@ A thing's state maps to one tone wherever it is drawn:
 | Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
 | Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
 
+What folding the live run, finished run and session rows changed on screen:
+nothing visible. Each list and preview draws the fields, links, marks, test ids
+and classes it drew before. Two attributes were added: `data-status` on the
+live-run and finished-run previews, as their table rows carry, and the test
+id `item-session-<id>` on each of the item page's sessions. Every session link
+encodes its id (`/sessions/<encoded id>`), as the item page's already did.
+
 ### CSS names
 
 A class in `global.css` names a primitive (`console-workspace`,
@@ -405,8 +416,34 @@ Recorded deviations:
 
 - The rows above marked "now" are still separate components; folding each
   into its one row component, with the forms above as props, is the next
-  step. Until then `SessionCard`, `WorkCard`, `ScheduleCard` and the
-  `ledger-card` rows are the `card` form of their tables' rows.
+  step. Until then `WorkCard`, `ScheduleCard` and the `ledger-card` rows are
+  the `card` form of their tables' rows. Live runs, finished runs and
+  sessions are folded; `design-system-contract.test.ts` fails when another
+  component draws one of their rows (by its row test ids and classes) or
+  when a retired row component (`LiveRunRow`, `CliSessionRow`, `SessionCard`,
+  `SessionsList`) returns.
+- `SessionRow` takes one of three views of a session: the archive's row
+  (`session`), a CLI session in flight (`cliSession`) or a session linked to
+  a work item (`itemSession`, which carries only its title and status, and
+  whether the item is still open). A form can show only what its view
+  carries.
+- Folded rows whose forms still differ in fields, each kept as it was before
+  folding:
+  - Sessions archive: the `table` row has no repository badge, model, turns
+    or last-active time; the phone `card` has no run or host reference,
+    tokens or start time, and shows only the latest PR with "+N earlier"
+    where the table shows the latest three and any the find matched.
+  - Bridge CLI sessions: the `card` shows identity, status, liveness, agent
+    and repository with Open session and Open live, and leaves host, branch,
+    PR, last-active time and artifacts to the `preview` (#3012); the
+    `preview` links its title to the session page instead of Open session.
+  - Live run: the `table` row has no repository badge; the `preview` has no
+    reference link, phase blocks, runner, tokens or "session unavailable"
+    note, and shows the session's reported cost where the table prices it.
+  - Finished run: the `table` row has no repository badge; the `preview`
+    has no reference link, cost or item link.
+  - A run preview's log link keeps its dimmed Mantine look and has no
+    `run-log-link` test id; the table's `ops-subtle-link` would change it.
 - Bridge and the Inbox keep different list-and-preview layouts (`split` scrolls
   with the page, `fixed` scrolls each pane), as before.
 - The Inbox's decision list (`queue-workspace.tsx`, `.decision-queue__list`)
@@ -449,7 +486,7 @@ What folding to one table, one panel and one status mark changed on screen:
   `fail` are a shade darker and `warn` a shade lighter on Bridge, Shuttlebay,
   Jobs and Schedules; in light mode all three are darker.
 - States that were Badges are marks: a finished run's outcome
-  (`FinishedRunRow`), a session's liveness (`CliSessionRow`, `SessionCard`,
+  (`FinishedRunRow`), a session's liveness (`SessionRow`,
   the session page header), and a work item's state and logical state (the
   item summary and the item page), and an item run's state and result, a
   run's execution phase and claimed-idle work's lock and reason (the item

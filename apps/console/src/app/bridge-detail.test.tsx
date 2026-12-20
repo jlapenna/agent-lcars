@@ -15,10 +15,12 @@ vi.mock('./action-item-card', () => ({
     <div data-testid="full-card">#{item.number}</div>
   ),
 }));
-vi.mock('./agent-activity-panel', () => ({
-  LiveRunRow: () => <div data-testid="live-run-detail" />,
+vi.mock('./run-rows', () => ({
+  DispatchRow: () => <div data-testid="live-run-detail" />,
   FinishedRunRow: () => <div data-testid="recent-run-detail" />,
-  CliSessionRow: () => <div data-testid="session-detail" />,
+}));
+vi.mock('./session-row', () => ({
+  SessionRow: () => <div data-testid="session-detail" />,
 }));
 // WorkActions ('use client') calls useRouter() unconditionally - same
 // app-router-context workaround as work-actions.test.tsx.

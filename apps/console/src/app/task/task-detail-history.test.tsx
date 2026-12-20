@@ -3,11 +3,8 @@ import { MantineProvider } from '@mantine/core';
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import {
-  RunsTable,
-  SessionsList,
-  TaskDetailHistory,
-} from './task-detail-history';
+import { SessionRow } from '../session-row';
+import { RunsTable, TaskDetailHistory } from './task-detail-history';
 
 const item: ItemView = {
   id: 'work-or-github-key',
@@ -168,7 +165,7 @@ describe('RunsTable', () => {
   });
 });
 
-const session: Parameters<typeof SessionsList>[0]['sessions'][number] = {
+const session: ItemView['sessions'][number] = {
   sessionId: 'sess_1',
   runId: 'work:x/r1',
   startedAt: '2026-08-27T00:00:00.000Z',
@@ -178,12 +175,17 @@ const session: Parameters<typeof SessionsList>[0]['sessions'][number] = {
 function renderSessions(pinned: boolean) {
   render(
     <MantineProvider>
-      <SessionsList sessions={[session]} pinned={pinned} />
+      <SessionRow
+        form="card"
+        itemSession={session}
+        pinned={pinned}
+        canViewSessions
+      />
     </MantineProvider>,
   );
 }
 
-describe('SessionsList', () => {
+describe('SessionRow on the item page', () => {
   it('shows a pinned badge for a session of an open item', () => {
     renderSessions(true);
     expect(screen.getByText('pinned')).toBeInTheDocument();

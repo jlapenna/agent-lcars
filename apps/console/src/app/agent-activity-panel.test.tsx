@@ -11,16 +11,15 @@ import type { AgentRun } from '../lib/agent-activity';
 import type { CliSession } from '../lib/cli-sessions';
 import {
   AgentBadge,
-  CliSessionRow,
   duplicatePipelineSummary,
-  FinishedRunRow,
   FleetChip,
   isActiveCliSession,
-  LiveRunRow,
   PipelineBadge,
   QueueHealthAlert,
   SourceBadge,
 } from './agent-activity-panel';
+import { DispatchRow, FinishedRunRow } from './run-rows';
+import { SessionRow } from './session-row';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -116,7 +115,23 @@ function makeIssueAgentSessionDoc(
   };
 }
 
-describe('CliSessionRow operations variant', () => {
+// The Bridge's CLI sessions draw the session row's `card`, its preview the
+// `preview`.
+function CliSessionRowForm({
+  session,
+  form = 'preview',
+}: {
+  session: CliSession;
+  form?: 'card' | 'preview';
+}) {
+  return form === 'card' ? (
+    <SessionRow form="card" cliSession={session} />
+  ) : (
+    <SessionRow form="preview" cliSession={session} />
+  );
+}
+
+describe('SessionRow card of a CLI session', () => {
   it('identifies live/idle sessions as active and ended/stale as inactive', () => {
     expect(isActiveCliSession(makeCliSession({ liveness: 'live' }))).toBe(true);
     expect(isActiveCliSession(makeCliSession({ liveness: 'idle' }))).toBe(true);
@@ -131,7 +146,7 @@ describe('CliSessionRow operations variant', () => {
   it('renders an active CLI session without host, worktree, model, turn, or token metadata (#3012)', () => {
     render(
       <MantineProvider>
-        <CliSessionRow
+        <CliSessionRowForm
           session={makeCliSession({
             title: 'Merge live CLI sessions into the list',
             model: 'claude-sonnet-5',
@@ -140,7 +155,7 @@ describe('CliSessionRow operations variant', () => {
             pr: { number: 2587, url: 'https://github.com/o/r/pull/2587' },
             artifacts: ['report.md', 'chart.png'],
           })}
-          variant="operations"
+          form="card"
         />
       </MantineProvider>,
     );
@@ -162,14 +177,14 @@ describe('CliSessionRow operations variant', () => {
   it('always links to the session detail page and avoids exposing a raw UUID label', () => {
     render(
       <MantineProvider>
-        <CliSessionRow
+        <CliSessionRowForm
           session={makeCliSession({
             sessionId: '34e381cd-aaaa-bbbb-cccc-123456789abc',
             title: undefined,
             branch: undefined,
             host: 'pike',
           })}
-          variant="operations"
+          form="card"
         />
       </MantineProvider>,
     );
@@ -190,17 +205,17 @@ describe('CliSessionRow operations variant', () => {
     );
   });
 
-  it('renders the agent-declared status with its own age under the title in the operations variant', () => {
+  it('renders the agent-declared status with its own age under the title in the card', () => {
     render(
       <MantineProvider>
-        <CliSessionRow
+        <CliSessionRowForm
           session={makeCliSession({
             liveness: 'live',
             title: 'Land session titles end to end',
             status: 'waiting on CI for #1247',
             statusUpdatedAt: '2026-07-12T00:03:00.000Z',
           })}
-          variant="operations"
+          form="card"
         />
       </MantineProvider>,
     );
@@ -210,11 +225,11 @@ describe('CliSessionRow operations variant', () => {
   });
 });
 
-describe('CliSessionRow detail variant', () => {
+describe('SessionRow preview of a CLI session', () => {
   it('renders the agent-declared status with its own age under the title', () => {
     render(
       <MantineProvider>
-        <CliSessionRow
+        <CliSessionRowForm
           session={makeCliSession({
             liveness: 'live',
             title: 'Land session titles end to end',
@@ -232,7 +247,7 @@ describe('CliSessionRow detail variant', () => {
   it('hides the status line once the session has ended', () => {
     render(
       <MantineProvider>
-        <CliSessionRow
+        <CliSessionRowForm
           session={makeCliSession({
             liveness: 'ended',
             status: 'waiting on CI for #1247',
@@ -248,18 +263,32 @@ describe('CliSessionRow detail variant', () => {
   it('renders no artifacts section when the session has none', () => {
     render(
       <MantineProvider>
-        <CliSessionRow session={makeCliSession({ artifacts: [] })} />
+        <CliSessionRowForm session={makeCliSession({ artifacts: [] })} />
       </MantineProvider>,
     );
     expect(screen.queryByText('Artifacts:')).toBeNull();
   });
 });
 
-describe('FinishedRunRow', () => {
+// The Bridge's and Sessions' previews draw each run's one row in its
+// `preview` form.
+function LiveRunPreview(
+  props: Omit<Parameters<typeof DispatchRow>[0], 'form'>,
+) {
+  return <DispatchRow form="preview" {...props} />;
+}
+
+function FinishedRunPreview(
+  props: Omit<Parameters<typeof FinishedRunRow>[0], 'form'>,
+) {
+  return <FinishedRunRow form="preview" {...props} />;
+}
+
+describe('FinishedRunRow preview', () => {
   it('draws the recent-run conclusion as the status mark, which never shrinks', () => {
     render(
       <MantineProvider>
-        <FinishedRunRow run={makeAgentRun()} />
+        <FinishedRunPreview run={makeAgentRun()} />
       </MantineProvider>,
     );
     const mark = screen.getByTestId('recent-run-conclusion');
@@ -271,7 +300,7 @@ describe('FinishedRunRow', () => {
   it('links a finished native work item run to its /work/<id> page (#1530)', () => {
     render(
       <MantineProvider>
-        <FinishedRunRow
+        <FinishedRunPreview
           run={makeAgentRun({
             id: '50',
             status: 'completed',
@@ -292,7 +321,7 @@ describe('FinishedRunRow', () => {
   it('shows a plain "cancelled" badge for a quick cancel, and "timeout" for a near-budget one', () => {
     const { rerender } = render(
       <MantineProvider>
-        <FinishedRunRow
+        <FinishedRunPreview
           run={makeAgentRun({
             id: '10',
             conclusion: 'cancelled',
@@ -307,7 +336,7 @@ describe('FinishedRunRow', () => {
 
     rerender(
       <MantineProvider>
-        <FinishedRunRow
+        <FinishedRunPreview
           run={makeAgentRun({
             id: '11',
             conclusion: 'cancelled',
@@ -324,7 +353,7 @@ describe('FinishedRunRow', () => {
   it('shows a "silent error" badge and diagnosis when the joined session flags a known error signature despite a success conclusion', () => {
     render(
       <MantineProvider>
-        <FinishedRunRow
+        <FinishedRunPreview
           run={makeAgentRun({ id: '12', conclusion: 'success' })}
           session={makeIssueAgentSessionDoc({
             result: { subtype: 'error_max_turns', isError: true },
@@ -343,7 +372,7 @@ describe('FinishedRunRow', () => {
   it('shows a "silent error" badge when the joined session recorded zero turns despite a success conclusion', () => {
     render(
       <MantineProvider>
-        <FinishedRunRow
+        <FinishedRunPreview
           run={makeAgentRun({ id: '15', conclusion: 'success' })}
           session={makeIssueAgentSessionDoc({ turns: 0 })}
         />
@@ -360,7 +389,7 @@ describe('FinishedRunRow', () => {
   it('does not flag a success run whose session shows real turns but no PR/commit (e.g. a comment-only reply)', () => {
     render(
       <MantineProvider>
-        <FinishedRunRow
+        <FinishedRunPreview
           run={makeAgentRun({ id: '14', conclusion: 'success' })}
           session={makeIssueAgentSessionDoc({
             turns: 3,
@@ -382,7 +411,7 @@ describe('FinishedRunRow', () => {
   it('renders no diagnosis or session link for an ordinary success with no joined session', () => {
     render(
       <MantineProvider>
-        <FinishedRunRow
+        <FinishedRunPreview
           run={makeAgentRun({ id: '13', conclusion: 'success' })}
         />
       </MantineProvider>,
@@ -392,11 +421,11 @@ describe('FinishedRunRow', () => {
   });
 });
 
-describe('LiveRunRow', () => {
+describe('DispatchRow preview', () => {
   it('links a native work item run to its /work/<id> page (#1530)', () => {
     render(
       <MantineProvider>
-        <LiveRunRow
+        <LiveRunPreview
           run={makeAgentRun({
             id: '40',
             status: 'running',
@@ -416,7 +445,7 @@ describe('LiveRunRow', () => {
   it('inspects an unanchored run onsite when no task target is available', () => {
     render(
       <MantineProvider>
-        <LiveRunRow
+        <LiveRunPreview
           run={makeAgentRun({
             id: '41',
             status: 'running',
@@ -436,7 +465,7 @@ describe('LiveRunRow', () => {
   it('renders wall-clock, turns (for claude), and cost gauges when joined to a session', () => {
     const { rerender } = render(
       <MantineProvider>
-        <LiveRunRow
+        <LiveRunPreview
           run={makeAgentRun({
             id: '20',
             status: 'running',
@@ -457,7 +486,7 @@ describe('LiveRunRow', () => {
 
     rerender(
       <MantineProvider>
-        <LiveRunRow
+        <LiveRunPreview
           run={makeAgentRun({
             id: '21',
             status: 'running',
@@ -474,7 +503,7 @@ describe('LiveRunRow', () => {
   it('renders no turn/cost chrome when no session is joined (PRD story 16)', () => {
     render(
       <MantineProvider>
-        <LiveRunRow run={makeAgentRun({ id: '22', status: 'running' })} />
+        <LiveRunPreview run={makeAgentRun({ id: '22', status: 'running' })} />
       </MantineProvider>,
     );
     expect(screen.queryByTestId('live-run-turns')).toBeNull();
@@ -640,7 +669,7 @@ describe('Run title navigation', () => {
   it('opens a known projected task title on its task page', () => {
     render(
       <MantineProvider>
-        <LiveRunRow
+        <LiveRunPreview
           run={makeAgentRun({ issueNumber: 42 })}
           item={{
             number: 42,
@@ -659,7 +688,7 @@ describe('Run title navigation', () => {
   it('keeps authoritative native Work identity even if an item is supplied', () => {
     render(
       <MantineProvider>
-        <LiveRunRow
+        <LiveRunPreview
           run={makeAgentRun({ workId: '01M107KR3X6VDH7NZ4JDXZNSS2' })}
           item={{
             number: 42,
@@ -676,10 +705,10 @@ describe('Run title navigation', () => {
   });
 
   it.each([
-    ['live', LiveRunRow, 'live-run-issue-link', 'running', '/'],
+    ['live', LiveRunPreview, 'live-run-issue-link', 'running', '/'],
     [
       'finished',
-      FinishedRunRow,
+      FinishedRunPreview,
       'recent-run-issue-link',
       'completed',
       '/sessions',
@@ -717,7 +746,7 @@ describe('Run title navigation', () => {
   );
 });
 
-describe('CliSessionRow live view link', () => {
+describe('SessionRow live view link', () => {
   const OVIS = 'AGENT_LCARS_OVIS_URL_BY_HOST';
   afterEach(() => {
     delete process.env[OVIS];
@@ -727,7 +756,7 @@ describe('CliSessionRow live view link', () => {
     process.env[OVIS] = '{"pike":"https://herdr.example.test"}';
     render(
       <MantineProvider>
-        <CliSessionRow
+        <CliSessionRowForm
           session={makeCliSession({ host: 'pike', herdrPaneId: 't36' })}
         />
       </MantineProvider>,
@@ -743,9 +772,9 @@ describe('CliSessionRow live view link', () => {
     process.env[OVIS] = '{"pike":"https://herdr.example.test"}';
     render(
       <MantineProvider>
-        <CliSessionRow
+        <CliSessionRowForm
           session={makeCliSession({ host: 'pike', herdrPaneId: 't36' })}
-          variant="operations"
+          form="card"
         />
       </MantineProvider>,
     );
@@ -764,9 +793,9 @@ describe('CliSessionRow live view link', () => {
     process.env[OVIS] = '{"pike":"https://herdr.example.test"}';
     render(
       <MantineProvider>
-        <CliSessionRow
+        <CliSessionRowForm
           session={makeCliSession({ host: 'pike' })}
-          variant="operations"
+          form="card"
         />
       </MantineProvider>,
     );
@@ -782,11 +811,67 @@ describe('CliSessionRow live view link', () => {
     ]) {
       const { unmount } = render(
         <MantineProvider>
-          <CliSessionRow session={session} />
+          <CliSessionRowForm session={session} />
         </MantineProvider>,
       );
       expect(screen.queryByTestId('cli-session-live-view')).toBeNull();
       unmount();
     }
   });
+});
+
+describe('session links with reserved characters', () => {
+  const id = 'a/b?c#d';
+  const href = '/sessions/a%2Fb%3Fc%23d';
+  const sessionHrefs = () =>
+    screen
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'))
+      .filter((target) => target?.startsWith('/sessions/'));
+
+  it.each(['card', 'preview'] as const)(
+    'encodes the id in a CLI session %s',
+    (form) => {
+      render(
+        <MantineProvider>
+          <CliSessionRowForm
+            session={makeCliSession({ sessionId: id })}
+            form={form}
+          />
+        </MantineProvider>,
+      );
+      expect(sessionHrefs().length).toBeGreaterThan(0);
+      for (const target of sessionHrefs()) expect(target).toBe(href);
+    },
+  );
+
+  it.each(['table', 'preview'] as const)(
+    'encodes the id in a live and a finished run %s',
+    (form) => {
+      const session = makeIssueAgentSessionDoc({ sessionId: id });
+      const live = makeAgentRun({ id: 'run-2', status: 'running' });
+      render(
+        <MantineProvider>
+          {form === 'table' ? (
+            <table>
+              <tbody>
+                <DispatchRow run={live} session={session} />
+                <FinishedRunRow run={makeAgentRun()} session={session} />
+              </tbody>
+            </table>
+          ) : (
+            <>
+              <DispatchRow form="preview" run={live} session={session} />
+              <FinishedRunRow
+                form="preview"
+                run={makeAgentRun()}
+                session={session}
+              />
+            </>
+          )}
+        </MantineProvider>,
+      );
+      expect(sessionHrefs()).toEqual([href, href]);
+    },
+  );
 });

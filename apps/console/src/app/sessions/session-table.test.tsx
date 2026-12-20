@@ -3,7 +3,8 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import type { SessionRow } from '../../lib/session-archive';
-import { formatTokenCount, SessionTable } from './session-table';
+import { formatTokenCount } from '../session-row';
+import { SessionTable } from './session-table';
 
 function makeRow(overrides: Partial<SessionRow> = {}): SessionRow {
   return {
@@ -52,6 +53,18 @@ describe('SessionTable', () => {
     expect(links).toHaveLength(2);
     for (const link of links) {
       expect(link.getAttribute('href')).toBe('/sessions/abc-123');
+    }
+  });
+
+  it('encodes a session id with reserved characters in both views', () => {
+    renderTable([makeRow({ sessionId: 'a/b?c#d' })]);
+    const links = screen.getAllByRole('link', {
+      name: 'Fix flaky login test',
+      hidden: true,
+    });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.getAttribute('href')).toBe('/sessions/a%2Fb%3Fc%23d');
     }
   });
 

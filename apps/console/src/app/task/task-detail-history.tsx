@@ -1,7 +1,6 @@
 import type { ItemView } from '@agent-lcars/work/derive';
 import {
   Anchor,
-  Badge,
   Group,
   Stack,
   TableTbody,
@@ -16,6 +15,7 @@ import type { ReactNode } from 'react';
 import { DataTable } from '../data-table';
 import { ExecutionStatus } from '../execution-status';
 import { OpsPanel, StateMark } from '../ops-primitives';
+import { SessionRow } from '../session-row';
 import { Conversation } from '../work/conversation';
 import { resultRefs } from '../work/result-refs';
 import { safeHttpUrl } from '../work/safe-url';
@@ -132,54 +132,6 @@ export function RunsTable({ runs }: { runs: ItemView['runs'] }) {
   );
 }
 
-/** `pinned` reflects whether the item that owns these sessions is still
- *  open (`running`/`parked`) - derived from state already on hand, not a
- *  new fetch. */
-export function SessionsList({
-  sessions,
-  pinned,
-  canViewSessions = true,
-}: {
-  sessions: ItemView['sessions'];
-  pinned: boolean;
-  canViewSessions?: boolean;
-}) {
-  if (sessions.length === 0) {
-    return (
-      <Text c="dimmed" size="sm">
-        No sessions yet.
-      </Text>
-    );
-  }
-  return (
-    <Stack gap={4}>
-      {sessions.map((session) => (
-        <Group key={session.sessionId} gap="xs">
-          {canViewSessions ? (
-            <Anchor
-              href={`/sessions/${encodeURIComponent(session.sessionId)}`}
-              size="sm"
-            >
-              {session.title ?? session.sessionId}
-              {session.status ? ` · ${session.status}` : ''}
-            </Anchor>
-          ) : (
-            <Text size="sm">
-              {session.title ?? session.sessionId}
-              {session.status ? ` · ${session.status}` : ''}
-            </Text>
-          )}
-          {pinned && (
-            <Badge size="xs" variant="outline" color="teal">
-              pinned
-            </Badge>
-          )}
-        </Group>
-      ))}
-    </Stack>
-  );
-}
-
 /** The item page's history sections, in the order the information
  * architecture fixes: Conversation, Runs, Sessions, Deliverables. The page
  * renders the summary, source and actions above them. */
@@ -216,15 +168,29 @@ export function TaskDetailHistory({
         {audit}
       </OpsPanel>
       <OpsPanel title="Sessions" count={item.sessions.length}>
-        <SessionsList
-          sessions={item.sessions}
-          canViewSessions={canViewSessions}
-          pinned={
-            item.state === 'running' ||
-            item.state === 'parked' ||
-            item.state === 'failed'
-          }
-        />
+        {item.sessions.length === 0 ? (
+          <Text c="dimmed" size="sm">
+            No sessions yet.
+          </Text>
+        ) : (
+          <Stack gap={4}>
+            {item.sessions.map((session) => (
+              <SessionRow
+                key={session.sessionId}
+                form="card"
+                itemSession={session}
+                canViewSessions={canViewSessions}
+                // The item is still open: derived from state already on
+                // hand, not a new fetch.
+                pinned={
+                  item.state === 'running' ||
+                  item.state === 'parked' ||
+                  item.state === 'failed'
+                }
+              />
+            ))}
+          </Stack>
+        )}
       </OpsPanel>
       <OpsPanel
         title="Deliverables"
