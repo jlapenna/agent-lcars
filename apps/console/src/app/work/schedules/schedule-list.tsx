@@ -70,21 +70,71 @@ function ScheduleStatusNotes({ schedule }: { schedule: ScheduleView }) {
   );
 }
 
+interface ScheduleRowActions {
+  enable: ScheduleAction;
+  disable: ScheduleAction;
+  update: UpdateScheduleAction;
+  remove: ScheduleAction;
+}
+
+/**
+ * The one schedule row (docs/console-information-architecture.md, "Rows,
+ * tables, panels and status marks"): Work › Schedules draws every schedule
+ * with it, a `table` row from `sm` up and a `card` below. A group's first
+ * table row carries the group's repository head (`group`), which spans the
+ * group's rows.
+ */
+export function ScheduleRow({
+  form,
+  schedule,
+  group,
+  ...actions
+}: ScheduleRowActions & {
+  form: 'table' | 'card';
+  schedule: ScheduleView;
+  group?: { repository: string; rows: number };
+}) {
+  return form === 'table' ? (
+    <ScheduleTableRow schedule={schedule} group={group} {...actions} />
+  ) : (
+    <ScheduleRowCard schedule={schedule} {...actions} />
+  );
+}
+
+/** The last item this schedule admitted, or "never". */
+function LastItem({
+  id,
+  size,
+  className,
+}: {
+  id?: string;
+  size: 'xs' | 'sm';
+  className?: string;
+}) {
+  return id ? (
+    <Anchor
+      href={`/work/${encodeURIComponent(id)}`}
+      size={size}
+      className={className}
+    >
+      {id}
+    </Anchor>
+  ) : (
+    <Text c="dimmed" size={size}>
+      never
+    </Text>
+  );
+}
+
 /** One schedule laid out for phones below `sm` rather than scrolled sideways
  *  across an 8-column table (same "cards below `sm`" split WorkList uses). */
-function ScheduleCard({
+function ScheduleRowCard({
   schedule,
   enable,
   disable,
   update,
   remove,
-}: {
-  schedule: ScheduleView;
-  enable: ScheduleAction;
-  disable: ScheduleAction;
-  update: UpdateScheduleAction;
-  remove: ScheduleAction;
-}) {
+}: ScheduleRowActions & { schedule: ScheduleView }) {
   return (
     <article
       className="schedule-card"
@@ -121,19 +171,11 @@ function ScheduleCard({
           <div>
             <dt>Last item</dt>
             <dd>
-              {schedule.lastItemId ? (
-                <Anchor
-                  href={`/work/${schedule.lastItemId}`}
-                  size="xs"
-                  className="schedule-card__id"
-                >
-                  {schedule.lastItemId}
-                </Anchor>
-              ) : (
-                <Text c="dimmed" size="xs">
-                  never
-                </Text>
-              )}
+              <LastItem
+                id={schedule.lastItemId}
+                size="xs"
+                className="schedule-card__id"
+              />
             </dd>
           </div>
         </dl>
@@ -148,6 +190,67 @@ function ScheduleCard({
         </div>
       </Stack>
     </article>
+  );
+}
+
+function ScheduleTableRow({
+  schedule,
+  group,
+  enable,
+  disable,
+  update,
+  remove,
+}: ScheduleRowActions & {
+  schedule: ScheduleView;
+  group?: { repository: string; rows: number };
+}) {
+  return (
+    <TableTr>
+      {group && (
+        <TableTh
+          scope="rowgroup"
+          rowSpan={group.rows}
+          style={{
+            verticalAlign: 'top',
+            whiteSpace: 'normal',
+            overflowWrap: 'anywhere',
+            textTransform: 'none',
+            letterSpacing: 'normal',
+            fontFamily: 'inherit',
+            fontSize: 'inherit',
+            color: 'inherit',
+          }}
+        >
+          {group.repository}
+        </TableTh>
+      )}
+      <TableTd>{schedule.spec?.title ?? '—'}</TableTd>
+      <TableTd>
+        <code>{schedule.cron}</code>
+      </TableTd>
+      <TableTd>{schedule.spec?.pipeline ?? '—'}</TableTd>
+      <TableTd>
+        <Stack gap={2}>
+          <Text size="xs">{schedule.enabled ? 'yes' : 'no'}</Text>
+          <ScheduleStatusNotes schedule={schedule} />
+        </Stack>
+      </TableTd>
+      <TableTd>
+        <ScheduleTime value={schedule.nextDueAt} />
+      </TableTd>
+      <TableTd>
+        <LastItem id={schedule.lastItemId} size="sm" />
+      </TableTd>
+      <TableTd>
+        <ScheduleActions
+          schedule={schedule}
+          enable={enable}
+          disable={disable}
+          update={update}
+          remove={remove}
+        />
+      </TableTd>
+    </TableTr>
   );
 }
 
@@ -187,8 +290,9 @@ export function ScheduleList({
           <section key={repo} aria-label={repo} className="schedule-group">
             <h3 className="schedule-group__repo">{repo}</h3>
             {entries.map((schedule) => (
-              <ScheduleCard
+              <ScheduleRow
                 key={schedule.id}
+                form="card"
                 schedule={schedule}
                 enable={enable}
                 disable={disable}
@@ -216,60 +320,20 @@ export function ScheduleList({
         {groups.map(({ repository: repo, entries }) => (
           <TableTbody key={repo} aria-label={repo}>
             {entries.map((schedule, index) => (
-              <TableTr key={schedule.id}>
-                {index === 0 && (
-                  <TableTh
-                    scope="rowgroup"
-                    rowSpan={entries.length}
-                    style={{
-                      verticalAlign: 'top',
-                      whiteSpace: 'normal',
-                      overflowWrap: 'anywhere',
-                      textTransform: 'none',
-                      letterSpacing: 'normal',
-                      fontFamily: 'inherit',
-                      fontSize: 'inherit',
-                      color: 'inherit',
-                    }}
-                  >
-                    {repo}
-                  </TableTh>
-                )}
-                <TableTd>{schedule.spec?.title ?? '—'}</TableTd>
-                <TableTd>
-                  <code>{schedule.cron}</code>
-                </TableTd>
-                <TableTd>{schedule.spec?.pipeline ?? '—'}</TableTd>
-                <TableTd>
-                  <Stack gap={2}>
-                    <Text size="xs">{schedule.enabled ? 'yes' : 'no'}</Text>
-                    <ScheduleStatusNotes schedule={schedule} />
-                  </Stack>
-                </TableTd>
-                <TableTd>
-                  <ScheduleTime value={schedule.nextDueAt} />
-                </TableTd>
-                <TableTd>
-                  {schedule.lastItemId ? (
-                    <Anchor href={`/work/${schedule.lastItemId}`} size="sm">
-                      {schedule.lastItemId}
-                    </Anchor>
-                  ) : (
-                    <Text c="dimmed" size="sm">
-                      never
-                    </Text>
-                  )}
-                </TableTd>
-                <TableTd>
-                  <ScheduleActions
-                    schedule={schedule}
-                    enable={enable}
-                    disable={disable}
-                    update={update}
-                    remove={remove}
-                  />
-                </TableTd>
-              </TableTr>
+              <ScheduleRow
+                key={schedule.id}
+                form="table"
+                schedule={schedule}
+                group={
+                  index === 0
+                    ? { repository: repo, rows: entries.length }
+                    : undefined
+                }
+                enable={enable}
+                disable={disable}
+                update={update}
+                remove={remove}
+              />
             ))}
           </TableTbody>
         ))}

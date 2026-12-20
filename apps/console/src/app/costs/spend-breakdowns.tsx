@@ -2,7 +2,6 @@ import {
   Anchor,
   Stack,
   TableTbody,
-  TableTd,
   TableTh,
   TableThead,
   TableTr,
@@ -19,6 +18,7 @@ import { DataTable } from '../data-table';
 import { formatCost } from '../format';
 import { OpsPanel } from '../ops-primitives';
 import { RemainderDisclosure } from '../remainder-disclosure';
+import { LedgerCards, LedgerRow } from './ledger-tables';
 
 const money = (value: number | undefined) =>
   value === undefined ? '—' : formatCost(value);
@@ -52,64 +52,15 @@ function BreakdownRows({
         </TableThead>
         <TableTbody>
           {rows.map((row) => (
-            <TableTr key={row.key}>
-              <TableTd>
-                <span className="spend-identity">{row.key}</span>
-              </TableTd>
-              <TableTd>{row.sessions}</TableTd>
-              <TableTd>{money(row.reportedCostUsd)}</TableTd>
-              <TableTd>{money(row.estimatedCostUsd)}</TableTd>
-              <TableTd>{row.unpricedSessions}</TableTd>
-              <TableTd>
-                {row.mergedPRs}
-                {row.unknownPRs || row.unqualifiedPRReferences ? (
-                  <span className="data-table__aside">
-                    {' '}
-                    · {row.unknownPRs} unknown · {row.unqualifiedPRReferences}{' '}
-                    unqualified
-                  </span>
-                ) : null}
-              </TableTd>
-              <TableTd>
-                {money(row.costPerMergedDeliverableUsd)}
-                {row.costEstimated ? ' est.' : ''}
-                {row.unpricedSessions ||
-                row.unknownPRs ||
-                row.unqualifiedPRReferences
-                  ? ' partial'
-                  : ''}
-              </TableTd>
-            </TableTr>
+            <LedgerRow key={row.key} form="table" breakdown={row} />
           ))}
         </TableTbody>
       </DataTable>
-      <div className="ledger-cards" role="list" aria-label={title}>
+      <LedgerCards label={title}>
         {rows.map((row) => (
-          <article key={row.key} className="ledger-card" role="listitem">
-            <div className="ledger-card__primary">
-              <Text fw={600} className="spend-identity">
-                {row.key}
-              </Text>
-              <Text size="xs" c="dimmed">
-                {row.sessions} sessions · reported {money(row.reportedCostUsd)}{' '}
-                · estimated {money(row.estimatedCostUsd)} ·{' '}
-                {row.unpricedSessions} unpriced
-              </Text>
-              <Text size="xs" c="dimmed">
-                {row.mergedPRs} merged PRs · {row.unknownPRs} unknown ·{' '}
-                {row.unqualifiedPRReferences} unqualified references ·{' '}
-                {money(row.costPerMergedDeliverableUsd)} / merged PR
-                {row.costEstimated ? ' est.' : ''}
-                {row.unpricedSessions ||
-                row.unknownPRs ||
-                row.unqualifiedPRReferences
-                  ? ' partial'
-                  : ''}
-              </Text>
-            </div>
-          </article>
+          <LedgerRow key={row.key} form="card" breakdown={row} />
         ))}
-      </div>
+      </LedgerCards>
     </>
   );
 }

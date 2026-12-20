@@ -804,10 +804,13 @@ describe('LCARS design system contract', () => {
 
   describe('one row component per thing', () => {
     // docs/console-information-architecture.md "Rows, tables, panels and
-    // status marks". A live run, a finished run and a session were each drawn
-    // by two or three components (`DispatchRow` and `LiveRunRow`, an inline
-    // row and `FinishedRunRow`, `SessionTable`'s row, `SessionCard`,
-    // `CliSessionRow` and `SessionsList`) whose fields drifted. Each row's
+    // status marks". Each thing's rows were drawn by two to five components
+    // or inline rows (a live run's `DispatchRow` and `LiveRunRow`, a
+    // session's `SessionCard`, `CliSessionRow` and `SessionsList`, a work
+    // item's `WorkCard`, `CompactItemRow`, stopped-work and Bridge wait
+    // rows, a decision's `QueueItemRow` and `NativeDecisionRow`, a
+    // schedule's `ScheduleCard`, the ledgers' compact lists) whose fields
+    // drifted. Each row's
     // test ids and classes now appear in its one component; a list picks its
     // form, never a second drawing.
     const ROWS = [
@@ -830,6 +833,38 @@ describe('LCARS design system contract', () => {
         marker:
           /\b(?:session-row-|session-card(?!s)|cli-session-(?:\$\{|link\b|liveness\b|live-view\b)|item-session-)/,
       },
+      {
+        thing: 'work item',
+        owner: 'item-row.tsx',
+        component: 'ItemRow',
+        marker:
+          /\b(?:work-card-|compact-item-|parked-work-row|deploy-wait-item|blocked-item|item-priority|claimed-idle-(?:active-run|reason|session-link))\b/,
+      },
+      {
+        thing: 'decision',
+        owner: 'decision-row.tsx',
+        component: 'DecisionRow',
+        marker: /\b(?:queue-row-|decision-row(?:__|--|-signal))/,
+      },
+      {
+        thing: 'item run',
+        owner: 'task/runs-section.tsx',
+        component: 'RunRow',
+        marker: /\brun-(?:state|result)\b|\brun-events-/,
+      },
+      {
+        thing: 'schedule',
+        owner: 'work/schedules/schedule-list.tsx',
+        component: 'ScheduleRow',
+        marker: /\bschedule-card(?!s)/,
+      },
+      {
+        thing: 'spend',
+        owner: 'costs/ledger-tables.tsx',
+        component: 'LedgerRow',
+        marker:
+          /\b(?:ledger-card(?!s)|ledger-(?:issue|week)-row|repo-spend-|spend-by-repo__(?:card|bar|meter))/,
+      },
     ] as const;
 
     it.each(ROWS)(
@@ -847,7 +882,7 @@ describe('LCARS design system contract', () => {
 
     it('keeps none of the retired row components', () => {
       const retired =
-        /\b(?:function|const|let)\s+(?:LiveRunRow|CliSessionRow|SessionCard|SessionsList)\b/;
+        /\b(?:function|const|let)\s+(?:LiveRunRow|CliSessionRow|SessionCard|SessionsList|WorkCard|CompactItemRow|QueueItemRow|NativeDecisionRow|ScheduleCard|IssueLedgerTableCompact|WeekLedgerTableCompact)\b/;
       expect(
         componentFiles(APP_DIRECTORY)
           .filter((file) => retired.test(readFileSync(file, 'utf8')))

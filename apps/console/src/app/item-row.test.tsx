@@ -4,7 +4,7 @@ import { describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { ActionItem } from '../lib/action-items';
 import { getWatchedRepos } from '../lib/github-client';
-import { CompactItemRow } from './compact-item-row';
+import { ItemRow } from './item-row';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -30,7 +30,7 @@ function makeItem(overrides: Partial<ActionItem> = {}): ActionItem {
   };
 }
 
-describe('CompactItemRow repo badge', () => {
+describe('ItemRow claimed repo badge', () => {
   // Closes the loop on the "quiet unless informative" design goal: every
   // unit test elsewhere asserts the badge stays hidden at the real default
   // (one watched repo, per RepoBadge's own doc comment) - this is the one
@@ -38,7 +38,7 @@ describe('CompactItemRow repo badge', () => {
   it('shows nothing when only one repo is watched (default)', () => {
     render(
       <MantineProvider>
-        <CompactItemRow item={makeItem()} hint="updated now" />
+        <ItemRow form="card" claimed={makeItem()} />
       </MantineProvider>,
     );
     expect(screen.queryByTestId('repo-badge')).toBeNull();
@@ -51,9 +51,9 @@ describe('CompactItemRow repo badge', () => {
     ]);
     render(
       <MantineProvider>
-        <CompactItemRow
-          item={makeItem({ repo: { owner: 'org-b', name: 'repo-b' } })}
-          hint="updated now"
+        <ItemRow
+          form="card"
+          claimed={makeItem({ repo: { owner: 'org-b', name: 'repo-b' } })}
         />
       </MantineProvider>,
     );
@@ -68,9 +68,9 @@ describe('CompactItemRow repo badge', () => {
     ]);
     render(
       <MantineProvider>
-        <CompactItemRow
-          item={makeItem({ repo: { owner: 'org-b', name: 'repo-b' } })}
-          hint="updated now"
+        <ItemRow
+          form="card"
+          claimed={makeItem({ repo: { owner: 'org-b', name: 'repo-b' } })}
         />
       </MantineProvider>,
     );
@@ -79,45 +79,45 @@ describe('CompactItemRow repo badge', () => {
   });
 });
 
-describe('CompactItemRow second line (#169)', () => {
+describe('ItemRow claimed second line (#169)', () => {
   it('always renders a second line, even with no author or labels', () => {
     render(
       <MantineProvider>
-        <CompactItemRow item={makeItem()} hint="updated now" />
+        <ItemRow form="card" claimed={makeItem()} />
       </MantineProvider>,
     );
     expect(screen.getByTestId('compact-item-1')).toHaveTextContent(
       '#1 Fix the thing',
     );
-    expect(screen.getByText('updated now')).toBeTruthy();
+    expect(screen.getByTestId('compact-item-1')).toHaveTextContent(/updated /);
   });
 
   it('folds the author and labels into the second line when present', () => {
     render(
       <MantineProvider>
-        <CompactItemRow
-          item={makeItem({
+        <ItemRow
+          form="card"
+          claimed={makeItem({
             author: 'octocat',
             labels: ['agent:claude', 'bug'],
           })}
-          hint="updated now"
         />
       </MantineProvider>,
     );
-    expect(
-      screen.getByText('updated now · by octocat · agent:claude, bug'),
-    ).toBeTruthy();
+    expect(screen.getByTestId('compact-item-1')).toHaveTextContent(
+      / · by octocat · agent:claude, bug/,
+    );
   });
 });
 
-describe('CompactItemRow navigation', () => {
+describe('ItemRow claimed navigation', () => {
   it.each(['issue', 'pr'] as const)(
     'keeps the %s title onsite and labels the GitHub link',
     (kind) => {
       const item = makeItem({ kind });
       render(
         <MantineProvider>
-          <CompactItemRow item={item} hint="updated now" />
+          <ItemRow form="card" claimed={item} />
         </MantineProvider>,
       );
       const title = screen.getByRole('link', { name: '#1 Fix the thing' });

@@ -9,6 +9,7 @@ import {
   TableTr,
   Text,
 } from '@mantine/core';
+import type { ReactNode } from 'react';
 
 import { repoItemKey } from '../../lib/github-client';
 import type {
@@ -17,6 +18,8 @@ import type {
   SessionLedger,
   WeekLedgerRow,
 } from '../../lib/session-ledger';
+import type { SpendBreakdown } from '../../lib/session-spend';
+import type { RepositorySpendRow } from '../../lib/session-spend-by-repo';
 import { RepoBadge } from '../agent-activity-panel';
 import { DataTable } from '../data-table';
 import { formatCost } from '../format';
@@ -104,149 +107,315 @@ function IssueCell({ row }: { row: IssueLedgerRow }) {
   );
 }
 
+/** The seven-day share as a meter beside its amount. */
+function SevenDayBar({ row, max }: { row: RepositorySpendRow; max: number }) {
+  const share = max > 0 ? (row.sevenDayUsd / max) * 100 : 0;
+  return (
+    <div className="spend-by-repo__bar">
+      <div
+        className="spend-by-repo__meter"
+        role="img"
+        aria-label={`${Math.round(share)}% of the largest repository`}
+      >
+        <i style={{ width: `${share}%` }} />
+      </div>
+      <span>{money(row.sevenDayUsd, row.estimated)}</span>
+    </div>
+  );
+}
+
+/** `owner/name`, breakable after the slash rather than mid-word. */
+function RepoName({ repo }: { repo: string }) {
+  const slash = repo.indexOf('/');
+  if (slash < 0) return <>{repo}</>;
+  return (
+    <>
+      {repo.slice(0, slash + 1)}
+      <wbr />
+      {repo.slice(slash + 1)}
+    </>
+  );
+}
+
+function money(usd: number | undefined, estimated = false): string {
+  if (usd === undefined) return '—';
+  return `${formatCost(usd)}${estimated ? ' est.' : ''}`;
+}
+
+/** " partial" when unpriced sessions or unresolved PRs leave a breakdown's
+ * per-PR cost incomplete. */
+function partial(row: SpendBreakdown): string {
+  return row.unpricedSessions || row.unknownPRs || row.unqualifiedPRReferences
+    ? ' partial'
+    : '';
+}
+
 /**
- * `sm` and up: the full per-issue breakdown (Issue/Sessions/Turns/
- * Cost-weighted tokens/Cost), wrapped in its own scroll container (#3107) so an unusually wide
- * issue-number column can never push the page body sideways - unlike the
- * session table, this one rarely needs the scroll in practice at `sm`+
- * widths, but the container costs nothing when unused.
+ * The one spend row (docs/console-information-architecture.md, "Rows,
+ * tables, panels and status marks"). Every Costs spend list draws it, a
+ * `table` row from `sm` up and a `card` below, and picks its fields by the
+ * spend view it holds:
+ *
+ * - `issue` and `week`, the session ledger's rows (By issue, By week).
+ *   Below `sm` both drop exactly one column - Turns, the least useful on a
+ *   phone and one tap away on the session table - and keep Sessions,
+ *   cost-weighted tokens and Cost: what a maintainer scans a budget ledger
+ *   for is a dollar figure (#203) and the volume behind it. The two trim
+ *   alike; they drifted for one commit when the week list gained tokens
+ *   (#1867). "Cost-weighted" is spelled out because cache reads count 0.1x
+ *   and cache writes 1.25x (see totalTokens). The card's wrapper carries
+ *   `min-width: 0; flex: 1 1 auto`, so its secondary line wraps rather than
+ *   pushing the page sideways at 360px.
+ * - `breakdown`, a spend breakdown's group (By pipeline, By requested
+ *   model, By resolved model).
+ * - `repository`, Spend by repository's row, with the panel's today and
+ *   seven-day availability and the largest seven-day spend its meter
+ *   scales to.
  */
-function IssueLedgerTable({ rows }: { rows: IssueLedgerRow[] }) {
+export type LedgerRowProps =
+  | { form: 'table' | 'card'; issue: IssueLedgerRow }
+  | { form: 'table' | 'card'; week: WeekLedgerRow }
+  | { form: 'table' | 'card'; breakdown: SpendBreakdown }
+  | {
+      form: 'table' | 'card';
+      repository: RepositorySpendRow;
+      todayUnavailable: boolean;
+      sevenDayUnavailable: boolean;
+      max: number;
+    };
+
+export function LedgerRow(props: LedgerRowProps) {
+  if ('repository' in props) return <RepositorySpendRowView {...props} />;
+  if ('breakdown' in props) {
+    return props.form === 'table' ? (
+      <BreakdownTableRow row={props.breakdown} />
+    ) : (
+      <BreakdownCard row={props.breakdown} />
+    );
+  }
+  const row = 'issue' in props ? props.issue : props.week;
+  const identity =
+    'issue' in props ? (
+      <div className="ledger-card__identity">
+        <IssueCell row={props.issue} />
+      </div>
+    ) : (
+      <Text fw={600}>{props.week.isoWeek}</Text>
+    );
+  const testId = 'issue' in props ? 'ledger-issue-row' : 'ledger-week-row';
+  if (props.form === 'table') {
+    return (
+      <TableTr data-testid={testId}>
+        <TableTd>
+          {'issue' in props ? (
+            <IssueCell row={props.issue} />
+          ) : (
+            props.week.isoWeek
+          )}
+        </TableTd>
+        <TableTd>{row.sessions}</TableTd>
+        <TableTd>{row.turns}</TableTd>
+        <TableTd>{row.tokens.toLocaleString('en-US')}</TableTd>
+        <TableTd>
+          <CostCell row={row} />
+        </TableTd>
+      </TableTr>
+    );
+  }
+  return (
+    <article
+      className="ledger-card"
+      role="listitem"
+      data-testid={`${testId}-compact`}
+    >
+      <div className="ledger-card__primary">
+        {identity}
+        <Text size="xs" c="dimmed">
+          {row.sessions} session{row.sessions === 1 ? '' : 's'} ·{' '}
+          {row.tokens.toLocaleString('en-US')} cost-weighted tokens
+        </Text>
+      </div>
+      <Text className="ledger-card__cost">
+        <CostCell row={row} />
+      </Text>
+    </article>
+  );
+}
+
+function BreakdownTableRow({ row }: { row: SpendBreakdown }) {
+  return (
+    <TableTr>
+      <TableTd>
+        <span className="spend-identity">{row.key}</span>
+      </TableTd>
+      <TableTd>{row.sessions}</TableTd>
+      <TableTd>{money(row.reportedCostUsd)}</TableTd>
+      <TableTd>{money(row.estimatedCostUsd)}</TableTd>
+      <TableTd>{row.unpricedSessions}</TableTd>
+      <TableTd>
+        {row.mergedPRs}
+        {row.unknownPRs || row.unqualifiedPRReferences ? (
+          <span className="data-table__aside">
+            {' '}
+            · {row.unknownPRs} unknown · {row.unqualifiedPRReferences}{' '}
+            unqualified
+          </span>
+        ) : null}
+      </TableTd>
+      <TableTd>
+        {money(row.costPerMergedDeliverableUsd)}
+        {row.costEstimated ? ' est.' : ''}
+        {partial(row)}
+      </TableTd>
+    </TableTr>
+  );
+}
+
+function BreakdownCard({ row }: { row: SpendBreakdown }) {
+  return (
+    <article className="ledger-card" role="listitem">
+      <div className="ledger-card__primary">
+        <Text fw={600} className="spend-identity">
+          {row.key}
+        </Text>
+        <Text size="xs" c="dimmed">
+          {row.sessions} sessions · reported {money(row.reportedCostUsd)} ·
+          estimated {money(row.estimatedCostUsd)} · {row.unpricedSessions}{' '}
+          unpriced
+        </Text>
+        <Text size="xs" c="dimmed">
+          {row.mergedPRs} merged PRs · {row.unknownPRs} unknown ·{' '}
+          {row.unqualifiedPRReferences} unqualified references ·{' '}
+          {money(row.costPerMergedDeliverableUsd)} / merged PR
+          {row.costEstimated ? ' est.' : ''}
+          {partial(row)}
+        </Text>
+      </div>
+    </article>
+  );
+}
+
+function RepositorySpendRowView({
+  form,
+  repository: row,
+  todayUnavailable,
+  sevenDayUnavailable: unavailable,
+  max,
+}: Extract<LedgerRowProps, { repository: RepositorySpendRow }>) {
+  const today = todayUnavailable ? '—' : money(row.todayUsd, row.estimated);
+  if (form === 'card') {
+    return (
+      <article role="listitem" className="spend-by-repo__card">
+        <span className="spend-by-repo__repo">
+          <RepoName repo={row.repo} />
+        </span>
+        {unavailable ? null : <SevenDayBar row={row} max={max} />}
+        <Text size="xs" c="dimmed">
+          today {today}
+          {unavailable
+            ? ' · seven-day figures unavailable'
+            : ` · ${row.sessions7d} sessions${row.unpriced > 0 ? ` (${row.unpriced} unpriced)` : ''} · ${money(row.perSessionUsd, row.estimated)} / session`}
+        </Text>
+      </article>
+    );
+  }
+  return (
+    <TableTr data-testid={`repo-spend-${row.repo}`}>
+      <TableTd className="spend-by-repo__repo">
+        <RepoName repo={row.repo} />
+      </TableTd>
+      <TableTd className="data-table__num">{today}</TableTd>
+      <TableTd className="spend-by-repo__week">
+        {unavailable ? '—' : <SevenDayBar row={row} max={max} />}
+      </TableTd>
+      <TableTd className="data-table__num">
+        {unavailable ? '—' : row.sessions7d}
+        {!unavailable && row.unpriced > 0 && (
+          <Text span size="xs" c="dimmed">
+            {' '}
+            ({row.unpriced} unpriced)
+          </Text>
+        )}
+      </TableTd>
+      <TableTd className="data-table__num">
+        {unavailable ? '—' : money(row.perSessionUsd, row.estimated)}
+      </TableTd>
+    </TableTr>
+  );
+}
+
+/** `sm` and up: a ledger's full breakdown (Issue or Week, Sessions, Turns,
+ * Cost-weighted tokens, Cost) in its own scroll container (#3107), so an
+ * unusually wide issue column never pushes the page body sideways. */
+function LedgerTable({
+  label,
+  children,
+}: {
+  label: 'Issue' | 'Week';
+  children: ReactNode;
+}) {
   return (
     <DataTable minWidth={360} visibleFrom="sm">
       <TableThead>
         <TableTr>
-          <TableTh>Issue</TableTh>
+          <TableTh>{label}</TableTh>
           <TableTh>Sessions</TableTh>
           <TableTh>Turns</TableTh>
           <TableTh>Cost-weighted tokens</TableTh>
           <TableTh>Cost</TableTh>
         </TableTr>
       </TableThead>
-      <TableTbody>
-        {rows.map((row) => (
-          <TableTr key={issueRowKey(row)} data-testid="ledger-issue-row">
-            <TableTd>
-              <IssueCell row={row} />
-            </TableTd>
-            <TableTd>{row.sessions}</TableTd>
-            <TableTd>{row.turns}</TableTd>
-            <TableTd>{row.tokens.toLocaleString('en-US')}</TableTd>
-            <TableTd>
-              <CostCell row={row} />
-            </TableTd>
-          </TableTr>
-        ))}
-      </TableTbody>
+      <TableTbody>{children}</TableTbody>
     </DataTable>
   );
 }
 
-/**
- * Below `sm`, both compact ledgers drop exactly one column - Turns, the
- * least useful of the three on a phone and one tap away on the session
- * table anyway - and keep Sessions, cost-weighted tokens and Cost. What a
- * maintainer scans a budget ledger for is a dollar figure (#203: this list
- * used to drop Cost itself, leaving none visible on mobile at all) and the
- * volume behind it: the dollars move with model pricing, the tokens don't.
- *
- * The two lists sit side by side on one page, so they trim alike. They
- * drifted for exactly one commit, when the week list gained tokens (#1867)
- * and this one didn't - which is the per-view drift
- * docs/console-design-system.md exists to stop, in miniature.
- *
- * "Cost-weighted" is spelled out rather than borrowed from a column header
- * that isn't on screen at this breakpoint: cache reads count 0.1x and cache
- * writes 1.25x (see totalTokens), so a bare "tokens" would read as a raw
- * usage count it isn't.
- *
- * The row wrapper carries `min-width: 0; flex: 1 1 auto`, so the secondary
- * line wraps and grows the row rather than pushing the page sideways at
- * 360px - the e2e suite asserts `scrollWidth <= innerWidth` at 390px.
- */
-function IssueLedgerTableCompact({ rows }: { rows: IssueLedgerRow[] }) {
+/** Below `sm`: the same rows as `card`s. */
+export function LedgerCards({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="ledger-cards" role="list" aria-label="Costs by issue">
-      {rows.map((row) => (
-        <article
-          key={issueRowKey(row)}
-          className="ledger-card"
-          role="listitem"
-          data-testid="ledger-issue-row-compact"
-        >
-          <div className="ledger-card__primary">
-            <div className="ledger-card__identity">
-              <IssueCell row={row} />
-            </div>
-            <Text size="xs" c="dimmed">
-              {row.sessions} session{row.sessions === 1 ? '' : 's'} ·{' '}
-              {row.tokens.toLocaleString('en-US')} cost-weighted tokens
-            </Text>
-          </div>
-          <Text className="ledger-card__cost">
-            <CostCell row={row} />
-          </Text>
-        </article>
-      ))}
+    <div className="ledger-cards" role="list" aria-label={label}>
+      {children}
     </div>
   );
 }
 
-function WeekLedgerTable({ rows }: { rows: WeekLedgerRow[] }) {
+function IssueLedger({ rows }: { rows: IssueLedgerRow[] }) {
   return (
-    <DataTable minWidth={360} visibleFrom="sm">
-      <TableThead>
-        <TableTr>
-          <TableTh>Week</TableTh>
-          <TableTh>Sessions</TableTh>
-          <TableTh>Turns</TableTh>
-          <TableTh>Cost-weighted tokens</TableTh>
-          <TableTh>Cost</TableTh>
-        </TableTr>
-      </TableThead>
-      <TableTbody>
+    <>
+      <LedgerTable label="Issue">
         {rows.map((row) => (
-          <TableTr key={row.isoWeek} data-testid="ledger-week-row">
-            <TableTd>{row.isoWeek}</TableTd>
-            <TableTd>{row.sessions}</TableTd>
-            <TableTd>{row.turns}</TableTd>
-            <TableTd>{row.tokens.toLocaleString('en-US')}</TableTd>
-            <TableTd>
-              <CostCell row={row} />
-            </TableTd>
-          </TableTr>
+          <LedgerRow key={issueRowKey(row)} form="table" issue={row} />
         ))}
-      </TableTbody>
-    </DataTable>
+      </LedgerTable>
+      <LedgerCards label="Costs by issue">
+        {rows.map((row) => (
+          <LedgerRow key={issueRowKey(row)} form="card" issue={row} />
+        ))}
+      </LedgerCards>
+    </>
   );
 }
 
-/** Below `sm`, the same trim as the per-issue compact list above - Turns
- * drops, Sessions/cost-weighted tokens/Cost stay. See that list's doc
- * comment for why; the two are one decision, not two. */
-function WeekLedgerTableCompact({ rows }: { rows: WeekLedgerRow[] }) {
+function WeekLedger({ rows }: { rows: WeekLedgerRow[] }) {
   return (
-    <div className="ledger-cards" role="list" aria-label="Costs by week">
-      {rows.map((row) => (
-        <article
-          key={row.isoWeek}
-          className="ledger-card"
-          role="listitem"
-          data-testid="ledger-week-row-compact"
-        >
-          <div className="ledger-card__primary">
-            <Text fw={600}>{row.isoWeek}</Text>
-            <Text size="xs" c="dimmed">
-              {row.sessions} session{row.sessions === 1 ? '' : 's'} ·{' '}
-              {row.tokens.toLocaleString('en-US')} cost-weighted tokens
-            </Text>
-          </div>
-          <Text className="ledger-card__cost">
-            <CostCell row={row} />
-          </Text>
-        </article>
-      ))}
-    </div>
+    <>
+      <LedgerTable label="Week">
+        {rows.map((row) => (
+          <LedgerRow key={row.isoWeek} form="table" week={row} />
+        ))}
+      </LedgerTable>
+      <LedgerCards label="Costs by week">
+        {rows.map((row) => (
+          <LedgerRow key={row.isoWeek} form="card" week={row} />
+        ))}
+      </LedgerCards>
+    </>
   );
 }
 
@@ -300,8 +469,7 @@ export function LedgerTables({
           className="ledger-section"
           aria-label="By issue"
         >
-          <IssueLedgerTable rows={byIssue} />
-          <IssueLedgerTableCompact rows={byIssue} />
+          <IssueLedger rows={byIssue} />
           <RemainderDisclosure
             shown={byIssue.length}
             total={ledger.byIssue.length}
@@ -309,8 +477,7 @@ export function LedgerTables({
             open={showAllIssues}
             data-testid="ledger-issue-remainder"
           >
-            <IssueLedgerTable rows={moreIssues} />
-            <IssueLedgerTableCompact rows={moreIssues} />
+            <IssueLedger rows={moreIssues} />
             {omittedIssues > 0 && showAllIssuesHref !== undefined && (
               <Anchor
                 href={showAllIssuesHref}
@@ -330,16 +497,14 @@ export function LedgerTables({
           className="ledger-section"
           aria-label="By week"
         >
-          <WeekLedgerTable rows={byWeek} />
-          <WeekLedgerTableCompact rows={byWeek} />
+          <WeekLedger rows={byWeek} />
           <RemainderDisclosure
             shown={byWeek.length}
             total={ledger.byWeek.length}
             noun="weeks"
             data-testid="ledger-week-remainder"
           >
-            <WeekLedgerTable rows={moreWeeks} />
-            <WeekLedgerTableCompact rows={moreWeeks} />
+            <WeekLedger rows={moreWeeks} />
           </RemainderDisclosure>
         </OpsPanel>
       </div>

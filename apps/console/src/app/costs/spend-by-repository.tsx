@@ -1,7 +1,6 @@
 import {
   Stack,
   TableTbody,
-  TableTd,
   TableTh,
   TableThead,
   TableTr,
@@ -12,10 +11,10 @@ import type { RepositorySpend } from '../../lib/session-spend-by-repo';
 import { DataTable } from '../data-table';
 import { formatCost } from '../format';
 import { OpsPanel } from '../ops-primitives';
+import { LedgerRow } from './ledger-tables';
 
-function money(usd: number | undefined, estimated = false): string {
-  if (usd === undefined) return '—';
-  return `${formatCost(usd)}${estimated ? ' est.' : ''}`;
+function money(usd: number | undefined): string {
+  return usd === undefined ? '—' : formatCost(usd);
 }
 
 /**
@@ -24,41 +23,15 @@ function money(usd: number | undefined, estimated = false): string {
  * session count and the spend per session. Seven-day figures are withheld,
  * not undercounted, when the selected window is shorter than seven days.
  */
-/** `owner/name`, breakable after the slash rather than mid-word. */
-function RepoName({ repo }: { repo: string }) {
-  const slash = repo.indexOf('/');
-  if (slash < 0) return <>{repo}</>;
-  return (
-    <>
-      {repo.slice(0, slash + 1)}
-      <wbr />
-      {repo.slice(slash + 1)}
-    </>
-  );
-}
-
-type RepositoryRow = RepositorySpend['rows'][number];
-
-/** The seven-day share as a meter beside its amount. */
-function SevenDayBar({ row, max }: { row: RepositoryRow; max: number }) {
-  const share = max > 0 ? (row.sevenDayUsd / max) * 100 : 0;
-  return (
-    <div className="spend-by-repo__bar">
-      <div
-        className="spend-by-repo__meter"
-        role="img"
-        aria-label={`${Math.round(share)}% of the largest repository`}
-      >
-        <i style={{ width: `${share}%` }} />
-      </div>
-      <span>{money(row.sevenDayUsd, row.estimated)}</span>
-    </div>
-  );
-}
-
 export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
   const max = Math.max(0, ...spend.rows.map((row) => row.sevenDayUsd));
   const unavailable = spend.sevenDayUnavailable;
+  const repository = (row: RepositorySpend['rows'][number]) => ({
+    repository: row,
+    todayUnavailable: spend.todayUnavailable,
+    sevenDayUnavailable: unavailable,
+    max,
+  });
   return (
     <OpsPanel
       title="Spend by repository"
@@ -92,31 +65,7 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
           </TableThead>
           <TableTbody>
             {spend.rows.map((row) => (
-              <TableTr key={row.repo} data-testid={`repo-spend-${row.repo}`}>
-                <TableTd className="spend-by-repo__repo">
-                  <RepoName repo={row.repo} />
-                </TableTd>
-                <TableTd className="data-table__num">
-                  {spend.todayUnavailable
-                    ? '—'
-                    : money(row.todayUsd, row.estimated)}
-                </TableTd>
-                <TableTd className="spend-by-repo__week">
-                  {unavailable ? '—' : <SevenDayBar row={row} max={max} />}
-                </TableTd>
-                <TableTd className="data-table__num">
-                  {unavailable ? '—' : row.sessions7d}
-                  {!unavailable && row.unpriced > 0 && (
-                    <Text span size="xs" c="dimmed">
-                      {' '}
-                      ({row.unpriced} unpriced)
-                    </Text>
-                  )}
-                </TableTd>
-                <TableTd className="data-table__num">
-                  {unavailable ? '—' : money(row.perSessionUsd, row.estimated)}
-                </TableTd>
-              </TableTr>
+              <LedgerRow key={row.repo} form="table" {...repository(row)} />
             ))}
           </TableTbody>
         </DataTable>
@@ -129,25 +78,7 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
           aria-label="Spend by repository"
         >
           {spend.rows.map((row) => (
-            <article
-              key={row.repo}
-              role="listitem"
-              className="spend-by-repo__card"
-            >
-              <span className="spend-by-repo__repo">
-                <RepoName repo={row.repo} />
-              </span>
-              {unavailable ? null : <SevenDayBar row={row} max={max} />}
-              <Text size="xs" c="dimmed">
-                today{' '}
-                {spend.todayUnavailable
-                  ? '—'
-                  : money(row.todayUsd, row.estimated)}
-                {unavailable
-                  ? ' · seven-day figures unavailable'
-                  : ` · ${row.sessions7d} sessions${row.unpriced > 0 ? ` (${row.unpriced} unpriced)` : ''} · ${money(row.perSessionUsd, row.estimated)} / session`}
-              </Text>
-            </article>
+            <LedgerRow key={row.repo} form="card" {...repository(row)} />
           ))}
         </Stack>
       )}

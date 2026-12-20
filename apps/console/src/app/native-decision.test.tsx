@@ -9,12 +9,13 @@ import {
 import { within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DecisionRow } from './decision-row';
 import {
   inboxCardMetadata,
   inboxCardSignature,
   type NativeDecisionCard,
 } from './inbox-card';
-import { NativeDecisionDetail, NativeDecisionRow } from './native-decision';
+import { NativeDecisionDetail } from './native-decision';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const card: NativeDecisionCard = {
@@ -174,7 +175,7 @@ describe('native decision Reply', () => {
     };
     render(
       <MantineProvider>
-        <NativeDecisionRow
+        <DecisionRow
           card={parked}
           href="/inbox"
           selected
@@ -484,7 +485,7 @@ describe('native report card', () => {
     const onSnooze = vi.fn();
     render(
       <MantineProvider>
-        <NativeDecisionRow
+        <DecisionRow
           card={report}
           href="/inbox?item=x"
           selected={false}

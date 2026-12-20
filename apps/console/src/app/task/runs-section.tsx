@@ -1,7 +1,17 @@
 import { parseRunGeneration } from '@agent-lcars/dispatch-contracts';
 import type { Run, RunEvent, RunState } from '@agent-lcars/orchestrator';
 import { isLive } from '@agent-lcars/orchestrator';
-import { Anchor, Badge, Divider, Group, Stack, Text } from '@mantine/core';
+import type { ItemRunView } from '@agent-lcars/work/derive';
+import {
+  Anchor,
+  Badge,
+  Divider,
+  Group,
+  Stack,
+  TableTd,
+  TableTr,
+  Text,
+} from '@mantine/core';
 
 import type { AgentPipeline } from '../../lib/agent-activity';
 import { PipelineBadge } from '../agent-activity-panel';
@@ -11,6 +21,30 @@ import { RelativeTime } from '../relative-time';
 import { ProviderFallbackSummary } from '../work/provider-fallback-summary';
 import { resultRefs } from '../work/result-refs';
 import { safeHttpUrl } from '../work/safe-url';
+
+/**
+ * The one item run row (docs/console-information-architecture.md, "Rows,
+ * tables, panels and status marks"). The item page draws every run of the
+ * item with it; the list picks its form and fields by the run view it holds:
+ *
+ * - `itemRun`, the item view's run: the Runs panel's table (`table`), with
+ *   its input revision, execution, triage publication, executor, result,
+ *   summary and references.
+ * - `run`, the orchestrator's run: a GitHub anchor's run timeline (`card`),
+ *   with its state, pipeline, generation, admission, lease, parameters,
+ *   execution, provider fallback, events and result.
+ */
+export type RunRowProps =
+  | { form: 'table'; itemRun: ItemRunView }
+  | { form: 'card'; run: Run; anchorPrefix: string };
+
+export function RunRow(props: RunRowProps) {
+  return props.form === 'table' ? (
+    <ItemRunTableRow run={props.itemRun} />
+  ) : (
+    <RunCard run={props.run} anchorPrefix={props.anchorPrefix} />
+  );
+}
 
 const RUN_STATE_LABELS: Record<RunState, string> = {
   pending: 'pending',
@@ -138,11 +172,98 @@ function RunResultView({ result }: { result: Run['result'] }) {
   );
 }
 
+/** `run.result.ref` is agent-reported and opaque (see `model.ts`'s
+ *  `runResultSchema`); render it as a link only once `safeHttpUrl` confirms
+ *  it is an absolute http(s) URL, otherwise as inert text. */
+function RunRef({ value }: { value: string | undefined }) {
+  const href = safeHttpUrl(value);
+  if (href) {
+    return (
+      <Anchor href={href} target="_blank" rel="noreferrer" size="xs">
+        {new URL(href).hostname === 'github.com' ? 'GitHub ref ↗' : 'ref'}
+      </Anchor>
+    );
+  }
+  if (value) {
+    return (
+      <Text size="xs" c="dimmed">
+        {value}
+      </Text>
+    );
+  }
+  return null;
+}
+
+/** An item run's `table` row: the item page's Runs table. */
+function ItemRunTableRow({ run }: { run: ItemRunView }) {
+  return (
+    <TableTr id={`run-${run.runId}`}>
+      <TableTd>
+        {run.runId}
+        {run.sourceRevision && (
+          <details>
+            <summary>Input revision · attempt {run.revisionAttempt}</summary>
+            <Text size="xs">{run.sourceRevision.key}</Text>
+            <pre
+              style={{
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {JSON.stringify(run.sourceRevision.input, null, 2)}
+            </pre>
+          </details>
+        )}
+      </TableTd>
+      <TableTd>
+        {run.state}
+        <ExecutionStatus run={run} />
+        {run.triagePublication && (
+          <Text size="xs">
+            Triage updates: {run.triagePublication.state}
+            {run.triagePublication.error && ` — ${run.triagePublication.error}`}
+          </Text>
+        )}
+      </TableTd>
+      <TableTd>
+        <Stack gap={0}>
+          <Text size="xs">
+            {['inbox-summary', 'handoff-summary'].includes(run.pipeline)
+              ? 'Model call'
+              : run.pipeline.startsWith('claw-')
+                ? 'Claw job'
+                : 'Queue executor'}{' '}
+            · {run.pipeline}
+          </Text>
+          {run.queue?.state !== 'queued' && run.queue?.claimedBy && (
+            <Text size="xs" c="dimmed">
+              claimed by {run.queue.claimedBy}
+            </Text>
+          )}
+        </Stack>
+      </TableTd>
+      <TableTd>
+        {run.result && (
+          <StateMark tone={run.result.ok ? 'ok' : 'fail'}>
+            {run.result.ok ? 'ok' : 'not ok'}
+          </StateMark>
+        )}
+      </TableTd>
+      <TableTd>{run.result?.summary}</TableTd>
+      <TableTd>
+        {resultRefs(run.result).map((value) => (
+          <RunRef key={value} value={value} />
+        ))}
+      </TableTd>
+    </TableTr>
+  );
+}
+
 /**
- * One authoritative Run from the orchestrator's own history. `LogicalWorkCard`
- * renders this whenever a task has recorded Runs.
+ * One authoritative Run from the orchestrator's own history: the item page's
+ * run timeline, as a `card`.
  */
-function RunRow({ run, anchorPrefix }: { run: Run; anchorPrefix: string }) {
+function RunCard({ run, anchorPrefix }: { run: Run; anchorPrefix: string }) {
   const mark = runStateMark(run);
   const generation = parseRunGeneration(run.runId);
   return (
@@ -214,7 +335,7 @@ export function RunsSection({
       {sorted.map((run, index) => (
         <Stack key={run.runId} gap={10}>
           {index > 0 && <Divider />}
-          <RunRow run={run} anchorPrefix={anchorPrefix} />
+          <RunRow form="card" run={run} anchorPrefix={anchorPrefix} />
         </Stack>
       ))}
     </Stack>

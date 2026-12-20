@@ -269,8 +269,9 @@ Every routed page is declared the same way:
   parameters `repo`, `agent`, `window` and `q` on every route that filters, with
   the same labels and option text. A route omits a control it cannot honor; it
   does not rename one.
-- One row component per thing: item, run, session, decision. A list picks
-  columns, density and form, not a different component.
+- One row component per thing: work item, run, item run, session,
+  decision, runner, schedule, spend. A list picks columns, density and
+  form, not a different component.
 - One table (`DataTable`), one panel (`OpsPanel`) and one status mark
   (`StateMark`).
 - No route-named CSS. A rule in `global.css` names a primitive, a role or a
@@ -315,18 +316,18 @@ run's title link), so a fix to one reaches every list. A `DataTable` with
 `stack` lays a `table` row out as a card on a phone, so a list that uses it
 needs no `card` form there.
 
-| Thing        | Row component (target)                                      | Forms                                   | Lists and previews; the component each uses now where it differs                                                                                             |
-| ------------ | ----------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live run     | `DispatchRow` (`run-rows.tsx`)                              | `table` (stacked on a phone), `preview` | Bridge Active dispatches (`table`); Bridge preview (`preview`)                                                                                               |
-| Finished run | `FinishedRunRow` (`run-rows.tsx`)                           | `table` (stacked on a phone), `preview` | Sessions Recent completions (`table`); Bridge and Sessions preview (`preview`)                                                                               |
-| Session      | `SessionRow` (`session-row.tsx`)                            | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                         |
-| Work item    | `ItemRow`, from `WorkTable`'s row and `WorkCard`            | `table`, `card`                         | Work admitted and recent; Work stopped (now `parked-work-row`); Work claimed-idle (now `CompactItemRow`); Bridge post-deploy and blocked (now an inline row) |
-| Item run     | `RunRow` (`task/runs-section.tsx`)                          | `table`, `card`                         | Item page Runs (now `RunsTable`'s row and `RunRow`)                                                                                                          |
-| Decision     | `DecisionRow`, from `QueueItemRow` and `NativeDecisionRow`  | `card`                                  | Inbox                                                                                                                                                        |
-| Runner       | `RunnerRow` (`runner-rows.tsx`)                             | `card`                                  | Shuttlebay Runners                                                                                                                                           |
-| Schedule     | `ScheduleRow`, from `ScheduleList`'s row and `ScheduleCard` | `table`, `card`                         | Work › Schedules                                                                                                                                             |
-| Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)            | `card`                                  | Work › Jobs                                                                                                                                                  |
-| Spend        | `LedgerRow`, from the ledger tables' rows and `ledger-card` | `table`, `card`                         | Costs ledgers (`costs/ledger-tables.tsx`); Spend by repository                                                                                               |
+| Thing        | Row component                                      | Forms                                   | Lists and previews (form; the view each holds where a thing has several)                                                                                                                   |
+| ------------ | -------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Live run     | `DispatchRow` (`run-rows.tsx`)                     | `table` (stacked on a phone), `preview` | Bridge Active dispatches (`table`); Bridge preview (`preview`)                                                                                                                             |
+| Finished run | `FinishedRunRow` (`run-rows.tsx`)                  | `table` (stacked on a phone), `preview` | Sessions Recent completions (`table`); Bridge and Sessions preview (`preview`)                                                                                                             |
+| Session      | `SessionRow` (`session-row.tsx`)                   | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                                                       |
+| Work item    | `ItemRow` (`item-row.tsx`)                         | `table`, `card`                         | Work admitted and recent (`item`: `table`, `card` on a phone); Work stopped (`stopped`: `card`); Work claimed-idle (`claimed`: `card`); Bridge post-deploy and blocked (`waiting`: `card`) |
+| Item run     | `RunRow` (`task/runs-section.tsx`)                 | `table`, `card`                         | Item page Runs (`itemRun`: `table`); a GitHub anchor's run timeline and its Runs without native history (`run`: `card`)                                                                    |
+| Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard` or a native `NativeDecisionCard`)                                                                                                                       |
+| Runner       | `RunnerRow` (`runner-rows.tsx`)                    | `card`                                  | Shuttlebay Runners                                                                                                                                                                         |
+| Schedule     | `ScheduleRow` (`work/schedules/schedule-list.tsx`) | `table`, `card`                         | Work › Schedules (`table`, `card` on a phone)                                                                                                                                              |
+| Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)   | `card`                                  | Work › Jobs                                                                                                                                                                                |
+| Spend        | `LedgerRow` (`costs/ledger-tables.tsx`)            | `table`, `card`                         | Costs By issue (`issue`), By week (`week`), By pipeline and by model (`breakdown`), Spend by repository (`repository`); each `table`, `card` on a phone                                    |
 
 One table, one panel and one status mark serve them:
 
@@ -389,12 +390,13 @@ A thing's state maps to one tone wherever it is drawn:
 | Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
 | Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
 
-What folding the live run, finished run and session rows changed on screen:
-nothing visible. Each list and preview draws the fields, links, marks, test ids
+What folding the rows changed on screen: nothing visible. Each list and preview draws the fields, links, marks, test ids
 and classes it drew before. Two attributes were added: `data-status` on the
 live-run and finished-run previews, as their table rows carry, and the test
 id `item-session-<id>` on each of the item page's sessions. Every session link
-encodes its id (`/sessions/<encoded id>`), as the item page's already did.
+encodes its id (`/sessions/<encoded id>`), as the item page's already did, and
+so do a work item's title, claimed-idle work's session link and a schedule's
+last item.
 
 ### CSS names
 
@@ -414,14 +416,15 @@ cannot leave an element unstyled. Browser tests select panes by test id
 
 Recorded deviations:
 
-- The rows above marked "now" are still separate components; folding each
-  into its one row component, with the forms above as props, is the next
-  step. Until then `WorkCard`, `ScheduleCard` and the `ledger-card` rows are
-  the `card` form of their tables' rows. Live runs, finished runs and
-  sessions are folded; `design-system-contract.test.ts` fails when another
-  component draws one of their rows (by its row test ids and classes) or
-  when a retired row component (`LiveRunRow`, `CliSessionRow`, `SessionCard`,
-  `SessionsList`) returns.
+- Every thing above draws its rows with its one component;
+  `design-system-contract.test.ts` fails when another component draws one
+  of their rows (by its row test ids and classes) or when a retired row
+  component (`LiveRunRow`, `CliSessionRow`, `SessionCard`, `SessionsList`,
+  `WorkCard`, `CompactItemRow`, `QueueItemRow`, `NativeDecisionRow`,
+  `ScheduleCard`, `IssueLedgerTableCompact`, `WeekLedgerTableCompact`)
+  returns. A list keeps its own head, grouping, paging and disclosure;
+  `RunsTable` and the ledgers' tables are lists that draw `RunRow` and
+  `LedgerRow`.
 - `SessionRow` takes one of three views of a session: the archive's row
   (`session`), a CLI session in flight (`cliSession`) or a session linked to
   a work item (`itemSession`, which carries only its title and status, and
@@ -444,6 +447,47 @@ Recorded deviations:
     has no reference link, cost or item link.
   - A run preview's log link keeps its dimmed Mantine look and has no
     `run-log-link` test id; the table's `ops-subtle-link` would change it.
+- `ItemRow` takes four views of a work item (above); a view shows only
+  what it carries, and each keeps the fields it drew before folding:
+  - `item`: priority, repository and principal, the source issue, the
+    event-driven operation, the title (linking `/work/<encoded id>`),
+    pipeline (with a provider fallback), state mark (`done · report` for a
+    report), execution status and waiting or updated age; the `card` has
+    every field the `table` row has.
+  - `stopped`: title (previewing through `?sel=`, opening the item page on
+    a phone), repository, last result (`lost` without one), state and age,
+    and cancel and redispatch naming the item, or the GitHub redispatch
+    hint for a GitHub anchor; nothing for source-managed work. It has no
+    priority, pipeline, state mark or execution status.
+  - `claimed`: kind and repository badges, `#N title` (opening the item
+    page), updated age, author, labels, GitHub link, the orchestrator's
+    lock and claimed-idle reason marks, the latest session link, Close
+    issue when the reason is finished, and the item menu.
+  - `waiting`: kind and repository badges, `#N title` and `Open issue` /
+    `Open PR` (both previewing through `?sel=`, opening GitHub on a phone).
+    It has no age, author, labels or menu.
+  - The kind badge is filled on `claimed` and outlined, a size smaller, on
+    `waiting`, as each was.
+- `DecisionRow`'s two views keep their fields: a GitHub decision has the
+  author, the CI-running signal, the hidden-label count, a loader while its
+  detail loads and the item menu (with its snooze); a native one has its
+  pipeline, a report's settle time, `Read` for a report and a Snooze or
+  Dismiss button. Neither gained the other's.
+- `RunRow`'s two views keep their fields: the `itemRun` table row shows its
+  state as text, with execution status, triage publication, input revision,
+  executor, claimant, result mark, summary and references; the `run` card
+  has a state mark, pipeline and generation badges, admission and lease
+  times, parameters, execution status, provider fallback, events and the
+  result with its references. The table has no events, lease or
+  parameters; the card has no executor, claimant, triage publication or
+  input revision.
+- `ScheduleRow`: the `table` row shows enabled as `yes` / `no` text and
+  the pipeline as text, and heads its repository group; the `card` shows a
+  state mark and a pipeline badge, under its group's heading.
+- `LedgerRow`: the `issue` and `week` cards drop Turns, as before; the
+  `repository` card drops the seven-day meter and figures when they are
+  unavailable and says so; the `breakdown` card has every field of its
+  table row.
 - Bridge and the Inbox keep different list-and-preview layouts (`split` scrolls
   with the page, `fixed` scrolls each pane), as before.
 - The Inbox's decision list (`queue-workspace.tsx`, `.decision-queue__list`)

@@ -1,26 +1,9 @@
-import { isSourceManagedWork, workRepository } from '@agent-lcars/work';
 import type { WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Group, Stack, Text } from '@mantine/core';
 
-import { itemHref } from '../lib/item-href';
-import { BridgePaneLink } from './bridge-pane-link';
-import { formatRelativeTime } from './format';
+import { ItemRow } from './item-row';
 import { OpsPanel, UNAVAILABLE } from './ops-primitives';
-import { type WorkAction, WorkActions } from './work/work-actions';
-
-/** A GitHub-anchored parked item has no native `workId` for `redispatch`
- *  (see `workIdSchema`), so it never gets the native `WorkActions` button
- *  a native item does -- it can look, at a glance, like redispatch is
- *  broken for every row but the last (#1816). Point at the one recovery
- *  step that actually works for this anchor instead of rendering nothing.
- *  Exported for the stopped-work preview, which repeats the same
- *  fallback. */
-export function githubIssueHref(anchor: {
-  repo: string;
-  issue: number;
-}): string {
-  return `https://github.com/${anchor.repo}/issues/${anchor.issue}`;
-}
+import type { WorkAction } from './work/work-actions';
 
 /** Pure renderer: hidden only when no parked work is present or truncated.
  *
@@ -29,7 +12,8 @@ export function githubIssueHref(anchor: {
  * section headed "Stopped work (4)" showing one button read as one control
  * over all of it (#1816). Each row is delimited and its controls name their
  * own item; the sibling half of that report - rows whose anchor has no native
- * work id rendering nothing at all - is answered by `githubIssueHref` above. */
+ * work id rendering nothing at all - is answered by `ItemRow`'s
+ * `githubIssueHref`. */
 export function ParkedWorkPanel({
   items,
   hasMoreTasks,
@@ -71,60 +55,16 @@ export function ParkedWorkPanel({
         </Text>
       ) : (
         <Stack gap={0} mt="xs">
-          {parked.map((item) => {
-            const latest = item.runs[item.runs.length - 1];
-            return (
-              <Group
-                key={item.id}
-                className="parked-work-row"
-                justify="space-between"
-                wrap="wrap"
-                gap="sm"
-              >
-                <Stack gap={2} style={{ minWidth: 0, flex: '1 1 16rem' }}>
-                  <BridgePaneLink
-                    mobileHref={itemHref(item.anchor)}
-                    paneHref={selectHrefFor(item)}
-                    size="sm"
-                    fw={600}
-                    c="inherit"
-                    td="none"
-                    className="preview-link operations-item-title"
-                  >
-                    {item.spec.title}
-                  </BridgePaneLink>
-                  <Text size="xs" c="dimmed">
-                    {workRepository(item.spec)} ·{' '}
-                    <span>{latest?.result?.summary ?? 'lost'}</span> ·{' '}
-                    {item.state} {formatRelativeTime(item.updatedAt)}
-                  </Text>
-                </Stack>
-                {isSourceManagedWork({
-                  origin: item.origin,
-                  spec: item.spec,
-                }) ? null : 'workId' in item.anchor ? (
-                  <WorkActions
-                    id={item.anchor.workId}
-                    state={item.state}
-                    label={item.spec.title}
-                    cancel={cancel}
-                    redispatch={redispatch}
-                  />
-                ) : (
-                  <Anchor
-                    href={githubIssueHref(item.anchor)}
-                    target="_blank"
-                    rel="noreferrer"
-                    size="xs"
-                    c="dimmed"
-                  >
-                    Redispatch on GitHub (remove and re-add its{' '}
-                    <code>agent:*</code> label) ↗
-                  </Anchor>
-                )}
-              </Group>
-            );
-          })}
+          {parked.map((item) => (
+            <ItemRow
+              key={item.id}
+              form="card"
+              stopped={item}
+              selectHref={selectHrefFor(item)}
+              cancel={cancel}
+              redispatch={redispatch}
+            />
+          ))}
         </Stack>
       )}
       {error && (
