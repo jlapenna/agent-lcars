@@ -60,6 +60,8 @@ async function structuralSurfaces(page: Page): Promise<Record<string, string>> {
     // panel (stacked, inset) rather than painting it, but stays excluded as
     // the accent-tinted modifiers once were.
     record('panel', document.querySelector('.ops-panel:not([class*="--"])'));
+    // The one table paints the ground itself, so it is a surface to match.
+    record('table', document.querySelector('.data-table'));
 
     return surfaces;
   });

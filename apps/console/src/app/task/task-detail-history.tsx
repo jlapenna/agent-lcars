@@ -15,7 +15,7 @@ import type { ReactNode } from 'react';
 
 import { DataTable } from '../data-table';
 import { ExecutionStatus } from '../execution-status';
-import { OpsPanel } from '../ops-primitives';
+import { OpsPanel, StateMark } from '../ops-primitives';
 import { Conversation } from '../work/conversation';
 import { resultRefs } from '../work/result-refs';
 import { safeHttpUrl } from '../work/safe-url';
@@ -114,13 +114,9 @@ export function RunsTable({ runs }: { runs: ItemView['runs'] }) {
             </TableTd>
             <TableTd>
               {run.result && (
-                <Badge
-                  variant="light"
-                  size="xs"
-                  color={run.result.ok ? 'green' : 'red'}
-                >
+                <StateMark tone={run.result.ok ? 'ok' : 'fail'}>
                   {run.result.ok ? 'ok' : 'not ok'}
-                </Badge>
+                </StateMark>
               )}
             </TableTd>
             <TableTd>{run.result?.summary}</TableTd>

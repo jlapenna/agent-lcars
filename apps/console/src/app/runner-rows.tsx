@@ -6,19 +6,16 @@ import type {
   FleetRunnerState,
 } from '../lib/autoscaler-status';
 import { isRunnerOnline } from '../lib/runner-status-contract';
-import { StateMark, UNAVAILABLE } from './ops-primitives';
+import { RUNNER_STATE_TONE, StateMark, UNAVAILABLE } from './ops-primitives';
 import { RelativeTime } from './relative-time';
 
-const STATE_MARK: Record<
-  FleetRunnerState,
-  { tone: 'ok' | 'fail' | 'warn' | 'busy' | 'idle' | 'neutral'; label: string }
-> = {
-  starting: { tone: 'neutral', label: 'Starting' },
-  idle: { tone: 'idle', label: 'Idle' },
-  busy: { tone: 'busy', label: 'Busy' },
-  online: { tone: 'ok', label: 'Online' },
-  draining: { tone: 'warn', label: 'Draining' },
-  offline: { tone: 'fail', label: 'Offline' },
+const RUNNER_STATE_LABELS: Record<FleetRunnerState, string> = {
+  starting: 'Starting',
+  idle: 'Idle',
+  busy: 'Busy',
+  online: 'Online',
+  draining: 'Draining',
+  offline: 'Offline',
 };
 
 const GIB = 1024 ** 3;
@@ -105,7 +102,6 @@ export function runnerDisplayName(runner: FleetRunner): string {
 
 /** One row per runner pod (design/fleet-console.html#shuttlebay Runners). */
 export function RunnerRow({ runner }: { runner: FleetRunner }) {
-  const state = STATE_MARK[runner.state];
   return (
     <tr data-testid={`runner-${runner.name}`}>
       <td>
@@ -118,7 +114,9 @@ export function RunnerRow({ runner }: { runner: FleetRunner }) {
         </span>
       </td>
       <td>
-        <StateMark tone={state.tone}>{state.label}</StateMark>
+        <StateMark tone={RUNNER_STATE_TONE[runner.state]}>
+          {RUNNER_STATE_LABELS[runner.state]}
+        </StateMark>
       </td>
       <td className="ops-mono-dim">
         <RunnerJob runner={runner} />

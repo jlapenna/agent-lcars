@@ -326,11 +326,14 @@ as a card on a phone, so a list that uses it needs no `card` form there.
 
 One table, one panel and one status mark serve them:
 
-- **Table.** `DataTable` (`data-table.tsx`) draws every table, and nothing
-  else renders a `<table>`. It is one treatment, `.data-table`: a
-  display-face head in dim ink over the structural hairline, rows on the
-  subtle hairline with the shared hover tint, `.data-table__num` for
-  right-aligned figures, and the compact density from Settings. Its props
+- **Table.** `DataTable` (`data-table.tsx`) draws every table, and no
+  component renders a `<table>` itself (rendered Markdown keeps its own
+  tables). It is one treatment, `.data-table`: a display-face column head
+  in dim ink over the structural hairline, rows on the subtle hairline with
+  the shared hover tint, 10px either side of each cell (a 20px gap between
+  columns, the first column on the panel's edge), a row head in the body
+  (`<th scope="row">`) drawn as a cell, `.data-table__num` for right-aligned
+  figures, and the compact density from Settings on every cell. Its props
   are the only variation: `minWidth` scrolls the table below that width,
   `visibleFrom` hides it below a breakpoint (where a list draws its `card`
   rows instead), and `stack` lays each row out as a card on a phone, with
@@ -342,10 +345,12 @@ One table, one panel and one status mark serve them:
   title is a spine around its body (the Bridge previews, the message
   states). No component builds a panel from a Mantine `Card`.
 - **Status mark.** `StateMark` (`ops-primitives.tsx`, `.ops-state`) draws
-  every state: a run's outcome, a work item's state, a session's liveness,
-  a runner's state. Its tones are `ok`, `fail`, `warn`, `busy`, `idle` and
-  `neutral`; a Badge never carries a run's, work item's or session's state
-  (a GitHub issue's own open or closed tag stays a Badge). Each tone is 55% of the hue's
+  every state: a run's outcome, state, result and execution phase, a work
+  item's state, a session's liveness, a runner's state. Its tones are `ok`,
+  `fail`, `warn`, `busy`, `idle` and `neutral`, and every state-to-tone map
+  lives beside it. A Badge's colour is a literal or an identity map
+  (pipeline, agent, source, decision kind), never a state (a GitHub issue's
+  own open or closed tag stays a Badge). Each tone is 55% of the hue's
   `-6` step mixed into the scheme's ink (`--lcars-warning`, which is
   `yellow-6`, for `warn`), `busy` is the ink and `idle` and `neutral` are the
   dim ink. It is the mix the Work and Sessions tables' `.outcome-mark` drew,
@@ -369,12 +374,16 @@ light mode; the chosen mix clears 5.7:1 everywhere.
 
 A thing's state maps to one tone wherever it is drawn:
 
-| Thing        | State → tone                                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Finished run | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                    |
-| Work item    | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                           |
-| Logical work | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle` |
-| Session      | live `busy`; idle `idle`; ended `ok`; stale `warn`                                                                 |
+| Thing             | State → tone                                                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Finished run      | succeeded `ok`; failed `fail`; timeout and silent error `warn`; cancelled and running `neutral`                                                                                           |
+| Work item         | running `busy`; parked `warn`; failed `fail`; done `ok`; canceled `idle`                                                                                                                  |
+| Logical work      | dispatching and active `busy`; human-needed `warn`; completed `ok`; anomaly `fail`; unavailable and unknown `idle`                                                                        |
+| Session           | live `busy`; idle `warn` (waiting on its user); stale `fail` (no watcher heartbeat, as an offline runner); ended `neutral` (a frozen watcher also reads ended, so it never reads healthy) |
+| Item run          | pending `neutral`; running `busy`; finished `ok`, or `fail` as "failed" when its result is not ok; canceled `warn`; lost `fail`; result ok `ok`, not ok `fail`                            |
+| Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                    |
+| Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
+| Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
 
 ### CSS names
 
@@ -400,6 +409,12 @@ Recorded deviations:
   `ledger-card` rows are the `card` form of their tables' rows.
 - Bridge and the Inbox keep different list-and-preview layouts (`split` scrolls
   with the page, `fixed` scrolls each pane), as before.
+- The Inbox's decision list (`queue-workspace.tsx`, `.decision-queue__list`)
+  is not an `OpsPanel`. Its head carries the signal bar's underline, the
+  report toggle and the keyboard hint, and it sits in the `fixed` variant's
+  own scrolling pane with the signal bar down the list; it borrows only the
+  panel head's title, count and meta classes, which is all the contract test
+  allows it.
 
 What this changed on screen:
 
@@ -420,10 +435,11 @@ What this changed on screen:
 
 What folding to one table, one panel and one status mark changed on screen:
 
-- Every table draws the operations panels' head: dim ink, 0.08em tracking,
-  weight 600, and no leading padding in the first column. The Work,
-  Sessions and Costs ledger tables' heads were full ink at 0.04em with 10px
-  leading padding. Schedules, Spend by repository, the Codex token
+- Every table draws the operations panels' column head: dim ink, 0.08em
+  tracking, weight 600. The Work, Sessions and Costs ledger tables' heads
+  were full ink at 0.04em. Every table's first column starts on the panel's
+  edge (the data tables had 10px before it), and the operations tables'
+  columns are 20px apart, as the data tables' were (they were 10px). Schedules, Spend by repository, the Codex token
   breakdown, the item page's Runs and the job credentials tables, which
   were plain Mantine tables, take the whole treatment, including the hover
   tint on every row (Schedules' stripes were already transparent).
@@ -435,8 +451,14 @@ What folding to one table, one panel and one status mark changed on screen:
 - States that were Badges are marks: a finished run's outcome
   (`FinishedRunRow`), a session's liveness (`CliSessionRow`, `SessionCard`,
   the session page header), and a work item's state and logical state (the
-  item summary and the item page). Their tones follow the table above, so a
-  stale session is `warn` (it was a red Badge) and an ended one `ok` (gray).
+  item summary and the item page), and an item run's state and result, a
+  run's execution phase and claimed-idle work's lock and reason (the item
+  page's Runs, Work's claimed-idle list, every execution status). Their
+  tones follow the table above.
+- A session's liveness keeps the meaning its Badge had: idle `warn`, stale
+  `fail`, ended `neutral`. The Sessions archive table drew idle `idle`,
+  stale `warn` and ended `ok`; an ended session reading healthy was a wrong
+  signal, since a frozen watcher also reads ended.
 - Work's admitted queue and recent work, the Sessions archive, Spend by
   repository and the Bridge previews are `OpsPanel`s: the spine is a grid
   column rather than an inset bar, the head keeps its hairline without the

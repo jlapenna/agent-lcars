@@ -5,9 +5,10 @@ import {
   executionPhase,
   type ExecutionRun,
 } from '@agent-lcars/dispatch-contracts';
-import { Badge, Stack, Text } from '@mantine/core';
+import { Stack, Text } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 
+import { StateMark } from './ops-primitives';
 import { RelativeTime } from './relative-time';
 import { subscribeToTick } from './shared-tick';
 
@@ -42,14 +43,12 @@ export function ExecutionStatusClock({ run }: { run: ExecutionRun }) {
   const placement = run.queue?.placement;
   return (
     <Stack gap={2} data-testid="execution-status">
-      <Badge
-        variant="outline"
-        color={phase === 'provider-execution' ? 'blue' : 'gray'}
-        size="xs"
+      <StateMark
+        tone={phase === 'provider-execution' ? 'busy' : 'neutral'}
         suppressHydrationWarning
       >
         {EXECUTION_PHASE_LABELS[phase]}
-      </Badge>
+      </StateMark>
       {placement && (
         <Text size="xs" c="dimmed">
           Placement observed <RelativeTime iso={placement.observedAt} />

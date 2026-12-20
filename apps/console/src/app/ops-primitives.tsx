@@ -1,3 +1,4 @@
+import type { RunState } from '@agent-lcars/orchestrator';
 import type {
   RunStatusClassification,
   SessionLiveness,
@@ -5,6 +6,8 @@ import type {
 import type { ItemState } from '@agent-lcars/work/derive';
 import type { ReactNode } from 'react';
 
+import type { FleetRunnerState } from '../lib/autoscaler-status';
+import type { ClaimedIdleReasonKind } from '../lib/claimed-idle';
 import type { LogicalWorkState } from '../lib/logical-work';
 
 /** Building blocks of the operations panels (design/fleet-console.html).
@@ -79,6 +82,9 @@ export function StateMark({
 }: {
   tone: StateTone;
   children: ReactNode;
+  title?: string;
+  /** A client clock may relabel the mark after hydration. */
+  suppressHydrationWarning?: boolean;
   'data-testid'?: string;
 }) {
   return (
@@ -116,11 +122,47 @@ export const LOGICAL_WORK_TONE: Record<LogicalWorkState, StateTone> = {
   unknown: 'idle',
 };
 
+/** `idle` is waiting on its user; `stale` has no watcher heartbeat, like an
+ * offline runner; `ended` also covers a frozen watcher, so it never reads
+ * healthy. */
 export const SESSION_LIVENESS_TONE: Record<SessionLiveness, StateTone> = {
   live: 'busy',
+  idle: 'warn',
+  ended: 'neutral',
+  stale: 'fail',
+};
+
+/** An orchestrator run (an item's Runs). A finished run whose result is not
+ * ok is drawn as `failed`, `fail`, by its row. */
+export const RUN_STATE_TONE: Record<RunState, StateTone> = {
+  pending: 'neutral',
+  running: 'busy',
+  finished: 'ok',
+  canceled: 'warn',
+  lost: 'fail',
+};
+
+/** Why claimed work sits idle (Work › claimed-idle). */
+export const CLAIMED_IDLE_REASON_TONE: Record<
+  ClaimedIdleReasonKind,
+  StateTone
+> = {
+  finished: 'ok',
+  observing: 'busy',
+  'never-dispatched': 'neutral',
+  parked: 'neutral',
+  failed: 'neutral',
+  lost: 'neutral',
+  canceled: 'neutral',
+};
+
+export const RUNNER_STATE_TONE: Record<FleetRunnerState, StateTone> = {
+  starting: 'neutral',
   idle: 'idle',
-  ended: 'ok',
-  stale: 'warn',
+  busy: 'busy',
+  online: 'ok',
+  draining: 'warn',
+  offline: 'fail',
 };
 
 /** A flat track with a fill: budget, load, share of a total. */

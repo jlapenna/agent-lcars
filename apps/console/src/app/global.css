@@ -63,14 +63,14 @@
   --table-vertical-spacing: var(--lcars-row-pad-y);
 }
 
-:root[data-density='compact'] .data-table:not([data-stack]) td {
+:root[data-density='compact'] .data-table:not([data-stack]) :is(th, td) {
   padding-top: var(--lcars-row-pad-y);
   padding-bottom: var(--lcars-row-pad-y);
 }
 
 /* Phones lay a stacked table's rows out as cards with their own padding. */
 @media (min-width: 48em) {
-  :root[data-density='compact'] .data-table[data-stack] td {
+  :root[data-density='compact'] .data-table[data-stack] :is(th, td) {
     padding-top: var(--lcars-row-pad-y);
     padding-bottom: var(--lcars-row-pad-y);
   }
@@ -2028,10 +2028,23 @@ a.lcars-readout .lcars-readout__detail {
   background: var(--lcars-surface);
 }
 
-.data-table th {
-  padding: 10px 10px var(--lcars-space-2) 0;
+.data-table :is(th, td) {
+  padding: 10px;
   border: 0;
-  border-bottom: 1px solid var(--lcars-hairline);
+  border-bottom: 1px solid var(--lcars-hairline-subtle);
+  vertical-align: middle;
+}
+
+/* 10px each side is a 20px gap between columns; the first column starts on
+   the panel's edge. */
+.data-table :is(th, td):first-child {
+  padding-left: 0;
+}
+
+/* The column head. A row head in the body (`<th scope="row">`) is a cell. */
+.data-table thead th {
+  padding-bottom: var(--lcars-space-2);
+  border-bottom-color: var(--lcars-hairline);
   color: var(--lcars-ink-dim);
   font-family: var(--font-display), sans-serif;
   font-size: var(--lcars-text-xs);
@@ -2041,13 +2054,6 @@ a.lcars-readout .lcars-readout__detail {
   text-align: left;
   text-transform: uppercase;
   white-space: nowrap;
-}
-
-.data-table td {
-  padding: 10px 10px 10px 0;
-  border: 0;
-  border-bottom: 1px solid var(--lcars-hairline-subtle);
-  vertical-align: middle;
 }
 
 /* `!important` beats Mantine's own row tint, so on a touch tablet a tapped
@@ -4055,8 +4061,10 @@ a.lcars-readout .lcars-readout__detail {
 /* Bridge decision signpost: the count and its one direct action come ahead
    of operational context.
    It sits at the trailing end of the workspace toolbar, where the mockup puts
-   a page's primary action, so it carries no panel box or spine of its own. */
-.decision-summary {
+   a page's primary action, so it carries no panel box or spine of its own.
+   Keyed on the Group it is, at (0,2,0), so its gap and margin beat Mantine's
+   own Group rule (0,1,0) whatever order the production build emits them in. */
+.decision-summary.mantine-Group-root {
   margin-left: auto;
   padding: 0;
   overflow: visible;
@@ -4199,7 +4207,7 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 @media (max-width: 47.99em) {
-  .decision-summary {
+  .decision-summary.mantine-Group-root {
     gap: 0.65rem;
     width: 100%;
     margin-left: 0;
