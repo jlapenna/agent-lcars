@@ -153,7 +153,14 @@ Read-only work whose result is findings, not a change, opts in at creation
 with the immutable `WorkSpec.deliverable: 'report'`
 (`lcars work create ... --deliverable report`, or Quick Task's "Read-only
 report" checkbox). The direct runner submits the saved report body, even if the provider later
-replies again. Legacy two-line report records use the final provider message.
+replies again. A record with a nonblank saved body settles as `report` whatever
+the provider exit, including a deadline kill (124, or 137 with a timeout
+receipt); the provider exit then appears only in the run log, as
+`Submitted report ... after provider exit N`. Legacy two-line report records
+use the final provider message and still require exit 0. A provider-limit or
+provider-capacity stop still reclassifies the run, and a runner-forced failure
+(a Codex credential fence or a failed credential persistence) is never settled
+by a saved body.
 The runner accepts a marker-bound `report` record only
 for an opted-in native item, the Console completion boundary re-checks the
 stored opt-in and requires a nonblank message, and the run settles
