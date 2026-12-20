@@ -158,6 +158,9 @@ export interface RunsContext {
     anchor: GithubAnchor,
     options?: { afterRun?: Run },
   ) => Promise<unknown>;
+  /** Runs non-essential follow-up after the response (`next/server`'s
+   *  `after` in production); maintenance recovers anything it misses. */
+  afterResponse?: (task: () => Promise<unknown>) => void;
   /** Injected clock: every timestamp this router stamps (`requireRunToken`'s
    *  lease-expiry check, `claim`'s `claimedAt`, `checkoutToken`'s
    *  `expiresAt`) must be deterministic under test, not tied to wall-clock
@@ -311,6 +314,80 @@ async function readPullRequestHead(
   return z
     .object({ head: z.object({ sha: z.string() }) })
     .parse(await response.json()).head.sha;
+}
+
+/** A review whose head moved this soon after admission may only be GitHub's
+ *  read lagging the push that admitted it; publication decides that run. */
+const CLAIM_REVIEW_HEAD_MIN_AGE_MS = 2 * 60_000;
+/** Leaves most of the QueueExecutor's ten-second claim request to the rest
+ *  of the claim. */
+const CLAIM_REVIEW_HEAD_READ_TIMEOUT_MS = 3_500;
+const FULL_COMMIT_SHA = /^[0-9a-f]{40}$/u;
+
+/** Why a freshly claimed review of a GitHub pull request should not start:
+ *  the pull request closed, or it moved past `reviewHead` while the run
+ *  waited in the queue (or before a provider fallback inherited the head).
+ *  Fails open: an unavailable or slow read returns undefined, and the
+ *  exact-head check at publication stays the guarantee. */
+async function staleReviewAtClaim(
+  context: RunsContext,
+  run: Run,
+): Promise<string | undefined> {
+  const reviewHead = run.params?.['reviewHead'];
+  if (
+    run.params?.['mode'] !== 'review' ||
+    isWorkAnchor(run.task) ||
+    typeof reviewHead !== 'string' ||
+    !FULL_COMMIT_SHA.test(reviewHead) ||
+    context.reviewerTokens === undefined
+  )
+    return undefined;
+  const { repo, issue } = run.task;
+  const signal = AbortSignal.timeout(CLAIM_REVIEW_HEAD_READ_TIMEOUT_MS);
+  const timedOut = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), {
+      once: true,
+    });
+  });
+  timedOut.catch(() => undefined);
+  try {
+    const token = await Promise.race([
+      context.reviewerTokens.tokenFor(repo),
+      timedOut,
+    ]);
+    const response = await (context.githubFetch ?? fetch)(
+      `https://api.github.com/repos/${repo}/pulls/${issue}`,
+      {
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/vnd.github+json',
+        },
+        cache: 'no-store',
+        redirect: 'error',
+        signal,
+      },
+    );
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    const pullRequest = z
+      .object({ state: z.string(), head: z.object({ sha: z.string() }) })
+      .parse(await Promise.race([response.json(), timedOut]));
+    if (pullRequest.state !== 'open')
+      return `Review canceled before start: pull request is ${pullRequest.state}`;
+    if (
+      pullRequest.head.sha === reviewHead ||
+      context.now().getTime() - Date.parse(run.createdAt) <
+        CLAIM_REVIEW_HEAD_MIN_AGE_MS
+    )
+      return undefined;
+    return `Review superseded before start: head ${reviewHead.slice(0, 12)} -> ${pullRequest.head.sha.slice(0, 12)}`;
+  } catch (error) {
+    logger.warn(
+      'agent-lcars: could not compare claimed review %s with its pull request; starting it',
+      run.runId,
+      error,
+    );
+    return undefined;
+  }
 }
 
 const operatorReviewPullRequestSchema = z.object({
@@ -1082,6 +1159,36 @@ export const runsRouter = os.router({
           const current = await context.store.readRun(claimed.runId);
           if (current === undefined || !isLive(current.state)) continue;
         }
+      }
+      const staleReview = await staleReviewAtClaim(context, claimed);
+      if (staleReview !== undefined && !isWorkAnchor(claimed.task)) {
+        // Same shape as the closed-issue branch: no token has left this
+        // handler, so no worker is interrupted. Answer with no run rather
+        // than claiming again inside the executor's ten-second budget.
+        const canceled = await context.orchestrator.cancel(
+          claimed.runId,
+          staleReview,
+        );
+        if (!isRefusal(canceled)) {
+          await context.drain();
+          const anchor = claimed.task;
+          const reconcile = context.reconcilePullRequestRemediation;
+          if (reconcile !== undefined)
+            context.afterResponse?.(() =>
+              reconcile(anchor, { afterRun: canceled.run ?? claimed }).catch(
+                (error: unknown) => {
+                  logger.warn(
+                    'agent-lcars: head-review recovery after canceling %s failed:',
+                    claimed.runId,
+                    error,
+                  );
+                },
+              ),
+            );
+          return undefined;
+        }
+        const current = await context.store.readRun(claimed.runId);
+        if (current === undefined || !isLive(current.state)) continue;
       }
       return {
         runId: claimed.runId,
