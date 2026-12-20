@@ -29,20 +29,38 @@ review and comment-quality guidance applies.
    remaining budget or report the incomplete review with the unreviewed SHA.
    Never approve a head that was not reviewed.
 
+   **The PR's own delta (`Round 2+`).** When an earlier
+   `agent-lcars-reviewer[bot]` review carrying an `<!-- attempt-claim:... -->`
+   marker exists on this PR for the same `baseRefName` and its `commit_id`
+   (`prev_reviewed_sha`) is reachable in git, measure what changed since then
+   only in the files this PR changes against its base at either revision:
+
+   ```bash
+   mapfile -t pr_files < <({ git diff --name-only "$(git merge-base origin/<baseRefName> <prev_reviewed_sha>)" <prev_reviewed_sha>
+     git diff --name-only "$(git merge-base origin/<baseRefName> HEAD)" HEAD; } | sort -u)
+   [ "${#pr_files[@]}" -gt 0 ] && git diff --numstat <prev_reviewed_sha> HEAD -- "${pr_files[@]}"
+   ```
+
+   Merging or rebasing the base into the branch is not a base change: files
+   only the base changed drop out of this delta, so they count toward neither
+   the 200-line limit nor the listed paths below. A base commit's edits to a
+   file this PR also changes still count. An empty file set means an empty
+   delta: skip both `git diff --numstat` and the merge-resolution read below,
+   because without a pathspec they cover every file.
+
    Select the execution tier from concrete PR and git evidence:
    - **Coordinator fast-path (single session, 0 child subagents):**
-     - _Incremental re-review (`Round 2+`):_ Use when an earlier
-       `agent-lcars-reviewer[bot]` review carrying an `<!-- attempt-claim:... -->` marker
-       exists on this PR for the same `baseRefName`, its `commit_id`
-       (`prev_reviewed_sha`) is reachable in git (`git diff <prev_reviewed_sha>..HEAD`),
-       and that delta has $\le 200$ changed lines (`additions + deletions`)
+     - _Incremental re-review (`Round 2+`):_ Use when the PR's own delta
+       exists and has $\le 200$ changed lines (`additions + deletions`)
        without touching `.github/`, `infra/`, `agents/`, `.agents/`,
        `third_party/`, `renovate.json`, auth/credential/secret handling,
-       `runner-image`, or `claw-image` paths. Inspect
-       `prev_reviewed_sha..HEAD` (plus surrounding callers) and every unresolved
-       `agent-lcars-reviewer[bot]` review thread directly in the coordinator session. Do
-       **not** re-litigate untouched files or lines already reviewed at
-       `prev_reviewed_sha`.
+       `runner-image`, or `claw-image` paths. Inspect that delta (plus
+       surrounding callers), the conflict resolutions of any merge in
+       `prev_reviewed_sha..HEAD` that touch the PR's files
+       (`[ "${#pr_files[@]}" -gt 0 ] && git log --merges --remerge-diff <prev_reviewed_sha>..HEAD -- "${pr_files[@]}"`),
+       and every unresolved `agent-lcars-reviewer[bot]` review thread directly
+       in the coordinator session. Do **not** re-litigate untouched files or
+       lines already reviewed at `prev_reviewed_sha`.
      - _Docs-only or small low-risk diff:_ Use when either every changed file is
        non-executable documentation (`*.md` or `*.txt` outside `.agents/`,
        `agents/`, `.github/`, `infra/`, and `third_party/`), or total changed
@@ -54,20 +72,20 @@ review and comment-quality guidance applies.
 
    <!-- provider:hosted -->
    - **Full 2-pass review (`bugs` + `guardrails`):** Use for all other Round 1
-     reviews, whenever `prev_reviewed_sha` is unreachable or the base branch
-     changed, or when an incremental delta exceeds 200 lines or touches
-     `.github/`, `infra/`, `agents/`, `.agents/`, `third_party/`,
-     `renovate.json`, auth/credentials/secrets, `runner-image`, or `claw-image`
-     paths.
+     reviews, whenever `prev_reviewed_sha` is unreachable or `baseRefName`
+     differs from the previous review's (a retarget), or when the PR's own
+     delta exceeds 200 lines or touches `.github/`, `infra/`, `agents/`,
+     `.agents/`, `third_party/`, `renovate.json`, auth/credentials/secrets,
+     `runner-image`, or `claw-image` paths.
 
    <!-- provider:end -->
    <!-- provider:opencode -->
    - **Single-pass review (`bugs` + `guardrails` in this session):** Use for
      all other Round 1 reviews, whenever `prev_reviewed_sha` is unreachable or
-     the base branch changed, or when an incremental delta exceeds 200 lines or
-     touches `.github/`, `infra/`, `agents/`, `.agents/`, `third_party/`,
-     `renovate.json`, auth/credentials/secrets, `runner-image`, or `claw-image`
-     paths. It covers both roles in one pass, and the coordinator validates
+     `baseRefName` differs from the previous review's (a retarget), or when
+     the PR's own delta exceeds 200 lines or touches `.github/`, `infra/`,
+     `agents/`, `.agents/`, `third_party/`, `renovate.json`,
+     auth/credentials/secrets, `runner-image`, or `claw-image` paths. It covers both roles in one pass, and the coordinator validates
      its own candidates (step 3).
 
    <!-- provider:end -->
@@ -213,6 +231,35 @@ review and comment-quality guidance applies.
      machinery added only to answer an earlier recovery-path finding to the
      same bar, and when a fix would need new bespoke recovery logic, name the
      repository's existing shared mechanism instead of asking for more.
+   - **Re-review scope (`Round 2+`).** This applies on every tier when the
+     PR's own delta (step 1) exists; when there is no earlier
+     `agent-lcars-reviewer[bot]` review for the same `baseRefName`, or its
+     `prev_reviewed_sha` is unreachable, judge every finding by the rules
+     above alone. After validation, the coordinator classifies each validated
+     finding by cause, not by the line it is anchored on. For this it reads
+     the bodies and review threads of earlier `agent-lcars-reviewer[bot]`
+     reviews; child reviewers and validators keep the inputs step 3 gives
+     them and never see earlier findings:
+     - `prior-unfixed`: an earlier blocking LCARS finding (an unresolved
+       `agent-lcars-reviewer[bot]` inline thread or a requested change of a
+       `REQUEST_CHANGES` review), or a same-class sibling of one, still
+       present at `HEAD`. An earlier `Follow-ups (non-blocking)` item is not
+       one: it keeps its non-blocking status and is classified by its cause
+       like any other finding, normally `previously reviewed`;
+     - `delta-introduced`: a defect whose trigger is a change in the PR's own
+       delta, including breakage that surfaces in unchanged callers,
+       consumers or configuration readers;
+     - `previously reviewed`: a defect fully present at `prev_reviewed_sha`,
+       with the same trigger already there.
+
+     `prior-unfixed` and `delta-introduced` findings block as usual. A
+     `previously reviewed` finding, and any finding that contradicts this
+     reviewer's own earlier requested change, blocks only when it risks data
+     loss, two writers on the same state, a credential or security exposure,
+     or leaves the primary path broken (the #3804 bar). Otherwise approve and
+     list it under `Follow-ups (non-blocking)` in the review body. Nothing
+     files those follow-ups for an approved pull request, so the review body
+     is their only record.
 
 5. **Tools and failures.** The dedicated reviewer App has Actions read
    access. If an infrastructure check needs a rerun that the review credential
@@ -291,8 +338,10 @@ review and comment-quality guidance applies.
 Keep the review body concise: verdict, blocking findings (if any), reviewed SHA,
 material verification limits, and a short procedure receipt naming the packaged
 Anthropic revision, executed tier (`coordinator fast-path` or `2-pass review:
-bugs + guardrails`), validation counts, and any resolved `agent-lcars-reviewer[bot]`
-threads. End with `REVIEW <url>` or the shared protocol's
+bugs + guardrails`), validation counts, on `Round 2+`
+the re-review classification counts (`prior-unfixed`, `delta-introduced`,
+`previously reviewed`), and any resolved `agent-lcars-reviewer[bot]` threads.
+End with `REVIEW <url>` or the shared protocol's
 `PARK <blocker and resume trigger>`.
 
 <!-- provider:end -->
@@ -301,8 +350,9 @@ threads. End with `REVIEW <url>` or the shared protocol's
 Keep the review body concise: verdict, blocking findings (if any), reviewed SHA,
 material verification limits, and a short procedure receipt naming the packaged
 Anthropic revision, executed tier (`coordinator fast-path` or `single-pass
-review: bugs + guardrails`), coordinator validation counts, and any resolved
-`agent-lcars-reviewer[bot]` threads. End with `REVIEW <url>` or the shared
+review: bugs + guardrails`), coordinator validation counts, on `Round 2+`
+the re-review classification counts (`prior-unfixed`, `delta-introduced`,
+`previously reviewed`), and any resolved `agent-lcars-reviewer[bot]` threads. End with `REVIEW <url>` or the shared
 protocol's `PARK <blocker and resume trigger>`.
 
 <!-- provider:end -->

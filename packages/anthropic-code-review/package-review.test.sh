@@ -83,6 +83,34 @@ for opencode_text in 'Single-pass review' 'One combined pass and coordinator val
   grep -Fq "$opencode_text" "$out/opencode.md" || fail "OpenCode adapter lost: $opencode_text"
   if grep -Fq "$opencode_text" "$out/README.md"; then fail "hosted adapter carries OpenCode text: $opencode_text"; fi
 done
+# Both providers size a re-review by the PR's own delta, so a merge or rebase
+# of the base never forces the full tier, and both scope what a Round 2+
+# review may block on and report the classification in the receipt.
+for shared_text in 'git diff --name-only "$(git merge-base origin/<baseRefName> <prev_reviewed_sha>)" <prev_reviewed_sha>' \
+  'git diff --name-only "$(git merge-base origin/<baseRefName> HEAD)" HEAD' \
+  '[ "${#pr_files[@]}" -gt 0 ] && git diff --numstat <prev_reviewed_sha> HEAD -- "${pr_files[@]}"' \
+  'skip both `git diff --numstat` and the merge-resolution read below' \
+  'Merging or rebasing the base into the branch is not a base change' \
+  'differs from the previous review'"'"'s (a retarget)' \
+  '**Re-review scope (`Round 2+`).**' \
+  'the coordinator classifies each validated' \
+  'finding by cause, not by the line it is anchored on' \
+  'reviews; child reviewers and validators keep the inputs step 3 gives' \
+  '`prior-unfixed`: an earlier blocking LCARS finding' \
+  'one: it keeps its non-blocking status and is classified by its cause' \
+  'including breakage that surfaces in unchanged callers,' \
+  '`previously reviewed`: a defect fully present at `prev_reviewed_sha`,' \
+  'the re-review classification counts (`prior-unfixed`, `delta-introduced`,'; do
+  for adapter in "$out/README.md" "$out/opencode.md"; do
+    grep -Fq "$shared_text" "$adapter" || fail "$(basename "$adapter") lost: $shared_text"
+  done
+done
+# The raw commit range counts every base commit merged into the branch, and
+# "the base branch changed" reads as covering a merge of the base.
+for retired_text in 'reachable in git (`git diff <prev_reviewed_sha>..HEAD`)' 'the base branch changed' \
+  'base branch' 'an incremental delta exceeds'; do
+  if grep -Fq "$retired_text" "$out/README.md" "$out/opencode.md"; then fail "adapter still sizes re-review by: $retired_text"; fi
+done
 # OpenCode's review runs with delegation disabled, so a turn that waits on a
 # child never resumes (homelab#4198, homelab#4284). Its adapter must never
 # tell it to start, yield to or wait for a child session.
