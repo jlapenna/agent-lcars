@@ -63,6 +63,7 @@ it.each([
   ['other/project', '1'],
   ['example', 'latest'],
   ['example', '../1'],
+  ['example', 'reader@supersprinklesracing.iam.gserviceaccount.com'],
   ['https://foreign.example', '1'],
 ])('rejects caller-controlled resource %s %s', async (name, version) => {
   await expect(backend.readVersion(name!, version!)).rejects.toThrow();

@@ -311,6 +311,20 @@ it.each([
   await expect(service.deliver(job, snapshot)).rejects.toThrow();
   expect(backend.readVersion).not.toHaveBeenCalled();
 });
+it.each([
+  ['an email-shaped', 'reader@supersprinklesracing.iam.gserviceaccount.com'],
+  ['a non-numeric', 'latest'],
+])(
+  'refuses a snapshot giving an opaque binding %s version with no Secret Manager read',
+  async (_shape, version) => {
+    const snapshot = await service.pin(job);
+    snapshot.versions['example-key'] = version;
+    await expect(service.deliver(job, snapshot)).rejects.toThrow(
+      'version malformed',
+    );
+    expect(backend.readVersion).not.toHaveBeenCalled();
+  },
+);
 it('does not let a promotion overwrite a concurrent disable', async () => {
   let resume!: () => void;
   let started!: () => void;
@@ -655,6 +669,7 @@ describe('short-lived Google access token bindings', () => {
     'grant-revoked',
     'other-profile',
     'forged-snapshot',
+    'numeric-version',
   ])('refuses %s with no mint', async (failure) => {
     const snapshot = await service.pin(job);
     if (failure === 'secret-disabled')
@@ -665,8 +680,10 @@ describe('short-lived Google access token bindings', () => {
     if (failure === 'forged-snapshot')
       snapshot.versions['gcp-readonly'] =
         'other-reader@supersprinklesracing.iam.gserviceaccount.com';
+    if (failure === 'numeric-version') snapshot.versions['gcp-readonly'] = '1';
     await expect(service.deliver(job, snapshot)).rejects.toThrow();
     expect(mint).not.toHaveBeenCalled();
+    expect(backend.readVersion).not.toHaveBeenCalled();
   });
   it('counts an enabled record as ready without minting or a container check', async () => {
     const observation = await service.observe();
