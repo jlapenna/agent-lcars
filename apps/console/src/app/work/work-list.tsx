@@ -1,14 +1,8 @@
 import { QUEUE_PIPELINE_MAX_LIVE_CLAIMS } from '@agent-lcars/orchestrator';
-import { workRepository } from '@agent-lcars/work';
 import type { ItemState, ItemView } from '@agent-lcars/work/derive';
-import { latestRun, workTitle } from '@agent-lcars/work/derive';
 import {
-  Anchor,
-  Badge,
-  Group,
   Stack,
   TableTbody,
-  TableTd,
   TableTh,
   TableThead,
   TableTr,
@@ -16,11 +10,10 @@ import {
 } from '@mantine/core';
 
 import { DataTable } from '../data-table';
-import { ExecutionStatus } from '../execution-status';
-import { IssueSourceLink } from '../issue-source';
-import { ITEM_STATE_TONE, OpsPanel, StateMark } from '../ops-primitives';
-import { RelativeTime } from '../relative-time';
-import { eventOperation } from './event-work';
+import { admittedAt, ItemRow, priorityOf } from '../item-row';
+import { OpsPanel } from '../ops-primitives';
+
+export { admittedAt } from '../item-row';
 
 /** parked < running < done < canceled - a parked item is the one most
  *  likely to need attention (it settled without success and nobody has
@@ -41,100 +34,6 @@ const PRIORITY_ORDER: Record<NonNullable<Priority>, number> = {
   normal: 1,
   background: 2,
 };
-
-const PRIORITY_LABEL: Record<NonNullable<Priority>, string> = {
-  urgent: 'P1',
-  normal: 'P2',
-  background: 'P3',
-};
-
-function priorityOf(item: ItemView): NonNullable<Priority> {
-  return item.spec.priority ?? 'normal';
-}
-
-/** When the item's current run was admitted. A replied-to or redispatched
- * item is re-admitted by a new run, so its place in the queue and its
- * waiting age come from that run, not from the item's first creation. */
-export function admittedAt(item: ItemView): string {
-  return latestRun(item.runs)?.createdAt ?? item.createdAt;
-}
-
-function WorkExecution({ item }: { item: ItemView }) {
-  const run = latestRun(item.runs);
-  return run ? <ExecutionStatus run={run} /> : null;
-}
-
-function pipelineLabel(item: ItemView): string {
-  const latest = latestRun(item.runs);
-  return latest?.providerFallback?.trigger === undefined
-    ? item.spec.pipeline
-    : `${latest.pipeline} (fallback; requested ${item.spec.pipeline})`;
-}
-
-function PriorityMark({ item }: { item: ItemView }) {
-  const priority = priorityOf(item);
-  return (
-    <span className="item-priority" title={priority}>
-      {PRIORITY_LABEL[priority]}
-    </span>
-  );
-}
-
-function ItemStateMark({ item }: { item: ItemView }) {
-  // A done report has no PR or link to show; say what the result is.
-  const report =
-    item.state === 'done' && item.runs.at(-1)?.result?.summary === 'report';
-  return (
-    <StateMark tone={ITEM_STATE_TONE[item.state]}>
-      {report ? 'done · report' : item.state}
-    </StateMark>
-  );
-}
-
-function ItemCell({ item }: { item: ItemView }) {
-  const run = latestRun(item.runs);
-  return (
-    <>
-      <span className="item-ref">
-        {workRepository(item.spec)} · {item.origin.principal}
-      </span>
-      {item.issue ? <IssueSourceLink issue={item.issue} /> : null}
-      {run?.sourceRevision && (
-        <Text size="xs">Event-driven · {eventOperation(run)}</Text>
-      )}
-      <Anchor href={`/work/${item.id}`} className="item-title">
-        {workTitle(item)}
-      </Anchor>
-    </>
-  );
-}
-
-/** One work item, laid out for a phone rather than truncated into a table
- *  row (same "cards below `sm`" split the sessions archive uses). */
-function WorkCard({ item, admitted }: { item: ItemView; admitted: boolean }) {
-  return (
-    <article className="item-card" data-testid={`work-card-${item.id}`}>
-      <Stack gap={4}>
-        <ItemCell item={item} />
-        <Group align="center" wrap="wrap" gap={8} className="item-card__meta">
-          <PriorityMark item={item} />
-          <Badge variant="default" size="xs">
-            {pipelineLabel(item)}
-          </Badge>
-          <ItemStateMark item={item} />
-          <Text size="xs" c="dimmed">
-            {admitted ? 'waiting ' : 'updated '}
-            <RelativeTime
-              iso={admitted ? admittedAt(item) : item.updatedAt}
-              variant="compact"
-            />
-          </Text>
-        </Group>
-        <WorkExecution item={item} />
-      </Stack>
-    </article>
-  );
-}
 
 function WorkTable({
   items,
@@ -158,29 +57,7 @@ function WorkTable({
       </TableThead>
       <TableTbody>
         {items.map((item) => (
-          <TableTr key={item.id}>
-            <TableTd>
-              <PriorityMark item={item} />
-            </TableTd>
-            <TableTd className="data-table__item">
-              <ItemCell item={item} />
-            </TableTd>
-            <TableTd>
-              <Badge variant="default" size="xs">
-                {pipelineLabel(item)}
-              </Badge>
-            </TableTd>
-            <TableTd>
-              <ItemStateMark item={item} />
-              <WorkExecution item={item} />
-            </TableTd>
-            <TableTd className="data-table__num">
-              <RelativeTime
-                iso={admitted ? admittedAt(item) : item.updatedAt}
-                variant="compact"
-              />
-            </TableTd>
-          </TableTr>
+          <ItemRow key={item.id} form="table" item={item} admitted={admitted} />
         ))}
       </TableTbody>
     </DataTable>
@@ -227,7 +104,7 @@ function WorkPanel({
         )
       ) : form === 'card' ? (
         items.map((item) => (
-          <WorkCard key={item.id} item={item} admitted={admitted} />
+          <ItemRow key={item.id} form="card" item={item} admitted={admitted} />
         ))
       ) : (
         <WorkTable items={items} admitted={admitted} />

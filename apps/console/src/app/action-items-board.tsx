@@ -1,23 +1,21 @@
-import { Badge, Group, Stack } from '@mantine/core';
+import { Stack } from '@mantine/core';
 
 import { repoKey } from '../lib/watched-repo';
-import { RepoBadge } from './agent-activity-panel';
 import type { BoardCard } from './board-card';
-import { BridgePaneLink } from './bridge-pane-link';
 import {
   bridgeSelectionHref,
   type BridgeView,
   itemKey,
 } from './bridge-selection';
+import { ItemRow } from './item-row';
 import { OpsPanel } from './ops-primitives';
 
 export type { BoardCard } from './board-card';
 
 /**
- * One Bridge section of idle GitHub items parked on a wait. Every row gets
- * the same shape - kind, repo, a selectable title, and one direct link -
- * so "Post-Deploy Actions" and "Blocked" cannot drift into two designs for
- * the same kind of row.
+ * One Bridge section of idle GitHub items parked on a wait. Every row is
+ * `ItemRow`'s `waiting` card, so "Post-Deploy Actions" and "Blocked" cannot
+ * drift into two designs for the same kind of row.
  */
 function IdleItemsSection({
   cards,
@@ -25,7 +23,7 @@ function IdleItemsSection({
   description,
   className,
   testId,
-  rowTestIdPrefix,
+  wait,
   repoFilterKey,
   view,
 }: {
@@ -34,7 +32,7 @@ function IdleItemsSection({
   description: string;
   className: string;
   testId: string;
-  rowTestIdPrefix: string;
+  wait: 'deploy' | 'blocked';
   repoFilterKey?: string;
   view?: BridgeView;
 }) {
@@ -50,52 +48,13 @@ function IdleItemsSection({
     >
       <Stack gap={0}>
         {cards.map(({ item }) => (
-          <div
-            className="operations-row"
+          <ItemRow
             key={`${repoKey(item.repo)}-${item.kind}-${item.number}`}
-            data-testid={`${rowTestIdPrefix}-${item.number}`}
-          >
-            <Stack gap={6} style={{ minWidth: 0 }}>
-              <Group gap="xs" wrap="wrap">
-                <Badge
-                  variant="outline"
-                  color="gray"
-                  size="xs"
-                  style={{ flexShrink: 0 }}
-                >
-                  {item.kind === 'pr' ? 'PR' : 'Issue'}
-                </Badge>
-                <RepoBadge repo={item.repo} />
-              </Group>
-              <BridgePaneLink
-                mobileHref={item.url}
-                paneHref={bridgeSelectionHref(
-                  itemKey(item),
-                  repoFilterKey,
-                  view,
-                )}
-                target="_blank"
-                rel="noreferrer"
-                size="sm"
-                fw={600}
-                c="inherit"
-                td="none"
-                className="preview-link operations-item-title"
-              >
-                #{item.number} {item.title}
-              </BridgePaneLink>
-            </Stack>
-            <BridgePaneLink
-              mobileHref={item.url}
-              paneHref={bridgeSelectionHref(itemKey(item), repoFilterKey, view)}
-              target="_blank"
-              rel="noreferrer"
-              size="sm"
-              className="operations-primary-action"
-            >
-              Open {item.kind === 'pr' ? 'PR' : 'issue'} ↗
-            </BridgePaneLink>
-          </div>
+            form="card"
+            waiting={item}
+            wait={wait}
+            selectHref={bridgeSelectionHref(itemKey(item), repoFilterKey, view)}
+          />
         ))}
       </Stack>
     </OpsPanel>
@@ -134,7 +93,7 @@ export function BridgeSections({
         description="Post-deploy verification and follow-up work awaiting action after deployment."
         className="waiting-on-deploy"
         testId="waiting-on-deploy"
-        rowTestIdPrefix="deploy-wait-item"
+        wait="deploy"
         repoFilterKey={repoFilterKey}
         view={view}
       />
@@ -144,7 +103,7 @@ export function BridgeSections({
         description="Waiting on an external dependency or prerequisite; nothing to decide yet."
         className="blocked-work"
         testId="blocked-work"
-        rowTestIdPrefix="blocked-item"
+        wait="blocked"
         repoFilterKey={repoFilterKey}
         view={view}
       />

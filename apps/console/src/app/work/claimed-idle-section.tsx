@@ -1,4 +1,4 @@
-import { Anchor, Group, Text } from '@mantine/core';
+import { Text } from '@mantine/core';
 
 import type { ActionItem } from '../../lib/action-items';
 import type { AuthoritativeTaskState } from '../../lib/authoritative-task-state';
@@ -8,15 +8,8 @@ import {
 } from '../../lib/claimed-idle';
 import type { CliSession } from '../../lib/cli-sessions';
 import { repoItemKey, repoKey } from '../../lib/watched-repo';
-import { CompactItemRow } from '../compact-item-row';
-import { CloseIssueButton, ItemOverflowMenu } from '../item-overflow-menu';
-import {
-  CLAIMED_IDLE_REASON_TONE,
-  OpsPanel,
-  StateMark,
-  UNAVAILABLE,
-} from '../ops-primitives';
-import { RelativeTime } from '../relative-time';
+import { ItemRow } from '../item-row';
+import { OpsPanel, UNAVAILABLE } from '../ops-primitives';
 
 /**
  * The orchestrator's own view of whether this item's mutex is actually
@@ -112,60 +105,14 @@ export function ClaimedIdleSection({
             { observeUntil: item.observeUntil },
           );
           return (
-            <div
+            <ItemRow
               key={`${repoKey(item.repo)}-${item.kind}-${item.number}`}
-              className="operations-row"
-            >
-              <CompactItemRow
-                item={item}
-                hint={
-                  <>
-                    updated <RelativeTime iso={item.updatedAt} />
-                  </>
-                }
-                action={
-                  <Group gap={4} wrap="nowrap">
-                    {activeRun && (
-                      <StateMark
-                        tone="busy"
-                        data-testid="claimed-idle-active-run"
-                      >
-                        locked · {activeRun.state}
-                      </StateMark>
-                    )}
-                    {reason && (
-                      <StateMark
-                        tone={CLAIMED_IDLE_REASON_TONE[reason.kind]}
-                        data-testid="claimed-idle-reason"
-                        title={
-                          reason.kind === 'observing' && item.observeUntil
-                            ? item.observeUntil
-                            : reason.label
-                        }
-                      >
-                        {reason.label}
-                      </StateMark>
-                    )}
-                    {session && (
-                      <Anchor
-                        href={`/sessions/${session.sessionId}`}
-                        size="xs"
-                        c="dimmed"
-                        data-testid="claimed-idle-session-link"
-                      >
-                        session
-                      </Anchor>
-                    )}
-                  </Group>
-                }
-              />
-              <Group gap={4} wrap="nowrap" className="operations-row__actions">
-                {reason?.kind === 'finished' && (
-                  <CloseIssueButton item={item} />
-                )}
-                <ItemOverflowMenu item={item} />
-              </Group>
-            </div>
+              form="card"
+              claimed={item}
+              activeRunState={activeRun?.state}
+              reason={reason}
+              session={session}
+            />
           );
         })}
       </div>

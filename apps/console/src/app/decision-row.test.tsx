@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ActionItem } from '../lib/action-items';
 import type { BoardCard } from './board-card';
-import { QueueItemRow } from './queue-item-row';
+import { DecisionRow } from './decision-row';
 
 vi.mock('./item-overflow-menu', () => ({
   ItemOverflowMenu: ({ item }: { item: ActionItem }) => (
@@ -41,7 +41,7 @@ function renderRow(
 ) {
   render(
     <MantineProvider>
-      <QueueItemRow
+      <DecisionRow
         card={makeCard(makeItem())}
         href={props.href ?? '/inbox?item=agent%2Flcars%23249'}
         selected={props.selected ?? false}
@@ -52,11 +52,11 @@ function renderRow(
   );
 }
 
-describe('QueueItemRow', () => {
+describe('DecisionRow', () => {
   it('shows the decision description next to the original title', () => {
     render(
       <MantineProvider>
-        <QueueItemRow
+        <DecisionRow
           card={{
             item: makeItem(),
             decisionSummary: <span>Choose the retention period.</span>,

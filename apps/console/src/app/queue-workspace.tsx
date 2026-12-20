@@ -24,6 +24,7 @@ import { itemHref } from '../lib/item-href';
 import type { WatchedRepo } from '../lib/watched-repo';
 import { ActionItemCard } from './action-item-card';
 import { ToolbarFoldToggle } from './console-toolbar';
+import { DecisionRow } from './decision-row';
 import { DecisionTrajectory } from './decision-trajectory';
 import { DecisionSlaMeta } from './decision-waiting';
 import { formatAbsoluteLocal } from './format';
@@ -37,9 +38,8 @@ import {
   REPORT_DISMISS_MINUTES,
 } from './inbox-card';
 import { InboxMobileCommandDeck } from './inbox-mobile-command-deck';
-import { NativeDecisionDetail, NativeDecisionRow } from './native-decision';
+import { NativeDecisionDetail } from './native-decision';
 import { PersistedDetails } from './persisted-details';
-import { QueueItemRow } from './queue-item-row';
 import { INBOX_FILTER_REASONS } from './queue-reason';
 import { useDecisionSnoozes } from './use-decision-snoozes';
 import type { ReplyAction } from './work/work-actions';
@@ -730,7 +730,7 @@ export function QueueWorkspace({
                 const key = inboxCardKey(card);
                 if ('work' in card)
                   return (
-                    <NativeDecisionRow
+                    <DecisionRow
                       key={key}
                       card={card}
                       href={queueSelectionHref(currentSearch, key)}
@@ -743,7 +743,7 @@ export function QueueWorkspace({
                     />
                   );
                 return (
-                  <QueueItemRow
+                  <DecisionRow
                     key={key}
                     card={card}
                     href={queueSelectionHref(currentSearch, key)}

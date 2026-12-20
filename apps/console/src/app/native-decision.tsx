@@ -1,9 +1,6 @@
 'use client';
 
-import { workRepository } from '@agent-lcars/work';
-import { workTitle } from '@agent-lcars/work/derive';
 import { Button, Stack, Text, Textarea } from '@mantine/core';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   useEffect,
@@ -13,12 +10,7 @@ import {
   useTransition,
 } from 'react';
 
-import {
-  humanAskFromHandoff,
-  humanDecisionFromHandoff,
-  humanDecisionReply,
-} from '../lib/human-ask';
-import { DecisionWaiting } from './decision-waiting';
+import { humanDecisionFromHandoff, humanDecisionReply } from '../lib/human-ask';
 import { HumanDecisionButtons } from './human-decision-buttons';
 import { HumanNeededSummary } from './human-needed-summary';
 import {
@@ -27,85 +19,9 @@ import {
   type NativeDecisionCard,
 } from './inbox-card';
 import { WorkItemSummary } from './item/item-summary';
-import { actionTypeMeta } from './queue-reason';
 import { RelativeTime } from './relative-time';
 import { replyAdmissionMessage } from './reply-admission-message';
 import type { ReplyAction } from './work/work-actions';
-
-export function NativeDecisionRow({
-  card,
-  href,
-  selected,
-  onNavigate,
-  onSnooze,
-}: {
-  card: NativeDecisionCard;
-  href: string;
-  selected: boolean;
-  onNavigate: () => void;
-  onSnooze?: () => void;
-}) {
-  const { work } = card;
-  const report = card.kind === 'report';
-  const reason = report ? 'report-ready' : 'needs-human';
-  const original = nativeCardText(card);
-  const ask = report ? undefined : humanAskFromHandoff(original);
-  return (
-    <div
-      className="decision-row decision-row--native"
-      data-selected={selected ? '' : undefined}
-      data-reason={reason}
-      data-testid={`queue-row-${work.id}`}
-    >
-      <Link
-        href={href}
-        scroll={false}
-        className="decision-row__link"
-        aria-current={selected ? 'true' : undefined}
-        onClick={onNavigate}
-      >
-        <div className="decision-row__text">
-          <div className="ops-inbox__kind">{actionTypeMeta(reason).label}</div>
-          <span className="ops-inbox__title decision-row__title">
-            {workTitle(work)}
-          </span>
-          <span className="decision-row__question">
-            {ask ?? card.decisionSummary ?? original}
-          </span>
-          <div className="ops-inbox__meta">
-            <span className="ops-ref">
-              {workRepository(work.spec)} / {work.id}
-            </span>
-            <span>{work.spec.pipeline}</span>
-            {report ? (
-              <span>
-                settled <RelativeTime iso={nativeCardTime(card)} />
-              </span>
-            ) : (
-              <DecisionWaiting since={work.updatedAt} />
-            )}
-          </div>
-        </div>
-        <span
-          className="ops-row-action decision-row__respond"
-          aria-hidden="true"
-        >
-          {report ? 'Read' : 'Respond'}
-        </span>
-      </Link>
-      {onSnooze && (
-        <Button
-          variant="subtle"
-          size="compact-xs"
-          aria-label={`${report ? 'Dismiss' : 'Snooze'} ${workTitle(work)}`}
-          onClick={onSnooze}
-        >
-          {report ? 'Dismiss' : 'Snooze'}
-        </Button>
-      )}
-    </div>
-  );
-}
 
 export function NativeDecisionDetail({
   card,

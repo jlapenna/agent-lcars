@@ -4,7 +4,6 @@ import {
   Group,
   Stack,
   TableTbody,
-  TableTd,
   TableTh,
   TableThead,
   TableTr,
@@ -13,34 +12,12 @@ import {
 import type { ReactNode } from 'react';
 
 import { DataTable } from '../data-table';
-import { ExecutionStatus } from '../execution-status';
-import { OpsPanel, StateMark } from '../ops-primitives';
+import { OpsPanel } from '../ops-primitives';
 import { SessionRow } from '../session-row';
 import { Conversation } from '../work/conversation';
 import { resultRefs } from '../work/result-refs';
 import { safeHttpUrl } from '../work/safe-url';
-
-/** `run.result.ref` is agent-reported and opaque (see `model.ts`'s
- *  `runResultSchema`); render it as a link only once `safeHttpUrl` confirms
- *  it is an absolute http(s) URL, otherwise as inert text. */
-function RunRef({ value }: { value: string | undefined }) {
-  const href = safeHttpUrl(value);
-  if (href) {
-    return (
-      <Anchor href={href} target="_blank" rel="noreferrer" size="xs">
-        {new URL(href).hostname === 'github.com' ? 'GitHub ref ↗' : 'ref'}
-      </Anchor>
-    );
-  }
-  if (value) {
-    return (
-      <Text size="xs" c="dimmed">
-        {value}
-      </Text>
-    );
-  }
-  return null;
-}
+import { RunRow } from './runs-section';
 
 export function RunsTable({ runs }: { runs: ItemView['runs'] }) {
   if (runs.length === 0) {
@@ -64,68 +41,7 @@ export function RunsTable({ runs }: { runs: ItemView['runs'] }) {
       </TableThead>
       <TableTbody>
         {runs.map((run) => (
-          <TableTr key={run.runId} id={`run-${run.runId}`}>
-            <TableTd>
-              {run.runId}
-              {run.sourceRevision && (
-                <details>
-                  <summary>
-                    Input revision · attempt {run.revisionAttempt}
-                  </summary>
-                  <Text size="xs">{run.sourceRevision.key}</Text>
-                  <pre
-                    style={{
-                      whiteSpace: 'pre-wrap',
-                      overflowWrap: 'anywhere',
-                    }}
-                  >
-                    {JSON.stringify(run.sourceRevision.input, null, 2)}
-                  </pre>
-                </details>
-              )}
-            </TableTd>
-            <TableTd>
-              {run.state}
-              <ExecutionStatus run={run} />
-              {run.triagePublication && (
-                <Text size="xs">
-                  Triage updates: {run.triagePublication.state}
-                  {run.triagePublication.error &&
-                    ` — ${run.triagePublication.error}`}
-                </Text>
-              )}
-            </TableTd>
-            <TableTd>
-              <Stack gap={0}>
-                <Text size="xs">
-                  {['inbox-summary', 'handoff-summary'].includes(run.pipeline)
-                    ? 'Model call'
-                    : run.pipeline.startsWith('claw-')
-                      ? 'Claw job'
-                      : 'Queue executor'}{' '}
-                  · {run.pipeline}
-                </Text>
-                {run.queue?.state !== 'queued' && run.queue?.claimedBy && (
-                  <Text size="xs" c="dimmed">
-                    claimed by {run.queue.claimedBy}
-                  </Text>
-                )}
-              </Stack>
-            </TableTd>
-            <TableTd>
-              {run.result && (
-                <StateMark tone={run.result.ok ? 'ok' : 'fail'}>
-                  {run.result.ok ? 'ok' : 'not ok'}
-                </StateMark>
-              )}
-            </TableTd>
-            <TableTd>{run.result?.summary}</TableTd>
-            <TableTd>
-              {resultRefs(run.result).map((value) => (
-                <RunRef key={value} value={value} />
-              ))}
-            </TableTd>
-          </TableTr>
+          <RunRow key={run.runId} form="table" itemRun={run} />
         ))}
       </TableTbody>
     </DataTable>
