@@ -5,20 +5,27 @@ opened. [`design/DESIGN.md`](../design/DESIGN.md) owns how it looks.
 
 The rule: **each thing has one list and one detail page. Every other screen
 links to it with a count.** A second rendering of a list, or a second page for
-the same item, is a bug even when both are correct.
+the same item, is a bug even when both are correct. A destination that shows
+another's list draws it with the same component, never a copy (Agents shows
+Bridge's live runs and CLI sessions this way).
+
+No destination, page, list or figure is removed without the maintainer's
+explicit approval of that removal. Unifying the Console means one
+implementation behind every page that shows a thing, never fewer pages.
 
 This is the contract the Console is being moved onto. Until the last change
 lands, a route that still differs from it is unfinished work, not an exception.
 
 ## Destinations
 
-The rail has six destinations. Settings is reached from the console menu.
+The rail has seven destinations. Settings is reached from the console menu.
 
 | Destination | Owns                                                            | Route         |
 | ----------- | --------------------------------------------------------------- | ------------- |
 | Bridge      | Runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
 | Inbox       | Decisions waiting on a person, and finished reports             | `/inbox`      |
 | Shuttlebay  | Runner lanes, hosts, admission and capacity                     | `/shuttlebay` |
+| Agents      | Each coding agent's state now (see "Agents" below)              | `/agents`     |
 | Work        | Work items in every state, and what creates them                | `/work`       |
 | Sessions    | Finished runs and the session archive                           | `/sessions`   |
 | Costs       | Spend and token ledgers                                         | `/costs`      |
@@ -41,18 +48,35 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
-`/agents`, `/jobs` and `/jobs/credentials` are retired. `/jobs` and
-`/jobs/credentials` redirect to `/work/jobs` and `/work/jobs/credentials`,
-keeping their query string. `/agents` follows its state: a `sel` naming a
-live run opens `/` with `repo`, `agent`, `q` and `sel`; a link with
-`outcomes`, `window` or a `sel` naming a run that is no longer live opens
-`/sessions` with `repo`, `agent` (mapped to its CLI adapter), `q`, `window`,
-`outcomes` and `sel`; any other `/agents` link opens `/` with its query. A
+`/jobs` and `/jobs/credentials` are retired; they redirect to `/work/jobs`
+and `/work/jobs/credentials`, keeping their query string. A
 Bridge link to stopped work (`/?stoppedCursor=` with no other selection, or
 `/?sel=parked:<id>`) opens `/work` at the same stopped-work page and preview,
 keeping `repo`, `agent` and `q`. Each saved link lands on the page that now
 owns the state it names, with that state; the exceptions below say where a
 link lands on less than it showed.
+
+## Agents
+
+`/agents` (admin only) shows each coding agent's state now, one row per
+dispatch pipeline (`AgentStateRow`, `agents/agent-state-row.tsx`, derived by
+`deriveAgentStates` in `agents/agent-state.ts`):
+
+| Column         | Shows                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| State          | `cooling down` (provider cooldown, with when it clears), `working`, `waiting for a runner`, `idle` |
+| Now            | Dispatched runs running and queued, and the agent's live or idle CLI sessions                      |
+| Provider queue | The durable admission queue: queued, deferred and claimed                                          |
+| Last 24h       | Runs finished and failed in the last 24 hours                                                      |
+| Last run       | The latest finished run's conclusion and age                                                       |
+
+A cooldown outranks work in hand: the agent takes no new work until it clears.
+A failed read shows `—` for its figures, and the state is unavailable only
+when neither the live-run read nor the session read answered. Below the table,
+Agents draws Bridge's Active dispatches and CLI sessions panels, narrowed by
+the toolbar's agent and find. Its reads are Bridge's activity, CLI session and
+runner-session reads plus Shuttlebay's provider admission read, concurrently;
+it refreshes live.
 
 ## One home per list
 
@@ -249,11 +273,9 @@ Recorded exceptions:
   narrow with its own filters. Shuttlebay's rail link opens them fleet-wide.
 - Bridge's Work summary reads "Admitted queue · N stopped": it counts stopped
   work beside the queue rather than listing it.
-- A plain `/agents` link opens Bridge, which shows its live runs only; its
-  claimed-idle work is on `/work` and its finished runs on `/sessions`.
-- When the live-run read fails, a saved `/agents?sel=run:<id>` link without
-  `outcomes` or `window` stays on Bridge, even for a finished run that Bridge
-  cannot preview; with either it opens Sessions, even for a live run.
+- A saved link to the earlier Agents page's finished-run history
+  (`outcomes`, `window`) or run preview (`sel`) opens the current Agents page,
+  which ignores those parameters; finished runs are on `/sessions`.
 
 ## One scaffold
 
@@ -318,15 +340,16 @@ needs no `card` form there.
 
 | Thing        | Row component                                      | Forms                                   | Lists and previews (form; the view each holds where a thing has several)                                                                                                                   |
 | ------------ | -------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live run     | `DispatchRow` (`run-rows.tsx`)                     | `table` (stacked on a phone), `preview` | Bridge Active dispatches (`table`); Bridge preview (`preview`)                                                                                                                             |
+| Live run     | `DispatchRow` (`run-rows.tsx`)                     | `table` (stacked on a phone), `preview` | Bridge and Agents Active dispatches (`table`); Bridge preview (`preview`)                                                                                                                  |
 | Finished run | `FinishedRunRow` (`run-rows.tsx`)                  | `table` (stacked on a phone), `preview` | Sessions Recent completions (`table`); Bridge and Sessions preview (`preview`)                                                                                                             |
-| Session      | `SessionRow` (`session-row.tsx`)                   | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                                                       |
+| Session      | `SessionRow` (`session-row.tsx`)                   | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge and Agents CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                                            |
 | Work item    | `ItemRow` (`item-row.tsx`)                         | `table`, `card`                         | Work admitted and recent (`item`: `table`, `card` on a phone); Work stopped (`stopped`: `card`); Work claimed-idle (`claimed`: `card`); Bridge post-deploy and blocked (`waiting`: `card`) |
 | Item run     | `RunRow` (`task/runs-section.tsx`)                 | `table`, `card`                         | Item page Runs (`itemRun`: `table`); a GitHub anchor's run timeline and its Runs without native history (`run`: `card`)                                                                    |
 | Decision     | `DecisionRow` (`decision-row.tsx`, client)         | `card`                                  | Inbox (a GitHub item's `BoardCard` or a native `NativeDecisionCard`)                                                                                                                       |
 | Runner       | `RunnerRow` (`runner-rows.tsx`)                    | `card`                                  | Shuttlebay Runners                                                                                                                                                                         |
 | Schedule     | `ScheduleRow` (`work/schedules/schedule-list.tsx`) | `table`, `card`                         | Work › Schedules (`table`, `card` on a phone)                                                                                                                                              |
 | Job          | The Jobs list entry (`work/jobs/jobs-panel.tsx`)   | `card`                                  | Work › Jobs                                                                                                                                                                                |
+| Agent state  | `AgentStateRow` (`agents/agent-state-row.tsx`)     | `table` (stacked on a phone)            | Agents                                                                                                                                                                                     |
 | Spend        | `LedgerRow` (`costs/ledger-tables.tsx`)            | `table`, `card`                         | Costs By issue (`issue`), By week (`week`), By pipeline and by model (`breakdown`), Spend by repository (`repository`); each `table`, `card` on a phone                                    |
 
 One table, one panel and one status mark serve them:
@@ -389,6 +412,7 @@ A thing's state maps to one tone wherever it is drawn:
 | Execution phase   | provider execution `busy`; every other phase `neutral`                                                                                                                                    |
 | Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
 | Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
+| Agent             | cooling down `warn`; working `busy`; waiting for a runner `neutral`; idle `idle`                                                                                                          |
 
 What folding the rows changed on screen: nothing visible. Each list and preview draws the fields, links, marks, test ids
 and classes it drew before. Two attributes were added: `data-status` on the

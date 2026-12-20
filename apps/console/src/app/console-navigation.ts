@@ -2,6 +2,7 @@ export type NavKey =
   | 'deck'
   | 'inbox'
   | 'shuttlebay'
+  | 'agents'
   // 'work' joined the destinations in sub-project 2. Its sub-pages
   // (/work/schedules, /work/jobs, /work/issues) set it as current too.
   | 'work'
@@ -27,6 +28,7 @@ export const CONSOLE_DESTINATIONS: ReadonlyArray<{
     label: 'Shuttlebay',
     accent: 'blue',
   },
+  { key: 'agents', href: '/agents', label: 'Agents', accent: 'teal' },
   { key: 'work', href: '/work', label: 'Work', accent: 'violet' },
   { key: 'sessions', href: '/sessions', label: 'Sessions', accent: 'teal' },
   { key: 'costs', href: '/costs', label: 'Costs', accent: 'gold' },

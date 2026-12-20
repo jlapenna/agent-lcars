@@ -119,6 +119,7 @@ describe('ConsoleHeader nav rail', () => {
       ['Bridge', '/'],
       ['Inbox', '/inbox'],
       ['Shuttlebay', '/shuttlebay'],
+      ['Agents', '/agents'],
       ['Work', '/work'],
       ['Sessions', '/sessions'],
       ['Costs', '/costs'],
@@ -127,8 +128,6 @@ describe('ConsoleHeader nav rail', () => {
         href,
       );
     }
-    // Agents is retired; its lists live on Bridge, Work and Sessions.
-    expect(screen.queryByRole('link', { name: 'Agents' })).toBeNull();
   });
 
   it('marks Work as current on the work pages', () => {
@@ -206,7 +205,7 @@ describe('ConsoleNavRail (standalone)', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Console sections' });
     const links = within(nav).getAllByRole('link');
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7);
     // Jobs is a Work sub-page, not a destination.
     expect(
       within(nav).queryByRole('link', { name: 'Jobs' }),
