@@ -189,7 +189,8 @@ stops hold the lane for longer each time
 A budget-exhausted review waits in the queue for the next window. That wait is deliberate: queue backlog metrics count it as a provider
 wait, not stale backlog (#4069). Settlement
 retains the authorized fallback intent, while the budget blocks fallback claims
-and speculative rerouting of unclaimed reviews. Because the allowance refills
+and the queued-cooldown reroute; the stall reroute moves an unclaimed review
+only as described below. Because the allowance refills
 at the top of each UTC hour, a review that aged while it was exhausted is not
 stalled when the new window opens. An unclaimed review is never rerouted in
 the first 30 minutes of a window, nor while the budget is exhausted if its
@@ -201,6 +202,9 @@ shape. Past the first 30 minutes, a review on a provider that has claimed
 nothing in the window is still rerouted, and so is one on a busy provider
 while budget remains
 ([lifecycle systems](lifecycle-systems.md#explicit-provider-fallback)).
+While the hourly allowance cannot be read (malformed, from a later hour, or
+written by a newer schema), no review is rerouted: claims fail closed, so the
+empty claim record says nothing about any provider.
 Claim reservation and claim
 assignment must commit together; concurrent executors cannot both spend the
 same allowance. An unavailable budget read prevents review claims and preserves

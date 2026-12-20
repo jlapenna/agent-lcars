@@ -432,13 +432,15 @@ export const REVIEW_QUEUE_STALL_MS = 30 * 60_000;
  * window land in its first minutes. While the budget is spent, a provider
  * that claimed a review in this window is serving its queue, not stalled.
  * A provider that has claimed nothing, or any provider while budget remains,
- * is judged by the ordinary stall window. */
+ * is judged by the ordinary stall window. An unreadable allowance explains
+ * every wait: no provider can claim, so no lane can be judged silent. */
 export function reviewWaitIsDeliberate(
   run: Pick<Run, 'pipeline'>,
   now: string,
   window: ReviewBudgetWindow,
 ): boolean {
   return (
+    window.unreadable === true ||
     Date.parse(now) - Date.parse(window.startedAt) < REVIEW_QUEUE_STALL_MS ||
     (window.exhausted && window.claimedPipelines.includes(run.pipeline))
   );

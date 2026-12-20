@@ -148,7 +148,8 @@ the review keeps its queue position and remaining wait budget. With a
 [review budget](code-review-qualification.md#review-budgets) configured, a
 wait the budget explains is not a stall: an unclaimed review is never moved in
 the first `REVIEW_QUEUE_STALL_MS` of a budget window, nor while the budget is
-exhausted if its provider has claimed a review in that window. Each review
+exhausted if its provider has claimed a review in that window, nor while the
+allowance cannot be read. Each review
 claim records its provider in the window's claim record
 (`review-budget/claims`), beside the hourly allowance. Otherwise the stall rule
 above applies, including a move to an idle provider while budget remains and

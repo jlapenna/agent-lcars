@@ -24,6 +24,9 @@ export interface ReviewBudgetWindow {
   readonly claimedPipelines: readonly string[];
   /** The allowance cannot fund another claim in this window. */
   readonly exhausted: boolean;
+  /** The allowance itself could not be read. Claims fail closed, so no
+   * provider can claim and the claim record proves nothing about a lane. */
+  readonly unreadable?: true;
 }
 
 function utcHour(now: string): number | undefined {
@@ -82,5 +85,6 @@ export function reviewBudgetWindowAt(input: {
     startedAt: new Date(hour * 3_600_000).toISOString(),
     claimedPipelines: reviewClaimsAt(input.claims, input.now),
     exhausted: (budget?.remaining ?? 0) < REVIEW_ROUNDS_PER_CLAIM,
+    ...(budget === undefined ? { unreadable: true as const } : {}),
   };
 }

@@ -62,5 +62,11 @@ it('reads the budget window, failing closed on an unreadable allowance', () => {
     claimedPipelines: ['codex'],
     exhausted: true,
   });
-  expect(window({ hour, rounds: 'x' })?.exhausted).toBe(true);
+  expect(window({ hour, rounds: 'x' })).toMatchObject({
+    exhausted: true,
+    unreadable: true,
+  });
+  // A record from a later hour (clock skew) is unreadable too.
+  expect(window({ hour: hour + 1, rounds: 0 })?.unreadable).toBe(true);
+  expect(window({ hour, rounds: 0 })).not.toHaveProperty('unreadable');
 });

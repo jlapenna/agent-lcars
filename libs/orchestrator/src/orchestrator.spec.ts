@@ -4,7 +4,7 @@ import { decidedRun, isRefusal } from './decide';
 import { MemoryStore } from './memory-store';
 import type { TaskId } from './model';
 import { Orchestrator } from './orchestrator';
-import type { ReviewBudgetWindow } from './review-budget';
+import { type ReviewBudgetWindow, reviewBudgetWindowAt } from './review-budget';
 import { OUTBOX_LEASE_MS } from './store';
 
 const TASK: TaskId = { repo: 'octo/example', issue: 7 };
@@ -1581,6 +1581,23 @@ describe('stalled review reroute under the hourly review budget', () => {
       claimedPipelines: [],
       exhausted: false,
     };
+    expect(await f.orchestrator.rerouteQueued()).toEqual([]);
+    expect(await f.queuedIds()).toEqual(admitted);
+  });
+
+  it('holds every review while the hourly allowance cannot be read', async () => {
+    const f = await admitTenCodexReviews();
+    const admitted = await f.queuedIds();
+    f.clock.set('2026-08-15T13:31:00.000Z');
+    // A malformed, future-hour or newer-schema hourly document: claims fail
+    // closed, so nothing has claimed, and nothing may be rerouted either.
+    f.store.window = reviewBudgetWindowAt({
+      budget: { hour: 'x', rounds: 0 },
+      claims: undefined,
+      now: '2026-08-15T13:31:00.000Z',
+      limit: 20,
+    });
+    expect(f.store.window?.unreadable).toBe(true);
     expect(await f.orchestrator.rerouteQueued()).toEqual([]);
     expect(await f.queuedIds()).toEqual(admitted);
   });

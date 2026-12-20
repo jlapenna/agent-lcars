@@ -114,7 +114,11 @@ function runFallbackContract(
       const startedAt = '2026-10-10T03:00:00.000Z';
       const reroute = (
         now: string,
-        window?: { claimedPipelines: string[]; exhausted: boolean },
+        window?: {
+          claimedPipelines: string[];
+          exhausted: boolean;
+          unreadable?: true;
+        },
       ) =>
         rerouteStalledReview({
           now,
@@ -138,6 +142,15 @@ function runFallbackContract(
       // Spent again, and its provider has claimed in this window.
       expect(
         reroute(MINUTE_31, { claimedPipelines: ['claude'], exhausted: true }),
+      ).toEqual(deliberate);
+      // An unreadable allowance lets no provider claim, so the empty claim
+      // record proves nothing about this lane: hold, as before.
+      expect(
+        reroute(MINUTE_31, {
+          claimedPipelines: [],
+          exhausted: true,
+          unreadable: true,
+        }),
       ).toEqual(deliberate);
       // A provider that has claimed nothing in the window is rescued, and
       // remaining budget still balances a backlog onto another provider.
