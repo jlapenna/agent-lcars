@@ -165,6 +165,14 @@ task is left parked for a manual request. Lost records written by older builds
 without a successor remain parked and require a manual request; no migration
 can safely infer whether their missing retry already launched externally.
 
+A source-revision round's failed attempt (`finished` with `ok: false`) is
+replayed the same way, in the transaction that settles it, as
+`retry:<runId>`, up to `MAX_AUTO_RETRIES` replays. Effectful runs are never
+replayed, and neither is an attempt whose summary is in
+`TERMINAL_FAILURE_SUMMARIES` (`setup-failed`): the runtime reports it only for
+a failure its pinned input decides, so the round settles failed at once. The
+rule is fleet-wide; any runtime that reports `setup-failed` is settled once.
+
 ## The store contract
 
 `src/store.ts`'s `OrchestratorStore` interface is the durability boundary:

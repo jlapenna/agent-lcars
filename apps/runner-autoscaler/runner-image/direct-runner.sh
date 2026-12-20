@@ -1459,6 +1459,12 @@ elif [ "$PIPELINE" = "agy" ]; then
     fi
     AGY_RESUME_ARGS=(--conversation "$RESUME_SESSION_ID")
   fi
+  # Review rounds select the low variant of the account's model family;
+  # other modes keep the account default.
+  AGY_REVIEW_ARGS=()
+  if [ "$MODE" = review ]; then
+    AGY_REVIEW_ARGS=(--effort low)
+  fi
 
   AGY_TIMEOUT_SECONDS="${AGY_TIMEOUT_SECONDS:-$PROVIDER_TIMEOUT_SECONDS}"
   if ! [[ "$AGY_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || [ "$AGY_TIMEOUT_SECONDS" -lt 1 ]; then
@@ -1483,7 +1489,7 @@ elif [ "$PIPELINE" = "agy" ]; then
     AGY_ROUND_STDERR_OFFSET="$(stat -c %s "$PROVIDER_OUTPUT_FILE" 2>/dev/null || echo 0)"
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "$AGY_BIN" --dangerously-skip-permissions \
-      "$@" -p "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
+      "${AGY_REVIEW_ARGS[@]}" "$@" -p "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
     return "${PIPESTATUS[0]}"
   }
   agy_round_session() {

@@ -96,6 +96,7 @@ const OUTCOMES = [
   'provider-limit',
   'provider-capacity',
   'runner-failed',
+  'setup-failed',
   'agent-failed',
   'agent-timeout',
   'no-deliverable',
