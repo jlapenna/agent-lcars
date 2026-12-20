@@ -188,7 +188,7 @@ function ArchivedSessionTableRow({
           <SessionRef row={row} />
         </Group>
         <Anchor
-          href={`/sessions/${row.sessionId}`}
+          href={`/sessions/${encodeURIComponent(row.sessionId)}`}
           size="sm"
           className="session-title-link operations-item-title"
           style={{ display: 'block' }}
@@ -278,7 +278,7 @@ function ArchivedSessionCard({ row }: { row: ArchivedSession }) {
         </Group>
 
         <Anchor
-          href={`/sessions/${row.sessionId}`}
+          href={`/sessions/${encodeURIComponent(row.sessionId)}`}
           size="sm"
           fw={500}
           className="session-title-link session-card__title"
@@ -373,8 +373,10 @@ function CliSessionCard({
   const liveViewUrl = sessionLiveViewUrl(session);
   const openSession = (
     <BridgePaneLink
-      mobileHref={`/sessions/${session.sessionId}`}
-      paneHref={selectHref ?? `/sessions/${session.sessionId}`}
+      mobileHref={`/sessions/${encodeURIComponent(session.sessionId)}`}
+      paneHref={
+        selectHref ?? `/sessions/${encodeURIComponent(session.sessionId)}`
+      }
       size="sm"
       className="operations-primary-action"
       data-testid="cli-session-link"
@@ -390,7 +392,7 @@ function CliSessionCard({
       <Stack gap={5} style={{ minWidth: 0 }}>
         <RowTitle
           text={cliSessionLabel(session)}
-          mobileHref={`/sessions/${session.sessionId}`}
+          mobileHref={`/sessions/${encodeURIComponent(session.sessionId)}`}
           selectHref={selectHref}
         />
         <Status session={session} />
@@ -436,7 +438,7 @@ function CliSessionPreview({ session }: { session: CliSession }) {
   return (
     <Stack gap={2} data-testid={`cli-session-${session.sessionId}`}>
       <Anchor
-        href={`/sessions/${session.sessionId}`}
+        href={`/sessions/${encodeURIComponent(session.sessionId)}`}
         size="sm"
         fw={600}
         c="inherit"

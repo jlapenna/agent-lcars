@@ -828,7 +828,7 @@ describe('LCARS design system contract', () => {
         owner: 'session-row.tsx',
         component: 'SessionRow',
         marker:
-          /\b(?:session-row-|session-card(?!s)|cli-session-|item-session-)/,
+          /\b(?:session-row-|session-card(?!s)|cli-session-(?:\$\{|link\b|liveness\b|live-view\b)|item-session-)/,
       },
     ] as const;
 
@@ -847,7 +847,7 @@ describe('LCARS design system contract', () => {
 
     it('keeps none of the retired row components', () => {
       const retired =
-        /\bfunction (?:LiveRunRow|CliSessionRow|SessionCard|SessionsList)\b/;
+        /\b(?:function|const|let)\s+(?:LiveRunRow|CliSessionRow|SessionCard|SessionsList)\b/;
       expect(
         componentFiles(APP_DIRECTORY)
           .filter((file) => retired.test(readFileSync(file, 'utf8')))

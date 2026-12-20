@@ -819,3 +819,59 @@ describe('SessionRow live view link', () => {
     }
   });
 });
+
+describe('session links with reserved characters', () => {
+  const id = 'a/b?c#d';
+  const href = '/sessions/a%2Fb%3Fc%23d';
+  const sessionHrefs = () =>
+    screen
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'))
+      .filter((target) => target?.startsWith('/sessions/'));
+
+  it.each(['card', 'preview'] as const)(
+    'encodes the id in a CLI session %s',
+    (form) => {
+      render(
+        <MantineProvider>
+          <CliSessionRowForm
+            session={makeCliSession({ sessionId: id })}
+            form={form}
+          />
+        </MantineProvider>,
+      );
+      expect(sessionHrefs().length).toBeGreaterThan(0);
+      for (const target of sessionHrefs()) expect(target).toBe(href);
+    },
+  );
+
+  it.each(['table', 'preview'] as const)(
+    'encodes the id in a live and a finished run %s',
+    (form) => {
+      const session = makeIssueAgentSessionDoc({ sessionId: id });
+      const live = makeAgentRun({ id: 'run-2', status: 'running' });
+      render(
+        <MantineProvider>
+          {form === 'table' ? (
+            <table>
+              <tbody>
+                <DispatchRow run={live} session={session} />
+                <FinishedRunRow run={makeAgentRun()} session={session} />
+              </tbody>
+            </table>
+          ) : (
+            <>
+              <DispatchRow form="preview" run={live} session={session} />
+              <FinishedRunRow
+                form="preview"
+                run={makeAgentRun()}
+                session={session}
+              />
+            </>
+          )}
+        </MantineProvider>,
+      );
+      expect(sessionHrefs()).toEqual([href, href]);
+    },
+  );
+});

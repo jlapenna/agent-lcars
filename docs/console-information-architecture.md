@@ -298,25 +298,22 @@ and `DetailWorkspace` are retired; Work's warnings band is
 ### Rows, tables, panels and status marks
 
 Each thing has one row component, used by every list and preview of it. A
-list chooses the row's form and columns with props, never with a second
-component:
+list chooses the row's form with props, never with a second component:
 
-- `form`: `table` (a row of a `DataTable`), `card` (the fields laid out as a
-  block, for a phone and for lists drawn without a table) or `preview` (the
-  selection pane's heading row).
-- columns: the fields a list shows, chosen by the props it passes (a
-  selection link, the runner column, the active find) and, for a session, by
-  the view of the session it holds (below).
+- `form`: `table` (a row of a `DataTable`), `card` (the same fields laid out
+  as a block, for a phone and for lists drawn without a table) or `preview`
+  (the selection pane's heading row).
 - `density`: follows the Settings density (default or compact) through the
   table and the row padding tokens; a row does not restate it.
 
-A list keeps every field, link, action, menu, badge, selection and preview
-behaviour, unavailable state, accessible name, test id and 44px phone target
-it had when its row was a separate component; folding a row into its one
-component changes none of them. Each form draws its fields through the same
-pieces (title link, status mark, badges, links), so a fix to one reaches every
-list. A `DataTable` with `stack` lays a `table` row out as a card on a phone,
-so a list that uses it needs no `card` form there.
+In every form a row keeps every field, link, action, menu, badge, selection
+and preview behaviour, unavailable state, accessible name and 44px phone
+target it has in any other; the gaps a folded row still has are recorded
+below. Folding a row into its one component dropped nothing a list had, test
+ids included. A folded row's forms share its status mark and its badges (and a
+run's title link), so a fix to one reaches every list. A `DataTable` with
+`stack` lays a `table` row out as a card on a phone, so a list that uses it
+needs no `card` form there.
 
 | Thing        | Row component (target)                                      | Forms                                   | Lists and previews; the component each uses now where it differs                                                                                             |
 | ------------ | ----------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -393,8 +390,11 @@ A thing's state maps to one tone wherever it is drawn:
 | Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
 
 What folding the live run, finished run and session rows changed on screen:
-nothing. Each list and preview draws the fields, links, marks, test ids and
-classes it drew before; only the component drawing them is shared.
+nothing visible. Each list and preview draws the fields, links, marks, test ids
+and classes it drew before. Two attributes were added: `data-status` on the
+live-run and finished-run previews, as their table rows carry, and the test
+id `item-session-<id>` on each of the item page's sessions. Every session link
+encodes its id (`/sessions/<encoded id>`), as the item page's already did.
 
 ### CSS names
 
@@ -422,15 +422,28 @@ Recorded deviations:
   component draws one of their rows (by its row test ids and classes) or
   when a retired row component (`LiveRunRow`, `CliSessionRow`, `SessionCard`,
   `SessionsList`) returns.
-- `SessionRow` takes one of three views of a session, and the view picks the
-  columns: the archive's row (`session`: source, run or host, issue, PRs,
-  model, turns, tokens, duration), a CLI session in flight (`cliSession`:
-  host, branch, worktree, PR, live view, artifacts) or a session linked to a
-  work item (`itemSession`: title, status and whether the item is still
-  open). The Bridge's CLI sessions card shows identity, status, liveness,
-  agent and repository with its Open session and Open live actions, and
-  leaves host, branch, model, turns, tokens, PR and artifacts to the
-  preview and the session page, as before (#3012).
+- `SessionRow` takes one of three views of a session: the archive's row
+  (`session`), a CLI session in flight (`cliSession`) or a session linked to
+  a work item (`itemSession`, which carries only its title and status, and
+  whether the item is still open). A form can show only what its view
+  carries.
+- Folded rows whose forms still differ in fields, each kept as it was before
+  folding:
+  - Sessions archive: the `table` row has no repository badge, model, turns
+    or last-active time; the phone `card` has no run or host reference,
+    tokens or start time, and shows only the latest PR with "+N earlier"
+    where the table shows the latest three and any the find matched.
+  - Bridge CLI sessions: the `card` shows identity, status, liveness, agent
+    and repository with Open session and Open live, and leaves host, branch,
+    PR, last-active time and artifacts to the `preview` (#3012); the
+    `preview` links its title to the session page instead of Open session.
+  - Live run: the `table` row has no repository badge; the `preview` has no
+    reference link, phase blocks, runner, tokens or "session unavailable"
+    note, and shows the session's reported cost where the table prices it.
+  - Finished run: the `table` row has no repository badge; the `preview`
+    has no reference link, cost or item link.
+  - A run preview's log link keeps its dimmed Mantine look and has no
+    `run-log-link` test id; the table's `ops-subtle-link` would change it.
 - Bridge and the Inbox keep different list-and-preview layouts (`split` scrolls
   with the page, `fixed` scrolls each pane), as before.
 - The Inbox's decision list (`queue-workspace.tsx`, `.decision-queue__list`)

@@ -56,6 +56,18 @@ describe('SessionTable', () => {
     }
   });
 
+  it('encodes a session id with reserved characters in both views', () => {
+    renderTable([makeRow({ sessionId: 'a/b?c#d' })]);
+    const links = screen.getAllByRole('link', {
+      name: 'Fix flaky login test',
+      hidden: true,
+    });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.getAttribute('href')).toBe('/sessions/a%2Fb%3Fc%23d');
+    }
+  });
+
   it('links the issue number when present in both views', () => {
     renderTable([
       makeRow({

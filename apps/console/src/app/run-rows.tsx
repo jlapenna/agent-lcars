@@ -156,7 +156,7 @@ function PreviewRunLinks({
       </Anchor>
       {session && (
         <Anchor
-          href={`/sessions/${session.sessionId}`}
+          href={`/sessions/${encodeURIComponent(session.sessionId)}`}
           size="xs"
           c="dimmed"
           data-testid={sessionTestId}
@@ -389,7 +389,7 @@ export function DispatchRow({
               )}
               {' · '}
               <Anchor
-                href={`/sessions/${session.sessionId}`}
+                href={`/sessions/${encodeURIComponent(session.sessionId)}`}
                 size="xs"
                 data-testid="live-run-session-link"
               >
@@ -511,7 +511,7 @@ export function FinishedRunRow({
         )}
         {session && (
           <Anchor
-            href={`/sessions/${session.sessionId}`}
+            href={`/sessions/${encodeURIComponent(session.sessionId)}`}
             size="xs"
             className="ops-subtle-link"
             data-testid="finished-run-session-link"
