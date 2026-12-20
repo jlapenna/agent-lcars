@@ -56,14 +56,7 @@ export default function RetiredAgentsPage({
 }) {
   return (
     <NavSuspense
-      fallback={
-        <NavPageLoading
-          current="deck"
-          title="Bridge"
-          className="deck-page-shell"
-          rows={6}
-        />
-      }
+      fallback={<NavPageLoading current="deck" title="Bridge" rows={6} />}
     >
       <RetiredAgentsRedirect searchParams={searchParams} />
     </NavSuspense>

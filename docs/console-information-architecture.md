@@ -213,7 +213,8 @@ Claimed-idle work is open and unfinished, so it is hidden when the filter
 names any state other than running. Both are hidden under Work's `activity`
 and `principal` filters, which they cannot be matched against. Finished runs on `/sessions` narrow by
 `issue` and are hidden under `source=cli`, which lists interactive sessions
-only. The rail keeps `repo` on Bridge, Inbox, Work and Sessions. Bridge's
+only. The rail and the phone menu keep `repo` on Bridge, Inbox, Work,
+Sessions and Costs ("The page helper"). Bridge's
 Shuttlebay summary links Shuttlebay in the Bridge's repository and agent
 scope. Bridge's data warnings say when the job registry cannot be read; to
 learn that, Bridge pays one job-registry list read per render, only for a
@@ -273,6 +274,92 @@ Every routed page is declared the same way:
 - One table, one panel (`OpsPanel`) and one status mark (`StateMark`).
 - Route-named CSS is the exception. A rule in `global.css` names a primitive,
   not a destination.
+
+### The page helper
+
+`consolePage` (`apps/console/src/app/console-page.tsx`) is the only way a
+routed page builds its frame. A page declares:
+
+- its destination (`current`, the rail position it highlights; a drill-down
+  names its parent), its title, and how many skeleton rows its first load
+  shows;
+- its access rule: `admin` (a login without the admin grant goes to
+  `/login`), `signed-in` (no session goes to `/login`) or `login` (a session
+  without a GitHub login goes to `/`). Bridge adds one rule of its own: a
+  login whose landing page is `/work` goes there;
+- optionally, saved-link redirects that run before the gate, for links that
+  move whoever follows them (Bridge's stopped-work links);
+- a render step, given the session and the route's parameters, that returns
+  the subtitle, a title that replaces the declared one once data names the
+  page (a session or issue title), the data age when the page shows cached
+  data, its scope (the repository, and on Sessions and Costs the archive
+  query), the utility options (quick task offered or not, its initial
+  repository and source identities, whether refresh re-reads the
+  authoritative queue) and the body.
+
+The helper owns everything else: the first-load streaming boundary and its
+fallback, which is the real header with the declared title and destination
+over a skeleton of the declared rows; the gate; the rail, header and readout
+strip; the utility cluster at both breakpoints, with the phone's destination
+menu; and one function, `consoleNavigationHrefs`, that gives the rail and the
+phone menu the same links. Those links keep the page's repository on Bridge,
+Inbox, Work, Sessions and Costs, and the archive query (window `days`,
+`source`, `issue`, `agent`, `q`) on Sessions and Costs. Shuttlebay's link is
+always fleet-wide. Error, not-found and login pages use the frame without the
+helper: they have no access rule or data, and login draws no header (#1809).
+
+### The filter toolbar
+
+`FilterToolbar` (`apps/console/src/app/filter-toolbar.tsx`) is the only filter
+form. It is a GET form, so a choice works before hydration and lives in the
+URL; selects and the window apply on change, find applies when committed,
+and browsers without JavaScript get an Apply button. Its four shared
+controls always read:
+
+| Control    | Parameter | Label      | Options                                                                  |
+| ---------- | --------- | ---------- | ------------------------------------------------------------------------ |
+| Repository | `repo`    | Repository | "All repositories (N)", then each watched repository as `owner/name`     |
+| Agent      | `agent`   | Agent      | "All agents", then the agent names the page can match                    |
+| Window     | `window`  | Window     | The page's windows by their short labels (`1h`, `24h`, `7d`, `all`, ...) |
+| Find       | `q`       | Find       | Free text; the page supplies the placeholder naming what it matches      |
+
+A page declares which of the four it honours and their values, then its own
+extras: inline controls, controls behind "More filters", its primary action
+and trailing content (data age, Clear repository). It declares the URL state a
+filter change keeps (`preserve`). The repository list is always the watched
+repositories. The agent list is the dispatch pipelines on pages that list
+runs or work items (Bridge, Shuttlebay, Work) and the session agents on pages
+that list sessions (Sessions, Costs).
+
+| Page                 | Shared controls                 | Extras                                                      | Keeps on a filter change         |
+| -------------------- | ------------------------------- | ----------------------------------------------------------- | -------------------------------- |
+| Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary        | `repo`, `sel`                    |
+| Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note | —                                |
+| Work                 | repository, agent, window, find | activity; More: state, principal; New work as primary       | `sel`                            |
+| Work › Issue sources | repository                      | tracker; Refresh as primary                                 | —                                |
+| Sessions             | repository, agent, window, find | More: source                                                | `view`, `issue`, `window`, `sel` |
+| Costs                | repository, agent, window, find | source; Export ledger as primary                            | `issue`                          |
+
+No page renamed a parameter in this change, so every saved URL keeps its
+filters.
+
+Recorded deviations:
+
+- Sessions and Costs submit their window as `days`, the session archive's
+  window. On Sessions `window` already names the finished runs' own window
+  ("Moving a list or a figure"), and Costs reads the same archive query, so a
+  link between the two keeps one window.
+- Bridge has no repository control (its scope arrives from navigation and
+  "Clear repository" leaves it, #2533) and no window (it lists only what is
+  live now).
+- The Inbox filters the queue it already loaded in the browser, so its
+  controls narrow instantly and keep `j`/`k` and `/` working; a GET form would
+  reload the page on every keystroke. It keeps the same parameters (`repo`,
+  `agent`, `window`, `q`), the same repository control and option text, and
+  windows `1h`, `24h`, `7d` and `all`. Its agent list is the agents of the
+  decisions loaded, and its find is labelled "Search the Inbox".
+- Sessions, Costs, Shuttlebay and Work still wrap `ConsoleWorkspace` in a
+  route-named workspace; folding those into the frame is the next step.
 
 ## Changing this
 

@@ -2,13 +2,10 @@ import { logger } from '@agent-lcars/logging';
 import { PIPELINES } from '@agent-lcars/work';
 import type { ItemView, WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Group } from '@mantine/core';
-import { redirect } from 'next/navigation';
 
-import { assertAdmin } from '@/lib/auth-guards';
 import { consoleLandingPath } from '@/lib/console-access';
 import { listAdmittedNativeWork } from '@/lib/work-summary';
 
-import { auth } from '../auth';
 import type { ActionItem } from '../lib/action-items';
 import {
   type AgentRun,
@@ -60,16 +57,12 @@ import {
   sessionKey,
 } from './bridge-selection';
 import { DataWarnings } from './console-header';
+import { consolePage } from './console-page';
 import { ConsoleReadouts } from './console-readouts';
-import {
-  ConsoleToolbar,
-  ToolbarApply,
-  ToolbarSearch,
-  ToolbarSelect,
-} from './console-toolbar';
 import { ConsoleWorkspace } from './console-workspace';
 import { DataFreshness } from './data-freshness';
 import { DeckInboxSummary } from './deck-inbox-summary';
+import { FilterToolbar } from './filter-toolbar';
 import { FleetBusyCount, FleetChip } from './fleet-status';
 import { formatRelativeTime } from './format';
 import { inboxCardAgent, inboxCardMetadata } from './inbox-card';
@@ -77,8 +70,7 @@ import { jobRegistryWarning } from './job-registry-warning';
 import { LiveDashboard } from './live-dashboard';
 import { NavSuspense } from './nav-suspense';
 import { ActiveDispatchesPanel, CliSessionsPanel } from './ops-panels';
-import { NavPageLoading, PageLoading } from './page-loading';
-import { QueueConsoleUtilities } from './queue-console-utilities';
+import { PageLoading } from './page-loading';
 import { retiredBridgeStoppedWorkHref } from './retired-route';
 import {
   cliSessionsArchiveHref,
@@ -91,7 +83,6 @@ import {
   type RunViewFilters,
 } from './run-view-filters';
 import { SPEND_READ_FAILED } from './spend-today-readout';
-import { withConsolePageShell } from './with-console-page-shell';
 import { context as workContext } from './work/context';
 import { readStoppedWork } from './work/stopped-work';
 import { WORK_PAGE_LIMIT, workListHref } from './work/work-list-query';
@@ -402,10 +393,9 @@ async function IndexBody({
       className="bridge-frame"
       warnings={<DataWarnings warnings={warnings} />}
       toolbar={
-        <ConsoleToolbar
+        <FilterToolbar
           action="/"
           preserve={{ repo: repoFilterKey, sel: selectedKey }}
-          folded={view.agent ? 1 : 0}
           primary={
             <DeckInboxSummary
               compact
@@ -414,42 +404,28 @@ async function IndexBody({
               inboxHref={inboxHref}
             />
           }
-        >
-          {/* No repository select here: scope arrives from navigation and
-              "Clear repository" below leaves it (#2533). */}
-          <ToolbarSelect
-            name="agent"
-            label="Agent"
-            value={view.agent ?? ''}
-            options={[
-              { value: '', label: 'All agents' },
-              ...PIPELINES.map((pipeline) => ({
-                value: pipeline,
-                label: pipeline,
-              })),
-            ]}
-          />
-          <ToolbarSearch
-            name="q"
-            label="Find"
-            placeholder="issue, PR, session id"
-            value={view.q}
-          />
-          {repoFilterKey && (
-            <Anchor
-              href={bridgeSelectionHref(undefined, undefined, view)}
-              size="sm"
-            >
-              Clear repository
-            </Anchor>
-          )}
-          <DataFreshness
-            fetchedAt={dataAsOf}
-            initialLabel={formatRelativeTime(dataAsOf)}
-          />
-          {/* Controls apply on change; Apply is for browsers without JavaScript (<noscript>). */}
-          <ToolbarApply label="Apply" />
-        </ConsoleToolbar>
+          // No repository control: scope arrives from navigation and "Clear
+          // repository" leaves it (#2533). No window: Bridge lists what is
+          // live now.
+          agent={{ value: view.agent, agents: PIPELINES }}
+          find={{ value: view.q, placeholder: 'issue, PR, session id' }}
+          trailing={
+            <>
+              {repoFilterKey && (
+                <Anchor
+                  href={bridgeSelectionHref(undefined, undefined, view)}
+                  size="sm"
+                >
+                  Clear repository
+                </Anchor>
+              )}
+              <DataFreshness
+                fetchedAt={dataAsOf}
+                initialLabel={formatRelativeTime(dataAsOf)}
+              />
+            </>
+          }
+        />
       }
     >
       <ConsoleReadouts
@@ -617,29 +593,19 @@ async function IndexBody({
   );
 }
 
-/**
- * Auth-gate, title/subtitle, and nav render eagerly here - none of
- * it needs the slow GitHub/Firestore reads `IndexBody` fetches, so this
- * shell only has to wait on `auth()` and `searchParams` (both fast, no
- * network), not the ~30-request fleet activity fetch. That keeps the header
- * off the streamed placeholder `IndexBody`'s own Suspense boundary shows
- * while its data resolves - see #160.
- */
-interface IndexViewProps {
-  watchedRepos: ReturnType<typeof getWatchedRepos>;
+interface IndexContentProps {
   repoFilter: ReturnType<typeof parseRepoFilterParam>;
   repoFilterKey?: string;
   view: RunViewFilters;
   selectedKey?: string;
-  subtitle: string;
 }
 
-function IndexViewContent({
+function IndexContent({
   repoFilter,
   repoFilterKey,
   view,
   selectedKey,
-}: IndexViewProps) {
+}: IndexContentProps) {
   return (
     <>
       <LiveDashboard />
@@ -658,103 +624,68 @@ function IndexViewContent({
   );
 }
 
-const IndexView = withConsolePageShell(
-  IndexViewContent,
-  ({ watchedRepos, repoFilter, repoFilterKey, subtitle }) => ({
-    className: 'deck-page-shell',
-    current: 'deck',
-    title: 'Bridge',
-    repoFilter: repoFilterKey,
-    subtitle: (
-      <>
-        Fleet overview · {subtitle}
-        {repoFilter && (
-          <>
-            {' · '}
-            <Anchor href="/" size="sm">
-              show all repos
-            </Anchor>
-          </>
-        )}
-      </>
-    ),
-    utilities: (
-      <>
-        <div className="deck-utilities deck-utilities--desktop console-utilities--desktop">
-          <QueueConsoleUtilities
-            watchedRepos={watchedRepos}
-            repoFilter={repoFilterKey}
-          />
-        </div>
-        <div className="deck-utilities deck-utilities--mobile console-utilities--mobile">
-          <QueueConsoleUtilities
-            watchedRepos={watchedRepos}
-            repoFilter={repoFilterKey}
-            includeNavigation
-          />
-        </div>
-      </>
-    ),
-  }),
-);
-
-async function IndexShell({ searchParams }: PageProps) {
-  // Stopped work moved to Work: a saved Bridge stopped-work link opens there,
-  // whoever follows it (Work checks its own access).
-  const params = await searchParams;
-  const stoppedWorkHref = retiredBridgeStoppedWorkHref(params);
-  if (stoppedWorkHref) redirect(stoppedWorkHref);
-
-  const session = await auth();
-  if (!session?.user?.isAdmin && consoleLandingPath(session) === '/work') {
-    redirect('/work');
-  }
-  assertAdmin(session, '/login');
-
-  const watchedRepos = getWatchedRepos();
-
-  const repoFilter = parseRepoFilterParam(params.repo);
-  const repoFilterKey = repoFilter ? repoKey(repoFilter) : undefined;
-  const selectedKey = parseBridgeSelection(params.sel);
-  const view = parseRunViewFilters({ agent: params.agent, q: params.q });
-
-  const subtitle =
-    watchedRepos.length <= 1
-      ? repoDisplayName(watchedRepos[0])
-      : repoFilter
-        ? repoDisplayName(repoFilter)
-        : `${watchedRepos.length} repos`;
-
-  return (
-    <IndexView
-      watchedRepos={watchedRepos}
-      repoFilter={repoFilter}
-      repoFilterKey={repoFilterKey}
-      view={view}
-      selectedKey={selectedKey}
-      subtitle={subtitle}
-    />
-  );
-}
-
-// `cacheComponents` requires uncached data access to sit inside a Suspense
-// boundary, so `IndexShell` (auth() + searchParams, both fast) streams in
-// behind a 6-row placeholder rather than blocking on those; its own nested
-// Suspense around `IndexBody` covers the slow GitHub/Firestore reads
-// separately, so the header never waits on those (see #160).
-export default function Index({ searchParams }: PageProps) {
-  return (
-    <NavSuspense
-      fallback={
-        <NavPageLoading
-          current="deck"
-          title="Bridge"
-          className="deck-page-shell"
-          rows={6}
+/**
+ * The header needs only the session and search parameters, never the slow
+ * GitHub/Firestore reads `IndexBody` streams behind its own boundary, so it
+ * renders as soon as the gate passes (#160).
+ */
+export default consolePage<PageProps>({
+  current: 'deck',
+  title: 'Bridge',
+  loadingRows: 6,
+  access: 'admin',
+  async redirect({ route, session }) {
+    // Stopped work moved to Work: a saved Bridge stopped-work link opens
+    // there, whoever follows it (Work checks its own access).
+    const stoppedWorkHref = retiredBridgeStoppedWorkHref(
+      await route.searchParams,
+    );
+    if (stoppedWorkHref) return stoppedWorkHref;
+    // A Work operator without the admin grant lands on Work.
+    if (!session?.user?.isAdmin && consoleLandingPath(session) === '/work') {
+      return '/work';
+    }
+    return undefined;
+  },
+  async render({ route }) {
+    const params = await route.searchParams;
+    const watchedRepos = getWatchedRepos();
+    const repoFilter = parseRepoFilterParam(params.repo);
+    const repoFilterKey = repoFilter ? repoKey(repoFilter) : undefined;
+    const view = parseRunViewFilters({ agent: params.agent, q: params.q });
+    const scopeLabel =
+      watchedRepos.length <= 1
+        ? repoDisplayName(watchedRepos[0])
+        : repoFilter
+          ? repoDisplayName(repoFilter)
+          : `${watchedRepos.length} repos`;
+    return {
+      subtitle: (
+        <>
+          Fleet overview · {scopeLabel}
+          {repoFilter && (
+            <>
+              {' · '}
+              <Anchor href="/" size="sm">
+                show all repos
+              </Anchor>
+            </>
+          )}
+        </>
+      ),
+      scope: { repoFilter: repoFilterKey },
+      utilities: {
+        initialRepoKey: repoFilterKey,
+        refreshesAuthoritativeQueue: true,
+      },
+      body: (
+        <IndexContent
+          repoFilter={repoFilter}
+          repoFilterKey={repoFilterKey}
+          view={view}
+          selectedKey={parseBridgeSelection(params.sel)}
         />
-      }
-    >
-      <IndexShell searchParams={searchParams} />
-    </NavSuspense>
-  );
-}
+      ),
+    };
+  },
+});

@@ -5,8 +5,8 @@ import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { unstable_isUnrecognizedActionError } from 'next/navigation';
 import { useEffect } from 'react';
 
+import { ConsoleAppShell } from './console-app-shell';
 import { ConsoleMessage } from './console-message';
-import { withConsolePageShell } from './with-console-page-shell';
 
 function ErrorContent({
   error,
@@ -57,10 +57,23 @@ function ErrorContent({
   );
 }
 
-export default withConsolePageShell(ErrorContent, ({ error }) => ({
-  current: 'deck',
-  title: unstable_isUnrecognizedActionError(error)
-    ? 'Console was updated'
-    : 'Something went wrong',
-  subtitle: 'The current console view is temporarily unavailable.',
-}));
+/** The frame without the page helper: an error boundary is a client
+ * component with no access rule or data of its own. */
+export default function ConsoleError(props: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  return (
+    <ConsoleAppShell
+      current="deck"
+      title={
+        unstable_isUnrecognizedActionError(props.error)
+          ? 'Console was updated'
+          : 'Something went wrong'
+      }
+      subtitle="The current console view is temporarily unavailable."
+    >
+      <ErrorContent {...props} />
+    </ConsoleAppShell>
+  );
+}

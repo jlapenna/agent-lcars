@@ -7,7 +7,6 @@ import {
   type SessionArchiveQuery,
 } from '../../lib/session-archive';
 import { repoKey } from '../../lib/watched-repo';
-import { repoScopedConsoleHrefs } from '../console-hrefs';
 import { parseViewFilters } from '../sessions/session-view-filters';
 
 export function parseCostsQuery(
@@ -37,16 +36,4 @@ export function archiveHref(
   for (const [key, value] of Object.entries(extra)) params.set(key, value);
   const queryString = params.toString();
   return queryString ? `${path}?${queryString}` : path;
-}
-
-/** The phone navigation's destinations from Costs: Bridge, Inbox and Work
- * keep the ledger's repository, as the rail does, so the repository's queue
- * depth and agents running stay one click away on Bridge; Sessions and Costs
- * keep the whole archive query. */
-export function costsNavigationHrefs(query: SessionArchiveQuery) {
-  return {
-    ...repoScopedConsoleHrefs(query.repo && repoKey(query.repo)),
-    sessions: archiveHref(query, '/sessions'),
-    costs: archiveHref(query, '/costs'),
-  };
 }
