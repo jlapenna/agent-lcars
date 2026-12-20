@@ -789,6 +789,25 @@ retries the PR is labeled `status:needs-human`
 (`reason=review-recovery-exhausted`). A dependency draft whose qualification
 round pushed and then failed is labeled too (`reason=qualification-incomplete`).
 
+A queued review can wait long after its head was pushed over, and a provider
+fallback or auto-retry successor keeps its predecessor's `params.reviewHead`.
+So the QueueExecutor claim compares a claimed review of a GitHub pull request
+with the live pull request before any worker starts. When the pull request is
+no longer open, or its head is not `reviewHead` and the run was created at
+least two minutes before the claim, the Console cancels the run (`Review
+superseded before start: head <old> -> <new>`) and answers the claim with no
+run. A younger run is left to publication, because GitHub's pull request read
+can lag the push that admitted it. That lag belongs to the admitting push, so a
+`provider-fallback` or `auto-retry` successor, which inherits a head admitted
+before its own creation, is cancelled on a moved head whatever its age. A
+refused cancel of a run that already settled also answers with no run, so one
+claim never makes a second pull request read. Head-review recovery then reviews the live head:
+right after the response, with the next maintenance sweep as the backstop. The
+read is bounded at 3.5 seconds, and an error or timeout returns the claim
+unchanged: the exact-head check at publication remains the guarantee, and a
+GitHub outage must not stall every review. The review budget rounds the claim
+reserved are not refunded.
+
 When GitHub dismisses the dedicated reviewer's approval of the unchanged PR
 head because its merge base changed, the Console compares the stored SHA
 with the live base tip and merge base. If both differ and the target is

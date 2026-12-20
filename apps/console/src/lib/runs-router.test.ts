@@ -3030,6 +3030,228 @@ describe('emergency code review stop', () => {
   });
 });
 
+describe('claim-time review head check', () => {
+  const REVIEWED = 'a'.repeat(40);
+  const PUSHED = 'b'.repeat(40);
+
+  async function seedReview(
+    f: ReturnType<typeof fixture>,
+    params: Record<string, string> = { mode: 'review', reviewHead: REVIEWED },
+    fallback = false,
+    requestSource?: 'provider-fallback' | 'auto-retry',
+  ) {
+    const outcome = await f.orchestrator.request({
+      taskId: { repo: 'jlapenna/agent-lcars', issue: 4200 },
+      requestId: 'pr-review-4200',
+      ...(requestSource === undefined ? {} : { requestSource }),
+      pipeline: 'claude',
+      ...(fallback
+        ? {
+            providerFallback: {
+              principal: 'user:operator',
+              allowedPipelines: ['claude'],
+            },
+          }
+        : {}),
+      params,
+      work: {
+        origin: { principal: 'github:jlapenna', channel: 'github' },
+        spec: {
+          title: 'Review PR',
+          description: 'Review the admitted head',
+          pipeline: 'claude',
+          target: { repo: 'jlapenna/agent-lcars' },
+        },
+      },
+    });
+    if (isRefusal(outcome) || outcome.run === undefined)
+      throw new Error('Review admission failed');
+    await f.store.enqueueRun({ runId: outcome.run.runId, now: NOW });
+    await f.orchestrator.confirmDispatch(outcome.run.runId);
+    return outcome.run.runId;
+  }
+
+  function claimWith(
+    f: ReturnType<typeof fixture>,
+    githubFetch: typeof fetch,
+    extra: Partial<RunsContext> = {},
+  ) {
+    const drain = vi
+      .fn()
+      .mockResolvedValue({ dispatched: [], reported: [], failed: [] });
+    const reconcile = vi.fn(async () => undefined);
+    const afterResponse = vi.fn((task: () => Promise<unknown>) => {
+      void task();
+    });
+    const response = call(
+      {
+        ...context,
+        store: f.store,
+        orchestrator: f.orchestrator,
+        now: f.now,
+        drain,
+        githubFetch,
+        reviewerTokens: { tokenFor: async () => 'reviewer-token' },
+        reconcilePullRequestRemediation: reconcile,
+        afterResponse,
+        principal: executorPrincipal(['claude']),
+        ...extra,
+      } as RunsContext,
+      'POST',
+      '/runs/claim',
+      { runner: 'review-runner' },
+    );
+    return { response, drain, reconcile, afterResponse };
+  }
+
+  const pullRequest = (state: string, sha: string) =>
+    vi.fn(async () => Response.json({ state, head: { sha } }));
+
+  it('starts a review whose head is still live', async () => {
+    const f = fixture();
+    const runId = await seedReview(f);
+    f.setNow('2026-08-26T11:00:00.000Z');
+    const github = pullRequest('open', REVIEWED);
+    const { response, drain } = claimWith(f, github);
+    expect((await response).json).toMatchObject({
+      runId,
+      token: expect.any(String),
+    });
+    expect(github).toHaveBeenCalledTimes(1);
+    expect(drain).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a queued review', false],
+    ['a provider-fallback review', true],
+  ])(
+    'cancels %s the pull request moved past before any worker starts',
+    async (_label, fallback) => {
+      const f = fixture();
+      const runId = await seedReview(f, undefined, fallback);
+      f.setNow('2026-08-26T10:45:00.000Z');
+      const github = pullRequest('open', PUSHED);
+      const { response, drain, reconcile, afterResponse } = claimWith(
+        f,
+        github,
+      );
+      const result = await response;
+      expect(result.status).toBe(200);
+      expect(result.json).toBeUndefined();
+      const run = await f.store.readRun(runId);
+      expect(run).toMatchObject({ state: 'canceled' });
+      expect(JSON.stringify(run)).toContain(
+        `Review superseded before start: head ${REVIEWED.slice(0, 12)} -> ${PUSHED.slice(0, 12)}`,
+      );
+      expect(github).toHaveBeenCalledTimes(1);
+      expect(drain).toHaveBeenCalledTimes(1);
+      expect(afterResponse).toHaveBeenCalledTimes(1);
+      expect(reconcile).toHaveBeenCalledWith(
+        { repo: 'jlapenna/agent-lcars', issue: 4200 },
+        { afterRun: expect.objectContaining({ runId, state: 'canceled' }) },
+      );
+    },
+  );
+
+  it('cancels a review of a closed or merged pull request', async () => {
+    const f = fixture();
+    const runId = await seedReview(f);
+    // GitHub reports a merged pull request as closed. No age guard applies.
+    f.setNow('2026-08-26T10:00:30.000Z');
+    const { response } = claimWith(f, pullRequest('closed', REVIEWED));
+    expect((await response).json).toBeUndefined();
+    const run = await f.store.readRun(runId);
+    expect(run).toMatchObject({ state: 'canceled' });
+    expect(JSON.stringify(run)).toContain(
+      'Review canceled before start: pull request is closed',
+    );
+  });
+
+  it.each(['provider-fallback', 'auto-retry'] as const)(
+    'cancels a %s successor claimed moments after its creation when its inherited head moved',
+    async (requestSource) => {
+      // The successor is minted when its predecessor settles, hours after the
+      // push that admitted the head: its own age says nothing about GitHub's
+      // read lag, so the two-minute guard does not shield it.
+      const f = fixture();
+      const runId = await seedReview(f, undefined, false, requestSource);
+      f.setNow('2026-08-26T10:00:30.000Z');
+      const { response, reconcile } = claimWith(f, pullRequest('open', PUSHED));
+      expect((await response).json).toBeUndefined();
+      const run = await f.store.readRun(runId);
+      expect(run).toMatchObject({ state: 'canceled', requestSource });
+      expect(JSON.stringify(run)).toContain('Review superseded before start');
+      expect(reconcile).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('starts a review admitted moments ago even when GitHub reports another head', async () => {
+    const f = fixture();
+    const runId = await seedReview(f);
+    f.setNow('2026-08-26T10:01:30.000Z');
+    const { response } = claimWith(f, pullRequest('open', PUSHED));
+    expect((await response).json).toMatchObject({ runId });
+  });
+
+  it.each([
+    [
+      'a rejected read',
+      vi.fn(async () => {
+        throw new Error('network down');
+      }),
+    ],
+    ['an error status', vi.fn(async () => new Response('', { status: 502 }))],
+    ['a malformed body', vi.fn(async () => Response.json({ head: {} }))],
+  ])('starts the review on %s', async (_label, github) => {
+    const f = fixture();
+    const runId = await seedReview(f);
+    f.setNow('2026-08-26T11:00:00.000Z');
+    const { response } = claimWith(f, github as unknown as typeof fetch);
+    expect((await response).json).toMatchObject({ runId });
+    expect(await f.store.readRun(runId)).toMatchObject({
+      state: 'running',
+      queue: { state: 'claimed' },
+    });
+  });
+
+  it('starts the review when the read outlasts its claim-time bound', async () => {
+    const f = fixture();
+    const runId = await seedReview(f);
+    f.setNow('2026-08-26T11:00:00.000Z');
+    const hanging = vi.fn(
+      (_url: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(init.signal?.reason),
+          );
+        }),
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { response } = claimWith(f, hanging as unknown as typeof fetch);
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect((await response).json).toMatchObject({ runId });
+      expect(hanging).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['implement', { mode: 'implement' }],
+    ['reply', { mode: 'reply' }],
+    ['review without a full head', { mode: 'review' }],
+  ])('makes no pull request read for %s', async (_label, params) => {
+    const f = fixture();
+    const runId = await seedReview(f, params);
+    f.setNow('2026-08-26T11:00:00.000Z');
+    const github = pullRequest('closed', PUSHED);
+    const { response } = claimWith(f, github);
+    expect((await response).json).toMatchObject({ runId });
+    expect(github).not.toHaveBeenCalled();
+  });
+});
+
 describe('heartbeat', () => {
   it("extends the run's leaseExpiresAt", async () => {
     const { store, orchestrator, now, setNow } = fixture();
