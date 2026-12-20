@@ -204,6 +204,26 @@ terminal Work records and missing session identity never earn a correction.
 Claude resumes its preallocated session ID, Codex the CLI's `thread.started`
 thread, and OpenCode and Antigravity their discovered session.
 
+Before the provider starts, `runtime/prepare-dispatch.sh` writes the run
+brief and exports the trusted documents the prompt names, all resolved from
+the baked skill tree beside the runtime helpers, never from the checkout:
+
+- `AGENT_DISPATCH_CONTEXT`: the JSON brief.
+- `AGENT_PROTOCOL_PATH`: the shared protocol, `reference/agent-protocol.md`.
+- `AGENT_PROTOCOL_IMPLEMENT_PATH`: its implementation companion,
+  `reference/implement.md`, for every mode except `review`.
+- `AGENT_REVIEW_PATH`: the review procedure, for `review` only (OpenCode's
+  `opencode.md`, otherwise `README.md`).
+
+A missing or empty file fails the dispatch. `direct-runner.sh`'s prompts list
+the reading order. A review reads `AGENTS.md`, the protocol and the review
+procedure. An implementation, a reply without a resumed session and an event
+without one read `AGENTS.md`, the protocol and its implementation companion.
+Every prompt asks for each file once, in its own read. Each protocol file
+stays under the per-file byte budgets in
+`tools/contract-tests/protocol-reading-budget.test.ts`, so one read returns it
+whole on every provider.
+
 Every pipeline reports live telemetry through provider hooks
 ([design](../../docs/hooks-telemetry-design.md), phase 3); there is no
 selector. Claude, Codex, and Antigravity workers install `lcars` hook entries

@@ -4,13 +4,19 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
-const protocol = readFileSync(
-  path.join(
-    repoRoot,
-    'agents/shared/skills/agent-protocol/reference/agent-protocol.md',
-  ),
-  'utf8',
-);
+// The label rules live in the main protocol and its implementation reference.
+const protocol = ['agent-protocol.md', 'implement.md']
+  .map((file) =>
+    readFileSync(
+      path.join(
+        repoRoot,
+        'agents/shared/skills/agent-protocol/reference',
+        file,
+      ),
+      'utf8',
+    ),
+  )
+  .join('\n');
 
 interface LabelManifest {
   labels: Record<string, unknown>;

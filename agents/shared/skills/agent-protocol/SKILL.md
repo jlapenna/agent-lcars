@@ -18,12 +18,25 @@ fixed cost on every dispatch on every provider, and #1210 split these out so
 that cost stops including sections most runs never need. Section numbers are
 unchanged, so `§8`/`§10` cross-references from any repo still resolve.
 
+The parts of §4-§7 that only implementation, reply and event dispatches use
+(park comment shapes and waits, per-anchor deliverable formats, pull-request
+remediation, push/ready/arm delivery, and label authorization) live in
+[reference/implement.md](reference/implement.md). Those dispatches read it
+once, right after the main file; their prompts name it through
+`$AGENT_PROTOCOL_IMPLEMENT_PATH`. Review dispatches do not read it. The main
+file keeps every section heading and a pointer to each moved part. Keep each
+file under the per-file budgets in
+`tools/contract-tests/protocol-reading-budget.test.ts` so one read returns it
+whole on every provider; move situational or mode-specific text out rather
+than letting the main file grow back.
+
 This directory (`agents/shared/skills/agent-protocol` in jlapenna/agent-lcars)
 is the fleet's canonical, single source of the protocol. Change fleet-wide
 behavior here; repository-local rules belong in that repository's `AGENTS.md`
 or development skill, never in a copy of this protocol.
 QueueExecutor's baked native runtime resolves
-`reference/agent-protocol.md` from its adjacent trusted skill tree; consumer
+`reference/agent-protocol.md` and `reference/implement.md` from its adjacent
+trusted skill tree; consumer
 repositories do not download or hardcode that path. Keep that resolution in
 lockstep with the runner image and its direct-runner contract test.
 Agent LCARS's `.agents/skills/agent-protocol` is a symlink to this directory,

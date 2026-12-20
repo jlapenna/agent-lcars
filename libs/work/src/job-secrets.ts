@@ -61,14 +61,21 @@ export const credentialSetReferenceSchema = z.strictObject({
   name: jobSecretNameSchema,
   revision,
 });
+/** A Google service-account email; never a project, URL or other principal. */
+export const jobServiceAccountSchema = z
+  .string()
+  .regex(
+    /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/u,
+  );
 export const jobSecretRecordSchema = z
   .strictObject({
     name: jobSecretNameSchema,
-    kind: z.enum(['github', 'opaque']),
+    kind: z.enum(['github', 'opaque', 'gcp-service-account']),
     login: z
       .string()
       .regex(/^[A-Za-z0-9-]{1,39}$/u)
       .optional(),
+    serviceAccount: jobServiceAccountSchema.optional(),
     enabled: z.boolean(),
     promotedVersion: z
       .string()
@@ -82,7 +89,16 @@ export const jobSecretRecordSchema = z
   })
   .refine(
     (record) => (record.kind === 'github') === (record.login !== undefined),
-    'GitHub secrets require an expected login; opaque secrets cannot declare one',
+    'GitHub secrets require an expected login; other kinds cannot declare one',
+  )
+  .refine(
+    (record) =>
+      (record.kind === 'gcp-service-account') ===
+        (record.serviceAccount !== undefined) &&
+      (record.kind !== 'gcp-service-account' ||
+        (record.promotedVersion === undefined &&
+          record.expiresAt === undefined)),
+    'Service-account records require an email and store no version; other kinds cannot declare one',
   );
 export type JobSecretRecord = z.infer<typeof jobSecretRecordSchema>;
 const environmentName = z
@@ -139,7 +155,12 @@ export const jobCredentialGrantSchema = z.strictObject({
 export type JobCredentialGrant = z.infer<typeof jobCredentialGrantSchema>;
 export const jobSecretSnapshotSchema = z.strictObject({
   credentialSet: credentialSetReferenceSchema,
-  versions: z.record(jobSecretNameSchema, z.string().regex(/^[1-9][0-9]*$/u)),
+  // A concrete Secret Manager version, or the pinned service account of a
+  // `gcp-service-account` binding.
+  versions: z.record(
+    jobSecretNameSchema,
+    z.union([z.string().regex(/^[1-9][0-9]*$/u), jobServiceAccountSchema]),
+  ),
 });
 export type JobSecretSnapshot = z.infer<typeof jobSecretSnapshotSchema>;
 export const githubJobSecretSchema = z.strictObject({

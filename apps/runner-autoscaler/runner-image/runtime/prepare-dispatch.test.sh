@@ -158,6 +158,31 @@ grep -Fq "Anthropic review procedure is missing or empty at $review_dir/opencode
 mv "$tmp/review-artifact" "$review_dir/opencode.md"
 echo "scenario review-procedure-variants: OK"
 
+# Every mode but review also reads the protocol's implementation companion,
+# resolved from the same baked tree; a missing companion stops preparation.
+implement_ref="$baked/agents/shared/skills/agent-protocol/reference/implement.md"
+for mode in implement reply event; do
+  export MODE="$mode"
+  run_prepare_dispatch "implement-reference-$mode"
+  grep -Fxq "AGENT_PROTOCOL_IMPLEMENT_PATH=$implement_ref" "$RUNTIME_ENV" ||
+    fail "$mode: implementation reference did not resolve from the baked image"
+done
+export MODE='review'
+run_prepare_dispatch implement-reference-review
+if grep -q '^AGENT_PROTOCOL_IMPLEMENT_PATH=' "$RUNTIME_ENV"; then
+  fail "review: loaded the implementation-only protocol reference"
+fi
+export MODE='implement'
+mv "$implement_ref" "$tmp/implement-reference"
+if run_prepare_dispatch implement-reference-missing > "$tmp/implement-error" 2>&1; then
+  fail "implement: a missing implementation reference did not stop dispatch preparation"
+fi
+grep -Fq "Shared agent protocol implementation reference is missing or empty at $implement_ref" "$tmp/implement-error" ||
+  fail "implement: a missing implementation reference was not named"
+[ ! -s "$RUNTIME_ENV" ] || fail "implement: a missing implementation reference exported a partial context"
+mv "$tmp/implement-reference" "$implement_ref"
+echo "scenario implement-reference: OK"
+
 # Linear source identity stays distinct from the native Work/checkout anchor.
 WORK='{"id":"01PREPAREDISPATCHTESTFIX1","spec":{"title":"SPR-84: Fix source","description":"Current admitted issue body","pipeline":"claude","target":{"repo":"octo/example"}},"issue":{"reference":{"tracker":"linear","organizationId":"11111111-1111-4111-8111-111111111111","issueId":"44444444-4444-4444-8444-444444444444"},"identifier":"SPR-84","url":"https://linear.app/example/issue/SPR-84","title":"Fix source","state":"open","updatedAt":"2026-11-04T10:00:00Z"}}'
 export MODE='implement'

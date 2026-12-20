@@ -225,7 +225,7 @@ describe('AppInstallationTokenProvider', () => {
     });
   });
 
-  it('mints DIRECT_RUNNER_PERMISSIONS with direct checkout, push, and CI-rerun grants', async () => {
+  it('mints DIRECT_RUNNER_PERMISSIONS with direct checkout, push, CI-rerun, and check-read grants', async () => {
     // Pins the exact exported constant `route.ts`'s direct-mode checkout/
     // push path actually passes to `createDispatchTokenProvider` -- not a
     // hand-typed stand-in -- so a future edit cannot silently reintroduce
@@ -254,7 +254,63 @@ describe('AppInstallationTokenProvider', () => {
         contents: 'write',
         pull_requests: 'write',
         issues: 'write',
+        checks: 'read',
         workflows: 'write',
+      },
+    });
+  });
+
+  it('retries a 422 DIRECT_RUNNER_PERMISSIONS mint without only the optional workflows grant', async () => {
+    // checks:read is a required grant: a worker on a private repository
+    // cannot read its check runs without it, so the retry must keep it.
+    const calls: FetchCall[] = [];
+    let tokenAttempts = 0;
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body:
+          init?.body === undefined
+            ? undefined
+            : (JSON.parse(String(init.body)) as unknown),
+      });
+      if (url.endsWith('/installation')) {
+        return new Response(JSON.stringify({ id: 987 }), { status: 200 });
+      }
+      tokenAttempts += 1;
+      if (tokenAttempts === 1) {
+        return new Response(JSON.stringify({ message: 'Validation Failed' }), {
+          status: 422,
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          token: 'ghs_minted-token',
+          expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        }),
+        { status: 201 },
+      );
+    }) as typeof fetch;
+    const provider = new AppInstallationTokenProvider({
+      clientId: CLIENT_ID,
+      privateKeyPem: PRIVATE_KEY_PEM,
+      fetchImpl,
+      permissions: DIRECT_RUNNER_PERMISSIONS,
+    });
+
+    await provider.tokenFor(REPO);
+
+    expect(calls).toHaveLength(3);
+    expect(calls[2]?.body).toEqual({
+      repositories: ['example'],
+      permissions: {
+        actions: 'write',
+        contents: 'write',
+        pull_requests: 'write',
+        issues: 'write',
+        checks: 'read',
       },
     });
   });
