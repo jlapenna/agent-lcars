@@ -52,7 +52,7 @@ evidence exists. `admittedIssue` records this attempt's source snapshot;
 
 Read each required instruction **once**. They are the fixed cost every dispatch pays
 before any work happens, on every provider, and re-reading one you have
-already read is the cheapest way to spend a run's context on nothing. Each
+already read is the cheapest way to spend a run's context on nothing.
 The shared protocol has a companion `reference/index.md` holding situational
 sections — CI reruns and identity gotchas — which you read only if
 and when you hit the situation they describe. Do not read them
@@ -160,6 +160,29 @@ deliver as partial work rather than closing the anchor unless your decision
 is that its acceptance is met, and say which: on an issue anchor use
 `Tracks #N` instead of `Fixes #N`; on a native Work anchor keep the
 `Work: work:<id>` reference (§5) and state what remains.
+
+Before parking, identify the exact decision, approval, or access the operator
+must provide. If an authorized retry, fallback, or other recovery can still
+advance the work, use it first. Start the handoff with a plain-text line in this
+format:
+
+```text
+Human ask: Approve the production cutover for the staged release.
+Human approval: Approve the staged production cutover
+```
+
+When the operator can make a choice, put two to four `Human option: <label>`
+lines immediately after the ask. For a single approval, use one
+`Human approval: <label>` line instead. Use distinct, self-contained button
+labels of up to 120 characters. For anything that needs a free-text reply,
+omit these lines. Put a blank line before the supporting context. Each button
+sends the operator's choice as a reply tied to the original ask.
+
+Include the affected target in the ask and keep the request to 400 characters
+or less. Follow the line with why human authority is required, what you already
+tried, and what will let the agent resume.
+Start the terminal response with this decision block. For an issue anchor,
+also put the same block first in the park comment, before the markers.
 
 Park comment shapes, the `observe-until` marker, and waiting for an admitted
 investigator or an event are in
@@ -275,6 +298,24 @@ something to finish later, and never treat your own reasoning as if a user
 just replied (no live user is watching; questions go through §4, they do
 not get answered inline). A "success" conclusion on the job itself is not
 proof anything was delivered — see §5.
+
+The working directory is a fresh clone that belongs to this run and is
+destroyed with it. Do not make a second clone of this repository or run
+checkout cleanup (primary sync, prune, worktree removal). This overrides a
+repository's shared-workstation checkout procedure, and only that procedure.
+Decide where to work before you edit or install anything. If the
+repository's commit hooks refuse commits from a primary checkout (hooks that
+call repo-tools' `repo-require-worktree` do, so
+`grep -rls repo-require-worktree .githooks .husky` finds them), create one
+linked worktree from this clone first, run the repository's worktree setup
+there, and do all the work in it. Otherwise create your branch in the clone.
+Never bypass a hook.
+
+Wait for a running command; do not poll it. Run installs, tests and hooks in
+the foreground with a timeout that covers them. If the tool hands back a
+process that is still running, make one wait call with the longest wait the
+tool allows, and repeat it only when that wait expires. Never issue repeated
+short status checks, and finish background work before your final message.
 
 Review dispatches may delegate the independent passes required by the trusted
 Anthropic procedure, provided the coordinator waits for every child and

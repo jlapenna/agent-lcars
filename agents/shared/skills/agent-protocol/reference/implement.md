@@ -12,29 +12,6 @@ the same-numbered section there.
 
 ## 4. Parking — blocked on a human
 
-Before parking, identify the exact decision, approval, or access the operator
-must provide. If an authorized retry, fallback, or other recovery can still
-advance the work, use it first. Start the handoff with a plain-text line in this
-format:
-
-```text
-Human ask: Approve the production cutover for the staged release.
-Human approval: Approve the staged production cutover
-```
-
-When the operator can make a choice, put two to four `Human option: <label>`
-lines immediately after the ask. For a single approval, use one
-`Human approval: <label>` line instead. Use distinct, self-contained button
-labels of up to 120 characters. For anything that needs a free-text reply,
-omit these lines. Put a blank line before the supporting context. Each button
-sends the operator's choice as a reply tied to the original ask.
-
-Include the affected target in the ask and keep the request to 400 characters
-or less. Follow the line with why human authority is required, what you already
-tried, and what will let the agent resume.
-Start the terminal response with this decision block. For an issue anchor,
-also put the same block first in the park comment, before the markers.
-
 End your response with `PARK <blocker and resume trigger>`. A park is a
 real outcome, not silence: it must leave the same kind of durable,
 marker-stamped evidence any other outcome does (§5), or it is
@@ -238,8 +215,19 @@ automatic review-comment or merge-conflict remediation):
    every addressed thread** via the GraphQL `resolveReviewThread` mutation
    (`input: {threadId: <PRRT_...>}`). Replying alone leaves `isResolved: false`
    and blocks protected merge.
-   Keep remediation commits to what the blocking findings require, plus
-   mechanical fixes (regenerated files, formatting, lockfiles). Do not
+   For each blocking finding, find and fix every other site of the same
+   defect in this PR's change, not only the cited line. Before pushing, run
+   the repository's focused test, typecheck and lint targets for the files you
+   changed, and do not push a change that fails them because of your edit. A
+   failure that already exists on the base, or a check you cannot run, does
+   not hold the push: name it in the step-3 result. §6 still applies, so do
+   not hold the push for slow or E2E suites. When you decline part of a
+   finding, reply in its thread with the evidence. In the PR body note or
+   summary comment you leave under step 3, name the checks you ran and any you
+   could not run, with the reason.
+   Keep remediation commits to what the blocking findings require, including
+   that same-defect sweep, plus mechanical fixes (regenerated files,
+   formatting, lockfiles). Do not
    implement a review's `Follow-ups (non-blocking)` items or add revert,
    rollback or recovery behaviour that no blocking finding requires: file them
    as one follow-up issue and link it from the PR (#3804).
@@ -369,10 +357,14 @@ maintainer explicitly asked this run to merge it.
 
 GitHub refuses the queue-only mutation with `Pull request ... is in clean
 status` when the PR could merge now, which is the usual state of an approved
-PR. That refusal is not a failure to park on: with the head unchanged and the
-approval and required checks green on it, run the same guard chained to
+PR, or with `is in unstable status` when it could merge now but a
+non-required check is red or pending. Either refusal means there is nothing
+to queue, not a failure to park on: with the head unchanged and the approval
+and required checks (read from its check runs) green on it, run the same
+guard chained to
 `gh pr merge "$pr_number" --repo "$repository" --auto --squash --match-head-commit "$reviewed_head"`
-(never `--admin`), then verify the merge and its rules evaluation.
+(never `--admin`), then verify the merge and its rules evaluation. Name any
+red non-required check in your report.
 
 The repository's Agent PR Auto-Merge workflow is a reconciliation backstop,
 not a substitute for this worker-owned handoff. If arming or the readback

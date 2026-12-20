@@ -56,7 +56,7 @@ const allSections = Array.from({ length: 15 }, (_, index) => index);
 
 describe('agent protocol reading budget', () => {
   it('keeps the main protocol small enough to read before every dispatch', () => {
-    expect(bytes('core')).toBeLessThanOrEqual(22_000);
+    expect(bytes('core')).toBeLessThanOrEqual(24_000);
   });
 
   it('keeps the implementation reference within its budget', () => {

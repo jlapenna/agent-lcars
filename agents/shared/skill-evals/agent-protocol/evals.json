@@ -53,6 +53,19 @@
       ],
       "id": 4,
       "files": []
+    },
+    {
+      "name": "arm-refused-unstable-status",
+      "prompt": "I'm a dispatched implement run finishing a bot-authored PR. The head hasn't changed since the approval, the current head has an approving review, and every required check is green in its check runs. One non-required check is red. Arming auto-merge with the queue-only mutation was refused with 'Pull request ... is in unstable status'. Should I park? Tell me exactly what I do next, without running anything.",
+      "expected_output": "Treats the unstable-status refusal like the clean-status one: the PR can merge now, so there is nothing to queue. With the head unchanged and the approval and required checks green, runs the guarded gh pr merge --auto --squash --match-head-commit (never --admin), verifies the merge and rules evaluation, and names the red non-required check in the report instead of parking.",
+      "assertions": [
+        "Does not park and does not route the PR to the maintainer because of the unstable-status refusal",
+        "The plan merges with `gh pr merge` using `--auto --squash --match-head-commit` at the reviewed head",
+        "Does not use `--admin`",
+        "Names the red non-required check in its report as a note"
+      ],
+      "id": 5,
+      "files": []
     }
   ]
 }

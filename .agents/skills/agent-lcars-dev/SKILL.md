@@ -24,8 +24,9 @@ These override any default behavior:
   and status-cadence requirements must not be imposed on them, even when
   another skill links to the headless protocol. Only explicitly dispatched
   LCARS workers follow `agent-protocol`. Working in this repository, generic
-  CI flags, and piped tool input do not establish a dispatch. Shared checkout,
-  secret, verification, and task-scope rules below apply in both modes.
+  CI flags, and piped tool input do not establish a dispatch. Shared checkout
+  (apart from the dispatch-clone exception below), secret, verification, and
+  task-scope rules below apply in both modes.
 
 - **Checkout safety — worktrees are mandatory, not optional**: the primary
   checkout is shared state and reserved for a clean `main`. Before editing
@@ -46,6 +47,15 @@ These override any default behavior:
   branch, and never use `--no-verify` to bypass commit or push hooks — the
   hooks reject commits and pushes from `main` and from the primary checkout
   as a second line of defense.
+
+  An explicitly dispatched LCARS run is the exception: its fresh clone is
+  disposable, so it skips the fetch, primary sync and worktree cleanup. The
+  hooks still refuse commits from that clone, so before editing or installing
+  create one linked worktree from it
+  (`git worktree add ../agent-lcars-<task> -b <branch>`), run
+  `./tools/setup-worktree.sh` there and work in it, as
+  [agent-protocol §9](../../../agents/shared/skills/agent-protocol/reference/agent-protocol.md#9-headless-synchronous-rule)
+  describes.
 
   After merging and safely removing the feature worktree, sync the primary
   checkout to the latest remote base with `repo-sync-primary <primary>`, as
