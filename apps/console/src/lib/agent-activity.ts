@@ -712,6 +712,69 @@ export async function getAgentActivity(): Promise<AgentActivity> {
   };
 }
 
+/** Runs one agent finished in the last 24 hours (Agents' "Last 24h"). */
+export interface AgentDaySummary {
+  finished: number;
+  failed: number;
+  /** The latest of them, or of the read when none fell inside the day. */
+  last?: { conclusion: AgentRunConclusion; updatedAt: string };
+}
+
+/** The warning when Agents' day of runs could not be read in full. */
+export const AGENT_DAY_UNAVAILABLE =
+  'Agent run totals for the last 24 hours unavailable.';
+
+/** The most runs Agents reads to total a day. A busier day says unavailable
+ * rather than undercount (docs/console-information-architecture.md,
+ * "Agents"). */
+export const AGENT_DAY_RUN_LIMIT = 600;
+
+/**
+ * Every run that finished in the last 24 hours, totalled per pipeline it ran
+ * on, for Agents. The global outcome feed holds eight runs, which a busy
+ * agent would push the others out of; this pages the same `updatedAt`-ordered
+ * read back to the start of the day. No task is read: a total needs only the
+ * run's pipeline, state and result. Undefined when the read fails or the day
+ * holds more than {@link AGENT_DAY_RUN_LIMIT} runs.
+ */
+export async function getAgentRunDay(
+  now = Date.now(),
+): Promise<ReadonlyMap<string, AgentDaySummary> | undefined> {
+  const { store } = createOrchestratorRuntime();
+  const since = now - 86_400_000;
+  const runs: OrchestratorRun[] = [];
+  let before: RunListCursor | undefined;
+  try {
+    for (;;) {
+      const page = await store.listRecentRuns(RUN_HISTORY_PAGE_SIZE, before);
+      runs.push(...page);
+      const last = page.at(-1);
+      if (page.length < RUN_HISTORY_PAGE_SIZE || last === undefined) break;
+      if (Date.parse(last.updatedAt) < since) break;
+      if (runs.length >= AGENT_DAY_RUN_LIMIT) return undefined;
+      if (before?.runId === last.runId) return undefined;
+      before = { updatedAt: last.updatedAt, runId: last.runId };
+    }
+  } catch (error) {
+    logger.error('agent-lcars: failed to read the agents run day:', error);
+    return undefined;
+  }
+  const byPipeline = new Map<string, AgentDaySummary>();
+  for (const run of runs) {
+    const conclusion = conclusionFor(run);
+    if (conclusion === undefined) continue;
+    const summary = byPipeline.get(run.pipeline) ?? { finished: 0, failed: 0 };
+    // Newest first: the first terminal run seen is the latest.
+    summary.last ??= { conclusion, updatedAt: run.updatedAt };
+    if (Date.parse(run.updatedAt) >= since) {
+      summary.finished += 1;
+      if (conclusion === 'failure') summary.failed += 1;
+    }
+    byPipeline.set(run.pipeline, summary);
+  }
+  return byPipeline;
+}
+
 /** One page of the outcome history Sessions lists, older than `before`: the
  * terminal runs among the next {@link OUTCOME_PAGE_SIZE} runs of the global
  * feed, projected like the recent outcomes. `nextCursor` continues the feed

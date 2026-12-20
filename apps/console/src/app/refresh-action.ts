@@ -23,8 +23,8 @@ const requireAdmin = createAdminAction(auth);
  */
 export async function refreshDashboard(pathname = '/'): Promise<void> {
   await requireAdmin();
-  // The live routes (`LiveDashboard`): Bridge, Inbox, and the Sessions and
-  // Work lists that moved there from the retired Agents page.
+  // The live routes (`LiveDashboard`): Bridge, Inbox, Agents, Sessions and
+  // Work.
   if (!['/', '/inbox', '/agents', '/sessions', '/work'].includes(pathname)) {
     throw new Error('Invalid dashboard path');
   }

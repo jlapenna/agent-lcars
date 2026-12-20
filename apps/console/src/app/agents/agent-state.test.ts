@@ -37,8 +37,10 @@ function admission(
   return { observedAt: '2026-12-20T11:59:00.000Z', providers };
 }
 
+const complete = { cliSessions: [], sessionsComplete: true, now: NOW };
+
 describe('deriveAgentStates', () => {
-  it('counts each agent’s runs, sessions and last day', () => {
+  it('counts each agent’s runs, sessions and day', () => {
     const [claude, codex] = deriveAgentStates({
       pipelines: ['claude', 'codex'],
       liveRuns: [
@@ -46,30 +48,24 @@ describe('deriveAgentStates', () => {
         run({ id: 'b', status: 'queued' }),
         run({ id: 'c', pipeline: 'codex', status: 'queued' }),
       ],
-      recentRuns: [
-        run({
-          id: 'd',
-          status: 'completed',
-          conclusion: 'failure',
-          updatedAt: '2026-12-20T10:00:00.000Z',
-        }),
-        run({
-          id: 'e',
-          status: 'completed',
-          conclusion: 'success',
-          updatedAt: '2026-12-20T11:00:00.000Z',
-        }),
-        run({
-          id: 'old',
-          status: 'completed',
-          conclusion: 'failure',
-          updatedAt: '2026-12-18T11:00:00.000Z',
-        }),
-      ],
+      day: new Map([
+        [
+          'claude',
+          {
+            finished: 2,
+            failed: 1,
+            last: {
+              conclusion: 'success' as const,
+              updatedAt: '2026-12-20T11:00:00.000Z',
+            },
+          },
+        ],
+      ]),
       cliSessions: [
         session({ sessionId: 's1' }),
         session({ sessionId: 's2', liveness: 'ended' }),
       ],
+      sessionsComplete: true,
       now: NOW,
     });
     expect(claude).toMatchObject({
@@ -77,23 +73,50 @@ describe('deriveAgentStates', () => {
       running: 1,
       queued: 1,
       sessions: 1,
-      lastDay: { finished: 2, failed: 1 },
+      lastDay: { finished: 2, failed: 1, last: { conclusion: 'success' } },
     });
-    expect(claude?.lastRun?.id).toBe('e');
+    // An agent the day read saw nothing for finished nothing, not "unknown".
     expect(codex).toMatchObject({
       state: 'queued',
       running: 0,
       queued: 1,
       sessions: 0,
+      lastDay: { finished: 0, failed: 0 },
     });
+  });
+
+  it('counts a partial session read towards the state, not the total', () => {
+    const [claude] = deriveAgentStates({
+      pipelines: ['claude'],
+      liveRuns: [],
+      cliSessions: [session({})],
+      sessionsComplete: false,
+      now: NOW,
+    });
+    expect(claude).toMatchObject({ state: 'working', sessions: undefined });
+  });
+
+  it('does not call an agent idle when a read is missing', () => {
+    const [noRuns] = deriveAgentStates({
+      pipelines: ['claude'],
+      ...complete,
+    });
+    const [noSessions] = deriveAgentStates({
+      pipelines: ['claude'],
+      liveRuns: [],
+      cliSessions: [],
+      sessionsComplete: false,
+      now: NOW,
+    });
+    expect(noRuns?.state).toBeUndefined();
+    expect(noSessions?.state).toBeUndefined();
   });
 
   it('puts a provider cooldown ahead of work in hand', () => {
     const [claude] = deriveAgentStates({
       pipelines: ['claude'],
       liveRuns: [run({})],
-      recentRuns: [],
-      cliSessions: [],
+      ...complete,
       admission: admission([
         {
           pipeline: 'claude',
@@ -108,7 +131,6 @@ describe('deriveAgentStates', () => {
           },
         },
       ] as QueueAdmissionStatus['providers']),
-      now: NOW,
     });
     expect(claude).toMatchObject({
       state: 'cooling',
@@ -125,8 +147,7 @@ describe('deriveAgentStates', () => {
     const [claude] = deriveAgentStates({
       pipelines: ['claude'],
       liveRuns: [],
-      recentRuns: [],
-      cliSessions: [],
+      ...complete,
       admission: admission([
         {
           pipeline: 'claude',
@@ -141,7 +162,6 @@ describe('deriveAgentStates', () => {
           },
         },
       ] as QueueAdmissionStatus['providers']),
-      now: NOW,
     });
     expect(claude?.state).toBe('idle');
     expect(claude?.provider?.cooldownUntil).toBeUndefined();
@@ -150,6 +170,8 @@ describe('deriveAgentStates', () => {
   it('says unavailable rather than zero when the reads failed', () => {
     const [claude] = deriveAgentStates({
       pipelines: ['claude'],
+      cliSessions: [],
+      sessionsComplete: false,
       now: NOW,
     });
     expect(claude).toMatchObject({

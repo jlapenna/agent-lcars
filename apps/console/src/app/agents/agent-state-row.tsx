@@ -17,7 +17,7 @@ function counted(value: number | undefined, noun: string): string {
 /** One agent's row in the Agents state table. Each cell names its figure, so
  * the row still reads as a card on a phone, where the head is hidden. */
 export function AgentStateRow({ agent }: { agent: AgentStateView }) {
-  const { pipeline, state, provider, lastDay, lastRun } = agent;
+  const { pipeline, state, provider, lastDay } = agent;
   return (
     <tr data-testid={`agent-state-${pipeline}`} data-state={state ?? ''}>
       <td>
@@ -51,9 +51,11 @@ export function AgentStateRow({ agent }: { agent: AgentStateView }) {
           : `${lastDay.finished} finished · ${lastDay.failed} failed`}
       </td>
       <td className="ops-dim">
-        {lastRun === undefined
-          ? 'no recent run'
-          : `last ${lastRun.conclusion ?? 'finished'} ${formatRelativeTime(lastRun.updatedAt)}`}
+        {lastDay === undefined
+          ? `${UNAVAILABLE} last run`
+          : lastDay.last === undefined
+            ? 'no run in 24h'
+            : `last ${lastDay.last.conclusion} ${formatRelativeTime(lastDay.last.updatedAt)}`}
       </td>
     </tr>
   );

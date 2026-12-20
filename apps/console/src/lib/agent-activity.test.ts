@@ -2,10 +2,12 @@ import type { Run, Task } from '@agent-lcars/orchestrator';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  AGENT_DAY_RUN_LIMIT,
   agentRunFromOrchestrator,
   duplicateLiveGroups,
   fleetFromAutoscalerStatuses,
   getAgentActivity,
+  getAgentRunDay,
   getRecentOutcomesPage,
   isRecoverableRun,
   queueFromLiveRuns,
@@ -917,5 +919,72 @@ describe('getRecentOutcomesPage', () => {
       runs: [],
       warnings: ['Older run outcomes unavailable.'],
     });
+  });
+});
+
+describe('getAgentRunDay', () => {
+  const finished = (
+    runId: string,
+    pipeline: string,
+    updatedAt: string,
+    ok = true,
+  ): Run =>
+    run({
+      runId,
+      pipeline,
+      state: 'finished',
+      updatedAt,
+      result: { ok, summary: ok ? 'done' : 'failed' },
+    } as Partial<Run>);
+
+  it('totals every agent across the whole day, past the outcome feed', async () => {
+    // Nine codex runs after a claude failure: the eight-run feed would lose
+    // the claude failure; the day read keeps it.
+    const codex = Array.from({ length: 9 }, (_, i) =>
+      finished(`c${i}`, 'codex', `2026-08-28T11:${10 + i}:00.000Z`),
+    ).reverse();
+    store.listRecentRuns.mockResolvedValueOnce([
+      ...codex,
+      finished('claude-1', 'claude', '2026-08-28T09:00:00.000Z', false),
+      finished('old', 'claude', '2026-08-26T09:00:00.000Z'),
+    ]);
+    const day = await getAgentRunDay(NOW);
+    expect(day?.get('codex')).toMatchObject({ finished: 9, failed: 0 });
+    expect(day?.get('claude')).toEqual({
+      finished: 1,
+      failed: 1,
+      last: { conclusion: 'failure', updatedAt: '2026-08-28T09:00:00.000Z' },
+    });
+  });
+
+  it('pages back until it passes the start of the day', async () => {
+    const page = (start: number) =>
+      Array.from({ length: 100 }, (_, i) =>
+        finished(`r${start + i}`, 'claude', '2026-08-28T11:00:00.000Z'),
+      );
+    store.listRecentRuns
+      .mockResolvedValueOnce(page(0))
+      .mockResolvedValueOnce([
+        finished('last', 'claude', '2026-08-27T11:00:00.000Z'),
+      ]);
+    const day = await getAgentRunDay(NOW);
+    expect(store.listRecentRuns).toHaveBeenCalledTimes(2);
+    expect(day?.get('claude')?.finished).toBe(100);
+  });
+
+  it('says unavailable rather than undercount a day past its limit', async () => {
+    let n = 0;
+    store.listRecentRuns.mockImplementation(async () =>
+      Array.from({ length: 100 }, () =>
+        finished(`r${n++}`, 'claude', '2026-08-28T11:00:00.000Z'),
+      ),
+    );
+    expect(await getAgentRunDay(NOW)).toBeUndefined();
+    expect(n).toBeLessThanOrEqual(AGENT_DAY_RUN_LIMIT);
+  });
+
+  it('says unavailable when the read fails', async () => {
+    store.listRecentRuns.mockRejectedValueOnce(new Error('boom'));
+    expect(await getAgentRunDay(NOW)).toBeUndefined();
   });
 });

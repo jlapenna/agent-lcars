@@ -1,8 +1,9 @@
 import { PIPELINES } from '@agent-lcars/work';
 
 import {
+  AGENT_DAY_UNAVAILABLE,
+  getAgentRunDay,
   LIVE_RUNS_UNAVAILABLE,
-  RECENT_RUNS_UNAVAILABLE,
 } from '../../lib/agent-activity';
 import { getCliSessions } from '../../lib/cli-sessions';
 import { getCachedAgentActivity } from '../../lib/dashboard-data';
@@ -44,6 +45,7 @@ async function AgentsBody({ view }: { view: RunViewFilters }) {
     { sessions: cliSessions, warnings: cliSessionWarnings },
     { sessionsByRunId: runnerSessionsByRunId, warnings: runnerSessionWarnings },
     { providerAdmission, warnings: admissionWarnings },
+    day,
   ] = await Promise.all([
     activityRead,
     timings.time('cliSessions', getCliSessions()),
@@ -51,6 +53,7 @@ async function AgentsBody({ view }: { view: RunViewFilters }) {
       timings.time('runnerSessions', getRunnerSessionsByRunId(data.liveRuns)),
     ),
     timings.time('admission', withProviderAdmission({ warnings: [] })),
+    timings.time('day', getAgentRunDay()),
   ]);
   timings.log();
 
@@ -60,18 +63,21 @@ async function AgentsBody({ view }: { view: RunViewFilters }) {
       ...cliSessionWarnings,
       ...runnerSessionWarnings,
       ...admissionWarnings,
+      ...(day === undefined ? [AGENT_DAY_UNAVAILABLE] : []),
     ]),
   );
   const liveRunsFailed = activity.warnings.includes(LIVE_RUNS_UNAVAILABLE);
-  const recentRunsFailed = activity.warnings.includes(RECENT_RUNS_UNAVAILABLE);
-  const sessionsFailed = cliSessionWarnings.length > 0;
+  // A session read that stopped at its limit still returns the sessions it
+  // read: they count towards an agent's state, not towards a total.
+  const sessionsComplete = cliSessionWarnings.length === 0;
   const now = Date.now();
 
   const agents = deriveAgentStates({
     pipelines: view.agent ? [view.agent] : PIPELINES,
     liveRuns: liveRunsFailed ? undefined : activity.liveRuns,
-    recentRuns: recentRunsFailed ? undefined : activity.recentRuns,
-    cliSessions: sessionsFailed ? undefined : cliSessions,
+    day,
+    cliSessions,
+    sessionsComplete,
     admission: providerAdmission,
     now,
   });
@@ -141,7 +147,7 @@ async function AgentsBody({ view }: { view: RunViewFilters }) {
         <div className="ops-stack">
           <CliSessionsPanel
             sessions={activeSessions}
-            unavailable={sessionsFailed}
+            unavailable={!sessionsComplete}
           />
         </div>
       </div>

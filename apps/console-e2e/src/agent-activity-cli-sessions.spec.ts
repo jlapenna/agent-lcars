@@ -76,8 +76,10 @@ test.describe('Bridge destination summaries @smoke', () => {
       '.console-header:not([data-streaming-fallback])',
     );
     await expect(header).toHaveCount(1);
-    // Agents is retired: its live runs and CLI sessions are the Bridge's.
-    await expect(header.getByRole('link', { name: 'Agents' })).toHaveCount(0);
+    await expect(header.getByRole('link', { name: 'Agents' })).toHaveAttribute(
+      'href',
+      '/agents',
+    );
     const summaries = page.getByRole('region', {
       name: 'Destination summaries',
     });
