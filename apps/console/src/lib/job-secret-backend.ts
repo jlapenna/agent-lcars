@@ -4,6 +4,7 @@ import {
   JOB_SECRET_VALUE_MAX_BYTES,
   jobSecretNameSchema,
   jobSecretValueSchema,
+  jobServiceAccountSchema,
 } from '@agent-lcars/work';
 import { GoogleAuth, Impersonated } from 'google-auth-library';
 import { z } from 'zod';
@@ -12,6 +13,11 @@ export interface JobSecretBackend {
   checkContainer(name: string): Promise<void>;
   addVersion(name: string, value: string): Promise<string>;
   readVersion(name: string, version: string): Promise<string>;
+  /** One short-lived cloud-platform access token for `serviceAccount`. */
+  mintAccessToken(
+    serviceAccount: string,
+    lifetimeSeconds: number,
+  ): Promise<string>;
 }
 
 /** All resources are constructed inside one LCARS-owned project. Callers can
@@ -115,5 +121,28 @@ export class GoogleJobSecretBackend implements JobSecretBackend {
     return jobSecretValueSchema.parse(
       Buffer.from(result.payload.data, 'base64').toString('utf8'),
     );
+  }
+  async mintAccessToken(serviceAccount: string, lifetimeSeconds: number) {
+    const targetPrincipal = jobServiceAccountSchema.parse(serviceAccount);
+    const lifetime = z.number().int().min(60).max(3600).parse(lifetimeSeconds);
+    let token: string | null | undefined;
+    try {
+      const client = new Impersonated({
+        sourceClient: await this.auth.getClient(),
+        targetPrincipal,
+        targetScopes: ['https://www.googleapis.com/auth/cloud-platform'],
+        lifetime,
+      });
+      ({ token } = await client.getAccessToken());
+    } catch {
+      // Authenticated client errors may carry headers or minted tokens.
+      throw new Error('LCARS secret backend operation failed');
+    }
+    return z
+      .string()
+      .min(1)
+      .max(4096)
+      .regex(/^\S+$/u)
+      .parse(token ?? undefined);
   }
 }

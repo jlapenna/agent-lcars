@@ -191,6 +191,9 @@ beforeEach(async () => {
       if (!value) throw new Error('Backend fixture-private-error');
       return value;
     }),
+    mintAccessToken: vi.fn(async () => {
+      throw new Error('Unexpected mint');
+    }),
   };
   service = new JobSecrets(
     registry,
@@ -486,5 +489,204 @@ describe('credential administration HTTP boundary', () => {
     );
     expect(failed.status).toBe(409);
     expect(await failed.text()).not.toContain('fixture-private-error');
+  });
+});
+
+describe('short-lived Google access token bindings', () => {
+  const account =
+    'claude-agent-readonly@supersprinklesracing.iam.gserviceaccount.com';
+  const tokenRecord = {
+    name: 'gcp-readonly',
+    kind: 'gcp-service-account',
+    serviceAccount: account,
+    enabled: true,
+    updatedAt: now.toISOString(),
+    updatedBy: actor,
+  } as const;
+  const tokenSet: CredentialSet = {
+    name: 'verify',
+    revision: 1,
+    environment: {},
+    files: { 'gcp-readonly': 'gcp-readonly' },
+  };
+  let mint: ReturnType<typeof vi.fn>;
+  beforeEach(async () => {
+    mint = vi.fn(async () => 'fixture-access-token');
+    backend.mintAccessToken = mint;
+    service = new JobSecrets(
+      registry,
+      backend,
+      () => now,
+      async () => 'jlapenna',
+      new Set([account]),
+    );
+    await service.register(tokenRecord);
+    await service.publish(tokenSet, actor);
+    grant = {
+      ...grant,
+      profile: 'verify',
+      credentialSet: { name: 'verify', revision: 1 },
+    };
+    await service.grant(grant, actor);
+    job = {
+      ...job,
+      definition: {
+        repository: grant.repository,
+        name: grant.job,
+        job: { execution: { timeout: '30m' } },
+      },
+      profile: { name: 'verify', credentialSet: grant.credentialSet },
+    } as SecretJob;
+    vi.mocked(backend.checkContainer).mockClear();
+    vi.mocked(backend.addVersion).mockClear();
+  });
+
+  it.each([
+    [{ serviceAccount: undefined }, 'missing email'],
+    [{ login: 'jlapenna' }, 'login'],
+    [{ promotedVersion: '1' }, 'promoted version'],
+    [{ serviceAccount: 'user@example.com' }, 'non-service-account email'],
+  ])('rejects a record with %o (%s)', async (change) => {
+    await expect(
+      service.register({ ...tokenRecord, name: 'other-token', ...change }),
+    ).rejects.toThrow();
+    expect(await registry.get('secrets', 'other-token')).toBeUndefined();
+  });
+  it('stores no value: refuses upload and promotion without touching Secret Manager', async () => {
+    await expect(
+      service.upload('gcp-readonly', 'fixture-value', actor),
+    ).rejects.toThrow('no versions');
+    await expect(service.promote('gcp-readonly', '1', actor)).rejects.toThrow(
+      'no versions',
+    );
+    expect(backend.addVersion).not.toHaveBeenCalled();
+    expect(backend.readVersion).not.toHaveBeenCalled();
+    expect(backend.checkContainer).not.toHaveBeenCalled();
+  });
+  it('accepts a files binding and refuses environment and GitHub bindings', async () => {
+    await expect(
+      service.publish(
+        {
+          ...tokenSet,
+          revision: 2,
+          files: {},
+          environment: { CLOUDSDK_TOKEN: 'gcp-readonly' },
+        },
+        actor,
+      ),
+    ).rejects.toThrow('type mismatch');
+    await expect(
+      service.publish(
+        {
+          ...tokenSet,
+          revision: 3,
+          environment: { CLOUDSDK_TOKEN: 'gcp-readonly' },
+        },
+        actor,
+      ),
+    ).rejects.toThrow('type mismatch');
+    await expect(
+      service.publish(
+        { ...tokenSet, revision: 4, files: {}, github: 'gcp-readonly' },
+        actor,
+      ),
+    ).rejects.toThrow('type mismatch');
+    expect(
+      (await service.publish({ ...tokenSet, revision: 5 }, actor)).files,
+    ).toEqual({
+      'gcp-readonly': 'gcp-readonly',
+    });
+  });
+  it('refuses an account missing from the deployment allowlist with no mint', async () => {
+    const other = 'other-reader@supersprinklesracing.iam.gserviceaccount.com';
+    await expect(
+      service.register({
+        ...tokenRecord,
+        name: 'other-token',
+        serviceAccount: other,
+      }),
+    ).rejects.toThrow('not allowed');
+    const snapshot = await service.pin(job);
+    // The deployment later drops the account: delivery refuses before minting.
+    service = new JobSecrets(
+      registry,
+      backend,
+      () => now,
+      async () => 'jlapenna',
+    );
+    await expect(service.deliver(job, snapshot)).rejects.toThrow('not allowed');
+    await expect(
+      service.setEnabled('gcp-readonly', true, actor),
+    ).rejects.toThrow('not allowed');
+    expect(mint).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['30m', 1800],
+    ['45m', 2700],
+    ['80m', 3600],
+  ])(
+    'pins the email and mints exactly once per delivery for a %s job',
+    async (timeout, lifetime) => {
+      job.definition.job.execution.timeout = timeout;
+      const snapshot = await service.pin(job);
+      expect(snapshot.versions).toEqual({ 'gcp-readonly': account });
+      expect(await service.deliver(job, snapshot)).toEqual({
+        environment: {},
+        files: { 'gcp-readonly': 'fixture-access-token' },
+      });
+      expect(mint).toHaveBeenCalledExactlyOnceWith(account, lifetime);
+      expect(backend.readVersion).not.toHaveBeenCalled();
+      expect(registry.events).toContainEqual(
+        expect.objectContaining({
+          operation: 'deliver-gcp-token',
+          actor,
+          runOccurrence: job.id,
+          secret: 'gcp-readonly',
+          serviceAccount: account,
+        }),
+      );
+      expect(JSON.stringify(registry.events)).not.toContain('fixture-');
+      expect(JSON.stringify([...registry.rows])).not.toContain('fixture-');
+    },
+  );
+  it.each([
+    'secret-disabled',
+    'grant-revoked',
+    'other-profile',
+    'forged-snapshot',
+  ])('refuses %s with no mint', async (failure) => {
+    const snapshot = await service.pin(job);
+    if (failure === 'secret-disabled')
+      await service.disable('gcp-readonly', actor);
+    if (failure === 'grant-revoked')
+      await service.grant({ ...grant, enabled: false }, actor);
+    if (failure === 'other-profile') job.profile.name = 'other';
+    if (failure === 'forged-snapshot')
+      snapshot.versions['gcp-readonly'] =
+        'other-reader@supersprinklesracing.iam.gserviceaccount.com';
+    await expect(service.deliver(job, snapshot)).rejects.toThrow();
+    expect(mint).not.toHaveBeenCalled();
+  });
+  it('counts an enabled record as ready without minting or a container check', async () => {
+    const observation = await service.observe();
+    expect(observation.counts).toMatchObject({ total: 3, ready: 3 });
+    expect(mint).not.toHaveBeenCalled();
+    expect(backend.checkContainer).not.toHaveBeenCalledWith('gcp-readonly');
+  });
+  it('lists metadata without a token through the administration route', async () => {
+    await service.deliver(job, await service.pin(job));
+    const response = await jobSecretsHttp(
+      new Request('https://console.test/api/work/v1/credentials/secrets'),
+      {
+        principal: actor,
+        scopes: new Set(['secrets.admin']),
+        via: 'session',
+        pipelines: ['goose'],
+      } as WorkPrincipal,
+      () => service,
+    );
+    const body = await response.text();
+    expect(body).toContain(account);
+    expect(body).not.toContain('fixture-access-token');
   });
 });

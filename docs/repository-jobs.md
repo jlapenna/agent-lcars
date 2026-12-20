@@ -398,6 +398,9 @@ The broker reauthorizes the occurrence and profile before restoring the
 existing central Codex lineage, with the same shared lease, generation CAS,
 ambiguous-write recovery and terminal cleanup used by native Codex runs.
 There is no static `auth.json` job-secret binding or cloud IAM in the Pod.
+A credential set's `gcp-service-account` file binding
+([job secrets](job-secrets.md#short-lived-google-access-tokens)) delivers a
+short-lived bearer token, not a Pod identity.
 Held-lease renewal and exact-generation persistence remain available after a
 profile revocation so an already-restored rotating login can be returned;
 revocation denies new restores. They still require the original run claim
