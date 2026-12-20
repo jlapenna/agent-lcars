@@ -107,7 +107,7 @@ function workWindowStart(
   return runWindowStart(parseRunViewFilters({ window }).window, now);
 }
 
-/** When a section's data was read, as the retired Agents page showed it. */
+/** When a section's data was read. */
 function SectionFreshness({
   fetchedAt,
   testId,
@@ -244,8 +244,8 @@ export async function StoppedWorkSection({
 
 /**
  * Work's "Claimed, idle" section: open items the fleet has claimed with no
- * live run or session working them. Admin only, as on the retired Agents
- * page; nothing is read for anyone else. Filtered by the Work toolbar's
+ * live run or session working them. Admin only; nothing is read for anyone
+ * else. Filtered by the Work toolbar's
  * repository, agent and find.
  */
 export async function ClaimedIdleWorkSection({
@@ -321,7 +321,7 @@ export async function ClaimedIdleWorkSection({
       ),
   );
   // The reads that decide "idle": without them a busy item can look idle,
-  // so the section says so, as the retired Agents page did.
+  // so the section says so.
   const warnings = Array.from(
     new Set([
       ...activity.warnings.filter(

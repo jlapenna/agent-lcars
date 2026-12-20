@@ -151,6 +151,14 @@ test.describe('Bridge destination summaries @smoke', () => {
         'cli-session-liveness',
       ),
     ).toHaveText('live');
+    // The state table and the panels below it share one left edge.
+    const dispatches = page.locator('section.ops-panel', {
+      has: page.getByRole('heading', { name: 'Active dispatches' }),
+    });
+    const stateX = (await states.boundingBox())?.x;
+    const dispatchX = (await dispatches.boundingBox())?.x;
+    expect(stateX).toBeDefined();
+    expect(Math.abs((stateX ?? 0) - (dispatchX ?? -99))).toBeLessThanOrEqual(1);
 
     await page.goto('/agents?agent=codex');
     await expect(page.getByTestId('agent-state-codex')).toBeVisible();
