@@ -280,6 +280,20 @@ once right after their drain, so a fresh review or remediation whose provider
 is already in a provider-reported cooldown moves to its fallback at once
 instead of waiting up to five minutes for the next maintenance tick.
 
+A queued run whose provider is cooling down never sleeps out that cooldown
+while an authorized alternative could run it. The reroute takes the first
+authorized unattempted alternative in policy order that can claim now. For a
+GitHub review or remediation whose round is exhausted, it next restarts the
+round on a recovered first provider. Otherwise it queues the run behind the
+first authorized unattempted alternative that is busy but not cooling down,
+keeping its place in line. It stays on its cooling provider only when every
+authorized alternative is cooling down too, and then the provider backoff above
+applies (`rerouteQueuedRun` in `libs/orchestrator/src/provider-fallback.ts`).
+An empty fallback list (`--fallback-pipelines none`) still keeps the run where
+it is. The [hourly review budget](code-review-qualification.md#review-budgets)
+is not a provider's wait: it is shared by every provider, so while it is
+exhausted no reroute can help and none runs.
+
 A successor that replaces a run no executor claimed, whether a queue-stall
 reroute, its deferred new round, or a queued-cooldown reroute, keeps its
 predecessor's place in line: it carries `queuedSince` from the predecessor's
