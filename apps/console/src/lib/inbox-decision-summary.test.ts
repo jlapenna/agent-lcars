@@ -152,9 +152,9 @@ describe('Inbox decision descriptions', () => {
     'preserves the original context when model output is invalid: %j',
     async (output) => {
       fetchMock.mockResolvedValue(response(output));
-      expect(
-        await summarizeInboxDecision(inboxDecisionContext(card)),
-      ).toBeUndefined();
+      await expect(
+        summarizeInboxDecision(inboxDecisionContext(card)),
+      ).rejects.toMatchObject({ reason: 'invalid-summary' });
       expect(card.item.lastCommentBody).toContain('30 or 90 days');
     },
   );
@@ -172,12 +172,12 @@ describe('Inbox decision descriptions', () => {
     fetchMock.mockResolvedValueOnce(
       new Response('upstream failure', { status: 503 }),
     );
-    expect(
-      await summarizeInboxDecision(inboxDecisionContext(card)),
-    ).toBeUndefined();
+    await expect(
+      summarizeInboxDecision(inboxDecisionContext(card)),
+    ).rejects.toMatchObject({ reason: 'upstream-unavailable' });
     fetchMock.mockResolvedValueOnce(new Response('x'.repeat(65_537)));
-    expect(
-      await summarizeInboxDecision(inboxDecisionContext(card)),
-    ).toBeUndefined();
+    await expect(
+      summarizeInboxDecision(inboxDecisionContext(card)),
+    ).rejects.toMatchObject({ reason: 'invalid-response' });
   });
 });

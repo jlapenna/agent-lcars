@@ -3,6 +3,7 @@ import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { summaryTitle } from './handoff-summary-work';
+import { SummaryFailure } from './human-needed-summary';
 import {
   admitInboxSummary as admit,
   executeSummaries as execute,
@@ -353,5 +354,26 @@ describe('Inbox summaries through Work', () => {
       description,
     });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('records a bounded reason for each failed attempt and never the source text', async () => {
+    const { runtime } = fixture();
+    await admitInboxSummary(runtime, context('a'));
+    const report = vi.spyOn(runtime.orchestrator, 'report');
+    const generate = vi
+      .fn()
+      .mockRejectedValueOnce(new SummaryFailure('invalid-summary'))
+      .mockRejectedValueOnce(new Error('Choose a leaked into an error'))
+      .mockResolvedValueOnce(undefined);
+    await executeSummaries(runtime, generate);
+    await executeSummaries(runtime, generate);
+    await executeSummaries(runtime, generate);
+    const results = report.mock.calls.map(([, result]) => result);
+    expect(results).toEqual([
+      { ok: false, summary: 'summary-unavailable', message: 'invalid-summary' },
+      { ok: false, summary: 'summary-unavailable', message: 'internal' },
+      { ok: false, summary: 'summary-unavailable', message: 'internal' },
+    ]);
+    expect(JSON.stringify(results)).not.toContain('Choose a');
   });
 });

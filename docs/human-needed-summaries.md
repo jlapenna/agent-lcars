@@ -89,10 +89,27 @@ is capped at 64 KiB before decoding or JSON parsing, and must contain exactly
 one choice. Unread response data is canceled on failure. Non-park outcomes make
 no LLM call. Invalid output, invented commands, timeout and upstream failure
 report the summary attempt as `summary-unavailable` and leave the parked run and
-its complete original message untouched. The log records only that the
-optional summary was unavailable (with a `(timeout)` marker for Inbox decision
-summaries; handoff action summaries log unavailability without a timeout
-marker), never its contents or upstream error body.
+its complete original message untouched. The failed attempt's `result.message`
+carries exactly one bounded reason (`SummaryFailureReason` in
+`apps/console/src/lib/human-needed-summary.ts`), never source text, model
+output or an upstream body. `fetch` does not distinguish a transient network
+error from a configuration fault such as an unresolvable host or a rejected
+redirect, so both are `upstream-unavailable`:
+
+| Reason                 | Cause                                                                       |
+| ---------------------- | --------------------------------------------------------------------------- |
+| `timeout`              | The attempt's budget ran out before or while the endpoint answered          |
+| `upstream-unavailable` | Any non-timeout error `fetch` throws, HTTP 5xx or HTTP 429                  |
+| `upstream-refused`     | Any other non-2xx status, such as 401, 403 or 404                           |
+| `invalid-response`     | Missing, oversized, undecodable or non-JSON body, or not exactly one choice |
+| `invalid-summary`      | The choice's content is not JSON matching the summary schema                |
+| `invented-command`     | A handoff action's command is not copied byte-for-byte from the handoff     |
+| `source-changed`       | The handoff source run is no longer parked with the same message hash       |
+| `internal`             | Any other Console failure                                                   |
+
+Both summary kinds log the same reason in parentheses, for example
+`agent-lcars: inbox decision summary unavailable (timeout); preserving source context`,
+and never the contents or upstream error body.
 Page refreshes never regenerate a summary.
 
 ## Verification boundary

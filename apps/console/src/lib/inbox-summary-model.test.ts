@@ -50,9 +50,48 @@ describe('inbox decision summarization', () => {
     fetchMock.mockRejectedValueOnce(
       new DOMException('timed out', 'TimeoutError'),
     );
-    expect(await summarizeInboxDecision('{}')).toBeUndefined();
+    await expect(summarizeInboxDecision('{}')).rejects.toMatchObject({
+      reason: 'timeout',
+    });
     expect(warn).toHaveBeenCalledWith(
       'agent-lcars: inbox decision summary unavailable (timeout); preserving source context',
     );
   });
+
+  it.each([
+    {
+      failure: async () => new Response('x', { status: 500 }),
+      reason: 'upstream-unavailable',
+    },
+    {
+      failure: async () => new Response('x', { status: 429 }),
+      reason: 'upstream-unavailable',
+    },
+    {
+      failure: async () => new Response('x', { status: 401 }),
+      reason: 'upstream-refused',
+    },
+    {
+      failure: async () => new Response('x'.repeat(65_537)),
+      reason: 'invalid-response',
+    },
+    {
+      failure: async () => new Response('not JSON'),
+      reason: 'invalid-response',
+    },
+    { failure: async () => response(''), reason: 'invalid-summary' },
+  ])(
+    'reports $reason without logging the response',
+    async ({ failure, reason }) => {
+      fetchMock.mockImplementation(failure);
+      await expect(summarizeInboxDecision('{}')).rejects.toMatchObject({
+        reason,
+      });
+      expect(warn.mock.calls).toEqual([
+        [
+          `agent-lcars: inbox decision summary unavailable (${reason}); preserving source context`,
+        ],
+      ]);
+    },
+  );
 });

@@ -8,6 +8,9 @@ import {
   summarizeHumanNeeded,
 } from './human-needed-summary';
 
+const warn = vi.hoisted(() => vi.fn());
+vi.mock('@agent-lcars/logging', () => ({ logger: { warn } }));
+
 const actions = [
   { text: 'Send the result back to resume work.' },
   {
@@ -37,6 +40,7 @@ beforeEach(() => {
   vi.stubEnv('AGENT_LCARS_HANDOFF_SUMMARY_API_KEY', 'test-only-key');
   vi.stubEnv('AGENT_LCARS_HANDOFF_SUMMARY_MODEL', 'small-summary-model');
   vi.stubGlobal('fetch', fetchMock.mockReset());
+  warn.mockReset();
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -76,12 +80,12 @@ describe('human-needed summarization', () => {
       });
       expect(timeout).toHaveBeenCalledWith(5_000);
       fetchMock.mockClear();
-      expect(
-        await summarizeHumanNeeded(result, {
+      await expect(
+        summarizeHumanNeeded(result, {
           deadline: now.getTime() + 5_000,
           now: () => now,
         }),
-      ).toEqual(result);
+      ).rejects.toMatchObject({ reason: 'timeout' });
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
       timeout.mockRestore();
@@ -113,30 +117,114 @@ describe('human-needed summarization', () => {
 
   it.each([
     {
-      actions: [
-        { text: 'Invented command', command: 'deployctl apply --force' },
-        actions[0],
-      ],
+      output: {
+        actions: [
+          { text: 'Invented command', command: 'deployctl apply --force' },
+          actions[0],
+        ],
+      },
+      reason: 'invented-command',
     },
-    { actions: [actions[0]] },
-    { actions: [...actions, ...actions] },
-    { actions: [{ text: 'x'.repeat(401) }, actions[0]] },
-    { actions: [{ text: 'Extra field', execute: true }, actions[0]] },
+    { output: { actions: [actions[0]] }, reason: 'invalid-summary' },
+    {
+      output: { actions: [...actions, ...actions] },
+      reason: 'invalid-summary',
+    },
+    {
+      output: { actions: [{ text: 'x'.repeat(401) }, actions[0]] },
+      reason: 'invalid-summary',
+    },
+    {
+      output: { actions: [{ text: 'Extra field', execute: true }, actions[0]] },
+      reason: 'invalid-summary',
+    },
+    { output: null, reason: 'invalid-summary' },
   ])(
-    'keeps the original message when output is unsafe or malformed: %j',
-    async (output) => {
+    'rejects unsafe or malformed output as $reason: $output',
+    async ({ output, reason }) => {
       fetchMock.mockResolvedValue(response(output));
-      expect(await summarizeHumanNeeded(result)).toBe(result);
+      await expect(summarizeHumanNeeded(result)).rejects.toMatchObject({
+        reason,
+      });
+      expect(warn).toHaveBeenCalledWith(
+        `agent-lcars: human-needed summary unavailable (${reason}); preserving full handoff`,
+      );
     },
   );
 
+  it('rejects content that is not JSON as an invalid summary', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: 'not JSON' } }] }),
+      ),
+    );
+    await expect(summarizeHumanNeeded(result)).rejects.toMatchObject({
+      reason: 'invalid-summary',
+    });
+  });
+
   it.each([
-    () => Promise.reject(new DOMException('timed out', 'TimeoutError')),
-    async () => new Response('sensitive upstream response', { status: 503 }),
-    async () => new Response('not JSON'),
-  ])('settles normally when the summary service fails', async (failure) => {
-    fetchMock.mockImplementation(failure);
-    expect(await summarizeHumanNeeded(result)).toBe(result);
+    {
+      failure: () =>
+        Promise.reject(new DOMException('timed out', 'TimeoutError')),
+      reason: 'timeout',
+    },
+    {
+      failure: () => Promise.reject(new TypeError('fetch failed')),
+      reason: 'upstream-unavailable',
+    },
+    {
+      failure: async () =>
+        new Response('sensitive upstream response', { status: 500 }),
+      reason: 'upstream-unavailable',
+    },
+    {
+      failure: async () =>
+        new Response('sensitive upstream response', { status: 503 }),
+      reason: 'upstream-unavailable',
+    },
+    {
+      failure: async () => new Response('slow down', { status: 429 }),
+      reason: 'upstream-unavailable',
+    },
+    {
+      failure: async () => new Response('bad key', { status: 401 }),
+      reason: 'upstream-refused',
+    },
+    {
+      failure: async () => new Response(null, { status: 404 }),
+      reason: 'upstream-refused',
+    },
+    {
+      failure: async () => new Response('not JSON'),
+      reason: 'invalid-response',
+    },
+    { failure: async () => new Response(null), reason: 'invalid-response' },
+  ])(
+    'reports $reason when the summary service fails',
+    async ({ failure, reason }) => {
+      fetchMock.mockImplementation(failure);
+      await expect(summarizeHumanNeeded(result)).rejects.toMatchObject({
+        reason,
+      });
+      // Only the bounded reason is logged, never the upstream body.
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls[0]).toEqual([
+        `agent-lcars: human-needed summary unavailable (${reason}); preserving full handoff`,
+      ]);
+    },
+  );
+
+  it('reports a timeout that interrupts the response body', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new DOMException('timed out', 'TimeoutError'));
+      },
+    });
+    fetchMock.mockResolvedValue(new Response(body));
+    await expect(summarizeHumanNeeded(result)).rejects.toMatchObject({
+      reason: 'timeout',
+    });
   });
 
   it.each(['single chunk', 'multiple chunks'])(
@@ -169,7 +257,9 @@ describe('human-needed summarization', () => {
         { highWaterMark: 0 },
       );
       fetchMock.mockResolvedValue(new Response(body));
-      expect(await summarizeHumanNeeded(result)).toBe(result);
+      await expect(summarizeHumanNeeded(result)).rejects.toMatchObject({
+        reason: 'invalid-response',
+      });
       expect(cancel).toHaveBeenCalledOnce();
     },
   );
@@ -179,14 +269,18 @@ describe('human-needed summarization', () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ choices: [choice, choice] })),
     );
-    expect(await summarizeHumanNeeded(result)).toBe(result);
+    await expect(summarizeHumanNeeded(result)).rejects.toMatchObject({
+      reason: 'invalid-response',
+    });
   });
 
   it('cancels an HTTP error body without reading it', async () => {
     const cancel = vi.fn();
     const body = new ReadableStream<Uint8Array>({ cancel });
     fetchMock.mockResolvedValue(new Response(body, { status: 503 }));
-    expect(await summarizeHumanNeeded(result)).toBe(result);
+    await expect(summarizeHumanNeeded(result)).rejects.toMatchObject({
+      reason: 'upstream-unavailable',
+    });
     expect(cancel).toHaveBeenCalledOnce();
   });
 
