@@ -765,6 +765,44 @@ describe('durable lifecycle metric accounting', () => {
       ]),
     ).toContain('lcars_product_provider_wait_runs{pipeline="claude"} 0\n');
   });
+  it('counts a summary run deferred for its unavailable endpoint as a provider wait', () => {
+    const summary = run({
+      runId: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1',
+      pipeline: 'inbox-summary',
+      createdAt: '2026-10-10T06:00:00.000Z',
+      queue: { state: 'queued', deferredUntil: '2026-10-10T12:05:00.000Z' },
+    });
+    const waiting = snapshot([summary]);
+    expect(waiting).toContain(
+      'lcars_product_provider_wait_runs{pipeline="unknown"} 1\n',
+    );
+    expect(waiting).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="unknown"} 0\n',
+    );
+    // Once due, it ages from the end of the deferral, not from admission.
+    const due = snapshot([
+      {
+        ...summary,
+        queue: { state: 'queued', deferredUntil: '2026-10-10T11:50:00.000Z' },
+      },
+    ]);
+    expect(due).toContain(
+      'lcars_product_provider_wait_runs{pipeline="unknown"} 0\n',
+    );
+    expect(due).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="unknown"} 600\n',
+    );
+    // Other work keeps aging from admission through a lifecycle deferral.
+    expect(
+      snapshot([
+        run({
+          queue: { state: 'queued', deferredUntil: '2026-10-10T11:50:00.000Z' },
+        }),
+      ]),
+    ).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 1200\n',
+    );
+  });
   it('counts queued runs under an unexpired provider cooldown as provider waits (#3822)', () => {
     const records = (runs: Run[]): LifecycleMetricRecords => ({
       recentRuns: runs,

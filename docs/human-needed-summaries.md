@@ -156,6 +156,20 @@ at most four attempts per background pass and one per maintenance tick. The
 queue's live-claim ceilings are 3 for `inbox-summary` and 1 for
 `handoff-summary` (`QUEUE_PIPELINE_MAX_LIVE_CLAIMS`).
 
+An `upstream-unavailable` failure (network error, HTTP 5xx or 429) does not
+settle the attempt. Console releases its claim with a 10-minute queue
+deferral (`queue.deferredUntil`), the attempt does not count toward the
+revision's automatic retries, and the current pass ends without claiming
+more summary Work. While the endpoint stays down, each deferred run is retried
+at most once per deferral, and the item keeps showing "Generating summary…"
+until the route recovers. A newer source revision admitted meanwhile cancels
+the deferred attempt, whose input is obsolete, and is claimable at once. Every other
+failure reason settles as `summary-unavailable` and spends one of the
+revision's automatic retries, so a permanent misconfiguration
+(`upstream-refused`) still finishes instead of waiting indefinitely. Queue age
+metrics treat the deferral as a provider wait (`provider_wait_runs` in
+[product lifecycle metrics](product-lifecycle-metrics.md)).
+
 Descriptions render behind Suspense, so the queue and reply controls do not
 wait. A pending description shows "Generating summary…" beside the fallback
 text. When configuration is absent or generation fails, native rows retain

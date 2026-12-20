@@ -34,6 +34,9 @@ const sourceSchema = z.union([
   }),
 ]);
 const inputSchema = z.strictObject({ context: z.string().min(1) });
+/** How long an attempt whose model endpoint is unavailable waits in the queue
+ * before it is claimed again (docs/human-needed-summaries.md). */
+export const UPSTREAM_DEFERRAL_MS = 10 * 60_000;
 
 export async function admitInboxSummary(
   runtime: OrchestratorRouteDeps,
@@ -104,7 +107,8 @@ export async function admitInboxSummary(
 
 /** Uses the same durable claims, token fencing and completion transactions as
  * coding work. Background passes execute at most four attempts. Maintenance
- * executes one within its request deadline, reserving five seconds to settle. */
+ * executes one within its request deadline, reserving five seconds to settle.
+ * An unavailable endpoint defers the attempt and ends the pass. */
 export async function executeSummaries(
   runtime: OrchestratorRouteDeps,
   generate: typeof summarizeInboxDecision = summarizeInboxDecision,
@@ -186,12 +190,22 @@ export async function executeSummaries(
         result = { ok: true, summary: 'inbox-summary', message: description };
       }
     } catch (error) {
+      const reason = summaryFailureReason(error);
+      if (reason === 'upstream-unavailable') {
+        // An unavailable endpoint fails every input alike. Keep this attempt
+        // and its retry budget for the route's recovery, and stop the pass.
+        const now = Date.now();
+        await runtime.store.releaseQueuedRunClaim({
+          runId: run.runId,
+          claimedBy: 'console-model-call',
+          tokenHash: fingerprint,
+          now: new Date(now).toISOString(),
+          deferredUntil: new Date(now + UPSTREAM_DEFERRAL_MS).toISOString(),
+        });
+        return;
+      }
       // Persist a bounded reason, never raw source text or provider output.
-      result = {
-        ok: false,
-        summary: 'summary-unavailable',
-        message: summaryFailureReason(error),
-      };
+      result = { ok: false, summary: 'summary-unavailable', message: reason };
     }
     await runtime.orchestrator.report(run.runId, result, fingerprint);
   }
