@@ -26,6 +26,8 @@ interface ReferenceContext {
   mode?: string;
   /** The stored native Work spec opted into `deliverable: report`. */
   report?: boolean;
+  /** The runner recovered the report after this non-zero provider exit. */
+  recoveredAfterProviderExit?: number;
 }
 
 /** Restrict REST-sourced permalinks to this repository, anchor and artifact.
@@ -113,6 +115,12 @@ export function toRunResult(
       ? {}
       : { relatedRefs }),
     ...(finalMessage === undefined ? {} : { message: finalMessage }),
+    // Only a settled report can have been recovered from its saved body.
+    ...(ok &&
+    outcome === 'report' &&
+    context?.recoveredAfterProviderExit !== undefined
+      ? { recoveredAfterProviderExit: context.recoveredAfterProviderExit }
+      : {}),
   };
 }
 

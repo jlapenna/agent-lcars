@@ -229,6 +229,37 @@ describe('declared native report (#2845)', () => {
     ).toEqual({ ok: true, summary: 'report', message: '# Findings' });
   });
 
+  it('records the provider exit a settled report was recovered after', () => {
+    const message =
+      '> Recovered after the provider exited 124 before finishing; the content may be incomplete.\n\n# Findings';
+    expect(
+      toRunResult('octo/example', 'report', null, message, {
+        ...report,
+        recoveredAfterProviderExit: 124,
+      }),
+    ).toEqual({
+      ok: true,
+      summary: 'report',
+      message,
+      recoveredAfterProviderExit: 124,
+    });
+  });
+
+  it('records a recovered exit only on a settled report', () => {
+    for (const [outcome, message, context] of [
+      ['park', 'Blocked on access', report],
+      ['report', ' \n ', report],
+      ['report', '# Findings', { mode: 'implement' }],
+    ] as const) {
+      expect(
+        toRunResult('octo/example', outcome, null, message, {
+          ...context,
+          recoveredAfterProviderExit: 1,
+        }),
+      ).not.toHaveProperty('recoveredAfterProviderExit');
+    }
+  });
+
   it('refuses a report without the immutable opt-in', () => {
     for (const context of [
       undefined,

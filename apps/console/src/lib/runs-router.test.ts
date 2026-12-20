@@ -1860,7 +1860,13 @@ describe('report deliverable across a provider fallback', () => {
       { ...ctx, bearerToken: secondClaim.token },
       'POST',
       runPath(secondClaim.runId, '/complete'),
-      { outcome: 'report', outcomeReference: null, message: '# Findings' },
+      {
+        outcome: 'report',
+        outcomeReference: null,
+        message: '# Findings',
+        // The runner recovered the saved body after a deadline kill.
+        recoveredAfterProviderExit: 124,
+      },
     );
     expect(reported.status).toBe(200);
 
@@ -1868,6 +1874,7 @@ describe('report deliverable across a provider fallback', () => {
       ok: true,
       summary: 'report',
       message: '# Findings',
+      recoveredAfterProviderExit: 124,
     });
     const task = await store.readTask({ workId });
     const runs = await store.listRuns({ workId });

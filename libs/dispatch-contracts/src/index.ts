@@ -53,6 +53,7 @@ export {
   runEvidenceSchema,
 } from './run-evidence';
 export {
+  recoveredProviderExitSchema,
   RUN_MESSAGE_MAX_BYTES,
   RUN_MESSAGE_PREVIEW_MAX,
   runMessageBytes,

@@ -31,30 +31,40 @@ report_message_usable() {
 # Unlike the byte-exact park and no-op records, the report's two lines may
 # come in either order, with or without the `<!-- -->` wrapper, and with
 # surrounding whitespace or CR; each must still name this exact attempt.
+# The record's last nonblank line may be the end marker
+# `agent-result:v1:report-end:<attempt>` (same forms), written only once the
+# report is whole; it is stripped from the body. Agents do build the record
+# incrementally, so with a second argument of 1 a body without it is refused:
+# after a non-zero provider exit nothing else proves the body was finished.
 native_report_source() {
-  python3 -I - "$NATIVE_WORK_OUTCOME_FILE" "$ATTEMPT_ID" "$RUN_MESSAGE_MAX_BYTES" "$RUNNER_TEMP" "$1" <<'PYTHON'
+  python3 -I - "$NATIVE_WORK_OUTCOME_FILE" "$ATTEMPT_ID" "$RUN_MESSAGE_MAX_BYTES" "$RUNNER_TEMP" "$1" "${2:-0}" <<'PYTHON'
 import os
 import stat
 import sys
 import tempfile
 
-record, attempt, limit, directory, fallback = sys.argv[1:]
+record, attempt, limit, directory, fallback, require_end = sys.argv[1:]
 expected = sorted([f"agent-result:v1:report:{attempt}", f"attempt-claim:{attempt}"])
+end_marker = f"agent-result:v1:report-end:{attempt}"
 # Bounds each marker line so a record without newlines cannot force an
 # unbounded read.
 MARKER_LINE_LIMIT = 1024
 ASCII_SPACE = " \t\r\n"
 
 
-def marker(line):
-    if not line.endswith(b"\n"):
-        sys.exit(1)
+def unwrap(text):
     # ASCII whitespace only, as the contract states: other Unicode
     # whitespace leaves the line unequal to its marker.
-    text = line.decode("utf-8", errors="strict").strip(ASCII_SPACE)
+    text = text.strip(ASCII_SPACE)
     if text.startswith("<!--") and text.endswith("-->"):
         text = text[4:-3].strip(ASCII_SPACE)
     return text
+
+
+def marker(line):
+    if not line.endswith(b"\n"):
+        sys.exit(1)
+    return unwrap(line.decode("utf-8", errors="strict"))
 
 
 try:
@@ -65,7 +75,16 @@ try:
         markers = [marker(stream.readline(MARKER_LINE_LIMIT)) for _ in range(2)]
         if sorted(markers) != expected:
             sys.exit(1)
-        body = stream.read(int(limit) + 1)
+        # Room for the end marker line beyond the body's own bound.
+        body = stream.read(int(limit) + MARKER_LINE_LIMIT + 1)
+        if stream.read(1):
+            sys.exit(1)
+    content = body.rstrip(ASCII_SPACE.encode())
+    start = content.rfind(b"\n") + 1
+    if unwrap(content[start:].decode("utf-8", errors="strict")) == end_marker:
+        body = content[:start]
+    elif require_end == "1":
+        sys.exit(1)
     if len(body) > int(limit):
         sys.exit(1)
     if body:
@@ -78,6 +97,19 @@ try:
 except (OSError, UnicodeError):
     sys.exit(1)
 PYTHON
+}
+
+# A report settled after a non-zero provider exit says so above its body, so
+# every reader sees it was recovered rather than delivered by a clean finish.
+# Prints the annotated copy's path.
+recovered_report_source() {
+  local source="$1" provider_exit="$2" annotated
+  annotated="$(mktemp "$RUNNER_TEMP/report-recovered.XXXXXX")" || return 1
+  {
+    printf '> Recovered after the provider exited %s before finishing; the content may be incomplete.\n\n' "$provider_exit"
+    cat "$source"
+  } > "$annotated" || return 1
+  printf '%s\n' "$annotated"
 }
 
 # Validate one attempt-bound Work receipt. Ownership is checked again by

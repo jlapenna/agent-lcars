@@ -153,11 +153,22 @@ Read-only work whose result is findings, not a change, opts in at creation
 with the immutable `WorkSpec.deliverable: 'report'`
 (`lcars work create ... --deliverable report`, or Quick Task's "Read-only
 report" checkbox). The direct runner submits the saved report body, even if the provider later
-replies again. A record with a nonblank saved body settles as `report` whatever
-the provider exit, including a deadline kill (124, or 137 with a timeout
-receipt); the provider exit then appears only in the run log, as
-`Submitted report ... after provider exit N`. Legacy two-line report records
-use the final provider message and still require exit 0. A provider-limit or
+replies again. The record ends with the end marker
+`<!-- agent-result:v1:report-end:$ATTEMPT_ID -->` as its last nonblank line
+(bare or wrapped, surrounding ASCII whitespace and CR ignored), which the
+agent writes only once the whole report is in place; the runner strips it
+from the submitted body. After a provider exit of 0 the end marker is
+optional and the report settles as before. After a non-zero provider exit,
+including a deadline kill (124, or 137 with a timeout receipt), only a
+nonblank saved body that ends with the end marker settles as `report`: agents
+do build the record incrementally (write, then append or edit), so a body
+without the end marker may be a draft and keeps the failure outcome. Such a
+recovered report is published with the header line
+`> Recovered after the provider exited N before finishing; the content may be incomplete.`
+above the body, the run result records `recoveredAfterProviderExit: N`, and
+the run log shows `Submitted report ... after provider exit N`. Legacy
+two-line report records use the final provider message and still require
+exit 0. A provider-limit or
 provider-capacity stop still reclassifies the run, and a runner-forced failure
 (a Codex credential fence or a failed credential persistence) is never settled
 by a saved body.
