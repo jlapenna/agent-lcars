@@ -27,6 +27,7 @@ import {
   type Decision,
   isRefusal,
   type Refusal,
+  releaseQueuedClaim,
 } from './decide';
 import { itemStateEventOutbox, taskDerivedFrom } from './item-state';
 import {
@@ -42,7 +43,6 @@ import {
   type GithubAnchorProjection,
   githubAnchorProjectionSchema,
   githubAnchorSchema,
-  isClaimant,
   isLive,
   issueSnapshotIdSchema,
   isWorkAnchor,
@@ -1985,31 +1985,14 @@ export class FirestoreStore implements OrchestratorStore {
     now: string;
     deferredUntil?: string;
   }): Promise<boolean> {
-    const ref = this.#runRef(input.runId);
-    return this.#firestore.runTransaction(async (tx) => {
-      const snapshot = await tx.get(ref);
-      if (!snapshot.exists) return false;
-      const run = runSchema.parse(snapshot.data());
-      if (
-        !isLive(run.state) ||
-        run.credentialOperation !== undefined ||
-        !isClaimant(run, input.tokenHash) ||
-        run.queue?.claimedBy !== input.claimedBy
-      ) {
-        return false;
-      }
-      tx.set(ref, {
-        ...run,
-        queue: {
-          state: 'queued',
-          ...(input.deferredUntil === undefined
-            ? {}
-            : { deferredUntil: input.deferredUntil }),
-        },
-        updatedAt: input.now,
-      });
-      return true;
+    const outcome = await this.transactRun({
+      runId: input.runId,
+      decide: ({ task, run }) =>
+        task === undefined || run === undefined
+          ? { refused: true, reason: 'unknown-run' }
+          : releaseQueuedClaim({ ...input, task: task.task, run }),
     });
+    return !isRefusal(outcome);
   }
 
   #taskRef(id: TaskId): DocumentReference {

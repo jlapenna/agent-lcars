@@ -549,4 +549,65 @@ describe('Inbox summaries through Work', () => {
       description: 'Choose b.',
     });
   });
+  it('admits a revision that arrives while the attempt waits on an unavailable endpoint', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { runtime } = fixture();
+    await admitInboxSummary(runtime, context('a'));
+    const generate = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        // The claimed attempt only records B as desired.
+        expect(await admitInboxSummary(runtime, context('b'))).toEqual({
+          pending: true,
+        });
+        throw new SummaryFailure('upstream-unavailable');
+      })
+      .mockImplementation(
+        async (input: string) => `Choose ${JSON.parse(input).revision}.`,
+      );
+    const report = vi.spyOn(runtime.orchestrator, 'report');
+    await executeSummaries(runtime, generate);
+    expect(report).not.toHaveBeenCalled();
+    // Releasing the obsolete attempt admits B at once, with no deferral; a
+    // later refresh of B is a duplicate and could not do it.
+    await runtime.drain();
+    expect(await runtime.store.listQueuedRuns()).toMatchObject([
+      { runId: expect.stringMatching(/\/r2$/u), revisionAttempt: 1 },
+    ]);
+    expect((await runtime.store.listQueuedRuns())[0]?.queue).toEqual({
+      state: 'queued',
+    });
+    await executeSummaries(runtime, generate);
+    expect(
+      generate.mock.calls.map(([input]) => JSON.parse(input).revision),
+    ).toEqual(['a', 'b']);
+    expect(await admitInboxSummary(runtime, context('b'))).toEqual({
+      pending: false,
+      description: 'Choose b.',
+    });
+  });
+
+  it('probes waiting inputs before a deferred retry across maintenance ticks', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { runtime } = fixture();
+    for (const number of [1, 2, 3, 4]) {
+      await admitInboxSummary(runtime, context('a', number));
+      vi.setSystemTime(Date.now() + 1_000);
+    }
+    await runtime.drain();
+    const generate = vi.fn(async (input: string) => {
+      void input;
+      throw new SummaryFailure('upstream-unavailable');
+    });
+    const probed = () =>
+      generate.mock.calls.map(([input]) => JSON.parse(input).number);
+    // Maintenance claims one summary every five minutes.
+    for (let tick = 0; tick < 6; tick++) {
+      await execute(runtime, generate, Date.now() + 45_000);
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+    }
+    // The first deferral expires at minute 10, yet input 4 is probed before
+    // any retry, and retries follow their eligibility order.
+    expect(probed()).toEqual([1, 2, 3, 4, 1, 2]);
+  });
 });

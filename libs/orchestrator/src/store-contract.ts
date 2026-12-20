@@ -906,6 +906,65 @@ export function runOrchestratorStoreContract(
       });
     });
 
+    it('releases a superseded claim by admitting the desired revision in the same transaction', async () => {
+      const store = await makeStore();
+      const clock = new TestClock(T0);
+      const orchestrator = new Orchestrator(store, clock);
+      const taskId = { workId: '01J5Z3K9QX8F0N2B4V6C8D1E3H' };
+      const request = (key: string) =>
+        orchestrator.request({
+          taskId,
+          requestId: key,
+          pipeline: 'opencode',
+          work: TASK_WORK,
+          sourceRevision: { key, input: { context: key } },
+        });
+      const a = await request('a');
+      if (isRefusal(a)) throw new Error(a.reason);
+      const runA = decidedRun(a);
+      await store.enqueueRun({ runId: runA.runId, now: T0 });
+      const claim = {
+        pipelines: ['opencode'],
+        now: T0,
+        claimedBy: 'summary',
+        claimedBySubject: 'executor@example.com',
+        tokenHash: 'a'.repeat(64),
+      };
+      expect((await store.claimQueuedRun(claim))?.runId).toBe(runA.runId);
+      // Admission while A is claimed only records B as desired.
+      await request('b');
+      expect((await store.readTask(taskId))?.task.activeRunId).toBe(runA.runId);
+      expect(
+        await store.releaseQueuedRunClaim({
+          runId: runA.runId,
+          claimedBy: claim.claimedBy,
+          tokenHash: claim.tokenHash,
+          now: T0,
+          deferredUntil: '2026-08-15T12:10:00.000Z',
+        }),
+      ).toBe(true);
+      expect(await store.readRun(runA.runId)).toMatchObject({
+        state: 'canceled',
+      });
+      const history = await store.listRuns(taskId);
+      expect(history.map((run) => run.sourceRevision?.key)).toEqual(['a', 'b']);
+      const successor = history[1];
+      expect(successor).toMatchObject({ state: 'pending', revisionAttempt: 1 });
+      expect(successor?.queue?.deferredUntil).toBeUndefined();
+      expect((await store.readTask(taskId))?.task.activeRunId).toBe(
+        successor?.runId,
+      );
+      // The released claim no longer owns anything.
+      expect(
+        await store.releaseQueuedRunClaim({
+          runId: runA.runId,
+          claimedBy: claim.claimedBy,
+          tokenHash: claim.tokenHash,
+          now: T0,
+        }),
+      ).toBe(false);
+    });
+
     it('retries a lost read-only claw round under the finite budget, but never an effectful recipe', async () => {
       for (const [pipeline, retried] of [
         ['claw-investigator', 1],
@@ -5268,6 +5327,63 @@ export function runOrchestratorStoreContract(
         expect(
           (await store.readQueueAdmissionStatus(current)).providers[0],
         ).toMatchObject({ queued: 0, liveClaims: 0, eligible: 0 });
+      });
+
+      it('orders a deferred release by its next eligibility, behind runs queued before then', async () => {
+        const { store, orchestrator, clock } = await fixture();
+        const runs = [
+          await queuedRun(orchestrator, 'q981'),
+          await queuedRun(orchestrator, 'q982'),
+          await queuedRun(orchestrator, 'q983'),
+        ];
+        for (const run of runs)
+          await store.enqueueRun({ runId: run.runId, now: clock.now() });
+        const claim = (now: string) => ({
+          pipelines: ['claude'],
+          now,
+          claimedBy: 'order-test',
+          claimedBySubject: 'executor@example.com',
+          tokenHash: 'a'.repeat(64),
+        });
+        const deferTick = async () => {
+          const claimed = await store.claimQueuedRun(claim(clock.now()));
+          if (claimed === undefined) throw new Error('missing claim');
+          await store.releaseQueuedRunClaim({
+            runId: claimed.runId,
+            claimedBy: 'order-test',
+            tokenHash: 'a'.repeat(64),
+            now: clock.now(),
+            deferredUntil: new Date(
+              Date.parse(clock.now()) + 10 * 60_000,
+            ).toISOString(),
+          });
+          clock.advanceMinutes(5);
+          return claimed.runId;
+        };
+        // One claim per maintenance tick, each released with a deferral.
+        expect(await deferTick()).toBe(runs[0]?.runId);
+        expect(await deferTick()).toBe(runs[1]?.runId);
+        // The first deferral has expired, but the third run queued before it
+        // became eligible again.
+        expect(await deferTick()).toBe(runs[2]?.runId);
+        expect(await deferTick()).toBe(runs[0]?.runId);
+        expect((await store.listQueuedRuns()).map((run) => run.runId)).toEqual([
+          runs[1]?.runId,
+          runs[2]?.runId,
+          runs[0]?.runId,
+        ]);
+        // A release without a deferral keeps its place in line.
+        const head = await store.claimQueuedRun(claim(clock.now()));
+        expect(head?.runId).toBe(runs[1]?.runId);
+        await store.releaseQueuedRunClaim({
+          runId: runs[1]?.runId ?? '',
+          claimedBy: 'order-test',
+          tokenHash: 'a'.repeat(64),
+          now: clock.now(),
+        });
+        expect((await store.claimQueuedRun(claim(clock.now())))?.runId).toBe(
+          runs[1]?.runId,
+        );
       });
 
       it('reports the authoritative quota hold and removes its admission effect exactly at reset', async () => {
