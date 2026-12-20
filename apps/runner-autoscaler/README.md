@@ -785,6 +785,24 @@ single-run canary before activation. This repository does not make that IAM
 change; queue readiness does not bypass the broker's lease and repository
 authorization checks.
 
+### Google Cloud CLI
+
+The image installs `google-cloud-cli` from Google's apt repository, unpinned
+like `gh`, and its build fails unless `gcloud --version` runs. The image runs
+it on the base's `python3` (`CLOUDSDK_PYTHON`) and deletes the bundled
+interpreter and its bytecode, which cuts the SDK from 826 MB to 394 MB
+uncompressed. The tool carries
+no credential: there is no Pod identity, key or metadata credential. A Goose
+recipe whose credential set binds a `gcp-service-account` record receives a
+short-lived access-token file under `LCARS_JOB_SECRET_FILES_DIR` and points
+`CLOUDSDK_AUTH_ACCESS_TOKEN_FILE` at it
+([job secrets](../../docs/job-secrets.md)).
+The `sprinkles-verify` profile is the first consumer: it admits only sprinkles'
+`verify-deployment` recipe, runs its tools on the Claude subscription login
+(`providerAuth: "claude"`) and selects the `sprinkles-verify` credential set.
+`sprinkles-jobs`, which runs `heal-pr` on pull-request code, holds no
+credential set.
+
 ## Runner-image helpers
 
 Beyond `direct-runner.sh`, these single-purpose helpers live in
