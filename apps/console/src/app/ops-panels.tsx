@@ -412,19 +412,20 @@ function DispatchTelemetry({
           </span>
         }
         detail={
-          agentsRunning ? (
+          figures.runningRuns === undefined ? (
+            'live runs unavailable'
+          ) : (
             <>
               <span data-testid="metric-running-attempts">
-                {plural(agentsRunning.runningRuns, 'running run')}
+                {plural(figures.runningRuns, 'running run')}
               </span>
               {' · '}
-              {plural(agentsRunning.cliSessions, 'CLI session')}
-              {agentsRunning.byAgent && ` · ${agentsRunning.byAgent}`}
+              {agentsRunning
+                ? `${plural(agentsRunning.cliSessions, 'CLI session')}${
+                    agentsRunning.byAgent ? ` · ${agentsRunning.byAgent}` : ''
+                  }`
+                : 'CLI sessions unavailable'}
             </>
-          ) : figures.queueDepth ? (
-            'CLI sessions unavailable'
-          ) : (
-            'live runs unavailable'
           )
         }
         spark={history?.running}

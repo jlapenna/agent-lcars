@@ -22,10 +22,12 @@ const UNAVAILABLE = '—';
 export interface DispatchFigures {
   /** Shown live runs not yet running (queued or claimed). */
   queueDepth?: { count: number; claimed: number; oldestSeconds?: number };
+  /** Shown running runs; present whenever the live read succeeded, even
+   * when the CLI-session read failed. */
+  runningRuns?: number;
   /** Shown running runs plus the active CLI sessions shown beside them. */
   agentsRunning?: {
     count: number;
-    runningRuns: number;
     cliSessions: number;
     /** `pipeline count` pairs, runs and CLI sessions together. */
     byAgent: string;
@@ -95,11 +97,11 @@ export function dispatchFigures({
           }
         : {}),
     },
+    runningRuns: runningRuns.length,
     ...(activeCli
       ? {
           agentsRunning: {
             count: runningRuns.length + activeCli.size,
-            runningRuns: runningRuns.length,
             cliSessions: activeCli.size,
             byAgent: [...byAgent]
               .map(([agent, count]) => `${agent} ${count}`)

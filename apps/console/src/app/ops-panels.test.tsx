@@ -90,9 +90,9 @@ describe('ActiveDispatchesPanel', () => {
             queue: { queued: 3, claimed: 1, running: 2 },
             figures: {
               queueDepth: { count: 2, claimed: 1, oldestSeconds: 1_080 },
+              runningRuns: 1,
               agentsRunning: {
                 count: 4,
-                runningRuns: 1,
                 cliSessions: 3,
                 byAgent: 'claude 1 · codex 3',
               },
@@ -133,7 +133,7 @@ describe('ActiveDispatchesPanel', () => {
       <MantineProvider>
         <ActiveDispatchesPanel
           lifecycle={{
-            figures: { queueDepth: { count: 0, claimed: 0 } },
+            figures: { queueDepth: { count: 0, claimed: 0 }, runningRuns: 2 },
             historyNote: 'kept per repository, not per agent or find',
           }}
           liveRuns={[]}
@@ -150,8 +150,12 @@ describe('ActiveDispatchesPanel', () => {
       /^0$/,
     );
     expect(screen.getByTestId('metric-agents-running')).toHaveTextContent('—');
+    // The running runs stay visible when only the CLI read failed.
+    expect(screen.getByTestId('metric-running-attempts')).toHaveTextContent(
+      '2 running runs',
+    );
     expect(screen.getByTestId('dispatch-agents-running')).toHaveTextContent(
-      'CLI sessions unavailable',
+      '2 running runs · CLI sessions unavailable',
     );
   });
 

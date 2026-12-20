@@ -16,8 +16,10 @@ import { getArchiveTokenTotal } from './session-archive';
  * a zero.
  */
 export interface ShellReadouts extends ShellIdentity {
-  /** Present for maintainers only. Absent figures read as unavailable. */
-  fleet?: { online?: number; capacity?: number };
+  /** Present for maintainers only. Absent figures read as unavailable.
+   * `expiresAt` is the runner producers' own deadline: past it the frame
+   * shows the figure unavailable, as the Bridge's fleet chip does. */
+  fleet?: { online?: number; capacity?: number; expiresAt?: string };
   /** Admitted runs not yet running (queued + claimed). */
   queueDepth?: number;
   liveRuns?: number;
@@ -129,7 +131,13 @@ export async function loadShellReadouts(): Promise<ShellReadouts | undefined> {
   return {
     ...base,
     ...(fleet?.online !== undefined
-      ? { fleet: { online: fleet.online, capacity: fleet.capacity } }
+      ? {
+          fleet: {
+            online: fleet.online,
+            capacity: fleet.capacity,
+            expiresAt: fleet.githubExpiresAt,
+          },
+        }
       : {}),
     ...(activity && queue
       ? {

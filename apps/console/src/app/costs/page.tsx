@@ -8,7 +8,6 @@ import { auth } from '../../auth';
 import { getWatchedRepos, repoKey } from '../../lib/github-client';
 import {
   archiveDaysParam,
-  DEFAULT_ARCHIVE_DAYS,
   describeArchiveWindow,
   getSessionArchive,
   type SessionArchiveQuery,
@@ -30,7 +29,11 @@ import { NavPageLoading, PageLoading } from '../page-loading';
 import { loadSpendTodayReadout } from '../spend-today-readout';
 import { withConsolePageShell } from '../with-console-page-shell';
 import { CodexTokenBreakdown } from './codex-token-breakdown';
-import { parseCostsQuery } from './costs-query';
+import {
+  archiveHref,
+  costsNavigationHrefs,
+  parseCostsQuery,
+} from './costs-query';
 import { CostsWorkspace } from './costs-workspace';
 import { LedgerTables } from './ledger-tables';
 import { SpendBreakdowns } from './spend-breakdowns';
@@ -204,27 +207,6 @@ async function CostsBody({
   );
 }
 
-function archiveHref(
-  query: SessionArchiveQuery,
-  path: string,
-  extra: Record<string, string> = {},
-): string {
-  const params = new URLSearchParams();
-  if (query.days !== DEFAULT_ARCHIVE_DAYS) {
-    params.set('days', archiveDaysParam(query.days));
-  }
-  if (query.source) params.set('source', query.source);
-  if (query.issueNumber !== undefined) {
-    params.set('issue', String(query.issueNumber));
-  }
-  if (query.repo) params.set('repo', repoKey(query.repo));
-  if (query.agent) params.set('agent', query.agent);
-  if (query.q) params.set('q', query.q);
-  for (const [key, value] of Object.entries(extra)) params.set(key, value);
-  const queryString = params.toString();
-  return queryString ? `${path}?${queryString}` : path;
-}
-
 /**
  * What the fleet costs, by issue and by week.
  *
@@ -242,7 +224,7 @@ interface CostsViewProps {
   query: SessionArchiveQuery;
   watchedRepos: ReturnType<typeof getWatchedRepos>;
   showAllIssues: boolean;
-  mobileNavigationHrefs: { sessions: string; costs: string };
+  mobileNavigationHrefs: ReturnType<typeof costsNavigationHrefs>;
 }
 
 function CostsViewContent({
@@ -303,10 +285,7 @@ async function CostsPageShell({ searchParams }: PageProps) {
   const params = await searchParams;
   const query = parseCostsQuery(params);
   const watchedRepos = getWatchedRepos();
-  const mobileNavigationHrefs = {
-    sessions: archiveHref(query, '/sessions'),
-    costs: archiveHref(query, '/costs'),
-  };
+  const mobileNavigationHrefs = costsNavigationHrefs(query);
 
   return (
     <CostsPageView

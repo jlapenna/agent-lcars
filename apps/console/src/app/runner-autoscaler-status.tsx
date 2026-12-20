@@ -338,8 +338,10 @@ export function RunnerAutoscalerStatus({
   const [storedResult, setResult] = useState(() =>
     expireAutoscalerStatuses(initial),
   );
-  // The token rate arrives once with the page; this tick ages it out.
-  const [clock, setClock] = useState(() => Date.now());
+  // The token rate arrives once with the page; this tick ages it out. Zero
+  // until mounted, so the server render and hydration agree; the clock-drawn
+  // runner histories and the token-rate expiry wait for the real clock.
+  const [clock, setClock] = useState(0);
   // Arrival and render are both clock boundaries. A reset/stale timestamp
   // crossed during RSC transport or a sibling render cannot look healthy.
   const live = expireAutoscalerStatuses(storedResult);
@@ -396,6 +398,7 @@ export function RunnerAutoscalerStatus({
       };
     };
     open();
+    setClock(Date.now());
     const timer = window.setInterval(() => {
       setResult((previous) => expireAutoscalerStatuses(previous));
       setClock(Date.now());
@@ -534,10 +537,14 @@ export function RunnerAutoscalerStatus({
             lanesIncomplete={result.lanesIncomplete}
             executor={result.queueExecutor}
             filteredOut={noMatch}
-            tokenRate={expireTokenRate(tokenRate, clock, STALENESS_MS)}
+            tokenRate={
+              clock === 0
+                ? tokenRate
+                : expireTokenRate(tokenRate, clock, STALENESS_MS)
+            }
             workApiLatency={live.queueExecutor?.workApiLatency}
             hostInventory={noMatch ? undefined : live.hostInventory}
-            now={clock}
+            now={clock === 0 ? undefined : clock}
           />
         </div>
       </div>

@@ -871,7 +871,11 @@ function runsPanel() {
   </tr>`).join('');
   return `<section class="panel" data-od-id="panel-active-dispatches"><div>
     <div class="panel-head"><h2>Active dispatches</h2><span class="count">${RUNS.length}</span><span class="meta">claude 4 · codex 2 · opencode 1 · updated 4 s ago</span></div>
-    <p class="dim t-sm" data-od-id="dispatch-lifecycle">9 tasks in flight · 6 queued · 3 claimed · 7 running</p>
+    <p class="dim t-sm" data-od-id="dispatch-lifecycle">9 tasks in flight · fleet 6 queued · 3 claimed · 7 running</p>
+    <div class="telemetry" data-od-id="dispatch-telemetry">
+      <div><div class="eyebrow">Queue depth</div><div class="v">2<small>1 claimed · oldest 4m 12s</small></div>${spark(series(3, 2, 30, 7), { label: 'Queue depth, last 30 minutes' })}</div>
+      <div><div class="eyebrow">Agents running</div><div class="v">7<small>5 running runs · 2 CLI sessions · claude 4 · codex 2 · opencode 1</small></div>${spark(series(6, 2, 30, 8), { label: 'Dispatched agents running, last 30 minutes' })}</div>
+    </div>
     <table class="dispatch-table"><thead><tr><th>Agent</th><th>Work item</th><th>Phase</th><th>Runner</th><th class="num">Elapsed</th><th>Budget</th></tr></thead><tbody>${rows}</tbody></table>
     <nav class="dispatch-footer" aria-label="Dispatch views">
       <a href="#work">Work →</a>
@@ -941,6 +945,10 @@ function fleetPanel() {
   return `<section class="panel" data-od-id="panel-runner-fleet"><div>
     <div class="panel-head"><h2>Runner fleet</h2><span class="count">11/12</span><span class="meta">11 GitHub runners online (7 running) · Direct executor ready (limit 5)</span></div>
     <table class="host-table"><thead><tr><th>Host</th><th>Slots</th><th>Load · used</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="telemetry" data-od-id="runner-telemetry">
+      <div><div class="eyebrow">Runners busy</div><div class="v">7 / 11<small>64% utilisation · 4 idle</small></div>${spark(series(7, 3, 30, 9), { label: 'Busy runners, last 30 minutes' })}</div>
+      <div><div class="eyebrow">Runners registered</div><div class="v">11<small>ARC lanes</small></div>${spark(series(11, 1, 30, 10), { label: 'Registered runners, last 30 minutes' })}</div>
+    </div>
     <div class="telemetry" data-od-id="telemetry-readouts">
       <div><div class="eyebrow">Tokens / min</div><div class="v">48.2k<small>5m avg · 8 sessions</small></div>${spark(series(40, 9, 30, 1), { label: 'Tokens per minute, last 30 minutes' })}</div>
       <div><div class="eyebrow">CI wait p50</div><div class="v">38 s<small>16 jobs · 30m</small></div>${spark(series(30, 12, 30, 3), { label: 'CI queue wait, last 30 minutes' })}</div>

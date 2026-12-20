@@ -6,8 +6,10 @@ import { useConsoleNavigationKeys } from './console-navigation-context';
 import {
   compactNumber,
   stardate,
+  useDeadlinePassed,
   useLiveState,
   useMinuteClock,
+  useShellFiguresStale,
   useShellIdentity,
   useShellReadouts,
 } from './console-shell-state';
@@ -36,10 +38,15 @@ function useRailFigures() {
     maintainer &&
     (state.status === 'unavailable' ||
       (readouts?.user.grants.includes('admin') ?? false));
+  // Figures no refresh has vouched for lately read as unavailable.
+  const stale = useShellFiguresStale();
   const value = (figure: string | undefined) =>
-    shown ? (figure ?? UNAVAILABLE) : undefined;
+    shown ? (stale ? UNAVAILABLE : (figure ?? UNAVAILABLE)) : undefined;
 
-  const fleet = readouts?.fleet;
+  // The runner figure expires at its producers' own deadline, as the
+  // Bridge's fleet chip does, even while refreshes still succeed.
+  const fleetExpired = useDeadlinePassed(readouts?.fleet?.expiresAt);
+  const fleet = fleetExpired ? undefined : readouts?.fleet;
   const blocks = [
     {
       key: 'fleet',

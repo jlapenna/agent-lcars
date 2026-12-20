@@ -50,9 +50,9 @@ describe('dispatchFigures', () => {
       claimed: 1,
       oldestSeconds: 1_080,
     });
+    expect(figures.runningRuns).toBe(3);
     expect(figures.agentsRunning).toEqual({
       count: 3,
-      runningRuns: 3,
       cliSessions: 0,
       byAgent: 'claude 2 · codex 1',
     });
@@ -86,7 +86,6 @@ describe('dispatchFigures', () => {
     });
     expect(figures.agentsRunning).toEqual({
       count: 12,
-      runningRuns: 3,
       cliSessions: 9,
       byAgent: 'claude 2 · codex 10',
     });
@@ -111,6 +110,8 @@ describe('dispatchFigures', () => {
     });
     expect(noCli.agentsRunning).toBeUndefined();
     expect(noCli.queueDepth?.count).toBe(2);
+    // The running runs were read even though the CLI sessions were not.
+    expect(noCli.runningRuns).toBe(3);
     expect(
       dispatchFigures({
         liveRuns: [],

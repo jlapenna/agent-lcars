@@ -112,7 +112,16 @@ previews through the same row component the lists use.
 Fleet-wide figures are drawn once, by the frame, on every route, for a
 maintainer login. They are fleet-wide: no page filter narrows them. They
 refresh every 30 seconds, and a figure that could not be read shows `—`,
-never 0.
+never 0. The frame never shows a figure it can no longer vouch for:
+
+- Every frame figure, the destination counts included, shows `—` once it
+  is older than one refresh period plus the 10 seconds a due refresh gets to
+  answer, so refreshes that keep failing (a lapsed session, a network
+  failure) or hang never leave a frozen number. The next refresh that
+  answers restores them. The signed-in identity is not a figure and stays.
+- CI runners online also shows `—` past its runner producers' own deadline,
+  which the readouts carry, even while refreshes succeed; a figure without a
+  deadline shows `—`.
 
 | Figure                       | Definition                                                                                                                              | Frame location                   |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
@@ -153,9 +162,12 @@ These figures are defined here because they moved:
   (claimed included), and the shown running runs plus the active CLI sessions
   the CLI sessions panel lists. Both follow Bridge's repository, agent and
   find. Queue depth's detail gives the claimed runs and the oldest wait;
-  Agents running's gives the running runs and a count per agent. Each has a
-  30-minute history, kept per repository only, so it is unavailable under an
-  agent or find filter. Agents running is unavailable when either read fails.
+  Agents running's gives the running runs, the CLI sessions and a count per
+  agent. Each has a 30-minute history, kept per repository only, so it is
+  unavailable under an agent or find filter, and drawn only once the browser
+  has a clock. Both are unavailable when the live-run read fails. When only
+  the CLI-session read fails, Agents running shows `—` and its detail still
+  counts the running runs, saying the CLI sessions are unavailable.
 - **Runs finished · 24h** (Bridge's Sessions summary) counts the runs that
   finished in the last 24 hours in the Bridge's repository and agent scope.
   It links `/sessions` with `window=24h`, so the list it opens holds the runs
@@ -170,7 +182,9 @@ These figures are defined here because they moved:
 - **Runners busy** and **Runners registered** (Shuttlebay's Runner fleet
   panel) are the same lanes' running and registered runners in Shuttlebay's
   filters, with utilisation, idle runners and 30-minute histories, updated
-  live by the runner stream. A missing or stale lane shows `—`.
+  live by the runner stream. A missing or stale lane shows `—`. The
+  histories, and the token rate's expiry, wait for the browser's clock, so
+  the server render and hydration agree.
 
 A route shows figures only for its own subject. Costs shows spend. Shuttlebay
 shows capacity. Bridge's subject is the fleet at a glance, so it shows one row
@@ -226,8 +240,8 @@ Recorded exceptions:
 - The Work rail pill no longer shows queue depth; the frame's readout strip
   does.
 - Costs no longer shows Queue depth or Agents running in its repository; the
-  rail's Bridge link from Costs keeps that repository, and Bridge shows both
-  in it. On Bridge they also follow agent and find, and Agents running counts
+  rail's Bridge link from Costs, and the phone navigation's, keeps that
+  repository, and Bridge shows both in it. On Bridge they also follow agent and find, and Agents running counts
   the CLI sessions Bridge lists, active in the last 24 hours, where Costs read
   the 72-hour owner window.
 - Costs' runner figures were fleet-wide whatever its repository; Shuttlebay's

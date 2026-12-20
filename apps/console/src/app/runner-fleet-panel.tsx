@@ -259,7 +259,8 @@ function RunnerTelemetry({
   const { busy, registered, history } = laneRunnerFigures(
     lanes,
     lanesIncomplete,
-    now ?? Date.now(),
+    // Counts do not depend on the clock; histories are drawn only with one.
+    now ?? 0,
   );
   const known = busy !== undefined && registered !== undefined;
   const missing = filteredOut
