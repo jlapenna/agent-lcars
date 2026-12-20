@@ -862,7 +862,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_oldest_queued_seconds{pipeline="claude"} 21600\n',
     );
   });
-  it('counts reviews waiting on an exhausted hourly review budget as waits (#4069)', () => {
+  it('counts reviews the hourly review budget explains as waits (#4069)', () => {
     const records = (runs: Run[]): LifecycleMetricRecords => ({
       recentRuns: runs,
       liveRuns: runs,
@@ -874,24 +874,54 @@ describe('durable lifecycle metric accounting', () => {
       createdAt: '2026-10-10T11:10:00.000Z',
       params: { mode: 'review' },
     });
-    const exhausted = lifecycleMetricSnapshot(
-      records([run(), review]),
-      NOW,
-      {},
-      { reviewBudgetExhausted: true },
-    ).prometheus;
-    expect(exhausted).toContain(
+    const at = (
+      observedAt: string,
+      window?: { claimedPipelines: string[]; exhausted: boolean },
+    ) =>
+      lifecycleMetricSnapshot(
+        records([run(), review]),
+        observedAt,
+        {},
+        window === undefined
+          ? {}
+          : {
+              reviewBudgetWindow: {
+                startedAt: '2026-10-10T12:00:00.000Z',
+                ...window,
+              },
+            },
+      ).prometheus;
+    // The first 30 minutes of a window: the refill, not a stall.
+    const young = at('2026-10-10T12:02:00.000Z', {
+      claimedPipelines: [],
+      exhausted: false,
+    });
+    expect(young).toContain(
       'lcars_product_provider_wait_runs{pipeline="claude"} 1\n',
     );
     // Implementation work does not spend the review budget and still ages.
-    expect(exhausted).toContain(
-      'lcars_product_oldest_queued_seconds{pipeline="claude"} 1200\n',
+    expect(young).toContain(
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 1320\n',
     );
+    // Spent, and its provider has claimed in this window: still a wait.
     expect(
-      lifecycleMetricSnapshot(records([run(), review]), NOW).prometheus,
+      at('2026-10-10T12:31:00.000Z', {
+        claimedPipelines: ['claude'],
+        exhausted: true,
+      }),
     ).toContain(
-      'lcars_product_oldest_queued_seconds{pipeline="claude"} 3000\n',
+      'lcars_product_oldest_queued_seconds{pipeline="claude"} 3060\n',
     );
+    // A provider that has claimed nothing in the window is stale backlog,
+    // and so is a backlog the remaining budget could fund.
+    for (const window of [
+      { claimedPipelines: ['codex'], exhausted: true },
+      { claimedPipelines: ['claude'], exhausted: false },
+      undefined,
+    ])
+      expect(at('2026-10-10T12:31:00.000Z', window)).toContain(
+        'lcars_product_oldest_queued_seconds{pipeline="claude"} 4860\n',
+      );
   });
   it('excludes capacity waits from silent loss and separates automatic retry admissions', () => {
     const expired = '2026-10-10T11:00:00.000Z';

@@ -1,7 +1,7 @@
 import { Firestore } from '@google-cloud/firestore';
 import { describe, expect, it } from 'vitest';
 
-import { decidedRun, isRefusal } from './decide';
+import { decidedRun, isRefusal, refused } from './decide';
 import { FirestoreScheduleStore } from './firestore-schedule-store';
 import { FirestoreStore } from './firestore-store';
 import { MemoryScheduleStore } from './memory-schedule-store';
@@ -189,9 +189,10 @@ describe.skipIf(emulatorHost === undefined)('FirestoreStore (emulator)', () => {
         reviewOnly: true,
       }),
     ).toBeUndefined();
-    expect(await restarted.readReviewBudget(now)).toEqual({
+    expect(await restarted.readReviewBudget(now)).toMatchObject({
       limit: 2,
       remaining: 0,
+      window: { exhausted: true, claimedPipelines: [winner.pipeline] },
     });
     await expect(
       store.claimQueuedRun({ ...claim, pipelines: ['opencode'] }),
@@ -199,6 +200,106 @@ describe.skipIf(emulatorHost === undefined)('FirestoreStore (emulator)', () => {
     expect(await store.readReviewBudget('2026-12-12T21:00:00.000Z')).toEqual({
       limit: 2,
       remaining: 2,
+      window: {
+        startedAt: '2026-12-12T21:00:00.000Z',
+        claimedPipelines: [],
+        exhausted: false,
+      },
+    });
+  });
+
+  it('records claiming providers beside the strict hourly allowance and reads the window into reroute snapshots', async () => {
+    const collectionPrefix = `review-claims-${crypto.randomUUID()}-`;
+    const host = emulatorHost ?? 'localhost:8080';
+    const options = {
+      projectId: 'demo-orchestrator',
+      databaseId: '(default)',
+      collectionPrefix,
+      emulatorHost: host,
+      reviewRoundsPerHour: 20,
+    };
+    const store = new FirestoreStore(options);
+    const firestore = new Firestore({
+      projectId: options.projectId,
+      host,
+      ssl: false,
+    });
+    const now = '2026-12-12T20:05:00.000Z';
+    const hour = Date.parse('2026-12-12T20:00:00.000Z') / 3_600_000;
+    const pipelines = ['claude', 'codex'];
+    const orchestrator = new Orchestrator(
+      store,
+      { now: () => now },
+      { pipelines, allowedPipelines: () => pipelines },
+    );
+    const runIds: string[] = [];
+    for (const [issue, pipeline] of [
+      [1, 'claude'],
+      [2, 'codex'],
+      [3, 'codex'],
+    ] as const) {
+      const outcome = await orchestrator.request({
+        taskId: { repo: 'octo/example', issue },
+        requestId: `claims-${issue}`,
+        pipeline,
+        params: { mode: 'review' },
+        providerFallback: {
+          principal: 'user:operator',
+          allowedPipelines: pipelines.filter(
+            (candidate) => candidate !== pipeline,
+          ),
+        },
+        work: { spec: { title: 'Review claim record fixture' } },
+      });
+      if (isRefusal(outcome)) throw new Error('unexpected request refusal');
+      runIds.push(decidedRun(outcome).runId);
+      await store.enqueueRun({ runId: decidedRun(outcome).runId, now });
+    }
+    const claim = {
+      now,
+      claimedBy: 'executor',
+      claimedBySubject: 'test',
+      tokenHash: 'a'.repeat(64),
+      reviewOnly: true,
+    };
+    for (const pipeline of pipelines)
+      expect(
+        await store.claimQueuedRun({ ...claim, pipelines: [pipeline] }),
+      ).toMatchObject({ pipeline });
+    const budget = firestore.collection(`${collectionPrefix}review-budget`);
+    expect((await budget.doc('hourly').get()).data()).toEqual({
+      hour,
+      rounds: 4,
+    });
+    expect((await budget.doc('claims').get()).data()).toEqual({
+      hour,
+      pipelines: ['claude', 'codex'],
+    });
+    const window = {
+      startedAt: '2026-12-12T20:00:00.000Z',
+      claimedPipelines: ['claude', 'codex'],
+      exhausted: false,
+    };
+    expect(await store.readReviewBudget(now)).toEqual({
+      limit: 20,
+      remaining: 16,
+      window,
+    });
+    const unclaimed = runIds[2];
+    if (unclaimed === undefined) throw new Error('missing unclaimed review');
+    let snapshot: unknown;
+    await store.transactRun({
+      runId: unclaimed,
+      queueEligibilityPipelines: pipelines,
+      queueEligibilityAt: now,
+      decide: ({ queueEligibility }) => {
+        snapshot = queueEligibility;
+        return refused('work-spec-mismatch');
+      },
+    });
+    expect(snapshot).toMatchObject({
+      reviewBudgetExhausted: false,
+      reviewBudgetWindow: window,
     });
   });
 

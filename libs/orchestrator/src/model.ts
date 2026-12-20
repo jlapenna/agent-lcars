@@ -643,8 +643,10 @@ export const runSchema = z.strictObject({
   issueSnapshot: runIssueSnapshotSchema.optional(),
   sourceRevision: workRevisionSchema.optional(),
   revisionAttempt: z.number().int().positive().optional(),
-  /** Queue order when it differs from createdAt: a capacity-wait requeue
-   * keeps its predecessor's place in line (queueOrderAt). */
+  /** Queue order when it differs from createdAt: a capacity-wait requeue,
+   * and a provider-fallback successor of a run no executor claimed (a
+   * queue-stall or queued-cooldown reroute), keep the predecessor's place in
+   * line (queueOrderAt). */
   queuedSince: isoUtc.optional(),
   /** Consecutive capacity waits this run's lineage has requeued through
    * (lostBeforePlacement); bounded by MAX_PLACEMENT_WAITS. */
@@ -1080,8 +1082,9 @@ export function runRecoveryDeadline(run: Run): string | undefined {
     : run.leaseExpiresAt;
 }
 
-/** A run's place in the queue: a capacity-wait requeue keeps its
- * predecessor's (queuedSince); every other run queues from its creation. */
+/** A run's place in the queue: a capacity-wait requeue and a reroute of a
+ * never-claimed run keep their predecessor's (queuedSince); every other run
+ * queues from its creation. */
 export function queueOrderAt(
   run: Pick<Run, 'createdAt' | 'queuedSince'>,
 ): string {

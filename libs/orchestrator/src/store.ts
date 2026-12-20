@@ -37,6 +37,7 @@ import {
   type ProviderCredentialWindow,
   type QueueAdmissionStatus,
 } from './queue-admission-status';
+import type { ReviewBudgetWindow } from './review-budget';
 
 /** Server-owned direct-runner admission ceilings. OpenCode is serialized to
  * protect the shared local inference backend from measured contention. Codex
@@ -127,6 +128,8 @@ export interface QueueEligibilitySnapshot {
   readonly credentialWindows?: Readonly<Record<string, unknown>>;
   readonly liveRuns: readonly Run[];
   readonly reviewBudgetExhausted?: boolean;
+  /** Read with the budget for a queued review when a budget is configured. */
+  readonly reviewBudgetWindow?: ReviewBudgetWindow;
 }
 
 export interface RunTransactionState {
@@ -428,6 +431,8 @@ export interface OrchestratorStore extends IssueSnapshotReader {
   transactRun(input: {
     runId: string;
     queueEligibilityPipelines?: readonly string[];
+    /** The decision clock the review budget is read at; defaults to now. */
+    queueEligibilityAt?: string;
     /** Evaluated from the consistent local snapshot before global reads. */
     shouldReadQueueEligibility?: (
       state: Pick<RunTransactionState, 'task' | 'run'>,
@@ -707,6 +712,8 @@ export interface OrchestratorStore extends IssueSnapshotReader {
     | {
         limit: number;
         remaining: number | null;
+        /** Absent when the budget or claim record cannot be read. */
+        window?: ReviewBudgetWindow;
       }
     | undefined
   >;

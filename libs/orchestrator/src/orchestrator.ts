@@ -61,6 +61,7 @@ import {
   reportResultWithFallback,
   rerouteQueuedRun,
   rerouteStalledReview,
+  reviewWaitIsDeliberate,
   selectFallbackPipeline,
   settleProviderFallback,
 } from './provider-fallback';
@@ -713,13 +714,19 @@ export class Orchestrator {
       return [];
     const batchLimit = Math.min(limit, 30);
     const selectionTime = this.clock.now();
-    const [queued, cooldowns, reviewPolicy] = await Promise.all([
+    const [queued, cooldowns, reviewPolicy, reviewBudget] = await Promise.all([
       this.store.listQueuedRuns(),
       this.store.readProviderCooldowns(authority.pipelines),
       authority.reviewClaimPolicy === undefined
         ? ({} satisfies ReviewClaimPolicy)
         : authority.reviewClaimPolicy(),
+      this.store.readReviewBudget?.(selectionTime).catch(() => undefined),
     ]);
+    // Read once per pass so reviews waiting on the budget do not fill the
+    // batch on every admission at the top of the hour. Each transaction
+    // rereads the window before it decides.
+    const budgetWindow = reviewBudget?.window;
+    const isReview = (run: Run) => run.params?.['mode'] === 'review';
     // A policy read once per pass is safe for settlement: a hold only ends by
     // admitting a new run, never by the held run becoming claimable.
     const disposition = (run: Run): 'held' | 'unknown' | 'routable' =>
@@ -738,8 +745,13 @@ export class Orchestrator {
       if (kind !== 'routable') return kind === 'held';
       return (
         run.providerFallback !== undefined &&
-        (providerIsCoolingDown(cooldowns[run.pipeline], selectionTime) ||
-          isStalledGithubReview(run, selectionTime)) &&
+        ((providerIsCoolingDown(cooldowns[run.pipeline], selectionTime) &&
+          !(isReview(run) && budgetWindow?.exhausted === true)) ||
+          (isStalledGithubReview(run, selectionTime) &&
+            !(
+              budgetWindow !== undefined &&
+              reviewWaitIsDeliberate(run, selectionTime, budgetWindow)
+            ))) &&
         (run.queue?.deferredUntil === undefined ||
           run.queue.deferredUntil <= selectionTime)
       );
@@ -764,6 +776,7 @@ export class Orchestrator {
       const outcome = await this.store.transactRun({
         runId: candidate.runId,
         queueEligibilityPipelines: authority.pipelines,
+        queueEligibilityAt: now,
         decide: ({ task, run, queueEligibility }) => {
           if (
             task === undefined ||
@@ -785,8 +798,6 @@ export class Orchestrator {
               note: 'Automatic review held by the code-review policy; no provider can claim it',
             });
           }
-          if (queueEligibility.reviewBudgetExhausted)
-            return refused('work-spec-mismatch');
           const authorizedPipelines = authority
             .allowedPipelines(task.task, run)
             .filter((pipeline) => authority.pipelines.includes(pipeline));
@@ -807,8 +818,17 @@ export class Orchestrator {
               pipelines: authority.pipelines,
               now,
             }),
+            ...(queueEligibility.reviewBudgetWindow === undefined
+              ? {}
+              : { reviewBudgetWindow: queueEligibility.reviewBudgetWindow }),
           };
-          if (providerIsCoolingDown(cooldown, now)) {
+          // A spent budget blocks the cooldown reroute outright; the stall
+          // reroute asks whether the budget explains the wait, so a silent
+          // provider is still rescued.
+          if (
+            providerIsCoolingDown(cooldown, now) &&
+            queueEligibility.reviewBudgetExhausted !== true
+          ) {
             const reroute = rerouteQueuedRun({ ...routing, cooldown });
             if (!isRefusal(reroute) || !isStalledGithubReview(run, now))
               return reroute;
