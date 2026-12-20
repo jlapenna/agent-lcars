@@ -1,55 +1,30 @@
-import {
-  EXECUTION_PHASE_LABELS,
-  type ExecutionPhase,
-  executionPhase,
-} from '@agent-lcars/dispatch-contracts';
 import type { IssueAgentSessionDoc } from '@agent-lcars/telemetry';
 import { Anchor } from '@mantine/core';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import {
   type AgentRun,
   groupLiveRunsByIssue,
-  MAX_TURNS_BUDGET,
   type QueueRunSummary,
-  RUN_TIMEOUT_MINUTES,
 } from '../lib/agent-activity';
 import type { CliSession } from '../lib/cli-sessions';
 import { itemHref } from '../lib/item-href';
 import { deriveActivityMetrics, deriveLogicalWork } from '../lib/logical-work';
 import { classifyAgentRun } from '../lib/run-classification';
-import { docCost } from '../lib/session-ledger';
 import { repoKey } from '../lib/watched-repo';
 import {
-  budgetColor,
-  CliSessionRow,
   duplicatePipelineSummary,
-  internalRunHref,
-  PipelineBadge,
   QueueHealthAlert,
-  RowTitle,
-  runItemHref,
   type RunItemRef,
-  ScreenshotStableDuration,
-  STATUS_LABELS,
-  titleHrefForRun,
 } from './agent-activity-panel';
-import { BridgePaneLink } from './bridge-pane-link';
 import type { DispatchFigures } from './bridge-readouts';
 import { DataTable } from './data-table';
-import { ExecutionStatus } from './execution-status';
-import { formatCost, formatDuration } from './format';
+import { formatDuration } from './format';
 import { MobileHistoryDisclosure } from './mobile-history-disclosure';
-import {
-  formatTokens,
-  Meter,
-  OpsPanel,
-  RUN_OUTCOME_TONE,
-  Sparkline,
-  StateMark,
-  UNAVAILABLE,
-} from './ops-primitives';
+import { OpsPanel, Sparkline, UNAVAILABLE } from './ops-primitives';
 import { RelativeTime } from './relative-time';
+import { DispatchRow, FinishedRunRow } from './run-rows';
+import { SessionRow } from './session-row';
 
 export {
   formatTokens,
@@ -67,219 +42,7 @@ export { RunnerFleetPanel } from './runner-fleet-panel';
  * source in this console says so instead of showing a number.
  */
 
-function sessionTokens(session: IssueAgentSessionDoc): number {
-  const t = session.tokens;
-  return (
-    t.inputTokens + t.outputTokens + t.cacheCreationTokens + t.cacheReadTokens
-  );
-}
-
-function meterTone(fraction: number): 'warn' | 'fail' | undefined {
-  const color = budgetColor(fraction);
-  return color === 'red' ? 'fail' : color === 'yellow' ? 'warn' : undefined;
-}
-
 // ---- Active dispatches ----
-
-/** The run lifecycle the console actually observes, in order. These are the
- * five blocks of the phase readout. */
-const PHASES: readonly ExecutionPhase[] = [
-  'queued',
-  'claimed',
-  'waiting-for-placement',
-  'bootstrapping',
-  'provider-execution',
-];
-
-function runPhase(run: AgentRun): ExecutionPhase | undefined {
-  return executionPhase({
-    state: run.status === 'queued' ? 'pending' : run.status,
-    queue: run.queue,
-  });
-}
-
-function PhaseBlocks({ run }: { run: AgentRun }) {
-  const phase = runPhase(run);
-  const index = phase ? PHASES.indexOf(phase) : -1;
-  // The running block fills with the wall-clock budget it has used.
-  const progress =
-    phase === 'provider-execution'
-      ? Math.min(1, run.elapsedSeconds / (RUN_TIMEOUT_MINUTES * 60))
-      : 0.5;
-  const phaseStyle: CSSProperties & { '--p': string } = {
-    '--p': `${Math.round(progress * 100)}%`,
-  };
-  return (
-    <div
-      className="ops-phase"
-      aria-label={
-        phase
-          ? `Phase ${index + 1} of ${PHASES.length}: ${EXECUTION_PHASE_LABELS[phase]}`
-          : 'Phase unavailable'
-      }
-    >
-      {PHASES.map((step, i) => (
-        <i
-          key={step}
-          data-state={i < index ? 'done' : i === index ? 'current' : undefined}
-          style={i === index ? phaseStyle : undefined}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** The run's own execution log: a GitHub Actions run or the executor's. */
-function RunLogLink({ run }: { run: AgentRun }) {
-  return (
-    <Anchor
-      href={run.url}
-      target="_blank"
-      rel="noreferrer"
-      size="xs"
-      className="ops-subtle-link"
-      data-testid="run-log-link"
-    >
-      {run.url.startsWith('https://github.com/')
-        ? 'View run on GitHub ↗'
-        : 'View run'}
-    </Anchor>
-  );
-}
-
-/** The ref line carries `repo#N`; the title need not repeat it. */
-function bareTitle(title: string): string {
-  return title.replace(/^#\d+:?\s*/, '');
-}
-
-function runRef(run: AgentRun, item?: RunItemRef): string {
-  const number = item?.number ?? run.issueNumber;
-  if (number !== undefined) return `${run.repo.name}#${number}`;
-  return run.workId ? `work ${run.workId.slice(-6)}` : run.repo.name;
-}
-
-function DispatchRow({
-  run,
-  item,
-  session,
-  selectHref,
-  showRunner,
-}: {
-  run: AgentRun;
-  item?: RunItemRef;
-  session?: IssueAgentSessionDoc;
-  selectHref?: string;
-  showRunner: boolean;
-}) {
-  const fraction = run.elapsedSeconds / (RUN_TIMEOUT_MINUTES * 60);
-  const runHref = runItemHref(run, item);
-  const actionHref = runHref ?? internalRunHref(run);
-  const title = bareTitle(item ? item.title : run.displayTitle);
-  const cost = session ? docCost(session).costUsd : undefined;
-  return (
-    <tr data-testid="current-run-row" data-status={run.status}>
-      <td>
-        <PipelineBadge pipeline={run.pipeline} />
-      </td>
-      <td className="ops-cell-clip ops-dispatch-item">
-        {selectHref ? (
-          <RowTitle
-            text={title}
-            mobileHref={titleHrefForRun(run, item)}
-            selectHref={selectHref}
-          />
-        ) : (
-          <Anchor
-            href={titleHrefForRun(run, item)}
-            className="ops-item-title"
-            data-testid="live-run-issue-link"
-          >
-            {title}
-          </Anchor>
-        )}
-        <div className="ops-dispatch-links">
-          <BridgePaneLink
-            mobileHref={actionHref}
-            paneHref={selectHref ?? actionHref}
-            className="ops-ref"
-            data-testid="current-run-primary-action"
-          >
-            {runRef(run, item)}
-          </BridgePaneLink>
-          {runHref && (
-            <Anchor
-              size="xs"
-              className="ops-subtle-link"
-              href={`${runHref}#run-${encodeURIComponent(run.id)}`}
-            >
-              Task/run
-            </Anchor>
-          )}
-          <RunLogLink run={run} />
-        </div>
-      </td>
-      <td>
-        <PhaseBlocks run={run} />
-        <div className="ops-phase-label">
-          <ExecutionStatus
-            run={{
-              state: run.status === 'queued' ? 'pending' : run.status,
-              queue: run.queue,
-            }}
-          />
-        </div>
-      </td>
-      {showRunner && (
-        <td className="ops-dispatch-runner ops-mono-dim ops-wrap">
-          {run.queue?.claimedBy ?? UNAVAILABLE}
-        </td>
-      )}
-      <td className="data-table__num">
-        <ScreenshotStableDuration seconds={run.elapsedSeconds} />
-      </td>
-      <td className="ops-budget-cell">
-        {run.status === 'running' ? (
-          <Meter
-            fraction={fraction}
-            tone={meterTone(fraction)}
-            label="Run wall-clock budget"
-          />
-        ) : (
-          <Meter fraction={0} label="Run wall-clock budget" />
-        )}
-        <div className="ops-budget" data-tone={meterTone(fraction)}>
-          <b>{formatDuration(run.elapsedSeconds)}</b> / {RUN_TIMEOUT_MINUTES}m
-          {session ? (
-            <>
-              {' · '}
-              <span data-testid="live-run-cost">
-                {cost === undefined ? UNAVAILABLE : formatCost(cost)}
-              </span>
-              {' · '}
-              {formatTokens(sessionTokens(session))} tok
-              {run.pipeline === 'claude' && (
-                <span data-testid="live-run-turns">
-                  {' · '}
-                  {session.turns} of {MAX_TURNS_BUDGET} turns
-                </span>
-              )}
-              {' · '}
-              <Anchor
-                href={`/sessions/${session.sessionId}`}
-                size="xs"
-                data-testid="live-run-session-link"
-              >
-                session
-              </Anchor>
-            </>
-          ) : (
-            ' · session unavailable'
-          )}
-        </div>
-      </td>
-    </tr>
-  );
-}
 
 /** How many logical tasks the shown live runs work, beside the fleet-wide
  * queue by lifecycle stage: a duplicate attempt is a second run, never a
@@ -630,16 +393,14 @@ export function RecentCompletionsPanel({
    * from GitHub. Absent, the head counts the listed runs instead. */
   merged?: ReactNode;
 }) {
-  const classified = runs.map((run) => ({
-    run,
-    session: sessionsByRunId[run.id],
-    classification: classifyAgentRun(run, sessionsByRunId[run.id]),
-  }));
+  const classified = runs.map((run) =>
+    classifyAgentRun(run, sessionsByRunId[run.id]),
+  );
   const succeeded = classified.filter(
-    ({ classification }) => classification.status === 'succeeded',
+    (classification) => classification.status === 'succeeded',
   ).length;
   const failed = classified.filter(
-    ({ classification }) => classification.status === 'failed',
+    (classification) => classification.status === 'failed',
   ).length;
   const cycle = median(runs.map((run) => run.elapsedSeconds));
   const table = (
@@ -655,102 +416,17 @@ export function RecentCompletionsPanel({
         </tr>
       </thead>
       <tbody>
-        {classified.map(({ run, session, classification }, index) => {
-          const selectHref = selectHrefFor?.(run);
-          const itemPageHref = runItemHref(run);
-          const actionHref = itemPageHref ?? internalRunHref(run);
-          const cost = session ? docCost(session).costUsd : undefined;
-          return (
-            <tr
-              key={run.id}
-              data-testid="finished-run-row"
-              data-status={classification.status}
-              data-mobile-history-extra={
-                mobileInitialCount !== undefined && index >= mobileInitialCount
-                  ? 'true'
-                  : undefined
-              }
-            >
-              <td>
-                <StateMark
-                  tone={RUN_OUTCOME_TONE[classification.status]}
-                  data-testid="recent-run-conclusion"
-                >
-                  {STATUS_LABELS[classification.status]}
-                </StateMark>
-              </td>
-              <td className="ops-cell-clip ops-cell-wide">
-                <BridgePaneLink
-                  mobileHref={actionHref}
-                  paneHref={selectHref ?? actionHref}
-                  className="ops-ref"
-                  data-testid="outcome-primary-action"
-                >
-                  {runRef(run)}
-                </BridgePaneLink>
-                {selectHref ? (
-                  <RowTitle
-                    text={bareTitle(run.displayTitle)}
-                    mobileHref={titleHrefForRun(run)}
-                    selectHref={selectHref}
-                  />
-                ) : (
-                  <Anchor
-                    href={titleHrefForRun(run)}
-                    className="ops-item-title"
-                    data-testid="recent-run-issue-link"
-                  >
-                    {bareTitle(run.displayTitle)}
-                  </Anchor>
-                )}
-                {classification.diagnosis && (
-                  <span
-                    className="ops-diagnosis"
-                    data-testid="finished-run-diagnosis"
-                  >
-                    {classification.diagnosis}
-                  </span>
-                )}
-                {session && (
-                  <Anchor
-                    href={`/sessions/${session.sessionId}`}
-                    size="xs"
-                    className="ops-subtle-link"
-                    data-testid="finished-run-session-link"
-                  >
-                    session
-                  </Anchor>
-                )}
-                {/* Where the row selects (a session or a preview), its item
-                    page stays one click away, as the old reference link
-                    opened it. */}
-                {selectHref && itemPageHref && (
-                  <Anchor
-                    href={itemPageHref}
-                    size="xs"
-                    className="ops-subtle-link"
-                    data-testid="finished-run-item-link"
-                  >
-                    item
-                  </Anchor>
-                )}
-                <RunLogLink run={run} />
-              </td>
-              <td>
-                <PipelineBadge pipeline={run.pipeline} />
-              </td>
-              <td className="data-table__num">
-                <ScreenshotStableDuration seconds={run.elapsedSeconds} />
-              </td>
-              <td className="data-table__num">
-                {cost === undefined ? UNAVAILABLE : formatCost(cost)}
-              </td>
-              <td className="data-table__num ops-dim">
-                <RelativeTime iso={run.updatedAt} variant="compact" />
-              </td>
-            </tr>
-          );
-        })}
+        {runs.map((run, index) => (
+          <FinishedRunRow
+            key={run.id}
+            run={run}
+            session={sessionsByRunId[run.id]}
+            selectHref={selectHrefFor?.(run)}
+            mobileExtra={
+              mobileInitialCount !== undefined && index >= mobileInitialCount
+            }
+          />
+        ))}
       </tbody>
     </DataTable>
   );
@@ -875,10 +551,10 @@ export function CliSessionsPanel({
       ) : (
         <div className="ops-rows">
           {sessions.map((session) => (
-            <CliSessionRow
+            <SessionRow
               key={session.sessionId}
-              session={session}
-              variant="operations"
+              form="card"
+              cliSession={session}
               selectHref={selectHrefFor?.(session)}
             />
           ))}

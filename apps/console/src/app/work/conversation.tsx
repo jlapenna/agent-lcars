@@ -99,7 +99,7 @@ function AgentTurn({
  *
  * Presentational only: no data fetching, no server calls. `item.sessions`
  * is joined by `runId` for the agent turn's session link, same join key
- * `page.tsx`'s existing `SessionsList` uses.
+ * the item page's Sessions (`TaskDetailHistory`) uses.
  */
 export function Conversation({
   item,

@@ -3,7 +3,8 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import type { SessionRow } from '../../lib/session-archive';
-import { formatTokenCount, SessionTable } from './session-table';
+import { formatTokenCount } from '../session-row';
+import { SessionTable } from './session-table';
 
 function makeRow(overrides: Partial<SessionRow> = {}): SessionRow {
   return {

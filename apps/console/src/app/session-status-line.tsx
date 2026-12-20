@@ -5,10 +5,9 @@ import { RelativeTime } from './relative-time';
 
 /**
  * The agent-declared "what it's doing right now" line, rendered directly
- * under a session's title wherever one is surfaced - the archive table
- * (session-table.tsx) and the Bridge's CLI sessions panel and selection pane
- * (both via CliSessionRow in agent-activity-panel.tsx)
- * - see issue #1257. A single shared component rather than duplicated per
+ * under a session's title wherever one is surfaced - the archive's table
+ * and cards and the Bridge's CLI sessions panel and selection pane (all via
+ * SessionRow in session-row.tsx) - see issue #1257. A single shared component rather than duplicated per
  * surface: the hidden-when-ended rule and the long-status-degrades-
  * gracefully truncation only need to be gotten right once, and every
  * surface picking it up automatically stays in sync with each other.

@@ -1,49 +1,27 @@
 import type {
-  IssueAgentSessionDoc,
   RunStatusClassification,
   SessionAgent,
   SessionSource,
 } from '@agent-lcars/telemetry';
 import type { StoredPipeline } from '@agent-lcars/work';
-import {
-  Alert,
-  Anchor,
-  Badge,
-  Group,
-  Progress,
-  Stack,
-  Text,
-} from '@mantine/core';
+import { Alert, Badge, Text } from '@mantine/core';
 
 import type { AgentRun } from '../lib/agent-activity';
 import {
   duplicateLivePipelineGroups,
   findStalledQueuedRun,
-  MAX_TURNS_BUDGET,
-  RUN_TIMEOUT_MINUTES,
 } from '../lib/agent-activity';
 import type { CliSession } from '../lib/cli-sessions';
-import { sessionLiveViewUrl, shareArtifactUrl } from '../lib/deployment';
 import {
   getWatchedRepos,
   repoDisplayName,
   repoKey,
 } from '../lib/github-client';
 import { itemHref } from '../lib/item-href';
-import { classifyAgentRun } from '../lib/run-classification';
-import { ArtifactPreviewToggle } from './artifact-viewer';
 import { BridgePaneLink } from './bridge-pane-link';
 import { runKey } from './bridge-selection';
-import { ExecutionStatus } from './execution-status';
-import { formatCost, formatDuration } from './format';
-import {
-  RUN_OUTCOME_TONE,
-  SESSION_LIVENESS_TONE,
-  StateMark,
-} from './ops-primitives';
-import { RelativeTime } from './relative-time';
+import { formatDuration } from './format';
 import { RepoScopeBadge } from './repo-scope-badge';
-import { SessionStatusLine } from './session-status-line';
 
 export { FleetChip } from './fleet-status';
 
@@ -77,8 +55,6 @@ export interface RunItemRef {
   url: string;
 }
 
-type ActivityRowVariant = 'detail' | 'operations';
-
 /** How many of the most recent outcomes the Bridge's operations panel shows.
  * Exported so the two-panel detail resolver selects from the *same* slice the
  * list renders - a run that ages past this cutoff has no row to select and so
@@ -99,9 +75,8 @@ export function isActiveCliSession(session: CliSession): boolean {
  * responsive navigation control: its canonical detail route opens on mobile,
  * while desktop changes the Bridge's `?sel=` and opens the row in the right
  * pane. Everywhere else it stays the plain non-interactive text it has always
- * been. Only the operations variant passes `selectHref`, so the detail-pane
- * rows - which render the same components at the `detail` variant - are
- * untouched.
+ * been. Only a list's row passes `selectHref`; a row's `preview` form, which
+ * the pane draws, never does.
  */
 export function RowTitle({
   text,
@@ -346,124 +321,6 @@ export function QueueHealthAlert({ liveRuns }: { liveRuns: AgentRun[] }) {
   );
 }
 
-export function LiveRunRow({
-  run,
-  item,
-  session,
-}: {
-  run: AgentRun;
-  item?: RunItemRef;
-  /** The joined `issue-agent` session doc for this run (by runId), when the
-   * telemetry shipper has one - powers the turns/cost budget gauges below
-   * the wall-clock bar. Undefined renders exactly as before this telemetry
-   * existed (PRD user story 16) - no empty chrome, no "unavailable" noise. */
-  session?: IssueAgentSessionDoc;
-}) {
-  const budgetFraction = run.elapsedSeconds / (RUN_TIMEOUT_MINUTES * 60);
-
-  return (
-    <Stack gap={4} data-testid="current-run-row">
-      <Anchor
-        href={titleHrefForRun(run, item)}
-        size="sm"
-        fw={600}
-        c="inherit"
-        className="operations-item-title"
-        style={{ minWidth: 0 }}
-        data-testid="live-run-issue-link"
-      >
-        {item ? `#${item.number} ${item.title}` : run.displayTitle}
-      </Anchor>
-      <Group gap="xs" wrap="wrap">
-        <ExecutionStatus
-          run={{
-            state: run.status === 'queued' ? 'pending' : run.status,
-            queue: run.queue,
-          }}
-        />
-        <PipelineBadge pipeline={run.pipeline} />
-        <RepoBadge repo={run.repo} />
-        {runItemHref(run, item) && (
-          <Anchor
-            size="xs"
-            href={`${runItemHref(run, item)}#run-${encodeURIComponent(run.id)}`}
-          >
-            Task/run
-          </Anchor>
-        )}
-      </Group>
-      <Group gap={6} wrap="wrap" className="agent-run-meta">
-        <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
-          {run.status === 'running' ? (
-            <>
-              <ScreenshotStableDuration seconds={run.elapsedSeconds} /> of{' '}
-              {RUN_TIMEOUT_MINUTES}m
-            </>
-          ) : (
-            <>
-              queued <ScreenshotStableDuration seconds={run.elapsedSeconds} />
-            </>
-          )}
-        </Text>
-        <Group
-          gap={6}
-          wrap="nowrap"
-          className="agent-run-meta__actions"
-          style={{ marginLeft: 'auto', flexShrink: 0 }}
-        >
-          <Anchor
-            href={run.url}
-            target="_blank"
-            rel="noreferrer"
-            size="xs"
-            c="dimmed"
-          >
-            {run.url.startsWith('https://github.com/')
-              ? 'View run on GitHub ↗'
-              : 'View run'}
-          </Anchor>
-          {session && (
-            <Anchor
-              href={`/sessions/${session.sessionId}`}
-              size="xs"
-              c="dimmed"
-              data-testid="live-run-session-link"
-            >
-              session
-            </Anchor>
-          )}
-        </Group>
-      </Group>
-      {run.status === 'running' && (
-        <Progress
-          value={Math.min(100, budgetFraction * 100)}
-          color={budgetColor(budgetFraction)}
-          size="sm"
-          aria-label="Run wall-clock budget"
-        />
-      )}
-      {run.status === 'running' &&
-        session &&
-        // OpenCode has no turn cap, so the turn gauge is Claude-only - see
-        // MAX_TURNS_BUDGET's doc comment.
-        (run.pipeline === 'claude' || session.totalCostUsd !== undefined) && (
-          <Group gap={6} wrap="wrap">
-            {run.pipeline === 'claude' && (
-              <Text size="xs" c="dimmed" data-testid="live-run-turns">
-                {session.turns} of {MAX_TURNS_BUDGET} turns
-              </Text>
-            )}
-            {session.totalCostUsd !== undefined && (
-              <Text size="xs" c="dimmed" data-testid="live-run-cost">
-                {formatCost(session.totalCostUsd)}
-              </Text>
-            )}
-          </Group>
-        )}
-    </Stack>
-  );
-}
-
 /**
  * Every run in a live-run group is already live (queued/running), so a
  * pipeline appearing more than once in one group is unambiguously a duplicate
@@ -480,95 +337,6 @@ export function duplicatePipelineSummary(runs: AgentRun[]): string | undefined {
     .join(', ');
 }
 
-/**
- * A finished run row: unlike the old title-only text, the run's title is
- * now a real link to the issue/PR it worked (derived from `issueNumber`),
- * so a finished run can be followed straight to its outcome instead of only
- * to an opaque execution log. Runs without a GitHub anchor
- * (`issueUrlForRun` undefined) fall back to the run's own title/url - the
- * same target as the secondary "View run" link.
- *
- * The status badge and any diagnosis line come from the run-status
- * classifier (classifyAgentRun/@agent-lcars/telemetry), joined to the run's
- * session doc by runId when one exists - a silent-error run (GitHub said
- * success, but the session shows a known failure signature or shipped
- * nothing) gets a distinct badge + a short explanation, not just "success".
- */
-export function FinishedRunRow({
-  run,
-  session,
-}: {
-  run: AgentRun;
-  session?: IssueAgentSessionDoc;
-}) {
-  const classification = classifyAgentRun(run, session);
-
-  return (
-    <Stack gap={2} data-testid="finished-run-row">
-      <Anchor
-        href={titleHrefForRun(run)}
-        size="sm"
-        fw={600}
-        c="inherit"
-        className="operations-item-title"
-        style={{ minWidth: 0 }}
-        data-testid="recent-run-issue-link"
-      >
-        {run.displayTitle}
-      </Anchor>
-      <Group gap="xs" wrap="wrap">
-        <StateMark
-          tone={RUN_OUTCOME_TONE[classification.status]}
-          data-testid="recent-run-conclusion"
-        >
-          {STATUS_LABELS[classification.status]}
-        </StateMark>
-        <PipelineBadge pipeline={run.pipeline} />
-        <RepoBadge repo={run.repo} />
-      </Group>
-      <Group gap="xs" wrap="wrap" className="agent-run-meta">
-        <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
-          {formatDuration(run.elapsedSeconds)} · finished{' '}
-          <RelativeTime iso={run.updatedAt} />
-        </Text>
-        <Group
-          gap={6}
-          wrap="nowrap"
-          className="agent-run-meta__actions"
-          style={{ marginLeft: 'auto', flexShrink: 0 }}
-        >
-          <Anchor
-            href={run.url}
-            target="_blank"
-            rel="noreferrer"
-            size="xs"
-            c="dimmed"
-          >
-            {run.url.startsWith('https://github.com/')
-              ? 'View run on GitHub ↗'
-              : 'View run'}
-          </Anchor>
-          {session && (
-            <Anchor
-              href={`/sessions/${session.sessionId}`}
-              size="xs"
-              c="dimmed"
-              data-testid="finished-run-session-link"
-            >
-              session
-            </Anchor>
-          )}
-        </Group>
-      </Group>
-      {classification.diagnosis && (
-        <Text size="xs" c="orange" data-testid="finished-run-diagnosis">
-          {classification.diagnosis}
-        </Text>
-      )}
-    </Stack>
-  );
-}
-
 // Exported (mirroring PipelineBadge/FleetChip's #3024 precedent) for reuse
 // on the /sessions archive page's liveness column.
 export const LIVENESS_LABELS: Record<CliSession['liveness'], string> = {
@@ -577,179 +345,3 @@ export const LIVENESS_LABELS: Record<CliSession['liveness'], string> = {
   ended: 'ended',
   stale: 'stale',
 };
-
-/** A transcript UUID is a routing key, not a useful label on the Bridge. */
-function cliSessionLabel(session: CliSession): string {
-  return (
-    session.title ??
-    session.branch ??
-    (session.host ? `Session on ${session.host}` : 'Untitled CLI session')
-  );
-}
-
-export function CliSessionRow({
-  session,
-  variant = 'detail',
-  selectHref,
-}: {
-  session: CliSession;
-  variant?: ActivityRowVariant;
-  selectHref?: string;
-}) {
-  const { host, artifacts } = session;
-  const label = cliSessionLabel(session);
-  const liveViewUrl = sessionLiveViewUrl(session);
-
-  if (variant === 'operations') {
-    const openSession = (
-      <BridgePaneLink
-        mobileHref={`/sessions/${session.sessionId}`}
-        paneHref={selectHref ?? `/sessions/${session.sessionId}`}
-        size="sm"
-        className="operations-primary-action"
-        data-testid="cli-session-link"
-      >
-        Open session
-      </BridgePaneLink>
-    );
-    return (
-      <div
-        className="operations-row"
-        data-testid={`cli-session-${session.sessionId}`}
-      >
-        <Stack gap={5} style={{ minWidth: 0 }}>
-          <RowTitle
-            text={label}
-            mobileHref={`/sessions/${session.sessionId}`}
-            selectHref={selectHref}
-          />
-          <SessionStatusLine
-            status={session.status}
-            statusUpdatedAt={session.statusUpdatedAt}
-            liveness={session.liveness}
-          />
-          <Group gap="xs" wrap="wrap">
-            <StateMark
-              tone={SESSION_LIVENESS_TONE[session.liveness]}
-              data-testid="cli-session-liveness"
-            >
-              {LIVENESS_LABELS[session.liveness]}
-            </StateMark>
-            <AgentBadge agent={session.agent} />
-            {session.repo && <RepoBadge repo={session.repo} />}
-          </Group>
-        </Stack>
-        {liveViewUrl ? (
-          // One tap from the list, on a phone too: the row is where a
-          // session is chosen, and the live view is the reason to choose a
-          // running one. Without a live view the row keeps its single
-          // action exactly as it was.
-          <Group gap="sm" wrap="nowrap" className="operations-row__actions">
-            <Anchor
-              href={liveViewUrl}
-              target="_blank"
-              rel="noreferrer"
-              size="sm"
-              className="operations-secondary-action"
-              data-testid="cli-session-live-view"
-            >
-              Open live ↗
-            </Anchor>
-            {openSession}
-          </Group>
-        ) : (
-          openSession
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <Stack gap={2} data-testid={`cli-session-${session.sessionId}`}>
-      <Anchor
-        href={`/sessions/${session.sessionId}`}
-        size="sm"
-        fw={600}
-        c="inherit"
-        style={{ minWidth: 0 }}
-        className="cli-session-title-link operations-item-title"
-        data-testid="cli-session-link"
-      >
-        {label}
-      </Anchor>
-      <SessionStatusLine
-        status={session.status}
-        statusUpdatedAt={session.statusUpdatedAt}
-        liveness={session.liveness}
-      />
-      <Group gap="xs" wrap="wrap">
-        <StateMark
-          tone={SESSION_LIVENESS_TONE[session.liveness]}
-          data-testid="cli-session-liveness"
-        >
-          {LIVENESS_LABELS[session.liveness]}
-        </StateMark>
-        <AgentBadge agent={session.agent} />
-        {session.repo && <RepoBadge repo={session.repo} />}
-        {session.pr && (
-          <Anchor
-            href={session.pr.url}
-            target="_blank"
-            rel="noreferrer"
-            size="xs"
-            style={{ marginLeft: 'auto', flexShrink: 0 }}
-          >
-            GitHub PR #{session.pr.number} ↗
-          </Anchor>
-        )}
-      </Group>
-      <Group gap={6} wrap="wrap">
-        {session.host && (
-          <Text size="xs" c="dimmed">
-            {session.host}
-          </Text>
-        )}
-        {session.branch && (
-          <Text size="xs" c="dimmed">
-            {session.branch}
-            {session.worktree ? ` (${session.worktree})` : ''}
-          </Text>
-        )}
-        <Text size="xs" c="dimmed">
-          last active <RelativeTime iso={session.lastActivityAt} />
-        </Text>
-        {liveViewUrl && (
-          <Anchor
-            href={liveViewUrl}
-            target="_blank"
-            rel="noreferrer"
-            size="xs"
-            data-testid="cli-session-live-view"
-          >
-            Open live ↗
-          </Anchor>
-        )}
-      </Group>
-      {host && artifacts && artifacts.length > 0 && (
-        <Stack gap={2}>
-          <Group gap={6} wrap="wrap">
-            <Text size="xs" c="dimmed">
-              Artifacts:
-            </Text>
-            {artifacts.map((filename) => {
-              const url = shareArtifactUrl(host, session.sessionId, filename);
-              return (
-                <Group key={filename} gap={4} wrap="nowrap">
-                  <Anchor href={url} target="_blank" rel="noreferrer" size="xs">
-                    {filename} ↗
-                  </Anchor>
-                  <ArtifactPreviewToggle url={url} filename={filename} />
-                </Group>
-              );
-            })}
-          </Group>
-        </Stack>
-      )}
-    </Stack>
-  );
-}

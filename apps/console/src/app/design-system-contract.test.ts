@@ -802,6 +802,60 @@ describe('LCARS design system contract', () => {
     });
   });
 
+  describe('one row component per thing', () => {
+    // docs/console-information-architecture.md "Rows, tables, panels and
+    // status marks". A live run, a finished run and a session were each drawn
+    // by two or three components (`DispatchRow` and `LiveRunRow`, an inline
+    // row and `FinishedRunRow`, `SessionTable`'s row, `SessionCard`,
+    // `CliSessionRow` and `SessionsList`) whose fields drifted. Each row's
+    // test ids and classes now appear in its one component; a list picks its
+    // form, never a second drawing.
+    const ROWS = [
+      {
+        thing: 'live run',
+        owner: 'run-rows.tsx',
+        component: 'DispatchRow',
+        marker: /\bcurrent-run-row\b/,
+      },
+      {
+        thing: 'finished run',
+        owner: 'run-rows.tsx',
+        component: 'FinishedRunRow',
+        marker: /\bfinished-run-row\b/,
+      },
+      {
+        thing: 'session',
+        owner: 'session-row.tsx',
+        component: 'SessionRow',
+        marker:
+          /\b(?:session-row-|session-card(?!s)|cli-session-|item-session-)/,
+      },
+    ] as const;
+
+    it.each(ROWS)(
+      'draws a $thing row only in $component',
+      ({ owner, component, marker }) => {
+        const drawers = componentFiles(APP_DIRECTORY)
+          .filter((file) => marker.test(readFileSync(file, 'utf8')))
+          .map((file) => file.split('/app/')[1]);
+        expect(drawers).toEqual([owner]);
+        expect(source(owner)).toMatch(
+          new RegExp(`export function ${component}\\(`),
+        );
+      },
+    );
+
+    it('keeps none of the retired row components', () => {
+      const retired =
+        /\bfunction (?:LiveRunRow|CliSessionRow|SessionCard|SessionsList)\b/;
+      expect(
+        componentFiles(APP_DIRECTORY)
+          .filter((file) => retired.test(readFileSync(file, 'utf8')))
+          .map((file) => file.split('/app/')[1]),
+      ).toEqual([]);
+    });
+  });
+
   describe('focus and scale tokens', () => {
     it('keeps the focus ring amber in both schemes with >=3:1 contrast on light', () => {
       // orange-4 (#ff9f45) measures 1.86:1 on the light ground (#f4f4f6),

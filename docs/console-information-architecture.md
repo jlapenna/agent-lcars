@@ -298,24 +298,31 @@ and `DetailWorkspace` are retired; Work's warnings band is
 ### Rows, tables, panels and status marks
 
 Each thing has one row component, used by every list and preview of it. A
-list chooses the row's form with props, never with a second component:
+list chooses the row's form and columns with props, never with a second
+component:
 
-- `form`: `table` (a row of a `DataTable`), `card` (the same fields laid out
-  as a block, for a phone and for lists drawn without a table) or `preview`
-  (the selection pane's heading row).
+- `form`: `table` (a row of a `DataTable`), `card` (the fields laid out as a
+  block, for a phone and for lists drawn without a table) or `preview` (the
+  selection pane's heading row).
+- columns: the fields a list shows, chosen by the props it passes (a
+  selection link, the runner column, the active find) and, for a session, by
+  the view of the session it holds (below).
 - `density`: follows the Settings density (default or compact) through the
   table and the row padding tokens; a row does not restate it.
 
-In every form a row keeps every field, link, action, menu, badge, selection
-and preview behaviour, unavailable state, accessible name and 44px phone
-target it has in any other. A `DataTable` with `stack` lays a `table` row out
-as a card on a phone, so a list that uses it needs no `card` form there.
+A list keeps every field, link, action, menu, badge, selection and preview
+behaviour, unavailable state, accessible name, test id and 44px phone target
+it had when its row was a separate component; folding a row into its one
+component changes none of them. Each form draws its fields through the same
+pieces (title link, status mark, badges, links), so a fix to one reaches every
+list. A `DataTable` with `stack` lays a `table` row out as a card on a phone,
+so a list that uses it needs no `card` form there.
 
 | Thing        | Row component (target)                                      | Forms                                   | Lists and previews; the component each uses now where it differs                                                                                             |
 | ------------ | ----------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Live run     | `DispatchRow` (`ops-panels.tsx`)                            | `table` (stacked on a phone), `preview` | Bridge Active dispatches; Bridge preview (now `LiveRunRow`)                                                                                                  |
-| Finished run | `FinishedRunRow` (`agent-activity-panel.tsx`)               | `table` (stacked on a phone), `preview` | Sessions Recent completions (now an inline row in `RecentCompletionsPanel`); Bridge and Sessions preview                                                     |
-| Session      | `SessionRow`, from `SessionTable`'s row and `SessionCard`   | `table`, `card`, `preview`              | Sessions archive; Bridge CLI sessions (now `CliSessionRow`, two variants); item page Sessions (now `SessionsList`); Bridge preview (now `CliSessionRow`)     |
+| Live run     | `DispatchRow` (`run-rows.tsx`)                              | `table` (stacked on a phone), `preview` | Bridge Active dispatches (`table`); Bridge preview (`preview`)                                                                                               |
+| Finished run | `FinishedRunRow` (`run-rows.tsx`)                           | `table` (stacked on a phone), `preview` | Sessions Recent completions (`table`); Bridge and Sessions preview (`preview`)                                                                               |
+| Session      | `SessionRow` (`session-row.tsx`)                            | `table`, `card`, `preview`              | Sessions archive (`table`, `card` on a phone); Bridge CLI sessions (`card`); Bridge preview (`preview`); item page Sessions (`card`)                         |
 | Work item    | `ItemRow`, from `WorkTable`'s row and `WorkCard`            | `table`, `card`                         | Work admitted and recent; Work stopped (now `parked-work-row`); Work claimed-idle (now `CompactItemRow`); Bridge post-deploy and blocked (now an inline row) |
 | Item run     | `RunRow` (`task/runs-section.tsx`)                          | `table`, `card`                         | Item page Runs (now `RunsTable`'s row and `RunRow`)                                                                                                          |
 | Decision     | `DecisionRow`, from `QueueItemRow` and `NativeDecisionRow`  | `card`                                  | Inbox                                                                                                                                                        |
@@ -385,6 +392,10 @@ A thing's state maps to one tone wherever it is drawn:
 | Claimed-idle work | locked by an active run `busy`; reason finished `ok`; observing `busy`; every other reason `neutral`                                                                                      |
 | Runner            | online `ok`; busy `busy`; idle `idle`; starting `neutral`; draining `warn`; offline `fail`                                                                                                |
 
+What folding the live run, finished run and session rows changed on screen:
+nothing. Each list and preview draws the fields, links, marks, test ids and
+classes it drew before; only the component drawing them is shared.
+
 ### CSS names
 
 A class in `global.css` names a primitive (`console-workspace`,
@@ -405,8 +416,21 @@ Recorded deviations:
 
 - The rows above marked "now" are still separate components; folding each
   into its one row component, with the forms above as props, is the next
-  step. Until then `SessionCard`, `WorkCard`, `ScheduleCard` and the
-  `ledger-card` rows are the `card` form of their tables' rows.
+  step. Until then `WorkCard`, `ScheduleCard` and the `ledger-card` rows are
+  the `card` form of their tables' rows. Live runs, finished runs and
+  sessions are folded; `design-system-contract.test.ts` fails when another
+  component draws one of their rows (by its row test ids and classes) or
+  when a retired row component (`LiveRunRow`, `CliSessionRow`, `SessionCard`,
+  `SessionsList`) returns.
+- `SessionRow` takes one of three views of a session, and the view picks the
+  columns: the archive's row (`session`: source, run or host, issue, PRs,
+  model, turns, tokens, duration), a CLI session in flight (`cliSession`:
+  host, branch, worktree, PR, live view, artifacts) or a session linked to a
+  work item (`itemSession`: title, status and whether the item is still
+  open). The Bridge's CLI sessions card shows identity, status, liveness,
+  agent and repository with its Open session and Open live actions, and
+  leaves host, branch, model, turns, tokens, PR and artifacts to the
+  preview and the session page, as before (#3012).
 - Bridge and the Inbox keep different list-and-preview layouts (`split` scrolls
   with the page, `fixed` scrolls each pane), as before.
 - The Inbox's decision list (`queue-workspace.tsx`, `.decision-queue__list`)
@@ -449,7 +473,7 @@ What folding to one table, one panel and one status mark changed on screen:
   `fail` are a shade darker and `warn` a shade lighter on Bridge, Shuttlebay,
   Jobs and Schedules; in light mode all three are darker.
 - States that were Badges are marks: a finished run's outcome
-  (`FinishedRunRow`), a session's liveness (`CliSessionRow`, `SessionCard`,
+  (`FinishedRunRow`), a session's liveness (`SessionRow`,
   the session page header), and a work item's state and logical state (the
   item summary and the item page), and an item run's state and result, a
   run's execution phase and claimed-idle work's lock and reason (the item

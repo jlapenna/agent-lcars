@@ -3,17 +3,14 @@ import type { WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Stack, Text, Title } from '@mantine/core';
 
 import { ActionItemCard } from './action-item-card';
-import {
-  CliSessionRow,
-  FinishedRunRow,
-  LiveRunRow,
-} from './agent-activity-panel';
 import type { BridgeDetail as BridgeDetailDescriptor } from './bridge-rows';
 import { bridgeSelectionHref, type BridgeView } from './bridge-selection';
 import { WorkItemSummary } from './item/item-summary';
 import { OpsPanel } from './ops-primitives';
 import { githubIssueHref } from './parked-work-panel';
 import { renderCardMarkdown } from './render-card-markdown';
+import { DispatchRow, FinishedRunRow } from './run-rows';
+import { SessionRow } from './session-row';
 import { type WorkAction, WorkActions } from './work/work-actions';
 
 /** Every run of a stopped item with its outcome, so the preview answers
@@ -163,17 +160,22 @@ export function BridgeDetail({
         <OpsPanel>
           <Stack gap="sm">
             {detail.kind === 'liveRun' && (
-              <LiveRunRow
+              <DispatchRow
+                form="preview"
                 run={detail.run}
                 item={detail.item}
                 session={detail.session}
               />
             )}
             {detail.kind === 'recentRun' && (
-              <FinishedRunRow run={detail.run} session={detail.session} />
+              <FinishedRunRow
+                form="preview"
+                run={detail.run}
+                session={detail.session}
+              />
             )}
             {detail.kind === 'session' && (
-              <CliSessionRow session={detail.session} variant="detail" />
+              <SessionRow form="preview" cliSession={detail.session} />
             )}
           </Stack>
         </OpsPanel>
