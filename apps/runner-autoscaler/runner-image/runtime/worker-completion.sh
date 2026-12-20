@@ -43,14 +43,17 @@ expected = sorted([f"agent-result:v1:report:{attempt}", f"attempt-claim:{attempt
 # Bounds each marker line so a record without newlines cannot force an
 # unbounded read.
 MARKER_LINE_LIMIT = 1024
+ASCII_SPACE = " \t\r\n"
 
 
 def marker(line):
     if not line.endswith(b"\n"):
         sys.exit(1)
-    text = line.decode("utf-8", errors="strict").strip()
+    # ASCII whitespace only, as the contract states: other Unicode
+    # whitespace leaves the line unequal to its marker.
+    text = line.decode("utf-8", errors="strict").strip(ASCII_SPACE)
     if text.startswith("<!--") and text.endswith("-->"):
-        text = text[4:-3].strip()
+        text = text[4:-3].strip(ASCII_SPACE)
     return text
 
 

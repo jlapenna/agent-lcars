@@ -2234,12 +2234,13 @@ for shape in reversed bare crlf; do
   [ "$(cat "$OPENCODE_RUN_COUNT_FILE")" -eq 1 ] ||
     fail "opencode native report marker $shape: a reformatted record spent the correction round"
 done
-# A claim without the attempt's generation prefix, or naming another attempt,
-# is not this attempt's record: it never settles and, at exit 0, still earns
-# the correction round.
+# A claim without the attempt's generation prefix, naming another attempt, or
+# padded with non-ASCII whitespace (NBSP) is not this attempt's record: it
+# never settles and, at exit 0, still earns the correction round.
 export FAKE_BRIEF_NO_RESUME=1 FAKE_CLOCK=1 FAKE_OPENCODE_ELAPSED=1 OPENCODE_TIMEOUT_SECONDS=5
-for shape in unprefixed other-attempt; do
+for shape in unprefixed other-attempt nbsp; do
   case "$shape" in
+    nbsp) export FAKE_NATIVE_RECORD=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\xc2\xa0\n<!-- attempt-claim:@ATTEMPT@ -->\n' ;;
     unprefixed) export FAKE_NATIVE_RECORD=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\n<!-- attempt-claim:work:01DIRECTRUNNERTESTFIXTURE1/r1 -->\n' ;;
     other-attempt) export FAKE_NATIVE_RECORD=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\n<!-- attempt-claim:g1:work:01DIRECTRUNNERTESTFIXTURE1/r2 -->\n' ;;
   esac
