@@ -358,7 +358,11 @@ function waitForProvider(input: {
 }
 
 /** A queued intent can encounter a cooldown caused by another task. Replace
- * only its exact unclaimed run, with the triggering failure linked explicitly. */
+ * only its exact unclaimed run, with the triggering failure linked explicitly.
+ * A known cooldown is not a reason to sleep while an alternative could run the
+ * work: prefer one free now, then a recovered round restart, then queue behind
+ * a busy alternative that is not cooling down. Only when every authorized
+ * alternative is cooling down does the run keep waiting where it is. */
 export function rerouteQueuedRun(input: {
   now: string;
   task: Task;
@@ -366,6 +370,8 @@ export function rerouteQueuedRun(input: {
   cooldown: unknown;
   authorizedPipelines: readonly string[];
   availablePipelines: readonly string[];
+  /** Pipelines not cooling down, whatever their occupancy. */
+  uncooledPipelines: readonly string[];
 }): Decision | Refusal {
   const { now, task, run, cooldown } = input;
   if (task.activeRunId !== run.runId) return refused('stale-lease');
@@ -395,7 +401,14 @@ export function rerouteQueuedRun(input: {
   );
   const restart =
     pipeline === undefined ? recoveredRoundRestart(input) : undefined;
-  const target = pipeline ?? restart?.pipeline;
+  const target =
+    pipeline ??
+    restart?.pipeline ??
+    selectFallbackPipeline(
+      run,
+      input.authorizedPipelines,
+      input.uncooledPipelines,
+    );
   if (target === undefined) return refused('work-spec-mismatch');
   // Cancellation is a routing decision, not a fabricated execution failure.
   const { activeRunId: _activeRunId, ...released } = task;
