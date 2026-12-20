@@ -7,8 +7,26 @@ adapter for Claude Code, Codex, OpenCode and Antigravity. The
 The packager renders it twice: `README.md` for the hosted providers, which run
 two independent passes and one fresh validator per candidate, and
 `opencode.md` for OpenCode, which runs one combined pass and validates its own
-candidates. That OpenCode-only exception to #3727 and its evidence are recorded
-in the adapter's "Provider variants" section.
+candidates.
+
+## Provider variants
+
+`package-review.sh` renders the adapter twice. `README.md` is the hosted
+providers' copy (Claude, Codex, Antigravity) and `opencode.md` is OpenCode's;
+`prepare-dispatch.sh` hands each run its own copy as `$AGENT_REVIEW_PATH`.
+Text between `<!-- provider:hosted -->` and `<!-- provider:end -->` appears
+only in the hosted copy; text between `<!-- provider:opencode -->` and
+`<!-- provider:end -->` only in OpenCode's. Everything else is shared.
+
+OpenCode runs a single combined review pass and validates its own findings
+instead of the hosted two independent passes and one validator per finding.
+That is a deliberate, OpenCode-only exception to the two-pass rule (#3727),
+authorized by the maintainer on 2026-12-05. OpenCode reviews on the local
+serial model with delegation disabled, so its passes and validators ran one
+after another: a full review took 45–55 model turns at 40–75 s each, 12 of
+23 consecutive runs reached the 40-minute review budget, and two runs
+(homelab#4198 round 11, homelab#4284 round 6) ended their turn waiting on a
+child that could never report and published no verdict.
 
 The four native CLI versions are image dependencies too. Renovate updates
 `runner-image/runtime-clis/package.json` and its npm lock for Codex, Claude and
@@ -90,6 +108,20 @@ upstream files, `plugins/code-review/commands/code-review.md` and
 bytes an agent last read and accepted. `package-review.sh` refuses to package
 any other bytes, and `package-review.test.sh` runs it against the installed
 dependency in the required `Verify` check.
+
+The dependency belongs to the `packages/anthropic-code-review` workspace
+package. Its manifest pins `github:anthropics/claude-plugins-official` to a
+full upstream commit, and `pnpm-lock.yaml` records that tarball's integrity
+hash, so `pnpm install` installs it with every other dependency.
+`package-review.sh` also refuses a manifest that does not pin a full commit
+or that the lockfile does not match, and writes the exact revision to
+`revision` beside the adapter, which fills the adapter's packaged upstream
+revision line for the procedure receipt. The rest of the marketplace is
+excluded from the runtime image, and no worker downloads or resolves the
+dependency at runtime. The runner publisher tracks
+`packages/anthropic-code-review` as a Dockerfile COPY input, so a
+dependency-only update rebuilds the image. When an update changes the
+packaged command, reconcile the adapter's LCARS adaptations with it.
 
 - **`Verify` passes.** The packaged procedure is byte-identical. Renovate
   opens the update ready, the control plane approves it like any other
