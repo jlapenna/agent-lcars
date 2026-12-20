@@ -3726,7 +3726,7 @@ describe('review recovery gaps', () => {
     expect(await f.store.readActiveRun(anchor)).toBeUndefined();
   });
 
-  it('re-reviews a head whose reviews were superseded without handing it to a human', async () => {
+  it('bounds superseded reviews of a head that is live again like failures', async () => {
     const f = createFixture();
     const anchor = { repo: REPO, issue: 4103 };
     f.setPr(REPO, 4103, {
@@ -3740,29 +3740,35 @@ describe('review recovery gaps', () => {
       }),
     ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
 
-    // More superseded settlements than the failure limit: each spends its
-    // request key, none counts toward the human handoff.
-    for (
-      let attempt = 1;
-      attempt <= MAX_REVIEW_RECOVERY_ATTEMPTS + 2;
-      attempt++
-    ) {
+    // Each review of HEAD_2 was refused as superseded, yet HEAD_2 is the live
+    // head again (a lagging read or a head that flapped back): the push that
+    // superseded it did not stick, so each settlement counts like a failure.
+    const settle = async () => {
       const active = await f.store.readActiveRun(anchor);
       if (active === undefined) throw new Error('missing review run');
       await f.orchestrator.report(active.runId, {
         ok: false,
         summary: 'review-superseded',
       });
-      expect(
-        await reconcilePullRequestRemediation(f.remediationDeps, anchor, {
-          afterRun: await f.store.readRun(active.runId),
-        }),
-      ).toMatchObject({ action: 'rereviewed', outcome: { kind: 'accepted' } });
+      return reconcilePullRequestRemediation(f.remediationDeps, anchor, {
+        afterRun: await f.store.readRun(active.runId),
+      });
+    };
+    for (let attempt = 1; attempt <= MAX_REVIEW_RECOVERY_ATTEMPTS; attempt++) {
+      expect(await settle()).toMatchObject({
+        action: 'rereviewed',
+        outcome: { kind: 'accepted' },
+      });
       expect(await f.store.readActiveRun(anchor)).toMatchObject({
         requestId: `${base}:retry${attempt}`,
       });
     }
-    expect(labelPosted(f, 4103)).toBe(false);
+    expect(await settle()).toEqual({
+      action: 'ignored',
+      reason: 'review-recovery-exhausted',
+    });
+    expect(labelPosted(f, 4103)).toBe(true);
+    expect(await f.store.readActiveRun(anchor)).toBeUndefined();
   });
 
   it('recovers a missing review on a github-actions[bot] pull request', async () => {

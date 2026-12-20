@@ -199,6 +199,10 @@ export function settleProviderFallback(input: {
 }): Decision | Refusal {
   const { settled } = input;
   const previous = decidedRun(settled);
+  // The Console already refused this review because its pull request moved
+  // on: the review is moot whatever stopped it, so no provider retries it.
+  // A provider stop keeps its summary, so the cooldown it reports still holds.
+  if (previous.reviewSuperseded !== undefined) return settled;
   const aborted = abortedGithubReview(previous);
   if (aborted !== undefined) {
     // A hung (#3557) or crashed review provider must not leave the PR

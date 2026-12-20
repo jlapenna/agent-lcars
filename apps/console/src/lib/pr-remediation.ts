@@ -20,7 +20,6 @@ import {
   isRefusal,
   type Orchestrator,
   type OrchestratorStore,
-  REVIEW_SUPERSEDED_SUMMARY,
   type Run,
   type VersionedTask,
 } from '@agent-lcars/orchestrator';
@@ -1109,16 +1108,14 @@ function remediationRound(run: Run, runs: readonly Run[]): Run | undefined {
  * that head settled without a verdict. Past it the head goes to a human. */
 export const MAX_REVIEW_RECOVERY_ATTEMPTS = 2;
 
-/** Review lineages admitted for `head` that settled without a verdict:
- * failed, lost past their retries, refused, or refused by the Console as
- * superseded. A park is a human handoff, not a failure, and a live or queued
- * run has not settled. Every such lineage spent a request key (`settled`);
- * only the failures count toward the human handoff (`failed`), because a
- * superseded review only lost a race with a push. */
-function verdictlessHeadReviews(
-  runs: readonly Run[],
-  head: string,
-): { settled: number; failed: number } {
+/** Review runs admitted for `head` that settled without a verdict: failed,
+ * lost past their retries, or refused. A park is a human handoff, not a
+ * failure, and a live or queued run has not settled. A `review-superseded`
+ * run counts too: counts are per `reviewHead`, so a run superseded by a newer
+ * head never touches that head's count, and one admitted for `head` that is
+ * now live again was superseded by a push that did not stick (a lagging read
+ * or a head that flapped back), which recovery cannot tell from a failure. */
+function failedHeadReviews(runs: readonly Run[], head: string): number {
   // One lineage is one attempt: its provider fallbacks and lost-run retries
   // are the orchestrator's own recovery inside it, so only the newest run of
   // each lineage says how the attempt ended.
@@ -1136,33 +1133,27 @@ function verdictlessHeadReviews(
       newestByLineage.set(origin, run);
     }
   }
-  const settled = [...newestByLineage.values()].filter(
+  return [...newestByLineage.values()].filter(
     (run) =>
       !isLive(run.state) &&
       run.result !== undefined &&
       run.result.ok !== true &&
       run.result.summary !== 'park',
-  );
-  return {
-    settled: settled.length,
-    failed: settled.filter(
-      (run) => run.result?.summary !== REVIEW_SUPERSEDED_SUMMARY,
-    ).length,
-  };
+  ).length;
 }
 
 /** Request id for recovering `head`'s missing review. The first admission
  * shares the push's key, so a push and its recovery never both run. Each
- * attempt that settled without a verdict earns a new key, because the
- * orchestrator refuses any key that ever had a run: otherwise one failed
- * review would leave the head unreviewed for good. */
+ * failed attempt earns a new key, because the orchestrator refuses any key
+ * that ever had a run: otherwise one failed review would leave the head
+ * unreviewed for good. */
 function headReviewRecoveryRequestId(
   number: number,
   head: string,
-  settledAttempts: number,
+  failedAttempts: number,
 ): string {
   const base = pullRequestHeadReviewRequestId(number, head);
-  return settledAttempts === 0 ? base : `${base}:retry${settledAttempts}`;
+  return failedAttempts === 0 ? base : `${base}:retry${failedAttempts}`;
 }
 
 /** Counts consecutive distinct automatic PR remediation rounds since the last
@@ -2485,8 +2476,7 @@ async function reconcilePullRequestRemediationOnce(
       )
     )
       return { action: 'ignored', reason: 'head-predates-review-resumption' };
-    const attempts = verdictlessHeadReviews(runs, snapshot.headRefOid);
-    const failedAttempts = attempts.failed;
+    const failedAttempts = failedHeadReviews(runs, snapshot.headRefOid);
     if (
       staleApprovalRefresh === undefined &&
       failedAttempts > MAX_REVIEW_RECOVERY_ATTEMPTS
@@ -2529,7 +2519,7 @@ async function reconcilePullRequestRemediationOnce(
         ? headReviewRecoveryRequestId(
             anchor.issue,
             snapshot.headRefOid,
-            attempts.settled,
+            failedAttempts,
           )
         : `pr-stale-base-review:${anchor.issue}:${snapshot.headRefOid}`;
     if (

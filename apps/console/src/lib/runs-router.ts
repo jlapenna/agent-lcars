@@ -1911,12 +1911,17 @@ export const runsRouter = os.router({
       }
     }
     // The Console itself refused this review's verdict or park because the
-    // pull request moved on: a routine race, not a failed review. Read the
-    // marker from the stored run, never from the worker's report.
+    // pull request moved on: a routine race, not a failed review, whatever
+    // then stopped the run. Read the marker from the stored run, never from
+    // the worker's report. A withdrawn approval keeps its own summary, and a
+    // provider stop keeps its summary so the provider cooldown still opens
+    // (the orchestrator mints no fallback for a marked run either way).
     if (
       run.reviewSuperseded !== undefined &&
       !result.ok &&
-      result.summary === 'no-deliverable'
+      !['review-head-mismatch', 'provider-limit', 'provider-capacity'].includes(
+        result.summary ?? '',
+      )
     ) {
       result = { ...result, summary: REVIEW_SUPERSEDED_SUMMARY };
     }

@@ -4692,12 +4692,33 @@ describe('submitReview', () => {
 });
 
 describe('brokered review publication (#3595)', () => {
-  async function brokeredReviewRun() {
-    const { store, orchestrator, now } = fixture();
+  async function brokeredReviewRun(options: { fallback?: boolean } = {}) {
+    const base = fixture();
+    const { store, now } = base;
+    // With fallback authority an aborted review would hand its round to the
+    // next provider, so a marked run must still mint no successor.
+    const orchestrator = options.fallback
+      ? new Orchestrator(
+          store,
+          { now: () => now().toISOString() },
+          {
+            pipelines: ['claude', 'codex'],
+            allowedPipelines: () => ['claude', 'codex'],
+          },
+        )
+      : base.orchestrator;
     const request = await orchestrator.request({
       taskId: { repo: 'jlapenna/agent-lcars', issue: 42 },
       requestId: 'review',
       pipeline: 'claude',
+      ...(options.fallback
+        ? {
+            providerFallback: {
+              principal: 'github:jlapenna',
+              allowedPipelines: ['codex'],
+            },
+          }
+        : {}),
       work: {
         origin: { principal: 'github:jlapenna', channel: 'github' },
         spec: {
@@ -4902,6 +4923,85 @@ describe('brokered review publication (#3595)', () => {
       { repo: 'jlapenna/agent-lcars', issue: 42 },
       { afterRun: expect.objectContaining({ runId }) },
     );
+  });
+
+  it.each(['agent-failed', 'agent-timeout'] as const)(
+    'settles a superseded review that then ends %s quietly, with no fallback',
+    async (outcome) => {
+      const { runId, reviewContext } = await brokeredReviewRun({
+        fallback: true,
+      });
+      const { store, orchestrator, now } = reviewContext;
+      vi.stubGlobal('fetch', parkGithub('b'.repeat(40)));
+      try {
+        expect(
+          (
+            await call(reviewContext, 'POST', runPath(runId, '/review-park'), {
+              body: 'The head moved.',
+            })
+          ).status,
+        ).toBe(409);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      const comments: string[] = [];
+      const drain = () =>
+        drainOutbox({
+          store,
+          orchestrator,
+          tokens: { tokenFor: async () => 'gh-test-token' },
+          fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+            comments.push(`${String(input)} ${String(init?.body)}`);
+            return new Response(null, { status: 201 });
+          }) as typeof fetch,
+          now: () => now().toISOString(),
+        });
+      const completed = await call(
+        {
+          ...reviewContext,
+          drain,
+          reconcilePullRequestRemediation: vi.fn(async () => undefined),
+        },
+        'POST',
+        runPath(runId, '/complete'),
+        { outcome, outcomeReference: null },
+      );
+      expect(completed.status).toBe(200);
+      expect((await store.readRun(runId))?.result).toMatchObject({
+        ok: false,
+        summary: 'review-superseded',
+      });
+      expect(comments).toEqual([]);
+      expect(
+        await store.listRuns({ repo: 'jlapenna/agent-lcars', issue: 42 }),
+      ).toHaveLength(1);
+      expect(
+        await store.readActiveRun({ repo: 'jlapenna/agent-lcars', issue: 42 }),
+      ).toBeUndefined();
+    },
+  );
+
+  it('mints a fallback for an unmarked review that ends agent-failed', async () => {
+    const { runId, reviewContext } = await brokeredReviewRun({
+      fallback: true,
+    });
+    const completed = await call(
+      reviewContext,
+      'POST',
+      runPath(runId, '/complete'),
+      { outcome: 'agent-failed', outcomeReference: null },
+    );
+    expect(completed.status).toBe(200);
+    expect((await reviewContext.store.readRun(runId))?.result).toMatchObject({
+      ok: false,
+      summary: 'agent-failed',
+    });
+    expect(
+      await reviewContext.store.listRuns({
+        repo: 'jlapenna/agent-lcars',
+        issue: 42,
+      }),
+    ).toHaveLength(2);
   });
 
   it('settles an unmarked no-deliverable review as a failed review', async () => {
