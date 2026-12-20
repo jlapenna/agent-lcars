@@ -3038,10 +3038,12 @@ describe('claim-time review head check', () => {
     f: ReturnType<typeof fixture>,
     params: Record<string, string> = { mode: 'review', reviewHead: REVIEWED },
     fallback = false,
+    requestSource?: 'provider-fallback' | 'auto-retry',
   ) {
     const outcome = await f.orchestrator.request({
       taskId: { repo: 'jlapenna/agent-lcars', issue: 4200 },
       requestId: 'pr-review-4200',
+      ...(requestSource === undefined ? {} : { requestSource }),
       pipeline: 'claude',
       ...(fallback
         ? {
@@ -3165,6 +3167,24 @@ describe('claim-time review head check', () => {
     );
   });
 
+  it.each(['provider-fallback', 'auto-retry'] as const)(
+    'cancels a %s successor claimed moments after its creation when its inherited head moved',
+    async (requestSource) => {
+      // The successor is minted when its predecessor settles, hours after the
+      // push that admitted the head: its own age says nothing about GitHub's
+      // read lag, so the two-minute guard does not shield it.
+      const f = fixture();
+      const runId = await seedReview(f, undefined, false, requestSource);
+      f.setNow('2026-08-26T10:00:30.000Z');
+      const { response, reconcile } = claimWith(f, pullRequest('open', PUSHED));
+      expect((await response).json).toBeUndefined();
+      const run = await f.store.readRun(runId);
+      expect(run).toMatchObject({ state: 'canceled', requestSource });
+      expect(JSON.stringify(run)).toContain('Review superseded before start');
+      expect(reconcile).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('starts a review admitted moments ago even when GitHub reports another head', async () => {
     const f = fixture();
     const runId = await seedReview(f);
@@ -3206,11 +3226,16 @@ describe('claim-time review head check', () => {
           );
         }),
     );
-    const started = Date.now();
-    const { response } = claimWith(f, hanging as unknown as typeof fetch);
-    expect((await response).json).toMatchObject({ runId });
-    expect(Date.now() - started).toBeLessThan(6_000);
-  }, 10_000);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { response } = claimWith(f, hanging as unknown as typeof fetch);
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect((await response).json).toMatchObject({ runId });
+      expect(hanging).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.each([
     ['implement', { mode: 'implement' }],

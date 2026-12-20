@@ -319,6 +319,14 @@ async function readPullRequestHead(
 /** A review whose head moved this soon after admission may only be GitHub's
  *  read lagging the push that admitted it; publication decides that run. */
 const CLAIM_REVIEW_HEAD_MIN_AGE_MS = 2 * 60_000;
+/** Successors created after their predecessor settled. Their `reviewHead` is
+ *  inherited from an admission that may be hours old, so their own creation
+ *  time says nothing about GitHub's read lag and the age guard does not
+ *  apply. */
+const INHERITED_REVIEW_HEAD_SOURCES: ReadonlySet<string> = new Set([
+  'provider-fallback',
+  'auto-retry',
+]);
 /** Leaves most of the QueueExecutor's ten-second claim request to the rest
  *  of the claim. */
 const CLAIM_REVIEW_HEAD_READ_TIMEOUT_MS = 3_500;
@@ -343,7 +351,12 @@ async function staleReviewAtClaim(
   )
     return undefined;
   const { repo, issue } = run.task;
-  const signal = AbortSignal.timeout(CLAIM_REVIEW_HEAD_READ_TIMEOUT_MS);
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error('claim-time pull request read timed out')),
+    CLAIM_REVIEW_HEAD_READ_TIMEOUT_MS,
+  );
+  const { signal } = controller;
   const timedOut = new Promise<never>((_, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), {
       once: true,
@@ -373,8 +386,9 @@ async function staleReviewAtClaim(
       .parse(await Promise.race([response.json(), timedOut]));
     if (pullRequest.state !== 'open')
       return `Review canceled before start: pull request is ${pullRequest.state}`;
+    if (pullRequest.head.sha === reviewHead) return undefined;
     if (
-      pullRequest.head.sha === reviewHead ||
+      !INHERITED_REVIEW_HEAD_SOURCES.has(run.requestSource ?? 'caller') &&
       context.now().getTime() - Date.parse(run.createdAt) <
         CLAIM_REVIEW_HEAD_MIN_AGE_MS
     )
@@ -387,6 +401,8 @@ async function staleReviewAtClaim(
       error,
     );
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1187,8 +1203,11 @@ export const runsRouter = os.router({
             );
           return undefined;
         }
+        // A refused cancel of a run that already settled answers with no run
+        // too: another claim could spend a second PR read and push the
+        // response past the executor's ten-second budget, losing its token.
         const current = await context.store.readRun(claimed.runId);
-        if (current === undefined || !isLive(current.state)) continue;
+        if (current === undefined || !isLive(current.state)) return undefined;
       }
       return {
         runId: claimed.runId,
