@@ -404,7 +404,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
         ref,
       );
       logger.info(
-        'agent-lcars: auto-merge sweep %s for %s after an approval',
+        'agent-lcars: auto-merge sweep %s for %s after an approval or resolved thread',
         outcome,
         repo,
       );
