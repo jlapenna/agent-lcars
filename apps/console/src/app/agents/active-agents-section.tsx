@@ -18,7 +18,7 @@ export function ActiveAgentsSection({
   activityFetchedAt,
   hiddenHostSessions,
   allSessionsHref,
-  selectHrefFor,
+  previewHrefFor,
 }: {
   liveRuns: AgentRun[];
   itemsByRunId: Record<string, RunItemRef>;
@@ -32,8 +32,8 @@ export function ActiveAgentsSection({
   hiddenHostSessions?: number;
   /** Where the hidden host sessions can still be listed, unfiltered. */
   allSessionsHref?: string;
-  /** Previews a run on the Agents page itself. */
-  selectHrefFor?: (run: AgentRun) => string;
+  /** Previews a run without an item page on the Agents page itself. */
+  previewHrefFor?: (run: AgentRun) => string;
 }) {
   return (
     <div className="agents-active" data-testid="active-agents-section">
@@ -45,7 +45,7 @@ export function ActiveAgentsSection({
         // The fleet snapshot bar above already carries the alert.
         showQueueHealth={false}
         testId="active-dispatches"
-        selectHrefFor={selectHrefFor}
+        previewHrefFor={previewHrefFor}
         updatedAt={activityFetchedAt}
       />
       {activeSessions.length > 0 && (

@@ -231,10 +231,14 @@ export function DispatchRow({
   session,
   form = 'table',
   selectHref,
+  previewHref,
   showRunner = false,
 }: {
   run: AgentRun;
   item?: RunItemRef;
+  /** Where the run previews when it has no item page; the Bridge or
+   * Sessions by default (`internalRunHref`). */
+  previewHref?: string;
   /** The joined `issue-agent` session doc for this run (by runId), when the
    * telemetry shipper has one: cost, tokens, turns and the session link. */
   session?: IssueAgentSessionDoc;
@@ -252,7 +256,7 @@ export function DispatchRow({
       <Stack gap={4} data-testid="current-run-row" data-status={run.status}>
         <RunTitle
           text={item ? `#${item.number} ${item.title}` : run.displayTitle}
-          href={titleHrefForRun(run, item)}
+          href={titleHrefForRun(run, item, previewHref)}
           form="preview"
           testId="live-run-issue-link"
         />
@@ -315,7 +319,7 @@ export function DispatchRow({
     );
   }
 
-  const actionHref = runHref ?? internalRunHref(run);
+  const actionHref = runHref ?? previewHref ?? internalRunHref(run);
   const cost = session ? docCost(session).costUsd : undefined;
   return (
     <tr data-testid="current-run-row" data-status={run.status}>
@@ -325,7 +329,7 @@ export function DispatchRow({
       <td className="ops-cell-clip ops-dispatch-item">
         <RunTitle
           text={bareTitle(item ? item.title : run.displayTitle)}
-          href={titleHrefForRun(run, item)}
+          href={titleHrefForRun(run, item, previewHref)}
           selectHref={selectHref}
           form="table"
           testId="live-run-issue-link"
@@ -421,12 +425,15 @@ export function FinishedRunRow({
   session,
   form = 'table',
   selectHref,
+  previewHref,
   mobileExtra = false,
 }: {
   run: AgentRun;
   session?: IssueAgentSessionDoc;
   form?: RunRowForm;
   selectHref?: string;
+  /** As `DispatchRow`'s. */
+  previewHref?: string;
   /** A table row a phone keeps behind the list's history disclosure. */
   mobileExtra?: boolean;
 }) {
@@ -449,7 +456,7 @@ export function FinishedRunRow({
       >
         <RunTitle
           text={run.displayTitle}
-          href={titleHrefForRun(run)}
+          href={titleHrefForRun(run, undefined, previewHref)}
           form="preview"
           testId="recent-run-issue-link"
         />
@@ -479,7 +486,7 @@ export function FinishedRunRow({
   }
 
   const itemPageHref = runItemHref(run);
-  const actionHref = itemPageHref ?? internalRunHref(run);
+  const actionHref = itemPageHref ?? previewHref ?? internalRunHref(run);
   const cost = session ? docCost(session).costUsd : undefined;
   return (
     <tr
@@ -499,7 +506,7 @@ export function FinishedRunRow({
         </BridgePaneLink>
         <RunTitle
           text={bareTitle(run.displayTitle)}
-          href={titleHrefForRun(run)}
+          href={titleHrefForRun(run, undefined, previewHref)}
           selectHref={selectHref}
           form="table"
           testId="recent-run-issue-link"

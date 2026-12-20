@@ -107,20 +107,11 @@ function outcomesHref(
   return query.size ? `/agents?${query}` : '/agents';
 }
 
-/** Previews a run on this page, keeping its filters and outcome page. Agents
- * passes this to its rows because the shared run rows' fallback preview now
- * opens on the Bridge or Sessions. */
-function agentsRunSelectHref(
-  repoFilter: WatchedRepo | undefined,
-  filters: RunViewFilters,
-  outcomes: RunListCursor | undefined,
-  run: AgentRun,
-): string {
-  const query = new URLSearchParams(
-    outcomesHref(repoFilter, filters, outcomes).split('?')[1] ?? '',
-  );
-  query.set('sel', runKey(run));
-  return `/agents?${query}`;
+/** A run without an item page previews on Agents, in its repository, as
+ * Agents' rows did before the shared rows' fallback moved to the Bridge and
+ * Sessions. */
+function agentsRunHref(run: AgentRun): string {
+  return `/agents?${new URLSearchParams({ repo: repoKey(run.repo), sel: runKey(run) })}`;
 }
 
 async function AgentsPageBody({
@@ -354,9 +345,6 @@ async function AgentsPageBody({
     sessionsByRunId,
   });
 
-  const selectRun = (run: AgentRun) =>
-    agentsRunSelectHref(repoFilter, filters, outcomesCursor, run);
-
   return (
     <AgentsWorkspace
       toolbar={
@@ -445,7 +433,7 @@ async function AgentsPageBody({
           )}
           <ActiveAgentsSection
             liveRuns={filteredActivity.liveRuns}
-            selectHrefFor={selectRun}
+            previewHrefFor={agentsRunHref}
             itemsByRunId={itemsByRunId}
             activeSessions={filteredActiveSessions}
             sessionsByRunId={sessionsByRunId}
@@ -486,7 +474,7 @@ async function AgentsPageBody({
                 : undefined
             }
             sessionsByRunId={sessionsByRunId}
-            selectHrefFor={selectRun}
+            previewHrefFor={agentsRunHref}
             merged={
               <MergedLastDay
                 repo={repoFilter ? repoKey(repoFilter) : undefined}

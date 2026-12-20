@@ -205,6 +205,7 @@ export function ActiveDispatchesPanel({
   itemsByRunId = {},
   sessionsByRunId = {},
   selectHrefFor,
+  previewHrefFor,
   showRunner = false,
   showQueueHealth = true,
   lifecycle,
@@ -221,6 +222,8 @@ export function ActiveDispatchesPanel({
   itemsByRunId?: Record<string, RunItemRef>;
   sessionsByRunId?: Record<string, IssueAgentSessionDoc>;
   selectHrefFor?: (run: AgentRun) => string;
+  /** Where a run without an item page previews (`DispatchRow`). */
+  previewHrefFor?: (run: AgentRun) => string;
   showRunner?: boolean;
   /** Off where the page already shows the queue-health alert above. */
   showQueueHealth?: boolean;
@@ -300,6 +303,7 @@ export function ActiveDispatchesPanel({
                 item={itemsByRunId[run.id]}
                 session={sessionsByRunId[run.id]}
                 selectHref={selectHrefFor?.(run)}
+                previewHref={previewHrefFor?.(run)}
                 showRunner={showRunner}
               />
             ));
@@ -373,6 +377,7 @@ export function RecentCompletionsPanel({
   runs,
   sessionsByRunId = {},
   selectHrefFor,
+  previewHrefFor,
   testId = 'latest-outcomes',
   title = 'Recent completions',
   footer,
@@ -385,6 +390,8 @@ export function RecentCompletionsPanel({
   unavailable?: boolean;
   sessionsByRunId?: Record<string, IssueAgentSessionDoc>;
   selectHrefFor?: (run: AgentRun) => string;
+  /** Where a run without an item page previews (`FinishedRunRow`). */
+  previewHrefFor?: (run: AgentRun) => string;
   testId?: string;
   title?: string;
   footer?: ReactNode;
@@ -423,6 +430,7 @@ export function RecentCompletionsPanel({
             run={run}
             session={sessionsByRunId[run.id]}
             selectHref={selectHrefFor?.(run)}
+            previewHref={previewHrefFor?.(run)}
             mobileExtra={
               mobileInitialCount !== undefined && index >= mobileInitialCount
             }

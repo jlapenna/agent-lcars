@@ -271,9 +271,12 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
     summaries.getByRole('link', { name: /^Agents/ }),
   ).toHaveAttribute('href', '/agents');
   const details = summaries.locator('.lcars-readout__detail');
-  await expect(details).toHaveCount(6);
-  // Jobs is a Work sub-page, not a destination, so it has no summary.
-  await expect(summaries.getByRole('link', { name: /^Jobs/ })).toHaveCount(0);
+  await expect(details).toHaveCount(7);
+  // Jobs is a Work sub-page; its summary opens it there.
+  await expect(summaries.getByRole('link', { name: /^Jobs/ })).toHaveAttribute(
+    'href',
+    '/work/jobs',
+  );
   await expect(summaries.getByRole('link', { name: /^Costs/ })).toHaveAttribute(
     'href',
     '/costs',
@@ -299,8 +302,9 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
       };
     }),
   );
-  expect(cells).toHaveLength(6);
-  // Two columns at 390px: three full rows.
+  expect(cells).toHaveLength(7);
+  // Two columns at 390px: three full rows, then the seventh summary starting
+  // a fourth row in the leading column.
   for (const start of [0, 2, 4]) {
     const left = cells[start]!;
     const right = cells[start + 1]!;
@@ -313,6 +317,9 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
   }
   expect(cells[2]!.top).toBeGreaterThan(cells[0]!.top);
   expect(cells[4]!.top).toBeGreaterThan(cells[2]!.top);
+  expect(cells[6]!.left).toBe(cells[0]!.left);
+  expect(cells[6]!.borderLeftColor).toBe('rgba(0, 0, 0, 0)');
+  expect(cells[6]!.top).toBeGreaterThan(cells[4]!.top);
   expect(new Set(cells.map((cell) => cell.valueFontSize)).size).toBe(1);
 
   const label = sessions.locator('.lcars-readout__label');

@@ -146,18 +146,18 @@ A page body may draw a figure that resembles one of these when the page
 showed it before; removing it needs the maintainer's approval (see the rule
 above). Each body figure that resembles one is listed here:
 
-| Body figure                                                                    | Decision                                                                                                                                                                       |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Bridge Shuttlebay summary, runners online / capacity                           | Kept (restored after #4143): the ARC runners online over capacity, with the runners running a job beside it.                                                                   |
-| Costs fleet readouts "Runners online", "Busy", "Queue depth", "Agents running" | Kept (restored after #4143), each with its 30-minute history. Shuttlebay's Runner fleet panel and Bridge's Active dispatches panel also draw them in their own filters.        |
-| Agents fleet snapshot                                                          | Kept: live runs by pipeline, CLI sessions, runners busy, queue lifecycle and logical tasks, in Agents' filters.                                                                |
-| Sessions' Recent completions "N merged · 24h"                                  | Drawn only when Sessions is narrowed to a repository. Without one it is the rail's Merged · 24h (same read, scope and `—`), and the panel head counts its listed runs instead. |
-| Bridge Inbox summary, decisions waiting                                        | Kept: it follows Bridge's repository, agent and find, and links the Inbox with them.                                                                                           |
-| Bridge Active dispatches count                                                 | Kept: the list's own count, in Bridge's repository, agent and find.                                                                                                            |
-| Bridge lifecycle line, fleet queue "queued · claimed · running"                | Kept: it breaks the queue into stages and adds running; the frame shows only queued + claimed.                                                                                 |
-| Shuttlebay Runner fleet and Runners panel counts                               | Kept: the lists' own counts, narrowed by Shuttlebay's filters and updated live by the runner stream.                                                                           |
-| Shuttlebay tokens / min                                                        | Kept: a 30-minute rate in Shuttlebay's scope, not the frame's 24-hour total.                                                                                                   |
-| Costs readout "Spend today"                                                    | Kept: spend is Costs' subject and the frame carries none.                                                                                                                      |
+| Body figure                                                                    | Decision                                                                                                                                                                |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bridge Shuttlebay summary, runners online / capacity                           | Kept (restored after #4143): the ARC runners online over capacity, with the runners running a job beside it.                                                            |
+| Costs fleet readouts "Runners online", "Busy", "Queue depth", "Agents running" | Kept (restored after #4143), each with its 30-minute history. Shuttlebay's Runner fleet panel and Bridge's Active dispatches panel also draw them in their own filters. |
+| Agents fleet snapshot                                                          | Kept: live runs by pipeline, CLI sessions, runners busy, queue lifecycle and logical tasks, in Agents' filters.                                                         |
+| Sessions' and Agents' Recent completions "N merged · 24h"                      | Kept (Sessions' unfiltered figure restored after #4143): in the page's repository, fleet-wide without one, the same read as the rail's Merged · 24h.                    |
+| Bridge Inbox summary, decisions waiting                                        | Kept: it follows Bridge's repository, agent and find, and links the Inbox with them.                                                                                    |
+| Bridge Active dispatches count                                                 | Kept: the list's own count, in Bridge's repository, agent and find.                                                                                                     |
+| Bridge lifecycle line, fleet queue "queued · claimed · running"                | Kept: it breaks the queue into stages and adds running; the frame shows only queued + claimed.                                                                          |
+| Shuttlebay Runner fleet and Runners panel counts                               | Kept: the lists' own counts, narrowed by Shuttlebay's filters and updated live by the runner stream.                                                                    |
+| Shuttlebay tokens / min                                                        | Kept: a 30-minute rate in Shuttlebay's scope, not the frame's 24-hour total.                                                                                            |
+| Costs readout "Spend today"                                                    | Kept: spend is Costs' subject and the frame carries none.                                                                                                               |
 
 These figures are defined here because they moved:
 
@@ -225,14 +225,13 @@ and `principal` filters, which they cannot be matched against. Finished runs on 
 only. The rail and the phone menu keep `repo` on Bridge, Inbox, Agents, Work,
 Sessions and Costs ("The page helper"). Bridge's
 Shuttlebay summary links Shuttlebay in the Bridge's repository and agent
-scope. Bridge's data warnings say when the job registry cannot be read; to
-learn that, Bridge pays one job-registry list read per render, only for a
-`work.operator` login with the `goose` pipeline, as it did before Jobs
-moved.
+scope. Bridge's Jobs summary counts the registered jobs and the enabled
+ones and opens `/work/jobs`; its data warnings say when the job registry
+cannot be read. Both come from one job-registry list read per render, only
+for a `work.operator` login with the `goose` pipeline, as before Jobs moved.
 
 Recorded exceptions:
 
-- The Jobs count appears only on `/work/jobs`; Bridge has no Jobs summary.
 - Jobs is one click deeper, a Work sub-page.
 - `/work` shows its sub-navigation to a login without the Work grant; Jobs
   refuses such a login with its own message.
@@ -241,14 +240,12 @@ Recorded exceptions:
 - Shuttlebay's CI wait, capacity and lanes narrow to the lanes serving a
   selected repository.
 - Inbox SLA figures appear on the Inbox only.
-- A finished run's reference and title open its session page, or a preview
-  when it has no session, rather than its item page as on the old Agents
-  page; the row keeps an "item" link to the item page.
+- On Sessions, a finished run's reference and title open its session page,
+  or a preview when it has no session, rather than its item page as on
+  Agents; the row keeps an "item" link to the item page.
 - The item page puts Actions above Conversation.
 - A preview's meta line shows the effective provider.
-- On a phone, an Agents row's title opens the item page (or the Bridge or
-  Sessions preview when the run has no item); on a desktop it previews on
-  Agents, as before. Bridge's "Run outcomes" link opens Sessions.
+- Bridge's "Run outcomes" link opens Sessions rather than Agents.
 
 ## One scaffold
 

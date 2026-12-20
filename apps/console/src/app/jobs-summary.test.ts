@@ -9,17 +9,14 @@ vi.mock('../lib/repository-jobs-runtime', () => ({
   repositoryJobs: () => ({ listFor }),
 }));
 
-import {
-  JOB_REGISTRY_UNAVAILABLE,
-  jobRegistryWarning,
-} from './job-registry-warning';
+import { JOB_REGISTRY_UNAVAILABLE, jobsSummary } from './jobs-summary';
 
 const gooseOperator = {
   principal: { scopes: new Set(['work.operator']), pipelines: ['goose'] },
   runtime: {},
 };
 
-describe('jobRegistryWarning', () => {
+describe('jobsSummary', () => {
   beforeEach(() => {
     context.mockReset();
     listFor.mockReset();
@@ -28,19 +25,30 @@ describe('jobRegistryWarning', () => {
   it('warns when the job registry read fails', async () => {
     context.mockResolvedValue(gooseOperator);
     listFor.mockRejectedValue(new Error('firestore down'));
-    expect(await jobRegistryWarning()).toBe(JOB_REGISTRY_UNAVAILABLE);
+    expect(await jobsSummary()).toEqual({
+      detail: 'Job registry unavailable',
+      warning: JOB_REGISTRY_UNAVAILABLE,
+    });
   });
 
   it('reads nothing when the Work context cannot name the login', async () => {
     context.mockRejectedValue(new Error('no runtime'));
-    expect(await jobRegistryWarning()).toBeUndefined();
+    expect(await jobsSummary()).toEqual({
+      detail: 'Job registry unavailable',
+    });
     expect(listFor).not.toHaveBeenCalled();
   });
 
-  it('says nothing when the registry reads', async () => {
+  it('counts the jobs and the enabled ones with one read', async () => {
     context.mockResolvedValue(gooseOperator);
-    listFor.mockResolvedValue([{ id: 'job' }]);
-    expect(await jobRegistryWarning()).toBeUndefined();
+    listFor.mockResolvedValue([
+      { id: 'a', enabled: true },
+      { id: 'b', enabled: false },
+    ]);
+    expect(await jobsSummary()).toEqual({
+      count: 2,
+      detail: '1 enabled · all permitted repos',
+    });
     expect(listFor).toHaveBeenCalledTimes(1);
   });
 
@@ -51,7 +59,9 @@ describe('jobRegistryWarning', () => {
       undefined,
     ]) {
       context.mockResolvedValue({ principal, runtime: {} });
-      expect(await jobRegistryWarning()).toBeUndefined();
+      expect(await jobsSummary()).toEqual({
+        detail: 'Goose operator grant required',
+      });
     }
     expect(listFor).not.toHaveBeenCalled();
   });

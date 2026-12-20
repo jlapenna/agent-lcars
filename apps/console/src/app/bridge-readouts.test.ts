@@ -423,6 +423,7 @@ describe('bridgeDestinationReadouts', () => {
     inboxHref: '/inbox?repo=jlapenna%2Fagent-lcars',
     decisionCount: 2,
     nativeInboxAvailable: true,
+    jobs: { count: 8, detail: '6 enabled · all permitted repos' },
     costsHref: '/costs?repo=jlapenna%2Fagent-lcars',
     spend: { todayUsd: 24.6, todayEstimated: false },
     workHref: '/work?repo=jlapenna%2Fagent-lcars',
@@ -444,6 +445,7 @@ describe('bridgeDestinationReadouts', () => {
       'inbox',
       'sessions',
       'work',
+      'jobs',
       'costs',
     ]);
     expect(readouts[3]).toEqual({
@@ -459,6 +461,26 @@ describe('bridgeDestinationReadouts', () => {
       href: '/work?repo=jlapenna%2Fagent-lcars',
       value: 1,
       detail: 'Admitted queue · 3 stopped',
+    });
+    expect(readouts[5]).toEqual({
+      id: 'jobs',
+      label: 'Jobs',
+      href: '/work/jobs',
+      value: 8,
+      detail: '6 enabled · all permitted repos',
+    });
+  });
+
+  it('marks the Jobs count unavailable when the registry cannot be read', () => {
+    expect(
+      bridgeDestinationReadouts({
+        ...healthyDestinations,
+        jobs: { detail: 'Job registry unavailable' },
+      })[5],
+    ).toMatchObject({
+      id: 'jobs',
+      value: '—',
+      detail: 'Job registry unavailable',
     });
   });
 

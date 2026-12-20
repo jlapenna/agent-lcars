@@ -179,7 +179,7 @@ describe('FinishedRunsSection', () => {
     expect(screen.getByTestId('finished-runs-freshness')).toBeInTheDocument();
   });
 
-  it("counts merges only in a repository's scope, leaving the fleet's to the frame", async () => {
+  it("counts merges fleet-wide and in a repository's scope", async () => {
     vi.spyOn(Date, 'now').mockReturnValue(now);
     mocks.activity.mockResolvedValue({
       data: { recentRuns: [run()], warnings: [] },
@@ -194,8 +194,7 @@ describe('FinishedRunsSection', () => {
         {await FinishedRunsSection({ query: all, href })}
       </MantineProvider>,
     );
-    // Fleet-wide, the rail's Merged · 24h is the same figure.
-    expect(screen.getByTestId('recent-outcomes')).not.toHaveTextContent(
+    expect(screen.getByTestId('recent-outcomes')).toHaveTextContent(
       'merged · 24h',
     );
     unmount();

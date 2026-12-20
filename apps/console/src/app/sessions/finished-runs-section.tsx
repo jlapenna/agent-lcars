@@ -238,11 +238,8 @@ export async function FinishedRunsSection({
             ? `/sessions/${session.sessionId}`
             : href({ window, outcomes: outcomesCursor, sel: runKey(run) });
         }}
-        // Fleet-wide, the figure is the frame's Merged · 24h; it is drawn
-        // here only in a repository's scope, which the frame cannot show
-        // (docs/console-information-architecture.md, "Figures").
         merged={
-          query.repo ? <MergedLastDay repo={repoKey(query.repo)} /> : undefined
+          <MergedLastDay repo={query.repo ? repoKey(query.repo) : undefined} />
         }
       />
     </div>

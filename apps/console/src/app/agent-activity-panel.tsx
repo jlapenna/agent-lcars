@@ -126,10 +126,13 @@ export function runItemHref(
 
 /** New title links need a known projection; existing explicit task actions
  * retain their task-history navigation contract. */
-export function titleHrefForRun(run: AgentRun, item?: RunItemRef): string {
+export function titleHrefForRun(
+  run: AgentRun,
+  item?: RunItemRef,
+  previewHref: string = internalRunHref(run),
+): string {
   return (
-    (run.workId || item ? runItemHref(run, item) : undefined) ??
-    internalRunHref(run)
+    (run.workId || item ? runItemHref(run, item) : undefined) ?? previewHref
   );
 }
 

@@ -74,10 +74,11 @@ import { DataFreshness } from './data-freshness';
 import { decisionRows } from './decision-rows';
 import { DeckInboxSummary } from './deck-inbox-summary';
 import { FilterToolbar } from './filter-toolbar';
+import { SPEND_READ_FAILED } from './fleet-readouts';
 import { FleetOnlineCount } from './fleet-status';
 import { formatRelativeTime } from './format';
 import { inboxCardAgent, inboxCardMetadata } from './inbox-card';
-import { jobRegistryWarning } from './job-registry-warning';
+import { jobsSummary } from './jobs-summary';
 import { LiveDashboard } from './live-dashboard';
 import { NavSuspense } from './nav-suspense';
 import {
@@ -98,7 +99,6 @@ import {
   parseRunViewFilters,
   type RunViewFilters,
 } from './run-view-filters';
-import { SPEND_READ_FAILED } from './spend-today-readout';
 import {
   matchesStoppedWork,
   STOPPED_WORK_PANEL_ERROR,
@@ -271,7 +271,7 @@ async function IndexBody({
     autoscaler,
     tokenRateSnapshot,
     spend,
-    jobRegistry,
+    jobs,
   ] = await Promise.all([
     timings.time('queue', getCachedQueueItems()),
     activityRead,
@@ -300,7 +300,7 @@ async function IndexBody({
       }),
     ),
     // A warning only: the Jobs count lives on /work/jobs.
-    timings.time('jobRegistry', jobRegistryWarning()),
+    timings.time('jobs', jobsSummary()),
   ]);
   timings.log();
   // Deduped: independent authoritative reads can fail independently, and
@@ -317,7 +317,7 @@ async function IndexBody({
         ? ['Work summary unavailable (admitted native work read failed).']
         : []),
       ...(spend === undefined ? [SPEND_READ_FAILED] : []),
-      ...(jobRegistry ? [jobRegistry] : []),
+      ...(jobs.warning ? [jobs.warning] : []),
     ]),
   );
 
@@ -542,6 +542,7 @@ async function IndexBody({
           decisionCount,
           nativeInboxAvailable: nativeInbox.available,
           workHref,
+          jobs,
           spend,
           costsHref: repoFilterKey
             ? `/costs?${new URLSearchParams({ repo: repoFilterKey })}`

@@ -20,6 +20,7 @@ export function RecentOutcomesSection({
   olderHref,
   newestHref,
   selectHrefFor,
+  previewHrefFor,
   unavailable = false,
 }: {
   recentRuns: AgentRun[];
@@ -27,6 +28,8 @@ export function RecentOutcomesSection({
   unavailable?: boolean;
   /** Where a row previews: its session page, or the run in `?sel=`. */
   selectHrefFor?: (run: AgentRun) => string;
+  /** Where a run without an item page previews. */
+  previewHrefFor?: (run: AgentRun) => string;
   /** The mockup's "N merged · 24h" head (see merged-last-day.tsx). */
   merged?: ReactNode;
   /** Joined `issue-agent` session docs, keyed by `AgentRun.id` - see
@@ -72,6 +75,7 @@ export function RecentOutcomesSection({
       runs={recentRuns}
       sessionsByRunId={sessionsByRunId}
       selectHrefFor={selectHrefFor}
+      previewHrefFor={previewHrefFor}
       testId="recent-outcomes"
       title={newestHref ? 'Earlier completions' : undefined}
       merged={merged}

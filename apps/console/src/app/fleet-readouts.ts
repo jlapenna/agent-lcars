@@ -14,7 +14,6 @@ import {
   spendTodayReadout,
 } from './bridge-readouts';
 import type { ConsoleReadout } from './console-readouts';
-import { SPEND_READ_FAILED } from './spend-today-readout';
 
 /** What the readout row's reads could not vouch for, for the warnings band:
  * activity and autoscaler problems, and a failed spend read. */
@@ -83,3 +82,6 @@ export async function loadFleetReadouts(
     ],
   };
 }
+
+export const SPEND_READ_FAILED =
+  'Spend unavailable (session archive read failed).';

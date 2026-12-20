@@ -510,6 +510,8 @@ export interface BridgeDestinationReadoutsInput {
   inboxHref: string;
   decisionCount: number;
   nativeInboxAvailable: boolean;
+  /** The Jobs summary (`jobsSummary`), opening Work › Jobs. */
+  jobs: { count?: number; detail: string };
   spend?: { todayUsd: number; todayEstimated: boolean };
   costsHref: string;
   workHref: string;
@@ -597,6 +599,13 @@ export function bridgeDestinationReadouts(
                 ? 'stopped work unavailable'
                 : `${stopped.count}${stopped.hasMore ? '+' : ''} stopped`
             }`,
+    },
+    {
+      id: 'jobs',
+      label: 'Jobs',
+      href: '/work/jobs',
+      value: input.jobs.count ?? UNAVAILABLE,
+      detail: input.jobs.detail,
     },
     {
       id: 'costs',
