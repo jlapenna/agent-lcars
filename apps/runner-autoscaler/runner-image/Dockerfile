@@ -463,6 +463,10 @@ RUN set -eux; \
     . /etc/os-release; \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
       > /etc/apt/sources.list.d/github-cli.list; \
+    curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg \
+      | gpg --dearmor -o /etc/apt/keyrings/cloud.google.gpg; \
+    echo "deb [signed-by=/etc/apt/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" \
+      > /etc/apt/sources.list.d/google-cloud-sdk.list; \
     apt-get update; \
     # Pull fixed OS packages from the base's security pocket before installing.
     apt-get upgrade -y --no-install-recommends; \
@@ -482,7 +486,11 @@ RUN set -eux; \
     # `rg`; without it they lose calls to "rg: command not found". \
     # python-is-python3: agents and scripts call bare `python`, which Ubuntu
     # leaves unset; GitHub-hosted ubuntu-latest provides it. \
-    apt-get install -y --no-install-recommends nodejs git-lfs gh jq nmap rclone ripgrep xz-utils python3-pip python-is-python3 python3-yaml openjdk-25-jre-headless $EXTRA_APT_PACKAGES; \
+    # google-cloud-cli: repository jobs read production logs and Firestore with
+    # gcloud (sprinkles verify-deployment). The tool carries no credential: a
+    # job receives only a short-lived access-token file from its granted
+    # credential set (docs/job-secrets.md), never a Pod identity or key. \
+    apt-get install -y --no-install-recommends nodejs git-lfs gh jq nmap rclone ripgrep xz-utils python3-pip python-is-python3 python3-yaml openjdk-25-jre-headless google-cloud-cli $EXTRA_APT_PACKAGES; \
     test "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR"; \
     # Actions execute with their bundled Node, independently of PATH.
     cp /usr/bin/node /home/runner/externals/node24/bin/node; \
@@ -516,6 +524,7 @@ RUN set -eux; \
     docker buildx version; \
     git-lfs --version; \
     gh --version; \
+    gcloud --version; \
     jq --version; \
     rclone version; \
     xz --version; \
