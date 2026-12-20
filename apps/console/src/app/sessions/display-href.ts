@@ -21,7 +21,7 @@ export type SessionsView = 'flat' | 'by-issue';
  * session-archive.ts, since `view` and the presence of `repo` in the link
  * itself are purely display choices that never reach getSessionArchive's
  * Firestore query in this form (unlike days/source/issue/repo on `query`
- * itself). `path` is '' for a same-page link and '/costs' for the cost
+ * itself). `path` is '' for a same-page (`/sessions`) link and '/costs' for the cost
  * ledger, which reads the same three data params (but not `repo` - see
  * getSessionArchive). */
 export function displayHref(
@@ -66,5 +66,8 @@ export function displayHref(
   if (window && path === '') params.set('window', window);
   if (sel && path === '') params.set('sel', sel);
   const qs = params.toString();
-  return qs ? `${path}?${qs}` : path || '?';
+  // Same-page links are absolute: a relative `?…` link is onsite, but a
+  // row link checked or copied from the page should name its route.
+  const base = path || '/sessions';
+  return qs ? `${base}?${qs}` : base;
 }

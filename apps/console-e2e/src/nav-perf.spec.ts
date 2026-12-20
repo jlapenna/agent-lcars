@@ -323,9 +323,10 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
   await expect(summaries.locator('.lcars-nav-pending')).toHaveCount(1);
   await expect.poll(background).not.toBe(resting);
   release();
-  await page.waitForURL('/sessions');
+  // The summary counts 24 hours and opens that window.
+  await page.waitForURL('/sessions?window=24h');
   await expect(
-    page.getByRole('heading', { name: 'Sessions', level: 1 }),
+    page.getByRole('heading', { name: 'Session Archive', level: 1 }),
   ).toBeVisible();
   await expect(page.locator('.lcars-nav-pending')).toHaveCount(0);
 });
@@ -443,9 +444,10 @@ test.describe('Bridge summary pending cue with motion allowed', () => {
     expect(observed[0]?.backgroundColor).not.toBe(resting.backgroundColor);
 
     release();
-    await page.waitForURL('/sessions');
+    // The summary counts 24 hours and opens that window.
+    await page.waitForURL('/sessions?window=24h');
     await expect(
-      page.getByRole('heading', { name: 'Sessions', level: 1 }),
+      page.getByRole('heading', { name: 'Session Archive', level: 1 }),
     ).toBeVisible();
     await expect(page.locator('.lcars-nav-pending')).toHaveCount(0);
   });

@@ -2005,6 +2005,9 @@ a.lcars-readout .lcars-readout__detail {
 @media (max-width: 63.99em) {
   .console-subnav__option {
     min-height: var(--lcars-target-min);
+    /* A two-character option (the finished runs' 1h, 7d) is still a full
+       touch target. */
+    min-width: var(--lcars-target-min);
     flex: 1 1 auto;
     justify-content: center;
     padding: 0 var(--lcars-space-3);

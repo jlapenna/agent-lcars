@@ -212,7 +212,7 @@ test.describe('Work operator access', () => {
       page
         .getByRole('navigation', { name: 'Console sections' })
         .getByRole('link'),
-    ).toHaveCount(7);
+    ).toHaveCount(6);
     await expect(
       page
         .getByRole('navigation', { name: 'Work pages' })

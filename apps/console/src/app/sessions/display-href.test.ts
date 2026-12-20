@@ -32,6 +32,15 @@ describe('displayHref', () => {
     expect(url.searchParams.get('outcomes')).toBeTruthy();
   });
 
+  it('names the Sessions route on same-page links', () => {
+    expect(
+      displayHref({ days: DEFAULT_ARCHIVE_DAYS }, { view: 'by-issue' }),
+    ).toBe('/sessions');
+    expect(displayHref(query, { view: 'by-issue', sel: 'run:r1' })).toBe(
+      '/sessions?repo=jlapenna%2Fagent-lcars&sel=run%3Ar1',
+    );
+  });
+
   it('keeps no page state on the cost ledger link', () => {
     expect(
       displayHref(query, {

@@ -77,10 +77,18 @@ test.describe('populated dashboard', () => {
         .locator('a[data-testid="bridge-row-select"][href*="sel=run%3A"]')
         .first();
       await expect(selectable).toHaveAttribute('href', select);
-      const href = await selectable.getAttribute('href');
+      const href = new URL(
+        (await selectable.getAttribute('href')) ?? '',
+        'http://console.test',
+      );
       await selectable.click();
+      // Before hydration the link carries its phone target, a canonical run
+      // address that may also name the run's repository; after it, the
+      // pane's. Either opens the same run on this page.
       await expect(page).toHaveURL(
-        (url) => `${url.pathname}${url.search}` === href,
+        (url) =>
+          url.pathname === href.pathname &&
+          url.searchParams.get('sel') === href.searchParams.get('sel'),
       );
       const detail = page.getByTestId('bridge-detail');
       await expect(detail).toBeVisible();
