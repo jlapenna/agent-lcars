@@ -94,7 +94,7 @@ describe('console frame readouts', () => {
       '01 · 7Bridge',
     );
     expect(screen.getByRole('link', { name: 'Work' })).toHaveTextContent(
-      /^04Work$/,
+      /^05Work$/,
     );
   });
 

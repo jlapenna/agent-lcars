@@ -884,6 +884,13 @@ describe('LCARS design system contract', () => {
         ],
       },
       {
+        thing: 'agent state',
+        owner: 'agents/agent-state-row.tsx',
+        component: 'AgentStateRow',
+        marker: /\bagent-state-\$\{/,
+        roots: [/data-testid=\{`agent-state-\$\{/g, 1],
+      },
+      {
         thing: 'runner',
         owner: 'runner-rows.tsx',
         component: 'RunnerRow',

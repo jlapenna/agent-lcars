@@ -76,8 +76,10 @@ test.describe('Bridge destination summaries @smoke', () => {
       '.console-header:not([data-streaming-fallback])',
     );
     await expect(header).toHaveCount(1);
-    // Agents is retired: its live runs and CLI sessions are the Bridge's.
-    await expect(header.getByRole('link', { name: 'Agents' })).toHaveCount(0);
+    await expect(header.getByRole('link', { name: 'Agents' })).toHaveAttribute(
+      'href',
+      '/agents',
+    );
     const summaries = page.getByRole('region', {
       name: 'Destination summaries',
     });
@@ -124,39 +126,35 @@ test.describe('Bridge destination summaries @smoke', () => {
     ).toHaveCount(0);
   });
 
-  test('redirects the retired Agents route to the Bridge with its query', async ({
+  test('shows each agent’s state, live runs and CLI sessions on Agents', async ({
     page,
   }) => {
-    await page.goto('/agents?repo=supersprinklesracing%2Fsprinkles');
-    await expect(page).toHaveURL('/?repo=supersprinklesracing%2Fsprinkles');
+    await page.goto('/agents');
     await expect(
       page.locator(
-        '.console-header[data-current="deck"]:not([data-streaming-fallback])',
+        '.console-header[data-current="agents"]:not([data-streaming-fallback])',
       ),
     ).toHaveCount(1);
-  });
-
-  test('sends a saved Agents finished-run link to Sessions with its state', async ({
-    page,
-  }) => {
-    const cursor = Buffer.from(
-      JSON.stringify(['9999-12-31T23:59:59.999Z', 'zzzz']),
-    ).toString('base64url');
-    await page.goto(
-      `/agents?repo=supersprinklesracing%2Fsprinkles&agent=claude&window=7d&outcomes=${cursor}`,
+    const states = page.getByTestId('agent-state-panel');
+    for (const agent of ['claude', 'codex', 'opencode', 'agy']) {
+      await expect(states.getByTestId(`agent-state-${agent}`)).toBeVisible();
+    }
+    await expect(states.getByTestId('agent-state-claude')).toHaveAttribute(
+      'data-state',
+      'working',
     );
-    await expect(page).toHaveURL(
-      `/sessions?repo=supersprinklesracing%2Fsprinkles&agent=claude-code&window=7d&outcomes=${cursor}`,
+    await expect(states.getByTestId('agent-state-claude')).toContainText(
+      'session',
     );
-    const finished = page.getByTestId('finished-runs');
     await expect(
-      finished
-        .getByRole('navigation', { name: 'Finished runs window' })
-        .getByRole('link', { name: '7d', exact: true }),
-    ).toHaveAttribute('aria-current', 'page');
-    await expect(finished.getByTestId('recent-outcomes')).toContainText(
-      'Earlier completions',
-    );
+      cliSessionRow(page, E2E_CLI_SESSION_IDS.live).getByTestId(
+        'cli-session-liveness',
+      ),
+    ).toHaveText('live');
+
+    await page.goto('/agents?agent=codex');
+    await expect(page.getByTestId('agent-state-codex')).toBeVisible();
+    await expect(page.getByTestId('agent-state-claude')).toHaveCount(0);
   });
 
   test('sends a saved Bridge stopped-work link to Work with its scope', async ({

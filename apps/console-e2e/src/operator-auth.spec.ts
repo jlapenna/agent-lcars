@@ -116,7 +116,14 @@ test.describe('Work operator access', () => {
     await expect(
       page.getByRole('menuitem', { name: 'Work', exact: true }),
     ).toBeVisible();
-    for (const name of ['Bridge', 'Inbox', 'Shuttlebay', 'Sessions', 'Costs']) {
+    for (const name of [
+      'Bridge',
+      'Inbox',
+      'Shuttlebay',
+      'Agents',
+      'Sessions',
+      'Costs',
+    ]) {
       await expect(
         page.getByRole('menuitem', { name, exact: true }),
       ).toHaveCount(0);
@@ -212,7 +219,7 @@ test.describe('Work operator access', () => {
       page
         .getByRole('navigation', { name: 'Console sections' })
         .getByRole('link'),
-    ).toHaveCount(6);
+    ).toHaveCount(7);
     await expect(
       page
         .getByRole('navigation', { name: 'Work pages' })

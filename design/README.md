@@ -35,10 +35,11 @@ prototype updates it there too. A maintainer's decision about the console
 outranks an older drawing — record it here rather than let the two disagree.
 Decisions the prototype already carries:
 
-- The rail has six destinations: Bridge, Inbox, Shuttlebay, Work, Sessions
-  and Costs, in the console's order and accents. Settings opens from the ⋮
-  menu. Agents is retired: its live runs are on the Bridge, its stopped and
-  claimed-idle work on Work, its finished runs on Sessions.
+- The rail has seven destinations: Bridge, Inbox, Shuttlebay, Agents, Work,
+  Sessions and Costs, in the console's order and accents. Settings opens from
+  the ⋮ menu. The prototype does not draw Agents yet; the console's `/agents`
+  page and `docs/console-information-architecture.md` ("Agents") are the
+  reference for it.
 - Jobs lists all registered jobs, including disabled and invalid sources, with
   search and state filters. One selected detail holds the overview, definition
   review and latest run; phones return to the list with All jobs. Repository

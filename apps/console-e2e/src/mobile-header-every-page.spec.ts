@@ -31,6 +31,7 @@ const CONSOLE_DESTINATIONS = [
   'Bridge',
   'Inbox',
   'Shuttlebay',
+  'Agents',
   'Work',
   'Sessions',
   'Costs',
@@ -50,6 +51,7 @@ const AUTHENTICATED_VIEWS = [
     current: 'shuttlebay',
     overflowMenu: true,
   },
+  { name: 'Agents', path: '/agents', current: 'agents', overflowMenu: true },
   { name: 'Work', path: '/work', current: 'work', overflowMenu: true },
   {
     name: 'Work jobs',

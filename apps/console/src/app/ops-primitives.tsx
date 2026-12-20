@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import type { FleetRunnerState } from '../lib/autoscaler-status';
 import type { ClaimedIdleReasonKind } from '../lib/claimed-idle';
 import type { LogicalWorkState } from '../lib/logical-work';
+import type { AgentState } from './agents/agent-state';
 
 /** Building blocks of the operations panels (design/fleet-console.html).
  * Dependency-free so client islands such as Shuttlebay can use them. */
@@ -163,6 +164,15 @@ export const RUNNER_STATE_TONE: Record<FleetRunnerState, StateTone> = {
   online: 'ok',
   draining: 'warn',
   offline: 'fail',
+};
+
+/** What an agent is doing now (Agents). A cooling provider takes no new work
+ * until its cooldown clears. */
+export const AGENT_STATE_TONE: Record<AgentState, StateTone> = {
+  cooling: 'warn',
+  working: 'busy',
+  queued: 'neutral',
+  idle: 'idle',
 };
 
 /** A flat track with a fill: budget, load, share of a total. */
