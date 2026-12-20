@@ -1,8 +1,6 @@
 import {
   Anchor,
   Stack,
-  Table,
-  TableScrollContainer,
   TableTbody,
   TableTd,
   TableTh,
@@ -17,6 +15,7 @@ import {
   type SessionSpend,
   type SpendBreakdown,
 } from '../../lib/session-spend';
+import { DataTable } from '../data-table';
 import { formatCost } from '../format';
 import { OpsPanel } from '../ops-primitives';
 import { RemainderDisclosure } from '../remainder-disclosure';
@@ -39,57 +38,51 @@ function BreakdownRows({
 }) {
   return (
     <>
-      <TableScrollContainer
-        minWidth={600}
-        visibleFrom="sm"
-        className="data-table-scroll"
-      >
-        <Table verticalSpacing="xs" fz="sm" className="data-table">
-          <TableThead>
-            <TableTr>
-              <TableTh>{label}</TableTh>
-              <TableTh>Sessions</TableTh>
-              <TableTh>Reported</TableTh>
-              <TableTh>Estimated</TableTh>
-              <TableTh>Unpriced</TableTh>
-              <TableTh>Merged PRs</TableTh>
-              <TableTh>Cost / merged PR</TableTh>
+      <DataTable minWidth={600} visibleFrom="sm">
+        <TableThead>
+          <TableTr>
+            <TableTh>{label}</TableTh>
+            <TableTh>Sessions</TableTh>
+            <TableTh>Reported</TableTh>
+            <TableTh>Estimated</TableTh>
+            <TableTh>Unpriced</TableTh>
+            <TableTh>Merged PRs</TableTh>
+            <TableTh>Cost / merged PR</TableTh>
+          </TableTr>
+        </TableThead>
+        <TableTbody>
+          {rows.map((row) => (
+            <TableTr key={row.key}>
+              <TableTd>
+                <span className="spend-identity">{row.key}</span>
+              </TableTd>
+              <TableTd>{row.sessions}</TableTd>
+              <TableTd>{money(row.reportedCostUsd)}</TableTd>
+              <TableTd>{money(row.estimatedCostUsd)}</TableTd>
+              <TableTd>{row.unpricedSessions}</TableTd>
+              <TableTd>
+                {row.mergedPRs}
+                {row.unknownPRs || row.unqualifiedPRReferences ? (
+                  <span className="data-table__aside">
+                    {' '}
+                    · {row.unknownPRs} unknown · {row.unqualifiedPRReferences}{' '}
+                    unqualified
+                  </span>
+                ) : null}
+              </TableTd>
+              <TableTd>
+                {money(row.costPerMergedDeliverableUsd)}
+                {row.costEstimated ? ' est.' : ''}
+                {row.unpricedSessions ||
+                row.unknownPRs ||
+                row.unqualifiedPRReferences
+                  ? ' partial'
+                  : ''}
+              </TableTd>
             </TableTr>
-          </TableThead>
-          <TableTbody>
-            {rows.map((row) => (
-              <TableTr key={row.key}>
-                <TableTd>
-                  <span className="spend-identity">{row.key}</span>
-                </TableTd>
-                <TableTd>{row.sessions}</TableTd>
-                <TableTd>{money(row.reportedCostUsd)}</TableTd>
-                <TableTd>{money(row.estimatedCostUsd)}</TableTd>
-                <TableTd>{row.unpricedSessions}</TableTd>
-                <TableTd>
-                  {row.mergedPRs}
-                  {row.unknownPRs || row.unqualifiedPRReferences ? (
-                    <span className="data-table__aside">
-                      {' '}
-                      · {row.unknownPRs} unknown · {row.unqualifiedPRReferences}{' '}
-                      unqualified
-                    </span>
-                  ) : null}
-                </TableTd>
-                <TableTd>
-                  {money(row.costPerMergedDeliverableUsd)}
-                  {row.costEstimated ? ' est.' : ''}
-                  {row.unpricedSessions ||
-                  row.unknownPRs ||
-                  row.unqualifiedPRReferences
-                    ? ' partial'
-                    : ''}
-                </TableTd>
-              </TableTr>
-            ))}
-          </TableTbody>
-        </Table>
-      </TableScrollContainer>
+          ))}
+        </TableTbody>
+      </DataTable>
       <div className="ledger-cards" role="list" aria-label={title}>
         {rows.map((row) => (
           <article key={row.key} className="ledger-card" role="listitem">

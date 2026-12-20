@@ -4,8 +4,6 @@ import {
   Badge,
   Group,
   Stack,
-  Table,
-  TableScrollContainer,
   TableTbody,
   TableTd,
   TableTh,
@@ -14,6 +12,7 @@ import {
   Text,
 } from '@mantine/core';
 
+import { DataTable } from '../../data-table';
 import { StateMark } from '../../ops-primitives';
 import { repositoryGroups } from '../repository-groups';
 import { type ScheduleAction, ScheduleActions } from './schedule-actions';
@@ -201,82 +200,80 @@ export function ScheduleList({
         ))}
       </Stack>
 
-      <TableScrollContainer minWidth={640} visibleFrom="sm">
-        <Table striped highlightOnHover verticalSpacing="xs" fz="sm">
-          <TableThead>
-            <TableTr>
-              <TableTh>Repo</TableTh>
-              <TableTh>Title</TableTh>
-              <TableTh>Cron</TableTh>
-              <TableTh>Pipeline</TableTh>
-              <TableTh>Enabled</TableTh>
-              <TableTh>Next occurrence</TableTh>
-              <TableTh>Last item</TableTh>
-              <TableTh />
-            </TableTr>
-          </TableThead>
-          {groups.map(({ repository: repo, entries }) => (
-            <TableTbody key={repo} aria-label={repo}>
-              {entries.map((schedule, index) => (
-                <TableTr key={schedule.id}>
-                  {index === 0 && (
-                    <TableTh
-                      scope="rowgroup"
-                      rowSpan={entries.length}
-                      style={{
-                        verticalAlign: 'top',
-                        whiteSpace: 'normal',
-                        overflowWrap: 'anywhere',
-                        textTransform: 'none',
-                        letterSpacing: 'normal',
-                        fontFamily: 'inherit',
-                        fontSize: 'inherit',
-                        color: 'inherit',
-                      }}
-                    >
-                      {repo}
-                    </TableTh>
+      <DataTable minWidth={640} visibleFrom="sm">
+        <TableThead>
+          <TableTr>
+            <TableTh>Repo</TableTh>
+            <TableTh>Title</TableTh>
+            <TableTh>Cron</TableTh>
+            <TableTh>Pipeline</TableTh>
+            <TableTh>Enabled</TableTh>
+            <TableTh>Next occurrence</TableTh>
+            <TableTh>Last item</TableTh>
+            <TableTh />
+          </TableTr>
+        </TableThead>
+        {groups.map(({ repository: repo, entries }) => (
+          <TableTbody key={repo} aria-label={repo}>
+            {entries.map((schedule, index) => (
+              <TableTr key={schedule.id}>
+                {index === 0 && (
+                  <TableTh
+                    scope="rowgroup"
+                    rowSpan={entries.length}
+                    style={{
+                      verticalAlign: 'top',
+                      whiteSpace: 'normal',
+                      overflowWrap: 'anywhere',
+                      textTransform: 'none',
+                      letterSpacing: 'normal',
+                      fontFamily: 'inherit',
+                      fontSize: 'inherit',
+                      color: 'inherit',
+                    }}
+                  >
+                    {repo}
+                  </TableTh>
+                )}
+                <TableTd>{schedule.spec?.title ?? '—'}</TableTd>
+                <TableTd>
+                  <code>{schedule.cron}</code>
+                </TableTd>
+                <TableTd>{schedule.spec?.pipeline ?? '—'}</TableTd>
+                <TableTd>
+                  <Stack gap={2}>
+                    <Text size="xs">{schedule.enabled ? 'yes' : 'no'}</Text>
+                    <ScheduleStatusNotes schedule={schedule} />
+                  </Stack>
+                </TableTd>
+                <TableTd>
+                  <ScheduleTime value={schedule.nextDueAt} />
+                </TableTd>
+                <TableTd>
+                  {schedule.lastItemId ? (
+                    <Anchor href={`/work/${schedule.lastItemId}`} size="sm">
+                      {schedule.lastItemId}
+                    </Anchor>
+                  ) : (
+                    <Text c="dimmed" size="sm">
+                      never
+                    </Text>
                   )}
-                  <TableTd>{schedule.spec?.title ?? '—'}</TableTd>
-                  <TableTd>
-                    <code>{schedule.cron}</code>
-                  </TableTd>
-                  <TableTd>{schedule.spec?.pipeline ?? '—'}</TableTd>
-                  <TableTd>
-                    <Stack gap={2}>
-                      <Text size="xs">{schedule.enabled ? 'yes' : 'no'}</Text>
-                      <ScheduleStatusNotes schedule={schedule} />
-                    </Stack>
-                  </TableTd>
-                  <TableTd>
-                    <ScheduleTime value={schedule.nextDueAt} />
-                  </TableTd>
-                  <TableTd>
-                    {schedule.lastItemId ? (
-                      <Anchor href={`/work/${schedule.lastItemId}`} size="sm">
-                        {schedule.lastItemId}
-                      </Anchor>
-                    ) : (
-                      <Text c="dimmed" size="sm">
-                        never
-                      </Text>
-                    )}
-                  </TableTd>
-                  <TableTd>
-                    <ScheduleActions
-                      schedule={schedule}
-                      enable={enable}
-                      disable={disable}
-                      update={update}
-                      remove={remove}
-                    />
-                  </TableTd>
-                </TableTr>
-              ))}
-            </TableTbody>
-          ))}
-        </Table>
-      </TableScrollContainer>
+                </TableTd>
+                <TableTd>
+                  <ScheduleActions
+                    schedule={schedule}
+                    enable={enable}
+                    disable={disable}
+                    update={update}
+                    remove={remove}
+                  />
+                </TableTd>
+              </TableTr>
+            ))}
+          </TableTbody>
+        ))}
+      </DataTable>
     </>
   );
 }

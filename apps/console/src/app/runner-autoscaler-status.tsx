@@ -16,6 +16,7 @@ import {
 import { expireTokenRate, type TokenRate } from '../lib/token-rate';
 import { DataWarnings } from './console-header';
 import { ConsoleWorkspace } from './console-workspace';
+import { DataTable } from './data-table';
 import { formatDuration } from './format';
 import { OpsPanel, StateMark, UNAVAILABLE } from './ops-primitives';
 import { RelativeTime } from './relative-time';
@@ -281,7 +282,7 @@ function ArcLaneRow({ status }: { status: ArcLaneStatus }) {
         {status.registeredRunners} registered · {status.desiredRunners} desired
         · {status.maxRunners ?? 'no'} max
       </td>
-      <td className="ops-num ops-dim">
+      <td className="data-table__num ops-dim">
         <RelativeTime iso={status.updatedAt} variant="compact" />
       </td>
     </tr>
@@ -307,7 +308,7 @@ function QueueExecutorRow({ status }: { status: QueueExecutorStatus }) {
           : `${status.activeRuns} active`}{' '}
         · {status.maxConcurrent} max
       </td>
-      <td className="ops-num ops-dim">
+      <td className="data-table__num ops-dim">
         <RelativeTime iso={status.updatedAt} variant="compact" />
       </td>
     </tr>
@@ -444,14 +445,14 @@ export function RunnerAutoscalerStatus({
               meta="pool totals · per-runner status unavailable"
               data-testid="shuttlebay-runners"
             >
-              <table className="ops-table">
+              <DataTable stack>
                 <thead>
                   <tr>
                     <th>Runner</th>
                     <th>State</th>
                     <th>Job</th>
                     <th>Capacity</th>
-                    <th className="ops-num">For</th>
+                    <th className="data-table__num">For</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -479,7 +480,7 @@ export function RunnerAutoscalerStatus({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </DataTable>
             </OpsPanel>
           ) : (
             <OpsPanel
@@ -491,14 +492,14 @@ export function RunnerAutoscalerStatus({
               }
               data-testid="shuttlebay-runners"
             >
-              <table className="ops-table">
+              <DataTable stack>
                 <thead>
                   <tr>
                     <th>Runner</th>
                     <th>State</th>
                     <th>Job</th>
-                    <th className="ops-num">Request</th>
-                    <th className="ops-num">For</th>
+                    <th className="data-table__num">Request</th>
+                    <th className="data-table__num">For</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -515,7 +516,7 @@ export function RunnerAutoscalerStatus({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </DataTable>
               {live.hostInventory?.runnerJobsKnown === false && (
                 <Text c="dimmed" size="xs" px="sm" pb="xs">
                   ARC job assignments are unavailable, so up ARC runners show as

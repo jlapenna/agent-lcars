@@ -55,17 +55,11 @@ async function structuralSurfaces(page: Page): Promise<Record<string, string>> {
     record('shell', document.querySelector('.console-page-shell'));
     record('header', document.querySelector('.console-header[data-current]'));
     record('workspace', document.querySelector('.console-workspace'));
-    // A few panels deliberately carry an accent tint and are NOT structural
-    // surfaces: a `--` modifier says "active"/"claimed"/"recent" that way
-    // (hence the modifier filter), and the Bridge's inbox signpost is
-    // the toolbar's primary action rather than a panel. Everything else is
-    // the plain ground.
-    record(
-      'panel',
-      document.querySelector(
-        '.lcars-panel:not([class*="--"]):not(.decision-summary)',
-      ),
-    );
+    // The one panel (OpsPanel) paints no ground of its own; one that did
+    // would be recorded here and have to match. A `--` modifier places a
+    // panel (stacked, inset) rather than painting it, but stays excluded as
+    // the accent-tinted modifiers once were.
+    record('panel', document.querySelector('.ops-panel:not([class*="--"])'));
 
     return surfaces;
   });

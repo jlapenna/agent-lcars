@@ -123,8 +123,11 @@ export function RunnerRow({ runner }: { runner: FleetRunner }) {
       <td className="ops-mono-dim">
         <RunnerJob runner={runner} />
       </td>
-      <td className="ops-num">{formatRunnerRequest(runner)}</td>
-      <td className="ops-num ops-dim" title="Since the runner pod started">
+      <td className="data-table__num">{formatRunnerRequest(runner)}</td>
+      <td
+        className="data-table__num ops-dim"
+        title="Since the runner pod started"
+      >
         <RelativeTime iso={runner.since} variant="compact" />
       </td>
     </tr>

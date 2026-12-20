@@ -5,7 +5,7 @@ import {
   totalTokens,
   watchableHerdrPaneId,
 } from '@agent-lcars/telemetry';
-import { Anchor, Badge, Group, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Anchor, Group, SimpleGrid, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 
 import { CODEX_TOKEN_FIELDS } from '../../../lib/codex-session-usage';
@@ -17,13 +17,13 @@ import {
 import { sessionDurationSeconds } from '../../../lib/session-archive';
 import {
   AgentBadge,
-  LIVENESS_COLORS,
   LIVENESS_LABELS,
   SourceBadge,
 } from '../../agent-activity-panel';
 import { ArtifactPreviewToggle } from '../../artifact-viewer';
 import { Eyebrow } from '../../eyebrow';
 import { formatCost, formatDuration } from '../../format';
+import { SESSION_LIVENESS_TONE, StateMark } from '../../ops-primitives';
 import { RelativeTime } from '../../relative-time';
 import { SessionStatusLine } from '../../session-status-line';
 import { TakeoverCommand } from '../../takeover-command';
@@ -95,13 +95,12 @@ export function SessionHeader({ doc, now }: { doc: SessionDoc; now: string }) {
     <Stack gap="md" data-testid="session-header">
       <Group gap="sm" wrap="wrap" align="center">
         <SourceBadge source={doc.source} />
-        <Badge
-          variant="light"
-          color={LIVENESS_COLORS[liveness]}
+        <StateMark
+          tone={SESSION_LIVENESS_TONE[liveness]}
           data-testid="session-header-liveness"
         >
           {LIVENESS_LABELS[liveness]}
-        </Badge>
+        </StateMark>
         <AgentBadge agent={doc.agent} />
         {liveViewUrl && (
           <Anchor

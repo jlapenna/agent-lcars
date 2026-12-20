@@ -4,8 +4,6 @@ import {
   Badge,
   Group,
   Stack,
-  Table,
-  TableScrollContainer,
   TableTbody,
   TableTd,
   TableTh,
@@ -15,6 +13,7 @@ import {
 } from '@mantine/core';
 import type { ReactNode } from 'react';
 
+import { DataTable } from '../data-table';
 import { ExecutionStatus } from '../execution-status';
 import { OpsPanel } from '../ops-primitives';
 import { Conversation } from '../work/conversation';
@@ -52,90 +51,88 @@ export function RunsTable({ runs }: { runs: ItemView['runs'] }) {
     );
   }
   return (
-    <TableScrollContainer minWidth={560}>
-      <Table verticalSpacing="xs" fz="sm">
-        <TableThead>
-          <TableTr>
-            <TableTh>Run</TableTh>
-            <TableTh>State</TableTh>
-            <TableTh>Executor</TableTh>
-            <TableTh>Result</TableTh>
-            <TableTh>Summary</TableTh>
-            <TableTh>Ref</TableTh>
-          </TableTr>
-        </TableThead>
-        <TableTbody>
-          {runs.map((run) => (
-            <TableTr key={run.runId} id={`run-${run.runId}`}>
-              <TableTd>
-                {run.runId}
-                {run.sourceRevision && (
-                  <details>
-                    <summary>
-                      Input revision · attempt {run.revisionAttempt}
-                    </summary>
-                    <Text size="xs">{run.sourceRevision.key}</Text>
-                    <pre
-                      style={{
-                        whiteSpace: 'pre-wrap',
-                        overflowWrap: 'anywhere',
-                      }}
-                    >
-                      {JSON.stringify(run.sourceRevision.input, null, 2)}
-                    </pre>
-                  </details>
-                )}
-              </TableTd>
-              <TableTd>
-                {run.state}
-                <ExecutionStatus run={run} />
-                {run.triagePublication && (
-                  <Text size="xs">
-                    Triage updates: {run.triagePublication.state}
-                    {run.triagePublication.error &&
-                      ` — ${run.triagePublication.error}`}
-                  </Text>
-                )}
-              </TableTd>
-              <TableTd>
-                <Stack gap={0}>
-                  <Text size="xs">
-                    {['inbox-summary', 'handoff-summary'].includes(run.pipeline)
-                      ? 'Model call'
-                      : run.pipeline.startsWith('claw-')
-                        ? 'Claw job'
-                        : 'Queue executor'}{' '}
-                    · {run.pipeline}
-                  </Text>
-                  {run.queue?.state !== 'queued' && run.queue?.claimedBy && (
-                    <Text size="xs" c="dimmed">
-                      claimed by {run.queue.claimedBy}
-                    </Text>
-                  )}
-                </Stack>
-              </TableTd>
-              <TableTd>
-                {run.result && (
-                  <Badge
-                    variant="light"
-                    size="xs"
-                    color={run.result.ok ? 'green' : 'red'}
+    <DataTable minWidth={560}>
+      <TableThead>
+        <TableTr>
+          <TableTh>Run</TableTh>
+          <TableTh>State</TableTh>
+          <TableTh>Executor</TableTh>
+          <TableTh>Result</TableTh>
+          <TableTh>Summary</TableTh>
+          <TableTh>Ref</TableTh>
+        </TableTr>
+      </TableThead>
+      <TableTbody>
+        {runs.map((run) => (
+          <TableTr key={run.runId} id={`run-${run.runId}`}>
+            <TableTd>
+              {run.runId}
+              {run.sourceRevision && (
+                <details>
+                  <summary>
+                    Input revision · attempt {run.revisionAttempt}
+                  </summary>
+                  <Text size="xs">{run.sourceRevision.key}</Text>
+                  <pre
+                    style={{
+                      whiteSpace: 'pre-wrap',
+                      overflowWrap: 'anywhere',
+                    }}
                   >
-                    {run.result.ok ? 'ok' : 'not ok'}
-                  </Badge>
+                    {JSON.stringify(run.sourceRevision.input, null, 2)}
+                  </pre>
+                </details>
+              )}
+            </TableTd>
+            <TableTd>
+              {run.state}
+              <ExecutionStatus run={run} />
+              {run.triagePublication && (
+                <Text size="xs">
+                  Triage updates: {run.triagePublication.state}
+                  {run.triagePublication.error &&
+                    ` — ${run.triagePublication.error}`}
+                </Text>
+              )}
+            </TableTd>
+            <TableTd>
+              <Stack gap={0}>
+                <Text size="xs">
+                  {['inbox-summary', 'handoff-summary'].includes(run.pipeline)
+                    ? 'Model call'
+                    : run.pipeline.startsWith('claw-')
+                      ? 'Claw job'
+                      : 'Queue executor'}{' '}
+                  · {run.pipeline}
+                </Text>
+                {run.queue?.state !== 'queued' && run.queue?.claimedBy && (
+                  <Text size="xs" c="dimmed">
+                    claimed by {run.queue.claimedBy}
+                  </Text>
                 )}
-              </TableTd>
-              <TableTd>{run.result?.summary}</TableTd>
-              <TableTd>
-                {resultRefs(run.result).map((value) => (
-                  <RunRef key={value} value={value} />
-                ))}
-              </TableTd>
-            </TableTr>
-          ))}
-        </TableTbody>
-      </Table>
-    </TableScrollContainer>
+              </Stack>
+            </TableTd>
+            <TableTd>
+              {run.result && (
+                <Badge
+                  variant="light"
+                  size="xs"
+                  color={run.result.ok ? 'green' : 'red'}
+                >
+                  {run.result.ok ? 'ok' : 'not ok'}
+                </Badge>
+              )}
+            </TableTd>
+            <TableTd>{run.result?.summary}</TableTd>
+            <TableTd>
+              {resultRefs(run.result).map((value) => (
+                <RunRef key={value} value={value} />
+              ))}
+            </TableTd>
+          </TableTr>
+        ))}
+      </TableTbody>
+    </DataTable>
   );
 }
 

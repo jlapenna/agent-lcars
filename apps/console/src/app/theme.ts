@@ -4,9 +4,10 @@ import { createTheme } from '@mantine/core';
 // place (red/orange/yellow/green/blue/teal/violet/grape/gray/dark) rather
 // than introducing new color keys, so every existing `color="orange"` /
 // `c="dimmed"` / etc. call site across the app repaints automatically with
-// no prop renames. See ACTION_COLORS/STATUS_COLORS/PIPELINE_COLORS/etc. in
+// no prop renames. See ACTION_COLORS/PIPELINE_COLORS/etc. in
 // agent-activity-panel.tsx and action-item-card.tsx for how these slots map
-// to run/session/action semantics.
+// to pipeline and action semantics; states are StateMark tones
+// (ops-primitives.tsx), not Mantine colours.
 //
 // Named anchors (the hex a person would point to as "the palette"):
 //   terracotta #D9694F (red)      — failed/error

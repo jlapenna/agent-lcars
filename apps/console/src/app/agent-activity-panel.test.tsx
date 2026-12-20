@@ -182,8 +182,11 @@ describe('CliSessionRow operations variant', () => {
       'href',
       '/sessions/34e381cd-aaaa-bbbb-cccc-123456789abc',
     );
-    expect(screen.getByTestId('cli-session-liveness').style.flexShrink).toBe(
-      '0',
+    // The one status mark, which `.ops-state` keeps from shrinking.
+    expect(screen.getByTestId('cli-session-liveness')).toHaveClass('ops-state');
+    expect(screen.getByTestId('cli-session-liveness')).toHaveAttribute(
+      'data-tone',
+      'busy',
     );
   });
 
@@ -253,15 +256,16 @@ describe('CliSessionRow detail variant', () => {
 });
 
 describe('FinishedRunRow', () => {
-  it('keeps the recent-run conclusion badge from shrinking away on narrow layouts', () => {
+  it('draws the recent-run conclusion as the status mark, which never shrinks', () => {
     render(
       <MantineProvider>
         <FinishedRunRow run={makeAgentRun()} />
       </MantineProvider>,
     );
-    const badge = screen.getByTestId('recent-run-conclusion');
-    expect(badge.style.flexShrink).toBe('0');
-    expect(badge.textContent).toBe('success');
+    const mark = screen.getByTestId('recent-run-conclusion');
+    expect(mark).toHaveClass('ops-state');
+    expect(mark).toHaveAttribute('data-tone', 'ok');
+    expect(mark.textContent).toBe('success');
   });
 
   it('links a finished native work item run to its /work/<id> page (#1530)', () => {

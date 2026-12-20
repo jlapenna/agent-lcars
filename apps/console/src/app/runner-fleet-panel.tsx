@@ -19,6 +19,7 @@ import {
   TOKEN_RATE_MINUTES,
   type TokenRate,
 } from '../lib/token-rate';
+import { DataTable } from './data-table';
 import { formatDuration } from './format';
 import {
   formatTokens,
@@ -124,7 +125,7 @@ export function RunnerFleetPanel({
       meta={chip}
       data-testid="runner-fleet-panel"
     >
-      <table className="ops-table">
+      <DataTable stack>
         <thead>
           <tr>
             <th>Host</th>
@@ -200,7 +201,7 @@ export function RunnerFleetPanel({
               </tr>
             )}
         </tbody>
-      </table>
+      </DataTable>
       <RunnerTelemetry
         lanes={lanes}
         lanesIncomplete={lanesIncomplete}

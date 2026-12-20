@@ -63,14 +63,14 @@
   --table-vertical-spacing: var(--lcars-row-pad-y);
 }
 
-:root[data-density='compact'] .data-table td {
+:root[data-density='compact'] .data-table:not([data-stack]) td {
   padding-top: var(--lcars-row-pad-y);
   padding-bottom: var(--lcars-row-pad-y);
 }
 
-/* Phones render .ops-table rows as grid cards with their own padding. */
+/* Phones lay a stacked table's rows out as cards with their own padding. */
 @media (min-width: 48em) {
-  :root[data-density='compact'] .ops-table td {
+  :root[data-density='compact'] .data-table[data-stack] td {
     padding-top: var(--lcars-row-pad-y);
     padding-bottom: var(--lcars-row-pad-y);
   }
@@ -842,22 +842,10 @@ body:has(.lcars-nav-progress) .lcars-header-bar-segment {
 
    So a panel gets a spine: a flat, square-ended bar of the route accent down
    its leading edge. It says "this block belongs to this destination" using
-   the same accent as the header elbow, without competing with it. */
+   the same accent as the header elbow, without competing with it.
 
-.lcars-panel {
-  position: relative;
-  overflow: hidden;
-  padding-left: 1.25rem;
-}
-
-.lcars-panel::before {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: var(--lcars-spine-width);
-  background: var(--lcars-accent);
-}
+   The spine is `.ops-panel`'s first grid column (OpsPanel, the one panel).
+*/
 
 @media (min-width: 80em) {
   .console-page-shell[data-frame='rail'] .console-live-status {
@@ -946,45 +934,8 @@ body:has(.console-header:not([data-streaming-fallback]))
 /* ---- Panels, tables and tags ----
    The block language of design/fleet-console.html. A panel is its spine and
    its content, with no box drawn around it: the workspace frame is already
-   the box. Its first heading is the panel head, a display-face caption over a
-   hairline. Tables and tags are drawn in the same hairlines, and status keeps
+   the box. Its head is a display-face caption over a hairline (OpsPanel). Tables and tags are drawn in the same hairlines, and status keeps
    its hue in the text rather than in a tinted chip. */
-
-/* 4px on the top and trailing edges keeps the 2px focus ring and its 2px
-   offset inside the panel's `overflow: hidden`. */
-.lcars-panel.mantine-Card-root {
-  padding: 4px 4px 4px calc(var(--lcars-spine-width) + 16px);
-  border: 0;
-}
-
-/* The hairline goes under the whole head. A heading followed by its own
-   description line draws it under that line instead. A
-   panel whose content is wrapped in a Stack (Operations)
-   has its head as that Stack's first child. */
-:is(.lcars-panel, .lcars-panel > .mantine-Stack-root:first-child)
-  > .mantine-Title-root:first-child:not(:has(+ .mantine-Text-root)),
-:is(.lcars-panel, .lcars-panel > .mantine-Stack-root:first-child)
-  > .mantine-Title-root:first-child
-  + .mantine-Text-root,
-:is(.lcars-panel, .lcars-panel > .mantine-Stack-root:first-child)
-  > .mantine-Group-root:first-child:has(> .mantine-Title-root),
-:is(.lcars-panel, .lcars-panel > .mantine-Stack-root:first-child)
-  > .mantine-Group-root:first-child:has(> * > .mantine-Title-root) {
-  padding-bottom: 12px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--lcars-hairline);
-}
-
-:is(.lcars-panel, .lcars-panel > .mantine-Stack-root:first-child)
-  > .mantine-Title-root:first-child,
-:is(.lcars-panel, .lcars-panel > .mantine-Stack-root:first-child)
-  > .mantine-Group-root:first-child
-  .mantine-Title-root {
-  font-size: 1.1875rem;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
 
 :root .mantine-Table-table {
   --table-border-color: var(--lcars-hairline-subtle);
@@ -993,7 +944,7 @@ body:has(.console-header:not([data-streaming-fallback]))
   font-variant-numeric: tabular-nums;
 }
 
-/* Keep the table header rule structural, matching `.ops-table th`, while
+/* Keep the table header rule structural, matching `.data-table th`, while
    tbody rows stay on the quieter `--lcars-hairline-subtle`. */
 :root .mantine-Table-thead .mantine-Table-tr {
   --table-border-color: var(--lcars-hairline);
@@ -1887,7 +1838,7 @@ a.lcars-readout .lcars-readout__detail {
    Bridge's accent. Before #1833 they rendered as bare text on the page ground
    under an otherwise complete LCARS header. */
 .console-message__body {
-  padding: 20px 16px 24px 1.75rem;
+  padding: 20px 16px 24px 6px;
 }
 
 /* Mantine's `<Anchor>` - the console's own navigation links, as distinct from
@@ -2046,12 +1997,12 @@ a.lcars-readout .lcars-readout__detail {
 
 /* In the Sessions panel header, beside the meta it names: compact enough to
    share the title row. */
-.lcars-panel__head .segment-toggle {
+.ops-panel__head .segment-toggle {
   flex: none;
   align-self: center;
 }
 
-.lcars-panel__head .segment-toggle__option {
+.ops-panel__head .segment-toggle__option {
   min-height: 26px;
   padding: 0 12px;
 }
@@ -2061,49 +2012,59 @@ a.lcars-readout .lcars-readout__detail {
 }
 
 /* ---- Data table ----
-   The one Mantine table treatment (Sessions, Work, the Costs ledgers): the
-   panel's ground and ink, a display-face head over the structural hairline,
-   quieter row rules, and the shared hover tint. A list picks its columns,
-   not a table of its own. */
+   The one table (DataTable, data-table.tsx): every list drawn as a table,
+   in the operations panels' language (design/fleet-console.html `table`).
+   A display-face head in dim ink over the structural hairline, rows on the
+   quieter hairline with the shared hover tint, figures right-aligned in
+   mono. A list picks its columns, not a table of its own. */
 .data-table-scroll {
   margin: 0;
 }
 
 .data-table {
   width: 100%;
+  border-collapse: collapse;
   color: var(--lcars-ink);
   background: var(--lcars-surface);
 }
 
-.data-table thead {
-  font-family: var(--font-display), sans-serif;
-  font-size: 0.6875rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
 .data-table th {
+  padding: 10px 10px var(--lcars-space-2) 0;
   border: 0;
   border-bottom: 1px solid var(--lcars-hairline);
+  color: var(--lcars-ink-dim);
+  font-family: var(--font-display), sans-serif;
+  font-size: var(--lcars-text-xs);
+  font-weight: 600;
+  line-height: var(--lcars-leading-flat);
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .data-table td {
+  padding: 10px 10px 10px 0;
   border: 0;
   border-bottom: 1px solid var(--lcars-hairline-subtle);
+  vertical-align: middle;
 }
 
+/* `!important` beats Mantine's own row tint, so on a touch tablet a tapped
+   row keeps the tint until another is tapped. */
 .data-table tbody tr:hover {
   background: var(--lcars-surface-tint) !important;
 }
 
-.data-table__num {
+.data-table :is(td, th).data-table__num {
   text-align: right;
   white-space: nowrap;
 }
 
-td.data-table__num {
+.data-table td.data-table__num {
   font-family: var(--font-mono), monospace;
-  font-size: 0.8125rem;
+  font-size: var(--lcars-text-md);
+  font-variant-numeric: tabular-nums;
 }
 
 .data-table__aside {
@@ -2200,41 +2161,10 @@ td.data-table__num {
   white-space: nowrap;
 }
 
-/* A Card panel set straight in a list frame keeps the frame's inset (the
+/* A panel set straight in a list frame keeps the frame's inset (the
    Sessions archive). */
-.lcars-panel-inset.mantine-Card-root {
+.ops-panel--inset {
   margin: 20px;
-}
-
-/* The head of a Card panel (design/fleet-console.html `.panel-head`): its
-   title, a count, then trailing meta that truncates first. The panel title
-   rule holds at every width: the phone's card lists set their heads outside
-   the panel card, where the card's title rule does not reach. */
-.lcars-panel__head .mantine-Title-root {
-  flex: 0 0 auto;
-  font-size: 1.1875rem;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.lcars-panel__count {
-  color: var(--lcars-accent-ink);
-  font-family: var(--font-mono), monospace;
-  font-size: 0.875rem;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.lcars-panel__meta {
-  min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
-  color: var(--lcars-ink-dim);
-  font-family: var(--font-mono), monospace;
-  font-size: 0.75rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .session-ref {
@@ -2243,44 +2173,6 @@ td.data-table__num {
   font-size: 0.75rem;
   font-weight: 500;
   overflow-wrap: anywhere;
-}
-
-/* The state or outcome beside its label in the Work and Sessions tables: a
-   square of the status colour (mockup `.state`). Each hue mixes with the
-   scheme's ink so the label clears AA on both grounds. */
-.outcome-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 0.8125rem;
-  white-space: nowrap;
-}
-
-.outcome-mark::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  background: currentColor;
-}
-
-.outcome-mark[data-tone='ok'] {
-  color: color-mix(in srgb, var(--mantine-color-green-6) 55%, var(--lcars-ink));
-}
-
-.outcome-mark[data-tone='fail'] {
-  color: color-mix(in srgb, var(--mantine-color-red-6) 55%, var(--lcars-ink));
-}
-
-.outcome-mark[data-tone='warn'] {
-  color: color-mix(in srgb, var(--lcars-warning) 55%, var(--lcars-ink));
-}
-
-.outcome-mark[data-tone='busy'] {
-  color: var(--lcars-ink);
-}
-
-.outcome-mark[data-tone='idle'] {
-  color: var(--lcars-ink-dim);
 }
 
 .session-prs {
@@ -2309,20 +2201,12 @@ td.data-table__num {
 /* ---- Work items (#1814) ---- */
 
 /* A work item on a phone: the card the Work tables become below 48em. */
+/* Rows sit inside their group panel's spine, so they draw no bar. */
 .item-card {
   position: relative;
-  padding: 14px 16px;
+  padding: 14px 0;
   border-bottom: 1px solid var(--lcars-hairline);
   background: var(--lcars-surface);
-}
-
-.item-card::before {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: var(--lcars-spine-width);
-  background: var(--lcars-accent);
 }
 
 /* Stacked panels inside a list frame (Work's admitted queue and recent
@@ -2356,12 +2240,8 @@ td.data-table__num {
   max-width: 100%;
 }
 
-.item-cards__group {
-  padding: 14px 16px 6px;
-}
-
 .item-cards__empty {
-  padding: 4px 16px 12px;
+  padding: 12px 0;
 }
 
 .item-card__meta {
@@ -2444,7 +2324,7 @@ td.data-table__num {
 /* ---- Spend ledgers (#255) ---- */
 
 /* "Spend by repository" (design/fleet-console.html#costs). */
-.spend-by-repo.mantine-Card-root {
+.spend-by-repo {
   margin: 20px 20px 4px;
 }
 
@@ -3796,15 +3676,11 @@ td.data-table__num {
     min-height: 56px;
   }
 
-  .lcars-panel__head {
-    flex-wrap: wrap;
-  }
-
-  .lcars-panel__head .segment-toggle {
+  .ops-panel__head .segment-toggle {
     width: 100%;
   }
 
-  .lcars-panel__head .segment-toggle__option {
+  .ops-panel__head .segment-toggle__option {
     min-height: 44px;
     flex: 1;
     justify-content: center;
@@ -4180,14 +4056,10 @@ td.data-table__num {
    of operational context.
    It sits at the trailing end of the workspace toolbar, where the mockup puts
    a page's primary action, so it carries no panel box or spine of its own. */
-.decision-summary.lcars-panel {
+.decision-summary {
   margin-left: auto;
   padding: 0;
   overflow: visible;
-}
-
-.decision-summary.lcars-panel::before {
-  display: none;
 }
 
 .decision-summary__count {
@@ -4327,7 +4199,7 @@ td.data-table__num {
 }
 
 @media (max-width: 47.99em) {
-  .decision-summary.lcars-panel {
+  .decision-summary {
     gap: 0.65rem;
     width: 100%;
     margin-left: 0;
@@ -4516,57 +4388,17 @@ td.data-table__num {
   font-size: var(--lcars-text-md);
 }
 
-.ops-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.ops-table th {
-  padding: 10px 10px var(--lcars-space-2) 0;
-  border-bottom: 1px solid var(--lcars-hairline);
-  color: var(--lcars-ink-dim);
-  font-family: var(--font-display), sans-serif;
-  font-size: var(--lcars-text-xs);
-  font-weight: 600;
-  line-height: var(--lcars-leading-flat);
-  letter-spacing: 0.08em;
-  text-align: left;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.ops-table td {
-  padding: 10px 10px 10px 0;
-  border-bottom: 1px solid var(--lcars-hairline-subtle);
-  vertical-align: middle;
-}
-
-.ops-table tbody tr:hover td {
-  background: var(--lcars-surface-tint);
-}
-
-.ops-table :is(td, th).ops-num {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.ops-table td.ops-num {
-  font-family: var(--font-mono), monospace;
-  font-size: var(--lcars-text-md);
-  font-variant-numeric: tabular-nums;
-}
-
 .ops-cell-clip {
   width: 40%;
   max-width: 0;
 }
 
-.ops-table .mantine-Badge-root {
+.data-table[data-stack] .mantine-Badge-root {
   max-width: none;
   overflow: visible;
 }
 
-.ops-table .mantine-Badge-label {
+.data-table[data-stack] .mantine-Badge-label {
   overflow: visible;
 }
 
@@ -4712,6 +4544,7 @@ td.data-table__num {
 
 .ops-state {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 7px;
   color: var(--lcars-ink-dim);
@@ -4726,16 +4559,21 @@ td.data-table__num {
   background: currentColor;
 }
 
+/* The one status mark (StateMark). Each hue is 55% of its -6 step mixed
+   into the scheme's ink: the mix that clears AA for text on the ground and
+   both state tints in both schemes (5.77:1 at worst, light `warn` on the 8%
+   tint; the contrast table is in docs/console-information-architecture.md).
+   `idle` and `neutral` keep the dim ink above. */
 .ops-state[data-tone='ok'] {
-  color: color-mix(in srgb, var(--mantine-color-green-5) 60%, var(--lcars-ink));
+  color: color-mix(in srgb, var(--mantine-color-green-6) 55%, var(--lcars-ink));
 }
 
 .ops-state[data-tone='fail'] {
-  color: color-mix(in srgb, var(--mantine-color-red-5) 60%, var(--lcars-ink));
+  color: color-mix(in srgb, var(--mantine-color-red-6) 55%, var(--lcars-ink));
 }
 
 .ops-state[data-tone='warn'] {
-  color: color-mix(in srgb, var(--lcars-warning) 70%, var(--lcars-ink));
+  color: color-mix(in srgb, var(--lcars-warning) 55%, var(--lcars-ink));
 }
 
 .ops-state[data-tone='busy'] {
@@ -4971,19 +4809,19 @@ td.data-table__num {
   }
 }
 
-/* Phones: each table row becomes a stacked card; the head is redundant with
-   the cell content. */
+/* Phones: each row of a stacked table becomes a card; the head is redundant
+   with the cell content. */
 @media (max-width: 47.99em) {
-  .ops-table thead {
+  .data-table[data-stack] thead {
     display: none;
   }
 
-  .ops-table,
-  .ops-table tbody {
+  .data-table[data-stack],
+  .data-table[data-stack] tbody {
     display: block;
   }
 
-  .ops-table tr {
+  .data-table[data-stack] tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px 12px;
@@ -4991,18 +4829,18 @@ td.data-table__num {
     border-bottom: 1px solid var(--lcars-hairline);
   }
 
-  .ops-table td {
+  .data-table[data-stack] td {
     padding: 0;
     border: 0;
   }
 
-  .ops-table td.ops-cell-clip {
+  .data-table[data-stack] td.ops-cell-clip {
     grid-column: 1 / -1;
     width: auto;
     max-width: none;
   }
 
-  .ops-table :is(.ops-ref, .ops-item-title, .preview-link) {
+  .data-table[data-stack] :is(.ops-ref, .ops-item-title, .preview-link) {
     display: block;
     min-height: 44px;
     padding-block: 12px;
@@ -5014,7 +4852,8 @@ td.data-table__num {
   }
 
   /* Secondary row links (session, Task/run) keep a full touch target. */
-  .ops-table :is(.ops-subtle-link, .ops-budget a, .ops-group-head a) {
+  .data-table[data-stack]
+    :is(.ops-subtle-link, .ops-budget a, .ops-group-head a) {
     display: inline-flex;
     min-width: 44px;
     min-height: 44px;
@@ -5031,7 +4870,7 @@ td.data-table__num {
     min-inline-size: 0;
   }
 
-  .ops-dispatch-table td.ops-num {
+  .ops-dispatch-table td.data-table__num {
     grid-area: 3 / 2;
   }
 

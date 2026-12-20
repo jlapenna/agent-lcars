@@ -1,20 +1,17 @@
 import {
-  Card,
-  Group,
   Stack,
-  Table,
-  TableScrollContainer,
   TableTbody,
   TableTd,
   TableTh,
   TableThead,
   TableTr,
   Text,
-  Title,
 } from '@mantine/core';
 
 import type { RepositorySpend } from '../../lib/session-spend-by-repo';
+import { DataTable } from '../data-table';
 import { formatCost } from '../format';
+import { OpsPanel } from '../ops-primitives';
 
 function money(usd: number | undefined, estimated = false): string {
   if (usd === undefined) return '—';
@@ -63,80 +60,66 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
   const max = Math.max(0, ...spend.rows.map((row) => row.sevenDayUsd));
   const unavailable = spend.sevenDayUnavailable;
   return (
-    <Card
-      withBorder
-      className="lcars-panel spend-by-repo"
+    <OpsPanel
+      title="Spend by repository"
+      count={`${spend.todayUnavailable ? '—' : money(spend.todayUsd)} today`}
+      meta={`${
+        spend.todayUnavailable
+          ? 'today unavailable · window under 1 day · '
+          : ''
+      }${
+        unavailable
+          ? '7-day total unavailable · window under 7 days'
+          : `7-day total ${money(spend.sevenDayUsd)}`
+      } · UTC day`}
+      className="spend-by-repo"
       data-testid="spend-by-repository"
     >
-      <Group
-        gap={10}
-        align="baseline"
-        wrap="nowrap"
-        className="lcars-panel__head"
-      >
-        <Title order={2}>Spend by repository</Title>
-        <span className="lcars-panel__count">
-          {spend.todayUnavailable ? '—' : money(spend.todayUsd)} today
-        </span>
-        <span className="lcars-panel__meta">
-          {spend.todayUnavailable
-            ? 'today unavailable · window under 1 day · '
-            : ''}
-          {unavailable
-            ? '7-day total unavailable · window under 7 days'
-            : `7-day total ${money(spend.sevenDayUsd)}`}{' '}
-          · UTC day
-        </span>
-      </Group>
       {spend.rows.length === 0 ? (
         <Text c="dimmed" size="sm" py="sm">
           No sessions with activity in the last seven days.
         </Text>
       ) : (
-        <TableScrollContainer minWidth={560} visibleFrom="sm">
-          <Table highlightOnHover verticalSpacing="xs" fz="sm">
-            <TableThead>
-              <TableTr>
-                <TableTh>Repository</TableTh>
-                <TableTh className="data-table__num">Today</TableTh>
-                <TableTh>7 days</TableTh>
-                <TableTh className="data-table__num">Sessions · 7d</TableTh>
-                <TableTh className="data-table__num">Per session</TableTh>
+        <DataTable minWidth={560} visibleFrom="sm">
+          <TableThead>
+            <TableTr>
+              <TableTh>Repository</TableTh>
+              <TableTh className="data-table__num">Today</TableTh>
+              <TableTh>7 days</TableTh>
+              <TableTh className="data-table__num">Sessions · 7d</TableTh>
+              <TableTh className="data-table__num">Per session</TableTh>
+            </TableTr>
+          </TableThead>
+          <TableTbody>
+            {spend.rows.map((row) => (
+              <TableTr key={row.repo} data-testid={`repo-spend-${row.repo}`}>
+                <TableTd className="spend-by-repo__repo">
+                  <RepoName repo={row.repo} />
+                </TableTd>
+                <TableTd className="data-table__num">
+                  {spend.todayUnavailable
+                    ? '—'
+                    : money(row.todayUsd, row.estimated)}
+                </TableTd>
+                <TableTd className="spend-by-repo__week">
+                  {unavailable ? '—' : <SevenDayBar row={row} max={max} />}
+                </TableTd>
+                <TableTd className="data-table__num">
+                  {unavailable ? '—' : row.sessions7d}
+                  {!unavailable && row.unpriced > 0 && (
+                    <Text span size="xs" c="dimmed">
+                      {' '}
+                      ({row.unpriced} unpriced)
+                    </Text>
+                  )}
+                </TableTd>
+                <TableTd className="data-table__num">
+                  {unavailable ? '—' : money(row.perSessionUsd, row.estimated)}
+                </TableTd>
               </TableTr>
-            </TableThead>
-            <TableTbody>
-              {spend.rows.map((row) => (
-                <TableTr key={row.repo} data-testid={`repo-spend-${row.repo}`}>
-                  <TableTd className="spend-by-repo__repo">
-                    <RepoName repo={row.repo} />
-                  </TableTd>
-                  <TableTd className="data-table__num">
-                    {spend.todayUnavailable
-                      ? '—'
-                      : money(row.todayUsd, row.estimated)}
-                  </TableTd>
-                  <TableTd className="spend-by-repo__week">
-                    {unavailable ? '—' : <SevenDayBar row={row} max={max} />}
-                  </TableTd>
-                  <TableTd className="data-table__num">
-                    {unavailable ? '—' : row.sessions7d}
-                    {!unavailable && row.unpriced > 0 && (
-                      <Text span size="xs" c="dimmed">
-                        {' '}
-                        ({row.unpriced} unpriced)
-                      </Text>
-                    )}
-                  </TableTd>
-                  <TableTd className="data-table__num">
-                    {unavailable
-                      ? '—'
-                      : money(row.perSessionUsd, row.estimated)}
-                  </TableTd>
-                </TableTr>
-              ))}
-            </TableTbody>
-          </Table>
-        </TableScrollContainer>
+            ))}
+          </TableTbody>
+        </DataTable>
       )}
       {spend.rows.length > 0 && (
         <Stack
@@ -168,6 +151,6 @@ export function SpendByRepository({ spend }: { spend: RepositorySpend }) {
           ))}
         </Stack>
       )}
-    </Card>
+    </OpsPanel>
   );
 }

@@ -598,6 +598,75 @@ describe('LCARS design system contract', () => {
     });
   });
 
+  describe('one table, one panel, one status mark', () => {
+    // docs/console-information-architecture.md "Rows, tables, panels and
+    // status marks". Two table treatments, two panel builds and two status
+    // marks drifted apart in colour, padding and head rules (`.ops-table` vs
+    // `.data-table`, `Card.lcars-panel` vs `OpsPanel`, `.outcome-mark` vs
+    // `StateMark`); each primitive now has one owner.
+    const offendersOf = (
+      owner: string,
+      offends: (contents: string) => boolean,
+    ): string[] =>
+      componentFiles(APP_DIRECTORY)
+        .map((file) => [file.split('/app/')[1], readFileSync(file, 'utf8')])
+        .filter(([name, contents]) => name !== owner && offends(contents))
+        .map(([name]) => name);
+
+    it('draws every table through DataTable', () => {
+      expect(
+        offendersOf('data-table.tsx', (contents) =>
+          /<(?:table|Table|TableScrollContainer)[\s>]|<Table\.ScrollContainer\b/.test(
+            contents,
+          ),
+        ),
+      ).toEqual([]);
+      expect(RULES).not.toMatch(/\.ops-table\b|\.ops-num\b/);
+    });
+
+    it('builds every panel with OpsPanel', () => {
+      // The Inbox's decision list is the recorded exception: its head carries
+      // the signal bar's underline and its own controls inside the `fixed`
+      // variant's scrolling pane.
+      expect(
+        offendersOf('ops-primitives.tsx', (contents) =>
+          classTokens(contents).some((token) =>
+            /^(?:lcars-panel|ops-panel(?:__\w+)?)$/.test(token),
+          ),
+        ).filter((name) => name !== 'queue-workspace.tsx'),
+      ).toEqual([]);
+      expect(RULES).not.toMatch(/\.lcars-panel(?:[\s.:,{]|__)/);
+    });
+
+    it('draws every state with StateMark', () => {
+      expect(
+        offendersOf('ops-primitives.tsx', (contents) =>
+          classTokens(contents).some((token) =>
+            /^(?:ops-state|outcome-mark)$/.test(token),
+          ),
+        ),
+      ).toEqual([]);
+      expect(RULES).not.toMatch(/\.outcome-mark\b/);
+      // A state drawn as a Badge took a Mantine colour per state map
+      // (`LIVENESS_COLORS`, `STATUS_COLORS`), with tones of its own.
+      const badgeStates = componentFiles(APP_DIRECTORY).flatMap((file) =>
+        [...readFileSync(file, 'utf8').matchAll(/<Badge\b([^>]*)>/g)]
+          .filter((opening) =>
+            /color=\{[^}]*(?:liveness|state|status|outcome)/i.test(opening[1]),
+          )
+          .map(() => file.split('/app/')[1]),
+      );
+      expect(badgeStates).toEqual([]);
+    });
+
+    it('gives each state one tone, declared beside StateMark', () => {
+      const toneMaps = offendersOf('ops-primitives.tsx', (contents) =>
+        /Record<[^>]*,\s*(?:StateTone|'ok' \| 'fail')/.test(contents),
+      );
+      expect(toneMaps).toEqual([]);
+    });
+  });
+
   describe('focus and scale tokens', () => {
     it('keeps the focus ring amber in both schemes with >=3:1 contrast on light', () => {
       // orange-4 (#ff9f45) measures 1.86:1 on the light ground (#f4f4f6),
@@ -627,7 +696,7 @@ describe('LCARS design system contract', () => {
 
     it('keeps Mantine table header borders on structural --lcars-hairline', () => {
       // Body rows use the quieter --lcars-hairline-subtle via
-      // --table-border-color; keep thead matching .ops-table th.
+      // --table-border-color; keep thead matching .data-table th.
       expect(RULES).toMatch(
         /\.mantine-Table-thead\s+\.mantine-Table-tr\s*\{[^}]*--table-border-color:\s*var\(--lcars-hairline\)/,
       );

@@ -2,8 +2,6 @@ import {
   Anchor,
   Group,
   Stack,
-  Table,
-  TableScrollContainer,
   TableTbody,
   TableTd,
   TableTh,
@@ -20,6 +18,7 @@ import type {
   WeekLedgerRow,
 } from '../../lib/session-ledger';
 import { RepoBadge } from '../agent-activity-panel';
+import { DataTable } from '../data-table';
 import { formatCost } from '../format';
 import { OpsPanel } from '../ops-primitives';
 import { RemainderDisclosure } from '../remainder-disclosure';
@@ -114,38 +113,32 @@ function IssueCell({ row }: { row: IssueLedgerRow }) {
  */
 function IssueLedgerTable({ rows }: { rows: IssueLedgerRow[] }) {
   return (
-    <TableScrollContainer
-      minWidth={360}
-      visibleFrom="sm"
-      className="data-table-scroll"
-    >
-      <Table verticalSpacing="xs" fz="sm" className="data-table">
-        <TableThead>
-          <TableTr>
-            <TableTh>Issue</TableTh>
-            <TableTh>Sessions</TableTh>
-            <TableTh>Turns</TableTh>
-            <TableTh>Cost-weighted tokens</TableTh>
-            <TableTh>Cost</TableTh>
+    <DataTable minWidth={360} visibleFrom="sm">
+      <TableThead>
+        <TableTr>
+          <TableTh>Issue</TableTh>
+          <TableTh>Sessions</TableTh>
+          <TableTh>Turns</TableTh>
+          <TableTh>Cost-weighted tokens</TableTh>
+          <TableTh>Cost</TableTh>
+        </TableTr>
+      </TableThead>
+      <TableTbody>
+        {rows.map((row) => (
+          <TableTr key={issueRowKey(row)} data-testid="ledger-issue-row">
+            <TableTd>
+              <IssueCell row={row} />
+            </TableTd>
+            <TableTd>{row.sessions}</TableTd>
+            <TableTd>{row.turns}</TableTd>
+            <TableTd>{row.tokens.toLocaleString('en-US')}</TableTd>
+            <TableTd>
+              <CostCell row={row} />
+            </TableTd>
           </TableTr>
-        </TableThead>
-        <TableTbody>
-          {rows.map((row) => (
-            <TableTr key={issueRowKey(row)} data-testid="ledger-issue-row">
-              <TableTd>
-                <IssueCell row={row} />
-              </TableTd>
-              <TableTd>{row.sessions}</TableTd>
-              <TableTd>{row.turns}</TableTd>
-              <TableTd>{row.tokens.toLocaleString('en-US')}</TableTd>
-              <TableTd>
-                <CostCell row={row} />
-              </TableTd>
-            </TableTr>
-          ))}
-        </TableTbody>
-      </Table>
-    </TableScrollContainer>
+        ))}
+      </TableTbody>
+    </DataTable>
   );
 }
 
@@ -201,36 +194,30 @@ function IssueLedgerTableCompact({ rows }: { rows: IssueLedgerRow[] }) {
 
 function WeekLedgerTable({ rows }: { rows: WeekLedgerRow[] }) {
   return (
-    <TableScrollContainer
-      minWidth={360}
-      visibleFrom="sm"
-      className="data-table-scroll"
-    >
-      <Table verticalSpacing="xs" fz="sm" className="data-table">
-        <TableThead>
-          <TableTr>
-            <TableTh>Week</TableTh>
-            <TableTh>Sessions</TableTh>
-            <TableTh>Turns</TableTh>
-            <TableTh>Cost-weighted tokens</TableTh>
-            <TableTh>Cost</TableTh>
+    <DataTable minWidth={360} visibleFrom="sm">
+      <TableThead>
+        <TableTr>
+          <TableTh>Week</TableTh>
+          <TableTh>Sessions</TableTh>
+          <TableTh>Turns</TableTh>
+          <TableTh>Cost-weighted tokens</TableTh>
+          <TableTh>Cost</TableTh>
+        </TableTr>
+      </TableThead>
+      <TableTbody>
+        {rows.map((row) => (
+          <TableTr key={row.isoWeek} data-testid="ledger-week-row">
+            <TableTd>{row.isoWeek}</TableTd>
+            <TableTd>{row.sessions}</TableTd>
+            <TableTd>{row.turns}</TableTd>
+            <TableTd>{row.tokens.toLocaleString('en-US')}</TableTd>
+            <TableTd>
+              <CostCell row={row} />
+            </TableTd>
           </TableTr>
-        </TableThead>
-        <TableTbody>
-          {rows.map((row) => (
-            <TableTr key={row.isoWeek} data-testid="ledger-week-row">
-              <TableTd>{row.isoWeek}</TableTd>
-              <TableTd>{row.sessions}</TableTd>
-              <TableTd>{row.turns}</TableTd>
-              <TableTd>{row.tokens.toLocaleString('en-US')}</TableTd>
-              <TableTd>
-                <CostCell row={row} />
-              </TableTd>
-            </TableTr>
-          ))}
-        </TableTbody>
-      </Table>
-    </TableScrollContainer>
+        ))}
+      </TableTbody>
+    </DataTable>
   );
 }
 

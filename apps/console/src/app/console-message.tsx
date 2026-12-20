@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { ConsoleWorkspace } from './console-workspace';
+import { OpsPanel } from './ops-primitives';
 
 /**
  * The shared frame for the console's message states - loading, not found, and
@@ -23,7 +24,9 @@ export function ConsoleMessage({
 }) {
   return (
     <ConsoleWorkspace ariaLabel={ariaLabel} variant="message" warnings={false}>
-      <div className="console-message__body lcars-panel">{children}</div>
+      <OpsPanel>
+        <div className="console-message__body">{children}</div>
+      </OpsPanel>
     </ConsoleWorkspace>
   );
 }

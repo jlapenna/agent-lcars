@@ -5,22 +5,20 @@ import { latestRun, workTitle } from '@agent-lcars/work/derive';
 import {
   Anchor,
   Badge,
-  Card,
   Group,
   Stack,
-  Table,
-  TableScrollContainer,
   TableTbody,
   TableTd,
   TableTh,
   TableThead,
   TableTr,
   Text,
-  Title,
 } from '@mantine/core';
 
+import { DataTable } from '../data-table';
 import { ExecutionStatus } from '../execution-status';
 import { IssueSourceLink } from '../issue-source';
+import { ITEM_STATE_TONE, OpsPanel, StateMark } from '../ops-primitives';
 import { RelativeTime } from '../relative-time';
 import { eventOperation } from './event-work';
 
@@ -33,16 +31,6 @@ const STATE_ORDER: Record<ItemState, number> = {
   running: 1,
   done: 2,
   canceled: 3,
-};
-
-/** The mockup's state marks: a square of the status colour beside the label.
- *  Status colour, never the route accent. */
-const STATE_TONE: Record<ItemState, string> = {
-  running: 'busy',
-  parked: 'warn',
-  failed: 'fail',
-  done: 'ok',
-  canceled: 'idle',
 };
 
 type Priority = ItemView['spec']['priority'];
@@ -92,14 +80,14 @@ function PriorityMark({ item }: { item: ItemView }) {
   );
 }
 
-function StateMark({ item }: { item: ItemView }) {
+function ItemStateMark({ item }: { item: ItemView }) {
   // A done report has no PR or link to show; say what the result is.
   const report =
     item.state === 'done' && item.runs.at(-1)?.result?.summary === 'report';
   return (
-    <span className="outcome-mark" data-tone={STATE_TONE[item.state]}>
+    <StateMark tone={ITEM_STATE_TONE[item.state]}>
       {report ? 'done · report' : item.state}
-    </span>
+    </StateMark>
   );
 }
 
@@ -133,7 +121,7 @@ function WorkCard({ item, admitted }: { item: ItemView; admitted: boolean }) {
           <Badge variant="default" size="xs">
             {pipelineLabel(item)}
           </Badge>
-          <StateMark item={item} />
+          <ItemStateMark item={item} />
           <Text size="xs" c="dimmed">
             {admitted ? 'waiting ' : 'updated '}
             <RelativeTime
@@ -156,111 +144,95 @@ function WorkTable({
   admitted: boolean;
 }) {
   return (
-    <TableScrollContainer minWidth={640} className="data-table-scroll">
-      <Table
-        highlightOnHover
-        verticalSpacing="xs"
-        fz="sm"
-        className="data-table"
-      >
-        <TableThead>
-          <TableTr>
-            <TableTh>Pri</TableTh>
-            <TableTh>Item</TableTh>
-            <TableTh>Agent</TableTh>
-            <TableTh>State</TableTh>
-            <TableTh className="data-table__num">
-              {admitted ? 'Waiting' : 'Updated'}
-            </TableTh>
+    <DataTable minWidth={640}>
+      <TableThead>
+        <TableTr>
+          <TableTh>Pri</TableTh>
+          <TableTh>Item</TableTh>
+          <TableTh>Agent</TableTh>
+          <TableTh>State</TableTh>
+          <TableTh className="data-table__num">
+            {admitted ? 'Waiting' : 'Updated'}
+          </TableTh>
+        </TableTr>
+      </TableThead>
+      <TableTbody>
+        {items.map((item) => (
+          <TableTr key={item.id}>
+            <TableTd>
+              <PriorityMark item={item} />
+            </TableTd>
+            <TableTd className="data-table__item">
+              <ItemCell item={item} />
+            </TableTd>
+            <TableTd>
+              <Badge variant="default" size="xs">
+                {pipelineLabel(item)}
+              </Badge>
+            </TableTd>
+            <TableTd>
+              <ItemStateMark item={item} />
+              <WorkExecution item={item} />
+            </TableTd>
+            <TableTd className="data-table__num">
+              <RelativeTime
+                iso={admitted ? admittedAt(item) : item.updatedAt}
+                variant="compact"
+              />
+            </TableTd>
           </TableTr>
-        </TableThead>
-        <TableTbody>
-          {items.map((item) => (
-            <TableTr key={item.id}>
-              <TableTd>
-                <PriorityMark item={item} />
-              </TableTd>
-              <TableTd className="data-table__item">
-                <ItemCell item={item} />
-              </TableTd>
-              <TableTd>
-                <Badge variant="default" size="xs">
-                  {pipelineLabel(item)}
-                </Badge>
-              </TableTd>
-              <TableTd>
-                <StateMark item={item} />
-                <WorkExecution item={item} />
-              </TableTd>
-              <TableTd className="data-table__num">
-                <RelativeTime
-                  iso={admitted ? admittedAt(item) : item.updatedAt}
-                  variant="compact"
-                />
-              </TableTd>
-            </TableTr>
-          ))}
-        </TableTbody>
-      </Table>
-    </TableScrollContainer>
+        ))}
+      </TableTbody>
+    </DataTable>
   );
 }
 
-/** A Work panel's head (design/fleet-console.html `.panel-head`). */
-function WorkPanelHead({
-  title,
-  count,
-  meta,
-  className,
-  wrap = 'nowrap',
-}: {
-  title: string;
-  count: number;
-  meta: string;
-  className?: string;
-  /** Phones let the meta wrap under the title. */
-  wrap?: 'wrap' | 'nowrap';
-}) {
-  return (
-    <Group
-      gap={10}
-      align="baseline"
-      wrap={wrap}
-      className={['lcars-panel__head', className].filter(Boolean).join(' ')}
-    >
-      <Title order={2}>{title}</Title>
-      <span className="lcars-panel__count">{count}</span>
-      <span className="lcars-panel__meta">{meta}</span>
-    </Group>
-  );
-}
-
+/** One Work group as a panel: the table at `sm` and up, the cards below. */
 function WorkPanel({
   title,
   items,
   meta,
   admitted,
+  form,
 }: {
   title: string;
   items: ItemView[];
   meta: string;
   admitted: boolean;
+  form: 'table' | 'card';
 }) {
+  const empty = admitted ? 'Nothing admitted is waiting or running.' : 'None.';
   return (
-    <Card
-      withBorder
-      className="lcars-panel"
-      data-testid={admitted ? 'work-admitted-queue' : 'work-recent'}
+    <OpsPanel
+      title={title}
+      count={items.length}
+      meta={meta}
+      data-testid={
+        form === 'card'
+          ? undefined
+          : admitted
+            ? 'work-admitted-queue'
+            : 'work-recent'
+      }
     >
-      <WorkPanelHead title={title} count={items.length} meta={meta} />
       {items.length === 0 ? (
-        <Text c="dimmed" size="sm" py="sm">
-          {admitted ? 'Nothing admitted is waiting or running.' : 'None.'}
-        </Text>
+        form === 'card' ? (
+          <Text c="dimmed" size="sm" className="item-cards__empty">
+            {empty}
+          </Text>
+        ) : (
+          <Text c="dimmed" size="sm" py="sm">
+            {empty}
+          </Text>
+        )
+      ) : form === 'card' ? (
+        items.map((item) => (
+          <WorkCard key={item.id} item={item} admitted={admitted} />
+        ))
       ) : (
         <WorkTable items={items} admitted={admitted} />
       )}
-    </Card>
+    </OpsPanel>
   );
 }
 
@@ -320,55 +292,37 @@ export function WorkList({ items }: { items: ItemView[] }) {
     .join(' · ');
   const recentMeta = 'stopped first · then most recently updated';
 
+  const groups = (form: 'table' | 'card') => (
+    <>
+      <WorkPanel
+        title="Admitted queue"
+        items={queue}
+        admitted
+        meta={queueMeta}
+        form={form}
+      />
+      <WorkPanel
+        title="Recent work"
+        items={recent}
+        admitted={false}
+        meta={recentMeta}
+        form={form}
+      />
+    </>
+  );
+
   return (
     <>
-      {/* Phones keep the panels' heads (title, count, meta) over card rows. */}
-      <Stack gap={0} hiddenFrom="sm" data-testid="work-cards">
-        <WorkPanelHead
-          title="Admitted queue"
-          count={queue.length}
-          meta={queueMeta}
-          className="item-cards__group"
-          wrap="wrap"
-        />
-        {queue.length === 0 ? (
-          <Text c="dimmed" size="sm" className="item-cards__empty">
-            Nothing admitted is waiting or running.
-          </Text>
-        ) : (
-          queue.map((item) => <WorkCard key={item.id} item={item} admitted />)
-        )}
-        <WorkPanelHead
-          title="Recent work"
-          count={recent.length}
-          meta={recentMeta}
-          className="item-cards__group"
-          wrap="wrap"
-        />
-        {recent.length === 0 ? (
-          <Text c="dimmed" size="sm" className="item-cards__empty">
-            None.
-          </Text>
-        ) : (
-          recent.map((item) => (
-            <WorkCard key={item.id} item={item} admitted={false} />
-          ))
-        )}
+      <Stack
+        gap={28}
+        hiddenFrom="sm"
+        className="lcars-panel-stack"
+        data-testid="work-cards"
+      >
+        {groups('card')}
       </Stack>
-
       <Stack gap={28} visibleFrom="sm" className="lcars-panel-stack">
-        <WorkPanel
-          title="Admitted queue"
-          items={queue}
-          admitted
-          meta={queueMeta}
-        />
-        <WorkPanel
-          title="Recent work"
-          items={recent}
-          admitted={false}
-          meta={recentMeta}
-        />
+        {groups('table')}
       </Stack>
     </>
   );
