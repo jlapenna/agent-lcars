@@ -50,7 +50,10 @@ function secretNames(set: CredentialSet) {
   ];
 }
 
-/** A minted token lives no longer than the job's declared timeout, at most 1h. */
+/** Setup (checkout, fetch) that runs before a job's own timer starts. */
+const TOKEN_SETUP_MARGIN_SECONDS = 300;
+
+/** A minted token covers the job's declared timeout plus setup, at most 1h. */
 export function tokenLifetimeSeconds(job: SecretJob) {
   const minutes = Number.parseInt(
     job.definition.job.execution.timeout ?? '',
@@ -58,7 +61,7 @@ export function tokenLifetimeSeconds(job: SecretJob) {
   );
   if (!Number.isSafeInteger(minutes) || minutes <= 0)
     throw new Error('Job timeout unavailable for token lifetime');
-  return Math.min(minutes * 60, 3600);
+  return Math.min(minutes * 60 + TOKEN_SETUP_MARGIN_SECONDS, 3600);
 }
 
 export class JobSecrets {
@@ -187,8 +190,15 @@ export class JobSecrets {
       };
       for (const record of records) {
         if (!record.enabled) counts.disabled++;
-        else if (record.kind === 'gcp-service-account') counts.ready++;
-        else if (!record.promotedVersion) counts.unpromoted++;
+        else if (record.kind === 'gcp-service-account') {
+          // Delivery refuses an account the deployment no longer allows.
+          if (
+            record.serviceAccount &&
+            this.serviceAccounts.has(record.serviceAccount)
+          )
+            counts.ready++;
+          else counts.unknown++;
+        } else if (!record.promotedVersion) counts.unpromoted++;
         else if (record.kind === 'github' && record.expiresAt === undefined)
           counts.unknown++;
         else if (

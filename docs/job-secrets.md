@@ -166,7 +166,9 @@ account whose short-lived access token LCARS mints at delivery:
 ```
 
 The record requires `serviceAccount` and accepts no login, upload, promotion
-or secret container. Registration, set publication, enabling and every
+or secret container. Register it with `lcars work secrets register` or
+`POST /secrets`; the Console form registers only opaque and GitHub records, and
+its list shows the account with "Minted at delivery" in place of a version. Registration, set publication, enabling and every
 delivery also require the email to appear in the deployment's
 `AGENT_LCARS_JOB_SERVICE_ACCOUNTS` allowlist, so a registry record alone cannot
 widen the accounts the Console mints for. The Console runtime identity also
@@ -177,7 +179,8 @@ the account's owner (Homelab declares the sprinkles grant) and modelled in
 A set may bind the record only under `files`, never `environment` or `github`.
 Pinning records the service-account email in place of a version. Each delivery
 then mints one token with the `cloud-platform` scope through the existing
-`Impersonated` client. Its lifetime is the job's declared `execution.timeout`,
+`Impersonated` client. Its lifetime is the job's declared `execution.timeout`
+plus 300 seconds for the setup that runs before the job's own timer starts,
 capped at 3600 seconds; the token is not refreshed. The file contains only the
 bare access token, suitable for `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`.
 
@@ -320,7 +323,8 @@ The existing five-minute control-plane maintenance tick produces an aggregate
 credential observation. The queue executor caches this reply and exports
 `lcars_job_credentials_*` through its existing metrics endpoint; scraping never
 fetches a secret, invokes GitHub or runs inference. An enabled
-`gcp-service-account` record counts as ready and is never minted for
+`gcp-service-account` record counts as ready while its account is in the
+deployment allowlist, and as unknown otherwise; it is never minted for
 observation. One rotating enabled secret
 container gets a bounded metadata check per observation. This establishes only
 that sampled container's metadata access, not every secret's value permission or

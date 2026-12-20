@@ -621,8 +621,9 @@ describe('short-lived Google access token bindings', () => {
     expect(mint).not.toHaveBeenCalled();
   });
   it.each([
-    ['30m', 1800],
-    ['45m', 2700],
+    ['30m', 2100],
+    ['45m', 3000],
+    ['55m', 3600],
     ['80m', 3600],
   ])(
     'pins the email and mints exactly once per delivery for a %s job',
@@ -672,6 +673,21 @@ describe('short-lived Google access token bindings', () => {
     expect(observation.counts).toMatchObject({ total: 3, ready: 3 });
     expect(mint).not.toHaveBeenCalled();
     expect(backend.checkContainer).not.toHaveBeenCalledWith('gcp-readonly');
+  });
+  it('counts a record the deployment no longer allows as unknown, not ready', async () => {
+    service = new JobSecrets(
+      registry,
+      backend,
+      () => now,
+      async () => 'jlapenna',
+    );
+    const observation = await service.observe();
+    expect(observation.counts).toMatchObject({
+      total: 3,
+      ready: 2,
+      unknown: 1,
+    });
+    expect(mint).not.toHaveBeenCalled();
   });
   it('lists metadata without a token through the administration route', async () => {
     await service.deliver(job, await service.pin(job));
