@@ -157,7 +157,10 @@ replies again. The record ends with the end marker
 `<!-- agent-result:v1:report-end:$ATTEMPT_ID -->` as its last nonblank line
 (bare or wrapped, surrounding ASCII whitespace and CR ignored), which the
 agent writes only once the whole report is in place; the runner strips every
-end-marker line, wherever it sits, from the submitted body. After a provider
+line that is one of this attempt's report, claim or end markers (same forms),
+wherever it sits, from the submitted body, leaving other attempts' markers and
+other comments. A body of those markers alone is blank and refused; only a
+record with no body at all is a legacy two-line record. After a provider
 exit of 0 the end marker is optional and the report settles as before, even
 when content was appended after it. A recovered report whose body fits the
 message bound only without the header keeps the failure outcome, and the

@@ -2249,6 +2249,24 @@ export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEM
 run_scenario opencode-native-report-end-marker-appended opencode
 jq -e --arg body "$finished_body"$'## Appended later\n' '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
   fail "opencode native report end marker appended: exit 0 published the marker or lost the appended content ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+# A repeated start-marker line is this attempt's marker too, so it is dropped
+# like the end marker; another attempt's marker and other comments stay, and
+# the content is otherwise byte-identical.
+export FAKE_REPORT_BODY=$'agent-result:v1:report:@ATTEMPT@\n'"$finished_body"$'  <!-- attempt-claim:@ATTEMPT@ -->\r\n<!-- attempt-claim:g1:work:01DIRECTRUNNERTESTFIXTURE1/r2 -->\n<!-- note -->\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n'
+run_scenario opencode-native-report-repeated-start-marker opencode
+jq -e --arg body "$finished_body"$'<!-- attempt-claim:g1:work:01DIRECTRUNNERTESTFIXTURE1/r2 -->\n<!-- note -->\n' \
+  '.outcome == "report" and .message == $body' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report repeated start marker: exit 0 published this attempt's marker or changed the content ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+# A body of this attempt's markers alone is blank, not a report, and not a
+# legacy two-line record either: the provider's final message never stands
+# in for it.
+export FAKE_REPORT_BODY=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\nattempt-claim:@ATTEMPT@\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n'
+run_scenario opencode-native-report-markers-only opencode
+jq -e '.outcome == "no-deliverable"' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "opencode native report markers only: exit 0 settled a marker-only body ($(tail -n1 "$COMPLETE_LOG" | head -c 600))"
+if grep -q '^Submitted report' "$scenario_log"; then
+  fail "opencode native report markers only: the marker-only body was submitted"
+fi
 export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n'
 # A saved body ending in the report-end marker is the deliverable, so it
 # settles even when the provider then exits non-zero or is killed at its
@@ -2276,12 +2294,13 @@ grep -Fq 'recovered report exceeds RUN_MESSAGE_MAX_BYTES (60) once its recovered
 # with content appended after it, may be a draft and keeps the failure. A
 # blank body is judged before the recovered header is added, so the header
 # never supplies the only nonblank text.
-for unfinished in no-end-marker appended-after-end-marker whitespace-body end-marker-only; do
+for unfinished in no-end-marker appended-after-end-marker whitespace-body end-marker-only markers-only; do
   case "$unfinished" in
     no-end-marker) export FAKE_REPORT_BODY="$finished_body" ;;
     appended-after-end-marker) export FAKE_REPORT_BODY="$finished_body"$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n## Appended later\n' ;;
     whitespace-body) export FAKE_REPORT_BODY=$'\n  \t\n\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' ;;
     end-marker-only) export FAKE_REPORT_BODY=$'<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' ;;
+    markers-only) export FAKE_REPORT_BODY=$'<!-- agent-result:v1:report:@ATTEMPT@ -->\nattempt-claim:@ATTEMPT@\n<!-- agent-result:v1:report-end:@ATTEMPT@ -->\n' ;;
   esac
   run_scenario "opencode-native-report-nonzero-exit-$unfinished" opencode
   [ "$rc" -ne 0 ] || fail "opencode native report nonzero exit unfinished: an unfinished body reported success"
