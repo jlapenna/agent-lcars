@@ -301,8 +301,8 @@ importers:
         specifier: ^9.0.0
         version: 9.1.0(supports-color@8.1.1)
       '@jlapenna/repo-tools':
-        specifier: github:jlapenna/repo-tools#v5.3.0
-        version: https://codeload.github.com/jlapenna/repo-tools/tar.gz/123af3864a0e45abbc1bdfd2097dbb60044c11b1(eslint@10.17.0(supports-color@8.1.1))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.32(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@8.1.1)(typescript@6.0.3))(@swc/core@1.16.32(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@8.1.1)(typescript@6.0.3)
+        specifier: github:jlapenna/repo-tools#v5.4.0
+        version: https://codeload.github.com/jlapenna/repo-tools/tar.gz/6bbfaa83e9bdafd0e9e18df147e510e115ba3426(eslint@10.17.0(supports-color@8.1.1))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.32(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@8.1.1)(typescript@6.0.3))(@swc/core@1.16.32(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@8.1.1)(typescript@6.0.3)
       '@naxodev/gonx':
         specifier: ^5.0.2
         version: 5.0.2(@nx/devkit@24.1.1(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.32(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@8.1.1)(typescript@6.0.3))(@swc/core@1.16.32(@swc/helpers@0.5.24))(typescript@6.0.3)))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.32(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@8.1.1)(typescript@6.0.3))(@swc/core@1.16.32(@swc/helpers@0.5.24))(typescript@6.0.3))
@@ -1942,9 +1942,9 @@ packages:
       vitest:
         optional: true
 
-  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/123af3864a0e45abbc1bdfd2097dbb60044c11b1':
-    resolution: {gitHosted: true, integrity: sha512-P6fSQ91XXOIHG6Up2l90C6zUlM6O3t94K+PDEepN8fGFYgdXZud12upG1UHUhDXseiFoINauCVqKFyL2qhGY6g==, tarball: https://codeload.github.com/jlapenna/repo-tools/tar.gz/123af3864a0e45abbc1bdfd2097dbb60044c11b1}
-    version: 5.3.0
+  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/6bbfaa83e9bdafd0e9e18df147e510e115ba3426':
+    resolution: {gitHosted: true, integrity: sha512-qp73XJa/H6Ag+dX0jwd0xey6NsOtYkK2KpD0OwCXPScuc2J5ZHZcyO8npz2OwWVyM3fph11d5tQNsDhFiscGzg==, tarball: https://codeload.github.com/jlapenna/repo-tools/tar.gz/6bbfaa83e9bdafd0e9e18df147e510e115ba3426}
+    version: 5.4.0
     engines: {node: '>=24.22.1 <25 || >=26.12.1 <27', pnpm: 11.29.1}
     hasBin: true
 
@@ -9368,7 +9368,7 @@ snapshots:
       '@testing-library/react': 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
 
-  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/123af3864a0e45abbc1bdfd2097dbb60044c11b1(eslint@10.17.0(supports-color@8.1.1))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.32(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@8.1.1)(typescript@6.0.3))(@swc/core@1.16.32(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@8.1.1)(typescript@6.0.3)':
+  '@jlapenna/repo-tools@https://codeload.github.com/jlapenna/repo-tools/tar.gz/6bbfaa83e9bdafd0e9e18df147e510e115ba3426(eslint@10.17.0(supports-color@8.1.1))(nx@24.1.1(@swc-node/register@1.12.1(@swc/core@1.16.32(@swc/helpers@0.5.24))(@swc/types@0.1.28)(supports-color@8.1.1)(typescript@6.0.3))(@swc/core@1.16.32(@swc/helpers@0.5.24))(typescript@6.0.3))(supports-color@8.1.1)(typescript@6.0.3)':
     dependencies:
       '@agentclientprotocol/sdk': 2.15.0(@modelcontextprotocol/server@2.6.0)(zod@4.6.7)
       '@modelcontextprotocol/server': 2.6.0
