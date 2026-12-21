@@ -82,11 +82,16 @@ export function loadRunnerSecrets(
   );
 }
 
+/** A credential file printed by a tool is itself JSON (one escaping), and
+ * the transcript or export line that records the tool output escapes it
+ * again; a third level covers output nested once more. */
+const JSON_ESCAPE_DEPTH = 3;
+
 /**
- * Replaces every occurrence of each secret, raw or JSON-string-escaped, and
- * every GitHub token shape, with {@link REDACTED}. Replacing inside a JSON
- * string keeps the document valid, so an OpenCode resume export still
- * parses after redaction.
+ * Replaces every occurrence of each secret, raw or JSON-string-escaped up to
+ * {@link JSON_ESCAPE_DEPTH} times, and every GitHub token shape, with
+ * {@link REDACTED}. Replacing inside a JSON string keeps the document valid,
+ * so an OpenCode resume export still parses after redaction.
  */
 export function redactSecrets(
   text: string,
@@ -94,8 +99,12 @@ export function redactSecrets(
 ): string {
   const needles = new Set<string>();
   for (const secret of secrets) {
-    needles.add(secret);
-    needles.add(JSON.stringify(secret).slice(1, -1));
+    let form = secret;
+    needles.add(form);
+    for (let depth = 0; depth < JSON_ESCAPE_DEPTH; depth++) {
+      form = JSON.stringify(form).slice(1, -1);
+      needles.add(form);
+    }
   }
   // Longest first, so a secret that contains another is replaced whole.
   let redacted = text;

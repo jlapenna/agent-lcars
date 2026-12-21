@@ -67,6 +67,20 @@ describe('redactSecrets', () => {
     });
   });
 
+  it('replaces a credential file a tool printed into a JSON transcript line', () => {
+    const pem =
+      '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n';
+    const printedFile = JSON.stringify({ private_key: pem });
+    const line = JSON.stringify({ output: printedFile });
+    const redacted = redactSecrets(line, [pem]);
+    expect(redacted).not.toContain('MIIE');
+    const output = (JSON.parse(redacted) as { output: string }).output;
+    expect(JSON.parse(output)).toEqual({ private_key: REDACTED });
+    // One more level of nesting is covered too.
+    const nested = JSON.stringify({ line });
+    expect(redactSecrets(nested, [pem])).not.toContain('MIIE');
+  });
+
   it('replaces a secret that contains another one whole', () => {
     expect(
       redactSecrets('x=abcdefgh12345678', ['abcdefgh', 'abcdefgh12345678']),
