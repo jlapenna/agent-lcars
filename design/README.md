@@ -79,8 +79,10 @@ Decisions the prototype already carries:
   one pane, only the one most recently seen in it carries the link.
 - Bridge shows what is in flight: active dispatches with the deploy waits
   and blocked items beneath them, and CLI sessions beside, after one row of
-  destination summaries, a count linking to each other destination (no Jobs
-  summary). The Active dispatches footer links to Work, Schedules, run
+  destination summaries, a count linking to every other destination: Bridge
+  is the console's overview (Work's summary covers its sub-pages, so Jobs has
+  none of its own). The prototype's summary row predates Agents and lacks its
+  summary; the console draws it. The Active dispatches footer links to Work, Schedules, run
   outcomes in Sessions and event-driven Work. Work carries its own time
   filter. Work details show admitted source
   revisions and activity.

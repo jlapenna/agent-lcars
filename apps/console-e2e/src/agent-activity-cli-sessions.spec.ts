@@ -68,9 +68,7 @@ test.describe('Agent Activity panel CLI sessions @smoke', () => {
 });
 
 test.describe('Bridge destination summaries @smoke', () => {
-  test('count and link each destination that owns a list the Bridge does not show', async ({
-    page,
-  }) => {
+  test('count and link every other destination', async ({ page }) => {
     await page.goto('/');
     const header = page.locator(
       '.console-header:not([data-streaming-fallback])',
@@ -83,9 +81,9 @@ test.describe('Bridge destination summaries @smoke', () => {
     const summaries = page.getByRole('region', {
       name: 'Destination summaries',
     });
-    await expect(summaries.getByRole('link', { name: /Agents/ })).toHaveCount(
-      0,
-    );
+    const agentsSummary = summaries.getByRole('link', { name: /Agents/ });
+    await expect(agentsSummary).toHaveAttribute('href', '/agents');
+    await expect(agentsSummary).toContainText('Agents working');
     await expect(
       summaries.getByRole('link', { name: /Shuttlebay/ }),
     ).toHaveAttribute('href', '/shuttlebay');
@@ -152,11 +150,8 @@ test.describe('Bridge destination summaries @smoke', () => {
       ),
     ).toHaveText('live');
     // The state table and the panels below it share one left edge.
-    const dispatches = page.locator('section.ops-panel', {
-      has: page.getByRole('heading', { name: 'Active dispatches' }),
-    });
     const stateX = (await states.boundingBox())?.x;
-    const dispatchX = (await dispatches.boundingBox())?.x;
+    const dispatchX = (await page.getByTestId('current-work').boundingBox())?.x;
     expect(stateX).toBeDefined();
     expect(Math.abs((stateX ?? 0) - (dispatchX ?? -99))).toBeLessThanOrEqual(1);
 

@@ -308,11 +308,15 @@ export interface BridgeDestinationReadoutsInput {
   /** Runs that finished in the last 24 hours, in scope; undefined when the
    * run read failed. */
   finishedRuns?: { count: number; partial: boolean };
+  /** Agents working and waiting for a runner, fleet-wide, from Agents'
+   * `deriveAgentStates` over the reads Bridge already holds; undefined when
+   * any agent's state is unavailable. */
+  agents?: { working: number; waiting: number; total: number };
 }
 
 /**
- * Linked destination summaries for the Bridge: a count and a link for each
- * destination that owns a list the Bridge does not show
+ * Linked destination summaries for the Bridge, the overview of every other
+ * destination: a count and a link for each
  * (docs/console-information-architecture.md, "Figures"). Any failed or
  * unauthorized source reports `—` rather than zero.
  */
@@ -332,6 +336,17 @@ export function bridgeDestinationReadouts(
         (input.runnerCount === undefined
           ? 'Runner status unavailable'
           : `${RUNNER_COUNT_LABEL} · fleet-wide`),
+    },
+    {
+      id: 'agents',
+      label: 'Agents',
+      href: '/agents',
+      value: input.agents
+        ? `${input.agents.working} / ${input.agents.total}`
+        : UNAVAILABLE,
+      detail: input.agents
+        ? `Agents working · ${input.agents.waiting} waiting for a runner`
+        : 'Agent state unavailable',
     },
     {
       id: 'inbox',

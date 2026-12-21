@@ -221,31 +221,53 @@ describe('bridgeDestinationReadouts', () => {
     },
     sessionsHref: '/sessions?repo=jlapenna%2Fagent-lcars',
     finishedRuns: { count: 14, partial: false },
+    agents: { working: 2, waiting: 1, total: 4 },
   };
 
-  it('links every other destination with its count and none for Agents', () => {
+  it('links every other destination with its count', () => {
     const readouts = bridgeDestinationReadouts(healthyDestinations);
     expect(readouts.map((r) => r.id)).toEqual([
       'shuttlebay',
+      'agents',
       'inbox',
       'sessions',
       'work',
       'costs',
     ]);
-    expect(readouts[2]).toEqual({
+    expect(readouts[3]).toEqual({
       id: 'sessions',
       label: 'Sessions',
       href: '/sessions?repo=jlapenna%2Fagent-lcars',
       value: '14',
       detail: 'Runs finished · 24h',
     });
-    expect(readouts[3]).toEqual({
+    expect(readouts[4]).toEqual({
       id: 'work',
       label: 'Work',
       href: '/work?repo=jlapenna%2Fagent-lcars',
       value: 1,
       detail: 'Admitted queue · 3 stopped',
     });
+  });
+
+  it('counts agents working, fleet-wide, linking Agents', () => {
+    expect(
+      bridgeDestinationReadouts(healthyDestinations).find(
+        (r) => r.id === 'agents',
+      ),
+    ).toEqual({
+      id: 'agents',
+      label: 'Agents',
+      href: '/agents',
+      value: '2 / 4',
+      detail: 'Agents working · 1 waiting for a runner',
+    });
+    expect(
+      bridgeDestinationReadouts({
+        ...healthyDestinations,
+        agents: undefined,
+      }).find((r) => r.id === 'agents'),
+    ).toMatchObject({ value: '—', detail: 'Agent state unavailable' });
   });
 
   it("counts ARC runners running a job, named as such, linking Shuttlebay in the Bridge's scope", () => {
@@ -278,11 +300,11 @@ describe('bridgeDestinationReadouts', () => {
       finishedRuns: undefined,
       work: { ...healthyDestinations.work, stopped: undefined },
     });
-    expect(readouts[2]).toMatchObject({
+    expect(readouts[3]).toMatchObject({
       value: '—',
       detail: 'Finished runs unavailable',
     });
-    expect(readouts[3]).toMatchObject({
+    expect(readouts[4]).toMatchObject({
       detail: 'Admitted queue · stopped work unavailable',
     });
   });
@@ -297,7 +319,7 @@ describe('bridgeDestinationReadouts', () => {
         stopped: { count: 3, hasMore: false },
       },
     });
-    expect(readouts[3]).toMatchObject({
+    expect(readouts[4]).toMatchObject({
       value: '200+',
       detail: 'Admitted queue · 3 stopped',
     });
@@ -312,7 +334,7 @@ describe('bridgeDestinationReadouts', () => {
         hasMoreAdmitted: false,
       },
     });
-    expect(unauthorized[3]).toMatchObject({
+    expect(unauthorized[4]).toMatchObject({
       value: '—',
       detail: 'Work grant required',
     });
@@ -326,7 +348,7 @@ describe('bridgeDestinationReadouts', () => {
         hasMoreAdmitted: false,
       },
     });
-    expect(errored[3]).toMatchObject({
+    expect(errored[4]).toMatchObject({
       value: '—',
       detail: 'Work summary unavailable',
     });
@@ -438,7 +460,7 @@ describe('bridgeDestinationReadouts', () => {
         now,
       }),
     });
-    expect(windowed[3]?.value).toBe(2);
+    expect(windowed[4]?.value).toBe(2);
 
     const agentAndFind = bridgeDestinationReadouts({
       ...healthyDestinations,
@@ -452,7 +474,7 @@ describe('bridgeDestinationReadouts', () => {
         now,
       }),
     });
-    expect(agentAndFind[3]?.value).toBe(1);
+    expect(agentAndFind[4]?.value).toBe(1);
   });
 
   it('loads admitted native work scoped by repository and reports errors without throwing', async () => {
@@ -507,7 +529,7 @@ describe('bridgeDestinationReadouts', () => {
           hasMoreAdmitted: failed.hasMoreAdmitted,
           view: {},
         }),
-      })[3],
+      })[4],
     ).toMatchObject({
       value: '—',
       detail: 'Work summary unavailable',
@@ -538,7 +560,7 @@ describe('bridgeDestinationReadouts', () => {
     });
     expect(work.stopped).toEqual({ count: 1, hasMore: true });
     expect(
-      bridgeDestinationReadouts({ ...healthyDestinations, work })[3],
+      bridgeDestinationReadouts({ ...healthyDestinations, work })[4],
     ).toMatchObject({ value: 0, detail: 'Admitted queue · 1+ stopped' });
     expect(
       bridgeWorkSummary({
