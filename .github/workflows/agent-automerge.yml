@@ -3,14 +3,14 @@ name: Agent PR Auto-Merge
 # Thin caller of the fleet-published agent-automerge-reusable.yml (#1312 U4
 # moved the logic there so homelab and sprinkles run this same surface -
 # see docs/published-actions.md). This file owns what `workflow_call`
-# cannot carry: the triggers below and this repo's parameter values. Any PR
-# whose author is one of this repo's known coding-agent bot identities
-# (vars.AGENT_BOT_LOGINS - a JSON array) gets squash
-# auto-merge enabled the moment it's opened/marked ready, gated on this
-# repository's required CI checks. Adding a new agent pipeline later that
-# follows the shared agent-protocol.md conventions only
-# needs its bot login appended to that one repo variable - never a change
-# to this workflow.
+# cannot carry: the triggers below and this repo's parameter values. Every
+# non-draft, same-repository PR other than a dependency bot's gets squash
+# auto-merge enabled the moment it's opened or marked ready; the Protect
+# main ruleset's required approval, thread resolution and checks gate the
+# merge. PRs whose author is one of this repo's coding-agent bot identities
+# (vars.AGENT_BOT_LOGINS - a JSON array) are also claimed for the fleet.
+# Adding a new agent pipeline only needs its bot login appended to that one
+# repo variable - never a change to this workflow.
 
 on:
   # App credentials must only enter workflow code loaded from the trusted
@@ -25,14 +25,15 @@ on:
     # `synchronize` and `reopened` are recovery triggers: if the opening event
     # was missed while Actions was unavailable, the next normal PR mutation
     # retries the idempotent arm instead of leaving the PR stranded.
-    types: [opened, reopened, synchronize, ready_for_review, labeled]
-  # Reconciliation is event-driven, with only a daily backstop. A push to
-  # main is when an armed PR falls behind. App-token merges emit the normal
-  # push chain, close linked issues, and delete merged branches.
+    # Labeling a PR status:needs-human disarms it; removing the label re-arms.
+    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
+  # Reconciliation repairs arms missed by event delivery, with only a daily
+  # backstop. App-token merges emit the normal push chain, close linked
+  # issues, and delete merged branches.
   push:
     branches: [main]
   # A PR's checks succeeding is when an armed PR turns green, the moment the
-  # behind-branch update and stale bot-review dismissal can act. App-pushed
+  # stale bot-review dismissal and App workflow-file merge can act. App-pushed
   # PR heads emit workflow_run normally. The reusable admits only successful
   # pull_request-triggered runs. List every workflow that posts checks on a
   # PR head: the sweep's green gate waits on all of them, not just required
@@ -40,11 +41,10 @@ on:
   workflow_run:
     workflows: [CI, CodeQL]
     types: [completed]
-  # Daily backstop, not a poll. Some ways a PR becomes eligible emit no event
-  # this workflow can subscribe to: a review thread resolved after checks
-  # went green, auto-merge armed after the last push and CI run, mergeability
-  # still UNKNOWN when its event's sweep ran, or a sweep that failed
-  # transiently. Those wait at most a day, or run a plain workflow_dispatch.
+  # Daily backstop, not a poll: an arm event lost to an Actions outage or a
+  # sweep that failed transiently waits at most a day, or run a plain
+  # workflow_dispatch. Approvals and thread resolution need no trigger:
+  # GitHub's own auto-merge acts on them.
   schedule:
     - cron: '17 9 * * *'
   workflow_dispatch:

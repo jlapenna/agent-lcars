@@ -18,7 +18,6 @@ import {
   type TaskId,
 } from '@agent-lcars/orchestrator';
 import {
-  isTrustedGitHubActor,
   type JobCredentialObservation,
   type RepositoryAgentObservation,
   repositoryAgentObservationSchema,
@@ -27,7 +26,6 @@ import { z } from 'zod';
 
 import { CODE_REVIEW_DISABLED_MESSAGE } from '@/lib/code-review-control';
 import { isControlPlaneRepository } from '@/lib/deployment';
-import { trustedGitHubSender } from '@/lib/github-agent-events';
 import type { GithubAnchorLifecycle } from '@/lib/github-anchor-lifecycle';
 import {
   githubAnchorProjectionAnchorsFromDelivery,
@@ -117,11 +115,6 @@ export interface OrchestratorRouteDeps {
    * settles) or a closed item's reopen. The workflow applies whatever state
    * it then reads. Never rejects. */
   expireItemSessions?: (workId: string) => Promise<void>;
-  /** Runs the repository's Agent PR Auto-Merge sweep (`agent-automerge.yml`)
-   * on its default branch, so an approval arms the PR now instead of at the
-   * next push, CI completion or daily run. The workflow decides what to arm.
-   * May reject; the caller logs and continues. */
-  reconcileAutomerge?: (repo: string, ref: string) => Promise<void>;
   recoverStaleLcarsApproval?: (input: DismissedLcarsApproval) => Promise<void>;
   /** Withdraws one review as the LCARS reviewer App. */
   dismissPullRequestReview?: (input: {
@@ -315,26 +308,6 @@ async function wakeDeliveryMonitors(
   if (woken > 0) await deps.drain(Math.max(10, woken * 2));
 }
 
-const approvalSchema = z.object({
-  action: z.literal('submitted'),
-  repository: z.object({
-    full_name: z.string().min(1),
-    default_branch: z.string().min(1),
-  }),
-  review: z.object({
-    state: z.literal('approved'),
-    author_association: z.string().optional(),
-    user: z.object({ login: z.string() }).nullable().optional(),
-  }),
-  pull_request: z.object({
-    state: z.literal('open'),
-    draft: z.boolean().optional(),
-    head: z.object({
-      repo: z.object({ full_name: z.string().min(1) }).nullable(),
-    }),
-  }),
-});
-
 const dismissedApprovalSchema = z.object({
   action: z.literal('dismissed'),
   repository: z.object({ full_name: z.string() }),
@@ -382,18 +355,6 @@ async function recoverStaleApprovalOnDismissal(
   });
 }
 
-/** Only an approval GitHub's rule could count wakes the sweep: anyone can
- * review a public repository, and each dispatch runs privileged workflow code
- * on a self-hosted runner. The fleet App's reviews arrive as `NONE`. */
-function isTrustedApprover(
-  review: z.infer<typeof approvalSchema>['review'],
-): boolean {
-  return isTrustedGitHubActor({
-    login: review.user?.login,
-    association: review.author_association,
-  });
-}
-
 const fleetApprovalSchema = z.object({
   action: z.literal('submitted'),
   repository: z.object({ full_name: z.string().min(1) }),
@@ -418,20 +379,19 @@ const FLEET_IMPLEMENTATION_LOGINS = new Set(
  * Every dispatched run holds a fleet token with `pull_requests: write`,
  * because it opens and updates pull requests, and GitHub cannot grant that
  * without the power to approve. An approval from a fleet implementation
- * identity is therefore withdrawn as soon as GitHub reports it, before it can
- * wake the auto-merge sweep. Returns true when it withdrew one.
+ * identity is therefore withdrawn as soon as GitHub reports it.
  */
 async function withdrawFleetApproval(
   deps: OrchestratorRouteDeps,
   input: { event: string; deliveryId: string; payload: unknown },
-): Promise<boolean> {
+): Promise<void> {
   if (
     input.event !== 'pull_request_review' ||
     deps.dismissPullRequestReview === undefined
   )
-    return false;
+    return;
   const parsed = fleetApprovalSchema.safeParse(input.payload);
-  if (!parsed.success) return false;
+  if (!parsed.success) return;
   const { repository, review, pull_request: pr } = parsed.data;
   const login = review.user?.login.toLowerCase();
   if (
@@ -439,7 +399,7 @@ async function withdrawFleetApproval(
     !FLEET_IMPLEMENTATION_LOGINS.has(login) ||
     !isControlPlaneRepository(repository.full_name)
   )
-    return false;
+    return;
   logger.warn(
     'agent-lcars: withdrawing approval %s by fleet implementation identity %s on %s#%s',
     review.id,
@@ -454,90 +414,6 @@ async function withdrawFleetApproval(
     message:
       'Only the LCARS reviewer can approve for the review gate; this fleet identity approved by mistake.',
   });
-  return true;
-}
-
-const resolvedThreadSchema = z.object({
-  action: z.literal('resolved'),
-  repository: approvalSchema.shape.repository,
-  sender: z.object({ login: z.string() }).nullable().optional(),
-  pull_request: approvalSchema.shape.pull_request.extend({
-    user: z.object({ login: z.string() }).nullable().optional(),
-    author_association: z.string().optional(),
-  }),
-});
-
-/** The repository whose sweep a delivery should wake, if any. */
-function automergeWakeRepository(input: {
-  event: string;
-  payload: unknown;
-}): { full_name: string; default_branch: string } | undefined {
-  let wake:
-    | {
-        repository: z.infer<typeof approvalSchema>['repository'];
-        pr: z.infer<typeof approvalSchema>['pull_request'];
-      }
-    | undefined;
-  if (input.event === 'pull_request_review') {
-    const parsed = approvalSchema.safeParse(input.payload);
-    if (parsed.success && isTrustedApprover(parsed.data.review))
-      wake = {
-        repository: parsed.data.repository,
-        pr: parsed.data.pull_request,
-      };
-  } else if (input.event === 'pull_request_review_thread') {
-    // Resolving takes write access or PR authorship, as closing a PR does.
-    const parsed = resolvedThreadSchema.safeParse(input.payload);
-    if (
-      parsed.success &&
-      trustedGitHubSender(parsed.data.sender?.login, {
-        login: parsed.data.pull_request.user?.login,
-        association: parsed.data.pull_request.author_association,
-      })
-    )
-      wake = {
-        repository: parsed.data.repository,
-        pr: parsed.data.pull_request,
-      };
-  }
-  if (
-    wake === undefined ||
-    !isControlPlaneRepository(wake.repository.full_name) ||
-    wake.pr.draft === true ||
-    wake.pr.head.repo?.full_name !== wake.repository.full_name
-  )
-    return undefined;
-  return wake.repository;
-}
-
-/** An approval is the request to land a pull request (jlapenna/agent-lcars#3508).
- * Nothing else wakes the auto-merge sweep when one arrives: CI usually finished
- * before the review did, so an approved PR waited for the next push to the
- * base branch or the daily run. A resolved review thread wakes it too: while
- * a required thread stays open GitHub withholds the APPROVED decision, so the
- * approval's own sweep skipped the PR (homelab#4695). Closed PRs, forks and
- * drafts never reach the sweep's arm, and only control-plane repositories are
- * dispatched. */
-async function reconcileAutomergeOnApproval(
-  deps: OrchestratorRouteDeps,
-  input: { event: string; deliveryId: string; payload: unknown },
-): Promise<void> {
-  if (deps.reconcileAutomerge === undefined) return;
-  const repository = automergeWakeRepository(input);
-  if (repository === undefined) return;
-  try {
-    await deps.reconcileAutomerge(
-      repository.full_name,
-      repository.default_branch,
-    );
-  } catch (error) {
-    logger.warn(
-      'agent-lcars: auto-merge sweep dispatch failed for %s (%s); the next push, CI completion or daily run arms it:',
-      repository.full_name,
-      input.deliveryId,
-      error,
-    );
-  }
 }
 
 const prRemediationTriggerSchema = z.object({
@@ -641,9 +517,7 @@ export async function handleWebhookDelivery(
       );
     }
     // A failed withdrawal throws: the delivery is retried rather than lost.
-    if (!(await withdrawFleetApproval(deps, input))) {
-      await reconcileAutomergeOnApproval(deps, input);
-    }
+    await withdrawFleetApproval(deps, input);
     await recoverStaleApprovalOnDismissal(deps, input);
     let interpreted = interpretDelivery(input);
     // A `/review` comment's payload names no head and no head repository.
