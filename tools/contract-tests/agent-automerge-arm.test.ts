@@ -50,6 +50,8 @@ is_armed() {
   return 1
 }
 case "$args" in
+  "api repos/o/r --jq .default_branch")
+    echo main ;;
   "api repos/o/r/labels/merge:workflow-permission-required")
     test -e "$STATE/label-created" ;;
   "api repos/o/r/labels --method POST"*)
@@ -102,7 +104,13 @@ esac
 const pull = (
   number: number,
   login: string,
-  { draft = false, parked = false, fork = false, workflowBlocked = false } = {},
+  {
+    draft = false,
+    parked = false,
+    fork = false,
+    workflowBlocked = false,
+    base = 'main',
+  } = {},
 ) => ({
   number,
   user: { login },
@@ -114,7 +122,7 @@ const pull = (
       : []),
   ],
   head: { repo: { full_name: fork ? 'someone/r' : 'o/r' } },
-  base: { repo: { full_name: 'o/r' } },
+  base: { ref: base, repo: { full_name: 'o/r' } },
 });
 
 function runArm(
@@ -188,7 +196,7 @@ describe('reconcile-automerge arm admission', () => {
     );
   });
 
-  it('disarms parked PRs and skips fork, dependency, and draft PRs', () => {
+  it('disarms parked PRs and skips fork, dependency, draft and stacked PRs', () => {
     const { result, armed, cleared, disarmed } = runArm(
       [
         pull(4, 'jlapenna', { fork: true }),
@@ -196,6 +204,7 @@ describe('reconcile-automerge arm admission', () => {
         pull(6, 'jlapenna', { draft: true }),
         pull(7, 'jlapenna', { parked: true }),
         pull(8, 'dependabot[bot]'),
+        pull(10, 'jlapenna', { base: 'feature' }), // stacked: no review gate
       ],
       [7],
     );
@@ -410,6 +419,7 @@ describe('event-driven arm', () => {
           isDraft: false,
           labels: [],
           autoMergeRequest: null,
+          baseRefName: 'main',
           ...view,
         }),
       ),
@@ -451,6 +461,7 @@ esac
         STATE: state,
         PR: '7',
         REPO: 'o/r',
+        DEFAULT_BRANCH: 'main',
         MERGE_EXIT: String(mergeExit),
         MERGE_OUTPUT: mergeOutput,
       },
@@ -484,6 +495,9 @@ esac
     ['a parked PR', PARKED],
     ['a return to draft', { isDraft: true }],
     ['a closed PR', { state: 'CLOSED' }],
+    // Only the default branch carries the ruleset's review gate, so a PR
+    // stacked on another branch would merge into it unreviewed.
+    ['a PR stacked on another branch', { baseRefName: 'feature' }],
   ])('does not arm %s', (_, live) => {
     const { result, calls } = runEventArm([live]);
     expect(result.status, result.stderr + result.stdout).toBe(0);
@@ -493,6 +507,14 @@ esac
 
   it('disarms a parked PR that is still armed', () => {
     const { result, calls } = runEventArm([{ ...PARKED, ...ARMED }]);
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(calls).toEqual(['disarm']);
+  });
+
+  it('disarms a stacked PR that is still armed', () => {
+    const { result, calls } = runEventArm([
+      { baseRefName: 'feature', ...ARMED },
+    ]);
     expect(result.status, result.stderr + result.stdout).toBe(0);
     expect(calls).toEqual(['disarm']);
   });

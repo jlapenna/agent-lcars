@@ -158,6 +158,13 @@ re-reads the PR after arming and undoes the arm if a park landed meanwhile. A
 later label event can cancel the `labeled` run under the caller's per-PR
 concurrency before its disarm job runs, so the disarm cannot rely on that run.
 
+Only a PR into the repository's default branch is armed. `Protect main` guards
+only that branch, so a PR stacked on another branch would otherwise merge into
+it with no review; the event job disarms such a PR if it is armed, and the
+sweep skips it (jlapenna/homelab#4708). When its parent merges and GitHub
+retargets it to the default branch, its next push, CI completion or the sweep
+arms it.
+
 Adding `status:needs-human` disarms the PR; removing it (`unlabeled`) re-arms
 it. A caller that does not yet subscribe to `unlabeled` re-arms at the PR's
 next push, label change, CI completion or the sweep.

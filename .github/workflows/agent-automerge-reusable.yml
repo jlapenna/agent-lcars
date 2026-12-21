@@ -256,13 +256,18 @@ jobs:
           GH_TOKEN: ${{ steps.mint-workflow-merge-token.outputs.token || steps.mint-app-token.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           live() {
-            gh pr view "$PR" --repo "$REPO" --json state,isDraft,labels,autoMergeRequest
+            gh pr view "$PR" --repo "$REPO" --json state,isDraft,labels,autoMergeRequest,baseRefName
           }
+          # A PR is held when it is parked, a draft, or targets a branch other
+          # than the default: only the default branch carries the ruleset's
+          # review gate, so a stacked PR armed onto its parent branch would
+          # merge unreviewed.
           is_held() {
-            jq -e '.isDraft or ([.labels[].name] | index("status:needs-human") != null)' <<<"$1" >/dev/null
+            jq -e --arg base "$DEFAULT_BRANCH" '.isDraft or ([.labels[].name] | index("status:needs-human") != null) or .baseRefName != $base' <<<"$1" >/dev/null
           }
           # The live PR, not the event payload, decides: a park, draft or
           # unpark may have landed after this event fired.
@@ -281,7 +286,7 @@ jobs:
           # existing arm, whoever made it, is kept as is.
           if jq -e '.state != "OPEN"' <<<"$VIEW" >/dev/null || is_held "$VIEW" ||
             jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
-            jq -r --arg pr "$PR" '"Not arming PR #\($pr): \(.state), draft=\(.isDraft), labels=\([.labels[].name]), auto-merge by \(.autoMergeRequest.enabledBy.login // "nobody")."' <<<"$VIEW"
+            jq -r --arg pr "$PR" '"Not arming PR #\($pr): \(.state), draft=\(.isDraft), base=\(.baseRefName), labels=\([.labels[].name]), auto-merge by \(.autoMergeRequest.enabledBy.login // "nobody")."' <<<"$VIEW"
             if jq -e '.state == "OPEN"' <<<"$VIEW" >/dev/null; then
               disarm_if_held "$VIEW"
             fi
@@ -690,16 +695,22 @@ jobs:
           }
           OPEN_PRS_FILE="$RUNNER_TEMP/agent-automerge-open-prs.tsv"
           gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
-            --jq '.[] | [.number, .user.login, .draft, ([.labels[].name] | index("status:needs-human") != null), (.head.repo.full_name == .base.repo.full_name), ([.labels[].name] | index("merge:workflow-permission-required") != null)] | @tsv' \
+            --jq '.[] | [.number, .user.login, .draft, ([.labels[].name] | index("status:needs-human") != null), (.head.repo.full_name == .base.repo.full_name), ([.labels[].name] | index("merge:workflow-permission-required") != null), .base.ref] | @tsv' \
             >"$OPEN_PRS_FILE"
           mapfile -t OPEN_PRS <"$OPEN_PRS_FILE"
+          DEFAULT_BRANCH=$(gh api "repos/$REPO" --jq .default_branch)
 
           CHECKED=0
           ARMED=0
           FAILED=0
           for ROW in "${OPEN_PRS[@]}"; do
-            IFS=$'\t' read -r PR AUTHOR DRAFT PARKED SAME_REPO WORKFLOW_BLOCKED <<<"$ROW"
+            IFS=$'\t' read -r PR AUTHOR DRAFT PARKED SAME_REPO WORKFLOW_BLOCKED BASE <<<"$ROW"
             if [ "$DRAFT" = true ]; then
+              continue
+            fi
+            # Only the default branch carries the ruleset's review gate; a
+            # stacked PR is armed once GitHub retargets it to the default.
+            if [ "$BASE" != "$DEFAULT_BRANCH" ]; then
               continue
             fi
             AGENT=false
