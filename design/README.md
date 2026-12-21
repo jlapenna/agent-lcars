@@ -37,9 +37,9 @@ Decisions the prototype already carries:
 
 - The rail has seven destinations: Bridge, Inbox, Shuttlebay, Agents, Work,
   Sessions and Costs, in the console's order and accents. Settings opens from
-  the ⋮ menu. The prototype does not draw Agents yet; the console's `/agents`
-  page and `docs/console-information-architecture.md` ("Agents") are the
-  reference for it.
+  the ⋮ menu. Agents shows the Agent state table (state, runs and sessions
+  now, provider queue, last 24 hours, last run) above Active dispatches and
+  CLI sessions, whose left edges line up with it.
 - Jobs lists all registered jobs, including disabled and invalid sources, with
   search and state filters. One selected detail holds the overview, definition
   review and latest run; phones return to the list with All jobs. Repository
@@ -81,8 +81,8 @@ Decisions the prototype already carries:
   and blocked items beneath them, and CLI sessions beside, after one row of
   destination summaries, a count linking to every other destination: Bridge
   is the console's overview (Work's summary covers its sub-pages, so Jobs has
-  none of its own). The prototype's summary row predates Agents and lacks its
-  summary; the console draws it. The Active dispatches footer links to Work, Schedules, run
+  none of its own). Agents' summary counts agents working, waiting for a
+  runner and cooling down. The Active dispatches footer links to Work, Schedules, run
   outcomes in Sessions and event-driven Work. Work carries its own time
   filter. Work details show admitted source
   revisions and activity.

@@ -1,9 +1,11 @@
 import { logger } from '@agent-lcars/logging';
+import { parseProviderCooldown } from '@agent-lcars/orchestrator';
 import { PIPELINES } from '@agent-lcars/work';
 import type { ItemView, WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Group } from '@mantine/core';
 
 import { consoleLandingPath } from '@/lib/console-access';
+import { createOrchestratorRuntime } from '@/lib/orchestrator-runtime';
 import { listAdmittedNativeWork } from '@/lib/work-summary';
 
 import type { ActionItem } from '../lib/action-items';
@@ -87,6 +89,30 @@ import { SPEND_READ_FAILED } from './spend-today-readout';
 import { context as workContext } from './work/context';
 import { readStoppedWork } from './work/stopped-work';
 import { WORK_PAGE_LIMIT, workListHref } from './work/work-list-query';
+
+/**
+ * When each agent's provider cooldown expires: one document per pipeline,
+ * the records queue claims honour, without Agents' admission queue read.
+ * Undefined when the read failed or a record is malformed, so the Agents
+ * summary says cooldowns are unavailable rather than none.
+ */
+async function readAgentCooldowns(): Promise<
+  Record<string, string | undefined> | undefined
+> {
+  try {
+    const records =
+      await createOrchestratorRuntime().store.readProviderCooldowns(PIPELINES);
+    return Object.fromEntries(
+      PIPELINES.map((pipeline) => [
+        pipeline,
+        parseProviderCooldown(records[pipeline], pipeline)?.expiresAt,
+      ]),
+    );
+  } catch (error) {
+    logger.error('agent-lcars: Bridge agent cooldowns unavailable:', error);
+    return undefined;
+  }
+}
 
 function toCard(item: ActionItem): BoardCard {
   return {
@@ -197,6 +223,7 @@ async function IndexBody({
     nativeInbox,
     spend,
     jobRegistry,
+    cooldowns,
   ] = await Promise.all([
     timings.time('queue', getCachedQueueItems()),
     activityRead,
@@ -224,6 +251,7 @@ async function IndexBody({
     ),
     // A warning only: the Jobs count lives on /work/jobs.
     timings.time('jobRegistry', jobRegistryWarning()),
+    timings.time('cooldowns', readAgentCooldowns()),
   ]);
   timings.log();
   // Deduped: independent authoritative reads can fail independently, and
@@ -290,6 +318,7 @@ async function IndexBody({
     live: activity.liveByPipeline,
     cliSessions,
     sessionsComplete: cliSessionWarnings.length === 0,
+    cooldowns,
     now,
   });
   const agentsSummary = agentStates.every((agent) => agent.state)
@@ -297,6 +326,9 @@ async function IndexBody({
         working: agentStates.filter((agent) => agent.state === 'working')
           .length,
         waiting: agentStates.filter((agent) => agent.state === 'queued').length,
+        cooling:
+          cooldowns &&
+          agentStates.filter((agent) => agent.state === 'cooling').length,
         total: agentStates.length,
       }
     : undefined;

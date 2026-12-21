@@ -19,6 +19,7 @@ export {
   type RequestInput,
   type SweepResult,
 } from './orchestrator';
+export { parseProviderCooldown } from './provider-cooldown';
 export * from './provider-fallback';
 export * from './queue-admission-status';
 export * from './review-budget';
