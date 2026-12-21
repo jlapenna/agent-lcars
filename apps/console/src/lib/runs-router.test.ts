@@ -4405,6 +4405,32 @@ describe('submitReview', () => {
     },
     { name: 'accepted approval', status: 200, calls: 3 },
     {
+      name: "approval beside a person's open thread",
+      threads: [{ login: 'jlapenna', typename: 'User' }],
+      status: 200,
+      calls: 3,
+    },
+    {
+      name: 'approval with its own open thread',
+      threads: [{ login: 'agent-lcars-reviewer', typename: 'Bot' }],
+      expectedError: {
+        code: 'CONFLICT',
+        message: expect.stringContaining('PRRT_0 are unresolved'),
+      },
+      status: 409,
+      calls: 0,
+    },
+    {
+      name: 'approval when review threads are unreadable',
+      threadsUnavailable: true,
+      expectedError: {
+        code: 'BAD_GATEWAY',
+        message: 'GitHub review threads unavailable',
+      },
+      status: 502,
+      calls: 0,
+    },
+    {
       name: 'head moved during approval',
       postApprovalHead: 'b',
       status: 409,
@@ -4596,7 +4622,33 @@ describe('submitReview', () => {
         available: false,
       });
     }
-    vi.stubGlobal('fetch', github);
+    // Review threads are read over GraphQL; every REST call stays in order.
+    const threads = 'threads' in scenario ? scenario.threads : [];
+    const graphql = vi.fn(async () =>
+      'threadsUnavailable' in scenario
+        ? new Response(null, { status: 503 })
+        : Response.json({
+            data: {
+              repository: {
+                pullRequest: {
+                  reviewThreads: {
+                    nodes: threads.map(({ login, typename }, index) => ({
+                      id: `PRRT_${index}`,
+                      isResolved: false,
+                      comments: {
+                        nodes: [{ author: { __typename: typename, login } }],
+                      },
+                    })),
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                  },
+                },
+              },
+            },
+          }),
+    );
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      url === 'https://api.github.com/graphql' ? graphql() : github(url, init),
+    );
     try {
       const event =
         'changesRequested' in scenario ? 'REQUEST_CHANGES' : 'APPROVE';
@@ -4629,6 +4681,19 @@ describe('submitReview', () => {
       );
       expect(result.status).toBe(scenario.status);
       expect(github).toHaveBeenCalledTimes(scenario.calls);
+      // An approval reads the threads before its final head and policy
+      // checks; a run refused before reaching GitHub reads nothing.
+      expect(graphql).toHaveBeenCalledTimes(
+        event === 'APPROVE' &&
+          !('mode' in scenario) &&
+          !('binding' in scenario) &&
+          !('commit' in scenario) &&
+          !('invalidToken' in scenario) &&
+          !('foreignMarker' in scenario) &&
+          !('inline' in scenario)
+          ? 1
+          : 0,
+      );
       expect(scenario.status === 200 ? result.json : undefined).toEqual(
         scenario.status === 200 ? { id: 7, html_url: reviewUrl } : undefined,
       );
