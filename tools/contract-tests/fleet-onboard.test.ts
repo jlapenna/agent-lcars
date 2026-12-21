@@ -1,9 +1,7 @@
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -23,6 +21,7 @@ import {
   OnboardError,
   planAdmit,
   readMembership,
+  REPO_TOOLS_CONFIG,
   resolveSpec,
 } from '../fleet-onboard.mjs';
 import { assertVariables, auditRepository } from '../verify-onboarding.mjs';
@@ -291,73 +290,120 @@ describe('admit', () => {
 });
 
 describe('auto-merge caller', () => {
-  it('subscribes to the actual PR check workflows and writes only the caller', () => {
-    const target = scratch('fleet-onboard-target');
-    const existing = {
-      '.github/fleet-onboard.json': '{"profile":"service"}\n',
-      '.github/workflows/ci.yml': 'name: Build, Test\non: [pull_request]\n',
-      '.github/workflows/gitleaks.yml': 'name: Secrets\non: pull_request\n',
-      '.github/workflows/image.yml': 'name: image\non:\n  workflow_call:\n',
-      '.github/workflows/publish.yml': '# Existing publisher\n',
-      'AGENTS.md': '# Existing agent guide\n',
-      'renovate.json': '{}\n',
+  // Stands in for repo-adopt: records each invocation and reports the TSV a
+  // fresh repository produces, then nothing once applied.
+  function fakeAdopt(calls: string[][]) {
+    let applied = false;
+    return (command: string, args: string[]) => {
+      calls.push([command, ...args]);
+      const files = [AUTOMERGE_CALLER, REPO_TOOLS_CONFIG];
+      const check = args.includes('--check');
+      const stdout = applied
+        ? files.map((file) => `unchanged\t${file}\n`).join('')
+        : files.map((file) => `create\t${file}\n`).join('');
+      if (!check) applied = true;
+      return { status: check && !applied ? 1 : 0, stdout, stderr: '' };
     };
-    for (const [file, text] of Object.entries(existing))
-      write(target, file, text);
-    const entries = readdirSync(target, { recursive: true, encoding: 'utf8' });
+  }
+
+  function runWith(argv: string[], spawn: unknown) {
+    const log: string[] = [];
+    const code = main(argv, {
+      root: repoRoot,
+      log: (line: string) => log.push(line),
+      spawn,
+    });
+    return { code, log };
+  }
+
+  it('renders the caller with repo-adopt on the chosen lane', () => {
+    const target = scratch('fleet-onboard-target');
+    const calls: string[][] = [];
+    const spawn = fakeAdopt(calls);
     const args = [
       'scaffold',
       '--repo',
       'example/project',
       '--target',
       target,
-      '--ci-workflow',
-      'ci.yml',
-      '--default-branch',
-      'trunk',
+      '--runner-label',
+      'project-ci',
     ];
-    expect(run([...args, '--check']).code).toBe(1);
-    expect(existsSync(path.join(target, AUTOMERGE_CALLER))).toBe(false);
-    expect(run(args).code).toBe(0);
-    expect(
-      readdirSync(target, { recursive: true, encoding: 'utf8' }).sort(),
-    ).toEqual([...entries, AUTOMERGE_CALLER].sort());
-    const caller = parseYaml(read(target, AUTOMERGE_CALLER));
-    expect(caller.on.push.branches).toEqual(['trunk']);
-    expect(caller.on.workflow_run.workflows).toEqual([
-      'Build, Test',
-      'Secrets',
+    const check = runWith([...args, '--check'], spawn);
+    expect(check.code).toBe(1);
+    expect(check.log).toEqual([
+      `create\t${AUTOMERGE_CALLER}`,
+      `create\t${REPO_TOOLS_CONFIG}`,
     ]);
-    expect(caller.jobs.automerge.uses).toBe(
-      'jlapenna/agent-lcars/.github/workflows/agent-automerge-reusable.yml@main',
-    );
-    expect(run([...args, '--check']).code).toBe(0);
-    for (const [file, text] of Object.entries(existing))
-      expect(read(target, file)).toBe(text);
-  });
-
-  it('reports a missing subscription without replacing an existing caller', () => {
-    const target = scratch('fleet-onboard-target');
-    const content =
-      'name: Existing auto-merge\non:\n  workflow_run:\n    workflows: [CI]\n';
-    write(target, AUTOMERGE_CALLER, content);
-    write(
-      target,
-      '.github/workflows/image.yml',
-      'name: Image\non: [pull_request]\n',
-    );
-    const result = run([
-      'scaffold',
-      '--repo',
-      'example/project',
+    const apply = runWith(args, spawn);
+    expect(apply.code).toBe(0);
+    expect(apply.log.slice(0, 2)).toEqual([
+      `create\t${AUTOMERGE_CALLER}`,
+      `create\t${REPO_TOOLS_CONFIG}`,
+    ]);
+    expect(calls.at(-1)).toEqual([
+      'repo-adopt',
       '--target',
       target,
+      '--with',
+      'agent-automerge',
+      '--automerge-runner',
+      'project-ci',
     ]);
-    expect(result.code).toBe(1);
-    expect(result.log).toContain(
-      `conflict\t${AUTOMERGE_CALLER}\tworkflow_run.workflows does not list ["Image"]`,
+    expect(runWith([...args, '--check'], spawn).code).toBe(0);
+  });
+
+  it('reports a missing or failing repo-adopt', () => {
+    const target = scratch('fleet-onboard-target');
+    const args = ['scaffold', '--repo', 'example/project', '--target', target];
+    expect(() =>
+      runWith(args, () => ({ error: new Error('ENOENT'), status: null })),
+    ).toThrow('repo-adopt is not installed');
+    expect(() =>
+      runWith(args, () => ({
+        status: 2,
+        stdout: '',
+        stderr: 'repo-adopt: unknown argument: --with\n',
+      })),
+    ).toThrow('repo-adopt failed: repo-adopt: unknown argument: --with');
+    // Exit 1 without files to write is an error in both modes, never "unchanged".
+    for (const mode of [['--check'], []])
+      expect(() =>
+        runWith([...args, ...mode], () => ({
+          status: 1,
+          stdout: '',
+          stderr: 'repo-adopt: .repo-tools.json is not valid JSON\n',
+        })),
+      ).toThrow(
+        'repo-adopt failed: repo-adopt: .repo-tools.json is not valid JSON',
+      );
+    expect(() =>
+      runWith(args, () => ({
+        status: 1,
+        stdout: 'locally-owned\t.github/workflows/agent-automerge.yml\n',
+        stderr: '',
+      })),
+    ).toThrow(
+      'repo-adopt failed: locally-owned .github/workflows/agent-automerge.yml',
     );
-    expect(read(target, AUTOMERGE_CALLER)).toBe(content);
+  });
+
+  it('refuses a repository whose default branch is not main', () => {
+    const target = scratch('fleet-onboard-target');
+    expect(() =>
+      runWith(
+        [
+          'scaffold',
+          '--repo',
+          'example/project',
+          '--target',
+          target,
+          '--default-branch',
+          'trunk',
+        ],
+        fakeAdopt([]),
+      ),
+    ).toThrow('reconciles on pushes to main; example/project uses trunk');
   });
 
   it('rejects invalid target options', () => {

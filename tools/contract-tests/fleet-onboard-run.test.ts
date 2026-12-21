@@ -315,12 +315,19 @@ describe('summary and CLI', () => {
 });
 
 describe('apply path', () => {
-  it('stages only the auto-merge caller on the real default branch and opens the PR', () => {
+  it('stages the files repo-adopt rendered on the real default branch and opens the PR', () => {
     const ctx = context();
     const { exec, calls } = fakeExec([
       [has('pr list'), { stdout: '[]' }],
       [has('repo view'), { stdout: 'trunk\n' }],
-      [has('fleet-onboard.mjs scaffold'), { status: 0 }],
+      [
+        has('fleet-onboard.mjs scaffold'),
+        {
+          status: 0,
+          stdout:
+            'create\t.github/workflows/agent-automerge.yml\ncreate\t.repo-tools.json\n',
+        },
+      ],
       [has('diff --cached --quiet'), { status: 1 }],
       [
         has('pr create'),
@@ -340,6 +347,7 @@ describe('apply path', () => {
       'add',
       '--',
       '.github/workflows/agent-automerge.yml',
+      '.repo-tools.json',
     ]);
     expect(calls.find(has('checkout -q -B'))?.args).toContain('origin/trunk');
     const scaffold = calls.find(has('fleet-onboard.mjs scaffold'));
@@ -456,6 +464,14 @@ describe('apply path', () => {
     const { exec, calls } = fakeExec([
       [has('pr list'), { stdout: '[]' }],
       [has('repo view'), { stdout: 'main\n' }],
+      [
+        has('fleet-onboard.mjs scaffold'),
+        {
+          status: 0,
+          stdout:
+            'create\t.github/workflows/agent-automerge.yml\ncreate\t.repo-tools.json\n',
+        },
+      ],
       [has('diff --cached --quiet'), { status: 1 }],
       [
         has('pr create'),

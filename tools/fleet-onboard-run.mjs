@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { ADMIT_FILES, AUTOMERGE_CALLER } from './fleet-onboard.mjs';
+import { ADMIT_FILES } from './fleet-onboard.mjs';
 
 export const STEPS = Object.freeze(['target', 'lcars', 'homelab', 'github']);
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
@@ -191,14 +191,12 @@ function scaffoldArgs(spec, extra = []) {
   const args = ['--repo', spec.repo.full];
   if (spec.runnerLabel) args.push('--runner-label', spec.runnerLabel);
   for (const file of spec.ciWorkflows) args.push('--ci-workflow', file);
-  for (const name of spec.ciWorkflowNames)
-    args.push('--ci-workflow-name', name);
   if (spec.ciChecks) args.push('--ci-checks', spec.ciChecks);
   return [...args, ...extra];
 }
 
 export function stepTarget(ctx) {
-  const { run, spec, workdir, toolsDir, log } = ctx;
+  const { run, spec, workdir, toolsDir } = ctx;
   const repo = spec.repo;
   const branch = 'fleet/onboard';
   const existing = openPullRequest(run, repo.full, branch);
@@ -304,16 +302,15 @@ export function stepTarget(ctx) {
     ],
     { cwd: target, allowFailure: true },
   );
-  for (const line of scaffold.stdout.split('\n'))
-    if (/^(conflict|note)\t/.test(line)) log(`target\t${line}`);
   if (scaffold.status === 2 || scaffold.status === 64)
     throw new RunError(`scaffold failed: ${scaffold.stderr.trim()}`);
   if (scaffold.status === 1 && !run.dryRun)
-    return {
-      status: 'blocked',
-      detail:
-        'the existing agent-automerge caller is missing workflow subscriptions; correct it in the repository and re-run',
-    };
+    throw new RunError(`scaffold failed: ${scaffold.stderr.trim()}`);
+  // repo-adopt's files: the caller, .repo-tools.json and any convention file.
+  const rendered = scaffold.stdout
+    .split('\n')
+    .filter((line) => line.startsWith('create\t'))
+    .map((line) => line.slice('create\t'.length));
   if (run.dryRun)
     return {
       status: scaffold.status === 0 ? 'unchanged' : 'planned',
@@ -322,11 +319,13 @@ export function stepTarget(ctx) {
           ? 'target already carries the agent-automerge caller'
           : `scaffold would add the agent-automerge caller and open a draft PR on ${branch}`,
     };
-  const changed = commitAndPush(run, target, {
-    branch,
-    message: 'chore: join the Agent LCARS fleet',
-    paths: [AUTOMERGE_CALLER],
-  });
+  const changed =
+    rendered.length > 0 &&
+    commitAndPush(run, target, {
+      branch,
+      message: 'chore: join the Agent LCARS fleet',
+      paths: rendered,
+    });
   if (!changed)
     return {
       status: 'unchanged',
@@ -625,7 +624,6 @@ export function resolveRunSpec(options) {
     alias: options.alias || null,
     runnerLabel: options['runner-label'] || null,
     ciWorkflows: split(options['ci-workflow']),
-    ciWorkflowNames: split(options['ci-workflow-name']),
     ciChecks: options['ci-checks'] || null,
     copyFrom: parseRepo(
       options['copy-from'] ?? 'jlapenna/sync-padd',
@@ -678,7 +676,7 @@ export function runAll({
 
 const USAGE = `usage:
   fleet-onboard-run.mjs --repo OWNER/NAME [--runner-label L]
-      [--ci-workflow FILE]... [--ci-workflow-name NAME]... [--ci-checks "A,B"]
+      [--ci-workflow FILE]... [--ci-checks "A,B"]
       [--alias NAME]
       [--copy-from OWNER/NAME] [--private-key-command CMD]
       [--fleet-token-command CMD]
@@ -698,7 +696,6 @@ export function parseCli(argv) {
       alias: { type: 'string' },
       'runner-label': { type: 'string' },
       'ci-workflow': { type: 'string', multiple: true },
-      'ci-workflow-name': { type: 'string', multiple: true },
       'ci-checks': { type: 'string' },
       'copy-from': { type: 'string' },
       'private-key-command': { type: 'string' },
