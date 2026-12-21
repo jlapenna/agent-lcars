@@ -113,6 +113,17 @@ These override any default behavior:
   when it helps reproduce or debug a specific failure; it is supplemental
   evidence, not a reason to delay a ready push.
 
+- **New features go into the spec first.** A feature addition or contract
+  change updates its owning canonical spec (indexed in
+  [`docs/README.md`](../../../docs/README.md); for the Console,
+  [`docs/console-information-architecture.md`](../../../docs/console-information-architecture.md)
+  and the [design prototype](../../../design/README.md)) before any
+  implementation, in an earlier commit of the same PR or an earlier PR, and
+  the spec matches the final code. A pull request that adds a feature or
+  changes a contract without its spec is incomplete: a reviewer blocks it.
+  Pure bug fixes, refactors and dependency updates that change no documented
+  contract are exempt. The workflow is under "Workflows" below.
+
 - **Never commit credentials.** Runtime secrets belong in GCP Secret
   Manager and the host writer credential belongs in the encrypted homelab
   secret store. Terraform owns secret _containers_ here, never secret
