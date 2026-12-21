@@ -33,7 +33,7 @@ import { RecentOutcomesSection } from './recent-outcomes-section';
 /** Narrows finished runs with the Sessions toolbar (repository, agent - a
  * CLI adapter, mapped to its dispatch pipeline - issue and find) and the
  * section's own window. The archive's `days` window does not apply: finished
- * runs keep the 1h/24h/7d/all window they had on the retired Agents page. */
+ * runs keep their own 1h/24h/7d/all window. */
 export function matchesFinishedRun(
   run: AgentRun,
   query: SessionArchiveQuery,

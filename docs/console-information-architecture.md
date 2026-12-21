@@ -20,15 +20,15 @@ lands, a route that still differs from it is unfinished work, not an exception.
 
 The rail has seven destinations. Settings is reached from the console menu.
 
-| Destination | Owns                                                            | Route         |
-| ----------- | --------------------------------------------------------------- | ------------- |
-| Bridge      | Runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
-| Inbox       | Decisions waiting on a person, and finished reports             | `/inbox`      |
-| Shuttlebay  | Runner lanes, hosts, admission and capacity                     | `/shuttlebay` |
-| Agents      | Each coding agent's state now (see "Agents" below)              | `/agents`     |
-| Work        | Work items in every state, and what creates them                | `/work`       |
-| Sessions    | Finished runs and the session archive                           | `/sessions`   |
-| Costs       | Spend and token ledgers                                         | `/costs`      |
+| Destination | Owns                                                                                                                    | Route         |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Bridge      | The overview: a summary of every other destination, and runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
+| Inbox       | Decisions waiting on a person, and finished reports                                                                     | `/inbox`      |
+| Shuttlebay  | Runner lanes, hosts, admission and capacity                                                                             | `/shuttlebay` |
+| Agents      | Each coding agent's state now (see "Agents" below)                                                                      | `/agents`     |
+| Work        | Work items in every state, and what creates them                                                                        | `/work`       |
+| Sessions    | Finished runs and the session archive                                                                                   | `/sessions`   |
+| Costs       | Spend and token ledgers                                                                                                 | `/costs`      |
 
 Work has four sub-pages, shown as one sub-navigation row on each of them:
 
@@ -111,6 +111,12 @@ admission read and the day read, concurrently; it refreshes live.
 
 A destination that does not own a list may show its count as a link to the
 home, never its rows. Bridge does this through its destination summaries.
+
+Bridge is the console's overview. Its row of destination summaries has one
+summary, a count and a link, for every other destination: Shuttlebay, Agents,
+Inbox, Sessions, Work and Costs. Work's sub-pages are summarised by Work's
+summary; Jobs has none of its own. A new destination gets a Bridge summary in
+the same change that adds it.
 
 Work lists items and Bridge lists runs. A running item appears in both: once as
 an item with its state, once as the run working it. That is two different
@@ -211,6 +217,13 @@ These figures are defined here because they moved:
   finished in the last 24 hours in the Bridge's repository and agent scope.
   It links `/sessions` with `window=24h`, so the list it opens holds the runs
   it counts.
+- **Agents working** (Bridge's Agents summary) counts the agents whose state
+  on Agents is `working`, over all four agents, fleet-wide; its detail counts
+  those waiting for a runner. It derives the states with Agents'
+  `deriveAgentStates` from the live-run and CLI session reads Bridge already
+  holds, and reads no provider admission, so a cooling-down agent counts by
+  its runs and sessions here and shows its cooldown only on Agents. It shows
+  `—` when any agent's state is unavailable. It links `/agents`.
 - **ARC runners running a job** (Bridge's Shuttlebay summary) counts the ARC
   lanes' runners running a job over their registered runners, fleet-wide. It
   expires in the browser at its producers' deadline, and the Bridge's chip
@@ -227,7 +240,7 @@ These figures are defined here because they moved:
 
 A route shows figures only for its own subject. Costs shows spend. Shuttlebay
 shows capacity. Bridge's subject is the fleet at a glance, so it shows one row
-of destination summaries: a count and a link for each other destination. A
+of destination summaries: a count and a link for every other destination. A
 figure appears once on a page outside the frame; a summary does not repeat a
 count that a panel or toolbar on the same page already shows.
 
@@ -320,13 +333,13 @@ Every routed page is declared the same way:
 ground, the edge, the warning band and the toolbar band. A page passes its
 region name, warnings, toolbar and one variant:
 
-| Variant   | Arrangement                                                                                                             | Pages                                                                         |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `list`    | The body sits in `__content`. On a phone the frame meets the screen's edges and its buttons are 44px targets.           | Shuttlebay, Work, Work › Schedules, Jobs, Issue sources, Sessions, Costs      |
-| `detail`  | The body sits in `__content`, inset 20px (12px on a phone).                                                             | Work item (both addresses), session, Settings, Work › Jobs › Credentials      |
-| `split`   | A list beside the preview of its selection (`.preview-split`); the frame clips without scrolling so the preview sticks. | Bridge                                                                        |
-| `fixed`   | A viewport-high list and preview that each scroll; on a phone the frame meets the screen's edges.                       | Inbox                                                                         |
-| `message` | A message state in a panel spine, with no warning band.                                                                 | Loading, not found, the error boundary, Jobs and its credentials when refused |
+| Variant   | Arrangement                                                                                                                                                                                                                                                                                          | Pages                                                                            |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `list`    | The body sits in `__content`. Panels placed straight in it sit in an `.ops-columns` or `.ops-stack`, which takes the frame's 20px inset (12px on a phone), so a full-width panel lines up with the columns below it. On a phone the frame meets the screen's edges and its buttons are 44px targets. | Shuttlebay, Agents, Work, Work › Schedules, Jobs, Issue sources, Sessions, Costs |
+| `detail`  | The body sits in `__content`, inset 20px (12px on a phone).                                                                                                                                                                                                                                          | Work item (both addresses), session, Settings, Work › Jobs › Credentials         |
+| `split`   | A list beside the preview of its selection (`.preview-split`); the frame clips without scrolling so the preview sticks.                                                                                                                                                                              | Bridge                                                                           |
+| `fixed`   | A viewport-high list and preview that each scroll; on a phone the frame meets the screen's edges.                                                                                                                                                                                                    | Inbox                                                                            |
+| `message` | A message state in a panel spine, with no warning band.                                                                                                                                                                                                                                              | Loading, not found, the error boundary, Jobs and its credentials when refused    |
 
 The frame's toolbar band wraps rather than overflowing on every page.
 `SessionsWorkspace`, `CostsWorkspace`, `ShuttlebayWorkspace`, `WorkWorkspace`

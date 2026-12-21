@@ -108,47 +108,49 @@ async function AgentsBody({ view }: { view: RunViewFilters }) {
         />
       }
     >
-      <OpsPanel
-        title="Agent state"
-        count={agents.length}
-        data-testid="agent-state-panel"
-      >
-        <DataTable stack aria-label="Agent state">
-          <thead>
-            <tr>
-              <th>Agent</th>
-              <th>State</th>
-              <th>Now</th>
-              <th>Provider queue</th>
-              <th>Last 24h</th>
-              <th>Last run</th>
-            </tr>
-          </thead>
-          <tbody>
-            {agents.map((agent) => (
-              <AgentStateRow key={agent.pipeline} agent={agent} />
-            ))}
-          </tbody>
-        </DataTable>
-      </OpsPanel>
-      <div className="ops-columns">
-        <div className="ops-stack">
-          <ActiveDispatchesPanel
-            liveRuns={liveRuns}
-            unavailable={liveRunsFailed}
-            showRunner
-            updatedAt={fetchedAt}
-            sessionsByRunId={indexSessionsByRunId(
-              activity.liveRuns,
-              runnerSessionsByRunId,
-            )}
-          />
-        </div>
-        <div className="ops-stack">
-          <CliSessionsPanel
-            sessions={activeSessions}
-            unavailable={!sessionsComplete}
-          />
+      <div className="ops-stack">
+        <OpsPanel
+          title="Agent state"
+          count={agents.length}
+          data-testid="agent-state-panel"
+        >
+          <DataTable stack aria-label="Agent state">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>State</th>
+                <th>Now</th>
+                <th>Provider queue</th>
+                <th>Last 24h</th>
+                <th>Last run</th>
+              </tr>
+            </thead>
+            <tbody>
+              {agents.map((agent) => (
+                <AgentStateRow key={agent.pipeline} agent={agent} />
+              ))}
+            </tbody>
+          </DataTable>
+        </OpsPanel>
+        <div className="ops-columns">
+          <div className="ops-stack">
+            <ActiveDispatchesPanel
+              liveRuns={liveRuns}
+              unavailable={liveRunsFailed}
+              showRunner
+              updatedAt={fetchedAt}
+              sessionsByRunId={indexSessionsByRunId(
+                activity.liveRuns,
+                runnerSessionsByRunId,
+              )}
+            />
+          </div>
+          <div className="ops-stack">
+            <CliSessionsPanel
+              sessions={activeSessions}
+              unavailable={!sessionsComplete}
+            />
+          </div>
         </div>
       </div>
     </ConsoleWorkspace>

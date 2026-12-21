@@ -1482,8 +1482,10 @@ a.lcars-readout .lcars-readout__detail {
   padding: 20px;
 }
 
-/* Column layouts that sit straight in a list frame take its inset. */
-.console-workspace__content > .ops-columns {
+/* Column and stacked layouts that sit straight in a list frame take its
+   inset, so a full-width panel above columns lines up with them. */
+.console-workspace__content > .ops-columns,
+.console-workspace__content > .ops-stack {
   padding: 20px;
 }
 
@@ -1496,7 +1498,8 @@ a.lcars-readout .lcars-readout__detail {
     padding-inline: 12px;
   }
 
-  .console-workspace__content > .ops-columns {
+  .console-workspace__content > .ops-columns,
+  .console-workspace__content > .ops-stack {
     padding: 12px;
   }
 }
@@ -4247,8 +4250,7 @@ a.lcars-readout .lcars-readout__detail {
     align-items: center;
   }
 
-  /* Work's Claimed, idle rows keep the touch-sized overflow menu they had
-     on the retired Agents page. */
+  /* Work's Claimed, idle rows keep a touch-sized overflow menu. */
   .operations-panel .mantine-ActionIcon-root {
     min-width: 44px;
     min-height: 44px;

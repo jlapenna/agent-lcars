@@ -39,6 +39,7 @@ import {
 } from '../lib/session-repo-filter';
 import { type BoardCard, BridgeSections } from './action-items-board';
 import { isActiveCliSession, type RunItemRef } from './agent-activity-panel';
+import { deriveAgentStates } from './agents/agent-state';
 import { BridgeDetail } from './bridge-detail';
 import {
   bridgeDestinationReadouts,
@@ -283,6 +284,22 @@ async function IndexBody({
         shownTitle: itemsByRunId[run.id]?.title,
       }),
   );
+  // Agents' summary: every agent's state, fleet-wide, from the reads above.
+  const agentStates = deriveAgentStates({
+    pipelines: PIPELINES,
+    live: activity.liveByPipeline,
+    cliSessions,
+    sessionsComplete: cliSessionWarnings.length === 0,
+    now,
+  });
+  const agentsSummary = agentStates.every((agent) => agent.state)
+    ? {
+        working: agentStates.filter((agent) => agent.state === 'working')
+          .length,
+        waiting: agentStates.filter((agent) => agent.state === 'queued').length,
+        total: agentStates.length,
+      }
+    : undefined;
   // Agent scope first: a session the toolbar's agent filter rejects is not
   // "hidden by the repository filter", so it must leave the population the
   // panel counts from before repository scope is applied.
@@ -465,6 +482,7 @@ async function IndexBody({
             now,
           }),
           // The figure counts the last 24 hours; the link opens that window.
+          agents: agentsSummary,
           sessionsHref: finishedRunsHref(repoFilterKey, {
             ...view,
             window: '24h',

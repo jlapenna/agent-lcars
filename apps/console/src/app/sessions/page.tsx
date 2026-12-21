@@ -129,8 +129,7 @@ async function SessionsBody({
               query.issueNumber === undefined
                 ? undefined
                 : String(query.issueNumber),
-            // The finished runs' window and preview survive a filter change,
-            // as they did on the retired Agents toolbar.
+            // The finished runs' window and preview survive a filter change.
             window: runWindow,
             sel: selectedKey,
           }}

@@ -163,9 +163,8 @@ function WorkViewContent({
 }: WorkViewProps) {
   return (
     <>
-      {/* Stopped and claimed-idle work refresh live, as they did on the
-          retired Agents page. Only admins see them, and the stream and its
-          refresh are admin-only. */}
+      {/* Stopped and claimed-idle work refresh live. Only admins see them,
+          and the stream and its refresh are admin-only. */}
       {isAdmin && <LiveDashboard />}
       <WorkSubnav current="items" />
       <ConsoleWorkspace
