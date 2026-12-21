@@ -230,7 +230,8 @@ These figures are defined here because they moved:
 - **Review rounds left** (Bridge's Reviews summary) is the review execution
   budget left this UTC hour over its hourly limit, from the same read
   Settings makes (two documents). Its detail says when the budget cannot fund
-  another review claim until the next UTC hour. It shows `—` when the budget
+  another review claim until the next UTC hour, or, as Settings does, when
+  the limit itself is below one claim, so no reset helps. It shows `—` when the budget
   cannot be read or no limit is configured. It links `/settings`, where the
   budget is shown.
 - **Enabled schedules** (Bridge's Schedules summary) counts the enabled

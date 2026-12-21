@@ -222,7 +222,7 @@ describe('bridgeDestinationReadouts', () => {
     sessionsHref: '/sessions?repo=jlapenna%2Fagent-lcars',
     finishedRuns: { count: 14, partial: false },
     agents: { working: 2, waiting: 1, cooling: 0, total: 4 },
-    reviews: { remaining: 6, limit: 10, exhausted: false },
+    reviews: { remaining: 6, limit: 10, state: 'available' },
     schedules: {
       enabled: 3,
       total: 5,
@@ -296,15 +296,15 @@ describe('bridgeDestinationReadouts', () => {
       value: '6 / 10',
       detail: 'Review rounds left this UTC hour',
     });
-    expect(reviews({ remaining: 0, limit: 10, exhausted: true })).toMatchObject(
-      {
-        value: '0 / 10',
-        detail: 'Review budget spent until the next UTC hour',
-      },
-    );
-    expect(reviews(undefined)).toMatchObject({
-      value: '—',
-      detail: 'Review budget unavailable',
+    expect(reviews({ remaining: 0, limit: 10, state: 'spent' })).toMatchObject({
+      value: '0 / 10',
+      detail: 'Review budget spent until the next UTC hour',
+    });
+    expect(
+      reviews({ remaining: 1, limit: 1, state: 'limit-too-low' }),
+    ).toMatchObject({
+      value: '1 / 1',
+      detail: 'Review limit too low to fund a review',
     });
   });
 

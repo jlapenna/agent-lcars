@@ -319,7 +319,13 @@ export interface BridgeDestinationReadoutsInput {
   };
   /** Review execution rounds left this UTC hour, as Settings reads them;
    * undefined when unread, unreadable or no limit is configured. */
-  reviews?: { remaining: number; limit: number; exhausted: boolean };
+  reviews?: {
+    remaining: number;
+    limit: number;
+    /** `spent` until the next UTC hour; `limit-too-low` when the limit
+     * itself cannot fund one review claim, so no reset helps. */
+    state: 'available' | 'spent' | 'limit-too-low';
+  };
   /** Schedules' list; undefined when the read failed. */
   schedules?:
     | 'unauthorized'
@@ -397,9 +403,11 @@ export function bridgeDestinationReadouts(
         : UNAVAILABLE,
       detail: !input.reviews
         ? 'Review budget unavailable'
-        : input.reviews.exhausted
-          ? 'Review budget spent until the next UTC hour'
-          : 'Review rounds left this UTC hour',
+        : input.reviews.state === 'limit-too-low'
+          ? 'Review limit too low to fund a review'
+          : input.reviews.state === 'spent'
+            ? 'Review budget spent until the next UTC hour'
+            : 'Review rounds left this UTC hour',
     },
     {
       id: 'inbox',

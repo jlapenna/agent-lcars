@@ -160,7 +160,14 @@ async function readBridgeReviewBudget(): Promise<
     return {
       remaining: budget.remaining,
       limit: budget.limit,
-      exhausted: budget.remaining < REVIEW_ROUNDS_PER_CLAIM,
+      // As Settings: a limit below one claim never funds a review, so
+      // waiting for the next hour would not help.
+      state:
+        budget.limit < REVIEW_ROUNDS_PER_CLAIM
+          ? 'limit-too-low'
+          : budget.remaining < REVIEW_ROUNDS_PER_CLAIM
+            ? 'spent'
+            : 'available',
     };
   } catch (error) {
     logger.error('agent-lcars: Bridge review budget unavailable:', error);
