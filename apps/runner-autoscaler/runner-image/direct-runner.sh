@@ -157,26 +157,35 @@ EARLY_FAILURE_OUTCOME=runner-failed
 # and its log are deleted at settlement, so a round that exits non-zero before
 # its final message otherwise leaves nothing to diagnose (#2956).
 PROVIDER_OUTPUT_FILE="$RUNNER_TEMP/provider-output.log"
-# The exact value of every bearer this runner holds, read when redacting so a
-# rotated checkout or owner token is still covered, then the token shapes a
-# provider could echo from its own configuration.
+# Every file holding a credential this runner Pod has: the mounted provider,
+# telemetry and Hindsight secrets, the minted checkout and owner tokens, and
+# the provider auth files. Listed at use, so a rotated token is current.
+# finalize redacts the same values from the transcripts and exports it
+# archives (jlapenna/homelab#4683).
+runner_secret_files() {
+  local file
+  for file in "${RUNNER_SECRETS_DIR:-/run/secrets}"/* \
+    "${HINDSIGHT_TOKEN_FILE:-/run/hindsight/hindsight-api-token}" \
+    "${CHECKOUT_TOKEN_FILE:-}" "${CHECKOUT_OWNERS_DIR:-/nonexistent}"/*/token \
+    "${OPENCODE_TOKEN_FILE:-}" "${CLAUDE_TOKEN_FILE:-}" "${AGY_TOKEN_FILE:-}" \
+    "${CODEX_AUTH_FILE:-}" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; do
+    if [ -n "$file" ] && [ -f "$file" ] && [ -r "$file" ]; then printf '%s\n' "$file"; fi
+  done | sort -u
+}
+# The exact value of every bearer this runner holds, then the token shapes a
+# provider could echo from its own configuration. A JSON credential file
+# contributes its long string leaves; any other file is one value.
 redact_runner_secrets() {
   local text secret file
   local -a secrets=("${LCARS_RUN_TOKEN:-}" "${CHECKOUT_TOKEN:-}" "${GITHUB_TOKEN:-}" "${GH_TOKEN:-}"
     "${OPENCODE_LLM_API_KEY:-}" "${CLAUDE_CODE_OAUTH_TOKEN:-}" "${HINDSIGHT_API_TOKEN:-}")
-  for file in "${CHECKOUT_TOKEN_FILE:-}" "${CHECKOUT_OWNERS_DIR:-/nonexistent}"/*/token \
-    "${OPENCODE_TOKEN_FILE:-}" "${CLAUDE_TOKEN_FILE:-}" "${AGY_TOKEN_FILE:-}" \
-    "${HINDSIGHT_TOKEN_FILE:-/run/hindsight/hindsight-api-token}"; do
-    if [ -n "$file" ] && [ -r "$file" ]; then secrets+=("$(cat "$file")"); fi
-  done
-  if [ -n "${CODEX_AUTH_FILE:-}" ] && [ -r "$CODEX_AUTH_FILE" ]; then
-    mapfile -t -O "${#secrets[@]}" secrets < <(jq -r '.. | strings | select(length >= 16)' "$CODEX_AUTH_FILE" 2>/dev/null || true)
-  fi
-  for file in "${AGY_TOKEN_FILE:-/run/secrets/antigravity-oauth-token}" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; do
-    if [ -n "$file" ] && [ -r "$file" ]; then
+  while IFS= read -r file; do
+    if jq -e 'type == "object"' "$file" >/dev/null 2>&1; then
       mapfile -t -O "${#secrets[@]}" secrets < <(jq -r '.. | strings | select(length >= 16)' "$file" 2>/dev/null || true)
+    else
+      secrets+=("$(cat "$file")")
     fi
-  done
+  done < <(runner_secret_files)
   text="$(cat)"
   for secret in "${secrets[@]}"; do
     if [ "${#secret}" -ge 8 ]; then text="${text//"$secret"/[redacted]}"; fi
@@ -1816,6 +1825,7 @@ if [ "$HOOK_TELEMETRY_STATE" = on ]; then
 fi
 
 WRITER_CREDENTIALS_FILE="/run/secrets/telemetry-writer.json" \
+  LCARS_REDACT_SECRET_FILES="$(runner_secret_files)" \
   RUN_ID="$LCARS_RUN_ID" \
   INTENT_ID="$INTENT_ID" \
   REPO="$TARGET_REPO" \

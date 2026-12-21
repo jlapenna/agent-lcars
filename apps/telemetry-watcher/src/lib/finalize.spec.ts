@@ -647,6 +647,78 @@ describe('finalizeSidecar', () => {
     });
   });
 
+  it("redacts the Pod's own secrets from the archived transcript and resumable export (homelab#4683)", async () => {
+    const hindsightToken = 'hs-test-token-0123456789abcdef';
+    const { store, upserts } = createFakeStore();
+    const { uploadTranscript, uploads } = createFakeUploader();
+    const exportsDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'opencode-finalize-redact-test-'),
+    );
+    try {
+      await captureOpenCodeExports({
+        workspaceDir: '/home/runner/_work/agent-lcars/agent-lcars',
+        exportsDir,
+        runOpenCode: () =>
+          JSON.stringify([
+            {
+              id: 'ses_1',
+              directory: '/home/runner/_work/agent-lcars/agent-lcars',
+            },
+          ]),
+        runOpenCodeToFile: (_args, output) => {
+          fs.writeFileSync(
+            output,
+            JSON.stringify({
+              info: {
+                id: 'ses_1',
+                title: `token ${hindsightToken}`,
+                time: { created: 1, updated: 2 },
+              },
+              messages: [
+                {
+                  type: 'tool',
+                  time: { created: 1 },
+                  text: `{"apiToken": "${hindsightToken}"}`,
+                },
+              ],
+            }),
+          );
+        },
+      });
+
+      await finalizeSidecar({
+        config: baseConfig({
+          runId: 'r1',
+          transcriptsBucket: 'bucket',
+          opencodeExportsDir: exportsDir,
+        }),
+        store,
+        captureOpenCodeExports: () => ({
+          status: 'ok',
+          selected: 1,
+          exported: 1,
+          failed: 0,
+        }),
+        resolveGitBranch: async () => undefined,
+        resolveGitRepo: async () => undefined,
+        uploadTranscript,
+        secrets: [hindsightToken],
+      });
+    } finally {
+      fs.rmSync(exportsDir, { recursive: true, force: true });
+    }
+
+    const resume = uploads.find((u) => u.object.endsWith('.export.json'));
+    expect(JSON.parse(resume?.contents ?? '')).toMatchObject({
+      messages: [{ text: '{"apiToken": "[REDACTED]"}' }],
+    });
+    expect(uploads).toHaveLength(2);
+    for (const upload of uploads) {
+      expect(upload.contents).not.toContain(hindsightToken);
+    }
+    expect(JSON.stringify(upserts)).not.toContain(hindsightToken);
+  });
+
   it('threads config.opencodeLastMessageFile into captureOpenCodeExports (issue #1784)', async () => {
     const { store } = createFakeStore();
     const { uploadTranscript } = createFakeUploader();
