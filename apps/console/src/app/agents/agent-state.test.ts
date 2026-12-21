@@ -161,6 +161,21 @@ describe('deriveAgentStates', () => {
     expect(claude?.provider?.cooldownUntil).toBeUndefined();
   });
 
+  it('reads a cooldown from the cooldown records without admission', () => {
+    const [claude, codex] = deriveAgentStates({
+      pipelines: ['claude', 'codex'],
+      live: { claude: { running: 1, queued: 0 } },
+      ...complete,
+      cooldowns: {
+        claude: '2026-12-20T12:30:00.000Z',
+        codex: '2026-12-20T11:00:00.000Z',
+      },
+    });
+    expect(claude?.state).toBe('cooling');
+    expect(claude?.provider).toBeUndefined();
+    expect(codex?.state).toBe('idle');
+  });
+
   it('says unavailable rather than zero when the reads failed', () => {
     const [claude] = deriveAgentStates({
       pipelines: ['claude'],

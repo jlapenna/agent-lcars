@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent LCARS — Repository jobs</title>
-<meta name="description" content="Agent LCARS console design prototype: the six destinations, opening on Work › Jobs to browse registered jobs, review repository definitions and simulate manual Work admission.">
+<meta name="description" content="Agent LCARS console design prototype: the seven destinations, opening on Work › Jobs to browse registered jobs, review repository definitions and simulate manual Work admission.">
 <link rel="stylesheet" href="lcars-core.css">
 <style>
 /* Font faces, core tokens (surfaces, ink, accents, status, signal stops,
@@ -748,6 +748,7 @@ const DEST = [
   { key: 'deck', label: 'Bridge', accent: 'amber', w: 168, count: 7, live: true, title: 'Bridge', sub: 'Fleet overview · 4 repos' },
   { key: 'inbox', label: 'Inbox', accent: 'blue', w: 132, count: 4, live: true, title: 'Decision Inbox', sub: 'Pending decisions and completed reports · 4 repos' },
   { key: 'shuttlebay', label: 'Shuttlebay', accent: 'blue', w: 156, title: 'Shuttlebay', sub: 'Runner fleet · live runners and queue status' },
+  { key: 'agents', label: 'Agents', accent: 'teal', w: 124, title: 'Agents', sub: 'Each coding agent’s state now' },
   { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Admitted queue and capacity holds' },
   { key: 'sessions', label: 'Sessions', accent: 'teal', w: 140, title: 'Session Archive', sub: 'Finished runs and durable session records · last 14 days' },
   { key: 'costs', label: 'Costs', accent: 'gold', w: 112, title: 'Costs', sub: 'Cost ledger · last 14 days · session attribution' },
@@ -840,6 +841,14 @@ const ADMISSION = [
   { name: 'claude', eligible: 1, cooling: false, line: '1 eligible queued · 2 queued · 0 deferred · 1 live claim', claims: '3 claims in the 15m 0s to just now' },
   { name: 'codex', eligible: 2, cooling: true, line: '0 eligible queued · 2 queued · 0 deferred · 1 live claim', claims: '0 claims in the 15m 0s to just now', cool: 'Provider limit: cooling down, clears in 14 minutes. Retry/reset deadline from run quota/r1; reported 2 minutes ago.' },
   { name: 'opencode', eligible: 1, cooling: false, line: '0 eligible queued · 1 queued · 0 deferred · 1 live claim', claims: '1 claim in the 15m 0s to just now' },
+];
+/* Agents: one row per dispatch pipeline, as the console's AgentStateRow. A
+   cooldown outranks work in hand (codex finishes its runs, takes no more). */
+const AGENTS = [
+  { name: 'claude', state: 'working', tone: 'busy', now: '4 running · 2 queued · 2 sessions', provider: '2 queued · 0 deferred · 1 claimed', day: '9 finished · 1 failed', last: 'last success 12 minutes ago' },
+  { name: 'codex', state: 'cooling down · clears in 14 minutes', tone: 'warn', now: '2 running · 0 queued · 1 session', provider: '2 queued · 0 deferred · 1 claimed', day: '6 finished · 0 failed', last: 'last success 34 minutes ago' },
+  { name: 'opencode', state: 'working', tone: 'busy', now: '1 running · 0 queued · 0 sessions', provider: '1 queued · 0 deferred · 1 claimed', day: '3 finished · 1 failed', last: 'last failure 1 hour ago' },
+  { name: 'agy', state: 'idle', tone: 'idle', now: '0 running · 0 queued · 0 sessions', provider: '0 queued · 0 deferred · 0 claimed', day: '0 finished · 0 failed', last: 'no run in 24h' },
 ];
 const SESSION_GROUPS = [
   { ref: 'GitHub #2477', repo: 'agent-lcars', title: 'Cover tied issue IDs 99 and 100', rows: [['AGENT', 'jlapenna/agent-lcars#2477/r1', 'test(capacity): explicitly cover tied issue IDs', 'agent-lcars#2477', 'codex', 'ok', 'ended', 'PR #2477', '34m', '1.11M', '1h ago']] },
@@ -991,6 +1000,7 @@ function destinationReadouts() {
   const cell = (id, label, value, detail) => `<a class="readout" href="#${id}"><div class="eyebrow">${label}</div><div class="val">${value}</div><div class="sub">${detail}</div></a>`;
   return `<section class="readouts" aria-label="Destination summaries">
     ${cell('shuttlebay', 'Shuttlebay', '7 / 11', 'ARC runners running a job · fleet-wide')}
+    ${cell('agents', 'Agents', `${AGENTS.filter((a) => a.tone === 'busy').length} / ${AGENTS.length}`, `Agents working · 0 waiting for a runner · ${AGENTS.filter((a) => a.tone === 'warn').length} cooling down`)}
     ${cell('inbox', 'Inbox', String(INBOX.length), 'Decisions waiting')}
     ${cell('sessions', 'Sessions', '14', 'Runs finished · 24h')}
     ${cell('work', 'Work', String(QUEUE.length), `Admitted queue · ${WAITS.stopped.length} stopped`)}
@@ -1080,6 +1090,12 @@ function sessionsPanel() {
     <thead><tr><th>Session</th><th>Agent</th><th>Outcome</th><th class="num">Duration</th><th class="num">Tokens</th><th class="num">Cost</th><th class="num">Started</th></tr></thead>${rows}</table>
     <div class="archive-footer" data-od-id="sessions-show-all"><span>Showing ${shown} of ${sessionTotal} · cost unavailable for these records</span>
     <button class="btn btn-secondary" type="button" id="all-sessions" aria-expanded="${allSessions}" aria-controls="archive-rows">${allSessions ? 'Show fewer' : 'Show all '+sessionTotal+' sessions'}</button></div></div></section>`;
+}
+function agentStatePanel() {
+  const rows = AGENTS.map((a) => `<tr data-od-id="agent-state-${a.name}"><td><strong>${a.name}</strong></td><td><span class="state ${a.tone}">${a.state}</span></td>
+    <td>${a.now}</td><td class="dim">${a.provider}</td><td>${a.day}</td><td class="dim">${a.last}</td></tr>`).join('');
+  return `<section class="panel" data-od-id="panel-agent-state"><div><div class="panel-head"><h2>Agent state</h2><span class="count">${AGENTS.length}</span></div>
+    <table class="record-table"><thead><tr><th>Agent</th><th>State</th><th>Now</th><th>Provider queue</th><th>Last 24h</th><th>Last run</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 function costsPanel() {
   const max = Math.max(...COSTS.map((c) => c[2]));
@@ -1171,6 +1187,9 @@ const VIEWS = {
       ${waitPanel('blocked', 'Blocked', 'External dependency', WAITS.blocked)}
       </div></div><div class="stack">${cliPanel()}</div></div>` },
   inbox: { folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['1h', '24h', '7d', 'all'], 'all'), find('title, #, author, label', true), '<span class="asof desk-only">Data as of just now</span>'], primary: '<button class="btn btn-primary push wrap-start" type="button" data-od-id="primary-action">Respond to oldest</button>', body: () => `<div><div class="list-meta phone-only"><span class="eyebrow">4 repos</span><span>Updated just now</span></div>${inboxWorkspace()}</div>` },
+  /* Agents: each agent's state above the runs and CLI sessions it is working. */
+  agents: { create: false, folded: [], tools: [asof],
+    body: () => `<div class="stack">${agentStatePanel()}<div class="cols"><div class="stack">${runsPanel()}</div><div class="stack">${cliPanel()}</div></div></div>` },
   shuttlebay: { warn: true, folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['30m', '1h', '24h', '7d'], '30m', ['1h', '24h', '7d']), '<span class="tb-note">Runner telemetry keeps the last 30 minutes</span>', find('runner lane')],
     body: () => `${admissionPanel()}<div class="stack">${fleetPanel()}${runnersPanel()}</div>` },
   work: { create: false, folded: [repoSelect(), agentSelect(PIPES.map((p) => 'agent:' + p)), '<select class="field" aria-label="Activity"><option>All work</option><option>Event-driven work</option></select>', windowSeg(['1h', '24h', '7d', 'all'], 'all')], after: [more('<select class="field" aria-label="State"><option>All states</option><option>running</option><option>done</option><option>parked</option><option>failed</option><option>canceled</option></select><input class="field" aria-label="Principal" placeholder="All principals"><a href="#work">Clear filters</a>')], tools: [find('title, repo, work id')],

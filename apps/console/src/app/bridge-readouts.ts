@@ -308,10 +308,15 @@ export interface BridgeDestinationReadoutsInput {
   /** Runs that finished in the last 24 hours, in scope; undefined when the
    * run read failed. */
   finishedRuns?: { count: number; partial: boolean };
-  /** Agents working and waiting for a runner, fleet-wide, from Agents'
-   * `deriveAgentStates` over the reads Bridge already holds; undefined when
-   * any agent's state is unavailable. */
-  agents?: { working: number; waiting: number; total: number };
+  /** Agents working, waiting for a runner and cooling down, fleet-wide,
+   * from Agents' `deriveAgentStates`; undefined when any agent's state is
+   * unavailable. `cooling` is undefined when the cooldown read failed. */
+  agents?: {
+    working: number;
+    waiting: number;
+    cooling?: number;
+    total: number;
+  };
 }
 
 /**
@@ -345,7 +350,13 @@ export function bridgeDestinationReadouts(
         ? `${input.agents.working} / ${input.agents.total}`
         : UNAVAILABLE,
       detail: input.agents
-        ? `Agents working · ${input.agents.waiting} waiting for a runner`
+        ? `Agents working · ${input.agents.waiting} waiting for a runner${
+            input.agents.cooling === undefined
+              ? ' · cooldowns unavailable'
+              : input.agents.cooling > 0
+                ? ` · ${input.agents.cooling} cooling down`
+                : ''
+          }`
         : 'Agent state unavailable',
     },
     {

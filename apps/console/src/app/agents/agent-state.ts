@@ -47,6 +47,7 @@ export function deriveAgentStates({
   cliSessions,
   sessionsComplete,
   admission,
+  cooldowns,
   now,
 }: {
   pipelines: readonly AgentPipeline[];
@@ -60,6 +61,10 @@ export function deriveAgentStates({
   /** False when the session read failed or stopped at its limit. */
   sessionsComplete: boolean;
   admission?: QueueAdmissionStatus;
+  /** When each pipeline's provider cooldown expires, from the cooldown
+   * records alone; for a page that reads them without the admission queue.
+   * Admission's cooldown wins when both are given. */
+  cooldowns?: Readonly<Record<string, string | undefined>>;
   now: number;
 }): AgentStateView[] {
   return pipelines.map((pipeline) => {
@@ -72,10 +77,11 @@ export function deriveAgentStates({
     const admitted = admission?.providers.find(
       (value) => value.pipeline === pipeline,
     );
+    const cooldownExpiry =
+      admitted?.cooldown?.expiresAt ?? cooldowns?.[pipeline];
     const cooldownUntil =
-      admitted?.cooldown !== undefined &&
-      Date.parse(admitted.cooldown.expiresAt) > now
-        ? admitted.cooldown.expiresAt
+      cooldownExpiry !== undefined && Date.parse(cooldownExpiry) > now
+        ? cooldownExpiry
         : undefined;
 
     const busy = (running ?? 0) + knownSessions;

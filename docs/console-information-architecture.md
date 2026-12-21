@@ -219,10 +219,12 @@ These figures are defined here because they moved:
   it counts.
 - **Agents working** (Bridge's Agents summary) counts the agents whose state
   on Agents is `working`, over all four agents, fleet-wide; its detail counts
-  those waiting for a runner. It derives the states with Agents'
-  `deriveAgentStates` from the live-run and CLI session reads Bridge already
-  holds, and reads no provider admission, so a cooling-down agent counts by
-  its runs and sessions here and shows its cooldown only on Agents. It shows
+  those waiting for a runner and those cooling down. It derives the states
+  with Agents' `deriveAgentStates` from the live-run and CLI session reads
+  Bridge already holds, plus the provider cooldown records alone (one
+  document per pipeline, not Agents' admission queue read), so a
+  cooling-down agent counts as cooling down here as on Agents. When the
+  cooldown read fails the detail says cooldowns are unavailable. It shows
   `—` when any agent's state is unavailable. It links `/agents`.
 - **ARC runners running a job** (Bridge's Shuttlebay summary) counts the ARC
   lanes' runners running a job over their registered runners, fleet-wide. It

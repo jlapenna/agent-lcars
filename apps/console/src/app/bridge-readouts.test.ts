@@ -221,7 +221,7 @@ describe('bridgeDestinationReadouts', () => {
     },
     sessionsHref: '/sessions?repo=jlapenna%2Fagent-lcars',
     finishedRuns: { count: 14, partial: false },
-    agents: { working: 2, waiting: 1, total: 4 },
+    agents: { working: 2, waiting: 1, cooling: 0, total: 4 },
   };
 
   it('links every other destination with its count', () => {
@@ -268,6 +268,20 @@ describe('bridgeDestinationReadouts', () => {
         agents: undefined,
       }).find((r) => r.id === 'agents'),
     ).toMatchObject({ value: '—', detail: 'Agent state unavailable' });
+  });
+
+  it('counts agents cooling down, and says when cooldowns are unread', () => {
+    const agentsDetail = (cooling?: number) =>
+      bridgeDestinationReadouts({
+        ...healthyDestinations,
+        agents: { working: 1, waiting: 0, cooling, total: 4 },
+      }).find((r) => r.id === 'agents')?.detail;
+    expect(agentsDetail(2)).toBe(
+      'Agents working · 0 waiting for a runner · 2 cooling down',
+    );
+    expect(agentsDetail(undefined)).toBe(
+      'Agents working · 0 waiting for a runner · cooldowns unavailable',
+    );
   });
 
   it("counts ARC runners running a job, named as such, linking Shuttlebay in the Bridge's scope", () => {
