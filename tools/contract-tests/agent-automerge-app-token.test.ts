@@ -260,12 +260,21 @@ describe('repo-tools refresh on Renovate PRs', () => {
     });
   });
 
-  it('moves the branch only by fast-forward of the rendered head', async () => {
-    const { steps } = await refresh();
+  it('commits atomically against the rendered head, and never cancels a run', async () => {
+    const { job, steps } = await refresh();
+    // A stale run must not cancel the current one; expectedHeadOid decides.
+    expect(job.concurrency).toBeUndefined();
     const commit = steps.at(-1)!;
-    expect(commit.run).toContain("'{sha: $sha, force: false}'");
-    expect(commit.run).toContain('parents: [$parent]');
-    expect(commit.run).not.toMatch(/force: true|--force|push -f/);
+    expect(commit.run).toContain('createCommitOnBranch');
+    expect(commit.run).toContain('expectedHeadOid: $head');
+    expect(commit.run).not.toMatch(/git\/refs|force|push/);
+  });
+
+  it('fails instead of skipping when the config cannot be read', async () => {
+    const inspect = (await refresh()).run('inspect');
+    expect(inspect).toContain("404) echo '{}' ;;");
+    expect(inspect).toContain('returned HTTP $status');
+    expect(inspect).not.toContain('|| true');
   });
 });
 

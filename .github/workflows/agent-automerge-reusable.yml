@@ -347,8 +347,8 @@ jobs:
     #   step with no token.
     # - Write: the App token is minted only after rendering, and only the
     #   commit step sees it. The commit is created through the API, so it is
-    #   GitHub-verified, and the branch moves only by fast-forward from the
-    #   head that was rendered.
+    #   GitHub-verified, and it lands only if the branch still points at the
+    #   head that was rendered (expectedHeadOid).
     if: >
       inputs.app-token-enabled && github.event_name == 'pull_request_target' &&
       github.event.pull_request.state == 'open' &&
@@ -364,9 +364,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    concurrency:
-      group: refresh-repo-tools-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+    # No concurrency group: a stale run must not cancel the current one. The
+    # write names the head it rendered, so only the current head lands.
     steps:
       - name: Check provenance and scope, and read the owned files
         id: inspect
@@ -379,7 +378,7 @@ jobs:
         run: |
           set -euo pipefail
           api() {
-            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" \
               -H 'Accept: application/vnd.github+json' "https://api.github.com/$1"
           }
           skip() { echo "::notice::$1"; echo 'refresh=false' >>"$GITHUB_OUTPUT"; exit 0; }
@@ -391,14 +390,23 @@ jobs:
             | .sha' <<<"$commits")
           [ -z "$foreign" ] || skip "Commits not verified as renovate[bot] or the App: $foreign"
 
-          release() {
-            api "repos/$REPOSITORY/contents/.repo-tools.json?ref=$1" 2>/dev/null \
-              | jq -r '.content // empty' | base64 -d 2>/dev/null || true
+          # A missing .repo-tools.json is an empty config; any other failure to
+          # read or parse it fails the job rather than skipping a refresh.
+          config() {
+            local body="$RUNNER_TEMP/repo-tools-config.json" status
+            status=$(curl -sSL --retry 3 --retry-all-errors -o "$body" -w '%{http_code}' \
+              -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$REPOSITORY/contents/.repo-tools.json?ref=$1")
+            case "$status" in
+              200) jq -r .content "$body" | base64 -d | jq -c . ;;
+              404) echo '{}' ;;
+              *) echo "::error::Reading .repo-tools.json at $1 returned HTTP $status." >&2; return 1 ;;
+            esac
           }
-          old_config=$(release "$BASE_SHA")
-          new_config=$(release "$HEAD_SHA")
-          old=$(printf '%s' "$old_config" | jq -r '.version // empty' 2>/dev/null || true)
-          new=$(printf '%s' "$new_config" | jq -r '.version // empty' 2>/dev/null || true)
+          old_config=$(config "$BASE_SHA")
+          new_config=$(config "$HEAD_SHA")
+          old=$(jq -r '.version // empty' <<<"$old_config")
+          new=$(jq -r '.version // empty' <<<"$new_config")
           [ -n "$old" ] && [ -n "$new" ] && [ "$old" != "$new" ] \
             || skip "This PR does not move the repo-tools release (${old:-none} -> ${new:-none})."
           semver='^[0-9]+\.[0-9]+\.[0-9]+$'
@@ -454,7 +462,6 @@ jobs:
             echo 'refresh=true'
             echo "version=$new"
             echo "repo-tools-sha=$sha"
-            echo "head-tree=$(api "repos/$REPOSITORY/git/commits/$HEAD_SHA" | jq -r .tree.sha)"
           } >>"$GITHUB_OUTPUT"
 
       - name: Set up Node.js for repo-adopt
@@ -482,10 +489,14 @@ jobs:
             file=${file#./}
             [ -L "$file" ] && { echo "::error::repo-adopt left a symlink at $file."; exit 1; }
             if [ -f "$work/before/$file" ] && cmp -s "$file" "$work/before/$file"; then continue; fi
-            mode=100644
-            [ -x "$file" ] && mode=100755
-            changes=$(jq -c --arg path "$file" --arg mode "$mode" --rawfile content "$file" \
-              '. + [{path: $path, mode: $mode, type: "blob", content: $content}]' <<<"$changes")
+            # The commit API writes regular files only; repo-adopt's one
+            # executable output, a Husky hook, is seeded once and never refreshed.
+            if [ -x "$file" ]; then
+              echo "::error::repo-adopt changed executable $file; adopt this release with a reviewed repo-adopt PR."
+              exit 1
+            fi
+            changes=$(jq -c --arg path "$file" --rawfile content "$file" \
+              '. + [{path: $path, content: $content}]' <<<"$changes")
           done < <(find . -type f -print0 -o -type l -print0)
           if [ "$changes" = '[]' ]; then
             echo "Files repo-adopt owns already match this release."
@@ -523,6 +534,9 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
 
+      # createCommitOnBranch moves the branch only if it still points at the
+      # head that was rendered (expectedHeadOid), atomically, so a rewind or
+      # newer push during rendering is never overwritten or resurrected.
       - name: Commit the refresh to the Renovate branch
         if: steps.render.outputs.changed == 'true'
         env:
@@ -530,36 +544,37 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          HEAD_TREE: ${{ steps.inspect.outputs.head-tree }}
           VERSION: ${{ steps.inspect.outputs.version }}
         run: |
           set -euo pipefail
-          api() {
-            curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.github+json' \
-              "https://api.github.com/repos/$REPOSITORY/$@"
-          }
-          send() { api "$2" -X "$1" --data-binary @-; }
           work="$RUNNER_TEMP/refresh-repo-tools"
-          tree=$(jq -c --arg base "$HEAD_TREE" '{base_tree: $base, tree: .}' "$work/changes.json" \
-            | send POST git/trees | jq -r .sha)
-          commit=$(jq -nc --arg tree "$tree" --arg parent "$HEAD_SHA" --arg version "$VERSION" \
-            '{tree: $tree, parents: [$parent],
-              message: "chore(deps): refresh files repo-adopt owns for repo-tools v\($version)\n\nRendered by repo-adopt from the jlapenna/repo-tools v\($version) release, which this Renovate PR adopts."}' \
-            | send POST git/commits | jq -r .sha)
-          # force=false: the branch moves only as a fast-forward of the head
-          # that was rendered. If Renovate moved it meanwhile, its own event
-          # renders the newer head.
-          if ! jq -nc --arg sha "$commit" '{sha: $sha, force: false}' \
-            | send PATCH "git/refs/heads/$HEAD_REF" >/dev/null; then
-            current=$(api "git/ref/heads/$HEAD_REF" | jq -r .object.sha)
-            if [ "$current" != "$HEAD_SHA" ]; then
-              echo "::notice::$HEAD_REF moved past $HEAD_SHA; its newer head renders on its own event."
-              exit 0
-            fi
-            echo "::error::Could not move $HEAD_REF to the refresh (a .github/workflows change needs the App's workflows grant)."
-            exit 1
+          request=$(jq -c --arg repo "$REPOSITORY" --arg branch "$HEAD_REF" \
+            --arg head "$HEAD_SHA" --arg version "$VERSION" '{
+              query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                expectedHeadOid: $head,
+                message: {
+                  headline: "chore(deps): refresh files repo-adopt owns for repo-tools v\($version)",
+                  body: "Rendered by repo-adopt from the jlapenna/repo-tools v\($version) release, which this Renovate PR adopts."
+                },
+                fileChanges: {additions: [.[] | {path, contents: (.content | @base64)}]}
+              }}}' "$work/changes.json")
+          response=$(curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" \
+            https://api.github.com/graphql --data-binary @- <<<"$request")
+          commit=$(jq -r '.data.createCommitOnBranch.commit.oid // empty' <<<"$response")
+          if [ -n "$commit" ]; then
+            echo "Committed $commit (repo-tools v$VERSION) to $HEAD_REF."
+            exit 0
           fi
-          echo "Committed $commit (repo-tools v$VERSION) to $HEAD_REF."
+          current=$(curl -fsS -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/repos/$REPOSITORY/git/ref/heads/$HEAD_REF" | jq -r .object.sha)
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "::notice::$HEAD_REF no longer points at $HEAD_SHA; not refreshed. A newer renovate[bot] head renders on its own event."
+            exit 0
+          fi
+          echo "::error::Could not commit the repo-tools v$VERSION refresh to $HEAD_REF (a .github/workflows change needs the App's workflows grant): $(jq -c .errors <<<"$response")"
+          exit 1
 
   reconcile-automerge:
     if: >

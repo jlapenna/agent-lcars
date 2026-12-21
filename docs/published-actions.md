@@ -301,8 +301,9 @@ accepts.
     release reachable from repo-tools `main`. The tarball is downloaded by
     that SHA, in a step with no token.
   - Write: the App token is minted only after rendering changed something.
-    The commit is created through the API, so it is verified, and the
-    branch moves only by fast-forward from the rendered head.
+    `createCommitOnBranch` makes a verified commit and lands it only if the
+    branch still points at the rendered head (`expectedHeadOid`). The job
+    has no concurrency group, so a stale run can't cancel the current one.
 - A cross-repository `uses:` download contains the whole referenced repository.
   An action that relies on a sibling path must declare that dependency in its
   manifest.
@@ -405,7 +406,7 @@ bumps `.repo-tools.json`'s `version` in the same PR as the repository's other
 repo-tools pins. When renovate[bot] opens or updates such a PR,
 `agent-automerge-reusable.yml`'s `refresh-repo-tools` job renders the owned
 files with `repo-adopt` from the new release and commits any change to the
-Renovate branch as `agent-lcars[bot]` through the API. The App commit runs
+Renovate branch as `agent-lcars[bot]` through the GraphQL API. The App commit runs
 CI normally, and the first `--check` run fails until it lands. The App's own
 commit event is not sent by renovate[bot], so it starts no second render.
 The preset lists the App's commit author in `gitIgnoredAuthors`, so Renovate
