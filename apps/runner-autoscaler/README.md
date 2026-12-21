@@ -68,7 +68,7 @@ A snapshot may also carry `jobStartup`: the listener's
 one cumulative-count vector per recorded minute over the last 30 minutes
 (`bounds` are the finite bucket bounds in seconds, and each interval's last
 count is the `+Inf` bucket), plus `startedAt`, when the oldest interval
-began. The console's Bridge and Shuttlebay sum lanes
+began. The console's Shuttlebay sums lanes
 per minute for CI wait p50. Each autoscaler replica keeps the window in
 memory. It is absent until two snapshots are known. A listener restart, a
 vanished histogram, a bucket-layout change or a gap of more than two minutes
@@ -111,7 +111,8 @@ extra Firestore writes. Fleet totals require a consistent inventory and one
 fresh snapshot per configured lane, including lanes that never published or
 whose documents have been removed by TTL. During producer rollout, older
 snapshots without inventory remain visible as individual Shuttlebay lanes but
-cannot establish complete fleet totals; Bridge and Agents report unavailable
+cannot establish complete fleet totals; the console's CI runners figure,
+Bridge's Shuttlebay summary and Shuttlebay report unavailable
 until the current producer contract arrives. Homelab owns producer delivery.
 
 `orchestrator.yml`'s whole schema is:

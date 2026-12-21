@@ -735,6 +735,8 @@ What moving onto the one helper and toolbar changed on screen:
 
 ## Changing this
 
-Adding a destination, a list or a detail route starts here. State the thing it
-owns and check the tables above: if the thing already has a home, extend that
-home instead.
+Every Console feature starts here, before any code: a new destination,
+list, detail route, figure or Bridge summary is specified in this document
+(and drawn in the design prototype, `design/README.md`) first, then built to
+match. State the thing it owns and check the tables above: if the thing
+already has a home, extend that home instead.
