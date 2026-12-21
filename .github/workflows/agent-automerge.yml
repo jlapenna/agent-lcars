@@ -1,4 +1,5 @@
 # Managed by repo-adopt (jlapenna/repo-tools). Change .repo-tools.json and rerun repo-adopt.
+# A Renovate PR that bumps repo-tools re-renders it at the new release.
 name: Agent PR Auto-Merge
 
 # Thin caller of jlapenna/agent-lcars' fleet-published
