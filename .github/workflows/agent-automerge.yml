@@ -1,61 +1,43 @@
+# Managed by Copier.
 name: Agent PR Auto-Merge
 
-# Thin caller of the fleet-published agent-automerge-reusable.yml (#1312 U4
-# moved the logic there so homelab and sprinkles run this same surface -
-# see docs/published-actions.md). This file owns what `workflow_call`
-# cannot carry: the triggers below and this repo's parameter values. Every
-# non-draft, same-repository PR other than a dependency bot's gets squash
-# auto-merge enabled the moment it's opened or marked ready; the Protect
-# main ruleset's required approval, thread resolution and checks gate the
-# merge. PRs whose author is one of this repo's coding-agent bot identities
-# (vars.AGENT_BOT_LOGINS - a JSON array) are also claimed for the fleet.
-# Adding a new agent pipeline only needs its bot login appended to that one
-# repo variable - never a change to this workflow.
+# Thin caller of jlapenna/agent-lcars' fleet-published
+# agent-automerge-reusable.yml (its docs/published-actions.md owns the
+# contract). Every non-draft, same-repository PR other than a dependency
+# bot's is armed for squash auto-merge when it opens or becomes ready, with a
+# repository-scoped Agent LCARS App token, so the App's merge emits the
+# normal push/workflow_run chain, closes linked issues, and deletes the
+# branch. The ruleset's approval, thread resolution and checks gate it.
 
 on:
   # App credentials must only enter workflow code loaded from the trusted
-  # default branch. pull_request_target provides the PR metadata this workflow
-  # needs without evaluating the PR head; no job in this workflow checks out or
-  # executes PR content. A same-repository pull_request trigger would expose the
-  # fleet private key to workflow YAML changed on that branch.
-  # This repository is public, so GitHub runs this trigger only under the
-  # Actions event policy in infra/github-actions-policy; keep its allowed
-  # events equal to this `on:` block (contract-tested).
+  # default branch. pull_request_target supplies PR metadata without
+  # evaluating the PR head; no job here checks out or executes PR content.
   pull_request_target:
-    # `synchronize` and `reopened` are recovery triggers: if the opening event
-    # was missed while Actions was unavailable, the next normal PR mutation
-    # retries the idempotent arm instead of leaving the PR stranded.
-    # Labeling a PR status:needs-human disarms it; removing the label re-arms.
+    # status:needs-human disarms when labeled and re-arms when removed.
     types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
-  # Reconciliation repairs arms missed by event delivery, with only a daily
-  # backstop. App-token merges emit the normal push chain, close linked
-  # issues, and delete merged branches.
+  # Reconciliation repairs an arm missed by event delivery.
   push:
     branches: [main]
-  # A PR's checks succeeding is when an armed PR turns green, the moment the
-  # stale bot-review dismissal and App workflow-file merge can act. App-pushed
-  # PR heads emit workflow_run normally. The reusable admits only successful
-  # pull_request-triggered runs. List every workflow that posts checks on a
-  # PR head: the sweep's green gate waits on all of them, not just required
-  # checks.
+  # A PR turns green when the last workflow posting checks on its head
+  # succeeds. Every workflow but this one is subscribed, so a new check
+  # workflow needs no change here; the reusable admits only successful
+  # same-repository pull_request runs, and main-branch runs start none.
   workflow_run:
-    workflows: [CI, CodeQL]
+    workflows: ['**', '!Agent PR Auto-Merge']
+    branches-ignore: [main]
     types: [completed]
   # Daily backstop, not a poll: an arm event lost to an Actions outage or a
-  # sweep that failed transiently waits at most a day, or run a plain
-  # workflow_dispatch. Approvals and thread resolution need no trigger:
-  # GitHub's own auto-merge acts on them.
+  # transiently failed sweep emits no subscribable event.
   schedule:
-    - cron: '17 9 * * *'
+    - cron: '53 9 * * *'
+  # Manual repair, e.g. after an Actions outage dropped events.
   workflow_dispatch:
 
 permissions:
   actions: write
   checks: read
   contents: write
-  # The reusable's App token is scoped separately and more narrowly. These
-  # caller permissions retain enough GITHUB_TOKEN authority for the parked-PR
-  # cancellation job and for a deliberate future fallback rollout.
   issues: write
   pull-requests: write
   statuses: read
@@ -72,12 +54,13 @@ concurrency:
 
 jobs:
   automerge:
-    uses: ./.github/workflows/agent-automerge-reusable.yml
+    uses: jlapenna/agent-lcars/.github/workflows/agent-automerge-reusable.yml@main # latest
     with:
       bot-logins: ${{ vars.AGENT_BOT_LOGINS }}
       fleet-login: ${{ vars.AGENT_FLEET_LOGIN }}
       app-token-enabled: true
       app-client-id: ${{ vars.AGENT_LCARS_CLIENT_ID }}
+      # Glue work must never queue behind a long agent session.
       runs-on: '["agent-lcars-ci-control"]'
     secrets:
       APP_PRIVATE_KEY: ${{ secrets.AGENT_LCARS_PRIVATE_KEY }}

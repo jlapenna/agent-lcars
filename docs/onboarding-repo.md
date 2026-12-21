@@ -29,14 +29,13 @@ One command runs the repository-change steps end to end:
 ```sh
 node tools/fleet-onboard-run.mjs --repo OWNER/NAME \
   [--runner-label NAME-default] \
-  [--ci-workflow ci.yml --ci-checks "A,B" [--ci-workflow-name NAME]] \
+  [--ci-workflow ci.yml --ci-checks "A,B"] \
   [--alias NAME] [--copy-from OWNER/MEMBER] \
   [--private-key-command CMD] [--fleet-token-command CMD] \
   [--homelab ../homelab-dev] [--workdir DIR] \
   [--dry-run] [--skip target|lcars|homelab|github]...
 ```
 
-`--ci-workflow-name`, when given, needs one name per `--ci-workflow`, in order.
 `--skip` is repeatable (or comma-separated) and names the steps to leave out:
 `target` (auto-merge caller PR), `lcars` (admission PR), `homelab` (membership PR), and
 `github` (variables, secret, installations, labels). `--workdir` holds the
@@ -159,23 +158,20 @@ For a Homelab service repository, use [service-template](https://github.com/jlap
 with Copier to generate the shared callers and guide. The template includes
 `agent-automerge.yml`.
 
-If a repository lacks the caller, generate it for admission:
+Any other repository takes only the caller from the same template:
 
 ```sh
 node tools/fleet-onboard.mjs scaffold --repo OWNER/NAME --target ../NAME \
-  [--runner-label NAME-ci] \
-  [--ci-workflow ci.yml [--ci-workflow-name CI]] \
-  [--default-branch BRANCH] [--check]
+  [--runner-label NAME-ci] [--ci-workflow ci.yml --ci-checks "A,B"] [--check]
 ```
 
-The command creates only `.github/workflows/agent-automerge.yml` and reports
-missing subscriptions in an existing caller. `--ci-workflow` names an
-additional workflow whose required check runs on the PR head. Repeat it for
-each workflow and supply its `name:` using `--ci-workflow-name` if its file
-does not exist yet. The command discovers the standard validation, Gitleaks
-and image workflows when those files run on pull requests.
-`--runner-label` selects the admitted lane for auto-merge. The default is
-`ubuntu-slim`. `--check` reports whether the caller would need to be added.
+The command runs `uvx copier copy` with `automerge_only=true` and creates
+only `.github/workflows/agent-automerge.yml` and `.copier-answers.yml`; commit
+both. It reports an existing caller that Copier does not own instead of
+replacing it. The caller subscribes to every workflow, so no workflow names
+are needed. `--runner-label` selects the admitted lane for auto-merge. The
+default is `ubuntu-slim`. `--ci-workflow` and `--ci-checks` name the checks the
+ruleset requires. `--check` reports whether the caller would need to be added.
 
 Before opening the target PR, verify that the repo-owned Terraform root
 requires only observed check contexts. Verify the chosen workflows provide

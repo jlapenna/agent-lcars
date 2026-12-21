@@ -340,6 +340,7 @@ describe('apply path', () => {
       'add',
       '--',
       '.github/workflows/agent-automerge.yml',
+      '.copier-answers.yml',
     ]);
     expect(calls.find(has('checkout -q -B'))?.args).toContain('origin/trunk');
     const scaffold = calls.find(has('fleet-onboard.mjs scaffold'));

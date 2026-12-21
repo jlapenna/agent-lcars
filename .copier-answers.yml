@@ -1,0 +1,7 @@
+# Managed by Copier.
+_commit: v1.0.20
+_src_path: https://github.com/jlapenna/service-template.git
+agent_lcars_ref: main
+automerge_only: true
+check_runner: agent-lcars-ci-control
+service_name: agent-lcars

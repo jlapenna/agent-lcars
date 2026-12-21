@@ -32,6 +32,11 @@ name: Repo Validation
 # or Kubernetes CronJob in the caller's tracked files needs an adjacent
 # `# schedule-justification: <reason>` comment, so
 # `git grep schedule-justification` is the caller's inventory.
+#
+# The template check keeps every fleet repository's agent-automerge.yml the
+# file jlapenna/service-template renders: Copier conformance fails any
+# template-rendered file that differs from its pinned render. Renovate's
+# copier update is the only way the caller changes.
 
 on:
   workflow_call:
@@ -144,3 +149,7 @@ jobs:
 
       - name: actionlint
         run: actionlint -color
+
+      - name: Check Copier conformance
+        if: hashFiles('.copier-answers.yml') != ''
+        uses: jlapenna/service-template/.github/actions/copier-conformance@main

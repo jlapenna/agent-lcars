@@ -1,5 +1,4 @@
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -18,12 +17,14 @@ import {
   ADMIT_FILES,
   applyAdmit,
   AUTOMERGE_CALLER,
+  COPIER_ANSWERS,
   main,
   membershipGaps,
   OnboardError,
   planAdmit,
   readMembership,
   resolveSpec,
+  TEMPLATE_SOURCE,
 } from '../fleet-onboard.mjs';
 import { assertVariables, auditRepository } from '../verify-onboarding.mjs';
 
@@ -291,73 +292,124 @@ describe('admit', () => {
 });
 
 describe('auto-merge caller', () => {
-  it('subscribes to the actual PR check workflows and writes only the caller', () => {
+  // Stands in for uvx: records the Copier invocation and renders what the
+  // auto-merge-only profile renders.
+  function fakeCopier(calls: string[][]) {
+    return (command: string, args: string[]) => {
+      calls.push([command, ...args]);
+      const target = args.at(-1) as string;
+      write(target, AUTOMERGE_CALLER, 'name: Agent PR Auto-Merge\n');
+      write(target, COPIER_ANSWERS, '_commit: v1.0.20\n');
+      return { status: 0, stdout: '', stderr: '' };
+    };
+  }
+
+  function runWith(argv: string[], spawn: unknown) {
+    const log: string[] = [];
+    const code = main(argv, {
+      root: repoRoot,
+      log: (line: string) => log.push(line),
+      spawn,
+    });
+    return { code, log };
+  }
+
+  it('renders only the caller and its answers from service-template', () => {
     const target = scratch('fleet-onboard-target');
     const existing = {
-      '.github/fleet-onboard.json': '{"profile":"service"}\n',
       '.github/workflows/ci.yml': 'name: Build, Test\non: [pull_request]\n',
-      '.github/workflows/gitleaks.yml': 'name: Secrets\non: pull_request\n',
-      '.github/workflows/image.yml': 'name: image\non:\n  workflow_call:\n',
-      '.github/workflows/publish.yml': '# Existing publisher\n',
       'AGENTS.md': '# Existing agent guide\n',
-      'renovate.json': '{}\n',
     };
     for (const [file, text] of Object.entries(existing))
       write(target, file, text);
     const entries = readdirSync(target, { recursive: true, encoding: 'utf8' });
+    const calls: string[][] = [];
     const args = [
       'scaffold',
       '--repo',
       'example/project',
       '--target',
       target,
-      '--ci-workflow',
-      'ci.yml',
-      '--default-branch',
-      'trunk',
+      '--runner-label',
+      'project-ci',
     ];
-    expect(run([...args, '--check']).code).toBe(1);
-    expect(existsSync(path.join(target, AUTOMERGE_CALLER))).toBe(false);
-    expect(run(args).code).toBe(0);
+    expect(runWith([...args, '--check'], fakeCopier(calls)).code).toBe(1);
+    expect(calls).toEqual([]);
+    expect(runWith(args, fakeCopier(calls)).code).toBe(0);
+    expect(calls).toEqual([
+      [
+        'uvx',
+        'copier',
+        'copy',
+        '--defaults',
+        '--quiet',
+        '--data',
+        'service_name=project',
+        '--data',
+        'automerge_only=true',
+        '--data',
+        'check_runner=project-ci',
+        TEMPLATE_SOURCE,
+        target,
+      ],
+    ]);
     expect(
       readdirSync(target, { recursive: true, encoding: 'utf8' }).sort(),
-    ).toEqual([...entries, AUTOMERGE_CALLER].sort());
-    const caller = parseYaml(read(target, AUTOMERGE_CALLER));
-    expect(caller.on.push.branches).toEqual(['trunk']);
-    expect(caller.on.workflow_run.workflows).toEqual([
-      'Build, Test',
-      'Secrets',
-    ]);
-    expect(caller.jobs.automerge.uses).toBe(
-      'jlapenna/agent-lcars/.github/workflows/agent-automerge-reusable.yml@main',
+    ).toEqual(
+      [...entries, '.github/workflows/agent-automerge.yml', COPIER_ANSWERS]
+        .filter((entry, index, all) => all.indexOf(entry) === index)
+        .sort(),
     );
-    expect(run([...args, '--check']).code).toBe(0);
+    expect(runWith([...args, '--check'], fakeCopier(calls)).code).toBe(0);
+    expect(calls).toHaveLength(1);
     for (const [file, text] of Object.entries(existing))
       expect(read(target, file)).toBe(text);
   });
 
-  it('reports a missing subscription without replacing an existing caller', () => {
+  it('reports a caller that Copier does not own without replacing it', () => {
     const target = scratch('fleet-onboard-target');
-    const content =
-      'name: Existing auto-merge\non:\n  workflow_run:\n    workflows: [CI]\n';
+    const content = 'name: Existing auto-merge\n';
     write(target, AUTOMERGE_CALLER, content);
-    write(
-      target,
-      '.github/workflows/image.yml',
-      'name: Image\non: [pull_request]\n',
+    const calls: string[][] = [];
+    const result = runWith(
+      ['scaffold', '--repo', 'example/project', '--target', target],
+      fakeCopier(calls),
     );
-    const result = run([
-      'scaffold',
-      '--repo',
-      'example/project',
-      '--target',
-      target,
-    ]);
     expect(result.code).toBe(1);
     expect(result.log).toContain(
-      `conflict\t${AUTOMERGE_CALLER}\tworkflow_run.workflows does not list ["Image"]`,
+      `conflict\t${AUTOMERGE_CALLER}\t${AUTOMERGE_CALLER} exists without ${COPIER_ANSWERS}; render the caller from jlapenna/service-template with Copier (docs/onboarding-repo.md)`,
     );
+    expect(calls).toEqual([]);
     expect(read(target, AUTOMERGE_CALLER)).toBe(content);
+  });
+
+  it('fails when Copier fails or renders nothing', () => {
+    const target = scratch('fleet-onboard-target');
+    const args = ['scaffold', '--repo', 'example/project', '--target', target];
+    expect(() =>
+      runWith(args, () => ({ status: 1, stdout: '', stderr: 'no network\n' })),
+    ).toThrow('uvx copier copy failed: no network');
+    expect(() =>
+      runWith(args, () => ({ status: 0, stdout: '', stderr: '' })),
+    ).toThrow(`copier did not render ${AUTOMERGE_CALLER}`);
+  });
+
+  it('refuses a repository whose default branch is not main', () => {
+    const target = scratch('fleet-onboard-target');
+    expect(() =>
+      runWith(
+        [
+          'scaffold',
+          '--repo',
+          'example/project',
+          '--target',
+          target,
+          '--default-branch',
+          'trunk',
+        ],
+        fakeCopier([]),
+      ),
+    ).toThrow('reconciles on pushes to main; example/project uses trunk');
   });
 
   it('rejects invalid target options', () => {

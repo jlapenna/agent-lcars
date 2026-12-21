@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { ADMIT_FILES, AUTOMERGE_CALLER } from './fleet-onboard.mjs';
+import { ADMIT_FILES, SCAFFOLD_FILES } from './fleet-onboard.mjs';
 
 export const STEPS = Object.freeze(['target', 'lcars', 'homelab', 'github']);
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
@@ -191,8 +191,6 @@ function scaffoldArgs(spec, extra = []) {
   const args = ['--repo', spec.repo.full];
   if (spec.runnerLabel) args.push('--runner-label', spec.runnerLabel);
   for (const file of spec.ciWorkflows) args.push('--ci-workflow', file);
-  for (const name of spec.ciWorkflowNames)
-    args.push('--ci-workflow-name', name);
   if (spec.ciChecks) args.push('--ci-checks', spec.ciChecks);
   return [...args, ...extra];
 }
@@ -312,7 +310,7 @@ export function stepTarget(ctx) {
     return {
       status: 'blocked',
       detail:
-        'the existing agent-automerge caller is missing workflow subscriptions; correct it in the repository and re-run',
+        'the existing agent-automerge caller is not rendered from jlapenna/service-template; adopt it with Copier and re-run',
     };
   if (run.dryRun)
     return {
@@ -325,7 +323,7 @@ export function stepTarget(ctx) {
   const changed = commitAndPush(run, target, {
     branch,
     message: 'chore: join the Agent LCARS fleet',
-    paths: [AUTOMERGE_CALLER],
+    paths: [...SCAFFOLD_FILES],
   });
   if (!changed)
     return {
@@ -625,7 +623,6 @@ export function resolveRunSpec(options) {
     alias: options.alias || null,
     runnerLabel: options['runner-label'] || null,
     ciWorkflows: split(options['ci-workflow']),
-    ciWorkflowNames: split(options['ci-workflow-name']),
     ciChecks: options['ci-checks'] || null,
     copyFrom: parseRepo(
       options['copy-from'] ?? 'jlapenna/sync-padd',
@@ -678,7 +675,7 @@ export function runAll({
 
 const USAGE = `usage:
   fleet-onboard-run.mjs --repo OWNER/NAME [--runner-label L]
-      [--ci-workflow FILE]... [--ci-workflow-name NAME]... [--ci-checks "A,B"]
+      [--ci-workflow FILE]... [--ci-checks "A,B"]
       [--alias NAME]
       [--copy-from OWNER/NAME] [--private-key-command CMD]
       [--fleet-token-command CMD]
@@ -698,7 +695,6 @@ export function parseCli(argv) {
       alias: { type: 'string' },
       'runner-label': { type: 'string' },
       'ci-workflow': { type: 'string', multiple: true },
-      'ci-workflow-name': { type: 'string', multiple: true },
       'ci-checks': { type: 'string' },
       'copy-from': { type: 'string' },
       'private-key-command': { type: 'string' },
