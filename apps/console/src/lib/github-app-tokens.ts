@@ -363,6 +363,18 @@ export const REVIEWER_PERMISSIONS: Record<string, string> = {
   pull_requests: 'write',
 };
 
+/** What the Console's review-thread resolution mints, used for the
+ * `resolveReviewThread` mutation and nothing else (#4166). GitHub refuses
+ * that mutation to an installation token without `contents: write`
+ * ("Resource not accessible by integration"), so `REVIEWER_PERMISSIONS`
+ * cannot resolve the reviewer's own threads. The route checks each thread
+ * with a `REVIEWER_PERMISSIONS` token first and only mints this one for a
+ * thread it has already proven is this reviewer's, on this run's PR. */
+export const REVIEWER_THREAD_PERMISSIONS: Record<string, string> = {
+  contents: 'write',
+  pull_requests: 'write',
+};
+
 /** What a brokered review run holds (#3595): it reads the pull request,
  * discussion and CI, and nothing it holds can approve, request changes,
  * comment or resolve a thread. It submits its verdict, park and thread

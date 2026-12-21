@@ -4767,6 +4767,7 @@ describe('brokered review publication (#3595)', () => {
       reviewerCheckoutV2: true,
       reviewerTokens: provider('reviewer-write-token'),
       reviewerRunTokens: provider('reviewer-read-token'),
+      reviewerThreadTokens: provider('reviewer-thread-token'),
     };
     expect(
       (await call(reviewContext, 'POST', runPath(runId, '/heartbeat'))).status,
@@ -5106,12 +5107,87 @@ describe('brokered review publication (#3595)', () => {
         resolved: ['own'],
         refused: ['human', 'impostor', 'otherPr', 'missing'],
       });
+      const authorization = (init: RequestInit) =>
+        (init.headers as Record<string, string>)['authorization'];
       const mutations = github.mock.calls.filter(([, init]) =>
         String(init.body).includes('resolveReviewThread'),
       );
       expect(mutations).toHaveLength(1);
+      // GitHub refuses the mutation without contents: write (#4166), so only
+      // it carries the thread token; every ownership lookup keeps the
+      // publication token.
+      expect(authorization(mutations[0][1])).toBe(
+        'Bearer reviewer-thread-token',
+      );
+      const lookups = github.mock.calls.filter(
+        ([, init]) => !String(init.body).includes('resolveReviewThread'),
+      );
+      expect(lookups.length).toBeGreaterThan(0);
+      for (const [, init] of lookups)
+        expect(authorization(init)).toBe('Bearer reviewer-write-token');
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('logs the GraphQL error when GitHub refuses to resolve an own thread', async () => {
+    const { runId, reviewContext } = await brokeredReviewRun();
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const github = vi.fn(async (_url: string, init: RequestInit) => {
+      const { query } = JSON.parse(String(init.body)) as { query: string };
+      return Response.json(
+        query.includes('resolveReviewThread(')
+          ? {
+              data: { resolveReviewThread: null },
+              errors: [
+                {
+                  type: 'FORBIDDEN',
+                  message: 'Resource not accessible by integration',
+                },
+              ],
+            }
+          : {
+              data: {
+                node: {
+                  isResolved: false,
+                  pullRequest: {
+                    number: 42,
+                    repository: { nameWithOwner: 'jlapenna/agent-lcars' },
+                  },
+                  comments: {
+                    nodes: [
+                      {
+                        author: {
+                          __typename: 'Bot',
+                          login: 'agent-lcars-reviewer',
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+      );
+    });
+    vi.stubGlobal('fetch', github);
+    try {
+      const result = await call(
+        reviewContext,
+        'POST',
+        runPath(runId, '/review-threads/resolve'),
+        { threadIds: ['own'] },
+      );
+      expect(result.json).toEqual({ resolved: [], refused: ['own'] });
+      expect(
+        warn.mock.calls.some((args) =>
+          args.some((arg) =>
+            String(arg).includes('Resource not accessible by integration'),
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
     }
   });
 });
