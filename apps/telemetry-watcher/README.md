@@ -105,6 +105,14 @@ publish-then-pin scheme whose pin silently went stale for months (#29).
    authoritative final doc with `transcriptGcsUri` attached — see
    `src/lib/finalize.ts`. It runs whether or not live hooks were active, so
    every run still gets an ended doc and a browsable archived transcript.
+   Every transcript and OpenCode resume export is read through
+   `redactSecrets` first: the Pod's own credentials (the files
+   `direct-runner.sh`'s `runner_secret_files` lists in
+   `LCARS_REDACT_SECRET_FILES`, the secret environment variables, and GitHub
+   token shapes) become `[REDACTED]` in the archive and the session doc
+   (jlapenna/homelab#4683). This keeps the runner's own bearers out of the
+   archive; it is not a boundary against a credential the agent fetched
+   from elsewhere.
 
 3. **Resume, pre-run (`runner resume` — native work items sub-project 6):**
    `direct-runner.sh` runs it before the provider when the dispatched work

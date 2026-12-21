@@ -24,6 +24,7 @@ import {
   CaptureOpenCodeExportsResult,
 } from './opencode-export-capture';
 import { RunnerConfig } from './runner-config';
+import { loadRunnerSecrets, redactSecrets } from './runner-secrets';
 import {
   readSessionStatusOverlay as defaultReadSessionStatusOverlay,
   readSessionTitleOverlay as defaultReadSessionTitleOverlay,
@@ -75,6 +76,9 @@ export interface FinalizeSidecarOptions {
     cwd: string,
   ) => Promise<{ owner: string; name: string } | undefined>;
   uploadTranscript?: (options: UploadTranscriptOptions) => Promise<void>;
+  /** Test-only injection point; production reads the Pod's own credentials
+   * with `loadRunnerSecrets`. */
+  secrets?: readonly string[];
   captureOpenCodeExports?: (
     options: CaptureOpenCodeExportsOptions,
   ) => CaptureOpenCodeExportsResult | Promise<CaptureOpenCodeExportsResult>;
@@ -139,8 +143,14 @@ export async function finalizeSidecar(
 ): Promise<void> {
   const { config, store } = options;
   const discover = options.discover ?? discoverTranscriptFiles;
-  const readFile =
+  // Every transcript and export is read through this one redacting reader,
+  // so neither the archived objects nor the summaries reduced from them can
+  // carry a credential this Pod holds (jlapenna/homelab#4683). The secrets
+  // are read after the provider has exited, so a rotated token is current.
+  const secrets = options.secrets ?? loadRunnerSecrets();
+  const readRaw =
     options.readFile ?? ((p: string) => fs.readFileSync(p, 'utf8'));
+  const readFile = (p: string): string => redactSecrets(readRaw(p), secrets);
   const exists = options.exists ?? ((p: string) => fs.existsSync(p));
   const resolveGitBranch = options.resolveGitBranch ?? defaultResolveGitBranch;
   const resolveGitRepo = options.resolveGitRepo ?? defaultResolveGitRepo;

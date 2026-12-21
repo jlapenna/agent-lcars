@@ -34,6 +34,10 @@ export tmp
 # telemetry) independent of whatever the host has under /run/secrets.
 export HOOK_TELEMETRY_CREDENTIALS_FILE="$tmp/no-hook-telemetry-writer.json"
 export HINDSIGHT_TOKEN_FILE="$tmp/no-hindsight-token"
+# The runner lists every file here as a credential for finalize to redact;
+# keep the host's own mounted secrets out of the scenarios.
+export RUNNER_SECRETS_DIR="$tmp/run-secrets"
+mkdir -p "$RUNNER_SECRETS_DIR"
 unset HINDSIGHT_API_TOKEN HINDSIGHT_DISABLED HINDSIGHT_CONFIG HINDSIGHT_BANK_ID
 # direct-runner resolves provider configuration from these before $HOME. Each
 # scenario sets a private $HOME, so a caller's value would point the runner's
@@ -892,6 +896,7 @@ echo "$@" >> "$NODE_ARGS_LOG"
 # <script> <args>` shape), so the subcommand pair is $2/$3, not $1/$2.
 if [ "${2:-}" = runner ] && [ "${3:-}" = finalize ]; then
   printf '%s' "${OPENCODE_RESOLVED_MODEL:-}" > "${OPENCODE_RESOLVED_MODEL_LOG:-/dev/null}"
+  printf '%s\n' "${LCARS_REDACT_SECRET_FILES:-}" > "${REDACT_SECRET_FILES_LOG:-/dev/null}"
   prev=""
   last_message_path=""
   for arg in "$@"; do
@@ -3469,9 +3474,21 @@ grep -Fq 'Bash,Edit,Write,MultiEdit,mcp__hindsight__*' "$CLAUDE_ARGS_LOG" ||
 
 printf 'fake-hindsight-token-secret987654\n' > "$tmp/hindsight-api-token"
 export HINDSIGHT_TOKEN_FILE="$tmp/hindsight-api-token"
+printf 'fake-provider-key-secret\n' > "$RUNNER_SECRETS_DIR/opencode-llm-api-key"
+export REDACT_SECRET_FILES_LOG="$tmp/redact-secret-files.log"
 run_scenario hindsight-enabled-per-repo claude
 export HINDSIGHT_TOKEN_FILE="$tmp/no-hindsight-token"
+rm -f "$RUNNER_SECRETS_DIR/opencode-llm-api-key"
+unset REDACT_SECRET_FILES_LOG
 [ "$rc" -eq 0 ] || fail "hindsight-enabled-per-repo scenario failed"
+# finalize redacts the Pod's own credentials from what it archives
+# (jlapenna/homelab#4683): it must be told every mounted credential file.
+grep -Fxq "$tmp/hindsight-api-token" "$tmp/redact-secret-files.log" ||
+  fail "finalize was not given the Hindsight token file to redact ($(cat "$tmp/redact-secret-files.log"))"
+grep -Fxq "$RUNNER_SECRETS_DIR/opencode-llm-api-key" "$tmp/redact-secret-files.log" ||
+  fail "finalize was not given the mounted secrets to redact ($(cat "$tmp/redact-secret-files.log"))"
+! grep -q 'fake-hindsight-token-secret987654' "$tmp/redact-secret-files.log" ||
+  fail "finalize received a secret value instead of its file path"
 [ "$(stat -c '%a' "$HOME/.hindsight/coding-agent.json")" = "600" ] ||
   fail "coding-agent.json must be mode 0600"
 jq -e '
