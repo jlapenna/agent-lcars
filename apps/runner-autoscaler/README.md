@@ -237,10 +237,13 @@ publication enabled; `lost_run_sessions.go`). A missing credentials file or fail
 install prints a `::warning::` and the run continues without live
 telemetry; there is no polling sidecar fallback.
 
-The poller starts only after the Kubernetes preflight below passes, then sends
-a claim body containing only its runner identity. The server derives
-claimable pipelines from the authenticated `work.executor` grant; no
-autoscaler-local pipeline allowlist exists.
+The poller starts only after the Kubernetes preflight below passes. A failed
+preflight is retried with backoff (10 seconds doubling to 2 minutes) until it
+passes, so an API server that is briefly unreachable at startup delays claiming
+instead of leaving the executor misconfigured until its next restart. Once the
+preflight passes, the poller sends a claim body containing only its runner
+identity. The server derives claimable pipelines from the authenticated
+`work.executor` grant; no autoscaler-local pipeline allowlist exists.
 
 Admission is provider-aware. The server selects the FIFO head of the granted
 pipeline with the fewest live claimed runs; provider-head age breaks occupancy
@@ -633,7 +636,8 @@ The metrics endpoint exposes the queue worker's own health:
 
 - `github_runner_autoscaler_queue_executor_ready` is `1` only after the
   queue executor has all required deployment configuration, a claim-token
-  source, and a passing Kubernetes preflight; it is `0` when misconfigured.
+  source, and a passing Kubernetes preflight; it is `0` when misconfigured,
+  including while a failed preflight is being retried.
 - `github_runner_autoscaler_queue_executor_state{state}` is a one-hot state
   (`misconfigured` or `ready`). An unconfigured executor (absent
   `LCARS_CONSOLE_URL` or credential) never runs: startup refuses it.
