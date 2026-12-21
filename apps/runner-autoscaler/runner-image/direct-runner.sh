@@ -159,7 +159,9 @@ EARLY_FAILURE_OUTCOME=runner-failed
 PROVIDER_OUTPUT_FILE="$RUNNER_TEMP/provider-output.log"
 # Every file holding a credential this runner Pod has: the mounted provider,
 # telemetry and Hindsight secrets, the minted checkout and owner tokens, and
-# the provider auth files. Listed at use, so a rotated token is current.
+# the provider auth files. Listed at use, so a rotated token is current; the
+# Codex auth restored at run start is kept too, because Codex can refresh its
+# token mid-run after printing the earlier one.
 # finalize redacts the same values from the transcripts and exports it
 # archives (jlapenna/homelab#4683).
 runner_secret_files() {
@@ -168,7 +170,7 @@ runner_secret_files() {
     "${HINDSIGHT_TOKEN_FILE:-/run/hindsight/hindsight-api-token}" \
     "${CHECKOUT_TOKEN_FILE:-}" "${CHECKOUT_OWNERS_DIR:-/nonexistent}"/*/token \
     "${OPENCODE_TOKEN_FILE:-}" "${CLAUDE_TOKEN_FILE:-}" "${AGY_TOKEN_FILE:-}" \
-    "${CODEX_AUTH_FILE:-}" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; do
+    "${CODEX_AUTH_FILE:-}" "${CODEX_RESTORED_AUTH_FILE:-}" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; do
     if [ -n "$file" ] && [ -f "$file" ] && [ -r "$file" ]; then printf '%s\n' "$file"; fi
   done | sort -u
 }
@@ -1256,6 +1258,11 @@ CURLCFG
     echo "FATAL: restored Codex authentication failed its SHA-256 check" >&2
     exit 1
   fi
+  # Redaction reads auth.json at the end of the run; keep the restored
+  # generation beside it so a token Codex printed before refreshing it is
+  # still redacted. cleanup_codex_material erases both with the runtime dir.
+  CODEX_RESTORED_AUTH_FILE="$CODEX_RUNTIME_DIR/restored-auth.json"
+  cp -p "$CODEX_AUTH_FILE" "$CODEX_RESTORED_AUTH_FILE"
   TZ=UTC codex login status
 
   # Native work items sub-project 9 (resumable conversations, plan 3): a

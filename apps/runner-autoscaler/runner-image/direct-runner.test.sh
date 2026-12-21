@@ -897,6 +897,11 @@ echo "$@" >> "$NODE_ARGS_LOG"
 if [ "${2:-}" = runner ] && [ "${3:-}" = finalize ]; then
   printf '%s' "${OPENCODE_RESOLVED_MODEL:-}" > "${OPENCODE_RESOLVED_MODEL_LOG:-/dev/null}"
   printf '%s\n' "${LCARS_REDACT_SECRET_FILES:-}" > "${REDACT_SECRET_FILES_LOG:-/dev/null}"
+  if [ -n "${REDACT_SECRET_VALUES_LOG:-}" ]; then
+    while IFS= read -r file; do
+      [ -z "$file" ] || cat "$file" >> "$REDACT_SECRET_VALUES_LOG"
+    done <<<"${LCARS_REDACT_SECRET_FILES:-}"
+  fi
   prev=""
   last_message_path=""
   for arg in "$@"; do
@@ -1504,8 +1509,9 @@ echo "scenario cross-repo-grants: OK"
 # --agent codex and --codex-home, and codex itself gets `exec resume
 # sess_1`, keeping --json and the bypass flag exactly as before.
 export FAKE_MISSING_CLAUDE_TOKEN=1
+export REDACT_SECRET_VALUES_LOG="$tmp/codex-redact-secret-values.log"
 run_scenario codex-happy codex
-unset FAKE_MISSING_CLAUDE_TOKEN
+unset FAKE_MISSING_CLAUDE_TOKEN REDACT_SECRET_VALUES_LOG
 
 [ "$rc" -eq 0 ] || fail "codex happy path: expected exit 0, got $rc"
 [ -s "$CODEX_ARGS_LOG" ] || fail "codex happy path: codex was not invoked"
@@ -1560,6 +1566,13 @@ grep -q '"outcome":"pull-request"' "$COMPLETE_LOG" ||
 if find "$LCARS_CODEX_VOLATILE_DIR" -mindepth 1 -print -quit | grep -q .; then
   fail "codex happy path: volatile auth/payload files survived exit"
 fi
+
+# Fake Codex rotates auth.json from "old" to "rotated"; a token printed before
+# the rotation must still be redacted (jlapenna/homelab#4683).
+grep -Fq '"access":"old"' "$tmp/codex-redact-secret-values.log" ||
+  fail "codex happy path: finalize was not given the restored Codex auth to redact"
+grep -Fq '"access":"rotated"' "$tmp/codex-redact-secret-values.log" ||
+  fail "codex happy path: finalize was not given the current Codex auth to redact"
 
 echo "scenario codex-happy: OK"
 
