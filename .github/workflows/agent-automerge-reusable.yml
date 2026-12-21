@@ -471,7 +471,7 @@ jobs:
         if: steps.inspect.outputs.refresh == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '26'
 
       # No token reaches this step.
       - name: Render with repo-adopt from the release
