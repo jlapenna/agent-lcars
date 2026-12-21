@@ -315,12 +315,20 @@ async function readUnresolvedReviewerThreads(
       }),
     });
     if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    const body = (await response.json()) as {
+      data?: unknown;
+      errors?: unknown[];
+    };
+    // A 200 can carry field errors beside data: a thread whose author GitHub
+    // could not resolve reads as a null author and would be skipped, letting
+    // an approval through past an open LCARS thread.
+    if (Array.isArray(body.errors) && body.errors.length > 0)
+      throw new Error('GitHub returned partial review threads');
     const page: z.infer<
       typeof pullRequestReviewThreadsSchema
     >['repository']['pullRequest']['reviewThreads'] =
-      pullRequestReviewThreadsSchema.parse(
-        ((await response.json()) as { data?: unknown }).data,
-      ).repository.pullRequest.reviewThreads;
+      pullRequestReviewThreadsSchema.parse(body.data).repository.pullRequest
+        .reviewThreads;
     for (const thread of page.nodes) {
       const actor = thread.comments.nodes[0]?.author;
       const author =

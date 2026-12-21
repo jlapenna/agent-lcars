@@ -4421,6 +4421,17 @@ describe('submitReview', () => {
       calls: 0,
     },
     {
+      name: 'approval when GitHub returns partial review threads',
+      threads: [{ login: null, typename: null }],
+      threadErrors: true,
+      expectedError: {
+        code: 'BAD_GATEWAY',
+        message: 'GitHub review threads unavailable',
+      },
+      status: 502,
+      calls: 0,
+    },
+    {
       name: 'approval when review threads are unreadable',
       threadsUnavailable: true,
       expectedError: {
@@ -4636,7 +4647,14 @@ describe('submitReview', () => {
                       id: `PRRT_${index}`,
                       isResolved: false,
                       comments: {
-                        nodes: [{ author: { __typename: typename, login } }],
+                        nodes: [
+                          {
+                            author:
+                              login === null
+                                ? null
+                                : { __typename: typename, login },
+                          },
+                        ],
                       },
                     })),
                     pageInfo: { hasNextPage: false, endCursor: null },
@@ -4644,6 +4662,26 @@ describe('submitReview', () => {
                 },
               },
             },
+            ...('threadErrors' in scenario
+              ? {
+                  errors: [
+                    {
+                      message: 'Something went wrong resolving author',
+                      path: [
+                        'repository',
+                        'pullRequest',
+                        'reviewThreads',
+                        'nodes',
+                        0,
+                        'comments',
+                        'nodes',
+                        0,
+                        'author',
+                      ],
+                    },
+                  ],
+                }
+              : {}),
           }),
     );
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
