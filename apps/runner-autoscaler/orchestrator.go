@@ -6,7 +6,44 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 )
+
+// The Kubernetes preflight is retried, not attempted once: an API server that
+// is briefly unreachable when the executor starts (a host reboot, a network
+// blip) would otherwise leave it misconfigured, claiming nothing, until the
+// next restart.
+const (
+	queuePreflightRetryMin = 10 * time.Second
+	queuePreflightRetryMax = 2 * time.Minute
+)
+
+// awaitKubernetesQueue runs newQueue until its preflight passes, backing off
+// from minDelay to maxDelay between attempts. It returns an error only when
+// ctx ends first. The executor stays misconfigured, and QueueExecutorStalled
+// fires, while every attempt fails.
+func awaitKubernetesQueue(ctx context.Context, newQueue func(context.Context) (*kubernetesQueue, error), minDelay, maxDelay time.Duration, logger *slog.Logger) (*kubernetesQueue, error) {
+	delay := minDelay
+	for attempt := 1; ; attempt++ {
+		queue, err := newQueue(ctx)
+		if err == nil {
+			if attempt > 1 {
+				logger.Info("Queue executor Kubernetes preflight passed", slog.Int("attempt", attempt))
+			}
+			return queue, nil
+		}
+		logger.Error("Queue executor Kubernetes preflight failed; retrying",
+			slog.Any("error", err), slog.Int("attempt", attempt), slog.Duration("retryIn", delay))
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		delay = min(delay*2, maxDelay)
+	}
+}
 
 // runOrchestrator runs the LCARS queue executor and schedule ticker -- the
 // whole of this process's job since homelab#1623 Phase 3 retired the custom
@@ -15,7 +52,8 @@ import (
 // schedule ticker and the queue executor's poller, and then waits for
 // shutdown. validateQueueExecutorEnvironment has already refused an
 // unconfigured executor before this runs, so the only states here are
-// misconfigured (a credential, token source or preflight failed) and ready.
+// misconfigured (a credential or token source failed, or the Kubernetes
+// preflight has not passed yet; it is retried) and ready.
 func runOrchestrator(ctx context.Context, cfg OrchestratorConfig) error {
 	logger := slog.Default().With("component", "orchestrator")
 
@@ -86,9 +124,11 @@ func runOrchestrator(ctx context.Context, cfg OrchestratorConfig) error {
 	} else {
 		hostname, hostErr := os.Hostname()
 		runnerName := queueExecutorRunnerName(hostname, hostErr)
-		queue, err := newKubernetesQueue(ctx, *cfg.Kubernetes, logger)
+		queue, err := awaitKubernetesQueue(ctx, func(ctx context.Context) (*kubernetesQueue, error) {
+			return newKubernetesQueue(ctx, *cfg.Kubernetes, logger)
+		}, queuePreflightRetryMin, queuePreflightRetryMax, logger)
 		if err != nil {
-			logger.Error("Queue executor Kubernetes preflight failed", slog.Any("error", err))
+			logger.Info("Queue executor stopped before its Kubernetes preflight passed", slog.Any("error", err))
 		} else {
 			// Set before any goroutine can read the Job inventory.
 			queue.exits = newRunExitReporter(consoleURL, runnerName, func() (string, error) {

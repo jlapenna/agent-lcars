@@ -154,25 +154,24 @@ name: Agent PR Auto-Merge
 
 # Thin caller of jlapenna/agent-lcars' fleet-published
 # agent-automerge-reusable.yml (its docs/published-actions.md owns the
-# contract). Agent-authored PRs (vars.AGENT_BOT_LOGINS) are armed for squash
-# auto-merge with a repository-scoped Agent LCARS App token, so the App's
-# merge emits the normal push/workflow_run chain, closes linked issues, and
-# deletes the branch.
+# contract). Every non-draft, same-repository PR other than a dependency
+# bot's is armed for squash auto-merge when it opens or becomes ready, with a
+# repository-scoped Agent LCARS App token, so the App's merge emits the
+# normal push/workflow_run chain, closes linked issues, and deletes the
+# branch. The ruleset's approval, thread resolution and checks gate it.
 
 on:
   # App credentials must only enter workflow code loaded from the trusted
   # default branch. pull_request_target supplies PR metadata without
   # evaluating the PR head; no job here checks out or executes PR content.
   pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, labeled]
-  # Reconciliation is event-driven. A push to main is when an armed PR falls
-  # behind and when a PR still armed by github-actions[bot] is re-armed as
-  # the App.
+    # status:needs-human disarms when labeled and re-arms when removed.
+    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
+  # Reconciliation repairs an arm missed by event delivery.
   push:
     branches: [${spec.defaultBranch}]
-${workflowRuns}  # Daily backstop, not a poll: a review thread resolved after checks went
-  # green, a late arm, mergeability still UNKNOWN when an event's sweep ran,
-  # or a transiently failed sweep emits no subscribable event.
+${workflowRuns}  # Daily backstop, not a poll: an arm event lost to an Actions outage or a
+  # transiently failed sweep emits no subscribable event.
   schedule:
     - cron: '53 9 * * *'
   # Manual repair, e.g. after an Actions outage dropped events.

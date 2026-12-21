@@ -72,14 +72,16 @@ whoever opened it. A person or agent author is never the reason: most PRs
 under the maintainer's login are agent-written, and approval is the merge
 gate. Do not tell the maintainer to merge it or describe that as the design.
 Renovate and Dependabot PRs are the exception: they land through their own
-automerge, never this sweep.
+automerge.
 
-The landing path: a trusted approval or a resolved review thread makes the console run the repository's
-`agent-automerge.yml` sweep, which arms squash auto-merge on every open,
-same-repository, non-draft, non-parked PR that is agent-authored or approved,
-except dependency-bot PRs (the [admission contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/published-actions.md#published-reusable-workflows)).
-A push to the base branch, a successful PR CI run and the daily schedule also
-run it. GitHub then merges once the ruleset's required checks pass.
+The landing path: the repository's `agent-automerge.yml` arms squash
+auto-merge when a same-repository PR opens, is reopened or becomes ready,
+whoever opened it, unless it is a draft, carries `status:needs-human` or is a
+dependency-bot PR (the [admission contract](https://github.com/jlapenna/agent-lcars/blob/main/docs/published-actions.md#published-reusable-workflows)).
+GitHub then merges once the ruleset's approval, review-thread resolution and
+required checks are all met; nothing has to run when the approval arrives or
+a thread is resolved. A successful PR CI run, a push to the base branch and
+the daily schedule rerun the arm for any PR whose event was missed.
 
 Diagnose from live state, in this order:
 
@@ -92,15 +94,16 @@ Diagnose from live state, in this order:
    ruleset does not require does not block the merge.
 3. List unresolved review threads with `gh api graphql` on
    `pullRequest.reviewThreads { nodes { id isResolved } }`. The ruleset
-   requires resolution, and GitHub withholds the `APPROVED` decision from the
-   sweep while any thread is open, even after an approval of the fixing head.
-   Resolve a thread whose concern the current head fixes; leave a real blocker
-   for its author. Resolving wakes the sweep.
-4. With approval and required checks green but `autoMergeRequest` empty, read
-   the latest `agent-automerge.yml` runs and their `reconcile-automerge` log
-   (`Armed squash auto-merge for PR #N` or an error). A missing run after the
-   approval, or a sweep that skipped an eligible PR, is a defect in the
-   landing path: report or fix it there. Rerunning the sweep with
+   requires resolution, and GitHub withholds the `APPROVED` decision while any
+   thread is open, even after an approval of the fixing head. Resolve a thread
+   whose concern the current head fixes; leave a real blocker for its author.
+   The armed PR merges once the last one is resolved.
+4. With `autoMergeRequest` empty on a ready, unparked, same-repository PR,
+   read the latest `agent-automerge.yml` runs: the `automerge` job of its
+   `pull_request_target` events and the `reconcile-automerge` log
+   (`Armed squash auto-merge for PR #N` or an error). A missing run, or a run
+   that skipped an eligible PR, is a defect in the landing path: report or
+   fix it there. Rerunning the sweep with
    `gh workflow run agent-automerge.yml --repo <owner/repo>` is the supported
    repair for a dropped event.
 

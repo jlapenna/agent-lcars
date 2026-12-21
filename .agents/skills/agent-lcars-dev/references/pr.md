@@ -98,17 +98,18 @@
    headless-dispatch parking recipe), or a fleet-claim escalation might
    need — the same login across interactive and headless sessions.
 
-6. A PR authored by one of the agent bot identities listed in the
-   `AGENT_BOT_LOGINS` repo variable (`gh variable get AGENT_BOT_LOGINS`)
-   squash-auto-merges once the ruleset's required checks pass
-   (`.github/workflows/agent-automerge.yml`) — see the
-   [lcars](../../lcars/SKILL.md) skill for the exact mechanism and how
-   to register a new pipeline's bot login.
+6. `.github/workflows/agent-automerge.yml` arms squash auto-merge as the
+   Agent LCARS App on every same-repository PR when it opens non-draft, is
+   reopened or is marked ready, whoever opened it — agent bot identities
+   (`gh variable get AGENT_BOT_LOGINS`) and the maintainer's own login alike.
+   The ruleset's approval, review-thread resolution and required checks gate
+   the merge. See the [lcars](../../lcars/SKILL.md) skill for the mechanism
+   and how to register a new pipeline's bot login. Because marking ready arms
+   delivery, run the closing-scope check above before `gh pr ready`.
 
-   A PR pushed under the maintainer's own login — every interactive Claude
-   Code, Codex, or cloud session — is **not** armed by that workflow. Arm
-   it yourself when the reviewed, pushed PR is open and ready (a draft cannot
-   be armed), before watching CI or handing off. Use `gh pr merge --auto`
+   That arm replaces the manual one. If the ready PR still shows no
+   `autoMergeRequest` (a dropped event), arm it yourself before watching CI
+   or handing off. Use `gh pr merge --auto`
    with `--squash` and `--match-head-commit` to bind delivery to the reviewed,
    pushed revision. `--auto` does not imply `--admin`: it requests automatic
    merging once requirements are met; `--admin` separately requests an
@@ -222,13 +223,11 @@
    readiness run; never treat canceled or incomplete verification as full-gate
    evidence.
 
-   Auto-merge armed under the maintainer's login is the opt-in the fleet
-   reconciler honours (it updates a `BEHIND` branch when `main` moves, see
-   `stacked-prs.md`), and the merge lands under that login, so the
-   push-triggered `main` workflows fire naturally with no recovery
-   dispatch. Required checks and review-thread resolution gate the merge
-   exactly as before; a session that ends without arming leaves a green PR
-   waiting for a human click.
+   Whoever armed it, required checks, the approval and review-thread
+   resolution gate the merge, and the App or maintainer merge fires the
+   push-triggered `main` workflows naturally with no recovery dispatch. No
+   ruleset requires an up-to-date branch, so a `BEHIND` armed PR still
+   merges; do not rebase it only to chase `main`.
 
    **The `Protect main` ruleset is the only thing protecting `main`.** The
    classic branch protection that used to sit alongside it was retired on
