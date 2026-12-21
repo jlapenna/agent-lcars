@@ -137,3 +137,22 @@ policy; reconcile them against live code and canonical contracts.
   and dispatched-worker behavior in `agent-protocol`.
 - Do not embed live operational state, retired paths, or copied member-repo
   facts in this root guide. Link to the owner or provide a read surface.
+
+<!-- repo-tools:begin -->
+
+## Shared repository conventions
+
+Git safety and pull-request delivery follow two skills published by
+[jlapenna/repo-tools](https://github.com/jlapenna/repo-tools):
+
+- [worktree-hygiene](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/worktree-hygiene/SKILL.md) before any
+  git-mutating command: author in a linked worktree, never in the primary
+  checkout or on `main`.
+- [land-pr](https://github.com/jlapenna/repo-tools/blob/main/plugins/repo-tools/skills/land-pr/SKILL.md) to carry a change through commit, push, CI,
+  review, protected merge, and cleanup.
+
+Do not mirror their bodies locally; load them from the plugin and use the
+`repo-*` commands they describe. Repository-specific policy (check names,
+deployment rules) stays in this file outside this section.
+
+<!-- repo-tools:end -->
