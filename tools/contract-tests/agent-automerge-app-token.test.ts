@@ -219,6 +219,9 @@ describe('repo-tools refresh on Renovate PRs', () => {
     expect(inspect).toContain('["renovate[bot]", "agent-lcars[bot]"]');
     expect(inspect).toContain('sort -V | tail -1)" != "$new"');
     expect(inspect).toContain("jq -cS 'del(.version)'");
+    // Judged against the merge base, so an older branch is not a downgrade.
+    expect(inspect).toContain('compare/$BASE_SHA...$HEAD_SHA');
+    expect(inspect).toContain('old_config=$(config "$fork_point")');
   });
 
   it('reads only regular owned files as data and pins the release commit', async () => {
