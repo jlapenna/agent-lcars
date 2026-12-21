@@ -126,16 +126,18 @@ jobs:
     # thread resolution and required checks are, and GitHub's auto-merge
     # waits for all of them (homelab#4695 and x1c#190 sat approved and
     # unarmed behind an approval-gated sweep). Forks never receive the App's
-    # arm, and dependency bots keep their own automerge. Parked
-    # (status:needs-human) and draft PRs are left alone; removing the label
-    # (unlabeled) or marking the PR ready re-arms it.
+    # arm, and dependency bots keep their own automerge. Drafts are left
+    # alone. A parked (status:needs-human) PR still runs this job, which
+    # disarms it from the live label: under the caller's per-PR cancelling
+    # concurrency a later label event can cancel the `labeled` run before
+    # cancel-parked-automerge disarms. Removing the label (unlabeled) or
+    # marking the PR ready re-arms it.
     # The membership test reads the caller-supplied JSON directly (fromJSON,
     # no fallback), so an empty bot-logins fails loudly rather than skipping.
     if: >
       inputs.app-token-enabled && github.event_name == 'pull_request_target' &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.draft == false &&
-      !contains(github.event.pull_request.labels.*.name, 'status:needs-human') &&
       (contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login) ||
        (github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.user.login != 'renovate[bot]' &&
@@ -212,7 +214,9 @@ jobs:
       # idempotent; non-blocking so a hiccup can't cost the auto-merge arm
       # below.
       - name: Claim the PR as the fleet login
-        if: contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login)
+        if: >
+          contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login) &&
+          !contains(github.event.pull_request.labels.*.name, 'status:needs-human')
         env:
           GH_TOKEN: ${{ steps.mint-app-token.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -228,7 +232,9 @@ jobs:
       # App's own included, so no agent PR waits on a person's review. Other
       # authors keep the review requests they made.
       - name: Clear outstanding review requests
-        if: contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login)
+        if: >
+          contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login) &&
+          !contains(github.event.pull_request.labels.*.name, 'status:needs-human')
         env:
           GH_TOKEN: ${{ steps.mint-app-token.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -251,15 +257,33 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          live() {
+            gh pr view "$PR" --repo "$REPO" --json state,isDraft,labels,autoMergeRequest
+          }
+          is_held() {
+            jq -e '.isDraft or ([.labels[].name] | index("status:needs-human") != null)' <<<"$1" >/dev/null
+          }
+          # The live PR, not the event payload, decides: a park, draft or
+          # unpark may have landed after this event fired.
+          disarm_if_held() {
+            local view="$1"
+            if is_held "$view" && jq -e '.autoMergeRequest != null' <<<"$view" >/dev/null; then
+              echo "PR #$PR is parked or a draft; disabling auto-merge."
+              gh pr merge "$PR" --repo "$REPO" --disable-auto
+              gh pr view "$PR" --repo "$REPO" --json state,autoMergeRequest \
+                --jq 'if .state != "OPEN" or .autoMergeRequest == null then . else error("auto-merge remains armed on parked PR") end' >/dev/null
+            fi
+          }
+
+          VIEW=$(live)
           # Synchronize, labeled and reopened events repeat the arm. An
-          # existing arm, whoever made it, is kept as is. The live read also
-          # catches a park or draft that landed after this event fired.
-          VIEW=$(gh pr view "$PR" --repo "$REPO" --json state,isDraft,labels,autoMergeRequest)
-          if jq -e '
-            .state != "OPEN" or .isDraft or .autoMergeRequest != null or
-            ([.labels[].name] | index("status:needs-human") != null)
-          ' <<<"$VIEW" >/dev/null; then
-            jq -r --arg pr "$PR" '"Leaving PR #\($pr) as is: \(.state), draft=\(.isDraft), labels=\([.labels[].name]), auto-merge by \(.autoMergeRequest.enabledBy.login // "nobody")."' <<<"$VIEW"
+          # existing arm, whoever made it, is kept as is.
+          if jq -e '.state != "OPEN"' <<<"$VIEW" >/dev/null || is_held "$VIEW" ||
+            jq -e '.autoMergeRequest != null' <<<"$VIEW" >/dev/null; then
+            jq -r --arg pr "$PR" '"Not arming PR #\($pr): \(.state), draft=\(.isDraft), labels=\([.labels[].name]), auto-merge by \(.autoMergeRequest.enabledBy.login // "nobody")."' <<<"$VIEW"
+            if jq -e '.state == "OPEN"' <<<"$VIEW" >/dev/null; then
+              disarm_if_held "$VIEW"
+            fi
             exit 0
           fi
           if ! MERGE_OUTPUT=$(gh pr merge "$PR" --repo "$REPO" --auto --squash 2>&1); then
@@ -274,8 +298,14 @@ jobs:
           fi
           printf '%s\n' "$MERGE_OUTPUT"
 
-          gh pr view "$PR" --repo "$REPO" --json state,autoMergeRequest \
-            --jq 'if .state == "MERGED" or .autoMergeRequest != null then . else error("auto-merge is not armed") end'
+          # A park that landed between the read above and the arm finds
+          # nothing for cancel-parked-automerge to disarm; undo it here.
+          VIEW=$(live)
+          if jq -e '.state == "OPEN"' <<<"$VIEW" >/dev/null && is_held "$VIEW"; then
+            disarm_if_held "$VIEW"
+            exit 0
+          fi
+          jq -e 'if .state == "MERGED" or .autoMergeRequest != null then . else error("auto-merge is not armed") end' <<<"$VIEW" >/dev/null
 
   # Event delivery is not durable across an Actions outage. The event job
   # owns the arm, and this sweep is the independent repair path for a

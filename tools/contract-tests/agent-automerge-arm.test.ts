@@ -313,10 +313,6 @@ describe('event-driven arm', () => {
         'contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login)',
         '(.github.event.pull_request.user.login as $l | .bots | index($l) != null)',
       ],
-      [
-        "!contains(github.event.pull_request.labels.*.name, 'status:needs-human')",
-        '([.github.event.pull_request.labels[].name] | index("status:needs-human") == null)',
-      ],
     ];
     let filter = job.if ?? '';
     for (const [from, to] of rewrites) {
@@ -360,10 +356,13 @@ describe('event-driven arm', () => {
     expect(admits('someone')).toBe(true);
   });
 
+  it('runs on a parked PR so the live label can disarm it', () => {
+    expect(admits('jlapenna', { parked: true })).toBe(true);
+    expect(admits('claude[bot]', { parked: true })).toBe(true);
+  });
+
   it.each([
     ['a draft', admits.bind(null, 'jlapenna', { draft: true })],
-    ['a parked PR', admits.bind(null, 'jlapenna', { parked: true })],
-    ['a parked agent PR', admits.bind(null, 'claude[bot]', { parked: true })],
     ['a fork', admits.bind(null, 'someone', { fork: true })],
     ['a closed PR', admits.bind(null, 'jlapenna', { state: 'closed' })],
     ['Renovate', admits.bind(null, 'renovate[bot]')],
@@ -376,50 +375,70 @@ describe('event-driven arm', () => {
     expect(admitted()).toBe(false);
   });
 
-  it('claims and clears review requests only on agent-authored PRs', () => {
+  it('claims and clears review requests only on unparked agent-authored PRs', () => {
     for (const name of [
       'Claim the PR as the fleet login',
       'Clear outstanding review requests',
     ]) {
       expect(
-        (job.steps?.find((step) => step.name === name) as { if?: string })?.if,
+        (
+          job.steps?.find((step) => step.name === name) as { if?: string }
+        )?.if?.trim(),
       ).toBe(
-        'contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login)',
+        "contains(fromJSON(inputs.bot-logins), github.event.pull_request.user.login) && !contains(github.event.pull_request.labels.*.name, 'status:needs-human')",
       );
     }
   });
 
+  const PARKED = { labels: [{ name: 'status:needs-human' }] };
+  const ARMED = { autoMergeRequest: { enabledBy: { login: 'jlapenna' } } };
+
+  // Each `gh pr view` returns the next live state in `views` (the last one
+  // repeats); `gh pr merge` calls are logged.
   const runEventArm = (
-    mergeExit: number,
-    mergeOutput: string,
-    live: Record<string, unknown> = {},
+    views: Record<string, unknown>[],
+    { mergeExit = 0, mergeOutput = 'armed' } = {},
   ) => {
     const state = mkdtempSync(path.join(tmpdir(), 'automerge-event-'));
     const bin = path.join(state, 'bin');
     mkdirSync(bin);
-    writeFileSync(
-      path.join(state, 'live.json'),
-      JSON.stringify({
-        state: 'OPEN',
-        isDraft: false,
-        labels: [],
-        autoMergeRequest: null,
-        ...live,
-      }),
+    views.forEach((view, index) =>
+      writeFileSync(
+        path.join(state, `view-${index}.json`),
+        JSON.stringify({
+          state: 'OPEN',
+          isDraft: false,
+          labels: [],
+          autoMergeRequest: null,
+          ...view,
+        }),
+      ),
     );
     writeFileSync(
       path.join(bin, 'gh'),
       String.raw`#!/usr/bin/env bash
+jq_prog=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = --jq ]; then jq_prog="$a"; fi
+  prev="$a"
+done
 case "$1 $2" in
   "pr merge")
-    echo merge >>"$STATE/calls"
+    if [[ "$*" == *--disable-auto* ]]; then
+      echo disarm >>"$STATE/calls"
+      echo '{"autoMergeRequest":null}' >"$STATE/override.json"
+      exit 0
+    fi
+    echo arm >>"$STATE/calls"
     printf '%s\n' "$MERGE_OUTPUT" >&2; exit "$MERGE_EXIT" ;;
   "pr view")
-    if [ -e "$STATE/calls" ]; then
-      echo '{"state":"OPEN","autoMergeRequest":{}}'
-    else
-      cat "$STATE/live.json"
-    fi ;;
+    n=$(cat "$STATE/n" 2>/dev/null || echo 0)
+    f="$STATE/view-$n.json"
+    [ -e "$f" ] && echo $((n + 1)) >"$STATE/n" || f="$STATE/view-$((n - 1)).json"
+    out=$(cat "$f")
+    if [ -e "$STATE/override.json" ]; then out=$(jq -s '.[0] * .[1]' <(echo "$out") "$STATE/override.json"); fi
+    if [ -n "$jq_prog" ]; then jq -e "$jq_prog" <<<"$out"; else echo "$out"; fi ;;
   *) echo "unexpected gh call: $*" >&2; exit 99 ;;
 esac
 `,
@@ -437,43 +456,59 @@ esac
       },
       encoding: 'utf8',
     });
-    let merged = false;
+    let calls: string[] = [];
     try {
-      merged = readFileSync(path.join(state, 'calls'), 'utf8').includes(
-        'merge',
-      );
+      calls = readFileSync(path.join(state, 'calls'), 'utf8')
+        .trim()
+        .split('\n');
     } catch {
-      merged = false;
+      calls = [];
     }
-    return { result, merged };
+    return { result, calls };
   };
 
-  it('arms an unarmed open PR', () => {
-    const { result, merged } = runEventArm(0, 'armed');
+  it('arms an unarmed open PR and verifies the arm', () => {
+    const { result, calls } = runEventArm([{}, ARMED]);
     expect(result.status, result.stderr + result.stdout).toBe(0);
-    expect(merged).toBe(true);
+    expect(calls).toEqual(['arm']);
+  });
+
+  it('fails when the arm does not stick', () => {
+    const { result, calls } = runEventArm([{}, {}]);
+    expect(result.status).not.toBe(0);
+    expect(calls).toEqual(['arm']);
   });
 
   it.each([
-    [
-      'an existing arm',
-      { autoMergeRequest: { enabledBy: { login: 'jlapenna' } } },
-    ],
-    ['a park after the event', { labels: [{ name: 'status:needs-human' }] }],
+    ['an existing arm', ARMED],
+    ['a parked PR', PARKED],
     ['a return to draft', { isDraft: true }],
     ['a closed PR', { state: 'CLOSED' }],
-  ])('leaves %s alone', (_, live) => {
-    const { result, merged } = runEventArm(0, 'armed', live);
+  ])('does not arm %s', (_, live) => {
+    const { result, calls } = runEventArm([live]);
     expect(result.status, result.stderr + result.stdout).toBe(0);
-    expect(merged).toBe(false);
-    expect(result.stdout).toContain('Leaving PR #7 as is');
+    expect(calls).toEqual([]);
+    expect(result.stdout).toContain('Not arming PR #7');
+  });
+
+  it('disarms a parked PR that is still armed', () => {
+    const { result, calls } = runEventArm([{ ...PARKED, ...ARMED }]);
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(calls).toEqual(['disarm']);
+  });
+
+  it('undoes an arm when a park lands between the read and the arm', () => {
+    const { result, calls } = runEventArm([{}, { ...PARKED, ...ARMED }]);
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(calls).toEqual(['arm', 'disarm']);
   });
 
   it('treats a clean-status refusal as a ready PR, not a failure (#3820)', () => {
-    const { result } = runEventArm(
-      1,
-      'GraphQL: Pull request is in clean status (enablePullRequestAutoMerge)',
-    );
+    const { result } = runEventArm([{}], {
+      mergeExit: 1,
+      mergeOutput:
+        'GraphQL: Pull request is in clean status (enablePullRequestAutoMerge)',
+    });
     expect(result.status, result.stderr + result.stdout).toBe(0);
     expect(result.stdout).toContain(
       '::warning title=Ready PR not armed::https://github.com/o/r/pull/7',
@@ -481,7 +516,10 @@ esac
   });
 
   it('still fails on any other arm refusal', () => {
-    const { result } = runEventArm(1, 'GraphQL: Pull request head has changed');
+    const { result } = runEventArm([{}], {
+      mergeExit: 1,
+      mergeOutput: 'GraphQL: Pull request head has changed',
+    });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Pull request head has changed');
   });

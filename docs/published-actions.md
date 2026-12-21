@@ -150,8 +150,11 @@ and unarmed whenever GitHub withheld `APPROVED` behind an open thread
 (jlapenna/homelab#4695, jlapenna/x1c#190). Fork PRs and Renovate or Dependabot
 PRs are never armed this way; dependency bots keep their own automerge. Only
 agent-authored PRs are assigned to `fleet-login` and have their review requests
-cleared. An existing arm is kept whoever made it, and the arm re-reads the live
-PR so a park or draft that lands after the event is honoured.
+cleared. An existing arm is kept whoever made it. The job decides from the live
+PR, not the event payload: it also runs for a parked PR and disarms it, and it
+re-reads the PR after arming and undoes the arm if a park landed meanwhile. A
+later label event can cancel the `labeled` run under the caller's per-PR
+concurrency before its disarm job runs, so the disarm cannot rely on that run.
 
 Adding `status:needs-human` disarms the PR; removing it (`unlabeled`) re-arms
 it. A caller that does not yet subscribe to `unlabeled` re-arms at the PR's
