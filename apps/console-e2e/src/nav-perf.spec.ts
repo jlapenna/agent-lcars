@@ -267,7 +267,7 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
   await expect(sessions).toBeVisible();
 
   const details = summaries.locator('.lcars-readout__detail');
-  await expect(details).toHaveCount(5);
+  await expect(details).toHaveCount(6);
   // Jobs is a Work sub-page, not a destination, so it has no summary.
   await expect(summaries.getByRole('link', { name: /^Jobs/ })).toHaveCount(0);
   await expect(summaries.getByRole('link', { name: /^Costs/ })).toHaveAttribute(
@@ -295,10 +295,9 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
       };
     }),
   );
-  expect(cells).toHaveLength(5);
-  // Two columns at 390px: two full rows, then the fifth summary starting a
-  // third row in the leading column.
-  for (const start of [0, 2]) {
+  expect(cells).toHaveLength(6);
+  // Two columns at 390px: three full rows.
+  for (const start of [0, 2, 4]) {
     const left = cells[start]!;
     const right = cells[start + 1]!;
     expect(left.top).toBe(right.top);
@@ -308,8 +307,6 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
     expect(left.borderLeftColor).toBe('rgba(0, 0, 0, 0)');
     expect(right.borderLeftColor).not.toBe('rgba(0, 0, 0, 0)');
   }
-  expect(cells[4]!.left).toBe(cells[0]!.left);
-  expect(cells[4]!.borderLeftColor).toBe('rgba(0, 0, 0, 0)');
   expect(cells[2]!.top).toBeGreaterThan(cells[0]!.top);
   expect(cells[4]!.top).toBeGreaterThan(cells[2]!.top);
   expect(new Set(cells.map((cell) => cell.valueFontSize)).size).toBe(1);
