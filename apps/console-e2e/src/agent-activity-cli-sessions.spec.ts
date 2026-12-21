@@ -81,25 +81,37 @@ test.describe('Bridge destination summaries @smoke', () => {
     const summaries = page.getByRole('region', {
       name: 'Destination summaries',
     });
-    const agentsSummary = summaries.getByRole('link', { name: /Agents/ });
+    const agentsSummary = summaries.getByRole('link', { name: /^Agents/ });
     await expect(agentsSummary).toHaveAttribute('href', '/agents');
     await expect(agentsSummary).toContainText('Agents working');
     await expect(
-      summaries.getByRole('link', { name: /Shuttlebay/ }),
+      summaries.getByRole('link', { name: /^Shuttlebay/ }),
     ).toHaveAttribute('href', '/shuttlebay');
     await expect(
-      summaries.getByRole('link', { name: /Inbox/ }),
+      summaries.getByRole('link', { name: /^Inbox/ }),
     ).toHaveAttribute('href', '/inbox');
-    const sessionsSummary = summaries.getByRole('link', { name: /Sessions/ });
+    const sessionsSummary = summaries.getByRole('link', { name: /^Sessions/ });
     // The 24-hour count opens the 24-hour list.
     await expect(sessionsSummary).toHaveAttribute(
       'href',
       '/sessions?window=24h',
     );
     await expect(sessionsSummary).toContainText('Runs finished · 24h');
-    const workSummary = summaries.getByRole('link', { name: /Work/ });
+    const workSummary = summaries.getByRole('link', { name: /^Work/ });
     await expect(workSummary).toHaveAttribute('href', '/work');
     await expect(workSummary).toContainText('Admitted queue');
+    // Work's sub-pages and the review budget each have their own summary.
+    for (const [name, href] of [
+      [/^Schedules/, '/work/schedules'],
+      [/^Jobs/, '/work/jobs'],
+      [/^Issue sources/, '/work/issues'],
+      [/^Reviews/, '/settings'],
+    ] as const) {
+      await expect(summaries.getByRole('link', { name })).toHaveAttribute(
+        'href',
+        href,
+      );
+    }
 
     const dispatches = page.getByTestId('current-work');
     await expect(

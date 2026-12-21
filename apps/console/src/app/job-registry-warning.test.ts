@@ -10,8 +10,8 @@ vi.mock('../lib/repository-jobs-runtime', () => ({
 }));
 
 import {
+  bridgeJobRegistry,
   JOB_REGISTRY_UNAVAILABLE,
-  jobRegistryWarning,
 } from './job-registry-warning';
 
 const gooseOperator = {
@@ -19,7 +19,7 @@ const gooseOperator = {
   runtime: {},
 };
 
-describe('jobRegistryWarning', () => {
+describe('bridgeJobRegistry', () => {
   beforeEach(() => {
     context.mockReset();
     listFor.mockReset();
@@ -28,19 +28,27 @@ describe('jobRegistryWarning', () => {
   it('warns when the job registry read fails', async () => {
     context.mockResolvedValue(gooseOperator);
     listFor.mockRejectedValue(new Error('firestore down'));
-    expect(await jobRegistryWarning()).toBe(JOB_REGISTRY_UNAVAILABLE);
+    expect(await bridgeJobRegistry()).toEqual({
+      warning: JOB_REGISTRY_UNAVAILABLE,
+    });
   });
 
   it('reads nothing when the Work context cannot name the login', async () => {
     context.mockRejectedValue(new Error('no runtime'));
-    expect(await jobRegistryWarning()).toBeUndefined();
+    expect(await bridgeJobRegistry()).toEqual({});
     expect(listFor).not.toHaveBeenCalled();
   });
 
-  it('says nothing when the registry reads', async () => {
+  it('counts the registry when it reads, without a warning', async () => {
     context.mockResolvedValue(gooseOperator);
-    listFor.mockResolvedValue([{ id: 'job' }]);
-    expect(await jobRegistryWarning()).toBeUndefined();
+    listFor.mockResolvedValue([
+      { id: 'a', enabled: true },
+      { id: 'b', enabled: false, error: 'bad source' },
+      { id: 'c', enabled: true },
+    ]);
+    expect(await bridgeJobRegistry()).toEqual({
+      jobs: { registered: 3, enabled: 2, sourceIssues: 1 },
+    });
     expect(listFor).toHaveBeenCalledTimes(1);
   });
 
@@ -51,7 +59,7 @@ describe('jobRegistryWarning', () => {
       undefined,
     ]) {
       context.mockResolvedValue({ principal, runtime: {} });
-      expect(await jobRegistryWarning()).toBeUndefined();
+      expect(await bridgeJobRegistry()).toEqual({ jobs: 'unauthorized' });
     }
     expect(listFor).not.toHaveBeenCalled();
   });

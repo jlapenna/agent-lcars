@@ -317,11 +317,40 @@ export interface BridgeDestinationReadoutsInput {
     cooling?: number;
     total: number;
   };
+  /** Review execution rounds left this UTC hour, as Settings reads them;
+   * undefined when unread, unreadable or no limit is configured. */
+  reviews?: { remaining: number; limit: number; exhausted: boolean };
+  /** Schedules' list; undefined when the read failed. */
+  schedules?:
+    | 'unauthorized'
+    | {
+        enabled: number;
+        total: number;
+        /** The read stopped at its limit, so more may exist. */
+        partial: boolean;
+        /** The earliest enabled schedule's next due time. */
+        nextDueAt?: string;
+      };
+  /** Jobs' registry list; undefined when the read failed. */
+  jobs?:
+    | 'unauthorized'
+    | { registered: number; enabled: number; sourceIssues: number };
+  /** Watched GitHub repositories and configured Linear teams. */
+  issueSources: { githubRepos: number; linearTeams: number };
+}
+
+/** `HH:MM UTC`, so a server-drawn time does not age while the page is open. */
+function utcClock(iso: string): string {
+  return `${new Date(iso).toISOString().slice(11, 16)} UTC`;
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 /**
- * Linked destination summaries for the Bridge, the overview of every other
- * destination: a count and a link for each
+ * Linked summaries for the Bridge, the overview of every other destination
+ * and LCARS system: a count and a link for each
  * (docs/console-information-architecture.md, "Figures"). Any failed or
  * unauthorized source reports `—` rather than zero.
  */
@@ -358,6 +387,19 @@ export function bridgeDestinationReadouts(
                 : ''
           }`
         : 'Agent state unavailable',
+    },
+    {
+      id: 'reviews',
+      label: 'Reviews',
+      href: '/settings',
+      value: input.reviews
+        ? `${input.reviews.remaining} / ${input.reviews.limit}`
+        : UNAVAILABLE,
+      detail: !input.reviews
+        ? 'Review budget unavailable'
+        : input.reviews.exhausted
+          ? 'Review budget spent until the next UTC hour'
+          : 'Review rounds left this UTC hour',
     },
     {
       id: 'inbox',
@@ -397,6 +439,53 @@ export function bridgeDestinationReadouts(
                 ? 'stopped work unavailable'
                 : `${stopped.count}${stopped.hasMore ? '+' : ''} stopped`
             }`,
+    },
+    {
+      id: 'schedules',
+      label: 'Schedules',
+      href: '/work/schedules',
+      value:
+        typeof input.schedules === 'object'
+          ? `${input.schedules.enabled}${input.schedules.partial ? '+' : ''}`
+          : UNAVAILABLE,
+      detail:
+        input.schedules === undefined
+          ? 'Schedules unavailable'
+          : input.schedules === 'unauthorized'
+            ? 'Work grant required'
+            : `Enabled · ${input.schedules.total}${input.schedules.partial ? '+' : ''} in all${
+                input.schedules.nextDueAt
+                  ? ` · next ${utcClock(input.schedules.nextDueAt)}`
+                  : ''
+              }`,
+    },
+    {
+      id: 'jobs',
+      label: 'Jobs',
+      href: '/work/jobs',
+      value:
+        typeof input.jobs === 'object' ? input.jobs.registered : UNAVAILABLE,
+      detail:
+        input.jobs === undefined
+          ? 'Job registry unavailable'
+          : input.jobs === 'unauthorized'
+            ? 'Goose operator grant required'
+            : `Registered · ${input.jobs.enabled} enabled${
+                input.jobs.sourceIssues
+                  ? ` · ${plural(input.jobs.sourceIssues, 'source issue')}`
+                  : ''
+              }`,
+    },
+    {
+      id: 'issue-sources',
+      label: 'Issue sources',
+      href: '/work/issues',
+      value: input.issueSources.githubRepos + input.issueSources.linearTeams,
+      detail: `GitHub ${plural(input.issueSources.githubRepos, 'repo')}${
+        input.issueSources.linearTeams
+          ? ` · Linear ${plural(input.issueSources.linearTeams, 'team')}`
+          : ''
+      }`,
     },
     {
       id: 'costs',
