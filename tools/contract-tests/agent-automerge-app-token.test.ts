@@ -186,44 +186,86 @@ describe('agent auto-merge App identity trust boundary', () => {
 });
 
 describe('repo-tools refresh on Renovate PRs', () => {
-  it('admits only same-repository renovate[bot] PR heads from pull_request_target', async () => {
+  const refresh = async () => {
     const job = (await readReusable()).jobs[REFRESH_JOB];
+    const steps = job.steps ?? [];
+    return {
+      job,
+      steps,
+      run: (id: string) => steps.find((s) => s.id === id)?.run ?? '',
+    };
+  };
+
+  it('admits only events renovate[bot] sent on its own same-repository PRs', async () => {
+    const { job } = await refresh();
     const condition = String(job.if);
     for (const clause of [
       'inputs.app-token-enabled',
       "github.event_name == 'pull_request_target'",
       "github.event.pull_request.user.login == 'renovate[bot]'",
+      "github.event.sender.login == 'renovate[bot]'",
       'github.event.pull_request.head.repo.full_name == github.repository',
     ])
       expect(condition).toContain(clause);
-    expect(job.permissions).toEqual({});
+    expect(job.permissions).toEqual({
+      contents: 'read',
+      'pull-requests': 'read',
+    });
   });
 
-  it('treats the head as data and runs only repo-adopt from the tagged release', async () => {
-    const job = (await readReusable()).jobs[REFRESH_JOB];
-    const script = (job.steps ?? []).map((step) => step.run ?? '').join('\n');
-    // Hooks from the fetched head can never run, and the token never lands
-    // in the repository config or a remote URL.
-    expect(script).toContain('git config core.hooksPath "$work/no-hooks"');
-    expect(script).toContain('http.extraheader="$auth"');
-    expect(script).not.toMatch(/x-access-token:[^%]*@/);
-    // The only code executed is adopt.mjs from the release tarball of a
-    // strictly validated version, and nothing from the checkout is run.
-    expect(script).toContain('[[ "$new" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]');
-    expect(script).toContain(
-      'https://github.com/jlapenna/repo-tools/archive/refs/tags/v$new.tar.gz',
+  it('checks commit provenance and allows only a higher version change', async () => {
+    const inspect = (await refresh()).run('inspect');
+    expect(inspect).toContain('.commit.verification.verified != true');
+    expect(inspect).toContain('["renovate[bot]", "agent-lcars[bot]"]');
+    expect(inspect).toContain('sort -V | tail -1)" != "$new"');
+    expect(inspect).toContain("jq -cS 'del(.version)'");
+  });
+
+  it('reads only regular owned files as data and pins the release commit', async () => {
+    const inspect = (await refresh()).run('inspect');
+    // No checkout or clone: owned blobs come through the API, and anything
+    // but a regular file (symlink 120000, gitlink 160000) is refused.
+    expect(inspect).not.toMatch(/\bgit (clone|fetch|checkout|switch|init)\b/);
+    expect(inspect).toContain('100644 | 100755) ;;');
+    expect(inspect).toContain('is not a regular file');
+    // The tag resolves to a commit that is a published release on main.
+    expect(inspect).toContain('repos/jlapenna/repo-tools/git/ref/tags/v$new');
+    expect(inspect).toContain('repos/jlapenna/repo-tools/releases/tags/v$new');
+    expect(inspect).toContain('repos/jlapenna/repo-tools/compare/$sha...main');
+  });
+
+  it('runs only adopt.mjs at the pinned commit, with no token in reach', async () => {
+    const { steps, run } = await refresh();
+    const render = steps.find((s) => s.id === 'render');
+    expect(Object.keys(render?.env ?? {})).toEqual(['REPO_TOOLS_SHA']);
+    expect(run('render')).toContain(
+      'https://github.com/jlapenna/repo-tools/archive/$REPO_TOOLS_SHA.tar.gz',
     );
-    expect(script).toContain(
-      'node "$work/repo-tools/bin/adopt.mjs" --target "$PWD"',
+    expect(run('render')).toContain(
+      'node "$work/repo-tools/bin/adopt.mjs" --target "$work/repo"',
     );
-    expect(script).not.toMatch(
-      /\b(npm|pnpm|npx|yarn|make|uv|pip|pre-commit)\b/,
+    expect(run('render')).toContain('left a symlink');
+    expect(run('render')).not.toMatch(
+      /\b(npm|pnpm|npx|yarn|make|uv|pip|pre-commit|source|eval)\b/,
     );
-    expect(script).not.toMatch(/\.\/|\b(bash|sh|source|eval) [^-]/);
-    // Loop guard and fast-forward only: no diff means no commit, and the
-    // push never forces.
-    expect(script).toContain('git diff --cached --quiet');
-    expect(script).not.toMatch(/--force|\+HEAD|push -f/);
+    // Tokens are minted only after rendering, and only when it changed files.
+    const renderIndex = steps.indexOf(render!);
+    steps.forEach((step, index) => {
+      if (step.uses?.startsWith('actions/create-github-app-token@')) {
+        expect(index).toBeGreaterThan(renderIndex);
+        expect(String(step.if)).toContain(
+          "steps.render.outputs.changed == 'true'",
+        );
+      }
+    });
+  });
+
+  it('moves the branch only by fast-forward of the rendered head', async () => {
+    const { steps } = await refresh();
+    const commit = steps.at(-1)!;
+    expect(commit.run).toContain("'{sha: $sha, force: false}'");
+    expect(commit.run).toContain('parents: [$parent]');
+    expect(commit.run).not.toMatch(/force: true|--force|push -f/);
   });
 });
 

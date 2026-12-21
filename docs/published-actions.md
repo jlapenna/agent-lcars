@@ -284,13 +284,25 @@ accepts.
   gates must never enable it, because a gate must not satisfy its own evidence
   check.
 - `refresh-repo-tools` is the only `agent-automerge-reusable.yml` job that
-  reads PR-head content, and it treats that content as data. It admits only
-  same-repository `renovate[bot]` PRs on `pull_request_target`, so its own
-  code comes from the default branch. It fetches the head into a scratch
-  repository whose hooks point at an empty directory. It executes only
-  `adopt.mjs` from the `github.com/jlapenna/repo-tools` tag that the head's
-  validated `MAJOR.MINOR.PATCH` version names. It pushes only a fast-forward
-  of the head it rendered, passing the token as a per-command header.
+  reads PR-head content, and it treats that content as data:
+  - Provenance: it runs on `pull_request_target`, so its code comes from the
+    default branch. It admits only same-repository PRs that `renovate[bot]`
+    opened, on events `renovate[bot]` sent, and only when every PR commit is
+    GitHub-verified and authored by `renovate[bot]` or `agent-lcars[bot]`.
+    It never commits on top of anyone else's push.
+  - Scope: the head may change only `.repo-tools.json`'s `version`, to a
+    higher `MAJOR.MINOR.PATCH` release. Any other change to that file fails
+    the job.
+  - Data: nothing is checked out. The job reads the files `repo-adopt` owns
+    through the API and refuses a symlink, a gitlink or a non-directory
+    parent at any of them.
+  - Code: the only program it runs is `adopt.mjs`, from the repo-tools
+    commit that the version's tag resolves to. That tag must be a published
+    release reachable from repo-tools `main`. The tarball is downloaded by
+    that SHA, in a step with no token.
+  - Write: the App token is minted only after rendering changed something.
+    The commit is created through the API, so it is verified, and the
+    branch moves only by fast-forward from the rendered head.
 - A cross-repository `uses:` download contains the whole referenced repository.
   An action that relies on a sibling path must declare that dependency in its
   manifest.
@@ -390,15 +402,16 @@ rerun `repo-adopt` and commit its output instead of editing those files.
 
 Renovate keeps those files current. The shared repo-tools Renovate preset
 bumps `.repo-tools.json`'s `version` in the same PR as the repository's other
-repo-tools pins. When such a PR opens or moves, `agent-automerge-reusable.yml`'s
-`refresh-repo-tools` job renders the head with `repo-adopt` from the new
-release's tagged tarball. It pushes any change to the Renovate branch as
-`agent-lcars[bot]`, with an App token, so the push runs CI normally. Its
-first `--check` run fails until that push lands. A run on the refreshed head
-finds no diff and stops. The preset lists that author in
-`gitIgnoredAuthors`, so Renovate keeps rebasing the branch, and a rebase that
-drops the commit triggers another render. Mend-hosted Renovate cannot run
-`repo-adopt` as a `postUpgradeTask`, which is why this job exists.
+repo-tools pins. When renovate[bot] opens or updates such a PR,
+`agent-automerge-reusable.yml`'s `refresh-repo-tools` job renders the owned
+files with `repo-adopt` from the new release and commits any change to the
+Renovate branch as `agent-lcars[bot]` through the API. The App commit runs
+CI normally, and the first `--check` run fails until it lands. The App's own
+commit event is not sent by renovate[bot], so it starts no second render.
+The preset lists the App's commit author in `gitIgnoredAuthors`, so Renovate
+keeps rebasing the branch, and each rebase renders again. Mend-hosted
+Renovate cannot run `repo-adopt` as a `postUpgradeTask`, which is why this
+job exists.
 
 These checks share the validation job, so validation starts exactly one job on
 whichever runner the caller chose and none on GitHub unless the caller routes

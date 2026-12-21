@@ -3,8 +3,8 @@ name: Agent PR Auto-Merge (Reusable)
 # Fleet-published App-only auto-merge workflow (docs/published-actions.md).
 # Callers supply trusted pull_request_target, push, successful same-repository
 # pull_request workflow_run, daily schedule and manual workflow_dispatch events.
-# No job executes PR-head content; only refresh-repo-tools reads it, as data
-# (see that job). Repository-scoped App tokens
+# No job checks out or executes PR-head content; only refresh-repo-tools reads
+# the files repo-adopt owns, as data, through the API (see that job). Repository-scoped App tokens
 # preserve GitHub's normal CI/deploy events, linked-issue closure and branch
 # deletion. Native repository rulesets remain the merge authority.
 #
@@ -327,42 +327,181 @@ jobs:
     # (.repo-tools.json `version`, grouped with the hook and package pins by
     # the shared Renovate preset) also need the files repo-adopt renders at
     # that release. Mend-hosted Renovate cannot run repo-adopt as a
-    # postUpgradeTask, so this job does it: it renders the PR head with
-    # repo-adopt from the tagged release named by the head's
-    # .repo-tools.json and pushes any change to the Renovate branch with the
-    # App token, so the push runs CI normally. A push from that run finds no
-    # diff and stops (the loop guard). The preset lists the App's commit
-    # author in gitIgnoredAuthors, so Renovate keeps rebasing the branch.
+    # postUpgradeTask, so this job does it and commits any change to the
+    # Renovate branch with the App token, so the commit runs CI normally.
     #
-    # The one job that reads PR-head content. It stays trusted because:
-    # pull_request_target runs this file from the default branch; only
-    # same-repository PRs opened by renovate[bot] are admitted; the head is
-    # fetched as data into a scratch repository with hooks pointed at an
-    # empty directory and never built, installed or executed; the only code
-    # run is adopt.mjs from the github.com/jlapenna/repo-tools release
-    # tarball for a version that must match MAJOR.MINOR.PATCH; and the push
-    # is a fast-forward of the exact head that was rendered.
+    # The one job that reads PR-head content, and only as data:
+    # - Provenance: pull_request_target runs this file from the default
+    #   branch; it admits only same-repository PRs opened by renovate[bot],
+    #   on an event renovate[bot] itself sent (so the App's own commit never
+    #   re-triggers it: the loop guard), and every PR commit must be
+    #   GitHub-verified and authored by renovate[bot] or this App.
+    # - Scope: the head may change only .repo-tools.json's `version`, to a
+    #   higher release than the base's.
+    # - Data only: nothing is checked out. The paths repo-adopt owns are read
+    #   through the trees and blobs API; a symlink or gitlink at any of them,
+    #   or at a parent directory, is refused.
+    # - Code: the only program run is adopt.mjs from the repo-tools release's
+    #   commit, resolved from the tag, checked against a published release
+    #   and against repo-tools main, and downloaded by that SHA. It runs in a
+    #   step with no token.
+    # - Write: the App token is minted only after rendering, and only the
+    #   commit step sees it. The commit is created through the API, so it is
+    #   GitHub-verified, and the branch moves only by fast-forward from the
+    #   head that was rendered.
     if: >
       inputs.app-token-enabled && github.event_name == 'pull_request_target' &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.sender.login == 'renovate[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action == 'opened' || github.event.action == 'reopened' ||
        github.event.action == 'synchronize')
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 10
-    permissions: {}
-    # A newer head supersedes an older render; the push itself is a
-    # fast-forward, so a cancelled run cannot clobber the branch.
+    # GITHUB_TOKEN only reads (PR commits, the owned blobs, repo-tools'
+    # release); every write uses the App token minted after rendering.
+    permissions:
+      contents: read
+      pull-requests: read
     concurrency:
       group: refresh-repo-tools-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
-      # Pushing a changed .github/workflows file needs the workflows grant. A
-      # pending installation grant must not stop ordinary refreshes, so fall
-      # back to contents-only; such a push is then refused and fails here.
+      - name: Check provenance and scope, and read the owned files
+        id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          api() {
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' "https://api.github.com/$1"
+          }
+          skip() { echo "::notice::$1"; echo 'refresh=false' >>"$GITHUB_OUTPUT"; exit 0; }
+          commits=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100")
+          [ "$(jq length <<<"$commits")" -lt 100 ] || skip "Too many commits to verify."
+          [ "$(jq -r '.[-1].sha' <<<"$commits")" = "$HEAD_SHA" ] || skip "The head moved; its own event renders it."
+          foreign=$(jq -r '.[] | select(.commit.verification.verified != true
+              or ((.author.login // "") as $a | ["renovate[bot]", "agent-lcars[bot]"] | index($a) | not))
+            | .sha' <<<"$commits")
+          [ -z "$foreign" ] || skip "Commits not verified as renovate[bot] or the App: $foreign"
+
+          release() {
+            api "repos/$REPOSITORY/contents/.repo-tools.json?ref=$1" 2>/dev/null \
+              | jq -r '.content // empty' | base64 -d 2>/dev/null || true
+          }
+          old_config=$(release "$BASE_SHA")
+          new_config=$(release "$HEAD_SHA")
+          old=$(printf '%s' "$old_config" | jq -r '.version // empty' 2>/dev/null || true)
+          new=$(printf '%s' "$new_config" | jq -r '.version // empty' 2>/dev/null || true)
+          [ -n "$old" ] && [ -n "$new" ] && [ "$old" != "$new" ] \
+            || skip "This PR does not move the repo-tools release (${old:-none} -> ${new:-none})."
+          semver='^[0-9]+\.[0-9]+\.[0-9]+$'
+          if ! [[ "$old" =~ $semver && "$new" =~ $semver ]] \
+            || [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -1)" != "$new" ]; then
+            echo "::error file=.repo-tools.json::version must move up between repo-tools releases ($old -> $new)."
+            exit 1
+          fi
+          if [ "$(jq -cS 'del(.version)' <<<"$old_config")" != "$(jq -cS 'del(.version)' <<<"$new_config")" ]; then
+            echo "::error file=.repo-tools.json::A repo-tools bump may change only version; other fields change through a reviewed repo-adopt PR."
+            exit 1
+          fi
+
+          # The release's commit: its tag, a published release, and on main.
+          ref=$(api "repos/jlapenna/repo-tools/git/ref/tags/v$new")
+          sha=$(jq -r .object.sha <<<"$ref")
+          if [ "$(jq -r .object.type <<<"$ref")" = tag ]; then
+            sha=$(api "repos/jlapenna/repo-tools/git/tags/$sha" | jq -r .object.sha)
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::v$new does not resolve to a commit."; exit 1; }
+          api "repos/jlapenna/repo-tools/releases/tags/v$new" | jq -e '.draft == false' >/dev/null
+          api "repos/jlapenna/repo-tools/compare/$sha...main" \
+            | jq -e '.status == "ahead" or .status == "identical"' >/dev/null \
+            || { echo "::error::repo-tools v$new ($sha) is not on main."; exit 1; }
+
+          work="$RUNNER_TEMP/refresh-repo-tools"
+          rm -rf "$work"
+          mkdir -p "$work/repo" "$work/before"
+          tree=$(api "repos/$REPOSITORY/git/trees/$HEAD_SHA?recursive=1")
+          [ "$(jq -r .truncated <<<"$tree")" = false ] || { echo "::error::The head tree is too large to read."; exit 1; }
+          owned=(.repo-tools.json .github/workflows/agent-automerge.yml .pre-commit-config.yaml
+            package.json .husky/pre-commit .husky/pre-push renovate.json AGENTS.md)
+          for dir in .github .github/workflows .husky; do
+            mode=$(jq -r --arg p "$dir" '.tree[] | select(.path == $p) | .mode' <<<"$tree")
+            [ -z "$mode" ] || [ "$mode" = 040000 ] \
+              || { echo "::error::$dir is not a directory (mode $mode)."; exit 1; }
+          done
+          for file in "${owned[@]}"; do
+            entry=$(jq -c --arg p "$file" '.tree[] | select(.path == $p)' <<<"$tree")
+            [ -n "$entry" ] || continue
+            mode=$(jq -r .mode <<<"$entry")
+            case "$mode" in
+              100644 | 100755) ;;
+              *) echo "::error::$file is not a regular file (mode $mode)."; exit 1 ;;
+            esac
+            mkdir -p "$work/repo/$(dirname "$file")" "$work/before/$(dirname "$file")"
+            api "repos/$REPOSITORY/git/blobs/$(jq -r .sha <<<"$entry")" \
+              | jq -r .content | base64 -d >"$work/repo/$file"
+            [ "$mode" = 100755 ] && chmod +x "$work/repo/$file"
+            cp -p "$work/repo/$file" "$work/before/$file"
+          done
+          {
+            echo 'refresh=true'
+            echo "version=$new"
+            echo "repo-tools-sha=$sha"
+            echo "head-tree=$(api "repos/$REPOSITORY/git/commits/$HEAD_SHA" | jq -r .tree.sha)"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Set up Node.js for repo-adopt
+        if: steps.inspect.outputs.refresh == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      # No token reaches this step.
+      - name: Render with repo-adopt from the release
+        id: render
+        if: steps.inspect.outputs.refresh == 'true'
+        env:
+          REPO_TOOLS_SHA: ${{ steps.inspect.outputs.repo-tools-sha }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/refresh-repo-tools"
+          mkdir -p "$work/repo-tools"
+          curl -fsSL --retry 3 "https://github.com/jlapenna/repo-tools/archive/$REPO_TOOLS_SHA.tar.gz" \
+            | tar -xz -C "$work/repo-tools" --strip-components=1
+          node "$work/repo-tools/bin/adopt.mjs" --target "$work/repo"
+          cd "$work/repo"
+          changes='[]'
+          while IFS= read -r -d '' file; do
+            file=${file#./}
+            [ -L "$file" ] && { echo "::error::repo-adopt left a symlink at $file."; exit 1; }
+            if [ -f "$work/before/$file" ] && cmp -s "$file" "$work/before/$file"; then continue; fi
+            mode=100644
+            [ -x "$file" ] && mode=100755
+            changes=$(jq -c --arg path "$file" --arg mode "$mode" --rawfile content "$file" \
+              '. + [{path: $path, mode: $mode, type: "blob", content: $content}]' <<<"$changes")
+          done < <(find . -type f -print0 -o -type l -print0)
+          if [ "$changes" = '[]' ]; then
+            echo "Files repo-adopt owns already match this release."
+            echo 'changed=false' >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          jq -r '.[].path' <<<"$changes"
+          printf '%s' "$changes" >"$work/changes.json"
+          echo 'changed=true' >>"$GITHUB_OUTPUT"
+
+      # Committing a changed .github/workflows file needs the workflows grant.
+      # A pending installation grant must not stop ordinary refreshes, so fall
+      # back to contents-only; such a commit is then refused and fails below.
       - name: Mint repository-scoped Agent LCARS refresh token
         id: mint-workflow-token
+        if: steps.render.outputs.changed == 'true'
         continue-on-error: true
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
@@ -375,7 +514,7 @@ jobs:
 
       - name: Mint repository-scoped Agent LCARS contents token
         id: mint-contents-token
-        if: steps.mint-workflow-token.outcome == 'failure'
+        if: steps.render.outputs.changed == 'true' && steps.mint-workflow-token.outcome == 'failure'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           client-id: ${{ inputs.app-client-id }}
@@ -384,74 +523,43 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
 
-      - name: Set up Node.js for repo-adopt
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
-      - name: Refresh the files repo-adopt owns
+      - name: Commit the refresh to the Renovate branch
+        if: steps.render.outputs.changed == 'true'
         env:
           TOKEN: ${{ steps.mint-workflow-token.outputs.token || steps.mint-contents-token.outputs.token }}
-          APP_SLUG: ${{ steps.mint-workflow-token.outputs.app-slug || steps.mint-contents-token.outputs.app-slug }}
           REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_TREE: ${{ steps.inspect.outputs.head-tree }}
+          VERSION: ${{ steps.inspect.outputs.version }}
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/refresh-repo-tools"
-          rm -rf "$work"
-          mkdir -p "$work/repo" "$work/no-hooks" "$work/repo-tools"
-          # The token travels only as a per-command header, never in a remote
-          # URL or the repository config.
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          remote="https://github.com/$REPOSITORY"
-          cd "$work/repo"
-          git init -q
-          git config core.hooksPath "$work/no-hooks"
-          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 "$remote" "$HEAD_SHA" "$BASE_SHA"
-          release() {
-            git show "$1:.repo-tools.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true
+          api() {
+            curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$REPOSITORY/$@"
           }
-          new=$(release "$HEAD_SHA")
-          old=$(release "$BASE_SHA")
-          if [ -z "$new" ] || [ "$new" = "$old" ]; then
-            echo "This PR does not move the repo-tools release (${old:-none} -> ${new:-none}); nothing to refresh."
-            exit 0
-          fi
-          if ! [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error file=.repo-tools.json::version must name a jlapenna/repo-tools release, such as 5.3.0."
-            exit 1
-          fi
-          git checkout -q --detach "$HEAD_SHA"
-          curl -fsSL --retry 3 "https://github.com/jlapenna/repo-tools/archive/refs/tags/v$new.tar.gz" \
-            | tar -xz -C "$work/repo-tools" --strip-components=1
-          node "$work/repo-tools/bin/adopt.mjs" --target "$PWD"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "Files repo-adopt owns already match repo-tools v$new."
-            exit 0
-          fi
-          git diff --cached --stat
-          bot_id=$(curl -fsSL -H "Authorization: Bearer $TOKEN" \
-            "https://api.github.com/users/${APP_SLUG}%5Bbot%5D" | jq -r .id)
-          git -c user.name="${APP_SLUG}[bot]" \
-            -c user.email="${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com" \
-            commit -q -m "chore(deps): refresh files repo-adopt owns for repo-tools v$new" \
-            -m "Rendered by repo-adopt from the jlapenna/repo-tools v$new release, which this Renovate PR adopts."
-          # A plain push is a fast-forward of the rendered head: if Renovate
-          # moved the branch meanwhile it is refused, and the new head's own
-          # synchronize event renders again.
-          if ! git -c http.extraheader="$auth" push -q "$remote" "HEAD:refs/heads/$HEAD_REF"; then
-            current=$(git -c http.extraheader="$auth" ls-remote "$remote" "refs/heads/$HEAD_REF" | cut -f1)
+          send() { api "$2" -X "$1" --data-binary @-; }
+          work="$RUNNER_TEMP/refresh-repo-tools"
+          tree=$(jq -c --arg base "$HEAD_TREE" '{base_tree: $base, tree: .}' "$work/changes.json" \
+            | send POST git/trees | jq -r .sha)
+          commit=$(jq -nc --arg tree "$tree" --arg parent "$HEAD_SHA" --arg version "$VERSION" \
+            '{tree: $tree, parents: [$parent],
+              message: "chore(deps): refresh files repo-adopt owns for repo-tools v\($version)\n\nRendered by repo-adopt from the jlapenna/repo-tools v\($version) release, which this Renovate PR adopts."}' \
+            | send POST git/commits | jq -r .sha)
+          # force=false: the branch moves only as a fast-forward of the head
+          # that was rendered. If Renovate moved it meanwhile, its own event
+          # renders the newer head.
+          if ! jq -nc --arg sha "$commit" '{sha: $sha, force: false}' \
+            | send PATCH "git/refs/heads/$HEAD_REF" >/dev/null; then
+            current=$(api "git/ref/heads/$HEAD_REF" | jq -r .object.sha)
             if [ "$current" != "$HEAD_SHA" ]; then
               echo "::notice::$HEAD_REF moved past $HEAD_SHA; its newer head renders on its own event."
               exit 0
             fi
-            echo "::error::Could not push the repo-tools v$new refresh to $HEAD_REF (a .github/workflows change needs the App's workflows permission)."
+            echo "::error::Could not move $HEAD_REF to the refresh (a .github/workflows change needs the App's workflows grant)."
             exit 1
           fi
-          echo "Pushed the repo-tools v$new refresh to $HEAD_REF."
+          echo "Committed $commit (repo-tools v$VERSION) to $HEAD_REF."
 
   reconcile-automerge:
     if: >
