@@ -79,10 +79,11 @@ Decisions the prototype already carries:
   one pane, only the one most recently seen in it carries the link.
 - Bridge shows what is in flight: active dispatches with the deploy waits
   and blocked items beneath them, and CLI sessions beside, after one row of
-  destination summaries, a count linking to every other destination: Bridge
-  is the console's overview (Work's summary covers its sub-pages, so Jobs has
-  none of its own). Agents' summary counts agents working, waiting for a
-  runner and cooling down. The Active dispatches footer links to Work, Schedules, run
+  summaries, a count linking to every other destination and LCARS system:
+  Bridge is the console's overview. Agents' summary counts agents working,
+  waiting for a runner and cooling down; Reviews gives the review budget left
+  this hour; Schedules, Jobs and Issue sources each summarise their Work
+  sub-page. The Active dispatches footer links to Work, Schedules, run
   outcomes in Sessions and event-driven Work. Work carries its own time
   filter. Work details show admitted source
   revisions and activity.

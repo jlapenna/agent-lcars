@@ -267,9 +267,13 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
   await expect(sessions).toBeVisible();
 
   const details = summaries.locator('.lcars-readout__detail');
-  await expect(details).toHaveCount(6);
-  // Jobs is a Work sub-page, not a destination, so it has no summary.
-  await expect(summaries.getByRole('link', { name: /^Jobs/ })).toHaveCount(0);
+  // Bridge summarises every other destination and LCARS system, Work's
+  // sub-pages and the review budget included.
+  await expect(details).toHaveCount(10);
+  await expect(summaries.getByRole('link', { name: /^Jobs/ })).toHaveAttribute(
+    'href',
+    '/work/jobs',
+  );
   await expect(summaries.getByRole('link', { name: /^Costs/ })).toHaveAttribute(
     'href',
     '/costs',
@@ -295,9 +299,9 @@ test('@navperf Bridge summaries wrap and signal a slow navigation on phones', as
       };
     }),
   );
-  expect(cells).toHaveLength(6);
-  // Two columns at 390px: three full rows.
-  for (const start of [0, 2, 4]) {
+  expect(cells).toHaveLength(10);
+  // Two columns at 390px: five full rows.
+  for (const start of [0, 2, 4, 6, 8]) {
     const left = cells[start]!;
     const right = cells[start + 1]!;
     expect(left.top).toBe(right.top);

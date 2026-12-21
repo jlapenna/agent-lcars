@@ -20,15 +20,15 @@ lands, a route that still differs from it is unfinished work, not an exception.
 
 The rail has seven destinations. Settings is reached from the console menu.
 
-| Destination | Owns                                                                                                                    | Route         |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------- | ------------- |
-| Bridge      | The overview: a summary of every other destination, and runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
-| Inbox       | Decisions waiting on a person, and finished reports                                                                     | `/inbox`      |
-| Shuttlebay  | Runner lanes, hosts, admission and capacity                                                                             | `/shuttlebay` |
-| Agents      | Each coding agent's state now (see "Agents" below)                                                                      | `/agents`     |
-| Work        | Work items in every state, and what creates them                                                                        | `/work`       |
-| Sessions    | Finished runs and the session archive                                                                                   | `/sessions`   |
-| Costs       | Spend and token ledgers                                                                                                 | `/costs`      |
+| Destination | Owns                                                                                                                                     | Route         |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Bridge      | The overview: a summary of every other destination and LCARS system, and runs and CLI sessions in flight, deploy waits and blocked items | `/`           |
+| Inbox       | Decisions waiting on a person, and finished reports                                                                                      | `/inbox`      |
+| Shuttlebay  | Runner lanes, hosts, admission and capacity                                                                                              | `/shuttlebay` |
+| Agents      | Each coding agent's state now (see "Agents" below)                                                                                       | `/agents`     |
+| Work        | Work items in every state, and what creates them                                                                                         | `/work`       |
+| Sessions    | Finished runs and the session archive                                                                                                    | `/sessions`   |
+| Costs       | Spend and token ledgers                                                                                                                  | `/costs`      |
 
 Work has four sub-pages, shown as one sub-navigation row on each of them:
 
@@ -112,11 +112,12 @@ admission read and the day read, concurrently; it refreshes live.
 A destination that does not own a list may show its count as a link to the
 home, never its rows. Bridge does this through its destination summaries.
 
-Bridge is the console's overview. Its row of destination summaries has one
-summary, a count and a link, for every other destination: Shuttlebay, Agents,
-Inbox, Sessions, Work and Costs. Work's sub-pages are summarised by Work's
-summary; Jobs has none of its own. A new destination gets a Bridge summary in
-the same change that adds it.
+Bridge is the console's overview of every LCARS system. Its row of
+summaries has one, a count and a link, for every other destination and for
+each system a destination holds: Shuttlebay, Agents, Reviews (the review
+budget, on Settings), Inbox, Sessions, Work, Schedules, Jobs, Issue sources
+and Costs. A new destination or system gets a Bridge summary in the same
+change that adds it.
 
 Work lists items and Bridge lists runs. A running item appears in both: once as
 an item with its state, once as the run working it. That is two different
@@ -226,6 +227,25 @@ These figures are defined here because they moved:
   cooling-down agent counts as cooling down here as on Agents. When the
   cooldown read fails the detail says cooldowns are unavailable. It shows
   `—` when any agent's state is unavailable. It links `/agents`.
+- **Review rounds left** (Bridge's Reviews summary) is the review execution
+  budget left this UTC hour over its hourly limit, from the same read
+  Settings makes (two documents). Its detail says when the budget cannot fund
+  another review claim until the next UTC hour, or, as Settings does, when
+  the limit itself is below one claim, so no reset helps. It shows `—` when the budget
+  cannot be read or no limit is configured. It links `/settings`, where the
+  budget is shown.
+- **Enabled schedules** (Bridge's Schedules summary) counts the enabled
+  schedules among those Schedules lists (one list read, at most 200; `+`
+  at that limit), with the total and the earliest next due time (UTC). It
+  shows `—` for a login without the Work grant or when the read fails. It
+  links `/work/schedules`.
+- **Registered jobs** (Bridge's Jobs summary) counts the jobs Jobs lists,
+  with the enabled ones and the sources with an issue, from the registry
+  read Bridge already makes. It shows `—` without the Goose operator grant
+  or when the read fails. It links `/work/jobs`.
+- **Issue sources** (Bridge's Issue sources summary) counts the watched
+  GitHub repositories and configured Linear teams, from configuration, with
+  no read. It links `/work/issues`.
 - **ARC runners running a job** (Bridge's Shuttlebay summary) counts the ARC
   lanes' runners running a job over their registered runners, fleet-wide. It
   expires in the browser at its producers' deadline, and the Bridge's chip
@@ -270,14 +290,12 @@ and `principal` filters, which they cannot be matched against. Finished runs on 
 only. The rail and the phone menu keep `repo` on Bridge, Inbox, Work,
 Sessions and Costs ("The page helper"). Bridge's
 Shuttlebay summary links Shuttlebay in the Bridge's repository and agent
-scope. Bridge's data warnings say when the job registry cannot be read; to
-learn that, Bridge pays one job-registry list read per render, only for a
-`work.operator` login with the `goose` pipeline, as it did before Jobs
-moved.
+scope. Bridge's Jobs summary and its data warning about an unreadable job
+registry share one job-registry list read per render, made only for a
+`work.operator` login with the `goose` pipeline.
 
 Recorded exceptions:
 
-- The Jobs count appears only on `/work/jobs`; Bridge has no Jobs summary.
 - Jobs is one click deeper, a Work sub-page.
 - `/work` shows its sub-navigation to a login without the Work grant; Jobs
   refuses such a login with its own message.

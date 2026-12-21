@@ -1,10 +1,14 @@
 import { logger } from '@agent-lcars/logging';
-import { parseProviderCooldown } from '@agent-lcars/orchestrator';
+import {
+  parseProviderCooldown,
+  REVIEW_ROUNDS_PER_CLAIM,
+} from '@agent-lcars/orchestrator';
 import { PIPELINES } from '@agent-lcars/work';
 import type { ItemView, WorkSummary } from '@agent-lcars/work/derive';
 import { Anchor, Group } from '@mantine/core';
 
 import { consoleLandingPath } from '@/lib/console-access';
+import { linearConfig } from '@/lib/linear-config';
 import { createOrchestratorRuntime } from '@/lib/orchestrator-runtime';
 import { listAdmittedNativeWork } from '@/lib/work-summary';
 
@@ -45,6 +49,7 @@ import { deriveAgentStates } from './agents/agent-state';
 import { BridgeDetail } from './bridge-detail';
 import {
   bridgeDestinationReadouts,
+  type BridgeDestinationReadoutsInput,
   bridgeWorkSummary,
   dispatchFigures,
   finishedRunsLastDay,
@@ -69,7 +74,7 @@ import { FilterToolbar } from './filter-toolbar';
 import { FleetBusyCount, FleetChip } from './fleet-status';
 import { formatRelativeTime } from './format';
 import { inboxCardAgent, inboxCardMetadata } from './inbox-card';
-import { jobRegistryWarning } from './job-registry-warning';
+import { bridgeJobRegistry } from './job-registry-warning';
 import { LiveDashboard } from './live-dashboard';
 import { NavSuspense } from './nav-suspense';
 import { ActiveDispatchesPanel, CliSessionsPanel } from './ops-panels';
@@ -87,8 +92,12 @@ import {
 } from './run-view-filters';
 import { SPEND_READ_FAILED } from './spend-today-readout';
 import { context as workContext } from './work/context';
+import { listSchedules } from './work/schedules/actions';
 import { readStoppedWork } from './work/stopped-work';
 import { WORK_PAGE_LIMIT, workListHref } from './work/work-list-query';
+
+/** Schedules' own list read size. */
+const SCHEDULE_SUMMARY_LIMIT = 200;
 
 /**
  * When each agent's provider cooldown expires: one document per pipeline,
@@ -110,6 +119,58 @@ async function readAgentCooldowns(): Promise<
     );
   } catch (error) {
     logger.error('agent-lcars: Bridge agent cooldowns unavailable:', error);
+    return undefined;
+  }
+}
+
+/** Bridge's Schedules summary, from the list Schedules reads (at most
+ * `SCHEDULE_SUMMARY_LIMIT`); undefined when the read failed. */
+async function readBridgeSchedules(): Promise<
+  BridgeDestinationReadoutsInput['schedules']
+> {
+  const [error, data] = await listSchedules({ limit: SCHEDULE_SUMMARY_LIMIT });
+  if (error) {
+    if (error.code === 'UNAUTHORIZED') return 'unauthorized';
+    logger.error('agent-lcars: Bridge schedules summary unavailable:', error);
+    return undefined;
+  }
+  const enabled = data.schedules.filter((schedule) => schedule.enabled);
+  const nextDueAt = enabled
+    .map((schedule) => schedule.nextDueAt)
+    .filter((due): due is string => due !== undefined)
+    .sort()[0];
+  return {
+    enabled: enabled.length,
+    total: data.schedules.length,
+    partial: data.schedules.length >= SCHEDULE_SUMMARY_LIMIT,
+    ...(nextDueAt === undefined ? {} : { nextDueAt }),
+  };
+}
+
+/** Bridge's Reviews summary: the review budget Settings reads. Undefined
+ * when no limit is configured or the budget cannot be read. */
+async function readBridgeReviewBudget(): Promise<
+  BridgeDestinationReadoutsInput['reviews']
+> {
+  try {
+    const budget = await createOrchestratorRuntime().store.readReviewBudget?.(
+      new Date().toISOString(),
+    );
+    if (budget?.remaining == null) return undefined;
+    return {
+      remaining: budget.remaining,
+      limit: budget.limit,
+      // As Settings: a limit below one claim never funds a review, so
+      // waiting for the next hour would not help.
+      state:
+        budget.limit < REVIEW_ROUNDS_PER_CLAIM
+          ? 'limit-too-low'
+          : budget.remaining < REVIEW_ROUNDS_PER_CLAIM
+            ? 'spent'
+            : 'available',
+    };
+  } catch (error) {
+    logger.error('agent-lcars: Bridge review budget unavailable:', error);
     return undefined;
   }
 }
@@ -224,6 +285,8 @@ async function IndexBody({
     spend,
     jobRegistry,
     cooldowns,
+    schedulesSummary,
+    reviewBudget,
   ] = await Promise.all([
     timings.time('queue', getCachedQueueItems()),
     activityRead,
@@ -250,8 +313,10 @@ async function IndexBody({
       }),
     ),
     // A warning only: the Jobs count lives on /work/jobs.
-    timings.time('jobRegistry', jobRegistryWarning()),
+    timings.time('jobRegistry', bridgeJobRegistry()),
     timings.time('cooldowns', readAgentCooldowns()),
+    timings.time('schedules', readBridgeSchedules()),
+    timings.time('reviewBudget', readBridgeReviewBudget()),
   ]);
   timings.log();
   // Deduped: independent authoritative reads can fail independently, and
@@ -266,7 +331,7 @@ async function IndexBody({
         ? ['Work summary unavailable (admitted native work read failed).']
         : []),
       ...(spend === undefined ? [SPEND_READ_FAILED] : []),
-      ...(jobRegistry ? [jobRegistry] : []),
+      ...(jobRegistry.warning ? [jobRegistry.warning] : []),
     ]),
   );
 
@@ -515,6 +580,15 @@ async function IndexBody({
           }),
           // The figure counts the last 24 hours; the link opens that window.
           agents: agentsSummary,
+          reviews: reviewBudget,
+          schedules: schedulesSummary,
+          jobs: jobRegistry.jobs,
+          issueSources: {
+            githubRepos: getWatchedRepos().length,
+            linearTeams: new Set(
+              linearConfig()?.routes.map((route) => route.teamId),
+            ).size,
+          },
           sessionsHref: finishedRunsHref(repoFilterKey, {
             ...view,
             window: '24h',

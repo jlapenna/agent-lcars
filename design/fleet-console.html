@@ -1001,9 +1001,13 @@ function destinationReadouts() {
   return `<section class="readouts" aria-label="Destination summaries">
     ${cell('shuttlebay', 'Shuttlebay', '7 / 11', 'ARC runners running a job · fleet-wide')}
     ${cell('agents', 'Agents', `${AGENTS.filter((a) => a.tone === 'busy').length} / ${AGENTS.length}`, `Agents working · 0 waiting for a runner · ${AGENTS.filter((a) => a.tone === 'warn').length} cooling down`)}
+    ${cell('settings', 'Reviews', '6 / 10', 'Review rounds left this UTC hour')}
     ${cell('inbox', 'Inbox', String(INBOX.length), 'Decisions waiting')}
     ${cell('sessions', 'Sessions', '14', 'Runs finished · 24h')}
     ${cell('work', 'Work', String(QUEUE.length), `Admitted queue · ${WAITS.stopped.length} stopped`)}
+    ${cell('work/schedules', 'Schedules', '3', 'Enabled · 5 in all · next 17:30 UTC')}
+    ${cell('work/jobs', 'Jobs', '4', 'Registered · 3 enabled · 1 source issue')}
+    ${cell('work/issues', 'Issue sources', '7', 'GitHub 6 repos · Linear 1 team')}
     ${cell('costs', 'Costs', money(COSTS.reduce((sum, c) => sum + c[1], 0)), 'Estimated today · UTC')}
   </section>`;
 }

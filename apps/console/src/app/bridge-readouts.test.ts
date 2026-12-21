@@ -222,6 +222,15 @@ describe('bridgeDestinationReadouts', () => {
     sessionsHref: '/sessions?repo=jlapenna%2Fagent-lcars',
     finishedRuns: { count: 14, partial: false },
     agents: { working: 2, waiting: 1, cooling: 0, total: 4 },
+    reviews: { remaining: 6, limit: 10, state: 'available' },
+    schedules: {
+      enabled: 3,
+      total: 5,
+      partial: false,
+      nextDueAt: '2026-12-21T17:30:00.000Z',
+    },
+    jobs: { registered: 4, enabled: 3, sourceIssues: 1 },
+    issueSources: { githubRepos: 6, linearTeams: 1 },
   };
 
   it('links every other destination with its count', () => {
@@ -229,19 +238,23 @@ describe('bridgeDestinationReadouts', () => {
     expect(readouts.map((r) => r.id)).toEqual([
       'shuttlebay',
       'agents',
+      'reviews',
       'inbox',
       'sessions',
       'work',
+      'schedules',
+      'jobs',
+      'issue-sources',
       'costs',
     ]);
-    expect(readouts[3]).toEqual({
+    expect(readouts[4]).toEqual({
       id: 'sessions',
       label: 'Sessions',
       href: '/sessions?repo=jlapenna%2Fagent-lcars',
       value: '14',
       detail: 'Runs finished · 24h',
     });
-    expect(readouts[4]).toEqual({
+    expect(readouts[5]).toEqual({
       id: 'work',
       label: 'Work',
       href: '/work?repo=jlapenna%2Fagent-lcars',
@@ -268,6 +281,87 @@ describe('bridgeDestinationReadouts', () => {
         agents: undefined,
       }).find((r) => r.id === 'agents'),
     ).toMatchObject({ value: '—', detail: 'Agent state unavailable' });
+  });
+
+  it('summarises the review budget, linking Settings', () => {
+    const reviews = (budget: BridgeDestinationReadoutsInput['reviews']) =>
+      bridgeDestinationReadouts({
+        ...healthyDestinations,
+        reviews: budget,
+      }).find((r) => r.id === 'reviews');
+    expect(reviews(healthyDestinations.reviews)).toEqual({
+      id: 'reviews',
+      label: 'Reviews',
+      href: '/settings',
+      value: '6 / 10',
+      detail: 'Review rounds left this UTC hour',
+    });
+    expect(reviews({ remaining: 0, limit: 10, state: 'spent' })).toMatchObject({
+      value: '0 / 10',
+      detail: 'Review budget spent until the next UTC hour',
+    });
+    expect(
+      reviews({ remaining: 1, limit: 1, state: 'limit-too-low' }),
+    ).toMatchObject({
+      value: '1 / 1',
+      detail: 'Review limit too low to fund a review',
+    });
+  });
+
+  it("summarises Work's sub-pages: schedules, jobs and issue sources", () => {
+    const find = (input: Partial<BridgeDestinationReadoutsInput>, id: string) =>
+      bridgeDestinationReadouts({ ...healthyDestinations, ...input }).find(
+        (r) => r.id === id,
+      );
+    expect(find({}, 'schedules')).toEqual({
+      id: 'schedules',
+      label: 'Schedules',
+      href: '/work/schedules',
+      value: '3',
+      detail: 'Enabled · 5 in all · next 17:30 UTC',
+    });
+    expect(
+      find(
+        { schedules: { enabled: 200, total: 200, partial: true } },
+        'schedules',
+      ),
+    ).toMatchObject({ value: '200+', detail: 'Enabled · 200+ in all' });
+    expect(find({ schedules: 'unauthorized' }, 'schedules')).toMatchObject({
+      value: '—',
+      detail: 'Work grant required',
+    });
+    expect(find({ schedules: undefined }, 'schedules')).toMatchObject({
+      value: '—',
+      detail: 'Schedules unavailable',
+    });
+    expect(find({}, 'jobs')).toEqual({
+      id: 'jobs',
+      label: 'Jobs',
+      href: '/work/jobs',
+      value: 4,
+      detail: 'Registered · 3 enabled · 1 source issue',
+    });
+    expect(find({ jobs: 'unauthorized' }, 'jobs')).toMatchObject({
+      value: '—',
+      detail: 'Goose operator grant required',
+    });
+    expect(find({ jobs: undefined }, 'jobs')).toMatchObject({
+      value: '—',
+      detail: 'Job registry unavailable',
+    });
+    expect(find({}, 'issue-sources')).toEqual({
+      id: 'issue-sources',
+      label: 'Issue sources',
+      href: '/work/issues',
+      value: 7,
+      detail: 'GitHub 6 repos · Linear 1 team',
+    });
+    expect(
+      find(
+        { issueSources: { githubRepos: 1, linearTeams: 0 } },
+        'issue-sources',
+      )?.detail,
+    ).toBe('GitHub 1 repo');
   });
 
   it('counts agents cooling down, and says when cooldowns are unread', () => {
@@ -314,11 +408,11 @@ describe('bridgeDestinationReadouts', () => {
       finishedRuns: undefined,
       work: { ...healthyDestinations.work, stopped: undefined },
     });
-    expect(readouts[3]).toMatchObject({
+    expect(readouts[4]).toMatchObject({
       value: '—',
       detail: 'Finished runs unavailable',
     });
-    expect(readouts[4]).toMatchObject({
+    expect(readouts[5]).toMatchObject({
       detail: 'Admitted queue · stopped work unavailable',
     });
   });
@@ -333,7 +427,7 @@ describe('bridgeDestinationReadouts', () => {
         stopped: { count: 3, hasMore: false },
       },
     });
-    expect(readouts[4]).toMatchObject({
+    expect(readouts[5]).toMatchObject({
       value: '200+',
       detail: 'Admitted queue · 3 stopped',
     });
@@ -348,7 +442,7 @@ describe('bridgeDestinationReadouts', () => {
         hasMoreAdmitted: false,
       },
     });
-    expect(unauthorized[4]).toMatchObject({
+    expect(unauthorized[5]).toMatchObject({
       value: '—',
       detail: 'Work grant required',
     });
@@ -362,7 +456,7 @@ describe('bridgeDestinationReadouts', () => {
         hasMoreAdmitted: false,
       },
     });
-    expect(errored[4]).toMatchObject({
+    expect(errored[5]).toMatchObject({
       value: '—',
       detail: 'Work summary unavailable',
     });
@@ -474,7 +568,7 @@ describe('bridgeDestinationReadouts', () => {
         now,
       }),
     });
-    expect(windowed[4]?.value).toBe(2);
+    expect(windowed[5]?.value).toBe(2);
 
     const agentAndFind = bridgeDestinationReadouts({
       ...healthyDestinations,
@@ -488,7 +582,7 @@ describe('bridgeDestinationReadouts', () => {
         now,
       }),
     });
-    expect(agentAndFind[4]?.value).toBe(1);
+    expect(agentAndFind[5]?.value).toBe(1);
   });
 
   it('loads admitted native work scoped by repository and reports errors without throwing', async () => {
@@ -543,7 +637,7 @@ describe('bridgeDestinationReadouts', () => {
           hasMoreAdmitted: failed.hasMoreAdmitted,
           view: {},
         }),
-      })[4],
+      }).find((r) => r.id === 'work'),
     ).toMatchObject({
       value: '—',
       detail: 'Work summary unavailable',
@@ -574,7 +668,9 @@ describe('bridgeDestinationReadouts', () => {
     });
     expect(work.stopped).toEqual({ count: 1, hasMore: true });
     expect(
-      bridgeDestinationReadouts({ ...healthyDestinations, work })[4],
+      bridgeDestinationReadouts({ ...healthyDestinations, work }).find(
+        (r) => r.id === 'work',
+      ),
     ).toMatchObject({ value: 0, detail: 'Admitted queue · 1+ stopped' });
     expect(
       bridgeWorkSummary({
