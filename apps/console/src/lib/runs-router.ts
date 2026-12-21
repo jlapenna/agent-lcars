@@ -266,6 +266,30 @@ const pullRequestReviewThreadsSchema = z.object({
   }),
 });
 
+/** A GitHub read that did not succeed, with GitHub's status and request ID
+ *  when there was a response, so the log names what GitHub said. */
+function githubReadError(response: Response): Error {
+  const requestId = response.headers.get('x-github-request-id');
+  return new Error(
+    `GitHub returned ${response.status}${requestId ? ` (request ${requestId})` : ''}`,
+  );
+}
+
+/** Log why a GitHub read behind a review publication failed. The thrown
+ *  BAD_GATEWAY stays generic; this line is the only record of the cause. */
+function logGithubReadFailure(
+  operation: string,
+  runId: string,
+  error: unknown,
+): void {
+  logger.warn(
+    'agent-lcars: GitHub %s read failed for %s: %s',
+    operation,
+    runId,
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
 /** The LCARS reviewer's own unresolved threads on a pull request. Under
  *  `required_review_thread_resolution` GitHub withholds the APPROVED review
  *  decision while one stays open, so the auto-merge sweep never arms the
@@ -314,7 +338,7 @@ async function readUnresolvedReviewerThreads(
         variables: { owner, name, issue, after },
       }),
     });
-    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    if (!response.ok) throw githubReadError(response);
     const body = (await response.json()) as {
       data?: unknown;
       errors?: unknown[];
@@ -445,7 +469,7 @@ async function readPullRequestHead(
     redirect: 'error',
     signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+  if (!response.ok) throw githubReadError(response);
   return z
     .object({ head: z.object({ sha: z.string() }) })
     .parse(await response.json()).head.sha;
@@ -2284,7 +2308,8 @@ export const runsRouter = os.router({
         repo,
         issue,
         headers,
-      ).catch(() => {
+      ).catch((error: unknown) => {
+        logGithubReadFailure('review threads', runId, error);
         throw errors.BAD_GATEWAY({
           message: 'GitHub review threads unavailable',
         });
@@ -2304,7 +2329,8 @@ export const runsRouter = os.router({
         message: 'Review run no longer owns the pull request',
       });
     }
-    const head = await readHead().catch(() => {
+    const head = await readHead().catch((error: unknown) => {
+      logGithubReadFailure('pull request head', runId, error);
       throw errors.BAD_GATEWAY({ message: 'GitHub pull request unavailable' });
     });
     if (head !== commit_id) {
@@ -2363,7 +2389,10 @@ export const runsRouter = os.router({
     if (event === 'APPROVE') {
       // GitHub can accept the approval for a historical commit after the push
       // that would have dismissed it. Withdraw it if we cannot confirm the head.
-      const verifiedHead = await readHead().catch(() => undefined);
+      const verifiedHead = await readHead().catch((error: unknown) => {
+        logGithubReadFailure('approved head', runId, error);
+        return undefined;
+      });
       if (verifiedHead !== commit_id) {
         try {
           await dismissGithubReview(
@@ -2414,11 +2443,14 @@ export const runsRouter = os.router({
     // a verdict and the new head is reviewed automatically.
     const reviewHead = run.params?.['reviewHead'];
     if (typeof reviewHead === 'string') {
-      const head = await readPullRequestHead(url, headers).catch(() => {
-        throw errors.BAD_GATEWAY({
-          message: 'GitHub pull request unavailable',
-        });
-      });
+      const head = await readPullRequestHead(url, headers).catch(
+        (error: unknown) => {
+          logGithubReadFailure('pull request head', run.runId, error);
+          throw errors.BAD_GATEWAY({
+            message: 'GitHub pull request unavailable',
+          });
+        },
+      );
       if (head !== reviewHead) {
         await recordReviewSuperseded(context, run, head);
         throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });

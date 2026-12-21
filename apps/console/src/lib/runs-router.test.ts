@@ -4612,7 +4612,10 @@ describe('submitReview', () => {
       )
       .mockResolvedValueOnce(
         'verificationUnavailable' in scenario
-          ? new Response(null, { status: 503 })
+          ? new Response(null, {
+              status: 503,
+              headers: { 'x-github-request-id': 'HEAD:503' },
+            })
           : Response.json({
               head: {
                 sha: ('postApprovalHead' in scenario
@@ -4637,7 +4640,10 @@ describe('submitReview', () => {
     const threads = 'threads' in scenario ? scenario.threads : [];
     const graphql = vi.fn(async () =>
       'threadsUnavailable' in scenario
-        ? new Response(null, { status: 503 })
+        ? new Response(null, {
+            status: 503,
+            headers: { 'x-github-request-id': 'THREADS:503' },
+          })
         : Response.json({
             data: {
               repository: {
@@ -4687,6 +4693,7 @@ describe('submitReview', () => {
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
       url === 'https://api.github.com/graphql' ? graphql() : github(url, init),
     );
+    const warn = vi.spyOn(logger, 'warn');
     try {
       const event =
         'changesRequested' in scenario ? 'REQUEST_CHANGES' : 'APPROVE';
@@ -4740,6 +4747,23 @@ describe('submitReview', () => {
       expect(expectedError ? result.json : {}).toMatchObject(
         expectedError ?? {},
       );
+      // The response stays generic; the log keeps what GitHub answered.
+      const readFailure =
+        'threadsUnavailable' in scenario
+          ? ['review threads', 'GitHub returned 503 (request THREADS:503)']
+          : 'verificationUnavailable' in scenario
+            ? ['approved head', 'GitHub returned 503 (request HEAD:503)']
+            : undefined;
+      expect(
+        readFailure &&
+          warn.mock.calls.some(
+            (args) =>
+              args[0] === 'agent-lcars: GitHub %s read failed for %s: %s' &&
+              args[1] === readFailure[0] &&
+              args[2] === runId &&
+              args[3] === readFailure[1],
+          ),
+      ).toBe(readFailure ? true : undefined);
       const expectedPublication = [
         'https://api.github.com/repos/jlapenna/agent-lcars/pulls/42/reviews',
         expect.objectContaining({
