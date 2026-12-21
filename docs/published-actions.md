@@ -222,13 +222,19 @@ and their inputs are retired: `restore-runs-on`, `ci-workflow`,
 `restore-timeout-minutes`, `monitor-pr`, `monitor-head-sha`, and
 `required-checks`.
 
-An App-enabled caller subscribes `pull_request_target` to `opened`,
-`reopened`, `synchronize`, `ready_for_review`, `labeled` and `unlabeled`, and
-reconciles on events instead of a short poll: `workflow_run` `completed` for
-every workflow that posts checks on a PR head (when an armed PR turns green,
-the moment the stale-review dismissal and the workflow-file merge can act; the
-reusable admits successful same-repository `pull_request` runs) and `push` to
-main. Approvals and thread resolution need no trigger: GitHub's own auto-merge
+Every fleet caller, this repository's included, is the file
+[repo-tools](https://github.com/jlapenna/repo-tools)' `repo-adopt --with
+agent-automerge` renders from its `templates/agent-automerge.yml`. Only the
+runner lane and, for a repository that pins the reusable workflow (Homelab),
+its commit differ; `.repo-tools.json` records both, and repository validation
+fails a hand edit (below). The caller subscribes `pull_request_target` to
+`opened`, `reopened`, `synchronize`, `ready_for_review`, `labeled` and
+`unlabeled`, and reconciles on events instead of a short poll: `workflow_run`
+`completed` for every workflow but itself on branches other than main (when an
+armed PR turns green, the moment the stale-review dismissal and the
+workflow-file merge can act; the reusable admits successful same-repository
+`pull_request` runs, so a new check workflow needs no caller change) and
+`push` to main. Approvals and thread resolution need no trigger: GitHub's own auto-merge
 acts on them. An arm event lost to an Actions outage or a transiently failed
 sweep emits nothing subscribable, so keep at most a daily `schedule` backstop
 plus `workflow_dispatch` for manual repair. Pass no restore-chain inputs.
@@ -369,7 +375,12 @@ adjacent `# schedule-justification: <reason>` comment; frequent polling usually
 means the design should react to an event instead. The step prints the caller's
 full inventory of sub-hourly schedules. `check-schedules: false` turns it off.
 
-Both checks share the validation job, so validation starts exactly one job on
+A caller that commits `.repo-tools.json` also gets `repo-adopt --check` from
+the repo-tools release that file records. It fails when any file repo-adopt
+owns, the auto-merge caller among them, differs from that release's render;
+rerun `repo-adopt` and commit its output instead of editing those files.
+
+These checks share the validation job, so validation starts exactly one job on
 whichever runner the caller chose and none on GitHub unless the caller routes
 it there. Use the repository's configured lane and keep the GitHub-hosted
 fallback for fork pull requests. Each GitHub-hosted job bills

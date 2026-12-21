@@ -1,26 +1,24 @@
 #!/usr/bin/env node
 // Prepare the target repository's auto-merge caller and this control plane's
 // membership projections. GitHub-side admission is handled by fleet-onboard-github.
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { parse as parseYaml } from 'yaml';
 
-const CALLER_NOTE = 'Seeded by jlapenna/agent-lcars tools/fleet-onboard.mjs.';
 export const BASELINE_CHECKS = Object.freeze([
   'gitleaks',
   'validate / repository validation',
 ]);
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 export const AUTOMERGE_CALLER = '.github/workflows/agent-automerge.yml';
+// repo-adopt (jlapenna/repo-tools) is the caller's only source: it renders the
+// same file everywhere and records the repository's values here, and
+// repo-validation.yml fails a hand edit (docs/published-actions.md).
+export const REPO_TOOLS_CONFIG = '.repo-tools.json';
 
 export class OnboardError extends Error {}
 
@@ -38,15 +36,6 @@ function splitList(value) {
     .flatMap((item) => String(item).split(','))
     .map((item) => item.trim())
     .filter(Boolean);
-}
-
-// A YAML single-quoted scalar; the only escape is a doubled apostrophe.
-function yamlSingleQuoted(text) {
-  return `'${text.replace(/'/g, "''")}'`;
-}
-
-function jsonArray(values) {
-  return yamlSingleQuoted(JSON.stringify(values));
 }
 
 // Required-check contexts are embedded in HCL strings, a bash loop, and a
@@ -77,29 +66,15 @@ export function resolveSpec(options) {
   const runnerLabel = options['runner-label']
     ? validateRunnerLabel(options['runner-label'])
     : null;
-  const ciFiles = splitList(options['ci-workflow']);
-  const ciNames = splitList(options['ci-workflow-name']);
+  const ciWorkflows = splitList(options['ci-workflow']);
   const ciChecks = splitList(options['ci-checks']).map(validateContext);
-  if (ciChecks.length && !ciFiles.length)
+  if (ciChecks.length && !ciWorkflows.length)
     throw new OnboardError('--ci-checks requires --ci-workflow');
-  if (ciNames.length && !ciFiles.length)
-    throw new OnboardError('--ci-workflow-name requires --ci-workflow');
-  if (ciNames.length && ciNames.length !== ciFiles.length)
-    throw new OnboardError(
-      `--ci-workflow-name names ${ciNames.length} workflows but --ci-workflow lists ${ciFiles.length}; give one name per workflow, in order`,
-    );
-  for (const file of ciFiles)
+  for (const file of ciWorkflows)
     if (file !== path.basename(file) || !/\.ya?ml$/.test(file))
       throw new OnboardError(
         `--ci-workflow must be a file name under .github/workflows, got ${file}`,
       );
-  // A single unnamed workflow keeps the conventional default; scaffold reads
-  // the real name: from the target when the file exists.
-  const ciWorkflows = ciFiles.map((file, index) => ({
-    file,
-    name: ciNames[index] ?? (ciFiles.length === 1 ? 'CI' : null),
-    explicit: index < ciNames.length,
-  }));
   const requiredChecks = [...new Set([...BASELINE_CHECKS, ...ciChecks])];
   const defaultBranch = options['default-branch'] || 'main';
   if (!/^[\w][\w./-]*$/.test(defaultBranch) || defaultBranch.includes('..'))
@@ -117,167 +92,75 @@ export function resolveSpec(options) {
   };
 }
 
-const DEFAULT_WORKFLOW_NAMES = Object.freeze(['validate', 'gitleaks']);
+// The caller subscribes to pushes to main, like every fleet caller.
+function requireMain(spec) {
+  if (spec.defaultBranch !== 'main')
+    throw new OnboardError(
+      `the fleet auto-merge caller reconciles on pushes to main; ${spec.repo.full} uses ${spec.defaultBranch}`,
+    );
+}
 
-export function workflowRunNames(spec) {
-  const names = spec.ciWorkflows.map((workflow) => {
-    if (!workflow.name)
-      throw new OnboardError(
-        `.github/workflows/${workflow.file} needs --ci-workflow-name (its name: is only read when scaffold can see the target)`,
-      );
-    return workflow.name;
-  });
+/** repo-adopt arguments that install the fleet conventions and caller. */
+export function adoptArgs(spec, target, { check = false } = {}) {
   return [
-    ...new Set([...names, ...(spec.workflowNames ?? DEFAULT_WORKFLOW_NAMES)]),
+    '--target',
+    target,
+    '--with',
+    'agent-automerge',
+    '--automerge-runner',
+    spec.runnerLabel ?? 'ubuntu-slim',
+    ...(check ? ['--check'] : []),
   ];
 }
 
-function workflowRunList(names) {
-  return `[${names
-    .map((name) => (/^[\w.-]+$/.test(name) ? name : JSON.stringify(name)))
-    .join(', ')}]`;
-}
-
-// The reusable auto-merge workflow takes its runner as a JSON array input.
-export function renderAutomergeWorkflow(spec) {
-  const runsOn = spec.runnerLabel ?? 'ubuntu-slim';
-  const workflowNames = workflowRunNames(spec);
-  const workflowRuns = workflowNames.length
-    ? `  # Reconcile after a required PR check succeeds.
-  workflow_run:
-    workflows: ${workflowRunList(workflowNames)}
-    types: [completed]
-`
-    : '';
-  return `# ${CALLER_NOTE}
-name: Agent PR Auto-Merge
-
-# Thin caller of jlapenna/agent-lcars' fleet-published
-# agent-automerge-reusable.yml (its docs/published-actions.md owns the
-# contract). Every non-draft, same-repository PR other than a dependency
-# bot's is armed for squash auto-merge when it opens or becomes ready, with a
-# repository-scoped Agent LCARS App token, so the App's merge emits the
-# normal push/workflow_run chain, closes linked issues, and deletes the
-# branch. The ruleset's approval, thread resolution and checks gate it.
-
-on:
-  # App credentials must only enter workflow code loaded from the trusted
-  # default branch. pull_request_target supplies PR metadata without
-  # evaluating the PR head; no job here checks out or executes PR content.
-  pull_request_target:
-    # status:needs-human disarms when labeled and re-arms when removed.
-    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
-  # Reconciliation repairs an arm missed by event delivery.
-  push:
-    branches: [${spec.defaultBranch}]
-${workflowRuns}  # Daily backstop, not a poll: an arm event lost to an Actions outage or a
-  # transiently failed sweep emits no subscribable event.
-  schedule:
-    - cron: '53 9 * * *'
-  # Manual repair, e.g. after an Actions outage dropped events.
-  workflow_dispatch:
-
-permissions:
-  actions: write
-  checks: read
-  contents: write
-  issues: write
-  pull-requests: write
-  statuses: read
-
-# Pull-request-target events for one agent-authored PR supersede each other.
-# Every other run keeps its own run ID, including events on PRs by other
-# authors such as Renovate: a superseded run's jobs stay on the PR head as
-# cancelled check runs, and Renovate treats a cancelled check run as pending,
-# so it would never automerge that PR. Push, workflow_run, schedule, and
-# dispatch reconciliation never cancel an event-driven arm.
-concurrency:
-  group: \${{ github.workflow }}-\${{ github.event_name == 'pull_request_target' && contains(fromJSON(vars.AGENT_BOT_LOGINS), github.event.pull_request.user.login) && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: \${{ github.event_name == 'pull_request_target' }}
-
-jobs:
-  automerge:
-    uses: jlapenna/agent-lcars/.github/workflows/agent-automerge-reusable.yml@main # latest
-    with:
-      bot-logins: \${{ vars.AGENT_BOT_LOGINS }}
-      fleet-login: \${{ vars.AGENT_FLEET_LOGIN }}
-      app-token-enabled: true
-      app-client-id: \${{ vars.AGENT_LCARS_CLIENT_ID }}
-      # Glue work must never queue behind a long agent session.
-      runs-on: ${jsonArray([runsOn])}
-    secrets:
-      APP_PRIVATE_KEY: \${{ secrets.AGENT_LCARS_PRIVATE_KEY }}
-`;
-}
-
-function parseWorkflow(text, file) {
-  try {
-    return parseYaml(text) ?? {};
-  } catch {
-    throw new OnboardError(`${file} is not valid YAML`);
-  }
-}
-
-export function planScaffold(target, spec) {
-  const read = (file) => {
-    const full = path.join(target, file);
-    return existsSync(full) ? readFileSync(full, 'utf8') : null;
-  };
-  const ciWorkflows = spec.ciWorkflows.map((workflow) => {
-    const file = `.github/workflows/${workflow.file}`;
-    const text = read(file);
-    const name = text === null ? workflow.name : parseWorkflow(text, file).name;
-    if (!name)
-      throw new OnboardError(
-        `${file} needs a workflow name; use --ci-workflow-name if the file does not exist yet`,
-      );
-    if (workflow.explicit && name !== workflow.name)
-      throw new OnboardError(
-        `${file} is named ${JSON.stringify(name)}, not ${JSON.stringify(workflow.name)}`,
-      );
-    return { ...workflow, name };
+function runAdopt(spawn, args) {
+  const result = spawn('repo-adopt', args, {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
+  if (result.error)
+    throw new OnboardError(
+      'repo-adopt is not installed; install jlapenna/repo-tools (it owns the auto-merge caller)',
+    );
+  if (result.status !== 0 && result.status !== 1)
+    throw new OnboardError(
+      `repo-adopt failed: ${(result.stderr || `exit ${result.status}`).trim().split('\n')[0]}`,
+    );
+  // TSV: action<TAB>file, then note<TAB>text.
+  const rows = result.stdout
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.split('\t'));
+  return {
+    status: result.status,
+    changed: rows
+      .filter(([action]) =>
+        ['create', 'update', 'force-update'].includes(action),
+      )
+      .map(([, file]) => file),
+  };
+}
 
-  // Subscribe to the target's actual workflow names. A repository may
-  // combine its checks in CI or expose an additional standalone image check.
-  const workflowNames = new Set();
-  for (const file of ['validate', 'gitleaks', 'image']) {
-    const filename = `.github/workflows/${file}.yml`;
-    const text = read(filename);
-    if (text === null) continue;
-    const doc = parseWorkflow(text, filename);
-    const events = doc.on;
-    const runsOnPullRequest = Array.isArray(events)
-      ? events.includes('pull_request')
-      : events === 'pull_request' ||
-        Object.hasOwn(events ?? {}, 'pull_request');
-    if (doc.name && runsOnPullRequest) workflowNames.add(doc.name);
-  }
-  spec = { ...spec, ciWorkflows, workflowNames: [...workflowNames] };
-  const existing = read(AUTOMERGE_CALLER);
-  const desired = renderAutomergeWorkflow(spec);
-  if (existing === null) return { spec, action: 'create', desired };
-  const caller = parseWorkflow(existing, AUTOMERGE_CALLER);
-  const subscribed = caller.on?.workflow_run?.workflows;
-  const missing = workflowRunNames(spec).filter(
-    (name) => !Array.isArray(subscribed) || !subscribed.includes(name),
-  );
+export function planScaffold(target, spec, { spawn = spawnSync } = {}) {
+  requireMain(spec);
+  const { changed } = runAdopt(spawn, adoptArgs(spec, target, { check: true }));
   return {
     spec,
-    action: 'unchanged',
-    desired,
-    conflict: missing.length
-      ? `workflow_run.workflows does not list ${JSON.stringify(missing)}`
-      : null,
+    action: changed.length ? 'create' : 'unchanged',
+    files: changed,
   };
 }
 
-export function applyScaffold(target, plan) {
-  if (plan.action === 'create') {
-    const full = path.join(target, AUTOMERGE_CALLER);
-    mkdirSync(path.dirname(full), { recursive: true });
-    writeFileSync(full, plan.desired, { flag: 'wx' });
-  }
+export function applyScaffold(target, plan, { spawn = spawnSync } = {}) {
+  if (plan.action !== 'create') return [];
+  const { status, changed } = runAdopt(spawn, adoptArgs(plan.spec, target));
+  if (status !== 0) throw new OnboardError('repo-adopt reported a failure');
+  if (
+    !changed.includes(AUTOMERGE_CALLER) &&
+    !existsSync(path.join(target, AUTOMERGE_CALLER))
+  )
+    throw new OnboardError(`repo-adopt did not render ${AUTOMERGE_CALLER}`);
+  return changed;
 }
 
 // --- admit: this repository's own projections -----------------------------
@@ -569,7 +452,7 @@ export function renderPlan(spec) {
   parts.push(
     `- Configure the repository’s validation and ruleset. Verify required contexts: ${checks}.`,
     '- Use Copier and jlapenna/service-template for shared service repository files.',
-    `- Review the agent-automerge caller and its workflow_run subscriptions: ${workflowRunNames(spec).map(code).join(', ') || '(none)'}.`,
+    `- Review the files repo-adopt rendered (the agent-automerge caller on ${code(spec.runnerLabel ?? 'ubuntu-slim')}) and commit them with ${code(REPO_TOOLS_CONFIG)}.`,
   );
   parts.push(
     '- Set the repository variables and secret from the approved credential',
@@ -632,24 +515,22 @@ export function renderPlan(spec) {
 
 const USAGE = `usage:
   fleet-onboard.mjs scaffold --repo OWNER/NAME --target DIR [--runner-label L]
-      [--ci-workflow FILE[,FILE] [--ci-workflow-name NAME[,NAME]] --ci-checks "A,B"]
-      [--default-branch NAME] [--check]
-      Generates only .github/workflows/agent-automerge.yml.
+      [--ci-workflow FILE[,FILE] --ci-checks "A,B"] [--default-branch NAME] [--check]
+      Runs repo-adopt --with agent-automerge: the repo-tools conventions, the
+      auto-merge caller and .repo-tools.json.
   fleet-onboard.mjs admit --repo OWNER/NAME [--alias NAME] [--like OWNER/NAME] [--check]
   fleet-onboard.mjs plan --repo OWNER/NAME [--runner-label L]
-      [--ci-workflow FILE --ci-workflow-name NAME --ci-checks "A,B"]
+      [--ci-workflow FILE --ci-checks "A,B"]
   fleet-onboard.mjs check          # every membership projection agrees
 
---ci-workflow may be repeated or comma-separated; each workflow's name: joins
-agent-automerge's workflow_run list (scaffold reads it from the target when
-the file exists). Exit codes: 0 ok, 1 drift (--check) or conflicts, 2 usage
+--ci-workflow may be repeated or comma-separated; it names the workflows whose
+--ci-checks the ruleset requires. Exit codes: 0 ok, 1 drift (--check) or conflicts, 2 usage
 or input error, 64 unknown command.`;
 
 const SCAFFOLD_OPTIONS = Object.freeze({
   repo: { type: 'string' },
   'runner-label': { type: 'string' },
   'ci-workflow': { type: 'string', multiple: true },
-  'ci-workflow-name': { type: 'string', multiple: true },
   'ci-checks': { type: 'string' },
   'default-branch': { type: 'string' },
 });
@@ -670,7 +551,7 @@ export function parseCli(argv) {
   return { command: positionals[0], options: values };
 }
 
-export function main(argv, { root, log = console.log } = {}) {
+export function main(argv, { root, log = console.log, spawn } = {}) {
   const { command, options } = parseCli(argv);
   if (options.help || !command) {
     log(USAGE);
@@ -691,13 +572,17 @@ export function main(argv, { root, log = console.log } = {}) {
     const target = path.resolve(options.target);
     if (!existsSync(target))
       throw new OnboardError(`target directory does not exist: ${target}`);
-    const plan = planScaffold(target, resolveSpec(options));
-    log(`${plan.action}\t${AUTOMERGE_CALLER}`);
-    if (plan.conflict) log(`conflict\t${AUTOMERGE_CALLER}\t${plan.conflict}`);
-    if (options.check) return plan.action === 'create' || plan.conflict ? 1 : 0;
-    applyScaffold(target, plan);
+    const plan = planScaffold(target, resolveSpec(options), { spawn });
+    if (options.check) {
+      for (const file of plan.files) log(`create\t${file}`);
+      if (!plan.files.length) log(`unchanged\t${AUTOMERGE_CALLER}`);
+      return plan.action === 'create' ? 1 : 0;
+    }
+    const written = applyScaffold(target, plan, { spawn });
+    for (const file of written) log(`create\t${file}`);
+    if (!written.length) log(`unchanged\t${AUTOMERGE_CALLER}`);
     log(`\n${renderPlan(plan.spec)}`);
-    return plan.conflict ? 1 : 0;
+    return 0;
   }
   const spec = resolveSpec(options);
   if (command === 'admit') {

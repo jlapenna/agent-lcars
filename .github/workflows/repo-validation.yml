@@ -32,6 +32,10 @@ name: Repo Validation
 # or Kubernetes CronJob in the caller's tracked files needs an adjacent
 # `# schedule-justification: <reason>` comment, so
 # `git grep schedule-justification` is the caller's inventory.
+#
+# A caller that commits .repo-tools.json gets `repo-adopt --check` at the
+# repo-tools release recorded there, so a hand edit to any file repo-adopt
+# owns (the Agent LCARS auto-merge caller among them) fails here.
 
 on:
   workflow_call:
@@ -101,7 +105,7 @@ jobs:
       # repo-tools push cannot change what runs here. Node is provisioned without package-manager caching so caller-selected Linux
       # runners (jlapenna/homelab#3284) always have a compatible runtime
       # regardless of preinstalled Node versions or repo lockfiles.
-      - if: inputs.check-schedules || inputs.check-runner-labels
+      - if: inputs.check-schedules || inputs.check-runner-labels || hashFiles('.repo-tools.json') != ''
         uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -144,3 +148,20 @@ jobs:
 
       - name: actionlint
         run: actionlint -color
+
+      - name: Check files repo-adopt owns
+        if: hashFiles('.repo-tools.json') != ''
+        run: |
+          version=$(jq -r '.version // empty' .repo-tools.json)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '::error file=.repo-tools.json::version must name a jlapenna/repo-tools release, such as 5.3.0.'
+            exit 1
+          fi
+          tools="$RUNNER_TEMP/repo-tools"
+          mkdir -p "$tools"
+          curl -fsSL --retry 3 "https://github.com/jlapenna/repo-tools/archive/refs/tags/v$version.tar.gz" \
+            | tar -xz -C "$tools" --strip-components=1
+          if ! node "$tools/bin/adopt.mjs" --check; then
+            echo "::error file=.repo-tools.json::Files repo-adopt owns differ from repo-tools v$version. Rerun repo-adopt and commit its output; do not edit them by hand."
+            exit 1
+          fi
