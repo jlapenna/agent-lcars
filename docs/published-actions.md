@@ -283,6 +283,27 @@ accepts.
 - Marker stamping is enabled only for the untrusted agent step. Post-agent
   gates must never enable it, because a gate must not satisfy its own evidence
   check.
+- `refresh-repo-tools` is the only `agent-automerge-reusable.yml` job that
+  reads PR-head content, and it treats that content as data:
+  - Provenance: it runs on `pull_request_target`, so its code comes from the
+    default branch. It admits only same-repository PRs that `renovate[bot]`
+    opened, on events `renovate[bot]` sent, and only when every PR commit is
+    GitHub-verified and authored by `renovate[bot]` or `agent-lcars[bot]`.
+    It never commits on top of anyone else's push.
+  - Scope: the head may change only `.repo-tools.json`'s `version`, to a
+    higher `MAJOR.MINOR.PATCH` release. Any other change to that file fails
+    the job.
+  - Data: nothing is checked out. The job reads the files `repo-adopt` owns
+    through the API and refuses a symlink, a gitlink or a non-directory
+    parent at any of them.
+  - Code: the only program it runs is `adopt.mjs`, from the repo-tools
+    commit that the version's tag resolves to. That tag must be a published
+    release reachable from repo-tools `main`. The tarball is downloaded by
+    that SHA, in a step with no token.
+  - Write: the App token is minted only after rendering changed something.
+    `createCommitOnBranch` makes a verified commit and lands it only if the
+    branch still points at the rendered head (`expectedHeadOid`). The job
+    has no concurrency group, so a stale run can't cancel the current one.
 - A cross-repository `uses:` download contains the whole referenced repository.
   An action that relies on a sibling path must declare that dependency in its
   manifest.
@@ -379,6 +400,19 @@ A caller that commits `.repo-tools.json` also gets `repo-adopt --check` from
 the repo-tools release that file records. It fails when any file repo-adopt
 owns, the auto-merge caller among them, differs from that release's render;
 rerun `repo-adopt` and commit its output instead of editing those files.
+
+Renovate keeps those files current. The shared repo-tools Renovate preset
+bumps `.repo-tools.json`'s `version` in the same PR as the repository's other
+repo-tools pins. When renovate[bot] opens or updates such a PR,
+`agent-automerge-reusable.yml`'s `refresh-repo-tools` job renders the owned
+files with `repo-adopt` from the new release and commits any change to the
+Renovate branch as `agent-lcars[bot]` through the GraphQL API. The App commit runs
+CI normally, and the first `--check` run fails until it lands. The App's own
+commit event is not sent by renovate[bot], so it starts no second render.
+The preset lists the App's commit author in `gitIgnoredAuthors`, so Renovate
+keeps rebasing the branch, and each rebase renders again. Mend-hosted
+Renovate cannot run `repo-adopt` as a `postUpgradeTask`, which is why this
+job exists.
 
 These checks share the validation job, so validation starts exactly one job on
 whichever runner the caller chose and none on GitHub unless the caller routes

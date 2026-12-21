@@ -18,6 +18,8 @@ interface Workflow {
   jobs: Record<string, { if?: string; needs?: string; steps?: Step[] }>;
 }
 
+const REFRESH_JOB = 'refresh-repo-tools';
+
 const readReusable = async () =>
   parseYaml(
     await readFile('.github/workflows/agent-automerge-reusable.yml', 'utf8'),
@@ -141,18 +143,22 @@ describe('agent auto-merge App identity trust boundary', () => {
   });
 
   it('never runs PR content in any job, and mints only repository-scoped tokens', async () => {
-    for (const job of Object.values((await readReusable()).jobs)) {
+    for (const [name, job] of Object.entries((await readReusable()).jobs)) {
       const steps = job.steps ?? [];
       const actions = steps.flatMap((step) => (step.uses ? [step] : []));
-      // The only action is the pinned, repository-scoped App token mint.
+      // The only actions are the pinned, repository-scoped App token mint
+      // and, for the repo-tools refresh, a pinned Node setup for repo-adopt.
+      const allowed =
+        name === REFRESH_JOB
+          ? /^actions\/(create-github-app-token|setup-node)@[0-9a-f]{40}$/
+          : /^actions\/create-github-app-token@[0-9a-f]{40}$/;
       expect(actions.map((step) => step.uses)).toEqual(
-        actions.map(() =>
-          expect.stringMatching(
-            /^actions\/create-github-app-token@[0-9a-f]{40}$/,
-          ),
-        ),
+        actions.map(() => expect.stringMatching(allowed)),
       );
-      for (const mint of actions) {
+      const mints = actions.filter((step) =>
+        step.uses?.startsWith('actions/create-github-app-token@'),
+      );
+      for (const mint of mints) {
         expect(mint.with?.repositories).toBe(
           '${{ github.event.repository.name }}',
         );
@@ -164,8 +170,10 @@ describe('agent auto-merge App identity trust boundary', () => {
       }
       const scripts = steps.map((step) => step.run ?? '');
       // Event values reach scripts only through env, never `${{ }}`, and no
-      // script fetches or checks out repository content.
+      // script but the repo-tools refresh fetches or checks out repository
+      // content (that job's own test pins how it reads it).
       expect(scripts.filter((run) => run.includes('${{'))).toEqual([]);
+      if (name === REFRESH_JOB) continue;
       expect(
         scripts.filter((run) =>
           /\bgh (pr checkout|repo clone)\b|\bgit (clone|fetch|checkout|switch)\b/.test(
@@ -174,6 +182,99 @@ describe('agent auto-merge App identity trust boundary', () => {
         ),
       ).toEqual([]);
     }
+  });
+});
+
+describe('repo-tools refresh on Renovate PRs', () => {
+  const refresh = async () => {
+    const job = (await readReusable()).jobs[REFRESH_JOB];
+    const steps = job.steps ?? [];
+    return {
+      job,
+      steps,
+      run: (id: string) => steps.find((s) => s.id === id)?.run ?? '',
+    };
+  };
+
+  it('admits only events renovate[bot] sent on its own same-repository PRs', async () => {
+    const { job } = await refresh();
+    const condition = String(job.if);
+    for (const clause of [
+      'inputs.app-token-enabled',
+      "github.event_name == 'pull_request_target'",
+      "github.event.pull_request.user.login == 'renovate[bot]'",
+      "github.event.sender.login == 'renovate[bot]'",
+      'github.event.pull_request.head.repo.full_name == github.repository',
+    ])
+      expect(condition).toContain(clause);
+    expect(job.permissions).toEqual({
+      contents: 'read',
+      'pull-requests': 'read',
+    });
+  });
+
+  it('checks commit provenance and allows only a higher version change', async () => {
+    const inspect = (await refresh()).run('inspect');
+    expect(inspect).toContain('.commit.verification.verified != true');
+    expect(inspect).toContain('["renovate[bot]", "agent-lcars[bot]"]');
+    expect(inspect).toContain('sort -V | tail -1)" != "$new"');
+    expect(inspect).toContain("jq -cS 'del(.version)'");
+  });
+
+  it('reads only regular owned files as data and pins the release commit', async () => {
+    const inspect = (await refresh()).run('inspect');
+    // No checkout or clone: owned blobs come through the API, and anything
+    // but a regular file (symlink 120000, gitlink 160000) is refused.
+    expect(inspect).not.toMatch(/\bgit (clone|fetch|checkout|switch|init)\b/);
+    expect(inspect).toContain('100644 | 100755) ;;');
+    expect(inspect).toContain('is not a regular file');
+    // The tag resolves to a commit that is a published release on main.
+    expect(inspect).toContain('repos/jlapenna/repo-tools/git/ref/tags/v$new');
+    expect(inspect).toContain('repos/jlapenna/repo-tools/releases/tags/v$new');
+    expect(inspect).toContain('repos/jlapenna/repo-tools/compare/$sha...main');
+  });
+
+  it('runs only adopt.mjs at the pinned commit, with no token in reach', async () => {
+    const { steps, run } = await refresh();
+    const render = steps.find((s) => s.id === 'render');
+    expect(Object.keys(render?.env ?? {})).toEqual(['REPO_TOOLS_SHA']);
+    expect(run('render')).toContain(
+      'https://github.com/jlapenna/repo-tools/archive/$REPO_TOOLS_SHA.tar.gz',
+    );
+    expect(run('render')).toContain(
+      'node "$work/repo-tools/bin/adopt.mjs" --target "$work/repo"',
+    );
+    expect(run('render')).toContain('left a symlink');
+    expect(run('render')).not.toMatch(
+      /\b(npm|pnpm|npx|yarn|make|uv|pip|pre-commit|source|eval)\b/,
+    );
+    // Tokens are minted only after rendering, and only when it changed files.
+    const renderIndex = steps.indexOf(render!);
+    steps.forEach((step, index) => {
+      if (step.uses?.startsWith('actions/create-github-app-token@')) {
+        expect(index).toBeGreaterThan(renderIndex);
+        expect(String(step.if)).toContain(
+          "steps.render.outputs.changed == 'true'",
+        );
+      }
+    });
+  });
+
+  it('commits atomically against the rendered head, and never cancels a run', async () => {
+    const { job, steps } = await refresh();
+    // A stale run must not cancel the current one; expectedHeadOid decides.
+    expect(job.concurrency).toBeUndefined();
+    const commit = steps.at(-1)!;
+    expect(commit.run).toContain('createCommitOnBranch');
+    expect(commit.run).toContain('expectedHeadOid: $head');
+    expect(commit.run).not.toMatch(/git\/refs|force|push/);
+  });
+
+  it('fails instead of skipping when the config cannot be read', async () => {
+    const inspect = (await refresh()).run('inspect');
+    expect(inspect).toContain("404) echo '{}' ;;");
+    expect(inspect).toContain('returned HTTP $status');
+    expect(inspect).not.toContain('|| true');
   });
 });
 
