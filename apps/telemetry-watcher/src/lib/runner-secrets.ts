@@ -88,7 +88,8 @@ export function loadRunnerSecrets(
 const JSON_ESCAPE_DEPTH = 3;
 
 /**
- * Replaces every occurrence of each secret, raw or JSON-string-escaped up to
+ * Replaces every occurrence of each secret, with or without surrounding
+ * whitespace, raw or JSON-string-escaped up to
  * {@link JSON_ESCAPE_DEPTH} times, and every GitHub token shape, with
  * {@link REDACTED}. Replacing inside a JSON string keeps the document valid,
  * so an OpenCode resume export still parses after redaction.
@@ -98,8 +99,16 @@ export function redactSecrets(
   secrets: readonly string[],
 ): string {
   const needles = new Set<string>();
+  // A shell capture strips a value's trailing newline (a PEM key's, for
+  // one), so the trimmed value is a needle too.
+  const values = new Set<string>();
   for (const secret of secrets) {
-    let form = secret;
+    values.add(secret);
+    const trimmed = secret.trim();
+    if (trimmed.length >= MIN_SECRET_LENGTH) values.add(trimmed);
+  }
+  for (const value of values) {
+    let form = value;
     needles.add(form);
     for (let depth = 0; depth < JSON_ESCAPE_DEPTH; depth++) {
       form = JSON.stringify(form).slice(1, -1);

@@ -81,6 +81,15 @@ describe('redactSecrets', () => {
     expect(redactSecrets(nested, [pem])).not.toContain('MIIE');
   });
 
+  it('replaces a PEM key printed without its trailing newline', () => {
+    const pem =
+      '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n';
+    const line = JSON.stringify({ output: `key=${pem.trimEnd()}` });
+    const redacted = redactSecrets(line, [pem]);
+    expect(redacted).not.toContain('MIIE');
+    expect(JSON.parse(redacted)).toEqual({ output: `key=${REDACTED}` });
+  });
+
   it('replaces a secret that contains another one whole', () => {
     expect(
       redactSecrets('x=abcdefgh12345678', ['abcdefgh', 'abcdefgh12345678']),
