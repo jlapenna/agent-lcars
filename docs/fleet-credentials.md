@@ -55,7 +55,11 @@ Three GitHub Apps serve separate roles:
   `issues: read` so GitHub counts its approvals toward branch rulesets
   (`authorCanPushToRepository: true`), while Console's `REVIEWER_PERMISSIONS`
   downscopes every minted review installation token to `contents: read` (no
-  code pushes or CI reruns).
+  code pushes or CI reruns). The one exception is
+  `REVIEWER_THREAD_PERMISSIONS` (`contents: write`, `pull_requests: write`):
+  GitHub refuses `resolveReviewThread` to an installation token without
+  `contents: write`, so Console mints it only for that mutation, after proving
+  the thread is the reviewer's own on the run's pull request (#4166).
   Owner: `agent-lcars` (user account, same as the Fleet App). All-repository
   installations: `185984458` (jlapenna),
   `185984517` (supersprinklesracing), `185984591` (jlaorg). The private key

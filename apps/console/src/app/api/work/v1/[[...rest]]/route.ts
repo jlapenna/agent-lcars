@@ -29,6 +29,7 @@ import {
   lazyDispatchTokenProvider,
   ORCHESTRATOR_GITHUB_PERMISSIONS,
   REVIEWER_RUN_PERMISSIONS,
+  REVIEWER_THREAD_PERMISSIONS,
 } from '@/lib/github-app-tokens';
 import { hookSourceRegistry } from '@/lib/hook-event-source';
 import { jobSecretsHttp } from '@/lib/job-secrets-http';
@@ -247,6 +248,9 @@ async function handle(request: Request): Promise<Response> {
       ),
       reviewerRunTokens: lazyDispatchTokenProvider(() =>
         createReviewerTokenProvider(process.env, REVIEWER_RUN_PERMISSIONS),
+      ),
+      reviewerThreadTokens: lazyDispatchTokenProvider(() =>
+        createReviewerTokenProvider(process.env, REVIEWER_THREAD_PERMISSIONS),
       ),
       codexAuth: codexAuthStore('agent-lcars-codex-auth'),
     },

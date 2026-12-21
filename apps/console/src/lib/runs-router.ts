@@ -125,6 +125,9 @@ export interface RunsContext {
   reviewerTokens?: ExpiringDispatchTokenProvider;
   /** Read-only reviewer App tokens a brokered review run checks out with. */
   reviewerRunTokens?: ExpiringDispatchTokenProvider;
+  /** Reviewer App tokens holding `contents: write`, used only for the
+   *  `resolveReviewThread` mutation GitHub refuses without it (#4166). */
+  reviewerThreadTokens?: ExpiringDispatchTokenProvider;
   /** GitHub transport for completion-time review checks (tests inject it). */
   githubFetch?: typeof fetch;
   /** This runner publishes its verdict, park and thread resolutions through
@@ -2332,10 +2335,14 @@ export const runsRouter = os.router({
         input.runId,
         errors,
       );
-      const graphql = async (query: string, variables: object) => {
+      const graphql = async (
+        query: string,
+        variables: object,
+        requestHeaders: Record<string, string> = headers,
+      ) => {
         const response = await fetch('https://api.github.com/graphql', {
           method: 'POST',
-          headers,
+          headers: requestHeaders,
           redirect: 'error',
           signal: AbortSignal.timeout(10_000),
           body: JSON.stringify({ query, variables }),
@@ -2346,9 +2353,27 @@ export const runsRouter = os.router({
           throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
         return (await response.json().catch(() => ({}))) as {
           data?: Record<string, unknown>;
+          errors?: unknown;
         };
       };
       const { repo, issue } = run.task as { repo: string; issue: number };
+      // GitHub refuses `resolveReviewThread` to a token without
+      // `contents: write` (#4166); mint that only once a thread has been
+      // proven to be this reviewer's own on this run's pull request.
+      let threadHeaders: Record<string, string> | undefined;
+      const resolveHeaders = async () => {
+        if (threadHeaders) return threadHeaders;
+        let token: string;
+        try {
+          if (!context.reviewerThreadTokens)
+            throw new Error('Missing review thread provider');
+          token = await context.reviewerThreadTokens.tokenFor(repo);
+        } catch {
+          throw errors.BAD_GATEWAY({ message: 'GitHub reviewer unavailable' });
+        }
+        threadHeaders = { ...headers, authorization: `Bearer ${token}` };
+        return threadHeaders;
+      };
       const resolved: string[] = [];
       const refused: string[] = [];
       for (const threadId of new Set(input.threadIds)) {
@@ -2420,6 +2445,7 @@ export const runsRouter = os.router({
             }
           `,
           { id: threadId },
+          await resolveHeaders(),
         );
         const mutated = z
           .object({
@@ -2428,7 +2454,19 @@ export const runsRouter = os.router({
             }),
           })
           .safeParse(result.data);
-        (mutated.success ? resolved : refused).push(threadId);
+        if (mutated.success) {
+          resolved.push(threadId);
+          continue;
+        }
+        logger.warn(
+          'agent-lcars: GitHub refused to resolve review thread %s on %s#%d for run %s: %s',
+          threadId,
+          repo,
+          issue,
+          run.runId,
+          JSON.stringify(result.errors ?? result.data ?? null),
+        );
+        refused.push(threadId);
       }
       return { resolved, refused };
     },
