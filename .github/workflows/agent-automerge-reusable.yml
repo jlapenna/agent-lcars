@@ -403,7 +403,10 @@ jobs:
               *) echo "::error::Reading .repo-tools.json at $1 returned HTTP $status." >&2; return 1 ;;
             esac
           }
-          old_config=$(config "$BASE_SHA")
+          # Compare with the merge base: a branch cut before the base moved
+          # repo-tools did not change the version itself.
+          fork_point=$(api "repos/$REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" | jq -r .merge_base_commit.sha)
+          old_config=$(config "$fork_point")
           new_config=$(config "$HEAD_SHA")
           old=$(jq -r '.version // empty' <<<"$old_config")
           new=$(jq -r '.version // empty' <<<"$new_config")
