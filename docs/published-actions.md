@@ -147,7 +147,9 @@ arm: the arm is not the merge gate. `Protect main`'s required approving review,
 review-thread resolution and required checks are, and GitHub's native
 auto-merge waits for all of them. Arming on approval instead left PRs approved
 and unarmed whenever GitHub withheld `APPROVED` behind an open thread
-(jlapenna/homelab#4695, jlapenna/x1c#190). Fork PRs and Renovate or Dependabot
+(jlapenna/homelab#4695, jlapenna/x1c#190). For the same reason the Console refuses an
+LCARS reviewer approval while that reviewer's own threads on the PR are
+unresolved: the merge would stay blocked behind them. Fork PRs and Renovate or Dependabot
 PRs are never armed this way; dependency bots keep their own automerge. Only
 agent-authored PRs are assigned to `fleet-login` and have their review requests
 cleared. An existing arm is kept whoever made it. The job decides from the live

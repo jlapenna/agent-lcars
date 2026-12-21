@@ -937,7 +937,10 @@ must settle without a verdict so head-review recovery reviews the new head
 instead of a park handing it to a human) and `/review-threads/resolve` (`lcars work review
 resolve-threads`, the reviewer's own threads only, resolved with a
 `contents: write` reviewer token minted for that mutation alone because GitHub
-refuses it otherwise; a refused mutation logs GitHub's GraphQL error). A `v1` runner keeps the
+refuses it otherwise; a refused mutation logs GitHub's GraphQL error).
+`/review` refuses an approval while the reviewer's own threads on the pull
+request are unresolved, because GitHub withholds the approved decision, and
+with it the auto-merge sweep's arm, until they are. A `v1` runner keeps the
 write-scoped reviewer checkout until it is replaced. Fleet implementation
 identities still hold `pull_requests: write` to open pull requests, so the
 Console withdraws an approval any of them submits as soon as GitHub reports
