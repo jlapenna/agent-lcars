@@ -18,6 +18,8 @@ interface Workflow {
   jobs: Record<string, { if?: string; needs?: string; steps?: Step[] }>;
 }
 
+const REFRESH_JOB = 'refresh-repo-tools';
+
 const readReusable = async () =>
   parseYaml(
     await readFile('.github/workflows/agent-automerge-reusable.yml', 'utf8'),
@@ -141,18 +143,22 @@ describe('agent auto-merge App identity trust boundary', () => {
   });
 
   it('never runs PR content in any job, and mints only repository-scoped tokens', async () => {
-    for (const job of Object.values((await readReusable()).jobs)) {
+    for (const [name, job] of Object.entries((await readReusable()).jobs)) {
       const steps = job.steps ?? [];
       const actions = steps.flatMap((step) => (step.uses ? [step] : []));
-      // The only action is the pinned, repository-scoped App token mint.
+      // The only actions are the pinned, repository-scoped App token mint
+      // and, for the repo-tools refresh, a pinned Node setup for repo-adopt.
+      const allowed =
+        name === REFRESH_JOB
+          ? /^actions\/(create-github-app-token|setup-node)@[0-9a-f]{40}$/
+          : /^actions\/create-github-app-token@[0-9a-f]{40}$/;
       expect(actions.map((step) => step.uses)).toEqual(
-        actions.map(() =>
-          expect.stringMatching(
-            /^actions\/create-github-app-token@[0-9a-f]{40}$/,
-          ),
-        ),
+        actions.map(() => expect.stringMatching(allowed)),
       );
-      for (const mint of actions) {
+      const mints = actions.filter((step) =>
+        step.uses?.startsWith('actions/create-github-app-token@'),
+      );
+      for (const mint of mints) {
         expect(mint.with?.repositories).toBe(
           '${{ github.event.repository.name }}',
         );
@@ -164,8 +170,10 @@ describe('agent auto-merge App identity trust boundary', () => {
       }
       const scripts = steps.map((step) => step.run ?? '');
       // Event values reach scripts only through env, never `${{ }}`, and no
-      // script fetches or checks out repository content.
+      // script but the repo-tools refresh fetches or checks out repository
+      // content (that job's own test pins how it reads it).
       expect(scripts.filter((run) => run.includes('${{'))).toEqual([]);
+      if (name === REFRESH_JOB) continue;
       expect(
         scripts.filter((run) =>
           /\bgh (pr checkout|repo clone)\b|\bgit (clone|fetch|checkout|switch)\b/.test(
@@ -174,6 +182,48 @@ describe('agent auto-merge App identity trust boundary', () => {
         ),
       ).toEqual([]);
     }
+  });
+});
+
+describe('repo-tools refresh on Renovate PRs', () => {
+  it('admits only same-repository renovate[bot] PR heads from pull_request_target', async () => {
+    const job = (await readReusable()).jobs[REFRESH_JOB];
+    const condition = String(job.if);
+    for (const clause of [
+      'inputs.app-token-enabled',
+      "github.event_name == 'pull_request_target'",
+      "github.event.pull_request.user.login == 'renovate[bot]'",
+      'github.event.pull_request.head.repo.full_name == github.repository',
+    ])
+      expect(condition).toContain(clause);
+    expect(job.permissions).toEqual({});
+  });
+
+  it('treats the head as data and runs only repo-adopt from the tagged release', async () => {
+    const job = (await readReusable()).jobs[REFRESH_JOB];
+    const script = (job.steps ?? []).map((step) => step.run ?? '').join('\n');
+    // Hooks from the fetched head can never run, and the token never lands
+    // in the repository config or a remote URL.
+    expect(script).toContain('git config core.hooksPath "$work/no-hooks"');
+    expect(script).toContain('http.extraheader="$auth"');
+    expect(script).not.toMatch(/x-access-token:[^%]*@/);
+    // The only code executed is adopt.mjs from the release tarball of a
+    // strictly validated version, and nothing from the checkout is run.
+    expect(script).toContain('[[ "$new" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]');
+    expect(script).toContain(
+      'https://github.com/jlapenna/repo-tools/archive/refs/tags/v$new.tar.gz',
+    );
+    expect(script).toContain(
+      'node "$work/repo-tools/bin/adopt.mjs" --target "$PWD"',
+    );
+    expect(script).not.toMatch(
+      /\b(npm|pnpm|npx|yarn|make|uv|pip|pre-commit)\b/,
+    );
+    expect(script).not.toMatch(/\.\/|\b(bash|sh|source|eval) [^-]/);
+    // Loop guard and fast-forward only: no diff means no commit, and the
+    // push never forces.
+    expect(script).toContain('git diff --cached --quiet');
+    expect(script).not.toMatch(/--force|\+HEAD|push -f/);
   });
 });
 

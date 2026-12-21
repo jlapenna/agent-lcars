@@ -283,6 +283,14 @@ accepts.
 - Marker stamping is enabled only for the untrusted agent step. Post-agent
   gates must never enable it, because a gate must not satisfy its own evidence
   check.
+- `refresh-repo-tools` is the only `agent-automerge-reusable.yml` job that
+  reads PR-head content, and it treats that content as data. It admits only
+  same-repository `renovate[bot]` PRs on `pull_request_target`, so its own
+  code comes from the default branch. It fetches the head into a scratch
+  repository whose hooks point at an empty directory. It executes only
+  `adopt.mjs` from the `github.com/jlapenna/repo-tools` tag that the head's
+  validated `MAJOR.MINOR.PATCH` version names. It pushes only a fast-forward
+  of the head it rendered, passing the token as a per-command header.
 - A cross-repository `uses:` download contains the whole referenced repository.
   An action that relies on a sibling path must declare that dependency in its
   manifest.
@@ -379,6 +387,18 @@ A caller that commits `.repo-tools.json` also gets `repo-adopt --check` from
 the repo-tools release that file records. It fails when any file repo-adopt
 owns, the auto-merge caller among them, differs from that release's render;
 rerun `repo-adopt` and commit its output instead of editing those files.
+
+Renovate keeps those files current. The shared repo-tools Renovate preset
+bumps `.repo-tools.json`'s `version` in the same PR as the repository's other
+repo-tools pins. When such a PR opens or moves, `agent-automerge-reusable.yml`'s
+`refresh-repo-tools` job renders the head with `repo-adopt` from the new
+release's tagged tarball. It pushes any change to the Renovate branch as
+`agent-lcars[bot]`, with an App token, so the push runs CI normally. Its
+first `--check` run fails until that push lands. A run on the refreshed head
+finds no diff and stops. The preset lists that author in
+`gitIgnoredAuthors`, so Renovate keeps rebasing the branch, and a rebase that
+drops the commit triggers another render. Mend-hosted Renovate cannot run
+`repo-adopt` as a `postUpgradeTask`, which is why this job exists.
 
 These checks share the validation job, so validation starts exactly one job on
 whichever runner the caller chose and none on GitHub unless the caller routes

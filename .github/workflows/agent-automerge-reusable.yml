@@ -3,7 +3,8 @@ name: Agent PR Auto-Merge (Reusable)
 # Fleet-published App-only auto-merge workflow (docs/published-actions.md).
 # Callers supply trusted pull_request_target, push, successful same-repository
 # pull_request workflow_run, daily schedule and manual workflow_dispatch events.
-# No job checks out or executes PR-head content. Repository-scoped App tokens
+# No job executes PR-head content; only refresh-repo-tools reads it, as data
+# (see that job). Repository-scoped App tokens
 # preserve GitHub's normal CI/deploy events, linked-issue closure and branch
 # deletion. Native repository rulesets remain the merge authority.
 #
@@ -321,6 +322,137 @@ jobs:
   # admitted; fork PRs are never armed here anyway. No job reachable
   # from workflow_run or pull_request_target checks out or runs PR content,
   # and no run script interpolates `${{ }}` (contract-tested).
+  refresh-repo-tools:
+    # Renovate PRs that move a repository's jlapenna/repo-tools release
+    # (.repo-tools.json `version`, grouped with the hook and package pins by
+    # the shared Renovate preset) also need the files repo-adopt renders at
+    # that release. Mend-hosted Renovate cannot run repo-adopt as a
+    # postUpgradeTask, so this job does it: it renders the PR head with
+    # repo-adopt from the tagged release named by the head's
+    # .repo-tools.json and pushes any change to the Renovate branch with the
+    # App token, so the push runs CI normally. A push from that run finds no
+    # diff and stops (the loop guard). The preset lists the App's commit
+    # author in gitIgnoredAuthors, so Renovate keeps rebasing the branch.
+    #
+    # The one job that reads PR-head content. It stays trusted because:
+    # pull_request_target runs this file from the default branch; only
+    # same-repository PRs opened by renovate[bot] are admitted; the head is
+    # fetched as data into a scratch repository with hooks pointed at an
+    # empty directory and never built, installed or executed; the only code
+    # run is adopt.mjs from the github.com/jlapenna/repo-tools release
+    # tarball for a version that must match MAJOR.MINOR.PATCH; and the push
+    # is a fast-forward of the exact head that was rendered.
+    if: >
+      inputs.app-token-enabled && github.event_name == 'pull_request_target' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action == 'opened' || github.event.action == 'reopened' ||
+       github.event.action == 'synchronize')
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 10
+    permissions: {}
+    # A newer head supersedes an older render; the push itself is a
+    # fast-forward, so a cancelled run cannot clobber the branch.
+    concurrency:
+      group: refresh-repo-tools-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      # Pushing a changed .github/workflows file needs the workflows grant. A
+      # pending installation grant must not stop ordinary refreshes, so fall
+      # back to contents-only; such a push is then refused and fails here.
+      - name: Mint repository-scoped Agent LCARS refresh token
+        id: mint-workflow-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+
+      - name: Mint repository-scoped Agent LCARS contents token
+        id: mint-contents-token
+        if: steps.mint-workflow-token.outcome == 'failure'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Set up Node.js for repo-adopt
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Refresh the files repo-adopt owns
+        env:
+          TOKEN: ${{ steps.mint-workflow-token.outputs.token || steps.mint-contents-token.outputs.token }}
+          APP_SLUG: ${{ steps.mint-workflow-token.outputs.app-slug || steps.mint-contents-token.outputs.app-slug }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/refresh-repo-tools"
+          rm -rf "$work"
+          mkdir -p "$work/repo" "$work/no-hooks" "$work/repo-tools"
+          # The token travels only as a per-command header, never in a remote
+          # URL or the repository config.
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          remote="https://github.com/$REPOSITORY"
+          cd "$work/repo"
+          git init -q
+          git config core.hooksPath "$work/no-hooks"
+          git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 "$remote" "$HEAD_SHA" "$BASE_SHA"
+          release() {
+            git show "$1:.repo-tools.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true
+          }
+          new=$(release "$HEAD_SHA")
+          old=$(release "$BASE_SHA")
+          if [ -z "$new" ] || [ "$new" = "$old" ]; then
+            echo "This PR does not move the repo-tools release (${old:-none} -> ${new:-none}); nothing to refresh."
+            exit 0
+          fi
+          if ! [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=.repo-tools.json::version must name a jlapenna/repo-tools release, such as 5.3.0."
+            exit 1
+          fi
+          git checkout -q --detach "$HEAD_SHA"
+          curl -fsSL --retry 3 "https://github.com/jlapenna/repo-tools/archive/refs/tags/v$new.tar.gz" \
+            | tar -xz -C "$work/repo-tools" --strip-components=1
+          node "$work/repo-tools/bin/adopt.mjs" --target "$PWD"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Files repo-adopt owns already match repo-tools v$new."
+            exit 0
+          fi
+          git diff --cached --stat
+          bot_id=$(curl -fsSL -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/users/${APP_SLUG}%5Bbot%5D" | jq -r .id)
+          git -c user.name="${APP_SLUG}[bot]" \
+            -c user.email="${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com" \
+            commit -q -m "chore(deps): refresh files repo-adopt owns for repo-tools v$new" \
+            -m "Rendered by repo-adopt from the jlapenna/repo-tools v$new release, which this Renovate PR adopts."
+          # A plain push is a fast-forward of the rendered head: if Renovate
+          # moved the branch meanwhile it is refused, and the new head's own
+          # synchronize event renders again.
+          if ! git -c http.extraheader="$auth" push -q "$remote" "HEAD:refs/heads/$HEAD_REF"; then
+            current=$(git -c http.extraheader="$auth" ls-remote "$remote" "refs/heads/$HEAD_REF" | cut -f1)
+            if [ "$current" != "$HEAD_SHA" ]; then
+              echo "::notice::$HEAD_REF moved past $HEAD_SHA; its newer head renders on its own event."
+              exit 0
+            fi
+            echo "::error::Could not push the repo-tools v$new refresh to $HEAD_REF (a .github/workflows change needs the App's workflows permission)."
+            exit 1
+          fi
+          echo "Pushed the repo-tools v$new refresh to $HEAD_REF."
+
   reconcile-automerge:
     if: >
       inputs.app-token-enabled &&
