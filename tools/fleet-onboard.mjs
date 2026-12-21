@@ -131,14 +131,22 @@ function runAdopt(spawn, args) {
     .split('\n')
     .filter(Boolean)
     .map((line) => line.split('\t'));
-  return {
-    status: result.status,
-    changed: rows
-      .filter(([action]) =>
-        ['create', 'update', 'force-update'].includes(action),
-      )
-      .map(([, file]) => file),
-  };
+  const changed = rows
+    .filter(([action]) => ['create', 'update', 'force-update'].includes(action))
+    .map(([, file]) => file);
+  // Exit 1 is drift only when repo-adopt names files to write; otherwise it is
+  // an error (an invalid .repo-tools.json, a locally owned file) to surface.
+  if (result.status === 1 && !changed.length) {
+    const reason =
+      result.stderr.trim() ||
+      rows
+        .filter(([action]) => !['unchanged', 'keep', 'note'].includes(action))
+        .map((row) => row.join(' '))
+        .join('; ') ||
+      'exit 1';
+    throw new OnboardError(`repo-adopt failed: ${reason.split('\n')[0]}`);
+  }
+  return { status: result.status, changed };
 }
 
 export function planScaffold(target, spec, { spawn = spawnSync } = {}) {

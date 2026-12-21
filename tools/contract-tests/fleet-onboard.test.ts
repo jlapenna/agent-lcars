@@ -366,6 +366,26 @@ describe('auto-merge caller', () => {
         stderr: 'repo-adopt: unknown argument: --with\n',
       })),
     ).toThrow('repo-adopt failed: repo-adopt: unknown argument: --with');
+    // Exit 1 without files to write is an error in both modes, never "unchanged".
+    for (const mode of [['--check'], []])
+      expect(() =>
+        runWith([...args, ...mode], () => ({
+          status: 1,
+          stdout: '',
+          stderr: 'repo-adopt: .repo-tools.json is not valid JSON\n',
+        })),
+      ).toThrow(
+        'repo-adopt failed: repo-adopt: .repo-tools.json is not valid JSON',
+      );
+    expect(() =>
+      runWith(args, () => ({
+        status: 1,
+        stdout: 'locally-owned\t.github/workflows/agent-automerge.yml\n',
+        stderr: '',
+      })),
+    ).toThrow(
+      'repo-adopt failed: locally-owned .github/workflows/agent-automerge.yml',
+    );
   });
 
   it('refuses a repository whose default branch is not main', () => {
