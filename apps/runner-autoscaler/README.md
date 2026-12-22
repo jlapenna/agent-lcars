@@ -568,8 +568,11 @@ successful tick: the Console owns outbox retry and dead-lettering, so
 `outboxDrainFailed` entries in the response are logged as warnings, not
 counted as tick errors.
 
-Every healthy autoscaler replica performs this tick; there is deliberately no
-host leader election. The Work API derives one deterministic item/request id
+Every healthy shared-executor replica performs this tick; there is
+deliberately no host leader election. A `runtimes_only` zone executor runs no
+schedule or maintenance ticker and refuses to start with
+`LCARS_SCHEDULER_CREDENTIALS` set, so it cannot become a second schedule
+owner (`runsScheduleTicker` in `queue_startup.go`). The Work API derives one deterministic item/request id
 per `(scheduleId, due slot)` and the orchestrator persists it with
 compare-and-set, so simultaneous ticks coalesce to one durable item and run.
 

@@ -7,9 +7,10 @@ directory — root `eslint.config.mjs` ignores `tools/**/*`.
 ## Import rule for a `.mts` tool
 
 Import the module that declares a symbol, not a workspace barrel
-(`@agent-lcars/telemetry`). Nothing from the repository root down declares
-`"type": "module"`, so `tsx` loads workspace `.ts` sources as CommonJS and Node
-then exposes only the names it detects statically: a name that reaches a barrel
+(`@agent-lcars/telemetry`). The repository root and most workspace packages
+do not declare `"type": "module"` (only `libs/work`, `libs/dispatch-contracts`
+and `libs/util-server` do), so `tsx` loads those packages' `.ts` sources as
+CommonJS and Node then exposes only the names it detects statically: a name that reaches a barrel
 through `export *` alone is absent, and the tool fails at import. Named imports
 from the declaring file are unaffected (#3696).
 

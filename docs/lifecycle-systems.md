@@ -117,6 +117,7 @@ retain the limited provider's cooldown and mint a fresh authorized successor.
 `direct-runner.sh` classifies `provider-limit` from anchored CLI limit banners
 at the start of `$AGENT_MESSAGE` (`You've hit your weekly limit`,
 `You've hit your usage limit`, `Credit balance is too low`, `You've hit your monthly spend limit`,
+`You've hit your org's monthly spend limit`, `You've hit your channel's monthly spend limit`,
 `API Error: 4xx` quota errors such as an organization spend cap) and from structured provider failure events in
 `$PROVIDER_FAILURES` (Codex stream errors, Codex's own stderr lines that begin with its
 `You’ve hit your usage limit` / `weekly limit` banner, and Antigravity's `AGY_ERROR:` stderr
@@ -402,7 +403,10 @@ whole request a 60-second HTTP timeout. The backlog observation is attached to
 the reply as `queueBacklog` when it finishes in time, and the catalog
 observation is attached as `repositoryAgents` only when it finishes in time, is
 valid on the wire and keeps the reply within its 60 KiB budget; otherwise
-either is omitted without failing maintenance.
+either is omitted without failing maintenance. The step-6 passes are
+different: all three are awaited to completion, and if any of them (summary
+Work, repository maintenance or the job-credential observation) rejects, the
+tick fails (`handleReconcile` in `apps/console/src/lib/orchestrator-routes.ts`).
 
 Inbox Web Push delivery runs on the schedule tick instead
 (`deliverInboxPush` in `apps/console/src/lib/schedule-router.ts`), after due

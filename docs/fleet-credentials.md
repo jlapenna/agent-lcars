@@ -53,9 +53,14 @@ Three GitHub Apps serve separate roles:
   Authors keep their existing identities. The App carries `contents: write` and
   `pull_requests: write` alongside `actions: read`, `checks: read`, and
   `issues: read` so GitHub counts its approvals toward branch rulesets
-  (`authorCanPushToRepository: true`), while Console's `REVIEWER_PERMISSIONS`
-  downscopes every minted review installation token to `contents: read` (no
-  code pushes or CI reruns). The one exception is
+  (`authorCanPushToRepository: true`), while Console downscopes every minted
+  review installation token (`apps/console/src/lib/github-app-tokens.ts`).
+  A brokered review run holds `REVIEWER_RUN_PERMISSIONS`: read-only
+  `actions`, `checks`, `contents`, `issues` and `pull_requests`, so nothing
+  it holds can approve, comment or resolve a thread. Console's own run-bound
+  verdict and park routes act with `REVIEWER_PERMISSIONS`, which adds
+  `pull_requests: write` but keeps `contents: read` (no code pushes or CI
+  reruns). The one `contents: write` scope is
   `REVIEWER_THREAD_PERMISSIONS` (`contents: write`, `pull_requests: write`):
   GitHub refuses `resolveReviewThread` to an installation token without
   `contents: write`, so Console mints it only for that mutation, after proving

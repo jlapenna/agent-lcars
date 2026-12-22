@@ -176,9 +176,10 @@ QueueExecutor is the only execution route; there is no App Hosting flag or
 per-request executor selection, and every entry point reaches the same
 durable queue. The
 autoscaler's matching console URL and credentials claim and run that
-queue, and the same process ticks native schedules every five minutes through
-the Work API. Every healthy autoscaler replica may tick; deterministic
-schedule item ids and the Work API's durable orchestrator coalesce a shared
+queue, and the shared executor also ticks native schedules every five
+minutes through the Work API. A `runtimes_only` zone executor never ticks and
+refuses to start with `LCARS_SCHEDULER_CREDENTIALS` set. Every healthy
+shared-executor replica may tick; deterministic schedule item ids and the Work API's durable orchestrator coalesce a shared
 due slot to one item/run. Its image and mounts are documented in
 `apps/runner-autoscaler/README.md`. This repository owns server routing,
 executor/scheduler grants, and the Kubernetes Job backend (the queue
