@@ -22,7 +22,8 @@ import {
   runRecoveryDeadline,
   runSchema,
 } from '@agent-lcars/orchestrator';
-import { deriveItemState } from '@agent-lcars/work/derive';
+import { itemViewSchema } from '@agent-lcars/work';
+import { deriveItemState, toItemView } from '@agent-lcars/work/derive';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -1880,6 +1881,10 @@ describe('report deliverable across a provider fallback', () => {
     const runs = await store.listRuns({ workId });
     expect(runs.map((run) => run.pipeline)).toEqual(['opencode', 'claude']);
     expect(deriveItemState(task!.task, runs)).toBe('done');
+    const item = itemViewSchema.parse(
+      toItemView({ workId, task: task!.task, runs }),
+    );
+    expect(item.runs[1]?.result?.recoveredAfterProviderExit).toBe(124);
   });
 });
 
