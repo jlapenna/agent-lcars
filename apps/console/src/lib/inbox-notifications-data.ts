@@ -1,42 +1,112 @@
 import 'server-only';
 
+import { workTitle } from '@agent-lcars/work/derive';
+
 import type { InboxCard } from '../app/inbox-card';
-import { inboxCardKey, inboxCardSignature } from '../app/inbox-card';
+import {
+  inboxCardKey,
+  inboxCardSignature,
+  nativeDecisionRun,
+} from '../app/inbox-card';
 import { context as workContext } from '../app/work/context';
 import { auth } from '../auth';
 import { getCachedAgentActivity, getCachedQueueItems } from './dashboard-data';
 import { getDecisionSnoozeStore } from './decision-snooze-store';
+import {
+  type HumanDecision,
+  humanDecisionFromHandoff,
+  issueHumanDecision,
+} from './human-ask';
 import type {
   InboxNotificationSnapshot,
-  NotificationDecision,
+  NotificationDecisionSnapshot,
 } from './inbox-notifications';
-import { notificationSnapshotFresh } from './inbox-notifications';
+import {
+  NOTIFICATION_DECISION_MAX,
+  NOTIFICATION_TITLE_MAX,
+  notificationSnapshotFresh,
+} from './inbox-notifications';
 import { getNativeInboxCards } from './native-inbox';
 import { buildQueueView } from './queue-view';
 import { getRunnerSessionsByRunId } from './runner-sessions';
+import { repoDisplayName } from './watched-repo';
+
+const NATIVE_HANDOFF_FALLBACK_MAX = 400;
+
+function compactText(text: string | undefined, limit: number) {
+  const normalized = text?.trim().replace(/\s+/gu, ' ');
+  if (!normalized) return undefined;
+  return normalized.length <= limit
+    ? normalized
+    : `${normalized.slice(0, limit - 1).trimEnd()}…`;
+}
+
+function formatHumanDecision(decision: HumanDecision): string | undefined {
+  const ask = compactText(decision.ask, NOTIFICATION_DECISION_MAX);
+  if (!ask) return undefined;
+  let suffix = '';
+  if (
+    decision.choices.length === 1 &&
+    decision.choices[0]?.kind === 'approval'
+  ) {
+    suffix = `\nApprove: ${decision.choices[0].label.trim()}`;
+  } else if (decision.choices.length > 1) {
+    suffix = `\nOptions: ${decision.choices.map((c) => c.label.trim()).join(' · ')}`;
+  }
+  if (!suffix) return ask;
+  const combined = `${ask}${suffix}`;
+  return combined.length <= NOTIFICATION_DECISION_MAX
+    ? combined
+    : `${combined.slice(0, NOTIFICATION_DECISION_MAX - 1).trimEnd()}…`;
+}
 
 export function notificationDecisions(
   cards: readonly InboxCard[],
-): NotificationDecision[] {
+): NotificationDecisionSnapshot[] {
   return cards.flatMap((card) => {
     if ('work' in card) {
       if (card.work.state !== 'parked' || !card.canReply) return [];
+      const title = compactText(workTitle(card.work), NOTIFICATION_TITLE_MAX);
+      const handoff = nativeDecisionRun(card.work)?.result?.message;
+      const structured = humanDecisionFromHandoff(handoff);
+      const decision = structured
+        ? formatHumanDecision(structured)
+        : compactText(handoff, NATIVE_HANDOFF_FALLBACK_MAX);
       return [
         {
           id: inboxCardKey(card),
           generation: card.work.runs.at(-1)?.runId ?? card.work.updatedAt,
+          ...(title ? { title } : {}),
+          ...(decision ? { decision } : {}),
         },
       ];
     }
     // The product's notification trigger is an explicit human handoff.
     // Failed checks, edits and ordinary metadata changes do not spam it.
     if (!card.item.actionTypes.includes('needs-human')) return [];
-    return [{ id: inboxCardKey(card), generation: 'needs-human' }];
+    const rawTitle = card.item.title?.trim();
+    const title = rawTitle
+      ? compactText(
+          `${repoDisplayName(card.item.repo)} #${card.item.number}: ${rawTitle}`,
+          NOTIFICATION_TITLE_MAX,
+        )
+      : undefined;
+    const structured = issueHumanDecision(card.item);
+    const decision = structured ? formatHumanDecision(structured) : undefined;
+    return [
+      {
+        id: inboxCardKey(card),
+        generation: 'needs-human',
+        ...(title ? { title } : {}),
+        ...(decision ? { decision } : {}),
+      },
+    ];
   });
 }
 
 /** Re-check both session and native Work grants immediately before display.
- * This returns only authorized identifiers, never user content or credentials. */
+ * Returns authorized identifiers with bounded human decision previews, never
+ * credentials, transcripts or principal names. */
 export async function loadInboxNotificationSnapshot(
   activityRead?: ReturnType<typeof getCachedAgentActivity>,
 ): Promise<InboxNotificationSnapshot> {

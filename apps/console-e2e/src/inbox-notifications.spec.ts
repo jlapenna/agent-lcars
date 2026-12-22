@@ -33,7 +33,7 @@ async function openInbox(page: Page) {
 async function installNotificationStub(page: Page) {
   await page.addInitScript(() => {
     const counters = { permission: 0, registered: 0, delivered: 0 };
-    const requests: { title: string; href: string }[] = [];
+    const requests: { title: string; body: string; href: string }[] = [];
     Object.assign(window, {
       notificationCounters: counters,
       notificationRequests: requests,
@@ -52,10 +52,10 @@ async function installNotificationStub(page: Page) {
       active: {},
       showNotification: async (
         title: string,
-        options: { data: { href: string } },
+        options: { body: string; data: { href: string } },
       ) => {
         counters.delivered++;
-        requests.push({ title, href: options.data.href });
+        requests.push({ title, body: options.body, href: options.data.href });
       },
       getNotifications: async () => [],
     };
@@ -92,7 +92,7 @@ async function notificationRequests(page: Page) {
     () =>
       (
         window as unknown as {
-          notificationRequests: { title: string; href: string }[];
+          notificationRequests: { title: string; body: string; href: string }[];
         }
       ).notificationRequests,
   );
@@ -278,7 +278,8 @@ test('discovers new and reopened decisions while Inbox RSC refreshes are blocked
     .poll(async () => (await notificationCounters(page)).delivered)
     .toBe(1);
   const target = {
-    title: 'Agent LCARS',
+    title: 'Choose native decision storage',
+    body: 'Should native decisions use Firestore or GitHub?',
     href: `/inbox?item=${encodeURIComponent(decision)}`,
   };
   expect(await notificationRequests(page)).toEqual([target]);

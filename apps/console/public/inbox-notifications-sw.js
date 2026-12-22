@@ -1,4 +1,49 @@
-/* No authenticated response caching. Push carries identifiers only. */
+/* No authenticated response caching. Push payload carries identifiers only;
+ * decision previews come only from the authenticated /api/inbox-push response. */
+function previewLine(text, limit) {
+  if (typeof text !== 'string') return '';
+  const first = text.trim().split(/\r?\n/, 1)[0]?.replace(/\s+/g, ' ').trim();
+  if (!first) return '';
+  return first.length <= limit
+    ? first
+    : first.slice(0, limit - 1).trimEnd() + '…';
+}
+
+function formatNotification(decisions) {
+  const defaultTitle = 'Agent LCARS';
+  const defaultBody =
+    'A new human decision is available. Open the Inbox to review.';
+  if (decisions.length === 1) {
+    const only = decisions[0];
+    const title =
+      typeof only.title === 'string' && only.title.trim()
+        ? only.title.trim()
+        : defaultTitle;
+    const body =
+      typeof only.decision === 'string' && only.decision.trim()
+        ? only.decision.trim()
+        : defaultBody;
+    return { title, body };
+  }
+  if (decisions.length > 1) {
+    const title = defaultTitle + ' — ' + decisions.length + ' human decisions';
+    const lines = decisions
+      .slice(0, 3)
+      .map((d) => previewLine(d.decision, 140) || previewLine(d.title, 140))
+      .filter(Boolean)
+      .map((line) => '• ' + line);
+    if (lines.length === 0)
+      return {
+        title,
+        body: 'New human decisions are available. Open the Inbox to review.',
+      };
+    if (decisions.length > 3)
+      lines.push('… and ' + (decisions.length - 3) + ' more');
+    return { title, body: lines.join('\n') };
+  }
+  return { title: defaultTitle, body: defaultBody };
+}
+
 self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
@@ -31,8 +76,9 @@ self.addEventListener('push', (event) => {
           current.length === 1
             ? '/inbox?' + new URLSearchParams({ item: current[0].id })
             : '/inbox';
-        await self.registration.showNotification('Agent LCARS', {
-          body: 'A new human decision is available. Open the Inbox to review.',
+        const notice = formatNotification(current);
+        await self.registration.showNotification(notice.title, {
+          body: notice.body,
           tag: 'lcars-inbox-push',
           data: { href },
         });

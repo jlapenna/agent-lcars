@@ -322,20 +322,29 @@ describe('opt-in Inbox notification delivery', () => {
       ).toBe(false);
     },
   );
-  it('delivers generic text and a safe native deep link after fresh authorization', async () => {
+  it('delivers the human decision preview and a safe native deep link while keeping localStorage identifier-only', async () => {
+    const withDecision = {
+      ...second,
+      title: 'Choose storage backend',
+      decision: 'Should native decisions use Firestore or GitHub?',
+    };
     const view = render(tree(sample()));
     await click('Enable Inbox notifications');
-    mocks.read.mockImplementation(async () => sample([first, second]));
-    view.rerender(tree(sample([first, second])));
+    mocks.read.mockImplementation(async () => sample([first, withDecision]));
+    view.rerender(tree(sample([first, withDecision])));
     await tick();
     expect(showNotification).toHaveBeenCalledOnce();
     expect(showNotification).toHaveBeenCalledWith(
-      'Agent LCARS',
+      'Choose storage backend',
       expect.objectContaining({
-        body: 'A new human decision is available. Open the Inbox to review.',
+        body: 'Should native decisions use Firestore or GitHub?',
         data: { href: '/inbox?item=work%3A01ABC' },
       }),
     );
+    expect(localStorage.getItem(storageKey)).not.toContain(
+      'Choose storage backend',
+    );
+    expect(localStorage.getItem(storageKey)).not.toContain('Firestore');
     await tick();
     expect(showNotification).toHaveBeenCalledOnce();
   });

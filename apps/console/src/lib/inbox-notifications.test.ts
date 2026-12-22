@@ -3,8 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceNotificationState,
   emptyNotificationState,
+  formatInboxNotification,
   type InboxNotificationSnapshot,
+  NOTIFICATION_DECISION_MAX,
+  NOTIFICATION_DEFAULT_BODY,
+  NOTIFICATION_DEFAULT_TITLE,
+  NOTIFICATION_TITLE_MAX,
   notificationHref,
+  notificationSnapshotFresh,
   parseNotificationState,
 } from './inbox-notifications';
 
@@ -167,7 +173,7 @@ describe('authenticated Inbox notification accounting', () => {
       ),
     ).toBe(state);
   });
-  it('builds only internal Inbox links and never exposes user content', () => {
+  it('builds only internal Inbox links and keeps persisted ledgers identifier-only', () => {
     expect(notificationHref([decision])).toBe('/inbox?item=owner%2Frepo%231');
     expect(
       notificationHref([{ id: '//evil.example/?x=secret', generation: 'x' }]),
@@ -175,5 +181,84 @@ describe('authenticated Inbox notification accounting', () => {
     expect(notificationHref([decision, { id: 'b', generation: 'x' }])).toBe(
       '/inbox',
     );
+    const next = advanceNotificationState(
+      baseline(),
+      snapshot(110_000, [
+        decision,
+        {
+          id: 'owner/repo#2',
+          generation: 'needs-human',
+          title: 'repo #2: Deploy change',
+          decision: 'Approve production deploy?',
+        },
+      ]),
+      110_000,
+    );
+    expect(next.active).toEqual([
+      decision,
+      { id: 'owner/repo#2', generation: 'needs-human' },
+    ]);
+    expect(next.pending).toEqual([
+      { id: 'owner/repo#2', generation: 'needs-human' },
+    ]);
+    expect(
+      notificationSnapshotFresh(
+        snapshot(110_000, [
+          { ...decision, title: 'x'.repeat(NOTIFICATION_TITLE_MAX + 1) },
+        ]),
+        110_000,
+      ),
+    ).toBe(false);
+    expect(
+      notificationSnapshotFresh(
+        snapshot(110_000, [
+          { ...decision, decision: 'x'.repeat(NOTIFICATION_DECISION_MAX + 1) },
+        ]),
+        110_000,
+      ),
+    ).toBe(false);
+  });
+  it('formats single and coalesced notifications with the human decision', () => {
+    expect(
+      formatInboxNotification([
+        {
+          ...decision,
+          title: 'repo #1: Rotate staging key',
+          decision: 'Rotate now?\nOptions: Rotate now · Wait',
+        },
+      ]),
+    ).toEqual({
+      title: 'repo #1: Rotate staging key',
+      body: 'Rotate now?\nOptions: Rotate now · Wait',
+    });
+    expect(formatInboxNotification([decision])).toEqual({
+      title: NOTIFICATION_DEFAULT_TITLE,
+      body: NOTIFICATION_DEFAULT_BODY,
+    });
+    expect(
+      formatInboxNotification([
+        {
+          id: 'a',
+          generation: 'g',
+          title: 'First item',
+          decision: 'Approve release?\nApprove: Release v2',
+        },
+        { id: 'b', generation: 'g', title: 'Second item' },
+        { id: 'c', generation: 'g', decision: 'Pick a region' },
+        { id: 'd', generation: 'g', decision: 'Fourth decision' },
+      ]),
+    ).toEqual({
+      title: 'Agent LCARS — 4 human decisions',
+      body: '• Approve release?\n• Second item\n• Pick a region\n… and 1 more',
+    });
+    expect(
+      formatInboxNotification([
+        { id: 'a', generation: 'g' },
+        { id: 'b', generation: 'g' },
+      ]),
+    ).toEqual({
+      title: 'Agent LCARS — 2 human decisions',
+      body: 'New human decisions are available. Open the Inbox to review.',
+    });
   });
 });

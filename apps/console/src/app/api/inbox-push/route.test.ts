@@ -24,6 +24,11 @@ vi.mock('../../../lib/inbox-push', () => ({
 import { POST } from './route';
 
 const decision = { id: 'jlapenna/agent-lcars#2201', generation: 'g1' };
+const decisionWithPreview = {
+  ...decision,
+  title: 'agent-lcars #2201: Rotate key',
+  decision: 'Approve rotating the staging key?',
+};
 // App Hosting forwards to the internal Cloud Run host; browsers send the public one.
 const checkIn = (origin?: string) =>
   POST(
@@ -48,7 +53,7 @@ beforeEach(() => {
   mocks.status.mockResolvedValue(true);
   mocks.pushSnapshot.mockResolvedValue({
     principalId: 'viewer',
-    decisions: [decision],
+    decisions: [decisionWithPreview],
   });
   mocks.receive.mockResolvedValue([decision]);
 });
@@ -58,10 +63,10 @@ afterEach(() => {
 });
 
 describe('worker check-in origin gate', () => {
-  it('accepts the public AUTH_URL origin when request.url is the internal host', async () => {
+  it('accepts the public AUTH_URL origin when request.url is the internal host and returns fresh decision previews', async () => {
     const response = await checkIn('https://lcars.jlapenna.net');
     expect(response.status).toBe(200);
-    expect((await response.json()).decisions).toEqual([decision]);
+    expect((await response.json()).decisions).toEqual([decisionWithPreview]);
   });
   it.each([
     ['a foreign origin', 'https://evil.example'],

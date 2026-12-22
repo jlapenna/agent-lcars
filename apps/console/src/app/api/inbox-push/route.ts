@@ -6,7 +6,8 @@ import { notificationSnapshotFresh } from '../../../lib/inbox-notifications';
 import { getInboxPushStore, pushSnapshot } from '../../../lib/inbox-push';
 
 /** A woken worker rechecks subscription, cookie identity, grants and snoozes
- * before requesting a generic OS preview. Endpoints never enter URLs/logs.
+ * before requesting an OS notification with the bounded human decision preview.
+ * Endpoints never enter URLs/logs.
  * The public origin is AUTH_URL: behind App Hosting, request.url carries the
  * internal Cloud Run host, which no browser Origin header ever matches. */
 export async function POST(request: Request) {
@@ -55,15 +56,20 @@ export async function POST(request: Request) {
           attemptAt,
         );
         if (!candidates) throw new Error('Unavailable');
+        const currentByKey = new Map(
+          snapshot.decisions.map((current) => [
+            `${current.id}\0${current.generation}`,
+            current,
+          ]),
+        );
         return {
           ...snapshot,
-          decisions: candidates.filter((decision) =>
-            snapshot.decisions.some(
-              (current) =>
-                current.id === decision.id &&
-                current.generation === decision.generation,
-            ),
-          ),
+          decisions: candidates.flatMap((decision) => {
+            const current = currentByKey.get(
+              `${decision.id}\0${decision.generation}`,
+            );
+            return current ? [current] : [];
+          }),
         };
       })(),
       new Promise<never>((_, reject) => {

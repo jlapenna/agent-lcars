@@ -21,6 +21,7 @@ import {
   NOTIFICATION_RATE_MS,
   type NotificationDecision,
   notificationSnapshotFresh,
+  stripDecisionPreview,
 } from './inbox-notifications';
 import { loadNotificationSnapshotFor } from './inbox-notifications-data';
 import { createOrchestratorRuntime } from './orchestrator-runtime';
@@ -288,13 +289,15 @@ export class InboxPushStore {
       )
         return undefined;
       const state = advanceNotificationState(browser.state, snapshot, now);
-      const candidates = state.pending.filter((decision) =>
-        snapshot.decisions.some(
-          (current) =>
-            current.id === decision.id &&
-            current.generation === decision.generation,
-        ),
-      );
+      const candidates = state.pending
+        .filter((decision) =>
+          snapshot.decisions.some(
+            (current) =>
+              current.id === decision.id &&
+              current.generation === decision.generation,
+          ),
+        )
+        .map(stripDecisionPreview);
       const send =
         candidates.length > 0 && now - state.lastSentAt >= NOTIFICATION_RATE_MS;
       data.browsers[id] = {

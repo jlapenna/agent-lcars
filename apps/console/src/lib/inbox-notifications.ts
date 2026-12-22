@@ -1,8 +1,14 @@
-/** Only identifiers and decision generations cross the notification boundary;
- * titles, questions, bodies and transcripts never enter OS previews. */
+/** Persisted ledgers (browser localStorage and Firestore) hold only
+ * identifiers and generations; preview text is returned only on authenticated
+ * no-store responses immediately before OS display. */
 export interface NotificationDecision {
   id: string;
   generation: string;
+}
+
+export interface NotificationDecisionSnapshot extends NotificationDecision {
+  title?: string;
+  decision?: string;
 }
 
 export interface NotificationSourceTimes {
@@ -16,15 +22,28 @@ export interface InboxNotificationSnapshot {
   observedAt: number;
   available: boolean;
   sourceTimes: NotificationSourceTimes;
-  decisions: NotificationDecision[];
+  decisions: NotificationDecisionSnapshot[];
 }
 
 export const NOTIFICATION_RATE_MS = 60_000;
 export const NOTIFICATION_FRESH_MS = 60_000;
 export const NOTIFICATION_MAX_DECISIONS = 1_000;
+export const NOTIFICATION_TITLE_MAX = 120;
+export const NOTIFICATION_DECISION_MAX = 500;
+export const NOTIFICATION_DEFAULT_TITLE = 'Agent LCARS';
+export const NOTIFICATION_DEFAULT_BODY =
+  'A new human decision is available. Open the Inbox to review.';
+export const NOTIFICATION_COALESCED_DEFAULT_BODY =
+  'New human decisions are available. Open the Inbox to review.';
 export const NOTIFICATION_MODE_LOCK = 'agent-lcars:notification-mode';
 export const NOTIFICATION_SCOPE = '/inbox/';
 export const NOTIFICATION_WORKER = '/inbox-notifications-sw.js';
+
+export function stripDecisionPreview(
+  decision: NotificationDecision,
+): NotificationDecision {
+  return { id: decision.id, generation: decision.generation };
+}
 
 export interface InboxNotificationState {
   version: 1;
@@ -69,6 +88,24 @@ function decisionsValid(value: unknown): value is NotificationDecision[] {
         d.generation.length <= 400,
     ) &&
     new Set(value.map((d: NotificationDecision) => d.id)).size === value.length
+  );
+}
+
+function snapshotDecisionsValid(
+  value: unknown,
+): value is NotificationDecisionSnapshot[] {
+  return (
+    decisionsValid(value) &&
+    value.every((d: NotificationDecisionSnapshot) => {
+      return (
+        (d.title === undefined ||
+          (typeof d.title === 'string' &&
+            d.title.length <= NOTIFICATION_TITLE_MAX)) &&
+        (d.decision === undefined ||
+          (typeof d.decision === 'string' &&
+            d.decision.length <= NOTIFICATION_DECISION_MAX))
+      );
+    })
   );
 }
 
@@ -125,7 +162,7 @@ export function notificationSnapshotFresh(
     Object.values(snapshot.sourceTimes).every(
       (time: number) => time <= now && now - time < NOTIFICATION_FRESH_MS,
     ) &&
-    decisionsValid(snapshot.decisions) &&
+    snapshotDecisionsValid(snapshot.decisions) &&
     Number.isFinite(snapshot.observedAt) &&
     snapshot.observedAt <= now &&
     now - snapshot.observedAt < NOTIFICATION_FRESH_MS
@@ -160,17 +197,17 @@ export function advanceNotificationState(
   const pending = new Map(
     state.pending
       .filter((d) => active.get(d.id) === d.generation)
-      .map((d) => [d.id, d]),
+      .map((d) => [d.id, stripDecisionPreview(d)]),
   );
   if (state.active !== null) {
     for (const decision of snapshot.decisions) {
       if (previous.get(decision.id) !== decision.generation)
-        pending.set(decision.id, decision);
+        pending.set(decision.id, stripDecisionPreview(decision));
     }
   }
   return {
     ...state,
-    active: snapshot.decisions,
+    active: snapshot.decisions.map(stripDecisionPreview),
     pending: [...pending.values()],
     observedAt: snapshot.observedAt,
     sourceTimes: snapshot.sourceTimes,
@@ -183,4 +220,43 @@ export function notificationHref(
   return decisions.length === 1
     ? `/inbox?${new URLSearchParams({ item: decisions[0].id })}`
     : '/inbox';
+}
+
+function previewLine(text: string | undefined, limit: number): string {
+  const first = text
+    ?.trim()
+    .split(/\r?\n/u, 1)[0]
+    ?.replace(/\s+/gu, ' ')
+    .trim();
+  if (!first) return '';
+  return first.length <= limit
+    ? first
+    : `${first.slice(0, limit - 1).trimEnd()}…`;
+}
+
+/** Formats the OS notification title and body so the human decision itself is
+ * visible without opening the Inbox first. */
+export function formatInboxNotification(
+  decisions: readonly NotificationDecisionSnapshot[],
+): { title: string; body: string } {
+  if (decisions.length === 1) {
+    const [only] = decisions;
+    return {
+      title: only.title?.trim() || NOTIFICATION_DEFAULT_TITLE,
+      body: only.decision?.trim() || NOTIFICATION_DEFAULT_BODY,
+    };
+  }
+  if (decisions.length > 1) {
+    const title = `${NOTIFICATION_DEFAULT_TITLE} — ${decisions.length} human decisions`;
+    const lines = decisions
+      .slice(0, 3)
+      .map((d) => previewLine(d.decision, 140) || previewLine(d.title, 140))
+      .filter(Boolean)
+      .map((line) => `• ${line}`);
+    if (lines.length === 0)
+      return { title, body: NOTIFICATION_COALESCED_DEFAULT_BODY };
+    if (decisions.length > 3) lines.push(`… and ${decisions.length - 3} more`);
+    return { title, body: lines.join('\n') };
+  }
+  return { title: NOTIFICATION_DEFAULT_TITLE, body: NOTIFICATION_DEFAULT_BODY };
 }

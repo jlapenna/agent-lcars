@@ -61,7 +61,7 @@ describe('actual notification worker click boundary', () => {
 });
 
 describe('closed-tab push receiver', () => {
-  it('rechecks live cookie and subscription, removes resolved candidates, and uses a generic preview', async () => {
+  it('rechecks live cookie and subscription, removes resolved candidates, and shows the human decision', async () => {
     const handlers: Record<string, (event: unknown) => unknown> = {};
     const showNotification = vi.fn().mockResolvedValue(undefined);
     const fetch = vi.fn().mockResolvedValue({
@@ -70,7 +70,14 @@ describe('closed-tab push receiver', () => {
         available: true,
         principalId: 'viewer',
         observedAt: Date.now(),
-        decisions: [{ id: 'owner/repo#1', generation: 'current' }],
+        decisions: [
+          {
+            id: 'owner/repo#1',
+            generation: 'current',
+            title: 'repo #1: Rotate staging key',
+            decision: 'Approve rotating the staging key now?',
+          },
+        ],
       }),
     });
     const self = {
@@ -119,11 +126,46 @@ describe('closed-tab push receiver', () => {
       await done;
     }
     await push();
-    expect(showNotification).toHaveBeenCalledWith('Agent LCARS', {
-      body: 'A new human decision is available. Open the Inbox to review.',
-      tag: 'lcars-inbox-push',
-      data: { href: '/inbox?item=owner%2Frepo%231' },
+    expect(showNotification).toHaveBeenCalledWith(
+      'repo #1: Rotate staging key',
+      {
+        body: 'Approve rotating the staging key now?',
+        tag: 'lcars-inbox-push',
+        data: { href: '/inbox?item=owner%2Frepo%231' },
+      },
+    );
+    showNotification.mockClear();
+    fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        available: true,
+        principalId: 'viewer',
+        observedAt: Date.now(),
+        decisions: [
+          {
+            id: 'owner/repo#1',
+            generation: 'current',
+            title: 'repo #1: First',
+            decision: 'Approve deploy?\nApprove: Deploy',
+          },
+          {
+            id: 'work:01ABC',
+            generation: 'r2',
+            title: 'Choose storage',
+            decision: 'Firestore or GitHub?',
+          },
+        ],
+      }),
     });
+    await push();
+    expect(showNotification).toHaveBeenCalledWith(
+      'Agent LCARS — 2 human decisions',
+      {
+        body: '• Approve deploy?\n• Firestore or GitHub?',
+        tag: 'lcars-inbox-push',
+        data: { href: '/inbox' },
+      },
+    );
     showNotification.mockClear();
     await push('previous-user');
     await push('viewer', 'not-a-timestamp');
