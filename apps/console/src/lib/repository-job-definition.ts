@@ -528,9 +528,24 @@ export function renderJobArtifactInstructions(
     const fileList = garageFiles
       .map((key) => `\`$LCARS_JOB_SECRET_FILES_DIR/${key}\``)
       .join(', ');
-    lines.push(
-      `- **Garage (${fileList} provisioned):** Store durable private blobs, structured datasets, or evaluation archives in Garage (\`https://s3.lan.jlapenna.net\`) using \`repo-eval-history\` for evaluation runs or \`rclone --config "$LCARS_JOB_SECRET_FILES_DIR/${primary}" copy <src> garage:lcars-job-artifacts/${definition.name}/<unique-prefix>/ --immutable --checksum\` for general job artifacts. Never overwrite prior runs (use \`--immutable\`, never \`sync\` or \`purge\`) and never print credentials or rclone config. Record the Garage bucket/prefix or run ID in your report.`,
-    );
+    const secrets = new Set(garageFiles.map((key) => credentialSet.files[key]));
+    const hasJobArtifactsBucket = secrets.has('job-artifacts-garage-rclone');
+    const evalOnly =
+      !hasJobArtifactsBucket &&
+      secrets.size === 1 &&
+      secrets.has('skill-evals-garage-rclone');
+    if (evalOnly) {
+      lines.push(
+        `- **Garage (${fileList} provisioned):** Archive evaluation runs to Garage (\`https://s3.lan.jlapenna.net\`, bucket \`eval-history\`) using \`repo-eval-history\` with \`EVAL_HISTORY_REMOTE=garage:eval-history\` and \`EVAL_HISTORY_RCLONE_CONFIG="$LCARS_JOB_SECRET_FILES_DIR/${primary}"\`. Never print credentials or rclone config. Record the evaluation run ID in your report.`,
+      );
+    } else {
+      const target = hasJobArtifactsBucket
+        ? `garage:lcars-job-artifacts/${definition.name}/<unique-prefix>/`
+        : 'garage:<approved-bucket>/<unique-prefix>/';
+      lines.push(
+        `- **Garage (${fileList} provisioned):** Store durable private blobs, structured datasets, or evaluation archives in Garage (\`https://s3.lan.jlapenna.net\`) using \`rclone --config "$LCARS_JOB_SECRET_FILES_DIR/${primary}" copy <src> ${target} --immutable --checksum\` (or \`repo-eval-history\` for evaluation runs). Never overwrite prior runs (use \`--immutable\`, never \`sync\` or \`purge\`) and never print credentials or rclone config. Record the Garage bucket/prefix or run ID in your report.`,
+      );
+    }
   }
   return lines.join('\n');
 }

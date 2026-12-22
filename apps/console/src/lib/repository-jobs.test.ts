@@ -1779,14 +1779,17 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     });
     expect(garageOnly).toContain('Garage');
     expect(garageOnly).toContain('$LCARS_JOB_SECRET_FILES_DIR/garage-rclone');
+    expect(garageOnly).toContain('garage:eval-history');
+    expect(garageOnly).not.toContain('lcars-job-artifacts');
     expect(garageOnly).not.toContain('outline-share');
 
     const both = renderJobArtifactInstructions(def, {
       environment: { OUTLINE_AGENT_API_KEY: 'outline-agent-api-key' },
-      files: { 'garage-rclone': 'skill-evals-garage-rclone' },
+      files: { 'garage-rclone': 'job-artifacts-garage-rclone' },
     });
     expect(both).toContain('outline-share');
     expect(both).toContain('$LCARS_JOB_SECRET_FILES_DIR/garage-rclone');
+    expect(both).toContain('garage:lcars-job-artifacts/weekly-audit/');
   });
 
   it('appends artifact instructions to Goose recipes without breaking file parameters or unquoted Jinja', () => {
