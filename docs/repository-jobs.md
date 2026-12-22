@@ -141,10 +141,11 @@ harness (`prompt.md`) jobs and Goose (`recipe.yaml`) jobs:
   `$LCARS_JOB_SECRET_FILES_DIR/garage-rclone`): the job is instructed to store
   private blobs, structured datasets, or evaluation archives in Garage
   (`https://s3.lan.jlapenna.net`) using `repo-eval-history` for evaluation runs
-  or `rclone --config "$LCARS_JOB_SECRET_FILES_DIR/<file>" copy <src> garage:<bucket>/<unique-prefix>/ --immutable --checksum`
-  for consumer-approved buckets, without overwriting prior runs or printing
-  credentials, and to record the Garage location or run ID in `report.md` / its
-  final response.
+  or `rclone --config "$LCARS_JOB_SECRET_FILES_DIR/<file>" copy <src> garage:lcars-job-artifacts/<job>/<unique-prefix>/ --immutable --checksum`
+  for general job artifacts (stored in the dedicated 10 GiB
+  `lcars-job-artifacts` bucket backed up nightly by Homelab), without
+  overwriting prior runs or printing credentials, and to record the Garage
+  location or run ID in `report.md` / its final response.
 - **Neither provisioned**: LCARS appends no Outline or Garage instructions; the
   job keeps its existing `report.md` / result contract unchanged.
 
