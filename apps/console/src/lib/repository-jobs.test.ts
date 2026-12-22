@@ -1727,7 +1727,12 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
       jobProfileSchema.parse(p),
     );
     expect(profiles.map((p) => p.name)).toEqual(
-      expect.arrayContaining(['sprinkles-jobs', 'sync-padd-jobs']),
+      expect.arrayContaining([
+        'sprinkles-jobs',
+        'sync-padd-jobs',
+        'outline-artifacts',
+        'job-artifacts',
+      ]),
     );
     // Production read reaches only the verify recipe's profile; heal-pr runs
     // PR code under sprinkles-jobs, which must never hold a credential set.

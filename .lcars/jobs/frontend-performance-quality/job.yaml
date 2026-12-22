@@ -7,7 +7,7 @@ triggers:
     timezone: UTC
 execution:
   recipe: ./recipe.yaml
-  profile: repository
+  profile: job-artifacts
   timeout: 45m
   maxAttempts: 1
   resources:
