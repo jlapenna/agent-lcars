@@ -710,6 +710,11 @@
                                   "type": "string",
                                   "maxLength": 4096
                                 },
+                                "recoveredAfterProviderExit": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 255
+                                },
                                 "ref": {
                                   "type": "string",
                                   "maxLength": 1024
@@ -2822,6 +2827,11 @@
                                 "summary": {
                                   "type": "string",
                                   "maxLength": 4096
+                                },
+                                "recoveredAfterProviderExit": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 255
                                 },
                                 "ref": {
                                   "type": "string",
@@ -4960,6 +4970,11 @@
                                 "type": "string",
                                 "maxLength": 4096
                               },
+                              "recoveredAfterProviderExit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
+                              },
                               "ref": {
                                 "type": "string",
                                 "maxLength": 1024
@@ -6300,6 +6315,11 @@
                               "summary": {
                                 "type": "string",
                                 "maxLength": 4096
+                              },
+                              "recoveredAfterProviderExit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
                               },
                               "ref": {
                                 "type": "string",
@@ -7646,6 +7666,11 @@
                               "summary": {
                                 "type": "string",
                                 "maxLength": 4096
+                              },
+                              "recoveredAfterProviderExit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
                               },
                               "ref": {
                                 "type": "string",
@@ -9034,6 +9059,11 @@
                                 "type": "string",
                                 "maxLength": 4096
                               },
+                              "recoveredAfterProviderExit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
+                              },
                               "ref": {
                                 "type": "string",
                                 "maxLength": 1024
@@ -10382,6 +10412,11 @@
                                       "type": "string",
                                       "maxLength": 4096
                                     },
+                                    "recoveredAfterProviderExit": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 255
+                                    },
                                     "ref": {
                                       "type": "string",
                                       "maxLength": 1024
@@ -11708,6 +11743,11 @@
                               "summary": {
                                 "type": "string",
                                 "maxLength": 4096
+                              },
+                              "recoveredAfterProviderExit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
                               },
                               "ref": {
                                 "type": "string",
@@ -13092,6 +13132,11 @@
                               "summary": {
                                 "type": "string",
                                 "maxLength": 4096
+                              },
+                              "recoveredAfterProviderExit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
                               },
                               "ref": {
                                 "type": "string",
@@ -14512,6 +14557,11 @@
                               "summary": {
                                 "type": "string",
                                 "maxLength": 4096
+                              },
+                              "recoveredAfterProviderExit": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
                               },
                               "ref": {
                                 "type": "string",

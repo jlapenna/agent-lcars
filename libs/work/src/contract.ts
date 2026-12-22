@@ -103,6 +103,7 @@ const runResultSchema = z.strictObject({
   ok: z.boolean(),
   dependencyWorkId: workIdSchema.optional(),
   summary: z.string().max(4_096).optional(),
+  recoveredAfterProviderExit: recoveredProviderExitSchema.optional(),
   ref: z.string().max(1_024).optional(),
   /** Additional exact deliverable, e.g. the blocker comment beside a partial PR. */
   relatedRefs: z.array(z.string().max(1_024)).max(1).optional(),
