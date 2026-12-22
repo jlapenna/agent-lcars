@@ -529,7 +529,7 @@ export function renderJobArtifactInstructions(
       .map((key) => `\`$LCARS_JOB_SECRET_FILES_DIR/${key}\``)
       .join(', ');
     lines.push(
-      `- **Garage (${fileList} provisioned):** Store durable private blobs, structured datasets, or evaluation archives in Garage (\`https://s3.lan.jlapenna.net\`) using \`repo-eval-history\` for evaluation runs or \`rclone --config "$LCARS_JOB_SECRET_FILES_DIR/${primary}" copy <src> garage:<approved-bucket>/<unique-prefix>/ --immutable --checksum\` for consumer-approved buckets. Never overwrite prior runs (use \`--immutable\`, never \`sync\` or \`purge\`) and never print credentials or rclone config. Record the Garage bucket/prefix or run ID in your report.`,
+      `- **Garage (${fileList} provisioned):** Store durable private blobs, structured datasets, or evaluation archives in Garage (\`https://s3.lan.jlapenna.net\`) using \`repo-eval-history\` for evaluation runs or \`rclone --config "$LCARS_JOB_SECRET_FILES_DIR/${primary}" copy <src> garage:lcars-job-artifacts/${definition.name}/<unique-prefix>/ --immutable --checksum\` for general job artifacts. Never overwrite prior runs (use \`--immutable\`, never \`sync\` or \`purge\`) and never print credentials or rclone config. Record the Garage bucket/prefix or run ID in your report.`,
     );
   }
   return lines.join('\n');
