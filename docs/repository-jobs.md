@@ -36,6 +36,9 @@ minute in its five-minute window; older occurrences are never backfilled.
 Unvetoed manual-only jobs (`triggers.manual: true` with no `triggers.schedule`)
 may be invoked directly by an authorized principal without enabling a schedule;
 an explicit disable still records a sticky veto until re-enabled.
+Goose jobs (`execution.recipe: ./recipe.yaml`) accept a timeout up to `45m`,
+leaving the runner time to report inside the executor's 50-minute Goose Pod
+deadline.
 Native harness jobs (`execution.harness` with `execution.prompt: ./prompt.md`,
 optional `fallbackHarnesses`, timeout up to `80m`, and `result.contract` of
 `report-v1` or `deliverable-v1`) mint standard Work items on the requested
