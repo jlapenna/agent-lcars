@@ -15,6 +15,7 @@ import {
 
 import {
   advanceNotificationState,
+  formatInboxNotification,
   NOTIFICATION_MODE_LOCK,
   NOTIFICATION_RATE_MS,
   NOTIFICATION_SCOPE,
@@ -23,6 +24,7 @@ import {
   notificationSnapshotFresh,
   notificationStorageKey,
   parseNotificationState,
+  stripDecisionPreview,
 } from '../lib/inbox-notifications';
 import { readInboxNotificationSnapshot } from '../lib/inbox-notifications-client';
 import { inboxPushStatus } from './inbox-push-actions';
@@ -182,12 +184,13 @@ function useInboxNotificationsController(
             }
             // Current native grants can change while cached GitHub timestamps
             // stay equal. History ordering never grants permission to display.
-            const authorized = new Map(
-              fresh.decisions.map((d) => [d.id, d.generation]),
-            );
-            const candidates = state.pending.filter(
-              (d) => authorized.get(d.id) === d.generation,
-            );
+            const authorized = new Map(fresh.decisions.map((d) => [d.id, d]));
+            const candidates = state.pending.flatMap((d) => {
+              const current = authorized.get(d.id);
+              return current && current.generation === d.generation
+                ? [current]
+                : [];
+            });
             if (candidates.length === 0) {
               setStatus('No currently authorized pending decisions');
               return;
@@ -220,15 +223,14 @@ function useInboxNotificationsController(
               pending: state.pending.filter((d) => !delivered.has(d.id)),
               lastSentAt: Date.now(),
             });
+            const { title, body } = formatInboxNotification(candidates);
             const options = {
-              body: 'A new human decision is available. Open the Inbox to review.',
+              body,
               tag,
               renotify: true,
               data: { href },
             };
-            await bounded(
-              registration.showNotification('Agent LCARS', options),
-            );
+            await bounded(registration.showNotification(title, options));
             if (current())
               setStatus(
                 'Notification requested — browser or OS may suppress display',
@@ -359,7 +361,10 @@ function useInboxNotificationsController(
             enabled: true,
             // Never establish history from stale or degraded authorization.
             // The first healthy observation will be a quiet baseline instead.
-            active: baselineReady && fresh ? fresh.decisions : null,
+            active:
+              baselineReady && fresh
+                ? fresh.decisions.map(stripDecisionPreview)
+                : null,
             pending: [],
             observedAt:
               baselineReady && fresh ? fresh.observedAt : stored.observedAt,
@@ -513,7 +518,7 @@ export function InboxNotificationsWatch() {
 }
 
 const SCOPE =
-  'This browser, all repositories. Keep an Inbox tab open. Previews contain no decision details. Use background notifications for closed-tab delivery.';
+  'This browser, all repositories. Keep an Inbox tab open. Notifications include the human decision preview. Use background notifications for closed-tab delivery.';
 
 /** The opt-in controls, shown on the Settings page. */
 export function InboxNotificationsToggle() {

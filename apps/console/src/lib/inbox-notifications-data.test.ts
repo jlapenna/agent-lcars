@@ -38,18 +38,34 @@ const github = {
     repo: { owner: 'owner', name: 'repo' },
     number: 1,
     actionTypes: ['needs-human'],
-    title: 'SECRET',
-    body: 'SECRET',
+    title: 'Rotate staging key',
+    body: 'RAW_ISSUE_BODY_SECRET',
+    humanDecision: {
+      runId: 'owner/repo#1/r1',
+      ask: 'Approve rotating the staging key now?',
+      choices: [{ kind: 'approval', label: 'Rotate staging key' }],
+    },
     updatedAt: '2026-10-10T01:00:00Z',
   },
 } as InboxCard;
-const native = (canReply: boolean, state = 'parked'): InboxCard =>
+const native = (
+  canReply: boolean,
+  state = 'parked',
+  message?: string,
+): InboxCard =>
   ({
     work: {
       id: 'work:01ABC',
       state,
-      spec: { title: 'SECRET' },
-      runs: [{ runId: 'work:01ABC/r2' }],
+      spec: { title: 'Choose storage' },
+      runs: [
+        {
+          runId: 'work:01ABC/r2',
+          ...(message !== undefined
+            ? { result: { ok: true, summary: 'park', message } }
+            : {}),
+        },
+      ],
     },
     canReply,
   }) as InboxCard;
@@ -90,7 +106,7 @@ describe('notification authorization and privacy', () => {
     }
     expect(mocks.queue).not.toHaveBeenCalled();
   });
-  it('includes only explicit human handoffs and currently permitted native parks', () => {
+  it('includes only explicit human handoffs and currently permitted native parks with their human decision', () => {
     const nonHuman = {
       ...github,
       item: {
@@ -98,28 +114,68 @@ describe('notification authorization and privacy', () => {
         actionTypes: ['run-failed'],
       },
     } as InboxCard;
+    const structuredNative = native(
+      true,
+      'parked',
+      'Human ask: Which backend should store decisions?\nHuman option: Firestore\nHuman option: GitHub\n\nExtra context',
+    );
+    const plainNative = native(
+      true,
+      'parked',
+      'Should we keep the legacy worker alive?',
+    );
+    if ('work' in plainNative) plainNative.work.id = 'work:01DEF';
     expect(
       notificationDecisions([
         github,
         nonHuman,
         native(false),
         native(true, 'running'),
-        native(true),
+        structuredNative,
+        plainNative,
       ]),
     ).toEqual([
-      { id: 'owner/repo#1', generation: 'needs-human' },
-      { id: 'work:01ABC', generation: 'work:01ABC/r2' },
+      {
+        id: 'owner/repo#1',
+        generation: 'needs-human',
+        title: 'owner/repo #1: Rotate staging key',
+        decision:
+          'Approve rotating the staging key now?\nApprove: Rotate staging key',
+      },
+      {
+        id: 'work:01ABC',
+        generation: 'work:01ABC/r2',
+        title: 'Choose storage',
+        decision:
+          'Which backend should store decisions?\nOptions: Firestore · GitHub',
+      },
+      {
+        id: 'work:01DEF',
+        generation: 'work:01ABC/r2',
+        title: 'Choose storage',
+        decision: 'Should we keep the legacy worker alive?',
+      },
     ]);
   });
-  it('rechecks native Work grants and returns identifiers without preview text', async () => {
+  it('rechecks native Work grants and returns decision previews without raw issue bodies', async () => {
+    mocks.native.mockResolvedValue([
+      native(true, 'parked', 'Human ask: Pick Firestore or GitHub?'),
+    ]);
     const result = await loadInboxNotificationSnapshot();
     expect(result).toMatchObject({
       principalId: 'viewer',
       available: true,
-      decisions: [{ id: 'work:01ABC', generation: 'work:01ABC/r2' }],
+      decisions: [
+        {
+          id: 'work:01ABC',
+          generation: 'work:01ABC/r2',
+          title: 'Choose storage',
+          decision: 'Pick Firestore or GitHub?',
+        },
+      ],
     });
     expect(result.observedAt).toBe(Date.parse((await mocks.queue()).fetchedAt));
-    expect(JSON.stringify(result)).not.toContain('SECRET');
+    expect(JSON.stringify(result)).not.toContain('RAW_ISSUE_BODY_SECRET');
     expect(mocks.native).toHaveBeenCalledWith({}, {});
   });
   it('honors matching server snoozes and resumes on changed decision signatures', async () => {
@@ -208,7 +264,9 @@ describe('notification authorization and privacy', () => {
     vi.setSystemTime(152_000);
     const reopened = await load(140_000, 140_000, true);
     state = advanceNotificationState(state, reopened, Date.now());
-    expect(state.pending).toEqual(baseline.decisions);
+    expect(state.pending).toEqual([
+      { id: 'owner/repo#1', generation: 'needs-human' },
+    ]);
     expect(state.sourceTimes).toEqual(reopened.sourceTimes);
     expect(advanceNotificationState(state, reopened, Date.now())).toBe(state);
   });

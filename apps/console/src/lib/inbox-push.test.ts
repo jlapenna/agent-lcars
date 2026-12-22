@@ -25,7 +25,12 @@ function snapshot(time: number, ids = ['old']): InboxNotificationSnapshot {
     observedAt: time,
     available: true,
     sourceTimes: { queue: time, activity: time, native: time },
-    decisions: ids.map((id) => ({ id, generation: 'park' })),
+    decisions: ids.map((id) => ({
+      id,
+      generation: 'park',
+      title: `Title for ${id}`,
+      decision: `Decision text for ${id}`,
+    })),
   };
 }
 function fixture() {
@@ -120,7 +125,7 @@ describe('durable Inbox push delivery', () => {
       ).toBe(false);
   });
   it('baselines quietly, consumes one attempt across overlapping ticks, and honors revoke', async () => {
-    const { store, revision } = fixture();
+    const { store, docs, revision } = fixture();
     const now = Date.now();
     await subscribe(store, now);
     const rev = revision();
@@ -141,6 +146,10 @@ describe('durable Inbox push delivery', () => {
     );
     expect(claims.filter(Boolean)).toHaveLength(1);
     expect(JSON.stringify(claims.find(Boolean)).length).toBeLessThan(250);
+    expect(JSON.stringify(claims.find(Boolean))).not.toContain('Decision text');
+    expect(JSON.stringify(Array.from(docs.values()))).not.toContain(
+      'Decision text',
+    );
     vi.spyOn(Date, 'now').mockReturnValue(now + 3);
     expect(await store.receive('user', subscription.endpoint, now + 2)).toEqual(
       [{ id: 'new', generation: 'park' }],

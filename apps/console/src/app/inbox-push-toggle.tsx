@@ -180,8 +180,8 @@ export function InboxPushToggle({
       </Text>
       <Text size="xs" c="dimmed">
         This browser, all repositories, including when Inbox tabs are closed.
-        Generic previews; sign-in must remain valid. Browser or OS settings may
-        suppress delivery.
+        Shows human decision previews; sign-in must remain valid. Browser or OS
+        settings may suppress delivery.
       </Text>
     </div>
   );
