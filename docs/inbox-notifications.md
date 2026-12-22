@@ -69,20 +69,31 @@ browser or OS settings may still suppress display. Initial and subsequent
 snapshots are bounded at 1,000 decisions; exceeding that bound pauses delivery
 instead of pretending to account for a truncated prefix.
 
-Every OS preview is generic: no issue/work title, question, body, repository,
-transcript, credential, or principal name. One decision links to its encoded
-Inbox selection; a coalesced notice opens the Inbox. The worker restricts clicks
-to the same-origin `/inbox`, strips unrelated query parameters, and relies on
-the normal route's authentication and current permission checks. Its push handler rechecks authenticated subscription, current grants and snoozes
-before requesting a preview. It caches no authenticated responses and receives
-no issue content.
+OS notifications include the bounded human decision preview itself, returned
+only over authenticated, same-origin `Cache-Control: private, no-store`
+responses (`/api/inbox-notifications` and `/api/inbox-push`) after rechecking
+cookie identity, current grants and snoozes. For a single decision, the
+notification title is the item title (falling back to `Agent LCARS`) and the
+body is the structured `Human ask:` (with any `Approve:` or `Options:` choices),
+falling back to a bounded excerpt of a parked native handoff or a generic
+prompt when no decision text is available. For multiple coalesced decisions,
+the notification shows the decision count and up to three decision summaries.
+Credentials, transcripts and principal names never enter previews, and browser
+`localStorage`, Firestore ledgers and third-party Web Push payloads remain
+identifier-only. One decision links to its encoded Inbox selection; a coalesced
+notice opens the Inbox. The worker restricts clicks to the same-origin
+`/inbox`, strips unrelated query parameters, and relies on the normal route's
+authentication and current permission checks. Its push handler rechecks
+authenticated subscription, current grants and snoozes before requesting a
+preview. It caches no authenticated responses.
 
 ## Delivery and operational handoff
 
 Normal Console delivery must publish `/inbox-notifications-sw.js` with the
 reviewed app revision. On the target browser, verify explicit opt-in, current
-identity/grants, new and reopened decisions, rate coalescing, generic previews,
-click selection, unsubscribe, permission revocation and unavailable states.
+identity/grants, new and reopened decisions, rate coalescing, human decision
+previews, click selection, unsubscribe, permission revocation and unavailable
+states.
 The hermetic tests use fake notification delivery and do not establish physical
 phone/OS delivery or production behavior.
 
@@ -145,7 +156,8 @@ subscribed by deployment. The existing schedule tick is the sender; no new
 cron or daemon is needed.
 
 Verify on a real opted-in browser: close every Inbox tab, create a real eligible
-human decision, observe a generic OS notice, and follow its selection link.
+human decision, observe the OS notice carrying the human decision, and follow
+its selection link.
 Also verify snooze, resolution-before-delivery, revoked consent/permission,
 account change, expired sign-in, duplicate ticks and provider failure. Tests
 use fake transports and do not establish physical OS delivery.
