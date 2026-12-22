@@ -114,6 +114,18 @@ review and comment-quality guidance applies.
      or test/code style preferences. Flag documentation only when a documented
      command, flag, path, or security/operational invariant is factually wrong
      and would break or mislead an operator following it.
+   - **Spec first, in repositories that already keep specs:** this rule
+     applies in every repository LCARS reviews, whether or not its own
+     guidance states it. When the repository already has a canonical spec
+     for the changed surface (a spec or design document its `AGENTS.md`,
+     `CLAUDE.md` or docs index names as owning that feature area, such as an
+     information-architecture doc, API contract or design prototype), a PR
+     that adds a feature or changes that documented contract must update the
+     spec in this PR or show it landed in an earlier merged one, and the spec
+     must match the code. A missing or contradicted spec is a blocking
+     finding. Do not apply it, and never ask for a new spec, when the
+     repository has no spec for that surface. Pure bug fixes, refactors and
+     dependency updates that change no documented contract are exempt.
    - **No redundant test or CI complaints:** Do not ask for extra hypothetical
      edge-case tests when the changed behavior is tested, and do not raise inline
      findings that merely restate a deterministic CI check (`Verify`, `lint`,
@@ -129,8 +141,8 @@ review and comment-quality guidance applies.
      callers, effective inherited configuration/presets, and runtime or delivery
      integration failures.
    - **`guardrails`:** security boundaries, credentials/secrets, IAM/permissions,
-     rulesets, dependency/packaging/qualification locks, and mandatory hard
-     limits in scoped `AGENTS.md`/`CLAUDE.md`.
+     rulesets, dependency/packaging/qualification locks, the spec-first rule
+     (step 2), and mandatory hard limits in scoped `AGENTS.md`/`CLAUDE.md`.
 
    Start every reviewer and validator with a fresh context, without inheriting
    the parent's conversation or sibling outputs (`fork_turns: "none"` or
@@ -177,8 +189,8 @@ review and comment-quality guidance applies.
      transitions, error handling, relevant callers, effective inherited
      configuration/presets, and runtime or delivery integration failures.
      `guardrails`: security boundaries, credentials/secrets, IAM/permissions,
-     rulesets, dependency/packaging/qualification locks, and mandatory hard
-     limits in scoped `AGENTS.md`/`CLAUDE.md`. Plan from the changed-file
+     rulesets, dependency/packaging/qualification locks, the spec-first rule
+     (step 2), and mandatory hard limits in scoped `AGENTS.md`/`CLAUDE.md`. Plan from the changed-file
      inventory, read every changed hunk, and batch related hunks and
      exact-head source reads into a few tool calls. Review generated locks
      through their declared inputs, resolved changes and integrity.
