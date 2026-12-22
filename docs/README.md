@@ -12,6 +12,7 @@ Use this index to retrieve the smallest current contract for a task.
 | Dispatch ownership and failure routing                                 | [`lifecycle-systems.md`](lifecycle-systems.md)                 |
 | Application/deployment/Homelab boundary                                | [`deployment-boundary.md`](deployment-boundary.md)             |
 | Event subscription URIs and exact self-exclusion                       | [Event subscriptions](event-subscriptions.md)                  |
+| Artifact pass-through interface, plugin contract, and harness hooks    | [`artifacts.md`](artifacts.md)                                 |
 | Work API access and parked-item cleanup                                | [`../OPERATIONS.md`](../OPERATIONS.md)                         |
 | Product lifecycle measurement, provider-process event, and SLO handoff | [`product-lifecycle-metrics.md`](product-lifecycle-metrics.md) |
 | Published actions and reusable workflows                               | [`published-actions.md`](published-actions.md)                 |
