@@ -120,7 +120,8 @@ auditing, operator and uploader identities, protected secret containers, and
 individual-secret IAM. Add each new logical name to `job_secret_names` and
 apply through the owning reviewed infrastructure workflow before registering it.
 The default containers in `job_secret_names` are `github-jlapenna`,
-`skill-evals-claude-token`, `skill-evals-garage-rclone`, and `weekly-duty-ssh`;
+`outline-agent-api-key`, `skill-evals-claude-token`,
+`skill-evals-garage-rclone`, and `weekly-duty-ssh`;
 none contain an initial value.
 
 The runtime reader has secret-level read/metadata access. The separate uploader
@@ -185,8 +186,9 @@ capped at 3600 seconds; the token is not refreshed. The file contains only the
 bare access token, suitable for `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`.
 
 The Pod still holds no cloud identity, key or metadata credential; it receives
-one bearer token the account's own IAM roles bound. Delivery reaches only Goose
-recipe jobs, the one runtime that applies credential sets. The job's model can
+one bearer token the account's own IAM roles bound. Delivery reaches repository
+jobs (both Goose recipe jobs and native harness `prompt.md` jobs) whose
+execution profile pins a granted credential set. The job's model can
 read the token and transcripts may capture it; redaction is not a security
 boundary, so bind only read-only accounts.
 
@@ -267,7 +269,9 @@ credentials fail visibly. There is no personal-to-bot fallback. Git and `gh`
 share the selected GitHub identity; `gitIdentity` independently controls commit
 authorship.
 
-The Goose runtime receives only its selected environment values and files.
+Both the Goose runtime (`goose-job.mjs`) and native harness repository jobs
+(`direct-runner.sh`, when the run brief reports `jobSecrets: true`) receive
+only their selected environment values and files via `GET /runs/{runId}/job-secrets`.
 Files are created under a private `/dev/shm` directory with directory mode 0700
 and file mode 0600, removed on exit. `LCARS_JOB_SECRET_FILES_DIR` identifies that
 directory to job tools. Secret bindings never enter job parameters, Git config,
