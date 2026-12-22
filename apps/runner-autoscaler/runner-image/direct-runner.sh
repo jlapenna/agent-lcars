@@ -170,7 +170,9 @@ runner_secret_files() {
     "${HINDSIGHT_TOKEN_FILE:-/run/hindsight/hindsight-api-token}" \
     "${CHECKOUT_TOKEN_FILE:-}" "${CHECKOUT_OWNERS_DIR:-/nonexistent}"/*/token \
     "${OPENCODE_TOKEN_FILE:-}" "${CLAUDE_TOKEN_FILE:-}" "${AGY_TOKEN_FILE:-}" \
-    "${CODEX_AUTH_FILE:-}" "${CODEX_RESTORED_AUTH_FILE:-}" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; do
+    "${CODEX_AUTH_FILE:-}" "${CODEX_RESTORED_AUTH_FILE:-}" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" \
+    "${JOB_SECRETS_DIR:-/nonexistent}/redact-env.json" \
+    "${LCARS_JOB_SECRET_FILES_DIR:-/nonexistent}"/*; do
     if [ -n "$file" ] && [ -f "$file" ] && [ -r "$file" ]; then printf '%s\n' "$file"; fi
   done | sort -u
 }
@@ -180,7 +182,8 @@ runner_secret_files() {
 redact_runner_secrets() {
   local text secret file
   local -a secrets=("${LCARS_RUN_TOKEN:-}" "${CHECKOUT_TOKEN:-}" "${GITHUB_TOKEN:-}" "${GH_TOKEN:-}"
-    "${OPENCODE_LLM_API_KEY:-}" "${CLAUDE_CODE_OAUTH_TOKEN:-}" "${HINDSIGHT_API_TOKEN:-}")
+    "${OPENCODE_LLM_API_KEY:-}" "${CLAUDE_CODE_OAUTH_TOKEN:-}" "${HINDSIGHT_API_TOKEN:-}"
+    "${OUTLINE_AGENT_API_KEY:-}")
   while IFS= read -r file; do
     if jq -e 'type == "object"' "$file" >/dev/null 2>&1; then
       mapfile -t -O "${#secrets[@]}" secrets < <(jq -r '.. | strings | select(length >= 16)' "$file" 2>/dev/null || true)
@@ -245,6 +248,10 @@ CURLCFG
   fi
   cleanup_codex_material
   cleanup_opencode_proxy
+  if [ -n "${JOB_SECRETS_DIR:-}" ]; then
+    rm -rf -- "$JOB_SECRETS_DIR"
+    JOB_SECRETS_DIR=''
+  fi
   return 0
 }
 trap report_early_failure EXIT
@@ -663,6 +670,25 @@ if [ "$PIPELINE" = goose ]; then
   wait "$GOOSE_JOB_PID"
   COMPLETED=1
   exit 0
+fi
+
+# Repository harness jobs whose execution profile pins a credential set receive
+# their granted environment variables and mode-0600 files under /dev/shm, using
+# the same validation contract as Goose recipe jobs (docs/job-secrets.md).
+JOB_SECRETS_DIR=''
+BRIEF_JOB_SECRETS="$(jq -r '.jobSecrets // false' <<<"$brief")"
+if [ "$BRIEF_JOB_SECRETS" = true ]; then
+  job_secrets_base=/dev/shm
+  [ -d "$job_secrets_base" ] && [ -w "$job_secrets_base" ] || job_secrets_base="$RUNNER_TEMP"
+  JOB_SECRETS_DIR="$(mktemp -d "$job_secrets_base/lcars-job-secrets-XXXXXX")"
+  chmod 700 "$JOB_SECRETS_DIR"
+  if ! "$PROVIDER_PROCESS_NODE" "$RUNTIME_HELPERS_DIR/harness-job-secrets.mjs" "$JOB_SECRETS_DIR"; then
+    EARLY_FAILURE_MESSAGE="Job credential delivery failed or was refused."
+    exit 1
+  fi
+  # shellcheck source=/dev/null
+  source "$JOB_SECRETS_DIR/env.sh"
+  rm -f -- "$JOB_SECRETS_DIR/env.sh"
 fi
 
 # Restore uses the telemetry writer's own store. A caller that asked to

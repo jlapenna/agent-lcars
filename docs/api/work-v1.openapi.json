@@ -18830,6 +18830,10 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 80
+                        },
+                        "jobSecrets": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -19207,6 +19211,10 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 80
+                        },
+                        "jobSecrets": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -19562,6 +19570,10 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 80
+                        },
+                        "jobSecrets": {
+                          "type": "boolean",
+                          "const": true
                         },
                         "claw": {
                           "anyOf": [

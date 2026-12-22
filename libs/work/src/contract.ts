@@ -1427,6 +1427,10 @@ const runBriefSharedSchema = {
   /** Optional run-level execution timeout override (1..80 minutes) for
    *  repository harness jobs (`execution.timeout`). */
   timeoutMinutes: z.number().int().min(1).max(80).optional(),
+  /** True iff this repository job run's profile pins a credential set; the
+   *  runner fetches `GET /runs/{runId}/job-secrets` before starting the
+   *  provider process and cleans up materialized secret files on exit. */
+  jobSecrets: z.literal(true).optional(),
 };
 
 /** Native Work preserves its existing top-level `id`/`spec` fields so an

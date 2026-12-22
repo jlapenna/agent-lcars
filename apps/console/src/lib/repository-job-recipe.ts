@@ -130,3 +130,57 @@ export function fileParameterRecipe(recipeText: string): string {
     throw new Error('Recipe parameters cannot be passed as files');
   return text;
 }
+
+/** Appends LCARS-managed instructions (such as provisioned Outline/Garage
+ *  artifact guidance) to a Goose recipe's `instructions` field by splicing
+ *  only that scalar's source range (or appending a top-level block at EOF),
+ *  leaving parameters, prompt, response schema, and Jinja templates elsewhere
+ *  in the recipe byte-for-byte untouched. */
+export function appendRecipeInstructions(
+  recipeText: string,
+  addition: string,
+): string {
+  const trimmed = addition.trim();
+  if (!trimmed) return recipeText;
+  const document = parseDocument(recipeText, { uniqueKeys: true });
+  if (document.errors.length) throw new Error('Invalid YAML');
+  const indentBlock = (text: string, spaces: number) => {
+    const pad = ' '.repeat(spaces);
+    return text
+      .split('\n')
+      .map((line) => (line.length ? `${pad}${line}` : ''))
+      .join('\n');
+  };
+  const contents = document.contents;
+  if (!isMap(contents)) throw new Error('Recipe must be a YAML mapping');
+  const pair = contents.items.find(
+    (entry) => isScalar(entry.key) && entry.key.value === 'instructions',
+  );
+  if (!pair) {
+    const prefix = recipeText.endsWith('\n') ? recipeText : `${recipeText}\n`;
+    return `${prefix}instructions: |\n${indentBlock(trimmed, 2)}\n`;
+  }
+  const valueNode = pair.value as Node | null | undefined;
+  const existing = document.get('instructions');
+  const combined =
+    typeof existing === 'string' && existing.trim()
+      ? `${existing.trimEnd()}\n\n${trimmed}`
+      : trimmed;
+  if (!valueNode?.range) {
+    throw new Error('Recipe instructions without source range');
+  }
+  const [start, end] = valueNode.range;
+  const lineStart = recipeText.lastIndexOf('\n', start - 1) + 1;
+  const keyIndent =
+    /^[ \t]*/u.exec(recipeText.slice(lineStart))?.[0].length ?? 0;
+  const blockIndent = keyIndent + 2;
+  const replacement = `|\n${indentBlock(combined, blockIndent)}`;
+  const trailing = recipeText.slice(end);
+  const needsNewline = trailing.length > 0 && !trailing.startsWith('\n');
+  return (
+    recipeText.slice(0, start) +
+    replacement +
+    (needsNewline ? '\n' : '') +
+    trailing
+  );
+}

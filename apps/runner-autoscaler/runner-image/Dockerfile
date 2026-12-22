@@ -691,7 +691,8 @@ COPY --from=telemetry-watcher-build --chown=runner:runner \
 COPY --from=telemetry-watcher-build --chown=runner:runner \
     /repo/packages/anthropic-code-review \
     /usr/local/lib/agent-lcars/agents/shared/skills/agent-protocol/reference/anthropic-code-review
-RUN chmod +x /usr/local/lib/agent-lcars/runtime/*.sh
+RUN chmod +x /usr/local/lib/agent-lcars/runtime/*.sh /usr/local/lib/agent-lcars/runtime/outline-share.py && \
+    ln -sf /usr/local/lib/agent-lcars/runtime/outline-share.py /usr/local/bin/outline-share
 COPY direct-runner.sh /usr/local/lib/agent-lcars/direct-runner.sh
 RUN chmod +x /usr/local/lib/agent-lcars/direct-runner.sh
 

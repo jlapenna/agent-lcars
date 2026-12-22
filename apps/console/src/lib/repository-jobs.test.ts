@@ -23,7 +23,12 @@ import {
   jobProfileSchema,
   parseJobDefinition,
   renderHarnessJobPrompt,
+  renderJobArtifactInstructions,
 } from './repository-job-definition';
+import {
+  appendRecipeInstructions,
+  fileParameterRecipe,
+} from './repository-job-recipe';
 import { validateJobResult } from './repository-job-result';
 import {
   type CatalogJob,
@@ -1746,5 +1751,157 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     const sprinklesJobs = profiles.find((p) => p.name === 'sprinkles-jobs');
     expect(sprinklesJobs?.credentialSet).toBeUndefined();
     expect(sprinklesJobs?.providerAuth).toBeUndefined();
+  });
+
+  it('renders Outline and Garage artifact instructions scoped to provisioned bindings', () => {
+    const def = { name: 'weekly-audit', repository: 'jlapenna/agent-lcars' };
+    expect(renderJobArtifactInstructions(def, undefined)).toBe('');
+    expect(
+      renderJobArtifactInstructions(def, { environment: {}, files: {} }),
+    ).toBe('');
+
+    const outlineOnly = renderJobArtifactInstructions(def, {
+      environment: { OUTLINE_AGENT_API_KEY: 'outline-agent-api-key' },
+      files: {},
+    });
+    expect(outlineOnly).toContain('outline-share');
+    expect(outlineOnly).toContain('weekly-audit · jlapenna/agent-lcars');
+    expect(outlineOnly).not.toContain('rclone');
+
+    const garageOnly = renderJobArtifactInstructions(def, {
+      environment: {},
+      files: { 'garage-rclone': 'skill-evals-garage-rclone' },
+    });
+    expect(garageOnly).toContain('Garage');
+    expect(garageOnly).toContain('$LCARS_JOB_SECRET_FILES_DIR/garage-rclone');
+    expect(garageOnly).not.toContain('outline-share');
+
+    const both = renderJobArtifactInstructions(def, {
+      environment: { OUTLINE_AGENT_API_KEY: 'outline-agent-api-key' },
+      files: { 'garage-rclone': 'skill-evals-garage-rclone' },
+    });
+    expect(both).toContain('outline-share');
+    expect(both).toContain('$LCARS_JOB_SECRET_FILES_DIR/garage-rclone');
+  });
+
+  it('appends artifact instructions to Goose recipes without breaking file parameters or unquoted Jinja', () => {
+    const recipe = [
+      'version: 1.0.0',
+      'title: Audit',
+      'description: Run audit',
+      'instructions: "Inspect repo."',
+      'parameters:',
+      '  - key: baseline',
+      '    description: prior',
+      '    input_type: string',
+      '    requirement: required',
+      'prompt: Check {{ baseline }}',
+      '',
+    ].join('\n');
+    const addition = renderJobArtifactInstructions(
+      { name: 'audit', repository: 'jlapenna/agent-lcars' },
+      {
+        environment: { OUTLINE_AGENT_API_KEY: 'outline-agent-api-key' },
+        files: {},
+      },
+    );
+    const updated = appendRecipeInstructions(recipe, addition);
+    expect(updated).toContain('Inspect repo.');
+    expect(updated).toContain('outline-share');
+    expect(updated).toContain('prompt: Check {{ baseline }}');
+    const fileRewritten = fileParameterRecipe(updated);
+    expect(fileRewritten).toContain('input_type: file');
+    expect(fileRewritten).toContain('outline-share');
+  });
+
+  it('mints native harness jobs with Outline/Garage instructions and jobSecrets flag when credentialSet is pinned', async () => {
+    const allocation = { cpu: 2, memory: '6Gi', storage: '24Gi' };
+    const store = new TestStore();
+    const native = new MemoryStore();
+    const orchestrator = new Orchestrator(native, {
+      now: () => '2026-12-22T06:00:00.000Z',
+    });
+    const profile: JobProfile = {
+      name: 'artifacts-profile',
+      repositories: ['jlapenna/agent-lcars'],
+      principals: ['user:jlapenna'],
+      credentialSet: { name: 'job-artifacts', revision: 1 },
+      allocation: { ...allocation },
+      inputSets: [{}],
+    };
+    const jobs = new RepositoryJobs({
+      store,
+      runtime: { store: native, orchestrator, drain: async () => undefined },
+      profiles: () => [profile],
+      granted: () => true,
+      now: () => new Date('2026-12-22T06:00:00Z'),
+      secrets: {
+        pin: async () => ({
+          credentialSet: { name: 'job-artifacts', revision: 1 },
+          versions: {
+            'outline-agent-api-key': '1',
+            'skill-evals-garage-rclone': '2',
+          },
+        }),
+        authorize: async () => undefined,
+        refused: async () => undefined,
+        readSet: async () => ({
+          name: 'job-artifacts',
+          revision: 1,
+          environment: { OUTLINE_AGENT_API_KEY: 'outline-agent-api-key' },
+          files: { 'garage-rclone': 'skill-evals-garage-rclone' },
+        }),
+      },
+    });
+    const def = parseJobDefinition(
+      'jlapenna/agent-lcars',
+      'a'.repeat(40),
+      'nightly-report',
+      stringify({
+        version: 1,
+        description: 'Nightly report with artifacts',
+        triggers: { manual: true },
+        execution: {
+          harness: 'codex',
+          prompt: './prompt.md',
+          profile: 'artifacts-profile',
+          timeout: '30m',
+          maxAttempts: 1,
+          resources: {
+            requests: { ...allocation },
+            limits: { ...allocation },
+          },
+        },
+        inputs: {},
+        concurrency: { maxRuns: 1, overlap: 'skip' },
+        state: { previousSuccessfulResult: false },
+        result: { contract: 'report-v1', requiredArtifacts: ['report.md'] },
+      }),
+      'Produce the nightly report.\n\nBaseline: {{ baseline }}',
+    );
+    const id = jobKey('jlapenna/agent-lcars', 'nightly-report');
+    store.jobs.set(id, {
+      id,
+      repository: 'jlapenna/agent-lcars',
+      name: 'nightly-report',
+      refreshedAt: '2026-12-22T06:00:00.000Z',
+      definition: def,
+    });
+    const occ = await jobs.invoke(
+      'jlapenna/agent-lcars',
+      'nightly-report',
+      'req-artifacts-1',
+      'user:jlapenna',
+    );
+    await jobs.mint(occ);
+    const task = (await native.readTask({ workId: occ.workId }))!.task;
+    const spec = (task.work as { spec: { description: string } }).spec;
+    expect(spec.description).toContain('## Artifact outputs');
+    expect(spec.description).toContain('outline-share');
+    expect(spec.description).toContain(
+      '$LCARS_JOB_SECRET_FILES_DIR/garage-rclone',
+    );
+    const runs = await native.listRuns({ workId: occ.workId });
+    expect(runs[0]?.params?.['jobSecrets']).toBe('true');
   });
 });
