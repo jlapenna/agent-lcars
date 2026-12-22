@@ -9,7 +9,7 @@ execution:
   harness: codex
   fallbackHarnesses: [agy, claude]
   prompt: ./prompt.md
-  profile: repository
+  profile: job-artifacts
   timeout: 80m
   maxAttempts: 2
   resources:

@@ -8,7 +8,7 @@ triggers:
 execution:
   harness: opencode
   prompt: ./prompt.md
-  profile: repository
+  profile: job-artifacts
   timeout: 80m
   maxAttempts: 2
   resources:
