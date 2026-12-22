@@ -21,6 +21,7 @@ import {
   jobKey,
   type JobProfile,
   renderHarnessJobPrompt,
+  renderJobArtifactInstructions,
   resolveJobParameters,
 } from './repository-job-definition';
 import type {
@@ -49,7 +50,8 @@ export interface RepositoryJobsDeps {
    * disables automatic activation. Schedule admission re-checks its grant. */
   automationPrincipal?: () => string | undefined;
   now: () => Date;
-  secrets?: Pick<JobSecrets, 'pin' | 'authorize' | 'refused'>;
+  secrets?: Pick<JobSecrets, 'pin' | 'authorize' | 'refused'> &
+    Partial<Pick<JobSecrets, 'readSet'>>;
 }
 export class RepositoryJobBusyError extends Error {}
 
@@ -135,9 +137,7 @@ export class RepositoryJobs {
     );
     if (
       isHarnessJobExecution(definition.job.execution) &&
-      (profile.providerAuth !== undefined ||
-        profile.resultFile !== undefined ||
-        profile.credentialSet !== undefined)
+      (profile.providerAuth !== undefined || profile.resultFile !== undefined)
     )
       throw new Error('Harness jobs cannot use recipe-only profile options');
     return profile;
@@ -380,10 +380,19 @@ export class RepositoryJobs {
         occurrence.baselineOccurrence === undefined
           ? undefined
           : await this.deps.store.readOccurrence(occurrence.baselineOccurrence);
+      const credentialSet =
+        profile.credentialSet && this.deps.secrets?.readSet
+          ? await this.deps.secrets.readSet(profile.credentialSet)
+          : undefined;
+      const artifactInstructions = renderJobArtifactInstructions(
+        occurrence.definition,
+        credentialSet,
+      );
       const description = renderHarnessJobPrompt(
         occurrence.definition,
         occurrence.parameters,
         previous?.artifact?.baseline ?? null,
+        artifactInstructions,
       );
       const allowedPipelines = execution.fallbackHarnesses?.filter(
         (candidate) =>
@@ -413,6 +422,7 @@ export class RepositoryJobs {
           maxAttempts: String(execution.maxAttempts),
           timeoutMinutes: String(parseInt(execution.timeout, 10)),
           ...(profile.crossRepo === true ? { crossRepo: 'true' } : {}),
+          ...(profile.credentialSet ? { jobSecrets: 'true' } : {}),
         },
         work: {
           origin: {

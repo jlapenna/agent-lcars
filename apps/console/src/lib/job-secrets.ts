@@ -111,6 +111,16 @@ export class JobSecrets {
       throw new Error('Secret disabled or registry name mismatch');
     return record;
   }
+
+  /** Read an immutable credential set's metadata (binding names only, never values). */
+  async readSet(reference: {
+    name: string;
+    revision: number;
+  }): Promise<CredentialSet | undefined> {
+    const stored = await this.store.get('sets', setId(reference));
+    if (!stored) return undefined;
+    return credentialSetSchema.parse(stored);
+  }
   private async event(
     actor: string,
     operation: string,

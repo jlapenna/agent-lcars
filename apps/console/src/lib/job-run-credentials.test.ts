@@ -259,3 +259,78 @@ it('authorizes a Codex-enabled recipe before entering the existing lease broker'
   expect(authorize).toHaveBeenCalled();
   expect(reserve).toHaveBeenCalled();
 });
+
+it('delivers job secrets to native harness jobs with jobOccurrence and refuses non-job coding runs', async () => {
+  run.pipeline = 'codex';
+  run.params = { mode: 'implement', jobOccurrence: 'b'.repeat(64) };
+  authorize.mockReturnValue({
+    name: 'artifacts-profile',
+    credentialSet: { name: 'job-artifacts', revision: 1 },
+  });
+  context.jobCredentials!.deliver = vi.fn(async () => ({
+    environment: { OUTLINE_AGENT_API_KEY: 'fixture-outline-key' },
+    files: { 'garage-rclone': 'fixture-rclone-profile' },
+  }));
+  context.store.readTask = vi.fn(async () => ({
+    task: { work: { spec: { target: { repo: 'jlapenna/dev' } } } },
+  })) as typeof context.store.readTask;
+
+  const allowed = await request('job-secrets');
+  expect(allowed.status).toBe(200);
+  expect(allowed.body).toEqual({
+    environment: { OUTLINE_AGENT_API_KEY: 'fixture-outline-key' },
+    files: { 'garage-rclone': 'fixture-rclone-profile' },
+  });
+
+  run.params = { mode: 'implement' };
+  const refused = await request('job-secrets');
+  expect(refused.status).toBe(403);
+});
+
+it('appends Outline artifact instructions to served Goose recipe briefs when provisioned', async () => {
+  authorize.mockReturnValue({
+    name: 'outline-profile',
+    credentialSet: { name: 'outline-set', revision: 1 },
+  });
+  readOccurrence.mockResolvedValue({
+    id: 'b'.repeat(64),
+    workId,
+    definition: {
+      repository: 'jlapenna/dev',
+      name: 'weekly-audit',
+      revision: 'a'.repeat(40),
+      digest: 'c'.repeat(64),
+      job: { inputs: {} },
+      parameters: [],
+      recipeText: [
+        'version: 1.0.0',
+        'title: Weekly audit',
+        'description: Audit',
+        'instructions: Inspect repo.',
+        'parameters:',
+        '  - key: baseline',
+        '    description: prior',
+        '    input_type: string',
+        '    requirement: required',
+        'prompt: Check {{ baseline }}',
+      ].join('\n'),
+    },
+    profile: {
+      name: 'outline-profile',
+      credentialSet: { name: 'outline-set', revision: 1 },
+    },
+    parameters: {},
+  });
+  context.jobCredentials!.readSet = vi.fn(async () => ({
+    name: 'outline-set',
+    revision: 1,
+    environment: { OUTLINE_AGENT_API_KEY: 'outline-agent-api-key' },
+    files: {},
+  }));
+
+  const response = await request('recipe');
+  expect(response.status).toBe(200);
+  expect(response.body.fileRecipeText).toContain('## Artifact outputs');
+  expect(response.body.fileRecipeText).toContain('outline-share');
+  expect(response.body.definition.recipeText).toContain('outline-share');
+});

@@ -120,6 +120,39 @@ the baseline only from a matching successful native Run, then releases the job
 pointer. Failed, incomplete, canceled, timed-out and lost runs preserve the prior
 successful baseline. A changed comparison scope starts without an old baseline.
 
+### External artifact outputs (Outline and Garage)
+
+When a job's execution profile pins a credential set that provisions Outline
+and/or Garage bindings, LCARS automatically appends scoped artifact-storage
+instructions to the job's prompt or recipe instructions — for both native
+harness (`prompt.md`) jobs and Goose (`recipe.yaml`) jobs:
+
+- **Outline** (provisioned when the credential set binds `OUTLINE_AGENT_API_KEY`
+  in `environment`): the job is instructed to publish human-facing outputs
+  (reports, plots, screenshots, tables, HTML, PDFs, or Markdown artifacts) to
+  Outline using the image-baked `outline-share` CLI
+  (`outline-share --title "<job> · <repo>" --summary-file <path> [FILE...]`),
+  which uploads attachments into Outline's Garage-backed storage, creates or
+  updates a document in the **Shares** collection, and prints the document URL.
+  The job includes that URL in `report.md` / its final response and never prints
+  the API key.
+- **Garage** (provisioned when the credential set binds a Garage rclone profile
+  under `files`, such as `garage-rclone` at
+  `$LCARS_JOB_SECRET_FILES_DIR/garage-rclone`): the job is instructed to store
+  private blobs, structured datasets, or evaluation archives in Garage
+  (`https://s3.lan.jlapenna.net`) using `repo-eval-history` for evaluation runs
+  or `rclone --config "$LCARS_JOB_SECRET_FILES_DIR/<file>" copy <src> garage:<bucket>/<unique-prefix>/ --immutable --checksum`
+  for consumer-approved buckets, without overwriting prior runs or printing
+  credentials, and to record the Garage location or run ID in `report.md` / its
+  final response.
+- **Neither provisioned**: LCARS appends no Outline or Garage instructions; the
+  job keeps its existing `report.md` / result contract unchanged.
+
+Credentials remain strictly opt-in through reviewed execution profiles,
+credential sets, and per-job grants ([job secrets](job-secrets.md)). The runner
+image ships `outline-share` (`/usr/local/bin/outline-share`) and `rclone` with
+no embedded keys.
+
 ## Execution and resource contract
 
 Requests equal enforced limits. Every complete allocation is at most 2 CPU,

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { fitsWorkDescription } from '@agent-lcars/dispatch-contracts';
 import {
+  type CredentialSet,
   credentialSetReferenceSchema,
   latestDueSlot,
   parseCron,
@@ -496,12 +497,52 @@ export function resolveJobParameters(
   );
 }
 
+/** Renders scoped Outline and/or Garage artifact-storage instructions for a
+ *  repository job based on the credential set bindings provisioned for it.
+ *  Returns an empty string when neither backend is provisioned. */
+export function renderJobArtifactInstructions(
+  definition: Pick<JobDefinition, 'name' | 'repository'>,
+  credentialSet: Pick<CredentialSet, 'environment' | 'files'> | undefined,
+): string {
+  if (!credentialSet) return '';
+  const hasOutline = Object.hasOwn(
+    credentialSet.environment,
+    'OUTLINE_AGENT_API_KEY',
+  );
+  const garageFiles = Object.keys(credentialSet.files)
+    .filter((key) => /garage/iu.test(key))
+    .sort((left, right) => left.localeCompare(right));
+  if (!hasOutline && garageFiles.length === 0) return '';
+  const lines = [
+    '## Artifact outputs',
+    '',
+    'This job is provisioned with external artifact storage. Use the provisioned backend(s) below and reference the published URL(s) or storage location(s) in `report.md` / your final response:',
+  ];
+  if (hasOutline) {
+    lines.push(
+      `- **Outline (\`OUTLINE_AGENT_API_KEY\` provisioned):** Publish human-facing outputs (reports, plots, screenshots, tables, HTML, PDFs, or Markdown artifacts) to Outline with \`outline-share --title "${definition.name} · ${definition.repository}" --summary-file <path> [FILE...]\` (or \`--doc <url-or-id>\` to update an existing document). Include the resulting Outline document URL in your report. Never print \`OUTLINE_AGENT_API_KEY\`.`,
+    );
+  }
+  if (garageFiles.length > 0) {
+    const primary = garageFiles[0]!;
+    const fileList = garageFiles
+      .map((key) => `\`$LCARS_JOB_SECRET_FILES_DIR/${key}\``)
+      .join(', ');
+    lines.push(
+      `- **Garage (${fileList} provisioned):** Store durable private blobs, structured datasets, or evaluation archives in Garage (\`https://s3.lan.jlapenna.net\`) using \`repo-eval-history\` for evaluation runs or \`rclone --config "$LCARS_JOB_SECRET_FILES_DIR/${primary}" copy <src> garage:<approved-bucket>/<unique-prefix>/ --immutable --checksum\` for consumer-approved buckets. Never overwrite prior runs (use \`--immutable\`, never \`sync\` or \`purge\`) and never print credentials or rclone config. Record the Garage bucket/prefix or run ID in your report.`,
+    );
+  }
+  return lines.join('\n');
+}
+
 /** Renders a native harness job's committed `prompt.md` with fixed inputs,
- *  resolved parameters and bounded prior baseline for the minted Work item. */
+ *  resolved parameters, bounded prior baseline and optional artifact-storage
+ *  instructions for the minted Work item. */
 export function renderHarnessJobPrompt(
   definition: JobDefinition,
   parameters: Record<string, string>,
   baseline: unknown,
+  artifactInstructions = '',
 ): string {
   const rawBaseline =
     baseline === null || baseline === undefined
@@ -509,7 +550,9 @@ export function renderHarnessJobPrompt(
       : typeof baseline === 'string'
         ? baseline
         : JSON.stringify(baseline);
-  const build = (baselineText: string) => {
+  const trimmedArtifacts = artifactInstructions.trim();
+  const artifactSuffix = trimmedArtifacts ? `\n\n${trimmedArtifacts}` : '';
+  const build = (baselineText: string, suffix = artifactSuffix) => {
     const values: Record<string, string> = {
       ...parameters,
       ...definition.job.inputs,
@@ -520,7 +563,7 @@ export function renderHarnessJobPrompt(
       (match, key: string) =>
         Object.hasOwn(values, key) ? values[key]! : match,
     );
-    return `Repository job \`${definition.name}\` in \`${definition.repository}\` (pinned definition commit \`${definition.revision}\`, timeout \`${definition.job.execution.timeout}\`).\n\n${rendered}`;
+    return `Repository job \`${definition.name}\` in \`${definition.repository}\` (pinned definition commit \`${definition.revision}\`, timeout \`${definition.job.execution.timeout}\`).\n\n${rendered}${suffix}`;
   };
   let candidate = build(rawBaseline);
   if (!fitsWorkDescription(candidate) && rawBaseline.length > 1024) {
@@ -535,6 +578,9 @@ export function renderHarnessJobPrompt(
   }
   if (!fitsWorkDescription(candidate) && rawBaseline !== 'none') {
     candidate = build('none');
+  }
+  if (!fitsWorkDescription(candidate) && artifactSuffix) {
+    candidate = build('none', '');
   }
   return workDescriptionSchema.parse(candidate);
 }

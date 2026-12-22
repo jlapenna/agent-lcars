@@ -92,8 +92,14 @@ import {
 } from './repository-agent-runs';
 import type { AgentStore } from './repository-agent-store';
 import { repositoryAgentStore } from './repository-agents-runtime';
-import type { JobProfile } from './repository-job-definition';
-import { fileParameterRecipe } from './repository-job-recipe';
+import {
+  type JobProfile,
+  renderJobArtifactInstructions,
+} from './repository-job-definition';
+import {
+  appendRecipeInstructions,
+  fileParameterRecipe,
+} from './repository-job-recipe';
 import { validateJobResult } from './repository-job-result';
 import type { JobOccurrence } from './repository-job-store';
 import type { RepositoryJobs } from './repository-jobs';
@@ -134,7 +140,8 @@ export interface RunsContext {
    *  the Console review routes, so its checkout cannot approve (#3595). */
   reviewerCheckoutV2?: boolean;
   codexAuth: CodexAuthStore;
-  jobCredentials?: Pick<JobSecrets, 'github' | 'deliver' | 'refused'>;
+  jobCredentials?: Pick<JobSecrets, 'github' | 'deliver' | 'refused'> &
+    Partial<Pick<JobSecrets, 'readSet'>>;
   /** Same outbox drain every other mutating route reaches through
    *  `WorkContext.runtime.drain` (`work-router.ts`, `work-mint.ts`,
    *  `work-reply.ts`) -- `RunsContext` has no `runtime` object of its own
@@ -1161,8 +1168,11 @@ export const runsRouter = os.router({
   }),
   jobSecrets: os.jobSecrets.handler(async ({ input, context }) => {
     const run = await requireRunToken(context, input.runId);
-    if (run.pipeline !== 'goose' || !('workId' in run.task))
-      throw new ORPCError('FORBIDDEN', { message: 'Not a recipe run' });
+    if (
+      (run.pipeline !== 'goose' && !run.params?.['jobOccurrence']) ||
+      !('workId' in run.task)
+    )
+      throw new ORPCError('FORBIDDEN', { message: 'Not a repository job run' });
     const jobs = repositoryJobs({
       store: context.store,
       orchestrator: context.orchestrator,
@@ -1407,17 +1417,40 @@ export const runsRouter = os.router({
       occurrence.workId !== run.task.workId
     )
       throw new ORPCError('FORBIDDEN', { message: 'Not a recipe occurrence' });
-    authorizedRecipeProfile(jobs, occurrence);
+    const profile = authorizedRecipeProfile(jobs, occurrence);
     const previous =
       occurrence.baselineOccurrence === undefined
         ? undefined
         : await jobs.deps.store.readOccurrence(occurrence.baselineOccurrence);
+    let artifactInstructions = '';
+    if (profile.credentialSet) {
+      const service = context.jobCredentials ?? jobSecrets();
+      const credentialSet = await service?.readSet?.(profile.credentialSet);
+      artifactInstructions = renderJobArtifactInstructions(
+        occurrence.definition,
+        credentialSet,
+      );
+    }
+    let baseRecipeText = occurrence.definition.recipeText;
+    if (artifactInstructions) {
+      try {
+        baseRecipeText = appendRecipeInstructions(
+          occurrence.definition.recipeText,
+          artifactInstructions,
+        );
+      } catch (error) {
+        logger.warn(
+          { error: error instanceof Error ? error.message : String(error) },
+          'Skipping artifact instructions for recipe that cannot be spliced',
+        );
+      }
+    }
     // Workers pass parameter values as Goose file parameters through this
     // rewritten recipe. A definition admitted before the rewrite existed may
     // not support it; those workers keep passing values as arguments.
     let fileRecipeText: string | undefined;
     try {
-      fileRecipeText = fileParameterRecipe(occurrence.definition.recipeText);
+      fileRecipeText = fileParameterRecipe(baseRecipeText);
     } catch (error) {
       logger.warn(
         { error: error instanceof Error ? error.message : String(error) },
@@ -1426,7 +1459,9 @@ export const runsRouter = os.router({
       fileRecipeText = undefined;
     }
     const brief = {
-      definition: occurrence.definition,
+      definition: artifactInstructions
+        ? { ...occurrence.definition, recipeText: baseRecipeText }
+        : occurrence.definition,
       ...(fileRecipeText === undefined ? {} : { fileRecipeText }),
       parameters: occurrence.parameters,
       profile: occurrence.profile,
@@ -1569,6 +1604,9 @@ export const runsRouter = os.router({
       intentId: run.runId,
       ...(resume === undefined ? {} : { resume }),
       ...(timeoutMinutes === undefined ? {} : { timeoutMinutes }),
+      ...(run.params?.['jobSecrets'] === 'true'
+        ? { jobSecrets: true as const }
+        : {}),
     };
 
     if (!isWorkAnchor(run.task)) {
