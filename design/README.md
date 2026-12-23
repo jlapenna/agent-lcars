@@ -6,7 +6,10 @@ directly (they load bundled fonts from `assets/fonts/` with no build step).
 `assets/icons/app-icon.svg` is the installed-app icon. Its glyph stays inside
 the central 80% maskable safe zone. Re-render `apps/console/public/icon-192.png`,
 `icon-512.png`, `apple-touch-icon.png` (180px) and `favicon.ico` (16/32/48px)
-from it when it changes.
+from it when it changes. In the [web app manifest](../apps/console/src/app/manifest.ts),
+set each PNG’s `?v=` value to the first eight hex digits of its SHA-256 digest
+for both regular and maskable icons. [Chrome checks icon URLs](https://developer.chrome.com/blog/improvements-to-web-app-updates)
+to detect changes for installed apps. Keep the manifest URL and app ID stable.
 
 [`assets/icons/github-avatar.svg`](assets/icons/github-avatar.svg) is the
 transparent GitHub App avatar source: the same glyph geometry and colors as
