@@ -118,9 +118,9 @@ export function GithubDetailReply({
           repo={item.repo}
           number={item.number}
           retry={retry}
-          onDispatched={() => {
+          onDispatched={(warning) => {
             setFeedback(undefined);
-            resolve(repoItemKey(item.repo, item.number));
+            if (!warning) resolve(repoItemKey(item.repo, item.number));
           }}
         />
       )}
