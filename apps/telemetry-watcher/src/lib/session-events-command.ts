@@ -534,7 +534,7 @@ export async function executeSessionEventsCommand(
     if (!session.ok) {
       return fail(
         session.reason === 'unset'
-          ? 'no session id: run this from inside a Claude Code, Codex, OpenCode or Antigravity session, or set LCARS_SESSION_ID'
+          ? 'no session id: run this from inside a Claude Code, Codex, OpenCode, Pi or Antigravity session, or set LCARS_SESSION_ID'
           : `${session.source} is not a valid session id`,
       );
     }

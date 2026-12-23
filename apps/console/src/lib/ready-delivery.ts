@@ -536,7 +536,7 @@ export function deliveryCorrectionAuthorized(
     grant !== undefined &&
     (grant.scopes.includes('work.operator') || isJobAutomation) &&
     grant.pipelines.includes(
-      run.pipeline as 'claude' | 'codex' | 'opencode' | 'agy',
+      run.pipeline as 'claude' | 'codex' | 'opencode' | 'agy' | 'pi',
     )
   )
     return true;

@@ -16,6 +16,11 @@ implementation behind every page that shows a thing, never fewer pages.
 This is the contract the Console is being moved onto. Until the last change
 lands, a route that still differs from it is unfinished work, not an exception.
 
+Pi appears as `pi` in the Work agent picker, Agents, session filters and
+session details. Selecting Pi leaves the other agents and their defaults
+unchanged. Pi session timelines show user and assistant text and tool
+calls and results, omitting internal reasoning and system prompts.
+
 ## Destinations
 
 The route selects one of two workspaces. Every destination and detail keeps

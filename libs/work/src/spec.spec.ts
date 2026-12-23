@@ -70,7 +70,7 @@ describe('workSpecSchema', () => {
     expect(() =>
       workSpecSchema.parse({ ...spec, pipeline: 'gemini' }),
     ).toThrow();
-    expect(PIPELINES).toEqual(['claude', 'codex', 'opencode', 'agy']);
+    expect(PIPELINES).toEqual(['claude', 'codex', 'opencode', 'agy', 'pi']);
   });
 
   it('requires target.repo in owner/name form', () => {
@@ -201,6 +201,7 @@ describe('readStoredWorkSpec', () => {
       'codex',
       'opencode',
       'agy',
+      'pi',
       'goose',
       'inbox-summary',
       'handoff-summary',

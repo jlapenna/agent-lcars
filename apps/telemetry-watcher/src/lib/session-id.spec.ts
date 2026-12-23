@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { resolveSessionId } from './session-id';
 
 describe('resolveSessionId', () => {
+  it('reads Pi shell session identity', () => {
+    expect(resolveSessionId({ PI_SESSION_ID: 'pi-123' })).toEqual({
+      ok: true,
+      sessionId: 'pi-123',
+      source: 'PI_SESSION_ID',
+    });
+  });
   it('reports unset when none of the three variables are present', () => {
     expect(resolveSessionId({})).toEqual({ ok: false, reason: 'unset' });
   });

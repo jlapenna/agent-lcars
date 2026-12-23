@@ -161,6 +161,27 @@ describe('selectCrossModelReviewer', () => {
     input: Omit<Parameters<typeof selectCrossModelReviewer>[0], 'repo'>,
   ) => selectCrossModelReviewer({ repo: REPO, ...input });
 
+  it('treats Pi and OpenCode as the same local reviewer', () => {
+    expect(
+      select({ authorPipeline: 'pi', requestedPipeline: 'opencode' }),
+    ).toEqual({
+      pipeline: 'claude',
+      fallbackPipelines: ['codex', 'agy', 'pi'],
+      crossModelOverride: true,
+    });
+    expect(
+      select({ authorPipeline: 'opencode', requestedPipeline: 'pi' }),
+    ).toEqual({
+      pipeline: 'claude',
+      fallbackPipelines: ['codex', 'agy', 'opencode'],
+      crossModelOverride: true,
+    });
+    expect(select({ requestedPipeline: 'pi' })).toEqual({
+      pipeline: 'pi',
+      fallbackPipelines: ['claude', 'codex', 'agy'],
+      crossModelOverride: false,
+    });
+  });
   it.each([
     ['Codex', 'codex', 'claude', ['agy', 'opencode', 'codex']],
     ['Claude', 'claude', 'codex', ['agy', 'opencode', 'claude']],

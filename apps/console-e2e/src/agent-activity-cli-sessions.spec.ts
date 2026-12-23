@@ -146,7 +146,7 @@ test.describe('Bridge destination summaries @smoke', () => {
       ),
     ).toHaveCount(1);
     const states = page.getByTestId('agent-state-panel');
-    for (const agent of ['claude', 'codex', 'opencode', 'agy']) {
+    for (const agent of ['claude', 'codex', 'opencode', 'agy', 'pi']) {
       await expect(states.getByTestId(`agent-state-${agent}`)).toBeVisible();
     }
     await expect(states.getByTestId('agent-state-claude')).toHaveAttribute(

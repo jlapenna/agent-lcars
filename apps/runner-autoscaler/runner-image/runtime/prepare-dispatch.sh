@@ -61,7 +61,7 @@ else
   # OpenCode gets its single-pass variant of the adapter; the hosted
   # providers keep README.md (package-review.sh renders both).
   review_adapter=README.md
-  if [ "$AGENT" = OpenCode ]; then
+  if [ "$AGENT" = OpenCode ] || [ "$AGENT" = Pi ]; then
     review_adapter=opencode.md
   fi
   review_path="$(dirname "$protocol_path")/anthropic-code-review/$review_adapter"

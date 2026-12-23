@@ -32,6 +32,7 @@ export interface RunnerConfig extends Pick<
   codexSessionsDir: string;
   /** Scratch root holding bounded `opencode export` materializations. */
   opencodeExportsDir: string;
+  piAgentDir?: string;
   /** Root to discover Antigravity transcripts under, defaulting to
    * `~/.gemini/antigravity-cli/brain`. */
   antigravityBrainDir?: string;
@@ -184,6 +185,7 @@ export function loadRunnerConfig(argv: string[]): RunnerConfig {
     codexSessionsDir: flags.codexSessionsDir ?? defaultCodexSessionsDir(),
     antigravityBrainDir:
       flags.antigravityBrainDir ?? defaultAntigravityBrainDir(),
+    piAgentDir: process.env['PI_CODING_AGENT_DIR'],
     opencodeExportsDir: path.join(os.tmpdir(), 'agent-lcars-opencode-exports'),
     opencodeWorkspaceDir: process.env['GITHUB_WORKSPACE'] ?? process.cwd(),
     sessionStateDir: defaultSessionStateDir(),

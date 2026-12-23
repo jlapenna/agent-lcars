@@ -141,6 +141,7 @@ type consoleClaimWindow struct {
 	Codex       int64  `firestore:"codex"`
 	OpenCode    int64  `firestore:"opencode"`
 	Agy         int64  `firestore:"agy"`
+	Pi          int64  `firestore:"pi"`
 	WindowStart string `firestore:"windowStart"`
 	WindowEnd   string `firestore:"windowEnd"`
 }
