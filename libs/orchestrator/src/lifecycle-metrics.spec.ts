@@ -34,18 +34,23 @@ function run(over: Partial<Run> = {}): Run {
     ...over,
   };
 }
-function snapshot(runs: Run[], over: Partial<LifecycleMetricRecords> = {}) {
-  return lifecycleMetricSnapshot(
-    {
-      recentRuns: runs,
-      liveRuns: runs.filter(
-        (r) => r.state === 'pending' || r.state === 'running',
-      ),
-      outstandingOutbox: [],
-      complete: true,
-      ...over,
-    },
-    NOW,
+async function snapshot(
+  runs: Run[],
+  over: Partial<LifecycleMetricRecords> = {},
+) {
+  return (
+    await lifecycleMetricSnapshot(
+      {
+        recentRuns: runs,
+        liveRuns: runs.filter(
+          (r) => r.state === 'pending' || r.state === 'running',
+        ),
+        outstandingOutbox: [],
+        complete: true,
+        ...over,
+      },
+      NOW,
+    )
   ).prometheus;
 }
 
@@ -76,7 +81,7 @@ function delivered(
   };
 }
 
-it('counts settled issue decisions once per pipeline, separating unavailable proof from a failure', () => {
+it('counts settled issue decisions once per pipeline, separating unavailable proof from a failure', async () => {
   const issue = (
     id: string,
     reason: NonNullable<Run['sessionDecision']>['reason'],
@@ -96,7 +101,7 @@ it('counts settled issue decisions once per pipeline, separating unavailable pro
       sessionRestore: { ...restored, resumedAt: '2026-10-10T11:41:00.000Z' },
     },
   });
-  const text = snapshot([
+  const text = await snapshot([
     confirmed,
     confirmed,
     issue('2', 'resume', {
@@ -150,13 +155,13 @@ it('counts settled issue decisions once per pipeline, separating unavailable pro
     expect(text).toContain(
       `lcars_product_session_reuse_window{pipeline="claude",outcome="${outcome}"} ${count}\n`,
     );
-  expect(snapshot([confirmed], { complete: false })).not.toContain(
+  expect(await snapshot([confirmed], { complete: false })).not.toContain(
     'lcars_product_session_',
   );
 });
 
-function deliveryMeasurements(original: Run) {
-  const text = snapshot([original]);
+async function deliveryMeasurements(original: Run) {
+  const text = await snapshot([original]);
   return {
     completed: text.match(
       /lcars_product_completed_pr_delivery_window\{pipeline="claude"\} (\d+)\n/u,
@@ -168,7 +173,7 @@ function deliveryMeasurements(original: Run) {
 }
 
 describe('durable lifecycle metric accounting', () => {
-  it('counts trusted redispatch generations separately while deduplicating their task', () => {
+  it('counts trusted redispatch generations separately while deduplicating their task', async () => {
     const redispatched = run({
       events: [
         {
@@ -187,7 +192,7 @@ describe('durable lifecycle metric accounting', () => {
       runId: 'private/repo#42/r2',
       pipeline: 'codex',
     };
-    const text = snapshot([redispatched, retry, redispatched]);
+    const text = await snapshot([redispatched, retry, redispatched]);
     for (const pipeline of ['claude', 'codex']) {
       expect(text).toContain(
         `lcars_product_redispatch_interventions_window{pipeline="${pipeline}"} 1\n`,
@@ -210,12 +215,12 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_task_intervention_unknown_window 0\n',
     );
     expect(text).not.toContain('svc:verified');
-    expect(snapshot([redispatched], { complete: false })).not.toContain(
+    expect(await snapshot([redispatched], { complete: false })).not.toContain(
       'redispatch_interventions_window',
     );
   });
 
-  it('keeps forged, automatic, old and invalid redispatch provenance unknown', () => {
+  it('keeps forged, automatic, old and invalid redispatch provenance unknown', async () => {
     const event = {
       at: createdAt,
       to: 'pending' as const,
@@ -242,7 +247,7 @@ describe('durable lifecycle metric accounting', () => {
       runId: `private/repo#${index + 1}/r1`,
       task: { repo: 'private/repo', issue: index + 1 },
     }));
-    const text = snapshot(records);
+    const text = await snapshot(records);
     expect(text).toContain(
       'lcars_product_redispatch_interventions_window{pipeline="claude"} 0\n',
     );
@@ -274,7 +279,7 @@ describe('durable lifecycle metric accounting', () => {
       ...over,
     });
   }
-  it('counts a typed reply admission once across feeds and leaves human identity unknown', () => {
+  it('counts a typed reply admission once across feeds and leaves human identity unknown', async () => {
     const original = replied({
       state: 'finished',
       events: [
@@ -283,7 +288,7 @@ describe('durable lifecycle metric accounting', () => {
       ],
       updatedAt: finishedAt,
     });
-    const text = snapshot([original, original], { liveRuns: [original] });
+    const text = await snapshot([original, original], { liveRuns: [original] });
     expect(text).toContain(
       'lcars_product_reply_interventions_window{pipeline="claude"} 1\n',
     );
@@ -295,8 +300,8 @@ describe('durable lifecycle metric accounting', () => {
     );
     expect(text).not.toContain('svc:verified-operator');
   });
-  it('counts distinct reply generations and keeps params-only/retry/legacy admissions unknown', () => {
-    const text = snapshot([
+  it('counts distinct reply generations and keeps params-only/retry/legacy admissions unknown', async () => {
+    const text = await snapshot([
       replied(),
       replied({ runId: 'private/repo#42/r2' }),
       run({
@@ -344,8 +349,8 @@ describe('durable lifecycle metric accounting', () => {
         ],
       },
     },
-  ])('keeps $name reply attribution unknown', ({ over }) => {
-    const text = snapshot([replied(over)]);
+  ])('keeps $name reply attribution unknown', async ({ over }) => {
+    const text = await snapshot([replied(over)]);
     expect(text).toContain(
       'lcars_product_reply_interventions_window{pipeline="claude"} 0\n',
     );
@@ -353,15 +358,15 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_measurement_unknown_window{pipeline="claude",measurement="reply_intervention"} 1\n',
     );
   });
-  it('uses reply admission rather than settlement and suppresses incomplete reads', () => {
+  it('uses reply admission rather than settlement and suppresses incomplete reads', async () => {
     const old = replied({
       createdAt: '2026-10-10T10:00:00.000Z',
       updatedAt: finishedAt,
     });
-    expect(snapshot([old])).toContain(
+    expect(await snapshot([old])).toContain(
       'lcars_product_reply_interventions_window{pipeline="claude"} 0\n',
     );
-    expect(snapshot([replied()], { complete: false })).not.toContain(
+    expect(await snapshot([replied()], { complete: false })).not.toContain(
       'reply_interventions_window',
     );
   });
@@ -391,9 +396,9 @@ describe('durable lifecycle metric accounting', () => {
     if (isRefusal(decision)) throw new Error(decision.reason);
     return decidedRun(decision);
   }
-  it('exports an ingress-recorded cancellation once while keeping human identity unknown', () => {
+  it('exports an ingress-recorded cancellation once while keeping human identity unknown', async () => {
     const original = canceled();
-    const text = snapshot([original, original], { liveRuns: [run()] });
+    const text = await snapshot([original, original], { liveRuns: [run()] });
     expect(text).toContain(
       'lcars_product_operational_interventions_window{pipeline="claude",kind="work-api-cancel"} 1\n',
     );
@@ -404,11 +409,13 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_measurement_unknown_window{pipeline="claude",measurement="human_touch"} 1\n',
     );
     expect(text).not.toContain('authorized-automation');
-    expect(snapshot([original, original], { liveRuns: [run()] })).toBe(text);
+    expect(await snapshot([original, original], { liveRuns: [run()] })).toBe(
+      text,
+    );
   });
-  it('keeps untyped automated/legacy cancellation and worker text unknown', () => {
+  it('keeps untyped automated/legacy cancellation and worker text unknown', async () => {
     const original = canceled(false);
-    const text = snapshot([
+    const text = await snapshot([
       {
         ...original,
         params: { intervention: 'work-api-cancel' },
@@ -431,16 +438,19 @@ describe('durable lifecycle metric accounting', () => {
     { name: 'before revision', updatedAt: '2026-10-10T11:44:00.000Z' },
     { name: 'future revision', updatedAt: '2026-10-10T12:00:00.001Z' },
     { name: 'invalid admission', createdAt: 'invalid' },
-  ])('keeps $name intervention clocks unknown', ({ name: _name, ...over }) => {
-    const text = snapshot([{ ...canceled(), ...over }]);
-    expect(text).toContain(
-      'lcars_product_operational_interventions_window{pipeline="claude",kind="work-api-cancel"} 0\n',
-    );
-    expect(text).toContain(
-      'lcars_product_measurement_unknown_window{pipeline="claude",measurement="operational_intervention"} 1\n',
-    );
-  });
-  it('uses settlement rather than recent updates and suppresses incomplete intervention reads', () => {
+  ])(
+    'keeps $name intervention clocks unknown',
+    async ({ name: _name, ...over }) => {
+      const text = await snapshot([{ ...canceled(), ...over }]);
+      expect(text).toContain(
+        'lcars_product_operational_interventions_window{pipeline="claude",kind="work-api-cancel"} 0\n',
+      );
+      expect(text).toContain(
+        'lcars_product_measurement_unknown_window{pipeline="claude",measurement="operational_intervention"} 1\n',
+      );
+    },
+  );
+  it('uses settlement rather than recent updates and suppresses incomplete intervention reads', async () => {
     const original = canceled();
     const old = {
       ...original,
@@ -454,14 +464,14 @@ describe('durable lifecycle metric accounting', () => {
           : event,
       ),
     };
-    expect(snapshot([old])).toContain(
+    expect(await snapshot([old])).toContain(
       'lcars_product_operational_interventions_window{pipeline="claude",kind="work-api-cancel"} 0\n',
     );
-    expect(snapshot([original], { complete: false })).not.toContain(
+    expect(await snapshot([original], { complete: false })).not.toContain(
       'operational_interventions_window',
     );
   });
-  it('credits completed protected PR delivery from the canonical delivery state machine', () => {
+  it('credits completed protected PR delivery from the canonical delivery state machine', async () => {
     const original = delivered({ state: 'waiting', mergeCommit: undefined });
     const decision = advanceDelivery({
       now: deliveryAt,
@@ -482,11 +492,11 @@ describe('durable lifecycle metric accounting', () => {
       correctionAuthorized: false,
     });
     if (isRefusal(decision)) throw new Error(decision.reason);
-    expect(deliveryMeasurements(decidedRun(decision))).toEqual({
+    expect(await deliveryMeasurements(decidedRun(decision))).toEqual({
       completed: '1',
       unknown: '0',
     });
-    expect(snapshot([decidedRun(decision)])).toContain(
+    expect(await snapshot([decidedRun(decision)])).toContain(
       'lcars_product_measurement_unknown_window{pipeline="claude",measurement="verified_evidence"} 1\n',
     );
   });
@@ -508,18 +518,18 @@ describe('durable lifecycle metric accounting', () => {
       name: 'after run revision',
       binding: { observedAt: '2026-10-10T11:50:00.001Z' },
     },
-  ])('keeps $name delivery evidence unknown', ({ binding }) => {
-    expect(deliveryMeasurements(delivered(binding))).toEqual({
+  ])('keeps $name delivery evidence unknown', async ({ binding }) => {
+    expect(await deliveryMeasurements(delivered(binding))).toEqual({
       completed: '0',
       unknown: '1',
     });
   });
   it.each(['park', 'no-op', 'review', 'comment', 'merged-deliverable'])(
     'does not credit a reported %s or PR-shaped ref without trusted delivery',
-    (summary) => {
+    async (summary) => {
       const original = delivered();
       expect(
-        deliveryMeasurements({
+        await deliveryMeasurements({
           ...original,
           delivery: undefined,
           result: {
@@ -533,18 +543,21 @@ describe('durable lifecycle metric accounting', () => {
   );
   it.each(['park', 'no-op', 'review'])(
     'keeps inconsistent %s reports with delivery metadata unknown',
-    (summary) => {
+    async (summary) => {
       expect(
-        deliveryMeasurements({ ...delivered(), result: { ok: true, summary } }),
+        await deliveryMeasurements({
+          ...delivered(),
+          result: { ok: true, summary },
+        }),
       ).toEqual({ completed: '0', unknown: '1' });
     },
   );
-  it('does not credit failed results or a terminal event preceding admission', () => {
+  it('does not credit failed results or a terminal event preceding admission', async () => {
     expect(
-      deliveryMeasurements({ ...delivered(), result: { ok: false } }),
+      await deliveryMeasurements({ ...delivered(), result: { ok: false } }),
     ).toEqual({ completed: '0', unknown: '1' });
     expect(
-      deliveryMeasurements({
+      await deliveryMeasurements({
         ...delivered(),
         events: [
           { at: '2026-10-10T11:39:00.000Z', to: 'finished', by: 'report' },
@@ -552,13 +565,15 @@ describe('durable lifecycle metric accounting', () => {
       }),
     ).toEqual({ completed: '0', unknown: '1' });
   });
-  it('accepts an already protected delivery observed before execution settlement', () => {
-    expect(deliveryMeasurements(delivered({ observedAt: createdAt }))).toEqual({
+  it('accepts an already protected delivery observed before execution settlement', async () => {
+    expect(
+      await deliveryMeasurements(delivered({ observedAt: createdAt })),
+    ).toEqual({
       completed: '1',
       unknown: '0',
     });
   });
-  it('uses the finished-hour cohort rather than a recent delivery update for old settlements', () => {
+  it('uses the finished-hour cohort rather than a recent delivery update for old settlements', async () => {
     const original: Run = {
       ...delivered(),
       createdAt: '2026-10-10T10:40:00.000Z',
@@ -570,14 +585,14 @@ describe('durable lifecycle metric accounting', () => {
         },
       ],
     };
-    expect(deliveryMeasurements(original)).toEqual({
+    expect(await deliveryMeasurements(original)).toEqual({
       completed: '0',
       unknown: '0',
     });
   });
-  it('deduplicates delivery by run identity and uses the newest observed revision', () => {
+  it('deduplicates delivery by run identity and uses the newest observed revision', async () => {
     const original = delivered();
-    const text = snapshot([original, original], { liveRuns: [original] });
+    const text = await snapshot([original, original], { liveRuns: [original] });
     expect(text).toContain(
       'lcars_product_completed_pr_delivery_window{pipeline="claude"} 1\n',
     );
@@ -586,21 +601,21 @@ describe('durable lifecycle metric accounting', () => {
       updatedAt: '2026-10-10T11:51:00.000Z',
       delivery: { ...original.delivery, state: 'waiting' as const },
     };
-    expect(snapshot([original, newer])).toContain(
+    expect(await snapshot([original, newer])).toContain(
       'lcars_product_completed_pr_delivery_window{pipeline="claude"} 0\n',
     );
-    expect(snapshot([newer, original])).toContain(
+    expect(await snapshot([newer, original])).toContain(
       'lcars_product_measurement_unknown_window{pipeline="claude",measurement="useful_outcome"} 1\n',
     );
     expect(text).not.toMatch(
       /private\/repo|verified-runtime|user:operator|head=/u,
     );
-    expect(snapshot([original], { complete: false })).not.toContain(
+    expect(await snapshot([original], { complete: false })).not.toContain(
       'lcars_product_completed_pr_delivery_window',
     );
   });
-  it('measures admission to trusted final delivery observation over the finished cohort', () => {
-    const text = snapshot([
+  it('measures admission to trusted final delivery observation over the finished cohort', async () => {
+    const text = await snapshot([
       delivered(),
       {
         ...delivered(),
@@ -629,7 +644,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_latency_window_unknown{pipeline="claude",stage="admission_to_completed_pr_delivery"} 0\n',
     );
   });
-  it('keeps unqualified members unknown rather than zero-latency or reported success', () => {
+  it('keeps unqualified members unknown rather than zero-latency or reported success', async () => {
     const bindingChanges: Partial<DeliveryBinding>[] = [
       { state: 'waiting' },
       { runId: 'wrong-run' },
@@ -656,7 +671,7 @@ describe('durable lifecycle metric accounting', () => {
       result: { ok: true, summary: 'park' },
     };
     const raw = { ...delivered(), runId: 'raw', delivery: undefined };
-    const text = snapshot([...unqualified, park, raw]);
+    const text = await snapshot([...unqualified, park, raw]);
     expect(text).toContain(
       'lcars_product_latency_window_observations{pipeline="claude",stage="admission_to_completed_pr_delivery"} 0\n',
     );
@@ -667,7 +682,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_latency_window_duration_seconds{pipeline="claude",stage="admission_to_completed_pr_delivery"} 0\n',
     );
   });
-  it('uses the merge observation time and newest revision once per attempt', () => {
+  it('uses the merge observation time and newest revision once per attempt', async () => {
     const waiting = delivered({ state: 'waiting', mergeCommit: undefined });
     const decision = advanceDelivery({
       now: '2026-10-10T11:55:00.000Z',
@@ -689,7 +704,7 @@ describe('durable lifecycle metric accounting', () => {
     });
     if (isRefusal(decision)) throw new Error(decision.reason);
     const completed = decidedRun(decision);
-    const text = snapshot([waiting, completed, completed], {
+    const text = await snapshot([waiting, completed, completed], {
       liveRuns: [waiting],
     });
     expect(text).toContain(
@@ -702,7 +717,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_latency_window_unknown{pipeline="claude",stage="admission_to_completed_pr_delivery"} 0\n',
     );
   });
-  it('excludes old settlements with recent delivery and incomplete reads from delivery latency', () => {
+  it('excludes old settlements with recent delivery and incomplete reads from delivery latency', async () => {
     const old: Run = {
       ...delivered(),
       createdAt: '2026-10-10T10:00:00.000Z',
@@ -710,19 +725,22 @@ describe('durable lifecycle metric accounting', () => {
         { at: '2026-10-10T10:59:59.999Z', to: 'finished', by: 'report' },
       ],
     };
-    const text = snapshot([old]);
+    const text = await snapshot([old]);
     expect(text).toContain(
       'lcars_product_latency_window_observations{pipeline="claude",stage="admission_to_completed_pr_delivery"} 0\n',
     );
     expect(text).toContain(
       'lcars_product_latency_window_unknown{pipeline="claude",stage="admission_to_completed_pr_delivery"} 0\n',
     );
-    expect(snapshot([delivered()], { complete: false })).not.toContain(
+    expect(await snapshot([delivered()], { complete: false })).not.toContain(
       'admission_to_completed_pr_delivery',
     );
   });
-  it('declares help and gauge types without reserved histogram names or labels', () => {
-    for (const text of [snapshot([run()]), snapshot([], { complete: false })]) {
+  it('declares help and gauge types without reserved histogram names or labels', async () => {
+    for (const text of [
+      await snapshot([run()]),
+      await snapshot([], { complete: false }),
+    ]) {
       const names = new Set(
         text
           .split('\n')
@@ -737,10 +755,10 @@ describe('durable lifecycle metric accounting', () => {
       expect(text).not.toMatch(/[{,]le=/u);
     }
   });
-  it('deduplicates recent/live feeds, idempotency replays and repeated exports without dynamic labels', () => {
+  it('deduplicates recent/live feeds, idempotency replays and repeated exports without dynamic labels', async () => {
     const original = run();
-    const text = snapshot([original, original]);
-    expect(snapshot([original, original])).toBe(text);
+    const text = await snapshot([original, original]);
+    expect(await snapshot([original, original])).toBe(text);
     expect(text).toContain(
       'lcars_product_admitted_window{pipeline="claude"} 1\n',
     );
@@ -750,13 +768,13 @@ describe('durable lifecycle metric accounting', () => {
     expect(text).not.toMatch(/private|requestId|tokenHash|runId|repo=/u);
     expect(text).not.toContain(' counter');
   });
-  it('partitions live reviews without counting implementation or terminal runs', () => {
+  it('partitions live reviews without counting implementation or terminal runs', async () => {
     const base = run({ params: { mode: 'review' } });
     const claimed = {
       state: 'claimed',
       claimedAt: '2026-10-10T11:42:00.000Z',
     } as const;
-    const text = snapshot([
+    const text = await snapshot([
       base,
       { ...base, runId: 'claimed', queue: claimed },
       {
@@ -781,15 +799,15 @@ describe('durable lifecycle metric accounting', () => {
         `lcars_product_live_review_runs{pipeline="claude",stage="${stage}"} 1\n`,
       );
     }
-    expect(snapshot([base], { complete: false })).not.toContain(
+    expect(await snapshot([base], { complete: false })).not.toContain(
       'lcars_product_live_review_runs',
     );
   });
-  it('measures persisted queue confirmation and retained claims, not running/provider launch', () => {
+  it('measures persisted queue confirmation and retained claims, not running/provider launch', async () => {
     const claimed = run({
       queue: { state: 'claimed', claimedAt: '2026-10-10T11:42:00.000Z' },
     });
-    const text = snapshot([claimed]);
+    const text = await snapshot([claimed]);
     expect(text).toContain(
       'lcars_product_latency_window_duration_seconds{pipeline="claude",stage="admission_to_queue"} 30\n',
     );
@@ -806,7 +824,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_measurement_unknown_window{pipeline="claude",measurement="provider_start"} 1\n',
     );
   });
-  it('counts provider waits separately and keeps them out of queue age (#3300)', () => {
+  it('counts provider waits separately and keeps them out of queue age (#3300)', async () => {
     const waiting = run({
       runId: 'private/repo#43/r3',
       createdAt: '2026-10-10T06:00:00.000Z',
@@ -829,7 +847,7 @@ describe('durable lifecycle metric accounting', () => {
         },
       },
     });
-    const text = snapshot([run(), waiting]);
+    const text = await snapshot([run(), waiting]);
     expect(text).toContain(
       'lcars_product_provider_wait_runs{pipeline="claude"} 1\n',
     );
@@ -839,19 +857,19 @@ describe('durable lifecycle metric accounting', () => {
     );
     // Once due, it is ordinary queued work again.
     expect(
-      snapshot([
+      await snapshot([
         { ...waiting, queue: { state: 'queued', deferredUntil: createdAt } },
       ]),
     ).toContain('lcars_product_provider_wait_runs{pipeline="claude"} 0\n');
   });
-  it('counts a summary run deferred for its unavailable endpoint as a provider wait', () => {
+  it('counts a summary run deferred for its unavailable endpoint as a provider wait', async () => {
     const summary = run({
       runId: 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1',
       pipeline: 'inbox-summary',
       createdAt: '2026-10-10T06:00:00.000Z',
       queue: { state: 'queued', deferredUntil: '2026-10-10T12:05:00.000Z' },
     });
-    const waiting = snapshot([summary]);
+    const waiting = await snapshot([summary]);
     expect(waiting).toContain(
       'lcars_product_provider_wait_runs{pipeline="unknown"} 1\n',
     );
@@ -859,7 +877,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_oldest_queued_seconds{pipeline="unknown"} 0\n',
     );
     // Once due, it ages from the end of the deferral, not from admission.
-    const due = snapshot([
+    const due = await snapshot([
       {
         ...summary,
         queue: { state: 'queued', deferredUntil: '2026-10-10T11:50:00.000Z' },
@@ -873,7 +891,7 @@ describe('durable lifecycle metric accounting', () => {
     );
     // Other work keeps aging from admission through a lifecycle deferral.
     expect(
-      snapshot([
+      await snapshot([
         run({
           queue: { state: 'queued', deferredUntil: '2026-10-10T11:50:00.000Z' },
         }),
@@ -882,7 +900,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_oldest_queued_seconds{pipeline="claude"} 1200\n',
     );
   });
-  it('counts queued runs under an unexpired provider cooldown as provider waits (#3822)', () => {
+  it('counts queued runs under an unexpired provider cooldown as provider waits (#3822)', async () => {
     const records = (runs: Run[]): LifecycleMetricRecords => ({
       recentRuns: runs,
       liveRuns: runs,
@@ -890,9 +908,11 @@ describe('durable lifecycle metric accounting', () => {
       complete: true,
     });
     const other = run({ runId: 'private/repo#44/r1', pipeline: 'codex' });
-    const cooling = lifecycleMetricSnapshot(records([run(), other]), NOW, {
-      claude: { expiresAt: '2026-10-11T00:00:00.000Z' },
-    }).prometheus;
+    const cooling = (
+      await lifecycleMetricSnapshot(records([run(), other]), NOW, {
+        claude: { expiresAt: '2026-10-11T00:00:00.000Z' },
+      })
+    ).prometheus;
     expect(cooling).toContain(
       'lcars_product_provider_wait_runs{pipeline="claude"} 1\n',
     );
@@ -908,9 +928,11 @@ describe('durable lifecycle metric accounting', () => {
     );
     // Once the cooldown expires, age counts from its expiry, so a provider
     // that stays unclaimed after its reset still alerts.
-    const expired = lifecycleMetricSnapshot(records([run()]), NOW, {
-      claude: { expiresAt: '2026-10-10T11:55:00.000Z' },
-    }).prometheus;
+    const expired = (
+      await lifecycleMetricSnapshot(records([run()]), NOW, {
+        claude: { expiresAt: '2026-10-10T11:55:00.000Z' },
+      })
+    ).prometheus;
     expect(expired).toContain(
       'lcars_product_provider_wait_runs{pipeline="claude"} 0\n',
     );
@@ -925,13 +947,16 @@ describe('durable lifecycle metric accounting', () => {
       undefined,
     ])
       expect(
-        lifecycleMetricSnapshot(records([run()]), NOW, { claude: cooldown })
-          .prometheus,
+        (
+          await lifecycleMetricSnapshot(records([run()]), NOW, {
+            claude: cooldown,
+          })
+        ).prometheus,
       ).toContain(
         'lcars_product_oldest_queued_seconds{pipeline="claude"} 1200\n',
       );
   });
-  it('keeps automatic reviews the code-review policy holds out of queue age (#4070)', () => {
+  it('keeps automatic reviews the code-review policy holds out of queue age (#4070)', async () => {
     const records = (runs: Run[]): LifecycleMetricRecords => ({
       recentRuns: runs,
       liveRuns: runs,
@@ -956,30 +981,32 @@ describe('durable lifecycle metric accounting', () => {
         head: 'a'.repeat(40),
       },
     });
-    const age = (reviewPolicy?: ReviewClaimPolicy) =>
-      lifecycleMetricSnapshot(
-        records([run(), held, labelled]),
-        NOW,
-        {},
-        reviewPolicy === undefined ? {} : { reviewPolicy },
+    const age = async (reviewPolicy?: ReviewClaimPolicy) =>
+      (
+        await lifecycleMetricSnapshot(
+          records([run(), held, labelled]),
+          NOW,
+          {},
+          reviewPolicy === undefined ? {} : { reviewPolicy },
+        )
       ).prometheus;
     // Paused: the six-hour automatic review is not a provider stall, but an
     // operator label request keeps its own clock.
-    expect(age({ excludeReviews: true })).toContain(
+    expect(await age({ excludeReviews: true })).toContain(
       'lcars_product_oldest_queued_seconds{pipeline="claude"} 1800\n',
     );
     // Resumed with a cutoff the held review predates.
     expect(
-      age({ automaticReviewsEnabledSince: '2026-10-10T08:00:00.000Z' }),
+      await age({ automaticReviewsEnabledSince: '2026-10-10T08:00:00.000Z' }),
     ).toContain(
       'lcars_product_oldest_queued_seconds{pipeline="claude"} 1800\n',
     );
     // Without a policy read the review still counts.
-    expect(age()).toContain(
+    expect(await age()).toContain(
       'lcars_product_oldest_queued_seconds{pipeline="claude"} 21600\n',
     );
   });
-  it('counts reviews the hourly review budget explains as waits (#4069)', () => {
+  it('counts reviews the hourly review budget explains as waits (#4069)', async () => {
     const records = (runs: Run[]): LifecycleMetricRecords => ({
       recentRuns: runs,
       liveRuns: runs,
@@ -991,25 +1018,27 @@ describe('durable lifecycle metric accounting', () => {
       createdAt: '2026-10-10T11:10:00.000Z',
       params: { mode: 'review' },
     });
-    const at = (
+    const at = async (
       observedAt: string,
       window?: { claimedPipelines: string[]; exhausted: boolean },
     ) =>
-      lifecycleMetricSnapshot(
-        records([run(), review]),
-        observedAt,
-        {},
-        window === undefined
-          ? {}
-          : {
-              reviewBudgetWindow: {
-                startedAt: '2026-10-10T12:00:00.000Z',
-                ...window,
+      (
+        await lifecycleMetricSnapshot(
+          records([run(), review]),
+          observedAt,
+          {},
+          window === undefined
+            ? {}
+            : {
+                reviewBudgetWindow: {
+                  startedAt: '2026-10-10T12:00:00.000Z',
+                  ...window,
+                },
               },
-            },
+        )
       ).prometheus;
     // The first 30 minutes of a window: the refill, not a stall.
-    const young = at('2026-10-10T12:02:00.000Z', {
+    const young = await at('2026-10-10T12:02:00.000Z', {
       claimedPipelines: [],
       exhausted: false,
     });
@@ -1022,7 +1051,7 @@ describe('durable lifecycle metric accounting', () => {
     );
     // Spent, and its provider has claimed in this window: still a wait.
     expect(
-      at('2026-10-10T12:31:00.000Z', {
+      await at('2026-10-10T12:31:00.000Z', {
         claimedPipelines: ['claude'],
         exhausted: true,
       }),
@@ -1036,11 +1065,11 @@ describe('durable lifecycle metric accounting', () => {
       { claimedPipelines: ['claude'], exhausted: false },
       undefined,
     ])
-      expect(at('2026-10-10T12:31:00.000Z', window)).toContain(
+      expect(await at('2026-10-10T12:31:00.000Z', window)).toContain(
         'lcars_product_oldest_queued_seconds{pipeline="claude"} 4860\n',
       );
   });
-  it('excludes capacity waits from silent loss and separates automatic retry admissions', () => {
+  it('excludes capacity waits from silent loss and separates automatic retry admissions', async () => {
     const expired = '2026-10-10T11:00:00.000Z';
     const queued = run({ leaseExpiresAt: expired });
     const claimed = run({
@@ -1057,7 +1086,7 @@ describe('durable lifecycle metric accounting', () => {
       state: 'lost',
       events: [{ at: createdAt, by: 'expiry', to: 'lost' }],
     });
-    const text = snapshot([queued, claimed, retry, lost]);
+    const text = await snapshot([queued, claimed, retry, lost]);
     expect(text).toContain(
       'lcars_product_silent_loss_runs{pipeline="claude"} 1\n',
     );
@@ -1068,7 +1097,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_settled_window{pipeline="claude",state="lost"} 1\n',
     );
   });
-  it('uses retained server spawn clocks, keeping bootstrap and invalid clocks unknown', () => {
+  it('uses retained server spawn clocks, keeping bootstrap and invalid clocks unknown', async () => {
     const claim = '2026-10-10T11:42:00.000Z';
     const spawn = '2026-10-10T11:42:08.000Z';
     const queues: Run['queue'][] = [
@@ -1115,7 +1144,7 @@ describe('durable lifecycle metric accounting', () => {
           : {}),
       }),
     );
-    const text = snapshot([...runs, runs[0]]);
+    const text = await snapshot([...runs, runs[0]]);
     expect(text).toContain(
       'lcars_product_provider_starts_window{pipeline="claude"} 2\n',
     );
@@ -1131,11 +1160,11 @@ describe('durable lifecycle metric accounting', () => {
     expect(text).toContain(
       'lcars_product_measurement_unknown_window{pipeline="claude",measurement="provider_start"} 6\n',
     );
-    expect(snapshot(runs, { complete: false })).not.toContain(
+    expect(await snapshot(runs, { complete: false })).not.toContain(
       'lcars_product_provider_starts_window',
     );
   });
-  it('counts park/no-op/provider-limit separately from reported artifacts and leaves evidence unknown', () => {
+  it('counts park/no-op/provider-limit separately from reported artifacts and leaves evidence unknown', async () => {
     const runs = [
       'park',
       'no-op',
@@ -1155,7 +1184,7 @@ describe('durable lifecycle metric accounting', () => {
         events: [{ at: createdAt, to: 'finished', by: 'report' }],
       }),
     );
-    const text = snapshot(runs);
+    const text = await snapshot(runs);
     for (const outcome of [
       'park',
       'no-op',
@@ -1174,7 +1203,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_measurement_unknown_window{pipeline="claude",measurement="useful_outcome"} 6\n',
     );
   });
-  it('labels every failure outcome the runner emits instead of folding it into other', () => {
+  it('labels every failure outcome the runner emits instead of folding it into other', async () => {
     const failures = [
       'runner-failed',
       'setup-failed',
@@ -1193,7 +1222,7 @@ describe('durable lifecycle metric accounting', () => {
         events: [{ at: createdAt, to: 'finished', by: 'report' }],
       }),
     );
-    const text = snapshot(runs);
+    const text = await snapshot(runs);
     for (const outcome of failures)
       expect(text).toContain(
         `lcars_product_reported_outcome_window{pipeline="claude",outcome="${outcome}"} 1\n`,
@@ -1202,7 +1231,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_reported_outcome_window{pipeline="claude",outcome="other"} 0\n',
     );
   });
-  it('does not count outbox claims or expired lease recovery as delivery failures', () => {
+  it('does not count outbox claims or expired lease recovery as delivery failures', async () => {
     const base: OutboxEntry = {
       entryId: 'dispatch/private/repo#42/r1',
       kind: 'dispatch-run',
@@ -1220,7 +1249,9 @@ describe('durable lifecycle metric accounting', () => {
       state: 'failed',
       deliveryFailures: 3,
     };
-    const text = snapshot([], { outstandingOutbox: [base, base, failed] });
+    const text = await snapshot([], {
+      outstandingOutbox: [base, base, failed],
+    });
     expect(text).toContain(
       'lcars_product_outbox_entries{kind="dispatch-run",state="pending"} 1\n',
     );
@@ -1234,7 +1265,7 @@ describe('durable lifecycle metric accounting', () => {
       'lcars_product_outbox_recorded_delivery_failures{kind="report-outcome"} 3\n',
     );
   });
-  it('ages outbox_oldest_seconds over deliverable entries only, never a dead letter', () => {
+  it('ages outbox_oldest_seconds over deliverable entries only, never a dead letter', async () => {
     const pending: OutboxEntry = {
       entryId: 'report/private/repo#42/r2',
       kind: 'report-outcome',
@@ -1253,7 +1284,7 @@ describe('durable lifecycle metric accounting', () => {
       createdAt: '2026-08-01T00:00:00.000Z',
       updatedAt: '2026-08-04T00:00:00.000Z',
     };
-    const text = snapshot([], { outstandingOutbox: [pending, failed] });
+    const text = await snapshot([], { outstandingOutbox: [pending, failed] });
     expect(text).toContain(
       'lcars_product_outbox_entries{kind="report-outcome",state="pending"} 1\n',
     );
@@ -1263,22 +1294,22 @@ describe('durable lifecycle metric accounting', () => {
     expect(text).toContain(
       'lcars_product_outbox_oldest_seconds{kind="report-outcome"} 300\n',
     );
-    expect(snapshot([], { outstandingOutbox: [failed] })).toContain(
+    expect(await snapshot([], { outstandingOutbox: [failed] })).toContain(
       'lcars_product_outbox_oldest_seconds{kind="report-outcome"} 0\n',
     );
   });
-  it('suppresses healthy-looking series on truncation and folds arbitrary provider names into unknown', () => {
+  it('suppresses healthy-looking series on truncation and folds arbitrary provider names into unknown', async () => {
     const arbitrary = run({ pipeline: 'private-provider-user-123' });
-    expect(snapshot([arbitrary])).toContain(
+    expect(await snapshot([arbitrary])).toContain(
       'lcars_product_admitted_window{pipeline="unknown"} 1\n',
     );
-    expect(snapshot([arbitrary])).not.toContain('private-provider');
-    const incomplete = snapshot([arbitrary], { complete: false });
+    expect(await snapshot([arbitrary])).not.toContain('private-provider');
+    const incomplete = await snapshot([arbitrary], { complete: false });
     expect(incomplete).toContain('lcars_product_snapshot_complete 0\n');
     expect(incomplete).not.toContain('lcars_product_silent_loss_runs');
     expect(incomplete).not.toContain('lcars_product_outbox_entries');
   });
-  it('excludes old/future events and reports malformed or missing latency clocks as unknown', () => {
+  it('excludes old/future events and reports malformed or missing latency clocks as unknown', async () => {
     const missing = run({
       queue: { state: 'claimed', claimedAt: createdAt },
       events: [],
@@ -1288,7 +1319,7 @@ describe('durable lifecycle metric accounting', () => {
       createdAt: '2026-10-10T10:59:59.999Z',
       queue: { state: 'claimed', claimedAt: '2026-10-10T12:00:00.001Z' },
     });
-    const text = snapshot([missing, old]);
+    const text = await snapshot([missing, old]);
     expect(text).toContain(
       'lcars_product_admitted_window{pipeline="claude"} 1\n',
     );
@@ -1355,7 +1386,7 @@ describe('unique task operational intervention cohort', () => {
       unknown: value('lcars_product_task_intervention_unknown_window'),
     };
   }
-  it('deduplicates the distinct task cohort across retries, providers and overlapping action kinds', () => {
+  it('deduplicates the distinct task cohort across retries, providers and overlapping action kinds', async () => {
     const records = [
       reply(),
       cancel({
@@ -1373,7 +1404,7 @@ describe('unique task operational intervention cohort', () => {
         task: { workId: '01ARZ3NDEKTSV4RRFFQ69G5FAV' },
       }),
     ];
-    const text = snapshot([...records, ...records]);
+    const text = await snapshot([...records, ...records]);
     const measured = taskMeasurements(text);
     expect(measured).toEqual({
       admitted: 3,
@@ -1383,7 +1414,7 @@ describe('unique task operational intervention cohort', () => {
       unknown: 1,
     });
     expect(measured.any + measured.unknown).toBe(measured.admitted);
-    const singleFeed = snapshot(records);
+    const singleFeed = await snapshot(records);
     expect(taskMeasurements(singleFeed)).toEqual(measured);
     expect(singleFeed).toContain(
       'lcars_product_snapshot_records{feed="recent_runs"} 5\n',
@@ -1395,13 +1426,13 @@ describe('unique task operational intervention cohort', () => {
     expect(text).not.toContain('private/repo');
     expect(text).not.toContain('01ARZ3NDEKTSV4RRFFQ69G5FAV');
   });
-  it('excludes an older admission cancellation from task credit while retaining the settled-run count', () => {
+  it('excludes an older admission cancellation from task credit while retaining the settled-run count', async () => {
     const old = cancel({ createdAt: '2026-10-10T10:30:00.000Z' });
     const current = run({
       runId: 'private/repo#42/r2',
       requestSource: 'auto-retry',
     });
-    const text = snapshot([old, current]);
+    const text = await snapshot([old, current]);
     expect(taskMeasurements(text)).toEqual({
       admitted: 1,
       reply: 0,
@@ -1416,7 +1447,7 @@ describe('unique task operational intervention cohort', () => {
       'lcars_product_measurement_unknown_window{pipeline="claude",measurement="human_touch"} 1\n',
     );
   });
-  it('uses inclusive admission bounds without treating settlement as admission', () => {
+  it('uses inclusive admission bounds without treating settlement as admission', async () => {
     const times = [
       '2026-10-10T10:59:59.999Z',
       '2026-10-10T11:00:00.000Z',
@@ -1431,7 +1462,7 @@ describe('unique task operational intervention cohort', () => {
         createdAt: at,
       }),
     );
-    expect(taskMeasurements(snapshot(records))).toEqual({
+    expect(taskMeasurements(await snapshot(records))).toEqual({
       admitted: 2,
       reply: 0,
       cancel: 0,
@@ -1439,17 +1470,21 @@ describe('unique task operational intervention cohort', () => {
       unknown: 2,
     });
   });
-  it('uses the newest Run revision before classifying a task and does not recover stale provenance', () => {
+  it('uses the newest Run revision before classifying a task and does not recover stale provenance', async () => {
     const old = reply();
     const current = run({ updatedAt: finishedAt });
-    expect(taskMeasurements(snapshot([old], { liveRuns: [current] }))).toEqual({
+    expect(
+      taskMeasurements(await snapshot([old], { liveRuns: [current] })),
+    ).toEqual({
       admitted: 1,
       reply: 0,
       cancel: 0,
       any: 0,
       unknown: 1,
     });
-    expect(taskMeasurements(snapshot([current], { liveRuns: [old] }))).toEqual({
+    expect(
+      taskMeasurements(await snapshot([current], { liveRuns: [old] })),
+    ).toEqual({
       admitted: 1,
       reply: 0,
       cancel: 0,
@@ -1492,8 +1527,8 @@ describe('unique task operational intervention cohort', () => {
     ],
   ])(
     'keeps %s unknown rather than claiming an untouched task',
-    (_name, record) => {
-      const measured = taskMeasurements(snapshot([record as Run]));
+    async (_name, record) => {
+      const measured = taskMeasurements(await snapshot([record as Run]));
       expect(measured).toEqual({
         admitted: 1,
         reply: 0,
@@ -1503,8 +1538,8 @@ describe('unique task operational intervention cohort', () => {
       });
     },
   );
-  it('omits every derived task gauge when any bounded feed is incomplete', () => {
-    const text = snapshot([reply()], { complete: false });
+  it('omits every derived task gauge when any bounded feed is incomplete', async () => {
+    const text = await snapshot([reply()], { complete: false });
     for (const metric of [
       'admitted_tasks_window',
       'intervened_tasks_window',

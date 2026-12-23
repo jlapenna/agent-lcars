@@ -318,13 +318,8 @@ export const workRouter = os.router({
         context.runtime.store.readProviderCooldowns(DISPATCH_PIPELINES),
         readReviewQueueHolds(context.runtime.store, observedAt),
       ]);
-      const snapshot = lifecycleMetricSnapshot(
-        records,
-        observedAt,
-        cooldowns,
-        holds,
-      );
-      const [cost, reviewUsage] = await Promise.all([
+      const [snapshot, cost, reviewUsage] = await Promise.all([
+        lifecycleMetricSnapshot(records, observedAt, cooldowns, holds),
         readLifecycleCostMetrics(observedAt),
         readCodexReviewUsageMetrics(records, observedAt),
       ]);
