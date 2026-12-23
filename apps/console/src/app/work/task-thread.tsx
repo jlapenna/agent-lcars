@@ -119,6 +119,7 @@ async function Delivery({
         steps={deliveryProgress(pr)}
         merged={!!pr.mergedAt}
         recorded={recorded?.stage}
+        hasRecordedRuns={!!recorded?.runs?.length}
         repo={repo}
         number={anchor.number}
       >
