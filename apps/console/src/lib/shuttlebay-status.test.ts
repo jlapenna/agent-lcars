@@ -48,7 +48,7 @@ describe('Shuttlebay provider evidence', () => {
       providerAdmission: admission,
     });
     expect(mocks.read).toHaveBeenCalledWith({
-      pipelines: ['claude', 'codex', 'opencode', 'agy'],
+      pipelines: ['claude', 'codex', 'opencode', 'agy', 'pi'],
       now: expect.any(String),
     });
   });

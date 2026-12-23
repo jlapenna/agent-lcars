@@ -42,7 +42,7 @@ func (m *queueBacklogCollector) record(snapshot *queueBacklogObservation, now ti
 }
 
 func validQueueBacklog(snapshot *queueBacklogObservation, now time.Time) bool {
-	if snapshot == nil || len(snapshot.Providers) != 5 {
+	if snapshot == nil || (len(snapshot.Providers) != 5 && len(snapshot.Providers) != 6) {
 		return false
 	}
 	if _, ok := observationTime(snapshot.ObservedAt, false, now); !ok {
@@ -51,7 +51,7 @@ func validQueueBacklog(snapshot *queueBacklogObservation, now time.Time) bool {
 	seen := make(map[string]bool, len(snapshot.Providers))
 	for _, provider := range snapshot.Providers {
 		switch provider.Pipeline {
-		case "agy", "claude", "codex", "opencode", "unknown":
+		case "agy", "claude", "codex", "opencode", "pi", "unknown":
 		default:
 			return false
 		}
@@ -60,7 +60,8 @@ func validQueueBacklog(snapshot *queueBacklogObservation, now time.Time) bool {
 		}
 		seen[provider.Pipeline] = true
 	}
-	return true
+	// Accept the previous Console schema during a rolling deployment.
+	return len(seen) == 6 || !seen["pi"]
 }
 
 func (m *queueBacklogCollector) Describe(ch chan<- *prometheus.Desc) {

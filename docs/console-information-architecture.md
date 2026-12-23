@@ -16,6 +16,11 @@ implementation behind every page that shows a thing, never fewer pages.
 This is the contract the Console is being moved onto. Until the last change
 lands, a route that still differs from it is unfinished work, not an exception.
 
+Pi appears as `pi` in the Work agent picker, Agents, session filters and
+session details. Selecting Pi leaves the other agents and their defaults
+unchanged. Pi session timelines show user and assistant text and tool
+calls and results, omitting internal reasoning and system prompts.
+
 ## Destinations
 
 The route selects one of two workspaces. Every destination and detail keeps
@@ -79,21 +84,56 @@ Workflows has one list and one selected parent (`?id=<ULID>`). Show the deadline
 
 ## Developer journeys
 
-Work opens as a two-pane developer workspace. Its compact frame keeps the
-shared destination links and account controls and omits the fleet rail and
-readout strip. The left pane groups the latest native items by what a
-developer can do next. It links to decisions and to the complete Items
-view. The primary pane starts with a full-size inline composer. Selecting
-an item (`?focus=<id>`) replaces the composer with its conversation, status,
-result links and permitted actions. Open the full item for edits, provenance,
-run records or sessions. On a phone, show the chosen task on its own with
-a way back to the list. Keep repository scope across these steps.
+Work Home is a review queue across repositories. Use the compact header
+without fleet readouts. Put repository scope and **New work** beside Work
+pages where space allows. Keep access to the full search in Items and
+**Answer decisions** in Inbox for admins. Forms stay in dialogs.
+
+- Group up to 50 recent items by Review (parked and failed), In progress
+  and Finished, newest update first within each group. Show counts and
+  allow focusing one group with `?queue=review|active|finished`. These
+  counts cover the recent page. Show an escape to Items for older work.
+  Prioritize items a developer can answer or retry over source-managed work.
+  Avoid implying every parked item is a decision.
+- At desktop width show the first item immediately. Lead with the agent's
+  latest question, failure, or delivered result, safe links to the output,
+  and allowed actions. Show current instructions and execution state for
+  active work. Keep earlier rounds and technical evidence in Full details.
+  Keep the original request available in a disclosure. A failed run leads
+  with Retry, a parked item with Reply, a delivered result with Follow up.
+  A phone opens on message previews and drills into one item at a time.
+- Select an item (`?focus=<id>`) or move to the next item without losing
+  repository or group scope. Pin a selection through live updates and
+  admission, even when it leaves the group. Keep actions tied to the
+  displayed item. Back to work returns to the queue.
+
+**Repository overview.** Choosing a repository opens its recent work
+(`?repo=owner/name`) in parallel groups for review, active tasks and
+outcomes. Collect linked GitHub pull requests from the runs in that scope
+and label them as linked work, without claiming a live PR status. Keep
+New work scoped to the repository. Opening a task or narrowing to one
+group returns to the queue and task layout. Provide a route back to the
+overview on desktop and phone.
+
+**Conversation.** Within a task, Latest focuses on the present action.
+Conversation shows the request, replies and agent responses in round
+order, including output links. Share the action controls between the
+views. Keep the selected view across admissions on that task. Changing
+tasks opens Latest. Leave run evidence, session IDs and routing records to
+Full details.
+
+Open New work in the shared creation dialog. Its receipt on Home links back
+to the new conversation. Edits, replies and follow-ups open in dialogs on both Work item routes
+where available. Include the latest agent message for context when replying.
+Keep a dismissed creation or reply draft when reopening on the same page.
+Keep the form open on a refused edit or reply. Retry uses the existing redispatch action. Keep the session choice in
+the reply dialog or the issue retry dialog. Cancel remains available where permitted.
 
 Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
 scopes Home. Both views use the same Work permissions, reads and mutations.
 
-1. **Start work**. New work starts with the desired change or question.
+1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
    A watched repository in scope takes precedence over a remembered default.
    Keep agent and priority visible, with fallback routing behind a disclosure.
@@ -105,7 +145,7 @@ scopes Home. Both views use the same Work permissions, reads and mutations.
    restart paging and clear any stopped preview. Avoid empty queue panels
    when a state excludes them. State shortcuts use the same Work access
    as the list. A stopped item is not necessarily a human decision.
-   On each page, lead with **Review next** (parked and failed), followed by
+   In Items, lead with **Review next** (parked and failed), followed by
    **In progress** (including queued work) and **Finished** (completed or
    canceled). Omit empty groups. Show a short preview of the latest agent
    message on inactive items so developers can choose what to open. Keep
@@ -203,8 +243,12 @@ address follows the item's anchor, which is either a native work id or a GitHub
 issue, never both. One helper turns an anchor into its address; call sites do
 not choose between the two routes.
 
-The item page leads with the summary and Conversation. Earlier rounds fold
-above the latest, and each round's execution evidence opens on demand.
+The item page leads with the summary and Conversation. Both here and in
+Work Home, the conversation renders requests, replies and agent reports as
+GitHub Flavored Markdown through the console's shared renderer. Wide tables
+and code blocks scroll within the message. Editors retain the original text.
+Earlier rounds fold above the latest, and each round's execution evidence
+opens on demand.
 Actions follow the exchange, then Deliverables, Source (including edit and
 source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review

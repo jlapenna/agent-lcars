@@ -1,0 +1,16 @@
+{
+  "providers": {
+    "homelab": {
+      "baseUrl": "https://llm.lan.jlapenna.net/v1",
+      "api": "openai-completions",
+      "apiKey": "!/bin/cat /run/secrets/opencode-llm-api-key",
+      "models": [
+        {
+          "id": "default",
+          "contextWindow": 110000,
+          "maxTokens": 8192
+        }
+      ]
+    }
+  }
+}

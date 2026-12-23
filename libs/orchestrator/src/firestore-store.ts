@@ -81,6 +81,7 @@ import {
 } from './provider-cooldown';
 import { retainsPhysicalClaim } from './provider-routing';
 import {
+  claimPeers,
   parseCredentialWindow,
   projectQueueAdmissionStatus,
   type ProviderCredentialWindow,
@@ -1037,7 +1038,7 @@ export class FirestoreStore implements OrchestratorStore {
             ),
           ),
           Promise.all(
-            pipelines.flatMap((pipeline) =>
+            [...new Set(pipelines.flatMap(claimPeers))].flatMap((pipeline) =>
               LIVE_STATES.map((state) =>
                 tx.get(
                   this.#runs
@@ -1850,7 +1851,7 @@ export class FirestoreStore implements OrchestratorStore {
       const liveSnapshots = await Promise.all(
         LIVE_STATES.map((state) =>
           Promise.all(
-            granted.map((pipeline) =>
+            [...new Set(granted.flatMap(claimPeers))].map((pipeline) =>
               tx.get(
                 this.#runs
                   .where('state', '==', state)

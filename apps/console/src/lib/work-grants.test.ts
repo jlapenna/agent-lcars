@@ -160,7 +160,7 @@ describe('grant scopes', () => {
     expect(resolvePrincipal(subject, grants)).toMatchObject({
       principal: 'svc:work-reader',
       subjects: [subject],
-      pipelines: ['claude', 'codex', 'opencode', 'agy', 'goose'],
+      pipelines: ['claude', 'codex', 'opencode', 'agy', 'pi', 'goose'],
       scopes: ['work.reader', 'costs.reader', 'work.operator'],
     });
     // No other grant names the reader, and no other grant uses its scope.

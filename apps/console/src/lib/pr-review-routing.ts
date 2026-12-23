@@ -180,6 +180,7 @@ function detectAuthorFromBody(
   if (/Co-Authored-By:\s*(?:Antigravity|Gemini)\b/iu.test(body)) {
     return 'agy';
   }
+  if (/Co-Authored-By:\s*Pi\b/iu.test(body)) return 'pi';
   if (/Co-Authored-By:\s*OpenCode\b/iu.test(body)) {
     return 'opencode';
   }
@@ -196,6 +197,7 @@ function detectAuthorFromHeadRef(
   if (normalized.startsWith('agy/') || normalized.startsWith('antigravity/')) {
     return 'agy';
   }
+  if (normalized.startsWith('pi/')) return 'pi';
   if (normalized.startsWith('opencode/')) return 'opencode';
   return undefined;
 }
@@ -286,20 +288,29 @@ export function selectCrossModelReviewer(input: {
   const supportedSet = new Set<AgentPipeline>(
     repoSupported.length > 0 ? repoSupported : DISPATCH_PIPELINES,
   );
+  // Pi and OpenCode use the same Homelab model. Don't ask it to review
+  // its own change first or retry it through a second CLI on quota failure.
+  const model = (pipeline: AgentPipeline) =>
+    pipeline === 'pi' ? 'opencode' : pipeline;
   const author = input.authorPipeline;
   const crossModelOverride =
     input.requestedPipeline !== undefined &&
     author !== undefined &&
-    input.requestedPipeline === author;
+    model(input.requestedPipeline) === model(author);
   const requested = crossModelOverride ? undefined : input.requestedPipeline;
 
   const ordered: AgentPipeline[] = [];
   for (const candidate of [
     ...(requested === undefined ? [] : [requested]),
-    ...REVIEWER_ORDER.filter((pipeline) => pipeline !== author),
+    ...REVIEWER_ORDER.filter(
+      (pipeline) => !author || model(pipeline) !== model(author),
+    ),
     ...(author === undefined ? [] : [author]),
   ]) {
-    if (supportedSet.has(candidate) && !ordered.includes(candidate))
+    if (
+      supportedSet.has(candidate) &&
+      !ordered.some((other) => model(other) === model(candidate))
+    )
       ordered.push(candidate);
   }
 

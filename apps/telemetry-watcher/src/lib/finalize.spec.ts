@@ -114,6 +114,47 @@ function baseConfig(overrides: Partial<RunnerConfig> = {}): RunnerConfig {
 }
 
 describe('finalizeSidecar', () => {
+  it('discovers flat Pi session files and archives the ended session', async () => {
+    const piAgentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-finalize-'));
+    try {
+      const { store, upserts } = createFakeStore();
+      const { uploadTranscript, uploads } = createFakeUploader();
+      fs.mkdirSync(path.join(piAgentDir, 'sessions'));
+      fs.copyFileSync(
+        path.join(
+          __dirname,
+          '../../../../libs/telemetry/src/lib/fixtures/pi-session.jsonl',
+        ),
+        path.join(piAgentDir, 'sessions/timestamp_pi-probe.jsonl'),
+      );
+      await finalizeSidecar({
+        config: baseConfig({
+          piAgentDir,
+          runId: '42',
+          transcriptsBucket: 'bucket',
+          opencodeResolvedModel: 'local-model',
+          opencodeExportsDir: path.join(piAgentDir, 'absent'),
+        }),
+        store,
+        uploadTranscript,
+        captureOpenCodeExports: vi.fn(),
+        resolveGitBranch: async () => undefined,
+        resolveGitRepo: async () => undefined,
+      });
+      expect(uploads.map((u) => u.object)).toEqual([
+        'runs/42/pi/pi-probe.jsonl',
+      ]);
+      expect(upserts[0]).toMatchObject({
+        agent: 'pi',
+        resolvedModel: 'local-model',
+        renderable: true,
+        liveness: 'ended',
+        transcriptGcsUri: 'gs://bucket/runs/42/pi/pi-probe.jsonl',
+      });
+    } finally {
+      fs.rmSync(piAgentDir, { recursive: true, force: true });
+    }
+  });
   it('ships a doc with liveness ended, regardless of process/heartbeat state', async () => {
     const { store, upserts } = createFakeStore();
     const { uploadTranscript } = createFakeUploader();

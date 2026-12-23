@@ -7,6 +7,45 @@ import * as openCodeCapture from './opencode-export-capture';
 import { resumeTranscript } from './resume-transcript';
 
 describe('resumeTranscript', () => {
+  it('restores only a matching Pi session and cwd into the private session directory', async () => {
+    vi.stubEnv('PI_CODING_AGENT_SESSION_DIR', '/private/sessions');
+    try {
+      const writeFile = vi.fn();
+      const contents = fs.readFileSync(
+        path.join(
+          __dirname,
+          '../../../../libs/telemetry/src/lib/fixtures/pi-session.jsonl',
+        ),
+        'utf8',
+      );
+      const options = {
+        agent: 'pi' as const,
+        sessionId: 'pi-probe',
+        cwd: '/project',
+        claudeProjectsDir: '/unused',
+        transcriptGcsUri: 'gs://bucket/runs/42/pi/pi-probe.jsonl',
+        download: vi.fn().mockResolvedValue(contents),
+        mkdir: vi.fn(),
+        writeFile,
+      };
+      expect(
+        await resumeTranscript({ ...options, sessionId: 'different' }),
+      ).toBeUndefined();
+      expect(
+        await resumeTranscript({ ...options, cwd: '/other' }),
+      ).toBeUndefined();
+      expect(writeFile).not.toHaveBeenCalled();
+      expect(await resumeTranscript(options)).toBe(
+        '/private/sessions/pi-probe.jsonl',
+      );
+      expect(writeFile).toHaveBeenCalledWith(
+        '/private/sessions/pi-probe.jsonl',
+        contents,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('writes the downloaded transcript to the slug-derived path', async () => {
     const download = vi.fn().mockResolvedValue('{"line":1}\n');
     const mkdir = vi.fn();

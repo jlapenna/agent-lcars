@@ -909,13 +909,13 @@ describe('a dispatched run subscribing its Work (#3570)', () => {
       'a recipe run',
       run({ pipeline: 'goose', params: { mode: 'recipe' } }),
       403,
-      'This run’s Work cannot be resumed by an event: only agent runs (claude, codex, opencode, agy) of coding Work can',
+      'This run’s Work cannot be resumed by an event: only agent runs (claude, codex, opencode, agy, pi) of coding Work can',
     ],
     [
       'a review run',
       run({ params: { mode: 'review' } }),
       403,
-      'This run’s Work cannot be resumed by an event: only agent runs (claude, codex, opencode, agy) of coding Work can',
+      'This run’s Work cannot be resumed by an event: only agent runs (claude, codex, opencode, agy, pi) of coding Work can',
     ],
   ] as const)('refuses %s', async (_label, subscriber, status, message) => {
     const ctx = runContext([subscriber]);

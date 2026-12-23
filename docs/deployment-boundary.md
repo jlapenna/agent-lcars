@@ -92,10 +92,10 @@ regardless of how it authenticated. A GitHub Actions caller's signed
 repository maps generically to `github-actions:<owner/repo>`; it is neither a
 Sprinkles-specific branch nor a provider-routing selector.
 
-| Value                    | Env var                     | This deployment                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| grants                   | `AGENT_LCARS_WORK_GRANTS`   | operators, allowed `github-actions:<owner/repo>` automation (`claude`, `codex`, `opencode`, `agy`, `goose`), `svc:telemetry-writer` executor (`claude`, `codex`, `opencode`, `agy`, `goose`), and the interactive operator `svc:work-reader`: `claude`, `codex`, `opencode`, `agy`, `goose`; the `svc:job-scheduler` ticker: `goose`, `claude`, `codex`, `opencode`, `agy` (`work.cron`); the `svc:claw-homelab-ops` zone executor: `claw-investigator`, `claw-default` (`work.executor`); `user:jlapenna` and the maintainer-impersonated `svc:claw-operator` admit `claw-investigator`, `claw-default` (`work.claw.admit`); `svc:linear` (`work.operator`, `channel: "linear"`); `svc:job-secret-operator` (`secrets.admin`); `svc:homelab-observer` (`costs.reader`, `review-metrics.reader`); each workstation's `svc:agent-events-<host>` delivery agent: `goose` (`events.deliver` only) |
-| Google ID token audience | `AGENT_LCARS_WORK_AUDIENCE` | `agent-lcars-work`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Value                    | Env var                     | This deployment                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| grants                   | `AGENT_LCARS_WORK_GRANTS`   | operators, allowed `github-actions:<owner/repo>` automation (`claude`, `codex`, `opencode`, `agy`, `pi`, `goose`), `svc:telemetry-writer` executor (`claude`, `codex`, `opencode`, `agy`, `pi`, `goose`), and the interactive operator `svc:work-reader`: `claude`, `codex`, `opencode`, `agy`, `pi`, `goose`; the `svc:job-scheduler` ticker: `goose`, `claude`, `codex`, `opencode`, `agy`, `pi` (`work.cron`); the `svc:claw-homelab-ops` zone executor: `claw-investigator`, `claw-default` (`work.executor`); `user:jlapenna` and the maintainer-impersonated `svc:claw-operator` admit `claw-investigator`, `claw-default` (`work.claw.admit`); `svc:linear` (`work.operator`, `channel: "linear"`); `svc:job-secret-operator` (`secrets.admin`); `svc:homelab-observer` (`costs.reader`, `review-metrics.reader`); each workstation's `svc:agent-events-<host>` delivery agent: `goose` (`events.deliver` only) |
+| Google ID token audience | `AGENT_LCARS_WORK_AUDIENCE` | `agent-lcars-work`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 Authorized native Work creation, redispatch, replies, and due schedule slots
 enter the durable queue even when the fleet is full. QueueExecutor reserves
@@ -118,8 +118,8 @@ The autoscaler's identities need their own grant rows in
 authenticates with the dedicated `job-scheduler` key
 (`LCARS_SCHEDULER_CREDENTIALS`, never runner-mounted) and its
 `svc:job-scheduler` grant holds the separately checked `work.cron` scope across
-`goose` and the four native coding harnesses (`claude`, `codex`, `opencode`,
-`agy`), where holding `work.cron` for `goose` also identifies it as the
+`goose` and the five native coding harnesses (`claude`, `codex`, `opencode`,
+`agy`, `pi`), where holding `work.cron` for `goose` also identifies it as the
 repository-job automation principal (`#3217`). Neither scope implies
 `work.operator`:
 
@@ -128,13 +128,13 @@ repository-job automation principal (`#3217`). Neither scope implies
   {
     "principal": "svc:telemetry-writer",
     "subjects": ["telemetry-writer@agent-lcars.iam.gserviceaccount.com"],
-    "pipelines": ["claude", "codex", "opencode", "agy", "goose"],
+    "pipelines": ["claude", "codex", "opencode", "agy", "pi", "goose"],
     "scopes": ["work.executor"]
   },
   {
     "principal": "svc:job-scheduler",
     "subjects": ["job-scheduler@agent-lcars.iam.gserviceaccount.com"],
-    "pipelines": ["goose", "claude", "codex", "opencode", "agy"],
+    "pipelines": ["goose", "claude", "codex", "opencode", "agy", "pi"],
     "scopes": ["work.cron"]
   }
 ]
@@ -149,11 +149,11 @@ tests). `pipelines` gates which pipelines the executor may claim, the same
 field an operator's grant uses to gate `create`/`redispatch`. `POST
 /runs/claim` derives selection from that grant alone.
 
-The current operator grants list all four supported coding pipelines (`claude`,
+The operator grants include the four existing coding pipelines (`claude`,
 `codex`, `opencode`, `agy`) — plus `goose` on the maintainer,
 `svc:production-verifier`, interactive `svc:work-reader`, and
 repository-bounded `workflow:member-automation` grants — alongside `workflow:work-create` and Sprinkles' App Hosting service
-principal. Each declares `work.operator` explicitly. The
+principal. Pi is enabled for the maintainer, interactive reader, Linear and both workflow operators. Each declares `work.operator` explicitly. The
 published `work-create.yml` workflow is contract-tested against that list, so
 its provider canaries cannot fail at API admission. The telemetry-writer
 identity remains a provider-neutral executor, distinct from an operator, whose

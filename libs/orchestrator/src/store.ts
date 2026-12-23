@@ -32,6 +32,7 @@ import {
   providerIsCoolingDown,
 } from './provider-cooldown';
 import {
+  claimPeers,
   isQueueAdmissionCandidate,
   pipelineLiveClaimCeiling,
   type ProviderCredentialWindow,
@@ -102,7 +103,7 @@ export function availableQueuePipelines(input: {
       ceiling === undefined ||
       input.liveRuns.filter(
         (run) =>
-          run.pipeline === pipeline &&
+          claimPeers(pipeline).includes(run.pipeline) &&
           run.queue?.state === 'claimed' &&
           (run.state === 'pending' || run.state === 'running'),
       ).length < ceiling
@@ -163,12 +164,13 @@ export function selectFairQueuedRun(
   const reviewing = new Set<string>();
   for (const run of liveRuns) {
     if (
-      granted.has(run.pipeline) &&
+      claimPeers(run.pipeline).some((pipeline) => granted.has(pipeline)) &&
       run.queue?.state === 'claimed' &&
       (run.state === 'pending' || run.state === 'running')
     ) {
       if (run.params?.['mode'] === 'review') reviewing.add(run.pipeline);
-      occupancy.set(run.pipeline, (occupancy.get(run.pipeline) ?? 0) + 1);
+      for (const peer of claimPeers(run.pipeline))
+        occupancy.set(peer, (occupancy.get(peer) ?? 0) + 1);
     }
   }
 

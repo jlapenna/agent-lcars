@@ -44,11 +44,11 @@ import type { WorkCommandDeps } from './work-command-deps';
 export type { WorkCommandDeps } from './work-command-deps';
 
 export const WORK_CLI_USAGE =
-  'usage: work create --repo <owner/name> --pipeline <claude|codex|opencode|agy> [--priority <urgent|normal|background>] --title "<text>" (--description "<text>" | --description-file <path>) [--fallback-pipelines <ordered,csv|none>] [--deliverable report]\n' +
+  'usage: work create --repo <owner/name> --pipeline <claude|codex|opencode|agy|pi> [--priority <urgent|normal|background>] --title "<text>" (--description "<text>" | --description-file <path>) [--fallback-pipelines <ordered,csv|none>] [--deliverable report]\n' +
   '       work status <id> [--watch] | work list [--state <running|done|parked|failed|canceled>] [--repo <owner/name>] | work cancel <id> | work redispatch <id> [--fallback-pipelines <ordered,csv|none>]\n' +
   '       work redispatch <owner/repo>#<n> --mode <implement|review> --request-id <key> [--fallback-pipelines <ordered,csv|none>] (another run of an admitted GitHub issue or PR)\n' +
   '       work cancel <owner/repo>#<n> [--run <run-id>] (cancel its active run only while no executor has claimed it; the anchor stays open)\n' +
-  '       work reply <id> (--text "<text>" | --text-file <path>) [--pipeline <claude|codex|opencode|agy>] [--request-id <key>] [--fresh]\n' +
+  '       work reply <id> (--text "<text>" | --text-file <path>) [--pipeline <claude|codex|opencode|agy|pi>] [--request-id <key>] [--fresh]\n' +
   '       work workflow create <id> <plan.json> | work workflow list | work workflow get <id> | work workflow cancel <id>\n' +
   '       work job invoke --repo <owner/name> --name <recipe> --request-id <key> [--parameters <JSON>] [--profile <name>] | work job get <occurrence-id>\n' +
   '       work secrets <secrets|sets|grants|register|publish|grant|upload NAME|promote NAME --version N|disable NAME|enable NAME> (writes read protected stdin)\n' +
@@ -57,7 +57,7 @@ export const WORK_CLI_USAGE =
   '       work owner <owner/repo>#<n> [--json] (read-only: who Console says is working a GitHub issue or PR)\n' +
   '       work owner linear:<identifier> [--json] | work issue <owner/repo#n|linear:identifier>\n' +
   '       work issues [refresh] --tracker <github|linear> [--repo <owner/name>] [--team <uuid>] [--cursor <cursor>]\n' +
-  '       work dispatch <owner/repo#n|linear:identifier> --pipeline <claude|codex|opencode|agy> --request-id <key> [--repo <owner/name>]\n' +
+  '       work dispatch <owner/repo#n|linear:identifier> --pipeline <claude|codex|opencode|agy|pi> --request-id <key> [--repo <owner/name>]\n' +
   '       work ask --file <question.json> | work say --file <update.json> | work inbox [--ack <questionId>] (native runs only)\n' +
   '       work source [--cursor <cursor>] (inside an LCARS run: read its issue and comments without tracker credentials)\n' +
   '       work review submit --commit <sha> --event <APPROVE|REQUEST_CHANGES> --body-file <path> [--comments-file <path>]\n' +
@@ -909,7 +909,8 @@ export async function executeWorkCommand(
           spec: {
             title,
             description,
-            pipeline: pipeline as 'claude' | 'codex' | 'opencode' | 'agy',
+            pipeline: pipeline as
+              'claude' | 'codex' | 'opencode' | 'agy' | 'pi',
             priority: (priority ?? 'normal') as QueuePriority,
             ...(fallbackPipelines === undefined ? {} : { fallbackPipelines }),
             ...(deliverable === undefined ? {} : { deliverable: 'report' }),

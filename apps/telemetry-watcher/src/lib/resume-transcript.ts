@@ -1,5 +1,9 @@
 import { logger } from '@agent-lcars/logging';
-import { claudeProjectSlugFor, isSafeIdentifier } from '@agent-lcars/telemetry';
+import {
+  claudeProjectSlugFor,
+  isSafeIdentifier,
+  piSessionHeader,
+} from '@agent-lcars/telemetry';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -25,7 +29,7 @@ const codexHeader = z.object({
 
 export interface ResumeTranscriptOptions {
   /** Defaults to 'claude-code' so existing callers are unchanged. */
-  agent?: 'claude-code' | 'codex' | 'opencode' | 'antigravity';
+  agent?: 'claude-code' | 'codex' | 'opencode' | 'antigravity' | 'pi';
   sessionId: string;
   transcriptGcsUri: string;
   cwd: string;
@@ -76,6 +80,10 @@ function destinationFor(options: ResumeTranscriptOptions): string | undefined {
       'sessions/1970/01/01',
       `rollout-1970-01-01T00-00-00-${options.sessionId}.jsonl`,
     );
+  }
+  if (options.agent === 'pi') {
+    const dir = process.env['PI_CODING_AGENT_SESSION_DIR'];
+    return dir ? path.join(dir, options.sessionId + '.jsonl') : undefined;
   }
   if (options.agent === 'antigravity') {
     const brainRoot =
@@ -144,6 +152,11 @@ export async function resumeTranscript(
     const contents = await download(options.transcriptGcsUri, {
       projectId: options.projectId,
     });
+    if (options.agent === 'pi') {
+      const header = piSessionHeader(contents.split('\n', 1)[0]);
+      if (header?.id !== options.sessionId || header.cwd !== options.cwd)
+        return undefined;
+    }
     if (options.agent === 'codex') {
       const newline = contents.indexOf('\n');
       let header: unknown;

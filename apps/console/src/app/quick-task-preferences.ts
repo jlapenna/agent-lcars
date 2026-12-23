@@ -13,6 +13,7 @@ function isConfiguredPipeline(value: unknown): value is AgentPipeline {
     value === 'claude' ||
     value === 'codex' ||
     value === 'opencode' ||
+    value === 'pi' ||
     value === 'agy'
   );
 }

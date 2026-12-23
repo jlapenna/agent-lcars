@@ -15,6 +15,7 @@ export const QUEUE_PIPELINE_MAX_LIVE_CLAIMS: Readonly<
 > = Object.freeze({
   codex: 1,
   opencode: 1,
+  pi: 1,
   'inbox-summary': 3,
   'handoff-summary': 1,
 });
@@ -70,6 +71,14 @@ export function parseCredentialWindow(
     refreshDueAt: record['refreshDueAt'],
     observedAt: record['observedAt'],
   };
+}
+
+// These clients use the same local inference backend. Read occupancy for
+// both even if an executor only has permission to claim one of them.
+export function claimPeers(pipeline: string): string[] {
+  return pipeline === 'pi' || pipeline === 'opencode'
+    ? ['opencode', 'pi']
+    : [pipeline];
 }
 
 /** The live-claim ceiling actually in force for a pipeline now. */
@@ -138,6 +147,15 @@ export function projectQueueAdmissionStatus(
       const liveClaims = live.filter(
         (run) => run.queue?.state === 'claimed',
       ).length;
+      const occupied =
+        claimPeers(pipeline).length === 1
+          ? liveClaims
+          : runs.filter(
+              (run) =>
+                claimPeers(pipeline).includes(run.pipeline) &&
+                isLive(run.state) &&
+                run.queue?.state === 'claimed',
+            ).length;
       const maxLiveClaims = pipelineLiveClaimCeiling(
         pipeline,
         now,
@@ -151,7 +169,7 @@ export function projectQueueAdmissionStatus(
         liveClaims,
         eligible:
           providerIsCoolingDown(cooldown, now) ||
-          (maxLiveClaims !== undefined && liveClaims >= maxLiveClaims)
+          (maxLiveClaims !== undefined && occupied >= maxLiveClaims)
             ? 0
             : candidates.length,
         ...(maxLiveClaims === undefined ? {} : { maxLiveClaims }),

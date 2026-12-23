@@ -8,6 +8,7 @@ import {
   OPENCODE_TELEMETRY_PLUGIN,
   OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
 } from './opencode-plugin-source';
+import { PI_EXTENSION } from './pi-extension-source';
 
 /**
  * `lcars integration install|uninstall|status <runtime>`: the self-installing
@@ -46,7 +47,7 @@ interface IntegrationTarget {
 /** Runtimes that register hooks as entries in a settings file. OpenCode
  *  instead loads plugin files from a directory; see the opencode functions
  *  below. */
-type SettingsRuntime = Exclude<HookRuntime, 'opencode'>;
+type SettingsRuntime = Exclude<HookRuntime, 'opencode' | 'pi'>;
 
 export const INTEGRATION_TARGETS: Readonly<
   Record<SettingsRuntime, IntegrationTarget>
@@ -672,11 +673,46 @@ function opencodeStatus(
   };
 }
 
+function piIntegration(
+  home: string,
+  env: NodeJS.ProcessEnv,
+  action: 'status' | 'install' | 'uninstall',
+): IntegrationStatus {
+  const file = path.join(
+    env['PI_CODING_AGENT_DIR'] || path.join(home, '.pi', 'agent'),
+    'extensions',
+    'lcars-telemetry.ts',
+  );
+  const previous = readOptionalUtf8(file);
+  if (
+    action !== 'status' &&
+    previous !== undefined &&
+    !previous.startsWith('// LCARS_INTEGRATION_VERSION=')
+  )
+    throw new Error('Unmanaged Pi extension at ' + file);
+  if (action === 'install') writeAtomically(file, PI_EXTENSION, 0o600);
+  if (action === 'uninstall' && previous !== undefined) fs.unlinkSync(file);
+  const plugin = readOptionalUtf8(file);
+  const match = plugin?.match(/^\/\/ LCARS_INTEGRATION_VERSION=(\d+)/u);
+  const current = plugin === PI_EXTENSION;
+  return {
+    runtime: 'pi',
+    stubInstalled: plugin !== undefined,
+    ...(match && { stubVersion: Number(match[1]) }),
+    stubCurrent: current,
+    entriesPresent: current ? 1 : 0,
+    entriesExpected: 1,
+    duplicateEntries: 0,
+    installed: current,
+  };
+}
+
 export function integrationStatus(
   runtime: HookRuntime,
   homeDirectory: string,
   env: NodeJS.ProcessEnv = process.env,
 ): IntegrationStatus {
+  if (runtime === 'pi') return piIntegration(homeDirectory, env, 'status');
   return runtime === 'opencode'
     ? opencodeStatus(homeDirectory, env)
     : settingsIntegrationStatus(runtime, homeDirectory, env);
@@ -687,6 +723,7 @@ export function installIntegration(
   homeDirectory: string,
   env: NodeJS.ProcessEnv = process.env,
 ): IntegrationStatus {
+  if (runtime === 'pi') return piIntegration(homeDirectory, env, 'install');
   if (runtime !== 'opencode') {
     return settingsInstallIntegration(runtime, homeDirectory, env);
   }
@@ -707,6 +744,7 @@ export function uninstallIntegration(
   homeDirectory: string,
   env: NodeJS.ProcessEnv = process.env,
 ): IntegrationStatus {
+  if (runtime === 'pi') return piIntegration(homeDirectory, env, 'uninstall');
   if (runtime !== 'opencode') {
     return settingsUninstallIntegration(runtime, homeDirectory, env);
   }
@@ -738,11 +776,11 @@ export function uninstallIntegration(
 }
 
 function formatStatus(status: IntegrationStatus): string {
-  if (status.runtime === 'opencode') {
+  if (status.runtime === 'opencode' || status.runtime === 'pi') {
     const plugin = status.stubInstalled
       ? `plugin v${status.stubVersion ?? '?'}${status.stubCurrent ? '' : ' (outdated)'}`
       : 'plugin missing';
-    return `opencode: ${status.installed ? 'installed' : 'not installed'} (${plugin})`;
+    return `${status.runtime}: ${status.installed ? 'installed' : 'not installed'} (${plugin})`;
   }
   const stub = status.stubInstalled
     ? `stub v${status.stubVersion ?? '?'}${status.stubCurrent ? '' : ' (outdated)'}`

@@ -8684,7 +8684,7 @@ describe('reply recovery preserves incomplete delivery output requirements', () 
 
 describe('claw agent runs', () => {
   const ZONE = ['claw-default'];
-  const SHARED = ['claude', 'codex', 'opencode', 'agy', 'goose'];
+  const SHARED = ['claude', 'codex', 'opencode', 'agy', 'pi', 'goose'];
   const agents: AgentStore = {
     list: async () => [],
     read: async (id) =>

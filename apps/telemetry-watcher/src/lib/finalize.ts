@@ -198,6 +198,7 @@ export async function finalizeSidecar(
       claudeProjectsDir: config.claudeProjectsDir,
       codexSessionsDir: config.codexSessionsDir,
       opencodeExportsDir: config.opencodeExportsDir,
+      piAgentDir: config.piAgentDir,
       ...(config.antigravityBrainDir && {
         antigravityBrainDir: config.antigravityBrainDir,
       }),
@@ -354,6 +355,8 @@ async function finalizeSummary(
     if (!owned) return false;
     summary = owned;
   }
+  if (adapter === 'pi' && config.opencodeResolvedModel)
+    summary.resolvedModel = config.opencodeResolvedModel;
   const finalSummary = await applyGitContext(
     summary,
     deps.resolveGitBranch,

@@ -804,9 +804,11 @@ RUN chmod +x /usr/local/bin/lcars
 # and AVX2 variants (about 800 MB on amd64), so the OpenCode packages and
 # npm's download cache leave the layer once the version is recorded.
 ENV FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true
+COPY pi-models.json /usr/local/lib/agent-lcars/pi-models.json
 COPY runtime-clis/package.json runtime-clis/package-lock.json /opt/runner-clis/
 RUN npm ci --prefix /opt/runner-clis --omit=dev --ignore-scripts --cache /tmp/runner-clis-npm-cache && \
     node /opt/runner-clis/node_modules/@anthropic-ai/claude-code/install.cjs && \
+    ln -s /opt/runner-clis/node_modules/.bin/pi /usr/local/bin/pi && pi --version && \
     ln -s /opt/runner-clis/node_modules/.bin/codex /usr/bin/codex && \
     ln -s /opt/runner-clis/node_modules/.bin/claude /usr/bin/claude && \
     case "$TARGETARCH" in \

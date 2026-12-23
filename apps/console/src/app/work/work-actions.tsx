@@ -1,11 +1,12 @@
 'use client';
 
 import type { ItemState } from '@agent-lcars/work/derive';
-import { Button, Group, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { ReplyDialog } from '../item/reply-dialog';
 import { NewSessionCheckbox } from '../new-session-checkbox';
 import { replyAdmissionMessage } from '../reply-admission-message';
 import { showErrorToast } from '../show-error-toast';
@@ -64,12 +65,14 @@ export function WorkActions({
   id,
   state,
   label,
+  context,
   latestRunId,
   cancel,
   redispatch,
   reply,
   recipe = false,
   issueBacked = false,
+  workspace = false,
 }: {
   id: string;
   state: ItemState;
@@ -82,6 +85,7 @@ export function WorkActions({
    *  button. Omitted on a detail page, where the page itself is the
    *  subject. */
   label?: string;
+  context?: { title: string; message?: string };
   latestRunId?: string;
   cancel: WorkAction;
   redispatch: RedispatchAction;
@@ -91,9 +95,15 @@ export function WorkActions({
   reply?: WorkDetailReplyAction;
   recipe?: boolean;
   issueBacked?: boolean;
+  workspace?: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  // A new round arriving through live refresh must not reopen an old dialog.
+  const [replyFor, setReplyFor] = useState<string>();
+  const round = latestRunId ?? id;
+  const [retryFor, setRetryFor] = useState<string>();
+  const [freshRetry, setFreshRetry] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [admission, setAdmission] = useState<{
@@ -143,13 +153,14 @@ export function WorkActions({
     startTransition(async () => {
       const [err] = await redispatch({
         id,
-        ...(fresh && issueBacked ? { resume: false } : {}),
+        ...(freshRetry && issueBacked ? { resume: false } : {}),
       });
       if (err) {
         showErrorToast(err.message);
         return;
       }
-      setFresh(false);
+      setRetryFor(undefined);
+      setFreshRetry(false);
       notifications.show({ message: 'Redispatched', color: 'green' });
       router.refresh();
     });
@@ -179,6 +190,7 @@ export function WorkActions({
             }
           : undefined,
       );
+      setReplyFor(undefined);
       setFresh(false);
       setReplyText('');
       notifications.show({ message: 'Replied', color: 'green' });
@@ -186,6 +198,20 @@ export function WorkActions({
     });
   };
 
+  const retryFirst = workspace && state === 'failed';
+  const retryButton = canRedispatch && (
+    <Button
+      size="compact-sm"
+      variant={retryFirst || !canReply ? 'filled' : 'default'}
+      aria-label={named('Redispatch')}
+      aria-haspopup={issueBacked ? 'dialog' : undefined}
+      disabled={isPending}
+      loading={isPending}
+      onClick={issueBacked ? () => setRetryFor(round) : runRedispatch}
+    >
+      {workspace ? 'Retry' : 'Redispatch'}
+    </Button>
+  );
   return (
     <Stack gap="xs">
       {question && <AgentForm view={question} />}
@@ -200,54 +226,58 @@ export function WorkActions({
         </Stack>
       )}
       {canReply && (
-        <Stack gap={4}>
-          <Textarea
-            label="Reply to the agent"
-            description={
-              state === 'done'
-                ? 'Request a follow-up on this item.'
-                : 'Reply with new instructions, or redispatch to retry without a reply.'
-            }
-            value={replyText}
-            onChange={(event) => setReplyText(event.currentTarget.value)}
-            placeholder="Reply to the agent..."
-            autosize
-            minRows={2}
+        <ReplyDialog
+          context={context}
+          opened={replyFor === round}
+          followUp={state === 'done'}
+          pending={isPending}
+          text={replyText}
+          onChange={setReplyText}
+          onClose={() => setReplyFor(undefined)}
+          onSend={runReply}
+        >
+          <NewSessionCheckbox
+            checked={fresh}
+            onChange={setFresh}
+            disabled={isPending}
           />
-        </Stack>
+        </ReplyDialog>
       )}
-      {(canReply || (issueBacked && canRedispatch)) && (
-        <NewSessionCheckbox
-          checked={fresh}
-          onChange={setFresh}
-          disabled={isPending}
-          item={label}
-        />
+      {issueBacked && canRedispatch && (
+        <Modal
+          opened={retryFor === round}
+          title="Retry work"
+          onClose={() => setRetryFor(undefined)}
+        >
+          <Stack>
+            <Text>{context?.title ?? label}</Text>
+            <NewSessionCheckbox
+              checked={freshRetry}
+              onChange={setFreshRetry}
+              disabled={isPending}
+              item={label}
+            />
+            <Button onClick={runRedispatch} loading={isPending}>
+              Retry work
+            </Button>
+          </Stack>
+        </Modal>
       )}
       <Group gap="xs">
+        {retryFirst && retryButton}
         {canReply && (
           <Button
             size="compact-sm"
+            variant={retryFirst ? 'default' : 'filled'}
             aria-label={named('Reply to')}
-            disabled={isPending || replyText.trim().length === 0}
-            loading={isPending}
-            onClick={runReply}
-          >
-            Reply
-          </Button>
-        )}
-        {canRedispatch && (
-          <Button
-            size="compact-sm"
-            variant={canReply ? 'default' : 'filled'}
-            aria-label={named('Redispatch')}
+            aria-haspopup="dialog"
             disabled={isPending}
-            loading={isPending}
-            onClick={runRedispatch}
+            onClick={() => setReplyFor(round)}
           >
-            Redispatch
+            {state === 'done' ? 'Follow up' : 'Reply'}
           </Button>
         )}
+        {!retryFirst && retryButton}
         {canCancel && (
           <Button
             variant="subtle"
