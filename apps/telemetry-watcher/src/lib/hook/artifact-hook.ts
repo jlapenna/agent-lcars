@@ -6,6 +6,8 @@ import * as path from 'node:path';
 
 const MAX_SHA256_BYTES = 4 * 1024 * 1024;
 const MAX_DEDUPE_ENTRIES = 256;
+const MAX_TRANSCRIPT_TAIL_BYTES = 256 * 1024;
+const MAX_OPENCODE_EXPORT_BYTES = 4 * 1024 * 1024;
 
 const DENIED_QUERY_PARAMS = new Set([
   'awsaccesskeyid',
@@ -65,9 +67,14 @@ export interface ArtifactHookDeps {
   readonly spawnDetachedRegister?: (args: readonly string[]) => void;
 }
 
+export type ArtifactHookRuntime =
+  'claude' | 'codex' | 'opencode' | 'pi' | 'agy';
+
 export interface DeliveredArtifactPublishDeps {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDir?: string;
+  readonly runtime?: ArtifactHookRuntime;
+  readonly transcriptPath?: string;
   readonly title?: string;
   readonly spawnDetachedPublish?: (args: readonly string[]) => void;
 }
@@ -271,13 +278,194 @@ function isAllowedDeliveredPath(
   return allowedDeliveredRoots(env).some((root) => normalized.startsWith(root));
 }
 
+function readTextContent(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  const parts: string[] = [];
+  for (const item of content) {
+    if (typeof item !== 'object' || item === null) continue;
+    const block = item as Record<string, unknown>;
+    if (
+      (block['type'] === 'text' || block['type'] === 'output_text') &&
+      typeof block['text'] === 'string' &&
+      block['text'].trim().length > 0
+    ) {
+      parts.push(block['text']);
+    }
+  }
+  return parts.join('\n');
+}
+
+function readTailUtf8(filePath: string, maxBytes: number): string | undefined {
+  let fd: number | undefined;
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size === 0) return undefined;
+    const length = Math.min(stat.size, maxBytes);
+    const offset = Math.max(0, stat.size - length);
+    const buf = Buffer.alloc(length);
+    fd = fs.openSync(filePath, 'r');
+    const bytesRead = fs.readSync(fd, buf, 0, length, offset);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close error.
+      }
+    }
+  }
+}
+
+/**
+ * Extracts the last assistant text reply from a harness transcript file when
+ * the harness's `Stop` hook payload does not supply `last_assistant_message`
+ * inline (OpenCode export JSON, Pi JSONL, Antigravity `transcript.jsonl`, or
+ * Claude/Codex JSONL fallback).
+ */
+export function extractLastAssistantMessageFromTranscript(
+  transcriptPath: string,
+  runtime?: ArtifactHookRuntime,
+): string {
+  if (!transcriptPath) return '';
+
+  if (runtime === 'opencode') {
+    try {
+      const stat = fs.statSync(transcriptPath);
+      if (
+        !stat.isFile() ||
+        stat.size === 0 ||
+        stat.size > MAX_OPENCODE_EXPORT_BYTES
+      ) {
+        return '';
+      }
+      const parsed = JSON.parse(
+        fs.readFileSync(transcriptPath, 'utf8'),
+      ) as Record<string, unknown>;
+      const messages = Array.isArray(parsed['messages'])
+        ? parsed['messages']
+        : [];
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const msg = messages[i];
+        if (typeof msg !== 'object' || msg === null) continue;
+        const rec = msg as Record<string, unknown>;
+        const info =
+          typeof rec['info'] === 'object' && rec['info'] !== null
+            ? (rec['info'] as Record<string, unknown>)
+            : undefined;
+        // OpenCode 1: { info: { role: 'assistant' }, parts: [{ type: 'text', text }] }
+        if (info?.['role'] === 'assistant') {
+          const text = readTextContent(rec['parts']);
+          if (text.trim()) return text;
+        }
+        // OpenCode 2: { type: 'assistant', content: string | [{ type: 'text', text }] }
+        if (rec['type'] === 'assistant') {
+          const text = readTextContent(rec['content']);
+          if (text.trim()) return text;
+        }
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  }
+
+  const tail = readTailUtf8(transcriptPath, MAX_TRANSCRIPT_TAIL_BYTES);
+  if (!tail) return '';
+  const lines = tail.split(/\r?\n/u);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]?.trim();
+    if (!line || !line.startsWith('{')) continue;
+    let row: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(line);
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        Array.isArray(parsed)
+      ) {
+        continue;
+      }
+      row = parsed as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+
+    // Antigravity: { type: 'PLANNER_RESPONSE', content: '...' }
+    if (
+      (runtime === 'agy' || runtime === undefined) &&
+      row['type'] === 'PLANNER_RESPONSE' &&
+      typeof row['content'] === 'string' &&
+      row['content'].trim().length > 0
+    ) {
+      return row['content'];
+    }
+
+    // Pi: { type: 'message', message: { role: 'assistant', content } }
+    if (
+      (runtime === 'pi' || runtime === undefined) &&
+      row['type'] === 'message' &&
+      typeof row['message'] === 'object' &&
+      row['message'] !== null
+    ) {
+      const msg = row['message'] as Record<string, unknown>;
+      if (msg['role'] === 'assistant') {
+        const text = readTextContent(msg['content']);
+        if (text.trim()) return text;
+      }
+    }
+
+    // Claude JSONL: { type: 'assistant', message: { content } }
+    if (
+      (runtime === 'claude' || runtime === undefined) &&
+      row['type'] === 'assistant' &&
+      typeof row['message'] === 'object' &&
+      row['message'] !== null
+    ) {
+      const msg = row['message'] as Record<string, unknown>;
+      const text = readTextContent(msg['content']);
+      if (text.trim()) return text;
+    }
+
+    // Codex rollout JSONL: event_msg/agent_message or response_item/message
+    if (
+      (runtime === 'codex' || runtime === undefined) &&
+      typeof row['payload'] === 'object' &&
+      row['payload'] !== null
+    ) {
+      const payload = row['payload'] as Record<string, unknown>;
+      if (
+        row['type'] === 'event_msg' &&
+        payload['type'] === 'agent_message' &&
+        typeof payload['message'] === 'string' &&
+        payload['message'].trim().length > 0
+      ) {
+        return payload['message'];
+      }
+      if (
+        row['type'] === 'response_item' &&
+        payload['type'] === 'message' &&
+        payload['role'] === 'assistant'
+      ) {
+        const text = readTextContent(payload['content']);
+        if (text.trim()) return text;
+      }
+    }
+  }
+  return '';
+}
+
 /**
  * Platform-level delivered-artifact auto-publishing on `Stop`: when an
- * admitted workstation session's `last_assistant_message` links local/sandbox
- * deliverables, verifies them on disk, deduplicates per `(sessionId, path,
- * fingerprint)`, and spawns a detached `lcars artifact publish outline` so
- * they appear automatically in Outline, `share-viewer`, and LCARS Console
- * without nagging or blocking the model.
+ * admitted workstation session's final assistant message (inline or read from
+ * the harness's transcript/export) links local/sandbox deliverables, verifies
+ * them on disk, deduplicates per `(sessionId, path, fingerprint)`, and spawns
+ * a detached `lcars artifact publish outline` so they appear automatically in
+ * Outline, `share-viewer`, and LCARS Console without nagging or blocking the
+ * model.
  */
 export function scheduleDeliveredArtifactPublish(
   rawStdin: string,
@@ -305,10 +493,26 @@ export function scheduleDeliveredArtifactPublish(
   const sessionId =
     (typeof record['session_id'] === 'string' && record['session_id']) ||
     (typeof record['conversationId'] === 'string' && record['conversationId']);
-  const message =
+  const inlineMessage =
     typeof record['last_assistant_message'] === 'string'
       ? record['last_assistant_message']
       : '';
+  const transcriptPath =
+    deps.transcriptPath ??
+    (typeof record['transcript_path'] === 'string'
+      ? record['transcript_path']
+      : typeof record['transcriptPath'] === 'string'
+        ? record['transcriptPath']
+        : undefined);
+  const message =
+    inlineMessage.trim().length > 0
+      ? inlineMessage
+      : transcriptPath
+        ? extractLastAssistantMessageFromTranscript(
+            transcriptPath,
+            deps.runtime,
+          )
+        : '';
   if (!sessionId || !message) return { publishedPaths: [] };
 
   const candidates = extractDeliveredLocalPaths(message, deps.env);
