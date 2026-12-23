@@ -33,6 +33,21 @@ retry on a placed worker loss), one active occurrence and overlap=skip. UTC occu
 identity distinguishes repeated DST minutes; nonexistent local minutes do not
 run. The existing five-minute maintenance tick admits at most the latest due
 minute in its five-minute window; older occurrences are never backfilled.
+A scheduled `hindsight-dream` on OpenCode keeps its original Work identity
+queued while the Spark pair is in maintenance, unavailable or unknown. A
+configured executor sends the `X-LCARS-Defer-Scheduled-Dreams: true` header on its claim in these
+states. The store excludes those runs before fair selection. This restriction
+cannot expand the executor grant. Manual requests and other jobs remain
+eligible. No worker starts or attempt is consumed while waiting. Overlapping
+slots still skip. The first eligible claim after recovery can take the waiting
+run. Executors without a configured readiness source keep their previous
+behavior.
+
+The maintenance tick reports the last successful reconciled dream per
+enabled repository from its baseline, including manual successes. A later
+failure leaves that time unchanged. Missing observations are unknown,
+and a job with no successful baseline has no success time.
+
 Unvetoed manual-only jobs (`triggers.manual: true` with no `triggers.schedule`)
 may be invoked directly by an authorized principal without enabling a schedule;
 an explicit disable still records a sticky veto until re-enabled.

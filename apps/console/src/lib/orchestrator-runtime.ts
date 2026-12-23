@@ -51,7 +51,10 @@ import {
 } from './pr-remediation';
 import { labelStoreReads } from './read-accounting';
 import { observeRepositoryAgents } from './repository-agents-runtime';
-import { maintainRepositoryJobs } from './repository-jobs-runtime';
+import {
+  maintainRepositoryJobs,
+  repositoryJobs,
+} from './repository-jobs-runtime';
 import { workGrants } from './work-grants';
 import { reconcileWorkflows } from './workflow-engine';
 
@@ -356,6 +359,8 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
     executeRepositoryJobs: async (deadline) => {
       await maintainRepositoryJobs(deadline, createOrchestratorRuntime());
     },
+    observeDreams: async () =>
+      repositoryJobs(createOrchestratorRuntime()).dreamSuccesses(),
     observeJobCredentials,
     observeRepositoryAgents,
     executeModelWork: (deadline) =>

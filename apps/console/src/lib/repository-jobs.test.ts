@@ -1334,136 +1334,156 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     ).rejects.toThrow('Job disabled');
   });
 
-  it('mints and reconciles a native harness report-v1 job with full run message and baseline carry-forward', async () => {
-    const allocation = { cpu: 2, memory: '6Gi', storage: '24Gi' };
-    const definition = parseJobDefinition(
-      'jlapenna/homelab',
-      'b'.repeat(40),
-      'onduty-daily',
-      stringify({
-        version: 1,
-        description: 'Daily Homelab duty report',
-        triggers: {
-          manual: true,
-          schedule: { cron: '0 15 * * *', timezone: 'UTC' },
-        },
-        execution: {
-          harness: 'opencode',
-          fallbackHarnesses: ['claude'],
-          prompt: './prompt.md',
-          profile: 'repository',
-          timeout: '60m',
-          maxAttempts: 2,
-          resources: { requests: { ...allocation }, limits: { ...allocation } },
-        },
-        inputs: { focus: 'fleet' },
-        parameters: [
-          {
-            key: 'window',
-            description: 'Lookback window',
-            input_type: 'string',
-            requirement: 'optional',
-            default: '24h',
+  it.each(['onduty-daily', 'hindsight-dream'])(
+    'mints and reconciles %s with full run message and baseline carry-forward',
+    async (name) => {
+      const allocation = { cpu: 2, memory: '6Gi', storage: '24Gi' };
+      const definition = parseJobDefinition(
+        'jlapenna/homelab',
+        'b'.repeat(40),
+        name,
+        stringify({
+          version: 1,
+          description: 'Daily Homelab duty report',
+          triggers: {
+            manual: true,
+            schedule: { cron: '0 15 * * *', timezone: 'UTC' },
           },
-        ],
-        concurrency: { maxRuns: 1, overlap: 'skip' },
-        state: { previousSuccessfulResult: true },
-        result: { contract: 'report-v1', requiredArtifacts: ['report.md'] },
-      }),
-      'Inspect {{ focus }} over {{ window }}.\nPrior report:\n{{ baseline }}\n',
-    );
-    const store = new TestStore();
-    const native = new MemoryStore();
-    let at = new Date('2026-10-27T15:00:00.000Z');
-    const orchestrator = new Orchestrator(native, {
-      now: () => at.toISOString(),
-    });
-    const jobs = new RepositoryJobs({
-      store,
-      profiles: () => [],
-      granted: (_principal, _repo, pipeline) =>
-        ['goose', 'opencode', 'claude'].includes(pipeline ?? 'goose'),
-      automationPrincipal: () => 'svc:job-scheduler',
-      now: () => at,
-      runtime: {
-        store: native,
-        orchestrator,
-        drain: async () => ({ dispatched: [], reported: [], failed: [] }),
-      },
-    });
-    const id = jobKey('jlapenna/homelab', 'onduty-daily');
-    store.jobs.set(id, {
-      id,
-      repository: 'jlapenna/homelab',
-      name: 'onduty-daily',
-      definition,
-      enabled: true,
-      enabledBy: 'svc:job-scheduler',
-      activationFloor: '2026-10-26T00:00:00.000Z',
-      refreshedAt: at.toISOString(),
-    });
-    const first = await jobs.admit(
-      id,
-      '2026-10-27T15:00:00.000Z',
-      'svc:job-scheduler',
-      'schedule',
-      definition.digest,
-    );
-    const task = (await native.readTask({ workId: first.workId }))!.task;
-    const spec = workSpecSchema.parse(task.work['spec']);
-    expect(spec.pipeline).toBe('opencode');
-    expect(spec.deliverable).toBe('report');
-    expect(spec.fallbackPipelines).toEqual(['claude']);
-    expect(spec.description).toContain('Inspect fleet over 24h.');
-    expect(spec.description).toContain('Prior report:\nnone');
+          execution: {
+            harness: 'opencode',
+            fallbackHarnesses: ['claude'],
+            prompt: './prompt.md',
+            profile: 'repository',
+            timeout: '60m',
+            maxAttempts: 2,
+            resources: {
+              requests: { ...allocation },
+              limits: { ...allocation },
+            },
+          },
+          inputs: { focus: 'fleet' },
+          parameters: [
+            {
+              key: 'window',
+              description: 'Lookback window',
+              input_type: 'string',
+              requirement: 'optional',
+              default: '24h',
+            },
+          ],
+          concurrency: { maxRuns: 1, overlap: 'skip' },
+          state: { previousSuccessfulResult: true },
+          result: { contract: 'report-v1', requiredArtifacts: ['report.md'] },
+        }),
+        'Inspect {{ focus }} over {{ window }}.\nPrior report:\n{{ baseline }}\n',
+      );
+      const store = new TestStore();
+      const native = new MemoryStore();
+      let at = new Date('2026-10-27T15:00:00.000Z');
+      const orchestrator = new Orchestrator(native, {
+        now: () => at.toISOString(),
+      });
+      const jobs = new RepositoryJobs({
+        store,
+        profiles: () => [],
+        granted: (_principal, _repo, pipeline) =>
+          ['goose', 'opencode', 'claude'].includes(pipeline ?? 'goose'),
+        automationPrincipal: () => 'svc:job-scheduler',
+        now: () => at,
+        runtime: {
+          store: native,
+          orchestrator,
+          drain: async () => ({ dispatched: [], reported: [], failed: [] }),
+        },
+      });
+      const id = jobKey('jlapenna/homelab', name);
+      store.jobs.set(id, {
+        id,
+        repository: 'jlapenna/homelab',
+        name,
+        definition,
+        enabled: true,
+        enabledBy: 'svc:job-scheduler',
+        activationFloor: '2026-10-26T00:00:00.000Z',
+        refreshedAt: at.toISOString(),
+      });
+      const first = await jobs.admit(
+        id,
+        '2026-10-27T15:00:00.000Z',
+        'svc:job-scheduler',
+        'schedule',
+        definition.digest,
+      );
+      const task = (await native.readTask({ workId: first.workId }))!.task;
+      const spec = workSpecSchema.parse(task.work['spec']);
+      expect(spec.pipeline).toBe('opencode');
+      expect(spec.deliverable).toBe('report');
+      expect(spec.fallbackPipelines).toEqual(['claude']);
+      expect(spec.description).toContain('Inspect fleet over 24h.');
+      expect(spec.description).toContain('Prior report:\nnone');
 
-    const run = (await native.listRuns({ workId: first.workId }))[0]!;
-    expect(run.params).toMatchObject({
-      mode: 'implement',
-      jobOccurrence: first.id,
-      maxAttempts: '2',
-    });
-    const largeReport = `# Daily Duty\n\n${'Healthy host check.\n'.repeat(2000)}`;
-    await orchestrator.report(
-      run.runId,
-      await externalizeRunMessage(native, run.runId, {
+      const run = (await native.listRuns({ workId: first.workId }))[0]!;
+      expect(run.params).toMatchObject({
+        mode: 'implement',
+        jobOccurrence: first.id,
+        maxAttempts: '2',
+      });
+      expect(run.params?.['scheduledDream']).toBe(
+        name === 'hindsight-dream' ? 'true' : undefined,
+      );
+      const largeReport = `# Daily Duty\n\n${'Healthy host check.\n'.repeat(2000)}`;
+      await orchestrator.report(
+        run.runId,
+        await externalizeRunMessage(native, run.runId, {
+          ok: true,
+          summary: 'report',
+          message: largeReport,
+        }),
+      );
+      await jobs.reconcile(store.jobs.get(id)!);
+      expect(store.jobs.get(id)!.baseline?.occurrence).toBe(first.id);
+      const settledFirst = (await store.readOccurrence(first.id))!;
+      expect(settledFirst.successful).toBe(true);
+      expect(settledFirst.artifact?.artifacts['report.md']).toBe(largeReport);
+
+      at = new Date('2026-10-28T15:00:00.000Z');
+      store.jobs.get(id)!.refreshedAt = at.toISOString();
+      const second = await jobs.admit(
+        id,
+        '2026-10-28T15:00:00.000Z',
+        'svc:job-scheduler',
+        'schedule',
+        definition.digest,
+      );
+      expect(second.baselineOccurrence).toBe(first.id);
+      const secondTask = (await native.readTask({ workId: second.workId }))!
+        .task;
+      expect(
+        workSpecSchema.parse(secondTask.work['spec']).description,
+      ).toContain('# Daily Duty');
+
+      // A parked report-v1 run must settle unsuccessful and preserve the prior baseline.
+      const secondRun = (await native.listRuns({ workId: second.workId }))[0]!;
+      await orchestrator.report(secondRun.runId, {
         ok: true,
-        summary: 'report',
-        message: largeReport,
-      }),
-    );
-    await jobs.reconcile(store.jobs.get(id)!);
-    expect(store.jobs.get(id)!.baseline?.occurrence).toBe(first.id);
-    const settledFirst = (await store.readOccurrence(first.id))!;
-    expect(settledFirst.successful).toBe(true);
-    expect(settledFirst.artifact?.artifacts['report.md']).toBe(largeReport);
-
-    at = new Date('2026-10-28T15:00:00.000Z');
-    store.jobs.get(id)!.refreshedAt = at.toISOString();
-    const second = await jobs.admit(
-      id,
-      '2026-10-28T15:00:00.000Z',
-      'svc:job-scheduler',
-      'schedule',
-      definition.digest,
-    );
-    expect(second.baselineOccurrence).toBe(first.id);
-    const secondTask = (await native.readTask({ workId: second.workId }))!.task;
-    expect(workSpecSchema.parse(secondTask.work['spec']).description).toContain(
-      '# Daily Duty',
-    );
-
-    // A parked report-v1 run must settle unsuccessful and preserve the prior baseline.
-    const secondRun = (await native.listRuns({ workId: second.workId }))[0]!;
-    await orchestrator.report(secondRun.runId, {
-      ok: true,
-      summary: 'park',
-      message: 'Blocked waiting on operator input',
-    });
-    await jobs.reconcile(store.jobs.get(id)!);
-    expect((await store.readOccurrence(second.id))?.successful).toBe(false);
-    expect(store.jobs.get(id)!.baseline?.occurrence).toBe(first.id);
-  });
+        summary: 'park',
+        message: 'Blocked waiting on operator input',
+      });
+      await jobs.reconcile(store.jobs.get(id)!);
+      expect((await store.readOccurrence(second.id))?.successful).toBe(false);
+      expect(await jobs.dreamSuccesses()).toEqual(
+        name === 'hindsight-dream'
+          ? [
+              {
+                repository: 'jlapenna/homelab',
+                lastSuccess: settledFirst.reconciledAt,
+              },
+            ]
+          : [],
+      );
+      expect(store.jobs.get(id)!.baseline?.occurrence).toBe(first.id);
+    },
+  );
 
   it('reconciles canceled or failed-correction deliverable-v1 harness jobs as unsuccessful and fits near-limit prompts', async () => {
     const allocation = { cpu: 2, memory: '6Gi', storage: '24Gi' };

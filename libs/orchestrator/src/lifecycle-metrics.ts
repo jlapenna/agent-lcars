@@ -4,6 +4,7 @@ import {
   deliveryBindingSchema,
   isLive,
   isPolicyHeldAutomaticReview,
+  isScheduledDream,
   operationalInterventionSchema,
   type OutboxEntry,
   type ReviewClaimPolicy,
@@ -43,7 +44,7 @@ export function projectQueuedBacklog(
   runs: readonly Run[],
   observedAt: string,
   cooldowns: Readonly<Record<string, unknown>> = {},
-  holds: ReviewQueueHolds = {},
+  holds: ReviewQueueHolds & { deferScheduledDreams?: boolean } = {},
 ) {
   const now = Date.parse(observedAt);
   return PIPELINES.map((pipeline) => {
@@ -65,6 +66,10 @@ export function projectQueuedBacklog(
         run.params?.['mode'] === 'review' &&
         reviewWaitIsDeliberate(run, observedAt, holds.reviewBudgetWindow)
       ) {
+        providerWaitRuns++;
+        continue;
+      }
+      if (holds.deferScheduledDreams && isScheduledDream(run)) {
         providerWaitRuns++;
         continue;
       }

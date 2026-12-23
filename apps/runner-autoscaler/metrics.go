@@ -182,7 +182,7 @@ func initRunExitMetrics(pipelines []string) {
 
 // Only the shared executor runs maintenance and reads these observations.
 var registerMaintenanceObservationMetrics = sync.OnceFunc(func() {
-	prometheus.MustRegister(repositoryAgentsMetrics, &queueBacklogMetrics, &sessionReuseMetrics)
+	prometheus.MustRegister(repositoryAgentsMetrics, &queueBacklogMetrics, &sessionReuseMetrics, dreamLastSuccess, dreamObserved)
 })
 
 func recordScheduleTick(success bool) {
