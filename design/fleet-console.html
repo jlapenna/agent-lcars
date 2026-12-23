@@ -89,6 +89,12 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
    AA on every accent. */
 .nav a:hover { background: var(--accent); color: var(--ink-on-accent); }
 .nav a[aria-current="page"] { background: var(--accent); color: var(--ink-on-accent); }
+#paths:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-block-end: var(--space-4); }
+#paths > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); border-left: 3px solid var(--accent); padding-left: var(--space-3); }
+#paths .subnav { margin: 0; }
+#brief { color: var(--ink); background: var(--surface-raised); border: 1px solid var(--control-border); width: min(32rem, 90vw); }
+#brief form { display:grid; gap: var(--space-3); }
+#brief textarea { display:block; width:100%; height:7rem; }
 .nav .eyebrow { align-self: center; padding-right: var(--space-2); }
 .nav a.switch { margin-left: auto; background: var(--surface); border: 1px solid var(--control-border); color: var(--ink); align-items: center; padding-block: 0; }
 .nav a.switch:hover { background: var(--accent); color: var(--ink-on-accent); }
@@ -738,6 +744,22 @@ body[data-work-page="jobs"] .sync-compact { white-space: normal; }
 
   <main class="body" id="main-content" tabindex="-1">
     <nav class="subnav" id="subnav" aria-label="Work pages" data-od-id="work-subnav" hidden></nav>
+    <div id="paths" hidden>
+      <div><h2>Start work</h2><button type="button" class="btn btn-primary" id="new-item">New work</button></div>
+      <div><h2>Continue work</h2><a href="#inbox">Answer decisions →</a>
+        <div class="subnav" id="focus"></div>
+      </div>
+    </div>
+    <dialog id="brief"><form method="dialog">
+      <h2>Create work item</h2>
+      <label>Description<textarea autofocus class="field" placeholder="What should change, or what do you need to know?"></textarea></label>
+      <label>Repo <select class="field"><option>jlapenna/homelab</option></select></label>
+      <label><input type="checkbox"> Read-only report</label>
+      <label>Agent <select class="field"><option>claude</option><option>codex</option></select></label>
+      <label>Priority <select class="field"><option>normal</option><option>urgent</option></select></label>
+      <details><summary>Fallback agents</summary><label><input type="checkbox"> codex</label></details>
+      <button class="btn btn-secondary">Close example</button>
+    </form></dialog>
     <section class="frame" data-od-id="workspace-frame">
       <div class="warnband" id="warnband" role="status" data-od-id="warning-band"></div>
       <form class="toolbar" id="toolbar" data-od-id="toolbar-band" onsubmit="return false"></form>
@@ -756,14 +778,14 @@ const DEST = [
   { key: 'inbox', label: 'Inbox', accent: 'blue', w: 132, count: 4, live: true, title: 'Decision Inbox', sub: 'Pending decisions and completed reports · 4 repos' },
   { key: 'shuttlebay', label: 'Shuttlebay', accent: 'blue', w: 156, title: 'Shuttlebay', sub: 'Runner fleet · live runners and queue status' },
   { key: 'agents', label: 'Agents', accent: 'teal', w: 124, title: 'Agents', sub: 'Each coding agent’s state now' },
-  { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Admitted queue and capacity holds' },
+  { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Start a task or follow up on existing work' },
   { key: 'sessions', label: 'Sessions', accent: 'teal', w: 140, title: 'Session Archive', sub: 'Finished runs and durable session records · last 14 days' },
   { key: 'costs', label: 'Costs', accent: 'gold', w: 112, title: 'Costs', sub: 'Cost ledger · last 14 days · session attribution' },
 ];
 /* Work's sub-pages, one sub-navigation row on each. Jobs' credentials view is
    part of Jobs and has no entry of its own. */
 const WORK_PAGES = [
-  { key: 'items', label: 'Items', title: 'Work', sub: 'Admitted queue and capacity holds' },
+  { key: 'items', label: 'Items', title: 'Work', sub: 'Start a task or follow up on existing work' },
   { key: 'schedules', label: 'Schedules', title: 'Schedules', sub: 'Recurring native work' },
   { key: 'jobs', label: 'Jobs', title: 'Repository jobs', sub: 'Recipes, schedules and results' },
   { key: 'issues', label: 'Issue sources', title: 'Issue sources', sub: 'GitHub and Linear' },
@@ -1057,25 +1079,25 @@ function workDetailPanel() {
       </ol>
     </details></div></section>
     <section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">2 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
-    <div class="round" id="round-1" data-od-id="work-detail-round">
+    <details><summary>Earlier rounds (1)</summary><div class="round" id="round-1" data-od-id="work-detail-round">
       <div class="speaker">user:jlapenna · api</div>
       <p class="said">Is the backup volume on pike filling up?</p>
       <div class="speaker">Agent · report</div>
       <p class="said">No. The volume is at 41% and grew 0.3% over the last week. The nightly job finished at 03:12 with no errors.</p>
-      <div class="seen" data-od-id="work-detail-run-evidence">
-        <div><b>Tool calls</b> · 4 (execute 2, read 1, fetch 1; 1 failed; 1 unfinished)</div>
+      <details class="seen" data-od-id="work-detail-run-evidence">
+        <summary>Run details</summary><div><b>Tool calls</b> · 4 (execute 2, read 1, fetch 1; 1 failed; 1 unfinished)</div>
         <div><b>Harness</b> · openclaw · Stopped: end_turn · Tokens: 51,000 in, 2,000 out, 40,000 cached · Context: 53,000 of 200,000 · Cost: USD 0.0450 · Turn: 41 s</div>
-      </div>
+      </details>
     </div>
-    <div class="round" id="round-2" data-od-id="work-detail-round-total">
+    </details><div class="round" id="round-2" data-od-id="work-detail-round-total">
       <div class="speaker">user:jlapenna · console</div>
       <p class="said">And the snapshots volume?</p>
       <div class="speaker">Agent · report</div>
       <p class="said">At 63%, steady since the retention change on the 4th.</p>
-      <div class="seen" data-od-id="work-detail-run-evidence-total">
-        <div><b>Tool calls</b> · 1 (execute 1)</div>
+      <details class="seen" data-od-id="work-detail-run-evidence-total">
+        <summary>Run details</summary><div><b>Tool calls</b> · 1 (execute 1)</div>
         <div><b>Harness</b> · claude · Stopped: end_turn · Tokens: 44,200 total, 1,000 in, 200 out, 40,000 cached, 3,000 written to cache · Turn: 12 s</div>
-      </div>
+      </details><label>Reply to the agent <textarea class="field" placeholder="Ask a follow-up about this result"></textarea></label>
     </div></div></section>`;
 }
 function runnersPanel() {
@@ -1216,7 +1238,7 @@ const VIEWS = {
   shuttlebay: { warn: true, folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['30m', '1h', '24h', '7d'], '30m', ['1h', '24h', '7d']), '<span class="tb-note">Runner telemetry keeps the last 30 minutes</span>', find('runner lane')],
     body: () => `${admissionPanel()}<div class="stack">${fleetPanel()}${runnersPanel()}</div>` },
   work: { create: false, folded: [repoSelect(), agentSelect(PIPES.map((p) => 'agent:' + p)), '<select class="field" aria-label="Activity"><option>All work</option><option>Event-driven work</option></select>', windowSeg(['1h', '24h', '7d', 'all'], 'all')], after: [more('<select class="field" aria-label="State"><option>All states</option><option>running</option><option>done</option><option>parked</option><option>failed</option><option>canceled</option></select><input class="field" aria-label="Principal" placeholder="All principals"><a href="#work">Clear filters</a>')], tools: [find('title, repo, work id')],
-    primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New work</button>', body: () => queuePanel()+recentWorkPanel()+stoppedPanel()+claimedPanel()+workDetailPanel() },
+    body: () => queuePanel()+recentWorkPanel()+stoppedPanel()+claimedPanel()+workDetailPanel() },
   /* Work sub-pages: render() picks these for #work/schedules and #work/issues;
      Jobs (#work/jobs) is VIEWS.jobs below. */
   schedules: { folded: [repoSelect()], tools: [find('title, repo, cron')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New schedule</button>', body: () => schedulesPanel() },
@@ -1339,6 +1361,9 @@ function render(route) {
   const title = page ? page.title : d.title;
   document.body.dataset.destination = d.key;
   if (page) document.body.dataset.workPage = page.key; else delete document.body.dataset.workPage;
+  $('#paths').hidden = page?.key !== 'items';
+  $('#new-item').onclick = () => $('#brief').showModal();
+  $('#focus').innerHTML = ['All states', 'In progress', 'Parked', 'Failed', 'Completed'].map((label, i) => `<a href="#work/${['items','running','parked','failed','done'][i]}" ${(sub || 'items') === ['items','running','parked','failed','done'][i] ? 'aria-current="page"' : ''}>${label}</a>`).join('');
   const subnav = $('#subnav');
   subnav.hidden = !page;
   subnav.innerHTML = page ? WORK_PAGES.map((p) => `<a href="${workHref(p.key)}" ${p.key === page.key ? 'aria-current="page"' : ''} data-od-id="work-subnav-${p.key}">${p.label}</a>`).join('') : '';

@@ -73,6 +73,29 @@ keeping `repo`, `agent` and `q`. Each saved link lands on the page that now
 owns the state it names, with that state; the exceptions below say where a
 link lands on less than it showed.
 
+## Developer journeys
+
+Work opens with two paths above the filters.
+
+1. **Start work**. New work starts with the desired change or question.
+   The developer chooses a repository and can request a read-only report.
+   A watched repository in scope takes precedence over a remembered default.
+   Keep agent and priority visible, with fallback routing behind a disclosure.
+   Show the target and a link to the created item until dismissed. Schedules,
+   Jobs and Issue sources remain available through Work pages.
+2. **Continue work**. Answer decisions opens the repository's Inbox for an
+   admin. In progress, Parked, Failed and Completed focus the existing list
+   on one state. All states clears that focus. Keep other Work filters,
+   restart paging and clear any stopped preview. Avoid empty queue panels
+   when a state excludes them. State shortcuts use the same Work access
+   as the list. A stopped item is not necessarily a human decision.
+3. **Act on an item**. Read the latest exchange, answer a question, retry
+   after a failure, or follow up on a result without starting another item.
+   Running native work can be canceled. Replies require a stopped or
+   completed round. The source, recipe and GitHub admission rules still
+   decide which actions are available. Keep evidence and run records
+   available for investigation without interleaving them with the reply.
+
 ## Agents
 
 `/agents` (admin only) shows each coding agent's state now, one row per
@@ -154,9 +177,10 @@ address follows the item's anchor, which is either a native work id or a GitHub
 issue, never both. One helper turns an anchor into its address; call sites do
 not choose between the two routes.
 
-The item page has, in order: the summary, the source (issue or native
-description, with edit where allowed, then any source activity), the item's
-actions, then Timeline, Conversation, Runs, Sessions and Deliverables. A section the
+The item page leads with the summary and Conversation. Earlier rounds fold
+above the latest, and each round's execution evidence opens on demand.
+Actions follow the exchange, then Deliverables, Source (including edit and
+source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
@@ -722,7 +746,7 @@ that list sessions (Sessions, Costs).
 | -------------------- | ------------------------------- | ----------------------------------------------------------- | -------------------------------- |
 | Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary        | `repo`, `sel`                    |
 | Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note | —                                |
-| Work                 | repository, agent, window, find | activity; More: state, principal; New work as primary       | `sel`                            |
+| Work                 | repository, agent, window, find | activity; More: state, principal; creation above filters    | `sel`                            |
 | Work › Issue sources | repository                      | tracker; Refresh as primary                                 | —                                |
 | Sessions             | repository, agent, window, find | More: source                                                | `view`, `issue`, `window`, `sel` |
 | Costs                | repository, agent, window, find | source; Export ledger as primary                            | `issue`                          |

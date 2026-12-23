@@ -62,12 +62,14 @@ Decisions the prototype already carries:
   It replaces the toolbar's and subtitle's ad hoc Schedules and Issue sources
   links. The prototype opens on Work › Items; `#work/schedules`, `#work/jobs`
   and `#work/issues` open the other sub-pages.
-- Work detail opens with a Timeline panel after Actions. Its event count
-  stays visible while collapsed. Expand **Full timeline** for an ordered
-  list with UTC timestamps, event descriptions and links to run details.
-  Long entries wrap on phones.
-- Work detail shows each round as its human turn, the agent's turn and, under
-  the agent's turn, two small dim lines of what the run's worker saw the agent
+- Work opens on two paths. Start work launches a goal-first form. Continue
+  work opens decisions or focuses the list on running, parked, failed or
+  completed items. A creation receipt links to the item until dismissed.
+- Work detail folds earlier rounds and technical evidence. Actions and
+  deliverables follow the latest exchange, ahead of source and run history.
+  The Timeline panel follows Source. Expand **Full timeline** to read the events in order with UTC times and links to run details.
+  The conversation shows each round as its human turn, the agent's turn and, under
+  the agent's turn, a disclosure with two small dim lines of what the run's worker saw the agent
   do: its tool calls by kind, then the harness, stop reason, tokens, context,
   cost and turn time. A round with no record shows neither line. The lines
   wrap anywhere, so a phone never scrolls sideways for them. Every word in
