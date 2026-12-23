@@ -241,6 +241,9 @@ export async function processSlack(input: SlackInput, token: string) {
   } finally {
     await retireQuestions(token, address, context);
   }
+  // A continuation has a new run ID but the thread already has its start.
+  // Retire the previous question before suppressing this notification.
+  if (state === 'running' && !update && !runId.endsWith('/r1')) return;
   if (update || !form || (state !== 'running' && state !== 'parked')) {
     const status = { id, state, runId, ...(update ? { update } : {}) };
     await publish(token, address, status, digest(status));

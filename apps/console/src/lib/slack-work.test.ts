@@ -427,7 +427,7 @@ it('links status inline and attaches the only button to the plain text prompt', 
       type: 'section',
       text: {
         type: 'mrkdwn',
-        text: '<https://lcars.test/work/' + view.id + '|LCARS · running>',
+        text: '<https://lcars.test/work/' + view.id + '|Work started>',
         verbatim: true,
       },
     },
@@ -558,7 +558,11 @@ it('keeps a single question while publishing separate progress and retires it be
   expect(
     JSON.stringify(sent('chat.postMessage')).match(/lcars_answer/g),
   ).toHaveLength(1);
-  vi.mocked(interact).mockResolvedValue({ ...view, runId: view.runId + '2' });
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    runId: view.runId + '2',
+    update: 'Another draft ready',
+  });
   api
     .mockResolvedValueOnce(respond({ channel }))
     .mockResolvedValueOnce(respond({ ts: '124.000000' }))
@@ -566,5 +570,37 @@ it('keeps a single question while publishing separate progress and retires it be
   await expect(processSlack(address, 'test')).rejects.toThrow('declined');
   expect(sent('chat.update')).toMatchObject([
     { ts: '124.000000', text: 'LCARS · Question closed' },
+  ]);
+});
+
+it('acknowledges one start across retries and resumes without losing progress or the outcome', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  const resumed = { ...view, runId: 'work:' + view.id + '/r2' };
+  for (const current of [
+    view,
+    view,
+    { ...view, form },
+    { ...view, form, state: 'parked' },
+    resumed,
+    resumed,
+    { ...resumed, update: 'Review complete' },
+    { ...resumed, state: 'done' },
+  ]) {
+    vi.mocked(interact).mockResolvedValue(current);
+    await processSlack(address, 'test');
+  }
+  const messages = sent('chat.postMessage');
+  expect(messages.map((m) => m.text)).toEqual([
+    'Work started',
+    'LCARS · Question',
+    'LCARS · Update',
+    'LCARS · done',
+  ]);
+  expect(JSON.stringify(messages)).not.toContain('LCARS · running');
+  expect(JSON.stringify(messages[2].blocks)).toContain('Review complete');
+  expect(sent('chat.update')).toMatchObject([
+    { text: 'LCARS · Question closed' },
   ]);
 });

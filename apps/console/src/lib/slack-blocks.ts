@@ -54,8 +54,15 @@ export function slackCard(view: InteractionView, url: string) {
       },
     });
   }
-  const text = form ? 'LCARS · Question' : 'LCARS · ' + state;
-  const link = workLink(id, url, form ? 'View work' : text);
+  const progress = state === 'running' && !!update;
+  const text = form
+    ? 'LCARS · Question'
+    : progress
+      ? 'LCARS · Update'
+      : state === 'running'
+        ? 'Work started'
+        : 'LCARS · ' + state;
+  const link = workLink(id, url, form || progress ? 'View work' : text);
   blocks.push(
     blocks.length
       ? { type: 'context', elements: [link] }
