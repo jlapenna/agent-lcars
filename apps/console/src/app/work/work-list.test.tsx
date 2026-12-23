@@ -36,6 +36,22 @@ function renderList(items: ItemView[]) {
 // session-table.test.tsx), so role queries pass `{ hidden: true }` when
 // asserting across both views.
 describe('WorkList', () => {
+  it('shows deploy status alongside Work state in both the table and phone card', () => {
+    render(
+      <MantineProvider>
+        <WorkList
+          items={[
+            { ...item, state: 'done', deploySummary: 'Deploy workflow failed' },
+          ]}
+        />
+      </MantineProvider>,
+    );
+    for (const form of ['row', 'card']) {
+      const row = within(screen.getByTestId('work-' + form + '-' + item.id));
+      expect(row.getByText('done')).toBeInTheDocument();
+      expect(row.getByText('Deploy workflow failed')).toBeInTheDocument();
+    }
+  });
   it('shows the actual fallback pipeline while retaining the requested provider', () => {
     renderList([
       {
