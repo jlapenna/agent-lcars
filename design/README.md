@@ -20,7 +20,13 @@ settings. Regenerate it from the SVG after changing the source, preserving alpha
 node -e 'require("sharp")("design/assets/icons/github-avatar.svg").png().toFile("design/assets/icons/github-avatar.png")'
 ```
 
-`fleet-console.html` is the layout target for the console: its elbow rail,
+[`developer-work.html`](developer-work.html) owns Work Home. It supersedes
+the earlier Work Home example in `fleet-console.html`. Its sample tasks and
+simulated actions illustrate the developer flows. In the app a row opens its
+task before any mutation. GitHub controls depend on the viewer's role and
+available evidence. Work tools groups secondary destinations.
+
+`fleet-console.html` owns the remaining console routes: its elbow rail,
 header, workspace frame, panels and tables are what the routes are built to,
 at three widths — desktop (64em and up), tablet (48–64em: compact elbow,
 destination pills, readout strip) and phone (below 48em: destinations in the

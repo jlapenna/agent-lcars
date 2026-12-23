@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work · LCARS</title>
+<link rel="stylesheet" href="./lcars-core.css">
+<style>
+/* Developer Work — a single reading column. Shared faces and palette live in lcars-core. */
+:root {
+  --bg: color-mix(in srgb, var(--surface) 97%, var(--ink));
+  --fg: var(--ink);
+  --muted: var(--ink-dim);
+  --border: color-mix(in srgb, var(--muted) 17%, var(--bg));
+  --accent: color-mix(in srgb, color-mix(in srgb, var(--periwinkle) 72%, var(--violet)) 60%, var(--ink));
+  --font-body: var(--f-body);
+  --font-display: var(--f-body);
+  --font-mono: var(--f-mono);
+  --gap-xs: var(--space-2);
+  --gap-sm: var(--space-3);
+  --gap-md: var(--space-4);
+  --gap-lg: var(--space-6);
+  --container: 1376px;
+  --gutter: clamp(2rem, 4.4vw, 5rem);
+  --rail: clamp(218px, 17.5vw, 260px);
+  --sidebar: color-mix(in srgb, var(--periwinkle) 8%, var(--bg));
+  --float: color-mix(in srgb, var(--ink) 4%, var(--sidebar));
+  --edge: color-mix(in srgb, var(--control-border) 45%, var(--bg));
+  --radius: 6px;
+  --fs-body: var(--text-base);
+  --fs-meta: var(--text-md);
+}
+*, *::before, *::after { box-sizing: border-box }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 6rem }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: var(--fs-body)/1.5 var(--font-body); text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none }
+button, input, select, textarea { color: inherit; font: inherit; border: 0; background: none; padding: 0; border-radius: 0 }
+button, summary, select { cursor: pointer }
+button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent }
+button:active, .btn:active { transform: translateY(1px) }
+svg { display: block; flex: none; width: 18px; height: 18px }
+h1,h2,h3,h4,p { margin: 0; overflow-wrap: anywhere }
+h1,h2,h3,h4 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; line-height: 1.3; letter-spacing: -.02em }
+h1 { font-size: var(--text-2xl); letter-spacing: -.04em }
+h2 { font-size: var(--text-xl) }
+h3 { font-size: var(--text-lg); letter-spacing: -.01em; font-weight: 500 }
+p { text-wrap: pretty }
+[hidden], .phone { display: none !important }
+.container { max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter) }
+.stack { display: flex; flex-direction: column; gap: var(--gap-md) }
+.row, .row-between { display: flex; align-items: center; gap: var(--gap-sm) }
+.row-between { justify-content: space-between }
+.num, code, kbd { font: 400 var(--text-sm)/1.5 var(--font-mono); font-variant-numeric: tabular-nums }
+.meta { font-size: var(--fs-meta); color: var(--muted) }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  padding: 6px 12px; min-height: var(--control-h); border: 1px solid transparent;
+  border-radius: var(--radius); font-size: var(--text-base); line-height: 1.3; font-weight: 500;
+  transition: background var(--motion-fast), border-color var(--motion-fast);
+}
+.btn svg { width: 16px; height: 16px }
+.btn.btn-primary { background: var(--accent); color: var(--ink-on-accent); border-color: transparent; font-weight: 600 }
+.btn.btn-primary:hover { background: var(--accent-hover); color: var(--ink-on-accent) }
+.btn.btn-secondary { background: var(--surface-tint); color: var(--fg); border-color: var(--edge) }
+.btn.btn-secondary:hover, .btn-ghost:hover { border-color: var(--muted); color: var(--ink-on-muted) }
+.btn-ghost { color: var(--muted) }
+.icon { padding: 0; width: 36px; flex: none }
+.icon svg { width: 20px; height: 20px }
+:focus-visible, .textarea:focus-visible, .input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+#main-content:focus { outline: none }
+
+/* Navigation */
+#rail { position: fixed; inset: 0 auto 0 0; width: var(--rail); background: var(--sidebar); border-right: 1px solid var(--border); overflow-y: auto }
+.rail-body { padding: 0 16px 18px; min-height: 100%; display: flex; flex-direction: column }
+.brand { min-height: 82px; gap: 10px; padding: 0 9px; font: 650 1.375rem/1 var(--f-display); letter-spacing: .06em }
+.signal { display: grid; gap: 3px; width: 32px; justify-items: end }
+.signal i { height: 4px; background: var(--gold); width: 100%; border-radius: 5px 0 0 5px }
+.signal i:nth-child(2) { width: 24px; background: var(--accent) }
+.signal i:last-child { width: 16px; background: var(--teal) }
+.new { width: 100%; min-height: var(--target-min); justify-content: start; font-size: var(--text-lg); gap: 10px; margin-bottom: 24px }
+.new svg { width: 20px; height: 20px }
+kbd { border: 1px solid var(--edge); border-radius: 4px; padding: 0 5px; font-weight: 500 }
+.new kbd { margin-left: auto; border-color: color-mix(in srgb, currentColor 28%, transparent) }
+.navlink { display: flex; min-height: 38px; align-items: center; gap: 12px; padding: 6px 11px; border-radius: var(--radius); font-weight: 500; color: color-mix(in srgb, var(--muted) 60%, var(--fg)); width: 100%; text-align: left; overflow-wrap: anywhere }
+.navlink svg { color: var(--muted) }
+.navlink:hover, .menu-item:hover { background: var(--surface-tint-strong); color: var(--ink-on-muted) }
+.navlink:hover svg { color: inherit }
+.navlink[aria-current] { color: var(--ink-on-muted); background: color-mix(in srgb, var(--periwinkle) 16%, var(--sidebar)) }
+.navlink[aria-current] svg { color: var(--accent-ink) }
+.navlink[aria-current]:hover:not(:focus-visible) { outline: 1px solid var(--control-border) }
+.navlink .num, .navlink svg:last-child:not(:first-child) { margin-left: auto }
+.navlink .num { color: var(--gold); font-weight: 500 }
+.navlink + .navlink { margin-top: 2px }
+.repo-head { margin: 30px 10px 8px; color: var(--muted); font-size: var(--text-sm); font-weight: 500; letter-spacing: .065em; text-transform: uppercase }
+.repos { margin-bottom: 30px }
+.repos .navlink { font-weight: 400; min-height: 35px }
+.repos svg { width: 16px; margin-inline: 1px }
+footer { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border) }
+footer .navlink { color: var(--muted); font-weight: 400; min-height: 35px }
+footer .navlink svg:last-child { width: 15px }
+#workspace { margin-left: var(--rail); min-width: 0 }
+.topnav { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border) }
+.topnav-inner { min-height: 82px; display: flex; align-items: center; gap: 10px; padding-block: 12px }
+.topnav h1 { margin-right: auto }
+#scope { gap: 9px; font-weight: 400; min-width: 0; overflow-wrap: anywhere }
+#scope svg { color: var(--muted) }
+#more { color: var(--fg) }
+#menu { position: absolute; width: min(262px, calc(100vw - 24px)); background: var(--float); border: 1px solid var(--edge); padding: 6px; border-radius: 8px; max-height: 75dvh; overflow: auto }
+.menu-item { width: 100%; padding: 9px 10px; text-align: left; border-radius: 4px; min-height: 40px }
+.menu-item :last-child { margin-left: auto }
+.menu-info { margin: 4px 10px 8px; font-size: var(--text-sm); color: var(--muted) }
+
+/* Layout 7 — each intent owns a log list. */
+main { padding-bottom: 64px; container-type: inline-size }
+.section { padding-top: 26px }
+.section + .section { padding-top: 30px }
+.section h2 { font-size: 1.125rem }
+.group-head { width: 100%; min-height: 44px; padding-bottom: 8px; text-align: left; border-bottom: 1px solid var(--border); gap: 10px; letter-spacing: inherit }
+.count { font-weight: 500; color: var(--muted); min-width: 22px; padding: 2px 6px; background: var(--surface-tint-strong); border-radius: 5px; text-align: center }
+.group-head svg { margin-left: auto; color: var(--muted); width: 16px }
+[aria-expanded=false].group-head svg { transform: rotate(-90deg) }
+.group-head:hover { border-color: var(--control-border) }
+.group-head:hover svg { color: var(--fg) }
+.log-row {
+  display: grid; position: relative; align-items: center;
+  grid-template-columns: 22px minmax(0,1fr) max-content minmax(106px,max-content);
+  grid-template-areas: "mark copy age action"; gap: 16px; padding: 13px 4px; min-height: 70px;
+  border-bottom: 1px solid var(--border);
+}
+.needs .log-row { min-height: 82px; padding-block: 16px }
+.log-row:hover { background: var(--surface-tint) }
+.log-row:hover .open-task { color: var(--ink-on-muted) }
+.log-row .mark { grid-area: mark; justify-self: center; align-self: start; margin-top: 2px }
+.mark svg { width: 20px; height: 20px }
+.ask { color: var(--gold) }
+.review { color: var(--accent-ink) }
+.failed { color: var(--fail-ink) }
+.running { color: var(--accent-ink) }
+.done { color: var(--teal) }
+.copy { grid-area: copy; min-width: 0 }
+.open-task { display: block; text-align: left; overflow-wrap: anywhere; font: inherit; letter-spacing: inherit }
+.open-task:after { content: ''; position: absolute; inset: 0; border-radius: 3px }
+.open-task:focus-visible { outline: 0 }
+.open-task:focus-visible:after { outline: 2px solid var(--focus); outline-offset: 1px }
+.open-task:active { transform: none }
+.log-row:has(.open-task:active) { background: var(--surface-tint-strong) }
+.sub { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; margin-top: 5px; overflow-wrap: anywhere }
+.sub > span { min-width: 0 }
+.sub .ref { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap }
+.ref svg { width: 14px; height: 14px }
+.divider { width: 3px; height: 3px; background: var(--control-border); border-radius: 50% }
+.age { grid-area: age; color: var(--muted); margin-right: 8px; text-align: right }
+.pull { grid-area: action; justify-self: end }
+a.pull, button.pull { position: relative }
+.pull.btn { min-width: 96px; min-height: 32px; padding: 6px 12px; font-size: var(--text-md) }
+.stage { color: var(--muted); font-size: var(--text-md) }
+.output { color: var(--accent-ink); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; min-height: 36px }
+.output svg { width: 16px; height: 16px }
+.output:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 4px }
+.output svg:last-child { width: 14px }
+.blank { padding-block: 32px; color: var(--muted) }
+.blank h3 { color: var(--fg); margin-bottom: 6px }
+.blank .btn { margin-top: 16px }
+.filter-note { padding-top: 16px; flex-wrap: wrap; gap: 8px }
+.filter-note + .section { padding-top: 12px }
+.filter-note span { overflow-wrap: anywhere }
+
+/* Focused task and linked output */
+.back { margin-top: 18px; padding-inline: 0; gap: 8px }
+.back:hover { border-color: transparent; text-decoration: underline }
+.detail { padding-block: 20px }
+.detail h2 { font-size: clamp(1.375rem,3vw,1.75rem); letter-spacing: -.035em }
+.detail-head, .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px }
+.detail-head { padding-bottom: 24px; border-bottom: 1px solid var(--border) }
+.detail-head > div:first-child { flex: 1 1 340px; min-width: 0 }
+.detail-head .sub { margin-top: 10px }
+.turn { display: grid; grid-template-columns: 32px minmax(0,1fr); gap: 14px; padding-block: 26px; border-bottom: 1px solid var(--border) }
+.turn p, .result p, .dialog-body p { font-size: var(--text-lg); line-height: 1.6; white-space: pre-wrap; max-width: 72ch }
+.turn p { margin-top: 8px }
+.turn h3 { font-weight: 600 }
+.avatar { width: 32px; height: 32px; border: 1px solid var(--edge); display: grid; place-items: center; border-radius: 50%; color: var(--muted) }
+.avatar .signal { transform: scale(.53) }
+.result { padding-top: 24px }
+.result h3 { font-weight: 600; margin-bottom: 4px }
+pre { padding: 16px; border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: var(--surface-tint); font: var(--text-md)/1.8 var(--font-mono) }
+.add { color: var(--ok) }
+.detail .actions { justify-content: flex-start; gap: 12px }
+.wrap { overflow-wrap: anywhere }
+dialog { background: var(--sidebar); color: var(--fg); border: 1px solid var(--edge); padding: 0; max-height: 90dvh; width: min(536px, 94vw); max-width: 100%; border-radius: 10px }
+dialog::backdrop { background: color-mix(in srgb,var(--surface) 78%,transparent) }
+html:has(dialog[open]) { overflow: hidden }
+#drawer { margin: 0; height: 100dvh; max-height: 100dvh; width: min(82vw, 304px); border: 0; border-radius: 0 }
+#drawer .brand { justify-content: space-between; min-height: 68px }
+.dialog-top, .dialog-body, .dialog-foot { padding: 18px 24px }
+.dialog-top { padding-block: 12px; border-bottom: 1px solid var(--border) }
+.dialog-body { padding-block: 22px }
+.dialog-foot { border-top: 1px solid var(--border); flex-wrap: wrap; justify-content: flex-end; gap: 8px }
+.dialog-foot .meta { margin-right: auto; font-size: var(--text-sm) }
+.field { display: flex; flex-direction: column; gap: 7px; min-width: 0 }
+.field label, summary, legend { font-weight: 500 }
+.input, .textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--text-lg); min-height: 44px }
+.textarea { min-height: 122px; resize: vertical; line-height: 1.5 }
+.textarea::placeholder, .input::placeholder { color: var(--muted); opacity: 1 }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
+legend { margin-bottom: 8px; padding: 0 }
+.kinds { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px }
+.kinds label { padding: 10px; border: 1px solid var(--control-border); border-radius: var(--radius); cursor: pointer; min-height: 44px }
+.kinds label:has(:checked) { border-color: var(--accent); background: var(--surface-tint-strong) }
+input[type=radio] { accent-color: var(--accent); margin: 0; width: 16px; height: 16px }
+summary { padding-block: 12px; color: var(--muted) }
+summary:hover { color: var(--fg) }
+#notice { position: fixed; inset: auto 16px 24px auto; z-index: 12; max-width: calc(100vw - 32px); background: var(--float); border: 1px solid var(--edge); border-radius: var(--radius); padding: 12px 16px; pointer-events: none }
+#notice:empty { display: none }
+@media (max-width: 64em), (pointer: coarse) {
+  .btn, .navlink, .repos .navlink, .pull.btn, .menu-item, .output, footer .navlink { min-height: var(--target-min) }
+  .icon { width: var(--target-min) }
+  .new kbd { display: none }
+}
+@media (max-width: 52em) {
+  #rail { display: none }
+  #workspace { margin: 0 }
+  .phone { display: inline-flex !important }
+  .topnav-inner { min-height: 64px; gap: 4px; padding: 10px 10px }
+  h1 { font-size: 1.5rem }
+  #scope { font-size: var(--text-md); padding-inline: 9px; gap: 6px }
+  #scope svg:first-child { display: none }
+  #more { order: 2 }
+  #quick { order: 1; margin-left: 4px }
+  .brand { min-height: 68px }
+  .new { margin-bottom: 12px }
+  .repo-head { margin-top: 20px }
+  :root { --gutter: clamp(16px,4vw,32px) }
+}
+@container (max-width: 43rem) {
+  .log-row, .needs .log-row { grid-template-columns: 20px minmax(0,1fr) auto; grid-template-areas: "mark copy copy" ". age action"; gap: 4px 10px; padding: 15px 0 9px }
+  .log-row .age { justify-self: start }
+  .stage { padding-block: 8px }
+  .sub { column-gap: 8px }
+  .section, .section + .section { padding-top: 16px }
+  .group-head { padding-bottom: 4px }
+  .mark svg { width: 18px; height: 18px }
+  .needs .sub { flex-direction: column; align-items: start; gap: 3px }
+  .needs .divider { display: none }
+  .detail-head .actions { width: 100% }
+  .turn { gap: 10px; padding-block: 18px }
+  .detail { padding-top: 12px }
+}
+@media (max-width: 30em) {
+  .dialog-top,.dialog-body,.dialog-foot { padding: 12px 16px }
+  .dialog-foot .meta { flex-basis: 100% }
+  .dialog-foot .btn { flex-grow: 1 }
+  .dialog-body { gap: 12px }
+  .log-row .pull.btn { min-width: 92px }
+  .topnav-inner { padding-inline: 6px }
+  #scope { padding-inline: 6px }
+  .kinds label { gap: 6px }
+}
+@media (max-width: 23em) {
+  h1 { font-size: var(--text-xl) }
+  #scope { font-size: var(--text-sm); gap: 3px; border-color: transparent; background: none; padding-inline: 2px }
+  #scope svg { width: 13px }
+  .topnav-inner { gap: 1px }
+}
+</style>
+</head>
+<body>
+<a class="lcars-skip-link" data-od-id="skip" href="#main-content">Skip to content</a>
+<aside id="rail" data-od-id="sidebar" aria-label="Workspace navigation"></aside>
+<div id="workspace">
+  <header class="topnav" data-od-id="work-header">
+    <div class="container topnav-inner">
+      <button data-od-id="navigation" id="nav" class="btn icon btn-ghost phone" aria-label="Open navigation" aria-haspopup="dialog"></button>
+      <h1 data-od-id="work-heading">Work</h1>
+      <button data-od-id="scope" id="scope" class="btn btn-secondary" aria-expanded="false" aria-controls="menu"></button>
+      <button data-od-id="quick-create" id="quick" class="btn icon phone btn-primary" aria-label="New work" data-action="create"></button>
+      <button data-od-id="utilities" id="more" class="btn icon btn-ghost" aria-label="Work options" aria-expanded="false" aria-controls="menu"></button>
+    </div>
+    <div id="menu" data-od-id="menu" hidden></div>
+  </header>
+  <main class="container" id="main-content" data-od-id="work" tabindex="-1"></main>
+</div>
+<dialog id="drawer" data-od-id="drawer" aria-label="Navigation"></dialog>
+<dialog id="modal" data-od-id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="notice" data-od-id="feedback" role="status"></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const main = $('#main-content'), drawer = $('#drawer'), modal = $('#modal'), menu = $('#menu');
+const paths = {
+  menu:'M3 5h18M3 12h18M3 19h18', more:'M5 12h.1M12 12h.1M19 12h.1',
+  plus:'M5 12h14M12 5v14', close:'M5 5l14 14M19 5 5 19', down:'m6 9 6 6 6-6',
+  overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  needs:'M3 14 6 4h12l3 10v6H3zM3 14h5l2 3h4l2-3h5',
+  progress:'M21 12a9 9 0 1 1-9-9M16 4l.2.1M20 8l.1.2',
+  results:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-13 0 3 3 5-6',
+  repo:'M5 18V5a2 2 0 0 1 2-2h12v14H7a2 2 0 0 0 0 4h12v-4M9 7h5M9 17v4',
+  all:'M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2',
+  workflow:'M3 3h6v6H3zM15 15h6v6h-6zM6 9v6a3 3 0 0 0 3 3h6',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
+  jobs:'M13 2 4 14h7l-1 8 10-12h-8z',
+  source:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
+  diagnostics:'M2 12h5l3-8 4 16 3-8h5', arrow:'M5 19 19 5M6 5h13v13',
+  ask:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2ZM8 11h.1M12 11h.1M16 11h.1',
+  review:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  failed:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v6M12 16h.1',
+  reply:'M10 5 3 11l7 6v-4c6 0 9 1 11 6 0-7-3-10-11-10z',
+  retry:'M3 10a9 9 0 1 1 1.6 7M3 4v6h6',
+  pull:'M7 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM5 7v10m2 2a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm14 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM19 17V9a4 4 0 0 0-4-4h-4m3-3-3 3 3 3',
+  file:'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h4', back:'M4 12h16M10 6l-6 6 6 6',
+  user:'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 6 0 0 1 16 0',
+  check:'m4 12 5 5L20 6', search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6'
+};
+function icon(name){
+  return '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="'+(name==='more'?3.5:1.75)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
+}
+const signal = '<span class="signal" aria-hidden="true"><i></i><i></i><i></i></span>';
+const repos = ['agent-lcars','homelab','repo-tools','sync-padd'];
+const views = {overview:'Overview',needs:'Needs you',progress:'In progress',results:'Results',all:'All items'};
+const groups = ['needs','progress','results'];
+const samples = [
+  {id:284,repo:0,kind:'ask',age:'4m',title:'Add repository filters to Work',
+    request:'Let me filter work by repository. Keep the list useful when I switch between projects.',
+    message:'Should the repo filter persist across sessions?'},
+  {id:283,repo:1,issue:731,kind:'review',age:'18m',title:'Rotate backup snapshots',
+    request:'Trim old snapshots on the backup host without removing the last good copy.',
+    message:'Can I keep daily snapshots for 30 days instead of 14?',
+    context:'The weekly job can miss a run when the host sleeps. A 30-day window leaves more recovery points. The last verified snapshot will always be kept.'},
+  {id:282,repo:2,kind:'failed',age:'42m',title:'Update the release workflow',
+    request:'Update the release workflow to use the shared version check. Run the release tests before opening a pull request.',
+    message:'Release tests failed to start',context:'The dependency download timed out before the test suite started. No changes were published. Retry to run the same request again.'},
+  {id:281,repo:0,kind:'running',age:'8m',title:'Add keyboard shortcuts to the inbox',stage:'Writing tests',
+    request:'Add J and K to step between open decisions without moving focus out of the list.',
+    message:'The shortcuts now skip text inputs. I’m testing focus when you answer the last question.'},
+  {id:280,repo:3,kind:'running',age:'23m',title:'Trace duplicate uploads after reconnect',stage:'Investigating',type:'Report',
+    request:'Find out why a PDF can arrive twice when the tablet comes back online.',
+    message:'The file watcher and the retry queue both see the same file. I’m tracing which one claims it first.'},
+  {id:279,repo:1,issue:724,kind:'running',age:'1h',title:'Cache dependencies across runner restarts',stage:'Running checks',
+    request:'Preserve the package cache when a runner restarts, and test a clean install.',
+    message:'The cache survived a restart. I’m checking that a new lockfile invalidates the right entries.'},
+  {id:278,repo:2,kind:'done',age:'2h',title:'Fix branch detection in linked worktrees',pr:418,
+    request:'Use the checkout’s actual branch when the git directory is a file.',
+    message:'Branch detection now uses Git’s symbolic reference. I tested a linked checkout and a detached HEAD.',
+    file:'src/current-branch.ts',before:'const branch = readHead(".git/HEAD");',after:'const branch = git("branch", "--show-current").trim();'},
+  {id:277,repo:0,kind:'done',age:'3h',type:'Report',title:'Audit slow console queries',
+    request:'Identify which query holds up the first render of Work. Recommend a smaller read.',
+    message:'The work list loads each item’s full conversation before it can display the title. The report traces the read and proposes a smaller response.',
+    report:[['Finding','Opening Work reads every message for every visible task. Long discussions delay the first row even though the list only needs the latest question.'],['Recommendation','Return the latest question, state and timestamp with each task. Fetch earlier messages when a reader opens the conversation.'],['Verification','Compare the first list request with short and long threads. The response size should depend on the number of rows, independent of thread length.']]},
+  {id:276,repo:3,kind:'done',age:'5h',title:'Skip temporary files during sync',pr:96,
+    request:'Keep partial downloads out of the upload queue.',
+    message:'The watcher ignores partial and temporary files. Renaming a finished download still schedules it for upload.',
+    file:'uploader/watch.py',before:'if path.is_file():',after:'if path.is_file() and path.suffix not in (".part", ".tmp"):'}
+];
+const storageKey = 'lcars.developer-work.v1';
+let local = true;
+function read(){
+  try {
+    const s=JSON.parse(localStorage.getItem(storageKey));
+    if (s && Array.isArray(s.items) && s.drafts) return s;
+  } catch { local=false }
+  return {items:structuredClone(samples),drafts:{}};
+}
+let state=read();
+function save(){
+  try {localStorage.setItem(storageKey, JSON.stringify(state));local=true} catch {local=false}
+}
+const escapeText = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const stageOf = t => t.kind==='running'?'progress':t.kind==='done'?'results':'needs';
+const source = t => t.issue ? `GitHub #${t.issue}` : `W-${t.id}`;
+const labelOf = t => ({ask:'Reply',review:'Review',failed:'Retry',running:'Add guidance',done:'Follow up'})[t.kind];
+const symbol = {ask:'ask', review:'ask', failed:'failed', running:'progress', done:'results'};
+const dot = '<span class="divider" aria-hidden="true"></span>';
+const byId = id => state.items.find(t=>t.id===Number(id));
+const ageOf = t => {
+  if(!t.updated) return t.age;
+  const m=Math.floor((Date.now()-t.updated)/60000);
+  return m<1?'now':m<60?m+'m':m<1440?Math.floor(m/60)+'h':Math.floor(m/1440)+'d';
+};
+let active='overview', repo=-1, query='', selected, output, collapsed=new Set(), timer, menuButton, listY=0;
+function notify(message){
+  clearTimeout(timer);
+  $('#notice').textContent=message+(local?' · Simulated':' · Simulated in this tab');
+  timer=setTimeout(()=>$('#notice').textContent='',3200);
+}
+function url(view=active,r=repo,id='',artifact=false,q=query){
+  const params=new URLSearchParams();
+  if(repos[r])params.set('repo',repos[r]);
+  if(q)params.set('q',q);
+  return `#${view}${id?'/'+id:''}${artifact?'/output':''}${params.size?'?'+params:''}`;
+}
+function go(hash){
+  if(location.hash===hash)render();
+  else location.hash=hash;
+}
+function scoped(t){
+  return (repo===-1||t.repo===repo) && (!query||[t.title,t.message,t.request,t.context,source(t),repos[t.repo],t.pr?'PR #'+t.pr:'',t.type].join(' ').toLowerCase().includes(query.toLowerCase()));
+}
+function rail(){
+  const total=state.items.filter(t=>scoped(t)&&stageOf(t)==='needs').length;
+  function nav(v){
+    return `<a data-od-id="nav-${v}" class="navlink" href="${escapeText(url(v))}" ${active===v?'aria-current="page"':''}>${icon(v)}${views[v]}${v==='needs'&&total?`<span class="num">${total}</span>`:''}</a>`;
+  }
+  const links=[['workflows','workflow','Workflows'],['schedules','clock','Schedules'],['jobs','jobs','Jobs'],['issues','source','Issue sources']];
+  return `<div class="rail-body">
+    <div class="row brand"><div class="row">${signal}LCARS</div><button class="phone btn btn-ghost icon" data-od-id="close-nav" data-action="close" aria-label="Close navigation">${icon('close')}</button></div>
+    <button class="btn btn-primary new" data-od-id="new-work" data-action="create" aria-keyshortcuts="C">${icon('plus')}New work<kbd>C</kbd></button>
+    <nav data-od-id="destinations" aria-label="Work">${['overview',...groups].map(nav).join('')}</nav>
+    <div class="repo-head">Repositories</div>
+    <nav data-od-id="repositories" class="repos" aria-label="Repositories">${repos.map((name,i)=>`<a class="navlink" data-od-id="repo-${name}" href="${url('overview',i,'',false,'')}" ${i===repo?'aria-current="true"':''}>${icon('repo')}${name}</a>`).join('')}</nav>
+    <footer data-od-id="foot-links">${nav('all')}
+    ${links.map(([to,mark,label])=>`<a class="navlink" data-od-id="automation-${to}" href="./fleet-console.html#work/${to}" target="_blank" rel="noopener">${icon(mark)}${label}</a>`).join('')}
+    <a class="navlink" data-od-id="diagnostics" href="./fleet-console.html#deck" target="_blank" rel="noopener">${icon('diagnostics')}Diagnostics${icon('arrow')}</a></footer>
+  </div>`;
+}
+function reference(t){
+  return `<span class="ref">${icon('repo')}${repos[t.repo]} <span class="num">${source(t)}</span></span>`;
+}
+function marker(t){
+  return `<span class="mark ${t.kind}" role="img" aria-label="${({ask:'Question',review:'Review requested',failed:'Failed manual task',running:'In progress',done:'Completed'})[t.kind]}">${icon(symbol[t.kind])}</span>`;
+}
+function resultLink(t){
+  return `<a data-od-id="output-${t.id}" class="pull output" href="${escapeText(url(active,repo,t.id,true))}">${icon(t.pr?'pull':'file')}${t.pr?'PR #'+t.pr:'Report'}${icon('arrow')}</a>`;
+}
+function actionButton(t,detail=false){
+  const name=t.kind==='review'?'review':t.kind==='failed'?'retry':'reply';
+  return `<button class="btn ${detail?'btn-primary':'pull btn-secondary'}" data-od-id="act-${t.id}" data-action="${name}" data-id="${t.id}" aria-label="${labelOf(t)} · ${escapeText(t.title)}">${icon(name)}${labelOf(t)}</button>`;
+}
+function taskRow(t,all=false){
+  const waiting=stageOf(t)==='needs';
+  const primary=waiting?t.message:t.title;
+  const secondary=waiting?`<span>${escapeText(t.title)}</span>${dot}`:'';
+  return `<article class="log-row" data-od-id="row-${t.id}">
+    ${marker(t)}
+    <div class="copy">
+      <h3 data-od-id="title-${t.id}"><a class="open-task" data-od-id="open-${t.id}" href="${escapeText(url(active,repo,t.id))}">${escapeText(primary)}</a></h3>
+      <div class="meta sub">${secondary}${reference(t)}${t.kind==='failed'?`${dot}<span class="failed">Manual task failed</span>`:''}${all&&!waiting?dot+`<span>${views[stageOf(t)]}</span>`:''}</div>
+    </div>
+    <span class="age num">${ageOf(t)}</span>
+    ${waiting?actionButton(t):t.kind==='done'?resultLink(t):`<span class="pull stage">${escapeText(t.stage)}</span>`}
+  </article>`;
+}
+function group(g,items){
+  const expanded=!collapsed.has(g);
+  return `<section class="section ${g}" data-od-id="group-${g}">
+    <h2 data-od-id="heading-${g}"><button class="row group-head" aria-expanded="${expanded}" aria-controls="list-${g}" data-od-id="toggle-${g}" data-action="collapse" data-group="${g}">${views[g]}<span class="num count">${items.length}</span>${icon('down')}</button></h2>
+    <div id="list-${g}" ${expanded?'':'hidden'}>${items.map(t=>taskRow(t,g==='all')).join('')}</div>
+  </section>`;
+}
+function list(){
+  const show=active==='overview'?groups:[active];
+  const content=show.map(g=>{
+    const tasks=state.items.filter(t=>scoped(t)&&(g==='all'||stageOf(t)===g));
+    return tasks.length?group(g,tasks):'';
+  }).join('');
+  const note=query?`<div class="row filter-note"><span>Search results for “${escapeText(query)}”</span><button data-action="clear" data-od-id="clear-search" class="btn btn-ghost">${icon('close')}Clear search</button></div>`:'';
+  return note+(content||`<section class="section blank" data-od-id="empty"><h2 data-od-id="empty-title">${views[active]}</h2><p>${query?'No matching tasks.':active==='needs'?'Nothing needs your attention.':'No tasks in this view.'}</p><button class="btn btn-secondary" data-od-id="show-all" data-action="show-all">Show all work</button></section>`);
+}
+function turn(who,text,when=''){
+  return `<article class="turn"><div class="avatar">${who==='You'?icon('user'):signal}</div><div><div class="row"><h3>${who}</h3><span class="meta num">${escapeText(when)}</span></div><p>${escapeText(text)}</p></div></article>`;
+}
+function detail(t){
+  const artifact=t.pr?'Pull request #'+t.pr:'Report';
+  const actions=output?'':`<div class="actions">${t.kind==='done'?resultLink(t):''}${actionButton(t,true)}</div>`;
+  const summary=output?`${artifact} · ${t.title}`:t.title;
+  const messages=turn('You',t.request)+(t.message?turn('Agent',t.message+(t.context?'\n\n'+t.context:''),t.age):'')+
+    (t.thread||[]).map(m=>turn(m.who,m.text,m.at)).join('');
+  const result=t.pr?`<div class="stack result"><p>${escapeText(t.message)}</p><h3>Changes</h3><code>${t.file}</code><pre><span class="failed">− ${escapeText(t.before)}</span>\n<span class="add">+ ${escapeText(t.after)}</span></pre></div>`:
+    `<div class="stack result">${(t.report||[]).map(([heading,text])=>`<div><h3>${heading}</h3><p>${text}</p></div>`).join('')}</div>`;
+  return `<a class="back btn btn-ghost" data-od-id="back-list" href="${escapeText(url())}">${icon('back')}Back to ${active==='overview'?'work':views[active].toLowerCase()}</a>
+    <section class="section detail" data-od-id="detail-${t.id}">
+      <div class="detail-head"><div><h2 data-od-id="task-title">${escapeText(summary)}</h2>
+        <div class="meta sub">${reference(t)}${dot}<span>${t.type||'Change'}</span>${dot}<span class="${t.kind}">${output?'Example output':t.kind==='failed'?'Manual task failed':t.stage||views[stageOf(t)]}</span></div>
+        ${t.branch?`<p class="meta">Base branch · ${escapeText(t.branch)}</p>`:''}
+      </div>${actions}</div>
+      ${output?result+`<a class="btn btn-ghost back" data-od-id="conversation" href="${escapeText(url(active,repo,t.id))}">${icon('back')}View conversation</a>`:messages}
+    </section>`;
+}
+function render(){
+  closeMenu();
+  dismissDrawer();
+  if(modal.open)modal.close();
+  const [path,params]=location.hash.slice(1).split('?'), [view,id,part]=path.split('/');
+  const filters=new URLSearchParams(params), prior=selected;
+  active=Object.hasOwn(views,view)?view:'overview';
+  repo=repos.indexOf(filters.get('repo'));query=filters.get('q')||'';
+  selected=byId(id);
+  output=selected?.kind==='done' && part==='output';
+  $('#rail').innerHTML=rail();
+  $('#scope').innerHTML=icon('repo')+`<span>${repos[repo]||'All repositories'}</span>`+icon('down');
+  main.innerHTML=selected?detail(selected):list();
+  document.title=(selected?.title||'Work')+' · LCARS';
+  main.querySelectorAll('h3:not([data-od-id])').forEach((el,i)=>el.dataset.odId='detail-heading-'+i);
+  const returning=prior&&!selected&&scoped(prior);
+  const target=returning&&main.querySelector(`[data-od-id="open-${prior.id}"]`);
+  (target||main).focus({preventScroll:true});
+  window.scrollTo(0,target?listY:0);
+}
+function closeMenu(focus=false){
+  if(!menuButton)return;
+  menu.hidden=true;menuButton.setAttribute('aria-expanded','false');
+  if(focus)menuButton.focus();
+  menuButton=null;
+}
+function toggleMenu(button){
+  const same=button===menuButton;
+  closeMenu();
+  if(same)return;
+  menuButton=button;
+  const link=(action,label,glyph,key='')=>`<button data-od-id="option-${action}" class="row menu-item" data-action="${action}">${icon(glyph)}${label}${key?`<kbd>${key}</kbd>`:''}</button>`;
+  menu.innerHTML=button.id==='scope'?['All repositories',...repos].map((name,i)=>`<a class="row menu-item" data-od-id="choose-${i}" href="${escapeText(url(active,i-1))}">${name}${i-1===repo?icon('check'):''}</a>`).join(''):
+    `<div class="menu-info">Local demo · Example data</div>${link('search','Search work','search','/')}${link('reset','Reset demo','retry')}`;
+  menu.hidden=false;
+  button.setAttribute('aria-expanded','true');
+  const box=button.getBoundingClientRect();
+  menu.style.right=Math.max(12,document.documentElement.clientWidth-box.right)+'px';
+  menu.style.top=box.bottom+5+'px';
+  menu.querySelector('.menu-item').focus();
+}
+function showDialog(title,body,submit,handle,draftKey=''){
+  const status=draftKey?(local?'Draft saved locally':'Draft kept in tab'):'Simulated';
+  modal.innerHTML=`<form>
+    <div class="row-between dialog-top"><h2 id="dialog-title" data-od-id="dialog-title">${title}</h2>
+      <button type="button" class="btn btn-ghost icon" data-od-id="dismiss" data-action="close" aria-label="Close">${icon('close')}</button></div>
+    <div class="dialog-body stack">${body}</div>
+    <div class="dialog-foot row"><span class="meta" id="draft-status">${draftKey&&state.drafts[draftKey]?status:'Local demo'}</span>
+      <button type="button" class="btn btn-ghost" data-od-id="cancel" data-action="close">Cancel</button>
+      <button type="submit" class="btn btn-primary" data-od-id="submit">${submit}</button>
+    </div></form>`;
+  const form=modal.querySelector('form');
+  const values=()=>Object.fromEntries(new FormData(form));
+  form.oninput=e=>{
+    e.target.setCustomValidity?.('');
+    if(!draftKey)return;
+    state.drafts[draftKey]=values();save();
+    $('#draft-status').textContent=local?'Draft saved locally':'Draft kept in tab';
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const data=values();
+    if('text' in data&&!data.text.trim()){
+      form.elements.text.setCustomValidity('Enter a message before sending.');
+      form.elements.text.reportValidity();return;
+    }
+    if(draftKey)delete state.drafts[draftKey];
+    modal.close();
+    handle(data);
+  };
+  modal.showModal();
+  (form.querySelector('textarea,input[type=search]')||form.querySelector('[type=submit]')).focus();
+}
+function messageField(label,value=''){
+  return `<div class="field"><label for="text">${label}</label><textarea class="textarea" id="text" data-od-id="message" name="text" maxlength="5000" required>${escapeText(value)}</textarea></div>`;
+}
+function newWork(){
+  const draft=state.drafts.create||{type:'Change',repo:repo<0?0:repo};
+  const body=`<fieldset><legend>Type of work</legend><div class="kinds">
+    ${['Change','Report'].map(kind=>`<label class="row"><input type="radio" name="type" data-od-id="type-${kind.toLowerCase()}" value="${kind}" ${draft.type===kind?'checked':''}>${kind}</label>`).join('')}</div></fieldset>
+    <div class="field"><label for="target">Target repository</label><select name="repo" class="input" data-od-id="target" id="target">${repos.map((name,i)=>`<option value="${i}" ${i===+draft.repo?'selected':''}>${name}</option>`).join('')}</select></div>
+    ${messageField('Instruction',draft.text)}
+    <details ${draft.branch?'open':''}><summary data-od-id="optional-settings">Optional settings</summary>
+      <div class="field"><label for="branch">Base branch</label><input name="branch" class="input" data-od-id="branch" id="branch" maxlength="120" placeholder="Repository default" value="${escapeText(draft.branch)}"></div>
+    </details>`;
+  showDialog('New work',body,'Start work',data=>{
+    const text=data.text.trim(), first=text.split('\n')[0];
+    const t={id:Math.max(...state.items.map(item=>item.id))+1,repo:+data.repo,kind:'running',stage:'Queued',type:data.type,branch:data.branch.trim(),title:first.length>86?first.slice(0,85)+'…':first,request:text,updated:Date.now()};
+    state.items.unshift(t);save();collapsed.delete('progress');
+    go(url('overview',repo===-1?-1:t.repo,'',false,''));notify(data.type+' queued in '+repos[t.repo]);
+  },'create');
+}
+function resume(t,text,status){
+  t.thread ||= [];
+  const at=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  t.thread.push({who:'You',text,at});
+  t.kind='running';t.updated=Date.now();t.stage=status;
+  state.items=[t,...state.items.filter(item=>item.id!==t.id)];
+  collapsed.delete('progress');save();
+  render();notify(status+' · '+source(t));
+}
+function respond(t,review=false){
+  const key='reply-'+t.id;
+  const draft=state.drafts[key]?.text||'';
+  const title=review?'Review request':labelOf(t);
+  const body=`<div class="meta wrap">${escapeText(t.title)} · ${repos[t.repo]} ${source(t)}</div>
+    <p>${escapeText(t.message||t.request)}</p>${t.context?`<p>${escapeText(t.context)}</p>`:''}
+    ${messageField(review?'Decision or requested changes':title,draft)}`;
+  showDialog(title,body,review?'Send decision':t.kind==='done'?'Send follow-up':t.kind==='running'?'Send guidance':'Send reply',data=>{
+    if(t.kind==='done'){
+      const next={id:Math.max(...state.items.map(item=>item.id))+1,title:'Follow up · '+t.title,request:data.text.trim(),repo:t.repo,kind:'running',stage:'Queued',type:t.type,updated:Date.now(),branch:t.branch};
+      state.items.unshift(next);save();collapsed.delete('progress');
+      go(url('overview',repo,next.id,false,''));notify('Follow-up queued');
+    } else resume(t,data.text.trim(),t.kind==='running'?'Guidance sent':'Resuming');
+  },key);
+  if(review){
+    const field=$('#text');
+    if(!field.value)field.placeholder='Approve the proposed window or specify a different one';
+  }
+}
+function openSearch(){
+  showDialog('Search work',`<div class="field"><label for="query">Task, question or reference</label><input type="search" class="input" id="query" data-od-id="query" name="query" value="${escapeText(query)}"></div>`,'Search',data=>{
+    collapsed.clear();go(url('all',repo,'',false,data.query.trim()));
+  });
+}
+$('#quick').innerHTML=icon('plus');$('#nav').innerHTML=icon('menu');$('#more').innerHTML=icon('more');
+$('#nav').onclick=()=>{
+  drawer.replaceChildren($('#rail').firstElementChild);
+  drawer.showModal();
+};
+drawer.onclose=()=>{if(drawer.firstElementChild)$('#rail').replaceChildren(drawer.firstElementChild)};
+function dismissDrawer(){
+  if(!drawer.open)return;
+  drawer.close();
+  if(drawer.firstElementChild)$('#rail').replaceChildren(drawer.firstElementChild);
+}
+document.addEventListener('click',e=>{
+  const el=e.target.closest('a,button');
+  if(el?.id==='scope'||el?.id==='more'){toggleMenu(el);return}
+  const wasMenu=menu.contains(el);
+  closeMenu(wasMenu);
+  if(el?.matches('a, [data-action]'))dismissDrawer();
+  if(!el)return;
+  if(el.matches('a')){
+    if(!selected&&el.closest('.log-row'))listY=window.scrollY;
+    if(el.closest('.rail-body')||wasMenu)collapsed.clear();
+    if(el.hash===location.hash&&!el.target){e.preventDefault();render()}
+    if(el.classList.contains('lcars-skip-link')){e.preventDefault();main.focus();window.scrollTo(0,0)}
+    return;
+  }
+  const {action,id,group}=el.dataset;
+  const t=byId(id);
+  switch(action){
+    case 'create':newWork();break;
+    case 'review':case 'reply':respond(t,action==='review');break;
+    case 'retry':resume(t,'Retry the original request.','Retrying');break;
+    case 'close':if(modal.open)modal.close();break;
+    case 'search':openSearch();break;
+    case 'clear':go(url(active,repo,'',false,''));break;
+    case 'show-all':collapsed.clear();go(url('overview',-1,'',false,''));break;
+    case 'collapse':{
+      const closed=collapsed.has(group);
+      if(closed)collapsed.delete(group);else collapsed.add(group);
+      el.setAttribute('aria-expanded',String(closed));$('#list-'+group).hidden=!closed;
+      break;
+    }
+    case 'reset':
+      showDialog('Reset demo?',`<p>Restore the sample tasks and remove your local changes and drafts?</p>`,'Reset demo',()=>{
+        state={items:structuredClone(samples),drafts:{}};save();collapsed.clear();go('#overview');notify('Example tasks restored');
+      });
+  }
+});
+for(const dialog of [drawer,modal]){
+  dialog.addEventListener('click',event=>{
+    const box=dialog.getBoundingClientRect();
+    if(event.target===dialog&&(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom))dialog.close();
+  });
+}
+document.addEventListener('keydown',e=>{
+  if(modal.open){
+    if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();modal.querySelector('form').requestSubmit()}
+    return;
+  }
+  if(drawer.open)return;
+  if(menuButton){
+    if(e.key==='Escape'){closeMenu(true);return}
+    if(['ArrowDown','ArrowUp'].includes(e.key)){
+      e.preventDefault();const links=[...menu.querySelectorAll('.menu-item')];
+      links[(links.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)+links.length)%links.length].focus();return;
+    }
+    if(e.key==='Tab')closeMenu(true);
+    return;
+  }
+  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
+  if(e.key==='c'||e.key==='/'){e.preventDefault();e.key==='c'?newWork():openSearch()}
+  if(e.key==='Escape'&&selected)go(url());
+});
+window.addEventListener('resize',()=>{closeMenu();if(window.innerWidth>832)dismissDrawer()});
+window.addEventListener('hashchange',render);
+render();
+
+</script>
+</body>
+</html>
