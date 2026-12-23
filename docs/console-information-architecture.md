@@ -310,7 +310,9 @@ For follow-ups, show the strongest session evidence for each attempt.
 Distinguish a requested resume, a restored archive, activity confirming a
 resumed conversation, and a failed restore. Show a fresh start after
 provider startup, distinguishing the operator's explicit choice from a run
-with no compatible session selected. Link the previous session only for
+with no compatible session selected. Explain automatic fresh starts from
+the decision saved at admission, including unavailable telemetry and
+missing archives. Use a generic explanation for older runs without one. Link the previous session only for
 people with session access. On a current restore failure with available
 controls, link to Actions and explain how to retry in a new session.
 Opening the link never dispatches work.

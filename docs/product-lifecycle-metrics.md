@@ -40,8 +40,8 @@ The inclusive rolling hour is `[observedAt-3600s, observedAt]`; old live
 runs and dead letters remain in stock measures. Never use `rate()` or
 `increase()` on these rolling counts, sum overlapping windows, or sum
 collector replicas. Choose one logical collector per fleet; retain its
-job/instance labels. Only the five pipeline labels `claude`, `codex`,
-`opencode`, `agy`, `unknown` are possible. No repo, task/run/request ID, principal,
+job/instance labels. Only the six pipeline labels `claude`, `codex`,
+`opencode`, `agy`, `pi`, `unknown` are possible. No repo, task/run/request ID, principal,
 error prose, token, URL, or monetary estimate becomes a metric label.
 
 Every metric has HELP metadata and gauge TYPE metadata. Latency uses
@@ -51,6 +51,30 @@ of reserved histogram `_bucket`/`le`/`_count`/`_sum` names. These are rolling
 distributions, not Prometheus histograms; do not apply `histogram_quantile()`
 directly. The admission warning compares the bounded samples with the
 observation denominator. Check a live export with `promtool check metrics`.
+
+### Issue session reuse
+
+The full export and the shared executor use the same rolling hour of
+settled GitHub and Linear issue follow-ups, grouped by the admitted pipeline.
+Use the terminal event clock. Count each recorded reply, redispatch or
+event admission once. Exclude first dispatches, standalone Work, PR reviews,
+internal retries and fallbacks, and legacy runs without a recorded decision.
+
+- `lcars_product_session_eligible_window{pipeline}` counts automatic
+  follow-ups with compatible history, provider and access. A missing session,
+  missing archive or failed telemetry read can still prevent reuse.
+- `lcars_product_session_reuse_window{pipeline,outcome}` partitions resume
+  requests into `confirmed` (matching activity persisted after restore and
+  startup), `failed` (explicit restore failure), and `unconfirmed` (including
+  a restored file alone). Fresh runs count after recorded provider startup
+  as `explicit_fresh` or `automatic_fresh`. The latter also includes changes
+  of provider or access, so it is not a subset of eligible follow-ups.
+
+The maintenance tick reads at most 1,001 recent runs in the hour. Omit the
+observation if more than 1,000 match, the read fails or the reply budget
+would be exceeded. A complete idle observation reports zeroes. Homelab
+gates dashboard queries on a fresh observation. The review-only scope is
+unchanged.
 
 All names below have prefix `lcars_product_`.
 
