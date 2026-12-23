@@ -6,10 +6,10 @@ import type { ReactNode } from 'react';
 
 import { actionItemFromGithubAnchorProjection } from '../../lib/action-items';
 import { agentEventSubscriptionStore } from '../../lib/agent-event-store';
-import { readNativeEventWait } from '../../lib/native-event-wait';
 import { getCachedQueueItems } from '../../lib/dashboard-data';
 import { getWatchedRepos } from '../../lib/github-client';
 import { itemHref } from '../../lib/item-href';
+import { readNativeEventWait } from '../../lib/native-event-wait';
 import { getTaskDetail } from '../../lib/task-detail';
 import { repoKey } from '../../lib/watched-repo';
 import { ConsoleMarkdown } from '../console-markdown';

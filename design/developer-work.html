@@ -8,30 +8,33 @@
 <style>
 /* Developer Work — a single reading column. Shared faces and palette live in lcars-core. */
 :root {
-  --bg: color-mix(in srgb, var(--surface) 97%, var(--ink));
+  --bg: var(--surface);
   --fg: var(--ink);
   --muted: var(--ink-dim);
-  --border: color-mix(in srgb, var(--muted) 17%, var(--bg));
-  --accent: color-mix(in srgb, color-mix(in srgb, var(--periwinkle) 72%, var(--violet)) 60%, var(--ink));
+  --border: var(--hairline);
+  --accent: var(--periwinkle);
   --font-body: var(--f-body);
-  --font-display: var(--f-body);
+  --font-display: var(--f-display);
   --font-mono: var(--f-mono);
   --gap-xs: var(--space-2);
   --gap-sm: var(--space-3);
   --gap-md: var(--space-4);
   --gap-lg: var(--space-6);
   --container: 1376px;
-  --gutter: clamp(2rem, 4.4vw, 5rem);
-  --rail: clamp(218px, 17.5vw, 260px);
-  --sidebar: color-mix(in srgb, var(--periwinkle) 8%, var(--bg));
-  --float: color-mix(in srgb, var(--ink) 4%, var(--sidebar));
-  --edge: color-mix(in srgb, var(--control-border) 45%, var(--bg));
-  --radius: 6px;
+  --gutter: clamp(2rem, 3.5vw, 4rem);
+  --rail: 11.5rem;
+  --arm-h: 1.25rem;
+  --knee: 2rem;
+  --outer: 4.5rem;
+  --title-h: 5.25rem;
+  --float: var(--surface-raised);
+  --edge: var(--control-border);
+  --radius: 0;
   --fs-body: var(--text-base);
   --fs-meta: var(--text-md);
 }
 *, *::before, *::after { box-sizing: border-box }
-html { -webkit-text-size-adjust: 100%; scroll-padding-top: 6rem }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--arm-h) + var(--title-h) + 12px) }
 body {
   margin: 0; background: var(--bg); color: var(--fg);
   font: var(--fs-body)/1.5 var(--font-body); text-rendering: optimizeLegibility;
@@ -44,10 +47,11 @@ button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent
 button:active, .btn:active { transform: translateY(1px) }
 svg { display: block; flex: none; width: 18px; height: 18px }
 h1,h2,h3,h4,p { margin: 0; overflow-wrap: anywhere }
-h1,h2,h3,h4 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; line-height: 1.3; letter-spacing: -.02em }
-h1 { font-size: var(--text-2xl); letter-spacing: -.04em }
+h1,h2,h3,h4 { text-wrap: balance; line-height: var(--leading-snug); font-weight: 600 }
+h1,h2 { font-family: var(--font-display); text-transform: uppercase; letter-spacing: var(--tracking-display) }
+h1 { font-size: var(--text-display); font-weight: 700; line-height: var(--leading-tight) }
 h2 { font-size: var(--text-xl) }
-h3 { font-size: var(--text-lg); letter-spacing: -.01em; font-weight: 500 }
+h3 { font-size: var(--text-lg); font-weight: 500 }
 p { text-wrap: pretty }
 [hidden], .phone { display: none !important }
 .container { max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter) }
@@ -73,44 +77,65 @@ p { text-wrap: pretty }
 :focus-visible, .textarea:focus-visible, .input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
 #main-content:focus { outline: none }
 
-/* Navigation */
-#rail { position: fixed; inset: 0 auto 0 0; width: var(--rail); background: var(--sidebar); border-right: 1px solid var(--border); overflow-y: auto }
-.rail-body { padding: 0 16px 18px; min-height: 100%; display: flex; flex-direction: column }
-.brand { min-height: 82px; gap: 10px; padding: 0 9px; font: 650 1.375rem/1 var(--f-display); letter-spacing: .06em }
-.signal { display: grid; gap: 3px; width: 32px; justify-items: end }
-.signal i { height: 4px; background: var(--gold); width: 100%; border-radius: 5px 0 0 5px }
-.signal i:nth-child(2) { width: 24px; background: var(--accent) }
-.signal i:last-child { width: 16px; background: var(--teal) }
-.new { width: 100%; min-height: var(--target-min); justify-content: start; font-size: var(--text-lg); gap: 10px; margin-bottom: 24px }
-.new svg { width: 20px; height: 20px }
-kbd { border: 1px solid var(--edge); border-radius: 4px; padding: 0 5px; font-weight: 500 }
-.new kbd { margin-left: auto; border-color: color-mix(in srgb, currentColor 28%, transparent) }
-.navlink { display: flex; min-height: 38px; align-items: center; gap: 12px; padding: 6px 11px; border-radius: var(--radius); font-weight: 500; color: color-mix(in srgb, var(--muted) 60%, var(--fg)); width: 100%; text-align: left; overflow-wrap: anywhere }
-.navlink svg { color: var(--muted) }
-.navlink:hover, .menu-item:hover { background: var(--surface-tint-strong); color: var(--ink-on-muted) }
-.navlink:hover svg { color: inherit }
-.navlink[aria-current] { color: var(--ink-on-muted); background: color-mix(in srgb, var(--periwinkle) 16%, var(--sidebar)) }
-.navlink[aria-current] svg { color: var(--accent-ink) }
-.navlink[aria-current]:hover:not(:focus-visible) { outline: 1px solid var(--control-border) }
-.navlink .num, .navlink svg:last-child:not(:first-child) { margin-left: auto }
-.navlink .num { color: var(--gold); font-weight: 500 }
-.navlink + .navlink { margin-top: 2px }
-.repo-head { margin: 30px 10px 8px; color: var(--muted); font-size: var(--text-sm); font-weight: 500; letter-spacing: .065em; text-transform: uppercase }
-.repos { margin-bottom: 30px }
-.repos .navlink { font-weight: 400; min-height: 35px }
-.repos svg { width: 16px; margin-inline: 1px }
-footer { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border) }
-footer .navlink { color: var(--muted); font-weight: 400; min-height: 35px }
-footer .navlink svg:last-child { width: 15px }
+/* A single sticky elbow. Its cutout is the workspace ground. */
 #workspace { margin-left: var(--rail); min-width: 0 }
-.topnav { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border) }
-.topnav-inner { min-height: 82px; display: flex; align-items: center; gap: 10px; padding-block: 12px }
-.topnav h1 { margin-right: auto }
+.topnav { position: sticky; top: 0; z-index: 5; background: var(--bg) }
+.rail-head {
+  position: absolute; inset: 0 100% 0 auto; width: var(--rail);
+  display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 16px 16px 0;
+  background: var(--accent); color: var(--ink-on-accent); border-top-left-radius: var(--outer);
+  font: 700 var(--text-2xl)/1.1 var(--font-display); letter-spacing: var(--tracking-display);
+}
+.rail-head::before, .rail-head::after {
+  content: ""; position: absolute; left: 100%; top: var(--arm-h);
+  width: var(--knee); height: var(--knee); pointer-events: none; background: var(--accent);
+}
+.rail-head::after { background: var(--bg); border-top-left-radius: 100% }
+.arm { display: grid; grid-template-columns: 1fr 9% 5% 3%; gap: 6px; height: var(--arm-h); margin-right: var(--gutter) }
+.arm i:first-child { background: var(--accent) }
+.arm i:nth-child(2), .signal i:first-child { background: var(--violet) }
+.arm i:nth-child(3), .signal i:nth-child(2) { background: var(--amber) }
+.arm i:last-child, .signal i:last-child { background: var(--teal) }
+.topnav-inner { min-height: var(--title-h); display: flex; align-items: center; gap: 10px; padding-block: 12px }
+.topnav h1 { margin-right: auto; flex: none }
+#rail { position: fixed; inset: calc(var(--arm-h) + var(--title-h)) auto 0 0; width: var(--rail); overflow-y: auto }
+.rail-body { padding: 4px 0 12px; min-height: 100%; display: flex; flex-direction: column }
+.brand { display: none }
+.signal { display: grid; grid-template-columns: 5fr 3fr 2fr; gap: 3px; width: 100%; height: 5px }
+.new { width: 100%; min-height: 48px; justify-content: start; font-size: var(--text-lg); gap: 10px; margin-bottom: 12px }
+.new svg { width: 20px; height: 20px }
+kbd { border: 1px solid var(--edge); padding: 0 5px; font-weight: 500 }
+.new kbd { margin-left: auto; border-color: color-mix(in srgb, currentColor 45%, transparent) }
+.navlink { display: flex; min-height: 36px; align-items: center; gap: 10px; padding: 6px 12px; font-weight: 500; color: var(--muted); width: 100%; overflow-wrap: anywhere }
+.navlink:hover, .menu-item:hover { background: var(--surface-tint-strong); color: var(--ink-on-muted) }
+.navlink[aria-current] { color: var(--ink-on-accent); background: var(--accent) }
+.navlink[aria-current]:hover { background: var(--accent-hover) }
+.navlink .num, .navlink svg:last-child:not(:first-child) { margin-left: auto }
+.navlink .num { font-weight: 500 }
+.destinations { display: grid; gap: 4px }
+.destinations .navlink {
+  min-height: var(--target-min); background: var(--accent-muted); color: var(--ink-on-muted);
+  font: 600 var(--text-lg)/1.3 var(--font-display); letter-spacing: var(--tracking-display); text-transform: uppercase;
+}
+.destinations .position { font: 500 var(--text-sm)/1.5 var(--font-mono); letter-spacing: 0 }
+.destinations [aria-current] { background: var(--accent); color: var(--ink-on-accent) }
+.destinations .navlink:hover { background: var(--accent-hover); color: var(--ink-on-accent) }
+.destinations [aria-current]:hover { text-decoration: underline; text-underline-offset: 4px }
+.rail-body :focus-visible { outline-offset: -3px }
+.rail-body :is(.btn-primary, [aria-current], .destinations a:hover):focus-visible { outline-color: var(--ink-on-accent) }
+.repo-head { margin: 24px 12px 8px; color: var(--fg); font: 600 var(--text-lg)/1.3 var(--font-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase }
+.repos { margin-bottom: 24px }
+.repos .navlink { font-weight: 400 }
+.repos svg { width: 16px }
+footer { margin-top: auto }
+footer .signal { margin-bottom: 10px }
+footer .navlink { font-weight: 400 }
+footer .navlink svg:last-child { width: 15px }
 #scope { gap: 9px; font-weight: 400; min-width: 0; overflow-wrap: anywhere }
 #scope svg { color: var(--muted) }
 #more { color: var(--fg) }
-#menu { position: absolute; width: min(262px, calc(100vw - 24px)); background: var(--float); border: 1px solid var(--edge); padding: 6px; border-radius: 8px; max-height: 75dvh; overflow: auto }
-.menu-item { width: 100%; padding: 9px 10px; text-align: left; border-radius: 4px; min-height: 40px }
+#menu { position: absolute; width: min(262px, calc(100vw - 24px)); background: var(--float); border: 1px solid var(--edge); padding: 6px; border-radius: var(--radius); max-height: 75dvh; overflow: auto }
+.menu-item { width: 100%; padding: 9px 10px; text-align: left; border-radius: var(--radius); min-height: 40px }
 .menu-item :last-child { margin-left: auto }
 .menu-info { margin: 4px 10px 8px; font-size: var(--text-sm); color: var(--muted) }
 
@@ -118,9 +143,9 @@ footer .navlink svg:last-child { width: 15px }
 main { padding-bottom: 64px; container-type: inline-size }
 .section { padding-top: 26px }
 .section + .section { padding-top: 30px }
-.section h2 { font-size: 1.125rem }
-.group-head { width: 100%; min-height: 44px; padding-bottom: 8px; text-align: left; border-bottom: 1px solid var(--border); gap: 10px; letter-spacing: inherit }
-.count { font-weight: 500; color: var(--muted); min-width: 22px; padding: 2px 6px; background: var(--surface-tint-strong); border-radius: 5px; text-align: center }
+.section h2 { font-size: var(--text-xl) }
+.group-head { width: 100%; min-height: 44px; padding-bottom: 8px; text-align: left; border-bottom: 1px solid var(--border); gap: 10px; letter-spacing: inherit; text-transform: inherit }
+.count { font-weight: 500; color: var(--muted); min-width: 22px; padding: 2px 6px; background: var(--surface-tint-strong); border-radius: var(--radius); text-align: center }
 .group-head svg { margin-left: auto; color: var(--muted); width: 16px }
 [aria-expanded=false].group-head svg { transform: rotate(-90deg) }
 .group-head:hover { border-color: var(--control-border) }
@@ -143,7 +168,7 @@ main { padding-bottom: 64px; container-type: inline-size }
 .done { color: var(--teal) }
 .copy { grid-area: copy; min-width: 0 }
 .open-task { display: block; text-align: left; overflow-wrap: anywhere; font: inherit; letter-spacing: inherit }
-.open-task:after { content: ''; position: absolute; inset: 0; border-radius: 3px }
+.open-task:after { content: ''; position: absolute; inset: 0; border-radius: var(--radius) }
 .open-task:focus-visible { outline: 0 }
 .open-task:focus-visible:after { outline: 2px solid var(--focus); outline-offset: 1px }
 .open-task:active { transform: none }
@@ -152,7 +177,7 @@ main { padding-bottom: 64px; container-type: inline-size }
 .sub > span { min-width: 0 }
 .sub .ref { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap }
 .ref svg { width: 14px; height: 14px }
-.divider { width: 3px; height: 3px; background: var(--control-border); border-radius: 50% }
+.divider { width: 3px; height: 3px; background: var(--control-border); border-radius: var(--radius) }
 .age { grid-area: age; color: var(--muted); margin-right: 8px; text-align: right }
 .pull { grid-area: action; justify-self: end }
 a.pull, button.pull { position: relative }
@@ -173,7 +198,7 @@ a.pull, button.pull { position: relative }
 .back { margin-top: 18px; padding-inline: 0; gap: 8px }
 .back:hover { border-color: transparent; text-decoration: underline }
 .detail { padding-block: 20px }
-.detail h2 { font-size: clamp(1.375rem,3vw,1.75rem); letter-spacing: -.035em }
+.detail h2 { font-size: clamp(1.375rem,3vw,var(--text-2xl)); text-transform: none; letter-spacing: .01em }
 .detail-head, .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px }
 .detail-head { padding-bottom: 24px; border-bottom: 1px solid var(--border) }
 .detail-head > div:first-child { flex: 1 1 340px; min-width: 0 }
@@ -182,19 +207,20 @@ a.pull, button.pull { position: relative }
 .turn p, .result p, .dialog-body p { font-size: var(--text-lg); line-height: 1.6; white-space: pre-wrap; max-width: 72ch }
 .turn p { margin-top: 8px }
 .turn h3 { font-weight: 600 }
-.avatar { width: 32px; height: 32px; border: 1px solid var(--edge); display: grid; place-items: center; border-radius: 50%; color: var(--muted) }
-.avatar .signal { transform: scale(.53) }
+.avatar { width: 32px; height: 32px; border: 1px solid var(--edge); display: grid; place-items: center; border-radius: var(--radius); color: var(--muted) }
+.avatar .signal { width: 22px; gap: 2px }
 .result { padding-top: 24px }
 .result h3 { font-weight: 600; margin-bottom: 4px }
 pre { padding: 16px; border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: var(--surface-tint); font: var(--text-md)/1.8 var(--font-mono) }
 .add { color: var(--ok) }
 .detail .actions { justify-content: flex-start; gap: 12px }
 .wrap { overflow-wrap: anywhere }
-dialog { background: var(--sidebar); color: var(--fg); border: 1px solid var(--edge); padding: 0; max-height: 90dvh; width: min(536px, 94vw); max-width: 100%; border-radius: 10px }
+dialog { background: var(--float); color: var(--fg); border: 1px solid var(--edge); padding: 0; max-height: 90dvh; width: min(536px, 94vw); max-width: 100%; border-radius: var(--radius) }
 dialog::backdrop { background: color-mix(in srgb,var(--surface) 78%,transparent) }
 html:has(dialog[open]) { overflow: hidden }
 #drawer { margin: 0; height: 100dvh; max-height: 100dvh; width: min(82vw, 304px); border: 0; border-radius: 0 }
-#drawer .brand { justify-content: space-between; min-height: 68px }
+#drawer .rail-body { padding: 0 12px 12px }
+#drawer .brand { display: flex; justify-content: space-between; min-height: 64px; font: 700 var(--text-xl)/1 var(--font-display); letter-spacing: var(--tracking-display) }
 .dialog-top, .dialog-body, .dialog-foot { padding: 18px 24px }
 .dialog-top { padding-block: 12px; border-bottom: 1px solid var(--border) }
 .dialog-body { padding-block: 22px }
@@ -220,20 +246,31 @@ summary:hover { color: var(--fg) }
   .icon { width: var(--target-min) }
   .new kbd { display: none }
 }
-@media (max-width: 52em) {
+@media (width < 64em) {
+  :root { --rail: 96px; --arm-h: 16px; --knee: 20px; --outer: 44px; --title-h: 68px; --gutter: clamp(16px,4vw,32px) }
   #rail { display: none }
   #workspace { margin: 0 }
   .phone { display: inline-flex !important }
-  .topnav-inner { min-height: 64px; gap: 4px; padding: 10px 10px }
-  h1 { font-size: 1.5rem }
+  .topnav { padding-left: var(--rail) }
+  .rail-head { left: 0; right: auto; padding: 0; font-size: var(--text-lg); justify-content: center }
+  .rail-head span { position: absolute; bottom: 8px; pointer-events: none }
+  #nav { justify-content: center; width: 100%; min-height: var(--title-h); padding-bottom: 22px; color: var(--ink-on-accent) }
+  #nav svg { width: 22px; height: 22px }
+  #nav:hover svg { width: 26px; height: 26px }
+  #nav:focus-visible { outline-color: var(--ink-on-accent); outline-offset: -6px }
+  .topnav-inner { gap: 6px; padding-block: 8px }
+  h1 { font-size: var(--text-2xl) }
   #scope { font-size: var(--text-md); padding-inline: 9px; gap: 6px }
   #scope svg:first-child { display: none }
   #more { order: 2 }
   #quick { order: 1; margin-left: 4px }
-  .brand { min-height: 68px }
-  .new { margin-bottom: 12px }
   .repo-head { margin-top: 20px }
-  :root { --gutter: clamp(16px,4vw,32px) }
+}
+@media (width < 48em) {
+  :root { --rail: 56px; --arm-h: 10px; --knee: 14px; --outer: 30px; --title-h: 64px }
+  .arm { gap: 4px; margin-right: 8px; grid-template-columns: 1fr 13% 8% 5% }
+  .topnav-inner { gap: 4px; padding-inline: 16px 8px }
+  h1 { font-size: 1.5rem }
 }
 @container (max-width: 43rem) {
   .log-row, .needs .log-row { grid-template-columns: 20px minmax(0,1fr) auto; grid-template-areas: "mark copy copy" ". age action"; gap: 4px 10px; padding: 15px 0 9px }
@@ -255,7 +292,7 @@ summary:hover { color: var(--fg) }
   .dialog-foot .btn { flex-grow: 1 }
   .dialog-body { gap: 12px }
   .log-row .pull.btn { min-width: 92px }
-  .topnav-inner { padding-inline: 6px }
+  .topnav-inner { padding-inline: 12px 4px }
   #scope { padding-inline: 6px }
   .kinds label { gap: 6px }
 }
@@ -263,7 +300,7 @@ summary:hover { color: var(--fg) }
   h1 { font-size: var(--text-xl) }
   #scope { font-size: var(--text-sm); gap: 3px; border-color: transparent; background: none; padding-inline: 2px }
   #scope svg { width: 13px }
-  .topnav-inner { gap: 1px }
+  .topnav-inner { gap: 2px }
 }
 </style>
 </head>
@@ -272,8 +309,12 @@ summary:hover { color: var(--fg) }
 <aside id="rail" data-od-id="sidebar" aria-label="Workspace navigation"></aside>
 <div id="workspace">
   <header class="topnav" data-od-id="work-header">
+    <div class="rail-head" data-od-id="elbow">
+      <button data-od-id="navigation" id="nav" class="row icon phone" aria-label="Open navigation" aria-haspopup="dialog"></button>
+      <span>LCARS</span>
+    </div>
+    <div class="arm" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <div class="container topnav-inner">
-      <button data-od-id="navigation" id="nav" class="btn icon btn-ghost phone" aria-label="Open navigation" aria-haspopup="dialog"></button>
       <h1 data-od-id="work-heading">Work</h1>
       <button data-od-id="scope" id="scope" class="btn btn-secondary" aria-expanded="false" aria-controls="menu"></button>
       <button data-od-id="quick-create" id="quick" class="btn icon phone btn-primary" aria-label="New work" data-action="create"></button>
@@ -400,17 +441,17 @@ function scoped(t){
 }
 function rail(){
   const total=state.items.filter(t=>scoped(t)&&stageOf(t)==='needs').length;
-  function nav(v){
-    return `<a data-od-id="nav-${v}" class="navlink" href="${escapeText(url(v))}" ${active===v?'aria-current="page"':''}>${icon(v)}${views[v]}${v==='needs'&&total?`<span class="num">${total}</span>`:''}</a>`;
+  function nav(v,index){
+    return `<a data-od-id="nav-${v}" class="navlink" href="${escapeText(url(v))}" ${active===v?'aria-current="page"':''}><span class="position" aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${views[v]}${v==='needs'&&total?`<span class="num">${total}</span>`:''}</a>`;
   }
   const links=[['workflows','workflow','Workflows'],['schedules','clock','Schedules'],['jobs','jobs','Jobs'],['issues','source','Issue sources']];
   return `<div class="rail-body">
-    <div class="row brand"><div class="row">${signal}LCARS</div><button class="phone btn btn-ghost icon" data-od-id="close-nav" data-action="close" aria-label="Close navigation">${icon('close')}</button></div>
+    <div class="row brand"><span>LCARS</span><button class="phone btn btn-ghost icon" data-od-id="close-nav" data-action="close" aria-label="Close navigation">${icon('close')}</button></div>
     <button class="btn btn-primary new" data-od-id="new-work" data-action="create" aria-keyshortcuts="C">${icon('plus')}New work<kbd>C</kbd></button>
-    <nav data-od-id="destinations" aria-label="Work">${['overview',...groups].map(nav).join('')}</nav>
+    <nav class="destinations" data-od-id="destinations" aria-label="Work">${['overview',...groups,'all'].map(nav).join('')}</nav>
     <div class="repo-head">Repositories</div>
     <nav data-od-id="repositories" class="repos" aria-label="Repositories">${repos.map((name,i)=>`<a class="navlink" data-od-id="repo-${name}" href="${url('overview',i,'',false,'')}" ${i===repo?'aria-current="true"':''}>${icon('repo')}${name}</a>`).join('')}</nav>
-    <footer data-od-id="foot-links">${nav('all')}
+    <footer data-od-id="foot-links">${signal}
     ${links.map(([to,mark,label])=>`<a class="navlink" data-od-id="automation-${to}" href="./fleet-console.html#work/${to}" target="_blank" rel="noopener">${icon(mark)}${label}</a>`).join('')}
     <a class="navlink" data-od-id="diagnostics" href="./fleet-console.html#deck" target="_blank" rel="noopener">${icon('diagnostics')}Diagnostics${icon('arrow')}</a></footer>
   </div>`;
@@ -515,7 +556,8 @@ function toggleMenu(button){
   menu.hidden=false;
   button.setAttribute('aria-expanded','true');
   const box=button.getBoundingClientRect();
-  menu.style.right=Math.max(12,document.documentElement.clientWidth-box.right)+'px';
+  const width=document.documentElement.clientWidth;
+  menu.style.right=Math.max(12,Math.min(width-box.right,width-menu.offsetWidth-12))+'px';
   menu.style.top=box.bottom+5+'px';
   menu.querySelector('.menu-item').focus();
 }
@@ -675,7 +717,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='c'||e.key==='/'){e.preventDefault();e.key==='c'?newWork():openSearch()}
   if(e.key==='Escape'&&selected)go(url());
 });
-window.addEventListener('resize',()=>{closeMenu();if(window.innerWidth>832)dismissDrawer()});
+window.addEventListener('resize',()=>{closeMenu();if(matchMedia('(min-width: 64em)').matches)dismissDrawer()});
 window.addEventListener('hashchange',render);
 render();
 

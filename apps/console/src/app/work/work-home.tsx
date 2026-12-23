@@ -31,31 +31,6 @@ interface HomeProps {
   watchedRepos: WatchedRepo[];
 }
 
-const paths = {
-  all: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
-  review: 'M3 13h5l2 4h4l2-4h5 M3 13l3-9h12l3 9v7H3z',
-  active: 'M12 3a9 9 0 1 0 9 9M12 7v5l4 2M17 4h.1M20 7h.1',
-  finished: 'M21 12a9 9 0 1 1-5-8M8 11l4 4 9-10',
-  repo: 'M5 3h14v18H5z M9 3v18 M12 7h4',
-};
-function SymbolMark({ name }: { name: keyof typeof paths }) {
-  return (
-    <svg
-      width="17"
-      height="17"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinejoin="round"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d={paths[name]} />
-    </svg>
-  );
-}
-
 function Navigation({
   repo,
   queue,
@@ -66,10 +41,6 @@ function Navigation({
   const scope = repoScopedConsoleHrefs(repo);
   return (
     <div className="desk-side">
-      <Link href="/work" className="desk-brand" prefetch={false}>
-        <i aria-hidden="true" />
-        LCARS
-      </Link>
       {canCreateWork && (
         <QuickTaskButton
           primary
@@ -80,14 +51,14 @@ function Navigation({
         />
       )}
       <nav aria-label="Recent work" className="desk-views">
-        {groups.map(([key, label]) => (
+        {groups.map(([key, label], index) => (
           <Link
             href={homeLink(repo, key)}
             key={key}
             prefetch={false}
             aria-current={queue === key ? 'page' : undefined}
           >
-            <SymbolMark name={key} />
+            <span aria-hidden="true">0{index + 1}</span>
             {label}
           </Link>
         ))}
@@ -103,7 +74,6 @@ function Navigation({
               title={repoKey(r)}
               aria-current={repo === repoKey(r) ? 'page' : undefined}
             >
-              <SymbolMark name="repo" />
               <span>{r.alias || r.name}</span>
             </Link>
           ))}
@@ -343,6 +313,9 @@ export function WorkHome(props: HomeProps) {
     >
       {isAdmin && <LiveDashboard />}
       <div className="desk">
+        <Link href="/work" className="lcars-rail-head" prefetch={false}>
+          LCARS
+        </Link>
         <Navigation {...props} />
         <div className="desk-main">
           <header className="desk-bar">
