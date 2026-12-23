@@ -55,4 +55,4 @@ workspace. The mapping is one-to-one. Reject duplicate channel IDs and duplicate
 repository names ignoring case. Resolve the exact team, app and channel ID
 before admission or delivery. No global repository default or message prefix
 can override this policy. Persist the binding with its original repository
-and refuse drift. The initial proposed pair is #lcars-work and jlapenna/agent-lcars.
+and refuse drift. The initial proposed pair is #agent-lcars and jlapenna/agent-lcars.
