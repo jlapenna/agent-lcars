@@ -7,7 +7,6 @@ import type { ReactNode } from 'react';
 import { actionItemFromGithubAnchorProjection } from '../../lib/action-items';
 import { agentEventSubscriptionStore } from '../../lib/agent-event-store';
 import { getCachedQueueItems } from '../../lib/dashboard-data';
-import { getWatchedRepos } from '../../lib/github-client';
 import { itemHref } from '../../lib/item-href';
 import { readNativeEventWait } from '../../lib/native-event-wait';
 import { getTaskDetail } from '../../lib/task-detail';
@@ -21,26 +20,21 @@ import { GithubDetailReply } from '../task/github-detail-reply';
 import { ReviewWait } from '../task/review-wait';
 import { getItem } from './actions';
 import { context } from './context';
-import { resultRefs } from './result-refs';
+import {
+  deliveryRefs,
+  DeployStatus,
+  githubAnchor,
+  readPull,
+  recentPulls,
+} from './deploy-status';
 import { safeHttpUrl } from './safe-url';
 import {
   OutputLinks,
   pullRequest,
   requestText,
   ThreadHistory,
-  uniquePullRequests,
 } from './thread-history';
 import { homeLink, queueEntry } from './work-queue';
-
-function githubAnchor(id: string) {
-  const match = /^([\w.-]+)\/([\w.-]+)#([1-9]\d{0,9})$/.exec(id);
-  if (!match) return;
-  const repo = getWatchedRepos().find(
-    (r) => repoKey(r) === match[1] + '/' + match[2],
-  );
-  if (repo) return { repo, number: Number(match[3]) };
-  return undefined;
-}
 
 export function deliveryStatus(pr: GithubAnchorProjection) {
   if (pr.mergedAt) return 'Merged';
@@ -66,19 +60,24 @@ export function deliveryStatus(pr: GithubAnchorProjection) {
     .join(' · ');
 }
 
-async function Delivery({ href }: { href: string }) {
+async function Delivery({
+  href,
+  item: work,
+}: {
+  href: string;
+  item?: ItemView;
+}) {
   const key = pullRequest(href);
   const anchor = key && githubAnchor(key);
-  if (!anchor) return <OutputLinks refs={[href]} />;
-  const { runtime } = await context();
+  if (!key || !anchor) return <OutputLinks refs={[href]} />;
   const repo = repoKey(anchor.repo);
-  const pr = await runtime.store
-    .readGithubAnchorProjection({ repo, issue: anchor.number })
-    .catch(() => undefined);
+  const pr = await readPull(repo, anchor.number);
+  const deploy = <DeployStatus item={work} prKey={key} />;
   if (pr?.kind !== 'pr')
     return (
       <div>
         <OutputLinks refs={[href]} /> · Status unavailable
+        {deploy}
       </div>
     );
   const item = actionItemFromGithubAnchorProjection(pr, anchor.repo);
@@ -92,6 +91,7 @@ async function Delivery({ href }: { href: string }) {
         {pr.state === 'open' && <ItemOverflowMenu item={item} />}
       </div>
       <span>{pr.title}</span>
+      {deploy}
       <small>
         Updated <RelativeTime iso={pr.observedAt} variant="compact" />
       </small>
@@ -147,15 +147,12 @@ function Conversation({
   source?: string[];
   children?: ReactNode;
 }) {
-  const refs = [
-    ...new Set(
-      [
-        ...(source ?? []),
-        ...(item?.runs.flatMap((run) => resultRefs(run.result)) ?? []),
-      ].filter((href) => safeHttpUrl(href)),
-    ),
-  ];
-  const pulls = admin ? uniquePullRequests(refs).slice(0, 10) : [];
+  const outputs = [
+    ...(source ?? []),
+    ...(item?.runs.flatMap((run) => deliveryRefs(run, admin)) ?? []),
+  ].filter((href) => safeHttpUrl(href));
+  const refs = [...new Set(outputs)];
+  const pulls = admin ? recentPulls(outputs) : [];
   const result = item?.runs.at(-1)?.result;
   const multipleRounds = item && item.runs.length > 1;
   return (
@@ -194,7 +191,7 @@ function Conversation({
         >
           <h3>Delivery</h3>
           {pulls.map((href) => (
-            <Delivery href={href} key={href} />
+            <Delivery href={href} key={href} item={item} />
           ))}
           <OutputLinks refs={refs.filter((href) => !pulls.includes(href))} />
         </section>

@@ -47,6 +47,7 @@ export type TaskDetailResult =
       item: ActionItem;
       repo: WatchedRepo;
       anchorState: 'open' | 'closed';
+      mergeCommit?: string;
       /** Server-owned anchor projection timestamp. */
       generatedAt: string;
       /** The task's immutable Work specification, when this anchor has an
@@ -143,6 +144,11 @@ export async function getTaskDetail(
     item,
     repo,
     anchorState: projection.state,
+    ...(projection.kind === 'pr' &&
+    projection.mergedAt &&
+    projection.mergeCommit
+      ? { mergeCommit: projection.mergeCommit }
+      : {}),
     generatedAt: projection.observedAt,
     ...(state?.spec === undefined ? {} : { spec: state.spec }),
     ...(state?.item === undefined

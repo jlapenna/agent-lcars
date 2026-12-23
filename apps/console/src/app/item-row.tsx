@@ -47,8 +47,10 @@ import { type WorkAction, WorkActions } from './work/work-actions';
  * - `waiting`, a GitHub item on a wait: Bridge's post-deploy and blocked
  *   items (`card`), previewing in the pane through `selectHref`.
  */
+export type WorkRowItem = ItemView & { deploySummary?: string };
+
 export type ItemRowProps =
-  | { form: 'table' | 'card'; item: ItemView; admitted: boolean }
+  | { form: 'table' | 'card'; item: WorkRowItem; admitted: boolean }
   | {
       form: 'card';
       stopped: WorkSummary;
@@ -149,7 +151,7 @@ function ItemStateMark({ item }: { item: ItemView }) {
   );
 }
 
-function ItemCell({ item }: { item: ItemView }) {
+function ItemCell({ item }: { item: WorkRowItem }) {
   const run = latestRun(item.runs);
   const message = item.state !== 'running' && run?.result?.message?.trim();
   return (
@@ -167,6 +169,7 @@ function ItemCell({ item }: { item: ItemView }) {
       >
         {workTitle(item)}
       </Anchor>
+      {item.deploySummary && <Text size="sm">{item.deploySummary}</Text>}
       {message && (
         <Text size="sm" lineClamp={2} style={{ overflowWrap: 'anywhere' }}>
           {message.length > 240 ? message.slice(0, 240) + '…' : message}
@@ -180,7 +183,7 @@ function WorkItemTableRow({
   item,
   admitted,
 }: {
-  item: ItemView;
+  item: WorkRowItem;
   admitted: boolean;
 }) {
   return (
@@ -216,7 +219,7 @@ function WorkItemCard({
   item,
   admitted,
 }: {
-  item: ItemView;
+  item: WorkRowItem;
   admitted: boolean;
 }) {
   return (

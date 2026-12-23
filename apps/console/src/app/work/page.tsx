@@ -2,6 +2,7 @@ import { PIPELINES } from '@agent-lcars/work';
 import { Anchor, Group, Text } from '@mantine/core';
 import { cache, Suspense } from 'react';
 
+import { deploySummaries } from '@/lib/deploy-status';
 import {
   getWatchedRepos,
   parseRepoFilterParam,
@@ -91,7 +92,13 @@ const readWorkView = cache(async (key: string) => {
   return { input, filtered, scan };
 });
 
-async function WorkBody({ query }: { query: WorkListParams }) {
+async function WorkBody({
+  query,
+  isAdmin,
+}: {
+  query: WorkListParams;
+  isAdmin: boolean;
+}) {
   const view = await readWorkView(JSON.stringify(query));
   if ('invalid' in view) {
     return (
@@ -114,6 +121,7 @@ async function WorkBody({ query }: { query: WorkListParams }) {
       </div>
     );
   }
+  const summaries = isAdmin ? await deploySummaries(scan.items) : undefined;
   const examined =
     scan.pages === 1
       ? `up to ${WORK_PAGE_LIMIT} native tasks`
@@ -128,7 +136,12 @@ async function WorkBody({ query }: { query: WorkListParams }) {
               : 'No matching work items.'}
           </Text>
         ) : (
-          <WorkList items={scan.items} />
+          <WorkList
+            items={scan.items.map((item) => ({
+              ...item,
+              deploySummary: summaries?.get(item.id),
+            }))}
+          />
         )}
         {scan.stoppedOn && (
           <Text size="xs" c="red" role="alert">
@@ -292,7 +305,7 @@ function WorkViewContent({
           key={JSON.stringify(query)}
           fallback={<PageLoading rows={4} header={false} />}
         >
-          <WorkBody query={query} />
+          <WorkBody query={query} isAdmin={isAdmin} />
         </NavSuspense>
         {/* Stopped and claimed-idle work, after the list so their streamed
             arrival never shifts it. Each gates its own access. */}

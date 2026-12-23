@@ -16,8 +16,9 @@ import { outputReport } from '../../lib/output-report';
 import { DataTable } from '../data-table';
 import { OpsPanel } from '../ops-primitives';
 import { Conversation } from '../work/conversation';
-import { resultRefs } from '../work/result-refs';
+import { deliveryRefs, DeployStatus, recentPulls } from '../work/deploy-status';
 import { safeHttpUrl } from '../work/safe-url';
+import { pullRequest } from '../work/thread-history';
 import { RunRow } from './runs-section';
 import { SessionHistory } from './session-history';
 
@@ -57,6 +58,7 @@ export function TaskDetailHistory({
   actions,
   source,
   audit,
+  canViewDeploys = false,
   canViewSessions,
 }: {
   item: ItemView;
@@ -64,18 +66,24 @@ export function TaskDetailHistory({
   actions?: ReactNode;
   source?: ReactNode;
   audit?: ReactNode;
+  canViewDeploys?: boolean;
   /** Session links open `/sessions`, which is admin only. */
   canViewSessions: boolean;
 }) {
   const deliverables = item.runs.flatMap((run, index) => {
     const report = outputReport(run);
-    const refs = resultRefs(run.result).filter(
+    const refs = deliveryRefs(run, canViewDeploys).filter(
       (ref) => ref !== report?.artifactRef,
     );
     return report || refs.length
       ? [{ run, round: index + 1, report, refs }]
       : [];
   });
+  const deployKeys = canViewDeploys
+    ? recentPulls(deliverables.flatMap(({ refs }) => refs))
+        .map(pullRequest)
+        .filter((key) => key !== undefined)
+    : [];
   return (
     <Stack
       gap="md"
@@ -97,6 +105,9 @@ export function TaskDetailHistory({
         count={deliverables.length}
         data-testid="task-deliverables"
       >
+        {deployKeys.map((prKey) => (
+          <DeployStatus key={prKey} prKey={prKey} item={item} />
+        ))}
         {deliverables.length === 0 ? (
           <Text size="sm" c="dimmed">
             No deliverables yet.
