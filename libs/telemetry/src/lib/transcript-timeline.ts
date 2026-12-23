@@ -4,8 +4,8 @@ import { asArray, asBoolean, asRecord, asString } from './unknown-value';
 
 /**
  * Agents whose archived transcripts {@link parseTranscriptTimeline} actually
- * understands. OpenCode exports use a single JSON envelope of message info
- * and parts; Claude and Codex use JSONL. Codex's raw rollout JSONL uses a different line shape
+ * understands. OpenCode exports use a single JSON envelope of messages.
+ * Claude and Codex use JSONL. Codex's raw rollout JSONL uses a different line shape
  * (`session_meta`/`turn_context`/`event_msg` envelopes wrapping a `payload`
  * — see `codex-transcript-adapter.ts`) than Claude Code's
  * `message.role`/`message.content` shape, so each has an explicit parsing
@@ -425,8 +425,82 @@ function eventsFromAntigravityLine(
   return [];
 }
 
-/** OpenCode exports are one JSON envelope, even when pretty-printed. The
- * telemetry archive uses the same envelope with conversation fields removed. */
+function openCodeTime(value: unknown): string | undefined {
+  if (typeof value !== 'number') return undefined;
+  return new Date(value).toJSON() ?? undefined;
+}
+
+// Only text blocks are transcript output. Files and arbitrary metadata must
+// not pass through the generic JSON fallback in contentToText.
+function openCodeOutput(state: Record<string, unknown>): string | undefined {
+  const output = asString(state['output']);
+  if (output !== undefined) return output;
+  const text: string[] = [];
+  for (const item of asArray(state['content']) ?? []) {
+    const block = asRecord(item);
+    if (block?.['type'] === 'text' && typeof block['text'] === 'string')
+      text.push(block['text']);
+  }
+  return text.length ? text.join('\n') : undefined;
+}
+
+function openCodeTool(
+  part: Record<string, unknown>,
+  timestamp: string | undefined,
+): TranscriptTimelineEvent[] {
+  const name = asString(part['name']) ?? asString(part['tool']);
+  // The metadata archive omits state when no timestamps exist.
+  const state = part['state'] === undefined ? {} : asRecord(part['state']);
+  if (!name || !state) return [];
+  const time = asRecord(state['time']) ?? asRecord(part['time']);
+  const callId = asString(part['callID']) ?? asString(part['id']);
+  const events: TranscriptTimelineEvent[] = [
+    {
+      kind: 'tool_use',
+      callId,
+      name,
+      inputJson:
+        state['input'] === undefined
+          ? '[Tool input redacted or absent]'
+          : JSON.stringify(state['input'], null, 2),
+      timestamp:
+        openCodeTime(time?.['start'] ?? time?.['ran'] ?? time?.['created']) ??
+        timestamp,
+    },
+  ];
+  if (state['status'] !== 'completed' && state['status'] !== 'error')
+    return events;
+  const error = state['error'];
+  let isError = state['status'] === 'error';
+  if (!isError && (name === 'shell' || name === 'bash')) {
+    const metadata = asRecord(state['metadata']);
+    if (metadata?.['status'] === 'running') return events;
+    const exit = metadata?.['exit'];
+    isError =
+      (typeof exit === 'number' && exit !== 0) ||
+      exit === null ||
+      metadata?.['timeout'] === true ||
+      metadata?.['killed'] === true ||
+      !!asString(metadata?.['signal']);
+  }
+  const content =
+    (isError
+      ? (asString(error) ?? asString(asRecord(error)?.['message']))
+      : undefined) ?? openCodeOutput(state);
+  if (isError || content !== undefined) {
+    events.push({
+      kind: 'tool_result',
+      callId,
+      isError,
+      content: content ?? '[Tool output redacted or absent]',
+      timestamp:
+        openCodeTime(time?.['end'] ?? time?.['completed']) ?? timestamp,
+    });
+  }
+  return events;
+}
+
+/** The metadata archive uses the 1.x envelope even for 2.x sessions. */
 function parseOpenCodeTimeline(rawContent: string): ParsedTranscriptTimeline {
   const events: TranscriptTimelineEvent[] = [];
   let hadUnparseableLines = false;
@@ -441,22 +515,48 @@ function parseOpenCodeTimeline(rawContent: string): ParsedTranscriptTimeline {
   if (!asString(info?.['id']) || !messages) {
     return { events, hadUnparseableLines: true };
   }
-  const isoTime = (value: unknown): string | undefined => {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
-  };
   for (const value of messages) {
     const message = asRecord(value);
-    const messageInfo = asRecord(message?.['info']);
-    const role = asString(messageInfo?.['role']);
-    const parts = asArray(message?.['parts']);
-    if ((role !== 'user' && role !== 'assistant') || !parts) {
+    if (!message) {
       hadUnparseableLines = true;
       continue;
     }
-    const timestamp = isoTime(asRecord(messageInfo?.['time'])?.['created']);
-    if (parts.length === 0) {
+    const flat = message['info'] === undefined;
+    const meta = flat ? message : asRecord(message['info']);
+    const role = flat ? meta?.['type'] : meta?.['role'];
+    const timestamp = openCodeTime(asRecord(meta?.['time'])?.['created']);
+    if (flat && role === 'idle') {
+      const outcome = message['outcome'];
+      if (
+        outcome === 'succeeded' ||
+        outcome === 'failed' ||
+        outcome === 'interrupted'
+      ) {
+        events.push({
+          kind: 'result',
+          subtype: outcome,
+          isError: outcome === 'failed',
+          timestamp,
+        });
+      } else {
+        hadUnparseableLines = true;
+      }
+      continue;
+    }
+    if (role !== 'user' && role !== 'assistant') {
+      // Flat exports interleave turns with system, synthetic and bookkeeping records.
+      if (!flat || typeof role !== 'string') hadUnparseableLines = true;
+      continue;
+    }
+    const prompt =
+      flat && role === 'user' ? asString(message['text']) : undefined;
+    const parts = asArray(message[flat ? 'content' : 'parts']);
+    if (prompt) events.push({ kind: 'text', role, text: prompt, timestamp });
+    if (!parts && prompt === undefined) {
+      hadUnparseableLines = true;
+      continue;
+    }
+    if (!prompt && !parts?.length) {
       events.push({
         kind: 'text',
         role,
@@ -464,52 +564,19 @@ function parseOpenCodeTimeline(rawContent: string): ParsedTranscriptTimeline {
         timestamp,
       });
     }
-    for (const value of parts) {
+    for (const value of parts ?? []) {
       const part = asRecord(value);
       if (!part || typeof part['type'] !== 'string') {
         hadUnparseableLines = true;
-        continue;
-      }
-      if (part['type'] === 'text') {
+      } else if (part['type'] === 'text' && part['synthetic'] !== true) {
         const text = asString(part['text']);
         if (text === undefined) hadUnparseableLines = true;
         else if (text) events.push({ kind: 'text', role, text, timestamp });
-      } else if (part['type'] === 'tool') {
-        const name = asString(part['tool']);
-        // The metadata archive owner omits state when no timestamps exist,
-        // including pending tools. Keep those redacted events renderable.
-        const state =
-          part['state'] === undefined ? {} : asRecord(part['state']);
-        if (!name || !state) {
-          hadUnparseableLines = true;
-          continue;
-        }
-        const time = asRecord(state['time']);
-        events.push({
-          kind: 'tool_use',
-          callId: asString(part['callID']),
-          name,
-          inputJson:
-            state['input'] === undefined
-              ? '[Tool input redacted or absent]'
-              : JSON.stringify(state['input'], null, 2),
-          timestamp: isoTime(time?.['start']) ?? timestamp,
-        });
-        if (state['status'] === 'completed' || state['status'] === 'error') {
-          events.push({
-            kind: 'tool_result',
-            callId: asString(part['callID']),
-            isError: state['status'] === 'error',
-            content:
-              asString(state['error']) ??
-              asString(state['output']) ??
-              '[Tool output redacted or absent]',
-            timestamp: isoTime(time?.['end']) ?? timestamp,
-          });
-        }
+      } else if (part['type'] === 'tool' && role === 'assistant') {
+        const tool = openCodeTool(part, timestamp);
+        if (!tool.length) hadUnparseableLines = true;
+        else events.push(...tool);
       }
-      // Reasoning, step accounting, files and snapshots are not conversation
-      // turns. Never stringify their arbitrary metadata into the console.
     }
   }
   return { events, hadUnparseableLines };

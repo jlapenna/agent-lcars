@@ -70,6 +70,203 @@ describe('parseTranscriptTimeline', () => {
     ).toEqual(parsed);
   });
 
+  it('reads the same OpenCode 2 turns from a local export and an archive, excluding private metadata', () => {
+    const raw = JSON.stringify(
+      {
+        info: { id: 'ses_flat' },
+        messages: [
+          { type: 'synthetic', text: 'hidden' },
+          { type: 'user', text: 'Read both files', time: { created: 1000 } },
+          {
+            type: 'assistant',
+            content: [
+              { type: 'reasoning', text: 'hidden' },
+              {
+                type: 'tool',
+                name: 'read',
+                id: 'a',
+                time: { created: 1500, ran: 2000, completed: 3000 },
+                state: {
+                  status: 'completed',
+                  input: { filePath: 'a' },
+                  metadata: { path: 'hidden' },
+                  content: [
+                    { type: 'text', text: 'first' },
+                    { type: 'file', url: 'hidden' },
+                    { type: 'text', text: 'second' },
+                  ],
+                },
+              },
+              {
+                type: 'tool',
+                name: 'read',
+                id: 'b',
+                state: {
+                  status: 'error',
+                  error: {
+                    type: 'missing',
+                    message: 'Missing file',
+                    details: 'hidden',
+                  },
+                },
+              },
+              { type: 'text', text: 'One file found.' },
+            ],
+          },
+          { type: 'idle', outcome: 'succeeded', time: { created: 4000 } },
+          { type: 'compaction', summary: 'hidden' },
+          { type: 'user', content: [{ type: 'text', text: 'Again' }] },
+          { type: 'idle', outcome: 'interrupted' },
+          {
+            type: 'idle',
+            outcome: 'failed',
+            error: { message: 'Stopped', metadata: 'hidden' },
+          },
+        ],
+      },
+      null,
+      2,
+    );
+    const parsed = parseTranscriptTimeline(raw, 'opencode');
+    expect(parsed).toMatchObject({
+      hadUnparseableLines: false,
+      events: [
+        {
+          kind: 'text',
+          role: 'user',
+          text: 'Read both files',
+          timestamp: '1970-01-01T00:00:01.000Z',
+        },
+        {
+          kind: 'tool_use',
+          callId: 'a',
+          name: 'read',
+          inputJson: JSON.stringify({ filePath: 'a' }, null, 2),
+          timestamp: '1970-01-01T00:00:02.000Z',
+        },
+        {
+          kind: 'tool_result',
+          callId: 'a',
+          content: 'first\nsecond',
+          isError: false,
+          timestamp: '1970-01-01T00:00:03.000Z',
+        },
+        { kind: 'tool_use', callId: 'b', name: 'read' },
+        {
+          kind: 'tool_result',
+          callId: 'b',
+          content: 'Missing file',
+          isError: true,
+        },
+        { kind: 'text', role: 'assistant', text: 'One file found.' },
+        {
+          kind: 'result',
+          subtype: 'succeeded',
+          isError: false,
+          timestamp: '1970-01-01T00:00:04.000Z',
+        },
+        { kind: 'text', role: 'user', text: 'Again' },
+        { kind: 'result', subtype: 'interrupted', isError: false },
+        { kind: 'result', subtype: 'failed', isError: true },
+      ],
+    });
+    expect(JSON.stringify(parsed)).not.toContain('hidden');
+    expect(
+      parseTranscriptTimelineChunk(new TextEncoder().encode(raw), {
+        agent: 'opencode',
+        startOffset: 0,
+        eof: true,
+      }),
+    ).toMatchObject(parsed);
+  });
+
+  it('leaves OpenCode tools without evidence of output unresolved and keeps explicit empty output', () => {
+    const states = [
+      { status: 'pending' },
+      { status: 'running', content: [{ type: 'text', text: 'partial' }] },
+      { status: 'completed', content: [] },
+      { status: 'completed', content: [{ type: 'file', url: 'private' }] },
+      { status: 'completed', content: [{ type: 'text', text: '' }] },
+    ];
+    const parsed = parseTranscriptTimeline(
+      JSON.stringify({
+        info: { id: 's' },
+        messages: [
+          {
+            type: 'assistant',
+            content: states.map((state, i) => ({
+              type: 'tool',
+              id: String(i),
+              name: 'read',
+              time: { completed: 5000 },
+              state,
+            })),
+          },
+        ],
+      }),
+      'opencode',
+    );
+    expect(parsed.events.filter((e) => e.kind === 'tool_use')).toHaveLength(5);
+    expect(parsed.events.filter((e) => e.kind === 'tool_result')).toMatchObject(
+      [{ callId: '4', content: '', isError: false }],
+    );
+  });
+
+  it('does not treat a completed shell invocation as proof the command succeeded', () => {
+    const metadata = [
+      { exit: 0 },
+      { exit: 1 },
+      { timeout: true },
+      { status: 'running' },
+    ];
+    const raw = JSON.stringify({
+      info: { id: 's' },
+      messages: [
+        {
+          type: 'assistant',
+          content: metadata.map((metadata, i) => ({
+            type: 'tool',
+            name: 'shell',
+            id: String(i),
+            state: {
+              status: 'completed',
+              metadata,
+              content: [{ type: 'text', text: 'log' }],
+            },
+          })),
+        },
+      ],
+    });
+    const { events } = parseTranscriptTimeline(raw, 'opencode');
+    expect(events.filter((e) => e.kind === 'tool_result')).toMatchObject([
+      { callId: '0', isError: false },
+      { callId: '1', isError: true },
+      { callId: '2', isError: true },
+    ]);
+  });
+
+  it.each([
+    { type: 'assistant', content: 42 },
+    {
+      type: 'assistant',
+      content: [{ type: 'tool', name: 'read', state: null }],
+    },
+    { type: 'idle', outcome: 'unknown' },
+    { type: 'idle' },
+  ])(
+    'warns about malformed OpenCode 2 records (%j) without losing readable turns',
+    (record) => {
+      const raw = JSON.stringify({
+        info: { id: 's' },
+        messages: [{ type: 'user', text: 'survives' }, record],
+      });
+      expect(parseTranscriptTimeline(raw, 'opencode')).toMatchObject({
+        events: [{ kind: 'text', text: 'survives' }],
+        hadUnparseableLines: true,
+      });
+    },
+  );
+
   it('renders redacted turns and tool metadata without inventing conversation content', () => {
     const parsed = parseTranscriptTimeline(
       readFixture('opencode-session.json'),
