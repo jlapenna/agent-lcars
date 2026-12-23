@@ -126,10 +126,7 @@ async function SelectedThread({
   const [error, item] = await getItem({ id });
   if (error || !item || (repo && repo !== workRepository(item.spec)))
     return (
-      <p role="alert">
-        This item is unavailable in the current workspace.{' '}
-        <a href={homeLink(repo)}>Back to work</a>
-      </p>
+      <p role="alert">This item is unavailable in the current workspace.</p>
     );
   const run = latestRun(item.runs);
   return (

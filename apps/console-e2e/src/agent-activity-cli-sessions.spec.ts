@@ -98,7 +98,7 @@ test.describe('Bridge destination summaries @smoke', () => {
     );
     await expect(sessionsSummary).toContainText('Runs finished · 24h');
     const workSummary = summaries.getByRole('link', { name: /^Work/ });
-    await expect(workSummary).toHaveAttribute('href', '/work');
+    await expect(workSummary).toHaveAttribute('href', '/work?view=items');
     await expect(workSummary).toContainText('Admitted queue');
     // Work's sub-pages and the review budget each have their own summary.
     for (const [name, href] of [

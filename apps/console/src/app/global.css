@@ -5327,7 +5327,13 @@ a.lcars-readout .lcars-readout__detail {
   padding: var(--lcars-space-5);
   font-size: 0.9375rem;
 }
+.thread-list > p {
+  margin: 0;
+  padding: 16px 24px;
+  color: var(--lcars-ink-dim);
+}
 .thread-list-head h2 {
+  margin: 0;
   font:
     600 1.625rem/1.15 var(--font-display),
     sans-serif;
@@ -5346,6 +5352,7 @@ a.lcars-readout .lcars-readout__detail {
   text-decoration: none;
 }
 .thread-group h3 {
+  margin: 0;
   display: flex;
   gap: 10px;
   align-items: center;
@@ -5404,7 +5411,7 @@ a.lcars-readout .lcars-readout__detail {
   font-size: 0.875rem;
 }
 .thread-pane {
-  padding: clamp(24px, 4vw, 72px);
+  padding: clamp(24px, 3vw, 48px);
   width: 100%;
   max-width: 64rem;
   min-width: 0;
