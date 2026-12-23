@@ -99,6 +99,21 @@ pages where space allows. Keep access to the full search in Items and
   admission, even when it leaves the group. Keep actions tied to the
   displayed item. Back to work returns to the queue.
 
+**Repository overview.** Choosing a repository opens its recent work
+(`?repo=owner/name`) in parallel groups for review, active tasks and
+outcomes. Collect linked GitHub pull requests from the runs in that scope
+and label them as linked work, without claiming a live PR status. Keep
+New work scoped to the repository. Opening a task or narrowing to one
+group returns to the queue and task layout. Provide a route back to the
+overview on desktop and phone.
+
+**Conversation.** Within a task, Latest focuses on the present action.
+Conversation shows the request, replies and agent responses in round
+order, including output links. Share the action controls between the
+views. Keep the selected view across admissions on that task. Changing
+tasks opens Latest. Leave run evidence, session IDs and routing records to
+Full details.
+
 Open New work in the shared creation dialog. Its receipt on Home links back
 to the new conversation. Edits, replies and follow-ups open in dialogs on both Work item routes
 where available. Include the latest agent message for context when replying.

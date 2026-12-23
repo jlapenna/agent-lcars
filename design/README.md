@@ -59,8 +59,8 @@ Decisions the prototype already carries:
   The prototype starts at `#work`. Use `#work/items`, `#work/schedules`,
   `#work/jobs` or `#work/issues` for the other pages.
 - Work Home pairs a scoped queue with its first result or question. Filter by Review, In progress or Finished, then step through items. New work and Reply open dialogs. Select an item to
-  read its conversation and reply, retry, follow up or cancel as the item
-  allows. A phone shows the selected conversation on its own. Items owns
+  switch between Latest and Conversation, then reply, retry, follow up or cancel as the item
+  allows. Choose a repository to view linked pull requests and work grouped by stage. A phone shows the selected conversation on its own. Items owns
   the searchable list and advanced filters. The creation receipt links
   to the admitted work until dismissed.
 - Work detail folds earlier rounds and technical evidence. Actions and

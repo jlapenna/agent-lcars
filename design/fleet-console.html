@@ -749,6 +749,11 @@ body[data-work-page="home"] .subnav {margin-bottom:0}
 @media(max-width:47.99em){
   .desk:not([data-selected]) aside a[aria-current] {background:none;box-shadow:none}
 }
+.overview{padding:20px;overflow-wrap:anywhere}
+.overview>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(18rem,100%),1fr));gap:24px}
+.overview section a{display:block;padding-block:16px;border-top:1px solid var(--hairline);text-decoration:none}
+.overview p,.desk-history p{color:var(--ink-dim);margin-block:12px}
+.desk section .desk-history p {margin-block:16px;font-size:16px}
 </style>
 </head>
 <body data-accent="amber">
@@ -1292,6 +1297,7 @@ const sampleTasks = [
  ['report','Audit session delivery','All 14 sessions arrived. Two took over a minute to appear while the importer was catching up.','Completed','jlapenna/agent-lcars','1h','Find delays in session delivery. Return a read-only report.'],
  ['release','Restore missing dashboard links','Fixed three broken links and verified both color schemes.','Completed','jlapenna/homelab','3h','Fix broken service links.']
 ];
+const rounds=new Map([['decision',['Reduce storage costs without losing the ability to debug a deployment.','How far back do incident reviews go?','Up to 30 days.']]]);
 let queueFilter='All', queueRepo='';
 function developerHome(focus) {
   const groups=[['Review',['Parked','Failed']],['In progress',['Running']],['Finished',['Completed','Canceled']]];
@@ -1302,14 +1308,22 @@ function developerHome(focus) {
   const labels={Parked:'Waiting for input',Failed:'Run failed',Completed:'Result',Running:'In progress',Canceled:'Canceled'};
   const mark=t=>'--mark:var(--'+({Parked:'gold',Failed:'fail',Completed:'teal',Running:'blue',Canceled:'ink-dim'})[t[3]]+')';
   const next=tasks[(tasks.indexOf(selected)+1)%tasks.length];
-  return `<div class="desk-tools"><select class="field" aria-label="Repository" data-scope><option value="">All repositories</option>${REPOS.map(r=>`<option ${r===queueRepo?'selected':''}>${esc(r)}</option>`).join('')}</select><button class="btn btn-primary" data-start>New work</button></div>
+  const launch=`<div class="desk-tools"><select class="field" aria-label="Repository" data-scope><option value="">All repositories</option>${REPOS.map(r=>`<option ${r===queueRepo?'selected':''}>${esc(r)}</option>`).join('')}</select><button class="btn btn-primary" data-start>New work</button></div>`;
+  if(queueRepo&&!focus&&queueFilter==='All'){
+    return launch+`<div class="overview"><h2>${esc(queueRepo)}</h2>
+      ${queueRepo==='jlapenna/homelab'?'<p>Linked pull requests · <a href="#work/release">#2228 Restore missing dashboard links</a></p>':''}
+      <div>${visible.map(([key,items])=>`<section><h3>${key} · ${items.length}</h3>${items.map(t=>`<a href="#work/${t[0]}"><strong>${esc(t[1])}</strong><p>${esc(t[2])}</p></a>`).join('')||'No recent items'}</section>`).join('')}</div></div>`;
+  }
+  return launch+`
   <div class="desk" ${focus?'data-selected':''}><aside>
   <div class="desk-filters">${['All','Review','In progress','Finished'].map(k=>`<button data-filter="${k}" aria-pressed="${queueFilter===k}">${k}</button>`).join('')}</div>
   ${visible.map(([key,items])=>items.length?`<h3>${key} <span>${items.length}</span></h3>${items.map(t=>`<a style="${mark(t)}" href="#work/${t[0]}" ${t===selected?'aria-current="page"':''}><span class="desk-meta"><b>${labels[t[3]]}</b>${t[5]}</span><strong>${esc(t[1])}</strong><span class="desk-excerpt">${esc(t[2])}</span><small>${esc(t[4])}</small></a>`).join('')}`:'').join('')}
   <a href="#inbox">Answer decisions →</a><a href="#work/items">Search all items →</a>
   </aside>
-  ${selected?`<section style="${mark(selected)}" data-task="${selected[0]}"><div class="desk-route"><a class="desk-back" href="#work">← Back to work</a><a href="#work/items">Full details ↗</a>${next&&next!==selected?`<a href="#work/${next[0]}">Next item →</a>`:''}</div>
+  ${selected?`<section style="${mark(selected)}" data-task="${selected[0]}"><div class="desk-route"><a class="${queueRepo?'':'desk-back'}" href="#work">← Back to work</a><a href="#work/items">Full details ↗</a>${next&&next!==selected?`<a href="#work/${next[0]}">Next item →</a>`:''}</div>
   <div class="desk-meta">${esc(selected[4])} · ${selected[5]}</div><h2>${esc(selected[1])}</h2>
+  <div class="desk-filters"><button data-latest aria-pressed="true">Latest</button><button data-conversation aria-pressed="false">Conversation</button></div>
+  <div class="desk-history" hidden>${(rounds.get(selected[0])||[selected[6]]).filter(Boolean).map((message,i)=>`<p><b>${i%2?'Agent':'Request'}</b><br>${esc(message)}</p>`).join('')}</div>
   <div class="desk-answer"><span class="desk-signal">${labels[selected[3]]}</span><p>${esc(selected[2])}</p></div>
   <div class="desk-actions">
   ${['Parked','Completed'].includes(selected[3])?`<button class="btn btn-primary">${selected[3]==='Completed'?'Follow up':'Reply'}</button>`:''}
@@ -1322,9 +1336,16 @@ function resetQueue() {
   if (location.hash==='#work') render('work'); else location.hash='work';
 }
 document.addEventListener('change',e=>{
- if(e.target.matches('[data-scope]')){queueRepo=e.target.value; resetQueue();}
+ if(e.target.matches('[data-scope]')){queueRepo=e.target.value;queueFilter='All';resetQueue();}
 });
 document.addEventListener('click', e => {
+  if (e.target.matches('[data-latest],[data-conversation]')){
+    const history=e.target.hasAttribute('data-conversation');
+    $('.desk-history').hidden=!history;
+    $('[data-latest]').setAttribute('aria-pressed',String(!history));
+    $('[data-conversation]').setAttribute('aria-pressed',String(history));
+    return;
+  }
   if (e.target.closest('[data-filter]')) {queueFilter=e.target.dataset.filter;resetQueue();return;}
   if (e.target.closest('[data-start]')) {
     if (queueRepo) $('#brief select').value=queueRepo;
@@ -1356,6 +1377,7 @@ document.addEventListener('click', e => {
   }
   const task=sampleTasks.find(t=>t[0]===$('.desk section').dataset.task);
   if (!task) return;
+  if (action==='Send reply') rounds.set(task[0],[...(rounds.get(task[0])||[task[6]]),task[2]]);
   task[3]=action==='Cancel'?'Canceled':'Running';
   if (field) field.value='';
   task[2]=action==='Send reply'?'You replied · '+text:action==='Cancel'?'Canceled in this preview.':'Retry queued.';
