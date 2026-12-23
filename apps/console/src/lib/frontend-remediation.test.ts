@@ -420,12 +420,6 @@ it.skipIf(!emulatorHost)(
             : step.key === 'verify'
               ? 'Verified: 0\nNo drift.'
               : 'All four domains clean.';
-          if (step.key === 'verify' || step.key === 'consolidate') {
-            const task = await native.readTask({ workId: step.workId! });
-            expect(JSON.stringify(task?.task.work)).toContain(
-              'Inspected check-identity',
-            );
-          }
           await orchestrator.report(
             step.runId!,
             step.key === 'consolidate'
@@ -436,6 +430,13 @@ it.skipIf(!emulatorHost)(
       }
       const done = await wake();
       expect(done.state).toBe('done');
+      for (const key of ['consolidate', 'verify']) {
+        const step = done.steps.find((s) => s.key === key)!;
+        const task = await native.readTask({ workId: step.workId! });
+        expect(JSON.stringify(task?.task.work)).toContain(
+          'Inspected check-identity',
+        );
+      }
       expect(done.steps.at(-1)?.report).toBe('All four domains clean.');
       const manual = await jobs.admit(
         id,
