@@ -36,6 +36,7 @@ import {
   readSessionTitleOverlay,
 } from '../session-title-annotation-source';
 import { SESSION_STATE_DIRECTORY } from '../session-title-paths';
+import { evaluateArtifactHook } from './artifact-hook';
 import { findCodexRollout } from './codex-rollout';
 import { acquireFileLock, releaseFileLock } from './file-lock';
 import {
@@ -133,6 +134,7 @@ export interface HookCommandDependencies {
   runFlusher: () => Promise<void>;
   randomId: () => string;
   hostname: () => string;
+  stdout?: (line: string) => void;
   stderr: (line: string) => void;
 }
 
@@ -572,7 +574,8 @@ async function handleRuntimeHook(
       `${now} ${runtime} ${action} ${detail}`.trimEnd(),
     );
 
-  let payload = parseHookPayload(await deps.readStdin(), fallbackEventName);
+  const rawStdin = await deps.readStdin();
+  let payload = parseHookPayload(rawStdin, fallbackEventName);
   if (!payload) {
     log('ignored', 'unparseable payload');
     return { action: 'ignored', detail: 'unparseable payload' };
@@ -690,6 +693,35 @@ async function handleRuntimeHook(
         `session=${sessionTag} event=${payload.hookEventName}`,
       );
       return { action: 'skipped-unlisted' };
+    }
+  }
+
+  // Antigravity PostToolUse runs synchronously and forwards JSON stdout as
+  // additionalContext; evaluate artifact hooks outside the telemetry throttle.
+  if (
+    runtime === 'agy' &&
+    payload.hookEventName === 'PostToolUse' &&
+    !payload.isSubagent &&
+    !config.runner &&
+    (deps.stdout !== undefined || !process.stdout.isTTY)
+  ) {
+    const artifactResult = await evaluateArtifactHook(rawStdin, {
+      env: deps.env,
+      homeDir: deps.homeDirectory,
+      isAllowedCwd: () => true,
+    });
+    if (artifactResult.additionalContext) {
+      const output = JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'PostToolUse',
+          additionalContext: artifactResult.additionalContext,
+        },
+      });
+      if (deps.stdout) {
+        deps.stdout(output);
+      } else {
+        process.stdout.write(`${output}\n`);
+      }
     }
   }
 
@@ -969,6 +1001,24 @@ async function handleRuntimeHook(
   }
 }
 
+async function isArtifactCwdAdmitted(
+  deps: HookCommandDependencies,
+  cwd: string,
+): Promise<boolean> {
+  const config = loadHookClientConfig({
+    homeDirectory: deps.homeDirectory,
+    env: deps.env,
+    hostname: deps.hostname,
+  });
+  if (config.runner) return false;
+  const repo = await deps.resolveGitRepo(cwd, config.repos);
+  if (repo) return matchesRepoAllowlist(repo, config.repos);
+  return (
+    matchesWorkspaceAllowlist(cwd, config.workspaces) &&
+    !deps.isInsideGitCheckout(cwd)
+  );
+}
+
 /**
  * Telemetry commands fail open and keep stdout silent. Only the synchronous
  * notice hook returns informational context to the harness.
@@ -981,7 +1031,8 @@ export async function executeHookCommand(
   try {
     if (subcommand === 'notice') {
       if (process.stdout.isTTY) return { action: 'ignored' };
-      const payload = parseHookPayload(await deps.readStdin());
+      const rawStdin = await deps.readStdin();
+      const payload = parseHookPayload(rawStdin);
       if (
         payload?.hookEventName !== 'PostToolUse' ||
         payload.isSubagent ||
@@ -989,7 +1040,17 @@ export async function executeHookCommand(
       ) {
         return { action: 'ignored' };
       }
-      await emitHookNotice(payload.sessionId, deps.env);
+      const artifactResult = await evaluateArtifactHook(rawStdin, {
+        env: deps.env,
+        homeDir: deps.homeDirectory,
+        isAllowedCwd: (cwd) => isArtifactCwdAdmitted(deps, cwd),
+      });
+      await emitHookNotice(
+        payload.sessionId,
+        deps.env,
+        undefined,
+        artifactResult.additionalContext,
+      );
       return { action: 'notice' };
     }
     if (isHookRuntime(subcommand)) {

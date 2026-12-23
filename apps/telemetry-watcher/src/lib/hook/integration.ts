@@ -22,7 +22,7 @@ import {
  * New ordinary hooks pass stdin directly. The event-less SessionEnd command
  * retains its buffered handoff, including for already-loaded old commands.
  */
-export const INTEGRATION_VERSION = 1;
+export const INTEGRATION_VERSION = 2;
 
 interface HookEntrySpec {
   readonly event: string;
@@ -165,20 +165,19 @@ export function stubScript(runtime: SettingsRuntime): string {
     '',
     'set -u',
     `runtime="\${1:-${runtime}}"`,
-    ...(runtime === 'agy' ? ['event="${2:-}"', "printf '{}\\n'"] : []),
+    ...(runtime === 'agy' ? ['event="${2:-}"'] : []),
     'if command -v lcars >/dev/null 2>&1; then',
     '  lcars_bin=lcars',
     'elif [ -x "$HOME/.local/bin/lcars" ]; then',
     '  lcars_bin="$HOME/.local/bin/lcars"',
     'else',
+    ...(runtime === 'agy' ? ["  printf '{}\\n'"] : []),
     '  exit 0',
     'fi',
     ...(runtime !== 'agy'
       ? [
           'if [ "${2:-}" = notice ]; then',
-          runtime === 'codex'
-            ? '  [ -z "${LCARS_RUN_ID:-}" ] || exit 0'
-            : '  [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${LCARS_RUN_ID:-}" ] || exit 0',
+          '  [ -z "${LCARS_RUN_ID:-}" ] || exit 0',
           '  exec "$lcars_bin" hook notice 2>/dev/null',
           'fi',
         ]
@@ -197,7 +196,7 @@ export function stubScript(runtime: SettingsRuntime): string {
         ]
       : []),
     runtime === 'agy'
-      ? 'exec "$lcars_bin" hook "$runtime" "$event" >/dev/null 2>&1'
+      ? 'out="$("$lcars_bin" hook "$runtime" "$event" 2>/dev/null)"; if [ -n "$out" ]; then printf \'%s\\n\' "$out"; else printf \'{}\\n\'; fi'
       : 'exec "$lcars_bin" hook "$runtime" >/dev/null 2>&1',
     '',
   ].join('\n');
