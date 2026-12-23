@@ -335,7 +335,7 @@ export async function executeArtifactCommand(
         for (const a of res.artifacts) {
           const badge = a.displayName ?? a.viewer ?? a.provider;
           deps.stdout(
-            `${a.id.slice(0, 12)}  [${badge}]  v${a.revision}  ${a.title}  ${a.viewerUrl ?? a.uri}`,
+            `${a.id}  [${badge}]  v${a.revision}  ${a.title}  ${a.viewerUrl ?? a.uri}`,
           );
         }
       }

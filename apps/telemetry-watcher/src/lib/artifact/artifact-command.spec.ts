@@ -463,4 +463,104 @@ describe('lcars artifact CLI commands', () => {
     );
     expect(badLimit).toBe(2);
   });
+
+  it('does not advance remoteRevision on an empty Outline append so human edits still block --replace', async () => {
+    const docId = 'eeeeeeee-ffff-4aaa-8bbb-cccccccccccc';
+    let docRevision = 1;
+    let docText = 'Agent v1';
+    const { transport, records } = memoryTransport();
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/collections.list')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'col-1', name: 'Shares' }] }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/documents.create')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              url: `/doc/rev-${docId}`,
+              title: 'Rev test',
+              revision: docRevision,
+              text: docText,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/documents.info')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              url: `/doc/rev-${docId}`,
+              title: 'Rev test',
+              revision: docRevision,
+              text: docText,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const out: string[] = [];
+    const err: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: { OUTLINE_AGENT_API_KEY: 'test-key' },
+      stdout: (l) => out.push(l),
+      stderr: (l) => err.push(l),
+      fetchImpl,
+      transport,
+    };
+
+    expect(
+      await executeArtifactCommand(
+        [
+          'publish',
+          'outline',
+          '--title',
+          'Rev test',
+          '--summary',
+          'Agent v1',
+          '--no-watch',
+        ],
+        deps,
+      ),
+    ).toBe(0);
+
+    // Human edits doc to revision 2
+    docRevision = 2;
+    docText = 'Human edited v2';
+
+    // Empty append (--doc with no summary/files) must NOT advance remoteRevision to 2
+    expect(
+      await executeArtifactCommand(
+        ['publish', 'outline', '--doc', docId, '--no-watch'],
+        deps,
+      ),
+    ).toBe(0);
+    expect([...records.values()][0]?.remoteRevision).toBe(1);
+
+    // Subsequent --replace must still fail closed on the human edit
+    const replaced = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--doc',
+        docId,
+        '--replace',
+        '--summary',
+        'Overwrite',
+        '--no-watch',
+      ],
+      deps,
+    );
+    expect(replaced).toBe(1);
+    expect(err.join('\n')).toContain('Human edit conflict');
+  });
 });

@@ -351,6 +351,9 @@ export async function publishOutline(
     sha256: string;
   }[] = [];
   let fileEntries: ArtifactFileEntry[];
+  let totalFiles: number;
+  let didWrite = true;
+  let priorRecord: ArtifactRecord | undefined;
 
   if (options.doc) {
     const docId = await resolveOutlineDocId(
@@ -360,6 +363,7 @@ export async function publishOutline(
       fetchImpl,
     );
     const uri = `lcars://artifact/outline/${docId}`;
+    priorRecord = await findExistingArtifactByUri(deps.transport, uri);
 
     if (options.replace && !options.forceReplace) {
       const current = await outlineApi<OutlineDocInfo>(
@@ -369,8 +373,7 @@ export async function publishOutline(
         { id: docId },
         fetchImpl,
       );
-      const prior = await findExistingArtifactByUri(deps.transport, uri);
-      if (prior?.remoteRevision === undefined) {
+      if (priorRecord?.remoteRevision === undefined) {
         throw new Error(
           `Refusing --replace on ${docId}: no prior remoteRevision recorded for this owner. Run \`lcars artifact feedback ${uri}\` to inspect human edits, then retry with --force-replace.`,
         );
@@ -378,12 +381,12 @@ export async function publishOutline(
       const currentSha = sha256Text(current.text ?? '');
       if (
         current.revision !== undefined &&
-        String(current.revision) !== String(prior.remoteRevision) &&
-        prior.contentSha256 !== undefined &&
-        currentSha !== prior.contentSha256
+        String(current.revision) !== String(priorRecord.remoteRevision) &&
+        priorRecord.contentSha256 !== undefined &&
+        currentSha !== priorRecord.contentSha256
       ) {
         throw new Error(
-          `Human edit conflict on ${docId}: remote revision is ${current.revision} (last agent revision ${prior.remoteRevision}). Run \`lcars artifact feedback ${uri}\` to reconcile before using --force-replace.`,
+          `Human edit conflict on ${docId}: remote revision is ${current.revision} (last agent revision ${priorRecord.remoteRevision}). Run \`lcars artifact feedback ${uri}\` to reconcile before using --force-replace.`,
         );
       }
     }
@@ -399,7 +402,15 @@ export async function publishOutline(
       options.viewer,
       uploaded,
     );
-    fileEntries = built.entries;
+    if (options.replace) {
+      fileEntries = built.entries;
+      totalFiles = uploaded.length;
+    } else {
+      const existingFiles = priorRecord?.files ?? [];
+      fileEntries = [...existingFiles, ...built.entries].slice(0, 32);
+      totalFiles =
+        (priorRecord?.totalFiles ?? existingFiles.length) + uploaded.length;
+    }
     const parts = [summary.trim(), built.markdown.trim()].filter(Boolean);
     if (parts.length > 0) {
       doc = await outlineApi<OutlineDocInfo>(
@@ -414,6 +425,7 @@ export async function publishOutline(
         fetchImpl,
       );
     } else {
+      didWrite = false;
       doc = await outlineApi<OutlineDocInfo>(
         origin,
         key,
@@ -463,6 +475,7 @@ export async function publishOutline(
       uploaded,
     );
     fileEntries = built.entries;
+    totalFiles = uploaded.length;
     if (built.markdown.trim()) {
       const parts = [summary.trim(), built.markdown.trim()].filter(Boolean);
       doc = await outlineApi<OutlineDocInfo>(
@@ -483,6 +496,13 @@ export async function publishOutline(
   const watchKey = `outline:doc:${doc.id}`;
   const contentSha256 = sha256Text(doc.text ?? '');
 
+  const effectiveContentSha256 = didWrite
+    ? contentSha256
+    : priorRecord?.contentSha256;
+  const effectiveRemoteRevision = didWrite
+    ? doc.revision
+    : priorRecord?.remoteRevision;
+
   let artifact: ArtifactSummary | undefined;
   let watchWarning: string | undefined;
 
@@ -493,11 +513,15 @@ export async function publishOutline(
       ...(options.viewer ? { viewer: options.viewer } : {}),
       externalId: doc.id,
       title: doc.title || options.title || doc.id,
-      contentSha256,
-      ...(doc.revision !== undefined ? { remoteRevision: doc.revision } : {}),
+      ...(effectiveContentSha256 !== undefined
+        ? { contentSha256: effectiveContentSha256 }
+        : {}),
+      ...(effectiveRemoteRevision !== undefined
+        ? { remoteRevision: effectiveRemoteRevision }
+        : {}),
       viewerUrl: docUrl,
       watchKey,
-      totalFiles: uploaded.length,
+      totalFiles,
       files: fileEntries,
       source: 'cli',
     });
