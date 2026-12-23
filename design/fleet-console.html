@@ -89,6 +89,15 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
    AA on every accent. */
 .nav a:hover { background: var(--accent); color: var(--ink-on-accent); }
 .nav a[aria-current="page"] { background: var(--accent); color: var(--ink-on-accent); }
+.desk { display:grid; grid-template-columns: minmax(15rem, 30%) 1fr; }
+.desk aside { border-right:1px solid var(--hairline); padding:var(--space-4); }
+.desk aside a { display:grid; gap:6px; padding:12px; border-bottom:1px solid var(--hairline); }
+.desk section { padding:clamp(16px,4vw,56px); min-width:0; }
+.desk h2 { margin-block:24px 12px; }
+.desk textarea { width:100%; height:10rem; }
+.desk button { margin:16px 8px 0 0; }
+body[data-work-page="home"] :is(#toolbar,#warnband) {display:none}
+@media(max-width:47.99em){ .desk {display:flex; flex-direction:column-reverse} }
 #paths:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-block-end: var(--space-4); }
 #paths > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); border-left: 3px solid var(--accent); padding-left: var(--space-3); }
 #paths .subnav { margin: 0; }
@@ -785,12 +794,13 @@ const DEST = [
 /* Work's sub-pages, one sub-navigation row on each. Jobs' credentials view is
    part of Jobs and has no entry of its own. */
 const WORK_PAGES = [
+  { key: 'home', label: 'Home', title: 'Work', sub: 'Start or continue work' },
   { key: 'items', label: 'Items', title: 'Work', sub: 'Start a task or follow up on existing work' },
   { key: 'schedules', label: 'Schedules', title: 'Schedules', sub: 'Recurring native work' },
   { key: 'jobs', label: 'Jobs', title: 'Repository jobs', sub: 'Recipes, schedules and results' },
   { key: 'issues', label: 'Issue sources', title: 'Issue sources', sub: 'GitHub and Linear' },
 ];
-const workHref = (page) => page === 'items' ? '#work' : `#work/${page}`;
+const workHref = (page) => page === 'home' ? '#work' : `#work/${page}`;
 const REPOS = ['jlapenna/agent-lcars', 'jlapenna/homelab', 'supersprinklesracing/sprinkles', 'jlapenna/messages-control'];
 
 const RUNS = [
@@ -1222,7 +1232,30 @@ function schedulesPanel() {
   return `<section class="panel" data-od-id="panel-schedules"><div><div class="panel-head"><h2>Schedules</h2><span class="count">${count}</span><span class="meta">cron in UTC · each occurrence admits one Work item</span></div>
     <table class="record-table"><thead><tr><th>Title</th><th>Cron</th><th>Pipeline</th><th>Enabled</th><th>Next occurrence</th><th>Last item</th></tr></thead>${groups}</table></div></section>`;
 }
+function developerHome(focus) {
+  const threads = [
+    ['decision', 'Choose a retention window', 'How long should we keep telemetry?', 'Parked'],
+    ['retry', 'Fix the phone layout', 'The layout check failed at 390px.', 'Failed'],
+    ['active', 'Add a repository selector', 'Working on the console.', 'Running'],
+    ['report', 'Audit session delivery', 'All 14 sessions were delivered.', 'Completed']
+  ];
+  const selected = threads.find(t => t[0] === focus);
+  return `<div class="desk"><aside><a href="#work" class="btn btn-primary">＋ Start work</a><h2>Continue work</h2>
+  <a href="#inbox">Answer decisions →</a>
+  ${threads.map(t => `<a href="#work/${t[0]}"><small>${t[3]} · agent-lcars</small><strong>${t[1]}</strong>${t[2]}</a>`).join('')}
+  <a href="#work/items">Browse all items →</a></aside><section>
+  ${selected ? `<h2>${selected[1]}</h2><p>${selected[2]}</p>
+  ${focus === 'active' ? '' : '<textarea class="field" aria-label="Reply" placeholder="Reply to the agent"></textarea><button class="btn btn-primary">Reply</button>'}
+  ${['decision','retry'].includes(focus) ? '<button class="btn">Redispatch</button>' : ''}
+  ${focus !== 'report' ? '<button class="btn">Cancel</button>' : ''}` :
+  `<h2>What do you want to work on?</h2><textarea class="field" aria-label="Description" placeholder="Describe the change or question"></textarea>
+  <p><label><input type="checkbox"> Read-only report</label></p>
+  <p>${repoSelect()} ${agentSelect(PIPES)}</p>
+  <details><summary>More options</summary>Priority · Fallback agents · Screenshot · GitHub issue</details><button class="btn btn-primary">Create work item</button>`}
+  <p role="status">Design example · no live changes</p></section></div>`;
+}
 const VIEWS = {
+  home: { create: false, folded: [], tools: [], body: developerHome },
   /* No repository select on the Bridge: its panels summarise the whole fleet. */
   deck: { warn: true, folded: [agentSelect(PIPES)], tools: [find('issue, PR, session id'), asof], primary: '<a class="btn btn-primary push" href="#inbox" data-od-id="primary-action">Review 4 decisions</a>',
     /* What is in flight: runs, then the deploy waits and blocked items beneath
@@ -1361,7 +1394,7 @@ function render(route) {
   // `#work/<page>` opens a Work sub-page; the rail marks Work on each of them.
   const [key, sub] = route.split('/');
   const d = DEST.find((x) => x.key === key) || DEST[0];
-  const page = d.key === 'work' ? WORK_PAGES.find((p) => p.key === sub) || WORK_PAGES[0] : undefined;
+  const page = d.key === 'work' ? WORK_PAGES.find((p) => p.key === (['running','parked','failed','done'].includes(sub) ? 'items' : sub)) || WORK_PAGES[0] : undefined;
   const v = page && page.key !== 'items' ? VIEWS[page.key] : VIEWS[d.key];
   const title = page ? page.title : d.title;
   document.body.dataset.destination = d.key;

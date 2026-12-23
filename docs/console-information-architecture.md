@@ -49,12 +49,13 @@ login sees Work alone. Settings stays in the menu and uses Developer navigation.
 
 Work has four sub-pages, shown as one sub-navigation row on each of them:
 
-| Sub-page      | Shows                                                        | Route             |
-| ------------- | ------------------------------------------------------------ | ----------------- |
-| Items         | Admitted queue, stopped work, claimed idle work, recent work | `/work`           |
-| Schedules     | Recurring native work                                        | `/work/schedules` |
-| Jobs          | Repository jobs, their sources and credentials               | `/work/jobs`      |
-| Issue sources | Issue sources that admit work                                | `/work/issues`    |
+| Sub-page      | Shows                                                                       | Route              |
+| ------------- | --------------------------------------------------------------------------- | ------------------ |
+| Home          | Start a task and act on recent work                                         | `/work`            |
+| Items         | Search, filter and page through the full list, stopped work and idle claims | `/work?view=items` |
+| Schedules     | Recurring native work                                                       | `/work/schedules`  |
+| Jobs          | Repository jobs, their sources and credentials                              | `/work/jobs`       |
+| Issue sources | Issue sources that admit work                                               | `/work/issues`     |
 
 The row shows all four sub-pages to every visitor and marks the current one;
 `/work/jobs/credentials` marks Jobs. Each sub-page keeps its own access rule
@@ -75,7 +76,19 @@ link lands on less than it showed.
 
 ## Developer journeys
 
-Work opens with two paths above the filters.
+Work opens as a two-pane developer workspace. Its compact frame keeps the
+shared destination links and account controls and omits the fleet rail and
+readout strip. The left pane groups the latest native items by what a
+developer can do next. It links to decisions and to the complete Items
+view. The primary pane starts with a full-size inline composer. Selecting
+an item (`?focus=<id>`) replaces the composer with its conversation, status,
+result links and permitted actions. Open the full item for edits, provenance,
+run records or sessions. On a phone, show the chosen task on its own with
+a way back to the list. Keep repository scope across these steps.
+
+Items keeps the full toolbar, paging and the stopped and idle sections.
+Existing filter and preview URLs still open Items. A repository alone
+scopes Home. Both views use the same Work permissions, reads and mutations.
 
 1. **Start work**. New work starts with the desired change or question.
    The developer chooses a repository and can request a read-only report.
@@ -84,7 +97,7 @@ Work opens with two paths above the filters.
    Show the target and a link to the created item until dismissed. Schedules,
    Jobs and Issue sources remain available through Work pages.
 2. **Continue work**. Answer decisions opens the repository's Inbox for an
-   admin. In progress, Parked, Failed and Completed focus the existing list
+   admin. In Items, In progress, Parked, Failed and Completed focus the list
    on one state. All states clears that focus. Keep other Work filters,
    restart paging and clear any stopped preview. Avoid empty queue panels
    when a state excludes them. State shortcuts use the same Work access

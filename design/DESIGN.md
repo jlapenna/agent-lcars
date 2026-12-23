@@ -166,6 +166,12 @@ What each destination shows, and where a thing can be opened, is owned by
 [`docs/console-information-architecture.md`](../docs/console-information-architecture.md).
 This rule covers the frame those destinations share.
 
+Work Home uses the compact header at every width. The space normally
+occupied by fleet readouts goes to the list of items and a wide writing
+surface. Use one split workspace with a hairline divider, status marks,
+a clear selection and a prominent action. Phones stack the composer and
+list and open a selected conversation on its own.
+
 Every primary destination puts its content in `ConsoleWorkspace`. The frame
 owns the ground, the edge, the warning band and the toolbar band; a route
 decides only how information is arranged inside it, by naming one of the
