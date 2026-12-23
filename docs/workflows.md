@@ -87,11 +87,24 @@ a step in the preview never starts work.
   authority freeze new starts and surface the reason. Use normal child outcome,
   outbox and queue metrics and log reconciliation errors through the Console.
 
+## Scheduled frontend repairs
+
+A [scheduled frontend scan](repository-jobs.md#scheduled-frontend-follow-up)
+can create a scheduler-owned parent. Maintenance releases background Codex
+fixes in the scanned repository, with two concurrent steps and a six-day
+deadline. Each fix has a separate read-only remeasurement gated on its
+verified merge. A final report waits for every fix and check to settle,
+including skipped and failed branches, and links their Work and merge evidence.
+Do not infer deployment or a performance gain from a merge or completed report.
+The scheduler's live cron and pipeline grants govern step releases. Its
+credential has no general workflow API access. Unbound Work operators with
+Goose and Codex can see and cancel these scheduled parents.
+
 ## API and operator access
 
 The Work API exposes PUT and GET `/workflows/{id}`, GET `/workflows` and
 POST `/workflows/{id}/cancel`. PUT accepts `{ "plan": ... }`. Authenticated
-unbound work operators control only their own workflows. Use the same identity
+unbound work operators control their own authored workflows. Use the same identity
 for creation and inspection. For example, an impersonated CLI service account
 and a GitHub browser session can have different workflow lists. Run tokens, repository
 OIDC grants and plan data cannot confer this permission. Repeating a PUT with

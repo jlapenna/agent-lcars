@@ -26,7 +26,11 @@ import {
 import { ORPCError } from '@orpc/server';
 
 import { workForbiddenReason } from './work-authorization';
-import { grantForPrincipal, type WorkGrant } from './work-grants';
+import {
+  grantForPrincipal,
+  jobAutomationPrincipalForGrants,
+  type WorkGrant,
+} from './work-grants';
 import { authorizeProviderFallback } from './work-provider-fallback';
 
 type Step = WorkflowPlan['steps'][number];
@@ -37,6 +41,7 @@ interface Command {
   expireItemSessions?: ((workId: string) => Promise<void>) | undefined;
   plan?: WorkflowPlan;
   cancel?: boolean;
+  manageScheduled?: boolean;
   now: Date;
   grants: WorkGrant[];
 }
@@ -330,20 +335,36 @@ export async function runWorkflow(store: OrchestratorStore, cmd: Command) {
       cmd.plan?.steps.flatMap((s) => (s.workId ? [s.workId] : [])) ?? [],
     decide(current, children) {
       closed = [];
-      if (cmd.owner && current && current.owner !== cmd.owner)
+      if (
+        cmd.owner &&
+        current &&
+        current.owner !== cmd.owner &&
+        !(cmd.cancel && current.sourceJobWorkId && cmd.manageScheduled)
+      )
         throw new ORPCError('NOT_FOUND');
       const owner = current?.owner ?? cmd.owner;
       if (!owner) throw new ORPCError('NOT_FOUND');
-      const creator = grantForPrincipal(owner, cmd.grants);
       const session = current?.session ?? cmd.session ?? false;
-      const grant = creator?.scopes.includes('work.operator')
-        ? {
-            ...creator,
-            channel:
-              creator.channel ??
-              (session ? ('console' as const) : ('api' as const)),
-          }
-        : undefined;
+      const scheduled = Boolean(current?.sourceJobWorkId);
+      // Cancellation only stops work. Let the operator stop a frozen parent
+      // even when the scheduler has been replaced or lost its grant.
+      const stopping =
+        scheduled && cmd.cancel && cmd.manageScheduled && cmd.owner;
+      const creator = grantForPrincipal(stopping || owner, cmd.grants);
+      const authorized =
+        scheduled && !stopping
+          ? owner === jobAutomationPrincipalForGrants(cmd.grants)
+          : creator?.scopes.includes('work.operator');
+      const grant =
+        creator && authorized
+          ? {
+              ...creator,
+              channel: scheduled
+                ? ('cron' as const)
+                : (creator.channel ??
+                  (session ? ('console' as const) : ('api' as const))),
+            }
+          : undefined;
       let view: WorkflowView;
       if (current) view = workflowViewSchema.parse(current.view);
       else {
@@ -364,6 +385,9 @@ export async function runWorkflow(store: OrchestratorStore, cmd: Command) {
         id: cmd.id,
         owner,
         session,
+        ...(current?.sourceJobWorkId
+          ? { sourceJobWorkId: current.sourceJobWorkId }
+          : {}),
         active,
         view: next,
         workIds: next.steps.flatMap((r) =>

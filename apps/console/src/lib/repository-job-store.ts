@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import { jobSecretSnapshotSchema } from '@agent-lcars/work';
+import {
+  workflowCollection,
+  type WorkflowDocument,
+  workflowDocumentSchema,
+} from '@agent-lcars/orchestrator';
+import { jobSecretSnapshotSchema, workIdSchema } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 import { z } from 'zod';
 
@@ -66,6 +71,8 @@ export const jobOccurrenceSchema = z.strictObject({
   baselineOccurrence: hash.optional(),
   artifact: jobArtifactSchema.optional(),
   reconciledAt: z.iso.datetime().optional(),
+  workflowId: workIdSchema.optional(),
+  workflowWithheld: z.string().optional(),
   successful: z.boolean().optional(),
 });
 export type JobOccurrence = z.infer<typeof jobOccurrenceSchema>;
@@ -111,6 +118,11 @@ const persistedOccurrenceSchema = jobOccurrenceSchema
 type PersistedOccurrence = z.infer<typeof persistedOccurrenceSchema>;
 const sha256 = (data: Uint8Array) =>
   createHash('sha256').update(data).digest('hex');
+interface JobChange {
+  job?: CatalogJob;
+  occurrence?: JobOccurrence;
+  workflow?: WorkflowDocument;
+}
 export interface JobStore {
   list(): Promise<CatalogJob[]>;
   /** Last catalog refresh attempt per repository, including repositories
@@ -125,9 +137,7 @@ export interface JobStore {
     change: (
       job: CatalogJob | undefined,
       occurrence: JobOccurrence | undefined,
-    ) =>
-      | { job?: CatalogJob; occurrence?: JobOccurrence }
-      | Promise<{ job?: CatalogJob; occurrence?: JobOccurrence }>,
+    ) => JobChange | Promise<JobChange>,
   ): Promise<{ job?: CatalogJob; occurrence?: JobOccurrence }>;
 }
 
@@ -342,6 +352,22 @@ export class FirestoreJobStore implements JobStore {
           occurrenceRef.path,
           occurrenceData,
           'Job occurrence',
+        );
+      }
+      // Create the pending parent in the settlement transaction. Maintenance
+      // can release steps only after the baseline and its link are durable.
+      if (result.workflow) {
+        const parent = workflowDocumentSchema.parse(result.workflow);
+        if (
+          !occurrenceRef ||
+          !occurrenceData ||
+          result.occurrence?.workflowId !== parent.id ||
+          result.occurrence.workId !== parent.sourceJobWorkId
+        )
+          throw new Error('Unbound job workflow');
+        transaction.create(
+          this.database.collection(workflowCollection()).doc(parent.id),
+          parent,
         );
       }
       if (jobData) transaction.set(jobRef, jobData);

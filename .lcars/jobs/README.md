@@ -1,10 +1,11 @@
 # Repository jobs
 
-`frontend-performance-quality` measures, investigates and fixes Console
+`frontend-performance-quality` measures and investigates Console
 performance and quality issues every Tuesday at 14:00 UTC. Sprinkles owns a
 separate job covering its three frontends every Monday at 14:00 UTC. Both use
-the existing cron scheduler. The recipe retains evidence and uses the normal
-protected PR path.
+the existing cron scheduler. Complete scheduled scans with actionable findings start a
+[remediation workflow](../../docs/workflows.md#scheduled-frontend-repairs).
+Manual scans only measure.
 
 See [repository-owned jobs](../../docs/repository-jobs.md#configuration-and-operation)
 for the resource contract and activation: jobs merged here activate
