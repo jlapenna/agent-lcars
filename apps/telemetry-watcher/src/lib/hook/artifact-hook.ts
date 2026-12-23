@@ -4,10 +4,46 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { artifactUrlValidationError } from '@agent-lcars/work';
-
 const MAX_SHA256_BYTES = 4 * 1024 * 1024;
 const MAX_DEDUPE_ENTRIES = 256;
+
+const DENIED_QUERY_PARAMS = new Set([
+  'awsaccesskeyid',
+  'signature',
+  'sig',
+  'token',
+  'access_token',
+  'api_key',
+  'apikey',
+  'key',
+  'secret',
+  'auth',
+  'credential',
+]);
+
+function isSafeOutlineDocUrl(rawUrl: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.hostname !== 'outline.lan.jlapenna.net'
+  ) {
+    return false;
+  }
+  if (parsed.username || parsed.password) return false;
+  if (!parsed.pathname.startsWith('/doc/')) return false;
+  for (const key of parsed.searchParams.keys()) {
+    const lower = key.toLowerCase();
+    if (lower.startsWith('x-amz-') || DENIED_QUERY_PARAMS.has(lower)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const FILE_WRITE_TOOLS: ReadonlySet<string> = new Set([
   'Write',
@@ -223,7 +259,7 @@ function extractOutlineResponse(
   const urlMatch = OUTLINE_DOC_URL_PATTERN.exec(rawText);
   if (!urlMatch) return undefined;
   const url = urlMatch[0];
-  if (artifactUrlValidationError(url, 'outline') !== undefined) {
+  if (!isSafeOutlineDocUrl(url)) {
     return undefined;
   }
 
