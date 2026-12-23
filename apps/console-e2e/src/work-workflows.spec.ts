@@ -13,6 +13,9 @@ test('traces a workflow join by keyboard and previews a draft without submitting
     .filter({ hasText: 'Example workflow' });
   await expect(example).toBeVisible();
   await expect(example).toHaveAttribute('open', '');
+  const sample = example.getByRole('region', { name: 'Sample outcomes' });
+  await expect(sample.getByText('2 of 4 succeeded')).toBeVisible();
+  await expect(sample.getByText('Reported improvements')).toBeVisible();
   const graph = example.getByRole('region', { name: 'Step dependencies' });
   await expect(graph.locator('svg path')).toHaveCount(4);
   const api = graph.getByRole('button', { name: /^api ·/ });

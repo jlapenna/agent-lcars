@@ -61,7 +61,8 @@ Decisions the prototype already carries:
   CLI sessions, whose left edges line up with it.
 - Jobs lists all registered jobs, including disabled and invalid sources, with
   search and state filters. One selected detail holds the overview, definition
-  review and latest run. Latest run shares the Work timeline, with the job
+  review and latest run. Overview previews a scheduled audit graph or a
+  single-area repair example. Latest run shares the Work timeline, with the job
   trigger, overlap or fallback, decision waits, report links and recorded
   outcome. Phones return to the list with All jobs. Repository
   installation is a separate explicit action and never implicitly enables jobs.
@@ -75,7 +76,7 @@ Decisions the prototype already carries:
 - Jobs is a Work sub-page, not a destination
   ([`docs/console-information-architecture.md`](../docs/console-information-architecture.md)).
   Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
-  The prototype starts at `#work`. Use `#work/items`, `#work/workflows` (dependency graph and step detail), `#work/schedules`,
+  The prototype starts at `#work`. Use `#work/items`, `#work/workflows` (dependency graph, step detail and sample outcomes), `#work/schedules`,
   `#work/jobs` or `#work/issues` for the other pages.
 - Work Home has its own developer frame. The cross-repository queue and
   repository overview open one task conversation through review and delivery.

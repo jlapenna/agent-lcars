@@ -8,6 +8,7 @@ import type { CatalogJob, JobOccurrence } from '@/lib/repository-job-store';
 import { StateMark } from '../../ops-primitives';
 import { jobsApi, jobSchedule, jobTitle, RunResult } from './job-presentation';
 import styles from './jobs.module.css';
+import { ScheduledWorkflow } from './scheduled-workflow';
 
 export function JobDetail({
   job,
@@ -325,6 +326,9 @@ export function JobDetail({
               </>
             ) : null}
           </dl>
+          {!job.error && definition?.job.triggers.schedule && (
+            <ScheduledWorkflow definition={definition} />
+          )}
           {!job.enabled && definition ? (
             <Button onClick={() => setTab('definition')}>
               Review to enable

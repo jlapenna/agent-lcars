@@ -87,8 +87,10 @@ export function Outcomes({
   view,
   spend,
   now,
+  example = false,
 }: {
-  view: WorkflowView;
+  view: Pick<WorkflowView, 'steps' | 'state' | 'createdAt' | 'updatedAt'>;
+  example?: boolean;
   spend: string;
   now: number;
 }) {
@@ -121,10 +123,10 @@ export function Outcomes({
     ['Reported improvements', count(verification, 'Verified')],
   ];
   return (
-    <section aria-label="Workflow outcomes">
+    <section aria-label={example ? 'Sample outcomes' : 'Workflow outcomes'}>
       <Stack gap="xs">
         <Group justify="space-between">
-          <Text fw={600}>Outcomes</Text>
+          <Text fw={600}>{example ? 'Sample outcomes' : 'Outcomes'}</Text>
           <Text size="sm">{progress(steps)}</Text>
         </Group>
         <SimpleGrid type="container" cols={{ base: 2, '36em': 4 }}>

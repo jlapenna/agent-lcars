@@ -57,7 +57,15 @@ are satisfied, subject to the concurrency limit. A merge gate can still wait
 after the agent exits. Open the linked Work item to inspect its run.
 
 **New workflow** previews valid JSON before submission. Editing or selecting
-a step in the preview never starts work.
+a step in the preview never starts work. The split release example shows
+sample outcomes and has no live Work or billing records.
+
+In **Work → Jobs → Overview**, expand **Scheduled workflow** to inspect the
+steps and gates before a scheduled audit runs. The graph uses the catalog
+definition. The scheduler binds it to the actual inventory and revision at run
+time. Frontend scans show a one-area example since validated findings determine
+which repairs run. A clean scan can produce no workflow. **Run now** runs only
+the source job. Use **Latest run** for actual follow-up evidence.
 
 ## Outcomes and execution
 

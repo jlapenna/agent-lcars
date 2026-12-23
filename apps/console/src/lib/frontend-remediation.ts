@@ -1,39 +1,9 @@
 import { z } from 'zod';
 
+import { auditScope } from './frontend-audit-scope';
 import type { JobDefinition } from './repository-job-definition';
 import type { JobOccurrence } from './repository-job-store';
 import { safeEvidence } from './workflow-evidence';
-
-// The recipe selects evidence, never a principal, pipeline, repo or Work spec.
-function auditScope({ repository, name, job }: JobDefinition) {
-  if (
-    name !== 'frontend-performance-quality' ||
-    job.inputs['mode'] !== 'analyze-and-fix' ||
-    job.result.contract !== 'json-v1'
-  )
-    return;
-  const scope = job.inputs['scope'];
-  if (repository === 'jlapenna/agent-lcars' && scope === 'console')
-    return {
-      apps: ['console'],
-      areas: [
-        'bridge',
-        'inbox',
-        'agents',
-        'work',
-        'sessions',
-        'costs',
-        'shuttlebay',
-        'shared',
-      ],
-    };
-  if (
-    repository === 'supersprinklesracing/sprinkles' &&
-    scope === 'members,onecake,primes'
-  )
-    return { apps: scope.split(','), areas: [...scope.split(','), 'shared'] };
-  return;
-}
 
 // Each finding is copied into two step descriptions. Even maximally escaped
 // text must fit together in the 128 KiB serialized plan.
