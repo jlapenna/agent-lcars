@@ -1721,17 +1721,19 @@ describe('handleReconcile', () => {
   it('keeps session reuse when dream observations are present or too large', async () => {
     const { deps } = fixture();
     const row = { repository: 'owner/repo', lastSuccess: T0 };
-    for (const count of [1, 33]) {
-      const result = await handleReconcile({
+    const observe = (count: number) =>
+      handleReconcile({
         ...deps,
         observeDreams: async () => Array.from({ length: count }, () => row),
       });
-      expect(result.status).toBe(200);
-      expect(result.body).toHaveProperty('sessionReuse');
-      if (count === 1)
-        expect(result.body).toHaveProperty('dreamSuccesses', [row]);
-      else expect(result.body).not.toHaveProperty('dreamSuccesses');
-    }
+    const valid = await observe(1);
+    expect(valid.status).toBe(200);
+    expect(valid.body).toHaveProperty('sessionReuse');
+    expect(valid.body).toHaveProperty('dreamSuccesses', [row]);
+    const oversized = await observe(33);
+    expect(oversized.status).toBe(200);
+    expect(oversized.body).toHaveProperty('sessionReuse');
+    expect(oversized.body).not.toHaveProperty('dreamSuccesses');
   });
 
   it('reports repository agent catalog health, and omits it without failing when the read fails', async () => {
