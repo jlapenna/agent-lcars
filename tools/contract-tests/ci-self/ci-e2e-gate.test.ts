@@ -81,7 +81,10 @@ describe('CI E2E operational gate', () => {
     const job = workflow.jobs?.['e2e-browser'];
     const step = job?.steps?.find((item) => item.id === 'browser-tests');
     expect(step?.name).toContain('[browser-partition]');
-    expect(workflow.jobs?.e2e.steps?.[0]?.name).toContain('[browser-gate]');
+    const attempt = job?.steps?.find((item) => item.id === 'attempt');
+    const gateName = workflow.jobs?.e2e.steps?.[0]?.name;
+    expect(gateName).toContain('[browser-gate]');
+    expect(gateName).toContain('[full-matrix]');
     expect(job?.strategy?.matrix.partition).toEqual([
       'notifications',
       'dashboards',
@@ -97,6 +100,23 @@ describe('CI E2E operational gate', () => {
       );
       const filters = [];
       for (const partition of job!.strategy!.matrix.partition) {
+        const output = path.join(root, partition);
+        await execFileAsync('bash', ['-e', '-c', attempt!.run!], {
+          cwd: root,
+          env: {
+            ...process.env,
+            PARTITION: partition,
+            GITHUB_RUN_ATTEMPT: '2',
+            GITHUB_OUTPUT: output,
+          },
+        });
+        expect(await readFile(output, 'utf8')).toBe(`${partition}=2\n`);
+        expect(job?.outputs?.[partition]).toBe(
+          '${{ steps.attempt.outputs.' + partition + ' }}',
+        );
+        expect(gateName).toContain(
+          `needs.e2e-browser.outputs.${partition} == github.run_attempt`,
+        );
         const { stdout } = await execFileAsync(
           'bash',
           ['-e', '-c', step!.run!],

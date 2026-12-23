@@ -23,7 +23,8 @@ env:
   # (#2082). The console shard runs exactly these projects; the workspace
   # shard runs every other project (`--all --exclude` of the same list), so
   # together they run the one `test typecheck build test-race` task set the
-  # single job used to. Each shard keeps the lane's 2 CPU / 5 GiB envelope.
+  # single job used to. Each uses the agent-lcars-ci lane's 2 CPU / 5 GiB
+  # limit, which is below the general CI memory ceiling.
   NX_CONSOLE_SHARD_PROJECTS: '@agent-lcars/console,@agent-lcars/console-e2e'
 
 jobs:

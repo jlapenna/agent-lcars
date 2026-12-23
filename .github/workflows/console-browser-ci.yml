@@ -118,6 +118,12 @@ jobs:
       fail-fast: false
       matrix:
         partition: [notifications, dashboards, remaining]
+    # Re-running failed jobs can reuse successful partitions from an
+    # earlier attempt. Give each one its own output to detect that case.
+    outputs:
+      notifications: ${{ steps.attempt.outputs.notifications }}
+      dashboards: ${{ steps.attempt.outputs.dashboards }}
+      remaining: ${{ steps.attempt.outputs.remaining }}
     needs: e2e-scope
     if: ${{ needs.e2e-scope.outputs.run == 'true' }}
     # The runner IS the pinned sandbox now (agent-lcars#920, mirroring
@@ -140,6 +146,12 @@ jobs:
     timeout-minutes: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 15 || 30 }}
 
     steps:
+      - name: Record browser partition attempt
+        id: attempt
+        env:
+          PARTITION: ${{ matrix.partition }}
+        run: echo "$PARTITION=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -282,7 +294,13 @@ jobs:
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci-control' }}
     timeout-minutes: 2
     steps:
-      - name: Require successful E2E selection and selected browser execution ${{ needs.e2e-scope.outputs.run == 'true' && '[browser-gate]' || '' }}
+      - name: >-
+          Require successful E2E selection and selected browser execution
+          ${{ needs.e2e-scope.outputs.run == 'true' && '[browser-gate]' || '' }}
+          ${{ needs.e2e-browser.outputs.notifications == github.run_attempt &&
+              needs.e2e-browser.outputs.dashboards == github.run_attempt &&
+              needs.e2e-browser.outputs.remaining == github.run_attempt &&
+              '[full-matrix]' || '' }}
         shell: bash
         env:
           SELECTION_RESULT: ${{ needs.e2e-scope.result }}

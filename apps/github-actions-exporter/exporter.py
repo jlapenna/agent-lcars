@@ -229,6 +229,10 @@ def job_execution(job: dict[str, Any], *, browser_gate: bool = False) -> str:
             continue
         name = metric_label(step.get("name"), "")
         if browser_gate and "[browser-gate]" in name:
+            # A partial retry is a real gate, but the other partitions
+            # won't send events for this attempt. Classify it immediately.
+            if int(job.get("run_attempt") or 1) > 1 and "[full-matrix]" not in name:
+                return "unknown"
             return "browser_gate"
         if BROWSER_PARTITION_MARKER in name:
             if step.get("conclusion") in ("success", "failure", "cancelled"):
