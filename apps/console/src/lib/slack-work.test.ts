@@ -422,7 +422,7 @@ function sent(method: string) {
     .map(([, init]) => JSON.parse(String(init?.body)));
 }
 
-it('links status inline and attaches the only button to the plain text prompt', () => {
+it('keeps thread controls on the first reply and only Answer on the prompt', () => {
   const url = 'https://lcars.test';
   const update = '<!channel> check this';
   expect(slackCard(view, url).blocks).toEqual([
@@ -430,16 +430,21 @@ it('links status inline and attaches the only button to the plain text prompt', 
       type: 'section',
       text: {
         type: 'mrkdwn',
-        text: '<https://lcars.test/work/' + view.id + '|Work started>',
+        text: '<https://lcars.test/work/' + view.id + '|Open in LCARS>',
         verbatim: true,
       },
+      accessory: expect.objectContaining({
+        type: 'button',
+        action_id: 'lcars_status',
+        value: view.id,
+        text: expect.objectContaining({ text: 'Status' }),
+      }),
     },
   ]);
   expect(slackCard({ ...view, update }, url).blocks).toEqual([
     expect.objectContaining({
       text: expect.objectContaining({ type: 'plain_text', text: update }),
     }),
-    expect.objectContaining({ type: 'context' }),
   ]);
   expect(slackCard({ ...view, form }, url).blocks).toEqual([
     {
@@ -451,7 +456,6 @@ it('links status inline and attaches the only button to the plain text prompt', 
         value: JSON.stringify([view.runId, form.requestId]),
       }),
     },
-    expect.objectContaining({ type: 'context' }),
   ]);
 });
 
@@ -461,7 +465,7 @@ it('keeps one actionable prompt through parking and retries the edit after an an
   await processSlack(address, 'test');
   vi.mocked(interact).mockResolvedValue({ ...view, form, state: 'parked' });
   await processSlack(address, 'test');
-  expect(sent('chat.postMessage')).toHaveLength(1);
+  expect(sent('chat.postMessage')).toHaveLength(2);
   expect(sent('chat.update')).toHaveLength(0);
   vi.mocked(interact).mockResolvedValue({
     ...view,
@@ -475,7 +479,7 @@ it('keeps one actionable prompt through parking and retries the edit after an an
   await expect(processSlack(address, 'test')).rejects.toThrow('edit declined');
   await processSlack(address, 'test');
   await processSlack(address, 'test');
-  expect(sent('chat.postMessage')).toHaveLength(1);
+  expect(sent('chat.postMessage')).toHaveLength(2);
   const edits = sent('chat.update');
   expect(edits).toHaveLength(2);
   expect(edits[1]).toMatchObject({
@@ -541,6 +545,7 @@ it('reports completion after an agent reads an answer without posting an update'
   });
   await processSlack(address, 'test');
   expect(sent('chat.postMessage').map((message) => message.text)).toEqual([
+    'Work started',
     'LCARS · Question',
     'LCARS · done',
   ]);
@@ -557,7 +562,7 @@ it('keeps a single question while publishing separate progress and retires it be
     update: 'First draft ready',
   });
   await processSlack(address, 'test');
-  expect(sent('chat.postMessage')).toHaveLength(2);
+  expect(sent('chat.postMessage')).toHaveLength(3);
   expect(
     JSON.stringify(sent('chat.postMessage')).match(/lcars_answer/g),
   ).toHaveLength(1);
@@ -602,6 +607,11 @@ it('acknowledges one start across retries and resumes without losing progress or
     'LCARS · Update',
     'LCARS · done',
   ]);
+  expect(JSON.stringify(messages[0])).toContain('lcars_status');
+  expect(JSON.stringify(messages[0])).toContain('Open in LCARS');
+  expect(
+    JSON.stringify([...messages.slice(1), ...sent('chat.update')]),
+  ).not.toMatch(/lcars_status|Open in LCARS|https:\/\/lcars.test/);
   expect(JSON.stringify(messages)).not.toContain('LCARS · running');
   expect(JSON.stringify(messages).match(/Review complete/g)).toHaveLength(1);
   expect(sent('chat.update')).toMatchObject([
@@ -620,8 +630,65 @@ it('delivers a first update at completion with its status exactly once', async (
   });
   await processSlack(address, 'test');
   await processSlack(address, 'test');
-  expect(sent('chat.postMessage')).toMatchObject([{ text: 'LCARS · done' }]);
+  expect(sent('chat.postMessage')).toMatchObject([
+    { text: 'Work started' },
+    { text: 'LCARS · done' },
+  ]);
   expect(JSON.stringify(sent('chat.postMessage'))).toContain(
     'Here is the checklist',
   );
+});
+
+it('opens the first reply’s Status privately with fresh state, even when a question arrived first', async () => {
+  const api = vi.mocked(fetch);
+  api.mockImplementation(async () => respond({ channel, ts: '124.000000' }));
+  await processSlack(address, 'test');
+  const [first, prompt] = sent('chat.postMessage');
+  expect(first.thread_ts).toBe(event.ts);
+  expect(first.blocks[0].accessory.action_id).toBe('lcars_status');
+  expect(prompt.blocks[0].accessory.action_id).toBe('lcars_answer');
+  vi.mocked(interact).mockResolvedValue({ ...view, state: 'parked', form });
+  for (const trigger_id of ['one', 'two', 'three']) {
+    const click = {
+      type: 'block_actions',
+      api_app_id: 'A',
+      team: { id: 'T' },
+      user: { id: 'U' },
+      channel: { id: 'C' },
+      message: { ts: '124.000000', thread_ts: event.ts },
+      trigger_id,
+      actions: [first.blocks[0].accessory],
+    };
+    expect((await receive(request(click, 0, false, true))).status).toBe(200);
+  }
+  expect(sent('views.open')).toHaveLength(3);
+  expect(JSON.stringify(sent('views.open'))).toContain('parked');
+  expect(sent('chat.postMessage')).toHaveLength(2);
+  expect(sent('chat.update')).toHaveLength(0);
+});
+
+it('does not let a concurrent question overtake the first reply', async () => {
+  const posted = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<void>();
+  const api = vi.mocked(fetch);
+  api
+    .mockResolvedValueOnce(respond({ channel }))
+    .mockImplementationOnce(() => {
+      started.resolve();
+      return posted.promise;
+    })
+    .mockImplementation(async () => respond({ channel, ts: '125.000000' }));
+  const first = processSlack(address, 'test');
+  await started.promise;
+  try {
+    await expect(processSlack(address, 'test')).rejects.toThrow('in progress');
+    expect(sent('chat.postMessage')).toHaveLength(1);
+  } finally {
+    posted.resolve(respond({ channel, ts: '124.000000' }));
+    await first;
+  }
+  await processSlack(address, 'test');
+  expect(
+    sent('chat.postMessage').map((post) => post.blocks[0].accessory.action_id),
+  ).toEqual(['lcars_status', 'lcars_answer']);
 });

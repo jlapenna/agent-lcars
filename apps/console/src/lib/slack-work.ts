@@ -162,7 +162,16 @@ async function publish(
     });
     return undefined;
   });
-  if (existing) return existing.get('workState') as string | undefined;
+  if (existing) {
+    // Do not let a concurrent refresh overtake a post still in flight.
+    // An abandoned reservation stays fenced without starving later messages.
+    if (
+      existing.get('state') === 'sending' &&
+      Date.now() - (existing.createTime?.toMillis() ?? Date.now()) < 30_000
+    )
+      throw new Error('Slack delivery in progress');
+    return existing.get('workState') as string | undefined;
+  }
   let result;
   try {
     result = await slackApi(token, 'chat.postMessage', {
@@ -215,8 +224,6 @@ async function retireQuestions(
       channel: address.channel,
       ts: doc.get('ts'),
       ...closedQuestion(
-        latest.id,
-        consoleUrl(),
         doc.get('prompt'),
         doc.id === current && !!latest.answeredBy,
       ),
@@ -232,6 +239,13 @@ export async function processSlack(input: SlackInput, token: string) {
   await verifyChannel(token, input.channel);
   const view = await interact(input, context);
   const address = thread(input);
+  // Reuse the original first-run receipt across retries, resumes and rollouts.
+  const start = {
+    id: view.id,
+    state: 'running',
+    runId: 'work:' + view.id + '/r1',
+  };
+  await publish(token, address, start, digest(start));
   const current =
     input.op === 'slack-view' ? view : await interact(address, context);
   const { form, update, runId, state, id, answeredBy } = current;
@@ -248,7 +262,7 @@ export async function processSlack(input: SlackInput, token: string) {
   }
   if (update) {
     // A state transition can carry the last say forward. Only the first
-    // delivery includes its text; a later outcome gets a compact link.
+    // delivery includes its text; a later outcome gets only the state.
     const shown = await publish(
       token,
       address,
@@ -257,9 +271,7 @@ export async function processSlack(input: SlackInput, token: string) {
     );
     if (shown === state || state === 'running') return;
   }
-  if (form && (state === 'running' || state === 'parked')) return;
-  // A continuation has a new run ID but the thread already has its start.
-  if (state === 'running' && !runId.endsWith('/r1')) return;
+  if (state === 'running' || (state === 'parked' && form)) return;
   const status = { id, state, runId };
   await publish(token, address, status, digest(status));
 }

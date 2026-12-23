@@ -17,29 +17,34 @@ function workLink(id: string, url: string, label: string) {
   };
 }
 
-export function closedQuestion(
-  id: string,
-  url: string,
-  prompt: string,
-  answered: boolean,
-) {
+export function closedQuestion(prompt: string, answered: boolean) {
   const label = answered ? 'Answered' : 'Question closed';
   return {
     text: 'LCARS · ' + label,
-    blocks: [
-      section(prompt),
-      {
-        type: 'context',
-        elements: [workLink(id, url, label + ' · View work')],
-      },
-    ],
+    blocks: [section(prompt), { type: 'context', elements: [plain(label)] }],
   };
 }
 
 export function slackCard(view: InteractionView, url: string) {
   const { form, id, runId, state, update } = view;
-  if (form && view.answeredBy)
-    return closedQuestion(id, url, form.prompt, true);
+  if (form && view.answeredBy) return closedQuestion(form.prompt, true);
+  if (!form && !update && state === 'running') {
+    return {
+      text: 'Work started',
+      blocks: [
+        {
+          type: 'section',
+          text: workLink(id, url, 'Open in LCARS'),
+          accessory: {
+            type: 'button',
+            text: plain('Status'),
+            action_id: 'lcars_status',
+            value: id,
+          },
+        },
+      ],
+    };
+  }
   const blocks: object[] = [];
   if (update) blocks.push(section(update));
   if (form) {
@@ -53,20 +58,12 @@ export function slackCard(view: InteractionView, url: string) {
         value: JSON.stringify([runId, form.requestId]),
       },
     });
+    return { text: 'LCARS · Question', blocks };
   }
-  const progress = state === 'running' && !!update;
-  const text = form
-    ? 'LCARS · Question'
-    : progress
-      ? 'LCARS · Update'
-      : state === 'running'
-        ? 'Work started'
-        : 'LCARS · ' + state;
-  const link = workLink(id, url, form || progress ? 'View work' : text);
+  if (state === 'running') return { text: 'LCARS · Update', blocks };
+  const text = 'LCARS · ' + state;
   blocks.push(
-    blocks.length
-      ? { type: 'context', elements: [link] }
-      : { type: 'section', text: link },
+    update ? { type: 'context', elements: [plain(text)] } : section(text),
   );
   return { text, blocks };
 }
