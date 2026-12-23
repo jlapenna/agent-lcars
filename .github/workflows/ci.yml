@@ -19,8 +19,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Nx project partition for the two parallel Full verification shards
-  # (#2082). The console shard runs exactly these projects; the workspace
+  # The Console matrix runs these projects (#2082). The workspace
   # shard runs every other project (`--all --exclude` of the same list), so
   # together they run the one `test typecheck build test-race` task set the
   # single job used to. Each uses the agent-lcars-ci lane's 2 CPU / 5 GiB
@@ -202,9 +201,6 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm
 
-      - name: Test the claw runner launcher (#3349)
-        run: ./tools/nx run @agent-lcars/runner-autoscaler:test-claw
-
       # These are incident-derived safety, CLI, and artifact contracts. They
       # used to run in an advisory `ci-tooling.yml` lane, which meant no person
       # or system acted on failure. Keep the earned coverage in the required
@@ -265,9 +261,6 @@ jobs:
       - name: Check contracts
         run: pnpm check:contracts
 
-      - name: Check formatting
-        run: pnpm format:check
-
       - name: Lint
         run: pnpm lint
 
@@ -291,7 +284,11 @@ jobs:
           --exclude="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
 
   verify-full-console:
-    name: Full verification (console)
+    name: Full verification (console ${{ matrix.environment }})
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [node, dom]
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci' }}
     timeout-minutes: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 15 || 60 }}
 
@@ -322,15 +319,31 @@ jobs:
 
       - uses: ./.github/actions/setup-node-pnpm
 
-      - name: Test, typecheck, and build (console partition)
+      # Start both test environments first. Keep the inferred default
+      # target intact for local runs and give each selection its own Nx key.
+      - name: Test Console (${{ matrix.environment }})
         env:
-          # Reuse compiled dependency bytecode across isolated test workers.
           NODE_COMPILE_CACHE: ${{ runner.temp }}/console-node-compile
+        run: ./tools/nx run @agent-lcars/console:test:ci-${{ matrix.environment }}
+
+      # The shorter Node group also owns the build. Run all other targets
+      # once, including any test target added to console-e2e.
+      - name: Typecheck and build Console
+        if: matrix.environment == 'node'
+        env:
           NODE_OPTIONS: --max-old-space-size=6144
           NX_MAX_PARALLEL: 2
-        run: >-
-          ./tools/nx run-many -t test typecheck build test-race
-          --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
+        run: |
+          ./tools/nx run-many -t typecheck build test-race --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
+          ./tools/nx run-many -t test --projects=@agent-lcars/console-e2e --parallel=2
+
+      - name: Check formatting
+        if: matrix.environment == 'node'
+        run: pnpm format:check
+
+      - name: Test the claw runner launcher (#3349)
+        if: matrix.environment == 'dom'
+        run: ./tools/nx run @agent-lcars/runner-autoscaler:test-claw
 
   verify-integration:
     name: Integration verification

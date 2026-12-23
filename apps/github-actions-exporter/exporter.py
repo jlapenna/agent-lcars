@@ -464,9 +464,10 @@ class Database:
                     FROM partitions
                     WHERE part IN ('Console E2E browser suite (notifications)',
                                    'Console E2E browser suite (dashboards)',
+                                   'Console E2E browser suite (interactions)',
                                    'Console E2E browser suite (remaining)')
                     GROUP BY repository, workflow, run_id, run_attempt
-                    HAVING COUNT(DISTINCT part) = 3 AND COUNT(*) = 3
+                    HAVING COUNT(DISTINCT part) = 4 AND COUNT(*) = 4
                 )
                 SELECT j.repository, j.workflow, j.status, j.conclusion, j.runner_group,
                        CASE WHEN s.complete THEN 'E2E' ELSE j.name END AS name,

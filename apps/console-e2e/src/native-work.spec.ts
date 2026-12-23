@@ -435,9 +435,10 @@ for (const width of [390, 1280]) {
     await expect(
       selected.getByRole('button', { name: 'Redispatch' }),
     ).toBeVisible();
-    await selected
-      .getByPlaceholder('Reply to the agent...')
-      .fill('Store it in Firestore.');
+    // The streamed textarea is visible before React can enable Reply.
+    const replyField = selected.getByPlaceholder('Reply to the agent...');
+    await expect(replyField).toHaveAttribute('data-hydrated', '');
+    await replyField.fill('Store it in Firestore.');
     await selected.getByRole('button', { name: 'Reply', exact: true }).click();
     await expect(
       selected.getByText('Store it in Firestore.', { exact: true }),

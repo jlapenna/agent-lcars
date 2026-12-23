@@ -17,15 +17,9 @@ export function useE2eAdminBeforeEach() {
 }
 
 export async function setE2eAdminUser(page: Page) {
-  await page.route('**/*', async (route) => {
-    const headers = route.request().headers();
-    await route.continue({
-      headers: {
-        ...headers,
-        ...E2E_ADMIN_HEADERS,
-      },
-    });
-  });
+  // Send the synthetic identity directly. Routing every asset through
+  // Playwright disables Chromium's HTTP cache even on repeat navigations.
+  await page.setExtraHTTPHeaders(E2E_ADMIN_HEADERS);
 }
 
 /** Locates a seeded CLI session's row by its fixture id (see

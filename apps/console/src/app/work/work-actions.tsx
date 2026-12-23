@@ -171,6 +171,7 @@ export function WorkActions({
       {canReply && (
         <Stack gap={4}>
           <Textarea
+            ref={(field) => field?.setAttribute('data-hydrated', '')}
             label="Reply to the agent"
             description={
               state === 'done'

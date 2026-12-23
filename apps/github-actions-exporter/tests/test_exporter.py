@@ -350,12 +350,13 @@ class GitHubActionsExporterTests(unittest.TestCase):
         unknown = 'github_actions_jobs_total{conclusion="failure",execution="unknown",job="E2E",repository="jlapenna/agent-lcars",runner_group="Default",workflow="console-browser-ci"} 1.0'
         self.assertIn(unknown, self.metrics())
         # Gate arrives first. A different attempt cannot stand in for
-        # the missing third browser execution.
+        # the missing last browser execution.
         self.store_jobs(
             repo,
             run,
             [
                 gate,
+                partition(10, "interactions"),
                 partition(2, "notifications", created_at="2026-08-05T04:19:20Z"),
                 partition(3, "dashboards", started_at="2026-08-05T04:19:30Z"),
             ],
@@ -402,6 +403,7 @@ class GitHubActionsExporterTests(unittest.TestCase):
                         }
                     ],
                 ),
+                partition(11, "interactions"),
                 partition(8, "notifications"),
                 partition(9, "dashboards", "skipped"),
             ],

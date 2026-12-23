@@ -81,7 +81,7 @@
         "{workspaceRoot}/apps/telemetry-watcher/bin/sidecar-lifecycle.sh"
       ],
       "options": {
-        "command": "bash apps/runner-autoscaler/runner-image/direct-runner.test.sh"
+        "command": "bash apps/runner-autoscaler/runner-image/direct-runner.test.sh --parallel"
       }
     }
   },

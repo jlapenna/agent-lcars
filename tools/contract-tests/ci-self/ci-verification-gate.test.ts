@@ -22,6 +22,7 @@ interface Job {
   name?: string;
   needs?: string[];
   steps?: Step[];
+  strategy?: { 'fail-fast': boolean; matrix: { environment: string[] } };
 }
 const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as {
   on: {
@@ -148,9 +149,31 @@ esac
     expect(runMany('verify-full')).toEqual([
       `${targets} --all --exclude="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2`,
     ]);
-    expect(runMany('verify-full-console')).toEqual([
-      `${targets} --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2`,
+    const consoleJob = workflow.jobs['verify-full-console'];
+    expect(consoleJob.strategy).toEqual({
+      'fail-fast': false,
+      matrix: { environment: ['node', 'dom'] },
+    });
+    const steps = consoleJob.steps ?? [];
+    expect(steps).toContainEqual(
+      expect.objectContaining({
+        run: './tools/nx run @agent-lcars/console:test:ci-${{ matrix.environment }}',
+      }),
+    );
+    const build = steps.find((step) => step.run?.includes('nx run-many'));
+    expect(build?.if).toBe("matrix.environment == 'node'");
+    expect(build?.run?.trim().split('\n')).toEqual([
+      './tools/nx run-many -t typecheck build test-race --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2',
+      './tools/nx run-many -t test --projects=@agent-lcars/console-e2e --parallel=2',
     ]);
+    const project = JSON.parse(
+      readFileSync('apps/console/project.json', 'utf8'),
+    );
+    for (const group of ['node', 'dom']) {
+      expect(project.targets.test.configurations[`ci-${group}`].command).toBe(
+        `vitest run --project '@agent-lcars/console-${group}*' --no-passWithNoTests`,
+      );
+    }
   });
 
   it.each([

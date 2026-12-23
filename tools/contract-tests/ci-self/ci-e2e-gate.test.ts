@@ -88,6 +88,7 @@ describe('CI E2E operational gate', () => {
     expect(job?.strategy?.matrix.partition).toEqual([
       'notifications',
       'dashboards',
+      'interactions',
       'remaining',
     ]);
     const root = await mkdtemp(path.join(os.tmpdir(), 'lcars-browser-'));

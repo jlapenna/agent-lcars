@@ -117,12 +117,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        partition: [notifications, dashboards, remaining]
+        partition: [notifications, dashboards, interactions, remaining]
     # Re-running failed jobs can reuse successful partitions from an
     # earlier attempt. Give each one its own output to detect that case.
     outputs:
       notifications: ${{ steps.attempt.outputs.notifications }}
       dashboards: ${{ steps.attempt.outputs.dashboards }}
+      interactions: ${{ steps.attempt.outputs.interactions }}
       remaining: ${{ steps.attempt.outputs.remaining }}
     needs: e2e-scope
     if: ${{ needs.e2e-scope.outputs.run == 'true' }}
@@ -256,14 +257,16 @@ jobs:
         env:
           PARTITION: ${{ matrix.partition }}
         run: |
-          notifications='(inbox-notifications|inbox-actions)\.spec\.ts '
-          dashboards='(live-dashboard|mobile-header-every-page|work-pagination)\.spec\.ts '
+          notifications='(inbox-notifications|text-contrast)\.spec\.ts '
+          dashboards='(live-dashboard|work-pagination)\.spec\.ts '
+          interactions='(inbox-actions|mobile-header-every-page|populated-dashboard|nav-perf)\.spec\.ts '
           # Playwright matches "project file suite title". The complement
           # includes every new spec without maintaining a second file list.
           case "$PARTITION" in
             notifications) filter="^[^ ]+ $notifications" ;;
             dashboards) filter="^[^ ]+ $dashboards" ;;
-            remaining) filter="^(?![^ ]+ ($notifications|$dashboards))" ;;
+            interactions) filter="^[^ ]+ $interactions" ;;
+            remaining) filter="^(?![^ ]+ ($notifications|$dashboards|$interactions))" ;;
             *) exit 1 ;;
           esac
           E2E_GREP="$filter" ./tools/e2e-local.sh
@@ -299,6 +302,7 @@ jobs:
           ${{ needs.e2e-scope.outputs.run == 'true' && '[browser-gate]' || '' }}
           ${{ needs.e2e-browser.outputs.notifications == github.run_attempt &&
               needs.e2e-browser.outputs.dashboards == github.run_attempt &&
+              needs.e2e-browser.outputs.interactions == github.run_attempt &&
               needs.e2e-browser.outputs.remaining == github.run_attempt &&
               '[full-matrix]' || '' }}
         shell: bash
