@@ -1161,7 +1161,12 @@ function readTimelineOutput(event, link) {
 }
 function workDetailPanel() {
   const runs = [['03:14:', 1, 42], ['03:16:', 5, 17]];
-  return `<section class="panel" data-od-id="panel-work-timeline"><div>
+  return `<section class="panel" data-od-id="panel-work-deliverables"><div>
+    <div class="panel-head"><h2>Deliverables</h2></div>
+    <p>Round 1 · <a href="#output-1" onclick="readTimelineOutput(event, this)">Read full report</a></p>
+    <p>Round 2 · <a href="#output-2" onclick="readTimelineOutput(event, this)">Read full report</a></p>
+  </div></section>
+  <section class="panel" data-od-id="panel-work-timeline"><div>
     <div class="panel-head"><h2>Timeline</h2></div>
     <div class="item-timeline"><h3 class="timeline-day">21 Dec 2026 · UTC</h3>
       <ol class="timeline-track">

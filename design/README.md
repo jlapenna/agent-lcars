@@ -67,7 +67,9 @@ Decisions the prototype already carries:
   deliverables follow the latest exchange, ahead of source and run history.
   After Source, Timeline shows the request, setbacks and recovery, decisions,
   and the agent's outcome. Follow a generated result to the full answer
-  in its conversation round. Expand **Event log** for every UTC observation
+  in its conversation round. Deliverables also links each output report to
+  that round. Label previews, recovered reports and incomplete recipe coverage
+  wherever the report appears. Expand **Event log** for every UTC observation
   and links to the runs.
   The conversation shows each round as its human turn, the agent's turn and, under
   the agent's turn, a disclosure with two small dim lines of what the run's worker saw the agent

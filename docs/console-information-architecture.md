@@ -261,6 +261,14 @@ Keep a separate link for an external deliverable. A success without output,
 a request for a reply or a failed attempt cannot establish generation.
 Show no in-page link without a matching conversation target.
 
+List output reports in Deliverables by round, with the same link as the
+timeline. This includes native reports and validated repository recipe
+reports. Read the report as formatted Markdown in Conversation. Mark
+recovered reports as possibly incomplete and truncated messages as previews.
+A recipe can return a validated report with incomplete coverage. Link that
+report at the failed attempt and label the gap without claiming success.
+Ordinary failure messages are never reports.
+
 An in-place Event log retains every observation, exact UTC time, details and
 links to run records. It interleaves
 the runs' recorded transitions (including repeated states, retries, replies,
