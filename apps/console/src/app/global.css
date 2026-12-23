@@ -319,6 +319,22 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   margin-bottom: 8px;
 }
 
+/* Session metadata and terminal results come from LCARS. An unfinished
+   archive page must not get the renderer's default completion mark. */
+.lcars-trajectory li[aria-label='The run'],
+.lcars-trajectory
+  [data-slot='trajectory-transcript-task-state'][data-state='running'] {
+  display: none;
+}
+.lcars-trajectory > ol {
+  padding: 0.5rem;
+  list-style: none;
+  max-width: none;
+}
+.lcars-trajectory a {
+  color: var(--lcars-accent-ink);
+}
+
 .lcars-transcript-disclosure {
   border-left: 3px solid var(--mantine-color-dark-4);
   background: var(--lcars-surface-raised);
