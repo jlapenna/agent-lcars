@@ -130,29 +130,30 @@ harness (`prompt.md`) jobs and Goose (`recipe.yaml`) jobs:
 - **Outline** (provisioned when the credential set binds `OUTLINE_AGENT_API_KEY`
   in `environment`): the job is instructed to publish human-facing outputs
   (reports, plots, screenshots, tables, HTML, PDFs, or Markdown artifacts) to
-  Outline using the image-baked `outline-share` CLI
-  (`outline-share --title "<job> · <repo>" --summary-file <path> [FILE...]`),
+  Outline using `lcars artifact publish outline`
+  (`lcars artifact publish outline --title "<job> · <repo>" --summary-file <path> [FILE...]`),
   which uploads attachments into Outline's Garage-backed storage, creates or
-  updates a document in the **Shares** collection, and prints the document URL.
-  The job includes that URL in `report.md` / its final response and never prints
-  the API key.
+  updates a document in the **Shares** collection, registers a zero-content
+  artifact pointer in LCARS ([artifacts](artifacts.md)), and prints the document
+  URL. The job includes that URL in `report.md` / its final response and never
+  prints the API key.
 - **Garage** (provisioned when the credential set binds a Garage rclone profile
   under `files`, such as `garage-rclone` at
   `$LCARS_JOB_SECRET_FILES_DIR/garage-rclone`): the job is instructed to store
   private blobs, structured datasets, or evaluation archives in Garage
   (`https://s3.lan.jlapenna.net`) using `repo-eval-history` for evaluation runs
-  or `rclone --config "$LCARS_JOB_SECRET_FILES_DIR/<file>" copy <src> garage:lcars-job-artifacts/<job>/<unique-prefix>/ --immutable --checksum`
+  or `lcars artifact publish garage --rclone-config "$LCARS_JOB_SECRET_FILES_DIR/<file>" --bucket lcars-job-artifacts --prefix "<job>/<unique-prefix>/" <src...>`
   for general job artifacts (stored in the dedicated 10 GiB
-  `lcars-job-artifacts` bucket backed up nightly by Homelab), without
-  overwriting prior runs or printing credentials, and to record the Garage
-  location or run ID in `report.md` / its final response.
+  `lcars-job-artifacts` bucket backed up nightly by Homelab, uploading with
+  `rclone copy --immutable --checksum` and registering an LCARS pointer),
+  without overwriting prior runs or printing credentials, and to record the
+  Garage URI or run ID in `report.md` / its final response.
 - **Neither provisioned**: LCARS appends no Outline or Garage instructions; the
   job keeps its existing `report.md` / result contract unchanged.
 
 Credentials remain strictly opt-in through reviewed execution profiles,
 credential sets, and per-job grants ([job secrets](job-secrets.md)). The runner
-image ships `outline-share` (`/usr/local/bin/outline-share`) and `rclone` with
-no embedded keys.
+image ships `lcars` and `rclone` with no embedded keys.
 
 ## Execution and resource contract
 

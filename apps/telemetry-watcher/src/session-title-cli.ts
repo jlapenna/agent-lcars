@@ -1,5 +1,9 @@
 import { spawnSync } from 'node:child_process';
 
+import {
+  defaultArtifactCommandDeps,
+  executeArtifactCommand,
+} from './lib/artifact/artifact-command';
 import { executeCommentCommand } from './lib/comment-command';
 import {
   defaultHookCommandDependencies,
@@ -25,6 +29,13 @@ import { defaultWorkCommandDeps, executeWorkCommand } from './lib/work-command';
 // and, for status --watch, polls), so it runs inside an IIFE instead.
 void (async () => {
   const argv = process.argv.slice(2);
+  if (argv[0] === 'artifact') {
+    process.exitCode = await executeArtifactCommand(
+      argv.slice(1),
+      defaultArtifactCommandDeps(process.env),
+    );
+    return;
+  }
   if (argv[0] === 'comment') {
     process.exitCode = await executeCommentCommand(
       argv.slice(1),
