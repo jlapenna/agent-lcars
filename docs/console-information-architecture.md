@@ -82,6 +82,18 @@ link lands on less than it showed.
 
 Workflows has one list and one selected parent (`?id=<ULID>`). Show the deadline, concurrency, conditions, per-step state, reason, evidence and links to native items. Creation accepts the [workflow plan](workflows.md) as JSON. Operator access is required.
 
+Draw the dependency graph from the validated plan on the selected workflow and
+in the creation dialog as the author edits. Dependencies flow down, with peers
+on the same row and arrows into joins. Rows describe dependency depth, not
+execution order or guaranteed concurrency. Selecting a step by touch, pointer
+or keyboard highlights its connections and shows its condition, prerequisites
+and direct dependents. Show recorded states in text, including any reason,
+child Work link and merge evidence. Keep a full text list available. Confine
+large graphs to a scrollable area on narrow screens. An invalid draft replaces
+the preview with validation feedback and disables submission. The list offers
+a labeled, read-only example so a new operator can inspect a split and join
+without creating Work.
+
 ## Developer journeys
 
 Work Home is a review queue across repositories. Use the compact header
