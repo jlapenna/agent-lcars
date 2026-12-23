@@ -63,6 +63,7 @@ with the [local console/control-plane SUT](playbooks/local-console-sut.md).
 | Native code review qualification | [`code-review-qualification.md`](code-review-qualification.md)               |
 | OpenCode context limits          | [`opencode-context-limit.md`](opencode-context-limit.md)                     |
 | Hooks-based session telemetry    | [`hooks-telemetry-design.md`](hooks-telemetry-design.md)                     |
+| Session plans and EGM proofs     | [`session-plans.md`](session-plans.md)                                       |
 
 ## Component READMEs
 

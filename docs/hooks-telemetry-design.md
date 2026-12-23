@@ -118,8 +118,10 @@ so the console, the Decision Inbox, the Bridge, `/sessions`, and
 Non-goals:
 
 - Shipping message bodies. The reducer's summary-only boundary stays
-  (counters, deliverables, timeline digests, never text). Hook payloads
-  contain `prompt` and `tool_input`; they are read and discarded locally.
+  (counters, deliverables, timeline digests, and bounded structured plan
+  metadata per [session-plans.md](session-plans.md)—never raw prose or message
+  text). Hook payloads contain `prompt` and `tool_input`; they are read and
+  discarded locally.
 - Replacing `runner finalize` (GCS transcript upload + authoritative final
   doc, `src/lib/finalize.ts`). That is a one-shot command, not a daemon, and
   it needs the whole transcript file after provider exit.
