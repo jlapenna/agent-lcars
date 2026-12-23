@@ -28,3 +28,13 @@ start an [audit workflow](../../docs/workflows.md#reusable-templates) with four
 read-only domain checks, one docs-only PR or no-op, verification and a report.
 Manual runs only refresh the inventory. See Jobs for the inventory and
 Workflows for the audit outcome.
+
+`skill-regressions` runs Sundays at 06:15 Pacific using the repository
+profile. It reads the previous seven days of interactive Hindsight conversations
+in this repository through the shared `repo-skill-evals discover` command.
+The LCARS Work report exposes counts, topic labels and opaque candidate IDs.
+From the repository root, run
+`repo-skill-evals discover --days 30 --out "$HOME/agent-lcars-skill-drafts.json"`
+to recover private drafts locally. Keep the raw file outside Git. Review and
+sanitize each draft before proposing a test. The job never edits suites or
+promotes candidates.
