@@ -174,6 +174,30 @@ describe('item timeline', () => {
     expect(JSON.stringify(events)).not.toContain('../bad');
   });
 
+  it.each([
+    ['provider-changed', 'The provider changed'],
+    ['access-changed', 'Cross-repository access changed'],
+    ['missing-archive', 'no usable archive'],
+    ['telemetry-unavailable', 'could not read session history'],
+    ['no-session', 'No matching top-level session'],
+    ['history-changed', 'Another run was admitted'],
+  ] as const)(
+    'explains %s from the saved admission decision',
+    (reason, description) => {
+      const started: Run = {
+        ...run,
+        queue: { state: 'claimed', providerProcessStartedAt: spawn },
+        sessionDecision: { scope: 'issue', reason },
+      };
+      expect(itemTimeline([started], { sessions: [session] })).toContainEqual({
+        at: spawn,
+        runId: run.runId,
+        label: 'Started fresh',
+        detail: expect.stringContaining(description),
+      });
+    },
+  );
+
   it('only reports fresh starts after provider startup and separates an explicit reset from fallback', () => {
     const queue = {
       state: 'claimed' as const,

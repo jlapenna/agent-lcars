@@ -690,10 +690,15 @@ export interface OrchestratorStore extends IssueSnapshotReader {
    * The most recently updated runs across every anchor, newest first and
    * bounded at the datastore. This is the console activity feed: unlike
    * `listRuns`, it never requires scanning tasks or repositories first.
+   * `since` optionally bounds updatedAt inclusively for rolling metrics.
    * `before` names the final run of a prior page (newest-first by
    * `updatedAt`, ties by run id), so a reader can page back through history.
    */
-  listRecentRuns(limit: number, before?: RunListCursor): Promise<Run[]>;
+  listRecentRuns(
+    limit: number,
+    before?: RunListCursor,
+    since?: string,
+  ): Promise<Run[]>;
 
   /** Writes `run.queue = { state: 'queued' }` on a QueueExecutor run the
    *  drain is handling. Idempotent: a run already `queued`

@@ -89,23 +89,28 @@ export async function sessionForResume(
  * telemetry-native `SessionDoc` instead of the console's trimmed
  * `ItemSessionView` projection: resume ownership and pipeline matching need
  * `source`, `agent`, and `intentId`, none of which survive that projection.
- * Degrades to an empty list on failure, matching `sessionsForRuns`.
+ * Undefined distinguishes an unavailable read from an empty result.
  */
 export async function sessionDocsForRuns(
   runIds: readonly string[],
-): Promise<SessionDoc[]> {
+): Promise<SessionDoc[] | undefined> {
   if (runIds.length === 0) return [];
 
   try {
     const firestore = await getAgentTelemetryReaderFirestore();
     const perRun = await Promise.all(
       runIds.map((intentId) =>
-        listSessionDocs(firestore, { intentId, source: 'issue-agent' }),
+        // Children must not crowd the root session out of the default page.
+        listSessionDocs(firestore, {
+          intentId,
+          source: 'issue-agent',
+          exhaustive: true,
+        }),
       ),
     );
     return perRun.flat();
   } catch (error) {
     logger.error('agent-lcars: failed to list session docs for reply:', error);
-    return [];
+    return undefined;
   }
 }

@@ -10,9 +10,11 @@ import { logger } from '@agent-lcars/logging';
 import {
   type GithubAnchor,
   isWorkAnchor,
+  LIFECYCLE_METRICS_WINDOW_SECONDS,
   type Orchestrator,
   type OrchestratorStore,
   projectQueuedBacklog,
+  projectSessionReuse,
   type ReviewQueueHolds,
   type Run,
   type TaskId,
@@ -906,6 +908,21 @@ function githubWorkAdmissionResponse(
   }
 }
 
+async function observeSessionReuse(store: OrchestratorStore) {
+  const now = Date.now();
+  const since = new Date(
+    now - LIFECYCLE_METRICS_WINDOW_SECONDS * 1000,
+  ).toISOString();
+  const runs = await store.listRecentRuns(1001, undefined, since);
+  if (runs.length > 1000) {
+    logger.warn(
+      'Session reuse observation omitted: rolling hour exceeds 1000 runs',
+    );
+    return undefined;
+  }
+  return projectSessionReuse(runs, new Date(now).toISOString());
+}
+
 /** The executor reads at most 64 KiB of the maintenance reply. */
 const MAINTENANCE_REPLY_BUDGET_BYTES = 60 * 1024;
 
@@ -1012,6 +1029,11 @@ export async function handleReconcile(
       modelDeadline,
       'Repository agent',
     );
+    const sessionReuseObservation = withinDeadline(
+      observeSessionReuse(deps.store),
+      modelDeadline,
+      'Session reuse',
+    );
     const queueBacklogObservation = withinDeadline(
       Promise.all([
         deps.store.listQueuedRuns(),
@@ -1036,9 +1058,10 @@ export async function handleReconcile(
     ]);
     for (const result of maintenance)
       if (result.status === 'rejected') throw result.reason;
-    const [observed, queueBacklog] = await Promise.all([
+    const [observed, queueBacklog, reuse] = await Promise.all([
       repositoryAgentObservation,
       queueBacklogObservation,
+      sessionReuseObservation,
     ]);
     const outboxProcessed =
       drained.dispatched.length +
@@ -1052,7 +1075,7 @@ export async function handleReconcile(
     // Optional health telemetry is attached only when it is valid on the
     // wire and the whole reply still fits the executor's 64 KiB limit; it
     // never turns a completed maintenance pass into a failed one.
-    const repositoryAgents = fitObservation(observed, {
+    const core = {
       jobCredentials,
       credentialRecovery,
       queueBacklog,
@@ -1062,6 +1085,16 @@ export async function handleReconcile(
       dispatched: drained.dispatched,
       reported: drained.reported,
       outboxDrainFailed: drained.failed,
+    };
+    const sessionReuse =
+      reuse &&
+      Buffer.byteLength(JSON.stringify({ ...core, sessionReuse: reuse })) <=
+        MAINTENANCE_REPLY_BUDGET_BYTES
+        ? reuse
+        : undefined;
+    const repositoryAgents = fitObservation(observed, {
+      ...core,
+      sessionReuse,
     });
     return {
       status: 200,
@@ -1069,6 +1102,7 @@ export async function handleReconcile(
         ...(jobCredentials === undefined ? {} : { jobCredentials }),
         ...(repositoryAgents === undefined ? {} : { repositoryAgents }),
         ...(queueBacklog === undefined ? {} : { queueBacklog }),
+        ...(sessionReuse && { sessionReuse }),
         ...(credentialRecovery === undefined ? {} : { credentialRecovery }),
         lost: swept.lost.map((run) => run.runId),
         retried: swept.retried,
