@@ -362,6 +362,14 @@ its snooze action must not appear as a current decision.
 
 ### Session transcript
 
+On `/sessions/<id>`, when the session carries a structured [session plan](session-plans.md)
+(EGM, OpenSpec, Claude, Codex, Antigravity, OpenCode, Superpowers, or Markdown
+checklist), a `Plan` panel sits between the `Session` summary panel and the
+`Transcript` panel, showing the plan format, progress counter and bar,
+proof/review gates, and bounded step list. `SessionRow` shows only a compact
+progress indicator (`format · completed/total`) when a plan is present, leaving
+the full step list to `/sessions/<id>`.
+
 On `/sessions/<id>`, the timeline pairs actions with their outputs and shows
 nested work under the initiating call when the association is unambiguous.
 Original events remain available for exact inputs, outputs and ordering.

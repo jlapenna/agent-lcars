@@ -37,6 +37,7 @@ import {
   readSessionTitleOverlay,
 } from '../session-title-annotation-source';
 import { SESSION_STATE_DIRECTORY } from '../session-title-paths';
+import { discoverWorkspacePlan } from '../workspace-plan';
 import {
   evaluateArtifactHook,
   scheduleDeliveredArtifactPublish,
@@ -938,8 +939,12 @@ async function handleRuntimeHook(
           githubActor,
           observedAt: now,
         }));
+      const workspacePlan = discoverWorkspacePlan(payload.cwd ?? withGit.cwd, {
+        existingPlan: withGit.plan,
+      });
       summary = applyAnnotationOverlays(stateDirectory, {
         ...withGit,
+        ...(workspacePlan && { plan: workspacePlan }),
         deliverables,
         ...(githubActor && { githubActor }),
       });

@@ -35,6 +35,7 @@ import {
   uploadTranscript as defaultUploadTranscript,
   UploadTranscriptOptions,
 } from './transcript-upload';
+import { discoverWorkspacePlan } from './workspace-plan';
 
 /**
  * Emits a GitHub Actions `::warning::` workflow command so a failed
@@ -362,6 +363,12 @@ async function finalizeSummary(
     deps.resolveGitBranch,
     deps.resolveGitRepo,
   );
+  const workspacePlan = discoverWorkspacePlan(finalSummary.cwd, {
+    existingPlan: finalSummary.plan,
+  });
+  if (workspacePlan) {
+    finalSummary.plan = workspacePlan;
+  }
 
   // The resumable sibling of the sanitized transcript above (spec decision
   // 3, decided 2026-09-04, resumable-conversations plan 4). Discovery only
