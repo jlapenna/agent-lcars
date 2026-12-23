@@ -254,6 +254,13 @@ record supports it. Surface waits of at least a minute between dispatch and
 runner claim. Keep routine startup, heartbeat and session evidence out of
 the main story. Do not infer a cause or outcome from missing evidence.
 
+Show what decision the agent paused for. Mark the current parked round as
+waiting. When a reply starts the next round of this item, show how long
+the agent waited for a decision and when the reply resumed work. Measure
+from the recorded pause to the reply, excluding subsequent queue time.
+Keep ordinary follow-ups and dependency waits distinct. An unmatched pause
+does not establish that anyone answered.
+
 When a successful attempt returns an answer, report or summary, show what
 it generated at the recorded completion time. Link the milestone to that
 attempt's output in Conversation, including inside folded earlier rounds.

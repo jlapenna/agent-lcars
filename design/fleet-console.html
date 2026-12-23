@@ -1160,11 +1160,11 @@ function readTimelineOutput(event, link) {
   output.scrollIntoView({block: 'center'});
 }
 function workDetailPanel() {
-  const runs = [['03:14:', 1, 42], ['03:16:', 5, 17]];
+  const runs = [['03:14:', 1, 42], ['03:15:', 2, 12], ['03:16:', 5, 17]];
   return `<section class="panel" data-od-id="panel-work-deliverables"><div>
     <div class="panel-head"><h2>Deliverables</h2></div>
     <p>Round 1 · <a href="#output-1" onclick="readTimelineOutput(event, this)">Read full report</a></p>
-    <p>Round 2 · <a href="#output-2" onclick="readTimelineOutput(event, this)">Read full report</a></p>
+    <p>Round 3 · <a href="#output-2" onclick="readTimelineOutput(event, this)">Read full report</a></p>
   </div></section>
   <section class="panel" data-od-id="panel-work-timeline"><div>
     <div class="panel-head"><h2>Timeline</h2></div>
@@ -1172,19 +1172,21 @@ function workDetailPanel() {
       <ol class="timeline-track">
         <li><time>03:14:00</time><strong>Investigation requested</strong><p>Backup volume usage on pike</p></li>
         <li><time>03:14:42</time><strong>The agent generated a report</strong><p>The volume is at 41% and grew 0.3% over the last week.</p><a href="#output-1" onclick="readTimelineOutput(event, this)">Read full report</a></li>
-        <li><time>03:16:00</time><strong>A reply started a follow-up</strong></li>
+        <li><time>03:15:00</time><strong>A reply started a follow-up</strong></li>
+        <li><time>03:15:12</time><strong>The agent waited for a decision (48s)</strong><p>Should I check local snapshots or the off-site copy?</p></li>
+        <li><time>03:16:00</time><strong>A reply resumed the work</strong></li>
         <li><time>03:16:17</time><strong>The agent generated a report</strong><p>At 63%, steady since the retention change on the 4th.</p><a href="#output-2" onclick="readTimelineOutput(event, this)">Read full report</a></li>
       </ol>
-      <details class="seen"><summary>Event log · 6 events</summary>
+      <details class="seen"><summary>Event log · 9 events</summary>
         <ol class="timeline-log">${runs.map(([start, dispatch, total], i) => `
           <li><time>2026-12-21 ${start}00</time> · <a href="#round-${i+1}">Run ${i+1}</a> · ${i ? 'Reply received' : 'Run requested'}</li>
           <li><time>2026-12-21 ${start}0${dispatch}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Dispatched</li>
-          <li><time>2026-12-21 ${start}${total}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Run succeeded</li>`).join('')}
+          <li><time>2026-12-21 ${start}${total}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · ${i === 1 ? 'Waiting for a reply' : 'Run succeeded'}</li>`).join('')}
         </ol>
       </details>
     </div></div></section>
-    <section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">2 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
-    <details><summary>Earlier rounds (1)</summary><div class="round" id="round-1" data-od-id="work-detail-round">
+    <section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">3 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
+    <details><summary>Earlier rounds (2)</summary><div class="round" id="round-1" data-od-id="work-detail-round">
       <div class="speaker">user:jlapenna · api</div>
       <p class="said">Is the backup volume on pike filling up?</p>
       <div class="speaker">Agent · report</div>
@@ -1194,9 +1196,15 @@ function workDetailPanel() {
         <div><b>Harness</b> · openclaw · Stopped: end_turn · Tokens: 51,000 in, 2,000 out, 40,000 cached · Context: 53,000 of 200,000 · Cost: USD 0.0450 · Turn: 41 s</div>
       </details>
     </div>
-    </details><div class="round" id="round-2" data-od-id="work-detail-round-total">
+    <div class="round" id="round-2">
       <div class="speaker">user:jlapenna · console</div>
       <p class="said">And the snapshots volume?</p>
+      <div class="speaker">Agent</div>
+      <p class="said">Should I check local snapshots or the off-site copy?</p>
+    </div>
+    </details><div class="round" id="round-3" data-od-id="work-detail-round-total">
+      <div class="speaker">user:jlapenna · console</div>
+      <p class="said">Check local snapshots.</p>
       <div class="speaker">Agent · report</div>
       <p class="said" id="output-2" tabindex="-1">At 63%, steady since the retention change on the 4th.</p>
       <details class="seen" data-od-id="work-detail-run-evidence-total">
