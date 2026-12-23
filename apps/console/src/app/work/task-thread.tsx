@@ -23,6 +23,7 @@ import { getItem } from './actions';
 import { context } from './context';
 import { deliveryProgress } from './delivery-progress';
 import { Deployment } from './deployment';
+import { homeLink } from './home-link';
 import { RelatedWork } from './related-work';
 import { resultRefs } from './result-refs';
 import { safeHttpUrl } from './safe-url';
@@ -32,7 +33,7 @@ import {
   requestText,
   ThreadHistory,
 } from './thread-history';
-import { homeLink, queueEntry } from './work-queue';
+import { queueEntry } from './work-queue';
 
 function githubAnchor(id: string) {
   const match = /^([\w.-]+)\/([\w.-]+)#([1-9]\d{0,9})$/.exec(id);

@@ -15,12 +15,13 @@ import { queueReasonFor } from '../queue-reason';
 import { QuickTaskButton } from '../quick-task-button';
 import { RelativeTime } from '../relative-time';
 import { developerData } from './developer-data';
+import { homeLink } from './home-link';
 import { RepositoryScope } from './queue-controls';
 import { resultRefs } from './result-refs';
 import { TaskThread } from './task-thread';
 import { OutputLinks, pullRequest, requestText } from './thread-history';
 import { RestorePlace, Triage } from './triage';
-import { groups, homeLink, type Queue, workQueue } from './work-queue';
+import { groups, type Queue, workQueue } from './work-queue';
 import { WorkSubnav } from './work-subnav';
 
 interface HomeProps {

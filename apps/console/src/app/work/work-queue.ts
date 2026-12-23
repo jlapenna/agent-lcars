@@ -13,8 +13,6 @@ export function queueName(value?: string) {
   return groups.find(([id]) => id === value)?.[0] ?? 'all';
 }
 
-export { homeLink } from './home-link';
-
 export function queueEntry(item: ItemView) {
   const run = latestRun(item.runs);
   const managed = isSourceManagedWork({ origin: item.origin, spec: item.spec });
