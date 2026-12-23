@@ -186,7 +186,9 @@ test.describe('/sessions workspace @smoke', () => {
     await expect(header).toHaveCount(1);
     await expect(header).toBeVisible();
     await expect(header.getByRole('link', { name: 'Sessions' })).toBeHidden();
-    await expect(header.getByRole('link', { name: 'Bridge' })).toBeHidden();
+    await expect(
+      header.getByRole('link', { name: 'Diagnostics' }),
+    ).toBeHidden();
     await expect(page.getByTestId('session-cards')).toBeVisible();
     await expect(sessionRow).toBeVisible();
     await expectMobileBridgeHeader(header);
@@ -281,10 +283,12 @@ test.describe('/sessions workspace @smoke', () => {
       '.console-header[data-current="sessions"]:not([data-streaming-fallback])',
     );
     await expect(header.getByRole('link', { name: 'Sessions' })).toBeVisible();
-    await expect(header.getByRole('link', { name: 'Bridge' })).toBeVisible();
+    await expect(
+      header.getByRole('link', { name: 'Diagnostics' }),
+    ).toBeVisible();
     await expect(header.getByRole('link', { name: 'Inbox' })).toBeVisible();
     await expect(
-      header.getByRole('link', { name: 'Shuttlebay' }),
+      header.getByRole('link', { name: 'Work', exact: true }),
     ).toBeVisible();
     await expect(
       header.getByRole('button', { name: 'More console options' }),

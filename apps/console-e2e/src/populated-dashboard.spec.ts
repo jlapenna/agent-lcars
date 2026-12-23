@@ -290,7 +290,7 @@ test.describe('populated dashboard', () => {
     // (status:needs-human), so the fleet is not its sole idle owner and
     // Work's Claimed, idle section does not report it as a stale claim.
     // #9005 is - fleet assignee only, no hand-back, no live run.
-    await page.goto('/work');
+    await page.goto('/work?view=items');
     const claimedIdle = page
       .getByTestId('work-claimed-idle')
       .getByTestId('claimed-idle-section');
@@ -594,7 +594,7 @@ test.describe('responsive decision inbox', () => {
       'aria-current',
       'page',
     );
-    await expect(header.getByRole('link', { name: 'Inbox' })).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Developer' })).toBeVisible();
   });
 
   test('keeps list selection URL-addressable on desktop', async ({ page }) => {
@@ -657,14 +657,14 @@ test.describe('responsive decision inbox', () => {
     const header = page.locator(
       '.console-header:not([data-streaming-fallback])',
     );
-    const inboxLink = header.getByRole('link', { name: 'Inbox' });
+    await header.getByRole('button', { name: 'More console options' }).click();
+    const inboxLink = page.getByRole('menuitem', { name: 'Inbox' });
     await expect(inboxLink).toHaveAttribute('href', `/inbox?repo=${repoQuery}`);
     await inboxLink.click();
     await expect(page).toHaveURL(new RegExp(`/inbox\\?repo=${repoQuery}$`));
-    await expect(header.getByRole('link', { name: 'Bridge' })).toHaveAttribute(
-      'href',
-      `/?repo=${repoQuery}`,
-    );
+    await expect(
+      header.getByRole('link', { name: 'Diagnostics' }),
+    ).toHaveAttribute('href', `/?repo=${repoQuery}`);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'More console options' }).click();
@@ -690,10 +690,10 @@ test.describe('responsive decision inbox', () => {
     const workspace = page.getByRole('region', { name: 'Decision Inbox' });
     await expect(header).toBeVisible();
     await expect(header.getByRole('link', { name: 'Inbox' })).toBeVisible();
-    await expect(header.getByRole('link', { name: 'Bridge' })).toBeVisible();
     await expect(
-      header.getByRole('link', { name: 'Shuttlebay' }),
+      header.getByRole('link', { name: 'Diagnostics' }),
     ).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Sessions' })).toBeVisible();
     await expect(workspace.getByTestId('decision-list')).toBeVisible();
     // The detail column opens beside the list once a decision is selected.
     await workspace
@@ -1002,7 +1002,7 @@ test.describe('responsive moved run sections', () => {
 
       // Work's Claimed, idle section spans the column with touch-sized
       // controls, below the Work list.
-      await page.goto('/work');
+      await page.goto('/work?view=items');
       const claimed = page.getByTestId('work-claimed-idle');
       await expect(claimed.getByTestId('claimed-idle-section')).toBeVisible();
       const [claimedBounds, listBounds] = await Promise.all([

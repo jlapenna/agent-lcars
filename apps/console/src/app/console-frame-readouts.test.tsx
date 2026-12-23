@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -53,9 +53,10 @@ function respond(body: unknown, ok = true) {
 async function renderFrame() {
   render(
     <MantineProvider>
-      <RailReadouts />
+      <RailReadouts area="Diagnostics" />
       <ConsoleIdentity />
       <ConsoleNavRail current="deck" />
+      <ConsoleNavRail current="work" />
     </MantineProvider>,
   );
   await act(async () => {
@@ -94,8 +95,30 @@ describe('console frame readouts', () => {
       '01 · 7Bridge',
     );
     expect(screen.getByRole('link', { name: 'Work' })).toHaveTextContent(
-      /^05Work$/,
+      /^01Work$/,
     );
+  });
+
+  it('keeps the Developer frame focused on progress at both widths', async () => {
+    respond(admin);
+    render(
+      <>
+        <RailReadouts area="Developer" />
+        <ReadoutStrip area="Developer" />
+      </>,
+    );
+    for (const layout of ['rail', 'strip']) {
+      await waitFor(() =>
+        expect(screen.getByTestId(layout + '-readout-queue')).toHaveTextContent(
+          '09',
+        ),
+      );
+      expect(screen.getByTestId(layout + '-readout-merged')).toHaveTextContent(
+        '14',
+      );
+      expect(screen.queryByTestId(layout + '-readout-fleet')).toBeNull();
+      expect(screen.queryByTestId(layout + '-readout-tokens')).toBeNull();
+    }
   });
 
   it('marks a missing maintainer figure unavailable instead of zero', async () => {
@@ -170,7 +193,7 @@ describe('console frame readouts', () => {
 
   it('repeats the rail readouts on one line for narrow screens', async () => {
     respond(admin);
-    render(<ReadoutStrip />);
+    render(<ReadoutStrip area="Diagnostics" />);
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -187,12 +210,12 @@ describe('console frame readouts', () => {
   });
 
   it('says from the first render whether the strip will carry figures', () => {
-    const { container, rerender } = render(<ReadoutStrip />);
+    const { container, rerender } = render(<ReadoutStrip area="Diagnostics" />);
     // Outside a limited navigation (a maintainer): figures to reserve.
     expect(container.firstElementChild).toHaveAttribute('data-figures', '');
     rerender(
       <ConsoleNavigationProvider navigationKeys={['work']}>
-        <ReadoutStrip />
+        <ReadoutStrip area="Diagnostics" />
       </ConsoleNavigationProvider>,
     );
     expect(container.firstElementChild).not.toHaveAttribute('data-figures');
@@ -202,7 +225,7 @@ describe('console frame readouts', () => {
     respond({ error: 'Console readouts unavailable' }, false);
     render(
       <ConsoleNavigationProvider navigationKeys={['work']}>
-        <ReadoutStrip />
+        <ReadoutStrip area="Diagnostics" />
       </ConsoleNavigationProvider>,
     );
     await act(async () => {

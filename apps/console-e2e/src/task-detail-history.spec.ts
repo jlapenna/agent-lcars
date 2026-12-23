@@ -29,6 +29,23 @@ const journeys = [
     name: 'native',
     path: `/work/${NATIVE_WORK_ID}`,
     issue: undefined,
+    open: async (page: Page) => {
+      await page.goto('/work?view=items');
+      const follow = page.getByRole('navigation', { name: 'Continue work' });
+      await follow.getByRole('link', { name: 'Parked' }).click();
+      await expect(page).toHaveURL('/work?state=parked');
+      const cards = page.getByTestId('work-cards');
+      await expect(cards).toHaveCount(1);
+      await expect(
+        cards.getByText('Should native decisions use Firestore or GitHub?'),
+      ).toBeVisible();
+      await cards
+        .getByRole('link', {
+          name: 'Choose native decision storage',
+          exact: true,
+        })
+        .click();
+    },
     question: 'Should native decisions use Firestore or GitHub?',
     verifyReply: async (page: Page) => {
       await expect(page.getByTestId('work-reply-confirmation')).toContainText(
@@ -46,6 +63,7 @@ const journeys = [
     name: 'GitHub',
     path: `/task/supersprinklesracing/sprinkles/${E2E_ITEM_NUMBERS.humanNeeded}`,
     issue: E2E_ITEM_NUMBERS.humanNeeded,
+    open: (page: Page, path: string) => page.goto(path),
     question: 'Which retention window?',
     verifyReply: async (page: Page) => {
       await expect(
@@ -74,7 +92,8 @@ for (const journey of journeys) {
     const { ref, sessionId } = await seedDetailNavigationEvidence(
       journey.issue,
     );
-    await page.goto(detailPath);
+    await journey.open(page, detailPath);
+    await expect(page).toHaveURL(detailPath);
     const history = page.getByTestId('task-detail-history');
     await expect(history).toBeVisible();
     await expect(
@@ -82,8 +101,7 @@ for (const journey of journeys) {
         .getByRole('region', { name: 'Human work summary' })
         .getByRole('listitem'),
     ).toHaveCount(2);
-    // Both addresses render the one item page: summary, source, actions,
-    // then the history sections, under the Work destination.
+    // Both addresses use one item page under Work.
     await expect(
       page
         .locator(

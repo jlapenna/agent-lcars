@@ -15,7 +15,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Agent LCARS',
     short_name: 'LCARS',
     description: 'Agent LCARS fleet console',
-    start_url: '/',
+    start_url: '/work',
     scope: '/',
     display: 'standalone',
     orientation: 'any',

@@ -36,7 +36,7 @@ const ROUTES = [
   { name: 'Sessions', path: '/sessions' },
   { name: 'Session detail', path: `/sessions/${E2E_CLI_SESSION_IDS.live}` },
   { name: 'Shuttlebay', path: '/shuttlebay' },
-  { name: 'Shuttlebay create', path: '/shuttlebay' },
+  { name: 'Work create', path: '/work?view=items' },
 ] as const;
 
 const SCHEMES = ['dark', 'light'] as const;
@@ -205,22 +205,21 @@ async function prepareContrastState(page: Page, name: string) {
         .getByTestId('session-header')
         .getByRole('button', { name: 'Preview report.md' }),
     ).toBeVisible();
-  } else if (name === 'Shuttlebay' || name === 'Shuttlebay create') {
+  } else if (name === 'Shuttlebay') {
     await expect(
       page.getByTestId('arc-lane-e2e-fixture-runners'),
     ).toContainText('1 running · 1 idle');
-    if (name === 'Shuttlebay create') {
-      await page.getByRole('button', { name: 'New work' }).click();
-      await expect(
-        page
-          .getByRole('dialog')
-          .getByRole('heading', { name: 'Create work item' }),
-      ).toBeVisible();
-      await page
+  } else if (name === 'Work create') {
+    await page.getByRole('button', { name: 'New work' }).click();
+    await expect(
+      page
         .getByRole('dialog')
-        .getByLabel('Description')
-        .fill('Verify runner capacity');
-    }
+        .getByRole('heading', { name: 'Create work item' }),
+    ).toBeVisible();
+    await page
+      .getByRole('dialog')
+      .getByLabel('Description')
+      .fill('Verify runner capacity');
   }
 }
 

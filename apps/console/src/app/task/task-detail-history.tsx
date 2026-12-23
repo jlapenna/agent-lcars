@@ -48,15 +48,17 @@ export function RunsTable({ runs }: { runs: ItemView['runs'] }) {
   );
 }
 
-/** The item page's history sections, in the order the information
- * architecture fixes: Conversation, Runs, Sessions, Deliverables. The page
- * renders the summary, source and actions above them. */
+/** Keep the reply and result alongside the conversation on both item routes. */
 export function TaskDetailHistory({
   item,
+  actions,
+  source,
   audit,
   canViewSessions,
 }: {
   item: ItemView;
+  actions?: ReactNode;
+  source?: ReactNode;
   audit?: ReactNode;
   /** Session links open `/sessions`, which is admin only. */
   canViewSessions: boolean;
@@ -79,35 +81,7 @@ export function TaskDetailHistory({
           <Conversation item={item} canViewSessions={canViewSessions} />
         )}
       </OpsPanel>
-      <OpsPanel title="Runs" count={item.runs.length}>
-        <RunsTable runs={item.runs} />
-        {audit}
-      </OpsPanel>
-      <OpsPanel title="Sessions" count={item.sessions.length}>
-        {item.sessions.length === 0 ? (
-          <Text c="dimmed" size="sm">
-            No sessions yet.
-          </Text>
-        ) : (
-          <Stack gap={4}>
-            {item.sessions.map((session) => (
-              <SessionRow
-                key={session.sessionId}
-                form="card"
-                itemSession={session}
-                canViewSessions={canViewSessions}
-                // The item is still open: derived from state already on
-                // hand, not a new fetch.
-                pinned={
-                  item.state === 'running' ||
-                  item.state === 'parked' ||
-                  item.state === 'failed'
-                }
-              />
-            ))}
-          </Stack>
-        )}
-      </OpsPanel>
+      {actions}
       <OpsPanel
         title="Deliverables"
         count={deliverables.length}
@@ -142,6 +116,36 @@ export function TaskDetailHistory({
               )}
             </Group>
           ))
+        )}
+      </OpsPanel>
+      {source}
+      <OpsPanel title="Runs" count={item.runs.length}>
+        <RunsTable runs={item.runs} />
+        {audit}
+      </OpsPanel>
+      <OpsPanel title="Sessions" count={item.sessions.length}>
+        {item.sessions.length === 0 ? (
+          <Text c="dimmed" size="sm">
+            No sessions yet.
+          </Text>
+        ) : (
+          <Stack gap={4}>
+            {item.sessions.map((session) => (
+              <SessionRow
+                key={session.sessionId}
+                form="card"
+                itemSession={session}
+                canViewSessions={canViewSessions}
+                // The item is still open: derived from state already on
+                // hand, not a new fetch.
+                pinned={
+                  item.state === 'running' ||
+                  item.state === 'parked' ||
+                  item.state === 'failed'
+                }
+              />
+            ))}
+          </Stack>
         )}
       </OpsPanel>
     </Stack>

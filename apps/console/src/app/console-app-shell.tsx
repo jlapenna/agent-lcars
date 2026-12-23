@@ -7,7 +7,12 @@ import {
   ReadoutStrip,
 } from './console-frame-readouts';
 import { ConsoleHeader, type ConsoleHeaderProps } from './console-header';
-import { accentForNavKey } from './console-navigation';
+import {
+  accentForNavKey,
+  CONSOLE_DESTINATIONS,
+  type ConsoleArea,
+  consoleArea,
+} from './console-navigation';
 import { ConsolePageShell } from './console-page-shell';
 
 /**
@@ -16,12 +21,12 @@ import { ConsolePageShell } from './console-page-shell';
  * its blocks carry the fleet readouts (console-frame-readouts.tsx). Hidden
  * below 64em, where the header draws the compact elbow on its own.
  */
-function ConsoleRail() {
+function ConsoleRail({ area }: { area: ConsoleArea }) {
   return (
     <>
       <div className="lcars-rail-head">
         <Link
-          href="/"
+          href={CONSOLE_DESTINATIONS[area][0].href}
           prefetch={false}
           className="lcars-rail-home"
           data-testid="rail-home"
@@ -34,13 +39,14 @@ function ConsoleRail() {
           <RailEnvironment />
         </Link>
       </div>
-      <RailReadouts />
+      <RailReadouts area={area} />
     </>
   );
 }
 
 export type ConsoleAppShellProps = ConsoleHeaderProps & {
   className?: string;
+  compact?: boolean;
   children: ReactNode;
   /** Route-specific controls that belong below the main page content. */
   footer?: ReactNode;
@@ -58,14 +64,16 @@ export function ConsoleAppShell({
   className,
   children,
   footer,
+  compact,
   ...header
 }: ConsoleAppShellProps) {
+  const area = consoleArea(header.current);
   return (
     <ConsolePageShell
-      className={className}
+      className={compact ? 'console-compact' : className}
       route={header.current}
       accent={accentForNavKey(header.current)}
-      framed={!header.hideHeader}
+      framed={!header.hideHeader && !compact}
       streamingFallback={header.streamingFallback}
     >
       {header.hideHeader ? null : (
@@ -73,9 +81,9 @@ export function ConsoleAppShell({
           Skip to content
         </a>
       )}
-      {header.hideHeader ? null : <ConsoleRail />}
+      {header.hideHeader || compact ? null : <ConsoleRail area={area} />}
       <ConsoleHeader {...header} />
-      {header.hideHeader ? null : <ReadoutStrip />}
+      {header.hideHeader || compact ? null : <ReadoutStrip area={area} />}
       <main id="main-content" tabIndex={-1} className="console-page-content">
         {children}
       </main>

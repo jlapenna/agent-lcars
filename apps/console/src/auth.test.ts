@@ -141,7 +141,7 @@ describe('console OAuth admission and authority', () => {
     await expect(
       createAdminAction(async () => serverSession)(),
     ).rejects.toThrow('Unauthorized');
-    expect(consoleLandingPath(session('admin', true))).toBe('/');
+    expect(consoleLandingPath(session('admin', true))).toBe('/work');
     expect(consoleLandingPath(session('unknown'))).toBeUndefined();
   });
 

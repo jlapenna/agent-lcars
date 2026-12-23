@@ -85,7 +85,7 @@ describe('TaskDetailHistory', () => {
     );
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
-    ).toEqual(['Conversation', 'Runs', 'Sessions', 'Deliverables']);
+    ).toEqual(['Conversation', 'Deliverables', 'Runs', 'Sessions']);
   });
 
   it('names sessions without linking them when sessions are not viewable', () => {

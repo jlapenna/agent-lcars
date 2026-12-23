@@ -51,6 +51,31 @@ describe('New work creation', () => {
     (createItem as Mock).mockResolvedValue([undefined, { id: 'created' }]);
   });
 
+  it('starts in the selected repository even after working elsewhere and keeps a link to the result', async () => {
+    window.localStorage.setItem(
+      'agent-lcars:quick-task-preferences:v1',
+      JSON.stringify({ repoKey: 'other/repo', pipeline: 'codex' }),
+    );
+    render(
+      <MantineProvider>
+        <QuickTaskButton
+          watchedRepos={[{ owner: 'other', name: 'repo' }, REPO]}
+          initialRepoKey="supersprinklesracing/sprinkles"
+        />
+      </MantineProvider>,
+    );
+    await submit();
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+    const { id, spec } = (createItem as Mock).mock.calls[0][0];
+    expect(spec.target.repo).toBe('supersprinklesracing/sprinkles');
+    const receipt = (notifications.update as Mock).mock.calls.at(-1)?.[0];
+    expect(receipt.autoClose).toBe(false);
+    render(<MantineProvider>{receipt.message}</MantineProvider>);
+    expect(
+      screen.getByRole('link', { name: /Open work item/ }),
+    ).toHaveAttribute('href', '/work/' + id);
+  });
+
   it('files no GitHub issue unless the checkbox is ticked', async () => {
     renderButton();
     await submit();
@@ -102,6 +127,7 @@ describe('New work creation', () => {
     renderButton();
     fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
     await screen.findByRole('dialog');
+    fireEvent.click(screen.getByText('Fallback agents'));
     fireEvent.click(screen.getByRole('checkbox', { name: 'codex' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
     await waitFor(() =>
@@ -109,6 +135,8 @@ describe('New work creation', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'New work' }));
     await screen.findByRole('dialog');
+    if (!screen.getByText('Fallback agents').closest('details')?.open)
+      fireEvent.click(screen.getByText('Fallback agents'));
     expect(screen.getByRole('checkbox', { name: 'codex' })).toBeChecked();
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Try the authorized alternate after a limit' },

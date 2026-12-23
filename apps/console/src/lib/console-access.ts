@@ -22,7 +22,7 @@ export function canSignInToConsole(login: unknown): boolean {
 export function consoleLandingPath(
   session: Session | null,
 ): string | undefined {
-  if (session?.user?.isAdmin) return '/';
-  if (isWorkOperatorLogin(session?.user?.login)) return '/work';
+  if (session?.user?.isAdmin || isWorkOperatorLogin(session?.user?.login))
+    return '/work';
   return undefined;
 }

@@ -17,11 +17,11 @@ function pngSize(file: string): string {
 describe('web app manifest', () => {
   const m = manifest();
 
-  it('meets Chrome installability: names, standalone display, root start URL', () => {
+  it('meets Chrome installability: names, standalone display, Work start URL', () => {
     expect(m.name).toBe('Agent LCARS');
     expect(m.short_name).toBeTruthy();
     expect(m.display).toBe('standalone');
-    expect(m.start_url).toBe('/');
+    expect(m.start_url).toBe('/work');
     expect(m.scope).toBe('/');
   });
 

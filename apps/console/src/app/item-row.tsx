@@ -151,6 +151,7 @@ function ItemStateMark({ item }: { item: ItemView }) {
 
 function ItemCell({ item }: { item: ItemView }) {
   const run = latestRun(item.runs);
+  const message = item.state !== 'running' && run?.result?.message?.trim();
   return (
     <>
       <span className="item-ref">
@@ -166,6 +167,11 @@ function ItemCell({ item }: { item: ItemView }) {
       >
         {workTitle(item)}
       </Anchor>
+      {message && (
+        <Text size="sm" lineClamp={2} style={{ overflowWrap: 'anywhere' }}>
+          {message.length > 240 ? message.slice(0, 240) + '…' : message}
+        </Text>
+      )}
     </>
   );
 }

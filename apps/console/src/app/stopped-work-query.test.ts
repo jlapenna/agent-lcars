@@ -119,7 +119,7 @@ describe('matchesStoppedWork', () => {
 
 describe('workSectionsHref', () => {
   it('keeps the Work filters beside the stopped-work page and selection', () => {
-    expect(workSectionsHref({})).toBe('/work');
+    expect(workSectionsHref({})).toBe('/work?view=items');
     const href = workSectionsHref(
       { repo: 'jlapenna/agent-lcars', agent: 'claude' },
       {

@@ -31,7 +31,7 @@ test.describe('native Work mutation journeys', () => {
   test('opens populated listing and saves title and description durably', async ({
     page,
   }) => {
-    await page.goto('/work');
+    await page.goto('/work?view=items');
     const row = page.getByRole('row').filter({ hasText: TITLE });
     await expect(row).toContainText('parked');
     await expect(row).toContainText('supersprinklesracing/sprinkles');
@@ -73,7 +73,7 @@ test.describe('native Work mutation journeys', () => {
         exact: true,
       }),
     ).toBeVisible();
-    await page.goto('/work');
+    await page.goto('/work?view=items');
     await expect(
       page.getByRole('row').filter({ hasText: 'Persist native decisions' }),
     ).toContainText('parked');
@@ -218,7 +218,7 @@ test.describe('native Work mutation journeys', () => {
     await expect(
       page.getByRole('button', { name: 'Cancel', exact: true }),
     ).toHaveCount(0);
-    await page.goto('/work');
+    await page.goto('/work?view=items');
     await expect(
       page.getByRole('row').filter({ hasText: TITLE }),
     ).toContainText('canceled');
@@ -353,7 +353,7 @@ test.describe('native Work mutation journeys', () => {
       data: { action: 'seed-populated' },
     });
     expect(response.ok()).toBe(true);
-    await page.goto('/work');
+    await page.goto('/work?view=items');
     await page
       .getByRole('navigation', { name: 'Work pages' })
       .getByRole('link', { name: 'Issue sources', exact: true })
@@ -384,3 +384,75 @@ test.describe('native Work mutation journeys', () => {
     ).toBeVisible();
   });
 });
+
+test('Developer workspace starts a request inline and opens the admitted conversation', async ({
+  page,
+}) => {
+  await page.goto('/work');
+  const compose = page.getByRole('region', { name: 'Start work' });
+  await compose
+    .getByLabel('Goal', { exact: true })
+    .fill('Review the session archive for missing labels');
+  await compose.getByRole('checkbox', { name: 'Read-only report' }).check();
+  await compose.getByRole('button', { name: 'Request report' }).click();
+  const receipt = page.getByRole('link', { name: /^Open work item/ });
+  await expect(receipt).toHaveAttribute('href', /^\/work\?focus=/);
+  await receipt.click();
+  const selected = page.getByRole('region', { name: 'Selected work' });
+  await expect(
+    selected.getByRole('heading', {
+      name: 'Review the session archive for missing labels',
+    }),
+  ).toBeVisible();
+  await expect(selected.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await expect(
+    selected.getByRole('textbox', { name: 'Reply to the agent' }),
+  ).toHaveCount(0);
+  await selected.getByRole('button', { name: 'Cancel' }).click();
+  await expect(selected.getByText('canceled', { exact: true })).toBeVisible();
+});
+
+for (const width of [390, 1280]) {
+  test(`Developer workspace answers a parked question in place at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto('/work');
+    const threads = page.getByRole('complementary', { name: 'Continue work' });
+    await expect(
+      threads.getByRole('link', { name: /Answer decisions/ }),
+    ).toHaveAttribute('href', '/inbox');
+    await threads
+      .getByRole('link', { name: /Choose native decision storage/ })
+      .click();
+    const selected = page.getByRole('region', { name: 'Selected work' });
+    await expect(selected.getByTestId('agent-turn')).toContainText(
+      'Should native decisions use Firestore or GitHub?',
+    );
+    await expect(
+      selected.getByRole('link', { name: /Full details/ }),
+    ).toHaveAttribute('href', DETAIL);
+    await expect(
+      selected.getByRole('button', { name: 'Redispatch' }),
+    ).toBeVisible();
+    await selected
+      .getByPlaceholder('Reply to the agent...')
+      .fill('Store it in Firestore.');
+    await selected.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(
+      selected.getByText('Store it in Firestore.', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      selected.getByRole('button', { name: 'Cancel' }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await selected.getByRole('link', { name: /Back to work/ }).click();
+    await expect(
+      threads.getByRole('heading', { name: 'In progress', exact: false }),
+    ).toBeVisible();
+  });
+}

@@ -18,6 +18,8 @@ import { NavSuspense } from '../nav-suspense';
 import { PageLoading } from '../page-loading';
 import { QuickTaskButton } from '../quick-task-button';
 import { listItems } from './actions';
+import { ItemPaths } from './item-paths';
+import { WorkHome } from './work-home';
 import { WorkList } from './work-list';
 import {
   firstParamValues,
@@ -94,7 +96,7 @@ async function WorkBody({ query }: { query: WorkListParams }) {
     return (
       <Text role="alert">
         Invalid Work filters or cursor.{' '}
-        <Anchor href="/work">Reset filters</Anchor>
+        <Anchor href="/work?view=items">Reset filters</Anchor>
       </Text>
     );
   }
@@ -166,11 +168,28 @@ function WorkViewContent({
       {/* Stopped and claimed-idle work refresh live. Only admins see them,
           and the stream and its refresh are admin-only. */}
       {isAdmin && <LiveDashboard />}
-      <WorkSubnav current="items" />
+      <WorkSubnav current="items" repo={workRepoScope(query.repo)} />
+      {(canCreateWork || isAdmin) && (
+        <ItemPaths
+          query={query}
+          inbox={isAdmin ? { repo: workRepoScope(query.repo) } : undefined}
+          create={
+            canCreateWork && (
+              <QuickTaskButton
+                watchedRepos={watchedRepos}
+                initialRepoKey={workRepoScope(query.repo)}
+                size="sm"
+                primary
+              />
+            )
+          }
+        />
+      )}
       <ConsoleWorkspace
         ariaLabel="Work items"
         warnings={
           <WorkReadWarnings
+            onlyProblems
             key={JSON.stringify(query)}
             read={() =>
               readWorkView(JSON.stringify(query)).then((view) =>
@@ -187,16 +206,7 @@ function WorkViewContent({
               action="/work"
               // A filter change keeps the preview, as the old Bridge did;
               // it restarts stopped work's paging.
-              preserve={{ sel: sections.sel }}
-              primary={
-                canCreateWork ? (
-                  <QuickTaskButton
-                    watchedRepos={watchedRepos}
-                    size="sm"
-                    primary
-                  />
-                ) : undefined
-              }
+              preserve={{ view: 'items', sel: sections.sel }}
               repo={{ value: query.repo, repos: watchedRepos }}
               agent={{ value: query.agent, agents: PIPELINES }}
               filters={{
@@ -254,7 +264,7 @@ function WorkViewContent({
                       maxLength={128}
                       placeholder="All principals"
                     />
-                    <Anchor href="/work" size="sm">
+                    <Anchor href="/work?view=items" size="sm">
                       Clear filters
                     </Anchor>
                   </>
@@ -304,7 +314,8 @@ interface WorkViewProps {
   isAdmin: boolean;
 }
 
-type WorkPageParams = WorkListParams & WorkSectionParams;
+type WorkPageParams = WorkListParams &
+  WorkSectionParams & { view?: string; focus?: string };
 /** As Next delivers them: a repeated parameter arrives as an array. */
 type RawWorkPageParams = Record<string, string | string[] | undefined>;
 
@@ -317,28 +328,46 @@ export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
     // The sections' own state stays out of the Work list's query, so paging
     // stopped work or previewing a row does not re-read the list.
     // Every reader below takes one string per filter: normalize once.
-    const { stoppedCursor, sel, ...query }: WorkPageParams = firstParamValues(
-      await route.searchParams,
-    );
+    const { stoppedCursor, sel, view, focus, ...query }: WorkPageParams =
+      firstParamValues(await route.searchParams);
+    const repo = workRepoScope(query.repo);
+    const isAdmin = session.user?.isAdmin === true;
+    const canCreateWork =
+      session.user?.login !== undefined &&
+      resolvePrincipal(
+        `github:${session.user.login}`,
+        workGrants(),
+      )?.scopes.includes('work.operator') === true;
+    const watchedRepos = getWatchedRepos();
+    // Keep existing filtered links, including stopped-work previews, on Items.
+    const home =
+      view !== 'items' &&
+      !stoppedCursor &&
+      !sel &&
+      Object.keys(query).every((key) => key === 'repo') &&
+      (!query.repo || repo !== undefined);
     return {
-      subtitle: 'Admitted queue and capacity holds',
-      // The rail and phone menu keep the repository scope.
-      scope: { repoFilter: workRepoScope(query.repo) },
-      // New work is the toolbar's primary action here.
+      compact: home,
+      subtitle: home
+        ? 'Start or continue work'
+        : 'Search and filter work items',
+      scope: { repoFilter: repo },
       utilities: { includeQuickTask: false },
-      body: (
+      body: home ? (
+        <WorkHome
+          repo={repo}
+          focus={focus}
+          watchedRepos={watchedRepos}
+          isAdmin={isAdmin}
+          canCreateWork={canCreateWork}
+        />
+      ) : (
         <WorkViewContent
           query={query}
           sections={{ stoppedCursor, sel }}
-          watchedRepos={getWatchedRepos()}
-          isAdmin={session.user?.isAdmin === true}
-          canCreateWork={
-            session.user?.login !== undefined &&
-            resolvePrincipal(
-              `github:${session.user.login}`,
-              workGrants(),
-            )?.scopes.includes('work.operator') === true
-          }
+          watchedRepos={watchedRepos}
+          isAdmin={isAdmin}
+          canCreateWork={canCreateWork}
         />
       ),
     };

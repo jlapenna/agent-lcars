@@ -35,22 +35,34 @@ export function workReadWarnings(read: WorkRead | undefined): {
 
 async function WorkReadVerdict({
   read,
+  onlyProblems,
 }: {
+  onlyProblems?: boolean;
   read: () => Promise<WorkRead | undefined>;
 }) {
-  return <DataWarnings {...workReadWarnings(await read())} />;
+  const verdict = workReadWarnings(await read());
+  if (onlyProblems && !verdict.warnings.length) return null;
+  return <DataWarnings {...verdict} />;
 }
 
 /** The warnings band for a Work route, settled by the same request-cached
  * read its body renders; until then it claims nothing about the sources. */
 export function WorkReadWarnings({
   read,
+  onlyProblems,
 }: {
+  onlyProblems?: boolean;
   read: () => Promise<WorkRead | undefined>;
 }) {
   return (
-    <Suspense fallback={<DataWarnings warnings={[]} sourcesChecked={false} />}>
-      <WorkReadVerdict read={read} />
+    <Suspense
+      fallback={
+        onlyProblems ? null : (
+          <DataWarnings warnings={[]} sourcesChecked={false} />
+        )
+      }
+    >
+      <WorkReadVerdict read={read} onlyProblems={onlyProblems} />
     </Suspense>
   );
 }

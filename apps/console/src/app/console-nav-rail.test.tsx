@@ -41,13 +41,13 @@ afterEach(() => {
 
 describe('ConsoleNavRail pending signal', () => {
   it('shows nothing while no navigation is in flight', () => {
-    const { container } = render(<ConsoleNavRail current="deck" />);
+    const { container } = render(<ConsoleNavRail current="inbox" />);
     expect(container.querySelector('.lcars-nav-pending')).toBeNull();
   });
 
   it('marks only the pill whose navigation is in flight', () => {
     link.pendingHref = '/work';
-    const { container } = render(<ConsoleNavRail current="deck" />);
+    const { container } = render(<ConsoleNavRail current="inbox" />);
     const markers = [...container.querySelectorAll('.lcars-nav-pending')];
     expect(markers.map((m) => m.closest('a')?.getAttribute('href'))).toEqual([
       '/work',
@@ -63,7 +63,7 @@ describe('ConsoleNavRail prefetch', () => {
     ];
 
   it('prefetches no section on sight', () => {
-    const { container } = render(<ConsoleNavRail current="deck" />);
+    const { container } = render(<ConsoleNavRail current="inbox" />);
     const pills = [...container.querySelectorAll('a')];
     expect(pills.length).toBeGreaterThan(1);
     expect(pills.map((pill) => pill.dataset['prefetch'])).toEqual(
@@ -74,7 +74,7 @@ describe('ConsoleNavRail prefetch', () => {
   it.each(['mouseEnter', 'focus', 'touchStart'] as const)(
     'restores the default prefetch for one section on %s',
     (event) => {
-      const { container } = render(<ConsoleNavRail current="deck" />);
+      const { container } = render(<ConsoleNavRail current="inbox" />);
       fireEvent[event](container.querySelector('a[href="/work"]')!);
       expect(prefetchOf(container, '/work')).toBe('auto');
       expect(prefetchOf(container, '/inbox')).toBe('false');
@@ -91,7 +91,7 @@ describe('ConsoleNavRail count slot', () => {
           environment: 'lcars.example.test',
         }}
       >
-        <ConsoleNavRail current="deck" />
+        <ConsoleNavRail current="work" />
       </ShellIdentityProvider>,
     );
 
@@ -101,15 +101,15 @@ describe('ConsoleNavRail count slot', () => {
   // from the first render for exactly the identities that will fill it.
   it('reserves a count slot for an admin before the readouts arrive', () => {
     const html = railWithIdentity(['admin']);
-    // Live runs on Bridge and decisions on Inbox; Work carries none
+    // Only Inbox carries a count in Developer
     // (docs/console-information-architecture.md, "Figures").
-    expect(html.match(/class="lcars-nav-count"/g)).toHaveLength(2);
+    expect(html.match(/class="lcars-nav-count"/g)).toHaveLength(1);
     const pillsWithCount = [
       ...html.matchAll(/data-destination="([a-z]+)"[^]*?<\/a>/g),
     ]
       .filter(([pill]) => pill.includes('lcars-nav-count'))
       .map(([, key]) => key);
-    expect(pillsWithCount).toEqual(['deck', 'inbox']);
+    expect(pillsWithCount).toEqual(['inbox']);
     expect(html).toContain('lcars-nav-index');
   });
 
@@ -128,30 +128,35 @@ describe('ConsoleNavRail repository scope', () => {
 
   it('keeps the scope on every destination whose list filters by repository', () => {
     const { container } = render(
-      <ConsoleNavRail current="deck" repoFilter="octo/app" />,
+      <ConsoleNavRail current="work" repoFilter="octo/app" />,
     );
-    expect(hrefOf(container, 'deck')).toBe('/?repo=octo%2Fapp');
+    expect(container.querySelector('.lcars-area-switch')).toHaveAttribute(
+      'href',
+      '/?repo=octo%2Fapp',
+    );
+    expect(hrefOf(container, 'deck')).toBeUndefined();
     expect(hrefOf(container, 'inbox')).toBe('/inbox?repo=octo%2Fapp');
     expect(hrefOf(container, 'work')).toBe('/work?repo=octo%2Fapp');
     expect(hrefOf(container, 'sessions')).toBe('/sessions?repo=octo%2Fapp');
-    expect(hrefOf(container, 'costs')).toBe('/costs?repo=octo%2Fapp');
+    const diagnostic = render(
+      <ConsoleNavRail current="deck" repoFilter="octo/app" />,
+    ).container;
+    expect(hrefOf(diagnostic, 'costs')).toBe('/costs?repo=octo%2Fapp');
     // Runner capacity opens fleet-wide.
-    expect(hrefOf(container, 'shuttlebay')).toBe('/shuttlebay');
+    expect(hrefOf(diagnostic, 'shuttlebay')).toBe('/shuttlebay');
   });
 
-  it("carries the archive's own repository to Sessions and Costs", () => {
+  it("carries the archive's own repository to Costs", () => {
     const { container } = render(
       <ConsoleNavRail
-        current="sessions"
+        current="costs"
         archiveQuery={{
           days: 7,
           repo: { owner: 'octo', name: 'app' } as never,
         }}
       />,
     );
-    expect(hrefOf(container, 'sessions')).toBe(
-      '/sessions?days=7&repo=octo%2Fapp',
-    );
+    expect(hrefOf(container, 'sessions')).toBeUndefined();
     expect(hrefOf(container, 'costs')).toBe('/costs?days=7&repo=octo%2Fapp');
   });
 });

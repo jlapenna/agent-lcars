@@ -109,7 +109,7 @@ describe('ConsoleHeader nav rail', () => {
     );
   });
 
-  it('offers every console destination', () => {
+  it('keeps diagnostics together with a direct switch to Developer', () => {
     renderHeader('deck');
 
     expect(
@@ -117,11 +117,10 @@ describe('ConsoleHeader nav rail', () => {
     ).toBeTruthy();
     for (const [name, href] of [
       ['Bridge', '/'],
-      ['Inbox', '/inbox'],
+      ['Developer', '/work'],
       ['Shuttlebay', '/shuttlebay'],
       ['Agents', '/agents'],
-      ['Work', '/work'],
-      ['Sessions', '/sessions'],
+
       ['Costs', '/costs'],
     ]) {
       expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(
@@ -147,14 +146,10 @@ describe('ConsoleHeader nav rail', () => {
     expect(
       screen.getByRole('link', { name: 'Costs' }).getAttribute('aria-current'),
     ).toBe('page');
-    expect(
-      screen
-        .getByRole('link', { name: 'Sessions' })
-        .getAttribute('aria-current'),
-    ).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Sessions' })).toBeNull();
   });
 
-  it('preserves archive filters between Sessions and Costs', () => {
+  it('preserves archive filters on Sessions', () => {
     renderHeader('sessions', {
       days: 90,
       source: 'cli',
@@ -165,15 +160,13 @@ describe('ConsoleHeader nav rail', () => {
     expect(
       screen.getByRole('link', { name: 'Sessions' }).getAttribute('href'),
     ).toBe('/sessions?days=90&source=cli&issue=42&agent=codex');
-    expect(
-      screen.getByRole('link', { name: 'Costs' }).getAttribute('href'),
-    ).toBe('/costs?days=90&source=cli&issue=42&agent=codex');
-    expect(
-      screen.getByRole('link', { name: 'Bridge' }).getAttribute('href'),
-    ).toBe('/');
+    expect(screen.getByRole('link', { name: 'Diagnostics' })).toHaveAttribute(
+      'href',
+      '/',
+    );
   });
 
-  it('preserves repository scope between Bridge and Inbox', () => {
+  it('preserves repository scope when switching to Developer', () => {
     render(
       <MantineProvider>
         <ConsoleHeader
@@ -189,15 +182,15 @@ describe('ConsoleHeader nav rail', () => {
       'href',
       '/?repo=example%2Fconsole',
     );
-    expect(screen.getByRole('link', { name: 'Inbox' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Developer' })).toHaveAttribute(
       'href',
-      '/inbox?repo=example%2Fconsole',
+      '/work?repo=example%2Fconsole',
     );
   });
 });
 
 describe('ConsoleNavRail (standalone)', () => {
-  it('renders every destination with the parent marked current', () => {
+  it('renders the active workspace with the parent marked current', () => {
     render(
       <MantineProvider>
         <ConsoleNavRail current="sessions" />
@@ -205,7 +198,7 @@ describe('ConsoleNavRail (standalone)', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Console sections' });
     const links = within(nav).getAllByRole('link');
-    expect(links).toHaveLength(7);
+    expect(links).toHaveLength(4);
     // Jobs is a Work sub-page, not a destination.
     expect(
       within(nav).queryByRole('link', { name: 'Jobs' }),
@@ -215,7 +208,7 @@ describe('ConsoleNavRail (standalone)', () => {
       'page',
     );
     expect(
-      within(nav).getByRole('link', { name: 'Bridge' }),
+      within(nav).getByRole('link', { name: 'Diagnostics' }),
     ).not.toHaveAttribute('aria-current');
   });
 });

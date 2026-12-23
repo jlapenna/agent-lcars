@@ -85,6 +85,22 @@ interface Sections {
   runs?: ReactNode;
 }
 
+export function nativeItemActions(item: ItemView) {
+  return isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
+    item.state === 'canceled' ||
+    (item.spec.pipeline === 'goose' && item.state === 'done') ? undefined : (
+    <WorkActions
+      recipe={item.spec.pipeline === 'goose'}
+      id={item.id}
+      latestRunId={latestRun(item.runs)?.runId}
+      state={item.state}
+      cancel={cancelItem}
+      redispatch={redispatchItem}
+      reply={replyToWorkItem}
+    />
+  );
+}
+
 function nativeSections(item: NativeItemDetail): Sections {
   const sourceManaged = isSourceManagedWork({
     origin: item.origin,
@@ -102,26 +118,16 @@ function nativeSections(item: NativeItemDetail): Sections {
       <IssueSourcePanel issue={item.issue} />
     ) : sourceManaged || item.spec.pipeline === 'goose' ? (
       <Text>{item.spec.description}</Text>
-    ) : (
+    ) : item.state === 'running' ? undefined : (
       <EditWork
         id={item.id}
         title={item.spec.title}
         description={item.spec.description}
-        running={item.state === 'running'}
+        running={false}
         update={updateItem}
       />
     ),
-    actions: sourceManaged ? undefined : (
-      <WorkActions
-        recipe={item.spec.pipeline === 'goose'}
-        id={item.id}
-        latestRunId={latestRun(item.runs)?.runId}
-        state={item.state}
-        cancel={cancelItem}
-        redispatch={redispatchItem}
-        reply={replyToWorkItem}
-      />
-    ),
+    actions: nativeItemActions(item),
     timeline: item.timeline ?? [],
     history: item,
   };
@@ -250,9 +256,7 @@ function githubSections(task: GithubItemDetail): Sections {
  * The one work item page (docs/console-information-architecture.md, "One
  * detail page per thing"). `/work/<id>` and `/task/<owner>/<repo>/<n>` each
  * authorize and load their anchor, then render this. The sections are always
- * in the same order - summary, source, actions, then Timeline, Conversation, Runs,
- * Sessions and Deliverables - and a section the anchor's data does not
- * support (a GitHub anchor's edit form, a native item's review wait) is
+ * in the same order. A section the anchor's data does not support is
  * simply absent.
  */
 export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
@@ -277,26 +281,34 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
         issue: detail.task.item.number,
       }
     : { kind: 'work' as const, workId: detail.item.id };
+  const source = (
+    <>
+      {sections.source && <OpsPanel title="Source">{sections.source}</OpsPanel>}
+      {sections.history && <WorkSourceEvents item={sections.history} />}
+      {sections.timeline && <ItemTimeline events={sections.timeline} />}
+    </>
+  );
+  const actions = sections.actions && (
+    <OpsPanel title="Actions">{sections.actions}</OpsPanel>
+  );
   return (
     <ConsoleWorkspace variant="detail" ariaLabel="Work item">
       <Stack gap={28} data-testid="item-page">
         {sections.summary}
-        {sections.source && (
-          <OpsPanel title="Source">{sections.source}</OpsPanel>
-        )}
-        {sections.history && <WorkSourceEvents item={sections.history} />}
-        {sections.actions && (
-          <OpsPanel title="Actions">{sections.actions}</OpsPanel>
-        )}
-        {sections.timeline && <ItemTimeline events={sections.timeline} />}
         {sections.history ? (
           <TaskDetailHistory
             item={sections.history}
+            actions={actions}
+            source={source}
             audit={sections.audit}
             canViewSessions={canViewSessions}
           />
         ) : (
-          sections.runs
+          <>
+            {actions}
+            {source}
+            {sections.runs}
+          </>
         )}
         <OpsPanel title="External artifacts">
           <ArtifactList filter={artifactFilter} />
