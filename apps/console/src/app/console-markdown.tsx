@@ -60,7 +60,7 @@ export function ConsoleMarkdown({
   return (
     <div className="lcars-markdown">
       <ReactMarkdown
-        components={hideImages ? { img: ({ alt }) => alt ?? null } : undefined}
+        disallowedElements={hideImages ? ['img'] : undefined}
         remarkPlugins={[remarkGfm, remarkDropHtmlComments]}
       >
         {children}

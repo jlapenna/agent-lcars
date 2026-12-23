@@ -29,6 +29,10 @@ test('renders an archived OpenCode detail with collapsed long turns and safe too
   await expect(
     timeline.getByText('Archive review complete.', { exact: false }),
   ).toBeVisible();
+  await expect(
+    timeline.getByRole('button', { name: /inspect archive/ }).first(),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Original events' }).click();
   const collapsed = timeline.getByTestId('transcript-elision');
   await expect(collapsed).toContainText('more events');
   await collapsed.locator('summary').first().click();
@@ -76,6 +80,7 @@ test('renders an archived Antigravity detail with user, assistant, and tool disc
   await expect(
     timeline.getByText('Inspecting the Antigravity archive.'),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Original events' }).click();
   await timeline.getByText('tool: run_command', { exact: true }).click();
   await expect(
     timeline.getByText('git status --short', { exact: false }),
@@ -129,3 +134,82 @@ for (const [id, warning] of [
     ).toHaveCount(0);
   });
 }
+
+test('follows a local JSONL file through a tool result and returns to the archive', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const lines = [
+      JSON.stringify({
+        type: 'user',
+        message: { role: 'user', content: 'Local only prompt' },
+      }),
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              name: 'Bash',
+              id: 'b',
+              input: { command: 'echo local' },
+            },
+          ],
+        },
+      }),
+    ];
+    Object.assign(window, {
+      showOpenFilePicker: async () => [
+        {
+          name: 'local.jsonl',
+          getFile: async () =>
+            new File([lines.join('\n') + '\n'], 'local.jsonl', {
+              lastModified: lines.length,
+            }),
+        },
+      ],
+    });
+    window.addEventListener('complete-tool', () =>
+      lines.push(
+        JSON.stringify({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'b',
+                content: 'local output',
+              },
+            ],
+          },
+        }),
+      ),
+    );
+  });
+  await page.goto('/sessions/e2e-claude-paginated');
+  await page.getByRole('button', { name: 'Follow local file' }).click();
+  await expect(page.getByText('Local only prompt')).toBeVisible();
+  await expect(page.getByText('First page prompt.')).toHaveCount(0);
+  const call = page.getByRole('button', { name: /echo local/ });
+  await expect(call).toBeVisible();
+  await expect(call).toHaveAttribute('data-status', 'unknown');
+  await page.evaluate(() => window.dispatchEvent(new Event('complete-tool')));
+  await expect(call).toHaveAttribute('data-status', 'done');
+  await call.click();
+  await expect(page.getByText('local output')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Local only prompt')).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    )
+    .toBe(true);
+  await page.getByRole('button', { name: 'Stop following' }).click();
+  await expect(page.getByText('First page prompt.')).toBeVisible();
+  await expect(page.getByText('Local only prompt')).toHaveCount(0);
+});

@@ -90,6 +90,18 @@ link lands on less than it showed.
 
 Workflows has one list and one selected parent (`?id=<ULID>`). Show the deadline, concurrency, conditions, per-step state, reason, evidence and links to native items. Creation accepts the [workflow plan](workflows.md) as JSON. Operator access is required.
 
+Draw the dependency graph from the validated plan on the selected workflow and
+in the creation dialog as the author edits. Dependencies flow down, with peers
+on the same row and arrows into joins. Rows describe dependency depth, not
+execution order or guaranteed concurrency. Selecting a step by touch, pointer
+or keyboard highlights its connections and shows its condition, prerequisites
+and direct dependents. Show recorded states in text, including any reason,
+child Work link and merge evidence. Keep a full text list available. Confine
+large graphs to a scrollable area on narrow screens. An invalid draft replaces
+the preview with validation feedback and disables submission. The list offers
+a labeled, read-only example so a new operator can inspect a split and join
+without creating Work.
+
 ## Developer journeys
 
 Work Home is a review queue across repositories. Use the compact header
@@ -324,6 +336,23 @@ and a Bridge post-deploy or blocked item, which never reaches the Inbox) keeps
 the controls the page does not carry - retrigger, the reply hand-off and the
 local-agent prompt - until the page carries them. A run or session row
 previews through the same row component the lists use.
+
+### Session transcript
+
+On `/sessions/<id>`, the timeline pairs actions with their outputs and shows
+nested work under the initiating call when the association is unambiguous.
+Original events remain available for exact inputs, outputs and ordering.
+Keep archive paging, expiry, redaction, warnings and terminal results visible.
+A partial page cannot establish whether a call or session finished.
+
+In browsers with read-only file selection, Follow local file lets an operator
+view a growing native log or a refreshed OpenCode export for that harness.
+Label the chosen file separately from the session archive. Never merge its
+events with the archive, upload them or persist the handle. Stop returns to
+the archive. Local reads show up to 250 recent events from the last 2 MiB
+of a JSONL file or a complete OpenCode export up to 2 MiB. This local view is independent of remote terminal access and
+does not change archive consent or turn metadata-only hooks into a content
+stream.
 
 ## Figures
 

@@ -1,0 +1,39 @@
+@layer trajectory-theme, trajectory-utilities;
+@import 'tailwindcss/theme.css' layer(trajectory-theme);
+@import 'tailwindcss/utilities.css' layer(trajectory-utilities) source(none);
+
+@source '../../../../../../node_modules/@assistant-ui/trajectory/dist/react';
+
+@theme inline {
+  --color-background: var(--mantine-color-body);
+  --color-foreground: var(--mantine-color-text);
+  --color-popover: var(--mantine-color-body);
+  --color-popover-foreground: var(--mantine-color-text);
+  --color-muted: var(--mantine-color-default-hover);
+  --color-muted-foreground: var(--lcars-ink-dim);
+  --color-border: var(--mantine-color-default-border);
+  --color-primary: var(--lcars-accent-ink);
+  --color-destructive: var(--mantine-color-error);
+  --color-accent: var(--mantine-color-default-hover);
+}
+
+.lcars-trajectory,
+.bg-popover[role='dialog'] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--mantine-font-size-sm);
+}
+
+@layer trajectory-theme {
+  :is(.lcars-trajectory, .bg-popover[role='dialog']) :is(button, pre, p) {
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0 solid var(--mantine-color-default-border);
+  }
+  :is(.lcars-trajectory, .bg-popover[role='dialog']) button {
+    cursor: pointer;
+  }
+}

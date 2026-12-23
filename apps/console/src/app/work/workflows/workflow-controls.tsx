@@ -6,6 +6,22 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { cancelWorkflow, createWorkflow } from './actions';
+import { DependencyGraph } from './dependency-graph';
+
+function parsePlan(source: string) {
+  try {
+    const result = workflowPlanSchema.safeParse(JSON.parse(source));
+    if (result.success) return { plan: result.data };
+    const issue = result.error.issues[0];
+    return {
+      message: issue
+        ? [issue.path.join('.'), issue.message].filter(Boolean).join(' · ')
+        : 'Invalid workflow plan.',
+    };
+  } catch {
+    return { message: 'Enter valid JSON to preview the workflow.' };
+  }
+}
 
 export function WorkflowControls(props: { repo: string } | { id: string }) {
   const router = useRouter();
@@ -38,14 +54,16 @@ export function WorkflowControls(props: { repo: string } | { id: string }) {
         )
       : '',
   );
+  const preview = creating && key ? parsePlan(source) : undefined;
   async function submit() {
+    if (creating && !preview?.plan) return;
     setBusy(true);
     setError('');
     try {
-      const [err, view] = creating
+      const [err, view] = preview?.plan
         ? await createWorkflow({
             id: key,
-            plan: workflowPlanSchema.parse(JSON.parse(source)),
+            plan: preview.plan,
           })
         : await cancelWorkflow({ id: key });
       if (err) {
@@ -82,23 +100,34 @@ export function WorkflowControls(props: { repo: string } | { id: string }) {
         onClose={() => {
           if (!busy) setKey('');
         }}
-        size="lg"
+        size={creating ? 'xl' : 'lg'}
       >
         <Stack>
           <Text size="sm" c="dimmed">
             {key}
           </Text>
           {creating ? (
-            <Textarea
-              label="Workflow plan (JSON)"
-              description="Give each step a key and either a Work spec or an existing workId. Add needs to wait for other steps."
-              autosize
-              minRows={10}
-              maxRows={20}
-              value={source}
-              onChange={(e) => setSource(e.currentTarget.value)}
-              disabled={busy}
-            />
+            <>
+              <Textarea
+                data-autofocus
+                label="Workflow plan (JSON)"
+                description="Give each step a key and either a Work spec or an existing workId. Add needs to wait for other steps."
+                autosize
+                minRows={6}
+                maxRows={9}
+                value={source}
+                onChange={(e) => {
+                  setSource(e.currentTarget.value);
+                  setError('');
+                }}
+                disabled={busy}
+              />
+              {preview?.plan ? (
+                <DependencyGraph plan={preview.plan} />
+              ) : (
+                <Text role="status">{preview?.message}</Text>
+              )}
+            </>
           ) : (
             <Text>
               Stop pending steps and cancel unfinished work created by this
@@ -106,7 +135,11 @@ export function WorkflowControls(props: { repo: string } | { id: string }) {
             </Text>
           )}
           {error && <Text role="alert">{error}</Text>}
-          <Button loading={busy} onClick={() => void submit()}>
+          <Button
+            disabled={creating && !preview?.plan}
+            loading={busy}
+            onClick={() => void submit()}
+          >
             {creating ? 'Start workflow' : 'Confirm cancellation'}
           </Button>
         </Stack>

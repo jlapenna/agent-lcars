@@ -58,7 +58,7 @@ Decisions the prototype already carries:
 - Jobs is a Work sub-page, not a destination
   ([`docs/console-information-architecture.md`](../docs/console-information-architecture.md)).
   Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
-  The prototype starts at `#work`. Use `#work/items`, `#work/schedules`,
+  The prototype starts at `#work`. Use `#work/items`, `#work/workflows` (dependency graph and step detail), `#work/schedules`,
   `#work/jobs` or `#work/issues` for the other pages.
 - Work Home pairs a scoped queue with its first result or question. Filter by Review, In progress or Finished, then step through items. New work and Reply open dialogs. Select an item to
   switch between Latest and Conversation, then reply, retry, follow up or cancel as the item
