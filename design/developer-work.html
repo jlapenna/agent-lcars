@@ -196,11 +196,69 @@ a.pull, button.pull { position: relative }
 
 /* Focused task and linked output */
 .back { margin-top: 18px; padding-inline: 0; gap: 8px }
+.task-nav { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-top: 12px }
+.task-nav .back { margin: 0; min-height: var(--target-min) }
+.queue-tools, .pager, .advance { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.queue-tools { gap: 4px 20px; min-width: 0 }
+.pager .btn, .advance { min-height: var(--target-min); font-size: var(--text-md) }
+.pager .btn { padding-inline: 10px }
+.pager .btn:disabled { background: transparent; color: var(--muted); border-color: var(--border); cursor: default; transform: none }
+.advance { cursor: pointer; color: var(--muted) }
+.advance:hover, .advance:focus-within { color: var(--fg) }
+.advance input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent) }
+.pager .num { text-align: center; min-width: 6ch }
+@container (max-width: 43rem) {
+  .task-nav { padding-top: 4px; gap: 0 }
+  .queue-tools { display: contents }
+  .pager { order: 2; flex-basis: 100%; justify-content: space-between; gap: 4px }
+  .pager .btn { min-width: 5.5rem }
+  .pager kbd { display: none }
+}
 .back:hover { border-color: transparent; text-decoration: underline }
 .detail { padding-block: 20px }
 .detail h2 { font-size: clamp(1.375rem,3vw,var(--text-2xl)); text-transform: none; letter-spacing: .01em }
 .detail-head, .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px }
-.detail-head { padding-bottom: 24px; border-bottom: 1px solid var(--border) }
+.detail-head { padding-bottom: 16px }
+.detail-head .sub { flex-wrap: wrap }
+.change { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding-block: 16px; border-block: 1px solid var(--border) }
+.change > div:first-child { flex: 1 1 24rem; min-width: 0 }
+.change h3, .thread h3.thread-title { font: 600 var(--text-lg)/1.4 var(--font-display); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase }
+.change h3 { margin-bottom: 6px; color: var(--muted) }
+.change p { max-width: 68ch; font-size: var(--text-lg) }
+.detail .actions { min-width: 0 }
+.delivery { padding: 16px 0; border-bottom: 1px solid var(--border) }
+.delivery h3 { font: 600 var(--text-lg)/1.4 var(--font-display); text-transform: uppercase; letter-spacing: var(--tracking-display) }
+.delivery .row-between { flex-wrap: wrap; gap: 4px 12px }
+.stages { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; padding: 0; list-style: none; margin: 12px 0 0 }
+.stages li { display: grid; gap: 4px; border-top: 4px solid currentColor; padding-top: 8px; overflow-wrap: anywhere }
+.stages strong { color: var(--fg); font-weight: 500 }
+.stages .unknown { color: var(--muted); border-color: var(--edge) }
+.passed { color: var(--ok) }
+.evidence { margin-top: 12px; display: grid; gap: 4px; overflow-wrap: anywhere }
+@container (max-width: 38rem) {
+  .stages { grid-template-columns: minmax(0,1fr); gap: 0; margin-top: 6px }
+  .stages li { grid-template-columns: minmax(0,1fr) auto; align-items: center; border: 0; border-bottom: 1px solid var(--hairline-subtle); padding: 5px 0 }
+  .stages li:last-child { border: 0; padding-bottom: 0 }
+  .change .actions { flex-basis: 100% }
+}
+.origins { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-block: 8px; border-bottom: 1px solid var(--border) }
+.origins .btn { padding: 6px 8px; font-size: var(--text-md); color: var(--fg); border-color: var(--border) }
+.origins .btn:hover { border-color: var(--edge); text-decoration: underline; text-underline-offset: 3px }
+.origins .meta { margin-right: 4px }
+@container (max-width: 30rem) {
+  .origins .meta { flex-basis: 100% }
+  .origins .btn { flex: 1 1 auto }
+}
+.source-note { margin-top: 6px; overflow-wrap: anywhere }
+.input { min-width: 0 }
+#origin { min-height: 4.5rem; resize: vertical; line-height: 1.45; overflow-wrap: anywhere; field-sizing: content }
+.detail .btn, .detail .output { min-height: var(--target-min) }
+.thread { padding-top: 24px }
+.thread .turn:first-of-type { padding-top: 16px }
+.cancelled { color: var(--muted) }
+.btn.stop { border-color: var(--fail-ink); color: var(--fail-ink) }
+.btn.stop:hover { border-color: var(--fg); color: var(--fg) }
+#notice { overflow-wrap: anywhere }
 .detail-head > div:first-child { flex: 1 1 340px; min-width: 0 }
 .detail-head .sub { margin-top: 10px }
 .turn { display: grid; grid-template-columns: 32px minmax(0,1fr); gap: 14px; padding-block: 26px; border-bottom: 1px solid var(--border) }
@@ -282,7 +340,6 @@ summary:hover { color: var(--fg) }
   .mark svg { width: 18px; height: 18px }
   .needs .sub { flex-direction: column; align-items: start; gap: 3px }
   .needs .divider { display: none }
-  .detail-head .actions { width: 100% }
   .turn { gap: 10px; padding-block: 18px }
   .detail { padding-top: 12px }
 }
@@ -395,6 +452,14 @@ const samples = [
     message:'The watcher ignores partial and temporary files. Renaming a finished download still schedules it for upload.',
     file:'uploader/watch.py',before:'if path.is_file():',after:'if path.is_file() and path.suffix not in (".part", ".tmp"):'}
 ];
+// Sample delivery records stay separate from saved task and draft data.
+const deliveries={
+  418:{implementation:'Complete',review:'Unknown',checks:'Failed',merge:'Blocked',
+    failedCheck:{name:'Windows worktree tests',reason:'Branch detection returned an empty name for a linked checkout on Windows.'}},
+  96:{implementation:'Complete',review:'Approved',checks:'Passed',merge:'Merged',
+    evidence:{revision:'a70c349',at:'2026-12-22T18:42:00Z',date:'22 Dec 2026 · 18:42 UTC',
+      observation:'The running sync-padd uploader reported the merge revision. A partial download stayed out of the upload queue until it was renamed.'}}
+};
 const storageKey = 'lcars.developer-work.v1';
 let local = true;
 function read(){
@@ -409,10 +474,10 @@ function save(){
   try {localStorage.setItem(storageKey, JSON.stringify(state));local=true} catch {local=false}
 }
 const escapeText = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const stageOf = t => t.kind==='running'?'progress':t.kind==='done'?'results':'needs';
+const stageOf = t => t.kind==='running'?'progress':['done','cancelled'].includes(t.kind)?'results':'needs';
 const source = t => t.issue ? `GitHub #${t.issue}` : `W-${t.id}`;
-const labelOf = t => ({ask:'Reply',review:'Review',failed:'Retry',running:'Add guidance',done:'Follow up'})[t.kind];
-const symbol = {ask:'ask', review:'ask', failed:'failed', running:'progress', done:'results'};
+const labelOf = t => ({ask:'Reply',review:'Review',failed:'Retry',running:'Cancel work'})[t.kind];
+const symbol = {ask:'ask', review:'ask', failed:'failed', running:'progress', done:'results', cancelled:'close'};
 const dot = '<span class="divider" aria-hidden="true"></span>';
 const byId = id => state.items.find(t=>t.id===Number(id));
 const ageOf = t => {
@@ -437,10 +502,13 @@ function go(hash){
   else location.hash=hash;
 }
 function scoped(t){
-  return (repo===-1||t.repo===repo) && (!query||[t.title,t.message,t.request,t.context,source(t),repos[t.repo],t.pr?'PR #'+t.pr:'',t.type].join(' ').toLowerCase().includes(query.toLowerCase()));
+  return (repo===-1||t.repo===repo) && (!query||[t.title,t.message,t.request,t.context,t.origin,source(t),repos[t.repo],t.pr?'PR #'+t.pr:'',t.type].join(' ').toLowerCase().includes(query.toLowerCase()));
+}
+function needsQueue(){
+  return state.items.filter(t=>scoped(t)&&stageOf(t)==='needs');
 }
 function rail(){
-  const total=state.items.filter(t=>scoped(t)&&stageOf(t)==='needs').length;
+  const total=needsQueue().length;
   function nav(v,index){
     return `<a data-od-id="nav-${v}" class="navlink" href="${escapeText(url(v))}" ${active===v?'aria-current="page"':''}><span class="position" aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${views[v]}${v==='needs'&&total?`<span class="num">${total}</span>`:''}</a>`;
   }
@@ -459,13 +527,22 @@ function rail(){
 function reference(t){
   return `<span class="ref">${icon('repo')}${repos[t.repo]} <span class="num">${source(t)}</span></span>`;
 }
+function deliveryStatus(t){
+  const info=deliveries[t.pr];
+  if(info?.failedCheck)return '<span class="failed">Checks failed</span>';
+  if(info?.merge==='Merged')return `<span class="passed">${t.verified?'Deployment verified':'Merged'}</span>`;
+  return '';
+}
 function marker(t){
-  return `<span class="mark ${t.kind}" role="img" aria-label="${({ask:'Question',review:'Review requested',failed:'Failed manual task',running:'In progress',done:'Completed'})[t.kind]}">${icon(symbol[t.kind])}</span>`;
+  if(deliveries[t.pr]?.failedCheck)return `<span class="mark failed" role="img" aria-label="Failed check">${icon('failed')}</span>`;
+  return `<span class="mark ${t.kind}" role="img" aria-label="${({ask:'Question',review:'Review requested',failed:'Failed manual task',running:'In progress',done:'Completed',cancelled:'Cancelled'})[t.kind]}">${icon(symbol[t.kind])}</span>`;
 }
 function resultLink(t){
   return `<a data-od-id="output-${t.id}" class="pull output" href="${escapeText(url(active,repo,t.id,true))}">${icon(t.pr?'pull':'file')}${t.pr?'PR #'+t.pr:'Report'}${icon('arrow')}</a>`;
 }
 function actionButton(t,detail=false){
+  if(t.kind==='cancelled'||t.kind==='done')return '';
+  if(t.kind==='running')return `<button class="btn stop" data-od-id="cancel-work" data-action="stop" data-id="${t.id}" aria-haspopup="dialog">${icon('close')}Cancel work</button>`;
   const name=t.kind==='review'?'review':t.kind==='failed'?'retry':'reply';
   return `<button class="btn ${detail?'btn-primary':'pull btn-secondary'}" data-od-id="act-${t.id}" data-action="${name}" data-id="${t.id}" aria-label="${labelOf(t)} · ${escapeText(t.title)}">${icon(name)}${labelOf(t)}</button>`;
 }
@@ -477,7 +554,7 @@ function taskRow(t,all=false){
     ${marker(t)}
     <div class="copy">
       <h3 data-od-id="title-${t.id}"><a class="open-task" data-od-id="open-${t.id}" href="${escapeText(url(active,repo,t.id))}">${escapeText(primary)}</a></h3>
-      <div class="meta sub">${secondary}${reference(t)}${t.deploy?dot+escapeText(t.deploy):""}${t.kind==='failed'?`${dot}<span class="failed">Manual task failed</span>`:''}${all&&!waiting?dot+`<span>${views[stageOf(t)]}</span>`:''}</div>
+      <div class="meta sub">${secondary}${reference(t)}${t.kind==='failed'?`${dot}<span class="failed">Manual task failed</span>`:''}${t.pr?dot+deliveryStatus(t):''}${t.deploy&&!t.verified?dot+escapeText(t.deploy):''}${all&&!waiting?dot+`<span>${views[stageOf(t)]}</span>`:''}</div>
     </div>
     <span class="age num">${ageOf(t)}</span>
     ${waiting?actionButton(t):t.kind==='done'?resultLink(t):`<span class="pull stage">${escapeText(t.stage)}</span>`}
@@ -502,22 +579,107 @@ function list(){
 function turn(who,text,when=''){
   return `<article class="turn"><div class="avatar">${who==='You'?icon('user'):signal}</div><div><div class="row"><h3>${who}</h3><span class="meta num">${escapeText(when)}</span></div><p>${escapeText(text)}</p></div></article>`;
 }
+function queuePosition(t){
+  if(active!=='needs'||!t||output)return;
+  const items=needsQueue(), index=items.indexOf(t);
+  if(index>=0)return {items,index};
+}
+function stepTask(delta){
+  const queue=queuePosition(selected);
+  const next=queue?.items[queue.index+delta];
+  if(next)go(url(active,repo,next.id));
+}
+function queueControls(t){
+  const queue=queuePosition(t);
+  if(!queue)return '';
+  const {items,index}=queue;
+  const step=(label,key,disabled)=>`<button class="btn btn-secondary" data-od-id="queue-${key}" data-action="${label.toLowerCase()}" aria-keyshortcuts="${key}" ${disabled?'disabled':''}>${label}<kbd>${key.toUpperCase()}</kbd></button>`;
+  return `<div class="queue-tools" data-od-id="needs-navigation">
+    <div class="pager">${step('Previous','k',index===0)}<span class="num" role="status" data-od-id="position">${index+1} of ${items.length}</span>${step('Next','j',index===items.length-1)}</div>
+    <label class="advance" title="Open the next task after an accepted reply, decision or retry"><input data-od-id="auto-advance" type="checkbox" id="advance" ${state.advance!==false?'checked':''}>Auto-advance</label>
+  </div>`;
+}
+function sourceOptions(t){
+  const task='W-'+t.id, issue='Issue #'+t.issue, pr='PR #'+t.pr;
+  const choices={task:{label:'Task '+task,ref:task,text:'Follow up on “'+t.title+'”.\n\n'+t.request}};
+  if(t.issue)choices.issue={label:issue,ref:issue,text:'Address '+issue+' · '+t.title+'\n\n'+t.request};
+  if(t.pr)choices.pr={label:pr,ref:pr,text:'Follow up on '+pr+' · '+t.title+'\n\n'+t.message};
+  const check=deliveries[t.pr]?.failedCheck;
+  if(check){
+    choices.fix={label:'Request a fix',ref:pr+' · '+check.name,
+      text:'Fix the failed '+check.name+' check on '+pr+'.\n'+check.reason+'\nReproduce the failure, correct it and rerun the check.'};
+  }
+  return choices;
+}
+function origins(t){
+  const buttons=Object.entries(sourceOptions(t)).filter(([key])=>key!=='fix').map(([key,item])=>
+    `<button class="btn" aria-haspopup="dialog" data-action="derive" data-from="${key}" data-od-id="from-${key}" aria-label="New work from ${item.label}">${icon(key==='pr'?'pull':key==='issue'?'source':'file')}${item.label}</button>`);
+  return `<div class="origins" data-od-id="new-work-from"><span class="meta">New work from</span>${buttons.join('')}</div>`;
+}
+function deliveryStrip(t){
+  if(!t.pr)return '';
+  const info=deliveries[t.pr]||{};
+  const proof=t.verified&&info.merge==='Merged'&&info.evidence;
+  const stages=['Implementation','Review','Checks','Merge','Deployment'].map(label=>{
+    const key=label.toLowerCase(), value=key==='deployment'&&proof?'Verified':info[key]||'Unknown';
+    const tone=value==='Unknown'?'unknown':value==='Failed'||value==='Blocked'?'failed':'passed';
+    return `<li data-od-id="stage-${key}" class="${tone}"><strong>${label}</strong><span class="num">${value}</span></li>`;
+  });
+  return `<section class="delivery" data-od-id="delivery" aria-label="Pull request delivery">
+    <div class="row-between"><h3 data-od-id="delivery-title">PR #${t.pr} delivery</h3><span class="meta">Sample data</span></div>
+    <ol class="stages">${stages.join('')}</ol>
+    ${t.deploy?`<div class="meta">Deploy · <a href="https://github.com/jlapenna/sync-padd/actions/runs/123">deploy.yml · a70c349 · ${proof?'Verified':'Running'} ↗</a></div>`:''}
+    ${proof?`<div class="evidence" data-od-id="evidence" tabindex="-1">
+      <strong class="passed">Sample evidence · Production</strong>
+      <div class="meta num"><time datetime="${proof.at}">${proof.date}</time> · Revision ${proof.revision}</div>
+      <p>${proof.observation}</p></div>`:''}
+  </section>`;
+}
+function nextActions(t){
+  if(t.kind==='cancelled')return '';
+  const info=deliveries[t.pr];
+  let primary=actionButton(t,true);
+  if(info?.failedCheck)primary='<button class="btn btn-primary" data-od-id="request-fix" data-action="derive" data-from="fix" aria-haspopup="dialog">Request a fix</button>';
+  if(info?.merge==='Merged'&&!t.verified)primary='<button class="btn btn-primary" data-od-id="verify-deployment" data-action="verify">Verify deployment</button>';
+  const link=t.kind==='done'&&!output?resultLink(t):'';
+  return primary||link?`<div class="actions">${primary}${link}</div>`:'';
+}
+function changed(t){
+  const info=deliveries[t.pr];
+  if(info?.failedCheck)return info.failedCheck.name+' failed on PR #'+t.pr+'. '+info.failedCheck.reason;
+  if(info?.merge==='Merged')return 'PR #'+t.pr+' merged. The watcher now skips temporary files. '+(t.verified?'Production matches the merged revision.':'Deployment is still unknown.');
+  if(t.kind==='cancelled')return 'You cancelled this work. The conversation is still available.';
+  if(t.stage==='Queued')return 'Your request is queued. Work hasn’t started yet.';
+  if(t.stage==='Retrying')return 'Retry accepted. The original request is running again.';
+  if(t.stage==='Resuming')return 'Your response was accepted. Work has resumed.';
+  if(t.kind==='running'&&t.id===281)return 'J and K now skip text fields. Focus after the last decision is still under test.';
+  if(t.kind==='running'&&t.id===280)return 'Two upload paths can claim the same PDF after reconnect. The agent is tracing which one runs first.';
+  if(t.kind==='running'&&t.id===279)return 'The cache survived a runner restart. Lockfile changes are being tested now.';
+  if(t.report)return 'The audit found that Work loads entire conversations to show one line per task. The report proposes a smaller query.';
+  if(t.kind==='failed')return 'The dependency download timed out before release tests started. Retry to run the original request again.';
+  if(t.kind==='ask')return 'One decision remains about repository filtering. '+t.message;
+  if(t.kind==='review')return 'The weekly backup can miss a run when the host sleeps. '+t.message;
+  return t.message||t.request;
+}
 function detail(t){
   const artifact=t.pr?'Pull request #'+t.pr:'Report';
-  const actions=output?'':`<div class="actions">${t.kind==='done'?resultLink(t):''}${actionButton(t,true)}</div>`;
   const summary=output?`${artifact} · ${t.title}`:t.title;
   const messages=turn('You',t.request)+(t.message?turn('Agent',t.message+(t.context?'\n\n'+t.context:''),t.age):'')+
     (t.thread||[]).map(m=>turn(m.who,m.text,m.at)).join('');
-  const result=t.pr?`<div class="stack result"><p>${escapeText(t.message)}</p><h3>Changes</h3><code>${t.file}</code><pre><span class="failed">− ${escapeText(t.before)}</span>\n<span class="add">+ ${escapeText(t.after)}</span></pre></div>`:
+  const result=t.pr?`<div class="stack result"><h3>Changes</h3><code>${t.file}</code><pre><span class="failed">− ${escapeText(t.before)}</span>\n<span class="add">+ ${escapeText(t.after)}</span></pre></div>`:
     `<div class="stack result">${(t.report||[]).map(([heading,text])=>`<div><h3>${heading}</h3><p>${text}</p></div>`).join('')}</div>`;
-  return `<a class="back btn btn-ghost" data-od-id="back-list" href="${escapeText(url())}">${icon('back')}Back to ${active==='overview'?'work':views[active].toLowerCase()}</a>
+  return `<nav class="task-nav" aria-label="Task navigation" data-od-id="task-nav"><a class="back btn btn-ghost" data-od-id="back-list" href="${escapeText(url())}">${icon('back')}Back to ${active==='overview'?'work':views[active].toLowerCase()}</a>
+      ${queueControls(t)}</nav>
     <section class="section detail" data-od-id="detail-${t.id}">
       <div class="detail-head"><div><h2 data-od-id="task-title">${escapeText(summary)}</h2>
-        <div class="meta sub">${reference(t)}${dot}<span>${t.type||'Change'}</span>${dot}<span class="${t.kind}">${output?'Example output':t.kind==='failed'?'Manual task failed':t.stage||views[stageOf(t)]}</span></div>
+        <div class="meta sub">${reference(t)}${dot}<span>${t.type||'Change'}</span>${dot}<span class="${t.kind}">${t.pr?deliveryStatus(t):output?'Example output':t.kind==='failed'?'Manual task failed':t.stage||views[stageOf(t)]}</span></div>
+        ${t.origin?`<p class="meta source-note">Source · <span class="num">${escapeText(t.origin)}</span></p>`:''}
         ${t.branch?`<p class="meta">Base branch · ${escapeText(t.branch)}</p>`:''}
-      </div>${actions}</div>
-      ${t.deploy?'<div class="meta">Deploy · <a href="https://github.com/jlapenna/sync-padd/actions/runs/123">deploy.yml · a70c349 · Running ↗</a></div>':''}
-      ${output?result+`<a class="btn btn-ghost back" data-od-id="conversation" href="${escapeText(url(active,repo,t.id))}">${icon('back')}View conversation</a>`:messages}
+      </div></div>
+      <div class="change" data-od-id="latest-change"><div><h3 data-od-id="change-heading">What changed</h3><p>${escapeText(changed(t))}</p></div>${nextActions(t)}</div>
+      ${deliveryStrip(t)}
+      ${origins(t)}
+      ${output?result+`<a class="btn btn-ghost back" data-od-id="conversation" href="${escapeText(url(active,repo,t.id))}">${icon('back')}View conversation</a>`:`<div class="thread" data-od-id="conversation-thread"><h3 class="thread-title" data-od-id="thread-title">Conversation</h3>${messages}</div>`}
     </section>`;
 }
 function render(){
@@ -562,14 +724,14 @@ function toggleMenu(button){
   menu.style.top=box.bottom+5+'px';
   menu.querySelector('.menu-item').focus();
 }
-function showDialog(title,body,submit,handle,draftKey=''){
+function showDialog(title,body,submit,handle,draftKey='',safeExit='Cancel'){
   const status=draftKey?(local?'Draft saved locally':'Draft kept in tab'):'Simulated';
   modal.innerHTML=`<form>
     <div class="row-between dialog-top"><h2 id="dialog-title" data-od-id="dialog-title">${title}</h2>
       <button type="button" class="btn btn-ghost icon" data-od-id="dismiss" data-action="close" aria-label="Close">${icon('close')}</button></div>
     <div class="dialog-body stack">${body}</div>
     <div class="dialog-foot row"><span class="meta" id="draft-status">${draftKey&&state.drafts[draftKey]?status:'Local demo'}</span>
-      <button type="button" class="btn btn-ghost" data-od-id="cancel" data-action="close">Cancel</button>
+      <button type="button" class="btn btn-ghost" data-od-id="cancel" data-action="close">${safeExit}</button>
       <button type="submit" class="btn btn-primary" data-od-id="submit">${submit}</button>
     </div></form>`;
   const form=modal.querySelector('form');
@@ -587,54 +749,88 @@ function showDialog(title,body,submit,handle,draftKey=''){
       form.elements.text.setCustomValidity('Enter a message before sending.');
       form.elements.text.reportValidity();return;
     }
+    if('origin' in data&&!data.origin.trim()){
+      form.elements.origin.setCustomValidity('Enter a source reference.');
+      form.elements.origin.reportValidity();return;
+    }
     if(draftKey)delete state.drafts[draftKey];
     modal.close();
     handle(data);
   };
   modal.showModal();
-  (form.querySelector('textarea,input[type=search]')||form.querySelector('[type=submit]')).focus();
+  if(safeExit!=='Cancel'){
+    form.querySelector('[data-od-id="cancel"]').focus();
+    return;
+  }
+  (form.querySelector('#text,input[type=search]')||form.querySelector('[type=submit]')).focus();
 }
 function messageField(label,value=''){
   return `<div class="field"><label for="text">${label}</label><textarea class="textarea" id="text" data-od-id="message" name="text" maxlength="5000" required>${escapeText(value)}</textarea></div>`;
 }
-function newWork(){
-  const draft=state.drafts.create||{type:'Change',repo:repo<0?0:repo};
+function newWork(from){
+  const t=from&&selected;
+  const option=t&&sourceOptions(t)[from];
+  const key=option?'create-'+t.id+'-'+from:'create';
+  const draft=state.drafts[key]||(option?{
+    type:from==='task'&&t.type?t.type:'Change',repo:t.repo,branch:t.branch,
+    origin:repos[t.repo]+' · '+option.ref,text:option.text
+  }:{type:'Change',repo:repo<0?0:repo});
   const body=`<fieldset><legend>Type of work</legend><div class="kinds">
     ${['Change','Report'].map(kind=>`<label class="row"><input type="radio" name="type" data-od-id="type-${kind.toLowerCase()}" value="${kind}" ${draft.type===kind?'checked':''}>${kind}</label>`).join('')}</div></fieldset>
     <div class="field"><label for="target">Target repository</label><select name="repo" class="input" data-od-id="target" id="target">${repos.map((name,i)=>`<option value="${i}" ${i===+draft.repo?'selected':''}>${name}</option>`).join('')}</select></div>
+    ${option?`<div class="field"><label for="origin">Source reference</label><textarea name="origin" class="input" rows="2" id="origin" data-od-id="source-reference" required maxlength="180">${escapeText(draft.origin)}</textarea></div>`:''}
+    ${t?.kind==='running'?'<div class="meta">This starts a separate task. The current run continues unchanged.</div>':''}
     ${messageField('Instruction',draft.text)}
     <details ${draft.branch?'open':''}><summary data-od-id="optional-settings">Optional settings</summary>
       <div class="field"><label for="branch">Base branch</label><input name="branch" class="input" data-od-id="branch" id="branch" maxlength="120" placeholder="Repository default" value="${escapeText(draft.branch)}"></div>
     </details>`;
   showDialog('New work',body,'Start work',data=>{
     const text=data.text.trim(), first=text.split('\n')[0];
-    const t={id:Math.max(...state.items.map(item=>item.id))+1,repo:+data.repo,kind:'running',stage:'Queued',type:data.type,branch:data.branch.trim(),title:first.length>86?first.slice(0,85)+'…':first,request:text,updated:Date.now()};
+    const t={id:Math.max(...state.items.map(item=>item.id))+1,repo:+data.repo,kind:'running',stage:'Queued',type:data.type,branch:data.branch.trim(),origin:data.origin?.trim(),title:first.length>86?first.slice(0,85)+'…':first,request:text,updated:Date.now()};
     state.items.unshift(t);save();collapsed.delete('progress');
-    go(url('overview',repo===-1?-1:t.repo,'',false,''));notify(data.type+' queued in '+repos[t.repo]);
-  },'create');
+    go(url('overview',repo===-1?-1:t.repo,option?t.id:'',false,''));notify(data.type+' queued in '+repos[t.repo]);
+  },key);
+}
+function cancelWork(t){
+  if(t.kind!=='running')return;
+  const body=`<p>${escapeText(t.title)}</p><div class="meta wrap">${repos[t.repo]} · ${source(t)}</div>
+    <p>This stops the ${t.stage==='Queued'?'queued request':'current run'}. You can still read the conversation in Results.</p>`;
+  showDialog('Cancel work?',body,'Confirm cancellation',()=>{
+    t.kind='cancelled';t.stage='Cancelled';t.updated=Date.now();
+    (t.thread ||= []).push({who:'You',text:'Cancelled this work.',at:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})});
+    collapsed.delete('results');save();render();notify('Work cancelled · '+source(t));
+  },'',t.stage==='Queued'?'Keep queued':'Keep running');
 }
 function resume(t,text,status){
+  const queue=queuePosition(t);
   t.thread ||= [];
   const at=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
   t.thread.push({who:'You',text,at});
   t.kind='running';t.updated=Date.now();t.stage=status;
   state.items=[t,...state.items.filter(item=>item.id!==t.id)];
   collapsed.delete('progress');save();
-  render();notify(status+' · '+source(t));
+  let feedback=status==='Retrying'?'Retry accepted':'Response accepted';
+  if(queue){
+    const remaining=needsQueue();
+    if(!remaining.length){
+      feedback+=' · Nothing else needs you here';
+      go(url());
+    }else if(state.advance!==false){
+      go(url(active,repo,(remaining[queue.index]||remaining[0]).id));
+    }else render();
+  }else render();
+  notify(feedback+' · '+source(t));
 }
 function respond(t,review=false){
+  if(!['ask','review'].includes(t.kind))return;
   const key='reply-'+t.id;
   const draft=state.drafts[key]?.text||'';
   const title=review?'Review request':labelOf(t);
   const body=`<div class="meta wrap">${escapeText(t.title)} · ${repos[t.repo]} ${source(t)}</div>
     <p>${escapeText(t.message||t.request)}</p>${t.context?`<p>${escapeText(t.context)}</p>`:''}
     ${messageField(review?'Decision or requested changes':title,draft)}`;
-  showDialog(title,body,review?'Send decision':t.kind==='done'?'Send follow-up':t.kind==='running'?'Send guidance':'Send reply',data=>{
-    if(t.kind==='done'){
-      const next={id:Math.max(...state.items.map(item=>item.id))+1,title:'Follow up · '+t.title,request:data.text.trim(),repo:t.repo,kind:'running',stage:'Queued',type:t.type,updated:Date.now(),branch:t.branch};
-      state.items.unshift(next);save();collapsed.delete('progress');
-      go(url('overview',repo,next.id,false,''));notify('Follow-up queued');
-    } else resume(t,data.text.trim(),t.kind==='running'?'Guidance sent':'Resuming');
+  showDialog(title,body,review?'Send decision':'Send reply',data=>{
+    resume(t,data.text.trim(),'Resuming');
   },key);
   if(review){
     const field=$('#text');
@@ -657,6 +853,9 @@ function dismissDrawer(){
   drawer.close();
   if(drawer.firstElementChild)$('#rail').replaceChildren(drawer.firstElementChild);
 }
+document.addEventListener('change',e=>{
+  if(e.target.id==='advance'){state.advance=e.target.checked;save()}
+});
 document.addEventListener('click',e=>{
   const el=e.target.closest('a,button');
   if(el?.id==='scope'||el?.id==='more'){toggleMenu(el);return}
@@ -675,6 +874,16 @@ document.addEventListener('click',e=>{
   const t=byId(id);
   switch(action){
     case 'create':newWork();break;
+    case 'verify':{
+      const info=deliveries[selected?.pr];
+      if(info?.merge!=='Merged'||!info.evidence)break;
+      selected.verified=true;save();render();
+      $('[data-od-id="evidence"]').focus();notify('Deployment verified from sample evidence');break;
+    }
+    case 'derive':newWork(el.dataset.from);break;
+    case 'previous':stepTask(-1);break;
+    case 'next':stepTask(1);break;
+    case 'stop':cancelWork(t);break;
     case 'review':case 'reply':respond(t,action==='review');break;
     case 'retry':resume(t,'Retry the original request.','Retrying');break;
     case 'close':if(modal.open)modal.close();break;
@@ -701,7 +910,7 @@ for(const dialog of [drawer,modal]){
 }
 document.addEventListener('keydown',e=>{
   if(modal.open){
-    if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();modal.querySelector('form').requestSubmit()}
+    if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&modal.querySelector('textarea,input')){e.preventDefault();modal.querySelector('form').requestSubmit()}
     return;
   }
   if(drawer.open)return;
@@ -714,7 +923,12 @@ document.addEventListener('keydown',e=>{
     if(e.key==='Tab')closeMenu(true);
     return;
   }
-  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.isComposing||e.defaultPrevented)return;
+  if(e.target.isContentEditable||e.target.closest?.('input,textarea,select,[role="textbox"],dialog'))return;
+  const key=e.key.toLowerCase();
+  if((key==='j'||key==='k')&&queuePosition(selected)){
+    e.preventDefault();stepTask(key==='j'?1:-1);return;
+  }
   if(e.key==='c'||e.key==='/'){e.preventDefault();e.key==='c'?newWork():openSearch()}
   if(e.key==='Escape'&&selected)go(url());
 });

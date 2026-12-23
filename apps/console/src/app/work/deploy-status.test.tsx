@@ -2,7 +2,12 @@ import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 import { deployRuns } from '../../lib/deploy-status';
-import { deliveryRefs, DeployStatus, recentPulls } from './deploy-status';
+import {
+  deliveryRefs,
+  DeployStatus,
+  readDeployStatus,
+  recentPulls,
+} from './deploy-status';
 
 const { read } = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('../../lib/orchestrator-runtime', () => ({
@@ -44,6 +49,31 @@ it('links the matching deploy attempt and names the merged revision', async () =
     'https://github.com/' + repo + '/actions/runs/77/attempts/2',
   );
 });
+
+it.each([
+  ['verified', 'Verified'],
+  ['success', undefined],
+  ['skipped', undefined],
+  ['in_progress', 'In progress'],
+])(
+  'uses recorded %s evidence in the deployment stage',
+  async (status, expected) => {
+    vi.mocked(deployRuns).mockResolvedValueOnce([
+      [
+        {
+          workflow: 'deploy-console.yml',
+          phase: status === 'in_progress' ? 'in_progress' : 'completed',
+          run: 77,
+          attempt: 2,
+          status,
+          updatedAt: merged.mergedAt,
+        },
+      ],
+    ]);
+    const record = await readDeployStatus({ prKey, mergeCommit });
+    expect(record?.stage).toBe(expected);
+  },
+);
 
 it('does not assign a deploy to an unmerged PR or an unwatched repository', async () => {
   read.mockResolvedValue({ ...merged, mergedAt: null });

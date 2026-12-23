@@ -51,7 +51,7 @@ export function recentPulls(refs: string[]) {
     .reverse();
 }
 
-export async function DeployStatus({
+export async function readDeployStatus({
   item,
   prKey,
   mergeCommit,
@@ -75,6 +75,29 @@ export async function DeployStatus({
   const [runs] = revision
     ? await deployRuns([{ repo, mergeCommit: revision }])
     : [];
+  const consoleRun = runs?.find((r) => r.workflow === 'deploy-console.yml');
+  const stage =
+    consoleRun?.status === 'verified'
+      ? 'Verified'
+      : runs?.some((r) => r.phase !== 'completed')
+        ? 'In progress'
+        : undefined;
+  return { prKey, repo, revision, runs, stage };
+}
+
+export async function DeployStatus(
+  props: Parameters<typeof readDeployStatus>[0],
+) {
+  const record = await readDeployStatus(props);
+  return record && <RecordedDeploy {...record} />;
+}
+
+export function RecordedDeploy({
+  prKey,
+  repo,
+  revision,
+  runs,
+}: NonNullable<Awaited<ReturnType<typeof readDeployStatus>>>) {
   return (
     <div>
       <small>

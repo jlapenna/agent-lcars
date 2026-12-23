@@ -1,8 +1,9 @@
 import type { ItemView } from '@agent-lcars/work/derive';
 import { expect, it } from 'vitest';
 
+import { homeLink } from './home-link';
 import { pullRequest, requestText, uniquePullRequests } from './thread-history';
-import { homeLink, queueName, workQueue } from './work-queue';
+import { queueName, workQueue } from './work-queue';
 
 const item: ItemView = {
   id: '01J5Z3K9QX8F0N2B4V6C8D1E3G',
