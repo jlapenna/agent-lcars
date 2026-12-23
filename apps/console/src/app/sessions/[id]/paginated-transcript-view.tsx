@@ -9,7 +9,7 @@ import {
   mergeTranscriptTimelinePages,
 } from '@agent-lcars/telemetry';
 import { Button, Group, Stack } from '@mantine/core';
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { TranscriptPageApiResponse } from '../../../lib/session-transcript';
 import { OpsPanel } from '../../ops-primitives';
