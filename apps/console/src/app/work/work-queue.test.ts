@@ -1,7 +1,7 @@
 import type { ItemView } from '@agent-lcars/work/derive';
 import { expect, it } from 'vitest';
 
-import { pullRequest, requestText } from './thread-history';
+import { pullRequest, requestText, uniquePullRequests } from './thread-history';
 import { homeLink, queueName, workQueue } from './work-queue';
 
 const item: ItemView = {
@@ -66,4 +66,19 @@ it('keeps the captured route out of the request while retaining authored heading
     requestText(goal + '\n\n## Source context\n\n- Repository: `o/r`'),
   ).toBe(goal);
   expect(requestText(goal)).toBe(goal);
+});
+
+it('counts one delivery per repository and PR across review and comment links', () => {
+  const pr = 'https://github.com/o/repo/pull/2';
+  const other = 'https://github.com/o/other/pull/2';
+  expect(
+    uniquePullRequests([
+      pr + '#pullrequestreview-123',
+      other,
+      pr,
+      pr + '?view=files',
+      pr.replace('/repo/', '/Repo/') + '#issuecomment-1',
+      'javascript:alert(0)',
+    ]),
+  ).toEqual([pr, other]);
 });
