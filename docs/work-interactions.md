@@ -47,3 +47,12 @@ separate by checking the immutable origin principal before any delivery.
 Never reassign historic threads. Disable the old intake and drain outstanding
 Sprinkles work before retiring the old grant and receiver. New traffic must
 never fall back to that webhook. Disabling the adapter leaves Console usable.
+
+### Repository routing
+
+Every participating repository has its own private channel in the jlapenna
+workspace. The mapping is one-to-one. Reject duplicate channel IDs and duplicate
+repository names ignoring case. Resolve the exact team, app and channel ID
+before admission or delivery. No global repository default or message prefix
+can override this policy. Persist the binding with its original repository
+and refuse drift. The initial proposed pair is #lcars-work and jlapenna/agent-lcars.
