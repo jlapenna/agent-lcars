@@ -149,7 +149,6 @@ export function LocalTranscript({
   const [handle, setHandle] = useState<FileSystemFileHandle>();
   const [failed, setFailed] = useState(false);
   useEffect(() => setSupported(Boolean(picker())), []);
-  if (!supported || !isRenderableTranscriptAgent(agent)) return children;
   if (handle)
     return (
       <FollowFile
@@ -172,16 +171,19 @@ export function LocalTranscript({
   }
   return (
     <>
-      <Group>
-        <Button variant="default" onClick={() => void choose()}>
-          Follow local file
-        </Button>
-        <Text size="xs" c="dimmed">
-          View a {agent} {agent === 'opencode' ? 'JSON export' : 'JSONL log'} in
-          this tab. Nothing is uploaded.
-        </Text>
-        {failed && <Text role="alert">Could not open the file.</Text>}
-      </Group>
+      {supported && isRenderableTranscriptAgent(agent) && (
+        <Group>
+          <Button variant="default" onClick={() => void choose()}>
+            Follow local file
+          </Button>
+          <Text size="xs" c="dimmed">
+            View{' '}
+            {agent === 'opencode' ? 'an OpenCode JSON export' : 'a JSONL log'}{' '}
+            in this tab. Nothing is uploaded.
+          </Text>
+          {failed && <Text role="alert">Could not open the file.</Text>}
+        </Group>
+      )}
       {children}
     </>
   );

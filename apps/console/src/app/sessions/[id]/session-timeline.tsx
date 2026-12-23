@@ -8,7 +8,7 @@ import type {
 } from '@agent-lcars/telemetry';
 import { TrajectoryTreeTranscript } from '@assistant-ui/trajectory/react/tree';
 import { Button, Stack, Text } from '@mantine/core';
-import { Component, type ReactNode, useMemo, useState } from 'react';
+import { Component, type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { createTreeBuilder, sessionTrajectory } from './session-trajectory';
 import { TranscriptTimelineView } from './transcript-timeline-view';
@@ -63,12 +63,15 @@ function TimelineContent({ events }: Props) {
 }
 
 export function SessionTimeline(props: Props) {
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const [original, setOriginal] = useState(false);
   const fallback = <TranscriptTimelineView {...props} />;
   if (!props.events.length) return fallback;
   return (
     <Stack gap="xs">
       <Button
+        disabled={!hydrated}
         size="compact-sm"
         variant="default"
         style={{ alignSelf: 'start' }}
