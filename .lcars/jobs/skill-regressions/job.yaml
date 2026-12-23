@@ -1,0 +1,22 @@
+version: 1
+description: Weekly private skill regression discovery from interactive corrections. Report only.
+triggers:
+  manual: true
+  schedule:
+    cron: '15 6 * * 0'
+    timezone: America/Los_Angeles
+execution:
+  harness: opencode
+  prompt: ./prompt.md
+  profile: repository
+  timeout: 20m
+  maxAttempts: 2
+  resources:
+    requests: { cpu: 2, memory: 6Gi, storage: 24Gi }
+    limits: { cpu: 2, memory: 6Gi, storage: 24Gi }
+inputs: {}
+concurrency: { maxRuns: 1, overlap: skip }
+state: { previousSuccessfulResult: false }
+result:
+  contract: report-v1
+  requiredArtifacts: [report.md]
