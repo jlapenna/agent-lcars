@@ -5,7 +5,14 @@ import {
   WORK_DESCRIPTION_TOO_LARGE,
 } from '@agent-lcars/dispatch-contracts';
 import { WORK_TITLE_MAX } from '@agent-lcars/work';
-import { Button, Group, Stack, Textarea, TextInput } from '@mantine/core';
+import {
+  Button,
+  Group,
+  Modal,
+  Stack,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
@@ -45,24 +52,6 @@ export function EditWork({
 
   if (running) return null;
 
-  if (!editing) {
-    return (
-      <Group>
-        <Button
-          variant="default"
-          size="compact-sm"
-          onClick={() => {
-            setDraftTitle(title);
-            setDraftDescription(description);
-            setEditing(true);
-          }}
-        >
-          Edit
-        </Button>
-      </Group>
-    );
-  }
-
   const nextTitle = draftTitle.trim();
   const nextDescription = draftDescription.trim();
   const unchanged = nextTitle === title && nextDescription === description;
@@ -93,43 +82,68 @@ export function EditWork({
   };
 
   return (
-    <Stack gap="xs">
-      <TextInput
-        label="Title"
-        value={draftTitle}
-        maxLength={WORK_TITLE_MAX}
-        onChange={(event) => setDraftTitle(event.currentTarget.value)}
-      />
-      <Textarea
-        label="Description"
-        value={draftDescription}
-        error={
-          descriptionTooLarge
-            ? `Description ${WORK_DESCRIPTION_TOO_LARGE}`
-            : undefined
-        }
-        autosize
-        minRows={4}
-        onChange={(event) => setDraftDescription(event.currentTarget.value)}
-      />
-      <Group gap="xs">
+    <>
+      <Group>
         <Button
+          aria-haspopup="dialog"
+          variant="default"
           size="compact-sm"
-          disabled={isPending || invalid || unchanged}
-          loading={isPending}
-          onClick={save}
+          onClick={() => {
+            setDraftTitle(title);
+            setDraftDescription(description);
+            setEditing(true);
+          }}
         >
-          Save
-        </Button>
-        <Button
-          variant="subtle"
-          size="compact-sm"
-          disabled={isPending}
-          onClick={() => setEditing(false)}
-        >
-          Cancel edit
+          Edit
         </Button>
       </Group>
-    </Stack>
+      <Modal
+        opened={editing}
+        onClose={() => setEditing(false)}
+        title="Edit work item"
+        closeButtonProps={{ 'aria-label': 'Close' }}
+        size="lg"
+      >
+        <Stack gap="xs">
+          <TextInput
+            data-autofocus
+            label="Title"
+            value={draftTitle}
+            maxLength={WORK_TITLE_MAX}
+            onChange={(event) => setDraftTitle(event.currentTarget.value)}
+          />
+          <Textarea
+            label="Description"
+            value={draftDescription}
+            error={
+              descriptionTooLarge
+                ? `Description ${WORK_DESCRIPTION_TOO_LARGE}`
+                : undefined
+            }
+            autosize
+            minRows={4}
+            onChange={(event) => setDraftDescription(event.currentTarget.value)}
+          />
+          <Group gap="xs">
+            <Button
+              size="compact-sm"
+              disabled={isPending || invalid || unchanged}
+              loading={isPending}
+              onClick={save}
+            >
+              Save
+            </Button>
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              disabled={isPending}
+              onClick={() => setEditing(false)}
+            >
+              Cancel edit
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </>
   );
 }

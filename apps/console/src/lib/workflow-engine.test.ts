@@ -1,0 +1,278 @@
+import {
+  FirestoreStore,
+  MemoryStore,
+  type OrchestratorStore,
+} from '@agent-lcars/orchestrator';
+import {
+  ulid,
+  workflowPlanSchema,
+  type WorkflowResult,
+} from '@agent-lcars/work';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { WorkGrant } from './work-grants';
+import { runWorkflow } from './workflow-engine';
+
+const owner = 'user:operator';
+const grants: WorkGrant[] = [
+  {
+    principal: owner,
+    subjects: ['github:operator'],
+    scopes: ['work.operator'],
+    pipelines: ['codex'],
+  },
+];
+const now = new Date('2026-10-01T00:00:00.000Z');
+const repo = 'a/api';
+const spec = {
+  title: 'Check',
+  description: 'Check delivery',
+  pipeline: 'codex',
+  target: { repo },
+};
+const a = { key: 'a', spec };
+const b = { key: 'b', spec: { ...spec, target: { repo: 'a/ui' } } };
+const join = { key: 'join', spec, needs: ['a', 'b'] };
+const start = (steps: unknown[], parallelism = 2) => ({
+  id: ulid(),
+  owner,
+  grants,
+  now,
+  plan: workflowPlanSchema.parse({
+    title: 'Split work',
+    steps,
+    parallelism,
+    timeoutMinutes: 1,
+  }),
+});
+
+async function finish(
+  store: OrchestratorStore,
+  result: WorkflowResult,
+  outcome: 'report' | 'failure' | 'park' | 'waiting' | 'merged' = 'report',
+) {
+  const { task, revision } = (await store.readTask({
+    workId: result.workId!,
+  }))!;
+  const run = (await store.readRun(result.runId!))!;
+  delete task.activeRunId;
+  if (outcome === 'waiting' || outcome === 'merged') {
+    task.delivery = {
+      state: outcome === 'waiting' ? 'waiting' : 'complete',
+      repo,
+      number: 1,
+      baseRef: 'main',
+      head: 'a'.repeat(40),
+      runId: run.runId,
+      observedAt: now.toISOString(),
+      ...(outcome === 'merged' ? { mergeCommit: 'b'.repeat(40) } : {}),
+    };
+  }
+  await store.apply({
+    expectedRevision: revision,
+    decision: {
+      task,
+      run: {
+        ...run,
+        state: 'finished',
+        result: { ok: outcome !== 'failure', summary: outcome },
+      },
+      outbox: [],
+    },
+  });
+}
+beforeEach(() => {
+  vi.stubEnv(
+    'AGENT_LCARS_WATCHED_REPOS',
+    JSON.stringify([
+      { owner: 'a', name: 'api' },
+      { owner: 'a', name: 'ui' },
+    ]),
+  );
+  vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', 'a/api,a/ui');
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const emulatorHost = process.env['FIRESTORE_EMULATOR_HOST'];
+describe.each(['memory', 'firestore'])(
+  'workflow transactions in %s',
+  (kind) => {
+    function setup(): OrchestratorStore {
+      if (kind === 'memory') return new MemoryStore();
+      if (!emulatorHost) throw new Error('Requires local emulator');
+      return new FirestoreStore({
+        projectId: 'demo-workflows',
+        databaseId: '(default)',
+        emulatorHost,
+        collectionPrefix: 'test-' + ulid() + '-',
+      });
+    }
+    it.skipIf(kind === 'firestore' && !emulatorHost)(
+      'releases a cross-repo join once on racing completions and replays',
+      async () => {
+        const store = setup();
+        const cmd = start([join, { ...a, maxAttempts: 1 }, b]);
+        const first = await runWorkflow(store, cmd);
+        expect(first.steps.map((r) => r.state)).toEqual([
+          'waiting',
+          'running',
+          'running',
+        ]);
+        expect(
+          (await store.readRun(first.steps[1]!.runId!))?.params?.[
+            'maxAttempts'
+          ],
+        ).toBe('1');
+        expect(await store.activeWorkflowIds(first.steps[1]!.workId)).toEqual([
+          cmd.id,
+        ]);
+        await finish(store, first.steps[1]!);
+        expect((await runWorkflow(store, cmd)).steps[0]!.state).toBe('waiting');
+        await finish(store, first.steps[2]!);
+        const [left, right] = await Promise.all([
+          runWorkflow(store, cmd),
+          runWorkflow(store, cmd),
+        ]);
+        expect(left).toEqual(right);
+        expect(await store.listLiveRuns()).toHaveLength(1);
+        const child = left.steps[0]!;
+        expect(
+          (await store.readRun(child.runId!))?.params?.['context'],
+        ).toContain(first.steps[2]!.workId);
+        await finish(store, child);
+        expect((await runWorkflow(store, cmd)).state).toBe('done');
+        expect(await store.activeWorkflowIds()).toEqual([]);
+        expect((await store.recentWorkflows(owner))[0]?.id).toBe(cmd.id);
+        await expect(
+          runWorkflow(store, {
+            ...cmd,
+            plan: { ...cmd.plan, title: 'changed' },
+          }),
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+      },
+      45000,
+    );
+
+    it.skipIf(kind === 'firestore' && !emulatorHost)(
+      'keeps linked work independent on cancellation and expiry',
+      async () => {
+        const store = setup();
+        const parent = await runWorkflow(store, start([a]));
+        const workId = parent.steps[0]!.workId!;
+        const cmd = start([{ key: 'linked', workId }, a, b], 1);
+        const view = await runWorkflow(store, cmd);
+        const canceled = await runWorkflow(store, { ...cmd, cancel: true });
+        expect(canceled.state).toBe('canceled');
+        expect((await store.readRun(view.steps[1]!.runId!))?.state).toBe(
+          'canceled',
+        );
+        expect(await store.listLiveRuns()).toHaveLength(1);
+        expect(
+          (
+            await runWorkflow(store, {
+              id: parent.id,
+              grants,
+              now: new Date(+now + 60000),
+            })
+          ).state,
+        ).toBe('expired');
+        expect(await store.listLiveRuns()).toHaveLength(0);
+      },
+      45000,
+    );
+  },
+);
+
+it('waits for protected delivery and fails closed without merge evidence', async () => {
+  const store = new MemoryStore();
+  const cmd = start([a, { ...b, needs: ['a'], when: 'merged' }]);
+  const first = await runWorkflow(store, cmd);
+  await finish(store, first.steps[0]!, 'waiting');
+  expect((await runWorkflow(store, cmd)).steps[1]!.state).toBe('waiting');
+  await finish(store, first.steps[0]!, 'merged');
+  const ready = await runWorkflow(store, cmd);
+  expect(ready.steps[0]?.mergeCommit).toBe('b'.repeat(40));
+  expect(ready.steps[1]?.state).toBe('running');
+  const other = { ...cmd, id: ulid() };
+  const root = await runWorkflow(store, other);
+  await finish(store, root.steps[0]!);
+  expect(await runWorkflow(store, other)).toMatchObject({
+    state: 'failed',
+    steps: [{ state: 'done' }, { state: 'blocked' }],
+  });
+});
+
+it('propagates failure and skips without losing diagnostics or releasing during grant loss', async () => {
+  const store = new MemoryStore();
+  const cmd = start([
+    join,
+    a,
+    { ...b, needs: ['a'] },
+    { key: 'diagnose', when: 'failure', needs: ['a'], spec },
+    { key: 'audit', when: 'settled', needs: ['join'], spec },
+  ]);
+  const first = await runWorkflow(store, cmd);
+  await finish(store, first.steps[1]!, 'failure');
+  expect((await runWorkflow(store, { ...cmd, grants: [] })).state).toBe(
+    'blocked',
+  );
+  expect(await store.listLiveRuns()).toHaveLength(0);
+  const resumed = await runWorkflow(store, cmd);
+  expect(resumed.steps.map((s) => s.state)).toEqual([
+    'skipped',
+    'failed',
+    'skipped',
+    'running',
+    'running',
+  ]);
+  expect(
+    (await store.readRun(resumed.steps[3]!.runId!))?.params?.['context'],
+  ).not.toContain('reason');
+  for (const result of resumed.steps.slice(3)) await finish(store, result);
+  expect((await runWorkflow(store, cmd)).state).toBe('failed');
+});
+
+it('parks without freeing a slot and rejects unauthorized plans atomically', async () => {
+  const store = new MemoryStore();
+  const cmd = start([a, b], 1);
+  await expect(
+    runWorkflow(store, { ...cmd, grants: [{ ...grants[0]!, pipelines: [] }] }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(await store.readWorkflow(cmd.id)).toBeUndefined();
+  const first = await runWorkflow(store, cmd);
+  await finish(store, first.steps[0]!, 'park');
+  expect((await runWorkflow(store, cmd)).state).toBe('waiting');
+  expect(await store.listLiveRuns()).toHaveLength(0);
+  await expect(
+    runWorkflow(store, { ...cmd, owner: 'other', cancel: true }),
+  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  const expireItemSessions = vi.fn(async () => undefined);
+  await expect(
+    runWorkflow(store, { ...cmd, cancel: true, grants: [] }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(
+    (await runWorkflow(store, { ...cmd, cancel: true, expireItemSessions }))
+      .state,
+  ).toBe('canceled');
+  expect(expireItemSessions).toHaveBeenCalledWith(first.steps[0]?.workId);
+});
+
+it('rejects malformed plans before admission', () => {
+  for (const steps of [
+    [a, a],
+    [join],
+    [
+      { ...a, needs: ['b'] },
+      { ...b, needs: ['a'] },
+    ],
+    [{ ...a, workId: ulid() }],
+    [{ ...a, when: 'failure' }],
+    [a, { ...b, needs: ['a', 'a'] }],
+    [{ ...a, maxAttempts: 4 }],
+    [{ ...a, hidden: true }],
+  ]) {
+    expect(
+      workflowPlanSchema.safeParse({ title: 'invalid', steps }).success,
+    ).toBe(false);
+  }
+});

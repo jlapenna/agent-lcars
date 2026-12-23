@@ -161,10 +161,13 @@ for (const journey of journeys) {
       }),
     ).toBeVisible();
     await page.goto(detailPath);
-    await page
+    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Reply' });
+    await expect(dialog).toContainText(journey.question);
+    await dialog
       .getByRole('textbox', { name: 'Reply to the agent', exact: true })
       .fill('Use thirty days and retain the audit trail.');
-    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Send reply' }).click();
     await journey.verifyReply(page);
     await page.reload();
     await expect(
