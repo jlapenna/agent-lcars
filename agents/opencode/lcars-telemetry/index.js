@@ -21,7 +21,7 @@
  * LCARS_TELEMETRY_CREDENTIALS_FILE).
  *
  * LCARS_INTEGRATION_ID=opencode
- * LCARS_INTEGRATION_VERSION=1
+ * LCARS_INTEGRATION_VERSION=2
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -279,6 +279,49 @@ export default {
         case 'session.tool.success':
           ensureStarted(sessionID);
           track('PostToolUse', sessionID);
+          if (
+            typeof data.tool === 'string' ||
+            typeof data.toolName === 'string'
+          ) {
+            const toolPayload = JSON.stringify({
+              hook_event_name: 'PostToolUse',
+              session_id: sessionID,
+              cwd: data.directory ?? fallbackDirectory,
+              tool_name: data.tool ?? data.toolName,
+              tool_input: data.input ?? data.args,
+              tool_response: data.output ?? data.result,
+            });
+            try {
+              const child = spawn(lcarsBinary(), ['hook', 'notice'], {
+                stdio: ['pipe', 'pipe', 'ignore'],
+              });
+              let out = '';
+              child.stdout.on('data', (chunk) => {
+                out += chunk.toString('utf8');
+              });
+              child.on('close', () => {
+                if (!out.trim()) return;
+                try {
+                  const parsed = JSON.parse(out);
+                  const text = parsed?.hookSpecificOutput?.additionalContext;
+                  if (
+                    typeof text === 'string' &&
+                    text.length > 0 &&
+                    typeof ctx.session?.injectContext === 'function'
+                  ) {
+                    void ctx.session.injectContext({ sessionID, text });
+                  }
+                } catch {
+                  // Ignore malformed hook output.
+                }
+              });
+              child.on('error', () => undefined);
+              child.stdin.on('error', () => undefined);
+              child.stdin.end(toolPayload);
+            } catch {
+              // Non-fatal.
+            }
+          }
           return;
         case 'session.idle':
         case 'session.execution.succeeded':
