@@ -152,13 +152,17 @@ async function publish(
 ) {
   const ref = receipt(address, key);
   const db = interactionDb();
-  const claimed = await db.runTransaction(async (tx) => {
+  const existing = await db.runTransaction(async (tx) => {
     const prior = await tx.get(ref);
-    if (prior.exists) return false;
-    tx.create(ref, { state: 'sending', createdAt: new Date() });
-    return true;
+    if (prior.exists) return prior;
+    tx.create(ref, {
+      state: 'sending',
+      createdAt: new Date(),
+      workState: view.state,
+    });
+    return undefined;
   });
-  if (!claimed) return;
+  if (existing) return existing.get('workState') as string | undefined;
   let result;
   try {
     result = await slackApi(token, 'chat.postMessage', {
@@ -184,6 +188,7 @@ async function publish(
       ? { openThread: digest(address), prompt: view.form.prompt }
       : {}),
   });
+  return view.state;
 }
 
 function questionKey(view: InteractionView) {
@@ -241,13 +246,22 @@ export async function processSlack(input: SlackInput, token: string) {
   } finally {
     await retireQuestions(token, address, context);
   }
-  // A continuation has a new run ID but the thread already has its start.
-  // Retire the previous question before suppressing this notification.
-  if (state === 'running' && !update && !runId.endsWith('/r1')) return;
-  if (update || !form || (state !== 'running' && state !== 'parked')) {
-    const status = { id, state, runId, ...(update ? { update } : {}) };
-    await publish(token, address, status, digest(status));
+  if (update) {
+    // A state transition can carry the last say forward. Only the first
+    // delivery includes its text; a later outcome gets a compact link.
+    const shown = await publish(
+      token,
+      address,
+      { id, state, runId, update },
+      digest({ id, state: 'running', runId, update }),
+    );
+    if (shown === state || state === 'running') return;
   }
+  if (form && (state === 'running' || state === 'parked')) return;
+  // A continuation has a new run ID but the thread already has its start.
+  if (state === 'running' && !runId.endsWith('/r1')) return;
+  const status = { id, state, runId };
+  await publish(token, address, status, digest(status));
 }
 
 const actor = {

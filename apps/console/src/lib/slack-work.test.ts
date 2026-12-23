@@ -42,7 +42,10 @@ vi.mock('./work-slack', async (original) => ({
     }),
     runTransaction: (fn: (tx: object) => unknown) =>
       fn({
-        get: ({ id }: { id: string }) => ({ exists: receipts.has(id) }),
+        get: ({ id }: { id: string }) => ({
+          exists: receipts.has(id),
+          get: (name: string) => receipts.get(id)?.[name],
+        }),
         create: ({ id }: { id: string }, data: Record<string, unknown>) =>
           receipts.set(id, data),
       }),
@@ -586,7 +589,8 @@ it('acknowledges one start across retries and resumes without losing progress or
     resumed,
     resumed,
     { ...resumed, update: 'Review complete' },
-    { ...resumed, state: 'done' },
+    { ...resumed, state: 'done', update: 'Review complete' },
+    { ...resumed, state: 'done', update: 'Review complete' },
   ]) {
     vi.mocked(interact).mockResolvedValue(current);
     await processSlack(address, 'test');
@@ -599,8 +603,25 @@ it('acknowledges one start across retries and resumes without losing progress or
     'LCARS · done',
   ]);
   expect(JSON.stringify(messages)).not.toContain('LCARS · running');
-  expect(JSON.stringify(messages[2].blocks)).toContain('Review complete');
+  expect(JSON.stringify(messages).match(/Review complete/g)).toHaveLength(1);
   expect(sent('chat.update')).toMatchObject([
     { text: 'LCARS · Question closed' },
   ]);
+});
+
+it('delivers a first update at completion with its status exactly once', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    state: 'done',
+    update: 'Here is the checklist',
+  });
+  await processSlack(address, 'test');
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage')).toMatchObject([{ text: 'LCARS · done' }]);
+  expect(JSON.stringify(sent('chat.postMessage'))).toContain(
+    'Here is the checklist',
+  );
 });
