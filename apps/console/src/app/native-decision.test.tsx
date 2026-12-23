@@ -232,6 +232,32 @@ describe('native decision Reply', () => {
     fireEvent.click(button);
     expect(reply).toHaveBeenCalledOnce();
   });
+  it('sends a one-time fresh request for an Inbox reply', async () => {
+    const reply = vi.fn().mockResolvedValue([null, { resumed: false }]);
+    render(
+      <MantineProvider>
+        <NativeDecisionDetail card={card} replyToWorkItem={reply} />
+      </MantineProvider>,
+    );
+    const choice = screen.getByRole('checkbox', {
+      name: 'Start a new session',
+    });
+    fireEvent.click(choice);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Try a new approach.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'new session as requested',
+    );
+    expect(reply).toHaveBeenCalledExactlyOnceWith({
+      id: card.work.anchor.workId,
+      text: 'Try a new approach.',
+      resume: false,
+    });
+    expect(choice).not.toBeChecked();
+  });
+
   it.each([true, false])(
     'reports admission honestly for resumed=%s and retains it when work starts',
     async (resumed) => {

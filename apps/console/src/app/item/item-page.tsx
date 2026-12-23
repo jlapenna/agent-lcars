@@ -85,11 +85,18 @@ interface Sections {
   runs?: ReactNode;
 }
 
-export function nativeItemActions(item: ItemView) {
+export function nativeItemActions(item: ItemView, workspace = false) {
   return isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
     item.state === 'canceled' ||
     (item.spec.pipeline === 'goose' && item.state === 'done') ? undefined : (
     <WorkActions
+      key={item.id}
+      workspace={workspace}
+      context={{
+        title: item.spec.title,
+        message: latestRun(item.runs)?.result?.message,
+      }}
+      issueBacked={Boolean(item.issue) || item.origin.channel === 'linear'}
       recipe={item.spec.pipeline === 'goose'}
       id={item.id}
       latestRunId={latestRun(item.runs)?.runId}
@@ -226,6 +233,7 @@ function githubSections(task: GithubItemDetail): Sections {
           {history && (
             <GithubDetailReply
               key={`${anchor.repo}#${item.number}`}
+              message={latestRun(history.runs)?.result?.message}
               item={item}
             />
           )}
@@ -285,7 +293,13 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
     <>
       {sections.source && <OpsPanel title="Source">{sections.source}</OpsPanel>}
       {sections.history && <WorkSourceEvents item={sections.history} />}
-      {sections.timeline && <ItemTimeline events={sections.timeline} />}
+      {sections.timeline && (
+        <ItemTimeline
+          events={sections.timeline}
+          title={detail.task ? detail.task.item.title : detail.item.spec.title}
+          runs={sections.history?.runs ?? detail.task?.runs ?? []}
+        />
+      )}
     </>
   );
   const actions = sections.actions && (

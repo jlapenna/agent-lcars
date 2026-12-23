@@ -196,6 +196,7 @@ async function expectOneHeaderOverflowMenu(
 const WORK_SUBPAGES = [
   { path: '/work', current: 'Home' },
   { path: '/work?view=items', current: 'Items' },
+  { path: '/work/workflows', current: 'Workflows' },
   { path: '/work/schedules', current: 'Schedules' },
   { path: '/work/jobs', current: 'Jobs' },
   { path: '/work/jobs/credentials', current: 'Jobs' },
@@ -240,6 +241,7 @@ test.describe('shared mobile header on every console page and view @mobile-layou
           await expect(links).toHaveText([
             'Home',
             'Items',
+            'Workflows',
             'Schedules',
             'Jobs',
             'Issue sources',

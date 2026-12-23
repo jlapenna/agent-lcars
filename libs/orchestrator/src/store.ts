@@ -291,7 +291,37 @@ export interface RunRef {
   updatedAt: string;
 }
 
+/** The Work layer owns the plan and projection. Only live dependencies
+ * participate in the next transaction or receive event wakeups. */
+export const workflowDocumentSchema = z.strictObject({
+  id: z.string(),
+  owner: z.string(),
+  session: z.boolean(),
+  active: z.boolean(),
+  workIds: z.array(z.string()).max(24),
+  view: z.record(z.string(), z.unknown()),
+});
+export type WorkflowDocument = z.infer<typeof workflowDocumentSchema>;
+export interface WorkflowChild extends VersionedTask {
+  latest: Run;
+}
+export interface WorkflowTransaction {
+  id: string;
+  linkedIds: readonly string[];
+  decide: (
+    current: WorkflowDocument | undefined,
+    children: ReadonlyMap<string, WorkflowChild>,
+  ) => { document: WorkflowDocument; decisions: Decision[] } | undefined;
+}
+
 export interface OrchestratorStore extends IssueSnapshotReader {
+  readWorkflow(id: string): Promise<WorkflowDocument | undefined>;
+  recentWorkflows(owner: string): Promise<WorkflowDocument[]>;
+  activeWorkflowIds(workId?: string): Promise<string[]>;
+  transactWorkflow(
+    input: WorkflowTransaction,
+  ): Promise<WorkflowDocument | undefined>;
+
   readTrackerIssue(
     reference: IssueReference,
   ): Promise<TrackerIssueProjection | undefined>;

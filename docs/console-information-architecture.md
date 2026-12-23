@@ -47,17 +47,18 @@ login sees Work alone. Settings stays in the menu and uses Developer navigation.
 | Sessions    | Finished runs and the session archive                                                                                                    | `/sessions`   |
 | Costs       | Spend and token ledgers                                                                                                                  | `/costs`      |
 
-Work has four sub-pages, shown as one sub-navigation row on each of them:
+Work has six sub-pages, shown as one sub-navigation row on each of them:
 
-| Sub-page      | Shows                                                                       | Route              |
-| ------------- | --------------------------------------------------------------------------- | ------------------ |
-| Home          | Start a task and act on recent work                                         | `/work`            |
-| Items         | Search, filter and page through the full list, stopped work and idle claims | `/work?view=items` |
-| Schedules     | Recurring native work                                                       | `/work/schedules`  |
-| Jobs          | Repository jobs, their sources and credentials                              | `/work/jobs`       |
-| Issue sources | Issue sources that admit work                                               | `/work/issues`     |
+| Sub-page      | Shows                                                                         | Route              |
+| ------------- | ----------------------------------------------------------------------------- | ------------------ |
+| Home          | Start a task and act on recent work                                           | `/work`            |
+| Items         | Search, filter and page through the full list, stopped work and idle claims   | `/work?view=items` |
+| Workflows     | Start a plan, inspect step dependencies and child Work, and cancel the parent | `/work/workflows`  |
+| Schedules     | Recurring native work                                                         | `/work/schedules`  |
+| Jobs          | Repository jobs, their sources and credentials                                | `/work/jobs`       |
+| Issue sources | Issue sources that admit work                                                 | `/work/issues`     |
 
-The row shows all four sub-pages to every visitor and marks the current one;
+The row shows all six sub-pages to every visitor and marks the current one;
 `/work/jobs/credentials` marks Jobs. Each sub-page keeps its own access rule
 and says so when a login lacks it: Jobs needs `work.operator` with the `goose`
 pipeline, its credentials view `secrets.admin`.
@@ -74,23 +75,60 @@ keeping `repo`, `agent` and `q`. Each saved link lands on the page that now
 owns the state it names, with that state; the exceptions below say where a
 link lands on less than it showed.
 
+Workflows has one list and one selected parent (`?id=<ULID>`). Show the deadline, concurrency, conditions, per-step state, reason, evidence and links to native items. Creation accepts the [workflow plan](workflows.md) as JSON. Operator access is required.
+
 ## Developer journeys
 
-Work opens as a two-pane developer workspace. Its compact frame keeps the
-shared destination links and account controls and omits the fleet rail and
-readout strip. The left pane groups the latest native items by what a
-developer can do next. It links to decisions and to the complete Items
-view. The primary pane starts with a full-size inline composer. Selecting
-an item (`?focus=<id>`) replaces the composer with its conversation, status,
-result links and permitted actions. Open the full item for edits, provenance,
-run records or sessions. On a phone, show the chosen task on its own with
-a way back to the list. Keep repository scope across these steps.
+Work Home is a review queue across repositories. Use the compact header
+without fleet readouts. Put repository scope and **New work** beside Work
+pages where space allows. Keep access to the full search in Items and
+**Answer decisions** in Inbox for admins. Forms stay in dialogs.
+
+- Group up to 50 recent items by Review (parked and failed), In progress
+  and Finished, newest update first within each group. Show counts and
+  allow focusing one group with `?queue=review|active|finished`. These
+  counts cover the recent page. Show an escape to Items for older work.
+  Prioritize items a developer can answer or retry over source-managed work.
+  Avoid implying every parked item is a decision.
+- At desktop width show the first item immediately. Lead with the agent's
+  latest question, failure, or delivered result, safe links to the output,
+  and allowed actions. Show current instructions and execution state for
+  active work. Keep earlier rounds and technical evidence in Full details.
+  Keep the original request available in a disclosure. A failed run leads
+  with Retry, a parked item with Reply, a delivered result with Follow up.
+  A phone opens on message previews and drills into one item at a time.
+- Select an item (`?focus=<id>`) or move to the next item without losing
+  repository or group scope. Pin a selection through live updates and
+  admission, even when it leaves the group. Keep actions tied to the
+  displayed item. Back to work returns to the queue.
+
+**Repository overview.** Choosing a repository opens its recent work
+(`?repo=owner/name`) in parallel groups for review, active tasks and
+outcomes. Collect linked GitHub pull requests from the runs in that scope
+and label them as linked work, without claiming a live PR status. Keep
+New work scoped to the repository. Opening a task or narrowing to one
+group returns to the queue and task layout. Provide a route back to the
+overview on desktop and phone.
+
+**Conversation.** Within a task, Latest focuses on the present action.
+Conversation shows the request, replies and agent responses in round
+order, including output links. Share the action controls between the
+views. Keep the selected view across admissions on that task. Changing
+tasks opens Latest. Leave run evidence, session IDs and routing records to
+Full details.
+
+Open New work in the shared creation dialog. Its receipt on Home links back
+to the new conversation. Edits, replies and follow-ups open in dialogs on both Work item routes
+where available. Include the latest agent message for context when replying.
+Keep a dismissed creation or reply draft when reopening on the same page.
+Keep the form open on a refused edit or reply. Retry uses the existing redispatch action. Keep the session choice in
+the reply dialog or the issue retry dialog. Cancel remains available where permitted.
 
 Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
 scopes Home. Both views use the same Work permissions, reads and mutations.
 
-1. **Start work**. New work starts with the desired change or question.
+1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
    A watched repository in scope takes precedence over a remembered default.
    Keep agent and priority visible, with fallback routing behind a disclosure.
@@ -102,7 +140,7 @@ scopes Home. Both views use the same Work permissions, reads and mutations.
    restart paging and clear any stopped preview. Avoid empty queue panels
    when a state excludes them. State shortcuts use the same Work access
    as the list. A stopped item is not necessarily a human decision.
-   On each page, lead with **Review next** (parked and failed), followed by
+   In Items, lead with **Review next** (parked and failed), followed by
    **In progress** (including queued work) and **Finished** (completed or
    canceled). Omit empty groups. Show a short preview of the latest agent
    message on inactive items so developers can choose what to open. Keep
@@ -113,6 +151,11 @@ scopes Home. Both views use the same Work permissions, reads and mutations.
    completed round. The source, recipe and GitHub admission rules still
    decide which actions are available. Keep evidence and run records
    available for investigation without interleaving them with the reply.
+   Offer **Start a new session** beside Work and Inbox agent replies,
+   GitHub issue Retrigger and Run, and issue-backed Redispatch. It starts
+   unchecked and applies only to that submission. Keep the choice with
+   the draft through sign-in or a dispatch retry. Omit it for comment-only
+   replies, pull requests and actions that always start fresh.
 
 ## Agents
 
@@ -202,8 +245,17 @@ source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
-Timeline opens in place to show all recorded events for this item, oldest
-first, with an exact UTC time and a link to the relevant run. It interleaves
+Timeline tells the story of the work, oldest first on a connected time axis
+by UTC day. Lead with the request, what interrupted it, how it resumed and
+what the agent reported or still needs. Use the item's title and concise,
+attributed result excerpts. Distinguish a successful attempt from a merged
+deliverable. Combine repeated failures and their automatic retries when the
+record supports it. Surface waits of at least a minute between dispatch and
+runner claim. Keep routine startup, heartbeat and session evidence out of
+the main story. Do not infer a cause or outcome from missing evidence.
+
+An in-place Event log retains every observation, exact UTC time, details and
+links to run records. It interleaves
 the runs' recorded transitions (including repeated states, retries, replies,
 interventions and results) with source observations, queue and provider
 milestones, session starts and last activity, delivery observations and item

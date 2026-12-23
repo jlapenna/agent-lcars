@@ -1769,7 +1769,7 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
       environment: { OUTLINE_AGENT_API_KEY: 'outline-agent-api-key' },
       files: {},
     });
-    expect(outlineOnly).toContain('outline-share');
+    expect(outlineOnly).toContain('lcars artifact publish outline');
     expect(outlineOnly).toContain('weekly-audit · jlapenna/agent-lcars');
     expect(outlineOnly).not.toContain('rclone');
 
@@ -1781,15 +1781,17 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     expect(garageOnly).toContain('$LCARS_JOB_SECRET_FILES_DIR/garage-rclone');
     expect(garageOnly).toContain('garage:eval-history');
     expect(garageOnly).not.toContain('lcars-job-artifacts');
-    expect(garageOnly).not.toContain('outline-share');
+    expect(garageOnly).not.toContain('lcars artifact publish outline');
 
     const both = renderJobArtifactInstructions(def, {
       environment: { OUTLINE_AGENT_API_KEY: 'outline-agent-api-key' },
       files: { 'garage-rclone': 'job-artifacts-garage-rclone' },
     });
-    expect(both).toContain('outline-share');
+    expect(both).toContain('lcars artifact publish outline');
     expect(both).toContain('$LCARS_JOB_SECRET_FILES_DIR/garage-rclone');
-    expect(both).toContain('garage:lcars-job-artifacts/weekly-audit/');
+    expect(both).toContain(
+      '--bucket lcars-job-artifacts --prefix "weekly-audit/',
+    );
   });
 
   it('appends artifact instructions to Goose recipes without breaking file parameters or unquoted Jinja', () => {
@@ -1815,11 +1817,11 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     );
     const updated = appendRecipeInstructions(recipe, addition);
     expect(updated).toContain('Inspect repo.');
-    expect(updated).toContain('outline-share');
+    expect(updated).toContain('lcars artifact publish outline');
     expect(updated).toContain('prompt: Check {{ baseline }}');
     const fileRewritten = fileParameterRecipe(updated);
     expect(fileRewritten).toContain('input_type: file');
-    expect(fileRewritten).toContain('outline-share');
+    expect(fileRewritten).toContain('lcars artifact publish outline');
   });
 
   it('mints native harness jobs with Outline/Garage instructions and jobSecrets flag when credentialSet is pinned', async () => {
@@ -1905,7 +1907,7 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     const task = (await native.readTask({ workId: occ.workId }))!.task;
     const spec = (task.work as { spec: { description: string } }).spec;
     expect(spec.description).toContain('## Artifact outputs');
-    expect(spec.description).toContain('outline-share');
+    expect(spec.description).toContain('lcars artifact publish outline');
     expect(spec.description).toContain(
       '$LCARS_JOB_SECRET_FILES_DIR/garage-rclone',
     );

@@ -3,44 +3,100 @@ import type { ItemTimelineEvent } from '@agent-lcars/work';
 import { Anchor, Text } from '@mantine/core';
 
 import { OpsPanel } from '../ops-primitives';
+import { safeHttpUrl } from '../work/safe-url';
+import { type TimelineRun, workMilestones } from './work-milestones';
 
-export function ItemTimeline({ events }: { events: ItemTimelineEvent[] }) {
+const dayFormat = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium',
+  timeZone: 'UTC',
+});
+
+export function ItemTimeline({
+  events,
+  title,
+  runs,
+}: {
+  events: ItemTimelineEvent[];
+  title: string;
+  runs: TimelineRun[];
+}) {
+  const utc = events.map((event) =>
+    event.at.endsWith('Z')
+      ? event
+      : { ...event, at: new Date(event.at).toISOString() },
+  );
+  const story = workMilestones(utc, title, runs);
   return (
-    <OpsPanel title="Timeline" count={events.length} aria-label="Timeline">
-      {events.length === 0 ? (
+    <OpsPanel title="Timeline" aria-label="Timeline">
+      {utc.length === 0 ? (
         <Text size="sm" c="dimmed">
           No events recorded.
         </Text>
       ) : (
-        <details className="lcars-disclosure">
-          <summary className="lcars-disclosure__summary">
-            Full timeline · oldest first · UTC
-          </summary>
-          <ol className="item-events lcars-disclosure__content">
-            {events.map(({ at, label, detail, runId }, index) => (
-              <li key={index}>
-                <time dateTime={at}>
-                  {at.replace('T', ' ').replace(/(?:\.000)?Z$/, '')}
-                </time>
-                {' · '}
-                {runId && (
-                  <>
-                    <Anchor
-                      size="sm"
-                      href={`#run-${encodeURIComponent(runId)}`}
-                      title={runId}
-                    >
-                      Run {parseRunGeneration(runId) ?? runId}
-                    </Anchor>
-                    {' · '}
-                  </>
-                )}
-                <strong>{label}</strong>
-                {detail && <> · {detail}</>}
-              </li>
-            ))}
-          </ol>
-        </details>
+        <div className="item-timeline">
+          {story.length > 0 ? (
+            <ol className="timeline-track" aria-label="Work milestones">
+              {story.map(({ at, headline, detail, ref }, i) => {
+                const href = safeHttpUrl(ref);
+                const newDay =
+                  at.slice(0, 10) !== story[i - 1]?.at.slice(0, 10);
+                return (
+                  <li key={i}>
+                    {newDay && (
+                      <span className="timeline-day">
+                        {dayFormat.format(new Date(at))} · UTC
+                      </span>
+                    )}
+                    <time dateTime={at}>{at.slice(11, 19)}</time>
+                    <strong>{headline}</strong>
+                    {detail && <p>{detail}</p>}
+                    {href && (
+                      <Anchor href={href} size="sm">
+                        View deliverable
+                      </Anchor>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <Text c="dimmed" size="sm">
+              Only technical events were recorded.
+            </Text>
+          )}
+          <details className="lcars-disclosure">
+            <summary className="lcars-disclosure__summary">
+              Event log · {utc.length} {utc.length === 1 ? 'event' : 'events'}
+            </summary>
+            <ol
+              className="timeline-log lcars-disclosure__content"
+              aria-label="Recorded events"
+            >
+              {utc.map(({ at, label, detail, runId }, i) => (
+                <li key={i}>
+                  <time dateTime={at}>
+                    {at.replace('T', ' ').replace(/(?:\.000)?Z$/, '')}
+                  </time>
+                  {' · '}
+                  {runId && (
+                    <>
+                      <Anchor
+                        size="sm"
+                        href={`#run-${encodeURIComponent(runId)}`}
+                        title={runId}
+                      >
+                        Run {parseRunGeneration(runId) ?? runId}
+                      </Anchor>
+                      {' · '}
+                    </>
+                  )}
+                  <strong>{label}</strong>
+                  {detail && <> · {detail}</>}
+                </li>
+              ))}
+            </ol>
+          </details>
+        </div>
       )}
     </OpsPanel>
   );

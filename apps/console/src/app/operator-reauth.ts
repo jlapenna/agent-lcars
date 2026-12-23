@@ -27,6 +27,7 @@ export interface PendingReply {
   body: string;
   /** The hand-off agent the operator picked for this reply, if any. */
   target?: Pipeline;
+  fresh?: boolean;
 }
 
 /** Text typed into a control whose action was refused (a retrigger note,
@@ -35,6 +36,7 @@ export interface PendingDraft {
   /** Identifies the control instance the text belongs to. */
   key: string;
   text: string;
+  fresh?: boolean;
 }
 
 interface StoredReauth {
@@ -119,10 +121,10 @@ export function takePendingReply(
 
 /** Hands back, once, the text typed into the control `key` before the last
  * re-authorization. It is never sent unprompted. */
-export function takePendingDraft(key: string): string | undefined {
+export function takePendingDraft(key: string): PendingDraft | undefined {
   const stored = read();
   if (stored?.draft?.key !== key) return undefined;
   const { draft, ...rest } = stored;
   write(rest);
-  return draft.text;
+  return draft;
 }

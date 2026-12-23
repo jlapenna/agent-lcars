@@ -55,6 +55,7 @@ import { HumanDecisionButtons } from './human-decision-buttons';
 import { HumanNeededSummary } from './human-needed-summary';
 import { ActionItemSummary } from './item/item-summary';
 import { ItemOverflowMenu } from './item-overflow-menu';
+import { NewSessionCheckbox } from './new-session-checkbox';
 import { beginOperatorReauth, takePendingReply } from './operator-reauth';
 import {
   actionTypeMeta,
@@ -252,6 +253,7 @@ export function ActionItemCard({
   const [expanded, setExpanded] = useState(false);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [labelsExpanded, setLabelsExpanded] = useState(false);
+  const [fresh, setFresh] = useState(false);
   const [replyBody, setReplyBody] = useState('');
   const [replyRetry, setReplyRetry] =
     useState<Extract<ReplyResult, { ok: true }>['retry']>();
@@ -302,6 +304,8 @@ export function ActionItemCard({
   const [priorItemKey, setPriorItemKey] = useState(itemKey);
   if (itemKey !== priorItemKey) {
     setPriorItemKey(itemKey);
+    setFresh(false);
+    setReplyRetry(undefined);
     setExpanded(false);
     setDescriptionExpanded(false);
     setLabelsExpanded(false);
@@ -337,10 +341,14 @@ export function ActionItemCard({
     localAgentPipeline ?? localAgentPipelines[0];
 
   /** Sends `body`, handing off to `chosenTarget` when the item has no
-   * assignment of its own. Takes both as arguments, not from state, so a
+   * assignment of its own. Accepts the saved draft choices directly so a
    * reply restored after a GitHub re-authorization can be sent in the same
    * pass that restores it. */
-  const submitReply = (body: string, chosenTarget: Pipeline | undefined) => {
+  const submitReply = (
+    body: string,
+    chosenTarget: Pipeline | undefined,
+    startFresh: boolean,
+  ) => {
     if (!body.trim()) return;
     // The browser is already on its way to GitHub; a second click must not
     // race it into the "sign out" fallback.
@@ -356,7 +364,12 @@ export function ActionItemCard({
         pipeline ?? chosenTarget,
         // Only the hand-off control's choice may give an unlabeled PR or an
         // already-admitted item to an agent.
-        pipeline === undefined && chosenTarget !== undefined,
+        {
+          handoff: pipeline === undefined && chosenTarget !== undefined,
+          ...(startFresh && item.kind === 'issue' && (pipeline ?? chosenTarget)
+            ? { resume: false }
+            : {}),
+        },
       );
       if (!result.ok) {
         // GitHub refused the operator's token. Renew it and send this reply
@@ -368,6 +381,7 @@ export function ActionItemCard({
             reply: {
               itemKey,
               body,
+              ...(startFresh ? { fresh: true } : {}),
               ...(chosenTarget === undefined ? {} : { target: chosenTarget }),
             },
           })
@@ -384,6 +398,7 @@ export function ActionItemCard({
       }
       setReplyRetry(result.retry);
       setReplyBody('');
+      setFresh(false);
       setChosenReplyTarget(undefined);
       notifications.show({
         message: `#${item.number}: ${result.note}`,
@@ -394,7 +409,7 @@ export function ActionItemCard({
     });
   };
 
-  const handleReply = () => submitReply(replyBody, chosenReplyTarget);
+  const handleReply = () => submitReply(replyBody, chosenReplyTarget, fresh);
 
   const choose = (choice: HumanChoice) => {
     if (
@@ -433,7 +448,9 @@ export function ActionItemCard({
     setReplyOpen(true);
     setReplyBody(pending.body);
     setChosenReplyTarget(pending.target);
-    if (pending.resend) submitReply(pending.body, pending.target);
+    setFresh(pending.fresh === true);
+    if (pending.resend)
+      submitReply(pending.body, pending.target, pending.fresh === true);
   });
   useEffect(() => resumeRefusedReply(), [itemKey]);
 
@@ -816,6 +833,13 @@ export function ActionItemCard({
                 />
               </Stack>
             )}
+            {item.kind === 'issue' && (pipeline ?? chosenReplyTarget) && (
+              <NewSessionCheckbox
+                checked={fresh}
+                onChange={setFresh}
+                disabled={isPending}
+              />
+            )}
             <Group gap="sm" wrap="nowrap">
               <TextInput
                 value={replyBody}
@@ -936,6 +960,7 @@ export function ActionItemCard({
           )}
           {item.kind === 'issue' && pipeline && (
             <RetriggerButton
+              key={itemKey}
               repo={item.repo}
               issueNumber={item.number}
               onError={setError}

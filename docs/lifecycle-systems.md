@@ -43,6 +43,11 @@ previous conversation. The same default applies to redispatching parked or
 failed Linear work. Explicit session selection and fresh replies keep their
 existing semantics.
 
+Choosing **Start a new session** skips the saved conversation for that
+run. The issue, current brief and any new instructions still reach the
+agent. Later automatic issue follow-ups can resume that new session, but
+cannot reach past it even if it produced no archive.
+
 Admission uses the newest restorable top-level agent session from the
 issue's own settled coding runs on the same provider. A provider switch,
 review, runbook or change in cross-repository access breaks continuity.
@@ -556,6 +561,10 @@ expected:
   would refuse it. `idle` reports skip Claude Code subagents, which share their
   parent's terminal. A remaining `rejected` report is a session the console
   does not attribute to this host or no longer shows live; it is not retried.
+
+## Workflow dependencies
+
+[Work workflows](workflows.md) joins multiple native items. The parent advances on child state changes and maintenance, separately from event-resume and single-investigator waits.
 
 ## Event-resume for dispatched Work
 

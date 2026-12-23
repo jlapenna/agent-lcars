@@ -46,18 +46,20 @@ describe('GitHub detail reply boundary', () => {
         <GithubDetailReply item={item} />
       </MantineProvider>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    await screen.findByRole('dialog');
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Reply to the agent' }),
       { target: { value: 'Use Firestore.' } },
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     await waitFor(() =>
       expect(replyToItem).toHaveBeenCalledWith(
         item.repo,
         42,
         'Use Firestore.',
         'codex',
-        false,
+        { handoff: false },
       ),
     );
     expect(await screen.findByRole('status')).toHaveTextContent(
@@ -71,7 +73,7 @@ describe('GitHub detail reply boundary', () => {
       dispatched: false,
       warning: true,
       note: 'Reply posted, but dispatch failed.',
-      retry: { commentId: 123, pipeline: 'codex' },
+      retry: { commentId: 123, pipeline: 'codex', resume: false },
     });
     vi.mocked(retryReplyToItem)
       .mockResolvedValueOnce({ ok: false, message: 'Dispatch unavailable' })
@@ -81,20 +83,33 @@ describe('GitHub detail reply boundary', () => {
         <GithubDetailReply item={item} />
       </MantineProvider>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    await screen.findByRole('dialog');
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Reply to the agent' }),
       { target: { value: 'Use Firestore.' } },
     );
+    const fresh = screen.getByRole('checkbox', { name: /Start a new session/ });
+    expect(fresh).not.toBeChecked();
+    fireEvent.click(fresh);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     });
+    expect(replyToItem).toHaveBeenCalledWith(
+      item.repo,
+      42,
+      'Use Firestore.',
+      'codex',
+      { handoff: false, resume: false },
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry dispatch' }));
     });
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Dispatch unavailable',
     );
-    expect(screen.getByRole('textbox')).toHaveValue('');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry dispatch' }));
     });
@@ -103,13 +118,14 @@ describe('GitHub detail reply boundary', () => {
         screen.queryByRole('button', { name: 'Retry dispatch' }),
       ).not.toBeInTheDocument(),
     );
-    expect(retryReplyToItem).toHaveBeenCalledWith(
-      item.repo,
-      42,
-      123,
-      'codex',
-      false,
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    expect(
+      await screen.findByRole('checkbox', { name: /Start a new session/ }),
+    ).not.toBeChecked();
+    expect(retryReplyToItem).toHaveBeenCalledWith(item.repo, 42, 123, 'codex', {
+      handoff: false,
+      resume: false,
+    });
     expect(replyToItem).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByText('Reply posted, but dispatch failed.'),
@@ -126,11 +142,13 @@ describe('GitHub detail reply boundary', () => {
         <GithubDetailReply item={item} />
       </MantineProvider>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    await screen.findByRole('dialog');
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Reply to the agent' }),
       { target: { value: 'Keep this reply.' } },
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('task-busy');
     expect(screen.getByRole('textbox')).toHaveValue('Keep this reply.');
   });

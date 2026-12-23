@@ -116,7 +116,13 @@ for (const journey of journeys) {
       journey.question,
     );
     const timeline = page.getByRole('region', { name: 'Timeline' });
-    await timeline.getByText(/Full timeline/).click();
+    await expect(
+      timeline.getByText('The agent asked for a reply'),
+    ).toBeVisible();
+    await expect(
+      timeline.getByText('Session started', { exact: true }).first(),
+    ).toBeHidden();
+    await timeline.getByText(/Event log/).click();
     await expect(
       timeline.getByRole('link', { name: 'Run 1', exact: true }).first(),
     ).toBeVisible();
@@ -154,10 +160,13 @@ for (const journey of journeys) {
       }),
     ).toBeVisible();
     await page.goto(detailPath);
-    await page
+    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Reply' });
+    await expect(dialog).toContainText(journey.question);
+    await dialog
       .getByRole('textbox', { name: 'Reply to the agent', exact: true })
       .fill('Use thirty days and retain the audit trail.');
-    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Send reply' }).click();
     await journey.verifyReply(page);
     await page.reload();
     await expect(

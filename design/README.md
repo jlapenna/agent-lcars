@@ -58,14 +58,16 @@ Decisions the prototype already carries:
   Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
   The prototype starts at `#work`. Use `#work/items`, `#work/schedules`,
   `#work/jobs` or `#work/issues` for the other pages.
-- Work Home pairs recent work with a goal composer. Select an item to
-  read its conversation and reply, retry, follow up or cancel as the item
-  allows. A phone shows the selected conversation on its own. Items owns
+- Work Home pairs a scoped queue with its first result or question. Filter by Review, In progress or Finished, then step through items. New work and Reply open dialogs. Select an item to
+  switch between Latest and Conversation, then reply, retry, follow up or cancel as the item
+  allows. Choose a repository to view linked pull requests and work grouped by stage. A phone shows the selected conversation on its own. Items owns
   the searchable list and advanced filters. The creation receipt links
   to the admitted work until dismissed.
 - Work detail folds earlier rounds and technical evidence. Actions and
   deliverables follow the latest exchange, ahead of source and run history.
-  The Timeline panel follows Source. Expand **Full timeline** to read the events in order with UTC times and links to run details.
+  After Source, Timeline shows the request, setbacks and recovery, decisions,
+  and the agent's outcome. Expand **Event log** for every UTC observation
+  and links to the runs.
   The conversation shows each round as its human turn, the agent's turn and, under
   the agent's turn, a disclosure with two small dim lines of what the run's worker saw the agent
   do: its tool calls by kind, then the harness, stop reason, tokens, context,

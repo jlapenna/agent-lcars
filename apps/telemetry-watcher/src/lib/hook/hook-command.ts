@@ -697,7 +697,8 @@ async function handleRuntimeHook(
   }
 
   // Antigravity PostToolUse runs synchronously and forwards JSON stdout as
-  // additionalContext; evaluate artifact hooks outside the telemetry throttle.
+  // additionalContext; claim pending LCARS event notices and evaluate artifact
+  // hooks outside the telemetry throttle.
   if (
     runtime === 'agy' &&
     payload.hookEventName === 'PostToolUse' &&
@@ -710,19 +711,17 @@ async function handleRuntimeHook(
       homeDir: deps.homeDirectory,
       isAllowedCwd: () => true,
     });
-    if (artifactResult.additionalContext) {
-      const output = JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'PostToolUse',
-          additionalContext: artifactResult.additionalContext,
-        },
-      });
-      if (deps.stdout) {
-        deps.stdout(output);
-      } else {
-        process.stdout.write(`${output}\n`);
-      }
-    }
+    const writeOutput = deps.stdout
+      ? async (line: string) => {
+          deps.stdout?.(line.trimEnd());
+        }
+      : undefined;
+    await emitHookNotice(
+      payload.sessionId,
+      deps.env,
+      writeOutput,
+      artifactResult.additionalContext,
+    );
   }
 
   // The terminal lookup runs herdr-core, so it happens before the session

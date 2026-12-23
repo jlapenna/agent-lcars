@@ -654,6 +654,33 @@ describe('postComment (direct Work admission)', () => {
     });
   });
 
+  it.each([true, false])(
+    'starts a new conversation on an admitted issue (handoff=%s)',
+    async (handoff) => {
+      mockOctokit(handoff ? [] : ['agent:codex']);
+      const { orchestrator, store } = fixtureOrchestratorRuntime();
+      const taskId = { repo: DEFAULT_REPO_KEY, issue: 2709 };
+      const seeded = await orchestrator.request({
+        taskId,
+        requestId: 'seed',
+        pipeline: 'codex',
+        params: { mode: 'implement' },
+        work: testWork('codex'),
+      });
+      if ('refused' in seeded) throw new Error('seed request was refused');
+      await orchestrator.report(seeded.run.runId, { ok: true });
+      await postComment(DEFAULT_REPO, 2709, 'Start over', OPERATOR, 'codex', {
+        handoff,
+        resume: false,
+      });
+      expect((await store.listRuns(taskId)).at(-1)?.params).toMatchObject({
+        mode: 'reply',
+        reply: 'Start over',
+        replyResumeRequested: 'false',
+      });
+    },
+  );
+
   it('admits a reply when the current assignment is a canonical review label', async () => {
     const { removeLabel } = mockOctokit(['review:codex'], 'pr');
     const { orchestrator, store } = fixtureOrchestratorRuntime();
@@ -908,7 +935,7 @@ describe('postComment (direct Work admission)', () => {
       'Fix the failing E2E checks',
       OPERATOR,
       'claude',
-      true,
+      { handoff: true },
     );
 
     expect(result.dispatched).toBe(true);
@@ -950,7 +977,7 @@ describe('postComment (direct Work admission)', () => {
       'Fix the failing E2E checks',
       OPERATOR,
       'claude',
-      true,
+      { handoff: true },
     );
 
     expect(result).toMatchObject({ dispatched: true });
@@ -995,7 +1022,7 @@ describe('postComment (direct Work admission)', () => {
       'Fix it',
       OPERATOR,
       'codex',
-      true,
+      { handoff: true },
     );
 
     expect(result).toMatchObject({
@@ -1039,7 +1066,7 @@ describe('postComment (direct Work admission)', () => {
       'Fix it',
       OPERATOR,
       'codex',
-      true,
+      { handoff: true },
     );
 
     expect(result).toMatchObject({
@@ -1066,7 +1093,9 @@ describe('postComment (direct Work admission)', () => {
     await orchestrator.report(review.run.runId, { ok: true });
 
     await expect(
-      retryPostedComment(DEFAULT_REPO, 2709, 123, 'jlapenna', 'codex', true),
+      retryPostedComment(DEFAULT_REPO, 2709, 123, 'jlapenna', 'codex', {
+        handoff: true,
+      }),
     ).resolves.toEqual({
       dispatched: false,
       dispatchWarning: 'admitted-pipeline-mismatch',
@@ -1997,7 +2026,7 @@ describe('retriggerIssue (orchestrator dispatch, #1183)', () => {
   });
 
   it('posts the steering note and still dispatches when the note carries no mention', async () => {
-    const { calls, orchestrator } = fixtureOrchestratorRuntime();
+    const { calls, orchestrator, store } = fixtureOrchestratorRuntime();
     const { createComment } = mockOctokit();
     const seeded = await orchestrator.request({
       taskId: { repo: DEFAULT_REPO_KEY, issue: 2709 },
@@ -2014,7 +2043,12 @@ describe('retriggerIssue (orchestrator dispatch, #1183)', () => {
       DISPATCH_ID,
       OPERATOR,
       'try a different approach',
+      { resume: false },
     );
+    expect((await store.listRuns(seeded.run.task)).at(-1)?.params).toEqual({
+      mode: 'implement',
+      replyResumeRequested: 'false',
+    });
 
     expect(createComment).toHaveBeenCalledWith(
       expect.objectContaining({

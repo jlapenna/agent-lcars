@@ -69,6 +69,9 @@ import {
   type TaskListCursor,
   type TaskSortKey,
   type VersionedTask,
+  type WorkflowChild,
+  type WorkflowDocument,
+  type WorkflowTransaction,
 } from './store';
 
 /** Reference implementation; also the test double. */
@@ -133,6 +136,49 @@ export class MemoryStore implements OrchestratorStore {
       ...(entries.length > page.length ? { nextCursor: page.at(-1)?.[0] } : {}),
     };
   }
+  readonly #workflows = new Map<string, WorkflowDocument>();
+  async readWorkflow(id: string) {
+    return structuredClone(this.#workflows.get(id));
+  }
+  async recentWorkflows(owner: string) {
+    return structuredClone(
+      [...this.#workflows.values()]
+        .filter((w) => w.owner === owner)
+        .sort((a, b) => b.id.localeCompare(a.id))
+        .slice(0, 50),
+    );
+  }
+  async activeWorkflowIds(workId?: string) {
+    return [...this.#workflows.values()]
+      .filter((w) => w.active && (!workId || w.workIds.includes(workId)))
+      .map((w) => w.id);
+  }
+  async transactWorkflow(input: WorkflowTransaction) {
+    const current = structuredClone(this.#workflows.get(input.id));
+    const children = new Map<string, WorkflowChild>();
+    for (const workId of current?.workIds ?? input.linkedIds) {
+      const key = taskKey({ workId });
+      const item = this.#tasks.get(key);
+      if (!item) continue;
+      const latest = this.#runs.get(key + '/r' + item.task.runCount);
+      if (!latest) throw new Error('Missing workflow run');
+      children.set(workId, structuredClone({ ...item, latest }));
+    }
+    const change = input.decide(current, children);
+    if (!change) return current;
+    const writes = change.decisions.map((decision) => {
+      const anchor = decision.task.task;
+      if (!isWorkAnchor(anchor)) throw new Error('Expected native work');
+      const expectedRevision = children.get(anchor.workId)?.revision;
+      if (this.#tasks.get(taskKey(anchor))?.revision !== expectedRevision)
+        throw new StoreConflict(anchor);
+      return { decision, expectedRevision };
+    });
+    for (const write of writes) this.#apply(write);
+    this.#workflows.set(input.id, structuredClone(change.document));
+    return change.document;
+  }
+
   readonly #tasks = new Map<string, VersionedTask>();
   readonly #providerCooldowns = new Map<string, ProviderCooldownRecord>();
   readonly #credentialWindows = new Map<string, ProviderCredentialWindow>();

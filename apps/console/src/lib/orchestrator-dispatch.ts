@@ -181,6 +181,7 @@ export const OUTBOX_STALE_REPORT_AGE_MS = 24 * 60 * 60 * 1000;
 export const DELIVERY_MONITOR_FALLBACK_MS = 60 * 60_000;
 
 export interface DispatchDeps {
+  reconcileWorkflows?: (workId: string) => Promise<void>;
   store: OrchestratorStore;
   orchestrator: Orchestrator;
   /** Resolves the bearer token to use for a given repo's GitHub calls. */
@@ -398,6 +399,8 @@ async function handleAgentEvent(
       });
     }
   }
+  if (entry.itemState !== 'running')
+    await deps.reconcileWorkflows?.(entry.task.workId);
   const event = workAgentEvent({
     workId: entry.task.workId,
     eventId: agentEventIdOf(entry),
