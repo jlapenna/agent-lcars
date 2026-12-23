@@ -117,9 +117,7 @@ for (const journey of journeys) {
       journey.question,
     );
     const timeline = page.getByRole('region', { name: 'Timeline' });
-    await expect(
-      timeline.getByText('The agent asked for a reply'),
-    ).toBeVisible();
+    await expect(timeline.getByText('Waiting for a decision')).toBeVisible();
     await expect(
       timeline.getByText('Session started', { exact: true }).first(),
     ).toBeHidden();
@@ -170,6 +168,14 @@ for (const journey of journeys) {
     await dialog.getByRole('button', { name: 'Send reply' }).click();
     await journey.verifyReply(page);
     await page.reload();
+    await expect(
+      timeline.getByText(/The agent waited for a decision/),
+    ).toBeVisible();
+    await expect(timeline.getByText('A reply resumed the work')).toBeVisible();
+    await expect(timeline.getByText('Waiting for a decision')).toHaveCount(0);
+    await expect(timeline).toContainText(
+      '“Use thirty days and retain the audit trail.”',
+    );
     await expect(
       page
         .getByTestId('task-detail-history')

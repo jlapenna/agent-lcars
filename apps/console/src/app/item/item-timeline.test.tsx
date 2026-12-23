@@ -14,10 +14,12 @@ function event(time: string, label: string, runId?: string): ItemTimelineEvent {
 function show(
   events: ItemTimelineEvent[],
   runs: Parameters<typeof ItemTimeline>[0]['runs'] = [],
+  waitingRunId?: string,
 ) {
   render(
     <MantineProvider>
       <ItemTimeline
+        waitingRunId={waitingRunId}
         hasConversation
         title="Daily on-duty digest"
         events={events}
@@ -118,6 +120,7 @@ describe('item timeline', () => {
         },
         {
           runId: r2,
+          reply: 'Check the backup volume.',
           result: {
             ok: true,
             message: 'Added a disk alert.',
@@ -133,12 +136,86 @@ describe('item timeline', () => {
     expect(
       story.getByRole('link', { name: 'Read full output' }),
     ).toHaveAttribute('href', '#output-org%2Frepo%2342%2Fr2');
-    expect(story.getByText(/reply started a follow-up/)).toBeVisible();
+    expect(
+      story.getByText('The agent waited for a decision (59s)'),
+    ).toBeVisible();
+    expect(story.getByText('A reply resumed the work')).toBeVisible();
+    expect(story.getByText('“Check the backup volume.”')).toBeVisible();
     expect(
       story.getByRole('link', { name: 'View deliverable' }),
     ).toHaveAttribute('href', 'https://github.com/org/repo/pull/123');
     expect(story.getByText(/waiting to merge/)).toBeVisible();
     expect(story.getByText(/org\/repo#123 merged/)).toBeVisible();
+  });
+
+  it('separates successive decisions, including an open one, across midnight', () => {
+    const story = show(
+      [
+        event('23:57:00', 'Waiting for a reply', r1),
+        event('23:58:00', 'Last session activity', r1),
+        { at: '2026-12-22T00:02:15Z', label: 'Reply received', runId: r2 },
+        { at: '2026-12-22T00:04:15Z', label: 'Waiting for a reply', runId: r2 },
+      ],
+      [
+        {
+          runId: r1,
+          result: { ok: true, summary: 'park', message: 'Which service?' },
+        },
+        {
+          runId: r2,
+          result: { ok: true, summary: 'park', message: 'Which region?' },
+        },
+      ],
+      r2,
+    );
+    expect(
+      story.getByText('The agent waited for a decision (5m 15s)'),
+    ).toBeVisible();
+    expect(story.getByText('Waiting for a decision')).toBeVisible();
+    expect(story.getByText('Which region?')).toBeVisible();
+  });
+
+  it.each([
+    ['missing run', r3],
+    ['different item', 'org/repo#43/r2'],
+    ['unknown generation', 'other'],
+  ])('does not infer a decision from a follow-up with a %s', (_, id) => {
+    const story = show([
+      event('00:00:01', 'Waiting for a reply', r1),
+      event('00:00:59', 'Reply received', id),
+    ]);
+    expect(story.getByText('The agent paused for a decision')).toBeVisible();
+    expect(story.getByText('A reply started a follow-up')).toBeVisible();
+  });
+
+  it('does not quote a reply without a visible conversation', () => {
+    render(
+      <MantineProvider>
+        <ItemTimeline
+          hasConversation={false}
+          title="Backup"
+          events={[
+            event('00:00:01', 'Waiting for a reply', r1),
+            event('00:01:00', 'Reply received', r2),
+          ]}
+          runs={[{ runId: r2, reply: 'Hidden reply' }]}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByText('A reply resumed the work')).toBeVisible();
+    expect(screen.queryByText(/Hidden reply/)).toBeNull();
+  });
+
+  it('keeps closures and dependent work separate from decision replies', () => {
+    const story = show([
+      event('00:00:01', 'Waiting for a reply', r1),
+      event('00:01:00', 'Work item closed'),
+      event('00:02:00', 'Reply received', r2),
+      event('00:03:00', 'Waiting for dependent work', r2),
+    ]);
+    expect(story.queryByText(/waited for a decision/i)).toBeNull();
+    expect(story.getByText('A reply started a follow-up')).toBeVisible();
+    expect(story.getByText(/wait for related work/)).toBeVisible();
   });
 
   it('does not present a failed message, empty success or question as final output', () => {

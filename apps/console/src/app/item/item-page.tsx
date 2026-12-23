@@ -297,6 +297,11 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
         <ItemTimeline
           events={sections.timeline}
           hasConversation={Boolean(sections.history)}
+          waitingRunId={
+            sections.history?.state === 'parked'
+              ? latestRun(sections.history.runs)?.runId
+              : undefined
+          }
           title={detail.task ? detail.task.item.title : detail.item.spec.title}
           runs={sections.history?.runs ?? detail.task?.runs ?? []}
         />

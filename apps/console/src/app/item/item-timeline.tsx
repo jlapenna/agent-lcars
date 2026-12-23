@@ -16,18 +16,23 @@ export function ItemTimeline({
   title,
   runs,
   hasConversation,
+  waitingRunId,
 }: {
   events: ItemTimelineEvent[];
   title: string;
   runs: TimelineRun[];
   hasConversation: boolean;
+  waitingRunId?: string;
 }) {
   const utc = events.map((event) =>
     event.at.endsWith('Z')
       ? event
       : { ...event, at: new Date(event.at).toISOString() },
   );
-  const story = workMilestones(utc, title, runs);
+  const story = workMilestones(utc, title, runs, {
+    waitingRunId,
+    hasConversation,
+  });
   return (
     <OpsPanel title="Timeline" aria-label="Timeline">
       {utc.length === 0 ? (

@@ -6,7 +6,7 @@ import { outputHref, outputReport } from '../../lib/output-report';
 import { formatDuration } from '../format';
 
 export type TimelineRun = Pick<ItemRunView, 'runId' | 'result'> &
-  Partial<Pick<ItemRunView, 'state' | 'pipeline'>>;
+  Partial<Pick<ItemRunView, 'state' | 'pipeline' | 'reply'>>;
 
 type Milestone = {
   at: string;
@@ -17,7 +17,6 @@ type Milestone = {
 };
 
 const changes = new Map([
-  ['Reply received', 'A reply started a follow-up'],
   ['Redispatched', 'Another attempt was requested'],
   ['Resumed by event', 'An event resumed the work'],
   ['Provider fallback requested', 'LCARS requested another provider'],
@@ -106,6 +105,10 @@ export function workMilestones(
   events: ItemTimelineEvent[],
   title: string,
   runs: TimelineRun[],
+  {
+    waitingRunId,
+    hasConversation,
+  }: { waitingRunId?: string; hasConversation: boolean },
 ) {
   const byId = new Map(runs.map((run) => [run.runId, run]));
   const dispatched = new Map<string, string>();
@@ -113,6 +116,7 @@ export function workMilestones(
   let retry:
     | { failedId: string; successor?: string; step: Milestone; count: number }
     | undefined;
+  let decision: { successor: string; step: Milestone } | undefined;
   let requested = false;
   for (const { at, runId, label, detail } of events) {
     const run = runId ? byId.get(runId) : undefined;
@@ -122,6 +126,7 @@ export function workMilestones(
       story.push(step);
       return step;
     };
+    if (label === 'Work item closed') decision = undefined;
     if (run && (label === 'Run succeeded' || label === 'Run failed')) {
       const report = outputReport(run);
       if (report && result?.ok === (label === 'Run succeeded')) {
@@ -204,9 +209,34 @@ export function workMilestones(
         } else add('LCARS requested an automatic retry');
         break;
       }
-      case 'Waiting for a reply':
-        add('The agent asked for a reply', answer(result?.message));
+      case 'Waiting for a reply': {
+        const step = add(
+          runId && runId === waitingRunId
+            ? 'Waiting for a decision'
+            : 'The agent paused for a decision',
+          answer(result?.message) ||
+            answer(result?.humanNeededActions?.[0]?.text),
+        );
+        // A reply can also start a follow-up after completed work. Pair
+        // only the next generation of the same item with this pause.
+        const generation = runId && parseRunGeneration(runId);
+        decision =
+          runId && typeof generation === 'number'
+            ? { successor: runId.replace(/\d+$/, String(generation + 1)), step }
+            : undefined;
         break;
+      }
+      case 'Reply received': {
+        if (decision && decision.successor === runId) {
+          const seconds =
+            (Date.parse(at) - Date.parse(decision.step.at)) / 1000;
+          decision.step.headline = `The agent waited for a decision (${formatDuration(seconds)})`;
+          const reply = hasConversation && answer(run?.reply);
+          add('A reply resumed the work', reply ? `“${reply}”` : undefined);
+        } else add('A reply started a follow-up');
+        decision = undefined;
+        break;
+      }
       case 'Run succeeded': {
         const output = generatedOutput(result);
         const step: Milestone = add(
