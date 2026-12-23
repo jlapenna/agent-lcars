@@ -5,7 +5,7 @@ import type { ItemState } from '@agent-lcars/work/derive';
 import { controlPlaneRepository } from './deployment';
 import { SESSION_EXPIRY_WORKFLOW_FILE } from './github-actions-oidc';
 import type { DispatchTokenProvider } from './github-app-tokens';
-import { GITHUB_API_VERSION } from './github-client';
+import { createGithubClient, isGithubHttpError } from './github-client';
 
 /** Item states after which nothing will write the item's sessions again
  *  unless it is reopened. Their telemetry sessions get an `expireAt`. */
@@ -41,27 +41,31 @@ export async function dispatchSessionExpiry(
   workId: string,
 ): Promise<void> {
   const repository = controlPlaneRepository();
-  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
-  const apiBaseUrl = (
-    deps.githubApiBaseUrl ?? 'https://api.github.com'
-  ).replace(/\/+$/u, '');
+  const [owner, repo] = repository.split('/');
   const token = await deps.tokens.tokenFor(repository);
-  const response = await fetchImpl(
-    `${apiBaseUrl}/repos/${repository}/actions/workflows/${SESSION_EXPIRY_WORKFLOW_FILE}/dispatches`,
-    {
-      method: 'POST',
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        'X-GitHub-Api-Version': GITHUB_API_VERSION,
-      },
-      body: JSON.stringify({ ref: 'main', inputs: { item: workId } }),
-    },
-  );
-  if (!response.ok) {
-    throw new Error(
-      `session expiry dispatch for ${workId} failed: ${response.status} ${await response.text()}`,
-    );
+  const client = createGithubClient(token, {
+    baseUrl: deps.githubApiBaseUrl,
+    fetch: deps.fetchImpl,
+  });
+  try {
+    await client.rest.actions.createWorkflowDispatch({
+      owner,
+      repo,
+      workflow_id: SESSION_EXPIRY_WORKFLOW_FILE,
+      ref: 'main',
+      inputs: { item: workId },
+    });
+  } catch (error) {
+    if (isGithubHttpError(error)) {
+      const body =
+        typeof error.response.data === 'string'
+          ? error.response.data
+          : JSON.stringify(error.response.data ?? '');
+      throw new Error(
+        `session expiry dispatch for ${workId} failed: ${error.response.status} ${body}`,
+        { cause: error },
+      );
+    }
+    throw error;
   }
 }

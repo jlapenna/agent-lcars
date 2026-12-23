@@ -1,4 +1,8 @@
 import {
+  type AgentPipeline,
+  isDispatchPipeline,
+} from '@agent-lcars/dispatch-contracts';
+import {
   compareRunOrder,
   type FreshSessionReason,
   isLive,
@@ -10,13 +14,19 @@ import { parentSessionIdOf, type SessionDoc } from '@agent-lcars/telemetry';
 /** The pipelines whose CLI session can be restored. Values are
  *  `SessionAgent` members (`libs/telemetry/src/lib/types.ts`), matching
  *  what `selectResumeSession` compares against `doc.agent` below. */
-const RESUMABLE_PIPELINES: Record<string, string> = {
+const RESUMABLE_PIPELINES: Record<AgentPipeline, string> = {
   claude: 'claude-code',
   codex: 'codex',
   opencode: 'opencode',
   pi: 'pi',
   agy: 'antigravity',
 };
+
+function resumableAgentFor(pipeline: string): string | undefined {
+  return isDispatchPipeline(pipeline)
+    ? RESUMABLE_PIPELINES[pipeline]
+    : undefined;
+}
 
 /** The artifact a resume actually restores from. Claude and Codex archive
  *  their raw session, so it is the transcript itself; OpenCode's transcript
@@ -51,7 +61,7 @@ export function selectResumeSession(
   runIds: ReadonlySet<string>,
   pipeline: string,
 ): SessionDoc | undefined {
-  const agent = RESUMABLE_PIPELINES[pipeline];
+  const agent = resumableAgentFor(pipeline);
   if (agent === undefined) return undefined;
   return sessions
     .filter(
@@ -77,7 +87,7 @@ export function sessionSelection(
   pipeline: string,
 ): Selection {
   if (sessions === undefined) return { freshReason: 'telemetry-unavailable' };
-  const agent = RESUMABLE_PIPELINES[pipeline];
+  const agent = resumableAgentFor(pipeline);
   if (!agent) return { freshReason: 'unsupported-provider' };
   const chosen = selectResumeSession(sessions, runIds, pipeline);
   const uri = chosen && resumeUriFor(chosen);

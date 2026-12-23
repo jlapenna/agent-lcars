@@ -20,6 +20,7 @@ import { z } from 'zod';
 
 import { isControlPlaneRepository } from './deployment';
 import type { DispatchTokenProvider } from './github-app-tokens';
+import { createGithubClient, githubResponseStatus } from './github-client';
 import {
   graphqlActorSchema,
   normalizeGraphqlActorLogin,
@@ -91,21 +92,23 @@ function hasReviewLineMarker(
 
 async function github(deps: DeliveryGithubDeps, repo: string, path: string) {
   const token = await deps.tokens.tokenFor(repo);
-  const response = await (deps.fetchImpl ?? fetch)(
-    `${deps.githubApiBaseUrl ?? 'https://api.github.com'}/repos/${repo}/${path}`,
-    {
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: 'application/vnd.github+json',
-      },
-      signal: AbortSignal.timeout(10_000),
-    },
-  );
-  if (response.status === 429 || response.status >= 500)
-    throw new DeliveryReadUnavailable(response.status);
-  if (!response.ok)
-    throw new Error(`Delivery read refused (${response.status})`);
-  return response.json() as Promise<unknown>;
+  const client = createGithubClient(token, {
+    baseUrl: deps.githubApiBaseUrl,
+    fetch: deps.fetchImpl,
+    timeoutMs: 10_000,
+  });
+  try {
+    const { data } = await client.request(`GET /repos/${repo}/${path}`);
+    return data as unknown;
+  } catch (error) {
+    const status = githubResponseStatus(error);
+    if (status !== undefined) {
+      if (status === 429 || status >= 500)
+        throw new DeliveryReadUnavailable(status);
+      throw new Error(`Delivery read refused (${status})`, { cause: error });
+    }
+    throw error;
+  }
 }
 
 async function protectedChecks(
@@ -204,22 +207,23 @@ async function reviews(
   // Complete bounded reads only: truncation and field errors retain ownership.
   const token = await deps.tokens.tokenFor(repo);
   const [owner, name] = repo.split('/');
-  const response = await (deps.fetchImpl ?? fetch)(
-    `${deps.githubApiBaseUrl ?? 'https://api.github.com'}/graphql`,
-    {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/json',
-      },
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({
-        query: `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid reviews(last:100){pageInfo{hasPreviousPage} nodes{state body authorAssociation author{__typename login} commit{oid}}} reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved comments(first:1){nodes{authorAssociation author{__typename login}}}}}}}}`,
-        variables: { owner, name, number },
-      }),
-    },
-  );
-  if (!response.ok) throw new Error('Delivery review read refused');
+  const client = createGithubClient(token, {
+    baseUrl: deps.githubApiBaseUrl,
+    fetch: deps.fetchImpl,
+    timeoutMs: 10_000,
+  });
+  let rawData: unknown;
+  try {
+    ({ data: rawData } = await client.request('POST /graphql', {
+      query: `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid reviews(last:100){pageInfo{hasPreviousPage} nodes{state body authorAssociation author{__typename login} commit{oid}}} reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved comments(first:1){nodes{authorAssociation author{__typename login}}}}}}}}`,
+      variables: { owner, name, number },
+    }));
+  } catch (error) {
+    if (githubResponseStatus(error) !== undefined) {
+      throw new Error('Delivery review read refused', { cause: error });
+    }
+    throw error;
+  }
   const data = z
     .object({
       errors: z.array(z.unknown()).optional(),
@@ -263,7 +267,7 @@ async function reviews(
         }),
       }),
     })
-    .parse(await response.json());
+    .parse(rawData);
   if (
     data.errors?.length ||
     data.data.repository.pullRequest.headRefOid !== head

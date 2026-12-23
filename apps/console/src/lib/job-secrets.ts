@@ -16,6 +16,7 @@ import {
 } from '@agent-lcars/work';
 import { z } from 'zod';
 
+import { createGithubClient, isGithubHttpError } from './github-client';
 import type { JobSecretBackend } from './job-secret-backend';
 import type { JobSecretStore } from './job-secret-store';
 import { jobDigest } from './repository-job-definition';
@@ -72,19 +73,22 @@ export class JobSecrets {
     private readonly githubLogin: (token: string) => Promise<string> = async (
       token,
     ) => {
-      const response = await fetch('https://api.github.com/user', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/vnd.github+json',
-        },
-        redirect: 'error',
-        signal: AbortSignal.timeout(10000),
+      const client = createGithubClient(token, {
+        timeoutMs: 10_000,
+        fetchInit: { redirect: 'error' },
       });
-      if (!response.ok) throw new Error('GitHub credential refused');
-      const body = await response.json();
-      if (typeof body.login !== 'string')
+      let data: { login?: unknown };
+      try {
+        ({ data } = await client.rest.users.getAuthenticated());
+      } catch (error) {
+        if (isGithubHttpError(error)) {
+          throw new Error('GitHub credential refused', { cause: error });
+        }
+        throw error;
+      }
+      if (typeof data.login !== 'string')
         throw new Error('GitHub identity unavailable');
-      return body.login;
+      return data.login;
     },
     /** Deployment-declared accounts a `gcp-service-account` record may name. */
     private readonly serviceAccounts: ReadonlySet<string> = new Set(),

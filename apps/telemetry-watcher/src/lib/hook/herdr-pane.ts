@@ -3,7 +3,7 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { isHerdrPaneId } from '@agent-lcars/telemetry';
+import { asRecord, isHerdrPaneId } from '@agent-lcars/telemetry';
 
 /**
  * Which herdr-core terminal a session runs in.
@@ -61,12 +61,6 @@ const MAX_ANCESTORS = 16;
 const CORE_TIMEOUT_MS = 1_000;
 /** Far more than a terminal list is; bounds what a misbehaving peer sends. */
 const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
 
 function positivePid(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 1

@@ -2,6 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 
+import { createGithubClient, githubResponseStatus } from './github-client';
 import { dismissGithubReview } from './github-review-dismissal';
 
 const reviewSchema = z.object({
@@ -48,29 +49,34 @@ export async function verifyReviewCompletion(input: {
   apiBaseUrl?: string;
 }): Promise<ReviewCompletionCheck> {
   const fetchImpl = input.fetchImpl ?? fetch;
+  const [owner, repo] = input.repo.split('/');
   const url = `${input.apiBaseUrl ?? 'https://api.github.com'}/repos/${input.repo}/pulls/${input.number}`;
   const headers = {
     authorization: `Bearer ${input.token}`,
     accept: 'application/vnd.github+json',
     'content-type': 'application/json',
   };
-  const read = async (path: string): Promise<unknown> => {
-    const response = await fetchImpl(`${url}${path}`, {
-      headers,
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-    }).catch((error: unknown) => {
+  const client = createGithubClient(input.token, {
+    baseUrl: input.apiBaseUrl,
+    fetch: input.fetchImpl,
+    timeoutMs: 10_000,
+    fetchInit: { cache: 'no-store', redirect: 'error' },
+  });
+  const read = async <T>(
+    path: string,
+    fn: () => Promise<{ data: T }>,
+  ): Promise<T> => {
+    try {
+      return (await fn()).data;
+    } catch (error: unknown) {
+      const status = githubResponseStatus(error);
+      if (status !== undefined) {
+        throw new ReviewCompletionUnavailable(
+          `GitHub returned ${status} for ${path}`,
+        );
+      }
       throw new ReviewCompletionUnavailable(String(error));
-    });
-    if (!response.ok) {
-      throw new ReviewCompletionUnavailable(
-        `GitHub returned ${response.status} for ${path}`,
-      );
     }
-    return response.json().catch((error: unknown) => {
-      throw new ReviewCompletionUnavailable(String(error));
-    });
   };
   const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
     const parsed = schema.safeParse(value);
@@ -82,14 +88,32 @@ export async function verifyReviewCompletion(input: {
     return parsed.data;
   };
 
-  const review = parse(reviewSchema, await read(`/reviews/${input.reviewId}`));
+  const review = parse(
+    reviewSchema,
+    await read(`/reviews/${input.reviewId}`, () =>
+      client.rest.pulls.getReview({
+        owner,
+        repo,
+        pull_number: input.number,
+        review_id: input.reviewId,
+      }),
+    ),
+  );
   // An approval of the dispatched head still must not outlive a push: GitHub
   // can count an approval of an older commit submitted after the push that
   // would have dismissed it. The recovery review then covers the new head.
   const currentHead =
     review.state === 'APPROVED' && review.commit_id === input.reviewHead
-      ? parse(z.object({ head: z.object({ sha: z.string() }) }), await read(''))
-          .head.sha
+      ? parse(
+          z.object({ head: z.object({ sha: z.string() }) }),
+          await read('', () =>
+            client.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: input.number,
+            }),
+          ),
+        ).head.sha
       : undefined;
   if (
     review.state === 'APPROVED' &&

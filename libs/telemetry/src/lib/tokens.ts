@@ -1,5 +1,14 @@
 import { TokenUsage } from './types';
 
+export function emptyTokens(): TokenUsage {
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheCreationTokens: 0,
+    cacheReadTokens: 0,
+  };
+}
+
 /** Claude's five-minute prompt-cache price relative to a fresh input token.
  * @see https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pricing
  */
@@ -134,6 +143,12 @@ const MODEL_RATES: Record<string, ModelRates> = {
   // OpenAI GPT-6 / GPT-5.6 standard-tier API pricing (Codex CLI).
   // `codexAdapter` normalizes `inputTokens` to non-cached input and
   // `cacheReadTokens` to `cached_input_tokens`.
+  'gpt-6.3-astra': {
+    inputPerMillion: 8,
+    cacheWritePerMillion: 10,
+    cacheReadPerMillion: 0.4,
+    outputPerMillion: 40,
+  },
   'gpt-6.2-astra': {
     inputPerMillion: 8,
     cacheWritePerMillion: 10,
@@ -223,6 +238,11 @@ const MODEL_RATES: Record<string, ModelRates> = {
     outputPerMillion: 7.5,
   },
 };
+
+/** Known Codex (OpenAI GPT) model prefixes priced in {@link MODEL_RATES}. */
+export const CODEX_MODELS: readonly string[] = Object.freeze(
+  Object.keys(MODEL_RATES).filter((model) => model.startsWith('gpt-')),
+);
 
 /** Longest-prefix match of `model` against {@link MODEL_RATES}'s keys, so a
  * dated snapshot id resolves to the same rate card as its bare alias. */

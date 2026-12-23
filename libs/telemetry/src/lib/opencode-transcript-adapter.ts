@@ -1,5 +1,6 @@
 import { parseOpencodeTodoWrite } from './plan-parser';
 import type { SessionPlan } from './session-plan';
+import { emptyTokens } from './tokens';
 import type { TranscriptAdapter } from './transcript-adapter-types';
 import { SessionSummary, TokenUsage } from './types';
 import {
@@ -29,15 +30,6 @@ function tokenUsage(value: unknown): TokenUsage | undefined {
     outputTokens: Math.max(0, asNumber(tokens['output']) ?? 0),
     cacheCreationTokens: Math.max(0, asNumber(cache?.['write']) ?? 0),
     cacheReadTokens: Math.max(0, asNumber(cache?.['read']) ?? 0),
-  };
-}
-
-function emptyTokens(): TokenUsage {
-  return {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheCreationTokens: 0,
-    cacheReadTokens: 0,
   };
 }
 

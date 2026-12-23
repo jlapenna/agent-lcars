@@ -5,6 +5,7 @@ import { logger } from '@agent-lcars/logging';
 import { z } from 'zod';
 
 import type { DispatchTokenProvider } from './github-app-tokens';
+import { createGithubClient, githubResponseStatus } from './github-client';
 import {
   graphqlActorSchema,
   normalizeGraphqlActorLogin,
@@ -151,47 +152,43 @@ export async function recoverStaleLcarsApproval(
 ): Promise<boolean> {
   const { repo, number, reviewId, head, base } = input;
   const [owner, name] = repo.split('/');
-  const apiBaseUrl = deps.githubApiBaseUrl ?? 'https://api.github.com';
-  const pullPath = `/repos/${repo}/pulls/${number}`;
   const token = await deps.tokens.tokenFor(repo);
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  function github(
-    path: string,
-    options: { method?: string; body?: unknown } = {},
-  ) {
-    return fetchImpl(`${apiBaseUrl}${path}`, {
-      method: options.method ?? 'GET',
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: 'application/vnd.github+json',
-        'content-type': 'application/json',
-      },
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-      ...(options.body === undefined
-        ? {}
-        : { body: JSON.stringify(options.body) }),
-    });
-  }
+  const client = createGithubClient(token, {
+    baseUrl: deps.githubApiBaseUrl,
+    fetch: deps.fetchImpl,
+    timeoutMs: 10_000,
+    fetchInit: { cache: 'no-store', redirect: 'error' },
+  });
   async function request<T>(
     schema: z.ZodType<T>,
-    path: string,
-    options?: { method?: string; body?: unknown },
+    method: 'GET' | 'POST' | 'PATCH',
+    fn: () => Promise<{ data: unknown }>,
   ): Promise<T> {
-    const response = await github(path, options);
-    if (!response.ok) {
-      throw new Error(
-        `GitHub stale approval recovery ${options?.method ?? 'GET'} returned ${response.status}`,
-      );
+    try {
+      return schema.parse((await fn()).data);
+    } catch (error) {
+      const status = githubResponseStatus(error);
+      if (status !== undefined) {
+        throw new Error(
+          `GitHub stale approval recovery ${method} returned ${status}`,
+          { cause: error },
+        );
+      }
+      throw error;
     }
-    return schema.parse(await response.json());
   }
-  const readPull = () => request(pullSchema, pullPath);
+  const readPull = () =>
+    request(pullSchema, 'GET', () =>
+      client.rest.pulls.get({ owner, repo: name, pull_number: number }),
+    );
   const compare = () =>
-    request(
-      comparisonSchema,
-      `/repos/${repo}/compare/${encodeURIComponent(base)}...${head}?per_page=1`,
+    request(comparisonSchema, 'GET', () =>
+      client.request('GET /repos/{owner}/{repo}/compare/{basehead}', {
+        owner,
+        repo: name,
+        basehead: `${base}...${head}`,
+        per_page: 1,
+      }),
     );
   const stillEligible = (pull: z.infer<typeof pullSchema>) =>
     pull.state === 'open' &&
@@ -204,10 +201,12 @@ export async function recoverStaleLcarsApproval(
       ({ name }) => name === 'status:needs-human' || name === 'status:blocked',
     );
   const readReviewState = async () => {
-    const { data } = await request(reviewStateSchema, '/graphql', {
-      method: 'POST',
-      body: { query: REVIEW_STATE_QUERY, variables: { owner, name, number } },
-    });
+    const { data } = await request(reviewStateSchema, 'POST', () =>
+      client.request('POST /graphql', {
+        query: REVIEW_STATE_QUERY,
+        variables: { owner, name, number },
+      }),
+    );
     return data.repository.pullRequest;
   };
   const dismissalStillCurrent = (
@@ -277,12 +276,30 @@ export async function recoverStaleLcarsApproval(
       },
       { enrich: false },
     );
-  const labelsPath = `/repos/${repo}/issues/${number}/labels`;
-  const labelName = encodeURIComponent(STALE_BASE_LABEL);
   const setBase = (target: string) =>
-    request(pullSchema, pullPath, { method: 'PATCH', body: { base: target } });
+    request(pullSchema, 'PATCH', () =>
+      client.rest.pulls.update({
+        owner,
+        repo: name,
+        pull_number: number,
+        base: target,
+      }),
+    );
   const hasLabel = (pull: z.infer<typeof pullSchema>) =>
     pull.labels.some((label) => label.name === STALE_BASE_LABEL);
+  const labelExists = async (): Promise<boolean> => {
+    try {
+      await client.rest.issues.getLabel({
+        owner,
+        repo: name,
+        name: STALE_BASE_LABEL,
+      });
+      return true;
+    } catch (error) {
+      if (githubResponseStatus(error) === 404) return false;
+      throw error;
+    }
+  };
   async function markFallback(
     pull: z.infer<typeof pullSchema>,
     reason: string,
@@ -293,35 +310,57 @@ export async function recoverStaleLcarsApproval(
       currentBase: pull.base.ref,
       ...(maintainerBase === undefined ? {} : { maintainerBase }),
     });
-    const repoLabelPath = `/repos/${repo}/labels/${labelName}`;
-    const label = await github(repoLabelPath);
-    if (label.status === 404) {
-      const created = await github(`/repos/${repo}/labels`, {
-        method: 'POST',
-        body: {
+    let exists: boolean;
+    try {
+      exists = await labelExists();
+    } catch (error) {
+      const status = githubResponseStatus(error);
+      if (status !== undefined) {
+        throw new Error(
+          `GitHub could not read the stale base label (${status})`,
+          { cause: error },
+        );
+      }
+      throw error;
+    }
+    if (!exists) {
+      try {
+        await client.rest.issues.createLabel({
+          owner,
+          repo: name,
           name: STALE_BASE_LABEL,
           color: 'D93F0B',
           description:
             'Inspect the intended pull request target and refresh a stale GitHub base',
-        },
-      });
-      if (
-        !created.ok &&
-        !(created.status === 422 && (await github(repoLabelPath)).ok)
-      ) {
-        throw new Error(
-          `GitHub could not create the stale base label (${created.status})`,
-        );
+        });
+      } catch (error) {
+        const status = githubResponseStatus(error);
+        if (status === 422) {
+          const raceExists = await labelExists().catch(() => false);
+          if (!raceExists) {
+            throw new Error(
+              `GitHub could not create the stale base label (${status})`,
+              { cause: error },
+            );
+          }
+        } else if (status !== undefined) {
+          throw new Error(
+            `GitHub could not create the stale base label (${status})`,
+            { cause: error },
+          );
+        } else {
+          throw error;
+        }
       }
-    } else if (!label.ok) {
-      throw new Error(
-        `GitHub could not read the stale base label (${label.status})`,
-      );
     }
-    await request(z.array(z.object({ name: z.string() })), labelsPath, {
-      method: 'POST',
-      body: { labels: [STALE_BASE_LABEL] },
-    });
+    await request(z.array(z.object({ name: z.string() })), 'POST', () =>
+      client.rest.issues.addLabels({
+        owner,
+        repo: name,
+        issue_number: number,
+        labels: [STALE_BASE_LABEL],
+      }),
+    );
     recordPrRemediationOutcome({
       trigger: deps.trigger ?? 'webhook',
       outcome: 'error',
@@ -447,13 +486,22 @@ export async function recoverStaleLcarsApproval(
     return markFallback(after, 'refresh-unverified');
   }
   if (hasLabel(after)) {
-    const removed = await github(`${labelsPath}/${labelName}`, {
-      method: 'DELETE',
-    });
-    if (!removed.ok && removed.status !== 404) {
-      throw new Error(
-        `GitHub could not clear the stale base label (${removed.status})`,
-      );
+    try {
+      await client.rest.issues.removeLabel({
+        owner,
+        repo: name,
+        issue_number: number,
+        name: STALE_BASE_LABEL,
+      });
+    } catch (error) {
+      const status = githubResponseStatus(error);
+      if (status !== undefined && status !== 404) {
+        throw new Error(
+          `GitHub could not clear the stale base label (${status})`,
+          { cause: error },
+        );
+      }
+      if (status === undefined) throw error;
     }
   }
   await deps.recordRefresh(current.merge_base_commit.sha);

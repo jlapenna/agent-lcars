@@ -22,9 +22,9 @@ export const REPO_TOOLS_CONFIG = '.repo-tools.json';
 
 export class OnboardError extends Error {}
 
-function parseRepo(value) {
+export function parseRepo(value, flag = '--repo', ErrorClass = OnboardError) {
   if (!value || !REPO_PATTERN.test(value))
-    throw new OnboardError(`--repo must be OWNER/NAME, got ${value ?? ''}`);
+    throw new ErrorClass(`${flag} must be OWNER/NAME, got ${value ?? ''}`);
   const [owner, name] = value.split('/');
   return { full: value, owner, name };
 }
