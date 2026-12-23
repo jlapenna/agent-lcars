@@ -185,6 +185,10 @@ function eventsFromMessage(
   timestamp: string | undefined,
 ): TranscriptTimelineEvent[] {
   const role = asString(message['role']);
+  const textContent = asString(message['content']);
+  if (textContent && (role === 'user' || role === 'assistant')) {
+    return [{ kind: 'text', role, text: textContent, timestamp }];
+  }
   const content = asArray(message['content']);
   if (!content) {
     return [];

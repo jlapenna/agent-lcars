@@ -40,7 +40,9 @@
 
 /* Session metadata and terminal results come from LCARS. An unfinished
    archive page must not get the renderer's default completion mark. */
-.lcars-trajectory li[aria-label='The run'] {
+.lcars-trajectory li[aria-label='The run'],
+.lcars-trajectory
+  [data-slot='trajectory-transcript-task-state'][data-state='running'] {
   display: none;
 }
 .lcars-trajectory > ol {

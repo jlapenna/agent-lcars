@@ -170,23 +170,24 @@ test('follows a local JSONL file through a tool result and returns to the archiv
             }),
         },
       ],
-      completeTool: () =>
-        lines.push(
-          JSON.stringify({
-            type: 'user',
-            message: {
-              role: 'user',
-              content: [
-                {
-                  type: 'tool_result',
-                  tool_use_id: 'b',
-                  content: 'local output',
-                },
-              ],
-            },
-          }),
-        ),
     });
+    window.addEventListener('complete-tool', () =>
+      lines.push(
+        JSON.stringify({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'b',
+                content: 'local output',
+              },
+            ],
+          },
+        }),
+      ),
+    );
   });
   await page.goto('/sessions/e2e-claude-paginated');
   await page.getByRole('button', { name: 'Follow local file' }).click();
@@ -196,9 +197,7 @@ test('follows a local JSONL file through a tool result and returns to the archiv
   await expect(call).toBeVisible();
   const row = page.locator('[data-action-id]').filter({ has: call });
   await expect(row).toHaveAttribute('data-status', 'unknown');
-  await page.evaluate(() =>
-    (window as Window & { completeTool: () => void }).completeTool(),
-  );
+  await page.evaluate(() => window.dispatchEvent(new Event('complete-tool')));
   await expect(row).toHaveAttribute('data-status', 'done');
   await call.click();
   await expect(page.getByText('local output')).toBeVisible();
