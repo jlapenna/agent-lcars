@@ -203,6 +203,19 @@
       "matchDepNames": ["node"],
       "groupName": "Node.js runtime",
       "groupSlug": "node-runtime"
+    },
+    {
+      "description": "Group uv updates across CI (astral-sh/setup-uv) and the runner image (ghcr.io/astral-sh/uv) so baked-tool detection stays aligned.",
+      "matchDepNames": ["astral-sh/uv", "ghcr.io/astral-sh/uv"],
+      "groupName": "uv",
+      "groupSlug": "uv"
+    },
+    {
+      "description": "Group Terraform updates across CI (hashicorp/setup-terraform) and the runner image (hashicorp/terraform) so baked-tool detection stays aligned.",
+      "matchManagers": ["github-actions", "dockerfile"],
+      "matchDepNames": ["hashicorp/terraform"],
+      "groupName": "terraform",
+      "groupSlug": "terraform"
     }
   ]
 }

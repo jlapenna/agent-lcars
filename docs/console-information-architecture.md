@@ -362,6 +362,14 @@ its snooze action must not appear as a current decision.
 
 ### Session transcript
 
+On `/sessions/<id>`, when the session carries a structured [session plan](session-plans.md)
+(EGM, OpenSpec, Claude, Codex, Antigravity, OpenCode, Superpowers, or Markdown
+checklist), a `Plan` panel sits between the `Session` summary panel and the
+`Transcript` panel, showing the plan format, progress counter and bar,
+proof/review gates, and bounded step list. `SessionRow` shows only a compact
+progress indicator (`format · completed/total`) when a plan is present, leaving
+the full step list to `/sessions/<id>`.
+
 On `/sessions/<id>`, the timeline pairs actions with their outputs and shows
 nested work under the initiating call when the association is unambiguous.
 Original events remain available for exact inputs, outputs and ordering.
@@ -447,7 +455,7 @@ These figures are defined here because they moved:
   It links `/sessions` with `window=24h`, so the list it opens holds the runs
   it counts.
 - **Agents working** (Bridge's Agents summary) counts the agents whose state
-  on Agents is `working`, over all four agents, fleet-wide; its detail counts
+  on Agents is `working`, across all dispatch pipelines fleet-wide; its detail counts
   those waiting for a runner and those cooling down. It derives the states
   with Agents' `deriveAgentStates` from the live-run and CLI session reads
   Bridge already holds, plus the provider cooldown records alone (one

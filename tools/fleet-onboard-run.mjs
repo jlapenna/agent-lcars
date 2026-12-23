@@ -19,10 +19,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { ADMIT_FILES } from './fleet-onboard.mjs';
+import { ADMIT_FILES, parseRepo as parseRepoParts } from './fleet-onboard.mjs';
 
 export const STEPS = Object.freeze(['target', 'lcars', 'homelab', 'github']);
-const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 const LCARS_REPO = 'jlapenna/agent-lcars';
 const HOMELAB_REPO = 'jlapenna/homelab';
 const ATTRIBUTION =
@@ -31,10 +30,7 @@ const ATTRIBUTION =
 export class RunError extends Error {}
 
 function parseRepo(value, flag = '--repo') {
-  if (!value || !REPO_PATTERN.test(value))
-    throw new RunError(`${flag} must be OWNER/NAME, got ${value ?? ''}`);
-  const [owner, name] = value.split('/');
-  return { full: value, owner, name };
+  return parseRepoParts(value, flag, RunError);
 }
 
 /** Default executor: run a program with an argument array, never a shell. */

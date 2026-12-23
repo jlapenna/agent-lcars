@@ -6,6 +6,7 @@ import type { OrchestratorStore } from '@agent-lcars/orchestrator';
 import { getWatchedRepos } from './github-client';
 import { createOrchestratorRuntime } from './orchestrator-runtime';
 import { repoKey } from './watched-repo';
+import { withinDeadline } from './within-deadline';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The readouts route gives up at 8s; a slow merge count must cost only its
@@ -53,20 +54,6 @@ function readMergedLastDay(repo?: string): Promise<MergedPullCount> {
       ? watched
       : watched.filter((candidate) => repoKey(candidate) === repo),
   );
-}
-
-async function withinDeadline<T>(read: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      read,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Read timed out')), ms);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /** The rail's and the Bridge's "merged · 24h". Undefined when it could not

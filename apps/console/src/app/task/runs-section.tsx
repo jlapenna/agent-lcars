@@ -1,4 +1,7 @@
-import { parseRunGeneration } from '@agent-lcars/dispatch-contracts';
+import {
+  isDispatchPipeline,
+  parseRunGeneration,
+} from '@agent-lcars/dispatch-contracts';
 import type { Run, RunEvent, RunState } from '@agent-lcars/orchestrator';
 import { isLive } from '@agent-lcars/orchestrator';
 import type { ItemRunView } from '@agent-lcars/work/derive';
@@ -13,7 +16,6 @@ import {
   Text,
 } from '@mantine/core';
 
-import type { AgentPipeline } from '../../lib/agent-activity';
 import { PipelineBadge } from '../agent-activity-panel';
 import { ExecutionStatus } from '../execution-status';
 import { RUN_STATE_TONE, StateMark, type StateTone } from '../ops-primitives';
@@ -66,18 +68,6 @@ const EVENT_BY_LABELS: Record<RunEvent['by'], string> = {
   'provider-fallback': 'provider fallback',
 };
 
-const KNOWN_PIPELINES = new Set<AgentPipeline>([
-  'claude',
-  'codex',
-  'opencode',
-  'agy',
-  'pi',
-]);
-
-function isKnownPipeline(pipeline: string): pipeline is AgentPipeline {
-  return KNOWN_PIPELINES.has(pipeline as AgentPipeline);
-}
-
 /** A finished-but-unsuccessful run reads as "failed", the one place this
  * view diverges from a flat `RUN_STATE_LABELS` lookup. */
 function runStateMark(run: Run): { label: string; tone: StateTone } {
@@ -91,7 +81,8 @@ function runStateMark(run: Run): { label: string; tone: StateTone } {
 }
 
 function RunPipelineBadge({ pipeline }: { pipeline: string }) {
-  if (isKnownPipeline(pipeline)) return <PipelineBadge pipeline={pipeline} />;
+  if (isDispatchPipeline(pipeline))
+    return <PipelineBadge pipeline={pipeline} />;
   return (
     <Badge variant="outline" color="gray" size="xs">
       {pipeline}

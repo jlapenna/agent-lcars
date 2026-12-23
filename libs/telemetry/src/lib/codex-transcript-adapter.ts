@@ -9,6 +9,9 @@ import {
   findQualifiedPRs,
   isPRPublicationCommand,
 } from './deliverables';
+import { parseCodexUpdatePlan } from './plan-parser';
+import type { SessionPlan } from './session-plan';
+import { emptyTokens } from './tokens';
 import type { TranscriptAdapter } from './transcript-adapter-types';
 import {
   type CodexTokenUsage,
@@ -118,15 +121,6 @@ function publicationCommand(input: unknown): string | undefined {
   return asString(record?.['cmd']) ?? asString(record?.['command']);
 }
 
-function emptyTokens(): TokenUsage {
-  return {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheCreationTokens: 0,
-    cacheReadTokens: 0,
-  };
-}
-
 function looksLikeCodexLine(line: string): boolean {
   try {
     const raw = asRecord(JSON.parse(line));
@@ -206,6 +200,7 @@ export const codexAdapter: TranscriptAdapter = {
     let codexReasoningEffort: string | undefined;
     let lastToolCall: SessionSummary['lastToolCall'];
     const toolCallCounts: Record<string, number> = {};
+    let plan: SessionPlan | undefined;
     const prNumbers = new Set<number>();
     const qualifiedPRs = new Map<string, QualifiedSessionPR>();
     const creatingCalls = new Set<string>();
@@ -332,6 +327,21 @@ export const codexAdapter: TranscriptAdapter = {
         ) {
           const input = payload['arguments'] ?? payload['input'];
           const toolName = asString(payload['name']);
+          if (
+            toolName === 'update_plan' ||
+            toolName === 'functions.update_plan'
+          ) {
+            let parsedArgs: unknown = input;
+            if (typeof input === 'string') {
+              try {
+                parsedArgs = JSON.parse(input);
+              } catch {
+                parsedArgs = undefined;
+              }
+            }
+            const parsedPlan = parseCodexUpdatePlan(parsedArgs, timestamp);
+            if (parsedPlan) plan = parsedPlan;
+          }
           // Call identities are single use, including non-creating calls.
           if (seenCalls.has(callId)) {
             creatingCalls.delete(callId);
@@ -497,6 +507,7 @@ export const codexAdapter: TranscriptAdapter = {
         ...(codexReasoningEffort && { codexReasoningEffort }),
         ...(lastToolCall && { lastToolCall }),
         ...(title && { title, titleSource: 'inferred' as const }),
+        ...(plan && { plan }),
         deliverables: {
           prNumbers: Array.from(prNumbers),
           ...(qualifiedPRs.size > 0 && {

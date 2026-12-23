@@ -1,3 +1,4 @@
+import { parseSessionPlan } from './session-plan';
 import { isRenderableTranscriptAgent } from './transcript-timeline';
 import {
   BuildSessionDocOptions,
@@ -189,6 +190,7 @@ export function buildSessionDoc(
       totalCostUsd: summary.totalCostUsd,
     }),
     ...(summary.result && { result: summary.result }),
+    ...(summary.plan && { plan: summary.plan }),
     deliverables: summary.deliverables,
   };
 
@@ -399,18 +401,29 @@ export function parseSessionDoc(value: unknown): SessionDoc {
       );
     }
   }
-  // A pane is a convenience link, never evidence. One that is malformed, or
-  // left on a document a runner has since taken over, is dropped rather than
-  // refused, so it can never make a session unreadable.
+  // A pane or plan is a convenience/display surface, never evidence. One that
+  // is malformed, or a pane left on a document a runner has since taken over,
+  // is dropped rather than refused, so it can never make a session unreadable.
   const herdrPaneId = value['herdrPaneId'];
-  if (
+  const dropHerdrPane =
     herdrPaneId !== undefined &&
     (source !== 'cli' ||
       typeof herdrPaneId !== 'string' ||
-      !isHerdrPaneId(herdrPaneId))
-  ) {
-    const { herdrPaneId: _dropped, ...rest } = value;
+      !isHerdrPaneId(herdrPaneId));
+  const rawPlan = value['plan'];
+  const parsedPlan =
+    rawPlan !== undefined ? parseSessionPlan(rawPlan) : undefined;
+  const dropPlan = rawPlan !== undefined && parsedPlan === undefined;
+
+  if (dropHerdrPane || dropPlan) {
+    const rest: StoredDocument = { ...value };
+    if (dropHerdrPane) delete rest['herdrPaneId'];
+    if (dropPlan) delete rest['plan'];
+    else if (parsedPlan) rest['plan'] = parsedPlan;
     return rest as unknown as SessionDoc;
+  }
+  if (parsedPlan) {
+    return { ...value, plan: parsedPlan } as unknown as SessionDoc;
   }
   return value as unknown as SessionDoc;
 }

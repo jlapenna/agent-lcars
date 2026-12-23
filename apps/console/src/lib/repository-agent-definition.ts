@@ -81,7 +81,6 @@ export function agentId(repository: string, name: string): string {
   return `${repositorySchema.parse(repository)}/${agentNameSchema.parse(name)}`;
 }
 
-/** Stable storage key for an agent ID. */
 /** Stable storage key for an agent directory. It never validates, so a
  * malformed name is still recorded (with its error) instead of failing the
  * repository's whole refresh. */

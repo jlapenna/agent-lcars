@@ -1,5 +1,17 @@
 import { savedSessionExpiration, sessionStatus } from './saved-session-lib.mjs';
 
+export async function readAuthenticatedSession(context, origin) {
+  const response = await context.request.get(
+    new URL('/api/auth/session', origin).toString(),
+  );
+  if (!response.ok()) {
+    throw new Error(
+      `Auth.js session endpoint returned ${response.status()} ${response.statusText()}.`,
+    );
+  }
+  return response.json();
+}
+
 export function savedSessionReadiness(
   storageState,
   minimumValidDays,

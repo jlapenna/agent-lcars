@@ -8,7 +8,7 @@
 # for each requested target. Letting this stage inherit TARGETPLATFORM made
 # the arm64 image run the entire Go compiler under QEMU on the amd64 BuildKit
 # host, which added roughly 17 minutes to the 2026-08-21 publication.
-FROM --platform=$BUILDPLATFORM golang:1.27 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 # One compiler at a time; bound Go heap growth inside the builder cgroup.
 ARG GOMAXPROCS=1
 ARG GOFLAGS=-p=1

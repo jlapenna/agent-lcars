@@ -40,7 +40,7 @@ an explicit `days` selection (for example `?days=1h`; a bare request returns
 400; see [cost ledger](docs/cost-ledger.md)). Interactive Claude and Codex
 sessions use `LCARS_SERVICE_ACCOUNT=work-reader@agent-lcars.iam.gserviceaccount.com`.
 Despite its historical name, that identity also holds `work.operator` for
-`claude`, `codex`, `opencode`, `agy` and `goose`, enabling issue inspection,
+`claude`, `codex`, `opencode`, `agy`, `pi` and `goose`, enabling issue inspection,
 dispatch, item reads, Work management and repository jobs on the built-in
 `repository` profile. Only the maintainer's Google account may
 impersonate it. Operations still require authorization within the user's task.

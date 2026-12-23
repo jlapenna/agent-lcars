@@ -118,8 +118,10 @@ so the console, the Decision Inbox, the Bridge, `/sessions`, and
 Non-goals:
 
 - Shipping message bodies. The reducer's summary-only boundary stays
-  (counters, deliverables, timeline digests, never text). Hook payloads
-  contain `prompt` and `tool_input`; they are read and discarded locally.
+  (counters, deliverables, timeline digests, and bounded structured plan
+  metadata per [session-plans.md](session-plans.md)—never raw prose or message
+  text). Hook payloads contain `prompt` and `tool_input`; they are read and
+  discarded locally.
 - Replacing `runner finalize` (GCS transcript upload + authoritative final
   doc, `src/lib/finalize.ts`). That is a one-shot command, not a daemon, and
   it needs the whole transcript file after provider exit.
@@ -366,8 +368,9 @@ this fleet (`~/.claude/hooks/herdr-agent-state.sh`,
 Its choices were made under the same constraints and this design adopts
 them:
 
-- **Self-installing integration.** `lcars integration install claude|codex|opencode|agy|all`
-  writes the launcher script, idempotently, with `# LCARS_INTEGRATION_ID` /
+- **Self-installing integration.** `lcars integration install claude|codex|opencode|agy|pi|all`
+  installs the OpenCode plugin, the Pi extension or the settings-based hooks.
+  For Claude, Codex and Antigravity it writes the launcher script, idempotently, with `# LCARS_INTEGRATION_ID` /
   `# LCARS_INTEGRATION_VERSION` headers so `lcars integration status` can
   report an outdated or hand-edited install, and appends the hook entries on
   hosts nobody else manages. On homegit-managed hosts the entries live in

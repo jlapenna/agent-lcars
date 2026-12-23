@@ -6,6 +6,7 @@ import type {
   SessionAgent,
   SessionDoc,
   SessionLiveness,
+  SessionPlan,
   SessionRepository,
 } from '@agent-lcars/telemetry';
 import {
@@ -72,6 +73,16 @@ export interface CliSession {
    * repository-scoped console view still find it. Deduplicated case-insensitively
    * by owner/name; visibility only, never attribution. */
   relatedRepos?: WatchedRepo[];
+  plan?: Pick<
+    SessionPlan,
+    | 'format'
+    | 'title'
+    | 'totalSteps'
+    | 'completedSteps'
+    | 'inProgressSteps'
+    | 'failedSteps'
+    | 'skippedSteps'
+  >;
 }
 
 /** The given spelling first, then its lowercase form when different. */
@@ -136,6 +147,17 @@ function toCliSession(doc: CliSessionDoc, now: string): CliSession {
     artifacts: doc.artifacts,
     repo: doc.repo,
     ...(relatedRepos.length > 0 && { relatedRepos }),
+    ...(doc.plan && {
+      plan: {
+        format: doc.plan.format,
+        ...(doc.plan.title && { title: doc.plan.title }),
+        totalSteps: doc.plan.totalSteps,
+        completedSteps: doc.plan.completedSteps,
+        inProgressSteps: doc.plan.inProgressSteps,
+        failedSteps: doc.plan.failedSteps,
+        skippedSteps: doc.plan.skippedSteps,
+      },
+    }),
   };
 }
 

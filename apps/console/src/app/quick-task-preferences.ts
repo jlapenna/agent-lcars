@@ -1,3 +1,5 @@
+import { isDispatchPipeline } from '@agent-lcars/dispatch-contracts';
+
 import type { AgentPipeline } from '../lib/watched-repo';
 
 export const QUICK_TASK_PREFERENCES_STORAGE_KEY =
@@ -9,13 +11,7 @@ export interface QuickTaskPreferences {
 }
 
 function isConfiguredPipeline(value: unknown): value is AgentPipeline {
-  return (
-    value === 'claude' ||
-    value === 'codex' ||
-    value === 'opencode' ||
-    value === 'pi' ||
-    value === 'agy'
-  );
+  return typeof value === 'string' && isDispatchPipeline(value);
 }
 
 /** Read the browser-local Quick Task defaults. Invalid or unavailable

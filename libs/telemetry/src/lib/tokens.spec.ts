@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { estimateCostUsd, totalTokens } from './tokens';
+import { CODEX_MODELS, estimateCostUsd, totalTokens } from './tokens';
 
 describe('totalTokens', () => {
   it('weights cache creation and reads by their relative Claude cost', () => {
@@ -102,7 +102,11 @@ describe('estimateCostUsd', () => {
       2 + 10 + 2.5 + 0.1,
       6,
     );
-    // gpt-6.2-astra ($8/$40) vs gpt-6-astra ($10/$50)
+    // gpt-6.3-astra & gpt-6.2-astra ($8/$40) vs gpt-6-astra ($10/$50)
+    expect(estimateCostUsd('gpt-6.3-astra', usage)).toBeCloseTo(
+      8 + 40 + 10 + 0.4,
+      6,
+    );
     expect(estimateCostUsd('gpt-6.2-astra', usage)).toBeCloseTo(
       8 + 40 + 10 + 0.4,
       6,
@@ -111,6 +115,7 @@ describe('estimateCostUsd', () => {
       10 + 50 + 12.5 + 1,
       6,
     );
+    expect(CODEX_MODELS).toContain('gpt-6.3-astra');
   });
 
   it('prices Gemini 4 effort-suffixed Antigravity models while leaving gateway aliases unpriced', () => {
