@@ -1718,6 +1718,24 @@ describe('handleWebhookDelivery tagged reply resume routing', () => {
 });
 
 describe('handleReconcile', () => {
+  it('keeps session reuse when dream observations are present or too large', async () => {
+    const { deps } = fixture();
+    const row = { repository: 'owner/repo', lastSuccess: T0 };
+    const observe = (count: number) =>
+      handleReconcile({
+        ...deps,
+        observeDreams: async () => Array.from({ length: count }, () => row),
+      });
+    const valid = await observe(1);
+    expect(valid.status).toBe(200);
+    expect(valid.body).toHaveProperty('sessionReuse');
+    expect(valid.body).toHaveProperty('dreamSuccesses', [row]);
+    const oversized = await observe(33);
+    expect(oversized.status).toBe(200);
+    expect(oversized.body).toHaveProperty('sessionReuse');
+    expect(oversized.body).not.toHaveProperty('dreamSuccesses');
+  });
+
   it('reports repository agent catalog health, and omits it without failing when the read fails', async () => {
     const { deps } = fixture();
     const observation = {

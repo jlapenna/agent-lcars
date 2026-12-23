@@ -90,11 +90,6 @@ with the [local console/control-plane SUT](playbooks/local-console-sut.md).
 
 - `superpowers/specs/` records scoped designs. Reconcile them with the
   resulting code and canonical docs before treating them as current behavior.
-- Dated audit and support-evidence documents describe the named observation,
-  revision, and conditions; they are not live state:
-  [scale-set Support evidence](scale-set-support-evidence.md) (#1716).
-- [`console-design-system.md`](console-design-system.md) is a pointer to
-  [`../design/DESIGN.md`](../design/DESIGN.md), kept because code comments cite it.
 - [`api/work-v1.openapi.json`](api/work-v1.openapi.json) is generated from the
   Work contract. Regenerate it through the repository command rather than
   editing it by hand.

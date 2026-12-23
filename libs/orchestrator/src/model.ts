@@ -721,6 +721,12 @@ export type FreshSessionReason = Exclude<
   'resume' | 'selected'
 >;
 
+export function isScheduledDream(run: Run) {
+  return (
+    run.pipeline === 'opencode' && run.params?.['scheduledDream'] === 'true'
+  );
+}
+
 export function hasOperatorReviewRequest(
   run: Pick<
     Run,

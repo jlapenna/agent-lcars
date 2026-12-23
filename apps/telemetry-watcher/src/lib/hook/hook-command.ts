@@ -738,6 +738,8 @@ async function handleRuntimeHook(
     scheduleDeliveredArtifactPublish(rawStdin, {
       env: deps.env,
       homeDir: deps.homeDirectory,
+      runtime,
+      transcriptPath: payload.transcriptPath,
     });
   }
 

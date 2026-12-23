@@ -24,7 +24,7 @@ import { setE2eAdminUser } from './util/e2e-test-utils';
  *
  * Two traps are handled in `contrastFailures` below and are the reason the
  * first two versions of this measurement reported numbers that were simply
- * false. Both are documented in docs/console-design-system.md.
+ * false. Both are documented in design/DESIGN.md.
  */
 
 const ROUTES = [
@@ -171,7 +171,7 @@ async function prepareContrastState(page: Page, name: string) {
     await expect(page.getByRole('button', { name: 'New work' })).toBeVisible();
     await expect(
       page
-        .getByRole('complementary', { name: 'Continue work' })
+        .getByRole('region', { name: 'Continue work' })
         .getByRole('link', { name: /Choose native decision storage/ }),
     ).toBeVisible();
   } else if (name === 'Work items') {

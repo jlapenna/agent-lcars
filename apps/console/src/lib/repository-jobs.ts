@@ -10,6 +10,7 @@ import {
 } from '@agent-lcars/orchestrator';
 import { deriveItemState, slotItemId } from '@agent-lcars/work';
 
+import { scheduleRepairs } from './frontend-remediation';
 import type { JobSecrets } from './job-secrets';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import {
@@ -100,6 +101,29 @@ function stoppedOnProviderLimit(
 
 export class RepositoryJobs {
   constructor(readonly deps: RepositoryJobsDeps) {}
+
+  async dreamSuccesses() {
+    const dreams = (await this.deps.store.list()).filter(
+      (job) =>
+        job.name === 'hindsight-dream' &&
+        job.enabled &&
+        !job.error &&
+        job.definition?.job.triggers.schedule,
+    );
+    if (dreams.length > 32) throw new Error('Dream observation exceeds limit');
+    return Promise.all(
+      dreams.map(async (job) => {
+        if (!job.baseline)
+          return { repository: job.repository, lastSuccess: null };
+        const saved = await this.deps.store.readOccurrence(
+          job.baseline.occurrence,
+        );
+        if (saved?.jobId !== job.id || !saved.successful || !saved.reconciledAt)
+          throw new Error('Missing dream baseline');
+        return { repository: job.repository, lastSuccess: saved.reconciledAt };
+      }),
+    );
+  }
 
   async listFor(principal: WorkPrincipal): Promise<CatalogJob[]> {
     const granted = scopedWorkGrant(principal, this.deps.granted);
@@ -419,6 +443,11 @@ export class RepositoryJobs {
         params: {
           mode: 'implement',
           jobOccurrence: occurrence.id,
+          ...(occurrence.trigger === 'schedule' &&
+          occurrence.definition.name === 'hindsight-dream' &&
+          execution.harness === 'opencode'
+            ? { scheduledDream: 'true' }
+            : {}),
           maxAttempts: String(execution.maxAttempts),
           timeoutMinutes: String(parseInt(execution.timeout, 10)),
           ...(profile.crossRepo === true ? { crossRepo: 'true' } : {}),
@@ -602,7 +631,11 @@ export class RepositoryJobs {
           },
         };
       }
+      const { workflow, withheld } = success
+        ? scheduleRepairs(current, saved, this)
+        : {};
       return {
+        ...(workflow ? { workflow } : {}),
         job: {
           ...rest,
           ...(success
@@ -617,6 +650,8 @@ export class RepositoryJobs {
         occurrence: {
           ...saved,
           ...(artifact ? { artifact } : {}),
+          ...(workflow ? { workflowId: workflow.id } : {}),
+          ...(withheld ? { workflowWithheld: withheld } : {}),
           successful: Boolean(success),
           reconciledAt: this.deps.now().toISOString(),
         },

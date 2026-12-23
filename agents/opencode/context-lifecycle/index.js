@@ -85,6 +85,49 @@ function deduplicateInstructions(reminder, loaded, systemBodies) {
   return reminder;
 }
 
+// OpenCode inserts a synthetic continuation after a length stop. Only
+// consult the typed session history when the request ends in two empty
+// assistant turns. The wire messages alone cannot distinguish a user prompt
+// from a continuation or count the reasoning tokens.
+async function recoverEmptyTurns(session, input) {
+  const { messages, options, sessionID } = input;
+  if (
+    !sessionID ||
+    !options ||
+    !Array.isArray(messages) ||
+    messages.at(-1)?.role !== 'user' ||
+    messages.at(-3)?.role !== 'user'
+  )
+    return;
+  for (const index of [-2, -4]) {
+    const m = messages.at(index);
+    if (
+      m?.role !== 'assistant' ||
+      !Array.isArray(m.content) ||
+      m.content.some((p) => p.type !== 'reasoning')
+    )
+      return;
+  }
+  try {
+    const history = await session.context({ sessionID });
+    for (const index of [-2, -4]) {
+      const m = history.at(index);
+      if (
+        history.at(index + 1)?.type !== 'synthetic' ||
+        m?.type !== 'assistant' ||
+        m.finish !== 'length' ||
+        m.tokens?.output !== 0 ||
+        !(m.tokens.reasoning >= 8192) ||
+        m.content?.some((p) => p.type !== 'reasoning')
+      )
+        return;
+    }
+    options.reasoningEffort = 'none';
+  } catch {
+    // Unavailable history must not prevent a normal request.
+  }
+}
+
 export default {
   id: 'context-lifecycle',
   async setup(ctx) {
@@ -92,6 +135,7 @@ export default {
     const ac = new AbortController();
 
     await ctx.session.hook('context', async (input) => {
+      await recoverEmptyTurns(ctx.session, input);
       const sessionID = input.sessionID;
       if (sessionID && Array.isArray(input.system)) {
         const sysText = input.system

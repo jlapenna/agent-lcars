@@ -4,6 +4,7 @@ import {
 } from '@agent-lcars/work';
 import { z } from 'zod';
 
+import { auditFindings } from './frontend-remediation';
 import { type JobDefinition, jobDigest } from './repository-job-definition';
 import type { JobArtifact } from './repository-job-store';
 
@@ -89,6 +90,9 @@ export function validateJobResult(
       })
       .parse(value);
     artifacts = { 'report.md': result.report, 'result.json': result.data };
+    // Older pinned recipes have no repair field and can only store a baseline.
+    if (result.complete && 'remediations' in result.data)
+      auditFindings(definition, result.data);
     baseline = result.data;
     successful = result.complete;
   }

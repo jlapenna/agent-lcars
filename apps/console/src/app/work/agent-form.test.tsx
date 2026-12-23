@@ -41,6 +41,9 @@ it('submits a typed answer and retires the web controls', async () => {
       <AgentForm view={view} />
     </MantineProvider>,
   );
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer question' }));
+  expect(await screen.findByRole('dialog')).toHaveAccessibleName('Export?');
   fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '42' } });
   fireEvent.click(screen.getByLabelText('Keep filters'));
   fireEvent.click(screen.getByText('Submit answer'));

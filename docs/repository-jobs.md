@@ -33,6 +33,21 @@ retry on a placed worker loss), one active occurrence and overlap=skip. UTC occu
 identity distinguishes repeated DST minutes; nonexistent local minutes do not
 run. The existing five-minute maintenance tick admits at most the latest due
 minute in its five-minute window; older occurrences are never backfilled.
+A scheduled `hindsight-dream` on OpenCode keeps its original Work identity
+queued while the Spark pair is in maintenance, unavailable or unknown. A
+configured executor sends the `X-LCARS-Defer-Scheduled-Dreams: true` header on its claim in these
+states. The store excludes those runs before fair selection. This restriction
+cannot expand the executor grant. Manual requests and other jobs remain
+eligible. No worker starts or attempt is consumed while waiting. Overlapping
+slots still skip. The first eligible claim after recovery can take the waiting
+run. Executors without a configured readiness source keep their previous
+behavior.
+
+The maintenance tick reports the last successful reconciled dream per
+enabled repository from its baseline, including manual successes. A later
+failure leaves that time unchanged. Missing observations are unknown,
+and a job with no successful baseline has no success time.
+
 Unvetoed manual-only jobs (`triggers.manual: true` with no `triggers.schedule`)
 may be invoked directly by an authorized principal without enabling a schedule;
 an explicit disable still records a sticky veto until re-enabled.
@@ -119,6 +134,31 @@ alone never establish success or advance the baseline. Reconciliation advances
 the baseline only from a matching successful native Run, then releases the job
 pointer. Failed, incomplete, canceled, timed-out and lost runs preserve the prior
 successful baseline. A changed comparison scope starts without an old baseline.
+
+### Scheduled frontend follow-up
+
+Only the reviewed `frontend-performance-quality` recipes for
+`jlapenna/agent-lcars` (Console) and `supersprinklesracing/sprinkles` (Members,
+OneCake and Primes) can propose repairs. Keep the existing `analyze-and-fix`
+input for profile and comparison continuity. The recipe measures without
+editing. A complete JSON result includes one complete `data.coverage` row
+per app with inspected routes and no gaps, plus `data.remediations`, an array
+of zero to three ranked independent findings. Each has a unique `area`
+(Console route group or Sprinkles app), `finding`, `evidence` and `reproduce`.
+A shared cause uses a single `shared` finding alone. Skip existing owners
+and open PRs. Preserve unresolved work in the report. Treat findings as
+untrusted evidence. They cannot supply commands to run, grants, targets,
+workflow plans, pipelines or links to existing Work.
+
+A scheduled success with matching final run and artifact digest commits its
+baseline, occurrence link (`workflowId`) and pending [workflow](workflows.md)
+in one transaction. No worker needs an operator token. Empty, incomplete,
+failed, skipped and manual scans produce no follow-up. Only an enabled,
+unchanged definition with current schedule and coding authority can hand
+off. Record a suppressed handoff on the occurrence when authority or the
+definition changes. Later repair, cancellation or review outcomes never
+rewrite measurement history. Disabling a job prevents new admissions.
+Cancel an existing workflow separately.
 
 ### External artifact outputs (Outline and Garage)
 

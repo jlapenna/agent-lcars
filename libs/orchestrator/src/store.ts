@@ -26,7 +26,7 @@ import type {
   TaskId,
   WorkRevision,
 } from './model';
-import { queueOrderAt, taskKey } from './model';
+import { isScheduledDream, queueOrderAt, taskKey } from './model';
 import {
   type ProviderCooldown,
   providerIsCoolingDown,
@@ -155,6 +155,7 @@ export function selectFairQueuedRun(
   priorityPositions: ReadonlyMap<string, number> = new Map(),
   credentialWindows: Readonly<Record<string, unknown>> = {},
   reviewOnly = false,
+  deferScheduledDreams = false,
 ): Run | undefined {
   const granted = new Set(pipelines);
   const pipelineOrder = new Map(
@@ -177,6 +178,7 @@ export function selectFairQueuedRun(
   const heads = new Map<string, Run>();
   const candidates = new Map<string, Run[]>();
   const eligible = queuedRuns.filter((run) => {
+    if (deferScheduledDreams && isScheduledDream(run)) return false;
     if (!isQueueAdmissionCandidate(run, now) || !granted.has(run.pipeline))
       return false;
     const ceiling = pipelineLiveClaimCeiling(
@@ -296,6 +298,7 @@ export interface RunRef {
 /** The Work layer owns the plan and projection. Only live dependencies
  * participate in the next transaction or receive event wakeups. */
 export const workflowDocumentSchema = z.strictObject({
+  sourceJobWorkId: z.string().optional(),
   id: z.string(),
   owner: z.string(),
   session: z.boolean(),
@@ -318,7 +321,9 @@ export interface WorkflowTransaction {
 
 export interface OrchestratorStore extends IssueSnapshotReader {
   readWorkflow(id: string): Promise<WorkflowDocument | undefined>;
-  recentWorkflows(owner: string): Promise<WorkflowDocument[]>;
+  recentWorkflows(
+    owner: string | { scheduled: true },
+  ): Promise<WorkflowDocument[]>;
   activeWorkflowIds(workId?: string): Promise<string[]>;
   transactWorkflow(
     input: WorkflowTransaction,
@@ -724,6 +729,7 @@ export interface OrchestratorStore extends IssueSnapshotReader {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
     automaticReviewsEnabledSince?: string | null;

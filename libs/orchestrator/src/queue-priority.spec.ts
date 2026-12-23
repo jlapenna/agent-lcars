@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { decidedRun, isRefusal, requestRun } from './decide';
+import { projectQueuedBacklog } from './lifecycle-metrics';
 import { type QueuePriority, type Run, runSchema } from './model';
 import {
   queuePriorityCursorSchema,
@@ -29,6 +30,40 @@ function queued(
 }
 
 describe('priority inside provider-fair selection', () => {
+  it('holds only scheduled dreams before selecting other implementations and reviews', () => {
+    const dream = {
+      ...queued(1, 'background', 'opencode'),
+      params: { scheduledDream: 'true', mode: 'implement' },
+    };
+    const review = {
+      ...queued(2, 'normal', 'opencode'),
+      params: { mode: 'review' },
+    };
+    const manual = queued(3, 'background', 'opencode');
+    const select = (runs: Run[], hold = true) =>
+      selectFairQueuedRun(
+        runs,
+        [],
+        ['opencode'],
+        NOW,
+        new Map(),
+        {},
+        false,
+        hold,
+      );
+    expect(select([dream])).toBeUndefined();
+    expect(
+      projectQueuedBacklog(
+        [dream, manual],
+        '2026-10-10T01:00:00.000Z',
+        {},
+        { deferScheduledDreams: true },
+      ).find((row) => row.pipeline === 'opencode'),
+    ).toMatchObject({ providerWaitRuns: 1, oldestQueuedSeconds: 3597 });
+    expect(select([dream, review])).toBe(review);
+    expect(select([dream, manual])).toBe(manual);
+    expect(select([dream], false)).toBe(dream);
+  });
   it('decodes pre-priority run history as normal and rejects unknown priorities', () => {
     const old = queued(1);
     delete old.priority;
