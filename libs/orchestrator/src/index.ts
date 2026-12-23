@@ -6,9 +6,9 @@ export {
   type FirestoreScheduleStoreOptions,
 } from './firestore-schedule-store';
 export {
-  workflowCollection,
   FirestoreStore,
   type FirestoreStoreOptions,
+  workflowCollection,
 } from './firestore-store';
 export { readRunIssue, readRunIssues } from './issue-snapshot';
 export * from './item-state';

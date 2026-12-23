@@ -8,7 +8,6 @@ import { z } from 'zod';
 
 import type { JobDefinition } from './repository-job-definition';
 import type { CatalogJob, JobOccurrence } from './repository-job-store';
-import type { RepositoryJobs } from './repository-jobs';
 
 // The recipe selects evidence, never a principal, pipeline, repo or Work spec.
 function auditScope({ repository, name, job }: JobDefinition) {
@@ -101,7 +100,14 @@ export function auditFindings(definition: JobDefinition, data: unknown) {
 export function scheduleRepairs(
   job: CatalogJob,
   occurrence: JobOccurrence,
-  jobs: Pick<RepositoryJobs, 'deps' | 'authorizeOccurrence'>,
+  jobs: {
+    authorizeOccurrence(occurrence: JobOccurrence): unknown;
+    deps: {
+      automationPrincipal?: () => string | undefined;
+      granted(principal: string, repo: string, pipeline: string): boolean;
+      now(): Date;
+    };
+  },
 ): { workflow?: WorkflowDocument; withheld?: string } {
   const { definition, artifact } = occurrence;
   if (
