@@ -7,8 +7,8 @@ import { readBoundedRequestBody } from '@/lib/bounded-request-body';
 import { enqueueSlackTask } from '@/lib/hosted-webhook-queue';
 import {
   signedBySlack,
-  slackSignature,
   slackCredentials,
+  slackSignature,
 } from '@/lib/slack-http';
 import { slackAction, slackMessage } from '@/lib/slack-work';
 
