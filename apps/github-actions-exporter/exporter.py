@@ -79,6 +79,7 @@ CONSECUTIVE_FAILURE_WINDOW_SECONDS = 3 * 24 * 3600
 PULL_REQUEST_FAILURE_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
 OVERFLOW_JOB_LABEL = "__other__"
 FULL_SUITE_STEP_MARKER = "[full-suite]"
+BROWSER_PARTITION_MARKER = "[browser-partition]"
 
 # The webhook events this exporter stores; the console forwards no others.
 EVENTS = ("workflow_run", "workflow_job")
@@ -216,7 +217,7 @@ def job_runs_on(job: dict[str, Any]) -> str:
     return ""
 
 
-def job_execution(job: dict[str, Any]) -> str:
+def job_execution(job: dict[str, Any], *, browser_gate: bool = False) -> str:
     """Classify an opt-in full-suite job using one bounded dimension."""
     if metric_label(job.get("status")) != "completed":
         return "unknown"
@@ -226,7 +227,14 @@ def job_execution(job: dict[str, Any]) -> str:
     for step in steps:
         if not isinstance(step, dict):
             continue
-        if FULL_SUITE_STEP_MARKER not in metric_label(step.get("name"), ""):
+        name = metric_label(step.get("name"), "")
+        if browser_gate and "[browser-gate]" in name:
+            return "browser_gate"
+        if BROWSER_PARTITION_MARKER in name:
+            if step.get("conclusion") in ("success", "failure", "cancelled"):
+                return "browser_partition"
+            continue
+        if FULL_SUITE_STEP_MARKER not in name:
             continue
         step_conclusion = metric_label(step.get("conclusion"))
         if step_conclusion == "skipped":
@@ -426,6 +434,51 @@ class Database:
                 """
             )
             self._migrate_columns()
+            # Keep physical jobs untouched. Project the matrix span onto its
+            # existing gate only after all partition events have arrived,
+            # regardless of delivery order. Never stitch together reruns.
+            self.connection.execute(
+                """
+                CREATE TEMP VIEW job_metrics AS
+                WITH partitions AS (
+                    SELECT repository, workflow, run_id, run_attempt,
+                           REPLACE(name, 'manual-browser / ', '') AS part,
+                           created_at, started_at, completed_at,
+                           execution = 'browser_partition'
+                             AND created_at <= started_at
+                             AND started_at <= completed_at AS ran
+                    FROM jobs
+                    WHERE repository = 'jlapenna/agent-lcars'
+                      AND workflow IN ('ci', 'console-browser-ci')
+                      AND status = 'completed'
+                ), suites AS (
+                    SELECT repository, workflow, run_id, run_attempt,
+                           MIN(COALESCE(ran, 0)) AS complete,
+                           MIN(created_at) AS created_at,
+                           MIN(started_at) AS started_at,
+                           MAX(completed_at) AS completed_at
+                    FROM partitions
+                    WHERE part IN ('Console E2E browser suite (notifications)',
+                                   'Console E2E browser suite (dashboards)',
+                                   'Console E2E browser suite (remaining)')
+                    GROUP BY repository, workflow, run_id, run_attempt
+                    HAVING COUNT(DISTINCT part) = 3 AND COUNT(*) = 3
+                )
+                SELECT j.repository, j.workflow, j.status, j.conclusion, j.runner_group,
+                       CASE WHEN s.complete THEN 'E2E' ELSE j.name END AS name,
+                       CASE WHEN s.complete THEN 'full_suite'
+                            WHEN j.execution = 'browser_gate' THEN 'unknown'
+                            ELSE j.execution END AS execution,
+                       CASE WHEN s.complete THEN s.created_at ELSE j.created_at END AS created_at,
+                       CASE WHEN s.complete THEN s.started_at ELSE j.started_at END AS started_at,
+                       CASE WHEN s.complete THEN s.completed_at ELSE j.completed_at END AS completed_at
+                FROM jobs j LEFT JOIN suites s
+                    ON j.repository = s.repository AND j.workflow = s.workflow
+                   AND j.run_id = s.run_id AND j.run_attempt = s.run_attempt
+                   AND j.execution = 'browser_gate'
+                WHERE j.execution != 'browser_gate' OR s.run_id IS NOT NULL
+                """
+            )
             # Completions stored before the ledger existed (or any a crash
             # left unrecorded) count with their current conclusion. Idempotent.
             self.connection.execute(
@@ -853,7 +906,13 @@ class Database:
                 parse_timestamp(job.get("started_at")),
                 parse_timestamp(job.get("completed_at")),
                 metric_label(job.get("runner_group_name"), "unassigned"),
-                job_execution(job),
+                job_execution(
+                    job,
+                    browser_gate=repository == "jlapenna/agent-lcars"
+                    and workflow in ("ci", "console-browser-ci")
+                    and job.get("name") in ("E2E", "manual-browser / E2E")
+                    and run_attempt is not None,
+                ),
                 job_runs_on(job),
                 metric_label(job.get("runner_name"), ""),
             ),
@@ -1196,7 +1255,7 @@ class DatabaseMetrics:
             SELECT repository, workflow, name,
                    COALESCE(conclusion, 'unknown') AS conclusion,
                    runner_group, execution, COUNT(*) AS total
-            FROM jobs
+            FROM job_metrics
             WHERE status = 'completed'
             GROUP BY repository, workflow, name,
                      COALESCE(conclusion, 'unknown'), runner_group, execution
@@ -1293,7 +1352,7 @@ class DatabaseMetrics:
         yield from self._histogram(
             "github_actions_job_duration_seconds",
             "GitHub Actions job execution duration.",
-            "jobs",
+            "job_metrics",
             ("repository", "workflow", "name", "runner_group", "execution"),
             "completed_at - started_at",
             "status = 'completed' AND started_at IS NOT NULL "
@@ -1310,7 +1369,7 @@ class DatabaseMetrics:
         yield from self._histogram(
             "github_actions_job_queue_duration_seconds",
             "GitHub Actions job queue duration from creation to start.",
-            "jobs",
+            "job_metrics",
             ("repository", "workflow", "name", "runner_group", "execution"),
             "started_at - created_at",
             "status = 'completed' AND created_at IS NOT NULL "

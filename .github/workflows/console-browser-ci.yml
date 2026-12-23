@@ -113,7 +113,11 @@ jobs:
           fi
 
   e2e-browser:
-    name: Console E2E browser suite
+    name: Console E2E browser suite (${{ matrix.partition }})
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [notifications, dashboards, remaining]
     needs: e2e-scope
     if: ${{ needs.e2e-scope.outputs.run == 'true' }}
     # The runner IS the pinned sandbox now (agent-lcars#920, mirroring
@@ -232,13 +236,25 @@ jobs:
       # step this converged away. The sandbox's preinstalled browsers cross
       # the boundary via the PLAYWRIGHT_BROWSERS_PATH carve-out the script
       # forwards when the image sets it.
-      # The bounded marker is consumed by the GitHub Actions exporter after
-      # this job completes. Keep it on the real suite step so performance
-      # telemetry cannot claim a full execution when the browser suite was
-      # skipped or never started.
-      - name: Run console e2e suite [full-suite]
-        if: needs.e2e-scope.outputs.run == 'true'
-        run: ./tools/e2e-local.sh
+      # Partition by spec, not test count. The real notification polls and
+      # dashboard stream dominate elapsed time. Each job gets its own server
+      # and emulators. No single partition is a full-suite telemetry sample.
+      - name: Run console e2e partition [browser-partition]
+        id: browser-tests
+        env:
+          PARTITION: ${{ matrix.partition }}
+        run: |
+          notifications='(inbox-notifications|inbox-actions)\.spec\.ts '
+          dashboards='(live-dashboard|mobile-header-every-page|work-pagination)\.spec\.ts '
+          # Playwright matches "project file suite title". The complement
+          # includes every new spec without maintaining a second file list.
+          case "$PARTITION" in
+            notifications) filter="^[^ ]+ $notifications" ;;
+            dashboards) filter="^[^ ]+ $dashboards" ;;
+            remaining) filter="^(?![^ ]+ ($notifications|$dashboards))" ;;
+            *) exit 1 ;;
+          esac
+          E2E_GREP="$filter" ./tools/e2e-local.sh
 
       # Preserve Playwright's HTML report, traces, screenshots, and error
       # context after the ephemeral runner exits. `if: always()` is
@@ -251,7 +267,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: console-e2e-diagnostics-${{ github.run_attempt }}
+          name: console-e2e-diagnostics-${{ github.run_attempt }}-${{ matrix.partition }}
           path: apps/console-e2e/test-output/
           if-no-files-found: ignore
           retention-days: 14
@@ -266,7 +282,7 @@ jobs:
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci-control' }}
     timeout-minutes: 2
     steps:
-      - name: Require successful E2E selection and selected browser execution
+      - name: Require successful E2E selection and selected browser execution ${{ needs.e2e-scope.outputs.run == 'true' && '[browser-gate]' || '' }}
         shell: bash
         env:
           SELECTION_RESULT: ${{ needs.e2e-scope.result }}

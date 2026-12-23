@@ -23,7 +23,7 @@ env:
   # (#2082). The console shard runs exactly these projects; the workspace
   # shard runs every other project (`--all --exclude` of the same list), so
   # together they run the one `test typecheck build test-race` task set the
-  # single job used to. Each shard keeps the lane's 2 CPU / 6 GiB envelope.
+  # single job used to. Each shard keeps the lane's 2 CPU / 5 GiB envelope.
   NX_CONSOLE_SHARD_PROJECTS: '@agent-lcars/console,@agent-lcars/console-e2e'
 
 jobs:
@@ -38,12 +38,9 @@ jobs:
       runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && '["ubuntu-slim"]' || '["agent-lcars-ci"]' }}
       tool-source: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'install' || 'baked' }}
 
-  # Full verification is two parallel jobs on the same lane and envelope
-  # (#2082). One serial job spent p50 14 / p90 19 min, about 4.5 min of it in
-  # contracts, 3.5-11 min in `nx run-many`, and 3 min in emulator/runtime
-  # smokes. Each shard runs one Nx project partition plus a balanced share of
-  # the non-Nx checks. Replaying 10-14..10-17 arrivals, a third shard queued
-  # behind lane capacity and lost p90, so keep two. `Verify` requires both.
+  # Keep the two complementary Nx project partitions (#2082). The independent
+  # emulator and runtime contracts have their own job so a cold console build
+  # and unit suite no longer block their startup. Verify requires all three.
   verify-full:
     name: Full verification (workspace)
     # Self-hosted for everything trusted (push to main, workflow_dispatch,
@@ -184,9 +181,6 @@ jobs:
       - name: Test the OpenCode LiteLLM proxy
         run: node --test apps/runner-autoscaler/runner-image/opencode-litellm-proxy.test.mjs
 
-      - name: Test the claw runner launcher (#3349)
-        run: node --test apps/runner-autoscaler/claw-image/claw-job.test.mjs
-
       - name: Test the action-archive-cache populate script
         run: bash apps/runner-autoscaler/runner-image/populate-action-archive-cache.test.sh
 
@@ -206,6 +200,9 @@ jobs:
         run: node --test packages/fleet-tools/tests/codex-issue-guardrail.test.cjs
 
       - uses: ./.github/actions/setup-node-pnpm
+
+      - name: Test the claw runner launcher (#3349)
+        run: ./tools/nx run @agent-lcars/runner-autoscaler:test-claw
 
       # These are incident-derived safety, CLI, and artifact contracts. They
       # used to run in an advisory `ci-tooling.yml` lane, which meant no person
@@ -326,18 +323,46 @@ jobs:
 
       - name: Test, typecheck, and build (console partition)
         env:
+          # Reuse compiled dependency bytecode across isolated test workers.
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/console-node-compile
           NODE_OPTIONS: --max-old-space-size=6144
           NX_MAX_PARALLEL: 2
         run: >-
           ./tools/nx run-many -t test typecheck build test-race
           --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
 
-      # The trusted JIT runner image bakes OpenJDK 21 for the Firestore
-      # emulator; ubuntu-slim (the fork-PR carve-out above) still
-      # defaults to Java 17. setup-java consults its own tool cache, not
-      # PATH, so it re-downloads Temurin every run regardless -- detect
-      # first and only fall back to install when the baked runtime isn't
-      # already 25.
+  verify-integration:
+    name: Integration verification
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci' }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 15 || 60 }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-nx-remote-cache
+        with:
+          url: ${{ vars.NX_CACHE_URL }}
+          write-token: ${{ secrets.NX_CACHE_TOKEN }}
+
+      # Nx's Go plugin reads apps/runner-autoscaler/go.mod to build the
+      # project graph even when this partition runs no Go task.
+      - name: Detect baked Go
+        id: go-tooling
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 tools/detect-baked-ci-tools.py go
+
+      - uses: actions/setup-go@v7
+        if: steps.go-tooling.outputs.ready != 'true'
+        with:
+          go-version-file: apps/runner-autoscaler/go.mod
+          cache-dependency-path: apps/runner-autoscaler/go.mod
+          cache: false
+
+      - uses: ./.github/actions/setup-node-pnpm
+
       - name: Detect Java 25 runtime
         id: emulator-java-runtime
         env:
@@ -356,14 +381,14 @@ jobs:
       # job's existing CPU, memory and storage envelope.
       - name: Test direct-runner.sh and Firestore store contracts
         run: |
-          bash apps/runner-autoscaler/runner-image/direct-runner.test.sh &
+          ./tools/nx run @agent-lcars/runner-autoscaler:test-direct-runner &
           direct_runner_pid=$!
           direct_runner_status=0
           firestore_status=0
           ./tools/nx run @agent-lcars/orchestrator:test-firestore || firestore_status=$?
           wait "$direct_runner_pid" || direct_runner_status=$?
           if (( direct_runner_status != 0 || firestore_status != 0 )); then
-            echo "::error::Console contracts failed (direct-runner=$direct_runner_status, Firestore=$firestore_status)."
+            echo "::error::Integration contracts failed (direct-runner=$direct_runner_status, Firestore=$firestore_status)."
             exit 1
           fi
 
@@ -389,7 +414,7 @@ jobs:
   # draft. A draft success cannot survive readiness as unearned full proof.
   verify:
     name: Verify
-    needs: [verify-full, verify-full-console, validation]
+    needs: [verify-full, verify-full-console, verify-integration, validation]
     if: always()
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci-control' }}
     timeout-minutes: 5
@@ -397,6 +422,7 @@ jobs:
       - name: Require full verification
         env:
           VERIFY_FULL_RESULT: ${{ needs.verify-full.result }}
+          INTEGRATION_RESULT: ${{ needs.verify-integration.result }}
           VERIFY_FULL_CONSOLE_RESULT: ${{ needs.verify-full-console.result }}
         run: |
           status=0
@@ -406,6 +432,10 @@ jobs:
           fi
           if [ "$VERIFY_FULL_CONSOLE_RESULT" != 'success' ]; then
             echo "::error::Full verification (console) concluded '$VERIFY_FULL_CONSOLE_RESULT'."
+            status=1
+          fi
+          if [ "$INTEGRATION_RESULT" != 'success' ]; then
+            echo "::error::Integration verification concluded '$INTEGRATION_RESULT'."
             status=1
           fi
           exit "$status"

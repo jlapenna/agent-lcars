@@ -1,5 +1,12 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -17,6 +24,7 @@ interface Workflow {
       name?: string;
       needs?: string | string[];
       'runs-on'?: string;
+      strategy?: { matrix: { partition: string[] } };
       outputs?: Record<string, string>;
       steps?: Array<{
         id?: string;
@@ -64,6 +72,53 @@ describe('CI E2E operational gate', () => {
     expect(ci.concurrency.group).toContain(
       "format('{0}-{1}', github.event_name, github.ref)",
     );
+  });
+
+  it('assigns each browser spec to exactly one job, including new specs', async () => {
+    const workflow = parseYaml(
+      await readFile('.github/workflows/console-browser-ci.yml', 'utf8'),
+    ) as Workflow;
+    const job = workflow.jobs?.['e2e-browser'];
+    const step = job?.steps?.find((item) => item.id === 'browser-tests');
+    expect(step?.name).toContain('[browser-partition]');
+    expect(workflow.jobs?.e2e.steps?.[0]?.name).toContain('[browser-gate]');
+    expect(job?.strategy?.matrix.partition).toEqual([
+      'notifications',
+      'dashboards',
+      'remaining',
+    ]);
+    const root = await mkdtemp(path.join(os.tmpdir(), 'lcars-browser-'));
+    try {
+      await mkdir(path.join(root, 'tools'));
+      await writeFile(
+        path.join(root, 'tools/e2e-local.sh'),
+        '#!/bin/sh\nset -eu\nprintf "%s" "$E2E_GREP"\n',
+        { mode: 0o755 },
+      );
+      const filters = [];
+      for (const partition of job!.strategy!.matrix.partition) {
+        const { stdout } = await execFileAsync(
+          'bash',
+          ['-e', '-c', step!.run!],
+          {
+            cwd: root,
+            env: { ...process.env, PARTITION: partition },
+          },
+        );
+        expect(stdout).not.toBe('');
+        filters.push(new RegExp(stdout));
+      }
+      const files = await readdir('apps/console-e2e/src', { recursive: true });
+      for (const file of [
+        ...files.filter((name) => name.endsWith('.spec.ts')),
+        'new.spec.ts',
+      ]) {
+        const title = `chrome-desktop ${file} example test`;
+        expect(filters.filter((filter) => filter.test(title))).toHaveLength(1);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('selects browser coverage from the affected scope', async () => {

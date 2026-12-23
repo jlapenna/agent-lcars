@@ -36,7 +36,7 @@ const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as {
   env: Record<string, string>;
   jobs: Record<string, Job>;
 };
-const shards = ['verify-full', 'verify-full-console'];
+const shards = ['verify-full', 'verify-full-console', 'verify-integration'];
 const verify = workflow.jobs.verify;
 
 // Required CI check: pnpm check:contracts consumes this actual-workflow
@@ -50,7 +50,7 @@ describe('required verification proof across draft readiness', () => {
   ])(
     'joins isolated direct-runner=%i and Firestore=%i as pass=%s',
     (direct, firestore, pass) => {
-      const run = workflow.jobs['verify-full-console'].steps?.find((step) =>
+      const run = workflow.jobs['verify-integration'].steps?.find((step) =>
         step.run?.includes('direct_runner_pid=$!'),
       )?.run;
       expect(run).toBeDefined();
@@ -68,21 +68,25 @@ done
 touch "${root}/${name}.finished"
 exit ${status}
 `;
-        mkdirSync(path.join(root, 'apps/runner-autoscaler/runner-image'), {
-          recursive: true,
-        });
         mkdirSync(path.join(root, 'tools'));
         writeFileSync(
-          path.join(
-            root,
-            'apps/runner-autoscaler/runner-image/direct-runner.test.sh',
-          ),
+          path.join(root, 'tools/nx'),
+          `#!/usr/bin/env bash
+case "$*" in
+  "run @agent-lcars/runner-autoscaler:test-direct-runner") exec bash direct.sh ;;
+  "run @agent-lcars/orchestrator:test-firestore") exec bash firestore.sh ;;
+  *) exit 92 ;;
+esac
+`,
+          { mode: 0o755 },
+        );
+        writeFileSync(
+          path.join(root, 'direct.sh'),
           fixture('direct', 'firestore', direct),
         );
         writeFileSync(
-          path.join(root, 'tools/nx'),
+          path.join(root, 'firestore.sh'),
           fixture('firestore', 'direct', firestore),
-          { mode: 0o755 },
         );
         let passed = true;
         try {
@@ -150,21 +154,16 @@ exit ${status}
   });
 
   it.each([
-    ['success', 'success', 'success', true],
-    ['skipped', 'success', 'success', false],
-    ['failure', 'success', 'success', false],
-    ['cancelled', 'success', 'success', false],
-    ['', 'success', 'success', false],
-    ['success', 'skipped', 'success', false],
-    ['success', 'failure', 'success', false],
-    ['success', 'cancelled', 'success', false],
-    ['success', '', 'success', false],
-    ['success', 'success', 'failure', false],
-    ['success', 'success', 'skipped', false],
-    ['success', 'success', 'cancelled', false],
+    ['success', 'success', 'success', 'success', true],
+    ...['skipped', 'failure', 'cancelled', ''].flatMap((status) => [
+      [status, 'success', 'success', 'success', false],
+      ['success', status, 'success', 'success', false],
+      ['success', 'success', status, 'success', false],
+      ['success', 'success', 'success', status, false],
+    ]),
   ])(
-    'consumes full=%s console=%s validation=%s as pass=%s',
-    (full, consoleShard, validation, pass) => {
+    'consumes full=%s console=%s integration=%s validation=%s as pass=%s',
+    (full, consoleShard, integration, validation, pass) => {
       const gates = verify.steps?.filter((step) => step.env && step.run) ?? [];
       const fullGate = gates.find((step) => step.env?.VERIFY_FULL_RESULT);
       expect(fullGate).toBeDefined();
@@ -173,6 +172,7 @@ exit ${status}
       const results: Record<string, string> = {
         'needs.verify-full.result': full as string,
         'needs.verify-full-console.result': consoleShard as string,
+        'needs.verify-integration.result': integration as string,
         'needs.validation.result': validation as string,
       };
       let passed = true;

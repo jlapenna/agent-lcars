@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import {
   RUN_MESSAGE_MAX_BYTES,
@@ -7,7 +8,7 @@ import {
   runMessageBytes,
   type TrackerIssue,
 } from '@agent-lcars/dispatch-contracts';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, aroundEach, describe, expect, it, vi } from 'vitest';
 
 import {
   changeCredentialOperation,
@@ -109,14 +110,21 @@ export function runOrchestratorStoreContract(
   // Every store a test creates is checked after it for stored item-state
   // drift (#3566): whatever the test did, each task's stored `derived` must
   // equal the state derived from the task and its current runs.
-  const created: OrchestratorStore[] = [];
+  // Concurrent emulator cases must never inspect a sibling's in-flight writes.
+  const stores = new AsyncLocalStorage<OrchestratorStore[]>();
+  aroundEach((runTest) => stores.run([], runTest));
+  const created = () => {
+    const current = stores.getStore();
+    if (!current) throw new Error('Missing store contract test context');
+    return current;
+  };
   const makeStore = async () => {
     const store = await makeStoreUnchecked();
-    created.push(store);
+    created().push(store);
     return store;
   };
   afterEach(async () => {
-    for (const store of created.splice(0)) {
+    for (const store of created()) {
       for (const versioned of await store.listTasks(1_000)) {
         const runs = await store.listRuns(versioned.task.task);
         expect(

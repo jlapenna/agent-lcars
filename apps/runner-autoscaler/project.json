@@ -16,7 +16,16 @@
       "options": {
         "command": "go vet ./...",
         "cwd": "apps/runner-autoscaler"
-      }
+      },
+      "cache": true,
+      "inputs": [
+        "goSource",
+        "^goSource",
+        "{projectRoot}/project.json",
+        {
+          "runtime": "cd apps/runner-autoscaler && go version && go env GOOS GOARCH CGO_ENABLED GOFLAGS"
+        }
+      ]
     },
     "test": {
       "inputs": [
@@ -52,6 +61,38 @@
         "command": "docker build -t agent-lcars-runner:local .",
         "cwd": "apps/runner-autoscaler/runner-image"
       }
+    },
+    "test-claw": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["runnerFixtureTools", "{projectRoot}/claw-image/**/*"],
+      "options": {
+        "command": "node --test apps/runner-autoscaler/claw-image/claw-job.test.mjs"
+      }
+    },
+    "test-direct-runner": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "runnerFixtureTools",
+        "{projectRoot}/runner-image/**/*",
+        "{workspaceRoot}/agents/shared/skills/**/*",
+        "{workspaceRoot}/agents/opencode/**/*",
+        "{workspaceRoot}/apps/telemetry-watcher/bin/sidecar-lifecycle.sh"
+      ],
+      "options": {
+        "command": "bash apps/runner-autoscaler/runner-image/direct-runner.test.sh"
+      }
     }
+  },
+  "namedInputs": {
+    "runnerFixtureTools": [
+      "sharedGlobals",
+      "{projectRoot}/project.json",
+      "{workspaceRoot}/.github/workflows/ci.yml",
+      {
+        "runtime": "node -p \"JSON.stringify([process.platform, process.arch, process.version])\" && bash --version && git --version && python3 --version && jq --version && timeout --version"
+      }
+    ]
   }
 }
