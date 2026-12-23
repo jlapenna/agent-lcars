@@ -68,6 +68,11 @@ import type {
   ExpiringDispatchTokenProvider,
 } from './github-app-tokens';
 import { createDispatchTokenProvider } from './github-app-tokens';
+import {
+  createGithubClient,
+  type GithubHttpError,
+  isGithubHttpError,
+} from './github-client';
 import { formatGithubErrorDetail } from './github-error-detail';
 import { dismissGithubReview } from './github-review-dismissal';
 import { normalizeGraphqlActorLogin } from './graphql-actor';
@@ -303,10 +308,10 @@ const pullRequestReviewThreadsSchema = z.object({
 
 /** A GitHub read that did not succeed, with GitHub's status and request ID
  *  when there was a response, so the log names what GitHub said. */
-function githubReadError(response: Response): Error {
-  const requestId = response.headers.get('x-github-request-id');
+function githubReadError(error: GithubHttpError): Error {
+  const requestId = error.response.headers['x-github-request-id'];
   return new Error(
-    `GitHub returned ${response.status}${requestId ? ` (request ${requestId})` : ''}`,
+    `GitHub returned ${error.response.status}${requestId ? ` (request ${requestId})` : ''}`,
   );
 }
 
@@ -332,18 +337,19 @@ function logGithubReadFailure(
 async function readUnresolvedReviewerThreads(
   repo: string,
   issue: number,
-  headers: Record<string, string>,
+  token: string,
 ): Promise<string[]> {
   const [owner, name] = repo.split('/');
+  const client = createGithubClient(token, {
+    timeoutMs: 10_000,
+    fetchInit: { redirect: 'error' },
+  });
   const unresolved: string[] = [];
   let after: string | null = null;
   do {
-    const response: Response = await fetch('https://api.github.com/graphql', {
-      method: 'POST',
-      headers,
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({
+    let rawData: unknown;
+    try {
+      ({ data: rawData } = await client.request('POST /graphql', {
         query: `
           query ($owner: String!, $name: String!, $issue: Int!, $after: String) {
             repository(owner: $owner, name: $name) {
@@ -371,10 +377,12 @@ async function readUnresolvedReviewerThreads(
           }
         `,
         variables: { owner, name, issue, after },
-      }),
-    });
-    if (!response.ok) throw githubReadError(response);
-    const body = (await response.json()) as {
+      }));
+    } catch (error) {
+      if (isGithubHttpError(error)) throw githubReadError(error);
+      throw error;
+    }
+    const body = rawData as {
       data?: unknown;
       errors?: unknown[];
     };
@@ -418,9 +426,7 @@ async function reviewerPublication(
   },
 ): Promise<{
   run: Run;
-  url: string;
-  issuesUrl: string;
-  headers: Record<string, string>;
+  token: string;
 }> {
   const run = await requireRunToken(context, runId);
   if (
@@ -443,16 +449,7 @@ async function reviewerPublication(
   } catch {
     throw errors.BAD_GATEWAY({ message: 'GitHub reviewer unavailable' });
   }
-  return {
-    run,
-    url: `https://api.github.com/repos/${run.task.repo}/pulls/${run.task.issue}`,
-    issuesUrl: `https://api.github.com/repos/${run.task.repo}/issues/${run.task.issue}`,
-    headers: {
-      authorization: `Bearer ${token}`,
-      accept: 'application/vnd.github+json',
-      'content-type': 'application/json',
-    },
-  };
+  return { run, token };
 }
 
 /** A push that moves the pull request past a review run's dispatched head
@@ -495,19 +492,27 @@ async function recordReviewSuperseded(
 
 /** The pull request's live head commit, read immediately before publishing. */
 async function readPullRequestHead(
-  url: string,
-  headers: Record<string, string>,
+  repo: string,
+  issue: number,
+  token: string,
 ): Promise<string> {
-  const response = await fetch(url, {
-    headers,
-    cache: 'no-store',
-    redirect: 'error',
-    signal: AbortSignal.timeout(10_000),
+  const [owner, name] = repo.split('/');
+  const client = createGithubClient(token, {
+    timeoutMs: 10_000,
+    fetchInit: { cache: 'no-store', redirect: 'error' },
   });
-  if (!response.ok) throw githubReadError(response);
-  return z
-    .object({ head: z.object({ sha: z.string() }) })
-    .parse(await response.json()).head.sha;
+  let data: unknown;
+  try {
+    ({ data } = await client.rest.pulls.get({
+      owner,
+      repo: name,
+      pull_number: issue,
+    }));
+  } catch (error) {
+    if (isGithubHttpError(error)) throw githubReadError(error);
+    throw error;
+  }
+  return z.object({ head: z.object({ sha: z.string() }) }).parse(data).head.sha;
 }
 
 /** A review whose head moved this soon after admission may only be GitHub's
@@ -562,22 +567,24 @@ async function staleReviewAtClaim(
       context.reviewerTokens.tokenFor(repo),
       timedOut,
     ]);
-    const response = await (context.githubFetch ?? fetch)(
-      `https://api.github.com/repos/${repo}/pulls/${issue}`,
-      {
-        headers: {
-          authorization: `Bearer ${token}`,
-          accept: 'application/vnd.github+json',
-        },
-        cache: 'no-store',
-        redirect: 'error',
-        signal,
-      },
-    );
-    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    const [owner, name] = repo.split('/');
+    const client = createGithubClient(token, {
+      fetch: context.githubFetch,
+      timeoutMs: CLAIM_REVIEW_HEAD_READ_TIMEOUT_MS,
+      fetchInit: { cache: 'no-store', redirect: 'error' },
+    });
+    const { data } = await Promise.race([
+      client.rest.pulls.get({
+        owner,
+        repo: name,
+        pull_number: issue,
+        request: { signal },
+      }),
+      timedOut,
+    ]);
     const pullRequest = z
       .object({ state: z.string(), head: z.object({ sha: z.string() }) })
-      .parse(await Promise.race([response.json(), timedOut]));
+      .parse(data);
     if (pullRequest.state !== 'open')
       return `Review canceled before start: pull request is ${pullRequest.state}`;
     if (pullRequest.head.sha === reviewHead) return undefined;
@@ -640,30 +647,27 @@ async function requireCodeReviewAllowed(context: RunsContext, run: Run) {
   let snapshot: z.infer<typeof operatorReviewPullRequestSchema> | undefined;
   try {
     const token = await context.tokens.tokenFor(repo);
-    const response = await (context.githubFetch ?? fetch)(
-      `https://api.github.com/repos/${repo}/pulls/${issue}`,
-      {
-        headers: {
-          authorization: `Bearer ${token}`,
-          accept: 'application/vnd.github+json',
-        },
-        cache: 'no-store',
-        redirect: 'error',
-        signal: AbortSignal.timeout(5_000),
-      },
-    );
-    if (response.ok) {
-      const result = operatorReviewPullRequestSchema.safeParse(
-        await response.json(),
-      );
-      if (result.success) snapshot = result.data;
-    }
+    const [owner, name] = repo.split('/');
+    const client = createGithubClient(token, {
+      fetch: context.githubFetch,
+      timeoutMs: 5_000,
+      fetchInit: { cache: 'no-store', redirect: 'error' },
+    });
+    const { data } = await client.rest.pulls.get({
+      owner,
+      repo: name,
+      pull_number: issue,
+    });
+    const result = operatorReviewPullRequestSchema.safeParse(data);
+    if (result.success) snapshot = result.data;
   } catch (error) {
-    logger.warn(
-      'agent-lcars: operator review could not verify %s',
-      run.runId,
-      error,
-    );
+    if (!isGithubHttpError(error)) {
+      logger.warn(
+        'agent-lcars: operator review could not verify %s',
+        run.runId,
+        error,
+      );
+    }
   }
   if (
     snapshot === undefined ||
@@ -2337,6 +2341,7 @@ export const runsRouter = os.router({
       throw errors.CONFLICT({ message: 'Review head or verdict refused' });
     }
     const { repo, issue } = run.task;
+    const [owner, name] = repo.split('/');
     const url = `https://api.github.com/repos/${repo}/pulls/${issue}`;
     const marker = `<!-- attempt-claim:${formatAttemptId({ generation, intentId: runId })} -->`;
     const reviewBody = body
@@ -2363,7 +2368,11 @@ export const runsRouter = os.router({
       accept: 'application/vnd.github+json',
       'content-type': 'application/json',
     };
-    const readHead = () => readPullRequestHead(url, headers);
+    const client = createGithubClient(token, {
+      timeoutMs: 10_000,
+      fetchInit: { redirect: 'error' },
+    });
+    const readHead = () => readPullRequestHead(repo, issue, token);
 
     if (event === 'APPROVE') {
       // An approval says the reviewer's blockers are gone; its own open
@@ -2373,7 +2382,7 @@ export const runsRouter = os.router({
       const unresolved = await readUnresolvedReviewerThreads(
         repo,
         issue,
-        headers,
+        token,
       ).catch((error: unknown) => {
         logGithubReadFailure('review threads', runId, error);
         throw errors.BAD_GATEWAY({
@@ -2404,13 +2413,37 @@ export const runsRouter = os.router({
       throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
     }
     await requireCodeReviewAllowed(context, renewed);
-    const response = await fetch(`${url}/reviews`, {
-      method: 'POST',
-      headers,
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({ commit_id, event, body: verdict, comments }),
-    }).catch(() => {
+    let rawPublication: unknown;
+    try {
+      ({ data: rawPublication } = await client.rest.pulls.createReview({
+        owner,
+        repo: name,
+        pull_number: issue,
+        commit_id,
+        event,
+        body: verdict,
+        comments,
+      }));
+    } catch (error) {
+      if (isGithubHttpError(error)) {
+        logger.warn(
+          'agent-lcars: GitHub review publication returned HTTP %s for %s',
+          error.response.status,
+          runId,
+        );
+        if (error.response.status === 422) {
+          const detail = error.response.data as
+            { message?: unknown; errors?: unknown } | undefined;
+          throw errors.UNPROCESSABLE_CONTENT({
+            message:
+              formatGithubErrorDetail(detail?.message, detail?.errors, token) ||
+              'GitHub rejected the review payload',
+          });
+        }
+        throw errors.BAD_GATEWAY({
+          message: 'GitHub review publication unavailable',
+        });
+      }
       logger.warn(
         'agent-lcars: GitHub review publication request failed for %s',
         runId,
@@ -2418,29 +2451,11 @@ export const runsRouter = os.router({
       throw errors.BAD_GATEWAY({
         message: 'GitHub review publication unavailable',
       });
-    });
-    if (!response.ok) {
-      logger.warn(
-        'agent-lcars: GitHub review publication returned HTTP %s for %s',
-        response.status,
-        runId,
-      );
-      if (response.status === 422) {
-        const detail = await response.json().catch(() => undefined);
-        throw errors.UNPROCESSABLE_CONTENT({
-          message:
-            formatGithubErrorDetail(detail?.message, detail?.errors, token) ||
-            'GitHub rejected the review payload',
-        });
-      }
-      throw errors.BAD_GATEWAY({
-        message: 'GitHub review publication unavailable',
-      });
     }
 
     const publication = z
       .object({ id: z.number().int(), html_url: z.url() })
-      .safeParse(await response.json().catch(() => undefined));
+      .safeParse(rawPublication);
     if (!publication.success) {
       logger.warn(
         'agent-lcars: GitHub returned an invalid review receipt for %s',
@@ -2493,11 +2508,13 @@ export const runsRouter = os.router({
   }),
 
   parkReview: os.parkReview.handler(async ({ input, context, errors }) => {
-    const { run, url, issuesUrl, headers } = await reviewerPublication(
+    const { run, token } = await reviewerPublication(
       context,
       input.runId,
       errors,
     );
+    const { repo, issue } = run.task as { repo: string; issue: number };
+    const [owner, name] = repo.split('/');
     const generation = parseRunGeneration(run.runId) ?? 0;
     const claim = `<!-- attempt-claim:${formatAttemptId({ generation, intentId: run.runId })} -->`;
     if (input.body.includes('<!-- attempt-claim:')) {
@@ -2509,7 +2526,7 @@ export const runsRouter = os.router({
     // a verdict and the new head is reviewed automatically.
     const reviewHead = run.params?.['reviewHead'];
     if (typeof reviewHead === 'string') {
-      const head = await readPullRequestHead(url, headers).catch(
+      const head = await readPullRequestHead(repo, issue, token).catch(
         (error: unknown) => {
           logGithubReadFailure('pull request head', run.runId, error);
           throw errors.BAD_GATEWAY({
@@ -2522,24 +2539,36 @@ export const runsRouter = os.router({
         throw errors.CONFLICT({ message: SUPERSEDED_REVIEW_MESSAGE });
       }
     }
-    const response = await fetch(`${issuesUrl}/comments`, {
-      method: 'POST',
-      headers,
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({
-        body: `${input.body.trim()}\n\n<!-- agent-result:v1:park -->\n${claim}`,
-      }),
-    }).catch(() => {
-      throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
+    const client = createGithubClient(token, {
+      timeoutMs: 10_000,
+      fetchInit: { redirect: 'error' },
     });
+    let status: number;
+    let rawComment: unknown;
+    try {
+      ({ status, data: rawComment } = await client.rest.issues.createComment({
+        owner,
+        repo: name,
+        issue_number: issue,
+        body: `${input.body.trim()}\n\n<!-- agent-result:v1:park -->\n${claim}`,
+      }));
+    } catch (error) {
+      if (isGithubHttpError(error)) {
+        logger.warn(
+          'agent-lcars: review park comment returned HTTP %s for %s',
+          error.response.status,
+          run.runId,
+        );
+      }
+      throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
+    }
     const comment = z
       .object({ id: z.number().int(), html_url: z.url() })
-      .safeParse(await response.json().catch(() => undefined));
-    if (response.status !== 201 || !comment.success) {
+      .safeParse(rawComment);
+    if (status !== 201 || !comment.success) {
       logger.warn(
         'agent-lcars: review park comment returned HTTP %s for %s',
-        response.status,
+        status,
         run.runId,
       );
       throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
@@ -2549,49 +2578,53 @@ export const runsRouter = os.router({
 
   resolveReviewThreads: os.resolveReviewThreads.handler(
     async ({ input, context, errors }) => {
-      const { run, headers } = await reviewerPublication(
+      const { run, token } = await reviewerPublication(
         context,
         input.runId,
         errors,
       );
+      const readClient = createGithubClient(token, {
+        timeoutMs: 10_000,
+        fetchInit: { redirect: 'error' },
+      });
       const graphql = async (
         query: string,
         variables: object,
-        requestHeaders: Record<string, string> = headers,
+        client = readClient,
       ) => {
-        const response = await fetch('https://api.github.com/graphql', {
-          method: 'POST',
-          headers: requestHeaders,
-          redirect: 'error',
-          signal: AbortSignal.timeout(10_000),
-          body: JSON.stringify({ query, variables }),
-        }).catch(() => {
+        try {
+          const { data } = await client.request('POST /graphql', {
+            query,
+            variables,
+          });
+          return (data ?? {}) as {
+            data?: Record<string, unknown>;
+            errors?: unknown;
+          };
+        } catch {
           throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
-        });
-        if (!response.ok)
-          throw errors.BAD_GATEWAY({ message: 'GitHub review unavailable' });
-        return (await response.json().catch(() => ({}))) as {
-          data?: Record<string, unknown>;
-          errors?: unknown;
-        };
+        }
       };
       const { repo, issue } = run.task as { repo: string; issue: number };
       // GitHub refuses `resolveReviewThread` to a token without
       // `contents: write` (#4166); mint that only once a thread has been
       // proven to be this reviewer's own on this run's pull request.
-      let threadHeaders: Record<string, string> | undefined;
-      const resolveHeaders = async () => {
-        if (threadHeaders) return threadHeaders;
-        let token: string;
+      let threadClient: ReturnType<typeof createGithubClient> | undefined;
+      const resolveClient = async () => {
+        if (threadClient) return threadClient;
+        let threadToken: string;
         try {
           if (!context.reviewerThreadTokens)
             throw new Error('Missing review thread provider');
-          token = await context.reviewerThreadTokens.tokenFor(repo);
+          threadToken = await context.reviewerThreadTokens.tokenFor(repo);
         } catch {
           throw errors.BAD_GATEWAY({ message: 'GitHub reviewer unavailable' });
         }
-        threadHeaders = { ...headers, authorization: `Bearer ${token}` };
-        return threadHeaders;
+        threadClient = createGithubClient(threadToken, {
+          timeoutMs: 10_000,
+          fetchInit: { redirect: 'error' },
+        });
+        return threadClient;
       };
       const resolved: string[] = [];
       const refused: string[] = [];
@@ -2664,7 +2697,7 @@ export const runsRouter = os.router({
             }
           `,
           { id: threadId },
-          await resolveHeaders(),
+          await resolveClient(),
         );
         const mutated = z
           .object({

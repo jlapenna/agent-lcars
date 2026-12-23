@@ -5,9 +5,8 @@ import type { GithubAnchor } from '@agent-lcars/orchestrator';
 import { z } from 'zod';
 
 import type { DispatchTokenProvider } from './github-app-tokens';
-import { GITHUB_API_VERSION } from './github-client';
+import { createGithubClient, githubResponseStatus } from './github-client';
 
-const GITHUB_API = 'https://api.github.com';
 export const GITHUB_ANCHOR_LIFECYCLE_TIMEOUT_MS = 4_000;
 const responseSchema = z.object({
   state: z.enum(['open', 'closed']),
@@ -46,28 +45,34 @@ export async function loadGithubAnchorLifecycle(
       (async () => {
         const token = await deps.tokens.tokenFor(anchor.repo);
         if (controller.signal.aborted) return undefined;
-        const response = await (deps.fetchImpl ?? globalThis.fetch)(
-          `${deps.githubApiBaseUrl ?? GITHUB_API}/repos/${anchor.repo}/issues/${anchor.issue}`,
-          {
-            method: 'GET',
-            signal: controller.signal,
-            headers: {
-              Accept: 'application/vnd.github+json',
-              Authorization: `Bearer ${token}`,
-              'X-GitHub-Api-Version': GITHUB_API_VERSION,
-            },
-          },
-        );
-        if (!response.ok) {
-          logger.error(
-            'agent-lcars: anchor lifecycle lookup failed for %s#%s: %s',
-            anchor.repo,
-            anchor.issue,
-            response.status,
-          );
-          return undefined;
+        const [owner, repo] = anchor.repo.split('/');
+        const client = createGithubClient(token, {
+          baseUrl: deps.githubApiBaseUrl,
+          fetch: deps.fetchImpl,
+          timeoutMs: GITHUB_ANCHOR_LIFECYCLE_TIMEOUT_MS,
+        });
+        let data: unknown;
+        try {
+          ({ data } = await client.rest.issues.get({
+            owner,
+            repo,
+            issue_number: anchor.issue,
+            request: { signal: controller.signal },
+          }));
+        } catch (error) {
+          const status = githubResponseStatus(error);
+          if (status !== undefined) {
+            logger.error(
+              'agent-lcars: anchor lifecycle lookup failed for %s#%s: %s',
+              anchor.repo,
+              anchor.issue,
+              status,
+            );
+            return undefined;
+          }
+          throw error;
         }
-        const parsed = responseSchema.safeParse(await response.json());
+        const parsed = responseSchema.safeParse(data);
         if (!parsed.success) {
           logger.error(
             'agent-lcars: anchor lifecycle lookup returned malformed data for %s#%s',

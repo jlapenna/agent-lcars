@@ -527,3 +527,85 @@ describe('createGithubUserClient', () => {
     expect(options.baseUrl).toBe('http://localhost:4200/api/e2e/github');
   });
 });
+
+describe('createGithubClient', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    octokitConstructorSpy.mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('throws when no token or authorization header is supplied', async () => {
+    const { createGithubClient } = await freshGithubClientModule();
+    expect(() => createGithubClient('')).toThrow(
+      'A GitHub access token is required',
+    );
+  });
+
+  it('configures retry, throttling, Bearer auth, X-GitHub-Api-Version, and read-only retries', async () => {
+    const { createGithubClient, GITHUB_API_VERSION } =
+      await freshGithubClientModule();
+
+    const fetchSpy = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const client = createGithubClient('install-token', {
+      baseUrl: 'https://github.test/',
+      fetch: fetchSpy,
+      fetchInit: { cache: 'no-store', redirect: 'error' },
+    });
+
+    const options = octokitConstructorSpy.mock.calls[0][0];
+    expect(options.baseUrl).toBe('https://github.test');
+    expect(options.retry).toEqual({ retries: 2 });
+    expect(typeof options.throttle.onRateLimit).toBe('function');
+    expect(typeof options.throttle.onSecondaryRateLimit).toBe('function');
+
+    await client.request('GET /repos/{owner}/{repo}', {
+      owner: 'o',
+      repo: 'r',
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://github.test/repos/o/r');
+    expect(init.cache).toBe('no-store');
+    expect(init.redirect).toBe('error');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    const headers = new Headers(init.headers);
+    expect(headers.get('authorization')).toBe('Bearer install-token');
+    expect(headers.get('x-github-api-version')).toBe(GITHUB_API_VERSION);
+  });
+
+  it('does not retry mutating POST requests on 5xx', async () => {
+    const { createGithubClient } = await freshGithubClientModule();
+    const fetchSpy = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: 'boom' }), {
+        status: 500,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const client = createGithubClient('install-token', { fetch: fetchSpy });
+
+    await expect(
+      client.request(
+        'POST /repos/{owner}/{repo}/issues/{issue_number}/comments',
+        {
+          owner: 'o',
+          repo: 'r',
+          issue_number: 1,
+          body: 'hi',
+        },
+      ),
+    ).rejects.toThrow();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});

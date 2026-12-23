@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { randomUUID } from 'node:crypto';
+
 import { logger } from '@agent-lcars/logging';
 import { optional, required } from '@agent-lcars/util-server';
 import { retry } from '@octokit/plugin-retry';
@@ -56,14 +58,27 @@ const REQUEST_TIMEOUT_MS = 15_000;
 // explicit.
 const MAX_RATE_LIMIT_RETRY_AFTER_SECONDS = REQUEST_TIMEOUT_MS / 1000;
 
-function timeoutFetch(
-  ...[input, init]: Parameters<typeof fetch>
-): ReturnType<typeof fetch> {
-  return fetch(input, {
-    ...init,
-    signal: init?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+function createTimeoutFetch(
+  fetchImpl?: typeof fetch,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  defaultInit?: Pick<RequestInit, 'cache' | 'redirect'>,
+): typeof fetch {
+  return (
+    ...[input, init]: Parameters<typeof fetch>
+  ): ReturnType<typeof fetch> =>
+    (fetchImpl ?? fetch)(input, {
+      ...init,
+      ...(defaultInit?.cache !== undefined && init?.cache === undefined
+        ? { cache: defaultInit.cache }
+        : {}),
+      ...(defaultInit?.redirect !== undefined && init?.redirect === undefined
+        ? { redirect: defaultInit.redirect }
+        : {}),
+      signal: init?.signal ?? AbortSignal.timeout(timeoutMs),
+    });
 }
+
+const timeoutFetch = createTimeoutFetch();
 
 const SAFE_RETRY_METHODS = new Set(['GET', 'HEAD']);
 
@@ -119,6 +134,129 @@ function withinRateLimitRetryBudget(
 }
 
 const ThrottledOctokit = Octokit.plugin(retry, throttling);
+
+function createThrottleOptions() {
+  return {
+    onRateLimit: (
+      retryAfter: number,
+      options: { method?: string; url?: string },
+      _octokit: unknown,
+      retryCount: number,
+    ) => {
+      const shouldRetry = withinRateLimitRetryBudget(retryAfter, retryCount);
+      logger.warn(
+        'agent-lcars: GitHub rate limit hit for %s %s, retryAfter %ss (attempt %s/%s)%s',
+        options.method,
+        options.url,
+        retryAfter,
+        retryCount + 1,
+        MAX_RATE_LIMIT_RETRIES,
+        shouldRetry ? ', retrying' : ', giving up (retry budget exceeded)',
+      );
+      return shouldRetry;
+    },
+    onSecondaryRateLimit: (
+      retryAfter: number,
+      options: { method?: string; url?: string },
+      _octokit: unknown,
+      retryCount: number,
+    ) => {
+      const shouldRetry = withinRateLimitRetryBudget(retryAfter, retryCount);
+      logger.warn(
+        'agent-lcars: GitHub secondary rate limit hit for %s %s, retryAfter %ss (attempt %s/%s)%s',
+        options.method,
+        options.url,
+        retryAfter,
+        retryCount + 1,
+        MAX_RATE_LIMIT_RETRIES,
+        shouldRetry ? ', retrying' : ', giving up (retry budget exceeded)',
+      );
+      return shouldRetry;
+    },
+  };
+}
+
+export interface GithubHttpError extends Error {
+  status: number;
+  response: {
+    status: number;
+    headers: Record<string, string | number | undefined>;
+    data: unknown;
+  };
+}
+
+/**
+ * Narrowing guard for Octokit HTTP errors (non-2xx responses from GitHub).
+ * `@octokit/request` also wraps network/timeout errors in a `RequestError`
+ * with `status: 500` and `response: undefined`, so checking `response.status`
+ * distinguishes an actual HTTP status from a transport failure.
+ */
+export function isGithubHttpError(error: unknown): error is GithubHttpError {
+  return (
+    error instanceof Error &&
+    'response' in error &&
+    typeof (error as { response?: { status?: unknown } }).response?.status ===
+      'number'
+  );
+}
+
+/** HTTP status from an Octokit response error, or undefined for non-HTTP errors. */
+export function githubResponseStatus(error: unknown): number | undefined {
+  return isGithubHttpError(error) ? error.response.status : undefined;
+}
+
+export interface CreateGithubClientOptions {
+  /** Override GitHub REST/GraphQL base URL (e.g. test fixtures). */
+  baseUrl?: string;
+  /** Override fetch implementation (e.g. test doubles). */
+  fetch?: typeof fetch;
+  /** Default per-request timeout in ms when no AbortSignal is passed. */
+  timeoutMs?: number;
+  /** Extra RequestInit fields merged into every fetch call (e.g. cache, redirect). */
+  fetchInit?: Pick<RequestInit, 'cache' | 'redirect'>;
+  /** Override Authorization header verbatim (e.g. OAuth app Basic auth). */
+  authorization?: string;
+}
+
+/**
+ * Constructs a token-scoped Octokit client with the exact same retry,
+ * throttling, timeout, mutation-retry-suppression, and `X-GitHub-Api-Version`
+ * policy as `getGithubClient()`. Callers that already hold a per-repo
+ * installation token or reviewer token use this instead of raw `fetch`.
+ */
+export function createGithubClient(
+  token: string,
+  options: CreateGithubClientOptions = {},
+): Octokit {
+  const authorization =
+    options.authorization ?? (token ? `Bearer ${token}` : '');
+  if (!authorization) {
+    throw new Error('A GitHub access token is required');
+  }
+  const baseUrl = options.baseUrl?.replace(/\/+$/u, '');
+  const fetchImpl =
+    options.fetch === undefined &&
+    options.timeoutMs === undefined &&
+    options.fetchInit === undefined
+      ? timeoutFetch
+      : createTimeoutFetch(options.fetch, options.timeoutMs, options.fetchInit);
+
+  const octokit = new ThrottledOctokit({
+    ...(baseUrl ? { baseUrl } : {}),
+    request: { fetch: fetchImpl },
+    retry: { retries: MAX_RATE_LIMIT_RETRIES },
+    throttle: {
+      ...createThrottleOptions(),
+      ...(options.fetch !== undefined ? { id: randomUUID() } : {}),
+    },
+  });
+  disableRetryForMutations(octokit);
+  octokit.hook.before('request', (requestOptions) => {
+    requestOptions.headers.authorization ??= authorization;
+    requestOptions.headers['x-github-api-version'] ??= GITHUB_API_VERSION;
+  });
+  return octokit;
+}
 
 /**
  * This console's own Octokit permission surface: issues (create/update/
@@ -198,42 +336,12 @@ export function getGithubClient(): Octokit {
       retry: {
         retries: MAX_RATE_LIMIT_RETRIES,
       },
-      throttle: {
-        onRateLimit: (retryAfter, options, _octokit, retryCount) => {
-          const shouldRetry = withinRateLimitRetryBudget(
-            retryAfter,
-            retryCount,
-          );
-          logger.warn(
-            'agent-lcars: GitHub rate limit hit for %s %s, retryAfter %ss (attempt %s/%s)%s',
-            options.method,
-            options.url,
-            retryAfter,
-            retryCount + 1,
-            MAX_RATE_LIMIT_RETRIES,
-            shouldRetry ? ', retrying' : ', giving up (retry budget exceeded)',
-          );
-          return shouldRetry;
-        },
-        onSecondaryRateLimit: (retryAfter, options, _octokit, retryCount) => {
-          const shouldRetry = withinRateLimitRetryBudget(
-            retryAfter,
-            retryCount,
-          );
-          logger.warn(
-            'agent-lcars: GitHub secondary rate limit hit for %s %s, retryAfter %ss (attempt %s/%s)%s',
-            options.method,
-            options.url,
-            retryAfter,
-            retryCount + 1,
-            MAX_RATE_LIMIT_RETRIES,
-            shouldRetry ? ', retrying' : ', giving up (retry budget exceeded)',
-          );
-          return shouldRetry;
-        },
-      },
+      throttle: createThrottleOptions(),
     });
     disableRetryForMutations(client);
+    client.hook.before('request', (requestOptions) => {
+      requestOptions.headers['x-github-api-version'] ??= GITHUB_API_VERSION;
+    });
   }
   return client;
 }
