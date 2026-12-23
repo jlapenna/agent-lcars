@@ -117,6 +117,7 @@ describe('native item page', () => {
     expect(sectionOrder()).toEqual([
       'Source',
       'Actions',
+      'Timeline',
       'Conversation',
       'Runs',
       'Sessions',
@@ -305,6 +306,16 @@ describe('GitHub item page', () => {
   it('renders authoritative run history without an Actions-attempt fallback', () => {
     renderGithub(githubTask({ runs: [run] }));
     expect(screen.getByTestId('runs-section')).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Full timeline/));
+    const link = screen.getByRole<HTMLAnchorElement>('link', { name: 'Run 1' });
+    expect(link).toHaveAttribute(
+      'href',
+      '#run-supersprinklesracing%2Fsprinkles%2342%2Fr1',
+    );
+    expect(
+      document.getElementById(decodeURIComponent(link.hash.slice(1))),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Run requested')).toBeVisible();
     expect(
       screen.queryByTestId('logical-work-attempts'),
     ).not.toBeInTheDocument();
@@ -353,6 +364,7 @@ describe('GitHub item page', () => {
     expect(sectionOrder()).toEqual([
       'Source',
       'Actions',
+      'Timeline',
       'Conversation',
       'Runs',
       'Sessions',

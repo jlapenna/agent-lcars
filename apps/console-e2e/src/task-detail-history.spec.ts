@@ -97,6 +97,14 @@ for (const journey of journeys) {
     await expect(history.getByTestId('agent-turn')).toContainText(
       journey.question,
     );
+    const timeline = page.getByRole('region', { name: 'Timeline' });
+    await timeline.getByText(/Full timeline/).click();
+    await expect(
+      timeline.getByRole('link', { name: 'Run 1', exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      timeline.getByText('Session started', { exact: true }).first(),
+    ).toBeVisible();
     for (const heading of [
       'Conversation',
       'Runs',

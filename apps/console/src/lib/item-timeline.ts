@@ -1,0 +1,178 @@
+import {
+  compareRunOrder,
+  type Task,
+  type Run,
+  type RunEvent,
+} from '@agent-lcars/orchestrator';
+import type { ItemTimelineEvent } from '@agent-lcars/work';
+import type { ItemView } from '@agent-lcars/work/derive';
+
+const REQUEST_LABELS: Record<NonNullable<Run['requestSource']>, string> = {
+  caller: 'Run requested',
+  'auto-retry': 'Automatic retry requested',
+  'provider-fallback': 'Provider fallback requested',
+  'delivery-correction': 'Delivery correction requested',
+  event: 'Resumed by event',
+};
+
+function transitionLabel(run: Run, event: RunEvent): string {
+  if (event.by === 'request') {
+    // Automatic successors can inherit the triggering reply's parameters.
+    if (run.requestSource && run.requestSource !== 'caller')
+      return REQUEST_LABELS[run.requestSource];
+    if (event.intervention?.kind === 'work-api-redispatch')
+      return 'Redispatched';
+    if (
+      event.intervention?.kind === 'work-api-reply' ||
+      run.params?.['mode'] === 'reply'
+    )
+      return 'Reply received';
+    return REQUEST_LABELS.caller;
+  }
+  if (event.by === 'dispatch') return 'Dispatched';
+  if (event.to === 'canceled') return 'Run canceled';
+  if (event.to === 'lost') return 'Run lost';
+  if (event.to === 'finished' && run.result) {
+    if (run.result.dependencyWorkId) return 'Waiting for dependent work';
+    if (run.result.summary === 'superseded') return 'Run superseded';
+    if (run.result.summary === 'park') return 'Waiting for a reply';
+    return run.result.ok ? 'Run succeeded' : 'Run failed';
+  }
+  if (event.by === 'executor') return 'Worker update';
+  return `Run ${event.to}`;
+}
+
+/** One read, one ordering for both anchors. Project only selected observations.
+ * A run's updatedAt may be a lease renewal or a later delivery observation. */
+export function itemTimeline(
+  runs: readonly Run[],
+  item?: Pick<ItemView, 'sessions' | 'closedAt' | 'providerRouting'>,
+  task?: Pick<Task, 'sourceObservedAt' | 'desiredRevision' | 'eventResumes'>,
+): ItemTimelineEvent[] {
+  const events: ItemTimelineEvent[] = [];
+  // A retry keeps its predecessor's source clocks. A claimed run can also
+  // outlive a change to the desired revision, before any successor exists.
+  const seen = new Set<string>();
+  function observe(clocks: Task['sourceObservedAt'], runId?: string) {
+    for (const [detail, at] of Object.entries(clocks ?? {})) {
+      const key = `${at}:${detail}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      events.push({
+        at,
+        label: 'Source observed',
+        detail,
+        ...(runId && { runId }),
+      });
+    }
+  }
+
+  const sessions = new Map<string, ItemView['sessions']>();
+  for (const session of item?.sessions ?? []) {
+    const group = sessions.get(session.runId);
+    if (group) group.push(session);
+    else sessions.set(session.runId, [session]);
+  }
+  for (const run of [...runs].sort(compareRunOrder)) {
+    const { runId, queue, delivery, triagePublication } = run;
+    function add(at: string | undefined, label: string, detail?: string) {
+      if (at === undefined) return;
+      events.push({ at, label, runId, ...(detail && { detail }) });
+    }
+
+    observe(run.sourceRevision?.observedAt, runId);
+    // Older runs can lack the admission event. Never fabricate a result time.
+    if (!run.events.some((event) => event.by === 'request'))
+      add(run.createdAt, 'Run admitted', run.pipeline);
+    for (const event of run.events) {
+      const details = [
+        run.pipeline,
+        `${event.by} → ${event.to}`,
+        event.intervention?.principal,
+        event.intervention &&
+        event.note === `canceled by ${event.intervention.principal}`
+          ? undefined
+          : event.note,
+        event.to === 'finished' ? run.result?.summary : undefined,
+      ];
+      add(
+        event.at,
+        transitionLabel(run, event),
+        details.filter(Boolean).join(' · '),
+      );
+    }
+    add(queue?.claimedAt, 'Runner claimed work', queue?.claimedBy);
+    if (queue?.startupPlacement)
+      add(
+        queue.startupPlacement.observedAt,
+        'Placement observed',
+        queue.startupPlacement.state,
+      );
+    add(queue?.firstHeartbeatAt, 'First worker heartbeat');
+    add(
+      queue?.providerProcessStartedAt,
+      'Provider process started',
+      run.pipeline,
+    );
+    add(run.reviewSuperseded?.observedAt, 'Review superseded');
+    add(triagePublication?.sourceComment?.updatedAt, 'Triage comment updated');
+    add(triagePublication?.dispatchRequested, 'Triage dispatch requested');
+    if (delivery)
+      add(
+        delivery.observedAt,
+        `Delivery ${delivery.state}`,
+        `${delivery.repo}#${delivery.number}`,
+      );
+
+    for (const session of sessions.get(runId) ?? []) {
+      // Telemetry is optional, and unlike the run clocks these are free strings.
+      const start = Date.parse(session.startedAt);
+      const last = Date.parse(session.lastActivityAt);
+      if (Number.isFinite(start))
+        add(
+          new Date(start).toISOString(),
+          'Session started',
+          session.sessionId,
+        );
+      if (Number.isFinite(last) && last !== start)
+        add(
+          new Date(last).toISOString(),
+          'Last session activity',
+          session.sessionId,
+        );
+    }
+  }
+  observe(task?.desiredRevision?.observedAt);
+  observe(task?.sourceObservedAt);
+
+  const routing = item?.providerRouting;
+  if (routing) {
+    const accepted = routing.acceptedGeneration;
+    if (accepted && routing.status === 'refused') {
+      events.push({
+        at: accepted.requestedAt,
+        label: 'Provider change accepted',
+        detail: accepted.pipeline,
+        runId: accepted.runId,
+      });
+    }
+    const runId =
+      routing.status === 'accepted' ? accepted?.runId : routing.fromRunId;
+    events.push({
+      at: routing.requestedAt,
+      label: `Provider change ${routing.status}`,
+      detail: [routing.requestedPipeline, routing.actor, routing.reason]
+        .filter(Boolean)
+        .join(' · '),
+      ...(runId && { runId }),
+    });
+  }
+  for (const event of task?.eventResumes?.pending ?? [])
+    events.push({ at: event.receivedAt, label: 'Resume event received' });
+  if (item?.closedAt)
+    events.push({ at: item.closedAt, label: 'Work item closed' });
+
+  // Stable sort preserves generation and append order even for simultaneous
+  // transitions (e.g. a lost run and its automatic retry).
+  return events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}

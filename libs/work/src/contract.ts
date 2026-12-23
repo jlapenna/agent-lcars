@@ -237,6 +237,14 @@ export const itemStateSchema = z.enum([
   'canceled',
 ]);
 
+const itemTimelineEventSchema = z.strictObject({
+  at: z.iso.datetime({ offset: true }),
+  label: z.string(),
+  detail: z.string().optional(),
+  runId: z.string().optional(),
+});
+export type ItemTimelineEvent = z.infer<typeof itemTimelineEventSchema>;
+
 export const itemViewSchema = z.strictObject({
   id: workIdSchema,
   state: itemStateSchema,
@@ -750,8 +758,20 @@ export const itemsContract = {
       }),
     )
     .errors({ NOT_FOUND: { message: 'No such item' } })
-    .input(z.strictObject({ id: workIdSchema }))
-    .output(itemViewSchema),
+    .input(
+      z.strictObject({
+        id: workIdSchema,
+        timeline: z
+          .literal('full')
+          .optional()
+          .describe('Include recorded item events in chronological order.'),
+      }),
+    )
+    .output(
+      itemViewSchema.extend({
+        timeline: z.array(itemTimelineEventSchema).optional(),
+      }),
+    ),
   list: base
     .meta(
       openapi({

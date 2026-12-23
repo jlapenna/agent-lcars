@@ -27,7 +27,7 @@ export default consolePage<PageProps>({
   access: 'signed-in',
   async render({ route, session }) {
     const { id } = await route.params;
-    const [err, item] = await getItem({ id });
+    const [err, item] = await getItem({ id, timeline: 'full' });
 
     if (err?.code === 'NOT_FOUND') {
       notFound();
