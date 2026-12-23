@@ -17,8 +17,8 @@ import { DataTable } from '../data-table';
 import { OpsPanel } from '../ops-primitives';
 import { Conversation } from '../work/conversation';
 import { deliveryRefs, DeployStatus } from '../work/deploy-status';
-import { pullRequest } from '../work/thread-history';
 import { safeHttpUrl } from '../work/safe-url';
+import { pullRequest } from '../work/thread-history';
 import { RunRow } from './runs-section';
 import { SessionHistory } from './session-history';
 
