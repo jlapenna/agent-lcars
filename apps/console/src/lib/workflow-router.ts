@@ -12,7 +12,12 @@ const operator = os.use(async ({ context, next }) => {
   if (!p?.scopes.has('work.operator')) throw new ORPCError('UNAUTHORIZED');
   if (p.sourceRepository !== undefined) throw new ORPCError('FORBIDDEN');
   return next({
-    context: { owner: p.principal, session: p.via === 'session' },
+    context: {
+      owner: p.principal,
+      session: p.via === 'session',
+      manageScheduled:
+        p.pipelines.includes('goose') && p.pipelines.includes('codex'),
+    },
   });
 });
 
@@ -36,6 +41,7 @@ export const workflowRouter = os.router({
       session: context.session,
       expireItemSessions: context.runtime.expireItemSessions,
       cancel: true,
+      manageScheduled: context.manageScheduled,
       now: context.now(),
       grants: context.grants(),
     });
@@ -44,12 +50,28 @@ export const workflowRouter = os.router({
   }),
   get: operator.get.handler(async ({ context, input }) => {
     const doc = await context.runtime.store.readWorkflow(input.id);
-    if (doc?.owner !== context.owner) throw new ORPCError('NOT_FOUND');
+    if (
+      !doc ||
+      (doc.owner !== context.owner &&
+        !(doc.sourceJobWorkId && context.manageScheduled))
+    )
+      throw new ORPCError('NOT_FOUND');
     return workflowViewSchema.parse(doc.view);
   }),
-  list: operator.list.handler(async ({ context }) => ({
-    workflows: (await context.runtime.store.recentWorkflows(context.owner)).map(
-      (doc) => workflowViewSchema.parse(doc.view),
-    ),
-  })),
+  list: operator.list.handler(async ({ context }) => {
+    const { store } = context.runtime;
+    const [personal, scheduled] = await Promise.all([
+      store.recentWorkflows(context.owner),
+      context.manageScheduled ? store.recentWorkflows({ scheduled: true }) : [],
+    ]);
+    return {
+      workflows: [
+        ...personal,
+        ...scheduled.filter((doc) => doc.owner !== context.owner),
+      ]
+        .sort((a, b) => b.id.localeCompare(a.id))
+        .slice(0, 50)
+        .map((doc) => workflowViewSchema.parse(doc.view)),
+    };
+  }),
 });

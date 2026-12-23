@@ -296,6 +296,7 @@ export interface RunRef {
 /** The Work layer owns the plan and projection. Only live dependencies
  * participate in the next transaction or receive event wakeups. */
 export const workflowDocumentSchema = z.strictObject({
+  sourceJobWorkId: z.string().optional(),
   id: z.string(),
   owner: z.string(),
   session: z.boolean(),
@@ -318,7 +319,9 @@ export interface WorkflowTransaction {
 
 export interface OrchestratorStore extends IssueSnapshotReader {
   readWorkflow(id: string): Promise<WorkflowDocument | undefined>;
-  recentWorkflows(owner: string): Promise<WorkflowDocument[]>;
+  recentWorkflows(
+    owner: string | { scheduled: true },
+  ): Promise<WorkflowDocument[]>;
   activeWorkflowIds(workId?: string): Promise<string[]>;
   transactWorkflow(
     input: WorkflowTransaction,

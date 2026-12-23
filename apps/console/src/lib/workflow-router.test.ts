@@ -111,4 +111,44 @@ it('admits immutable owner-scoped workflows through the real Work handler', asyn
   ]);
   expect((await call('POST', path + '/cancel')).json.state).toBe('canceled');
   expect(await store.listLiveRuns()).toEqual([]);
+
+  // A scheduled parent is shared with jobs operators, unlike an authored plan.
+  const scheduled = ulid();
+  const scheduledPath = '/workflows/' + scheduled;
+  const shared = { ...operator, pipelines: ['goose', 'codex'] };
+  const view = {
+    ...created.json,
+    id: scheduled,
+    state: 'running',
+    steps: [{ key: 'one', state: 'waiting' }],
+  };
+  await store.transactWorkflow({
+    id: scheduled,
+    linkedIds: [],
+    decide: () => ({
+      document: {
+        id: scheduled,
+        owner: 'svc:test-jobs',
+        session: false,
+        sourceJobWorkId: ulid(),
+        active: true,
+        workIds: [],
+        view,
+      },
+      decisions: [],
+    }),
+  });
+  expect((await call('GET', scheduledPath)).status).toBe(404);
+  expect((await call('POST', scheduledPath + '/cancel')).status).toBe(404);
+  expect((await call('GET', scheduledPath, undefined, shared)).json).toEqual(
+    view,
+  );
+  expect(
+    (await call('GET', '/workflows', undefined, shared)).json.workflows,
+  ).toContainEqual(view);
+  expect((await call('PUT', scheduledPath, { plan }, shared)).status).toBe(404);
+  expect(
+    (await call('POST', scheduledPath + '/cancel', undefined, shared)).json
+      .state,
+  ).toBe('canceled');
 });
