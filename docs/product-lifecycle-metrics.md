@@ -57,7 +57,9 @@ observation denominator. Check a live export with `promtool check metrics`.
 The full export and the shared executor use the same rolling hour of
 settled GitHub and Linear issue follow-ups, grouped by the admitted pipeline.
 Use the terminal event clock. Count each recorded reply, redispatch or
-event admission once. Exclude first dispatches, standalone Work, PR reviews,
+event admission once, including returns from a dependent agent. Manually
+selected sessions contribute resume outcomes but are outside automatic
+eligibility. Exclude first dispatches, standalone Work, PRs,
 internal retries and fallbacks, and legacy runs without a recorded decision.
 
 - `lcars_product_session_eligible_window{pipeline}` counts automatic

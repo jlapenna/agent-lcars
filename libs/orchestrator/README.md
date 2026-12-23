@@ -128,8 +128,8 @@ owns the full placement contract. The first accepted heartbeat records
 without moving the startup deadline. A short worker may complete before its
 first heartbeat, provided it reports before the startup deadline.
 
-A follow-up can record an optional `sessionDecision` with its scope (issue or
-standalone work) and the bounded reason for resuming or starting fresh.
+A follow-up can record an optional `sessionDecision` with its scope (issue,
+pull request or standalone work) and the bounded reason for resuming or starting fresh.
 It is admission evidence, independent of the worker parameters and restore
 result. Use the issue decisions for [reuse metrics](../../docs/product-lifecycle-metrics.md#issue-session-reuse).
 
