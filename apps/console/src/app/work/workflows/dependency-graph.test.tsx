@@ -1,0 +1,109 @@
+import { workflowPlanSchema } from '@agent-lcars/work';
+import { MantineProvider } from '@mantine/core';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+
+import { cancelWorkflow, createWorkflow } from './actions';
+import { DependencyGraph } from './dependency-graph';
+import { graphLayout, nodeHeight } from './graph-layout';
+import { WorkflowControls } from './workflow-controls';
+
+vi.mock('./actions', () => ({
+  createWorkflow: vi.fn(),
+  cancelWorkflow: vi.fn(),
+}));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+}));
+
+const id = '01M8CE6BS51XFPGFHJ5P5E6AWM';
+const spec = {
+  title: 'Check the release',
+  description: 'Run verification',
+  target: { repo: 'example/app' },
+  pipeline: 'codex',
+};
+const plan = workflowPlanSchema.parse({
+  title: 'Release',
+  steps: [
+    { key: 'join', spec, needs: ['api', 'web', 'start'], when: 'merged' },
+    { key: 'api', spec, needs: ['start'] },
+    { key: 'start', workId: id },
+    { key: 'web', spec, needs: ['start'] },
+  ],
+});
+
+it('lays out unordered forks, joins and a direct bypass without overlapping steps', () => {
+  const { nodes, edges } = graphLayout(plan.steps);
+  const [start, api, web, join] = nodes;
+  expect(nodes.map((n) => n.step.key)).toEqual(['start', 'api', 'web', 'join']);
+  expect(api!.y).toBe(web!.y);
+  expect(api!.x).toBeLessThan(web!.x);
+  expect(start!.y + nodeHeight).toBeLessThan(api!.y);
+  expect(join!.y).toBeGreaterThan(web!.y + nodeHeight);
+  expect(edges).toHaveLength(5);
+  expect(edges.filter((e) => e.to === 'join').map((e) => e.from)).toEqual([
+    'api',
+    'web',
+    'start',
+  ]);
+  expect(edges.find((e) => e.from === 'start' && e.to === 'join')?.d).toContain(
+    'H',
+  );
+});
+
+it('shows the selected result, its neighbors, and its native evidence', () => {
+  render(
+    <DependencyGraph
+      plan={plan}
+      results={[
+        {
+          key: 'start',
+          state: 'done',
+          workId: id,
+          mergeCommit: 'a'.repeat(40),
+        },
+        { key: 'api', state: 'parked', reason: 'Choose API version' },
+        { key: 'web', state: 'running' },
+        { key: 'join', state: 'waiting' },
+      ]}
+    />,
+  );
+  const detail = within(screen.getByRole('group', { name: 'Selected step' }));
+  expect(detail.getByText('Choose API version')).toBeVisible();
+  fireEvent.click(detail.getByRole('button', { name: /join/ }));
+  expect(detail.getByText('After all prerequisites merge')).toBeVisible();
+  expect(detail.getAllByRole('button')).toHaveLength(3);
+  expect(
+    screen.getByRole('button', { name: /^join ·/, pressed: true }),
+  ).toHaveFocus();
+  fireEvent.click(detail.getByRole('button', { name: /start/ }));
+  expect(detail.getByRole('link')).toHaveAttribute('href', '/work/' + id);
+  expect(detail.getByText('a'.repeat(40))).toBeVisible();
+});
+
+it('redraws a valid draft and removes stale previews when a dependency becomes cyclic', () => {
+  render(
+    <MantineProvider>
+      <WorkflowControls repo="example/app" />
+    </MantineProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'New workflow' }));
+  const editor = screen.getByLabelText(/^Workflow plan/);
+  fireEvent.change(editor, { target: { value: JSON.stringify(plan) } });
+  const start = screen.getByRole('button', { name: 'Start workflow' });
+  expect(start).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: /^join ·/ }));
+  expect(screen.getByText('After all prerequisites merge')).toBeVisible();
+  const cycle = { ...plan, steps: [{ key: 'loop', spec, needs: ['loop'] }] };
+  fireEvent.change(editor, { target: { value: JSON.stringify(cycle) } });
+  expect(
+    screen.queryByRole('region', { name: 'Step dependencies' }),
+  ).toBeNull();
+  expect(screen.getByText(/cyclic dependency/)).toBeVisible();
+  expect(start).toBeDisabled();
+  fireEvent.change(editor, { target: { value: '{' } });
+  expect(screen.getByText(/valid JSON/)).toBeVisible();
+  expect(createWorkflow).not.toHaveBeenCalled();
+  expect(cancelWorkflow).not.toHaveBeenCalled();
+});
