@@ -263,6 +263,15 @@ record supports it. Surface waits of at least a minute between dispatch and
 runner claim. Keep routine startup, heartbeat and session evidence out of
 the main story. Do not infer a cause or outcome from missing evidence.
 
+For follow-ups, show the strongest session evidence for each attempt.
+Distinguish a requested resume, a restored archive, activity confirming a
+resumed conversation, and a failed restore. Show a fresh start after
+provider startup, distinguishing the operator's explicit choice from a run
+with no compatible session selected. Link the previous session only for
+people with session access. On a current restore failure with available
+controls, link to Actions and explain how to retry in a new session.
+Opening the link never dispatches work.
+
 An in-place Event log retains every observation, exact UTC time, details and
 links to run records. It interleaves
 the runs' recorded transitions (including repeated states, retries, replies,

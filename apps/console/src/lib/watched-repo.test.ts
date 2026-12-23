@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   matchingAgentPipelines,
   matchingReplyPipelines,
+  replyOptions,
   selectedAgentPipeline,
   selectedReplyPipeline,
   supportedAgentLabels,
@@ -15,6 +16,25 @@ import {
 const standardRepo: WatchedRepo = { owner: 'example', name: 'standard' };
 
 describe('watched repository agent capabilities', () => {
+  it('offers fresh recovery only for assigned or assignable issues', () => {
+    const issue = {
+      repo: standardRepo,
+      kind: 'issue' as const,
+      labels: ['agent:codex'],
+    };
+    expect(replyOptions(issue).freshAvailable).toBe(true);
+    expect(replyOptions({ ...issue, labels: [] }).freshAvailable).toBe(true);
+    expect(replyOptions({ ...issue, kind: 'pr' }).freshAvailable).toBe(false);
+    expect(
+      replyOptions({ ...issue, repo: { ...standardRepo, agents: false } })
+        .freshAvailable,
+    ).toBe(false);
+    expect(
+      replyOptions({ ...issue, labels: ['agent:codex', 'agent:claude'] })
+        .freshAvailable,
+    ).toBe(false);
+  });
+
   it('uses standard integrations when agents is omitted', () => {
     expect(supportedAgentPipelines(standardRepo)).toEqual([
       'claude',

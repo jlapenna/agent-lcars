@@ -3299,6 +3299,86 @@ describe('heartbeat', () => {
     expect((await store.readRun(runId))!.leaseExpiresAt).toBe(after);
   });
 
+  it.each(['restored', 'failed'] as const)(
+    'keeps the first authenticated archive result (%s) separate from provider start',
+    async (sessionRestore) => {
+      const { store, orchestrator, now, setNow } = fixture();
+      const runId = await seedQueuedRun(store, orchestrator, {
+        workId: wid('work-restore'),
+        now: NOW,
+        params: {
+          mode: 'reply',
+          resumeSessionId: 'sess_1',
+          resumeTranscriptGcsUri: 'gs://bucket/1',
+        },
+      });
+      const token = mintRunToken();
+      await store.claimQueuedRun({
+        pipelines: ['claude'],
+        now: NOW,
+        claimedBy: 'runner-1',
+        claimedBySubject: 'google:autoscaler@example.iam.gserviceaccount.com',
+        tokenHash: hashRunToken(token),
+      });
+      const ctx = { store, orchestrator, now, ...context, bearerToken: token };
+      const path = runPath(runId, '/heartbeat');
+      expect(
+        (
+          await call({ ...ctx, bearerToken: 'wrong' }, 'POST', path, {
+            sessionRestore,
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (await call(ctx, 'POST', path, { sessionRestore: 'unknown' })).status,
+      ).toBe(400);
+      expect(
+        (await store.readRun(runId))?.queue?.sessionRestore,
+      ).toBeUndefined();
+      expect((await call(ctx, 'POST', path, { sessionRestore })).status).toBe(
+        200,
+      );
+      setNow('2026-08-26T10:01:00.000Z');
+      await call(ctx, 'POST', path, {
+        sessionRestore: sessionRestore === 'restored' ? 'failed' : 'restored',
+      });
+      const queue = (await store.readRun(runId))?.queue;
+      expect(queue?.sessionRestore).toEqual({
+        status: sessionRestore,
+        observedAt: NOW,
+      });
+      expect(queue?.providerProcessStartedAt).toBeUndefined();
+      if (sessionRestore === 'restored')
+        await call(ctx, 'POST', path, { providerProcessStarted: true });
+      const resumedAt = '2026-08-26T10:01:05.000Z';
+      setNow('2026-08-26T10:01:10.000Z');
+      const sessionsFor = vi.fn().mockResolvedValue([
+        {
+          runId,
+          sessionId: 'sess_1',
+          startedAt: NOW,
+          lastActivityAt: resumedAt,
+        },
+      ]);
+      const done = await call(
+        { ...ctx, sessionsFor },
+        'POST',
+        runPath(runId, '/complete'),
+        {
+          outcome: 'runner-failed',
+          message: 'Later failure',
+        },
+      );
+      expect(done.status).toBe(200);
+      expect(sessionsFor.mock.calls).toEqual(
+        sessionRestore === 'restored' ? [[[runId]]] : [],
+      );
+      expect(
+        (await store.readRun(runId))?.queue?.sessionRestore?.resumedAt,
+      ).toBe(sessionRestore === 'restored' ? resumedAt : undefined);
+    },
+  );
+
   it('records only the first authenticated provider-process observation', async () => {
     const { store, orchestrator, now, setNow } = fixture();
     const runId = await seedQueuedRun(store, orchestrator, {
@@ -3320,6 +3400,10 @@ describe('heartbeat', () => {
     expect(
       (await store.readRun(runId))!.queue!.providerProcessStartedAt,
     ).toBeUndefined();
+    await call(ctx, 'POST', runPath(runId, '/heartbeat'), {
+      sessionRestore: 'restored',
+    });
+    expect((await store.readRun(runId))?.queue?.sessionRestore).toBeUndefined();
     setNow('2026-08-26T10:01:00.000Z');
     expect(
       (

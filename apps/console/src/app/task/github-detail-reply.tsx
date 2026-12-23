@@ -6,11 +6,7 @@ import { useState, useTransition } from 'react';
 
 import type { ActionItem } from '../../lib/action-items';
 import type { Pipeline } from '../../lib/primary-action';
-import {
-  matchingAgentPipelines,
-  selectedReplyPipeline,
-  supportedAgentPipelines,
-} from '../../lib/watched-repo';
+import { replyOptions } from '../../lib/watched-repo';
 import { type ReplyResult, replyToItem } from '../actions';
 import { ReplyDialog } from '../item/reply-dialog';
 import { NewSessionCheckbox } from '../new-session-checkbox';
@@ -34,13 +30,8 @@ export function GithubDetailReply({
   const [retry, setRetry] =
     useState<Extract<ReplyResult, { ok: true }>['retry']>();
   const [pending, startTransition] = useTransition();
-  const assigned = selectedReplyPipeline(item.repo, item.labels, item.kind);
-  const canStartFresh = item.kind === 'issue' && Boolean(assigned ?? chosen);
-  const targets =
-    assigned === undefined &&
-    matchingAgentPipelines(item.repo, item.labels).length === 0
-      ? supportedAgentPipelines(item.repo)
-      : [];
+  const { assigned, targets, freshAvailable } = replyOptions(item);
+  const canStartFresh = freshAvailable && Boolean(assigned ?? chosen);
   return (
     <Stack gap="xs">
       <Group>

@@ -27,6 +27,48 @@ function show(
 }
 
 describe('item timeline', () => {
+  it.each([true, false])(
+    'shows one continuity milestone, preserves the log and gates session links (access=%s)',
+    (canViewSessions) => {
+      const events = [
+        'Session resume requested',
+        'Session archive restored',
+        'Resumed the previous session',
+      ].map((label, i) => ({
+        ...event('03:00:0' + i, label, r2),
+        sessionId: 'sess_1',
+      }));
+      render(
+        <MantineProvider>
+          <ItemTimeline
+            events={events}
+            runs={[]}
+            title="Rework"
+            canViewSessions={canViewSessions}
+          />
+        </MantineProvider>,
+      );
+      const story = within(
+        screen.getByRole('list', { name: 'Work milestones' }),
+      );
+      expect(story.getAllByRole('listitem')).toHaveLength(1);
+      expect(story.getByText('Resumed the previous session')).toBeVisible();
+      expect(
+        story
+          .queryByRole('link', { name: 'Previous session' })
+          ?.getAttribute('href'),
+      ).toBe(canViewSessions ? '/sessions/sess_1' : undefined);
+      fireEvent.click(screen.getByText(/Event log/));
+      expect(screen.getByText('Session resume requested')).toBeVisible();
+      expect(screen.getByText('Session archive restored')).toBeVisible();
+    },
+  );
+
+  it('keeps an unconfirmed request distinct from a successful restore', () => {
+    const story = show([event('03:00:00', 'Session resume requested', r1)]);
+    expect(story.getByText('Restore unconfirmed.')).toBeVisible();
+  });
+
   it('explains repeated setbacks, automatic recovery, a long wait and the actual result', () => {
     const failed = {
       ok: false,

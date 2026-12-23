@@ -239,6 +239,24 @@ describe('resumeTranscript', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it.each(['invalid', '{}', '{"info":{"id":"ses_other"}}'])(
+    'refuses a malformed or mismatched OpenCode archive before import (%s)',
+    async (contents) => {
+      const runOpenCode = vi.fn();
+      const result = await resumeTranscript({
+        agent: 'opencode',
+        sessionId: 'ses_1',
+        transcriptGcsUri: 'gs://b/runs/r1/opencode/ses_1.export.json',
+        cwd: '/home/runner/_work/checkout',
+        claudeProjectsDir: '/home/runner/.claude/projects',
+        download: async () => contents,
+        runOpenCode,
+      });
+      expect(result).toBeUndefined();
+      expect(runOpenCode).not.toHaveBeenCalled();
+    },
+  );
+
   it('imports an opencode export through the trusted binary', async () => {
     const ran: string[][] = [];
     const path = await resumeTranscript({

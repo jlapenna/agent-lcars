@@ -68,6 +68,19 @@ latest run again in the transaction before recording both the session ID
 and restore URI. A duplicate delivery keeps the original decision. Once
 recorded, a restore failure remains visible to the operator.
 
+A saved session ID and archive URI record intent. The runner reports the
+archive restore result through its authenticated heartbeat. Only the first
+result for the current claim and a complete resume request counts. Missing
+reports, including those from older runners, leave the outcome unconfirmed.
+Only matching activity in the requested session on this run after both
+restoration and provider startup confirms the agent continued the conversation.
+At completion, retain that activity time on the run when available so a
+later resume of the same session cannot erase the confirmation. A missing
+or unavailable telemetry read leaves continuation unconfirmed and never
+blocks settlement.
+A restore error stops the run before the provider starts. Starting over
+requires an explicit operator choice.
+
 ## Authorized label provider handoff
 
 A sole `agent:*` replacement from the Console administrator allowlist uses

@@ -15,10 +15,14 @@ export function ItemTimeline({
   events,
   title,
   runs,
+  canViewSessions = false,
+  recoveryRunId,
 }: {
   events: ItemTimelineEvent[];
   title: string;
   runs: TimelineRun[];
+  canViewSessions?: boolean;
+  recoveryRunId?: string;
 }) {
   const utc = events.map((event) =>
     event.at.endsWith('Z')
@@ -36,28 +40,51 @@ export function ItemTimeline({
         <div className="item-timeline">
           {story.length > 0 ? (
             <ol className="timeline-track" aria-label="Work milestones">
-              {story.map(({ at, headline, detail, ref }, i) => {
-                const href = safeHttpUrl(ref);
-                const newDay =
-                  at.slice(0, 10) !== story[i - 1]?.at.slice(0, 10);
-                return (
-                  <li key={i}>
-                    {newDay && (
-                      <span className="timeline-day">
-                        {dayFormat.format(new Date(at))} · UTC
-                      </span>
-                    )}
-                    <time dateTime={at}>{at.slice(11, 19)}</time>
-                    <strong>{headline}</strong>
-                    {detail && <p>{detail}</p>}
-                    {href && (
-                      <Anchor href={href} size="sm">
-                        View deliverable
-                      </Anchor>
-                    )}
-                  </li>
-                );
-              })}
+              {story.map(
+                (
+                  { at, headline, detail, ref, sessionId, restoreFailureRunId },
+                  i,
+                ) => {
+                  const href = safeHttpUrl(ref);
+                  const newDay =
+                    at.slice(0, 10) !== story[i - 1]?.at.slice(0, 10);
+                  return (
+                    <li key={i}>
+                      {newDay && (
+                        <span className="timeline-day">
+                          {dayFormat.format(new Date(at))} · UTC
+                        </span>
+                      )}
+                      <time dateTime={at}>{at.slice(11, 19)}</time>
+                      <strong>{headline}</strong>
+                      {detail && <p>{detail}</p>}
+                      {canViewSessions && sessionId && (
+                        <Anchor
+                          size="sm"
+                          href={`/sessions/${encodeURIComponent(sessionId)}`}
+                        >
+                          Previous session
+                        </Anchor>
+                      )}
+                      {restoreFailureRunId &&
+                        recoveryRunId === restoreFailureRunId && (
+                          <p>
+                            <Anchor href="#item-actions" size="sm">
+                              Go to Actions
+                            </Anchor>{' '}
+                            and open Reply or Retry. Choose an agent if needed,
+                            then select <b>Start a new session</b>.
+                          </p>
+                        )}
+                      {href && (
+                        <Anchor href={href} size="sm">
+                          View deliverable
+                        </Anchor>
+                      )}
+                    </li>
+                  );
+                },
+              )}
             </ol>
           ) : (
             <Text c="dimmed" size="sm">

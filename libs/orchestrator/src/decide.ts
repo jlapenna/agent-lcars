@@ -807,6 +807,7 @@ export function renewLease(input: {
   claimFingerprint?: string;
   providerProcessStarted?: boolean;
   firstHeartbeatNote?: string;
+  sessionRestore?: 'restored' | 'failed';
 }): Decision | Refusal {
   const { now, task, run } = input;
   if (
@@ -831,6 +832,18 @@ export function renewLease(input: {
             queue: {
               ...run.queue,
               firstHeartbeatAt: run.queue.firstHeartbeatAt ?? now,
+              ...(input.sessionRestore &&
+              input.claimFingerprint !== undefined &&
+              run.params?.['resumeSessionId'] &&
+              run.params['resumeTranscriptGcsUri'] &&
+              !run.queue.sessionRestore
+                ? {
+                    sessionRestore: {
+                      status: input.sessionRestore,
+                      observedAt: now,
+                    },
+                  }
+                : {}),
               ...(input.providerProcessStarted === true &&
               input.claimFingerprint !== undefined &&
               run.queue.providerProcessStartedAt === undefined

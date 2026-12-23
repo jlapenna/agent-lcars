@@ -2716,6 +2716,7 @@ describe('items routes', () => {
       const run = r.json.runs.at(-1);
       const stored = await ctx.runtime.store.readRun(run.runId);
       expect(stored?.params?.['resumeSessionId']).toBeUndefined();
+      expect(stored?.params?.['replyResumeRequested']).toBe('false');
     });
 
     it('omits the resume request when the pipeline switches', async () => {

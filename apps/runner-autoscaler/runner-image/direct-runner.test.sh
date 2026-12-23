@@ -333,6 +333,9 @@ JSON
     ;;
   */heartbeat)
     echo heartbeat >> "$HEARTBEAT_LOG"
+    if [[ "$config_body" == *sessionRestore* ]]; then
+      printf '%s\n' "$config_body" | sed -n 's/^data = "\(.*\)"$/\1/p' | tr -d '\\' >> "$HEARTBEAT_LOG.restore"
+    fi
     if grep -q '^write-out = ' <<<"$config_body"; then
       [ "${FAKE_STARTUP_TRANSPORT_FAIL:-}" != 1 ] || exit 7
       # The existing {runId, expiresAt} response is the compatibility surface;
@@ -950,7 +953,12 @@ fi
 if [ "${FAKE_RESUME_EMPTY:-}" = "1" ]; then
   exit 0
 fi
-echo "/fake/claude/projects/-fake-cwd/sess_1.jsonl"
+if [[ " $* " == *" --agent opencode "* ]]; then
+  echo "${FAKE_IMPORT_ID:-sess_1}"
+else
+  echo '{}' > "$RUNNER_TEMP/resumed.jsonl"
+  echo "$RUNNER_TEMP/resumed.jsonl"
+fi
 FAKE
   chmod +x "$bindir/node"
   cat > "$bindir/provider-node" <<'FAKE'
@@ -1338,6 +1346,7 @@ jq -e '.outcome == "completion-callback-failed"
 # lcars`, so prepare.sh's own `assert-consumer-boundaries.sh` call takes its
 # "any other repository" branch and returns immediately.
 run_scenario happy-path
+grep -qxF '{"sessionRestore":"restored"}' "$HEARTBEAT_LOG.restore" || fail "missing archive receipt"
 
 [ "$rc" -eq 0 ] || fail "happy path: expected exit 0, got $rc"
 [ -f "$COMPLETE_LOG" ] || fail "happy path: direct-runner.sh never called POST .../complete"
@@ -1689,6 +1698,7 @@ if grep -q -- 'exec resume' "$CODEX_ARGS_LOG"; then
   fail "codex no-resume: codex received a resume subcommand despite no resume field in the brief ($(cat "$CODEX_ARGS_LOG"))"
 fi
 
+[ ! -e "$HEARTBEAT_LOG.restore" ] || fail "fresh thread reported a session restore"
 echo "scenario codex-no-resume: OK"
 
 # --- Scenario 1a-ii: a requested Codex restore that fails is fatal ----------
@@ -2117,7 +2127,23 @@ if grep -q -- 'run --standalone --model' "$OPENCODE_ARGS_LOG"; then
   fail "opencode resume-failed: provider run started after a failed restore ($(cat "$OPENCODE_ARGS_LOG"))"
 fi
 
+grep -qxF '{"sessionRestore":"failed"}' "$HEARTBEAT_LOG.restore" || fail "missing OpenCode restore failure"
 echo "scenario opencode-resume-failed: OK"
+
+# The real sidecar exits zero with empty stdout for a failed import.
+for bad_import in empty mismatch; do
+  if [ "$bad_import" = empty ]; then
+    FAKE_RESUME_EMPTY=1 run_scenario "opencode-import-$bad_import" opencode
+  else
+    FAKE_IMPORT_ID=wrong run_scenario "opencode-import-$bad_import" opencode
+  fi
+  [ "$rc" -ne 0 ] || fail "OpenCode accepted $bad_import receipt"
+  grep -qxF '{"sessionRestore":"failed"}' "$HEARTBEAT_LOG.restore" || fail "missing $bad_import restore failure"
+  grep -q 'Session restore failed' "$COMPLETE_LOG" || fail "missing actionable failure"
+  if grep -q -- 'run --standalone --model' "$OPENCODE_ARGS_LOG"; then
+    fail "OpenCode launched after $bad_import receipt"
+  fi
+done
 
 # Native Work outcomes have no GitHub issue thread.  The direct runner must
 # export the exact attempt and the common private outcome-file path to every
