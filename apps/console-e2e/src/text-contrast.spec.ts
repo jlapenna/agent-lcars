@@ -24,7 +24,7 @@ import { setE2eAdminUser } from './util/e2e-test-utils';
  *
  * Two traps are handled in `contrastFailures` below and are the reason the
  * first two versions of this measurement reported numbers that were simply
- * false. Both are documented in docs/console-design-system.md.
+ * false. Both are documented in design/DESIGN.md.
  */
 
 const ROUTES = [
