@@ -67,6 +67,13 @@ from the source, never from elapsed time. Keep native transcripts and the
 summary reducers independent of the display format. A replacement converter
 must preserve the existing fixtures, including restricted OpenCode exports.
 
+The OpenCode timeline reads both 1.x `info`/`parts` messages and 2.x flat
+messages in a single session export. Preserve turn order, tool IDs, timing,
+explicit tool failures, text outputs and idle outcomes. A pending tool or a
+completion without visible output must not acquire a successful result from
+a timestamp alone. Keep redacted turns readable. Omit synthetic prompts,
+reasoning, attachments, snapshots and arbitrary metadata.
+
 OpenCode's native store is one SQLite database, so the watcher first uses the
 supported `opencode session list --standalone` (up to `LIST_MAX_COUNT` = 10,000
 sessions) and sanitized `opencode session export --standalone` CLI surface to
