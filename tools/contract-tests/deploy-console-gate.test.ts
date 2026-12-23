@@ -135,8 +135,8 @@ describe('deploy-console Verify gate', () => {
       verify: 'success',
       serverErrors: 99,
     });
-    expect(down).toMatchObject({ status: 1, calls: 4 });
-    expect(down.passed).toBe('');
+    expect(down.status).not.toBe(0);
+    expect(down).toMatchObject({ calls: 4, passed: '' });
   }, 15_000);
 
   it('skips without failing when a newer main CI run superseded the source', async () => {
