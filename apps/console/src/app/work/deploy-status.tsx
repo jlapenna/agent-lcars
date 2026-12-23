@@ -11,12 +11,13 @@ import { createOrchestratorRuntime } from '../../lib/orchestrator-runtime';
 import { repoKey } from '../../lib/watched-repo';
 import { RelativeTime } from '../relative-time';
 import { resultRefs } from './result-refs';
-import { pullRequest } from './thread-history';
+import { pullRequest, uniquePullRequests } from './thread-history';
 
 export function githubAnchor(id: string) {
   const match = /^([\w.-]+\/[\w.-]+)#([1-9]\d{0,9})$/.exec(id);
   if (!match) return;
-  const repo = getWatchedRepos().find((r) => repoKey(r) === match[1]);
+  const name = match[1]?.toLowerCase();
+  const repo = getWatchedRepos().find((r) => repoKey(r).toLowerCase() === name);
   return repo ? { repo, number: Number(match[2]) } : undefined;
 }
 
@@ -44,14 +45,10 @@ export function deliveryRefs(run: ItemRunView, admin: boolean) {
 // Keep the most recent ten distinct PRs in both views. All other outputs
 // stay available as plain links, without extra projection reads.
 export function recentPulls(refs: string[]) {
-  const pulls = new Map<string, string>();
-  for (const href of refs) {
-    const key = pullRequest(href);
-    if (!key) continue;
-    pulls.delete(key);
-    pulls.set(key, href);
-  }
-  return new Map([...pulls].slice(-10));
+  // Walk newest first for selection, then display in conversation order.
+  return uniquePullRequests([...refs].reverse())
+    .slice(0, 10)
+    .reverse();
 }
 
 export async function DeployStatus({

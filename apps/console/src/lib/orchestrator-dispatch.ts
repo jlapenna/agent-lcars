@@ -41,6 +41,11 @@ import { publishFleetTriage } from './fleet-triage-publish';
 import { recordTriagePublication } from './fleet-triage-work';
 import { loadGithubAnchorLifecycle } from './github-anchor-lifecycle';
 import type { DispatchTokenProvider } from './github-app-tokens';
+import {
+  createGithubClient,
+  type GithubHttpError,
+  isGithubHttpError,
+} from './github-client';
 import { admitHandoffSummary } from './handoff-summary-work';
 import { issueReferenceForTask } from './issue-trackers';
 import { deliverLinearOutcome } from './linear-outcome';
@@ -111,10 +116,6 @@ const FALLBACK_TRIGGER_TEXT: Record<
   'agent-failed': 'agent failure',
   'queue-stall': 'run waited unclaimed',
 };
-
-/** GitHub's REST API accepts a bearer token for both endpoints this module
- * calls. */
-const GITHUB_API = 'https://api.github.com';
 
 /**
  * Bounds how long a single outbox entry may keep failing actual delivery
@@ -684,9 +685,8 @@ async function claimGithubAnchor(
   target: AnchorTarget,
 ): Promise<void> {
   if (target.issue === undefined) return;
-  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
-  const apiBaseUrl = githubApiBaseUrl(deps);
   const { repo, issue } = target;
+  const [owner, name] = repo.split('/');
 
   let token: string;
   try {
@@ -701,52 +701,46 @@ async function claimGithubAnchor(
     return;
   }
 
+  const client = createGithubClient(token, {
+    baseUrl: deps.githubApiBaseUrl,
+    fetch: deps.fetchImpl,
+  });
+
   try {
-    const response = await fetchImpl(
-      `${apiBaseUrl}/repos/${repo}/issues/${issue}/reactions`,
-      {
-        method: 'POST',
-        headers: githubHeaders(token),
-        body: JSON.stringify({ content: 'eyes' }),
-      },
-    );
-    if (!response.ok) {
+    await client.rest.reactions.createForIssue({
+      owner,
+      repo: name,
+      issue_number: issue,
+      content: 'eyes',
+    });
+  } catch (error) {
+    if (isGithubHttpError(error)) {
       logger.error(
         'agent-lcars: claim projection (reaction) failed for %s#%s: %s %s',
         repo,
         issue,
-        response.status,
-        await response.text(),
+        error.response.status,
+        githubErrorBodyText(error.response.data),
+      );
+    } else {
+      logger.error(
+        'agent-lcars: claim projection (reaction) failed for %s#%s:',
+        repo,
+        issue,
+        error,
       );
     }
-  } catch (error) {
-    logger.error(
-      'agent-lcars: claim projection (reaction) failed for %s#%s:',
-      repo,
-      issue,
-      error,
-    );
   }
 
   try {
     const login = agentFleetLogin();
-    const response = await fetchImpl(
-      `${apiBaseUrl}/repos/${repo}/issues/${issue}/assignees`,
-      {
-        method: 'POST',
-        headers: githubHeaders(token),
-        body: JSON.stringify({ assignees: [login] }),
-      },
-    );
-    if (!response.ok) {
-      logger.error(
-        'agent-lcars: claim projection (assignee) failed for %s#%s: %s %s',
-        repo,
-        issue,
-        response.status,
-        await response.text(),
-      );
-    } else if (!(await assigneeWasAttached(response, login))) {
+    const { data } = await client.rest.issues.addAssignees({
+      owner,
+      repo: name,
+      issue_number: issue,
+      assignees: [login],
+    });
+    if (!assigneeWasAttached(data, login)) {
       // GitHub returns 2xx here even when the login lacks push access to
       // the repository (not a collaborator, not assignable) -- it just
       // silently omits it from the response's `assignees` array instead of
@@ -762,12 +756,22 @@ async function claimGithubAnchor(
       );
     }
   } catch (error) {
-    logger.error(
-      'agent-lcars: claim projection (assignee) failed for %s#%s:',
-      repo,
-      issue,
-      error,
-    );
+    if (isGithubHttpError(error)) {
+      logger.error(
+        'agent-lcars: claim projection (assignee) failed for %s#%s: %s %s',
+        repo,
+        issue,
+        error.response.status,
+        githubErrorBodyText(error.response.data),
+      );
+    } else {
+      logger.error(
+        'agent-lcars: claim projection (assignee) failed for %s#%s:',
+        repo,
+        issue,
+        error,
+      );
+    }
   }
 }
 
@@ -783,16 +787,7 @@ async function claimGithubAnchor(
  *  `false` (never throws) for a body that isn't the expected shape, so a
  *  malformed or empty response is treated the same as "not confirmed"
  *  rather than crashing this best-effort projection. */
-async function assigneeWasAttached(
-  response: Response,
-  login: string,
-): Promise<boolean> {
-  let body: unknown;
-  try {
-    body = await response.clone().json();
-  } catch {
-    return false;
-  }
+function assigneeWasAttached(body: unknown, login: string): boolean {
   const assignees =
     typeof body === 'object' && body !== null && 'assignees' in body
       ? (body as { assignees: unknown }).assignees
@@ -814,7 +809,6 @@ async function handleReportOutcome(
   result: DrainOutboxResult,
 ): Promise<void> {
   const { store, tokens } = deps;
-  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
 
   const run = await store.readRun(entry.runId);
   if (run === undefined) {
@@ -913,33 +907,46 @@ async function handleReportOutcome(
           needsHumanLabel: run.state === 'finished' && runNeedsHumanLabel(run),
         };
   if (outcome.body !== undefined) {
-    const url = `${githubApiBaseUrl(deps)}/repos/${target.repo}/issues/${target.issue}/comments`;
-
-    let response: Response;
+    const [owner, name] = target.repo.split('/');
+    let status: number;
     try {
       const token = await tokens.tokenFor(target.repo);
-      response = await fetchImpl(url, {
-        method: 'POST',
-        headers: githubHeaders(token),
-        body: JSON.stringify({ body: outcome.body }),
+      const client = createGithubClient(token, {
+        baseUrl: deps.githubApiBaseUrl,
+        fetch: deps.fetchImpl,
       });
+      ({ status } = await client.rest.issues.createComment({
+        owner,
+        repo: name,
+        issue_number: target.issue,
+        body: outcome.body,
+      }));
     } catch (error) {
+      if (isGithubHttpError(error)) {
+        const failure = `issue comment returned ${error.response.status}`;
+        if (isPermanentGithubRejection(error)) {
+          // Retrying cannot succeed: the anchor is gone, locked, or outside
+          // this installation's reach. Retire it now rather than spend the
+          // 72-hour retry window on it (#3699).
+          await settleClaim(deps, entry, 'failed');
+          result.failed.push({ entryId: entry.entryId, error: failure });
+          logOutboxFailure(entry, failure, 'permanent');
+          return;
+        }
+        await settleRetryableFailure(deps, entry, result, failure);
+        return;
+      }
       await settleRetryableFailure(deps, entry, result, error);
       return;
     }
 
-    if (response.status !== 201) {
-      const failure = `issue comment returned ${response.status}`;
-      if (await isPermanentGithubRejection(response)) {
-        // Retrying cannot succeed: the anchor is gone, locked, or outside
-        // this installation's reach. Retire it now rather than spend the
-        // 72-hour retry window on it (#3699).
-        await settleClaim(deps, entry, 'failed');
-        result.failed.push({ entryId: entry.entryId, error: failure });
-        logOutboxFailure(entry, failure, 'permanent');
-        return;
-      }
-      await settleRetryableFailure(deps, entry, result, failure);
+    if (status !== 201) {
+      await settleRetryableFailure(
+        deps,
+        entry,
+        result,
+        `issue comment returned ${status}`,
+      );
       return;
     }
   }
@@ -951,10 +958,10 @@ async function handleReportOutcome(
     // already resolved the human need.
     if (!(await hasLaterSuccessfulNonParkRun(store, run))) {
       await addNeedsHumanLabelBestEffort(
-        fetchImpl,
+        deps.fetchImpl,
         tokens,
         target,
-        githubApiBaseUrl(deps),
+        deps.githubApiBaseUrl,
       );
     }
   } else if (runResolvesNeedsHumanLabel(run)) {
@@ -963,10 +970,10 @@ async function handleReportOutcome(
     // operator signal, so never let this old success clear it.
     if (!(await hasLaterNeedsHumanRun(store, run))) {
       await removeNeedsHumanLabelBestEffort(
-        fetchImpl,
+        deps.fetchImpl,
         tokens,
         target,
-        githubApiBaseUrl(deps),
+        deps.githubApiBaseUrl,
       );
     }
   }
@@ -1279,10 +1286,10 @@ export async function describeLostOutcome(
 /** Projects an explicit agent park to GitHub. Best-effort: the durable
  * run outcome remains authoritative if this label request fails. */
 async function addNeedsHumanLabelBestEffort(
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch | undefined,
   tokens: DispatchTokenProvider,
   target: AnchorTarget,
-  apiBaseUrl: string,
+  apiBaseUrl: string | undefined,
 ): Promise<void> {
   if (target.issue === undefined) {
     // A native anchor has no GitHub issue to label.
@@ -1290,14 +1297,17 @@ async function addNeedsHumanLabelBestEffort(
   }
   try {
     const token = await tokens.tokenFor(target.repo);
-    await fetchImpl(
-      `${apiBaseUrl}/repos/${target.repo}/issues/${target.issue}/labels`,
-      {
-        method: 'POST',
-        headers: githubHeaders(token),
-        body: JSON.stringify({ labels: ['status:needs-human'] }),
-      },
-    );
+    const [owner, repo] = target.repo.split('/');
+    const client = createGithubClient(token, {
+      baseUrl: apiBaseUrl,
+      fetch: fetchImpl,
+    });
+    await client.rest.issues.addLabels({
+      owner,
+      repo,
+      issue_number: target.issue,
+      labels: ['status:needs-human'],
+    });
   } catch {
     // Swallowed deliberately -- see the doc comment above.
   }
@@ -1312,10 +1322,10 @@ async function addNeedsHumanLabelBestEffort(
  * end state, so all cleanup failures remain best-effort like adding the label.
  */
 async function removeNeedsHumanLabelBestEffort(
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch | undefined,
   tokens: DispatchTokenProvider,
   target: AnchorTarget,
-  apiBaseUrl: string,
+  apiBaseUrl: string | undefined,
 ): Promise<void> {
   if (target.issue === undefined) {
     // A native anchor has no GitHub issue to label.
@@ -1323,22 +1333,31 @@ async function removeNeedsHumanLabelBestEffort(
   }
   try {
     const token = await tokens.tokenFor(target.repo);
-    await fetchImpl(
-      `${apiBaseUrl}/repos/${target.repo}/issues/${target.issue}/labels/${encodeURIComponent('status:needs-human')}`,
-      { method: 'DELETE', headers: githubHeaders(token) },
-    );
+    const [owner, repo] = target.repo.split('/');
+    const client = createGithubClient(token, {
+      baseUrl: apiBaseUrl,
+      fetch: fetchImpl,
+    });
+    await client.rest.issues.removeLabel({
+      owner,
+      repo,
+      issue_number: target.issue,
+      name: 'status:needs-human',
+    });
   } catch {
     // Swallowed deliberately -- the completed outcome is more important than
     // this advisory projection; the next successful run can try again.
   }
 }
 
-function githubHeaders(token: string): Record<string, string> {
-  return {
-    Authorization: `Bearer ${token}`,
-    Accept: 'application/vnd.github+json',
-    'Content-Type': 'application/json',
-  };
+function githubErrorBodyText(data: unknown): string {
+  if (typeof data === 'string') return data;
+  if (data === undefined || data === null) return '';
+  try {
+    return JSON.stringify(data);
+  } catch {
+    return String(data);
+  }
 }
 
 /** `run.result.summary` value the executor sends for a run that parked
@@ -1590,12 +1609,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function githubApiBaseUrl(
-  deps: Pick<DispatchDeps, 'githubApiBaseUrl'>,
-): string {
-  return (deps.githubApiBaseUrl ?? GITHUB_API).replace(/\/+$/u, '');
-}
-
 /**
  * The one place every per-entry drain failure is logged (#1548: previously
  * none of them were -- six days of a stuck outbox produced no log line
@@ -1633,17 +1646,16 @@ function logOutboxFailure(
  * exhausted `x-ratelimit-remaining`, or a body naming a rate limit or GitHub's
  * older "abuse detection" throttle.
  */
-async function isPermanentGithubRejection(
-  response: Response,
-): Promise<boolean> {
-  if ([404, 410, 422].includes(response.status)) return true;
-  if (response.status !== 403) return false;
+function isPermanentGithubRejection(error: GithubHttpError): boolean {
+  const { status, headers, data } = error.response;
+  if ([404, 410, 422].includes(status)) return true;
+  if (status !== 403) return false;
   if (
-    response.headers.has('retry-after') ||
-    response.headers.get('x-ratelimit-remaining') === '0'
+    headers['retry-after'] !== undefined ||
+    String(headers['x-ratelimit-remaining'] ?? '') === '0'
   )
     return false;
-  const body = await response.text().catch(() => '');
+  const body = githubErrorBodyText(data);
   return !/rate limit|abuse detection/iu.test(body);
 }
 

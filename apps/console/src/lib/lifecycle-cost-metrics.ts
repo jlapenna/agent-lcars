@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
+import { Gauge, Registry } from 'prom-client';
 
 import {
   getSessionArchive,
@@ -13,7 +14,9 @@ const PIPELINES = [...DISPATCH_PIPELINES, 'unknown'] as const;
 /** The existing SessionSpend owner supplies all arithmetic and PR qualification.
  * These gauges describe cumulative selected-session spend, not hourly charges,
  * task invoices or independent verified Work outcomes. */
-export function lifecycleCostMetrics(archive?: SessionArchiveResult): string {
+export async function lifecycleCostMetrics(
+  archive?: SessionArchiveResult,
+): Promise<string> {
   const spend = archive?.spend;
   const available = archive?.available !== false && spend !== undefined;
   const rows = spend?.byPipeline ?? [];
@@ -37,26 +40,19 @@ export function lifecycleCostMetrics(archive?: SessionArchiveResult): string {
     );
   const complete =
     valid && !spend?.coverageLimited && archive?.warnings.length === 0;
-  const lines: string[] = [];
-  function gauge(name: string, help: string, samples: string[]) {
-    const metric = `lcars_product_${name}`;
-    lines.push(
-      `# HELP ${metric} ${help}`,
-      `# TYPE ${metric} gauge`,
-      ...samples.map((sample) => `${metric}${sample}`),
-    );
-  }
-  gauge(
-    'session_cost_read_available',
-    'One when the selected session spend is readable and finite.',
-    [` ${Number(valid)}`],
-  );
-  gauge(
-    'session_cost_read_complete',
-    'One when archive and stored merge evidence reads are complete; prices may remain unknown.',
-    [` ${Number(complete)}`],
-  );
-  if (!valid) return lines.join('\n') + '\n';
+  const registry = new Registry();
+  const registers = [registry];
+  new Gauge({
+    name: 'lcars_product_session_cost_read_available',
+    help: 'One when the selected session spend is readable and finite.',
+    registers,
+  }).set(Number(valid));
+  new Gauge({
+    name: 'lcars_product_session_cost_read_complete',
+    help: 'One when archive and stored merge evidence reads are complete; prices may remain unknown.',
+    registers,
+  }).set(Number(complete));
+  if (!valid) return registry.metrics();
   const values = PIPELINES.map((pipeline) => ({
     pipeline,
     row: rows.find((row) => row.key === pipeline),
@@ -98,26 +94,39 @@ export function lifecycleCostMetrics(archive?: SessionArchiveResult): string {
       'unqualifiedPRReferences',
     ],
   ] as const) {
-    gauge(
-      `session_cost_${name}`,
+    const metric = new Gauge({
+      name: `lcars_product_session_cost_${name}`,
       help,
-      values.map(
-        ({ pipeline, row }) => `{pipeline="${pipeline}"} ${row?.[field] ?? 0}`,
-      ),
+      labelNames: ['pipeline'] as const,
+      registers,
+    });
+    for (const { pipeline, row } of values) {
+      metric.set({ pipeline }, row?.[field] ?? 0);
+    }
+  }
+  const ratio = new Gauge({
+    name: 'lcars_product_session_cost_per_merged_pr_proxy_usd',
+    help: 'All priced cumulative cohort spend divided by unique known-merged cohort PRs; partial coverage is labelled, and unknown-price-only ratios are omitted.',
+    labelNames: ['pipeline', 'coverage'] as const,
+    registers,
+  });
+  for (const { pipeline, row } of values) {
+    if (row?.costPerMergedDeliverableUsd === undefined) continue;
+    ratio.set(
+      {
+        pipeline,
+        coverage:
+          complete &&
+          row.unpricedSessions === 0 &&
+          row.unknownPRs === 0 &&
+          row.unqualifiedPRReferences === 0
+            ? 'complete'
+            : 'partial',
+      },
+      row.costPerMergedDeliverableUsd,
     );
   }
-  gauge(
-    'session_cost_per_merged_pr_proxy_usd',
-    'All priced cumulative cohort spend divided by unique known-merged cohort PRs; partial coverage is labelled, and unknown-price-only ratios are omitted.',
-    values.flatMap(({ pipeline, row }) =>
-      row?.costPerMergedDeliverableUsd === undefined
-        ? []
-        : [
-            `{pipeline="${pipeline}",coverage="${complete && row.unpricedSessions === 0 && row.unknownPRs === 0 && row.unqualifiedPRReferences === 0 ? 'complete' : 'partial'}"} ${row.costPerMergedDeliverableUsd}`,
-          ],
-    ),
-  );
-  return lines.join('\n') + '\n';
+  return registry.metrics();
 }
 
 export async function readLifecycleCostMetrics(

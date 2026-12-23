@@ -18,6 +18,7 @@ import { OpsPanel } from '../ops-primitives';
 import { Conversation } from '../work/conversation';
 import { deliveryRefs, DeployStatus, recentPulls } from '../work/deploy-status';
 import { safeHttpUrl } from '../work/safe-url';
+import { pullRequest } from '../work/thread-history';
 import { RunRow } from './runs-section';
 import { SessionHistory } from './session-history';
 
@@ -79,7 +80,9 @@ export function TaskDetailHistory({
       : [];
   });
   const deployKeys = canViewDeploys
-    ? [...recentPulls(deliverables.flatMap(({ refs }) => refs)).keys()]
+    ? recentPulls(deliverables.flatMap(({ refs }) => refs))
+        .map(pullRequest)
+        .filter((key) => key !== undefined)
     : [];
   return (
     <Stack

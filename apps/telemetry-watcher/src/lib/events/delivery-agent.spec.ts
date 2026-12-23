@@ -125,7 +125,7 @@ describe('DeliveryAgent', () => {
     expect(message.nack).not.toHaveBeenCalled();
     expect(h.recorded.has(DELIVERY_ID)).toBe(true);
     expect(h.metrics.deliveries.get('delivered')).toBe(1);
-    expect(h.metrics.render()).toContain(
+    expect(await h.metrics.render()).toContain(
       'lcars_events_agent_delivery_latency_seconds_bucket{le="5"} 1',
     );
     expect(h.metrics.inFlight).toBe(0);

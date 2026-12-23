@@ -453,19 +453,21 @@ describe('authenticated ready delivery evidence', () => {
     const fetchImpl = (async () =>
       new Response(null, { status: 502 })) as typeof fetch;
     for (const attempt of [
-      readyDeliveryBinding(
-        { ...refused, fetchImpl },
-        { run: RUN, task: TASK, repo: 'octo/example', number: 12, now: NOW },
-      ),
-      readyDeliveryBinding(refused, {
-        run: RUN,
-        task: TASK,
-        repo: 'octo/other',
-        number: 12,
-        now: NOW,
-      }),
+      () =>
+        readyDeliveryBinding(
+          { ...refused, fetchImpl },
+          { run: RUN, task: TASK, repo: 'octo/example', number: 12, now: NOW },
+        ),
+      () =>
+        readyDeliveryBinding(refused, {
+          run: RUN,
+          task: TASK,
+          repo: 'octo/other',
+          number: 12,
+          now: NOW,
+        }),
     ]) {
-      const error = await attempt.catch((caught: unknown) => caught);
+      const error = await attempt().catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(Error);
       expect(error).not.toBeInstanceOf(UnqualifiedDeliveryError);
     }

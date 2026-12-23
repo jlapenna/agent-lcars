@@ -99,11 +99,9 @@ it('keeps the newest ten distinct pull requests across repeated rounds', () => {
   );
   const pulls = recentPulls([
     ...urls,
-    urls[0] + '#discussion',
+    urls[0]?.replace('/agent-lcars/', '/Agent-Lcars/') +
+      '#pullrequestreview-123',
     'https://example.org/report',
   ]);
-  expect(pulls.size).toBe(10);
-  expect(pulls.has(repo + '#2')).toBe(false);
-  expect(pulls.has(repo + '#11')).toBe(true);
-  expect(pulls.get(repo + '#1')).toBe(urls[0] + '#discussion');
+  expect(pulls).toEqual([...urls.slice(2), urls[0]]);
 });

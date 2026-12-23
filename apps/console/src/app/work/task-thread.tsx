@@ -152,7 +152,7 @@ function Conversation({
     ...(item?.runs.flatMap((run) => deliveryRefs(run, admin)) ?? []),
   ].filter((href) => safeHttpUrl(href));
   const refs = [...new Set(outputs)];
-  const pulls = admin ? [...recentPulls(outputs).values()] : [];
+  const pulls = admin ? recentPulls(outputs) : [];
   const result = item?.runs.at(-1)?.result;
   const multipleRounds = item && item.runs.length > 1;
   return (
