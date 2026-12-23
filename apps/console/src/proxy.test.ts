@@ -5,6 +5,7 @@ import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
 
+import manifest from './app/manifest';
 import proxy, { config, publicPrefixes, publicRoutes } from './proxy';
 
 // Kept independent of proxy.ts's publicRoutes export on purpose (Codex
@@ -224,8 +225,7 @@ describe('console proxy matcher', () => {
   it('leaves the install manifest and app icons public for Chrome installation', () => {
     for (const path of [
       '/manifest.webmanifest',
-      '/icon-192.png',
-      '/icon-512.png',
+      ...(manifest().icons ?? []).map((icon) => icon.src),
       '/apple-touch-icon.png',
     ]) {
       expect(gated(path)).toBe(false);
