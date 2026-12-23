@@ -89,6 +89,11 @@ Work opens with two paths above the filters.
    restart paging and clear any stopped preview. Avoid empty queue panels
    when a state excludes them. State shortcuts use the same Work access
    as the list. A stopped item is not necessarily a human decision.
+   On each page, lead with **Review next** (parked and failed), followed by
+   **In progress** (including queued work) and **Finished** (completed or
+   canceled). Omit empty groups. Show a short preview of the latest agent
+   message on inactive items so developers can choose what to open. Keep
+   provider ceilings out of Work. Show read warnings only for actual problems.
 3. **Act on an item**. Read the latest exchange, answer a question, retry
    after a failure, or follow up on a result without starting another item.
    Running native work can be canceled. Replies require a stopped or

@@ -849,9 +849,9 @@ const QUEUE = [
   ['P3', 'jlapenna/homelab', 'user:jlapenna', 'renovate: group k3s system-upgrade bumps', 'claude', 'placement unavailable', '7m'],
 ];
 const RECENT_WORK = [
-  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'console: keep the Inbox row actions on one edge', 'claude', 'fail', 'failed', '2h ago'],
-  ['P3', 'jlapenna/homelab', 'svc:production-verifier', 'Audit source-landed closure candidates', 'opencode', 'warn', 'parked', '4h ago'],
-  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'telemetry: retain Codex child publications', 'codex', 'ok', 'done', '6h ago'],
+  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'console: keep the Inbox row actions on one edge', 'claude', 'fail', 'failed', '2h ago', 'The phone layout test failed at 390px.'],
+  ['P3', 'jlapenna/homelab', 'svc:production-verifier', 'Audit source-landed closure candidates', 'opencode', 'warn', 'parked', '4h ago', 'Which changes still need production verification?'],
+  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'telemetry: retain Codex child publications', 'codex', 'ok', 'done', '6h ago', 'Child publications are now included in the report.'],
   ['P3', 'supersprinklesracing/sprinkles', 'user:jlapenna', 'members: settle the Strava connect copy', 'claude', 'neutral', 'canceled', '1d ago'],
 ];
 const CLI = [
@@ -1055,13 +1055,15 @@ function claimedPanel() {
 function queuePanel() {
   const rows = QUEUE.map((q) => `<tr><td class="mono">${q[0]}</td><td class="cell-clip" style="width:46%"><span class="ref">${q[1]} · ${q[2]}</span><span class="item-title">${q[3]}</span></td>
     <td><span class="tag">${q[4]}</span></td><td><span class="state busy">running</span><span class="links"><span class="tag">${q[5]}</span></span></td><td class="num">${q[6]}</td></tr>`).join('');
-  return `<section class="panel" data-od-id="panel-work-queue"><div><div class="panel-head"><h2>Admitted queue</h2><span class="count">${QUEUE.length}</span><span class="meta">FIFO within priority · codex & opencode ceiling 1 · oldest 18m</span></div>
+  return `<section class="panel" data-od-id="panel-work-queue"><div><div class="panel-head"><h2>In progress</h2><span class="count">${QUEUE.length}</span><span class="meta">Running and queued</span></div>
     <table class="record-table queue-table"><thead><tr><th>Pri</th><th>Item</th><th>Agent</th><th>State</th><th class="num">Waiting</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
-function recentWorkPanel() {
-  const rows = RECENT_WORK.map((w) => `<tr><td class="mono">${w[0]}</td><td class="cell-clip" style="width:46%"><strong class="work-title">${w[3]}</strong><span class="links work-meta">${w[1]} · ${w[2]}</span></td>
+function recentWorkPanel(title, states, filter) {
+  const items = RECENT_WORK.filter((w) => states.includes(w[6]) && (!filter || filter === w[6]));
+  if (!items.length) return '';
+  const rows = items.map((w) => `<tr><td class="mono">${w[0]}</td><td class="cell-clip" style="width:46%"><strong class="work-title">${w[3]}</strong><span class="links work-meta">${w[1]} · ${w[2]}</span><span class="links">${w[8] || ''}</span></td>
     <td><span class="tag">${w[4]}</span></td><td><span class="state ${w[5]}">${w[6]}</span></td><td class="num">${w[7]}</td></tr>`).join('');
-  return `<section class="panel" data-od-id="panel-recent-work"><div><div class="panel-head"><h2>Recent work</h2><span class="count">${RECENT_WORK.length} shown</span><span class="meta">stopped first · then most recently updated</span></div>
+  return `<section class="panel" data-od-id="panel-${states[0]}"><div><div class="panel-head"><h2>${title}</h2><span class="count">${items.length}</span></div>
     <table class="record-table"><thead><tr><th>Pri</th><th>Item</th><th>Agent</th><th>State</th><th class="num">Updated</th></tr></thead><tbody>${rows}</tbody></table>
     </div></section>`;
 }
@@ -1238,7 +1240,10 @@ const VIEWS = {
   shuttlebay: { warn: true, folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['30m', '1h', '24h', '7d'], '30m', ['1h', '24h', '7d']), '<span class="tb-note">Runner telemetry keeps the last 30 minutes</span>', find('runner lane')],
     body: () => `${admissionPanel()}<div class="stack">${fleetPanel()}${runnersPanel()}</div>` },
   work: { create: false, folded: [repoSelect(), agentSelect(PIPES.map((p) => 'agent:' + p)), '<select class="field" aria-label="Activity"><option>All work</option><option>Event-driven work</option></select>', windowSeg(['1h', '24h', '7d', 'all'], 'all')], after: [more('<select class="field" aria-label="State"><option>All states</option><option>running</option><option>done</option><option>parked</option><option>failed</option><option>canceled</option></select><input class="field" aria-label="Principal" placeholder="All principals"><a href="#work">Clear filters</a>')], tools: [find('title, repo, work id')],
-    body: () => queuePanel()+recentWorkPanel()+stoppedPanel()+claimedPanel()+workDetailPanel() },
+    body: (filter) => recentWorkPanel('Review next', ['parked','failed'], filter)
+      + (!filter || filter === 'running' ? queuePanel() : '')
+      + recentWorkPanel('Finished', ['done','canceled'], filter)
+      + stoppedPanel()+claimedPanel()+workDetailPanel() },
   /* Work sub-pages: render() picks these for #work/schedules and #work/issues;
      Jobs (#work/jobs) is VIEWS.jobs below. */
   schedules: { folded: [repoSelect()], tools: [find('title, repo, cron')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New schedule</button>', body: () => schedulesPanel() },
@@ -1386,6 +1391,7 @@ function render(route) {
   $('#nav').innerHTML = `<span class="eyebrow">${area.name}</span>` + area.pages.map((x, i) => `<a href="#${x.key}" data-accent="${x.accent}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''} data-od-id="nav-${x.key}"><small>0${i + 1}${x.count ? ' · ' + x.count : ''}</small>${x.label}</a>`).join('') + `<a class="switch" href="#${other.pages[0].key}" data-key="${other.pages[0].key}">${other.name} →</a>`;
   renderMenu(d);
   const band = $('#warnband');
+  band.hidden = v === VIEWS.work && !v.warn;
   band.classList.toggle('none', !v.warn);
   band.innerHTML = v.warn
     ? `<span class="eyebrow">2 data warnings</span><span>GitHubActionsMainWorkflowFailing ×2 on jlapenna/messages-control (#2469)</span><span class="sep" aria-hidden="true"></span><span>worf NotReady for 12 min · its slot is excluded from admission</span><a href="#">Details</a>`
@@ -1396,7 +1402,7 @@ function render(route) {
     ${v.tools.join('')}
     ${v.after ? `<span class="fold-group">${v.after.join('')}</span>` : ''}
     ${v.primary || ''}`;
-  $('#content').innerHTML = v.body();
+  $('#content').innerHTML = v.body(sub === 'items' ? undefined : sub);
   labelTableFigures();
   if(page?.key === 'jobs') {
     $('#sync').textContent = 'Design prototype · sample data';
