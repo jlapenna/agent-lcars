@@ -214,10 +214,15 @@ distinct partitions, the exporter reports the required `E2E` job as
 `full_suite`. Its duration spans the first browser start through the last
 browser finish. Queue time spans the first browser creation through the
 first start. The required check supplies the conclusion. This replaces the
-control job's timing in these metrics only and adds no jobs. A selected
-`[browser-gate]` waits for all three completion events before entering
-these series so late deliveries cannot reset counters. Missing, skipped
-or mixed-attempt partitions never qualify. The selectors exclude unaffected-PR
+control job's timing in these metrics only and adds no jobs.
+
+On a rerun, the selected `[browser-gate]` needs a `[full-matrix]` marker
+to qualify. Each partition reports its own attempt number. The gate gets
+the marker only when all three match the current attempt. Partial reruns
+contribute the gate's own outcome, duration and queue time as `unknown`.
+For a full matrix the exporter waits for all three completion events so
+late deliveries cannot reset counters. Skipped or mixed-attempt partitions
+never qualify. The selectors exclude unaffected-PR
 short circuits and unassigned runner-label migration. Use `[14d]` in place of
 `[7d]` for the longer dashboard window.
 
