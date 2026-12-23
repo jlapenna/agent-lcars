@@ -4,6 +4,8 @@ import type { ArtifactSummary } from '@agent-lcars/work';
 import { Anchor, Badge, Group, Loader, Stack, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
 
+import { ArtifactPreviewToggle } from '../app/artifact-viewer';
+
 export type ArtifactListFilter =
   | {
       readonly kind: 'session';
@@ -118,15 +120,12 @@ export function ArtifactList({
         </Text>
       )}
       {legacyFiles.map((file) => (
-        <Anchor
-          key={file.name}
-          href={file.href}
-          target="_blank"
-          rel="noreferrer"
-          size="xs"
-        >
-          {file.name} ↗
-        </Anchor>
+        <Group key={file.name} gap={4} wrap="nowrap">
+          <Anchor href={file.href} target="_blank" rel="noreferrer" size="xs">
+            {file.name} ↗
+          </Anchor>
+          <ArtifactPreviewToggle url={file.href} filename={file.name} />
+        </Group>
       ))}
     </Group>
   );
