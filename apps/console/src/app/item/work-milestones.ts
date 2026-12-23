@@ -17,6 +17,8 @@ type Milestone = {
 };
 
 const changes = new Map([
+  ['Job succeeded', 'The job completed successfully'],
+  ['Job unsuccessful', 'The job finished unsuccessfully'],
   ['Redispatched', 'Another attempt was requested'],
   ['Resumed by event', 'An event resumed the work'],
   ['Provider fallback requested', 'LCARS requested another provider'],
@@ -131,6 +133,7 @@ export function workMilestones(
     | undefined;
   let decision: { successor: string; step: Milestone } | undefined;
   let requested = false;
+  let jobRequested = false;
   for (const { at, runId, label, detail } of events) {
     const run = runId ? byId.get(runId) : undefined;
     const result = run?.result;
@@ -154,16 +157,39 @@ export function workMilestones(
       }
     }
     switch (label) {
+      case 'Manual job requested':
+      case 'Scheduled job requested':
+        jobRequested = true;
+        add(
+          label === 'Manual job requested'
+            ? 'A manual run was requested'
+            : 'The schedule triggered this run',
+          title,
+        );
+        break;
+      case 'Manual job skipped':
+      case 'Scheduled job skipped':
+        add(
+          label === 'Manual job skipped'
+            ? 'A manual run was skipped'
+            : 'A scheduled run was skipped',
+          detail,
+        );
+        break;
+      case 'Job profile fallback':
+        jobRequested = true;
+        add('The job switched execution profiles', detail);
+        break;
       case 'Run requested':
       case 'Run admitted':
-        if (!requested)
+        if (requested) add('Another attempt was requested');
+        else if (!jobRequested)
           add(
             label === 'Run admitted'
               ? 'LCARS accepted the work'
               : 'Work was requested',
             title,
           );
-        else add('Another attempt was requested');
         requested = true;
         break;
       case 'Dispatched':

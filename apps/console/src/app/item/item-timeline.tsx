@@ -17,12 +17,15 @@ export function ItemTimeline({
   runs,
   hasConversation,
   waitingRunId,
+  workHref = '',
 }: {
   events: ItemTimelineEvent[];
   title: string;
   runs: TimelineRun[];
   hasConversation: boolean;
   waitingRunId?: string;
+  /** Jobs links to the Work page that owns the run and output anchors. */
+  workHref?: string;
 }) {
   const utc = events.map((event) =>
     event.at.endsWith('Z')
@@ -60,7 +63,7 @@ export function ItemTimeline({
                     {(href || (hasConversation && output)) && (
                       <Group gap="md" mt={4}>
                         {hasConversation && output && (
-                          <Anchor size="sm" href={output.href}>
+                          <Anchor size="sm" href={workHref + output.href}>
                             {output.label}
                           </Anchor>
                         )}
@@ -98,7 +101,7 @@ export function ItemTimeline({
                     <>
                       <Anchor
                         size="sm"
-                        href={`#run-${encodeURIComponent(runId)}`}
+                        href={`${workHref}#run-${encodeURIComponent(runId)}`}
                         title={runId}
                       >
                         Run {parseRunGeneration(runId) ?? runId}

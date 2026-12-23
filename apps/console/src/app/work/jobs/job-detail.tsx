@@ -45,6 +45,7 @@ export function JobDetail({
   const heading = useRef<HTMLHeadingElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const definition = job.definition;
+  const latestId = job.latest ?? occurrence?.id;
   useEffect(() => {
     if (focus) heading.current?.focus();
   }, [focus]);
@@ -53,10 +54,14 @@ export function JobDetail({
   }, [tab, run]);
   useEffect(() => {
     let active = true;
-    if (tab !== 'latest' || !job.latest) return;
+    if (tab !== 'latest' || !latestId) {
+      setLatest(undefined);
+      setReadError('');
+      return;
+    }
     setReading(true);
     setReadError('');
-    void jobsApi<JobOccurrence>(`/occurrences/${job.latest}`)
+    void jobsApi<JobOccurrence>(`/occurrences/${latestId}`)
       .then((value) => {
         if (active) setLatest(value);
       })
@@ -69,7 +74,7 @@ export function JobDetail({
     return () => {
       active = false;
     };
-  }, [tab, job.latest, reload]);
+  }, [tab, latestId, reload]);
   useEffect(() => {
     if (!run) return;
     let active = true;
@@ -88,7 +93,9 @@ export function JobDetail({
     };
   }, [run, job.id]);
   const result =
-    latest && (!occurrence || latest.createdAt >= occurrence.createdAt)
+    latest &&
+    latest.id === latestId &&
+    (!occurrence || latest.createdAt >= occurrence.createdAt)
       ? latest
       : occurrence;
   const manualOnlyReady = Boolean(
@@ -411,10 +418,10 @@ export function JobDetail({
       ) : (
         <div className={styles.section}>
           {readError ? <p role="alert">{readError}</p> : null}
-          {reading ? (
+          {reading || (latestId && !latest && !readError) ? (
             <p role="status">Loading latest run…</p>
           ) : result ? (
-            <RunResult occurrence={result} />
+            <RunResult occurrence={result} title={jobTitle(job.name)} />
           ) : (
             <p className={styles.muted}>
               {job.latest
@@ -422,7 +429,7 @@ export function JobDetail({
                 : 'No runs recorded for this job.'}
             </p>
           )}
-          {job.latest ? (
+          {latestId ? (
             <Button
               variant="light"
               disabled={reading}
