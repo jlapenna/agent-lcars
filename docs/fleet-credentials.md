@@ -677,15 +677,15 @@ owning workflows; they are not implicitly exposed to job credential sets.
 
 ### LCARS Slack
 
-The independent jlapenna Socket Mode service authenticates to Work as
-`lcars-slack-jlapenna@agent-lcars.iam.gserviceaccount.com`. Its dedicated
-Homelab vault key is only for the adapter. It receives subscriber access on
-`lcars-slack-jlapenna` and a Google ID token grant for `slack.interact`.
-Only the Console publishes to `lcars-slack-wakeups`. Messages contain a
-thread address and its configured repository. Use the Work interaction API
-to resolve the authorized public view. Neither Slack token belongs in LCARS.
+Console reads the dedicated `AGENT_LCARS_SLACK` Secret Manager version at
+runtime. Its JSON contains only `signingSecret` and `botToken` for the
+jlapenna LCARS Work installation. Terraform owns the container and the
+existing Console identity's read grant. Use the existing webhook task
+identity for delayed delivery. No app-level token or service key is needed.
 
-Intake is disabled unless both peers configure `AGENT_LCARS_SLACK_POLICY`
-with matching app, team, repository, channel, pipeline and mapped users.
-Use a private channel with the exact repository name. Revoke intake by
-removing the policy and stop the adapter before retiring its credentials.
+Configure `AGENT_LCARS_SLACK_POLICY` with the app, team, repository, channel,
+pipeline and mapped users. Remove the policy to disable intake. Use a private
+channel named for the repository. Set both Slack request URLs to the
+[Console webhook](work-interactions.md#dedicated-slack-installation).
+Subscribe to `message.groups` and enable interactivity. Bot permissions are
+`groups:history`, `groups:read` and `chat:write`.
