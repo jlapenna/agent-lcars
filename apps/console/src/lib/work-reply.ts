@@ -25,11 +25,12 @@ import {
 } from '@agent-lcars/work';
 import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
+import { issueReferenceForTask } from './issue-trackers';
 import { isClosedItemState } from './session-expiry';
 import { hasCrossRepoOption } from './watched-repo';
 import { forbiddenReason, type WorkContext } from './work-mint';
 import { authorizeProviderFallback } from './work-provider-fallback';
-import { resumeParamsFor } from './work-resume-session';
+import { issueContinuation, resumeParamsFor } from './work-resume-session';
 
 export interface ReplyRequest {
   /** The orchestrator's own anchor union: `{ workId }` for a native item,
@@ -240,8 +241,13 @@ export async function requestReply(
   // Claude session. Switching pipeline is allowed, it just starts fresh.
   const mayResume =
     (request.resume ?? true) && pipeline === (latest?.pipeline ?? pipeline);
+  const issue = issueReferenceForTask(task.task);
+  const continuation =
+    mayResume && issue
+      ? await issueContinuation(runs, context.sessionDocsForRuns)
+      : undefined;
   let resumeParams: Record<string, string> = {};
-  if (mayResume) {
+  if (mayResume && !issue) {
     const runIds = new Set(runs.map((r) => r.runId));
     const sessions = await context.sessionDocsForRuns([...runIds]);
     resumeParams = resumeParamsFor(sessions, runIds, pipeline);
@@ -250,6 +256,7 @@ export async function requestReply(
   const outcome = await context.runtime.orchestrator.request({
     taskId: request.task,
     requestId,
+    continuation,
     pipeline,
     priority: latest?.priority ?? spec.priority ?? 'normal',
     ...(intervention === undefined ? {} : { intervention }),
@@ -283,11 +290,13 @@ export async function requestReply(
       ...(request.expectedParkedRunId === undefined
         ? {}
         : { replyExpectedParkedRunId: request.expectedParkedRunId }),
+      ...(request.requestId !== undefined || (issue && request.resume === false)
+        ? { replyResumeRequested: String(request.resume ?? true) }
+        : {}),
       ...(request.requestId === undefined
         ? {}
         : {
             replyRequestId: request.requestId,
-            replyResumeRequested: String(request.resume ?? true),
             replyPipelineRequested: request.pipeline ?? 'inherit',
             replyFallbackPipelinesRequested: JSON.stringify(
               request.fallbackPipelines ?? null,

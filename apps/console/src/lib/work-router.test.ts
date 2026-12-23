@@ -1911,6 +1911,49 @@ describe('items routes', () => {
     expect(fresh?.params).toEqual({ mode: 'implement' });
   });
 
+  it('automatically resumes a parked Linear issue on redispatch', async () => {
+    const ctx = context();
+    const taskId = { workId: ID };
+    const issue: TrackerIssue = {
+      ...admittedIssue,
+      reference: {
+        tracker: 'linear',
+        organizationId: '11111111-1111-4111-8111-111111111111',
+        issueId: '22222222-2222-4222-8222-222222222222',
+      },
+      identifier: 'ENG-42',
+      url: 'https://linear.app/example/issue/ENG-42',
+    };
+    const first = await ctx.runtime.orchestrator.request({
+      taskId,
+      requestId: 'linear',
+      pipeline: spec.pipeline,
+      params: { mode: 'implement' },
+      issue,
+      work: {
+        origin: { principal: operator.principal, channel: 'linear' },
+        spec,
+      },
+    });
+    if (isRefusal(first)) throw new Error(first.reason);
+    const intentId = decidedRun(first).runId;
+    await ctx.runtime.orchestrator.report(intentId, {
+      ok: true,
+      summary: 'park',
+    });
+    ctx.sessionDocsForRuns = async () => [
+      sessionDoc({ intentId, transcriptGcsUri: 'gs://bucket/sess_1.jsonl' }),
+    ];
+    expect((await call(ctx, 'POST', `/items/${ID}/redispatch`)).status).toBe(
+      200,
+    );
+    expect((await ctx.runtime.store.readActiveRun(taskId))?.params).toEqual({
+      mode: 'implement',
+      resumeSessionId: 'sess_1',
+      resumeTranscriptGcsUri: 'gs://bucket/sess_1.jsonl',
+    });
+  });
+
   it('redispatch creates a fresh run', async () => {
     const ctx = context();
     await call(ctx, 'PUT', `/items/${ID}`, { spec });
@@ -2830,6 +2873,64 @@ describe('GitHub-anchor dispatch route', () => {
       runId: 'jlapenna/agent-lcars#1633/r1',
     });
   });
+
+  it.each(['issue', 'pr'] as const)(
+    'selects a prior coding session only on issue redispatch (%s)',
+    async (kind) => {
+      const ctx = context({ principal: githubActionsOperator });
+      vi.spyOn(
+        ctx.runtime.store,
+        'readGithubAnchorProjection',
+      ).mockResolvedValue({
+        anchor,
+        kind,
+        state: 'open',
+        title: input.spec.title,
+        body: input.spec.description,
+        url: `https://github.com/${anchor.repo}/${kind === 'issue' ? 'issues' : 'pull'}/${anchor.issue}`,
+        labels: [],
+        assigneeLogins: [],
+        sourceUpdatedAt: admittedIssue.updatedAt,
+        observedAt: admittedIssue.updatedAt,
+      });
+      const first = await call(ctx, 'POST', '/dispatches/github', {
+        anchor,
+        spec: input.spec,
+        mode: 'implement',
+        requestId: 'initial',
+      });
+      await ctx.runtime.orchestrator.report(first.json.runId, { ok: true });
+      ctx.runtime.sessionDocsForRuns = async () => [
+        sessionDoc({
+          agent: 'codex',
+          intentId: first.json.runId,
+          transcriptGcsUri: 'gs://bucket/codex.jsonl',
+        }),
+      ];
+      const followUp = {
+        mode: 'implement',
+        reply: 'Use the revised requirements',
+        context: 'phase-2',
+      };
+      const again = await call(ctx, 'POST', '/dispatches/github/redispatch', {
+        anchor,
+        ...followUp,
+        requestId: 'follow-up',
+      });
+      expect(again.status).toBe(200);
+      expect(
+        (await ctx.runtime.store.readRun(again.json.runId))?.params,
+      ).toEqual({
+        ...followUp,
+        ...(kind === 'issue'
+          ? {
+              resumeSessionId: 'sess_1',
+              resumeTranscriptGcsUri: 'gs://bucket/codex.jsonl',
+            }
+          : {}),
+      });
+    },
+  );
 
   it('redispatches from the stored immutable Work with fresh run parameters', async () => {
     const ctx = context({ principal: githubActionsOperator });

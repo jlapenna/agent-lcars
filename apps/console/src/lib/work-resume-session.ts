@@ -1,3 +1,9 @@
+import {
+  compareRunOrder,
+  isLive,
+  type RequestInput,
+  type Run,
+} from '@agent-lcars/orchestrator';
 import { parentSessionIdOf, type SessionDoc } from '@agent-lcars/telemetry';
 
 /** The pipelines whose CLI session can be restored. Values are
@@ -74,4 +80,47 @@ export function resumeParamsFor(
         resumeSessionId: chosen.sessionId,
         resumeTranscriptGcsUri: resumeUri,
       };
+}
+
+/** Continue only the current stretch of compatible issue work. A failed
+ * startup can leave no archive, so look back through earlier attempts too. */
+export async function issueContinuation(
+  runs: readonly Run[],
+  readSessions: (ids: string[]) => Promise<SessionDoc[]>,
+): Promise<RequestInput['continuation']> {
+  const newestFirst = [...runs].sort((a, b) => compareRunOrder(b, a));
+  const latest = newestFirst[0];
+  if (!latest) return undefined;
+  const crossRepo = latest.params?.['crossRepo'] === 'true';
+
+  const ids = new Set<string>();
+  for (const run of newestFirst) {
+    const mode = run.params?.['mode'];
+    if (
+      run.pipeline !== latest.pipeline ||
+      (mode !== 'implement' && mode !== 'reply' && mode !== 'event') ||
+      run.params?.['runbook'] ||
+      (run.params?.['crossRepo'] === 'true') !== crossRepo ||
+      isLive(run.state)
+    )
+      break;
+    if (run.state !== 'canceled') ids.add(run.runId);
+    if (run.params?.['replyResumeRequested'] === 'false') break;
+  }
+  if (!ids.size) return undefined;
+  const params = resumeParamsFor(
+    await readSessions([...ids]),
+    ids,
+    latest.pipeline,
+  );
+  const sessionId = params['resumeSessionId'];
+  const uri = params['resumeTranscriptGcsUri'];
+  if (!sessionId || !uri) return undefined;
+  return {
+    afterRunId: latest.runId,
+    crossRepo,
+    pipeline: latest.pipeline,
+    resumeSessionId: sessionId,
+    resumeTranscriptGcsUri: uri,
+  };
 }

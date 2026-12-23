@@ -9,6 +9,7 @@ import {
 import { logger } from '@agent-lcars/logging';
 import {
   decidedRun,
+  type GithubAnchor,
   isRefusal,
   isWorkAnchor,
   policyOrder,
@@ -18,6 +19,7 @@ import {
   type Run,
   type TaskId,
   taskIdSchema,
+  taskKey,
 } from '@agent-lcars/orchestrator';
 import {
   PIPELINES,
@@ -47,12 +49,51 @@ import {
   authorizeGithubReviewProviderFallback,
   authorizeProviderFallback,
 } from './work-provider-fallback';
+import { issueContinuation } from './work-resume-session';
+
+type GithubAdmissionRuntime = Pick<
+  OrchestratorRouteDeps,
+  | 'orchestrator'
+  | 'store'
+  | 'drain'
+  | 'endReturnedProviderHolds'
+  | 'sessionDocsForRuns'
+>;
+
+interface GithubDispatchContext {
+  anchorKind?: 'issue' | 'pr';
+  /** Label deliveries already read these for their comment window. */
+  priorRuns?: readonly Run[];
+  params: Record<string, string>;
+}
+
+async function githubIssueContinuation(
+  runtime: GithubAdmissionRuntime,
+  anchor: GithubAnchor,
+  { anchorKind, priorRuns, params }: GithubDispatchContext,
+): Promise<RequestInput['continuation']> {
+  if (
+    !runtime.sessionDocsForRuns ||
+    (params['mode'] !== 'implement' && params['mode'] !== 'reply') ||
+    params['runbook']
+  )
+    return undefined;
+  const kind =
+    anchorKind ??
+    (await runtime.store.readGithubAnchorProjection(anchor))?.kind;
+  if (kind !== 'issue') return undefined;
+  const runs = priorRuns ?? (await runtime.store.listRuns(anchor));
+  return issueContinuation(
+    runs.filter((run) => taskKey(run.task) === taskKey(anchor)),
+    runtime.sessionDocsForRuns,
+  );
+}
 
 /** The one internal admission boundary for a GitHub issue or pull-request
  * anchor. HTTP, webhook, and console callers prepare their own identity and
  * user-facing response, but none may make an independent request/drain
  * decision. */
-export interface GithubWorkAdmissionInput {
+export interface GithubWorkAdmissionInput extends GithubDispatchContext {
   issue?: TrackerIssue;
   /** GitHub's event-time PR snapshot. Null means its source clock was missing. */
   pullRequestEventAt?: string | null;
@@ -63,7 +104,6 @@ export interface GithubWorkAdmissionInput {
   /** Optional opaque source-to-canonical binding resolved atomically with
    * this admission's history lookup and Run decision. */
   requestBinding?: RequestBinding;
-  params: Record<string, string>;
   /** Always passed, including a Retry of an existing task: a GitHub anchor
    * never relies on a caller default for its target or pipeline. */
   work: WorkPayload;
@@ -165,10 +205,7 @@ export function previousReviewAlternatives(
  * second HTTP/auth boundary or drift from the public API's durable decision.
  */
 export async function admitGithubWork(
-  runtime: Pick<
-    OrchestratorRouteDeps,
-    'orchestrator' | 'drain' | 'endReturnedProviderHolds'
-  >,
+  runtime: GithubAdmissionRuntime,
   input: GithubWorkAdmissionInput,
 ): Promise<GithubWorkAdmissionOutcome> {
   const policy =
@@ -359,6 +396,9 @@ export async function admitGithubWork(
                   input.fallbackPipelines,
                 )
               : undefined,
+    continuation: input.remediationFallback
+      ? undefined
+      : await githubIssueContinuation(runtime, anchor, input),
     params: policy?.automaticReviewsEnabledSince
       ? {
           ...input.params,
@@ -530,10 +570,7 @@ export async function admitGithubWork(
 
 /** Requests another run without accepting a replacement Work specification. */
 export async function redispatchGithubWork(
-  runtime: Pick<
-    OrchestratorRouteDeps,
-    'orchestrator' | 'store' | 'drain' | 'endReturnedProviderHolds'
-  >,
+  runtime: GithubAdmissionRuntime,
   input: GithubWorkRedispatchInput,
 ): Promise<GithubWorkRedispatchOutcome> {
   const policy =
@@ -608,6 +645,7 @@ export async function redispatchGithubWork(
             anchor.repo,
           ),
       ),
+    continuation: await githubIssueContinuation(runtime, anchor, input),
     params: policy?.automaticReviewsEnabledSince
       ? {
           ...input.params,

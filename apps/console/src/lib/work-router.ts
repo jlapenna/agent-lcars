@@ -68,6 +68,7 @@ import {
   readReviewQueueHolds,
 } from './work-provider-fallback';
 import { requestReply } from './work-reply';
+import { issueContinuation } from './work-resume-session';
 
 export type { WorkContext } from './work-mint';
 
@@ -829,6 +830,10 @@ export const workRouter = os.router({
           spec.pipeline,
           input.fallbackPipelines ?? spec.fallbackPipelines,
         ),
+        continuation:
+          resumeParams === undefined && issueReferenceForTask(task.task)
+            ? await issueContinuation(runs, context.sessionDocsForRuns)
+            : undefined,
         params: { mode: 'implement', ...resumeParams },
       });
       if (isRefusal(outcome)) {

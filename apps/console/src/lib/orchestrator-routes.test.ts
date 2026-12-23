@@ -973,32 +973,55 @@ describe('handleWebhookDelivery', () => {
     );
   });
 
-  it('gives a later label redispatch a comment window beginning at the previous run', async () => {
+  it('resumes an issue session on relabel while keeping the new comment window', async () => {
     const { clock, deps, store } = fixture();
     const first = await handleWebhookDelivery(deps, {
       event: 'issues',
       deliveryId: 'first-delivery',
       payload: labeledIssuePayload(),
     });
-    const firstRun = await store.readRun(first.body['runId'] as string);
-    expect(firstRun?.params).toEqual({ mode: 'implement' });
-
-    await deps.orchestrator.report(firstRun?.runId ?? '', { ok: true });
+    const firstId = first.body['runId'] as string;
+    expect((await store.readRun(firstId))?.params).toEqual({
+      mode: 'implement',
+    });
+    await deps.orchestrator.report(firstId, { ok: true });
     clock.advanceMinutes(3);
-    const requestSpy = vi.spyOn(deps.orchestrator, 'request');
-    await handleWebhookDelivery(deps, {
+    const archive = {
+      source: 'issue-agent',
+      agent: 'claude-code',
+      sessionId: 'original',
+      intentId: firstId,
+      lastActivityAt: T0,
+      transcriptGcsUri: 'gs://bucket/original.jsonl',
+    };
+    deps.sessionDocsForRuns = vi.fn().mockResolvedValue([
+      archive,
+      {
+        ...archive,
+        sessionId: 'other',
+        intentId: REPO + '#99/r1',
+        lastActivityAt: clock.now(),
+      },
+    ]);
+    const delivery = {
       event: 'issues',
       deliveryId: 'second-delivery',
       payload: labeledIssuePayload(),
+    };
+    const second = await handleWebhookDelivery(deps, delivery);
+    const run = await store.readRun(second.body['runId'] as string);
+    expect(run?.params).toEqual({
+      mode: 'implement',
+      context: `${GITHUB_COMMENT_WINDOW_CONTEXT_PREFIX}${T0}`,
+      resumeSessionId: archive.sessionId,
+      resumeTranscriptGcsUri: archive.transcriptGcsUri,
     });
-
-    expect(requestSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        params: {
-          mode: 'implement',
-          context: `${GITHUB_COMMENT_WINDOW_CONTEXT_PREFIX}${T0}`,
-        },
-      }),
+    await deps.orchestrator.report(run?.runId ?? '', { ok: true });
+    deps.sessionDocsForRuns = async () => [];
+    await handleWebhookDelivery(deps, delivery);
+    expect(await store.listRuns(ISSUE)).toHaveLength(2);
+    expect((await store.readRun(run?.runId ?? ''))?.params).toEqual(
+      run?.params,
     );
   });
 

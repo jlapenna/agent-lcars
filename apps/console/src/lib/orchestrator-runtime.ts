@@ -281,6 +281,7 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
   cached = {
     store,
     orchestrator,
+    sessionDocsForRuns,
     reconcileIssueTriage: (anchor, deleted) =>
       reconcileFleetTriage({ store, orchestrator }, anchor, deleted),
     ...(isE2eTesting()

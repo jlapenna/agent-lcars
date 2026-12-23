@@ -57,6 +57,8 @@ import { selectCrossModelReviewer } from '@/lib/pr-review-routing';
 import { attemptTaggedReplyResume } from '@/lib/tagged-reply-resume';
 import { workPayloadFromGithub } from '@/lib/work-from-github';
 
+import type { WorkEventResumeDeps } from './work-event-resume';
+
 /**
  * Pure-ish HTTP handlers for the two control-plane routes, kept out of
  * `app/api/**` so they can be driven directly in tests without Next.js's
@@ -71,6 +73,7 @@ import { workPayloadFromGithub } from '@/lib/work-from-github';
 
 export interface OrchestratorRouteDeps {
   store: OrchestratorStore;
+  sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
   executeModelWork?: (deadline: number) => Promise<void>;
   reconcileIssueTriage?: (
     anchor: TriageAnchor,
@@ -179,25 +182,28 @@ function newestRunCreatedAt(runs: Run[]): string | undefined {
 /** Label-triggered implement and review requests have no explicit reply body.
  * First dispatches deliberately carry no extra field; only a later label
  * request gets the bounded comment window. */
-async function labelRedispatchParams(
+async function labelRedispatch(
   deps: OrchestratorRouteDeps,
   input: { event: string; taskId: TaskId; params: Record<string, string> },
-): Promise<Record<string, string>> {
+): Promise<{ params: Record<string, string>; priorRuns?: Run[] }> {
   if (
     (input.event !== 'issues' && input.event !== 'pull_request') ||
     (input.params['mode'] !== 'implement' && input.params['mode'] !== 'review')
   ) {
-    return input.params;
+    return { params: input.params };
   }
-  const previousRunAt = newestRunCreatedAt(
-    await deps.store.listRuns(input.taskId),
-  );
-  return previousRunAt === undefined
-    ? input.params
-    : {
-        ...input.params,
-        context: githubCommentWindowContext(previousRunAt),
-      };
+  const priorRuns = await deps.store.listRuns(input.taskId);
+  const previousRunAt = newestRunCreatedAt(priorRuns);
+  return {
+    priorRuns,
+    params:
+      previousRunAt === undefined
+        ? input.params
+        : {
+            ...input.params,
+            context: githubCommentWindowContext(previousRunAt),
+          },
+  };
 }
 
 function internalError(context: string, error: unknown): RouteResult {
@@ -780,11 +786,8 @@ async function decideDelivery(
     interpreted,
   );
 
-  // The first label-triggered run stays byte-for-byte on its existing
-  // prompt path. On a later label request, carry only the previous run's
-  // timestamp; the native runtime uses it to expose a bounded,
-  // author-attributed comment window in the brief.
-  const params = await labelRedispatchParams(deps, {
+  // Use the same run history for the comment window and session selection.
+  const redispatch = await labelRedispatch(deps, {
     event: input.event,
     taskId: resolvedDecision.taskId,
     params: resolvedDecision.params,
@@ -815,7 +818,9 @@ async function decideDelivery(
       : { issue: issueFromGithubProjection(projection) }),
     anchor: resolvedDecision.taskId,
     requestId: resolvedDecision.requestId,
-    params,
+    ...redispatch,
+    anchorKind:
+      projection?.kind ?? (input.event === 'issues' ? 'issue' : undefined),
     work: resolvedDecision.work,
     workMirrorsAnchor: true,
     ...(resolvedDecision.labelRouting === undefined
