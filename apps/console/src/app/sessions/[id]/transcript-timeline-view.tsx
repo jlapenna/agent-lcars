@@ -31,7 +31,7 @@ function TranscriptEventView({ event }: { event: TranscriptTimelineEvent }) {
           <Eyebrow>{event.role}</Eyebrow>
           {event.text.length <= TRANSCRIPT_PREVIEW_CHARS ? (
             <Box fz="sm">
-              <ConsoleMarkdown>{event.text}</ConsoleMarkdown>
+              <ConsoleMarkdown hideImages>{event.text}</ConsoleMarkdown>
             </Box>
           ) : (
             <Box className="lcars-transcript-long">
@@ -40,7 +40,7 @@ function TranscriptEventView({ event }: { event: TranscriptTimelineEvent }) {
                 className="lcars-transcript-preview"
                 data-testid="transcript-preview"
               >
-                <ConsoleMarkdown>
+                <ConsoleMarkdown hideImages>
                   {`${event.text.slice(0, TRANSCRIPT_PREVIEW_CHARS)}…`}
                 </ConsoleMarkdown>
               </Box>
@@ -55,7 +55,7 @@ function TranscriptEventView({ event }: { event: TranscriptTimelineEvent }) {
                   </Text>
                 </summary>
                 <Box fz="sm">
-                  <ConsoleMarkdown>{event.text}</ConsoleMarkdown>
+                  <ConsoleMarkdown hideImages>{event.text}</ConsoleMarkdown>
                 </Box>
               </details>
             </Box>
@@ -142,14 +142,16 @@ function TranscriptEventView({ event }: { event: TranscriptTimelineEvent }) {
 export function TranscriptTimelineView({
   events,
   warning,
+  embedded = false,
   hasMore = false,
 }: {
   events: (TranscriptTimelineEvent | TranscriptElisionDivider)[];
   warning?: string;
+  embedded?: boolean;
   hasMore?: boolean;
 }) {
   return (
-    <Stack gap="xs" data-testid="transcript-timeline">
+    <Stack gap="xs" data-testid={embedded ? undefined : 'transcript-timeline'}>
       {warning && (
         <Text size="xs" c="orange" data-testid="transcript-warning">
           {warning}

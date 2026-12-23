@@ -58,6 +58,15 @@ Whether a given session's archived transcript can be rendered is captured once b
 `buildSessionDoc` as `SessionDoc.renderable` (see `isRenderableTranscriptAgent`)
 and read directly — never re-derived — by the console.
 
+The timeline retains provider call IDs and explicit tool failure flags where
+present. The Console projects these events into `@assistant-ui/trajectory`
+for both local live reads and archive pages. Match results by ID within a
+single trajectory. With no ID, pair only an unambiguous result. Keep orphan
+outputs and ambiguous subagent activity readable. Session outcomes come
+from the source, never from elapsed time. Keep native transcripts and the
+summary reducers independent of the display format. A replacement converter
+must preserve the existing fixtures, including restricted OpenCode exports.
+
 OpenCode's native store is one SQLite database, so the watcher first uses the
 supported `opencode session list --standalone` (up to `LIST_MAX_COUNT` = 10,000
 sessions) and sanitized `opencode session export --standalone` CLI surface to

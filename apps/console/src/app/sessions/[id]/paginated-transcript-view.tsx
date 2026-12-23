@@ -9,11 +9,11 @@ import {
   mergeTranscriptTimelinePages,
 } from '@agent-lcars/telemetry';
 import { Button, Group, Stack } from '@mantine/core';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { TranscriptPageApiResponse } from '../../../lib/session-transcript';
 import { OpsPanel } from '../../ops-primitives';
-import { TranscriptTimelineView } from './transcript-timeline-view';
+import { SessionTimeline } from './session-timeline';
 
 export interface PaginatedTranscriptViewProps {
   sessionId: string;
@@ -28,6 +28,8 @@ export function PaginatedTranscriptView({
   initialNextCursor,
   initialWarning,
 }: PaginatedTranscriptViewProps) {
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const [events, setEvents] =
     useState<(TranscriptTimelineEvent | TranscriptElisionDivider)[]>(
       initialEvents,
@@ -116,7 +118,7 @@ export function PaginatedTranscriptView({
       count={nextCursor ? `${events.length}+` : events.length}
     >
       <Stack gap="sm">
-        <TranscriptTimelineView
+        <SessionTimeline
           events={events}
           warning={effectiveWarning}
           hasMore={Boolean(nextCursor)}
@@ -126,6 +128,7 @@ export function PaginatedTranscriptView({
             <Button
               variant="default"
               size="sm"
+              disabled={!hydrated}
               loading={loading}
               onClick={() => void loadMore()}
               data-testid="transcript-load-more"

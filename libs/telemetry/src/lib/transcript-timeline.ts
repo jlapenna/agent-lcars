@@ -47,6 +47,7 @@ export interface TranscriptTextEvent {
 
 export interface TranscriptToolUseEvent {
   kind: 'tool_use';
+  callId?: string;
   name: string;
   /** JSON-stringified input in full - never the live object. The rendering
    * layer collapses long blocks; it never receives a cut copy. */
@@ -56,6 +57,8 @@ export interface TranscriptToolUseEvent {
 
 export interface TranscriptToolResultEvent {
   kind: 'tool_result';
+  callId?: string;
+  isError?: boolean;
   /** Stringified content in full - tool_result content can be a plain
    * string or a content-block array; both are flattened to text here. */
   content: string;
@@ -183,6 +186,10 @@ function eventsFromMessage(
   timestamp: string | undefined,
 ): TranscriptTimelineEvent[] {
   const role = asString(message['role']);
+  const textContent = asString(message['content']);
+  if (textContent && (role === 'user' || role === 'assistant')) {
+    return [{ kind: 'text', role, text: textContent, timestamp }];
+  }
   const content = asArray(message['content']);
   if (!content) {
     return [];
@@ -207,6 +214,7 @@ function eventsFromMessage(
       if (name) {
         events.push({
           kind: 'tool_use',
+          callId: asString(record['id']),
           name,
           inputJson: JSON.stringify(record['input'] ?? {}, null, 2),
           timestamp,
@@ -219,6 +227,8 @@ function eventsFromMessage(
       const text = contentToText(record['content']);
       events.push({
         kind: 'tool_result',
+        callId: asString(record['tool_use_id']),
+        isError: asBoolean(record['is_error']),
         content: text ?? JSON.stringify(record),
         timestamp,
       });
@@ -329,7 +339,15 @@ function eventsFromCodexLine(
     const input = payload['arguments'] ?? payload['input'] ?? {};
     const inputJson =
       typeof input === 'string' ? input : JSON.stringify(input, null, 2);
-    return [{ kind: 'tool_use', name, inputJson, timestamp }];
+    return [
+      {
+        kind: 'tool_use',
+        callId: asString(payload['call_id']),
+        name,
+        inputJson,
+        timestamp,
+      },
+    ];
   }
 
   if (
@@ -340,6 +358,7 @@ function eventsFromCodexLine(
     return [
       {
         kind: 'tool_result',
+        callId: asString(payload['call_id']),
         content: output ?? JSON.stringify(payload['output'] ?? ''),
         timestamp,
       },
@@ -468,6 +487,7 @@ function parseOpenCodeTimeline(rawContent: string): ParsedTranscriptTimeline {
         const time = asRecord(state['time']);
         events.push({
           kind: 'tool_use',
+          callId: asString(part['callID']),
           name,
           inputJson:
             state['input'] === undefined
@@ -478,6 +498,8 @@ function parseOpenCodeTimeline(rawContent: string): ParsedTranscriptTimeline {
         if (state['status'] === 'completed' || state['status'] === 'error') {
           events.push({
             kind: 'tool_result',
+            callId: asString(part['callID']),
+            isError: state['status'] === 'error',
             content:
               asString(state['error']) ??
               asString(state['output']) ??
