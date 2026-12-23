@@ -2,6 +2,11 @@ import { isSourceManagedWork, workRepository } from '@agent-lcars/work';
 import type { ItemView } from '@agent-lcars/work/derive';
 
 import {
+  INVALID_TASK_METADATA,
+  LIVE_RUNS_UNAVAILABLE,
+  RECENT_RUNS_UNAVAILABLE,
+} from '../../lib/agent-activity';
+import {
   getCachedAgentActivity,
   getCachedQueueItems,
 } from '../../lib/dashboard-data';
@@ -37,7 +42,16 @@ async function githubWork(repo?: string) {
           return [];
         return [{ id, item, review }];
       }),
-    partial: !!(warnings.length || activity.data.warnings.length),
+    // Autoscaler and recovery deadline notices belong in Diagnostics.
+    partial:
+      warnings.length > 0 ||
+      activity.data.warnings.some((warning) =>
+        [
+          LIVE_RUNS_UNAVAILABLE,
+          RECENT_RUNS_UNAVAILABLE,
+          INVALID_TASK_METADATA,
+        ].includes(warning),
+      ),
   };
 }
 

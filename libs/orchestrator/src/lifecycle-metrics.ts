@@ -1,4 +1,5 @@
 import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
+import { Gauge, Registry } from 'prom-client';
 
 import {
   deliveryBindingSchema,
@@ -348,7 +349,7 @@ export function validateLifecycleMetricRead(input: LifecycleMetricRead): void {
 /** Rolling-window GAUGES derived from durable identities, never process-local
  * counters. Repeated exports and HTTP/idempotency retries do not add events.
  * Completeness means untruncated reads, not a cross-query atomic snapshot. */
-export function lifecycleMetricSnapshot(
+export async function lifecycleMetricSnapshot(
   records: LifecycleMetricRecords,
   observedAt: string,
   cooldowns: Readonly<Record<string, unknown>> = {},
@@ -357,23 +358,25 @@ export function lifecycleMetricSnapshot(
   const now = Date.parse(observedAt);
   if (!Number.isFinite(now)) throw new Error('Invalid observation clock');
   const since = now - LIFECYCLE_METRICS_WINDOW_SECONDS * 1_000;
-  const lines: string[] = [];
-  const declared = new Set<string>();
+  const registry = new Registry();
+  const gauges = new Map<keyof typeof HELP, Gauge>();
   function gauge(
     name: keyof typeof HELP,
     value: number,
-    labels: Record<string, string> = {},
+    labels?: Record<string, string>,
   ) {
-    const metric = `lcars_product_${name}`;
-    if (!declared.has(metric)) {
-      lines.push(`# HELP ${metric} ${HELP[name]}`);
-      lines.push(`# TYPE ${metric} gauge`);
-      declared.add(metric);
+    let metric = gauges.get(name);
+    if (metric === undefined) {
+      metric = new Gauge({
+        name: `lcars_product_${name}`,
+        help: HELP[name],
+        labelNames: labels ? Object.keys(labels) : [],
+        registers: [registry],
+      });
+      gauges.set(name, metric);
     }
-    const suffix = Object.entries(labels)
-      .map(([key, val]) => `${key}="${val}"`)
-      .join(',');
-    lines.push(`${metric}${suffix ? `{${suffix}}` : ''} ${value}`);
+    if (labels) metric.set(labels, value);
+    else metric.set(value);
   }
   gauge('snapshot_complete', records.complete ? 1 : 0);
   gauge('snapshot_observed_timestamp_seconds', now / 1_000);
@@ -749,6 +752,6 @@ export function lifecycleMetricSnapshot(
     observedAt,
     windowSeconds: LIFECYCLE_METRICS_WINDOW_SECONDS as 3600,
     complete: records.complete,
-    prometheus: `${lines.join('\n')}\n`,
+    prometheus: await registry.metrics(),
   };
 }

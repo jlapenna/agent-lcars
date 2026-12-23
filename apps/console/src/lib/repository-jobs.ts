@@ -10,7 +10,6 @@ import {
 } from '@agent-lcars/orchestrator';
 import { deriveItemState, slotItemId } from '@agent-lcars/work';
 
-import { scheduleRepairs } from './frontend-remediation';
 import type { JobSecrets } from './job-secrets';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import {
@@ -31,6 +30,7 @@ import type {
   JobOccurrence,
   JobStore,
 } from './repository-job-store';
+import { scheduleFollowUp, validInventory } from './scheduled-workflow';
 import type { WorkPrincipal } from './work-auth';
 import { scopedWorkGrant } from './work-authorization';
 
@@ -586,7 +586,9 @@ export class RepositoryJobs {
           ? run.state === 'finished' &&
             run.result?.ok === true &&
             run.result.summary === 'report' &&
-            Boolean(message?.trim())
+            Boolean(message?.trim()) &&
+            (!occurrence.definition.job.followUp ||
+              validInventory(occurrence.definition.revision, message))
           : deliverySatisfied &&
             run.state === 'finished' &&
             run.result?.ok === true &&
@@ -607,11 +609,17 @@ export class RepositoryJobs {
         baseline: reportText,
       };
     }
+    const previous =
+      occurrence.definition.job.followUp &&
+      occurrence.baselineOccurrence &&
+      harnessArtifact?.successful
+        ? await this.deps.store.readOccurrence(occurrence.baselineOccurrence)
+        : undefined;
     const fallback = await this.reserveFallback(job, occurrence, run);
     await this.deps.store.mutate(job.id, occurrence.id, (current, saved) => {
       if (!current || !saved || current.active !== occurrence.id) return {};
       const { active: _active, ...rest } = current;
-      const artifact = saved.artifact ?? harnessArtifact;
+      const artifact = isHarness ? harnessArtifact : saved.artifact;
       const success = isHarness
         ? Boolean(artifact?.successful)
         : run.state === 'finished' &&
@@ -632,7 +640,12 @@ export class RepositoryJobs {
         };
       }
       const { workflow, withheld } = success
-        ? scheduleRepairs(current, saved, this)
+        ? scheduleFollowUp(
+            current,
+            artifact ? { ...saved, artifact } : saved,
+            this,
+            previous,
+          )
         : {};
       return {
         ...(workflow ? { workflow } : {}),

@@ -45,6 +45,10 @@ export async function seedNativeHandoff(message: string) {
   await updateNativeResult((result) => ({ ...result, message }));
 }
 
+export async function seedRelatedReview(url: string) {
+  await updateNativeResult((result) => ({ ...result, relatedRefs: [url] }));
+}
+
 export async function seedNativeOutput(
   summary: 'inbox-summary' | 'report',
   message: string,

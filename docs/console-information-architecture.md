@@ -72,7 +72,7 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
-Jobs › Latest run links a scheduled frontend scan to its remediation workflow when created, or shows why follow-up was withheld. Workflows includes scheduled repairs for eligible operators.
+Jobs › Latest run links a scheduled scan or inventory to its follow-up workflow when created, or shows why follow-up was withheld. Workflows includes scheduled repairs for eligible operators.
 
 Jobs › Latest run shows the same milestone timeline and expandable Event
 log as the associated Work item. Include the manual or scheduled trigger,
@@ -91,6 +91,11 @@ owns the state it names, with that state; the exceptions below say where a
 link lands on less than it showed.
 
 Workflows has one list and one selected parent (`?id=<ULID>`). Show the deadline, concurrency, conditions, per-step state, reason, evidence and links to native items. Creation accepts the [workflow plan](workflows.md) as JSON. Operator access is required.
+
+Show template choices and an editable preview in New workflow. The recent list
+summarizes progress and failures. Above the selected graph show elapsed time,
+findings, PR and verification evidence, measured improvements, and session cost
+with coverage. Link to child evidence and keep missing data distinct from zero.
 
 Draw the dependency graph from the validated plan on the selected workflow and
 in the creation dialog as the author edits. Dependencies flow down, with peers
@@ -294,7 +299,7 @@ and code blocks scroll within the message. Editors retain the original text.
 On the item page, earlier rounds fold above the latest. Each round's
 execution evidence opens on demand.
 Actions follow the exchange, then Deliverables, Source (including edit and
-source activity), Timeline, Runs, Sessions and External artifacts. A section the
+source activity), Timeline, Runs, Session history and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
@@ -341,6 +346,15 @@ people with session access. On a current restore failure with available
 controls, link to Actions and explain how to retry in a new session.
 Opening the link never dispatches work.
 
+Session history on both item routes groups consecutive runs by provider
+session, newest group first. Show run links, timestamps, session titles and
+the recorded reason for each fresh start. Share the timeline's strongest
+evidence. Only confirmed reuse joins a run to the preceding session. Keep
+failed, unconfirmed and unknown attempts distinct. Preserve additional
+sessions captured for a run. Fold prior groups on phones. Limit session
+links and direct links to archived transcripts to viewers with session
+access. Opening history or a transcript never starts work.
+
 An in-place Event log retains every observation, exact UTC time, details and
 links to run records. It interleaves
 the runs' recorded transitions (including repeated states, retries, replies,
@@ -362,6 +376,15 @@ and a Bridge post-deploy or blocked item, which never reaches the Inbox) keeps
 the controls the page does not carry - retrigger, the reply hand-off and the
 local-agent prompt - until the page carries them. A run or session row
 previews through the same row component the lists use.
+
+The Inbox preview keeps the question and its response controls together.
+Show recent session messages as a compact conversation with speaker labels,
+formatted Markdown and a link to the full session. Fold earlier messages
+above the latest and avoid repeating the answer already on the card. For
+runner-wrapped replies, show the human response, including readable form
+values. Keep the original transcript available in Sessions. A selected
+native item that has resumed follows its latest run. An old question and
+its snooze action must not appear as a current decision.
 
 ### Session transcript
 

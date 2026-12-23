@@ -18,7 +18,7 @@ import { z } from 'zod';
 
 import { loadGithubAnchorLifecycle } from './github-anchor-lifecycle';
 import type { DispatchTokenProvider } from './github-app-tokens';
-import { GITHUB_API_VERSION } from './github-client';
+import { createGithubClient, githubResponseStatus } from './github-client';
 import {
   linearQuery,
   readLinearCommentsPage,
@@ -63,39 +63,38 @@ export function issueFromGithubProjection(
   };
 }
 
-function githubHeaders(token: string) {
-  return {
-    Authorization: `Bearer ${token}`,
-    Accept: 'application/vnd.github+json',
-    'Content-Type': 'application/json',
-    'X-GitHub-Api-Version': GITHUB_API_VERSION,
-  };
-}
-
 export function issueTracker(deps: IssueTrackerDeps = {}): IssueTracker {
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const githubRequest = async (
+  const githubClientFor = async (
     ref: Extract<IssueReference, { tracker: 'github' }>,
-    suffix: string,
-    init?: RequestInit,
   ) => {
     if (!deps.tokens)
       throw new Error('GitHub issue tracker credentials are unavailable');
-    const response = await fetchImpl(
-      `${deps.githubApiBaseUrl ?? 'https://api.github.com'}/repos/${ref.repo}/issues/${ref.issue}${suffix}`,
-      {
-        ...init,
-        headers: githubHeaders(await deps.tokens.tokenFor(ref.repo)),
-        signal: AbortSignal.timeout(4_000),
-      },
-    );
-    if (!response.ok)
-      throw new Error(`GitHub issue tracker returned ${response.status}`);
-    return response.json() as Promise<unknown>;
+    const [owner, repo] = ref.repo.split('/');
+    const client = createGithubClient(await deps.tokens.tokenFor(ref.repo), {
+      baseUrl: deps.githubApiBaseUrl,
+      fetch: deps.fetchImpl,
+      timeoutMs: 4_000,
+    });
+    return { client, owner, repo };
+  };
+  const runGithub = async <T>(fn: () => Promise<{ data: T }>): Promise<T> => {
+    try {
+      return (await fn()).data;
+    } catch (error) {
+      const status = githubResponseStatus(error);
+      if (status !== undefined) {
+        throw new Error(`GitHub issue tracker returned ${status}`, {
+          cause: error,
+        });
+      }
+      throw error;
+    }
   };
   const read: IssueTracker['read'] = async (ref) => {
     if (ref.tracker === 'linear')
       return readLinearIssue(ref.organizationId, ref.issueId, fetchImpl);
+    const { client, owner, repo } = await githubClientFor(ref);
     const data = z
       .object({
         number: z.number(),
@@ -114,7 +113,11 @@ export function issueTracker(deps: IssueTrackerDeps = {}): IssueTracker {
           .array(z.object({ login: z.string(), id: z.number().optional() }))
           .nullish(),
       })
-      .parse(await githubRequest(ref, ''));
+      .parse(
+        await runGithub(() =>
+          client.rest.issues.get({ owner, repo, issue_number: ref.issue }),
+        ),
+      );
     return {
       reference: ref,
       identifier: `${ref.repo}#${ref.issue}`,
@@ -157,6 +160,7 @@ export function issueTracker(deps: IssueTrackerDeps = {}): IssueTracker {
       const page = cursor ? Number(cursor) : 1;
       if (!Number.isSafeInteger(page) || page < 1)
         throw new Error('Invalid GitHub comment cursor');
+      const { client, owner, repo } = await githubClientFor(ref);
       const comments = z
         .array(
           z.object({
@@ -167,7 +171,17 @@ export function issueTracker(deps: IssueTrackerDeps = {}): IssueTracker {
             user: z.object({ login: z.string() }).nullish(),
           }),
         )
-        .parse(await githubRequest(ref, `/comments?per_page=100&page=${page}`));
+        .parse(
+          await runGithub(() =>
+            client.rest.issues.listComments({
+              owner,
+              repo,
+              issue_number: ref.issue,
+              per_page: 100,
+              page,
+            }),
+          ),
+        );
       return {
         comments: comments.map((comment) => ({
           id: String(comment.id),
@@ -213,10 +227,15 @@ export function issueTracker(deps: IssueTrackerDeps = {}): IssueTracker {
     },
     comment: async (ref, id, body) => {
       if (ref.tracker === 'github') {
-        await githubRequest(ref, '/comments', {
-          method: 'POST',
-          body: JSON.stringify({ body }),
-        });
+        const { client, owner, repo } = await githubClientFor(ref);
+        await runGithub(() =>
+          client.rest.issues.createComment({
+            owner,
+            repo,
+            issue_number: ref.issue,
+            body,
+          }),
+        );
         return;
       }
       if (!(await read(ref))) throw new Error('Linear issue no longer exists');

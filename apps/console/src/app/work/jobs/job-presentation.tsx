@@ -115,7 +115,7 @@ export function RunResult({
       {occurrence.workflowId && (
         <p>
           <Link href={'/work/workflows?id=' + occurrence.workflowId}>
-            Open remediation workflow
+            Open follow-up workflow
           </Link>
         </p>
       )}

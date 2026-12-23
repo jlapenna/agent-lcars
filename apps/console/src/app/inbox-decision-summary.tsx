@@ -36,6 +36,12 @@ export function withInboxDecisionSummary(
   card: InboxCard,
   observedAt: Record<string, string>,
 ): InboxCard {
+  if (
+    'work' in card &&
+    card.kind === 'decision' &&
+    card.work.state !== 'parked'
+  )
+    return card;
   const fallback =
     'work' in card
       ? nativeCardText(card)

@@ -32,6 +32,7 @@ import {
   pullRequest,
   requestText,
   ThreadHistory,
+  uniquePullRequests,
 } from './thread-history';
 import { queueEntry } from './work-queue';
 
@@ -302,7 +303,7 @@ async function Conversation({
       ].filter((href) => safeHttpUrl(href)),
     ),
   ];
-  const pulls = admin ? refs.filter(pullRequest).slice(0, 10) : [];
+  const pulls = admin ? uniquePullRequests(refs).slice(0, 10) : [];
   const deliveries = await Promise.all(pulls.map(readDelivery));
   const { headline, featured, review, attention } = taskUpdate(
     deliveries,

@@ -8,9 +8,12 @@ const key = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/u);
 const step = z.strictObject({
   key,
   needs: z.array(key).max(23).default([]),
-  when: z.enum(['success', 'merged', 'settled', 'failure']).default('success'),
+  when: z
+    .enum(['success', 'merged', 'delivered', 'settled', 'failure'])
+    .default('success'),
   spec: workSpecSchema.optional(),
   workId: workIdSchema.optional(),
+  includeReports: z.literal(true).optional(),
   maxAttempts: z.int().min(1).max(3).default(3),
 });
 
@@ -40,6 +43,26 @@ export const workflowPlanSchema = z
           reject('Linked items must be unique roots without retry overrides');
         linked.add(s.workId);
       }
+      if (
+        s.includeReports &&
+        (!s.spec ||
+          !s.needs.length ||
+          s.needs.some(
+            (k) =>
+              plan.steps.find((p) => p.key === k)?.spec?.target.repo !==
+              s.spec?.target.repo,
+          ))
+      )
+        reject('Reports require created dependencies in the same repository');
+      if (
+        s.when === 'delivered' &&
+        s.includeReports &&
+        s.needs.every(
+          (k) =>
+            plan.steps.find((p) => p.key === k)?.spec?.deliverable === 'report',
+        )
+      )
+        reject('Delivery requires an implementation prerequisite');
       if (new Set(s.needs).size !== s.needs.length)
         reject('Repeated prerequisite for ' + s.key);
     }
@@ -71,6 +94,14 @@ export const workflowStepResultSchema = z.strictObject({
   workId: workIdSchema.optional(),
   runId: z.string().optional(),
   mergeCommit: z.string().optional(),
+  noOp: z.literal(true).optional(),
+  report: z.string().max(4000).optional(),
+  pullRequest: z
+    .strictObject({
+      repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/u),
+      number: z.int().positive(),
+    })
+    .optional(),
   reason: z.string().optional(),
   attempts: z.number().optional(),
 });

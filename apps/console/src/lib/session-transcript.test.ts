@@ -405,3 +405,41 @@ it('returns only the last five root messages from complete lines at the end of a
     ],
   });
 });
+
+it('extracts the full human reply before clipping the runner envelope and preserves ordinary messages', async () => {
+  const line = (text: string) =>
+    JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
+  const answer =
+    '{"question":"Which format?","values":{"format":"Quick checklist"}}';
+  const ordinary =
+    'A human replied on slack (user:someone):\n\nKeep this literal.';
+  const transcript = [
+    line(
+      'Work the routed anchor in the JSON brief at $AGENT_DISPATCH_CONTEXT.\nRead AGENTS.md, then the shared protocol.',
+    ),
+    line(ordinary),
+    line(
+      'A human replied on slack (user:someone):\n\n' +
+        answer +
+        '\n\nThis continues the same work item. The brief at $AGENT_DISPATCH_CONTEXT\n' +
+        'protocol '.repeat(500),
+    ),
+  ].join('\n');
+  vi.mocked(fetchSessionTranscriptTail).mockResolvedValue(
+    Buffer.from(transcript),
+  );
+  expect(
+    await getSessionTrajectoryPreview({
+      status: 'eligible',
+      agent: 'claude-code',
+      transcriptGcsUri: 'gs://bucket/run.jsonl',
+      snapshotId: 'snapshot',
+      maxSingleLineBytes: MAX_RUNNER_TRANSCRIPT_LINE_BYTES,
+    }),
+  ).toEqual({
+    messages: [
+      { role: 'user', text: ordinary },
+      { role: 'user', text: answer },
+    ],
+  });
+});

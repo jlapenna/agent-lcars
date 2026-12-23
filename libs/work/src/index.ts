@@ -16,3 +16,4 @@ export * from './ulid';
 export * from './work-agent-events';
 export * from './work-repository';
 export * from './workflow';
+export * from './workflow-template';
