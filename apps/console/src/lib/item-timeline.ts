@@ -1,8 +1,8 @@
 import {
   compareRunOrder,
-  type Task,
   type Run,
   type RunEvent,
+  type Task,
 } from '@agent-lcars/orchestrator';
 import type { ItemTimelineEvent } from '@agent-lcars/work';
 import type { ItemView } from '@agent-lcars/work/derive';
