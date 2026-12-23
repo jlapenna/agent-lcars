@@ -348,7 +348,11 @@ export function QueueWorkspace({
   const trajectoryRunId = selectedCard && inboxDecisionRunId(selectedCard);
   const trajectory = trajectoryRunId && selectedCard?.trajectorySessionId && (
     <DecisionTrajectory
-      key={JSON.stringify([trajectoryRunId, selectedCard.trajectorySessionId])}
+      key={JSON.stringify([
+        trajectoryRunId,
+        selectedCard.trajectorySessionId,
+        selectedCard.trajectorySnapshotId,
+      ])}
       runId={trajectoryRunId}
       sessionId={selectedCard.trajectorySessionId}
       displayedText={
@@ -845,7 +849,7 @@ export function QueueWorkspace({
           )}
           {selectedCard && 'work' in selectedCard ? (
             <Stack gap="xs">
-              {selectedCard.queued && (
+              {selectedCard.queued && !draftLeftQueue && (
                 <Button
                   size="compact-xs"
                   variant="subtle"
@@ -859,6 +863,7 @@ export function QueueWorkspace({
               )}
               <NativeDecisionDetail
                 key={selectedCard.work.id}
+                draftOnly={Boolean(draftLeftQueue && !resolvedDraftCard)}
                 card={
                   draftLeftQueue
                     ? { ...selectedCard, canReply: false }

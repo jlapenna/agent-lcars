@@ -178,6 +178,39 @@ it('reloads recent messages when the same session parks on a new run', async () 
   expect(screen.queryByText('First park')).toBeNull();
 });
 
+it('retries an unavailable preview when the same session publishes its archive', async () => {
+  const request = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        messages: [{ role: 'assistant', text: 'Archived outcome' }],
+      }),
+    );
+  const card = {
+    ...makeCard({ decisionRunId: 'same-run' }),
+    trajectorySessionId: 'same-session',
+  };
+  const selected = 'agent/lcars#249';
+  const view = renderWorkspace([card], selected, card);
+  expect(
+    await screen.findByText('Recent messages are unavailable.'),
+  ).toBeVisible();
+  const ready = { ...card, trajectorySnapshotId: 'new-archive' };
+  view.rerender(
+    <MantineProvider>
+      <QueueWorkspace
+        cards={[ready]}
+        selectedCard={ready}
+        selectedItemKey={selected}
+        watchedRepos={[{ owner: 'agent', name: 'lcars' }]}
+      />
+    </MantineProvider>,
+  );
+  expect(await screen.findByText('Archived outcome')).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 describe('queueSelectionHref', () => {
   it('adds an encoded item while preserving the repo filter', () => {
     expect(
@@ -349,6 +382,11 @@ describe('QueueWorkspace native Reply refresh', () => {
     input.focus();
     fireEvent.change(input, { target: { value: 'Keep my draft here' } });
     view.rerender(workspace([makeCard()]));
+    expect(
+      screen.queryByRole('button', { name: 'Snooze decision' }),
+    ).toBeNull();
+    expect(screen.queryByText(/Human needed ·/)).toBeNull();
+    expect(screen.queryByText('Which storage should I use?')).toBeNull();
     expect(input).toHaveValue('Keep my draft here');
     expect(input).toHaveFocus();
     expect(

@@ -12,6 +12,7 @@ export interface NativeDecisionCard {
   waitingOnEvent?: { key: string; kind: string; subscriptionId: string };
   decisionSummary?: ReactNode;
   trajectorySessionId?: string;
+  trajectorySnapshotId?: string;
   humanNeededActions?: RunResult['humanNeededActions'];
   work: WorkSummary & { anchor: { workId: string } };
   /** `decision` waits on a human answer; `report` is a finished read-only

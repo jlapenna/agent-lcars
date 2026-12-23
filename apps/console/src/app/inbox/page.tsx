@@ -17,6 +17,7 @@ import { getNativeInboxCards } from '../../lib/native-inbox';
 import { derivePrimaryAction } from '../../lib/primary-action';
 import { buildQueueView } from '../../lib/queue-view';
 import { getRunnerSessionsByRunId } from '../../lib/runner-sessions';
+import { resolveSessionTranscriptTarget } from '../../lib/session-transcript';
 import type { BoardCard } from '../board-card';
 import { DataWarnings } from '../console-header';
 import { consolePage } from '../console-page';
@@ -118,7 +119,16 @@ async function InboxBody({
     const runId = inboxDecisionRunId(card);
     if (!runId || !trajectoryRunIds.has(runId)) return card;
     const session = sessionsByRunId.get(runId) ?? olderSessions?.get(runId);
-    return session ? { ...card, trajectorySessionId: session.sessionId } : card;
+    if (!session) return card;
+    // Live telemetry can precede the archive, including on a resumed session.
+    const target = resolveSessionTranscriptTarget(session);
+    return {
+      ...card,
+      trajectorySessionId: session.sessionId,
+      ...(target.status === 'eligible' && {
+        trajectorySnapshotId: target.snapshotId,
+      }),
+    };
   }
 
   const dataAsOf = oldestFetchedAt(itemsFetchedAt, activityFetchedAt);
