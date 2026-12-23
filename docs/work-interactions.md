@@ -9,6 +9,20 @@ extra keys, credentials, privileged actions, remote code or agent-supplied marku
 This small declarative catalog maps to native web controls and Block Kit. No
 client needs a general UI interpreter. A modal draft stays private on its device.
 
+## Asking for an Inbox decision
+
+When a requester has reserved a choice on native coding Work, use
+`lcars work ask` with explicit options. Use `choice` for one selection or
+`multiple` for a set. Name the consequences and recommend a path when useful.
+Keep routine implementation judgement with the agent. Leave approvals and
+credentials to their existing channels.
+
+Check the inbox before parking. An unanswered form accompanies the same
+`Human ask:` in the park outcome. Leave out duplicate `Human option:` buttons
+when the form is active. The question alone does not park a run. If the form
+is unavailable, keep the standard decision block. A continuation receives
+the submitted values in the reply and should use them without asking again.
+
 ## Protocol
 
 POST JSON to `/api/work/v1/interactions`. Use the Work bearer or same-origin
