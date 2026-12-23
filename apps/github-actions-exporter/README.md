@@ -20,7 +20,7 @@ carries one; no historical backfill is added.
 
 Jobs may opt into full-suite performance tracking by adding the literal
 `[full-suite]` marker to the step that runs the suite. Completed jobs export
-one of three bounded `execution` values: `full_suite` when that step ran,
+bounded `execution` values including `full_suite` when that step ran,
 `short_circuit` when it was skipped, and `unknown` for jobs without the marker
 or legacy rows collected before this dimension existed. The dimension is
 available on completed-job counts and duration/queue histograms. Queue
@@ -207,12 +207,15 @@ count as soon as it completes.
 
 ## Full-suite performance queries
 
-The following queries cover historical single-job LCARS browser runs.
-The current `Console E2E browser suite (…)` jobs each execute a partition,
-so they do not advertise the `[full-suite]` marker. For a selected run,
-use the earliest browser job start and latest browser job completion in
-Actions and require all three successful partitions. The required `E2E`
-check includes selection and aggregation. The following selectors exclude unaffected-PR
+The queries include both single-job runs and partitioned LCARS browser runs.
+Each browser job marks its test step `[browser-partition]` and exports
+`browser_partition` when it ran. For completed attempts with all three
+distinct partitions, the exporter reports the required `E2E` job as
+`full_suite`. Its duration spans the first browser start through the last
+browser finish. Queue time spans the first browser creation through the
+first start. The required check supplies the conclusion. This replaces the
+control job's timing in these metrics only and adds no jobs. Missing, skipped
+or mixed-attempt partitions never qualify. The selectors exclude unaffected-PR
 short circuits and unassigned runner-label migration. Use `[14d]` in place of
 `[7d]` for the longer dashboard window.
 
