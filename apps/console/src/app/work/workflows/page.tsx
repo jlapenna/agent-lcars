@@ -7,14 +7,19 @@ import { controlPlaneRepository } from '@/lib/deployment';
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { OpsPanel, StateMark } from '../../ops-primitives';
+import { context } from '../context';
 import { WorkSubnav } from '../work-subnav';
 import { getWorkflow, listWorkflows } from './actions';
 import { DependencyGraph } from './dependency-graph';
 import { ExampleGraph } from './example-graph';
+import { Outcomes, progress, workflowSpend } from './outcomes';
 import { tone } from './tone';
 import { WorkflowControls } from './workflow-controls';
 
-function Detail({ view }: { view: WorkflowView }) {
+async function Detail({ view }: { view: WorkflowView }) {
+  const ctx = await context();
+  const runs = view.steps.flatMap((s) => (s.runId ? [s.runId] : []));
+  const spend = workflowSpend(view.steps, await ctx.sessionDocsForRuns(runs));
   return (
     <OpsPanel
       title={view.plan.title}
@@ -31,6 +36,7 @@ function Detail({ view }: { view: WorkflowView }) {
           {view.deadline}
         </Text>
         {view.reason && <Text>{view.reason}</Text>}
+        <Outcomes view={view} now={ctx.now().getTime()} spend={spend} />
         <DependencyGraph key={view.id} plan={view.plan} results={view.steps} />
         <details>
           <summary>All steps</summary>
@@ -105,7 +111,9 @@ async function Content({ id }: { id?: string }) {
     >
       <Stack>
         {!data.workflows.length && (
-          <Text>No workflows yet. Start one from a JSON plan.</Text>
+          <Text>
+            No workflows yet. Choose a template or supply a JSON plan.
+          </Text>
         )}
         {data.workflows.map((view) => (
           <Group key={view.id}>
@@ -114,8 +122,7 @@ async function Content({ id }: { id?: string }) {
               {view.plan.title}
             </Link>
             <Text size="sm" c="dimmed">
-              {view.steps.filter((s) => s.state === 'done').length} of{' '}
-              {view.steps.length} succeeded · {view.updatedAt}
+              {progress(view.steps)} · {view.updatedAt}
             </Text>
           </Group>
         ))}

@@ -245,12 +245,18 @@ export function parseMarkdownPlan(
 
   const proofs: SessionPlanProof[] = [];
 
-  // EGM-Lite inline Spec Review Status
-  const specReviewMatch = /\*\*Spec Review Status:\*\*[ \t]*(\S.*)$/imu.exec(
-    content,
-  );
-  if (specReviewMatch?.[1]) {
-    const rawVerdict = stripMarkdownSyntax(specReviewMatch[1]);
+  // EGM-Lite inline Spec Review Status (linear line scan, no polynomial regex)
+  const specReviewMarker = '**spec review status:**';
+  let specReviewRaw: string | undefined;
+  for (const line of lines) {
+    const idx = line.toLowerCase().indexOf(specReviewMarker);
+    if (idx !== -1) {
+      specReviewRaw = line.slice(idx + specReviewMarker.length).trim();
+      break;
+    }
+  }
+  if (specReviewRaw) {
+    const rawVerdict = stripMarkdownSyntax(specReviewRaw);
     let status: SessionPlanProofStatus = 'pending';
     if (/\bLGTM\b|✅|passed|approved/iu.test(rawVerdict)) status = 'passed';
     else if (/blocker|failed|rejected|P0|P1/iu.test(rawVerdict))

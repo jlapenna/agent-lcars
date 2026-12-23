@@ -175,12 +175,17 @@ function SessionDetailViewContent({
 
           {detail.doc.plan && <SessionPlanPanel plan={detail.doc.plan} />}
 
-          <LocalTranscript key={detail.doc.sessionId} agent={detail.doc.agent}>
-            <ArchivedSessionTranscript
-              doc={detail.doc}
-              transcript={detail.transcript}
-            />
-          </LocalTranscript>
+          <div id="transcript">
+            <LocalTranscript
+              key={detail.doc.sessionId}
+              agent={detail.doc.agent}
+            >
+              <ArchivedSessionTranscript
+                doc={detail.doc}
+                transcript={detail.transcript}
+              />
+            </LocalTranscript>
+          </div>
         </Stack>
       )}
     </ConsoleWorkspace>

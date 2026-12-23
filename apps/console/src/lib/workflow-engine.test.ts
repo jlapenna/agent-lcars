@@ -4,6 +4,7 @@ import {
   type OrchestratorStore,
 } from '@agent-lcars/orchestrator';
 import {
+  expandWorkflow,
   ulid,
   workflowPlanSchema,
   type WorkflowResult,
@@ -49,7 +50,9 @@ const start = (steps: unknown[], parallelism = 2) => ({
 async function finish(
   store: OrchestratorStore,
   result: WorkflowResult,
-  outcome: 'report' | 'failure' | 'park' | 'waiting' | 'merged' = 'report',
+  outcome:
+    'report' | 'failure' | 'park' | 'waiting' | 'merged' | 'no-op' = 'report',
+  message?: string,
 ) {
   const { task, revision } = (await store.readTask({
     workId: result.workId!,
@@ -75,7 +78,11 @@ async function finish(
       run: {
         ...run,
         state: 'finished',
-        result: { ok: outcome !== 'failure', summary: outcome },
+        result: {
+          ok: outcome !== 'failure',
+          summary: outcome,
+          ...(message ? { message } : {}),
+        },
       },
       outbox: [],
     },
@@ -276,3 +283,107 @@ it('rejects malformed plans before admission', () => {
     ).toBe(false);
   }
 });
+
+const audit = {
+  template: 'audit-v1',
+  repo,
+  title: 'Docs',
+  checks: [
+    { key: 'core', description: 'Check the API' },
+    { key: 'ui', description: 'Check routes' },
+  ],
+  consolidate: 'Fix the docs',
+  verify: 'Recheck',
+  report: 'Summarize',
+};
+it('expands deterministic templates and rejects ambiguous or unsafe handoffs', () => {
+  const plan = expandWorkflow(audit);
+  expect(expandWorkflow(plan)).toEqual(plan);
+  expect(plan.steps.map((s) => s.key)).toEqual([
+    'check-core',
+    'check-ui',
+    'consolidate',
+    'verify',
+    'report',
+  ]);
+  expect(() =>
+    expandWorkflow({ ...audit, checks: [...audit.checks, ...audit.checks] }),
+  ).toThrow();
+  expect(() => expandWorkflow({ ...audit, pipeline: 'claude' })).toThrow();
+  expect(() =>
+    start([a, { ...b, includeReports: true, needs: ['a'] }]),
+  ).toThrow();
+  expect(() =>
+    start([
+      { key: 'link', workId: ulid() },
+      { ...a, includeReports: true, needs: ['link'] },
+    ]),
+  ).toThrow();
+});
+it.each(['no-op', 'merged'] as const)(
+  'combines frozen evidence and verifies a %s',
+  async (outcome) => {
+    const store = new MemoryStore();
+    const cmd = { ...start([a]), plan: expandWorkflow(audit) };
+    const first = await runWorkflow(store, cmd);
+    await finish(
+      store,
+      first.steps[0]!,
+      'report',
+      'Findings: 1\nIncorrect route at README.md',
+    );
+    const waiting = await runWorkflow(store, cmd);
+    expect(waiting.steps[2]?.workId).toBeUndefined();
+    await finish(store, first.steps[1]!, 'report', 'Findings: 0');
+    const join = await runWorkflow(store, cmd);
+    const child = await store.readTask({ workId: join.steps[2]!.workId! });
+    expect(JSON.stringify(child?.task.work)).toContain(
+      'Incorrect route at README.md',
+    );
+    await finish(store, join.steps[2]!, outcome);
+    const check = await runWorkflow(store, cmd);
+    expect(check.steps[3]?.state).toBe('running');
+    const verifier = await store.readTask({ workId: check.steps[3]!.workId! });
+    expect(JSON.stringify(verifier?.task.work)).toContain('Check the API');
+    expect(JSON.stringify(verifier?.task.work)).toContain(
+      'Incorrect route at README.md',
+    );
+    await finish(
+      store,
+      check.steps[3]!,
+      'report',
+      'Verified: 1\nChecked using source.',
+    );
+    const summary = await runWorkflow(store, cmd);
+    expect(summary.steps[4]?.state).toBe('running');
+    expect(summary.steps[2]?.pullRequest?.number).toBe(
+      outcome === 'merged' ? 1 : undefined,
+    );
+  },
+);
+it.each([
+  'x'.repeat(4001),
+  'Bearer example-test-token',
+  '-----BEGIN PRIVATE KEY-----',
+  'ghp_exampletoken',
+])(
+  'withholds incomplete or sensitive evidence but releases a settled report %#',
+  async (message) => {
+    const store = new MemoryStore();
+    const cmd = { ...start([a]), plan: expandWorkflow(audit) };
+    const first = await runWorkflow(store, cmd);
+    for (const result of first.steps.slice(0, 2))
+      await finish(store, result, 'report', message);
+    const view = await runWorkflow(store, cmd);
+    expect(JSON.stringify(view)).not.toContain(message);
+    const summary = await store.readTask({ workId: view.steps[4]!.workId! });
+    expect(JSON.stringify(summary?.task.work)).not.toContain(message);
+    expect(view.steps.map((s) => s.state)).toEqual([
+      'done',
+      'done',
+      'blocked',
+      'skipped',
+      'running',
+    ]);
+  },
+);
