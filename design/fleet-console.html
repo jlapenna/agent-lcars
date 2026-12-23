@@ -801,6 +801,7 @@ const DEST = [
 const WORK_PAGES = [
   { key: 'home', label: 'Home', title: 'Work', sub: 'Start or continue work' },
   { key: 'items', label: 'Items', title: 'Work', sub: 'Start a task or follow up on existing work' },
+  { key: 'workflows', label: 'Workflows', title: 'Workflows', sub: 'Dependent Work' },
   { key: 'schedules', label: 'Schedules', title: 'Schedules', sub: 'Recurring native work' },
   { key: 'jobs', label: 'Jobs', title: 'Repository jobs', sub: 'Recipes, schedules and results' },
   { key: 'issues', label: 'Issue sources', title: 'Issue sources', sub: 'GitHub and Linear' },
@@ -1311,6 +1312,7 @@ const VIEWS = {
       + stoppedPanel()+claimedPanel()+workDetailPanel() },
   /* Work sub-pages: render() picks these for #work/schedules and #work/issues;
      Jobs (#work/jobs) is VIEWS.jobs below. */
+  workflows: { folded: [], tools: [], primary: '<button class="btn btn-primary push" data-od-id="primary-action">New workflow</button>', body: () => '<section class="panel"><div class="panel-head"><h2>Check a split release</h2><span class="meta">Running · 2 at once · deadline 18:00 UTC</span><button class="btn">Cancel workflow</button></div><p>api · done · Open Work</p><p>ui · running · Open Work</p><p>verify · waiting for api and ui to merge</p></section>' },
   schedules: { folded: [repoSelect()], tools: [find('title, repo, cron')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New schedule</button>', body: () => schedulesPanel() },
   issues: { create: false, folded: [], tools: ['<select class="field" aria-label="Tracker"><option>GitHub</option><option>Linear</option></select>', `<select class="field" aria-label="Repository"><option>All repositories</option>${REPOS.map((r) => `<option>${r}</option>`).join('')}</select>`], primary: '<button class="btn btn-secondary push" type="button" data-od-id="primary-action">Refresh issues</button>', body: () => issueSourcesPanel() },
   sessions: { folded: [repoSelect(), agentSelect(SESSION_AGENTS)], after: [more(SOURCE)], tools: [windowSeg(ARCHIVE_WINDOWS, '14d'), find('issue, PR, session id')], body: () => sessionsPanel() + donePanel() },
