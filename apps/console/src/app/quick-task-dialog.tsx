@@ -20,6 +20,7 @@ import {
   Textarea,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { useRouter } from 'next/navigation';
 import {
   startTransition,
   useEffect,
@@ -132,6 +133,7 @@ export function QuickTaskDialog({
   openInWorkspace?: boolean;
   onReady?: () => void;
 }) {
+  const router = useRouter();
   const [opened, setOpened] = useState(false);
   const [description, setDescription] = useState('');
   const [screenshot, setScreenshot] = useState<File | null>(null);
@@ -344,6 +346,19 @@ export function QuickTaskDialog({
             });
           })();
       if (error) throw new Error(error.message);
+      const destination = openInWorkspace
+        ? '/work?' +
+          new URLSearchParams({
+            focus: request.workId,
+            repo: repoKey(request.repository),
+          })
+        : itemHref({ workId: request.workId });
+      if (
+        openInWorkspace &&
+        window.location.pathname === activation.pathname &&
+        window.location.search === activation.search
+      )
+        router.push(destination);
       const issueNote = request.fileGithubIssue
         ? await fileTrackingIssue(request)
         : undefined;
@@ -351,22 +366,7 @@ export function QuickTaskDialog({
         id: submissionNotificationId(request),
         message: (
           <Stack gap={2}>
-            <Text
-              component="a"
-              href={
-                openInWorkspace
-                  ? '/work?' +
-                    new URLSearchParams({
-                      focus: request.workId,
-                      repo:
-                        request.repository.owner +
-                        '/' +
-                        request.repository.name,
-                    })
-                  : itemHref({ workId: request.workId })
-              }
-              c="inherit"
-            >
+            <Text component="a" href={destination} c="inherit">
               Open work item → {deriveQuickTaskTitle(request.description)}
             </Text>
             <Text size="xs">
@@ -378,7 +378,7 @@ export function QuickTaskDialog({
         ),
         color: 'green',
         loading: false,
-        autoClose: false,
+        autoClose: openInWorkspace && !issueNote ? 3500 : false,
         withCloseButton: true,
       });
     } catch (error) {
@@ -543,27 +543,6 @@ export function QuickTaskDialog({
       closeButtonProps={{ 'aria-label': 'Close' }}
     >
       <Stack gap="sm">
-        <Radio.Group
-          aria-label="Outcome"
-          value={readOnlyReport ? 'report' : 'change'}
-          onChange={(value) => {
-            setReadOnlyReport(value === 'report');
-            if (value === 'report') setFileGithubIssue(false);
-          }}
-        >
-          <div className="dialog-outcome">
-            <Radio
-              value="change"
-              label="Make a change"
-              description="Implement and verify the change."
-            />
-            <Radio
-              value="report"
-              label="Read-only report"
-              description="Return findings here without edits."
-            />
-          </div>
-        </Radio.Group>
         <Textarea
           label="Description"
           data-autofocus
@@ -586,6 +565,27 @@ export function QuickTaskDialog({
             {lowInformationGuidance} You can still file this task as-is.
           </Text>
         )}
+        <Radio.Group
+          aria-label="Outcome"
+          value={readOnlyReport ? 'report' : 'change'}
+          onChange={(value) => {
+            setReadOnlyReport(value === 'report');
+            if (value === 'report') setFileGithubIssue(false);
+          }}
+        >
+          <div className="dialog-outcome">
+            <Radio
+              value="change"
+              label="Make a change"
+              description="Implement and verify the change."
+            />
+            <Radio
+              value="report"
+              label="Read-only report"
+              description="Return findings here without edits."
+            />
+          </div>
+        </Radio.Group>
         <div className="dialog-settings">
           {watchedRepos.length === 1 && selectedRepo && (
             <Text size="sm">Repo · {repoKey(selectedRepo)}</Text>
@@ -620,33 +620,43 @@ export function QuickTaskDialog({
               allowDeselect={false}
             />
           )}
-          <Select
-            label="Agent"
-            data={pipelineOptions}
-            value={effectivePipeline ?? null}
-            onChange={(value) => {
-              const nextPipeline = (value as AgentPipeline) ?? 'claude';
-              setPipeline(nextPipeline);
-              if (selectedRepo) {
-                writeQuickTaskPreferences({
-                  repoKey: repoKey(selectedRepo),
-                  pipeline: nextPipeline,
-                });
-              }
-            }}
-            allowDeselect={false}
-            disabled={pipelineOptions.length === 0}
-          />
-          <NativeSelect
-            label="Priority"
-            data={QUEUE_PRIORITIES.map((value) => ({ value, label: value }))}
-            value={priority}
-            onChange={(event) =>
-              setPriority(event.currentTarget.value as QueuePriority)
-            }
-          />
         </div>
-        {options}
+        <details
+          className="lcars-disclosure"
+          open={openInWorkspace ? undefined : true}
+        >
+          <summary className="lcars-disclosure__summary">
+            Options · {effectivePipeline} · {priority}
+          </summary>
+          <Stack gap="sm">
+            <Select
+              label="Agent"
+              data={pipelineOptions}
+              value={effectivePipeline ?? null}
+              onChange={(value) => {
+                const nextPipeline = (value as AgentPipeline) ?? 'claude';
+                setPipeline(nextPipeline);
+                if (selectedRepo) {
+                  writeQuickTaskPreferences({
+                    repoKey: repoKey(selectedRepo),
+                    pipeline: nextPipeline,
+                  });
+                }
+              }}
+              allowDeselect={false}
+              disabled={pipelineOptions.length === 0}
+            />
+            <NativeSelect
+              label="Priority"
+              data={QUEUE_PRIORITIES.map((value) => ({ value, label: value }))}
+              value={priority}
+              onChange={(event) =>
+                setPriority(event.currentTarget.value as QueuePriority)
+              }
+            />
+            {options}
+          </Stack>
+        </details>
         {description.trim() && (
           <details className="lcars-disclosure">
             <summary className="lcars-disclosure__summary">

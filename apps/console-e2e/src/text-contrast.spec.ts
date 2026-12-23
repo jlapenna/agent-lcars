@@ -171,7 +171,7 @@ async function prepareContrastState(page: Page, name: string) {
     await expect(page.getByRole('button', { name: 'New work' })).toBeVisible();
     await expect(
       page
-        .getByRole('complementary', { name: 'Continue work' })
+        .getByRole('region', { name: 'Continue work' })
         .getByRole('link', { name: /Choose native decision storage/ }),
     ).toBeVisible();
   } else if (name === 'Work items') {
