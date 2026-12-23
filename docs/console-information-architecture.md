@@ -72,6 +72,13 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
+Jobs › Overview offers a read-only **Scheduled workflow** preview when a
+scheduled job declares an audit or supports frontend repairs. Expand the
+audit's configured checks into the dependency graph. For repairs, show a
+clearly labeled single-area example because the scan determines the actual
+branches. Explain that manual runs do not launch follow-ups. Keep previews
+separate from execution status and hide stale previews on source errors.
+
 Jobs › Latest run links a scheduled scan or inventory to its follow-up workflow when created, or shows why follow-up was withheld. Workflows includes scheduled repairs for eligible operators.
 
 Jobs › Latest run shows the same milestone timeline and expandable Event
@@ -107,7 +114,8 @@ child Work link and merge evidence. Keep a full text list available. Confine
 large graphs to a scrollable area on narrow screens. An invalid draft replaces
 the preview with validation feedback and disables submission. The list offers
 a labeled, read-only example so a new operator can inspect a split and join
-without creating Work.
+without creating Work. Show illustrative outcomes above that example graph
+and label them as sample data even when the list is empty.
 
 ## Developer journeys
 
