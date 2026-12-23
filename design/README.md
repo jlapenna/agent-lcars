@@ -26,6 +26,14 @@ simulated actions illustrate the developer flows. In the app a row opens its
 task before any mutation. GitHub controls depend on the viewer's role and
 available evidence. Work tools groups secondary destinations.
 
+Lead a focused task with the current decision and its actions. Only the
+Needs you queue moves to the next task after a successful resolution.
+Keep its position and previous/next controls together. Contextual starts
+open the New work dialog with an editable reference. In delivery, follow
+each pull request through review, checks and merge to dated deployment
+evidence. Keep missing verification visible. The [developer journeys](../docs/console-information-architecture.md#developer-journeys)
+define when these controls are available.
+
 `fleet-console.html` owns the remaining console routes: its elbow rail,
 header, workspace frame, panels and tables are what the routes are built to,
 at three widths — desktop (64em and up), tablet (48–64em: compact elbow,

@@ -126,6 +126,21 @@ check and merge evidence for linked pull requests when available. Never
 infer merge or deployment from a completed run. Preserve access to full
 details for investigating run evidence.
 
+**Next action.** Lead with the outstanding question, failure, progress or
+outcome and the action available now. Keep actions tied to the relevant
+task or pull request. Offer inspection of a failed check and an editable
+request for a fix. Use existing reply, retry and cancellation capabilities.
+Running work cannot receive a follow-up until it stops.
+
+**Delivery evidence.** For each observed pull request show implementation,
+review, checks, merge and deployment together. Unknown or partial evidence
+stays explicit. After merge, an admin can request a fresh deployment lookup
+for the exact merge commit in a watched repository. Distinguish an explicit
+production deployment report from a verified LCARS console rollout. Include
+the evidence link and time. Neither proves the version is still live today.
+Never infer success from a comment, a skipped verification or a green build.
+Keep live GitHub requests out of rendering and automatic refreshes.
+
 **Cross-repository queue.** Open on a scannable list with no automatic
 selection. Needs you, In progress and Results can each be focused with
 `?queue=review|active|finished`. Include genuine human handbacks and
@@ -135,12 +150,23 @@ scheduled automation, internal summaries and job invocations out of recent
 developer work. Use bounded recent reads with an escape to all Items.
 Show missing data explicitly. Never use a GitHub key for native mutations.
 
+**Working through Needs you.** In the explicit review queue, show the
+position, previous and next task, and support J/K navigation outside
+dialogs and text input. Preserve repository scope and place on return.
+Advance after an accepted resolution of the focused task, returning to
+the scoped list when clear. Stay on refusals, partial submissions, manual
+refreshes and actions elsewhere. Overview and repository conversations
+stay focused even after a successful reply.
+
 **Repository overview.** Choosing a repository (`?repo=owner/name`)
 brings its questions, open pull requests, active work and recent results
 together. Preserve repository scope in New work, group links and the
 return path from a conversation.
 
 **Actions.** Open creation, edits, replies and follow-ups in dialogs.
+Let the developer start a separate task from a previous task, issue, pull
+request or failing check. Prefill the repository and source reference in
+an editable New work draft. Only submission starts work.
 Include the latest message when replying. Keep dismissed drafts on the same
 page and the dialog open on refusal. Keep session choice in the reply or
 issue retry dialog. Use existing action permissions for decisions, retries,
