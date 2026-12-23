@@ -17,7 +17,11 @@ const ROLE_BORDER_COLOR: Record<'user' | 'assistant', string> = {
   assistant: 'var(--mantine-color-gray-5)',
 };
 
-function TranscriptEventView({ event }: { event: TranscriptTimelineEvent }) {
+export function TranscriptEventView({
+  event,
+}: {
+  event: TranscriptTimelineEvent;
+}) {
   switch (event.kind) {
     case 'text':
       return (

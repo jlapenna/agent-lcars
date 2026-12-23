@@ -17,6 +17,7 @@ import { SessionTimeline } from './session-timeline';
 
 export interface PaginatedTranscriptViewProps {
   sessionId: string;
+  agent?: string;
   initialEvents: (TranscriptTimelineEvent | TranscriptElisionDivider)[];
   initialNextCursor: string;
   initialWarning?: string;
@@ -24,6 +25,7 @@ export interface PaginatedTranscriptViewProps {
 
 export function PaginatedTranscriptView({
   sessionId,
+  agent,
   initialEvents,
   initialNextCursor,
   initialWarning,
@@ -120,6 +122,9 @@ export function PaginatedTranscriptView({
       <Stack gap="sm">
         <SessionTimeline
           events={events}
+          agent={agent}
+          sessionId={sessionId}
+          partial={snapshotChanged || !!fetchWarning}
           warning={effectiveWarning}
           hasMore={Boolean(nextCursor)}
         />

@@ -255,7 +255,13 @@ interface SeedRequest {
    * GitHub fixture mode remains only for issue/PR metadata. `reset` clears all
    * hermetic fixture state. */
   action?:
-    'seed' | 'seed-populated' | 'seed-inbox' | 'seed-inbox-only' | 'reset';
+    | 'share-live'
+    | 'revoke-live'
+    | 'seed'
+    | 'seed-populated'
+    | 'seed-inbox'
+    | 'seed-inbox-only'
+    | 'reset';
   resume?: boolean;
   transcripts?: boolean;
 }
@@ -368,6 +374,30 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as SeedRequest;
 
+    if (body.action === 'share-live' || body.action === 'revoke-live') {
+      const session = getAgentTelemetryWriterFirestore()
+        .collection(SESSIONS_COLLECTION)
+        .doc(E2E_CLI_SESSION_IDS.live);
+      await session.update({
+        repo: { owner: 'fixture', name: 'repo' },
+        cliTranscriptArchive:
+          body.action === 'share-live'
+            ? {
+                status: 'pending',
+                live: {
+                  publisher: 'fixture',
+                  revision: 'a'.repeat(36),
+                  agent: 'claude-code',
+                  host: 'e2e-fixture-host-1',
+                  repo: 'fixture/repo',
+                  truncated: false,
+                  expiresAt: new Date(Date.now() + 90000).toISOString(),
+                },
+              }
+            : { status: 'expired' },
+      });
+      return NextResponse.json({ success: true });
+    }
     if (body.action === 'reset') {
       setPopulatedFixtures(false);
       resetIssueContentEdits();

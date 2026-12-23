@@ -25,7 +25,10 @@ export async function refreshDashboard(pathname = '/'): Promise<void> {
   await requireAdmin();
   // The live routes (`LiveDashboard`): Bridge, Inbox, Agents, Sessions and
   // Work.
-  if (!['/', '/inbox', '/agents', '/sessions', '/work'].includes(pathname)) {
+  if (
+    !['/', '/inbox', '/agents', '/sessions', '/work'].includes(pathname) &&
+    !/^\/sessions\/[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}$/.test(pathname)
+  ) {
     throw new Error('Invalid dashboard path');
   }
   revalidatePath(pathname);

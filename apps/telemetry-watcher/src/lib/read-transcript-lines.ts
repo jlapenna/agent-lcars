@@ -10,6 +10,8 @@ export interface TranscriptLineSlice {
 }
 
 export interface ReadTranscriptLinesOptions {
+  /** Resume a growing file at its last complete line, leaving a partial line for the next read. */
+  followFrom?: number;
   /** Optional total-bytes safety ceiling; throws `'archive-size'` if exceeded. */
   maxBytes?: number;
   /** Optional single-line payload byte ceiling (excluding `\n` or `\r\n` delimiter);
@@ -34,7 +36,7 @@ export function* readTranscriptLinesFromFd(
   const buffer = Buffer.allocUnsafe(BUFFER_BYTES);
   const decoder = new StringDecoder('utf8');
   let remainder = '';
-  let position = 0;
+  let position = options.followFrom ?? 0;
   let currentLineBytes = 0;
   let lastTailByteWasCR = false;
 
@@ -98,6 +100,7 @@ export function* readTranscriptLinesFromFd(
     }
   }
 
+  if (options.followFrom !== undefined) return;
   remainder += decoder.end();
   if (currentLineBytes > 0 || remainder.length > 0) {
     // At EOF without a terminating `\n`, a trailing `\r` is payload, not `\r\n`.

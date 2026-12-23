@@ -128,8 +128,11 @@ function FollowFile({
         )}
         {snapshot && (
           <SessionTimeline
-            key={snapshot.windowStart}
+            windowStart={snapshot.windowStart}
             events={snapshot.events}
+            agent={agent}
+            live
+            partial={Boolean(snapshot.warning)}
             warning={snapshot.warning}
           />
         )}
