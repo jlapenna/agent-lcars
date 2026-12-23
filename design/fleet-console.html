@@ -89,12 +89,15 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
    AA on every accent. */
 .nav a:hover { background: var(--accent); color: var(--ink-on-accent); }
 .nav a[aria-current="page"] { background: var(--accent); color: var(--ink-on-accent); }
-.desk { display:grid; grid-template-columns: minmax(15rem, 30%) 1fr; }
+.desk[data-selected] { display:grid; grid-template-columns: minmax(15rem, 30%) 1fr; }
 .desk aside { border-right:1px solid var(--hairline); padding:var(--space-4); }
 .desk aside a { display:grid; gap:6px; padding:12px; border-bottom:1px solid var(--hairline); }
 .desk section { padding:clamp(16px,4vw,56px); min-width:0; }
 .desk h2 { margin-block:24px 12px; }
-.desk textarea { width:100%; height:10rem; }
+.desk-tools {display:flex;align-items:center;flex-wrap:wrap;gap:16px;padding:12px;}
+.desk-tools .btn {margin-left:auto;}
+.desk:not([data-selected]) aside {border:0;}
+@media(min-width:56em){.desk:not([data-selected]) aside a {grid-template-columns:1fr 2fr 2fr;align-items:center;}}
 .desk button { margin:16px 8px 0 0; }
 body[data-work-page="home"] :is(#toolbar,#warnband,.rail-head,.rail-body,.strip) {display:none}
 body[data-work-page="home"] .page { display:block; padding-inline:16px; }
@@ -102,13 +105,13 @@ body[data-work-page="home"] .desk section { overflow-wrap:anywhere; }
 body[data-work-page="home"] .desk section h2 { font:600 clamp(24px,3vw,40px)/1.15 var(--f-body); text-transform:none; }
 body[data-work-page="home"] .desk a {overflow-wrap:anywhere;}
 @media(max-width:47.99em){ .desk[data-selected] aside { display:none } }
-@media(max-width:47.99em){ .desk {display:flex; flex-direction:column-reverse} }
+@media(max-width:47.99em){ .desk[data-selected] {display:block} }
 #paths:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-block-end: var(--space-4); }
 #paths > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); border-left: 3px solid var(--accent); padding-left: var(--space-3); }
 #paths .subnav { margin: 0; }
-#brief { color: var(--ink); background: var(--surface-raised); border: 1px solid var(--control-border); width: min(32rem, 90vw); }
-#brief form { display:grid; gap: var(--space-3); }
-#brief textarea { display:block; width:100%; height:7rem; }
+dialog.work-form { color: var(--ink); background: var(--surface-raised); border: 1px solid var(--control-border); width: min(32rem, 90vw); }
+dialog.work-form form { display:grid; gap: var(--space-3); }
+dialog.work-form textarea { display:block; width:100%; height:7rem; }
 .nav .eyebrow { align-self: center; padding-right: var(--space-2); }
 .nav a.switch { margin-left: auto; background: var(--surface); border: 1px solid var(--control-border); color: var(--ink); align-items: center; padding-block: 0; }
 .nav a.switch:hover { background: var(--accent); color: var(--ink-on-accent); }
@@ -764,7 +767,7 @@ body[data-work-page="jobs"] .sync-compact { white-space: normal; }
         <div class="subnav" id="focus"></div>
       </div>
     </div>
-    <dialog id="brief"><form method="dialog">
+    <dialog class="work-form" id="brief"><form method="dialog">
       <h2>Create work item</h2>
       <label>Description<textarea autofocus class="field" placeholder="What should change, or what do you need to know?"></textarea></label>
       <label>Repo <select class="field"><option>jlapenna/homelab</option></select></label>
@@ -772,7 +775,14 @@ body[data-work-page="jobs"] .sync-compact { white-space: normal; }
       <label>Agent <select class="field"><option>claude</option><option>codex</option></select></label>
       <label>Priority <select class="field"><option>normal</option><option>urgent</option></select></label>
       <details><summary>Fallback agents</summary><label><input type="checkbox"> codex</label></details>
-      <button class="btn btn-secondary">Close example</button>
+      <button class="btn btn-primary" value="create">Create work item</button>
+      <button class="btn btn-secondary">Close</button>
+    </form></dialog>
+    <dialog class="work-form" id="response"><form method="dialog">
+      <h2>Reply to the agent</h2>
+      <p></p><textarea autofocus class="field" aria-label="Reply"></textarea>
+      <button class="btn btn-primary" value="send">Send reply</button>
+      <button class="btn btn-secondary">Close</button>
     </form></dialog>
     <section class="frame" data-od-id="workspace-frame">
       <div class="warnband" id="warnband" role="status" data-od-id="warning-band"></div>
@@ -1114,7 +1124,7 @@ function workDetailPanel() {
       <details class="seen" data-od-id="work-detail-run-evidence-total">
         <summary>Run details</summary><div><b>Tool calls</b> · 1 (execute 1)</div>
         <div><b>Harness</b> · claude · Stopped: end_turn · Tokens: 44,200 total, 1,000 in, 200 out, 40,000 cached, 3,000 written to cache · Turn: 12 s</div>
-      </details><label>Reply to the agent <textarea class="field" placeholder="Ask a follow-up about this result"></textarea></label>
+      </details><a href="#work/report">Open report to follow up →</a>
     </div></div></section>`;
 }
 function runnersPanel() {
@@ -1246,36 +1256,40 @@ const sampleTasks = [
 function developerHome(focus) {
   const threads = sampleTasks;
   const selected = threads.find(t => t[0] === focus);
-  return `<div class="desk" ${selected ? 'data-selected' : ''}><aside><a href="#work" class="btn btn-primary">＋ Start work</a><h2>Continue work</h2>
-  <a href="#inbox">Answer decisions →</a>
-  ${threads.map(t => `<a href="#work/${t[0]}"><small>${t[3]} · ${esc(t[4] || "agent-lcars")}</small><strong>${esc(t[1])}</strong>${esc(t[2])}</a>`).join('')}
-  <a href="#work/items">Browse all items →</a></aside><section>
-  ${selected ? `<a href="#work">← Back to work</a><h2>${esc(selected[1])}</h2><p>${selected[3]} · ${esc(selected[4] || "agent-lcars")}</p><p>${esc(selected[2])}</p>
-  ${['Running','Canceled'].includes(selected[3]) ? '' : '<textarea class="field" aria-label="Reply" placeholder="Reply to the agent"></textarea><button class="btn btn-primary">Reply</button>'}
+  const groups = [['Review next', ['Parked','Failed']],['In progress',['Running']],['Finished',['Completed','Canceled']]];
+  return `<div class="desk-tools"><a href="#inbox">Answer decisions →</a><a href="#work/items">Search all items →</a><button class="btn btn-primary" data-start>New work</button></div>
+  <div class="desk" ${selected ? 'data-selected' : ''}><aside>
+  ${groups.map(([title,states])=>{
+    const items=threads.filter(t=>states.includes(t[3]));
+    return items.length ? `<h2>${title} · ${items.length}</h2>${items.map(t=>`<a href="#work/${t[0]}"><small>${t[3]} · ${esc(t[4] || "agent-lcars")}</small><strong>${esc(t[1])}</strong><span>${esc(t[2])}</span></a>`).join('')}` : '';
+  }).join('')}</aside>
+  ${selected ? `<section><a href="#work">← Back to work</a><h2>${esc(selected[1])}</h2><p>${selected[3]} · ${esc(selected[4] || "agent-lcars")}</p><p>${esc(selected[2])}</p>
+  ${['Running','Canceled'].includes(selected[3]) ? '' : '<button class="btn btn-primary">Reply</button>'}
   ${['Parked','Failed'].includes(selected[3]) ? '<button class="btn">Redispatch</button>' : ''}
-  ${!['Completed','Canceled'].includes(selected[3]) ? '<button class="btn">Cancel</button>' : ''}` :
-  `<h2>What do you want to work on?</h2><textarea class="field" aria-label="Description" placeholder="Describe the change or question"></textarea>
-  <p><label><input type="checkbox"> Read-only report</label></p>
-  <p><select class="field" aria-label="Repository">${REPOS.map(r=>`<option>${r}</option>`).join('')}</select> <select class="field" aria-label="Agent">${PIPES.map(a=>`<option>${a}</option>`).join('')}</select></p>
-  <details><summary>More options</summary>Priority · Fallback agents · Screenshot · GitHub issue</details><button class="btn btn-primary">Create work item</button>`}
-  <p role="status">Design example · no live changes</p></section></div>`;
+  ${!['Completed','Canceled'].includes(selected[3]) ? '<button class="btn">Cancel</button>' : ''}</section>` : ''}</div>`;
 }
-// Simulated tasks exist only in this tab. Rerender from text, never from user markup.
 document.addEventListener('click', e => {
-  const button=e.target.closest('.desk button');
-  if (!button) return;
-  const pane=button.closest('section');
+  if (e.target.closest('[data-start]')) $('#brief').showModal();
+  const button=e.target.closest('.desk button, dialog.work-form button');
+  if (!button || button.textContent==='Close') return;
+  const pane=button.closest('dialog') || button.closest('section');
   const field=pane.querySelector('textarea');
   const text=field?.value.trim();
   const action=button.textContent;
-  if (['Create work item','Reply'].includes(action) && !text) {
-    pane.querySelector('[role=status]').textContent='Enter a request or reply.';
+  if (action==='Reply') {
+    $('#response p').textContent=pane.querySelector('p:last-of-type').textContent;
+    $('#response').showModal();
+    return;
+  }
+  if (['Create work item','Send reply'].includes(action) && !text) {
+    e.preventDefault();
     field.focus();
     return;
   }
   if (action==='Create work item') {
     const key='example-'+sampleTasks.length;
     const target=Array.from(pane.querySelectorAll('select'), el=>el.value).join(' · ');
+    field.value='';
     sampleTasks.unshift([key,text,pane.querySelector('input').checked?'Read-only report requested.':'Request queued.', 'Running', target]);
     location.hash='work/'+key;
     return;
@@ -1283,7 +1297,8 @@ document.addEventListener('click', e => {
   const task=sampleTasks.find(t=>t[0]===location.hash.split('/')[1]);
   if (!task) return;
   task[3]=action==='Cancel'?'Canceled':'Running';
-  task[2]=action==='Reply'?'You replied · '+text:action==='Cancel'?'Canceled in this preview.':'Retry queued.';
+  if (field) field.value='';
+  task[2]=action==='Send reply'?'You replied · '+text:action==='Cancel'?'Canceled in this preview.':'Retry queued.';
   render(location.hash.slice(1));
 });
 const VIEWS = {
@@ -1432,6 +1447,10 @@ function render(route) {
   document.body.dataset.destination = d.key;
   if (page) document.body.dataset.workPage = page.key; else delete document.body.dataset.workPage;
   $('#paths').hidden = page?.key !== 'items';
+  if ($('#response').dataset.task !== sub) {
+    $('#response textarea').value='';
+    $('#response').dataset.task=sub;
+  }
   $('#new-item').onclick = () => $('#brief').showModal();
   $('#focus').innerHTML = ['All states', 'In progress', 'Parked', 'Failed', 'Completed'].map((label, i) => `<a href="#work/${['items','running','parked','failed','done'][i]}" ${(sub || 'items') === ['items','running','parked','failed','done'][i] ? 'aria-current="page"' : ''}>${label}</a>`).join('');
   const subnav = $('#subnav');

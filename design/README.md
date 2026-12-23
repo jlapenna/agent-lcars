@@ -58,7 +58,7 @@ Decisions the prototype already carries:
   Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
   The prototype starts at `#work`. Use `#work/items`, `#work/schedules`,
   `#work/jobs` or `#work/issues` for the other pages.
-- Work Home pairs recent work with a goal composer. Select an item to
+- Work Home opens on recent work. New work and Reply open dialogs. Select an item to
   read its conversation and reply, retry, follow up or cancel as the item
   allows. A phone shows the selected conversation on its own. Items owns
   the searchable list and advanced filters. The creation receipt links

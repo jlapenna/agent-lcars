@@ -76,15 +76,21 @@ link lands on less than it showed.
 
 ## Developer journeys
 
-Work opens as a two-pane developer workspace. Its compact frame keeps the
-shared destination links and account controls and omits the fleet rail and
-readout strip. The left pane groups the latest native items by what a
-developer can do next. It links to decisions and to the complete Items
-view. The primary pane starts with a full-size inline composer. Selecting
-an item (`?focus=<id>`) replaces the composer with its conversation, status,
-result links and permitted actions. Open the full item for edits, provenance,
-run records or sessions. On a phone, show the chosen task on its own with
-a way back to the list. Keep repository scope across these steps.
+Work Home opens on the full-width list of recent native work, grouped by
+what a developer can do next. Its compact frame omits the fleet rail and
+readouts. Keep New work, Answer decisions and Search all items together
+above the list, subject to access. The first screen shows work even on a
+phone. Selecting an item (`?focus=<id>`) opens its conversation, status,
+result links and permitted actions beside the list. On a phone show the
+chosen task on its own with a way back. Keep repository scope across these
+steps. Open the full item for edits, provenance, run records or sessions.
+
+Open New work in the shared creation dialog. Its receipt on Home links back
+to the new conversation. Native task edits, replies and follow-ups also
+open in dialogs. Include the latest agent message for context when replying.
+Keep a dismissed creation or reply draft when reopening on the same page.
+Keep the form open on a refused edit or reply. Redispatch and Cancel stay
+available directly when permitted.
 
 Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
