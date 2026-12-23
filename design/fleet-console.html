@@ -89,6 +89,10 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
    AA on every accent. */
 .nav a:hover { background: var(--accent); color: var(--ink-on-accent); }
 .nav a[aria-current="page"] { background: var(--accent); color: var(--ink-on-accent); }
+.nav .eyebrow { align-self: center; padding-right: var(--space-2); }
+.nav a.switch { margin-left: auto; background: var(--surface); border: 1px solid var(--control-border); color: var(--ink); align-items: center; padding-block: 0; }
+.nav a.switch:hover { background: var(--accent); color: var(--ink-on-accent); }
+body[data-area="Developer"] [data-diagnostic] { display: none; }
 .nav a:active { transform: translateY(1px); }
 /* A navigation still loading: the clicked pill flashes between full and
    resting signal once the wait outlasts 120 ms, and holds full signal under
@@ -132,7 +136,7 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
 .menu .ident { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3) var(--space-2); font-size: var(--text-md); }
 .menu .ident > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 /* Destinations join the menu only below 64em, where the pills are folded. */
-@media (min-width: 64em) { .menu .nav-group { display: none; } }
+@media (min-width: 64em) { .menu .nav-group.current { display: none; } }
 
 /* ---- Workspace frame ---- */
 .body { grid-row: 2; grid-column: 2; padding: var(--gutter-frame) 0 var(--space-6); min-width: 0; }
@@ -697,9 +701,9 @@ body[data-work-page="jobs"] .sync-compact { white-space: normal; }
     <div class="rail-code" data-od-id="rail-environment">lcars.jlapenna.net</div>
   </aside>
   <div class="rail-body" aria-hidden="true">
-    <div class="rail-block" style="height:84px"><b id="rb-fleet">11/12</b><span>Fleet online</span></div>
+    <div class="rail-block" data-diagnostic style="height:84px"><b id="rb-fleet">11/12</b><span>Fleet online</span></div>
     <div class="rail-block" style="height:120px"><b id="rb-queue">09</b><span>Queue depth</span></div>
-    <div class="rail-block" style="height:168px"><b>3.18M</b><span>Tokens · 24h sessions</span></div>
+    <div class="rail-block" data-diagnostic style="height:168px"><b>3.18M</b><span>Tokens · 24h sessions</span></div>
     <div class="rail-block fill"><b>14</b><span>Merged · 24h</span></div>
     <div class="rail-block end"><b>2026.284</b></div>
   </div>
@@ -728,7 +732,7 @@ body[data-work-page="jobs"] .sync-compact { white-space: normal; }
     <div class="signal" aria-hidden="true" data-od-id="signal-bar"><i></i><i></i><i></i><i></i><i></i></div>
     <nav class="nav" id="nav" aria-label="Destinations" data-od-id="destination-rail"></nav>
     <div class="strip" role="group" aria-label="Fleet readouts, compact" data-od-id="readout-strip">
-      <span>2026.284</span> <span><b>11/12</b> fleet</span> <span><b>09</b> queue</span> <span><b>3.18M</b> tokens 24h</span> <span><b>14</b> merged 24h</span>
+      <span>2026.284</span> <span data-diagnostic><b>11/12</b> fleet</span> <span><b>09</b> queue</span> <span data-diagnostic><b>3.18M</b> tokens 24h</span> <span><b>14</b> merged 24h</span>
     </div>
   </header>
 
@@ -1305,8 +1309,14 @@ document.addEventListener('change',e=>{ if(e.target.id==='job-filter') { jobUI.f
 document.addEventListener('submit',e=>{ if(jobUI.pending && e.target.matches('#job-source-form,#job-run-form')) { e.preventDefault(); return; } if(e.target.id==='job-source-form') { e.preventDefault(); const field=$('#job-source-repo'); if(!/^[\w.-]+\/[\w.-]+$/.test(field.value.trim())) { field.setAttribute('aria-invalid','true'); $('#job-source-validation').textContent='Enter a repository as owner/repository.'; field.focus(); return; } jobUI.sourceRepo=field.value.trim(); jobBusy(()=>{ jobUI.sourcePreview=true; drawJobs('#job-source-title'); jobMessage('Source preview ready'); },'Reading repository definitions'); } if(e.target.id==='job-run-form') { e.preventDefault(); const fields=[...e.target.querySelectorAll('[required]')]; const valid=fields.map(jobValidate); if(valid.includes(false)) { fields[valid.indexOf(false)].focus(); return; } const j=job(), values=Object.fromEntries(new FormData(e.target)); jobUI.drafts[j.id]=values; jobBusy(()=>{ if(jobUI.demo==='action-error') { drawJobs('#job-run-form input'); const formError=$('#job-form-error'); if(formError) formError.innerHTML='<p class="job-issue">Admission failed in this example. Your parameters are preserved; choose Populated below to retry.</p>'; jobMessage('Run was not admitted'); } else { jobUI.runs[j.id]=values; jobUI.runForm=false; jobUI.tab='latest'; jobUI.work=false; drawJobs('#job-detail-title'); jobMessage('Manual run queued locally. No backend request was sent'); } },'Submitting manual run'); } });
 document.addEventListener('click',e=>{ const selection=e.target.closest('[data-job-select]'), tab=e.target.closest('[data-job-tab]'), source=e.target.closest('[data-job-source]'), action=e.target.closest('[data-job-action]'); if(selection) { jobUI.listScroll=window.scrollY; jobUI.actionError=''; jobUI.selected=selection.dataset.jobSelect; jobUI.detail=true; jobUI.confirm=false; jobUI.runForm=false; jobUI.work=false; jobUI.tab='overview'; drawJobs('#job-detail-title'); if(window.innerWidth<768) window.scrollTo(0,$('#content').getBoundingClientRect().top+window.scrollY); return; } if(tab) { jobUI.tab=tab.dataset.jobTab; jobUI.runForm=false; jobUI.work=false; drawJobs(`[data-job-tab="${jobUI.tab}"]`); return; } if(source) { jobUI.sourceRepo=source.dataset.jobSource; jobUI.sourcePreview=true; jobUI.sourceRetries=0; drawJobs('#job-source-repo'); jobMessage('Repository source selected'); return; } if(!action || action.disabled) return; const a=action.dataset.jobAction, j=job();if(a==='credentials') { jobUI.credentials=true; drawJobs('#credential-title'); return; } if(a==='credentials-back') { jobUI.credentials=false; drawJobs('[data-job-action="credentials"]'); return; } if(a==='credential-upload') { if (!$('#credential-value').reportValidity()) return; $('#credential-value').value=''; jobUI.credentialCandidate=String(Number(jobUI.credentialVersion)+1); drawJobs(); jobMessage('Version uploaded'); return; } if(a==='credential-promote') { jobUI.credentialVersion=jobUI.credentialCandidate; jobUI.credentialCandidate=''; drawJobs(); jobMessage('Version promoted'); return; }  if(a==='sources'||a==='repair') { clearTimeout(jobLongTimer); clearTimeout(jobTimeout); jobUI.actionError=''; if(jobUI.demo==='loading') jobUI.demo='populated'; jobUI.sources=true; jobUI.sourcePreview=a==='repair'; if(a==='repair') jobUI.sourceRepo=j.repo; drawJobs('#job-source-title'); } else if(a==='close-sources') { jobUI.sources=false; if(['empty','error','offline','loading'].includes(jobUI.demo)) jobUI.demo='populated'; drawJobs('[data-job-action="sources"]'); } else if(a==='back') { jobUI.detail=false; jobUI.runForm=false; jobUI.confirm=false; drawJobs(`[data-job-select="${j.id}"]`); if(window.innerWidth<768) window.scrollTo(0,jobUI.listScroll || 0); } else if(a==='definition') { jobUI.tab='definition'; drawJobs('[data-job-tab="definition"]'); } else if(a==='toggle') { if(j.invalid) return; if(!j.enabled&&!reviewedDefinition(j)) { jobUI.tab='definition'; drawJobs('[data-job-tab="definition"]'); jobMessage('Review the definition and recipe before enabling'); } else { jobUI.confirm=true; jobUI.runForm=false; drawJobs('[data-job-action="confirm-state"]'); } } else if(a==='cancel-state') { jobUI.confirm=false; drawJobs('#job-detail-title'); } else if(a==='confirm-state') { if(j.invalid || (!j.enabled && !reviewedDefinition(j))) return; jobBusy(()=>{ if(jobUI.demo==='action-error') { jobUI.actionError='The state-change request failed. The job remains unchanged.'; drawJobs('[data-job-action="confirm-state"]'); jobMessage('State change failed. Job state is unchanged; choose Populated to retry'); return; } j.enabled=!j.enabled; jobUI.confirm=false; jobUI.tab='overview'; drawJobs('#job-detail-title'); jobMessage(`${j.name} ${j.enabled ? 'enabled' : 'disabled'}`); },'Saving enabled state'); } else if(a==='run') { if(!j.enabled||j.invalid) return; jobUI.runForm=true; drawJobs('#job-run-form input'); } else if(a==='cancel-run') { jobUI.runForm=false; drawJobs('[data-job-action="run"]'); } else if(a==='work'||a==='latest') { jobUI.work=a==='work'; jobUI.tab='latest'; drawJobs('#job-detail-title'); jobMessage(a==='work' ? 'Opened local Work example' : 'Returned to latest run'); } else if(a==='clear-filters') { jobUI.query=''; jobUI.filter='all'; drawJobs('#job-search'); jobMessage('Search and filters cleared'); } else if(a==='cancel-load') { clearTimeout(jobLongTimer); clearTimeout(jobTimeout); jobUI.demo='populated'; drawJobs('#job-search'); jobMessage('Loading canceled'); } else if(a==='reload') { jobStartLoading(); jobBusy(()=>{ clearTimeout(jobLongTimer); clearTimeout(jobTimeout); jobUI.demo='populated'; drawJobs('#job-search'); jobMessage('Example registry restored'); },'Retrying registry'); } else if(a==='retry-source') { jobUI.sourceRetries++; jobUI.retryAt=Date.now(); jobBusy(()=>{ drawJobs('#job-source-title'); jobMessage('Source refresh failed; registered job retained'); },'Retrying source preview',jobUI.sourceRetries===1?550:jobUI.sourceRetries===2?2000:4000); } else if(a==='apply-source') { jobBusy(()=>{ if(jobUI.demo==='action-error') { jobUI.actionError='Source refresh failed. Installed definitions and enabled states are unchanged.'; drawJobs('#job-source-title'); jobMessage('Source refresh failed. Definitions and enabled states are unchanged'); return; } jobUI.sources=false; jobUI.sourcePreview=false; jobUI.demo='populated'; drawJobs('#job-search'); jobMessage('Example definitions refreshed; enabled states unchanged'); },'Refreshing repository definitions'); } });
 
+function areas(d) {
+  const group = (name, keys) => ({ name, pages: keys.map(key => DEST.find(x => x.key === key)) });
+  const developer = group('Developer', ['work', 'inbox', 'sessions']);
+  const diagnostics = group('Diagnostics', ['deck', 'agents', 'shuttlebay', 'costs']);
+  return developer.pages.includes(d) ? [developer, diagnostics] : [diagnostics, developer];
+}
 function renderMenu(d) {
-  $('#menu').innerHTML = `<div class="nav-group"><span class="eyebrow">Navigate</span>${DEST.map((x) => `<a role="menuitem" href="#${x.key}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''}>${x.label}</a>`).join('')}<hr></div>
+  $('#menu').innerHTML = areas(d).map(({name, pages}, i) => `<div class="nav-group ${i ? '' : 'current'}"><span class="eyebrow">${name}</span>${pages.map((x) => `<a role="menuitem" href="#${x.key}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''}>${x.label}</a>`).join('')}<hr></div>`).join('') + `
     <span class="eyebrow">Preferences</span><button class="item" role="menuitem" type="button" id="scheme-toggle" data-od-id="scheme-toggle">Switch to ${document.documentElement.dataset.mantineColorScheme === 'light' ? 'dark' : 'light'} mode</button><button class="item lcars-density-control" role="menuitemcheckbox" type="button" id="density-toggle" data-od-id="compact-tables" aria-checked="${document.documentElement.dataset.density === 'compact'}">Compact tables <span aria-hidden="true">${document.documentElement.dataset.density === 'compact' ? 'On' : 'Off'}</span></button><button class="item" role="menuitem" type="button">Enable decision notifications</button>
     <hr><span class="eyebrow">Console</span><a role="menuitem" href="#" data-od-id="menu-settings">Settings</a><div class="ident"><span class="av">JL</span><span>jlapenna <span class="dim">admin · work.operator</span></span></div>`;
 }
@@ -1343,10 +1353,12 @@ function render(route) {
   $('#sync').innerHTML = `${status[0]}<br>${status[1]}`;
   $('#sync-compact').innerHTML = status[0];
   const create = $('#create');
-  create.hidden = v.create === false;
+  const [area, other] = areas(d);
+  document.body.dataset.area = area.name;
+  create.hidden = area.name === 'Diagnostics' || v.create === false;
   create.classList.toggle('btn-primary', !v.primary);
   create.classList.toggle('btn-secondary', Boolean(v.primary));
-  $('#nav').innerHTML = DEST.map((x, i) => `<a href="#${x.key}" data-accent="${x.accent}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''} data-od-id="nav-${x.key}"><small>0${i + 1}${x.count ? ' · ' + x.count : ''}</small>${x.label}</a>`).join('');
+  $('#nav').innerHTML = `<span class="eyebrow">${area.name}</span>` + area.pages.map((x, i) => `<a href="#${x.key}" data-accent="${x.accent}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''} data-od-id="nav-${x.key}"><small>0${i + 1}${x.count ? ' · ' + x.count : ''}</small>${x.label}</a>`).join('') + `<a class="switch" href="#${other.pages[0].key}" data-key="${other.pages[0].key}">${other.name} →</a>`;
   renderMenu(d);
   const band = $('#warnband');
   band.classList.toggle('none', !v.warn);
@@ -1440,12 +1452,12 @@ document.addEventListener('click', (e) => {
   if (seg && !seg.disabled) seg.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === seg)));
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#menu').hasAttribute('data-open')) { closeMenu(); $('#menu-btn').focus(); } });
-window.addEventListener('hashchange', () => { clearNavPending(); render(location.hash.slice(1)); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { clearNavPending(); render(location.hash.slice(1) || start); window.scrollTo(0, 0); });
 
 try {
   if (localStorage.getItem('lcars.density') === 'compact') document.documentElement.dataset.density = 'compact';
 } catch {}
-let start = 'work/jobs';
+const start = 'work';
 try { document.documentElement.dataset.mantineColorScheme = localStorage.getItem('lcars.scheme') || 'dark'; } catch (e) {}
 render(location.hash.slice(1) || start);
 initializeExampleDigests().catch(() => {});

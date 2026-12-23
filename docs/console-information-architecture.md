@@ -18,7 +18,24 @@ lands, a route that still differs from it is unfinished work, not an exception.
 
 ## Destinations
 
-The rail has seven destinations. Settings is reached from the console menu.
+The route selects one of two workspaces. Every destination and detail keeps
+its URL, access rule and single implementation. A bookmark or Back restores
+the workspace without a stored mode.
+
+- **Developer** opens on Work. Use Work to start and unblock items, Inbox to
+  answer decisions and read reports, and Sessions to follow outcomes and open
+  transcripts. Sign-in and the installed app start at `/work`.
+- **Diagnostics** opens on Bridge (`/`, including existing filtered and
+  selection links). Follow live dispatches there, inspect agent cooldowns in
+  Agents, runner capacity in Shuttlebay and spend in Costs. Refresh and
+  investigation links stay available. New work belongs to Developer.
+
+The rail shows the current workspace's destinations in the order above and
+a separate link to the other workspace's home. The brand opens the current
+home. The menu links directly to the other workspace's pages, including the
+scoped Sessions ↔ Costs links. Compact menus show both groups, current first.
+Filter destinations by permission before drawing groups or switches. A Work-only
+login sees Work alone. Settings stays in the menu and uses Developer navigation.
 
 | Destination | Owns                                                                                                                                     | Route         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -167,8 +184,9 @@ previews through the same row component the lists use.
 
 ## Figures
 
-Fleet-wide figures are drawn once, by the frame, on every route, for a
-maintainer login. They are fleet-wide: no page filter narrows them. They
+Maintainers see queue depth and merges in both workspaces. Diagnostics adds
+runner availability and tokens. The table gives the full Diagnostics order.
+Each workspace shows its own destination counts. They are fleet-wide: no page filter narrows them. They
 refresh every 30 seconds, and a figure that could not be read shows `—`,
 never 0. The frame never shows a figure it can no longer vouch for:
 
@@ -671,7 +689,7 @@ fallback, which is the real header with the declared title and destination
 over a skeleton of the declared rows; the gate; the rail, header and readout
 strip; the utility cluster at both breakpoints, with the phone's destination
 menu; and one function, `consoleNavigationHrefs`, that gives the rail and the
-phone menu the same links. Those links keep the page's repository on Bridge,
+phone menu the same scoped targets. Those links keep the page's repository on Bridge,
 Inbox, Work, Sessions and Costs, and the archive query (window `days`,
 `source`, `issue`, `agent`, `q`) on Sessions and Costs. Shuttlebay's link is
 always fleet-wide. Error, not-found and login pages use the frame without the

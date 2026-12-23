@@ -35,8 +35,10 @@ prototype updates it there too. A maintainer's decision about the console
 outranks an older drawing — record it here rather than let the two disagree.
 Decisions the prototype already carries:
 
-- The rail has seven destinations: Bridge, Inbox, Shuttlebay, Agents, Work,
-  Sessions and Costs, in the console's order and accents. Settings opens from
+- Developer groups Work, Inbox and Sessions. Diagnostics groups Bridge,
+  Agents, Shuttlebay and Costs and adds runners and tokens to the frame.
+  The rail links to the other workspace and the menu lists its destinations.
+  Compact menus show both groups. Settings opens from
   the ⋮ menu. Agents shows the Agent state table (state, runs and sessions
   now, provider queue, last 24 hours, last run) above Active dispatches and
   CLI sessions, whose left edges line up with it.
@@ -58,7 +60,7 @@ Decisions the prototype already carries:
   segment modules at the secondary strength, the current one at full accent,
   wrapping onto a second row on a narrow phone, each a 44px target below 64em.
   It replaces the toolbar's and subtitle's ad hoc Schedules and Issue sources
-  links. The prototype opens on Work › Jobs; `#work/schedules`, `#work/jobs`
+  links. The prototype opens on Work › Items; `#work/schedules`, `#work/jobs`
   and `#work/issues` open the other sub-pages.
 - Work detail opens with a Timeline panel after Actions. Its event count
   stays visible while collapsed. Expand **Full timeline** for an ordered
@@ -99,7 +101,7 @@ Decisions the prototype already carries:
 - Inbox defaults to pending decisions. Completed reports open through their
   separate count button or the reason filter, with a return to decisions.
   Report permalinks remain readable without changing the list filter.
-- The header carries **New work** (omitted on `/work`, `/work/issues`,
+- The Developer header carries **New work** (omitted on `/work`, `/work/issues`,
   `/work/jobs`, and `/work/jobs/credentials`, and gated on work-creation permission on
   `/work/[id]`, `/work/schedules`, and `/settings`), Refresh, the ⋮ console
   menu (Share, **Settings** linking to `/settings` where users find browser
