@@ -1,8 +1,10 @@
 import { expect, it, vi } from 'vitest';
 
+import { LIVE_RUNS_UNAVAILABLE } from '../../lib/agent-activity';
 import { developerData } from './developer-data';
 
-const { native, github, cards } = vi.hoisted(() => ({
+const { native, github, cards, activity } = vi.hoisted(() => ({
+  activity: vi.fn(),
   native: vi.fn(),
   github: vi.fn(),
   cards: vi.fn(),
@@ -16,9 +18,7 @@ vi.mock('./context', () => ({
 }));
 vi.mock('../../lib/dashboard-data', () => ({
   getCachedQueueItems: github,
-  getCachedAgentActivity: async () => ({
-    data: { liveRuns: [], recentRuns: [], warnings: [] },
-  }),
+  getCachedAgentActivity: activity,
 }));
 vi.mock('../../lib/native-inbox', () => ({ getNativeInboxCards: cards }));
 vi.mock('../../lib/runner-sessions', () => ({
@@ -145,3 +145,19 @@ it('groups scheduled errors separately without crowding older developer work out
   expect(view.automation?.groups[0]?.members).toHaveLength(200);
   expect(view.automation?.truncated).toBe(true);
 });
+
+it.each([
+  ['Runner autoscaler status unavailable.', []],
+  [LIVE_RUNS_UNAVAILABLE, ['GitHub activity may be incomplete.']],
+] as const)(
+  'only reports missing queue evidence for %s',
+  async (warning, expected) => {
+    native.mockResolvedValueOnce([null, { items: [] }]);
+    cards.mockResolvedValueOnce([]);
+    github.mockResolvedValueOnce({ data: { items: [] } });
+    activity.mockResolvedValueOnce({
+      data: { liveRuns: [], recentRuns: [], warnings: [warning] },
+    });
+    expect((await developerData(undefined, true)).warnings).toEqual(expected);
+  },
+);

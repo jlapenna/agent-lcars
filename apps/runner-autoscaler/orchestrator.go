@@ -113,7 +113,8 @@ func runOrchestrator(ctx context.Context, cfg OrchestratorConfig) error {
 		// together: the server still safely owns schedule admission and queue
 		// state. The API enforces the distinct work.cron grant.
 		go runScheduleTicker(ctx, scheduleTickerConfig{
-			consoleURL: consoleURL,
+			dreamReadinessURL: os.Getenv("LCARS_DREAM_READINESS_URL"),
+			consoleURL:        consoleURL,
 			idToken: func() (string, error) {
 				return idTokenFromSource(schedulerTokenSource)
 			},
@@ -153,7 +154,8 @@ func runOrchestrator(ctx context.Context, cfg OrchestratorConfig) error {
 			setQueueExecutorStartupState(queueExecutorStateReady)
 			queueStatus.ready.Store(true)
 			go runQueueExecutorPoller(ctx, queueExecutorConfig{
-				consoleURL: consoleURL, runnerName: runnerName,
+				dreamReadinessURL: os.Getenv("LCARS_DREAM_READINESS_URL"),
+				consoleURL:        consoleURL, runnerName: runnerName,
 				idToken: func() (string, error) { return idTokenFromSource(tokenSource) },
 				reserve: func() (*directRunnerReservation, error) { return queue.reserve(ctx) },
 				recover: queue.recover,

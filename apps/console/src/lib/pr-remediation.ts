@@ -34,6 +34,11 @@ import {
 import type { CliSession, PullRequestAuthorship } from './cli-sessions';
 import { isAdminGithubLogin, isControlPlaneRepository } from './deployment';
 import type { DispatchTokenProvider } from './github-app-tokens';
+import {
+  createGithubClient,
+  githubResponseStatus,
+  isGithubHttpError,
+} from './github-client';
 import { dismissGithubReview } from './github-review-dismissal';
 import type { StaleApprovalRefresh } from './github-stale-review-recovery';
 import {
@@ -351,28 +356,29 @@ async function applyNeedsHumanLabel(
 ): Promise<void> {
   try {
     const token = await deps.tokens.tokenFor(anchor.repo);
-    const response = await (deps.fetchImpl ?? fetch)(
-      `${deps.githubApiBaseUrl ?? 'https://api.github.com'}/repos/${anchor.repo}/issues/${anchor.issue}/labels`,
-      {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${token}`,
-          accept: 'application/vnd.github+json',
-          'content-type': 'application/json',
-        },
-        signal: AbortSignal.timeout(10_000),
-        body: JSON.stringify({ labels: ['status:needs-human'] }),
-      },
-    );
-    if (!response.ok) {
+    const [owner, repo] = anchor.repo.split('/');
+    const client = createGithubClient(token, {
+      baseUrl: deps.githubApiBaseUrl,
+      fetch: deps.fetchImpl,
+      timeoutMs: 10_000,
+    });
+    await client.rest.issues.addLabels({
+      owner,
+      repo,
+      issue_number: anchor.issue,
+      labels: ['status:needs-human'],
+    });
+  } catch (error) {
+    const status = githubResponseStatus(error);
+    if (status !== undefined) {
       logger.warn(
         'agent-lcars: failed to apply status:needs-human on %s#%s (%s)',
         anchor.repo,
         anchor.issue,
-        response.status,
+        status,
       );
+      return;
     }
-  } catch (error) {
     logger.warn(
       'agent-lcars: error applying status:needs-human on %s#%s:',
       anchor.repo,
@@ -396,30 +402,33 @@ async function publishApproval(
   if (!deps.reviewerTokens) throw new Error('Reviewer credentials unavailable');
   const token =
     reviewerToken ?? (await deps.reviewerTokens.tokenFor(anchor.repo));
-  const response = await (deps.fetchImpl ?? fetch)(
-    `${deps.githubApiBaseUrl ?? 'https://api.github.com'}/repos/${anchor.repo}/pulls/${anchor.issue}/reviews`,
-    {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: 'application/vnd.github+json',
-        'content-type': 'application/json',
-      },
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({
-        commit_id: head,
-        event: 'APPROVE',
-        body,
-      }),
-    },
-  );
-  if (!response.ok) {
-    const message = `submitting approval for ${anchor.repo}#${anchor.issue} failed (${response.status})`;
-    if ([400, 401, 403, 404, 410, 422, 429].includes(response.status))
-      throw new RejectedApproval(message);
-    throw new Error(message);
+  const [owner, repo] = anchor.repo.split('/');
+  const client = createGithubClient(token, {
+    baseUrl: deps.githubApiBaseUrl,
+    fetch: deps.fetchImpl,
+    timeoutMs: 10_000,
+  });
+  let data: unknown;
+  try {
+    ({ data } = await client.rest.pulls.createReview({
+      owner,
+      repo,
+      pull_number: anchor.issue,
+      commit_id: head,
+      event: 'APPROVE',
+      body,
+    }));
+  } catch (error) {
+    const status = githubResponseStatus(error);
+    if (status !== undefined) {
+      const message = `submitting approval for ${anchor.repo}#${anchor.issue} failed (${status})`;
+      if ([400, 401, 403, 404, 410, 422, 429].includes(status))
+        throw new RejectedApproval(message, { cause: error });
+      throw new Error(message, { cause: error });
+    }
+    throw error;
   }
-  return z.object({ id: z.number().int() }).parse(await response.json()).id;
+  return z.object({ id: z.number().int() }).parse(data).id;
 }
 
 async function dismissReview(
@@ -457,20 +466,29 @@ async function graphql<T>(
   schema: z.ZodType<T>,
 ): Promise<T> {
   const token = await deps.tokens.tokenFor(repo);
-  const response = await (deps.fetchImpl ?? fetch)(
-    `${deps.githubApiBaseUrl ?? 'https://api.github.com'}/graphql`,
-    {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/json',
-      },
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({ query, variables }),
-    },
-  );
-  if (!response.ok) {
-    throw new Error(`PR remediation GraphQL read failed (${response.status})`);
+  const client = createGithubClient(token, {
+    baseUrl: deps.githubApiBaseUrl,
+    fetch: deps.fetchImpl,
+    timeoutMs: 10_000,
+  });
+  let rawData: unknown;
+  try {
+    ({ data: rawData } = await client.request('POST /graphql', {
+      query,
+      variables,
+    }));
+  } catch (error) {
+    if (isGithubHttpError(error) && error.response.status === 200) {
+      rawData = error.response.data;
+    } else {
+      const status = githubResponseStatus(error);
+      if (status !== undefined) {
+        throw new Error(`PR remediation GraphQL read failed (${status})`, {
+          cause: error,
+        });
+      }
+      throw error;
+    }
   }
   // GitHub answers rate limits and query errors with HTTP 200, an `errors`
   // array and no `data`; report those before validating `data`.
@@ -488,7 +506,7 @@ async function graphql<T>(
         .optional(),
       data: z.unknown().optional(),
     })
-    .parse(await response.json());
+    .parse(rawData);
   const errors = (envelope.errors ?? []).filter(
     (error) => !isUnreadableCheckNode(error),
   );

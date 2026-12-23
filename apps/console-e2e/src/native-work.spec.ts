@@ -7,6 +7,7 @@ import {
   NATIVE_WORK_TITLE as TITLE,
   readNativeRuns,
   seedDetailNavigationEvidence,
+  seedRelatedReview,
   seedTaskDelivery,
   WORK_ADMIN_HEADERS,
   workAdminHeaders,
@@ -579,6 +580,8 @@ test('Developer workspace retains delivery evidence and links repository output'
   });
   expect(seeded.ok()).toBe(true);
   const { ref } = await seedDetailNavigationEvidence();
+  const review = ref + '#pullrequestreview-123';
+  await seedRelatedReview(review);
   await seedTaskDelivery();
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto('/work');
@@ -586,10 +589,12 @@ test('Developer workspace retains delivery evidence and links repository output'
   await page
     .getByRole('link', { name: /Choose native decision storage/ })
     .click();
-  await expect(pane.getByRole('link', { name: /#9420/ })).toHaveAttribute(
-    'href',
-    ref,
-  );
+  await expect(
+    pane.getByRole('link', { name: /Open review on/ }),
+  ).toHaveAttribute('href', review);
+  await expect(
+    pane.getByRole('link', { name: /^supersprinklesracing\/sprinkles#9420/ }),
+  ).toHaveAttribute('href', ref);
   await expect(pane.getByRole('list', { name: 'Conversation' })).toBeVisible();
   await expect(pane.getByText('Open · Checks running')).toBeVisible();
   await pane.getByRole('link', { name: 'Delivery', exact: true }).click();
@@ -599,10 +604,9 @@ test('Developer workspace retains delivery evidence and links repository output'
   await expect(pane.getByText('Merged', { exact: true })).toBeVisible();
   await pane.getByText('Checks (1)').click();
   await expect(pane.getByRole('link', { name: 'Storage tests' })).toBeVisible();
-  await expect(pane.getByRole('link', { name: /#9420/ })).toHaveAttribute(
-    'href',
-    ref,
-  );
+  await expect(
+    pane.getByRole('link', { name: /^supersprinklesracing\/sprinkles#9420/ }),
+  ).toHaveAttribute('href', ref);
   await page.getByRole('link', { name: /Back to work/ }).click();
   await expect(
     page.getByRole('link', { name: /Other repository native decision/ }),

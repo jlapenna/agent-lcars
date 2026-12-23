@@ -1790,6 +1790,7 @@ export class FirestoreStore implements OrchestratorStore {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
     automaticReviewsEnabledSince?: string | null;
@@ -1898,6 +1899,7 @@ export class FirestoreStore implements OrchestratorStore {
             ]),
           ),
           input.reviewOnly,
+          input.deferScheduledDreams,
         );
       let selected = selectRun(queued.map(({ run }) => run));
       const limit = this.#reviewRoundsPerHour;

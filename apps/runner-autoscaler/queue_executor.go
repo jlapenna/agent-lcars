@@ -43,9 +43,10 @@ type directRunnerLaunch struct {
 // small and injectable so pollOnce is testable without a real GCP
 // credential or Kubernetes API (see queue_executor_test.go).
 type queueExecutorConfig struct {
-	consoleURL string
-	runnerName string
-	httpClient *http.Client
+	dreamReadinessURL string
+	consoleURL        string
+	runnerName        string
+	httpClient        *http.Client
 	// recover maintains claimed workers: it retires settled claims, observes
 	// placement and resumes eligible suspended originals. A bounded,
 	// non-overlapping sweep never holds the claim path.
@@ -151,6 +152,9 @@ func pollOnceWithOutcome(cfg queueExecutorConfig) (queuePollOutcome, error) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 
+	if !reservation.reviewOnly && cfg.dreamReadinessURL != "" && !dreamsReady(cfg.dreamReadinessURL) {
+		req.Header.Set("X-LCARS-Defer-Scheduled-Dreams", "true")
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return queuePollOutcomePollError, fmt.Errorf("claim request: %w", err)

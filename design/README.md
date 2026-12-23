@@ -79,6 +79,10 @@ Decisions the prototype already carries:
   that round. Label previews, recovered reports and incomplete recipe coverage
   wherever the report appears. Expand **Event log** for every UTC observation
   and links to the runs.
+  **Session history** groups runs under their provider session, latest
+  first. Each group shows run times and links, the reason for a fresh
+  start or the strongest evidence of reuse, and permitted transcript links.
+  Earlier groups fold into compact summaries, including on phones.
   The conversation shows each round as its human turn, the agent's turn and, under
   the agent's turn, a disclosure with two small dim lines of what the run's worker saw the agent
   do: its tool calls by kind, then the harness, stop reason, tokens, context,

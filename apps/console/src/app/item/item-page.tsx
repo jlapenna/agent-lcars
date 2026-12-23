@@ -354,6 +354,7 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
         {sections.history ? (
           <TaskDetailHistory
             item={sections.history}
+            events={sections.timeline}
             actions={actions}
             source={source}
             audit={sections.audit}

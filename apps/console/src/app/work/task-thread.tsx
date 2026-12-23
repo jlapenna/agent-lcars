@@ -29,6 +29,7 @@ import {
   pullRequest,
   requestText,
   ThreadHistory,
+  uniquePullRequests,
 } from './thread-history';
 import { homeLink, queueEntry } from './work-queue';
 
@@ -162,7 +163,7 @@ function Conversation({
       ].filter((href) => safeHttpUrl(href)),
     ),
   ];
-  const pulls = refs.filter(pullRequest);
+  const pulls = admin ? uniquePullRequests(refs).slice(0, 10) : [];
   const result = item?.runs.at(-1)?.result;
   const multipleRounds = item && item.runs.length > 1;
   return (
@@ -200,17 +201,10 @@ function Conversation({
           className="desk-outputs"
         >
           <h3>Delivery</h3>
-          {admin &&
-            pulls
-              .slice(0, 10)
-              .map((href) => <Delivery href={href} key={href} />)}
-          <OutputLinks
-            refs={
-              admin
-                ? refs.filter((href) => !pulls.slice(0, 10).includes(href))
-                : refs
-            }
-          />
+          {pulls.map((href) => (
+            <Delivery href={href} key={href} />
+          ))}
+          <OutputLinks refs={refs.filter((href) => !pulls.includes(href))} />
         </section>
       )}
       <h3 id="conversation-start">Conversation</h3>

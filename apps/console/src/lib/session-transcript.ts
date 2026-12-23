@@ -175,6 +175,24 @@ export interface SessionTrajectoryPreview {
   messages: Pick<TranscriptTextEvent, 'role' | 'text'>[];
 }
 
+// direct-runner.sh wraps a resumed human reply with a dispatch protocol.
+// Only the bounded Inbox preview changes. Sessions keep the complete record.
+function previewText({ role, text }: TranscriptTextEvent) {
+  if (role !== 'user') return text;
+  if (
+    /^(?:Work the routed anchor|Review the routed pull request) in the JSON brief at \$AGENT_DISPATCH_CONTEXT\.\nRead AGENTS\.md,/.test(
+      text,
+    )
+  )
+    return '';
+  const header = /^A human replied on [^\n]+ \([^\n]+\):\n\n/.exec(text);
+  const boundary = text.lastIndexOf(
+    '\n\nThis continues the same work item. The brief at $AGENT_DISPATCH_CONTEXT\n',
+  );
+  if (!header || boundary <= header[0].length) return text;
+  return text.slice(header[0].length, boundary);
+}
+
 export async function getSessionTrajectoryPreview(
   target: Extract<ResolvedSessionTranscriptTarget, { status: 'eligible' }>,
 ): Promise<SessionTrajectoryPreview> {
@@ -210,6 +228,8 @@ export async function getSessionTrajectoryPreview(
       (event): event is TranscriptTextEvent =>
         event.kind === 'text' && event.text.trim().length > 0,
     )
+    .map((event) => ({ role: event.role, text: previewText(event) }))
+    .filter((message) => message.text.trim())
     .slice(-TRAJECTORY_MESSAGE_LIMIT)
     .map(({ role, text }) => ({
       role,

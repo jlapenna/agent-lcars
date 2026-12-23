@@ -4554,7 +4554,8 @@ describe('submitReview', () => {
       name: 'post-approval head unavailable',
       verificationUnavailable: true,
       status: 502,
-      calls: 4,
+      // 1 head read + 1 review POST + 3 post-approval head reads (1 + 2 GET retries on 503) + 1 dismissal
+      calls: 6,
     },
     {
       name: 'dismissal refused',
@@ -4711,27 +4712,33 @@ describe('submitReview', () => {
                 status: scenario.publicationStatus,
               })
           : Response.json({ id: 7, html_url: reviewUrl }),
-      )
-      .mockResolvedValueOnce(
-        'verificationUnavailable' in scenario
-          ? new Response(null, {
-              status: 503,
-              headers: { 'x-github-request-id': 'HEAD:503' },
-            })
-          : Response.json({
-              head: {
-                sha: ('postApprovalHead' in scenario
-                  ? scenario.postApprovalHead
-                  : 'a'
-                ).repeat(40),
-              },
-            }),
-      )
-      .mockResolvedValueOnce(
-        new Response(null, {
-          status: 'dismissalRefused' in scenario ? 403 : 200,
+      );
+    if ('verificationUnavailable' in scenario) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        github.mockResolvedValueOnce(
+          new Response(null, {
+            status: 503,
+            headers: { 'x-github-request-id': 'HEAD:503' },
+          }),
+        );
+      }
+    } else {
+      github.mockResolvedValueOnce(
+        Response.json({
+          head: {
+            sha: ('postApprovalHead' in scenario
+              ? scenario.postApprovalHead
+              : 'a'
+            ).repeat(40),
+          },
         }),
       );
+    }
+    github.mockResolvedValueOnce(
+      new Response(null, {
+        status: 'dismissalRefused' in scenario ? 403 : 200,
+      }),
+    );
     if ('policyUnavailable' in scenario) {
       vi.mocked(readEffectiveReviewPolicy).mockResolvedValueOnce({
         ...initialReviewPolicy(),
@@ -4905,9 +4912,9 @@ describe('submitReview', () => {
           }),
         }),
       ];
-      expect(github.mock.calls[3]).toEqual(
-        scenario.calls === 4 ? expectedDismissal : undefined,
-      );
+      expect(
+        scenario.calls >= 4 ? github.mock.calls.at(-1) : github.mock.calls[3],
+      ).toEqual(scenario.calls >= 4 ? expectedDismissal : undefined);
       // Only the Console's own superseded refusal marks the run, with the
       // head it observed; the next heartbeat tells the runner not to correct.
       expect((await store.readRun(runId))?.reviewSuperseded).toEqual(

@@ -18,7 +18,7 @@ import { developerData } from './developer-data';
 import { RepositoryScope } from './queue-controls';
 import { resultRefs } from './result-refs';
 import { TaskThread } from './task-thread';
-import { OutputLinks, pullRequest, requestText } from './thread-history';
+import { OutputLinks, requestText, uniquePullRequests } from './thread-history';
 import { groups, homeLink, type Queue, workQueue } from './work-queue';
 import { WorkSubnav } from './work-subnav';
 
@@ -158,15 +158,11 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
   const sections = workQueue(native, queue);
   const pulls =
     repo && queue === 'all'
-      ? [
-          ...new Set(
-            native
-              .flatMap((item) =>
-                item.runs.flatMap((run) => resultRefs(run.result)),
-              )
-              .filter(pullRequest),
+      ? uniquePullRequests(
+          native.flatMap((item) =>
+            item.runs.flatMap((run) => resultRefs(run.result)),
           ),
-        ]
+        )
       : [];
   const items = repoScopedConsoleHrefs(repo);
   const projectView = !!repo && queue === 'all';

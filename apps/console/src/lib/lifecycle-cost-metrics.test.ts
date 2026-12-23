@@ -74,8 +74,8 @@ function archive(
 }
 
 describe('lifecycle session cost proxy', () => {
-  it('charges retry and no-PR sessions once against one duplicated known merge in their cohort', () => {
-    const result = lifecycleCostMetrics(
+  it('charges retry and no-PR sessions once against one duplicated known merge in their cohort', async () => {
+    const result = await lifecycleCostMetrics(
       archive([
         doc('first', { totalCostUsd: 3 }),
         doc('retry', { totalCostUsd: 5 }),
@@ -97,13 +97,13 @@ describe('lifecycle session cost proxy', () => {
     expect(result).not.toContain('octo');
     expect(result).not.toContain('first');
   });
-  it('keeps estimates separate from reported money and marks an unpriced cohort ratio partial', () => {
+  it('keeps estimates separate from reported money and marks an unpriced cohort ratio partial', async () => {
     const selected = archive([
       doc('reported', { totalCostUsd: 3 }),
       doc('estimated', { model: 'claude-opus-4-7' }),
       doc('unknown', { model: 'unpriced' }),
     ]);
-    const result = lifecycleCostMetrics(selected);
+    const result = await lifecycleCostMetrics(selected);
     expect(result).toContain(
       `lcars_product_session_cost_estimated_usd{pipeline="codex"} ${selected.spend!.totals.estimatedCostUsd}`,
     );
@@ -116,14 +116,14 @@ describe('lifecycle session cost proxy', () => {
     );
     expect(result).toContain('pipeline="codex",coverage="partial"');
   });
-  it('omits the ratio when no price or merge is known instead of inventing free delivery', () => {
-    const unknownPrice = lifecycleCostMetrics(
+  it('omits the ratio when no price or merge is known instead of inventing free delivery', async () => {
+    const unknownPrice = await lifecycleCostMetrics(
       archive([doc('unknown', { model: 'unpriced' })]),
     );
     expect(unknownPrice).not.toContain(
       'lcars_product_session_cost_per_merged_pr_proxy_usd{',
     );
-    const unknownMerge = lifecycleCostMetrics(
+    const unknownMerge = await lifecycleCostMetrics(
       archive([doc('known-price', { totalCostUsd: 3 })], false, new Map()),
     );
     expect(unknownMerge).toContain(
@@ -133,20 +133,20 @@ describe('lifecycle session cost proxy', () => {
       'lcars_product_session_cost_per_merged_pr_proxy_usd{',
     );
   });
-  it('marks page overflow and incomplete projection reads without suppressing known partial amounts', () => {
+  it('marks page overflow and incomplete projection reads without suppressing known partial amounts', async () => {
     const selected = archive([doc('known', { totalCostUsd: 3 })], true);
     selected.warnings.push('Stored evidence unavailable');
-    const result = lifecycleCostMetrics(selected);
+    const result = await lifecycleCostMetrics(selected);
     expect(result).toContain('lcars_product_session_cost_read_available 1');
     expect(result).toContain('lcars_product_session_cost_read_complete 0');
     expect(result).toContain('pipeline="codex",coverage="partial"} 3');
     expect(result).not.toContain('Stored evidence unavailable');
   });
-  it('suppresses money on unavailable or nonfinite aggregation rather than exporting a healthy zero', () => {
-    const failed = lifecycleCostMetrics();
+  it('suppresses money on unavailable or nonfinite aggregation rather than exporting a healthy zero', async () => {
+    const failed = await lifecycleCostMetrics();
     expect(failed).toContain('lcars_product_session_cost_read_available 0');
     expect(failed).not.toContain('lcars_product_session_cost_reported_usd{');
-    const overflow = lifecycleCostMetrics(
+    const overflow = await lifecycleCostMetrics(
       archive([
         doc('a', { totalCostUsd: Number.MAX_VALUE }),
         doc('b', { totalCostUsd: Number.MAX_VALUE }),

@@ -1,3 +1,4 @@
+import type { SessionDoc } from '@agent-lcars/telemetry';
 import { workflowPlanSchema } from '@agent-lcars/work';
 import { MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
@@ -6,6 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { cancelWorkflow, createWorkflow } from './actions';
 import { DependencyGraph } from './dependency-graph';
 import { graphLayout, nodeHeight } from './graph-layout';
+import { Outcomes, workflowSpend } from './outcomes';
 import { WorkflowControls } from './workflow-controls';
 
 vi.mock('./actions', () => ({
@@ -112,4 +114,83 @@ it('redraws a valid draft and removes stale previews when a dependency becomes c
   expect(screen.getByText(/valid JSON/)).toBeVisible();
   expect(createWorkflow).not.toHaveBeenCalled();
   expect(cancelWorkflow).not.toHaveBeenCalled();
+});
+
+it('previews both template shapes without admission', () => {
+  render(
+    <MantineProvider>
+      <WorkflowControls repo="example/app" />
+    </MantineProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'New workflow' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Audit' }));
+  expect(screen.getByRole('button', { name: /^consolidate ·/ })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Independent repairs' }));
+  expect(screen.getByRole('button', { name: /^verify-links ·/ })).toBeVisible();
+  expect(createWorkflow).not.toHaveBeenCalled();
+});
+it('shows partial cost, merges and reported improvements separately', () => {
+  const steps = [
+    {
+      key: 'check-api',
+      state: 'done' as const,
+      report: 'Findings: 3\nREADME paths',
+      runId: 'a',
+    },
+    {
+      key: 'consolidate',
+      state: 'done' as const,
+      mergeCommit: 'a'.repeat(40),
+      pullRequest: { repo: 'example/app', number: 4 },
+      runId: 'b',
+    },
+    {
+      key: 'verify',
+      state: 'done' as const,
+      report: 'Verified: 2\nLinks fixed',
+    },
+    { key: 'report', state: 'failed' as const, reason: 'Timeout' },
+  ];
+  const sample = {
+    source: 'issue-agent',
+    sessionId: 'one',
+    intentId: 'a',
+    totalCostUsd: 2,
+  } as SessionDoc;
+  const unpriced = {
+    source: 'issue-agent',
+    sessionId: 'two',
+    intentId: 'b',
+    tokens: {},
+  } as SessionDoc;
+  const spend = workflowSpend(steps, [sample, sample, unpriced]);
+  expect(spend).not.toContain('estimated');
+  expect(spend).toContain('$2.00 reported');
+  expect(spend).toContain('1/2 runs (partial)');
+  expect(workflowSpend(steps, undefined)).toBe('Cost unavailable');
+  const at = '2026-01-01T00:00:00.000Z';
+  render(
+    <MantineProvider>
+      <Outcomes
+        view={{
+          id,
+          plan,
+          state: 'failed',
+          createdAt: at,
+          updatedAt: at,
+          deadline: at,
+          steps,
+        }}
+        spend={spend}
+        now={0}
+      />
+    </MantineProvider>,
+  );
+  expect(screen.getByText('3')).toBeVisible();
+  expect(screen.getByText('2')).toBeVisible();
+  expect(screen.getByText(/1 failed or blocked/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'example/app#4' })).toHaveAttribute(
+    'href',
+    'https://github.com/example/app/pull/4',
+  );
 });

@@ -150,7 +150,7 @@ describe('native item page', () => {
       'Source',
       'Timeline',
       'Runs',
-      'Sessions',
+      'Session history',
       'External artifacts',
     ]);
     expect(screen.queryByRole('link', { name: 'Add healthz' })).toBeNull();
@@ -457,7 +457,7 @@ describe('GitHub item page', () => {
       'Source',
       'Timeline',
       'Runs',
-      'Sessions',
+      'Session history',
       'External artifacts',
     ]);
     expect(screen.getByTestId('work-spec-snapshot')).toBeInTheDocument();
