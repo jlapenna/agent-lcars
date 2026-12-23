@@ -1,5 +1,5 @@
 import { logger } from '@agent-lcars/logging';
-import { isSafeIdentifier } from '@agent-lcars/telemetry';
+import { asRecord, isSafeIdentifier } from '@agent-lcars/telemetry';
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import { tmpdir } from 'os';
@@ -373,12 +373,6 @@ function parseSessionList(
       ];
     })
     .sort((a, b) => b.updated - a.updated);
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 function finiteNumber(value: unknown): number | undefined {

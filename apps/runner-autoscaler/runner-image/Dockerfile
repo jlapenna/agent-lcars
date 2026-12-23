@@ -578,19 +578,23 @@ COPY cache-terraform-providers.py /usr/local/lib/agent-lcars/cache-terraform-pro
 # release's published SHA256SUMS entry. amd64 builds natively and keeps uv.
 # uv installs packages into this interpreter, never pip, so its bundled pip is
 # removed: it only ships pip's vendored certifi/urllib3/msgpack CVEs.
-ARG UV_PYTHON_ARM64_ARCHIVE=cpython-3.14.7%2B20260929-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz
+# Deliberately refreshed alongside uv's managed CPython 3.14 build rather than
+# by Renovate: python-build-standalone tags are date-stamped (YYYYMMDD) and
+# each release bundles multiple CPython patch versions.
+ARG UV_PYTHON_ARM64_VERSION=3.14.7
+ARG UV_PYTHON_ARM64_RELEASE=20260929
 ARG UV_PYTHON_ARM64_SHA256=9b8bd45d06fc3fcdc56f2713a62535fe1c019816461ae87c170dd56184dd3f4d
 RUN test "$(terraform version -json | jq -r .terraform_version)" = "$TERRAFORM_VERSION" && \
     if [ "$TARGETARCH" = arm64 ]; then \
       archive="$(mktemp)" && unpacked="$(mktemp -d)" && \
       curl -fsSL --retry 3 -o "$archive" \
-        "https://releases.astral.sh/github/python-build-standalone/releases/download/20260929/$UV_PYTHON_ARM64_ARCHIVE" && \
+        "https://releases.astral.sh/github/python-build-standalone/releases/download/${UV_PYTHON_ARM64_RELEASE}/cpython-${UV_PYTHON_ARM64_VERSION}%2B${UV_PYTHON_ARM64_RELEASE}-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz" && \
       echo "$UV_PYTHON_ARM64_SHA256  $archive" | sha256sum -c - && \
       tar -xzf "$archive" -C "$unpacked" && \
-      mkdir -p "$UV_PYTHON_INSTALL_DIR/cpython-3.14.7-linux-aarch64-gnu" && \
-      cp -a "$unpacked/python/." "$UV_PYTHON_INSTALL_DIR/cpython-3.14.7-linux-aarch64-gnu/" && \
+      mkdir -p "$UV_PYTHON_INSTALL_DIR/cpython-${UV_PYTHON_ARM64_VERSION}-linux-aarch64-gnu" && \
+      cp -a "$unpacked/python/." "$UV_PYTHON_INSTALL_DIR/cpython-${UV_PYTHON_ARM64_VERSION}-linux-aarch64-gnu/" && \
       rm -rf "$archive" "$unpacked" && \
-      "$UV_PYTHON_INSTALL_DIR/cpython-3.14.7-linux-aarch64-gnu/bin/python3" --version; \
+      "$UV_PYTHON_INSTALL_DIR/cpython-${UV_PYTHON_ARM64_VERSION}-linux-aarch64-gnu/bin/python3" --version; \
     else \
       uv python install 3.14; \
     fi && \

@@ -57,26 +57,15 @@ jobs:
 
           # These reads are idempotent GETs. GitHub's Actions API answers
           # some with a transient 5xx; retry those before failing the gate.
-          gh() {
-            local attempt status err out
-            err=$(mktemp)
-            out=$(mktemp)
-            for attempt in 1 2 3 4; do
-              status=0
-              command gh "$@" >"$out" 2>"$err" || status=$?
-              cat "$err" >&2
-              if [ "$status" = 0 ] || [ "$attempt" = 4 ] ||
-                 ! grep -q 'HTTP 5[0-9][0-9]' "$err"; then
-                if [ "$status" = 0 ]; then cat "$out"; fi
-                rm -f "$out" "$err"
-                return "$status"
-              fi
-              sleep $((attempt * 5))
-            done
+          api() {
+            curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/$1"
           }
 
-          CONCLUSION=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" \
-            --jq '.jobs[] | select(.name == "Verify") | .conclusion')
+          CONCLUSION=$(api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" \
+            | jq -r '.jobs[] | select(.name == "Verify") | .conclusion')
           echo "Verify job conclusion for run $RUN_ID: '$CONCLUSION'"
 
           if [ "$CONCLUSION" = "success" ]; then
@@ -93,10 +82,10 @@ jobs:
           # and any other non-success Verify still fails the gate.
           if [ "$RUN_CONCLUSION" = "cancelled" ] &&
              { [ -z "$CONCLUSION" ] || [ "$CONCLUSION" = "cancelled" ]; }; then
-            LATEST=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1" \
-              --jq '.workflow_runs[0].head_sha // empty')
+            LATEST=$(api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1" \
+              | jq -r '.workflow_runs[0].head_sha // empty')
             if [ -n "$LATEST" ] && [ "$LATEST" != "$HEAD_SHA" ] &&
-               [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$HEAD_SHA...$LATEST" --jq .status)" = "ahead" ]; then
+               [ "$(api "repos/$GITHUB_REPOSITORY/compare/$HEAD_SHA...$LATEST" | jq -r .status)" = "ahead" ]; then
               echo "::notice::CI run $RUN_ID for $HEAD_SHA was superseded by main CI for descendant $LATEST; skipping deploy."
               exit 0
             fi

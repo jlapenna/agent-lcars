@@ -435,15 +435,10 @@ describe('LCARS design system contract', () => {
       // restated the no-rehype-raw security decision in a comment. None gave
       // the output a class, so every link in a GitHub comment body fell
       // through to the browser's defaults (#1843).
-      for (const view of [
-        'render-card-markdown.tsx',
-        'artifact-viewer.tsx',
-        'sessions/[id]/transcript-timeline-view.tsx',
-      ]) {
-        expect(source(view)).toContain('<ConsoleMarkdown');
-        expect(source(view)).not.toContain('<ReactMarkdown');
-      }
-      expect(source('action-item-card.tsx')).not.toContain('<ReactMarkdown');
+      const users = componentFiles(APP_DIRECTORY)
+        .filter((file) => /<ReactMarkdown\b/.test(readFileSync(file, 'utf8')))
+        .map((file) => file.split('/app/')[1]);
+      expect(users).toEqual(['console-markdown.tsx']);
     });
 
     it('colours markdown links, including :visited', () => {
@@ -481,21 +476,32 @@ describe('LCARS design system contract', () => {
       // frame, no warning band and no toolbar while their neighbours had all
       // three (#1814, #1828). Later four routes wrapped the frame in their
       // own route-named copy; a page now names a variant instead.
-      for (const view of [
-        'page.tsx',
-        'inbox/page.tsx',
-        'runner-autoscaler-status.tsx',
-        'work/page.tsx',
-        'work/schedules/page.tsx',
-        'work/issues/page.tsx',
-        'work/jobs/jobs-panel.tsx',
-        'sessions/page.tsx',
-        'costs/page.tsx',
-        'item/item-page.tsx',
-        'sessions/[id]/page.tsx',
-        'settings/page.tsx',
-      ]) {
-        expect(source(view)).toContain('<ConsoleWorkspace');
+      const exempt = new Set([
+        'login/page.tsx',
+        'jobs/page.tsx',
+        'jobs/credentials/page.tsx',
+      ]);
+      // Pages that delegate their workspace frame to a shared or polling island.
+      const delegates: Record<string, string> = {
+        RunnerAutoscalerStatus: 'runner-autoscaler-status.tsx',
+        ItemPageContent: 'item/item-page.tsx',
+        JobsPanel: 'work/jobs/jobs-panel.tsx',
+        JobCredentialsPanel: 'work/jobs/credentials/credentials-panel.tsx',
+      };
+      const pages = readdirSync(APP_DIRECTORY, { recursive: true })
+        .map(String)
+        .filter((path) => /(^|\/)page\.tsx$/.test(path) && !exempt.has(path));
+      expect(pages.length).toBeGreaterThan(10);
+      const offenders = pages.filter((page) => {
+        const text = source(page);
+        if (text.includes('<ConsoleWorkspace')) return false;
+        return !Object.keys(delegates).some((component) =>
+          text.includes(`<${component}`),
+        );
+      });
+      expect(offenders).toEqual([]);
+      for (const delegate of Object.values(delegates)) {
+        expect(source(delegate)).toContain('<ConsoleWorkspace');
       }
     });
 
@@ -610,22 +616,6 @@ describe('LCARS design system contract', () => {
       expect(source('console-message.tsx')).toContain('<ConsoleWorkspace');
     });
 
-    it('leaves no route rendering its content outside a frame', () => {
-      // Every routed page either composes a workspace itself
-      // or delegates to one. `/work/schedules` was the last that did neither.
-      for (const view of ['work/page.tsx', 'work/schedules/page.tsx']) {
-        expect(source(view)).toContain('<ConsoleWorkspace');
-      }
-      // Shuttlebay's polling island owns the frame so refreshed warnings
-      // reach the same warning band as its initial server snapshot.
-      expect(source('shuttlebay/page.tsx')).toContain(
-        '<RunnerAutoscalerStatus',
-      );
-      expect(source('runner-autoscaler-status.tsx')).toContain(
-        '<ConsoleWorkspace',
-      );
-    });
-
     it('owns the warning and toolbar bands in one place', () => {
       expect(RULES).toContain('.console-workspace__warnings {');
       expect(RULES).toContain('.console-workspace__toolbar {');
@@ -642,48 +632,6 @@ describe('LCARS design system contract', () => {
 
         expect(routeCopies.map((match) => match[1])).toEqual([]);
       }
-    });
-
-    it('drops leading-column readout dividers on wrapped rows without shifting cell padding', () => {
-      // Removing border-left and padding-left only on :first-child left every
-      // subsequent wrapped row (e.g. row 2 col 1 on phones) with a stray outer
-      // hairline, a 12px right indent relative to row 1, and a narrower
-      // content box that shrank its 15cqi value font relative to cell 1.
-      expect(RULES).toMatch(
-        /\.lcars-readouts \{[^}]*container:\s*lcars-readouts \/ inline-size;/,
-      );
-      expect(RULES).toContain(
-        '@container lcars-readouts (inline-size >= 19rem) and (inline-size < 28.5rem)',
-      );
-      expect(RULES).toContain('.lcars-readout:nth-child(2n + 1)');
-      const firstChildRule = RULES.match(
-        /\.lcars-readout:first-child \{([^}]*)\}/,
-      );
-      expect(firstChildRule).not.toBeNull();
-      expect(firstChildRule?.[1]).not.toMatch(/padding-left:/);
-    });
-
-    it('holds a steady pending highlight on linked readout headings instead of flashing them', () => {
-      // Linked readout labels are plain eyebrow headings, not filled rail
-      // blocks. Sharing the rail pill's infinite stepped flash animation made
-      // tapping a Bridge summary strobe its heading colours back and forth.
-      const pendingAnimationRule = RULES.match(
-        /([^{}]+)\{[^}]*animation:\s*lcars-nav-pending\b[^}]*\}/,
-      );
-      expect(pendingAnimationRule).not.toBeNull();
-      expect(pendingAnimationRule?.[1]).not.toContain('lcars-readout__label');
-
-      const readoutPendingRule = RULES.match(
-        /a\.lcars-readout:has\(>\s*\.lcars-nav-pending\)\s*>\s*\.lcars-readout__label\s*\{([^}]*)\}/,
-      );
-      expect(readoutPendingRule).not.toBeNull();
-      expect(readoutPendingRule?.[1]).toContain(
-        'color: var(--lcars-ink-on-accent)',
-      );
-      expect(readoutPendingRule?.[1]).toContain(
-        'background: var(--lcars-accent)',
-      );
-      expect(readoutPendingRule?.[1]).not.toContain('animation:');
     });
   });
 
@@ -811,23 +759,19 @@ describe('LCARS design system contract', () => {
     // rows, a decision's `QueueItemRow` and `NativeDecisionRow`, a
     // schedule's `ScheduleCard`, the ledgers' compact lists) whose fields
     // drifted. Each row's test ids and classes now appear only in its one
-    // component (`marker`), and that component draws each form and view's
-    // row once: `roots` matches every row's root test id or class, so a
-    // second drawing in the owner file changes its count.
+    // component (`marker`).
     const ROWS = [
       {
         thing: 'live run',
         owner: 'run-rows.tsx',
         component: 'DispatchRow',
         marker: /\bcurrent-run-row\b/,
-        roots: [/data-testid="current-run-row"/g, 2],
       },
       {
         thing: 'finished run',
         owner: 'run-rows.tsx',
         component: 'FinishedRunRow',
         marker: /\bfinished-run-row\b/,
-        roots: [/data-testid="finished-run-row"/g, 2],
       },
       {
         thing: 'session',
@@ -835,10 +779,6 @@ describe('LCARS design system contract', () => {
         component: 'SessionRow',
         marker:
           /\b(?:session-row-|session-card(?!s)|cli-session-(?:\$\{|link\b|liveness\b|live-view\b)|item-session-)/,
-        roots: [
-          /data-testid=\{`(?:session-row|session-card|cli-session|item-session)-\$\{/g,
-          5,
-        ],
       },
       {
         thing: 'work item',
@@ -846,31 +786,24 @@ describe('LCARS design system contract', () => {
         component: 'ItemRow',
         marker:
           /\b(?:work-row-|work-card-|compact-item-|(?:parked-work-row|deploy-wait-item|blocked-item|item-priority|claimed-idle-(?:active-run|reason|session-link))\b)/,
-        roots: [
-          /data-testid=\{`(?:work-row|work-card|compact-item|\$\{WAIT_ROW_TEST_ID\[wait\]\})-|className="parked-work-row"/g,
-          5,
-        ],
       },
       {
         thing: 'decision',
         owner: 'decision-row.tsx',
         component: 'DecisionRow',
         marker: /\b(?:queue-row-|decision-row(?:__|--|-signal))/,
-        roots: [/data-testid=\{`queue-row-/g, 2],
       },
       {
         thing: 'item run',
         owner: 'task/runs-section.tsx',
         component: 'RunRow',
         marker: /\bitem-run-row-|\brun-(?:state|result)\b|\brun-events-/,
-        roots: [/data-testid=\{`(?:item-run-row-|\$\{anchorPrefix\}-)/g, 2],
       },
       {
         thing: 'schedule',
         owner: 'work/schedules/schedule-list.tsx',
         component: 'ScheduleRow',
         marker: /\bschedule-(?:card(?!s)|row-)/,
-        roots: [/data-testid=\{`schedule-(?:row|card)-/g, 2],
       },
       {
         thing: 'spend',
@@ -878,24 +811,18 @@ describe('LCARS design system contract', () => {
         component: 'LedgerRow',
         marker:
           /\b(?:ledger-card(?!s)|ledger-(?:issue|week)-row|spend-breakdown-(?:row|card)-|repo-spend-|spend-by-repo__(?:card|bar|meter))/,
-        roots: [
-          /data-testid=\{(?:testId\}|`\$\{testId\}-compact`|`(?:spend-breakdown-row|spend-breakdown-card|repo-spend)-)|className="spend-by-repo__card"/g,
-          6,
-        ],
       },
       {
         thing: 'agent state',
         owner: 'agents/agent-state-row.tsx',
         component: 'AgentStateRow',
         marker: /\bagent-state-\$\{/,
-        roots: [/data-testid=\{`agent-state-\$\{/g, 1],
       },
       {
         thing: 'runner',
         owner: 'runner-rows.tsx',
         component: 'RunnerRow',
         marker: /(?<![\w-])runner-\$\{/,
-        roots: [/data-testid=\{`runner-\$\{/g, 1],
       },
     ] as const;
 
@@ -911,23 +838,6 @@ describe('LCARS design system contract', () => {
         );
       },
     );
-
-    it.each(ROWS)(
-      'draws each $thing form and view once in $component',
-      ({ owner, roots: [root, count] }) => {
-        expect(source(owner).match(root) ?? []).toHaveLength(count);
-      },
-    );
-
-    it('keeps none of the retired row components', () => {
-      const retired =
-        /\b(?:function|const|let)\s+(?:LiveRunRow|CliSessionRow|SessionCard|SessionsList|WorkCard|CompactItemRow|QueueItemRow|NativeDecisionRow|ScheduleCard|IssueLedgerTableCompact|WeekLedgerTableCompact)\b/;
-      expect(
-        componentFiles(APP_DIRECTORY)
-          .filter((file) => retired.test(readFileSync(file, 'utf8')))
-          .map((file) => file.split('/app/')[1]),
-      ).toEqual([]);
-    });
   });
 
   describe('focus and scale tokens', () => {

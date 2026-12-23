@@ -5,25 +5,12 @@ import {
   LIFECYCLE_METRICS_WINDOW_SECONDS,
   type LifecycleMetricRecords,
 } from '@agent-lcars/orchestrator';
-import type { SessionDoc } from '@agent-lcars/telemetry';
+import { CODEX_MODELS, type SessionDoc } from '@agent-lcars/telemetry';
 import {
   getAgentTelemetryReaderFirestore,
   listSessionDocsByRunIds,
 } from '@agent-lcars/telemetry/server';
 
-const MODELS = [
-  'gpt-6.3-astra',
-  'gpt-6.2-astra',
-  'gpt-6-astra',
-  'gpt-6.2-sol',
-  'gpt-6.1-sol',
-  'gpt-6-sol',
-  'gpt-6.1-terra',
-  'gpt-6-luna',
-  'gpt-5.6-sol',
-  'gpt-5.6-terra',
-  'gpt-5.6-luna',
-];
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const KINDS = ['input', 'cached_input', 'output', 'reasoning'] as const;
 const MAX_RUNS = 300;
@@ -56,7 +43,7 @@ function reviewAttempts(records: LifecycleMetricRecords, observedAt: string) {
 function attribution(
   roots: SessionDoc[],
   field: 'model' | 'codexReasoningEffort',
-  allowed: string[],
+  allowed: readonly string[],
 ): string {
   const reported = new Set(roots.map((session) => session[field] || 'unknown'));
   if (reported.size > 1) return 'mixed';
@@ -114,7 +101,7 @@ function codexReviewUsageMetrics(
   for (const run of attempts) {
     const joined = [...(sessionsByRun.get(run.runId)?.values() ?? [])];
     const roots = joined.filter((session) => !session.parentSessionId);
-    const model = attribution(roots, 'model', MODELS);
+    const model = attribution(roots, 'model', CODEX_MODELS);
     const effort = attribution(roots, 'codexReasoningEffort', EFFORTS);
     const outcome =
       run.state === 'finished' && run.result?.summary === 'review'

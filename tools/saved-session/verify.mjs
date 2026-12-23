@@ -19,6 +19,7 @@ import {
   verificationStatus,
 } from './saved-session-lib.mjs';
 import {
+  readAuthenticatedSession,
   readinessExitCode,
   readinessMessage,
   savedSessionReadiness,
@@ -34,18 +35,6 @@ function usage() {
       '[--screenshot <path>] [--screenshot-mode <viewport|full-page>]\n' +
       '  --origin defaults to AGENT_LCARS_CONSOLE_URL when set',
   );
-}
-
-async function readAuthenticatedSession(context, origin) {
-  const response = await context.request.get(
-    new URL('/api/auth/session', origin).toString(),
-  );
-  if (!response.ok()) {
-    throw new Error(
-      `Auth.js session endpoint returned ${response.status()} ${response.statusText()}.`,
-    );
-  }
-  return response.json();
 }
 
 async function main() {
