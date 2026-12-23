@@ -1293,8 +1293,8 @@ const windowSeg = (opts, sel, disabled = []) => `<div class="seg" role="group" a
 const find = (ph, opts) => `<label class="field search" data-od-id="search"><span class="eyebrow">Find</span><input placeholder="${ph}" aria-label="Find">${opts ? '<button class="opts" type="button" aria-label="Search filters"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>' : ''}</label>`;
 const more = (inner) => `<details class="more"><summary class="field">More filters</summary><div class="more-panel">${inner}</div></details>`;
 const asof = '<span class="asof">Data as of just now</span>';
-const PIPES = ['claude', 'codex', 'opencode'];
-const SESSION_AGENTS = ['claude-code', 'codex', 'gemini', 'antigravity', 'opencode'];
+const PIPES = ['claude', 'codex', 'opencode', 'pi'];
+const SESSION_AGENTS = ['claude-code', 'codex', 'gemini', 'antigravity', 'opencode', 'pi'];
 const SOURCE = '<select class="field" aria-label="Source"><option>All sources</option><option>CLI</option><option>Dispatched agent</option></select>';
 const ARCHIVE_WINDOWS = ['1h', '24h', '7d', '14d', '30d', '90d'];
 
