@@ -1104,12 +1104,15 @@ function workDetailPanel() {
         <li><time>03:14:00</time><strong>Investigation requested</strong><p>Backup volume usage on pike</p></li>
         <li><time>03:14:42</time><strong>The agent reported its findings</strong><p>The volume is at 41% and grew 0.3% over the last week.</p></li>
         <li><time>03:16:00</time><strong>A reply started a follow-up</strong></li>
+        <li><time>03:16:09</time><strong>Resumed the previous session</strong><p><a href="#round-1">Previous session</a></p></li>
         <li><time>03:16:17</time><strong>The agent reported its findings</strong><p>At 63%, steady since the retention change on the 4th.</p></li>
       </ol>
-      <details class="seen"><summary>Event log · 6 events</summary>
+      <details class="seen"><summary>Event log · 9 events</summary>
         <ol class="timeline-log">${runs.map(([start, dispatch, total], i) => `
           <li><time>2026-12-21 ${start}00</time> · <a href="#round-${i+1}">Run ${i+1}</a> · ${i ? 'Reply received' : 'Run requested'}</li>
+          ${i ? '<li><time>2026-12-21 03:16:00</time> · Run 2 · Session resume requested</li>' : ''}
           <li><time>2026-12-21 ${start}0${dispatch}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Dispatched</li>
+          ${i ? '<li><time>2026-12-21 03:16:08</time> · Run 2 · Session archive restored</li><li><time>2026-12-21 03:16:09</time> · Run 2 · Resumed the previous session</li>' : ''}
           <li><time>2026-12-21 ${start}${total}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Run succeeded</li>`).join('')}
         </ol>
       </details>

@@ -155,6 +155,12 @@ selected pipeline, or the fresh/resume choice under that key returns a
 conflict. Use a new key for a new human turn. Callers that omit a key get a
 generated ULID. The optional API field is `requestId`.
 
+The optional run heartbeat field `sessionRestore` reports `restored` or
+`failed` for a requested archive. The server timestamps the first observation
+on the authenticated claim. Item timeline events may include a `sessionId`
+for the previous conversation. The timeline separates archive restoration
+from subsequent provider activity and omits restore URIs.
+
 Success prints the immutable `admittedRunId` and whether resume or a fresh
 session was requested. Admission does not prove an executor has started.
 The API records the verified principal and ingress channel, rather than

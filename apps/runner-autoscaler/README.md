@@ -205,6 +205,13 @@ terminal Work records and missing session identity never earn a correction.
 Claude resumes its preallocated session ID, Codex the CLI's `thread.started`
 thread, and OpenCode and Antigravity their discovered session.
 
+For a requested resume, the direct runner checks the restored file is
+nonempty or the OpenCode import returned the requested session ID. Empty
+output or an error stops execution and reports a setup failure. Report the
+result once via the run heartbeat before starting the provider. Losing that
+observation does not turn a restore failure into a fresh run or prevent a
+successful restore from proceeding.
+
 Before the provider starts, `runtime/prepare-dispatch.sh` writes the run
 brief and exports the trusted documents the prompt names, all resolved from
 the baked skill tree beside the runtime helpers, never from the checkout:
