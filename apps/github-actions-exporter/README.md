@@ -214,7 +214,9 @@ distinct partitions, the exporter reports the required `E2E` job as
 `full_suite`. Its duration spans the first browser start through the last
 browser finish. Queue time spans the first browser creation through the
 first start. The required check supplies the conclusion. This replaces the
-control job's timing in these metrics only and adds no jobs. Missing, skipped
+control job's timing in these metrics only and adds no jobs. A selected
+`[browser-gate]` waits for all three completion events before entering
+these series so late deliveries cannot reset counters. Missing, skipped
 or mixed-attempt partitions never qualify. The selectors exclude unaffected-PR
 short circuits and unassigned runner-label migration. Use `[14d]` in place of
 `[7d]` for the longer dashboard window.
