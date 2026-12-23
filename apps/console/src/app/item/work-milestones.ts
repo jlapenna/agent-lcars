@@ -14,6 +14,8 @@ type Milestone = {
   detail?: string;
   ref?: string;
   output?: { href: string; label: string };
+  sessionId?: string;
+  restoreFailureRunId?: string;
 };
 
 const changes = new Map([
@@ -132,9 +134,27 @@ export function workMilestones(
     | { failedId: string; successor?: string; step: Milestone; count: number }
     | undefined;
   let decision: { successor: string; step: Milestone } | undefined;
+  // Keep the individual observations in the log and show just the
+  // furthest confirmed stage for each attempt in the main timeline.
+  const continuity = new Map<string, ItemTimelineEvent>();
+  for (const event of events) {
+    if (
+      event.runId &&
+      [
+        'Session resume requested',
+        'Session archive restored',
+        'Session restore failed',
+        'Resumed the previous session',
+        'Started fresh by request',
+        'Started fresh',
+      ].includes(event.label)
+    )
+      continuity.set(event.runId, event);
+  }
   let requested = false;
   let jobRequested = false;
-  for (const { at, runId, label, detail } of events) {
+  for (const event of events) {
+    const { at, runId, label, detail } = event;
     const run = runId ? byId.get(runId) : undefined;
     const result = run?.result;
     const add = (headline: string, description?: string, ref?: string) => {
@@ -155,6 +175,24 @@ export function workMilestones(
         retry = undefined;
         continue;
       }
+    }
+    if (runId && continuity.get(runId) === event) {
+      const description =
+        label === 'Session resume requested'
+          ? 'Restore unconfirmed.'
+          : label === 'Session archive restored'
+            ? 'Activity in the previous session is unconfirmed.'
+            : detail;
+      story.push({
+        at,
+        headline: label,
+        detail: description,
+        sessionId: event.sessionId,
+        ...(label === 'Session restore failed' && {
+          restoreFailureRunId: runId,
+        }),
+      });
+      continue;
     }
     switch (label) {
       case 'Manual job requested':
@@ -205,9 +243,16 @@ export function workMilestones(
         break;
       }
       case 'Provider process started':
-        if (run?.state === 'running') add('The agent started working');
+        if (run?.state === 'running' && !continuity.has(run.runId))
+          add('The agent started working');
         break;
       case 'Run failed': {
+        if (
+          runId &&
+          continuity.get(runId)?.label === 'Session restore failed' &&
+          result?.summary === 'runner-failed'
+        )
+          break;
         const previous = retry && byId.get(retry.failedId)?.result;
         const repeated =
           retry &&

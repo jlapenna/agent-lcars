@@ -94,8 +94,8 @@ function parseRunnerResumeFlags(argv: string[]): RunnerResumeFlags {
  * <sessionId>` finds it. Prints the written path on success;
  * prints nothing (never throws, never exits nonzero) when a required
  * flag is missing, `--session-id` is not a safe identifier, or the
- * download fails -- fail-soft, matching `runner finalize`: a broken resume must degrade to a fresh run, never fail the
- * dispatch. `--session-id` is validated with the same `isSafeIdentifier`
+ * download fails. The direct runner treats empty output as a failed
+ * restore. `--session-id` is validated with the same `isSafeIdentifier`
  * guard `resumeTranscript` itself applies (defense in depth at the CLI
  * boundary, since `sessionId` arrives from untrusted document content) --
  * rejected here before `resumeTranscript` even runs. `--project-id` falls
@@ -104,7 +104,7 @@ function parseRunnerResumeFlags(argv: string[]): RunnerResumeFlags {
  * `RunnerConfig.firestoreProjectId` (`finalize.ts` passes that value as
  * `uploadTranscript`'s own `projectId`), so a caller that already exports
  * it for `runner finalize` needs no extra flag here.
- * `--agent <claude-code|codex|opencode|antigravity>` defaults to `claude-code` so every
+ * `--agent <claude-code|codex|opencode|antigravity|pi>` defaults to `claude-code` so every
  * existing production call site (none of which pass it) is unaffected;
  * any other value is rejected the same fail-soft way as a missing
  * required flag. `--codex-home` is required only when `--agent codex` is
@@ -133,6 +133,7 @@ export async function _runRunnerResumeForTesting(
     (agent !== 'claude-code' &&
       agent !== 'codex' &&
       agent !== 'opencode' &&
+      agent !== 'pi' &&
       agent !== 'antigravity')
   ) {
     return undefined;

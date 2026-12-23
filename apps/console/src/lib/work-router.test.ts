@@ -1276,6 +1276,7 @@ describe('items routes', () => {
       'codex',
       'opencode',
       'agy',
+      'pi',
     ]);
   });
 
@@ -1352,13 +1353,18 @@ describe('items routes', () => {
         credentialRecovery: result,
         queueBacklog: {
           observedAt: expect.any(String),
-          providers: ['claude', 'codex', 'opencode', 'agy', 'unknown'].map(
-            (pipeline) => ({
-              pipeline,
-              oldestQueuedSeconds: 0,
-              providerWaitRuns: 0,
-            }),
-          ),
+          providers: [
+            'claude',
+            'codex',
+            'opencode',
+            'agy',
+            'pi',
+            'unknown',
+          ].map((pipeline) => ({
+            pipeline,
+            oldestQueuedSeconds: 0,
+            providerWaitRuns: 0,
+          })),
         },
         lost: [original.runId],
         retried: [{ lostRunId: original.runId, newRunId: retry.runId }],
@@ -2710,6 +2716,7 @@ describe('items routes', () => {
       const run = r.json.runs.at(-1);
       const stored = await ctx.runtime.store.readRun(run.runId);
       expect(stored?.params?.['resumeSessionId']).toBeUndefined();
+      expect(stored?.params?.['replyResumeRequested']).toBe('false');
     });
 
     it('omits the resume request when the pipeline switches', async () => {
@@ -3882,7 +3889,7 @@ describe('shared repository authority', () => {
   });
 });
 
-const codingPipelines = ['claude', 'codex', 'opencode', 'agy'] as const;
+const codingPipelines = ['claude', 'codex', 'opencode', 'agy', 'pi'] as const;
 it.each([
   ['pending', 'goose', codingPipelines],
   ['parked', 'goose', codingPipelines],

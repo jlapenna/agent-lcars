@@ -34,6 +34,17 @@ available through Git history.
    drain. Expiry alone is not deletion authority. Both perform bounded retry; an exhausted retry budget parks the
    task for manual action.
 
+## Pi coding agent
+
+Select `pi` explicitly for Work, including as an ordered fallback. Pi uses
+the native coding run contract and the existing Homelab LiteLLM default
+route. Both clients share one live inference slot, even when only one is
+granted to an executor. Pi does not change automatic reviewer order or the default pipeline.
+The direct runner uses a pinned Pi CLI in print mode, a run-local session
+directory and a single session for continuation rounds. Only a validated
+same-provider archive can seed a resumed round. The normal attempt evidence,
+hook drain and finalization rules apply.
+
 ## Session reuse on issue follow-ups
 
 Reapplying an agent label to a GitHub issue, retrying it, or sending a
@@ -56,6 +67,19 @@ archive reference means a fresh start. Admission checks the provider and
 latest run again in the transaction before recording both the session ID
 and restore URI. A duplicate delivery keeps the original decision. Once
 recorded, a restore failure remains visible to the operator.
+
+A saved session ID and archive URI record intent. The runner reports the
+archive restore result through its authenticated heartbeat. Only the first
+result for the current claim and a complete resume request counts. Missing
+reports, including those from older runners, leave the outcome unconfirmed.
+Only matching activity in the requested session on this run after both
+restoration and provider startup confirms the agent continued the conversation.
+At completion, retain that activity time on the run when available so a
+later resume of the same session cannot erase the confirmation. A missing
+or unavailable telemetry read leaves continuation unconfirmed and never
+blocks settlement.
+A restore error stops the run before the provider starts. Starting over
+requires an explicit operator choice.
 
 ## Authorized label provider handoff
 

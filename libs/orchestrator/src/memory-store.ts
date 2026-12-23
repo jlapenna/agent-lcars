@@ -50,6 +50,7 @@ import {
 } from './provider-cooldown';
 import { retainsPhysicalClaim } from './provider-routing';
 import {
+  claimPeers,
   projectQueueAdmissionStatus,
   type ProviderCredentialWindow,
 } from './queue-admission-status';
@@ -537,7 +538,9 @@ export class MemoryStore implements OrchestratorStore {
               ),
               liveRuns: structuredClone(
                 [...this.#runs.values()].filter((candidate) =>
-                  input.queueEligibilityPipelines?.includes(candidate.pipeline),
+                  input.queueEligibilityPipelines?.some((pipeline) =>
+                    claimPeers(pipeline).includes(candidate.pipeline),
+                  ),
                 ),
               ),
             },

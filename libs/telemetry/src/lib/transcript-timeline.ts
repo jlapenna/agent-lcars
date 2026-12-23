@@ -29,6 +29,7 @@ export const RENDERABLE_TRANSCRIPT_AGENTS: readonly SessionAgent[] = [
   'codex',
   'opencode',
   'antigravity',
+  'pi',
 ];
 
 /** Whether {@link parseTranscriptTimeline} can render this agent's raw
@@ -225,6 +226,39 @@ function eventsFromMessage(
     }
     // Unrecognized content block type - skipped, not fatal (see
     // hadUnparseableLines for the line-level equivalent).
+  }
+  return events;
+}
+
+function eventsFromPiLine(
+  raw: Record<string, unknown>,
+  timestamp?: string,
+): TranscriptTimelineEvent[] {
+  if (raw['type'] !== 'message') return [];
+  const message = asRecord(raw['message']);
+  const role = message?.['role'];
+  const content = message?.['content'];
+  if (role === 'toolResult')
+    return [
+      { kind: 'tool_result', content: contentToText(content) ?? '', timestamp },
+    ];
+  if (role !== 'user' && role !== 'assistant') return [];
+  if (typeof content === 'string')
+    return [{ kind: 'text', role, text: content, timestamp }];
+  const events: TranscriptTimelineEvent[] = [];
+  for (const block of asArray(content) ?? []) {
+    const b = asRecord(block);
+    const text = asString(b?.['text']);
+    const name = asString(b?.['name']);
+    if (b?.['type'] === 'text' && text)
+      events.push({ kind: 'text', role, text, timestamp });
+    if (role === 'assistant' && b?.['type'] === 'toolCall' && name)
+      events.push({
+        kind: 'tool_use',
+        name,
+        inputJson: JSON.stringify(b['arguments'] ?? {}, null, 2),
+        timestamp,
+      });
   }
   return events;
 }
@@ -599,8 +633,11 @@ export function parseTranscriptTimelineChunk(
     }
 
     const timestamp = asString(raw['timestamp']) ?? asString(raw['created_at']);
-    if (agent === 'antigravity') {
-      const lineEvents = eventsFromAntigravityLine(raw, timestamp);
+    if (agent === 'antigravity' || agent === 'pi') {
+      const lineEvents =
+        agent === 'pi'
+          ? eventsFromPiLine(raw, timestamp)
+          : eventsFromAntigravityLine(raw, timestamp);
       appendItems(events, lineEvents);
       pendingToolResults = updatePendingToolResults(
         pendingToolResults,

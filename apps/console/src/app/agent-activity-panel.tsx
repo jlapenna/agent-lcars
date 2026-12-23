@@ -150,6 +150,7 @@ const PIPELINE_LABELS: Record<FixedPipeline, string> = {
   claude: 'claude',
   codex: 'codex',
   opencode: 'opencode',
+  pi: 'pi',
   agy: 'agy',
   goose: 'goose',
   'inbox-summary': 'inbox summary',
@@ -161,6 +162,7 @@ const PIPELINE_COLORS: Record<FixedPipeline, string> = {
   codex: 'teal',
   // The default violet outline shade fails AA on the dark ground.
   opencode: 'var(--lcars-periwinkle)',
+  pi: 'teal',
   agy: 'grape',
   // Internal recipe and summary work is background context, not a coding
   // provider, so it stays neutral.
@@ -205,6 +207,7 @@ const AGENT_LABELS: Record<SessionAgent, string> = {
   gemini: 'gemini',
   antigravity: 'antigravity',
   opencode: 'opencode',
+  pi: 'pi',
 };
 
 const AGENT_COLORS: Record<SessionAgent, string> = {
@@ -213,6 +216,7 @@ const AGENT_COLORS: Record<SessionAgent, string> = {
   gemini: 'blue',
   antigravity: 'grape',
   opencode: 'var(--lcars-periwinkle)',
+  pi: 'teal',
 };
 
 /**

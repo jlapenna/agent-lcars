@@ -89,6 +89,7 @@ const EVENT_RESUMABLE_PIPELINES: ReadonlySet<string> = new Set([
   'codex',
   'opencode',
   'agy',
+  'pi',
 ]);
 const EVENT_RESUMABLE_MODES: ReadonlySet<string> = new Set([
   'implement',
@@ -555,7 +556,7 @@ export const agentEventsRouter = os.router({
         if (workId === undefined)
           throw errors.FORBIDDEN({
             message: isWorkAnchor(run.task)
-              ? 'This run’s Work cannot be resumed by an event: only agent runs (claude, codex, opencode, agy) of coding Work can'
+              ? 'This run’s Work cannot be resumed by an event: only agent runs (claude, codex, opencode, agy, pi) of coding Work can'
               : 'Only a run of native Work can subscribe; LCARS already resumes issue and pull-request work on reviews and CI',
           });
         if (input.workId !== undefined && input.workId !== workId)

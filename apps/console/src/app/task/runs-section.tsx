@@ -71,6 +71,7 @@ const KNOWN_PIPELINES = new Set<AgentPipeline>([
   'codex',
   'opencode',
   'agy',
+  'pi',
 ]);
 
 function isKnownPipeline(pipeline: string): pipeline is AgentPipeline {

@@ -32,6 +32,23 @@ writer. Candidates remain unqualified until the Console checks GitHub's stored
 creation/head/author facts. See [cost-ledger.md](cost-ledger.md) for the matching,
 offline and rollout contract.
 
+## Pi sessions
+
+`lcars integration install pi` puts a managed extension in
+`${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions/lcars-telemetry.ts`.
+Pi reports session start, agent start, completed tool, agent settled and
+session shutdown as start, prompt, tool, stop and end. A retry or automatic
+continuation does not mark the session idle. The extension sends only event
+metadata and a local transcript path to `lcars hook pi`. Hook failures never
+block the coding task. The normal workspace and repository admission rules
+apply. Pi shell commands can address the current session via `PI_SESSION_ID`.
+
+The Pi adapter reads the JSONL session header and message entries in file
+order, including work on earlier branches. It summarizes the session name,
+model, turns, tool calls and separate input, output, cache read and cache
+write counts. Workstation telemetry never uploads the transcript. Runner
+archives support the Console timeline and same-provider replies.
+
 ## Runners and OpenCode
 
 **Runners:** every QueueExecutor pipeline (Claude, Codex, OpenCode,

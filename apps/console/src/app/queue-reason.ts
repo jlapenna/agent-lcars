@@ -79,6 +79,7 @@ const HIDDEN_ROUTING_LABELS = new Set([
   'agent:codex',
   'agent:opencode',
   'agent:agy',
+  'agent:pi',
   'status:ready-for-agent',
   'status:needs-human',
 ]);

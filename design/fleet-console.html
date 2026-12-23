@@ -1175,12 +1175,15 @@ function workDetailPanel() {
         <li><time>03:15:00</time><strong>A reply started a follow-up</strong></li>
         <li><time>03:15:12</time><strong>The agent waited for a decision (48s)</strong><p>Should I check local snapshots or the off-site copy?</p></li>
         <li><time>03:16:00</time><strong>A reply resumed the work</strong><p>“Check local snapshots.”</p></li>
+        <li><time>03:16:09</time><strong>Resumed the previous session</strong><p><a href="#round-2">Previous session</a></p></li>
         <li><time>03:16:17</time><strong>The agent generated a report</strong><p>At 63%, steady since the retention change on the 4th.</p><a href="#output-2" onclick="readTimelineOutput(event, this)">Read full report</a></li>
       </ol>
-      <details class="seen"><summary>Event log · 9 events</summary>
+      <details class="seen"><summary>Event log · 12 events</summary>
         <ol class="timeline-log">${runs.map(([start, dispatch, total], i) => `
           <li><time>2026-12-21 ${start}00</time> · <a href="#round-${i+1}">Run ${i+1}</a> · ${i ? 'Reply received' : 'Run requested'}</li>
+          ${i === 2 ? '<li><time>2026-12-21 03:16:00</time> · Run 3 · Session resume requested</li>' : ''}
           <li><time>2026-12-21 ${start}0${dispatch}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Dispatched</li>
+          ${i === 2 ? '<li><time>2026-12-21 03:16:08</time> · Run 3 · Session archive restored</li><li><time>2026-12-21 03:16:09</time> · Run 3 · Resumed the previous session</li>' : ''}
           <li><time>2026-12-21 ${start}${total}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · ${i === 1 ? 'Waiting for a reply' : 'Run succeeded'}</li>`).join('')}
         </ol>
       </details>
@@ -1314,8 +1317,8 @@ const windowSeg = (opts, sel, disabled = []) => `<div class="seg" role="group" a
 const find = (ph, opts) => `<label class="field search" data-od-id="search"><span class="eyebrow">Find</span><input placeholder="${ph}" aria-label="Find">${opts ? '<button class="opts" type="button" aria-label="Search filters"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>' : ''}</label>`;
 const more = (inner) => `<details class="more"><summary class="field">More filters</summary><div class="more-panel">${inner}</div></details>`;
 const asof = '<span class="asof">Data as of just now</span>';
-const PIPES = ['claude', 'codex', 'opencode'];
-const SESSION_AGENTS = ['claude-code', 'codex', 'gemini', 'antigravity', 'opencode'];
+const PIPES = ['claude', 'codex', 'opencode', 'pi'];
+const SESSION_AGENTS = ['claude-code', 'codex', 'gemini', 'antigravity', 'opencode', 'pi'];
 const SOURCE = '<select class="field" aria-label="Source"><option>All sources</option><option>CLI</option><option>Dispatched agent</option></select>';
 const ARCHIVE_WINDOWS = ['1h', '24h', '7d', '14d', '30d', '90d'];
 

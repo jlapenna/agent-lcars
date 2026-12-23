@@ -73,6 +73,7 @@ import { dismissGithubReview } from './github-review-dismissal';
 import { normalizeGraphqlActorLogin } from './graphql-actor';
 import { issueReferenceForTask, issueTracker } from './issue-trackers';
 import { workAtRun } from './issue-work-brief';
+import { resumedSessionAt } from './item-timeline';
 import type { JobSecrets } from './job-secrets';
 import { jobSecrets } from './job-secrets-runtime';
 import { linearConfig, linearIssueInRepository } from './linear-config';
@@ -114,8 +115,34 @@ import { toClawRunResult, toRunResult } from './run-result';
 import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
+import { sessionsForRuns } from './work-sessions';
+
+// The telemetry document follows the session to its next run. Snapshot the
+// evidence before releasing this claim, within a bounded best-effort read.
+async function completionActivity(run: Run, read = sessionsForRuns) {
+  if (
+    run.queue?.sessionRestore?.status !== 'restored' ||
+    !run.queue.providerProcessStartedAt
+  )
+    return undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const sessions = await Promise.race([
+      read([run.runId]),
+      new Promise<never[]>((resolve) => {
+        timeout = setTimeout(() => resolve([]), 1500);
+      }),
+    ]);
+    return resumedSessionAt(run, sessions);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 export interface RunsContext {
+  sessionsFor?: typeof sessionsForRuns;
   /** Set by the route from `Authorization: Bearer <token>` verbatim --
    *  unlike `WorkContext.principal`, never itself verified against Google/
    *  session auth: every run-token route below hashes it and compares
@@ -1749,6 +1776,7 @@ export const runsRouter = os.router({
           input.providerProcessStarted !== true
           ? brokeredReviewNote
           : undefined,
+        input.sessionRestore,
       );
       if (isRefusal(renewed))
         throw new ORPCError('UNAUTHORIZED', {
@@ -2193,6 +2221,7 @@ export const runsRouter = os.router({
       undefined,
       delivery,
       publishTriage,
+      await completionActivity(run, context.sessionsFor),
     );
     if (
       isRefusal(settled) &&

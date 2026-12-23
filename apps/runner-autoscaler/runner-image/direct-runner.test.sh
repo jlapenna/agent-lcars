@@ -89,7 +89,7 @@ monotonic_seconds() {
   # append order, rather than another clock sample, relates these readings
   # to the timeout/workload receipts below.
   [[ "$scenario" =~ ^[a-z0-9-]{1,96}$ ]] || return 1
-  case "$provider" in claude|codex|opencode|agy) ;; *) return 1 ;; esac
+  case "$provider" in claude|codex|opencode|agy|pi) ;; *) return 1 ;; esac
   [[ "$value" =~ ^[0-9]+$ ]] || return 1
   if [ -z "$deadline" ]; then
     deadline=null
@@ -121,7 +121,7 @@ def receipt(event, **facts):
     provider = os.environ["FAKE_PIPELINE"]
     if not re.fullmatch(r"[a-z0-9-]{1,96}", scenario):
         raise ValueError("invalid fixture identity")
-    if provider not in ("claude", "codex", "opencode", "agy"):
+    if provider not in ("claude", "codex", "opencode", "agy", "pi"):
         raise ValueError("invalid fixture provider")
     row = dict(scenario=scenario, provider=provider, event=event,
                observedMonotonicNs=time.monotonic_ns(), **facts)
@@ -333,6 +333,9 @@ JSON
     ;;
   */heartbeat)
     echo heartbeat >> "$HEARTBEAT_LOG"
+    if [[ "$config_body" == *sessionRestore* ]]; then
+      printf '%s\n' "$config_body" | sed -n 's/^data = "\(.*\)"$/\1/p' | tr -d '\\' >> "$HEARTBEAT_LOG.restore"
+    fi
     if grep -q '^write-out = ' <<<"$config_body"; then
       [ "${FAKE_STARTUP_TRANSPORT_FAIL:-}" != 1 ] || exit 7
       # The existing {runId, expiresAt} response is the compatibility surface;
@@ -612,6 +615,28 @@ fi
 exit "${FAKE_WORKER_EXIT:-0}"
 FAKE
   chmod +x "$bindir/agy"
+  cat > "$bindir/pi" <<'FAKE'
+#!/usr/bin/env bash
+set -eu
+test -s "$PI_CODING_AGENT_DIR/models.json"
+test -d "$PI_CODING_AGENT_SESSION_DIR"
+[[ "$*" == *"--no-approve --no-mcp --provider homelab --model default"* ]]
+if [[ "$*" == *"--session-id "* ]]; then
+  args="$*"
+  session_id="${args#*--session-id }"
+  session_id="${session_id%% *}"
+  [ -n "$session_id" ]
+  [ "$FIXTURE_SCENARIO" != pi-mismatch ] || session_id=wrong
+  jq -cn --arg id "$session_id" --arg cwd "$PWD" '{type:"session",id:$id,cwd:$cwd}' > "$PI_CODING_AGENT_SESSION_DIR/round.jsonl"
+  echo 1 > "$WORKER_RUN_COUNT_FILE"
+else
+  [[ "$*" == *"--session $PI_CODING_AGENT_SESSION_DIR/round.jsonl --print -- "* ]]
+  echo 2 > "$WORKER_RUN_COUNT_FILE"
+fi
+[[ "$*" != *"fake-opencode-llm-key"* ]]
+printf '%s\n' 'pi final message'
+FAKE
+  chmod +x "$bindir/pi"
 
   cat > "$bindir/codex" <<'FAKE'
 #!/usr/bin/env bash
@@ -862,7 +887,7 @@ fi
 command="${args[$command_offset]:-}"
 round=0
 case "${command##*/}:${args[$((command_offset + 1))]:-}" in
-  claude:*|codex:exec|opencode:run|agy:*) round=1 ;;
+  claude:*|codex:exec|opencode:run|agy:*|pi:*) round=1 ;;
 esac
 if [ "$round" -eq 0 ]; then exec /usr/bin/timeout "$@"; fi
 [[ "$seconds" =~ ^[0-9]+s$ ]] || exit 2
@@ -884,7 +909,7 @@ cat > "$bindir/node" <<'FAKE'
 #!/usr/bin/env bash
 # Inline programs (the report message-length check) are real logic, not a
 # sidecar to stub: run them on the host's own Node.
-if [ "${1:-}" = -e ]; then exec "$REAL_NODE" "$@"; fi
+if [ "${1:-}" = -e ] || [ "${1:-}" = -p ]; then exec "$REAL_NODE" "$@"; fi
 echo "$@" >> "$NODE_ARGS_LOG"
 # Stands in for the real sidecar's `runner finalize` subcommand (issue
 # #1784): when direct-runner.sh's sidecar-lifecycle.sh threads
@@ -928,7 +953,12 @@ fi
 if [ "${FAKE_RESUME_EMPTY:-}" = "1" ]; then
   exit 0
 fi
-echo "/fake/claude/projects/-fake-cwd/sess_1.jsonl"
+if [[ " $* " == *" --agent opencode "* ]]; then
+  echo "${FAKE_IMPORT_ID:-sess_1}"
+else
+  echo '{}' > "$RUNNER_TEMP/resumed.jsonl"
+  echo "$RUNNER_TEMP/resumed.jsonl"
+fi
 FAKE
   chmod +x "$bindir/node"
   cat > "$bindir/provider-node" <<'FAKE'
@@ -1067,6 +1097,7 @@ run_scenario() {
 
   printf '%s' 'fake-antigravity-oauth-token' > "$dir/antigravity-oauth-token"
   export AGY_TOKEN_FILE="$dir/antigravity-oauth-token"
+  export RUNNER_PI_BIN="$dir/bin/pi" RUNNER_PI_MODELS_FILE="$here/pi-models.json"
   export AGY_BIN="$dir/bin/agy"
 
   printf '%s' 'fake-opencode-llm-key' > "$dir/opencode-llm-api-key"
@@ -1189,6 +1220,16 @@ assert len(workloads) == 2 and all(row["exitStatus"] == 0 and row["durationMonot
 PY
 }
 
+FAKE_BRIEF_NO_RESUME=1 run_scenario pi-implement pi
+[ "$rc" -eq 0 ] || fail "pi implement: expected delivery, got $rc"
+grep -Fxq 'pi final message' "$scenario_runner_temp/last-message.txt" || fail "pi: missing final message"
+echo "scenario pi-implement: OK"
+FAKE_BRIEF_NO_RESUME=1 FAKE_GH_NO_MATCH=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2 run_scenario pi-correction pi
+[ "$rc" -eq 0 ] && [ "$(cat "$WORKER_RUN_COUNT_FILE")" = 2 ] || fail "pi: expected a same-session correction"
+FAKE_BRIEF_NO_RESUME=1 FAKE_GH_NO_MATCH=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2 run_scenario pi-mismatch pi
+[ "$rc" -ne 0 ] && [ "$(cat "$WORKER_RUN_COUNT_FILE")" = 1 ] || fail "pi: continued a different session"
+echo "scenario pi-correction: OK"
+
 # A placement-delayed worker must acknowledge startup before any expensive
 # boundary. These are producer fixtures: the Console deadline tests below the
 # HTTP boundary own actual acceptance/expiry, not this fake HTTP server.
@@ -1305,6 +1346,7 @@ jq -e '.outcome == "completion-callback-failed"
 # lcars`, so prepare.sh's own `assert-consumer-boundaries.sh` call takes its
 # "any other repository" branch and returns immediately.
 run_scenario happy-path
+grep -qxF '{"sessionRestore":"restored"}' "$HEARTBEAT_LOG.restore" || fail "missing archive receipt"
 
 [ "$rc" -eq 0 ] || fail "happy path: expected exit 0, got $rc"
 [ -f "$COMPLETE_LOG" ] || fail "happy path: direct-runner.sh never called POST .../complete"
@@ -1656,6 +1698,7 @@ if grep -q -- 'exec resume' "$CODEX_ARGS_LOG"; then
   fail "codex no-resume: codex received a resume subcommand despite no resume field in the brief ($(cat "$CODEX_ARGS_LOG"))"
 fi
 
+[ ! -e "$HEARTBEAT_LOG.restore" ] || fail "fresh thread reported a session restore"
 echo "scenario codex-no-resume: OK"
 
 # --- Scenario 1a-ii: a requested Codex restore that fails is fatal ----------
@@ -2084,7 +2127,23 @@ if grep -q -- 'run --standalone --model' "$OPENCODE_ARGS_LOG"; then
   fail "opencode resume-failed: provider run started after a failed restore ($(cat "$OPENCODE_ARGS_LOG"))"
 fi
 
+grep -qxF '{"sessionRestore":"failed"}' "$HEARTBEAT_LOG.restore" || fail "missing OpenCode restore failure"
 echo "scenario opencode-resume-failed: OK"
+
+# The real sidecar exits zero with empty stdout for a failed import.
+for bad_import in empty mismatch; do
+  if [ "$bad_import" = empty ]; then
+    FAKE_RESUME_EMPTY=1 run_scenario "opencode-import-$bad_import" opencode
+  else
+    FAKE_IMPORT_ID=wrong run_scenario "opencode-import-$bad_import" opencode
+  fi
+  [ "$rc" -ne 0 ] || fail "OpenCode accepted $bad_import receipt"
+  grep -qxF '{"sessionRestore":"failed"}' "$HEARTBEAT_LOG.restore" || fail "missing $bad_import restore failure"
+  grep -q 'Session restore failed' "$COMPLETE_LOG" || fail "missing actionable failure"
+  if grep -q -- 'run --standalone --model' "$OPENCODE_ARGS_LOG"; then
+    fail "OpenCode launched after $bad_import receipt"
+  fi
+done
 
 # Native Work outcomes have no GitHub issue thread.  The direct runner must
 # export the exact attempt and the common private outcome-file path to every

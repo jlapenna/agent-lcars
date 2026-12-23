@@ -16,6 +16,11 @@ implementation behind every page that shows a thing, never fewer pages.
 This is the contract the Console is being moved onto. Until the last change
 lands, a route that still differs from it is unfinished work, not an exception.
 
+Pi appears as `pi` in the Work agent picker, Agents, session filters and
+session details. Selecting Pi leaves the other agents and their defaults
+unchanged. Pi session timelines show user and assistant text and tool
+calls and results, omitting internal reasoning and system prompts.
+
 ## Destinations
 
 The route selects one of two workspaces. Every destination and detail keeps
@@ -288,6 +293,15 @@ recovered reports as possibly incomplete and truncated messages as previews.
 A recipe can return a validated report with incomplete coverage. Link that
 report at the failed attempt and label the gap without claiming success.
 Ordinary failure messages are never reports.
+
+For follow-ups, show the strongest session evidence for each attempt.
+Distinguish a requested resume, a restored archive, activity confirming a
+resumed conversation, and a failed restore. Show a fresh start after
+provider startup, distinguishing the operator's explicit choice from a run
+with no compatible session selected. Link the previous session only for
+people with session access. On a current restore failure with available
+controls, link to Actions and explain how to retry in a new session.
+Opening the link never dispatches work.
 
 An in-place Event log retains every observation, exact UTC time, details and
 links to run records. It interleaves

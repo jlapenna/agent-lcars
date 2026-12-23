@@ -13,6 +13,7 @@ const RESUMABLE_PIPELINES: Record<string, string> = {
   claude: 'claude-code',
   codex: 'codex',
   opencode: 'opencode',
+  pi: 'pi',
   agy: 'antigravity',
 };
 

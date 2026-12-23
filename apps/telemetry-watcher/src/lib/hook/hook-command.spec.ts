@@ -93,6 +93,24 @@ function spooledEvents(home: string): SessionEventV1[] {
     .map((line) => JSON.parse(line) as SessionEventV1);
 }
 
+it('ships only a summary of a settled Pi session', async () => {
+  const home = tempHome();
+  const file = path.join(path.dirname(FIXTURE), 'pi-session.jsonl');
+  const d = deps(
+    home,
+    payload('Stop', { session_id: 'pi-probe', transcript_path: file }),
+  );
+  expect((await executeHookCommand(['pi'], d)).action).toBe('spooled');
+  const [event] = spooledEvents(home);
+  expect(event).toMatchObject({
+    agent: 'pi',
+    sessionId: 'pi-probe',
+    kind: 'stop',
+    summary: { turns: 2, model: 'default' },
+  });
+  expect(JSON.stringify(event)).not.toContain('local reply');
+});
+
 describe('lcars hook claude', () => {
   it('spools native bridge identity with host-observed checkout corroboration', async () => {
     const home = tempHome();

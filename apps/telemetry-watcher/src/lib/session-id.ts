@@ -13,6 +13,7 @@ export const SESSION_ID_ENV_VARS = [
   'CODEX_THREAD_ID',
   'ANTIGRAVITY_CONVERSATION_ID',
   'OPENCODE_SESSION_ID',
+  'PI_SESSION_ID',
 ] as const;
 
 export type SessionIdEnvVar = (typeof SESSION_ID_ENV_VARS)[number];

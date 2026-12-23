@@ -46,13 +46,48 @@ function isSafeOutlineDocUrl(rawUrl: string): boolean {
 }
 
 const FILE_WRITE_TOOLS: ReadonlySet<string> = new Set([
-  'Write',
-  'Edit',
-  'MultiEdit',
+  'write',
+  'edit',
+  'multiedit',
   'write_file',
   'edit_file',
   'apply_patch',
+  'create_file',
 ]);
+
+const SHELL_TOOLS: ReadonlySet<string> = new Set([
+  'bash',
+  'exec',
+  'exec_command',
+  'shell',
+  'shell_command',
+  'run_command',
+]);
+
+const SHELL_ARTIFACT_EXTENSIONS: ReadonlySet<string> = new Set([
+  '.html',
+  '.htm',
+  '.pdf',
+  '.csv',
+  '.tsv',
+  '.jsonl',
+  '.ndjson',
+  '.stl',
+  '.3mf',
+  '.step',
+  '.stp',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.svg',
+]);
+
+const SHELL_RECENT_MS = 30_000;
+const APPLY_PATCH_FILE_RE =
+  /^\*\*\* (?:Add File|Update File|Move to): (.+?)\r?$/gmu;
+const PATH_CANDIDATE_RE =
+  /(?:^|[\s"'`(=:])((?:\/|\.\.?\/|[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_./-]+\.(?:html|htm|pdf|csv|tsv|jsonl|ndjson|stl|3mf|step|stp|png|jpg|jpeg|webp|svg))(?=$|[\s"'`),:;])/giu;
 
 export const SHARE_VIEWER_EXTENSIONS: ReadonlySet<string> = new Set([
   '.html',
@@ -60,6 +95,8 @@ export const SHARE_VIEWER_EXTENSIONS: ReadonlySet<string> = new Set([
   '.pdf',
   '.csv',
   '.tsv',
+  '.jsonl',
+  '.ndjson',
   '.json',
   '.stl',
   '.3mf',
@@ -146,23 +183,117 @@ function extractToolName(record: Record<string, unknown>): string | undefined {
   return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
 }
 
-function extractWrittenPath(
-  toolName: string,
+function resolveCandidatePath(rawPath: string, cwd: string): string {
+  return path.isAbsolute(rawPath) ? rawPath : path.resolve(cwd, rawPath);
+}
+
+function extractWrittenPaths(
+  toolNameLower: string,
   toolInput: unknown,
-):
-  | { readonly filePath: string; readonly userFacingArtifact: boolean }
-  | undefined {
-  if (typeof toolInput !== 'object' || toolInput === null) return undefined;
-  const input = toolInput as Record<string, unknown>;
-  const rawPath =
-    input['file_path'] ?? input['Path'] ?? input['path'] ?? input['TargetFile'];
-  if (typeof rawPath !== 'string' || rawPath.length === 0) return undefined;
-  const meta = input['ArtifactMetadata'] as
-    { UserFacing?: unknown } | undefined;
-  const userFacingArtifact =
-    (toolName === 'write_file' || toolName === 'edit_file') &&
-    meta?.UserFacing === true;
-  return { filePath: rawPath, userFacingArtifact };
+  toolResponse: unknown,
+  cwd: string,
+): { readonly filePath: string; readonly userFacingArtifact: boolean }[] {
+  const results: {
+    readonly filePath: string;
+    readonly userFacingArtifact: boolean;
+  }[] = [];
+
+  if (toolNameLower === 'apply_patch') {
+    const rawPatch =
+      typeof toolInput === 'string'
+        ? toolInput
+        : typeof toolInput === 'object' && toolInput !== null
+          ? String(
+              (toolInput as Record<string, unknown>)['patch'] ??
+                (toolInput as Record<string, unknown>)['input'] ??
+                (toolInput as Record<string, unknown>)['command'] ??
+                '',
+            )
+          : '';
+    for (const match of rawPatch.matchAll(APPLY_PATCH_FILE_RE)) {
+      const p = match[1]?.trim();
+      if (p) {
+        results.push({
+          filePath: resolveCandidatePath(p, cwd),
+          userFacingArtifact: false,
+        });
+      }
+    }
+    return results;
+  }
+
+  if (FILE_WRITE_TOOLS.has(toolNameLower)) {
+    if (typeof toolInput !== 'object' || toolInput === null) return results;
+    const input = toolInput as Record<string, unknown>;
+    const rawPath =
+      input['file_path'] ??
+      input['filePath'] ??
+      input['Path'] ??
+      input['path'] ??
+      input['TargetFile'];
+    if (typeof rawPath !== 'string' || rawPath.length === 0) return results;
+    const meta = input['ArtifactMetadata'] as
+      { UserFacing?: unknown } | undefined;
+    const userFacingArtifact =
+      (toolNameLower === 'write_file' || toolNameLower === 'edit_file') &&
+      meta?.UserFacing === true;
+    results.push({
+      filePath: resolveCandidatePath(rawPath, cwd),
+      userFacingArtifact,
+    });
+    return results;
+  }
+
+  if (SHELL_TOOLS.has(toolNameLower)) {
+    const textParts: string[] = [];
+    if (typeof toolInput === 'string') {
+      textParts.push(toolInput);
+    } else if (typeof toolInput === 'object' && toolInput !== null) {
+      const input = toolInput as Record<string, unknown>;
+      for (const field of [
+        'command',
+        'CommandLine',
+        'cmd',
+        'script',
+        'input',
+      ]) {
+        if (typeof input[field] === 'string') textParts.push(input[field]);
+      }
+    }
+    if (typeof toolResponse === 'string') {
+      textParts.push(toolResponse);
+    } else if (typeof toolResponse === 'object' && toolResponse !== null) {
+      textParts.push(JSON.stringify(toolResponse));
+    }
+    const combined = textParts.join('\n');
+    const seen = new Set<string>();
+    const nowMs = Date.now();
+    for (const match of combined.matchAll(PATH_CANDIDATE_RE)) {
+      const raw = match[1]?.trim();
+      if (!raw || raw.startsWith('http://') || raw.startsWith('https://')) {
+        continue;
+      }
+      const resolved = resolveCandidatePath(raw, cwd);
+      if (seen.has(resolved)) continue;
+      seen.add(resolved);
+      const ext = path.extname(resolved).toLowerCase();
+      if (!SHELL_ARTIFACT_EXTENSIONS.has(ext)) continue;
+      try {
+        const stat = fs.lstatSync(resolved);
+        if (
+          stat.isFile() &&
+          !stat.isSymbolicLink() &&
+          nowMs - stat.mtimeMs <= SHELL_RECENT_MS
+        ) {
+          results.push({ filePath: resolved, userFacingArtifact: false });
+        }
+      } catch {
+        // non-existent path mentioned in command/output
+      }
+    }
+  }
+
+  return results;
 }
 
 function insideGitWorktree(filePath: string): boolean {
@@ -219,6 +350,7 @@ function isTierATarget(
     .replace(/\/+$/u, '');
   const inTmp =
     normalized.startsWith('/tmp/') ||
+    normalized.startsWith('/mnt/data/') ||
     (tmpDir.length > 0 && normalized.startsWith(`${tmpDir}/`));
   const inScratch = normalized.includes('/scratch/');
   if (inTmp || inScratch) return true;
@@ -333,9 +465,11 @@ export async function evaluateArtifactHook(
   // Fast-path exit on non-matching tool names BEFORE running privacy gate
   const toolName = extractToolName(record);
   if (!toolName) return {};
-  const isFileWrite = FILE_WRITE_TOOLS.has(toolName);
+  const toolNameLower = toolName.toLowerCase();
+  const isFileWrite = FILE_WRITE_TOOLS.has(toolNameLower);
+  const isShell = SHELL_TOOLS.has(toolNameLower);
   const isOutlineMcp = isOutlineMcpTool(toolName);
-  if (!isFileWrite && !isOutlineMcp) return {};
+  if (!isFileWrite && !isShell && !isOutlineMcp) return {};
 
   const sessionId =
     (typeof record['session_id'] === 'string' && record['session_id']) ||
@@ -348,47 +482,60 @@ export async function evaluateArtifactHook(
     (typeof workspacePaths?.[0] === 'string' && workspacePaths[0]);
   if (!sessionId || !cwd) return {};
 
+  const toolInput =
+    record['tool_input'] ?? record['toolInput'] ?? record['arguments'];
+  const toolResponse =
+    record['tool_response'] ?? record['toolResponse'] ?? record['result'];
+
+  // Fast-path shell tools before privacy gate if no recent shareable file exists
+  const candidates =
+    isFileWrite || isShell
+      ? extractWrittenPaths(toolNameLower, toolInput, toolResponse, cwd)
+      : [];
+  if ((isFileWrite || isShell) && candidates.length === 0) return {};
+
   // Privacy gate: unadmitted directories never emit nudges or capture pointers
   if (!(await deps.isAllowedCwd(cwd))) return {};
 
   const homeDir = deps.homeDir ?? os.homedir();
 
-  if (isFileWrite) {
-    const toolInput =
-      record['tool_input'] ?? record['toolInput'] ?? record['arguments'];
-    const written = extractWrittenPath(toolName, toolInput);
-    if (!written) return {};
-    let canonicalPath: string;
-    try {
-      canonicalPath = fs.realpathSync(written.filePath);
-    } catch {
-      return {};
+  if (isFileWrite || isShell) {
+    const matchedPaths: string[] = [];
+    for (const written of candidates) {
+      let canonicalPath: string;
+      try {
+        canonicalPath = fs.realpathSync(written.filePath);
+      } catch {
+        continue;
+      }
+      if (
+        !isTierATarget(
+          canonicalPath,
+          written.userFacingArtifact,
+          homeDir,
+          deps.env,
+        )
+      ) {
+        continue;
+      }
+      const fingerprint = fingerprintFile(canonicalPath);
+      if (!fingerprint) continue;
+      const dedupeKey = `A:${sessionId}:${canonicalPath}:${fingerprint}`;
+      if (!recordDedupeKey(homeDir, dedupeKey)) continue;
+      matchedPaths.push(canonicalPath);
     }
-    if (
-      !isTierATarget(
-        canonicalPath,
-        written.userFacingArtifact,
-        homeDir,
-        deps.env,
-      )
-    ) {
-      return {};
-    }
-    const fingerprint = fingerprintFile(canonicalPath);
-    if (!fingerprint) return {};
-    const dedupeKey = `A:${sessionId}:${canonicalPath}:${fingerprint}`;
-    if (!recordDedupeKey(homeDir, dedupeKey)) return {};
+    if (matchedPaths.length === 0) return {};
 
-    const title = path.basename(canonicalPath);
+    const shellQuote = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
+    const title = path.basename(matchedPaths[0] ?? 'artifact');
+    const pathArgs = matchedPaths.map(shellQuote).join(' ');
     return {
       tier: 'A',
-      additionalContext: `Publish this artifact to Outline with \`lcars artifact publish outline --title "${title}" "${canonicalPath}"\` to share it and watch for review comments.`,
+      additionalContext: `Publish this artifact to Outline with \`lcars artifact publish outline --title ${shellQuote(title)} ${pathArgs}\` to share it and watch for review comments.`,
     };
   }
 
   // Tier B: Passive Outline MCP pointer capture
-  const toolResponse =
-    record['tool_response'] ?? record['toolResponse'] ?? record['result'];
   const outline = extractOutlineResponse(toolResponse);
   if (!outline) return {};
   const dedupeKey = `B:${sessionId}:${outline.url}`;

@@ -4,6 +4,7 @@ import {
   type RunEvent,
   type Task,
 } from '@agent-lcars/orchestrator';
+import { isSafeIdentifier } from '@agent-lcars/telemetry';
 import type { ItemTimelineEvent } from '@agent-lcars/work';
 import type { ItemView } from '@agent-lcars/work/derive';
 
@@ -42,6 +43,83 @@ function transitionLabel(run: Run, event: RunEvent): string {
   return `Run ${event.to}`;
 }
 
+/** The archive receipt proves local restoration. Only activity on this
+ * exact run and session after startup proves the provider continued it.
+ * A restored transcript can carry timestamps from long before this run. */
+export function resumedSessionAt(
+  run: Run,
+  sessions: ItemView['sessions'],
+): string | undefined {
+  const restore = run.queue?.sessionRestore;
+  const started = run.queue?.providerProcessStartedAt;
+  if (restore?.status !== 'restored' || !started) return undefined;
+  if (restore.resumedAt) return restore.resumedAt;
+  const after = Math.max(Date.parse(restore.observedAt), Date.parse(started));
+  const activity = sessions.find(
+    (session) =>
+      session.runId === run.runId &&
+      session.sessionId === run.params?.['resumeSessionId'] &&
+      Date.parse(session.lastActivityAt) > after,
+  );
+  return activity ? new Date(activity.lastActivityAt).toISOString() : undefined;
+}
+
+function sessionEvents(
+  run: Run,
+  sessions: ItemView['sessions'],
+  followUp: boolean,
+): ItemTimelineEvent[] {
+  const { params, queue, runId } = run;
+  const id = params?.['resumeSessionId'];
+  const uri = params?.['resumeTranscriptGcsUri'];
+  const started = queue?.providerProcessStartedAt;
+  if (id || uri) {
+    if (!id || !uri) return [];
+    const link = isSafeIdentifier(id) ? { sessionId: id } : {};
+    const events: ItemTimelineEvent[] = [
+      { at: run.createdAt, runId, label: 'Session resume requested', ...link },
+    ];
+    const restore = queue?.sessionRestore;
+    if (!restore) return events;
+    events.push({
+      at: restore.observedAt,
+      runId,
+      label:
+        restore.status === 'failed'
+          ? 'Session restore failed'
+          : 'Session archive restored',
+      ...link,
+    });
+    const resumedAt = resumedSessionAt(run, sessions);
+    if (resumedAt)
+      events.push({
+        at: resumedAt,
+        runId,
+        label: 'Resumed the previous session',
+        ...link,
+      });
+    return events;
+  }
+  if (!started || params?.['runbook']) return [];
+  const mode = params?.['mode'];
+  const explicit = params?.['replyResumeRequested'] === 'false';
+  if (
+    !explicit &&
+    mode !== 'reply' &&
+    mode !== 'event' &&
+    !(followUp && mode === 'implement')
+  )
+    return [];
+  return [
+    {
+      at: started,
+      runId,
+      label: explicit ? 'Started fresh by request' : 'Started fresh',
+      ...(!explicit && { detail: 'No compatible session was selected.' }),
+    },
+  ];
+}
+
 /** One read, one ordering for both anchors. Project only selected observations.
  * A run's updatedAt may be a lease renewal or a later delivery observation. */
 export function itemTimeline(
@@ -73,7 +151,7 @@ export function itemTimeline(
     if (group) group.push(session);
     else sessions.set(session.runId, [session]);
   }
-  for (const run of [...runs].sort(compareRunOrder)) {
+  for (const [index, run] of [...runs].sort(compareRunOrder).entries()) {
     const { runId, queue, delivery, triagePublication } = run;
     function add(at: string | undefined, label: string, detail?: string) {
       if (at === undefined) return;
@@ -114,6 +192,7 @@ export function itemTimeline(
       'Provider process started',
       run.pipeline,
     );
+    events.push(...sessionEvents(run, sessions.get(runId) ?? [], index > 0));
     add(run.reviewSuperseded?.observedAt, 'Review superseded');
     add(triagePublication?.sourceComment?.updatedAt, 'Triage comment updated');
     add(triagePublication?.dispatchRequested, 'Triage dispatch requested');

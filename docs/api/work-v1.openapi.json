@@ -2207,7 +2207,7 @@
                   },
                   "pipeline": {
                     "type": "string",
-                    "enum": ["claude", "codex", "opencode", "agy"]
+                    "enum": ["claude", "codex", "opencode", "agy", "pi"]
                   },
                   "requestId": {
                     "type": "string",
@@ -3911,8 +3911,8 @@
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                         },
                         "providers": {
-                          "minItems": 5,
-                          "maxItems": 5,
+                          "minItems": 6,
+                          "maxItems": 6,
                           "type": "array",
                           "items": {
                             "type": "object",
@@ -3924,6 +3924,7 @@
                                   "codex",
                                   "opencode",
                                   "agy",
+                                  "pi",
                                   "unknown"
                                 ]
                               },
@@ -4101,7 +4102,7 @@
                       },
                       "pipeline": {
                         "type": "string",
-                        "enum": ["claude", "codex", "opencode", "agy"]
+                        "enum": ["claude", "codex", "opencode", "agy", "pi"]
                       },
                       "priority": {
                         "default": "normal",
@@ -4109,11 +4110,11 @@
                         "enum": ["urgent", "normal", "background"]
                       },
                       "fallbackPipelines": {
-                        "maxItems": 3,
+                        "maxItems": 4,
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "enum": ["claude", "codex", "opencode", "agy"]
+                          "enum": ["claude", "codex", "opencode", "agy", "pi"]
                         }
                       },
                       "deliveryRuntime": {
@@ -4188,7 +4189,13 @@
                             },
                             "pipeline": {
                               "type": "string",
-                              "enum": ["claude", "codex", "opencode", "agy"]
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "agy",
+                                "pi"
+                              ]
                             },
                             "priority": {
                               "default": "normal",
@@ -4196,11 +4203,17 @@
                               "enum": ["urgent", "normal", "background"]
                             },
                             "fallbackPipelines": {
-                              "maxItems": 3,
+                              "maxItems": 4,
                               "type": "array",
                               "items": {
                                 "type": "string",
-                                "enum": ["claude", "codex", "opencode", "agy"]
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi"
+                                ]
                               }
                             },
                             "deliveryRuntime": {
@@ -5545,7 +5558,13 @@
                             },
                             "pipeline": {
                               "type": "string",
-                              "enum": ["claude", "codex", "opencode", "agy"]
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "agy",
+                                "pi"
+                              ]
                             },
                             "priority": {
                               "default": "normal",
@@ -5553,11 +5572,17 @@
                               "enum": ["urgent", "normal", "background"]
                             },
                             "fallbackPipelines": {
-                              "maxItems": 3,
+                              "maxItems": 4,
                               "type": "array",
                               "items": {
                                 "type": "string",
-                                "enum": ["claude", "codex", "opencode", "agy"]
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi"
+                                ]
                               }
                             },
                             "deliveryRuntime": {
@@ -6798,6 +6823,9 @@
                           },
                           "runId": {
                             "type": "string"
+                          },
+                          "sessionId": {
+                            "type": "string"
                           }
                         },
                         "required": ["at", "label"],
@@ -6920,7 +6948,13 @@
                             },
                             "pipeline": {
                               "type": "string",
-                              "enum": ["claude", "codex", "opencode", "agy"]
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "agy",
+                                "pi"
+                              ]
                             },
                             "priority": {
                               "default": "normal",
@@ -6928,11 +6962,17 @@
                               "enum": ["urgent", "normal", "background"]
                             },
                             "fallbackPipelines": {
-                              "maxItems": 3,
+                              "maxItems": 4,
                               "type": "array",
                               "items": {
                                 "type": "string",
-                                "enum": ["claude", "codex", "opencode", "agy"]
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi"
+                                ]
                               }
                             },
                             "deliveryRuntime": {
@@ -8312,7 +8352,13 @@
                             },
                             "pipeline": {
                               "type": "string",
-                              "enum": ["claude", "codex", "opencode", "agy"]
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "agy",
+                                "pi"
+                              ]
                             },
                             "priority": {
                               "default": "normal",
@@ -8320,11 +8366,17 @@
                               "enum": ["urgent", "normal", "background"]
                             },
                             "fallbackPipelines": {
-                              "maxItems": 3,
+                              "maxItems": 4,
                               "type": "array",
                               "items": {
                                 "type": "string",
-                                "enum": ["claude", "codex", "opencode", "agy"]
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi"
+                                ]
                               }
                             },
                             "deliveryRuntime": {
@@ -9729,7 +9781,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   },
                                   "priority": {
@@ -9738,7 +9791,7 @@
                                     "enum": ["urgent", "normal", "background"]
                                   },
                                   "fallbackPipelines": {
-                                    "maxItems": 3,
+                                    "maxItems": 4,
                                     "type": "array",
                                     "items": {
                                       "type": "string",
@@ -9746,7 +9799,8 @@
                                         "claude",
                                         "codex",
                                         "opencode",
-                                        "agy"
+                                        "agy",
+                                        "pi"
                                       ]
                                     }
                                   },
@@ -10997,7 +11051,13 @@
                             },
                             "pipeline": {
                               "type": "string",
-                              "enum": ["claude", "codex", "opencode", "agy"]
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "agy",
+                                "pi"
+                              ]
                             },
                             "priority": {
                               "default": "normal",
@@ -11005,11 +11065,17 @@
                               "enum": ["urgent", "normal", "background"]
                             },
                             "fallbackPipelines": {
-                              "maxItems": 3,
+                              "maxItems": 4,
                               "type": "array",
                               "items": {
                                 "type": "string",
-                                "enum": ["claude", "codex", "opencode", "agy"]
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi"
+                                ]
                               }
                             },
                             "deliveryRuntime": {
@@ -12338,11 +12404,11 @@
                     "type": "boolean"
                   },
                   "fallbackPipelines": {
-                    "maxItems": 3,
+                    "maxItems": 4,
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "enum": ["claude", "codex", "opencode", "agy"]
+                      "enum": ["claude", "codex", "opencode", "agy", "pi"]
                     }
                   }
                 },
@@ -12389,7 +12455,13 @@
                             },
                             "pipeline": {
                               "type": "string",
-                              "enum": ["claude", "codex", "opencode", "agy"]
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "agy",
+                                "pi"
+                              ]
                             },
                             "priority": {
                               "default": "normal",
@@ -12397,11 +12469,17 @@
                               "enum": ["urgent", "normal", "background"]
                             },
                             "fallbackPipelines": {
-                              "maxItems": 3,
+                              "maxItems": 4,
                               "type": "array",
                               "items": {
                                 "type": "string",
-                                "enum": ["claude", "codex", "opencode", "agy"]
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi"
+                                ]
                               }
                             },
                             "deliveryRuntime": {
@@ -13759,14 +13837,14 @@
                   },
                   "pipeline": {
                     "type": "string",
-                    "enum": ["claude", "codex", "opencode", "agy"]
+                    "enum": ["claude", "codex", "opencode", "agy", "pi"]
                   },
                   "fallbackPipelines": {
-                    "maxItems": 3,
+                    "maxItems": 4,
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "enum": ["claude", "codex", "opencode", "agy"]
+                      "enum": ["claude", "codex", "opencode", "agy", "pi"]
                     }
                   }
                 },
@@ -13814,7 +13892,13 @@
                             },
                             "pipeline": {
                               "type": "string",
-                              "enum": ["claude", "codex", "opencode", "agy"]
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "agy",
+                                "pi"
+                              ]
                             },
                             "priority": {
                               "default": "normal",
@@ -13822,11 +13906,17 @@
                               "enum": ["urgent", "normal", "background"]
                             },
                             "fallbackPipelines": {
-                              "maxItems": 3,
+                              "maxItems": 4,
                               "type": "array",
                               "items": {
                                 "type": "string",
-                                "enum": ["claude", "codex", "opencode", "agy"]
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi"
+                                ]
                               }
                             },
                             "deliveryRuntime": {
@@ -15175,7 +15265,7 @@
                       },
                       "pipeline": {
                         "type": "string",
-                        "enum": ["claude", "codex", "opencode", "agy"]
+                        "enum": ["claude", "codex", "opencode", "agy", "pi"]
                       },
                       "priority": {
                         "default": "normal",
@@ -15183,11 +15273,11 @@
                         "enum": ["urgent", "normal", "background"]
                       },
                       "fallbackPipelines": {
-                        "maxItems": 3,
+                        "maxItems": 4,
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "enum": ["claude", "codex", "opencode", "agy"]
+                          "enum": ["claude", "codex", "opencode", "agy", "pi"]
                         }
                       },
                       "deliveryRuntime": {
@@ -15252,7 +15342,7 @@
                         },
                         "pipeline": {
                           "type": "string",
-                          "enum": ["claude", "codex", "opencode", "agy"]
+                          "enum": ["claude", "codex", "opencode", "agy", "pi"]
                         },
                         "priority": {
                           "default": "normal",
@@ -15260,11 +15350,11 @@
                           "enum": ["urgent", "normal", "background"]
                         },
                         "fallbackPipelines": {
-                          "maxItems": 3,
+                          "maxItems": 4,
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "enum": ["claude", "codex", "opencode", "agy"]
+                            "enum": ["claude", "codex", "opencode", "agy", "pi"]
                           }
                         },
                         "deliveryRuntime": {
@@ -15457,7 +15547,7 @@
                       },
                       "pipeline": {
                         "type": "string",
-                        "enum": ["claude", "codex", "opencode", "agy"]
+                        "enum": ["claude", "codex", "opencode", "agy", "pi"]
                       },
                       "priority": {
                         "default": "normal",
@@ -15465,11 +15555,11 @@
                         "enum": ["urgent", "normal", "background"]
                       },
                       "fallbackPipelines": {
-                        "maxItems": 3,
+                        "maxItems": 4,
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "enum": ["claude", "codex", "opencode", "agy"]
+                          "enum": ["claude", "codex", "opencode", "agy", "pi"]
                         }
                       },
                       "deliveryRuntime": {
@@ -15534,7 +15624,7 @@
                         },
                         "pipeline": {
                           "type": "string",
-                          "enum": ["claude", "codex", "opencode", "agy"]
+                          "enum": ["claude", "codex", "opencode", "agy", "pi"]
                         },
                         "priority": {
                           "default": "normal",
@@ -15542,11 +15632,11 @@
                           "enum": ["urgent", "normal", "background"]
                         },
                         "fallbackPipelines": {
-                          "maxItems": 3,
+                          "maxItems": 4,
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "enum": ["claude", "codex", "opencode", "agy"]
+                            "enum": ["claude", "codex", "opencode", "agy", "pi"]
                           }
                         },
                         "deliveryRuntime": {
@@ -15873,7 +15963,7 @@
                         },
                         "pipeline": {
                           "type": "string",
-                          "enum": ["claude", "codex", "opencode", "agy"]
+                          "enum": ["claude", "codex", "opencode", "agy", "pi"]
                         },
                         "priority": {
                           "default": "normal",
@@ -15881,11 +15971,11 @@
                           "enum": ["urgent", "normal", "background"]
                         },
                         "fallbackPipelines": {
-                          "maxItems": 3,
+                          "maxItems": 4,
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "enum": ["claude", "codex", "opencode", "agy"]
+                            "enum": ["claude", "codex", "opencode", "agy", "pi"]
                           }
                         },
                         "deliveryRuntime": {
@@ -16052,7 +16142,13 @@
                               },
                               "pipeline": {
                                 "type": "string",
-                                "enum": ["claude", "codex", "opencode", "agy"]
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi"
+                                ]
                               },
                               "priority": {
                                 "default": "normal",
@@ -16060,11 +16156,17 @@
                                 "enum": ["urgent", "normal", "background"]
                               },
                               "fallbackPipelines": {
-                                "maxItems": 3,
+                                "maxItems": 4,
                                 "type": "array",
                                 "items": {
                                   "type": "string",
-                                  "enum": ["claude", "codex", "opencode", "agy"]
+                                  "enum": [
+                                    "claude",
+                                    "codex",
+                                    "opencode",
+                                    "agy",
+                                    "pi"
+                                  ]
                                 }
                               },
                               "deliveryRuntime": {
@@ -16230,7 +16332,7 @@
                         },
                         "pipeline": {
                           "type": "string",
-                          "enum": ["claude", "codex", "opencode", "agy"]
+                          "enum": ["claude", "codex", "opencode", "agy", "pi"]
                         },
                         "priority": {
                           "default": "normal",
@@ -16238,11 +16340,11 @@
                           "enum": ["urgent", "normal", "background"]
                         },
                         "fallbackPipelines": {
-                          "maxItems": 3,
+                          "maxItems": 4,
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "enum": ["claude", "codex", "opencode", "agy"]
+                            "enum": ["claude", "codex", "opencode", "agy", "pi"]
                           }
                         },
                         "deliveryRuntime": {
@@ -16471,7 +16573,7 @@
                         },
                         "pipeline": {
                           "type": "string",
-                          "enum": ["claude", "codex", "opencode", "agy"]
+                          "enum": ["claude", "codex", "opencode", "agy", "pi"]
                         },
                         "priority": {
                           "default": "normal",
@@ -16479,11 +16581,11 @@
                           "enum": ["urgent", "normal", "background"]
                         },
                         "fallbackPipelines": {
-                          "maxItems": 3,
+                          "maxItems": 4,
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "enum": ["claude", "codex", "opencode", "agy"]
+                            "enum": ["claude", "codex", "opencode", "agy", "pi"]
                           }
                         },
                         "deliveryRuntime": {
@@ -16820,7 +16922,13 @@
                                 },
                                 "pipeline": {
                                   "type": "string",
-                                  "enum": ["claude", "codex", "opencode", "agy"]
+                                  "enum": [
+                                    "claude",
+                                    "codex",
+                                    "opencode",
+                                    "agy",
+                                    "pi"
+                                  ]
                                 },
                                 "priority": {
                                   "default": "normal",
@@ -16828,7 +16936,7 @@
                                   "enum": ["urgent", "normal", "background"]
                                 },
                                 "fallbackPipelines": {
-                                  "maxItems": 3,
+                                  "maxItems": 4,
                                   "type": "array",
                                   "items": {
                                     "type": "string",
@@ -16836,7 +16944,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   }
                                 },
@@ -16974,7 +17083,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   },
                                   "priority": {
@@ -16983,7 +17093,7 @@
                                     "enum": ["urgent", "normal", "background"]
                                   },
                                   "fallbackPipelines": {
-                                    "maxItems": 3,
+                                    "maxItems": 4,
                                     "type": "array",
                                     "items": {
                                       "type": "string",
@@ -16991,7 +17101,8 @@
                                         "claude",
                                         "codex",
                                         "opencode",
-                                        "agy"
+                                        "agy",
+                                        "pi"
                                       ]
                                     }
                                   },
@@ -17325,7 +17436,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   },
                                   "priority": {
@@ -17334,7 +17446,7 @@
                                     "enum": ["urgent", "normal", "background"]
                                   },
                                   "fallbackPipelines": {
-                                    "maxItems": 3,
+                                    "maxItems": 4,
                                     "type": "array",
                                     "items": {
                                       "type": "string",
@@ -17342,7 +17454,8 @@
                                         "claude",
                                         "codex",
                                         "opencode",
-                                        "agy"
+                                        "agy",
+                                        "pi"
                                       ]
                                     }
                                   },
@@ -17672,7 +17785,8 @@
                                             "claude",
                                             "codex",
                                             "opencode",
-                                            "agy"
+                                            "agy",
+                                            "pi"
                                           ]
                                         },
                                         "priority": {
@@ -17685,7 +17799,7 @@
                                           ]
                                         },
                                         "fallbackPipelines": {
-                                          "maxItems": 3,
+                                          "maxItems": 4,
                                           "type": "array",
                                           "items": {
                                             "type": "string",
@@ -17693,7 +17807,8 @@
                                               "claude",
                                               "codex",
                                               "opencode",
-                                              "agy"
+                                              "agy",
+                                              "pi"
                                             ]
                                           }
                                         },
@@ -18039,7 +18154,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   },
                                   "priority": {
@@ -18048,7 +18164,7 @@
                                     "enum": ["urgent", "normal", "background"]
                                   },
                                   "fallbackPipelines": {
-                                    "maxItems": 3,
+                                    "maxItems": 4,
                                     "type": "array",
                                     "items": {
                                       "type": "string",
@@ -18056,7 +18172,8 @@
                                         "claude",
                                         "codex",
                                         "opencode",
-                                        "agy"
+                                        "agy",
+                                        "pi"
                                       ]
                                     }
                                   },
@@ -18344,14 +18461,14 @@
                       },
                       "pipeline": {
                         "type": "string",
-                        "enum": ["claude", "codex", "opencode", "agy"]
+                        "enum": ["claude", "codex", "opencode", "agy", "pi"]
                       },
                       "fallbackPipelines": {
-                        "maxItems": 3,
+                        "maxItems": 4,
                         "type": "array",
                         "items": {
                           "type": "string",
-                          "enum": ["claude", "codex", "opencode", "agy"]
+                          "enum": ["claude", "codex", "opencode", "agy", "pi"]
                         }
                       },
                       "target": {
@@ -18563,11 +18680,11 @@
                     "maxLength": 128
                   },
                   "fallbackPipelines": {
-                    "maxItems": 3,
+                    "maxItems": 4,
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "enum": ["claude", "codex", "opencode", "agy"]
+                      "enum": ["claude", "codex", "opencode", "agy", "pi"]
                     }
                   }
                 },
@@ -20019,7 +20136,13 @@
                                 },
                                 "pipeline": {
                                   "type": "string",
-                                  "enum": ["claude", "codex", "opencode", "agy"]
+                                  "enum": [
+                                    "claude",
+                                    "codex",
+                                    "opencode",
+                                    "agy",
+                                    "pi"
+                                  ]
                                 },
                                 "priority": {
                                   "default": "normal",
@@ -20027,7 +20150,7 @@
                                   "enum": ["urgent", "normal", "background"]
                                 },
                                 "fallbackPipelines": {
-                                  "maxItems": 3,
+                                  "maxItems": 4,
                                   "type": "array",
                                   "items": {
                                     "type": "string",
@@ -20035,7 +20158,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   }
                                 },
@@ -20549,7 +20673,13 @@
                                 },
                                 "pipeline": {
                                   "type": "string",
-                                  "enum": ["claude", "codex", "opencode", "agy"]
+                                  "enum": [
+                                    "claude",
+                                    "codex",
+                                    "opencode",
+                                    "agy",
+                                    "pi"
+                                  ]
                                 },
                                 "priority": {
                                   "default": "normal",
@@ -20557,7 +20687,7 @@
                                   "enum": ["urgent", "normal", "background"]
                                 },
                                 "fallbackPipelines": {
-                                  "maxItems": 3,
+                                  "maxItems": 4,
                                   "type": "array",
                                   "items": {
                                     "type": "string",
@@ -20565,7 +20695,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   }
                                 },
@@ -21607,6 +21738,10 @@
                   "providerProcessStarted": {
                     "type": "boolean",
                     "const": true
+                  },
+                  "sessionRestore": {
+                    "type": "string",
+                    "enum": ["restored", "failed"]
                   }
                 },
                 "additionalProperties": false
