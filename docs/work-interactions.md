@@ -1,0 +1,73 @@
+# Work questions, Slack threads and Console forms
+
+An agent asks once. The native Work conversation and its parked Inbox decision
+show the same question as the Slack thread. The system also works without Slack.
+A form has a stable request ID, a prompt, and one to eight labeled fields with
+unique IDs. Supported kinds are text, number, date, choice, multiple and boolean.
+Choose from explicit options, require a value where indicated and never accept
+extra keys, credentials, privileged actions, remote code or agent-supplied markup.
+This small declarative catalog maps to native web controls and Block Kit. No
+client needs a general UI interpreter. A modal draft stays private on its device.
+
+## Asking for an Inbox decision
+
+When a requester has reserved a choice on native coding Work, use
+`lcars work ask` with explicit options. Use `choice` for one selection or
+`multiple` for a set. Name the consequences and recommend a path when useful.
+Keep routine implementation judgement with the agent. Leave approvals and
+credentials to their existing channels.
+
+Check the inbox before parking. An unanswered form accompanies the same
+`Human ask:` in the park outcome. Leave out duplicate `Human option:` buttons
+when the form is active. The question alone does not park a run. If the form
+is unavailable, keep the standard decision block. A continuation receives
+the submitted values in the reply and should use them without asking again.
+
+## Protocol
+
+POST JSON to `/api/work/v1/interactions`. Use the Work bearer or same-origin
+session for operators and the active native run token for agent commands.
+The generated Work contract defines the wire shapes. A run can ask, send a
+short public update or read input only on its own current coding Work. The
+operator can read and answer by Work ID. Only the new dedicated Google
+service grant with Slack scope may submit Slack events. Resolve a permitted
+actor for the enrolled app, team and channel at the server. Recheck current
+Work grants, pipeline and repository on every write.
+
+One open question per Work. The run ID and request ID identify its immutable
+version. Only the first valid submission wins, recorded with channel and actor.
+Replaying its request ID with identical content is safe. Reject stale, changed,
+cross-item or unauthorized submissions. Concurrent submissions serialize with
+the owning task and run. Explicit submission sends typed values to the agent.
+A plain note cannot supply a form answer. A live answer stays available to
+the active worker at its next inbox checkpoint. Reading is non-destructive.
+Only `inbox --ack <questionId>` marks an answer consumed. A parked answer uses a stable
+reply key and expected parked run ID. Never start a concurrent round. Canceled
+or superseded work rejects new answers. Keep pending inputs and delivery
+receipts separate from conversational text and never log their contents.
+
+## Dedicated Slack installation
+
+Use a single jlapenna app and an independent Socket Mode service. Treat the
+verified root timestamp as an opaque string. Reserve a Work ULID once per app,
+team, channel and root. Duplicate root delivery reuses that admission. Replies
+resolve the existing binding and never start a second item. Ignore bot echoes
+and edits. A running reply becomes input. A parked reply resumes its exact
+round. A completed item requires deliberate follow-up. Use a thread action to
+open the modal and check the actor again at submission. Keep the result in
+the thread. Send only public questions, updates and bounded status metadata.
+
+Slack publishing is opt-in. Keep the legacy Sprinkles webhook completely
+separate by checking the immutable origin principal before any delivery.
+Never reassign historic threads. Disable the old intake and drain outstanding
+Sprinkles work before retiring the old grant and receiver. New traffic must
+never fall back to that webhook. Disabling the adapter leaves Console usable.
+
+### Repository routing
+
+Every participating repository has its own private channel in the jlapenna
+workspace. The mapping is one-to-one. Reject duplicate channel IDs and duplicate
+repository names ignoring case. Resolve the exact team, app and channel ID
+before admission or delivery. No global repository default or message prefix
+can override this policy. Persist the binding with its original repository
+and refuse drift. The initial proposed pair is #agent-lcars and jlapenna/agent-lcars.

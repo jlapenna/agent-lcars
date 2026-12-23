@@ -911,3 +911,10 @@ list, detail route, figure or Bridge summary is specified in this document
 (and drawn in the design prototype, `design/README.md`) first, then built to
 match. State the thing it owns and check the tables above: if the thing
 already has a home, extend that home instead.
+
+## Shared Work questions
+
+A native Work item shows the current [agent form](work-interactions.md) in
+Work Home and item detail. A parked human decision offers the same controls
+in Inbox. Keep field labels visible, retain drafts on invalid input and show
+the accepted reply on resolution. A competing Slack answer closes the form.

@@ -65,13 +65,13 @@ describe('bounded authoritative dashboard change feeds', () => {
     const signal = vi.fn();
     const stop = subscribeDashboardChanges(signal);
     await Promise.resolve();
-    expect(mocks.queries).toHaveLength(5);
+    expect(mocks.queries).toHaveLength(6);
     for (const query of mocks.queries)
       expect(query.limit).toBeLessThanOrEqual(200);
     expect(mocks.queries[0].field).toBe('streamChangedAt');
-    for (const query of mocks.queries.slice(0, 4)) query.push();
+    for (const query of mocks.queries.slice(0, 5)) query.push();
     expect(signal).not.toHaveBeenCalled();
-    mocks.queries[4].push();
+    mocks.queries[5].push();
     expect(signal).toHaveBeenLastCalledWith({ state: 'live', changed: true });
     mocks.queries[2].fail(new Error('store unavailable'));
     expect(signal).toHaveBeenLastCalledWith({
@@ -130,7 +130,7 @@ describe('bounded authoritative dashboard change feeds', () => {
       expect(query.stop).toHaveBeenCalledOnce();
     resolve(new Firestore());
     await Promise.resolve();
-    expect(mocks.queries).toHaveLength(3);
+    expect(mocks.queries).toHaveLength(4);
     expect(signal).not.toHaveBeenCalled();
   });
 

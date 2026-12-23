@@ -179,6 +179,7 @@ describe('a work.reader-only principal (#2502)', () => {
   /** Well-formed bodies for the operations that validate input before they
    *  authorize, so the refusal below is authorization, not a 400. */
   const validBodies: Record<string, unknown> = {
+    interactWithWork: { op: 'read', id: '01J5Z3K9QX8F0N2B4V6C8D1E3G' },
     changeCapacity: { action: 'register', producerId: 'producer-1' },
     reportRunEvidence: {
       evidence: {

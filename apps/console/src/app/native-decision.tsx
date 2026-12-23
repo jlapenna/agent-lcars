@@ -22,6 +22,7 @@ import { WorkItemSummary } from './item/item-summary';
 import { NewSessionCheckbox } from './new-session-checkbox';
 import { RelativeTime } from './relative-time';
 import { replyAdmissionMessage } from './reply-admission-message';
+import { AgentForm, useAgentQuestion } from './work/agent-form';
 import type { ReplyAction } from './work/work-actions';
 
 export function NativeDecisionDetail({
@@ -44,6 +45,10 @@ export function NativeDecisionDetail({
       : undefined;
   const parkedRunId =
     work.state === 'parked' ? work.runs.at(-1)?.runId : undefined;
+  const question = useAgentQuestion(
+    work.anchor.workId,
+    card.waitingOnEvent ? undefined : parkedRunId,
+  );
   const submitting = useRef(false);
   const [answeredRunId, setAnsweredRunId] = useState<string>();
   const [fresh, setFresh] = useState(false);
@@ -117,20 +122,22 @@ export function NativeDecisionDetail({
           {decision.ask}
         </Text>
       )}
-      {decision && parkedRunId && (
-        <HumanDecisionButtons
-          decision={decision}
-          disabled={
-            !replyToWorkItem ||
-            !canReply ||
-            pending ||
-            answeredRunId === parkedRunId
-          }
-          onChoose={(choice) =>
-            reply(humanDecisionReply(decision.ask, choice), parkedRunId)
-          }
-        />
-      )}
+      {(!question?.form || !!question.answeredBy) &&
+        decision &&
+        parkedRunId && (
+          <HumanDecisionButtons
+            decision={decision}
+            disabled={
+              !replyToWorkItem ||
+              !canReply ||
+              pending ||
+              answeredRunId === parkedRunId
+            }
+            onChoose={(choice) =>
+              reply(humanDecisionReply(decision.ask, choice), parkedRunId)
+            }
+          />
+        )}
       {!decision && card.decisionSummary && (
         <Text size="sm" aria-label="Inbox summary">
           {card.decisionSummary}
@@ -152,7 +159,9 @@ export function NativeDecisionDetail({
         </Text>
       )}
       {trajectory}
-      {replyToWorkItem && (canReply || text || pending) ? (
+      {question?.form && !question.answeredBy ? (
+        <AgentForm view={question} disabled={!canReply} />
+      ) : replyToWorkItem && (canReply || text || pending) ? (
         <>
           <Textarea
             style={{ width: '100%' }}

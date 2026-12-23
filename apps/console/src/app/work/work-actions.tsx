@@ -10,6 +10,7 @@ import { ReplyDialog } from '../item/reply-dialog';
 import { NewSessionCheckbox } from '../new-session-checkbox';
 import { replyAdmissionMessage } from '../reply-admission-message';
 import { showErrorToast } from '../show-error-toast';
+import { AgentForm, useAgentQuestion } from './agent-form';
 
 /**
  * Deliberately looser than the exact `ProcedureServerFunction` type
@@ -113,12 +114,20 @@ export function WorkActions({
     fresh: boolean;
   }>();
 
+  const question = useAgentQuestion(
+    id,
+    reply && !recipe ? latestRunId : undefined,
+  );
   const canCancel = state !== 'done' && state !== 'canceled';
-  const canRedispatch = !recipe && (state === 'parked' || state === 'failed');
+  const canRedispatch =
+    (!question?.form || !!question.answeredBy) &&
+    !recipe &&
+    (state === 'parked' || state === 'failed');
   // A reply is new information for a stopped item: parked (the agent asked
   // a question) or done ("one more tweak" on a finished item is a reply,
   // not a new item -- spec decision 2).
   const canReply =
+    (!question?.form || !!question.answeredBy) &&
     !recipe &&
     (state === 'parked' || state === 'failed' || state === 'done') &&
     reply !== undefined;
@@ -205,6 +214,7 @@ export function WorkActions({
   );
   return (
     <Stack gap="xs">
+      {question && <AgentForm view={question} />}
       {admission?.id === id && admission.runId === latestRunId && (
         <Stack gap={2} data-testid="work-reply-confirmation">
           <Text size="xs" c="dimmed">

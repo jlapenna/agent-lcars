@@ -1,0 +1,343 @@
+import 'server-only';
+
+import { createHash } from 'node:crypto';
+
+import { logger } from '@agent-lcars/logging';
+import {
+  deriveItemState,
+  isLive,
+  runRecoveryDeadline,
+  runSchema,
+  taskDocumentSchema,
+  taskKey,
+} from '@agent-lcars/orchestrator';
+import {
+  type Interaction,
+  interactionsContract,
+  workPayloadSchema,
+} from '@agent-lcars/work';
+import { OpenAPIHandler } from '@orpc/openapi/fetch';
+import { implement, ORPCError } from '@orpc/server';
+
+import { runTokenMatches } from './run-token';
+import { grantForPrincipal } from './work-grants';
+import {
+  conflict,
+  type ConversationState,
+  project,
+  transition,
+} from './work-interaction';
+import {
+  forbiddenReason,
+  isWorkOperatorPrincipal,
+  type WorkContext,
+} from './work-mint';
+import { requestReply } from './work-reply';
+import {
+  bindSlack,
+  denied,
+  interactionDb,
+  notifySlack,
+  SLACK_PRINCIPAL,
+  slackPolicy,
+} from './work-slack';
+
+type Context = WorkContext & { bearerToken?: string };
+const os = implement(interactionsContract).$context<Context>();
+const records = () => interactionDb().collection('work-interactions');
+
+export async function awaitingForm(id: string, runId: string) {
+  const data: ConversationState | undefined = (
+    await records().doc(id).get()
+  ).get('record');
+  return data?.runId === runId && !!data.form && !data.seen;
+}
+
+function answerDigest(input: Extract<Interaction, { values: unknown }>) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        input.op,
+        input.runId,
+        input.questionId,
+        Object.entries(input.values).sort(([a], [b]) => a.localeCompare(b)),
+      ]),
+    )
+    .digest('hex');
+}
+
+async function interact(input: Interaction, context: Context) {
+  const agent =
+    input.op === 'ask' || input.op === 'say' || input.op === 'inbox';
+  const slack = 'app' in input ? await bindSlack(input, context) : undefined;
+  if (
+    agent
+      ? !context.bearerToken
+      : !slack && !isWorkOperatorPrincipal(context.principal)
+  )
+    denied();
+  const id =
+    slack?.id ??
+    ('id' in input
+      ? input.id
+      : 'runId' in input
+        ? input.runId.split('/')[0]?.slice(5)
+        : undefined);
+  if (!id) denied();
+  const actor = slack?.actor ?? context.principal?.principal ?? 'run';
+  const db = interactionDb();
+  const task = taskKey({ workId: id });
+  const ref = records().doc(id);
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(
+      db.collection('orchestrator-tasks').doc(encodeURIComponent(task)),
+    );
+    if (!snap.exists) throw new ORPCError('NOT_FOUND');
+    const { task: owner } = taskDocumentSchema.parse(snap.data());
+    const payload = workPayloadSchema.safeParse(owner.work);
+    if (!payload.success) denied();
+    const { spec, origin } = payload.data;
+    const runId = task + '/r' + owner.runCount;
+    const run = runSchema.parse(
+      (
+        await tx.get(
+          db.collection('orchestrator-runs').doc(encodeURIComponent(runId)),
+        )
+      ).data(),
+    );
+    const state = deriveItemState(owner, [run]);
+    if (
+      state === 'running' &&
+      !isLive(run.state) &&
+      (input.op === 'slack-reply' ||
+        input.op === 'answer' ||
+        input.op === 'slack-answer')
+    )
+      conflict();
+    if (agent) {
+      if (
+        !('runId' in input) ||
+        input.runId !== runId ||
+        owner.activeRunId !== runId ||
+        !isLive(run.state) ||
+        !run.queue?.tokenHash ||
+        !context.bearerToken ||
+        !runTokenMatches(context.bearerToken, run.queue.tokenHash) ||
+        !(
+          Date.parse(runRecoveryDeadline(run) ?? run.leaseExpiresAt) >
+          context.now().getTime()
+        )
+      )
+        denied();
+    } else {
+      const principal = context.principal;
+      if (
+        !principal ||
+        forbiddenReason(principal, { ...spec, pipeline: run.pipeline })
+      )
+        denied();
+      if (
+        slack &&
+        (origin.channel !== 'slack' ||
+          origin.principal !== SLACK_PRINCIPAL ||
+          origin.thread !== slack.thread ||
+          spec.target.repo !== slack.config.repo ||
+          run.pipeline !== slack.config.pipeline ||
+          spec.pipeline !== slack.config.pipeline)
+      )
+        denied();
+    }
+    const saved = await tx.get(ref);
+    const current: ConversationState = saved.get('record') ?? { runId };
+    const baseline = current.runId === runId ? current : { runId };
+    if (
+      (input.op === 'slack-answer' || input.op === 'answer') &&
+      input.runId !== runId
+    ) {
+      const receipt = await tx.get(
+        ref.collection('answers').doc(input.requestId),
+      );
+      if (
+        receipt.exists &&
+        receipt.get('actor') === actor &&
+        receipt.get('digest') === answerDigest(input)
+      )
+        return {
+          next: baseline,
+          state,
+          changed: false,
+          parkedNote: false,
+          thread: undefined,
+        };
+      conflict();
+    }
+    // Fence Slack retries to the first run that accepted this message,
+    // even if the caller lost a response and a later round has parked.
+    if (slack && input.op === 'slack-reply') {
+      const receipt = slack.ref.collection('replies').doc(input.requestId);
+      const seen = await tx.get(receipt);
+      const digest = createHash('sha256')
+        .update(JSON.stringify([actor, input.text]))
+        .digest('hex');
+      if (seen.exists) {
+        if (seen.get('digest') !== digest) conflict();
+        if (seen.get('runId') !== runId || seen.get('state') !== 'parked')
+          return {
+            next: baseline,
+            state,
+            changed: false,
+            parkedNote: false,
+            thread: undefined,
+          };
+      } else tx.create(receipt, { runId, state, digest });
+    }
+    const parkedNote = input.op === 'slack-reply' && state === 'parked';
+    if (parkedNote && baseline.form && !baseline.seen)
+      conflict('Use the form to answer this question.');
+    const next = parkedNote
+      ? baseline
+      : transition(baseline, input, actor, state);
+    const thread =
+      origin.principal === SLACK_PRINCIPAL ? origin.thread : undefined;
+    if (next !== baseline) {
+      const changes = {
+        record: next,
+        updatedAt: context.now().toISOString(),
+        pending: !!next.answer && !next.seen,
+        ...(thread ? { notify: thread } : {}),
+      };
+      if (input.op === 'answer' || input.op === 'slack-answer') {
+        const receipt = ref.collection('answers').doc(input.requestId);
+        if ((await tx.get(receipt)).exists) conflict();
+        tx.create(receipt, { actor, digest: answerDigest(input) });
+      }
+      tx.set(ref, changes);
+    }
+    return { next, state, thread, changed: next !== baseline, parkedNote };
+  });
+  const view = project(id, result.state, result.next, input.op);
+  if (result.thread && result.changed)
+    await flushNotice(id).catch(() =>
+      logger.warn('Slack notice pending for Work %s', id),
+    );
+  if (result.parkedNote && input.op === 'slack-reply') {
+    const reply = await requestReply(context, {
+      task: { workId: id },
+      channel: 'slack',
+      principal: actor,
+      text: input.text,
+      requestId: 'slack:' + input.requestId,
+      expectedParkedRunId: result.next.runId,
+    });
+    if (!reply.ok) conflict(reply.message);
+    view.continuation = reply.runId;
+  } else if (
+    result.state === 'parked' &&
+    (input.op === 'answer' || input.op === 'slack-answer')
+  ) {
+    const next = await resumeAnswer(context, id, result.next);
+    if (next) view.continuation = next;
+  }
+  return view;
+}
+
+async function flushNotice(id: string) {
+  const ref = records().doc(id);
+  const snap = await ref.get();
+  const thread = snap.get('notify');
+  if (typeof thread !== 'string') return;
+  await notifySlack(thread);
+  await ref.update({ notify: null }, { lastUpdateTime: snap.updateTime });
+}
+
+async function resumeAnswer(
+  context: WorkContext,
+  id: string,
+  record: ConversationState,
+) {
+  const { answer, form, runId } = record;
+  if (!answer || !form || record.seen) return;
+  const grant = grantForPrincipal(answer.actor, context.grants());
+  if (!grant?.scopes.includes('work.operator')) denied();
+  if (answer.channel === 'slack') {
+    const task = await context.runtime.store.readTask({ workId: id });
+    const payload = workPayloadSchema.parse(task?.task.work);
+    const policy = slackPolicy(payload.origin.thread?.split('/')[1] ?? '');
+    if (
+      !policy ||
+      policy.repo !== payload.spec.target.repo ||
+      !Object.values(policy.users).includes(answer.actor)
+    )
+      denied();
+  }
+  const principal = {
+    principal: grant.principal,
+    subject: grant.principal,
+    scopes: new Set(grant.scopes),
+    pipelines: grant.pipelines,
+    via: 'session' as const,
+  };
+  const requestId =
+    'form:' +
+    createHash('sha256')
+      .update(JSON.stringify([runId, form.requestId]))
+      .digest('hex');
+  const outcome = await requestReply(
+    { ...context, principal },
+    {
+      task: { workId: id },
+      validatedAnswer: true,
+      channel: answer.channel,
+      principal: answer.actor,
+      expectedParkedRunId: runId,
+      requestId,
+      text: JSON.stringify({ question: form.prompt, values: answer.values }),
+    },
+  );
+  if (!outcome.ok) conflict(outcome.message);
+  return outcome.runId;
+}
+
+// A live answer may commit just before the runner parks. Reconcile only
+// unconsumed answers and let requestReply fence admission to that exact park.
+export async function reconcileInteractions(context: WorkContext) {
+  const db = interactionDb();
+  const due = await records().where('pending', '==', true).limit(32).get();
+  for (const doc of due.docs) {
+    try {
+      const record: ConversationState = doc.get('record');
+      const owner = await context.runtime.store.readTask({ workId: doc.id });
+      const run = await context.runtime.store.readRun(record.runId);
+      if (!owner || !run || isLive(run.state)) continue;
+      if (
+        deriveItemState(owner.task, [run]) === 'parked' &&
+        record.runId ===
+          taskKey({ workId: doc.id }) + '/r' + owner.task.runCount
+      )
+        await resumeAnswer(context, doc.id, record);
+      await doc.ref.update(
+        { pending: false },
+        { lastUpdateTime: doc.updateTime },
+      );
+    } catch {
+      logger.warn('Work answer reconciliation deferred for %s', doc.id);
+    }
+  }
+  const notices = await db
+    .collection('work-interactions')
+    .where('notify', '>', '')
+    .limit(32)
+    .get();
+  for (const doc of notices.docs)
+    await flushNotice(doc.id).catch(() =>
+      logger.warn('Slack delivery deferred for %s', doc.id),
+    );
+}
+
+export const interactionsHandler = new OpenAPIHandler(
+  os.router({
+    interact: os.interact.handler(({ input, context }) =>
+      interact(input, context),
+    ),
+  }),
+);

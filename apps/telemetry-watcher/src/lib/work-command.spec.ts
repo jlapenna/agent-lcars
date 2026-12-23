@@ -1311,6 +1311,25 @@ describe('work review (brokered review publication)', () => {
   });
 });
 
+it('uses the active run credential for inbox reads and explicit acknowledgments', async () => {
+  const runId = 'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1';
+  const d = deps({
+    'POST /api/work/v1/interactions': ({ body }) => JSON.parse(String(body)),
+  });
+  expect((await executeWorkCommand(['inbox'], d)).ok).toBe(false);
+  d.runId = runId;
+  d.runToken = 'tok';
+  d.token = async () => {
+    throw new Error('Unexpected operator credential');
+  };
+  for (const args of [['inbox'], ['inbox', '--ack', 'csv']])
+    expect((await executeWorkCommand(args, d)).ok).toBe(true);
+  expect(d.out.map((line) => JSON.parse(line))).toEqual([
+    { op: 'inbox', runId },
+    { op: 'inbox', runId, ack: 'csv' },
+  ]);
+});
+
 it('uses the operator Work routes for workflow inspection and cancellation', async () => {
   const id = item('running').id;
   const d = deps({

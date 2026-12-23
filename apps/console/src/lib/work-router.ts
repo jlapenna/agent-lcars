@@ -761,6 +761,16 @@ export const workRouter = os.router({
           message: 'Source-managed work is read-only.',
         });
       const state = deriveItemState(task.task, runs);
+      if (
+        state === 'parked' &&
+        (await context.awaitingForm?.(
+          input.id,
+          'work:' + input.id + '/r' + task.task.runCount,
+        ))
+      )
+        throw errors.CONFLICT({
+          message: 'Submit the open form before continuing this item.',
+        });
       if (state !== 'parked' && state !== 'failed') {
         throw errors.CONFLICT({
           message: 'only a parked or failed item can be redispatched',

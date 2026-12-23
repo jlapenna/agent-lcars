@@ -674,3 +674,18 @@ per-job grants and runtime delivery. These values are independent of homegit
 and Homelab secret stores. This document's platform bootstrap, Work transport,
 provider subscription and runner-registration credentials retain their existing
 owning workflows; they are not implicitly exposed to job credential sets.
+
+### LCARS Slack
+
+The independent jlapenna Socket Mode service authenticates to Work as
+`lcars-slack-jlapenna@agent-lcars.iam.gserviceaccount.com`. Its dedicated
+Homelab vault key is only for the adapter. It receives subscriber access on
+`lcars-slack-jlapenna` and a Google ID token grant for `slack.interact`.
+Only the Console publishes to `lcars-slack-wakeups`. Messages contain a
+thread address and its configured repository. Use the Work interaction API
+to resolve the authorized public view. Neither Slack token belongs in LCARS.
+
+Intake is disabled unless both peers configure `AGENT_LCARS_SLACK_POLICY`
+with matching app, team, repository, channel, pipeline and mapped users.
+Use a private channel with the exact repository name. Revoke intake by
+removing the policy and stop the adapter before retiring its credentials.

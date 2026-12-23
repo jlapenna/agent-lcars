@@ -161,6 +161,12 @@ is that its acceptance is met, and say which: on an issue anchor use
 `Tracks #N` instead of `Fixes #N`; on a native Work anchor keep the
 `Work: work:<id>` reference (§5) and state what remains.
 
+On **native coding Work**, if the requester reserved a decision and there
+are concrete options, use [Native Work questions](implement.md#native-work-questions)
+to offer them in the Inbox. Keep the same `Human ask:` when parking. An
+active form supplies the choices, so omit the `Human option:` lines for it.
+Keep privileged approvals on the existing approval path.
+
 Before parking, identify the exact decision, approval, or access the operator
 must provide. If an authorized retry, fallback, or other recovery can still
 advance the work, use it first. Start the handoff with a plain-text line in this
@@ -171,7 +177,7 @@ Human ask: Approve the production cutover for the staged release.
 Human approval: Approve the staged production cutover
 ```
 
-When the operator can make a choice, put two to four `Human option: <label>`
+For a choice without an active form, put two to four `Human option: <label>`
 lines immediately after the ask. For a single approval, use one
 `Human approval: <label>` line instead. Use distinct, self-contained button
 labels of up to 120 characters. For anything that needs a free-text reply,
@@ -295,7 +301,7 @@ This is a headless CI run: the process exits the moment you end your turn,
 and nothing resumes later. Work strictly synchronously — never launch
 subagents that outlive the coordinating turn, never schedule wakeups or otherwise wait for
 something to finish later, and never treat your own reasoning as if a user
-just replied (no live user is watching; questions go through §4, they do
+just replied (native Work can read explicit answers per implement.md; other questions go through §4 and do
 not get answered inline). A "success" conclusion on the job itself is not
 proof anything was delivered — see §5.
 

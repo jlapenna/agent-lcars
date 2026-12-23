@@ -49,6 +49,8 @@ export interface ReplyRequest {
   /** Optional native API retry key; scoped to task and verified principal. */
   requestId?: string;
   expectedParkedRunId?: string;
+  /** Internal only. Never accepted by the public plain-reply contract. */
+  validatedAnswer?: boolean;
   pipeline?: string;
   resume?: boolean;
   fallbackPipelines?: readonly string[];
@@ -223,6 +225,18 @@ export async function requestReply(
     return staleDecision;
   }
 
+  if (
+    state === 'parked' &&
+    latest &&
+    isWorkAnchor(request.task) &&
+    !request.validatedAnswer &&
+    (await context.awaitingForm?.(request.task.workId, latest.runId))
+  )
+    return {
+      ok: false,
+      code: 'CONFLICT',
+      message: 'Submit the open form before continuing this item.',
+    };
   const activeRun = runs.find((run) => run.runId === task.task.activeRunId);
   // An explicit provider switch may replace queued work, but never an
   // executing conversation. Admission itself -- a live run holds the lock,

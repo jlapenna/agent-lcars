@@ -14,7 +14,8 @@ export type WorkScope =
   | 'work.cron'
   | 'work.claw.admit'
   | 'work.reaper'
-  | 'events.deliver';
+  | 'events.deliver'
+  | 'slack.interact';
 
 export interface WorkPrincipal {
   principal: string;
