@@ -1,11 +1,11 @@
 import {
   findDeliverables,
-  isDeliverableCommand,
   findQualifiedPRs,
+  isDeliverableCommand,
   isPRPublicationCommand,
 } from './deliverables';
 import type { TranscriptAdapter } from './transcript-adapter-types';
-import type { SessionSummary, QualifiedSessionPR } from './types';
+import type { QualifiedSessionPR, SessionSummary } from './types';
 import {
   asArray,
   asRecord,

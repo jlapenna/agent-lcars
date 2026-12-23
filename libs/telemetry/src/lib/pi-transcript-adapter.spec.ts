@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, expect } from 'vitest';
+
+import { describe, expect, it } from 'vitest';
 
 import { piAdapter } from './pi-transcript-adapter';
 import { adapterFor } from './transcript-adapter';

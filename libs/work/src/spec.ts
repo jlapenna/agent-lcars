@@ -1,6 +1,6 @@
 import {
-  fitsWorkDescription,
   DISPATCH_PIPELINES,
+  fitsWorkDescription,
   QUEUE_PRIORITIES,
   serializedJsonBytes,
   WORK_DESCRIPTION_TOO_LARGE,

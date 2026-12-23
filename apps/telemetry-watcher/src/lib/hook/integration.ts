@@ -2,13 +2,13 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { PI_EXTENSION } from './pi-extension-source';
 import { writeFileAtomic } from '../atomic-file';
 import { HOOK_RUNTIMES, type HookRuntime, isHookRuntime } from './hook-payload';
 import {
   OPENCODE_TELEMETRY_PLUGIN,
   OPENCODE_TELEMETRY_PLUGIN_PACKAGE_JSON,
 } from './opencode-plugin-source';
+import { PI_EXTENSION } from './pi-extension-source';
 
 /**
  * `lcars integration install|uninstall|status <runtime>`: the self-installing
