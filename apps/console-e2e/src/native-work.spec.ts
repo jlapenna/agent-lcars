@@ -537,7 +537,7 @@ test('Developer workspace follows a scoped conversation across rounds', async ({
   await expect(page.getByRole('heading', { name: repo })).toBeVisible();
   await page
     .getByRole('navigation', { name: 'Recent work' })
-    .getByText('Needs you', { exact: true })
+    .getByRole('link', { name: 'Needs you', exact: true })
     .click();
   await expect(page).toHaveURL(/queue=review/);
   await page
@@ -553,6 +553,17 @@ test('Developer workspace follows a scoped conversation across rounds', async ({
   await expect(history.getByRole('listitem')).toHaveCount(2);
   await expect(history).toContainText('Preserve the audit trail.');
   await expect(pane.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Back to Needs you', exact: false }),
+  ).toHaveAttribute(
+    'href',
+    '/work?repo=supersprinklesracing%2Fsprinkles&queue=review',
+  );
+  const jumps = pane.getByRole('navigation', { name: 'Within this task' });
+  await jumps.getByRole('link', { name: 'Latest turn' }).click();
+  await expect(history.getByRole('listitem').last()).toBeInViewport();
+  await jumps.getByRole('link', { name: 'Request' }).click();
+  await expect(history.getByRole('listitem').first()).toBeInViewport();
   await pane.getByRole('link', { name: 'Repository' }).click();
   await expect(
     page.getByRole('heading', { name: /In progress/ }),
@@ -581,6 +592,8 @@ test('Developer workspace retains delivery evidence and links repository output'
   );
   await expect(pane.getByRole('list', { name: 'Conversation' })).toBeVisible();
   await expect(pane.getByText('Open · Checks running')).toBeVisible();
+  await pane.getByRole('link', { name: 'Delivery', exact: true }).click();
+  await expect(pane.getByRole('region', { name: 'Outputs' })).toBeInViewport();
   await seedTaskDelivery(true);
   await page.reload();
   await expect(pane.getByText('Merged', { exact: true })).toBeVisible();

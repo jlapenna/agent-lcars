@@ -156,6 +156,7 @@ function Conversation({
   ];
   const pulls = refs.filter(pullRequest);
   const result = item?.runs.at(-1)?.result;
+  const multipleRounds = item && item.runs.length > 1;
   return (
     <section className="conversation desk-task" aria-label="Selected work">
       <div className="desk-line">
@@ -176,9 +177,20 @@ function Conversation({
       <div className="desk-actions">
         <strong>{label}</strong>
         {actions}
+        {(multipleRounds || (refs.length > 0 && !!item?.runs.length)) && (
+          <nav className="desk-jumps" aria-label="Within this task">
+            <a href="#conversation-start">Request</a>
+            {multipleRounds && <a href="#latest-turn">Latest turn</a>}
+            {refs.length > 0 && <a href="#task-outputs">Delivery</a>}
+          </nav>
+        )}
       </div>
       {refs.length > 0 && (
-        <section aria-label="Outputs" className="desk-outputs">
+        <section
+          id="task-outputs"
+          aria-label="Outputs"
+          className="desk-outputs"
+        >
           <h3>Delivery</h3>
           {admin &&
             pulls
@@ -193,12 +205,7 @@ function Conversation({
           />
         </section>
       )}
-      <div className="desk-line">
-        <h3>Conversation</h3>
-        {item && item.runs.length > 1 && (
-          <a href="#latest-turn">Latest reply ↓</a>
-        )}
-      </div>
+      <h3 id="conversation-start">Conversation</h3>
       {item &&
         (item.runs.length ? (
           <ThreadHistory item={item} />

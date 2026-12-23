@@ -5855,8 +5855,21 @@ a.lcars-readout .lcars-readout__detail {
   margin: 0;
   padding: 0;
 }
+.desk-jumps {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  border-top: 1px solid var(--desk-edge);
+  font-size: var(--lcars-text-md);
+}
+.desk-actions:has(.desk-jumps) {
+  padding-bottom: 4px;
+}
+.desk-task :is(#conversation-start, #latest-turn, #task-outputs) {
+  scroll-margin-top: 12rem;
+}
 .thread-history > li {
-  scroll-margin-top: 150px;
   padding: 18px 0;
   border-bottom: 1px solid var(--desk-edge);
 }
@@ -6038,22 +6051,22 @@ a.lcars-readout .lcars-readout__detail {
     font-size: var(--lcars-text-xl);
   }
   .desk-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-    position: relative;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
     padding: 14px 4px;
+  }
+  .desk-copy {
+    display: contents;
+  }
+  .desk-copy strong,
+  .desk-excerpt {
+    grid-column: 1 / -1;
   }
   .desk-marker {
     display: none;
   }
   .desk-verb {
-    position: absolute;
-    right: 0;
-    bottom: 10px;
     min-width: 0;
-  }
-  .desk-copy small {
-    padding-right: 84px;
   }
   .desk-task .desk-line {
     gap: 4px;

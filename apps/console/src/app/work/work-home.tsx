@@ -345,7 +345,10 @@ export function WorkHome(props: HomeProps) {
                     href={homeLink(repo, queue)}
                     prefetch={false}
                   >
-                    ← Back to work
+                    ← Back to{' '}
+                    {queue === 'all'
+                      ? 'work'
+                      : groups.find(([id]) => id === queue)?.[1]}
                   </Link>
                 ) : (
                   repo && (
