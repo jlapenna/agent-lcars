@@ -67,6 +67,14 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
+Jobs › Latest run shows the same milestone timeline and expandable Event
+log as the associated Work item. Include the manual or scheduled trigger,
+any fallback profile and the recorded job outcome. Keep the job outcome
+separate from an attempt finishing. A skipped occurrence explains the
+overlap without linking to Work. Run and output links open the matching
+round in Work. Refresh run reloads the history. If Work history is
+unavailable, retain the recorded job facts and artifacts and say so.
+
 `/jobs` and `/jobs/credentials` are retired; they redirect to `/work/jobs`
 and `/work/jobs/credentials`, keeping their query string. A
 Bridge link to stopped work (`/?stoppedCursor=` with no other selection, or

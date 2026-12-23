@@ -44,7 +44,9 @@ Decisions the prototype already carries:
   CLI sessions, whose left edges line up with it.
 - Jobs lists all registered jobs, including disabled and invalid sources, with
   search and state filters. One selected detail holds the overview, definition
-  review and latest run; phones return to the list with All jobs. Repository
+  review and latest run. Latest run shares the Work timeline, with the job
+  trigger, overlap or fallback, decision waits, report links and recorded
+  outcome. Phones return to the list with All jobs. Repository
   installation is a separate explicit action and never implicitly enables jobs.
   Review is bound to the installed definition digest. Production uses the
   allowed-repository selector and existing refresh API; prototype source previews
