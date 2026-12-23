@@ -48,6 +48,17 @@ minute deadline (default 1440). Limits bound transaction size and work per pass.
 The immutable parent id identifies one plan. Replanning uses a new id and can
 link existing results.
 
+## Reading the graph
+
+Choose **Work → Workflows** to explore the example or open an existing plan.
+Select a step to trace arrows to its immediate neighbors. Read from top to
+bottom. Steps side by side can proceed independently once their own conditions
+are satisfied, subject to the concurrency limit. A merge gate can still wait
+after the agent exits. Open the linked Work item to inspect its run.
+
+**New workflow** previews valid JSON before submission. Editing or selecting
+a step in the preview never starts work.
+
 ## Outcomes and execution
 
 - `needs` defaults to empty. All predecessors must succeed for `when: success`
