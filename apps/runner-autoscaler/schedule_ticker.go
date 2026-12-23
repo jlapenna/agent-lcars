@@ -49,6 +49,7 @@ type scheduleTickFailure struct {
 
 type maintenanceTickResponse struct {
 	DreamSuccesses           []dreamSuccess              `json:"dreamSuccesses"`
+	SessionReuse             *sessionReuseObservation    `json:"sessionReuse"`
 	JobCredentials           *jobCredentialObservation   `json:"jobCredentials"`
 	RepositoryAgents         *repositoryAgentObservation `json:"repositoryAgents"`
 	QueueBacklog             *queueBacklogObservation    `json:"queueBacklog"`
@@ -250,6 +251,7 @@ func runScheduleTicker(ctx context.Context, cfg scheduleTickerConfig, logger *sl
 			recordDreams(nil)
 			repositoryAgentsMetrics.record(nil, time.Now())
 			queueBacklogMetrics.record(nil, time.Now())
+			sessionReuseMetrics.record(nil, time.Now())
 			recordMaintenanceTick(false)
 			logger.Warn("maintenance tick failed", slog.String("error", err.Error()))
 			return
@@ -266,6 +268,9 @@ func runScheduleTicker(ctx context.Context, cfg scheduleTickerConfig, logger *sl
 		}
 		if !repositoryAgentsMetrics.record(result.RepositoryAgents, time.Now()) {
 			logger.Warn("repository agent catalog observation unavailable")
+		}
+		if !sessionReuseMetrics.record(result.SessionReuse, time.Now()) {
+			logger.Warn("session reuse observation unavailable")
 		}
 		if !queueBacklogMetrics.record(result.QueueBacklog, time.Now()) {
 			logger.Warn("queue backlog observation unavailable")

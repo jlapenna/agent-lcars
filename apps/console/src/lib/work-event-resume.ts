@@ -14,7 +14,11 @@ import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
 import { issueReferenceForTask } from './issue-trackers';
 import { isClosedItemState } from './session-expiry';
-import { issueContinuation, resumeParamsFor } from './work-resume-session';
+import {
+  issueContinuation,
+  sessionSelection,
+  workSession,
+} from './work-resume-session';
 
 /**
  * Event-resume for dispatched Work (#3570). A run subscribes on behalf of
@@ -62,7 +66,7 @@ export interface WorkEventResumeDeps {
    * conversation; absent, the resume run starts fresh. */
   readonly sessionDocsForRuns?: (
     runIds: readonly string[],
-  ) => Promise<SessionDoc[]>;
+  ) => Promise<SessionDoc[] | undefined>;
   /** Clears the session expiry a closed item's sessions were stamped with,
    * as a human reply does when it reopens one. */
   readonly expireItemSessions?: (workId: string) => Promise<void>;
@@ -92,25 +96,25 @@ export async function admitWorkEventResume(
   if (latest === undefined) return 'nothing';
   const before = deriveItemState(task, runs);
   const issue = issueReferenceForTask(task);
-  const continuation =
-    issue && deps.sessionDocsForRuns
-      ? await issueContinuation(runs, deps.sessionDocsForRuns)
-      : undefined;
+  const continuation = issue
+    ? await issueContinuation(runs, deps.sessionDocsForRuns)
+    : undefined;
   const runIds = new Set(runs.map((run) => run.runId));
-  const params =
-    issue || deps.sessionDocsForRuns === undefined
-      ? {}
-      : resumeParamsFor(
-          await deps.sessionDocsForRuns([...runIds]),
+  const native = issue
+    ? undefined
+    : workSession(
+        sessionSelection(
+          await deps.sessionDocsForRuns?.([...runIds]),
           runIds,
           latest.pipeline,
-        );
+        ),
+      );
   const outcome = await deps.orchestrator.admitEventResume({
     taskId,
     requestId: eventResumeRequestId(oldest.seq),
     pipeline: latest.pipeline,
     ...(latest.priority === undefined ? {} : { priority: latest.priority }),
-    params,
+    ...native,
     continuation,
   });
   if (!isRefusal(outcome)) {

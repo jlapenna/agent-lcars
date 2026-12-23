@@ -155,6 +155,11 @@ selected pipeline, or the fresh/resume choice under that key returns a
 conflict. Use a new key for a new human turn. Callers that omit a key get a
 generated ULID. The optional API field is `requestId`.
 
+The maintenance reply may carry `sessionReuse` with an observation time
+and one row per pipeline for the rolling hour. Rows contain eligible,
+confirmed, failed, unconfirmed, explicit fresh and automatic fresh counts.
+An omitted observation means unknown.
+
 The optional run heartbeat field `sessionRestore` reports `restored` or
 `failed` for a requested archive. The server timestamps the first observation
 on the authenticated claim. Item timeline events may include a `sessionId`

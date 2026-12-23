@@ -635,6 +635,25 @@ export const runSchema = z.strictObject({
    *  Bounded by `runParamsSchema`; the Work API refuses oversized reply
    *  and context text before it reaches here. */
   params: runParamsSchema.optional(),
+  /** The admission decision survives changes to session telemetry. */
+  sessionDecision: z
+    .strictObject({
+      scope: z.enum(['issue', 'work', 'pr']),
+      reason: z.enum([
+        'resume',
+        'selected',
+        'explicit-fresh',
+        'provider-changed',
+        'access-changed',
+        'history-changed',
+        'incompatible-history',
+        'unsupported-provider',
+        'telemetry-unavailable',
+        'no-session',
+        'missing-archive',
+      ]),
+    })
+    .optional(),
   /** One authenticated GitHub label delivery, never copied to a successor. */
   operatorReviewRequest: z
     .strictObject({
@@ -697,6 +716,10 @@ export const runSchema = z.strictObject({
 });
 /** Input records admit pre-priority history; the schema's output fills normal. */
 export type Run = z.input<typeof runSchema>;
+export type FreshSessionReason = Exclude<
+  NonNullable<Run['sessionDecision']>['reason'],
+  'resume' | 'selected'
+>;
 
 export function isScheduledDream(run: Run) {
   return (

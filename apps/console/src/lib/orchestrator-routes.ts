@@ -10,9 +10,11 @@ import { logger } from '@agent-lcars/logging';
 import {
   type GithubAnchor,
   isWorkAnchor,
+  LIFECYCLE_METRICS_WINDOW_SECONDS,
   type Orchestrator,
   type OrchestratorStore,
   projectQueuedBacklog,
+  projectSessionReuse,
   type ReviewQueueHolds,
   type Run,
   type TaskId,
@@ -909,6 +911,21 @@ function githubWorkAdmissionResponse(
   }
 }
 
+async function observeSessionReuse(store: OrchestratorStore) {
+  const now = Date.now();
+  const since = new Date(
+    now - LIFECYCLE_METRICS_WINDOW_SECONDS * 1000,
+  ).toISOString();
+  const runs = await store.listRecentRuns(1001, undefined, since);
+  if (runs.length > 1000) {
+    logger.warn(
+      'Session reuse observation omitted: rolling hour exceeds 1000 runs',
+    );
+    return undefined;
+  }
+  return projectSessionReuse(runs, new Date(now).toISOString());
+}
+
 /** The executor reads at most 64 KiB of the maintenance reply. */
 const MAINTENANCE_REPLY_BUDGET_BYTES = 60 * 1024;
 
@@ -1021,6 +1038,11 @@ export async function handleReconcile(
       modelDeadline,
       'Repository agent',
     );
+    const sessionReuseObservation = withinDeadline(
+      observeSessionReuse(deps.store),
+      modelDeadline,
+      'Session reuse',
+    );
     const queueBacklogObservation = withinDeadline(
       Promise.all([
         deps.store.listQueuedRuns(),
@@ -1048,9 +1070,11 @@ export async function handleReconcile(
     ]);
     for (const result of maintenance)
       if (result.status === 'rejected') throw result.reason;
-    const [observed, queueBacklog] = await Promise.all([
+    const [observed, queueBacklog, reuse, dreamRows] = await Promise.all([
       repositoryAgentObservation,
       queueBacklogObservation,
+      sessionReuseObservation,
+      dreams,
     ]);
     const outboxProcessed =
       drained.dispatched.length +
@@ -1066,7 +1090,7 @@ export async function handleReconcile(
     // never turns a completed maintenance pass into a failed one.
     const dreamSuccesses =
       maintenanceTickOutputSchema.shape.dreamSuccesses.safeParse(
-        await dreams,
+        dreamRows,
       ).data;
     const body = {
       ...(jobCredentials === undefined ? {} : { jobCredentials }),
@@ -1087,9 +1111,19 @@ export async function handleReconcile(
         ? {}
         : { outboxDrainFailed: drained.failed }),
     };
-    const repositoryAgents = fitObservation(observed, body);
+    const sessionReuse =
+      reuse &&
+      Buffer.byteLength(JSON.stringify({ ...body, sessionReuse: reuse })) <=
+        MAINTENANCE_REPLY_BUDGET_BYTES
+        ? reuse
+        : undefined;
+    const repositoryAgents = fitObservation(observed, {
+      ...body,
+      sessionReuse,
+    });
     const response = {
       ...body,
+      ...(sessionReuse && { sessionReuse }),
       ...(repositoryAgents === undefined ? {} : { repositoryAgents }),
     };
     if (dreamSuccesses !== undefined) {

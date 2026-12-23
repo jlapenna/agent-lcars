@@ -299,6 +299,24 @@ export const maintenanceTickOutputSchema = z.strictObject({
     )
     .max(32)
     .optional(),
+  sessionReuse: z
+    .strictObject({
+      observedAt: z.iso.datetime(),
+      providers: z
+        .array(
+          z.strictObject({
+            pipeline: z.enum([...DISPATCH_PIPELINES, 'unknown']),
+            eligible: z.number().int().nonnegative(),
+            confirmed: z.number().int().nonnegative(),
+            failed: z.number().int().nonnegative(),
+            unconfirmed: z.number().int().nonnegative(),
+            explicit_fresh: z.number().int().nonnegative(),
+            automatic_fresh: z.number().int().nonnegative(),
+          }),
+        )
+        .length(DISPATCH_PIPELINES.length + 1),
+    })
+    .optional(),
   queueBacklog: z
     .strictObject({
       observedAt: z.iso.datetime(),

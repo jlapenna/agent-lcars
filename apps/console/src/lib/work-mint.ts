@@ -54,7 +54,7 @@ export interface WorkContext {
    *  returns the console's trimmed `ItemSessionView` projection, which
    *  drops `source`/`agent`/`intentId` -- exactly the fields resume
    *  ownership and pipeline matching need. */
-  sessionDocsForRuns: (runIds: string[]) => Promise<SessionDoc[]>;
+  sessionDocsForRuns: (runIds: string[]) => Promise<SessionDoc[] | undefined>;
   /** One repository's recent CLI session telemetry
    *  (`getCliSessions({ repo })`) for the read-only anchor-owner query
    *  (`anchor-owner.ts`). A failed or possibly truncated read is reported in

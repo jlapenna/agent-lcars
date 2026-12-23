@@ -2324,6 +2324,10 @@ describe('waiting for an admitted investigator', () => {
       await f.drain();
       const runs = await f.store.listRuns(TASK);
       expect(runs).toHaveLength(2);
+      expect(runs[1]?.sessionDecision).toEqual({
+        scope: 'issue',
+        reason: 'telemetry-unavailable',
+      });
       expect(runs[1]?.params).toMatchObject({
         dependencyState: 'failed',
         dependencyChildRunId: f.child.runId,

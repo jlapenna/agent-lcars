@@ -2388,6 +2388,11 @@ export function runOrchestratorStoreContract(
         work: {},
       });
 
+      expect(
+        (await store.listRecentRuns(10, undefined, clock.now())).map(
+          (r) => r.runId,
+        ),
+      ).toEqual(['work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1']);
       expect((await store.listRecentRuns(1)).map((run) => run.runId)).toEqual([
         'work:01J5Z3K9QX8F0N2B4V6C8D1E3G/r1',
       ]);

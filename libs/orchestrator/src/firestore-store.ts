@@ -1662,13 +1662,21 @@ export class FirestoreStore implements OrchestratorStore {
     );
   }
 
-  async listRecentRuns(limit: number, before?: RunListCursor): Promise<Run[]> {
+  async listRecentRuns(
+    limit: number,
+    before?: RunListCursor,
+    since?: string,
+  ): Promise<Run[]> {
     // A global updatedAt order needs only Firestore's automatic single-field
     // index. Do not add a state filter here: filtering another field before
     // ordering would require a composite index and turn this bounded console
     // read into deployment configuration. The document-id tiebreak matches
     // the index's implicit `__name__` order, so it needs no index either.
-    const ordered = this.#runs
+    const ordered = (
+      since === undefined
+        ? this.#runs
+        : this.#runs.where('updatedAt', '>=', since)
+    )
       .orderBy('updatedAt', 'desc')
       .orderBy(FieldPath.documentId(), 'desc');
     const snapshot = await (

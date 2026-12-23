@@ -129,6 +129,10 @@ const HELP = {
   snapshot_observed_timestamp_seconds:
     'Snapshot observation time in Unix seconds.',
   snapshot_records: 'Records returned by each bounded durable feed.',
+  session_eligible_window:
+    'Settled issue follow-ups eligible for automatic session reuse during the rolling hour.',
+  session_reuse_window:
+    'Session outcomes of settled issue follow-ups during the rolling hour.',
   admitted_window: 'Run identities admitted during the rolling hour.',
   admitted_tasks_window:
     'Distinct task identities with at least one run admitted during the rolling hour, across pipelines and retry generations.',
@@ -184,6 +188,65 @@ const HELP = {
 
 function terminalAt(run: Run): string | undefined {
   return [...run.events].reverse().find((event) => event.to === run.state)?.at;
+}
+
+// Both callers pass one revision per durable run. Use admission evidence,
+// never today's session lookup or the result of the work itself.
+export function projectSessionReuse(runs: readonly Run[], observedAt: string) {
+  const now = Date.parse(observedAt);
+  const since = now - LIFECYCLE_METRICS_WINDOW_SECONDS * 1000;
+  const providers = PIPELINES.map((pipeline) => ({
+    pipeline,
+    eligible: 0,
+    confirmed: 0,
+    failed: 0,
+    unconfirmed: 0,
+    explicit_fresh: 0,
+    automatic_fresh: 0,
+  }));
+  for (const run of runs) {
+    const decision = run.sessionDecision;
+    if (
+      decision?.scope !== 'issue' ||
+      isLive(run.state) ||
+      (run.requestSource !== 'caller' && run.requestSource !== 'event')
+    )
+      continue;
+    const end = Date.parse(terminalAt(run) ?? '');
+    if (!(end >= since && end <= now)) continue;
+    const row =
+      providers.find((p) => p.pipeline === run.pipeline) ??
+      providers[providers.length - 1];
+    const reason = decision.reason;
+    const started = Date.parse(run.queue?.providerProcessStartedAt ?? '');
+    const spawned = started >= Date.parse(run.createdAt) && started <= end;
+    if (reason === 'resume' || reason === 'selected') {
+      if (reason === 'resume') row.eligible++;
+      const restore = run.queue?.sessionRestore;
+      const restored = Date.parse(restore?.observedAt ?? '');
+      const resumed = Date.parse(restore?.resumedAt ?? '');
+      if (restore?.status === 'failed') row.failed++;
+      else if (
+        restore?.status === 'restored' &&
+        spawned &&
+        resumed > Math.max(started, restored) &&
+        resumed <= end
+      )
+        row.confirmed++;
+      else row.unconfirmed++;
+    } else {
+      if (
+        reason === 'telemetry-unavailable' ||
+        reason === 'missing-archive' ||
+        reason === 'no-session'
+      )
+        row.eligible++;
+      if (!spawned) continue;
+      if (reason === 'explicit-fresh') row.explicit_fresh++;
+      else row.automatic_fresh++;
+    }
+  }
+  return { observedAt, providers };
 }
 
 function hasRequestIntervention(
@@ -395,6 +458,14 @@ export function lifecycleMetricSnapshot(
       'task_intervention_unknown_window',
       admittedTasks.size - intervenedTasks.size,
     );
+    for (const { pipeline, eligible, ...outcomes } of projectSessionReuse(
+      [...byId.values()],
+      observedAt,
+    ).providers) {
+      gauge('session_eligible_window', eligible, { pipeline });
+      for (const [outcome, count] of Object.entries(outcomes))
+        gauge('session_reuse_window', count, { pipeline, outcome });
+    }
     for (const pipeline of PIPELINES) {
       const runs = [...byId.values()].filter(
         (run) => pipelineFor(run) === pipeline,
