@@ -15255,6 +15255,10 @@
                       "runId": {
                         "type": "string",
                         "pattern": "^work:[0-9A-HJKMNP-TV-Z]{26}\\/r[1-9]\\d{0,15}$"
+                      },
+                      "ack": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
                       }
                     },
                     "required": ["op", "runId"],
@@ -15346,6 +15350,10 @@
                         "type": "string",
                         "const": "slack-root"
                       },
+                      "repo": {
+                        "type": "string",
+                        "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                      },
                       "app": {
                         "type": "string",
                         "pattern": "^[a-zA-Z0-9_-]{1,64}$"
@@ -15374,6 +15382,7 @@
                     },
                     "required": [
                       "op",
+                      "repo",
                       "app",
                       "team",
                       "channel",
@@ -15389,6 +15398,10 @@
                       "op": {
                         "type": "string",
                         "const": "slack-reply"
+                      },
+                      "repo": {
+                        "type": "string",
+                        "pattern": "^[\\w.-]+\\/[\\w.-]+$"
                       },
                       "app": {
                         "type": "string",
@@ -15422,6 +15435,7 @@
                     },
                     "required": [
                       "op",
+                      "repo",
                       "app",
                       "team",
                       "channel",
@@ -15438,6 +15452,10 @@
                       "op": {
                         "type": "string",
                         "const": "slack-answer"
+                      },
+                      "repo": {
+                        "type": "string",
+                        "pattern": "^[\\w.-]+\\/[\\w.-]+$"
                       },
                       "app": {
                         "type": "string",
@@ -15504,6 +15522,7 @@
                     },
                     "required": [
                       "op",
+                      "repo",
                       "app",
                       "team",
                       "channel",
@@ -15523,6 +15542,10 @@
                         "type": "string",
                         "const": "slack-view"
                       },
+                      "repo": {
+                        "type": "string",
+                        "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                      },
                       "app": {
                         "type": "string",
                         "pattern": "^[a-zA-Z0-9_-]{1,64}$"
@@ -15540,7 +15563,14 @@
                         "pattern": "^\\d{1,16}\\.\\d{6}$"
                       }
                     },
-                    "required": ["op", "app", "team", "channel", "root"],
+                    "required": [
+                      "op",
+                      "repo",
+                      "app",
+                      "team",
+                      "channel",
+                      "root"
+                    ],
                     "additionalProperties": false
                   }
                 ]

@@ -122,20 +122,22 @@ export function NativeDecisionDetail({
           {decision.ask}
         </Text>
       )}
-      {!question?.form && decision && parkedRunId && (
-        <HumanDecisionButtons
-          decision={decision}
-          disabled={
-            !replyToWorkItem ||
-            !canReply ||
-            pending ||
-            answeredRunId === parkedRunId
-          }
-          onChoose={(choice) =>
-            reply(humanDecisionReply(decision.ask, choice), parkedRunId)
-          }
-        />
-      )}
+      {(!question?.form || !!question.answeredBy) &&
+        decision &&
+        parkedRunId && (
+          <HumanDecisionButtons
+            decision={decision}
+            disabled={
+              !replyToWorkItem ||
+              !canReply ||
+              pending ||
+              answeredRunId === parkedRunId
+            }
+            onChoose={(choice) =>
+              reply(humanDecisionReply(decision.ask, choice), parkedRunId)
+            }
+          />
+        )}
       {!decision && card.decisionSummary && (
         <Text size="sm" aria-label="Inbox summary">
           {card.decisionSummary}
@@ -157,7 +159,7 @@ export function NativeDecisionDetail({
         </Text>
       )}
       {trajectory}
-      {question?.form ? (
+      {question?.form && !question.answeredBy ? (
         <AgentForm view={question} disabled={!canReply} />
       ) : replyToWorkItem && (canReply || text || pending) ? (
         <>

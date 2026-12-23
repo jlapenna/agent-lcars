@@ -69,6 +69,8 @@ export function transition(
         update: { requestId: input.requestId, text: input.text },
       };
     case 'inbox':
+      if (!input.ack) return current;
+      if (!current.answer || current.form?.requestId !== input.ack) conflict();
       return current.answer && !current.seen
         ? { ...current, seen: true }
         : current;

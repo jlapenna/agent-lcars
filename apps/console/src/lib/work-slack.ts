@@ -62,6 +62,7 @@ export async function bindSlack(input: SlackInput, context: WorkContext) {
     svc.channel !== 'slack' ||
     !svc.pipelines.includes(config.pipeline) ||
     input.app !== config.app ||
+    input.repo !== config.repo ||
     input.team !== config.team ||
     input.channel !== config.channel
   )
@@ -126,5 +127,7 @@ export async function notifySlack(thread: string) {
   publisher ??= new PubSub({ projectId: required('PROJECT_ID') });
   await publisher
     .topic(required('AGENT_LCARS_SLACK_TOPIC'))
-    .publishMessage({ json: { app: config.app, team, channel, root } });
+    .publishMessage({
+      json: { app: config.app, team, channel, root, repo: config.repo },
+    });
 }

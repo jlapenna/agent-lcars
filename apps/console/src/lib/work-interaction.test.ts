@@ -34,6 +34,26 @@ const answer = {
 describe('shared form', () => {
   it('keeps one immutable answer across Slack and Console', () => {
     const first = transition(question, answer, 'alice', 'running');
+    expect(transition(first, { op: 'inbox', runId }, 'run', 'running')).toBe(
+      first,
+    );
+    expect(() =>
+      transition(first, { op: 'inbox', runId, ack: 'stale' }, 'run', 'running'),
+    ).toThrow();
+    const second = transition(
+      { ...first, seen: true },
+      { op: 'ask', runId, form: { ...form, requestId: 'other' } },
+      'run',
+      'running',
+    );
+    expect(() =>
+      transition(
+        { ...second, seen: true },
+        { op: 'ask', runId, form },
+        'run',
+        'running',
+      ),
+    ).toThrow();
     expect(transition(first, answer, 'alice', 'running')).toBe(first);
     expect(() =>
       transition(
@@ -43,6 +63,7 @@ describe('shared form', () => {
           op: 'slack-answer',
           user: 'user',
           team: 'team',
+          repo: 'owner/repo',
           app: 'app',
           channel: 'channel',
           root: '1.000000',
@@ -58,7 +79,8 @@ describe('shared form', () => {
       answer.values,
     );
     expect(
-      transition(first, { op: 'inbox', runId }, 'run', 'running').seen,
+      transition(first, { op: 'inbox', runId, ack: 'csv' }, 'run', 'running')
+        .seen,
     ).toBe(true);
   });
   it('rejects stale, changed, invalid and closed decisions', () => {
@@ -89,6 +111,7 @@ describe('shared form', () => {
       text: 'note',
       app: 'app',
       team: 'team',
+      repo: 'owner/repo',
       channel: 'c',
       root: '1.000000',
     };

@@ -55,7 +55,7 @@ export const WORK_CLI_USAGE =
   '       work owner linear:<identifier> [--json] | work issue <owner/repo#n|linear:identifier>\n' +
   '       work issues [refresh] --tracker <github|linear> [--repo <owner/name>] [--team <uuid>] [--cursor <cursor>]\n' +
   '       work dispatch <owner/repo#n|linear:identifier> --pipeline <claude|codex|opencode|agy> --request-id <key> [--repo <owner/name>]\n' +
-  '       work ask --file <question.json> | work say --file <update.json> | work inbox (native runs only)\n' +
+  '       work ask --file <question.json> | work say --file <update.json> | work inbox [--ack <questionId>] (native runs only)\n' +
   '       work source [--cursor <cursor>] (inside an LCARS run: read its issue and comments without tracker credentials)\n' +
   '       work review submit --commit <sha> --event <APPROVE|REQUEST_CHANGES> --body-file <path> [--comments-file <path>]\n' +
   '       work review park --body-file <path> | work review resolve-threads <thread-id>... (inside an LCARS review run: publish through Console)\n' +
@@ -392,8 +392,10 @@ export async function executeWorkCommand(
         const { values } = parseArgs({
           args: rest,
           strict: true,
-          options: { file: { type: 'string' } },
+          options: { file: { type: 'string' }, ack: { type: 'string' } },
         });
+        if (sub !== 'inbox' && values.ack !== undefined)
+          return usageFailure(deps);
         if ((sub === 'inbox') !== (values.file === undefined))
           return usageFailure(deps);
         const document =
@@ -412,6 +414,7 @@ export async function executeWorkCommand(
             },
             body: JSON.stringify({
               ...(sub === 'ask' ? { form: document } : document),
+              ...(values.ack !== undefined ? { ack: values.ack } : {}),
               op: sub,
               runId: deps.runId,
             }),

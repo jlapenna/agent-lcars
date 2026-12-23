@@ -46,6 +46,19 @@ type Context = WorkContext & { bearerToken?: string };
 const os = implement(interactionsContract).$context<Context>();
 const records = () => interactionDb().collection('work-interactions');
 
+function answerDigest(input: Extract<Interaction, { values: unknown }>) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        input.op,
+        input.runId,
+        input.questionId,
+        Object.entries(input.values).sort(([a], [b]) => a.localeCompare(b)),
+      ]),
+    )
+    .digest('hex');
+}
+
 async function interact(input: Interaction, context: Context) {
   const agent =
     input.op === 'ask' || input.op === 'say' || input.op === 'inbox';
@@ -122,6 +135,7 @@ async function interact(input: Interaction, context: Context) {
           origin.principal !== SLACK_PRINCIPAL ||
           origin.thread !== slack.thread ||
           spec.target.repo !== slack.config.repo ||
+          run.pipeline !== slack.config.pipeline ||
           spec.pipeline !== slack.config.pipeline)
       )
         denied();
@@ -129,6 +143,27 @@ async function interact(input: Interaction, context: Context) {
     const saved = await tx.get(ref);
     const current: ConversationState = saved.get('record') ?? { runId };
     const baseline = current.runId === runId ? current : { runId };
+    if (
+      (input.op === 'slack-answer' || input.op === 'answer') &&
+      input.runId !== runId
+    ) {
+      const receipt = await tx.get(
+        ref.collection('answers').doc(input.requestId),
+      );
+      if (
+        receipt.exists &&
+        receipt.get('actor') === actor &&
+        receipt.get('digest') === answerDigest(input)
+      )
+        return {
+          next: baseline,
+          state,
+          changed: false,
+          parkedNote: false,
+          thread: undefined,
+        };
+      conflict();
+    }
     // Fence Slack retries to the first run that accepted this message,
     // even if the caller lost a response and a later round has parked.
     if (slack && input.op === 'slack-reply') {
@@ -150,7 +185,7 @@ async function interact(input: Interaction, context: Context) {
       } else tx.create(receipt, { runId, state, digest });
     }
     const parkedNote = input.op === 'slack-reply' && state === 'parked';
-    if (parkedNote && baseline.form)
+    if (parkedNote && baseline.form && !baseline.seen)
       conflict('Use the form to answer this question.');
     const next = parkedNote
       ? baseline
@@ -164,6 +199,11 @@ async function interact(input: Interaction, context: Context) {
         pending: !!next.answer && !next.seen,
         ...(thread ? { notify: thread } : {}),
       };
+      if (input.op === 'answer' || input.op === 'slack-answer') {
+        const receipt = ref.collection('answers').doc(input.requestId);
+        if ((await tx.get(receipt)).exists) conflict();
+        tx.create(receipt, { actor, digest: answerDigest(input) });
+      }
       tx.set(ref, changes);
     }
     return { next, state, thread, changed: next !== baseline, parkedNote };

@@ -89,6 +89,7 @@ const runId = z
   .regex(/^work:[0-9A-HJKMNP-TV-Z]{26}\/r[1-9]\d{0,15}$/u);
 const answer = { runId, questionId: key, requestId: key, values: valuesSchema };
 const slackAddress = {
+  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/u),
   app: key,
   team: key,
   channel: key,
@@ -123,7 +124,7 @@ export const interactionSchema = z.discriminatedUnion('op', [
     requestId: key,
     text: z.string().trim().min(1).max(1500),
   }),
-  z.strictObject({ op: z.literal('inbox'), runId }),
+  z.strictObject({ op: z.literal('inbox'), runId, ack: key.optional() }),
   z.strictObject({ op: z.literal('read'), id }),
   z.strictObject({ op: z.literal('answer'), id, ...answer }),
   z.strictObject({
