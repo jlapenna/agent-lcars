@@ -8,6 +8,7 @@ import {
   itemsContract,
   runsContract,
   schedulesContract,
+  workflowsContract,
 } from './contract';
 
 /** The document `docs/api/work-v1.openapi.json` is generated from. */
@@ -19,6 +20,7 @@ export async function generateWorkOpenApi(): Promise<object> {
     {
       items: itemsContract,
       schedules: schedulesContract,
+      workflows: workflowsContract,
       dispatches: dispatchesContract,
       runs: runsContract,
       events: agentEventsContract,

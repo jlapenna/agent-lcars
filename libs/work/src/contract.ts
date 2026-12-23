@@ -61,6 +61,8 @@ import {
   workSpecSchema,
   workTargetSchema,
 } from './spec';
+import { workIdSchema } from './work-id';
+import { workflowPlanSchema, workflowViewSchema } from './workflow';
 
 /**
  * Crockford base32, 26 characters: a ULID. Excludes I, L, O, U.
@@ -71,9 +73,7 @@ import {
  * orchestrator's Firestore store. `contract.spec.ts` pins this equal to the
  * orchestrator's own `WORK_ID_RE` via a test-only import.
  */
-export const WORK_ID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/u;
-
-export const workIdSchema = z.string().regex(WORK_ID_PATTERN);
+export { WORK_ID_PATTERN, workIdSchema } from './work-id';
 /** Free text that becomes one run parameter (a reply or dispatch context).
  * No character cap: only the runner's real per-argument limit
  * (`WORK_PARAM_TEXT_MAX_BYTES`) bounds it, and oversize is refused. */
@@ -2710,4 +2710,60 @@ export const artifactsContract = {
     })
     .input(z.strictObject({ id: artifactIdSchema }))
     .output(z.strictObject({ artifact: artifactRecordSchema })),
+};
+
+const workflowBase = oc
+  .meta(openapi({ tags: ['workflows'], spec: withBearer }))
+  .errors({
+    UNAUTHORIZED: { message: 'Work operator required' },
+    FORBIDDEN: { message: 'Access denied' },
+    NOT_FOUND: { message: 'Workflow or linked item unavailable' },
+    BAD_REQUEST: { message: 'Invalid workflow' },
+    CONFLICT: { message: 'Workflow id already in use' },
+  });
+export const workflowsContract = {
+  create: workflowBase
+    .meta(
+      openapi({
+        method: 'PUT',
+        path: '/workflows/{id}',
+        operationId: 'createWorkflow',
+        summary: 'Admit a workflow by immutable plan id',
+      }),
+    )
+    .input(z.strictObject({ id: workIdSchema, plan: workflowPlanSchema }))
+    .output(workflowViewSchema),
+  get: workflowBase
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/workflows/{id}',
+        operationId: 'getWorkflow',
+        summary: 'Inspect a workflow and its dependencies',
+      }),
+    )
+    .input(z.strictObject({ id: workIdSchema }))
+    .output(workflowViewSchema),
+  list: workflowBase
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/workflows',
+        operationId: 'listWorkflows',
+        summary: 'List your recent workflows',
+      }),
+    )
+    .input(z.strictObject({}))
+    .output(z.strictObject({ workflows: z.array(workflowViewSchema) })),
+  cancel: workflowBase
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/workflows/{id}/cancel',
+        operationId: 'cancelWorkflow',
+        summary: 'Stop a workflow and its unfinished owned steps',
+      }),
+    )
+    .input(z.strictObject({ id: workIdSchema }))
+    .output(workflowViewSchema),
 };

@@ -13,6 +13,7 @@ describe('WorkSubnav', () => {
     ).toEqual([
       ['Home', '/work'],
       ['Items', '/work?view=items'],
+      ['Workflows', '/work/workflows'],
       ['Schedules', '/work/schedules'],
       ['Jobs', '/work/jobs'],
       ['Issue sources', '/work/issues'],
