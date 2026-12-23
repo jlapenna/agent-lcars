@@ -8,9 +8,10 @@ import type { SessionTranscriptResult } from '../../../lib/session-transcript';
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { OpsPanel } from '../../ops-primitives';
+import { LocalTranscript } from './local-transcript';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
 import { SessionHeader } from './session-header';
-import { TranscriptTimelineView } from './transcript-timeline-view';
+import { SessionTimeline } from './session-timeline';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -100,7 +101,7 @@ export function ArchivedSessionTranscript({
 
   return (
     <OpsPanel title="Transcript" count={transcript.events.length}>
-      <TranscriptTimelineView
+      <SessionTimeline
         events={transcript.events}
         warning={transcript.warning}
       />
@@ -171,10 +172,12 @@ function SessionDetailViewContent({
             <SessionHeader doc={detail.doc} now={generatedAt} />
           </OpsPanel>
 
-          <ArchivedSessionTranscript
-            doc={detail.doc}
-            transcript={detail.transcript}
-          />
+          <LocalTranscript key={detail.doc.sessionId} agent={detail.doc.agent}>
+            <ArchivedSessionTranscript
+              doc={detail.doc}
+              transcript={detail.transcript}
+            />
+          </LocalTranscript>
         </Stack>
       )}
     </ConsoleWorkspace>

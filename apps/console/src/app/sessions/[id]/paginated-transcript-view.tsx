@@ -13,7 +13,7 @@ import { useState } from 'react';
 
 import type { TranscriptPageApiResponse } from '../../../lib/session-transcript';
 import { OpsPanel } from '../../ops-primitives';
-import { TranscriptTimelineView } from './transcript-timeline-view';
+import { SessionTimeline } from './session-timeline';
 
 export interface PaginatedTranscriptViewProps {
   sessionId: string;
@@ -116,7 +116,7 @@ export function PaginatedTranscriptView({
       count={nextCursor ? `${events.length}+` : events.length}
     >
       <Stack gap="sm">
-        <TranscriptTimelineView
+        <SessionTimeline
           events={events}
           warning={effectiveWarning}
           hasMore={Boolean(nextCursor)}
