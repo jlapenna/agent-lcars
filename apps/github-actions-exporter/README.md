@@ -20,7 +20,7 @@ carries one; no historical backfill is added.
 
 Jobs may opt into full-suite performance tracking by adding the literal
 `[full-suite]` marker to the step that runs the suite. Completed jobs export
-one of three bounded `execution` values: `full_suite` when that step ran,
+bounded `execution` values including `full_suite` when that step ran,
 `short_circuit` when it was skipped, and `unknown` for jobs without the marker
 or legacy rows collected before this dimension existed. The dimension is
 available on completed-job counts and duration/queue histograms. Queue
@@ -207,9 +207,22 @@ count as soon as it completes.
 
 ## Full-suite performance queries
 
-Agent LCARS marks the real console browser step in `Console E2E browser suite`,
-while retaining `E2E` as its
-required GitHub status context. The following selectors exclude unaffected-PR
+The queries include both single-job runs and partitioned LCARS browser runs.
+Each browser job marks its test step `[browser-partition]` and exports
+`browser_partition` when it ran. For completed attempts with all four
+distinct partitions, the exporter reports the required `E2E` job as
+`full_suite`. Its duration spans the first browser start through the last
+browser finish. Queue time spans the first browser creation through the
+first start. The required check supplies the conclusion. This replaces the
+control job's timing in these metrics only and adds no jobs.
+
+On a rerun, the selected `[browser-gate]` needs a `[full-matrix]` marker
+to qualify. Each partition reports its own attempt number. The gate gets
+the marker only when all four match the current attempt. Partial reruns
+contribute the gate's own outcome, duration and queue time as `unknown`.
+For a full matrix the exporter waits for all four completion events so
+late deliveries cannot reset counters. Skipped or mixed-attempt partitions
+never qualify. The selectors exclude unaffected-PR
 short circuits and unassigned runner-label migration. Use `[14d]` in place of
 `[7d]` for the longer dashboard window.
 

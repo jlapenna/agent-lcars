@@ -322,6 +322,139 @@ class GitHubActionsExporterTests(unittest.TestCase):
         self.assertIn('execution="short_circuit",job="E2E"', metrics)
         self.assertNotIn('execution="unknown",job="E2E"', metrics)
 
+    def test_browser_matrix_projects_one_complete_attempt_onto_its_gate(self):
+        repo = "jlapenna/agent-lcars"
+        run = workflow_run(path=".github/workflows/console-browser-ci.yml")
+        self.database.upsert_run(repo, run)
+
+        def partition(job_id, part, outcome="success", **times):
+            return workflow_job(
+                id=job_id,
+                name=f"Console E2E browser suite ({part})",
+                steps=[{"name": "Run [browser-partition]", "conclusion": outcome}],
+                **times,
+            )
+
+        gate = workflow_job(
+            id=1,
+            name="E2E",
+            conclusion="failure",
+            steps=[{"name": "Check [browser-gate]", "conclusion": "failure"}],
+        )
+        # An unrelated gate already contributes to the unknown series.
+        prior = workflow_run(id=122, path=run["path"])
+        self.database.upsert_run(repo, prior)
+        self.store_jobs(
+            repo, prior, [workflow_job(id=6, name="E2E", conclusion="failure")]
+        )
+        unknown = 'github_actions_jobs_total{conclusion="failure",execution="unknown",job="E2E",repository="jlapenna/agent-lcars",runner_group="Default",workflow="console-browser-ci"} 1.0'
+        self.assertIn(unknown, self.metrics())
+        # Gate arrives first. A different attempt cannot stand in for
+        # the missing last browser execution.
+        self.store_jobs(
+            repo,
+            run,
+            [
+                gate,
+                partition(10, "interactions"),
+                partition(2, "notifications", created_at="2026-08-05T04:19:20Z"),
+                partition(3, "dashboards", started_at="2026-08-05T04:19:30Z"),
+            ],
+        )
+        self.store_jobs(repo, dict(run, run_attempt=2), [partition(5, "remaining")])
+        self.assertNotIn('execution="full_suite"', self.metrics())
+        self.assertIn(unknown, self.metrics())
+        self.store_jobs(
+            repo,
+            run,
+            [
+                partition(
+                    4, "remaining", "failure", completed_at="2026-08-05T04:20:30Z"
+                ),
+            ],
+        )
+        metrics = self.metrics()
+        labels = 'execution="full_suite",job="E2E",repository="jlapenna/agent-lcars",runner_group="Default",workflow="console-browser-ci"'
+        self.assertIn(
+            'github_actions_jobs_total{conclusion="failure",' + labels + "} 1.0",
+            metrics,
+        )
+        self.assertIn(
+            "github_actions_job_duration_seconds_sum{" + labels + "} 60.0", metrics
+        )
+        self.assertIn(
+            "github_actions_job_queue_duration_seconds_sum{" + labels + "} 10.0",
+            metrics,
+        )
+        self.assertIn(unknown, metrics)
+
+        # A skipped test step records its physical gate, never a full suite.
+        self.store_jobs(
+            repo,
+            dict(run, run_attempt=2),
+            [
+                dict(
+                    gate,
+                    id=7,
+                    steps=[
+                        {
+                            "name": "Check [browser-gate] [full-matrix]",
+                            "conclusion": "failure",
+                        }
+                    ],
+                ),
+                partition(11, "interactions"),
+                partition(8, "notifications"),
+                partition(9, "dashboards", "skipped"),
+            ],
+        )
+        self.assertIn(unknown.replace(" 1.0", " 2.0"), self.metrics())
+
+    def test_partial_browser_reruns_count_the_physical_gate(self):
+        repo = "jlapenna/agent-lcars"
+        for attempt in (2, 3):
+            run = workflow_run(
+                path=".github/workflows/console-browser-ci.yml", run_attempt=attempt
+            )
+            self.database.upsert_run(repo, run)
+            gate = workflow_job(
+                id=10 * attempt,
+                name="E2E",
+                steps=[{"name": "Check [browser-gate]", "conclusion": "success"}],
+            )
+            self.store_jobs(repo, run, [gate])
+            for index, part in enumerate(("notifications", "remaining")[: attempt - 1]):
+                self.store_jobs(
+                    repo,
+                    run,
+                    [
+                        workflow_job(
+                            id=10 * attempt + index + 1,
+                            name=f"Console E2E browser suite ({part})",
+                            steps=[
+                                {
+                                    "name": "Run [browser-partition]",
+                                    "conclusion": "success",
+                                }
+                            ],
+                        )
+                    ],
+                )
+        metrics = self.metrics()
+        labels = 'execution="unknown",job="E2E",repository="jlapenna/agent-lcars",runner_group="Default",workflow="console-browser-ci"'
+        self.assertIn(
+            'github_actions_jobs_total{conclusion="success",' + labels + "} 2.0",
+            metrics,
+        )
+        self.assertIn(
+            "github_actions_job_duration_seconds_sum{" + labels + "} 60.0", metrics
+        )
+        self.assertIn(
+            "github_actions_job_queue_duration_seconds_sum{" + labels + "} 30.0",
+            metrics,
+        )
+        self.assertNotIn('execution="full_suite"', metrics)
+
     def test_unfinished_marked_job_stays_unknown(self):
         job = workflow_job(
             status="in_progress",

@@ -50,6 +50,13 @@ intentional and the assertion itself is worth preserving.
 - CI has the required E2E check. It selects affected console and harness
   changes and runs the hermetic suite. Any local E2E run is optional; do not
   make it a delivery prerequisite.
+- Selected CI runs partition whole spec files across four isolated jobs.
+  Each runs a single browser worker against its own server and emulators.
+  Keep slow polling scenarios on separate jobs and include every unassigned
+  spec in the remaining partition. All four must pass, even on drafts.
+  Preserve diagnostics per partition. Compare wall time from the first job
+  start through the last finish, never the mean of the four job durations.
+  Local runs without a filter still execute the full suite.
 - When local reproduction is useful, use
   `./tools/nx run @agent-lcars/console-e2e:e2e-local` so the documented
   credential-free environment is created consistently.

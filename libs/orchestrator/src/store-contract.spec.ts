@@ -99,7 +99,10 @@ if (
   );
 }
 
-describe.skipIf(emulatorHost === undefined)('FirestoreStore (emulator)', () => {
+// Each case owns a unique collection prefix. Overlap the emulator's lock
+// waits across cases while keeping the real contenders within each case.
+const emulator = { skip: emulatorHost === undefined, concurrent: true };
+describe('FirestoreStore (emulator)', emulator, () => {
   let prefixCounter = 0;
 
   it('serializes review reservations across providers without consuming implementation', async () => {
@@ -544,7 +547,9 @@ describe.skipIf(emulatorHost === undefined)('FirestoreStore (emulator)', () => {
     }
   });
 
-  it('rejects malformed cooldowns and counts every live run across read pages', async () => {
+  // The 1,001-document paging fixture needs the emulator to itself within
+  // this worker. Avoid competing with the transaction retry scenarios.
+  it('validates cooldowns and paged runs', { concurrent: false }, async () => {
     const prefix = `admission-bounds-${Date.now()}-`;
     const firestore = new Firestore({
       projectId: 'demo-orchestrator',

@@ -1,13 +1,20 @@
-// Vitest sibling of test-setup.ts (#2933/#2959/#2997/#3002/#3004).
-import type { MantineProviderProps } from '@mantine/core';
-import { cleanup } from '@testing-library/react';
-import { createElement } from 'react';
-import { afterAll, afterEach, beforeEach, vi } from 'vitest';
+import { afterAll, beforeEach, vi } from 'vitest';
 
 import {
   installTimerTracking,
   sweepArmedTimers,
 } from './src/test-support/timer-hygiene';
+
+// VM contexts reuse a worker's process.env. Restore direct writes and
+// deletions as well as vi.stubEnv changes before the next file loads.
+const originalEnv = { ...process.env };
+afterAll(() => {
+  vi.unstubAllEnvs();
+  for (const key of Object.keys(process.env)) {
+    if (!Object.hasOwn(originalEnv, key)) delete process.env[key];
+  }
+  Object.assign(process.env, originalEnv);
+});
 
 // Route fixtures use a healthy, empty policy store. Policy persistence tests
 // exercise the real reader against a controlled Firestore dependency.
@@ -56,71 +63,9 @@ applyIdentityDefaults();
 
 beforeEach(applyIdentityDefaults);
 
-// Mantine's testing guide renders under `<MantineProvider env="test">`,
-// which disables transitions and portals. Without it a closing Modal stays
-// mounted through its 200 ms exit transition, and on a loaded CI runner a
-// `waitFor(() => expect(queryByRole('dialog')).toBeNull())` outlives its
-// deadline (PR #3170: quick-task-button and item-overflow-menu). Default
-// every provider a test mounts, directly or through a component, to the test
-// environment; a test can still pass `env` explicitly.
-vi.mock('@mantine/core', async (importOriginal) => {
-  const mantine = await importOriginal<typeof import('@mantine/core')>();
-  const MantineProvider = (props: MantineProviderProps) =>
-    createElement(mantine.MantineProvider, { env: 'test', ...props });
-  return { ...mantine, MantineProvider };
-});
-
 // A timer left armed when this file's jsdom is torn down fires into a dead
 // environment and fails the whole run (#1871). Install the tracking at
 // module load -- before the test file is imported, so nothing it arms at
 // module scope is missed -- and sweep once the file is done.
 installTimerTracking();
 afterAll(sweepArmedTimers);
-
-// @testing-library/react only self-registers its per-test `cleanup()` when
-// it finds a global `afterEach` (dist/index.js: `typeof afterEach ===
-// 'function'`) — true unconditionally under Jest, but only true here if
-// `test.globals: true`. The shared factory deliberately sets `globals:
-// false` (matches this repo's explicit-import style), so every DOM-tier
-// project needs this manually, or later tests in the same file/describe
-// see a stale, already-rendered tree.
-afterEach(cleanup);
-
-// Guarded rather than unconditional: a `// @vitest-environment node` test
-// file (e.g. github-app-tokens.test.ts -- real WebCrypto RSA signing is
-// unreliable under jsdom's window, see that file's comment) still runs
-// this shared setup file, but has no `window` at all. Every jsdom-tier
-// test still gets the exact same setup as before.
-if (typeof window !== 'undefined') {
-  window.HTMLElement.prototype.scrollIntoView = vi.fn();
-
-  class ResizeObserver {
-    observe() {
-      // mock
-    }
-    unobserve() {
-      // mock
-    }
-    disconnect() {
-      // mock
-    }
-  }
-  window.ResizeObserver = ResizeObserver;
-}
-
-// jsdom has no `document.fonts` — Mantine's Textarea autosize
-// (Autosize.mjs) unconditionally calls
-// `document.fonts.addEventListener('loadingdone', ...)`, throwing
-// "Cannot read properties of undefined (reading 'addEventListener')"
-// the moment any autosizing Textarea mounts (docs/vitest-pilot.md,
-// primes/frontend's vitest-setup.ts has the same polyfill).
-if (typeof document !== 'undefined' && !document.fonts) {
-  (document as unknown as { fonts: unknown }).fonts = {
-    addEventListener: () => {
-      // noop
-    },
-    removeEventListener: () => {
-      // noop
-    },
-  };
-}

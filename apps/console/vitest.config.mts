@@ -2,15 +2,36 @@ import path from 'node:path';
 
 import { createVitestConfig } from '../../vitest.config.base.mts';
 
-// Real migration (#2933/#2959/#2997/#3002/#3004). No test.exclude
-// carve-out needed: this app has no firestore-jest-mock/jest.doMock
-// usage at all.
+// Server tests need neither a browser realm nor React and Mantine setup.
+// Keep the Node set complementary so a new test always belongs to one project.
+const domTests = [
+  '**/*.{test,spec}.{tsx,jsx}',
+  'src/app/{operator-reauth,quick-task-preferences,use-decision-snoozes}.test.ts',
+];
+
+// The VM pool isolates each file while reusing dependency imports. Next's
+// require hook needs a real filename and schedule equality needs native
+// structuredClone prototypes. Keep those tests in separate processes.
+const forkNodeTests = ['src/proxy.test.ts', 'src/lib/schedule-router.test.ts'];
+// Keep process isolation for the location stub (non-configurable inside a VM)
+// and the schedule store's strict equality across structuredClone prototypes.
+const forkDomTests = [
+  'src/app/work/jobs/jobs-panel.test.tsx',
+  'src/app/work/schedules/schedule-create-form.test.tsx',
+];
+const dom = {
+  environment: 'jsdom',
+  setupFiles: [
+    '@jlapenna/fleet-runtime/vitest/jest-dom-setup',
+    '@jlapenna/fleet-runtime/vitest/matchmedia-mock',
+    path.join(import.meta.dirname, 'vitest-dom.ts'),
+  ],
+};
+
 export default createVitestConfig({
   dirname: import.meta.dirname,
   projectName: '@agent-lcars/console',
-  environment: 'jsdom',
-  needsJestDomMatchers: true,
-  needsMatchMediaMock: true,
+  additionalSetupFiles: [path.join(import.meta.dirname, 'vitest-setup.ts')],
   overrides: {
     // Next.js's own tsconfig forces `"jsx": "preserve"` (its SWC compiler
     // does the JSX transform, not tsc) — Vite 8's default oxc transform
@@ -39,7 +60,45 @@ export default createVitestConfig({
       },
     },
     test: {
-      setupFiles: [path.join(import.meta.dirname, 'vitest-setup.ts')],
+      ...(process.env.CI && { maxWorkers: 2 }),
+      projects: [
+        {
+          extends: true,
+          test: {
+            name: '@agent-lcars/console-node',
+            exclude: [...domTests, ...forkNodeTests],
+            // Keep the real Firestore clients in their own processes.
+            pool: process.env.FIRESTORE_EMULATOR_HOST ? 'forks' : 'vmThreads',
+            vmMemoryLimit: '450MB',
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: '@agent-lcars/console-node-forks',
+            include: forkNodeTests,
+          },
+        },
+        {
+          extends: true,
+          test: {
+            ...dom,
+            name: '@agent-lcars/console-dom',
+            include: domTests,
+            exclude: forkDomTests,
+            pool: 'vmThreads',
+            vmMemoryLimit: '650MB',
+          },
+        },
+        {
+          extends: true,
+          test: {
+            ...dom,
+            name: '@agent-lcars/console-dom-forks',
+            include: forkDomTests,
+          },
+        },
+      ],
       testTimeout: 30000,
       server: {
         deps: {

@@ -38,11 +38,14 @@ const minutesAgo = (minutes: number) =>
 const minutesFromNow = (minutes: number) =>
   new Date(Date.now() + minutes * 60_000).toISOString();
 
+// A hermetic server uses one emulator database throughout the run.
+// Share its connection across resets, keeping the fixture data per test.
+let fixtureClient: Firestore | undefined;
 function fixtureFirestore(): Firestore {
-  return new Firestore({
+  return (fixtureClient ??= new Firestore({
     projectId: required('PROJECT_ID'),
     databaseId: required('DISPATCH_FIRESTORE_DATABASE_ID'),
-  });
+  }));
 }
 
 function taskFor(input: {

@@ -1,5 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Start from the same clean environment in both halves, before installing
+# any fake commands or creating the per-process image. Always reap both.
+case "${1:-}" in
+  --parallel)
+    bash "$0" --providers &
+    providers=$!
+    bash "$0" --delivery &
+    delivery=$!
+    status=0
+    wait "$providers" || status=$?
+    wait "$delivery" || status=$?
+    exit "$status"
+    ;;
+  ''|--providers|--delivery) ;;
+  *) echo "unknown scenario group: $1" >&2; exit 2 ;;
+esac
+
 REAL_NODE="$(command -v node)"
 export REAL_NODE
 
@@ -204,7 +221,7 @@ make_fake_bins() {
   mkdir -p "$bindir"
 
   cat > "$bindir/curl" <<'FAKE'
-#!/usr/bin/env bash
+#!/bin/bash
 url=""
 config_stdin=false
 prev=""
@@ -220,10 +237,17 @@ done
 
 data_binary_file=""
 if $config_stdin; then
-  config_body="$(cat)"
-  cfg_url="$(printf '%s\n' "$config_body" | sed -nE 's/^url = "(.*)"$/\1/p')"
-  [ -n "$cfg_url" ] && url="$cfg_url"
-  data_binary_file="$(printf '%s\n' "$config_body" | sed -nE 's/^data-binary = "@(.*)"$/\1/p')"
+  # Parse the two quoted fields here instead of starting sed for every call.
+  # Keep the original lines for header and write-out checks below.
+  config_body=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    config_body+="$line"$'\n'
+    if [[ $line =~ ^'url = "'(.*)'"'$ ]]; then
+      url="${BASH_REMATCH[1]}"
+    elif [[ $line =~ ^'data-binary = "@'(.*)'"'$ ]]; then
+      data_binary_file="${BASH_REMATCH[1]}"
+    fi
+  done
   # Fails closed if a caller ever regresses and puts the raw token back in
   # the URL -- proves this for every call a scenario makes, not just the
   # one a scenario explicitly asserts on afterward.
@@ -998,6 +1022,10 @@ FAKE
   chmod +x "$bindir/bash"
 }
 
+# The scripts read scenario data from the environment. Write the identical
+# here-documents once, then give each scenario its own private copy.
+make_fake_bins "$tmp/fake-bin"
+
 run_scenario() {
   name="$1"
   rm -f "$tmp/opencode-initialized"
@@ -1008,10 +1036,10 @@ run_scenario() {
   # prove the direct adapter neither depends on nor invents an Actions event.
   unset GITHUB_EVENT_NAME GITHUB_EVENT_PATH
   dir="$tmp/$name"
-  mkdir -p "$dir/bin"
-  make_fake_bins "$dir/bin"
-
-  export PATH="$dir/bin:$PATH"
+  bindir="$dir/bin"
+  mkdir -p "$bindir"
+  cp -R "$tmp/fake-bin/." "$bindir/"
+  export PATH="$bindir:$real_path"
   export LCARS_RUN_ID="work:01DIRECTRUNNERTESTFIXTURE1/r1"
   export LCARS_RUN_TOKEN="test-token"
   if [ "${FAKE_MISSING_CONSOLE_URL:-}" = "1" ]; then
@@ -1220,6 +1248,7 @@ assert len(workloads) == 2 and all(row["exitStatus"] == 0 and row["durationMonot
 PY
 }
 
+if [[ ${1:-} != --delivery ]]; then
 FAKE_BRIEF_NO_RESUME=1 run_scenario pi-implement pi
 [ "$rc" -eq 0 ] || fail "pi implement: expected delivery, got $rc"
 grep -Fxq 'pi final message' "$scenario_runner_temp/last-message.txt" || fail "pi: missing final message"
@@ -2583,6 +2612,8 @@ grep -Fq 'implementation reference at $AGENT_PROTOCOL_IMPLEMENT_PATH' "$CODEX_AR
   fail "codex native report fresh follow-up: fresh reply prompt did not name the implementation reference"
 echo "scenario codex-native-report-followup-fresh: OK"
 
+fi
+if [[ ${1:-} != --providers ]]; then
 # The QueueExecutor adapter must enforce the OpenCode budget bound
 # locally. A short override makes this regression deterministic without
 # waiting 80 minutes: timeout sends TERM to the trusted CLI, then the runner
@@ -3589,4 +3620,5 @@ PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/agy-job-auth.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-environment.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/job-secret-environment.test.mjs"
-echo "direct-runner.sh: OK"
+fi
+echo "direct-runner.sh ${1:-all}: OK"
