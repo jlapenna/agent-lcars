@@ -1,11 +1,7 @@
-import { spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -25,102 +21,126 @@ const script = workflow.jobs.gate.steps.find((step) => step.id === 'check')
 const SOURCE = 'a'.repeat(40);
 const NEWER = 'b'.repeat(40);
 
-// Runs the owning gate script against a fake `gh` that serves fixed API
-// routes through real jq, so the decision is the workflow's own.
-function gate(opts: {
+// Runs the owning gate script with real curl and jq against a loopback HTTP
+// server serving fixed API routes, so the decision and retry are the workflow's own.
+async function gate(opts: {
   runConclusion: string;
   verify?: string;
   latest?: string;
   compare?: string;
-  /** Answer this many leading `gh` calls with GitHub's transient 502. */
+  /** Answer this many leading API calls with GitHub's transient 502. */
   serverErrors?: number;
 }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'deploy-gate-'));
+  const repo = 'jlapenna/agent-lcars';
+  const routes: Record<string, unknown> = {
+    [`/repos/${repo}/actions/runs/7/jobs`]: {
+      jobs:
+        opts.verify === undefined
+          ? []
+          : [{ name: 'Verify', conclusion: opts.verify }],
+    },
+    [`/repos/${repo}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1`]:
+      { workflow_runs: opts.latest ? [{ head_sha: opts.latest }] : [] },
+    [`/repos/${repo}/compare/${SOURCE}...${opts.latest}`]: {
+      status: opts.compare ?? 'ahead',
+    },
+  };
+  let calls = 0;
+  const server = createServer((req, res) => {
+    calls += 1;
+    if (calls <= (opts.serverErrors ?? 0)) {
+      res.writeHead(502, { 'content-type': 'text/plain' });
+      res.end('Bad Gateway');
+      return;
+    }
+    const route = req.url ?? '';
+    if (!(route in routes)) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end(`no route ${route}`);
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(routes[route]));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
-    const repo = 'jlapenna/agent-lcars';
-    const routes: Record<string, unknown> = {
-      [`repos/${repo}/actions/runs/7/jobs`]: {
-        jobs:
-          opts.verify === undefined
-            ? []
-            : [{ name: 'Verify', conclusion: opts.verify }],
-      },
-      [`repos/${repo}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1`]:
-        { workflow_runs: opts.latest ? [{ head_sha: opts.latest }] : [] },
-      [`repos/${repo}/compare/${SOURCE}...${opts.latest}`]: {
-        status: opts.compare ?? 'ahead',
-      },
-    };
-    writeFileSync(path.join(dir, 'routes.json'), JSON.stringify(routes));
-    const gh = path.join(dir, 'gh');
-    writeFileSync(
-      gh,
-      `#!/usr/bin/env bash
-set -euo pipefail
-calls=$(( $(cat "${dir}/calls" 2>/dev/null || echo 0) + 1 ))
-echo "$calls" > "${dir}/calls"
-if [ "$calls" -le ${opts.serverErrors ?? 0} ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
-[ "$1" = api ] && [ "$3" = --jq ] || { echo "unexpected gh $*" >&2; exit 2; }
-jq -e --arg r "$2" 'has($r)' "${dir}/routes.json" >/dev/null || { echo "no route $2" >&2; exit 2; }
-jq -r --arg r "$2" ".[\\$r] | $4" "${dir}/routes.json"
-`,
-    );
-    chmodSync(gh, 0o755);
-    // The gate backs off between retries; record instead of waiting.
-    const sleep = path.join(dir, 'sleep');
-    writeFileSync(
-      sleep,
-      `#!/usr/bin/env bash\necho "sleep $*" >> "${dir}/slept"\n`,
-    );
-    chmodSync(sleep, 0o755);
+    const { port } = server.address() as AddressInfo;
     const output = path.join(dir, 'output');
     writeFileSync(output, '');
-    const result = spawnSync('bash', ['-c', script], {
-      encoding: 'utf8',
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        GITHUB_OUTPUT: output,
-        GITHUB_REPOSITORY: repo,
-        EVENT_NAME: 'workflow_run',
-        RUN_ID: '7',
-        RUN_CONCLUSION: opts.runConclusion,
-        HEAD_SHA: SOURCE,
-      },
+    const result = await new Promise<{
+      status: number | null;
+      stdout: string;
+      stderr: string;
+    }>((resolve) => {
+      execFile(
+        'bash',
+        ['-c', script],
+        {
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH,
+            GH_TOKEN: 'test-token',
+            GITHUB_API_URL: `http://127.0.0.1:${port}`,
+            CURL_RETRY_DELAY: '1',
+            GITHUB_OUTPUT: output,
+            GITHUB_REPOSITORY: repo,
+            EVENT_NAME: 'workflow_run',
+            RUN_ID: '7',
+            RUN_CONCLUSION: opts.runConclusion,
+            HEAD_SHA: SOURCE,
+          },
+        },
+        (error, stdout, stderr) => {
+          const status =
+            error && 'code' in error && typeof error.code === 'number'
+              ? error.code
+              : error
+                ? 1
+                : 0;
+          resolve({ status, stdout, stderr });
+        },
+      );
     });
     return {
       status: result.status,
       passed: readFileSync(output, 'utf8').trim(),
       log: result.stdout + result.stderr,
-      calls: Number(readFileSync(path.join(dir, 'calls'), 'utf8')),
+      calls,
     };
   } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 describe('deploy-console Verify gate', () => {
-  it('admits a successful Verify', () => {
-    expect(gate({ runConclusion: 'success', verify: 'success' })).toMatchObject(
-      { status: 0, passed: 'verify_passed=true' },
-    );
+  it('admits a successful Verify', async () => {
+    expect(
+      await gate({ runConclusion: 'success', verify: 'success' }),
+    ).toMatchObject({ status: 0, passed: 'verify_passed=true' });
   });
 
-  it('retries a transient GitHub server error before deciding', () => {
+  it('retries a transient GitHub server error before deciding', async () => {
     expect(
-      gate({ runConclusion: 'success', verify: 'success', serverErrors: 2 }),
+      await gate({
+        runConclusion: 'success',
+        verify: 'success',
+        serverErrors: 2,
+      }),
     ).toMatchObject({ status: 0, passed: 'verify_passed=true', calls: 3 });
     // A persistent failure still fails the gate after a bounded retry.
-    const down = gate({
+    const down = await gate({
       runConclusion: 'success',
       verify: 'success',
       serverErrors: 99,
     });
     expect(down).toMatchObject({ status: 1, calls: 4 });
     expect(down.passed).toBe('');
-  });
+  }, 15_000);
 
-  it('skips without failing when a newer main CI run superseded the source', () => {
-    const result = gate({ runConclusion: 'cancelled', latest: NEWER });
+  it('skips without failing when a newer main CI run superseded the source', async () => {
+    const result = await gate({ runConclusion: 'cancelled', latest: NEWER });
     expect(result).toMatchObject({ status: 0, passed: 'verify_passed=false' });
     expect(result.log).toContain('superseded');
   });
@@ -143,8 +163,8 @@ describe('deploy-console Verify gate', () => {
       'a cancelled run whose Verify failed',
       { runConclusion: 'cancelled', verify: 'failure', latest: NEWER },
     ],
-  ])('fails the gate for %s', (_, opts) => {
-    const result = gate(opts);
+  ])('fails the gate for %s', async (_, opts) => {
+    const result = await gate(opts);
     expect(result).toMatchObject({ status: 1, passed: 'verify_passed=false' });
     expect(result.log).toContain('::error::Verify did not pass');
   });

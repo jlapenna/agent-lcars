@@ -58,10 +58,10 @@ jobs:
           # These reads are idempotent GETs. GitHub's Actions API answers
           # some with a transient 5xx; retry those before failing the gate.
           api() {
-            curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 \
+            curl -fsSL --retry 3 --retry-all-errors --retry-delay "${CURL_RETRY_DELAY:-5}" \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H 'Accept: application/vnd.github+json' \
-              "https://api.github.com/$1"
+              "${GITHUB_API_URL:-https://api.github.com}/$1"
           }
 
           CONCLUSION=$(api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" \
