@@ -9,43 +9,83 @@ import { z } from 'zod';
 const plain = (text: string) => ({ type: 'plain_text', text, emoji: false });
 const section = (text: string) => ({ type: 'section', text: plain(text) });
 
+function workLink(id: string, url: string, label: string) {
+  return {
+    type: 'mrkdwn',
+    text: '<' + url + '/work/' + id + '|' + label + '>',
+    verbatim: true,
+  };
+}
+
+export function closedQuestion(
+  id: string,
+  url: string,
+  prompt: string,
+  answered: boolean,
+) {
+  const label = answered ? 'Answered' : 'Question closed';
+  return {
+    text: 'LCARS · ' + label,
+    blocks: [
+      section(prompt),
+      {
+        type: 'context',
+        elements: [workLink(id, url, label + ' · View work')],
+      },
+    ],
+  };
+}
+
 export function slackCard(view: InteractionView, url: string) {
-  const text = 'LCARS · ' + view.state;
-  const blocks: object[] = [section(text)];
-  if (view.update) blocks.push(section(view.update));
-  const elements: object[] = [];
-  if (view.form) {
-    blocks.push(section(view.form.prompt));
-    if (view.answeredBy)
-      blocks.push(section('Answer received via ' + view.answeredBy + '.'));
-    else
-      elements.push({
+  const { form, id, runId, state, update } = view;
+  if (form && view.answeredBy)
+    return closedQuestion(id, url, form.prompt, true);
+  const blocks: object[] = [];
+  if (update) blocks.push(section(update));
+  if (form) {
+    blocks.push({
+      ...section(form.prompt),
+      accessory: {
         type: 'button',
         text: plain('Answer'),
         action_id: 'lcars_answer',
         style: 'primary',
-        value: JSON.stringify([view.runId, view.form.requestId]),
-      });
+        value: JSON.stringify([runId, form.requestId]),
+      },
+    });
   }
-  elements.push(
-    {
-      type: 'button',
-      text: plain('Status'),
-      action_id: 'lcars_status',
-      value: view.id,
-    },
-    {
-      type: 'button',
-      text: plain('Open in LCARS'),
-      action_id: 'lcars_open',
-      url: url + '/work/' + view.id,
-    },
+  const text = form ? 'LCARS · Question' : 'LCARS · ' + state;
+  const link = workLink(id, url, form ? 'View work' : text);
+  blocks.push(
+    blocks.length
+      ? { type: 'context', elements: [link] }
+      : { type: 'section', text: link },
   );
+  return { text, blocks };
+}
+
+export function slackNotice(
+  view: InteractionView,
+  url: string,
+  stale: boolean,
+) {
   return {
-    text,
-    blocks: [...blocks, { type: 'actions', elements }],
-    unfurl_links: false,
-    unfurl_media: false,
+    type: 'modal',
+    title: plain(stale ? 'Question closed' : 'LCARS Work'),
+    close: plain('Close'),
+    blocks: [
+      ...(stale
+        ? [
+            section(
+              'This question is no longer open. Check the thread for a newer question.',
+            ),
+          ]
+        : []),
+      {
+        type: 'section',
+        text: workLink(view.id, url, 'View work · ' + view.state),
+      },
+    ],
   };
 }
 

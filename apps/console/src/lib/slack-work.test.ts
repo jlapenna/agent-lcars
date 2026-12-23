@@ -13,7 +13,7 @@ import { slackApi, verifyChannel } from './slack-http';
 import { processSlack, slackMessage } from './slack-work';
 import { interact } from './work-interactions-router';
 
-const receipts = vi.hoisted(() => new Map<string, object>());
+const receipts = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 vi.mock('./work-slack', async (original) => ({
   ...(await original<typeof import('./work-slack')>()),
   interactionDb: () => ({
@@ -21,13 +21,29 @@ vi.mock('./work-slack', async (original) => ({
       doc: (id: string) => ({
         id,
         delete: () => receipts.delete(id),
-        update: (value: object) => receipts.set(id, value),
+        update: (value: object) =>
+          receipts.set(id, { ...receipts.get(id), ...value }),
+      }),
+      where: (field: string, _op: string, value: string) => ({
+        get: () => {
+          const docs = [...receipts]
+            .filter(([, data]) => data[field] === value)
+            .map(([id, data]) => ({
+              id,
+              get: (name: string) => data[name],
+              ref: {
+                update: (patch: object) =>
+                  receipts.set(id, { ...data, ...patch }),
+              },
+            }));
+          return { empty: docs.length === 0, docs };
+        },
       }),
     }),
     runTransaction: (fn: (tx: object) => unknown) =>
       fn({
         get: ({ id }: { id: string }) => ({ exists: receipts.has(id) }),
-        create: ({ id }: { id: string }, data: object) =>
+        create: ({ id }: { id: string }, data: Record<string, unknown>) =>
           receipts.set(id, data),
       }),
   }),
@@ -354,6 +370,7 @@ it('round trips all six field types without echoing values on the card', () => {
 });
 
 it('retries a definite rate limit once and fences ambiguous or successful posts', async () => {
+  vi.mocked(interact).mockResolvedValue(view);
   const input = {
     op: 'slack-view' as const,
     channel: 'C',
@@ -374,7 +391,7 @@ it('retries a definite rate limit once and fences ambiguous or successful posts'
   await processSlack(input, 'test');
   await processSlack(input, 'test');
   expect([...receipts.values()]).toEqual([
-    { state: 'posted', ts: '124.000000' },
+    expect.objectContaining({ state: 'posted', ts: '124.000000' }),
   ]);
   api
     .mockResolvedValueOnce(respond({ channel }))
@@ -385,4 +402,169 @@ it('retries a definite rate limit once and fences ambiguous or successful posts'
   expect(
     api.mock.calls.filter(([url]) => String(url).endsWith('chat.postMessage')),
   ).toHaveLength(3);
+});
+
+const address = {
+  op: 'slack-view' as const,
+  channel: 'C',
+  app: 'A',
+  team: 'T',
+  repo,
+  root: event.ts,
+};
+function sent(method: string) {
+  return vi
+    .mocked(fetch)
+    .mock.calls.filter(([url]) => String(url).endsWith(method))
+    .map(([, init]) => JSON.parse(String(init?.body)));
+}
+
+it('links status inline and attaches the only button to the plain text prompt', () => {
+  const url = 'https://lcars.test';
+  const update = '<!channel> check this';
+  expect(slackCard(view, url).blocks).toEqual([
+    {
+      type: 'section',
+      text: {
+        type: 'mrkdwn',
+        text: '<https://lcars.test/work/' + view.id + '|LCARS · running>',
+        verbatim: true,
+      },
+    },
+  ]);
+  expect(slackCard({ ...view, update }, url).blocks).toEqual([
+    expect.objectContaining({
+      text: expect.objectContaining({ type: 'plain_text', text: update }),
+    }),
+    expect.objectContaining({ type: 'context' }),
+  ]);
+  expect(slackCard({ ...view, form }, url).blocks).toEqual([
+    {
+      type: 'section',
+      text: expect.objectContaining({ type: 'plain_text', text: form.prompt }),
+      accessory: expect.objectContaining({
+        type: 'button',
+        action_id: 'lcars_answer',
+        value: JSON.stringify([view.runId, form.requestId]),
+      }),
+    },
+    expect.objectContaining({ type: 'context' }),
+  ]);
+});
+
+it('keeps one actionable prompt through parking and retries the edit after an answer', async () => {
+  const api = vi.mocked(fetch);
+  api.mockImplementation(async () => respond({ channel, ts: '124.000000' }));
+  await processSlack(address, 'test');
+  vi.mocked(interact).mockResolvedValue({ ...view, form, state: 'parked' });
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage')).toHaveLength(1);
+  expect(sent('chat.update')).toHaveLength(0);
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    form,
+    answeredBy: 'slack',
+    values: { env: 'secret' },
+  });
+  api
+    .mockResolvedValueOnce(respond({ channel }))
+    .mockResolvedValueOnce(new Response('', { status: 429 }));
+  await expect(processSlack(address, 'test')).rejects.toThrow('edit declined');
+  await processSlack(address, 'test');
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage')).toHaveLength(1);
+  const edits = sent('chat.update');
+  expect(edits).toHaveLength(2);
+  expect(edits[1]).toMatchObject({
+    channel: 'C',
+    ts: '124.000000',
+    text: 'LCARS · Answered',
+  });
+  expect(JSON.stringify(edits)).toContain(form.prompt);
+  expect(JSON.stringify(edits)).not.toMatch(/secret|lcars_answer/);
+});
+
+it('retires a question even when the run resumes during posting', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  vi.mocked(interact)
+    .mockResolvedValueOnce({ ...view, form })
+    .mockResolvedValue({ ...view, runId: view.runId + '2' });
+  await processSlack(address, 'test');
+  expect(sent('chat.update')).toMatchObject([
+    { ts: '124.000000', text: 'LCARS · Question closed' },
+  ]);
+});
+
+it.each(['lcars_answer', 'lcars_status'])(
+  'opens a private notice for old %s buttons without posting to the thread',
+  async (action_id) => {
+    const old = {
+      api_app_id: 'A',
+      team: { id: 'T' },
+      user: { id: 'U' },
+      type: 'block_actions',
+      channel: { id: 'C' },
+      message: { ts: '124.000000', thread_ts: event.ts },
+      trigger_id: 'trigger',
+      actions: [
+        { action_id, value: JSON.stringify([view.runId, 'old-question']) },
+      ],
+    };
+    expect((await receive(request(old, 0, false, true))).status).toBe(200);
+    const notices = sent('views.open');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].view.title.text).toBe(
+      action_id === 'lcars_answer' ? 'Question closed' : 'LCARS Work',
+    );
+    expect(notices[0].view.submit).toBeUndefined();
+    expect(JSON.stringify(notices)).toContain('/work/' + view.id);
+    expect(JSON.stringify(notices)).not.toContain(form.prompt);
+    expect(sent('chat.postMessage')).toHaveLength(0);
+  },
+);
+
+it('reports completion after an agent reads an answer without posting an update', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  await processSlack(address, 'test');
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    form,
+    answeredBy: 'console',
+    state: 'done',
+  });
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage').map((message) => message.text)).toEqual([
+    'LCARS · Question',
+    'LCARS · done',
+  ]);
+  expect(sent('chat.update')).toMatchObject([{ text: 'LCARS · Answered' }]);
+});
+
+it('keeps a single question while publishing separate progress and retires it before a new run posts', async () => {
+  const api = vi.mocked(fetch);
+  api.mockImplementation(async () => respond({ channel, ts: '124.000000' }));
+  await processSlack(address, 'test');
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    form,
+    update: 'First draft ready',
+  });
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage')).toHaveLength(2);
+  expect(
+    JSON.stringify(sent('chat.postMessage')).match(/lcars_answer/g),
+  ).toHaveLength(1);
+  vi.mocked(interact).mockResolvedValue({ ...view, runId: view.runId + '2' });
+  api
+    .mockResolvedValueOnce(respond({ channel }))
+    .mockResolvedValueOnce(respond({ ts: '124.000000' }))
+    .mockResolvedValueOnce(new Response('', { status: 429 }));
+  await expect(processSlack(address, 'test')).rejects.toThrow('declined');
+  expect(sent('chat.update')).toMatchObject([
+    { ts: '124.000000', text: 'LCARS · Question closed' },
+  ]);
 });
