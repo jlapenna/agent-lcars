@@ -218,6 +218,47 @@ it('acknowledges only durable tasks and deduplicates retries', async () => {
   });
   expect((await processTask(request(envelope))).status).toBe(401);
 });
+it.each([true, false])(
+  'delivers the pause and the last update once, even when progress was already sent (%s)',
+  async (alreadySent) => {
+    const input = {
+      op: 'slack-view' as const,
+      channel: 'C',
+      app: 'A',
+      team: 'T',
+      repo,
+      root: event.ts,
+    };
+    const update = 'Found the logo.';
+    const pause = 'An admin needs to upload it in the Slack app settings.';
+    vi.mocked(fetch).mockImplementation(async () =>
+      respond({ channel, ts: '124.000000' }),
+    );
+    vi.mocked(interact).mockResolvedValue({ ...view, update });
+    if (alreadySent) await processSlack(input, 'test');
+    vi.mocked(interact).mockResolvedValue({
+      ...view,
+      state: 'parked',
+      update,
+      pause,
+    });
+    await processSlack(input, 'test');
+    await processSlack(input, 'test');
+    const posts = sent('chat.postMessage');
+    expect(posts).toHaveLength(3);
+    expect(posts[0].blocks[0].accessory.action_id).toBe('lcars_status');
+    expect(JSON.stringify(posts.slice(1))).not.toMatch(
+      /lcars_status|Open in LCARS/,
+    );
+    expect(JSON.stringify(posts[1])).toContain(update);
+    expect(JSON.stringify(posts[2])).not.toContain(update);
+    expect(posts[2].blocks).toContainEqual({
+      type: 'section',
+      text: { type: 'plain_text', text: pause, emoji: false },
+    });
+  },
+);
+
 it('never promotes a reply and ignores notes, echoes, edits and other routes', () => {
   const reply = { ...event, thread_ts: '100.000000' };
   expect(slackMessage({ ...envelope, event: reply })).toMatchObject({

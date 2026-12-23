@@ -248,7 +248,7 @@ export async function processSlack(input: SlackInput, token: string) {
   await publish(token, address, start, digest(start));
   const current =
     input.op === 'slack-view' ? view : await interact(address, context);
-  const { form, update, runId, state, id, answeredBy } = current;
+  const { form, update, runId, state, id, answeredBy, pause } = current;
   try {
     if (form && !answeredBy)
       await publish(
@@ -260,19 +260,20 @@ export async function processSlack(input: SlackInput, token: string) {
   } finally {
     await retireQuestions(token, address, context);
   }
-  if (update) {
-    // A state transition can carry the last say forward. Only the first
-    // delivery includes its text; a later outcome gets only the state.
+  // A single refresh may see both the last progress update and a newer
+  // request for help. Reuse the progress receipt before posting the request.
+  if (update && update !== pause) {
+    const progress = { id, state: 'running', runId, update };
     const shown = await publish(
       token,
       address,
-      { id, state, runId, update },
-      digest({ id, state: 'running', runId, update }),
+      pause ? progress : { ...progress, state },
+      digest(progress),
     );
-    if (shown === state || state === 'running') return;
+    if (!pause && (shown === state || state === 'running')) return;
   }
-  if (state === 'running' || (state === 'parked' && form)) return;
-  const status = { id, state, runId };
+  if (state === 'running' || (state === 'parked' && form && !pause)) return;
+  const status = { id, state, runId, ...(pause ? { update: pause } : {}) };
   await publish(token, address, status, digest(status));
 }
 
