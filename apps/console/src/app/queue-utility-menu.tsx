@@ -5,10 +5,15 @@ import { notifications } from '@mantine/notifications';
 import { IconDotsVertical } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type MouseEvent, type ReactNode, useTransition } from 'react';
+import {
+  Fragment,
+  type MouseEvent,
+  type ReactNode,
+  useTransition,
+} from 'react';
 
 import type { ActionItem } from '../lib/action-items';
-import { consoleDestinations, type NavKey } from './console-navigation';
+import { consoleAreas, type NavKey } from './console-navigation';
 import { useConsoleNavigationKeys } from './console-navigation-context';
 import { useItemOverflowMenu } from './item-overflow-menu';
 import { beginNavigationPending } from './navigation-progress';
@@ -28,12 +33,14 @@ export function QueueUtilityMenu({
   signOutControl,
   repositoryUrl,
   includeNavigation = false,
+  current,
   navigationHrefs,
   item,
 }: {
   signOutControl: ReactNode;
   repositoryUrl: string;
   includeNavigation?: boolean;
+  current?: NavKey;
   navigationHrefs?: Partial<Record<NavKey, string>>;
   /** When set, folds that item's `ItemOverflowMenu` actions into this same
    * dropdown instead of showing a second dots trigger next to it - a
@@ -43,6 +50,12 @@ export function QueueUtilityMenu({
 }) {
   const itemActions = useItemOverflowMenu(item);
   const allowedKeys = useConsoleNavigationKeys();
+  const groups = consoleAreas(current ?? 'work', allowedKeys);
+  const navigation = includeNavigation
+    ? groups
+    : current
+      ? groups.slice(1)
+      : [];
   const router = useRouter();
   // The menu closes, and unmounts its links, as soon as one is tapped, while
   // the current page stays on screen until the next one is ready. Running
@@ -85,10 +98,10 @@ export function QueueUtilityMenu({
             <Menu.Divider />
           </>
         )}
-        {includeNavigation && (
-          <>
-            <Menu.Label>Navigate</Menu.Label>
-            {consoleDestinations(allowedKeys).map((destination) => {
+        {navigation.map(({ name, pages }) => (
+          <Fragment key={name}>
+            <Menu.Label>{name}</Menu.Label>
+            {pages.map((destination) => {
               const href =
                 navigationHrefs?.[destination.key] ?? destination.href;
               return (
@@ -96,6 +109,10 @@ export function QueueUtilityMenu({
                   key={destination.key}
                   component={Link}
                   href={href}
+                  prefetch={false}
+                  aria-current={
+                    destination.key === current ? 'page' : undefined
+                  }
                   onClick={navigate(href)}
                 >
                   {destination.label}
@@ -103,8 +120,8 @@ export function QueueUtilityMenu({
               );
             })}
             <Menu.Divider />
-          </>
-        )}
+          </Fragment>
+        ))}
         <Menu.Item onClick={sharePage}>Share</Menu.Item>
         <Menu.Item
           component={Link}

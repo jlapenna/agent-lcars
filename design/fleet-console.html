@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent LCARS — Repository jobs</title>
-<meta name="description" content="Agent LCARS console design prototype: the seven destinations, opening on Work › Jobs to browse registered jobs, review repository definitions and simulate manual Work admission.">
+<title>Agent LCARS — Work</title>
+<meta name="description" content="Simulate starting and steering developer work or switch to fleet diagnostics.">
 <link rel="stylesheet" href="lcars-core.css">
 <style>
 /* Font faces, core tokens (surfaces, ink, accents, status, signal stops,
@@ -89,6 +89,30 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
    AA on every accent. */
 .nav a:hover { background: var(--accent); color: var(--ink-on-accent); }
 .nav a[aria-current="page"] { background: var(--accent); color: var(--ink-on-accent); }
+.desk { display:grid; grid-template-columns: minmax(15rem, 30%) 1fr; }
+.desk aside { border-right:1px solid var(--hairline); padding:var(--space-4); }
+.desk aside a { display:grid; gap:6px; padding:12px; border-bottom:1px solid var(--hairline); }
+.desk section { padding:clamp(16px,4vw,56px); min-width:0; }
+.desk h2 { margin-block:24px 12px; }
+.desk textarea { width:100%; height:10rem; }
+.desk button { margin:16px 8px 0 0; }
+body[data-work-page="home"] :is(#toolbar,#warnband,.rail-head,.rail-body,.strip) {display:none}
+body[data-work-page="home"] .page { display:block; padding-inline:16px; }
+body[data-work-page="home"] .desk section { overflow-wrap:anywhere; }
+body[data-work-page="home"] .desk section h2 { font:600 clamp(24px,3vw,40px)/1.15 var(--f-body); text-transform:none; }
+body[data-work-page="home"] .desk a {overflow-wrap:anywhere;}
+@media(max-width:47.99em){ .desk[data-selected] aside { display:none } }
+@media(max-width:47.99em){ .desk {display:flex; flex-direction:column-reverse} }
+#paths:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-block-end: var(--space-4); }
+#paths > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); border-left: 3px solid var(--accent); padding-left: var(--space-3); }
+#paths .subnav { margin: 0; }
+#brief { color: var(--ink); background: var(--surface-raised); border: 1px solid var(--control-border); width: min(32rem, 90vw); }
+#brief form { display:grid; gap: var(--space-3); }
+#brief textarea { display:block; width:100%; height:7rem; }
+.nav .eyebrow { align-self: center; padding-right: var(--space-2); }
+.nav a.switch { margin-left: auto; background: var(--surface); border: 1px solid var(--control-border); color: var(--ink); align-items: center; padding-block: 0; }
+.nav a.switch:hover { background: var(--accent); color: var(--ink-on-accent); }
+body[data-area="Developer"] [data-diagnostic] { display: none; }
 .nav a:active { transform: translateY(1px); }
 /* A navigation still loading: the clicked pill flashes between full and
    resting signal once the wait outlasts 120 ms, and holds full signal under
@@ -132,7 +156,7 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
 .menu .ident { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3) var(--space-2); font-size: var(--text-md); }
 .menu .ident > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 /* Destinations join the menu only below 64em, where the pills are folded. */
-@media (min-width: 64em) { .menu .nav-group { display: none; } }
+@media (min-width: 64em) { .menu .nav-group.current { display: none; } }
 
 /* ---- Workspace frame ---- */
 .body { grid-row: 2; grid-column: 2; padding: var(--gutter-frame) 0 var(--space-6); min-width: 0; }
@@ -697,9 +721,9 @@ body[data-work-page="jobs"] .sync-compact { white-space: normal; }
     <div class="rail-code" data-od-id="rail-environment">lcars.jlapenna.net</div>
   </aside>
   <div class="rail-body" aria-hidden="true">
-    <div class="rail-block" style="height:84px"><b id="rb-fleet">11/12</b><span>Fleet online</span></div>
+    <div class="rail-block" data-diagnostic style="height:84px"><b id="rb-fleet">11/12</b><span>Fleet online</span></div>
     <div class="rail-block" style="height:120px"><b id="rb-queue">09</b><span>Queue depth</span></div>
-    <div class="rail-block" style="height:168px"><b>3.18M</b><span>Tokens · 24h sessions</span></div>
+    <div class="rail-block" data-diagnostic style="height:168px"><b>3.18M</b><span>Tokens · 24h sessions</span></div>
     <div class="rail-block fill"><b>14</b><span>Merged · 24h</span></div>
     <div class="rail-block end"><b>2026.284</b></div>
   </div>
@@ -728,12 +752,28 @@ body[data-work-page="jobs"] .sync-compact { white-space: normal; }
     <div class="signal" aria-hidden="true" data-od-id="signal-bar"><i></i><i></i><i></i><i></i><i></i></div>
     <nav class="nav" id="nav" aria-label="Destinations" data-od-id="destination-rail"></nav>
     <div class="strip" role="group" aria-label="Fleet readouts, compact" data-od-id="readout-strip">
-      <span>2026.284</span> <span><b>11/12</b> fleet</span> <span><b>09</b> queue</span> <span><b>3.18M</b> tokens 24h</span> <span><b>14</b> merged 24h</span>
+      <span>2026.284</span> <span data-diagnostic><b>11/12</b> fleet</span> <span><b>09</b> queue</span> <span data-diagnostic><b>3.18M</b> tokens 24h</span> <span><b>14</b> merged 24h</span>
     </div>
   </header>
 
   <main class="body" id="main-content" tabindex="-1">
     <nav class="subnav" id="subnav" aria-label="Work pages" data-od-id="work-subnav" hidden></nav>
+    <div id="paths" hidden>
+      <div><h2>Start work</h2><button type="button" class="btn btn-primary" id="new-item">New work</button></div>
+      <div><h2>Continue work</h2><a href="#inbox">Answer decisions →</a>
+        <div class="subnav" id="focus"></div>
+      </div>
+    </div>
+    <dialog id="brief"><form method="dialog">
+      <h2>Create work item</h2>
+      <label>Description<textarea autofocus class="field" placeholder="What should change, or what do you need to know?"></textarea></label>
+      <label>Repo <select class="field"><option>jlapenna/homelab</option></select></label>
+      <label><input type="checkbox"> Read-only report</label>
+      <label>Agent <select class="field"><option>claude</option><option>codex</option></select></label>
+      <label>Priority <select class="field"><option>normal</option><option>urgent</option></select></label>
+      <details><summary>Fallback agents</summary><label><input type="checkbox"> codex</label></details>
+      <button class="btn btn-secondary">Close example</button>
+    </form></dialog>
     <section class="frame" data-od-id="workspace-frame">
       <div class="warnband" id="warnband" role="status" data-od-id="warning-band"></div>
       <form class="toolbar" id="toolbar" data-od-id="toolbar-band" onsubmit="return false"></form>
@@ -752,19 +792,20 @@ const DEST = [
   { key: 'inbox', label: 'Inbox', accent: 'blue', w: 132, count: 4, live: true, title: 'Decision Inbox', sub: 'Pending decisions and completed reports · 4 repos' },
   { key: 'shuttlebay', label: 'Shuttlebay', accent: 'blue', w: 156, title: 'Shuttlebay', sub: 'Runner fleet · live runners and queue status' },
   { key: 'agents', label: 'Agents', accent: 'teal', w: 124, title: 'Agents', sub: 'Each coding agent’s state now' },
-  { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Admitted queue and capacity holds' },
+  { key: 'work', label: 'Work', accent: 'violet', w: 112, title: 'Work', sub: 'Start a task or follow up on existing work' },
   { key: 'sessions', label: 'Sessions', accent: 'teal', w: 140, title: 'Session Archive', sub: 'Finished runs and durable session records · last 14 days' },
   { key: 'costs', label: 'Costs', accent: 'gold', w: 112, title: 'Costs', sub: 'Cost ledger · last 14 days · session attribution' },
 ];
 /* Work's sub-pages, one sub-navigation row on each. Jobs' credentials view is
    part of Jobs and has no entry of its own. */
 const WORK_PAGES = [
-  { key: 'items', label: 'Items', title: 'Work', sub: 'Admitted queue and capacity holds' },
+  { key: 'home', label: 'Home', title: 'Work', sub: 'Start or continue work' },
+  { key: 'items', label: 'Items', title: 'Work', sub: 'Start a task or follow up on existing work' },
   { key: 'schedules', label: 'Schedules', title: 'Schedules', sub: 'Recurring native work' },
   { key: 'jobs', label: 'Jobs', title: 'Repository jobs', sub: 'Recipes, schedules and results' },
   { key: 'issues', label: 'Issue sources', title: 'Issue sources', sub: 'GitHub and Linear' },
 ];
-const workHref = (page) => page === 'items' ? '#work' : `#work/${page}`;
+const workHref = (page) => page === 'home' ? '#work' : `#work/${page}`;
 const REPOS = ['jlapenna/agent-lcars', 'jlapenna/homelab', 'supersprinklesracing/sprinkles', 'jlapenna/messages-control'];
 
 const RUNS = [
@@ -823,9 +864,9 @@ const QUEUE = [
   ['P3', 'jlapenna/homelab', 'user:jlapenna', 'renovate: group k3s system-upgrade bumps', 'claude', 'placement unavailable', '7m'],
 ];
 const RECENT_WORK = [
-  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'console: keep the Inbox row actions on one edge', 'claude', 'fail', 'failed', '2h ago'],
-  ['P3', 'jlapenna/homelab', 'svc:production-verifier', 'Audit source-landed closure candidates', 'opencode', 'warn', 'parked', '4h ago'],
-  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'telemetry: retain Codex child publications', 'codex', 'ok', 'done', '6h ago'],
+  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'console: keep the Inbox row actions on one edge', 'claude', 'fail', 'failed', '2h ago', 'The phone layout test failed at 390px.'],
+  ['P3', 'jlapenna/homelab', 'svc:production-verifier', 'Audit source-landed closure candidates', 'opencode', 'warn', 'parked', '4h ago', 'Which changes still need production verification?'],
+  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'telemetry: retain Codex child publications', 'codex', 'ok', 'done', '6h ago', 'Child publications are now included in the report.'],
   ['P3', 'supersprinklesracing/sprinkles', 'user:jlapenna', 'members: settle the Strava connect copy', 'claude', 'neutral', 'canceled', '1d ago'],
 ];
 const CLI = [
@@ -1029,13 +1070,15 @@ function claimedPanel() {
 function queuePanel() {
   const rows = QUEUE.map((q) => `<tr><td class="mono">${q[0]}</td><td class="cell-clip" style="width:46%"><span class="ref">${q[1]} · ${q[2]}</span><span class="item-title">${q[3]}</span></td>
     <td><span class="tag">${q[4]}</span></td><td><span class="state busy">running</span><span class="links"><span class="tag">${q[5]}</span></span></td><td class="num">${q[6]}</td></tr>`).join('');
-  return `<section class="panel" data-od-id="panel-work-queue"><div><div class="panel-head"><h2>Admitted queue</h2><span class="count">${QUEUE.length}</span><span class="meta">FIFO within priority · codex & opencode ceiling 1 · oldest 18m</span></div>
+  return `<section class="panel" data-od-id="panel-work-queue"><div><div class="panel-head"><h2>In progress</h2><span class="count">${QUEUE.length}</span><span class="meta">Running and queued</span></div>
     <table class="record-table queue-table"><thead><tr><th>Pri</th><th>Item</th><th>Agent</th><th>State</th><th class="num">Waiting</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
-function recentWorkPanel() {
-  const rows = RECENT_WORK.map((w) => `<tr><td class="mono">${w[0]}</td><td class="cell-clip" style="width:46%"><strong class="work-title">${w[3]}</strong><span class="links work-meta">${w[1]} · ${w[2]}</span></td>
+function recentWorkPanel(title, states, filter) {
+  const items = RECENT_WORK.filter((w) => states.includes(w[6]) && (!filter || filter === w[6]));
+  if (!items.length) return '';
+  const rows = items.map((w) => `<tr><td class="mono">${w[0]}</td><td class="cell-clip" style="width:46%"><strong class="work-title">${w[3]}</strong><span class="links work-meta">${w[1]} · ${w[2]}</span><span class="links">${w[8] || ''}</span></td>
     <td><span class="tag">${w[4]}</span></td><td><span class="state ${w[5]}">${w[6]}</span></td><td class="num">${w[7]}</td></tr>`).join('');
-  return `<section class="panel" data-od-id="panel-recent-work"><div><div class="panel-head"><h2>Recent work</h2><span class="count">${RECENT_WORK.length} shown</span><span class="meta">stopped first · then most recently updated</span></div>
+  return `<section class="panel" data-od-id="panel-${states[0]}"><div><div class="panel-head"><h2>${title}</h2><span class="count">${items.length}</span></div>
     <table class="record-table"><thead><tr><th>Pri</th><th>Item</th><th>Agent</th><th>State</th><th class="num">Updated</th></tr></thead><tbody>${rows}</tbody></table>
     </div></section>`;
 }
@@ -1053,25 +1096,25 @@ function workDetailPanel() {
       </ol>
     </details></div></section>
     <section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">2 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
-    <div class="round" id="round-1" data-od-id="work-detail-round">
+    <details><summary>Earlier rounds (1)</summary><div class="round" id="round-1" data-od-id="work-detail-round">
       <div class="speaker">user:jlapenna · api</div>
       <p class="said">Is the backup volume on pike filling up?</p>
       <div class="speaker">Agent · report</div>
       <p class="said">No. The volume is at 41% and grew 0.3% over the last week. The nightly job finished at 03:12 with no errors.</p>
-      <div class="seen" data-od-id="work-detail-run-evidence">
-        <div><b>Tool calls</b> · 4 (execute 2, read 1, fetch 1; 1 failed; 1 unfinished)</div>
+      <details class="seen" data-od-id="work-detail-run-evidence">
+        <summary>Run details</summary><div><b>Tool calls</b> · 4 (execute 2, read 1, fetch 1; 1 failed; 1 unfinished)</div>
         <div><b>Harness</b> · openclaw · Stopped: end_turn · Tokens: 51,000 in, 2,000 out, 40,000 cached · Context: 53,000 of 200,000 · Cost: USD 0.0450 · Turn: 41 s</div>
-      </div>
+      </details>
     </div>
-    <div class="round" id="round-2" data-od-id="work-detail-round-total">
+    </details><div class="round" id="round-2" data-od-id="work-detail-round-total">
       <div class="speaker">user:jlapenna · console</div>
       <p class="said">And the snapshots volume?</p>
       <div class="speaker">Agent · report</div>
       <p class="said">At 63%, steady since the retention change on the 4th.</p>
-      <div class="seen" data-od-id="work-detail-run-evidence-total">
-        <div><b>Tool calls</b> · 1 (execute 1)</div>
+      <details class="seen" data-od-id="work-detail-run-evidence-total">
+        <summary>Run details</summary><div><b>Tool calls</b> · 1 (execute 1)</div>
         <div><b>Harness</b> · claude · Stopped: end_turn · Tokens: 44,200 total, 1,000 in, 200 out, 40,000 cached, 3,000 written to cache · Turn: 12 s</div>
-      </div>
+      </details><label>Reply to the agent <textarea class="field" placeholder="Ask a follow-up about this result"></textarea></label>
     </div></div></section>`;
 }
 function runnersPanel() {
@@ -1194,7 +1237,57 @@ function schedulesPanel() {
   return `<section class="panel" data-od-id="panel-schedules"><div><div class="panel-head"><h2>Schedules</h2><span class="count">${count}</span><span class="meta">cron in UTC · each occurrence admits one Work item</span></div>
     <table class="record-table"><thead><tr><th>Title</th><th>Cron</th><th>Pipeline</th><th>Enabled</th><th>Next occurrence</th><th>Last item</th></tr></thead>${groups}</table></div></section>`;
 }
+const sampleTasks = [
+    ['decision', 'Choose a retention window', 'How long should we keep telemetry?', 'Parked'],
+    ['retry', 'Fix the phone layout', 'The layout check failed at 390px.', 'Failed'],
+    ['active', 'Add a repository selector', 'Working on the console.', 'Running'],
+    ['report', 'Audit session delivery', 'All 14 sessions were delivered.', 'Completed']
+  ];
+function developerHome(focus) {
+  const threads = sampleTasks;
+  const selected = threads.find(t => t[0] === focus);
+  return `<div class="desk" ${selected ? 'data-selected' : ''}><aside><a href="#work" class="btn btn-primary">＋ Start work</a><h2>Continue work</h2>
+  <a href="#inbox">Answer decisions →</a>
+  ${threads.map(t => `<a href="#work/${t[0]}"><small>${t[3]} · ${esc(t[4] || "agent-lcars")}</small><strong>${esc(t[1])}</strong>${esc(t[2])}</a>`).join('')}
+  <a href="#work/items">Browse all items →</a></aside><section>
+  ${selected ? `<a href="#work">← Back to work</a><h2>${esc(selected[1])}</h2><p>${selected[3]} · ${esc(selected[4] || "agent-lcars")}</p><p>${esc(selected[2])}</p>
+  ${['Running','Canceled'].includes(selected[3]) ? '' : '<textarea class="field" aria-label="Reply" placeholder="Reply to the agent"></textarea><button class="btn btn-primary">Reply</button>'}
+  ${['Parked','Failed'].includes(selected[3]) ? '<button class="btn">Redispatch</button>' : ''}
+  ${!['Completed','Canceled'].includes(selected[3]) ? '<button class="btn">Cancel</button>' : ''}` :
+  `<h2>What do you want to work on?</h2><textarea class="field" aria-label="Description" placeholder="Describe the change or question"></textarea>
+  <p><label><input type="checkbox"> Read-only report</label></p>
+  <p><select class="field" aria-label="Repository">${REPOS.map(r=>`<option>${r}</option>`).join('')}</select> <select class="field" aria-label="Agent">${PIPES.map(a=>`<option>${a}</option>`).join('')}</select></p>
+  <details><summary>More options</summary>Priority · Fallback agents · Screenshot · GitHub issue</details><button class="btn btn-primary">Create work item</button>`}
+  <p role="status">Design example · no live changes</p></section></div>`;
+}
+// Simulated tasks exist only in this tab. Rerender from text, never from user markup.
+document.addEventListener('click', e => {
+  const button=e.target.closest('.desk button');
+  if (!button) return;
+  const pane=button.closest('section');
+  const field=pane.querySelector('textarea');
+  const text=field?.value.trim();
+  const action=button.textContent;
+  if (['Create work item','Reply'].includes(action) && !text) {
+    pane.querySelector('[role=status]').textContent='Enter a request or reply.';
+    field.focus();
+    return;
+  }
+  if (action==='Create work item') {
+    const key='example-'+sampleTasks.length;
+    const target=Array.from(pane.querySelectorAll('select'), el=>el.value).join(' · ');
+    sampleTasks.unshift([key,text,pane.querySelector('input').checked?'Read-only report requested.':'Request queued.', 'Running', target]);
+    location.hash='work/'+key;
+    return;
+  }
+  const task=sampleTasks.find(t=>t[0]===location.hash.split('/')[1]);
+  if (!task) return;
+  task[3]=action==='Cancel'?'Canceled':'Running';
+  task[2]=action==='Reply'?'You replied · '+text:action==='Cancel'?'Canceled in this preview.':'Retry queued.';
+  render(location.hash.slice(1));
+});
 const VIEWS = {
+  home: { create: false, folded: [], tools: [], body: developerHome },
   /* No repository select on the Bridge: its panels summarise the whole fleet. */
   deck: { warn: true, folded: [agentSelect(PIPES)], tools: [find('issue, PR, session id'), asof], primary: '<a class="btn btn-primary push" href="#inbox" data-od-id="primary-action">Review 4 decisions</a>',
     /* What is in flight: runs, then the deploy waits and blocked items beneath
@@ -1212,7 +1305,10 @@ const VIEWS = {
   shuttlebay: { warn: true, folded: [repoSelect(), agentSelect(PIPES)], tools: [windowSeg(['30m', '1h', '24h', '7d'], '30m', ['1h', '24h', '7d']), '<span class="tb-note">Runner telemetry keeps the last 30 minutes</span>', find('runner lane')],
     body: () => `${admissionPanel()}<div class="stack">${fleetPanel()}${runnersPanel()}</div>` },
   work: { create: false, folded: [repoSelect(), agentSelect(PIPES.map((p) => 'agent:' + p)), '<select class="field" aria-label="Activity"><option>All work</option><option>Event-driven work</option></select>', windowSeg(['1h', '24h', '7d', 'all'], 'all')], after: [more('<select class="field" aria-label="State"><option>All states</option><option>running</option><option>done</option><option>parked</option><option>failed</option><option>canceled</option></select><input class="field" aria-label="Principal" placeholder="All principals"><a href="#work">Clear filters</a>')], tools: [find('title, repo, work id')],
-    primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New work</button>', body: () => queuePanel()+recentWorkPanel()+stoppedPanel()+claimedPanel()+workDetailPanel() },
+    body: (filter) => recentWorkPanel('Review next', ['parked','failed'], filter)
+      + (!filter || filter === 'running' ? queuePanel() : '')
+      + recentWorkPanel('Finished', ['done','canceled'], filter)
+      + stoppedPanel()+claimedPanel()+workDetailPanel() },
   /* Work sub-pages: render() picks these for #work/schedules and #work/issues;
      Jobs (#work/jobs) is VIEWS.jobs below. */
   schedules: { folded: [repoSelect()], tools: [find('title, repo, cron')], primary: '<button class="btn btn-primary push" type="button" data-od-id="primary-action">New schedule</button>', body: () => schedulesPanel() },
@@ -1305,8 +1401,14 @@ document.addEventListener('change',e=>{ if(e.target.id==='job-filter') { jobUI.f
 document.addEventListener('submit',e=>{ if(jobUI.pending && e.target.matches('#job-source-form,#job-run-form')) { e.preventDefault(); return; } if(e.target.id==='job-source-form') { e.preventDefault(); const field=$('#job-source-repo'); if(!/^[\w.-]+\/[\w.-]+$/.test(field.value.trim())) { field.setAttribute('aria-invalid','true'); $('#job-source-validation').textContent='Enter a repository as owner/repository.'; field.focus(); return; } jobUI.sourceRepo=field.value.trim(); jobBusy(()=>{ jobUI.sourcePreview=true; drawJobs('#job-source-title'); jobMessage('Source preview ready'); },'Reading repository definitions'); } if(e.target.id==='job-run-form') { e.preventDefault(); const fields=[...e.target.querySelectorAll('[required]')]; const valid=fields.map(jobValidate); if(valid.includes(false)) { fields[valid.indexOf(false)].focus(); return; } const j=job(), values=Object.fromEntries(new FormData(e.target)); jobUI.drafts[j.id]=values; jobBusy(()=>{ if(jobUI.demo==='action-error') { drawJobs('#job-run-form input'); const formError=$('#job-form-error'); if(formError) formError.innerHTML='<p class="job-issue">Admission failed in this example. Your parameters are preserved; choose Populated below to retry.</p>'; jobMessage('Run was not admitted'); } else { jobUI.runs[j.id]=values; jobUI.runForm=false; jobUI.tab='latest'; jobUI.work=false; drawJobs('#job-detail-title'); jobMessage('Manual run queued locally. No backend request was sent'); } },'Submitting manual run'); } });
 document.addEventListener('click',e=>{ const selection=e.target.closest('[data-job-select]'), tab=e.target.closest('[data-job-tab]'), source=e.target.closest('[data-job-source]'), action=e.target.closest('[data-job-action]'); if(selection) { jobUI.listScroll=window.scrollY; jobUI.actionError=''; jobUI.selected=selection.dataset.jobSelect; jobUI.detail=true; jobUI.confirm=false; jobUI.runForm=false; jobUI.work=false; jobUI.tab='overview'; drawJobs('#job-detail-title'); if(window.innerWidth<768) window.scrollTo(0,$('#content').getBoundingClientRect().top+window.scrollY); return; } if(tab) { jobUI.tab=tab.dataset.jobTab; jobUI.runForm=false; jobUI.work=false; drawJobs(`[data-job-tab="${jobUI.tab}"]`); return; } if(source) { jobUI.sourceRepo=source.dataset.jobSource; jobUI.sourcePreview=true; jobUI.sourceRetries=0; drawJobs('#job-source-repo'); jobMessage('Repository source selected'); return; } if(!action || action.disabled) return; const a=action.dataset.jobAction, j=job();if(a==='credentials') { jobUI.credentials=true; drawJobs('#credential-title'); return; } if(a==='credentials-back') { jobUI.credentials=false; drawJobs('[data-job-action="credentials"]'); return; } if(a==='credential-upload') { if (!$('#credential-value').reportValidity()) return; $('#credential-value').value=''; jobUI.credentialCandidate=String(Number(jobUI.credentialVersion)+1); drawJobs(); jobMessage('Version uploaded'); return; } if(a==='credential-promote') { jobUI.credentialVersion=jobUI.credentialCandidate; jobUI.credentialCandidate=''; drawJobs(); jobMessage('Version promoted'); return; }  if(a==='sources'||a==='repair') { clearTimeout(jobLongTimer); clearTimeout(jobTimeout); jobUI.actionError=''; if(jobUI.demo==='loading') jobUI.demo='populated'; jobUI.sources=true; jobUI.sourcePreview=a==='repair'; if(a==='repair') jobUI.sourceRepo=j.repo; drawJobs('#job-source-title'); } else if(a==='close-sources') { jobUI.sources=false; if(['empty','error','offline','loading'].includes(jobUI.demo)) jobUI.demo='populated'; drawJobs('[data-job-action="sources"]'); } else if(a==='back') { jobUI.detail=false; jobUI.runForm=false; jobUI.confirm=false; drawJobs(`[data-job-select="${j.id}"]`); if(window.innerWidth<768) window.scrollTo(0,jobUI.listScroll || 0); } else if(a==='definition') { jobUI.tab='definition'; drawJobs('[data-job-tab="definition"]'); } else if(a==='toggle') { if(j.invalid) return; if(!j.enabled&&!reviewedDefinition(j)) { jobUI.tab='definition'; drawJobs('[data-job-tab="definition"]'); jobMessage('Review the definition and recipe before enabling'); } else { jobUI.confirm=true; jobUI.runForm=false; drawJobs('[data-job-action="confirm-state"]'); } } else if(a==='cancel-state') { jobUI.confirm=false; drawJobs('#job-detail-title'); } else if(a==='confirm-state') { if(j.invalid || (!j.enabled && !reviewedDefinition(j))) return; jobBusy(()=>{ if(jobUI.demo==='action-error') { jobUI.actionError='The state-change request failed. The job remains unchanged.'; drawJobs('[data-job-action="confirm-state"]'); jobMessage('State change failed. Job state is unchanged; choose Populated to retry'); return; } j.enabled=!j.enabled; jobUI.confirm=false; jobUI.tab='overview'; drawJobs('#job-detail-title'); jobMessage(`${j.name} ${j.enabled ? 'enabled' : 'disabled'}`); },'Saving enabled state'); } else if(a==='run') { if(!j.enabled||j.invalid) return; jobUI.runForm=true; drawJobs('#job-run-form input'); } else if(a==='cancel-run') { jobUI.runForm=false; drawJobs('[data-job-action="run"]'); } else if(a==='work'||a==='latest') { jobUI.work=a==='work'; jobUI.tab='latest'; drawJobs('#job-detail-title'); jobMessage(a==='work' ? 'Opened local Work example' : 'Returned to latest run'); } else if(a==='clear-filters') { jobUI.query=''; jobUI.filter='all'; drawJobs('#job-search'); jobMessage('Search and filters cleared'); } else if(a==='cancel-load') { clearTimeout(jobLongTimer); clearTimeout(jobTimeout); jobUI.demo='populated'; drawJobs('#job-search'); jobMessage('Loading canceled'); } else if(a==='reload') { jobStartLoading(); jobBusy(()=>{ clearTimeout(jobLongTimer); clearTimeout(jobTimeout); jobUI.demo='populated'; drawJobs('#job-search'); jobMessage('Example registry restored'); },'Retrying registry'); } else if(a==='retry-source') { jobUI.sourceRetries++; jobUI.retryAt=Date.now(); jobBusy(()=>{ drawJobs('#job-source-title'); jobMessage('Source refresh failed; registered job retained'); },'Retrying source preview',jobUI.sourceRetries===1?550:jobUI.sourceRetries===2?2000:4000); } else if(a==='apply-source') { jobBusy(()=>{ if(jobUI.demo==='action-error') { jobUI.actionError='Source refresh failed. Installed definitions and enabled states are unchanged.'; drawJobs('#job-source-title'); jobMessage('Source refresh failed. Definitions and enabled states are unchanged'); return; } jobUI.sources=false; jobUI.sourcePreview=false; jobUI.demo='populated'; drawJobs('#job-search'); jobMessage('Example definitions refreshed; enabled states unchanged'); },'Refreshing repository definitions'); } });
 
+function areas(d) {
+  const group = (name, keys) => ({ name, pages: keys.map(key => DEST.find(x => x.key === key)) });
+  const developer = group('Developer', ['work', 'inbox', 'sessions']);
+  const diagnostics = group('Diagnostics', ['deck', 'agents', 'shuttlebay', 'costs']);
+  return developer.pages.includes(d) ? [developer, diagnostics] : [diagnostics, developer];
+}
 function renderMenu(d) {
-  $('#menu').innerHTML = `<div class="nav-group"><span class="eyebrow">Navigate</span>${DEST.map((x) => `<a role="menuitem" href="#${x.key}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''}>${x.label}</a>`).join('')}<hr></div>
+  $('#menu').innerHTML = areas(d).map(({name, pages}, i) => `<div class="nav-group ${i ? '' : 'current'}"><span class="eyebrow">${name}</span>${pages.map((x) => `<a role="menuitem" href="#${x.key}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''}>${x.label}</a>`).join('')}<hr></div>`).join('') + `
     <span class="eyebrow">Preferences</span><button class="item" role="menuitem" type="button" id="scheme-toggle" data-od-id="scheme-toggle">Switch to ${document.documentElement.dataset.mantineColorScheme === 'light' ? 'dark' : 'light'} mode</button><button class="item lcars-density-control" role="menuitemcheckbox" type="button" id="density-toggle" data-od-id="compact-tables" aria-checked="${document.documentElement.dataset.density === 'compact'}">Compact tables <span aria-hidden="true">${document.documentElement.dataset.density === 'compact' ? 'On' : 'Off'}</span></button><button class="item" role="menuitem" type="button">Enable decision notifications</button>
     <hr><span class="eyebrow">Console</span><a role="menuitem" href="#" data-od-id="menu-settings">Settings</a><div class="ident"><span class="av">JL</span><span>jlapenna <span class="dim">admin · work.operator</span></span></div>`;
 }
@@ -1324,11 +1426,14 @@ function render(route) {
   // `#work/<page>` opens a Work sub-page; the rail marks Work on each of them.
   const [key, sub] = route.split('/');
   const d = DEST.find((x) => x.key === key) || DEST[0];
-  const page = d.key === 'work' ? WORK_PAGES.find((p) => p.key === sub) || WORK_PAGES[0] : undefined;
+  const page = d.key === 'work' ? WORK_PAGES.find((p) => p.key === (['running','parked','failed','done'].includes(sub) ? 'items' : sub)) || WORK_PAGES[0] : undefined;
   const v = page && page.key !== 'items' ? VIEWS[page.key] : VIEWS[d.key];
   const title = page ? page.title : d.title;
   document.body.dataset.destination = d.key;
   if (page) document.body.dataset.workPage = page.key; else delete document.body.dataset.workPage;
+  $('#paths').hidden = page?.key !== 'items';
+  $('#new-item').onclick = () => $('#brief').showModal();
+  $('#focus').innerHTML = ['All states', 'In progress', 'Parked', 'Failed', 'Completed'].map((label, i) => `<a href="#work/${['items','running','parked','failed','done'][i]}" ${(sub || 'items') === ['items','running','parked','failed','done'][i] ? 'aria-current="page"' : ''}>${label}</a>`).join('');
   const subnav = $('#subnav');
   subnav.hidden = !page;
   subnav.innerHTML = page ? WORK_PAGES.map((p) => `<a href="${workHref(p.key)}" ${p.key === page.key ? 'aria-current="page"' : ''} data-od-id="work-subnav-${p.key}">${p.label}</a>`).join('') : '';
@@ -1343,12 +1448,15 @@ function render(route) {
   $('#sync').innerHTML = `${status[0]}<br>${status[1]}`;
   $('#sync-compact').innerHTML = status[0];
   const create = $('#create');
-  create.hidden = v.create === false;
+  const [area, other] = areas(d);
+  document.body.dataset.area = area.name;
+  create.hidden = area.name === 'Diagnostics' || v.create === false;
   create.classList.toggle('btn-primary', !v.primary);
   create.classList.toggle('btn-secondary', Boolean(v.primary));
-  $('#nav').innerHTML = DEST.map((x, i) => `<a href="#${x.key}" data-accent="${x.accent}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''} data-od-id="nav-${x.key}"><small>0${i + 1}${x.count ? ' · ' + x.count : ''}</small>${x.label}</a>`).join('');
+  $('#nav').innerHTML = `<span class="eyebrow">${area.name}</span>` + area.pages.map((x, i) => `<a href="#${x.key}" data-accent="${x.accent}" data-key="${x.key}" ${x.key === d.key ? 'aria-current="page"' : ''} data-od-id="nav-${x.key}"><small>0${i + 1}${x.count ? ' · ' + x.count : ''}</small>${x.label}</a>`).join('') + `<a class="switch" href="#${other.pages[0].key}" data-key="${other.pages[0].key}">${other.name} →</a>`;
   renderMenu(d);
   const band = $('#warnband');
+  band.hidden = v === VIEWS.work && !v.warn;
   band.classList.toggle('none', !v.warn);
   band.innerHTML = v.warn
     ? `<span class="eyebrow">2 data warnings</span><span>GitHubActionsMainWorkflowFailing ×2 on jlapenna/messages-control (#2469)</span><span class="sep" aria-hidden="true"></span><span>worf NotReady for 12 min · its slot is excluded from admission</span><a href="#">Details</a>`
@@ -1359,7 +1467,7 @@ function render(route) {
     ${v.tools.join('')}
     ${v.after ? `<span class="fold-group">${v.after.join('')}</span>` : ''}
     ${v.primary || ''}`;
-  $('#content').innerHTML = v.body();
+  $('#content').innerHTML = v.body(sub === 'items' ? undefined : sub);
   labelTableFigures();
   if(page?.key === 'jobs') {
     $('#sync').textContent = 'Design prototype · sample data';
@@ -1440,12 +1548,12 @@ document.addEventListener('click', (e) => {
   if (seg && !seg.disabled) seg.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === seg)));
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#menu').hasAttribute('data-open')) { closeMenu(); $('#menu-btn').focus(); } });
-window.addEventListener('hashchange', () => { clearNavPending(); render(location.hash.slice(1)); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { clearNavPending(); render(location.hash.slice(1) || start); window.scrollTo(0, 0); });
 
 try {
   if (localStorage.getItem('lcars.density') === 'compact') document.documentElement.dataset.density = 'compact';
 } catch {}
-let start = 'work/jobs';
+const start = 'work';
 try { document.documentElement.dataset.mantineColorScheme = localStorage.getItem('lcars.scheme') || 'dark'; } catch (e) {}
 render(location.hash.slice(1) || start);
 initializeExampleDigests().catch(() => {});

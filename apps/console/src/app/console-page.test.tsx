@@ -146,11 +146,10 @@ describe('resolveConsolePage', () => {
     const rail = screen.getByRole('navigation', { name: 'Console sections' });
     const menu = screen.getByRole('list', { name: 'Phone menu' });
     for (const [key, label] of [
-      ['deck', 'Bridge'],
+      ['deck', 'Diagnostics'],
       ['inbox', 'Inbox'],
       ['work', 'Work'],
       ['sessions', 'Sessions'],
-      ['costs', 'Costs'],
     ]) {
       const href = within(rail)
         .getByRole('link', { name: new RegExp(label) })
@@ -158,11 +157,8 @@ describe('resolveConsolePage', () => {
       expect(href).toContain('repo=example%2Fconsole');
       expect(menu).toHaveTextContent(`${key} ${href}`);
     }
-    expect(
-      within(rail)
-        .getByRole('link', { name: /Shuttlebay/ })
-        .getAttribute('href'),
-    ).toBe('/shuttlebay');
+    expect(menu).toHaveTextContent('costs /costs?repo=example%2Fconsole');
+    expect(within(rail).queryByRole('link', { name: 'Costs' })).toBeNull();
   });
 
   it('withholds the quick task when the page says the login cannot create work', async () => {

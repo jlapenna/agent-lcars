@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { QuickTaskButton } from './quick-task-button';
+import { QuickTaskDialog } from './quick-task-dialog';
 import {
   createItem,
   createItemWithEvidence,
@@ -49,6 +50,62 @@ describe('New work creation', () => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     (createItem as Mock).mockResolvedValue([undefined, { id: 'created' }]);
+  });
+
+  it('starts in the selected repository even after working elsewhere and keeps a link to the result', async () => {
+    window.localStorage.setItem(
+      'agent-lcars:quick-task-preferences:v1',
+      JSON.stringify({ repoKey: 'other/repo', pipeline: 'codex' }),
+    );
+    render(
+      <MantineProvider>
+        <QuickTaskButton
+          watchedRepos={[{ owner: 'other', name: 'repo' }, REPO]}
+          initialRepoKey="supersprinklesracing/sprinkles"
+        />
+      </MantineProvider>,
+    );
+    await submit();
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+    const { id, spec } = (createItem as Mock).mock.calls[0][0];
+    expect(spec.target.repo).toBe('supersprinklesracing/sprinkles');
+    const receipt = (notifications.update as Mock).mock.calls.at(-1)?.[0];
+    expect(receipt.autoClose).toBe(false);
+    render(<MantineProvider>{receipt.message}</MantineProvider>);
+    expect(
+      screen.getByRole('link', { name: /Open work item/ }),
+    ).toHaveAttribute('href', '/work/' + id);
+  });
+
+  it('keeps the draft target across a live refresh of a scoped workspace', async () => {
+    const other = { owner: 'other', name: 'repo' };
+    const form = (watchedRepos: (typeof REPO)[]) => (
+      <MantineProvider>
+        <QuickTaskDialog
+          watchedRepos={watchedRepos}
+          initialRepoKey="supersprinklesracing/sprinkles"
+        />
+      </MantineProvider>
+    );
+    const { rerender } = render(form([REPO, other]));
+    fireEvent.change(screen.getByLabelText('Goal'), {
+      target: { value: 'Fix the flaky test' },
+    });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Repo' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'other/repo' }));
+    expect(screen.getByRole('combobox', { name: 'Repo' })).toHaveValue(
+      'other/repo',
+    );
+
+    rerender(form([other, REPO]));
+    expect(screen.getByRole('combobox', { name: 'Repo' })).toHaveValue(
+      'other/repo',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+    expect((createItem as Mock).mock.calls[0][0].spec.target.repo).toBe(
+      'other/repo',
+    );
   });
 
   it('files no GitHub issue unless the checkbox is ticked', async () => {
@@ -102,6 +159,7 @@ describe('New work creation', () => {
     renderButton();
     fireEvent.click(await screen.findByRole('button', { name: 'New work' }));
     await screen.findByRole('dialog');
+    fireEvent.click(screen.getByText('Fallback agents'));
     fireEvent.click(screen.getByRole('checkbox', { name: 'codex' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
     await waitFor(() =>
@@ -109,6 +167,8 @@ describe('New work creation', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'New work' }));
     await screen.findByRole('dialog');
+    if (!screen.getByText('Fallback agents').closest('details')?.open)
+      fireEvent.click(screen.getByText('Fallback agents'));
     expect(screen.getByRole('checkbox', { name: 'codex' })).toBeChecked();
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Try the authorized alternate after a limit' },

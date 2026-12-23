@@ -97,6 +97,8 @@ export function workSectionsHref(
 ): string {
   const params = new URLSearchParams(workListHref(query).split('?')[1] ?? '');
   const { stoppedCursor, sel } = sections;
+  // Either parameter already selects Items. Keep saved preview URLs stable.
+  if (stoppedCursor || sel) params.delete('view');
   if (stoppedCursor) {
     params.set(
       'stoppedCursor',

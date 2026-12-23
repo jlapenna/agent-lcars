@@ -166,6 +166,12 @@ What each destination shows, and where a thing can be opened, is owned by
 [`docs/console-information-architecture.md`](../docs/console-information-architecture.md).
 This rule covers the frame those destinations share.
 
+Work Home uses the compact header at every width. The space normally
+occupied by fleet readouts goes to the list of items and a wide writing
+surface. Use one split workspace with a hairline divider, status marks,
+a clear selection and a prominent action. Phones stack the composer and
+list and open a selected conversation on its own.
+
 Every primary destination puts its content in `ConsoleWorkspace`. The frame
 owns the ground, the edge, the warning band and the toolbar band; a route
 decides only how information is arranged inside it, by naming one of the
@@ -248,8 +254,11 @@ and grows with the rail if navigation wraps. Never restore a fixed desktop
 height or place navigation beside the title: long session titles and refresh
 metadata must not squeeze each other out of the frame.
 
-The rail has seven destinations, in `CONSOLE_DESTINATIONS` order; Settings opens
-from the console menu. A destination with sub-pages (Work: Items, Schedules,
+The rail names the active workspace and numbers its modules from 01. A
+separate, outlined link at the trailing edge switches workspaces. Developer
+shows Work, Inbox and Sessions. Diagnostics shows Bridge, Agents, Shuttlebay
+and Costs. Only Diagnostics shows runner and token blocks, including in the
+compact strip. Settings opens from the console menu. A destination with sub-pages (Work: Items, Schedules,
 Jobs, Issue sources) opens each with one sub-navigation row above its
 workspace: square segment modules at the 52% accent, the current one at full
 accent, while the rail keeps the destination current. The row wraps rather

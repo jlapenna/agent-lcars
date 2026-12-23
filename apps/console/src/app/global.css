@@ -458,6 +458,8 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
 }
 
 .console-utility-menu {
+  max-height: 80dvh;
+  overflow-y: auto;
   max-width: calc(100vw - 16px);
 }
 
@@ -483,6 +485,44 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.lcars-area-label,
+.lcars-area-switch {
+  font:
+    600 var(--lcars-text-sm)/1 var(--font-display),
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: var(--lcars-tracking-eyebrow);
+}
+.lcars-area-label {
+  color: var(--lcars-ink-dim);
+  margin-right: var(--lcars-space-2);
+}
+.lcars-area-switch {
+  /* Reduced motion sets a duration on every element. Keep focus immediate. */
+  transition-property: background-color, color;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lcars-space-2);
+  min-height: var(--lcars-target-min);
+  padding-inline: var(--lcars-space-3);
+  border: 1px solid var(--lcars-control-border);
+  color: var(--lcars-ink);
+  text-decoration: none;
+}
+.lcars-area-switch:hover,
+.lcars-area-switch:has(> .lcars-nav-pending) {
+  background: var(--lcars-accent);
+  color: var(--lcars-ink-on-accent);
+}
+
+@media (max-width: 47.99em) {
+  .lcars-area-label,
+  .lcars-area-switch {
+    display: none;
+  }
 }
 
 /* Flat color-blocked modules. An LCARS control is a solid area of color, not
@@ -1524,6 +1564,9 @@ a.lcars-readout .lcars-readout__detail {
 /* The frame's two standard bands, owned here rather than restated by each
    route (#1828). Both sit on the one ground: the warning band is marked by
    its status-colour leading edge, the toolbar only by the hairline below. */
+.console-workspace__warnings:not(:has(> :not(script, template, [hidden]))) {
+  display: none;
+}
 .console-workspace__warnings {
   padding: 9px 16px;
   border-bottom: 1px solid var(--lcars-hairline);
@@ -1955,6 +1998,38 @@ a.lcars-readout .lcars-readout__detail {
 .lcars-markdown a:hover {
   color: var(--lcars-link);
   text-decoration: underline;
+}
+
+.item-paths,
+.item-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--lcars-space-3);
+}
+.item-paths {
+  margin-block: var(--lcars-space-4);
+  gap: var(--lcars-space-3);
+}
+.item-path {
+  min-width: 0;
+  border-inline-start: 3px solid var(--lcars-accent);
+  padding-inline-start: var(--lcars-space-3);
+}
+.item-path > a {
+  color: var(--lcars-accent-ink);
+  font-size: var(--lcars-text-md);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--lcars-target-min);
+}
+.item-path .console-subnav {
+  margin-bottom: 0;
+}
+.item-path .mantine-Button-root {
+  min-height: var(--lcars-target-min);
+  background: var(--lcars-accent);
+  color: var(--lcars-ink-on-accent);
 }
 
 /* ---- Sessions archive (#253) ---- */
@@ -5208,5 +5283,238 @@ a.lcars-readout .lcars-readout__detail {
      steps in past it rather than running under it. */
   .decision-row[data-selected] .decision-row__link {
     padding-left: 12px;
+  }
+}
+
+/* A writing surface needs the width of the compact frame at every size. */
+.console-compact .console-subnav {
+  gap: var(--lcars-space-4);
+  margin-bottom: 0;
+}
+.console-compact .console-subnav__option {
+  flex: none;
+  padding: 0 var(--lcars-space-1);
+  background: transparent;
+  color: var(--lcars-ink-dim);
+  min-height: var(--lcars-target-min);
+  border-bottom: 3px solid transparent;
+}
+.console-compact .console-subnav__option:is([data-active], :hover) {
+  color: var(--lcars-ink);
+  border-color: var(--lcars-accent);
+}
+.thread-layout {
+  display: grid;
+  grid-template-columns: clamp(18rem, 29vw, 25rem) minmax(0, 1fr);
+  min-height: calc(100dvh - 210px);
+  overflow-wrap: anywhere;
+}
+.thread-layout a {
+  color: var(--lcars-accent-ink);
+  text-underline-offset: 3px;
+}
+.thread-list {
+  border-right: 1px solid var(--lcars-hairline);
+  min-width: 0;
+  max-height: max(30rem, calc(100dvh - 210px));
+  overflow: auto;
+  scrollbar-width: thin;
+  scroll-margin-top: 16px;
+}
+.thread-list-head {
+  display: grid;
+  gap: var(--lcars-space-3);
+  padding: var(--lcars-space-5);
+  font-size: 0.9375rem;
+}
+.thread-list > p {
+  margin: 0;
+  padding: 16px 24px;
+  color: var(--lcars-ink-dim);
+}
+.thread-list-head h2 {
+  margin: 0;
+  font:
+    600 1.625rem/1.15 var(--font-display),
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: var(--lcars-tracking-eyebrow);
+}
+.thread-list-head .thread-inbox {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--lcars-ink);
+  padding: 0 12px;
+  min-height: var(--lcars-target-min);
+  border: 1px solid var(--lcars-control-border);
+  border-inline-start: 4px solid var(--lcars-amber);
+  text-decoration: none;
+}
+.thread-group h3 {
+  margin: 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 24px;
+  border-top: 1px solid var(--lcars-hairline);
+  font:
+    600 1rem/1.2 var(--font-display),
+    sans-serif;
+  letter-spacing: var(--lcars-tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--lcars-ink-dim);
+}
+.thread-group h3 span,
+.thread-link small {
+  font:
+    0.8125rem/1.4 var(--font-mono),
+    monospace;
+  color: var(--lcars-ink-dim);
+}
+.thread-group .thread-link {
+  display: grid;
+  gap: 6px;
+  color: var(--lcars-ink);
+  border-left: 4px solid transparent;
+  border-top: 1px solid var(--lcars-hairline);
+  padding: 16px 20px;
+  text-decoration: none;
+}
+.thread-link:focus-visible {
+  outline-offset: -4px;
+}
+.thread-group .thread-link:is(:hover, [aria-current]),
+.thread-inbox:hover {
+  border-left-color: var(--lcars-accent);
+  background: color-mix(in srgb, var(--lcars-accent) 12%, transparent);
+}
+.thread-link strong {
+  font-size: 1.0625rem;
+  line-height: 1.32;
+}
+.thread-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  color: var(--lcars-ink-dim);
+}
+.thread-meta {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--lcars-ink-dim);
+  font-size: 0.875rem;
+}
+.thread-pane {
+  padding: clamp(24px, 3vw, 48px);
+  width: 100%;
+  max-width: 64rem;
+  min-width: 0;
+  margin-inline: auto;
+}
+.thread-pane h2 {
+  font-size: clamp(1.75rem, 2.8vw, 2.75rem);
+  line-height: 1.13;
+  letter-spacing: -0.018em;
+  margin: 16px 0 28px;
+}
+.thread-pane .lcars-eyebrow {
+  color: var(--lcars-accent-ink);
+}
+.thread-pane textarea {
+  padding: 16px;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  background: var(--lcars-surface);
+  border-color: var(--lcars-control-border);
+}
+.thread-pane textarea:focus {
+  border-color: var(--lcars-accent);
+}
+.thread-pane .mantine-Button-root {
+  min-height: var(--lcars-target-min);
+}
+.thread-pane .mantine-Button-root[data-variant='filled']:not(:disabled) {
+  background: var(--lcars-accent);
+  color: var(--lcars-ink-on-accent);
+  padding-inline: 28px;
+}
+.thread-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 16px;
+}
+.thread-jump {
+  display: none;
+}
+.thread-conversation {
+  border-block: 1px solid var(--lcars-hairline);
+  padding-block: 24px;
+  margin-block: 20px;
+}
+.thread-conversation [data-testid='agent-turn'] {
+  border-inline-start: 4px solid var(--lcars-accent);
+  padding-inline-start: 16px;
+}
+.composer-settings,
+.dialog-settings {
+  display: grid;
+  gap: 16px;
+  align-items: end;
+}
+.composer-settings {
+  grid-template-columns: 2fr 1fr 1fr;
+  margin-block: 12px;
+}
+.composer-settings > * {
+  min-width: 0;
+}
+@media (max-width: 64em) {
+  .composer-settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .composer-settings > :first-child {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 47.99em) {
+  .console-compact .console-subnav {
+    gap: 0 10px;
+  }
+  .thread-layout {
+    display: flex;
+    flex-direction: column-reverse;
+    min-height: 0;
+  }
+  .thread-layout[data-selected] .thread-list {
+    display: none;
+  }
+  .thread-list {
+    border-right: 0;
+    max-height: none;
+    border-top: 1px solid var(--lcars-hairline);
+  }
+  .thread-jump {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .thread-pane {
+    padding: 16px;
+  }
+  .thread-pane h2 {
+    margin: 8px 0 16px;
+  }
+  .thread-list-head {
+    padding: 16px;
+  }
+  .thread-group .thread-link {
+    padding: 14px 12px;
   }
 }

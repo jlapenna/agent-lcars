@@ -61,7 +61,7 @@ test('placement and provider start remain distinct on Bridge, Work and canonical
       .getByRole('row')
       .filter({ hasText: runId });
     await expect(row.getByTestId('execution-status')).toContainText(label);
-    await page.goto('/work');
+    await page.goto('/work?view=items');
     await expect(
       page
         .getByTestId(`work-card-${NATIVE_WORK_ID}`)

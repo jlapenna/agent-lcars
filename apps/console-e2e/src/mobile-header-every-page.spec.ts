@@ -23,20 +23,6 @@ const DESKTOP_VIEWPORTS = [
   { width: 1024, height: 800 },
   { width: 1280, height: 900 },
 ] as const;
-/* The console's destinations, in rail order (see CONSOLE_DESTINATIONS in
-   console-navigation.ts). Spelled out here the same way
-   lcars-interaction-states.spec.ts does rather than imported, so the e2e
-   project stays independent of the console's own source. */
-const CONSOLE_DESTINATIONS = [
-  'Bridge',
-  'Inbox',
-  'Shuttlebay',
-  'Agents',
-  'Work',
-  'Sessions',
-  'Costs',
-] as const;
-
 const AUTHENTICATED_VIEWS = [
   { name: 'Bridge', path: '/', current: 'deck', overflowMenu: true },
   {
@@ -208,7 +194,8 @@ async function expectOneHeaderOverflowMenu(
 /* Work's sub-pages and the sub-navigation entry each one marks current
    (docs/console-information-architecture.md); credentials counts as Jobs. */
 const WORK_SUBPAGES = [
-  { path: '/work', current: 'Items' },
+  { path: '/work', current: 'Home' },
+  { path: '/work?view=items', current: 'Items' },
   { path: '/work/schedules', current: 'Schedules' },
   { path: '/work/jobs', current: 'Jobs' },
   { path: '/work/jobs/credentials', current: 'Jobs' },
@@ -251,6 +238,7 @@ test.describe('shared mobile header on every console page and view @mobile-layou
           const subnav = page.getByRole('navigation', { name: 'Work pages' });
           const links = subnav.getByRole('link');
           await expect(links).toHaveText([
+            'Home',
             'Items',
             'Schedules',
             'Jobs',
@@ -367,6 +355,13 @@ test.describe('shared mobile header on every console page and view @mobile-layou
 
   for (const viewport of DESKTOP_VIEWPORTS) {
     for (const view of AUTHENTICATED_VIEWS) {
+      const diagnostic = ['deck', 'shuttlebay', 'agents', 'costs'].includes(
+        view.current,
+      );
+      const links = diagnostic
+        ? ['Bridge', 'Agents', 'Shuttlebay', 'Costs', 'Developer']
+        : ['Work', 'Inbox', 'Sessions', 'Diagnostics'];
+
       test(`fits ${view.name} in a ${viewport.width}px viewport`, async ({
         page,
       }) => {
@@ -380,12 +375,9 @@ test.describe('shared mobile header on every console page and view @mobile-layou
           view.overflowMenu,
         );
 
-        // Every destination stays reachable on the rail at this width; nothing
-        // is dropped from it, and nothing is pushed off the side of the
-        // document to make room. `expectOneSharedMobileHeader` above asserts
-        // the document width itself.
         const rail = page.locator('nav[aria-label="Console sections"]');
-        for (const name of CONSOLE_DESTINATIONS) {
+        await expect(rail.getByRole('link')).toHaveCount(links.length);
+        for (const name of links) {
           await expect(
             rail.getByRole('link', { name, exact: true }),
           ).toBeVisible();

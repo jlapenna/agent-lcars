@@ -34,7 +34,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
 }) => {
   await seedWorkPagination();
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto('/work');
+  await page.goto('/work?view=items');
   // The Work sub-navigation keeps Schedules one tap away on a phone.
   await expect(
     page
@@ -110,7 +110,9 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   // Stopped work is read by its stored sort key (#3566), so a park older than
   // the newest 200 tasks is on Work's first stopped-work page, not behind a
   // cursor.
-  await page.goto(`/work?repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}`);
+  await page.goto(
+    `/work?view=items&repo=${encodeURIComponent(E2E_FIXTURE_REPOSITORY)}`,
+  );
   await expect(page.getByTestId('parked-work-panel')).toContainText(
     'Pagination fixture 1',
   );

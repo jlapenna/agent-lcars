@@ -18,7 +18,24 @@ lands, a route that still differs from it is unfinished work, not an exception.
 
 ## Destinations
 
-The rail has seven destinations. Settings is reached from the console menu.
+The route selects one of two workspaces. Every destination and detail keeps
+its URL, access rule and single implementation. A bookmark or Back restores
+the workspace without a stored mode.
+
+- **Developer** opens on Work. Use Work to start and unblock items, Inbox to
+  answer decisions and read reports, and Sessions to follow outcomes and open
+  transcripts. Sign-in and the installed app start at `/work`.
+- **Diagnostics** opens on Bridge (`/`, including existing filtered and
+  selection links). Follow live dispatches there, inspect agent cooldowns in
+  Agents, runner capacity in Shuttlebay and spend in Costs. Refresh and
+  investigation links stay available. New work belongs to Developer.
+
+The rail shows the current workspace's destinations in the order above and
+a separate link to the other workspace's home. The brand opens the current
+home. The menu links directly to the other workspace's pages, including the
+scoped Sessions ↔ Costs links. Compact menus show both groups, current first.
+Filter destinations by permission before drawing groups or switches. A Work-only
+login sees Work alone. Settings stays in the menu and uses Developer navigation.
 
 | Destination | Owns                                                                                                                                     | Route         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -32,12 +49,13 @@ The rail has seven destinations. Settings is reached from the console menu.
 
 Work has four sub-pages, shown as one sub-navigation row on each of them:
 
-| Sub-page      | Shows                                                        | Route             |
-| ------------- | ------------------------------------------------------------ | ----------------- |
-| Items         | Admitted queue, stopped work, claimed idle work, recent work | `/work`           |
-| Schedules     | Recurring native work                                        | `/work/schedules` |
-| Jobs          | Repository jobs, their sources and credentials               | `/work/jobs`      |
-| Issue sources | Issue sources that admit work                                | `/work/issues`    |
+| Sub-page      | Shows                                                                       | Route              |
+| ------------- | --------------------------------------------------------------------------- | ------------------ |
+| Home          | Start a task and act on recent work                                         | `/work`            |
+| Items         | Search, filter and page through the full list, stopped work and idle claims | `/work?view=items` |
+| Schedules     | Recurring native work                                                       | `/work/schedules`  |
+| Jobs          | Repository jobs, their sources and credentials                              | `/work/jobs`       |
+| Issue sources | Issue sources that admit work                                               | `/work/issues`     |
 
 The row shows all four sub-pages to every visitor and marks the current one;
 `/work/jobs/credentials` marks Jobs. Each sub-page keeps its own access rule
@@ -55,6 +73,46 @@ Bridge link to stopped work (`/?stoppedCursor=` with no other selection, or
 keeping `repo`, `agent` and `q`. Each saved link lands on the page that now
 owns the state it names, with that state; the exceptions below say where a
 link lands on less than it showed.
+
+## Developer journeys
+
+Work opens as a two-pane developer workspace. Its compact frame keeps the
+shared destination links and account controls and omits the fleet rail and
+readout strip. The left pane groups the latest native items by what a
+developer can do next. It links to decisions and to the complete Items
+view. The primary pane starts with a full-size inline composer. Selecting
+an item (`?focus=<id>`) replaces the composer with its conversation, status,
+result links and permitted actions. Open the full item for edits, provenance,
+run records or sessions. On a phone, show the chosen task on its own with
+a way back to the list. Keep repository scope across these steps.
+
+Items keeps the full toolbar, paging and the stopped and idle sections.
+Existing filter and preview URLs still open Items. A repository alone
+scopes Home. Both views use the same Work permissions, reads and mutations.
+
+1. **Start work**. New work starts with the desired change or question.
+   The developer chooses a repository and can request a read-only report.
+   A watched repository in scope takes precedence over a remembered default.
+   Keep agent and priority visible, with fallback routing behind a disclosure.
+   Show the target and a link to the created item until dismissed. Schedules,
+   Jobs and Issue sources remain available through Work pages.
+2. **Continue work**. Answer decisions opens the repository's Inbox for an
+   admin. In Items, In progress, Parked, Failed and Completed focus the list
+   on one state. All states clears that focus. Keep other Work filters,
+   restart paging and clear any stopped preview. Avoid empty queue panels
+   when a state excludes them. State shortcuts use the same Work access
+   as the list. A stopped item is not necessarily a human decision.
+   On each page, lead with **Review next** (parked and failed), followed by
+   **In progress** (including queued work) and **Finished** (completed or
+   canceled). Omit empty groups. Show a short preview of the latest agent
+   message on inactive items so developers can choose what to open. Keep
+   provider ceilings out of Work. Show read warnings only for actual problems.
+3. **Act on an item**. Read the latest exchange, answer a question, retry
+   after a failure, or follow up on a result without starting another item.
+   Running native work can be canceled. Replies require a stopped or
+   completed round. The source, recipe and GitHub admission rules still
+   decide which actions are available. Keep evidence and run records
+   available for investigation without interleaving them with the reply.
 
 ## Agents
 
@@ -137,9 +195,10 @@ address follows the item's anchor, which is either a native work id or a GitHub
 issue, never both. One helper turns an anchor into its address; call sites do
 not choose between the two routes.
 
-The item page has, in order: the summary, the source (issue or native
-description, with edit where allowed, then any source activity), the item's
-actions, then Timeline, Conversation, Runs, Sessions and Deliverables. A section the
+The item page leads with the summary and Conversation. Earlier rounds fold
+above the latest, and each round's execution evidence opens on demand.
+Actions follow the exchange, then Deliverables, Source (including edit and
+source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
@@ -167,8 +226,9 @@ previews through the same row component the lists use.
 
 ## Figures
 
-Fleet-wide figures are drawn once, by the frame, on every route, for a
-maintainer login. They are fleet-wide: no page filter narrows them. They
+Maintainers see queue depth and merges in both workspaces. Diagnostics adds
+runner availability and tokens. The table gives the full Diagnostics order.
+Each workspace shows its own destination counts. They are fleet-wide: no page filter narrows them. They
 refresh every 30 seconds, and a figure that could not be read shows `—`,
 never 0. The frame never shows a figure it can no longer vouch for:
 
@@ -319,7 +379,7 @@ Recorded exceptions:
 - A finished run's reference and title open its session page, or a preview
   when it has no session, rather than its item page as on the old Agents
   page; the row keeps an "item" link to the item page.
-- The item page puts Actions above Conversation.
+- The item page puts Actions immediately after Conversation.
 - A preview's meta line shows the effective provider.
 - The autoscaler and token-rate read warnings appear on Shuttlebay only.
 - The Work rail pill no longer shows queue depth; the frame's readout strip
@@ -671,7 +731,7 @@ fallback, which is the real header with the declared title and destination
 over a skeleton of the declared rows; the gate; the rail, header and readout
 strip; the utility cluster at both breakpoints, with the phone's destination
 menu; and one function, `consoleNavigationHrefs`, that gives the rail and the
-phone menu the same links. Those links keep the page's repository on Bridge,
+phone menu the same scoped targets. Those links keep the page's repository on Bridge,
 Inbox, Work, Sessions and Costs, and the archive query (window `days`,
 `source`, `issue`, `agent`, `q`) on Sessions and Costs. Shuttlebay's link is
 always fleet-wide. Error, not-found and login pages use the frame without the
@@ -704,7 +764,7 @@ that list sessions (Sessions, Costs).
 | -------------------- | ------------------------------- | ----------------------------------------------------------- | -------------------------------- |
 | Bridge               | agent, find                     | Clear repository, data age; Inbox summary as primary        | `repo`, `sel`                    |
 | Shuttlebay           | repository, agent, window, find | window fixed to 30m, longer ones drawn disabled with a note | —                                |
-| Work                 | repository, agent, window, find | activity; More: state, principal; New work as primary       | `sel`                            |
+| Work                 | repository, agent, window, find | activity; More: state, principal; creation above filters    | `sel`                            |
 | Work › Issue sources | repository                      | tracker; Refresh as primary                                 | —                                |
 | Sessions             | repository, agent, window, find | More: source                                                | `view`, `issue`, `window`, `sel` |
 | Costs                | repository, agent, window, find | source; Export ledger as primary                            | `issue`                          |

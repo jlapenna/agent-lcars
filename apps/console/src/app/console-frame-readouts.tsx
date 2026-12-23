@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
+import type { ConsoleArea } from './console-navigation';
 import { useConsoleNavigationKeys } from './console-navigation-context';
 import {
   compactNumber,
@@ -20,11 +21,11 @@ const UNAVAILABLE = '—';
 
 /**
  * The rail's readout blocks (design/fleet-console.html): fleet online, queue
- * depth, tokens and merges over the last day, and the date. The same figures
- * on every route. Maintainer data only; other sessions see the frame alone.
+ * depth, tokens and merges over the last day, and the date. Runner and token figures
+ * belong to Diagnostics. Only maintainers see figures.
  */
 /** The rail's figures, shared by the rail and its narrow-screen strip. */
-function useRailFigures() {
+function useRailFigures(area: ConsoleArea) {
   const state = useShellReadouts();
   const now = useMinuteClock();
   const readouts = state.status === 'ready' ? state.readouts : undefined;
@@ -92,11 +93,18 @@ function useRailFigures() {
     },
   ];
 
-  return { blocks, now, maintainer };
+  return {
+    blocks:
+      area === 'Diagnostics'
+        ? blocks
+        : blocks.filter(({ key }) => key === 'queue' || key === 'merged'),
+    now,
+    maintainer,
+  };
 }
 
-export function RailReadouts() {
-  const { blocks, now } = useRailFigures();
+export function RailReadouts({ area }: { area: ConsoleArea }) {
+  const { blocks, now } = useRailFigures(area);
   return (
     <div className="lcars-rail-body" aria-label="Fleet readouts" role="group">
       {blocks.map((block) => (
@@ -131,8 +139,8 @@ const STRIP_LABELS: Record<string, string> = {
 /** Below 64em the rail is hidden, so its readouts ride a line under the
  * header: the date and the same figures, short-labelled, wrapping rather
  * than clipping on the narrowest phones. */
-export function ReadoutStrip() {
-  const { blocks, now, maintainer } = useRailFigures();
+export function ReadoutStrip({ area }: { area: ConsoleArea }) {
+  const { blocks, now, maintainer } = useRailFigures(area);
   // The date and figures arrive after mount, so the strip reserves the lines
   // they fill (global.css) rather than pushing the page down twice.
   return (

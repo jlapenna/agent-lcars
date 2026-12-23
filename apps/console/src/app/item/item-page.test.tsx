@@ -112,16 +112,16 @@ describe('native item page', () => {
     expect(screen.getByRole('button', { name: /Reply/i })).toBeInTheDocument();
   });
 
-  it('orders source, actions, then the history sections, under one title heading', () => {
+  it('puts the conversation next to actions and deliverables before execution history', () => {
     renderDetail(parkedItem);
     expect(sectionOrder()).toEqual([
-      'Source',
-      'Actions',
-      'Timeline',
       'Conversation',
+      'Actions',
+      'Deliverables',
+      'Source',
+      'Timeline',
       'Runs',
       'Sessions',
-      'Deliverables',
       'External artifacts',
     ]);
     expect(screen.queryByRole('link', { name: 'Add healthz' })).toBeNull();
@@ -363,13 +363,13 @@ describe('GitHub item page', () => {
       }),
     );
     expect(sectionOrder()).toEqual([
-      'Source',
-      'Actions',
-      'Timeline',
       'Conversation',
+      'Actions',
+      'Deliverables',
+      'Source',
+      'Timeline',
       'Runs',
       'Sessions',
-      'Deliverables',
       'External artifacts',
     ]);
     expect(screen.getByTestId('work-spec-snapshot')).toBeInTheDocument();

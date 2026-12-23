@@ -665,15 +665,22 @@ select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: poi
 
         <section class="panel" data-od-id="nav-primary">
           <div>
-            <div class="panel-head"><h3>Destination rail</h3><span class="count">6</span><span class="meta">production order</span></div>
-            <nav class="nav" id="dest-rail" aria-label="Destinations, specimen">
-              <a href="#navigation" data-key="deck" data-accent="amber" aria-current="true"><small>01</small>Bridge</a>
-              <a href="#navigation" data-key="inbox" data-accent="blue"><small>02</small>Inbox</a>
-              <a href="#navigation" data-key="shuttlebay" data-accent="blue"><small>03</small>Shuttlebay</a>
-              <a href="#navigation" data-key="work" data-accent="violet"><small>04</small>Work</a>
-              <a href="#navigation" data-key="sessions" data-accent="teal"><small>05</small>Sessions</a>
-              <a href="#navigation" data-key="costs" data-accent="gold"><small>06</small>Costs</a>
-            </nav>
+            <div class="panel-head"><h3>Workspace navigation</h3><span class="meta">Both rail states</span></div>
+            <div id="dest-rail">
+              <p class="eyebrow">Developer</p>
+              <nav class="nav" aria-label="Developer specimen">
+                <a href="#navigation" data-key="work" data-accent="violet"><small>01</small>Work</a>
+                <a href="#navigation" data-key="inbox" data-accent="blue"><small>02</small>Inbox</a>
+                <a href="#navigation" data-key="sessions" data-accent="teal"><small>03</small>Sessions</a>
+              </nav>
+              <p class="eyebrow">Diagnostics</p>
+              <nav class="nav" aria-label="Diagnostics specimen">
+                <a href="#navigation" data-key="deck" data-accent="amber" aria-current="true"><small>01</small>Bridge</a>
+                <a href="#navigation" data-key="agents" data-accent="teal"><small>02</small>Agents</a>
+                <a href="#navigation" data-key="shuttlebay" data-accent="blue"><small>03</small>Shuttlebay</a>
+                <a href="#navigation" data-key="costs" data-accent="gold"><small>04</small>Costs</a>
+              </nav>
+            </div>
             <p id="dest-readback" role="status" aria-live="polite">Current destination: Bridge · amber</p>
             <p class="note">Select a destination and this sheet takes its accent, the way a route takes it from the page shell. A resting module is its own accent at 52%; the current one reaches full signal. The selected module carries the wait: it flashes between the two once a navigation outlasts 120 ms, and holds full signal under reduced motion. Below 48em the modules move into the ⋯ menu. Settings is not a destination; it opens from that menu.</p>
           </div>
@@ -681,14 +688,15 @@ select.field { appearance: auto; padding-inline-end: var(--space-2); cursor: poi
 
         <section class="panel" data-od-id="subnav-specimen">
           <div>
-            <div class="panel-head"><h3>Sub-navigation</h3><span class="count">4</span><span class="meta">Work pages</span></div>
+            <div class="panel-head"><h3>Sub-navigation</h3><span class="count">5</span><span class="meta">Work pages</span></div>
             <nav class="subnav" id="work-subnav" data-accent="violet" aria-label="Work pages, specimen">
-              <a href="#navigation" aria-current="page">Items</a>
+              <a href="#navigation" aria-current="page">Home</a>
+              <a href="#navigation">Items</a>
               <a href="#navigation">Schedules</a>
               <a href="#navigation">Jobs</a>
               <a href="#navigation">Issue sources</a>
             </nav>
-            <p class="note">A destination with sub-pages opens each of them with one row of square segment modules above its workspace: every module at the 52% accent, the current one at full signal. Work has four, and its rail module stays current on each, so the row takes Work’s violet. The row wraps onto a second line on a narrow phone rather than scrolling, and below 64em every module is a 44px target.</p>
+            <p class="note">A destination with sub-pages opens each of them with one row of square segment modules above its workspace: every module at the 52% accent, the current one at full signal. Work has five, and its rail module stays current on each, so the row takes Work’s violet. The row wraps onto a second line on a narrow phone rather than scrolling, and below 64em every module is a 44px target.</p>
           </div>
         </section>
 

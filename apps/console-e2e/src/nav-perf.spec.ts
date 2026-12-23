@@ -16,7 +16,18 @@ import { E2E_ADMIN_HEADERS } from './util/e2e-test-utils';
  * Ready = the URL reached the destination, the active pill is the target,
  * and no streaming fallback or loading status remains on screen.
  */
-const LOOP = ['Work', 'Inbox', 'Sessions', 'Costs', 'Bridge'];
+const LOOP = ['Work', 'Inbox', 'Sessions', 'Bridge', 'Costs', 'Bridge'];
+function railLink(page: Page, label: string) {
+  const name =
+    label === 'Work'
+      ? 'Developer'
+      : label === 'Bridge' && new URL(page.url()).pathname === '/sessions'
+        ? 'Diagnostics'
+        : label;
+  return page
+    .getByRole('navigation', { name: 'Console sections' })
+    .getByRole('link', { name, exact: true });
+}
 const ROUNDS = process.env['E2E_GREP']?.includes('navperf') ? 5 : 1;
 // CI runs 10 navigations, normally under 1 s each, inside the default 90 s
 // ceiling. Only the measured run (5 rounds, 30 navigations) needs more.
@@ -80,12 +91,7 @@ test('@navperf rail navigation keeps the frame and skips skeletons', async ({
   // Warm every route once so the measurement is steady-state navigation,
   // not first-compile or cold-cache cost.
   for (const label of LOOP) {
-    await page
-      .getByRole('navigation', { name: 'Console sections' })
-      .first()
-      .getByRole('link', { name: label, exact: false })
-      .first()
-      .click();
+    await railLink(page, label).click();
     await waitReady(page, label);
   }
 
@@ -118,11 +124,7 @@ test('@navperf rail navigation keeps the frame and skips skeletons', async ({
         const w = window as unknown as { __railHome?: Element | null };
         w.__railHome = document.querySelector('[data-testid="rail-home"]');
       });
-      const link = page
-        .getByRole('navigation', { name: 'Console sections' })
-        .first()
-        .getByRole('link', { name: label, exact: false })
-        .first();
+      const link = railLink(page, label);
       await link.waitFor();
       const start = await page.evaluate(() => performance.now());
       await link.click();

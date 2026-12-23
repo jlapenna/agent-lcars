@@ -219,7 +219,11 @@ test.describe('Work operator access', () => {
       page
         .getByRole('navigation', { name: 'Console sections' })
         .getByRole('link'),
-    ).toHaveCount(7);
+    ).toHaveCount(4);
+    await page.getByRole('link', { name: 'Diagnostics', exact: true }).click();
+    await expect(page).toHaveURL('/');
+    await page.getByRole('link', { name: 'Developer', exact: true }).click();
+    await expect(page).toHaveURL('/work');
     await expect(
       page
         .getByRole('navigation', { name: 'Work pages' })
@@ -235,6 +239,6 @@ test.describe('Work operator access', () => {
     });
     expect(streamCheck).toBe(200);
     await page.goto('/login');
-    await expect(page).toHaveURL('/');
+    await expect(page).toHaveURL('/work');
   });
 });

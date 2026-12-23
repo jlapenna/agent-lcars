@@ -1,5 +1,4 @@
-import { QUEUE_PIPELINE_MAX_LIVE_CLAIMS } from '@agent-lcars/orchestrator';
-import type { ItemState, ItemView } from '@agent-lcars/work/derive';
+import type { ItemView } from '@agent-lcars/work/derive';
 import {
   Stack,
   TableTbody,
@@ -14,17 +13,6 @@ import { admittedAt, ItemRow, priorityOf } from '../item-row';
 import { OpsPanel } from '../ops-primitives';
 
 export { admittedAt } from '../item-row';
-
-/** parked < running < done < canceled - a parked item is the one most
- *  likely to need attention (it settled without success and nobody has
- *  redispatched it yet), so it sorts to the top of recent work. */
-const STATE_ORDER: Record<ItemState, number> = {
-  failed: -1,
-  parked: 0,
-  running: 1,
-  done: 2,
-  canceled: 3,
-};
 
 type Priority = ItemView['spec']['priority'];
 
@@ -68,41 +56,25 @@ function WorkTable({
 function WorkPanel({
   title,
   items,
-  meta,
+  id,
   admitted,
   form,
 }: {
   title: string;
   items: ItemView[];
-  meta: string;
+  id: string;
   admitted: boolean;
   form: 'table' | 'card';
 }) {
-  const empty = admitted ? 'Nothing admitted is waiting or running.' : 'None.';
+  if (!items.length) return null;
   return (
     <OpsPanel
       title={title}
       count={items.length}
-      meta={meta}
-      data-testid={
-        form === 'card'
-          ? undefined
-          : admitted
-            ? 'work-admitted-queue'
-            : 'work-recent'
-      }
+      data-testid={form === 'table' ? id : undefined}
+      meta={admitted ? 'Running and queued' : undefined}
     >
-      {items.length === 0 ? (
-        form === 'card' ? (
-          <Text c="dimmed" size="sm" className="item-cards__empty">
-            {empty}
-          </Text>
-        ) : (
-          <Text c="dimmed" size="sm" py="sm">
-            {empty}
-          </Text>
-        )
-      ) : form === 'card' ? (
+      {form === 'card' ? (
         items.map((item) => (
           <ItemRow key={item.id} form="card" item={item} admitted={admitted} />
         ))
@@ -124,65 +96,46 @@ export function admittedQueue(items: ItemView[]): ItemView[] {
     );
 }
 
-/** Everything else: stopped work first, then most recently updated. */
-export function recentWork(items: ItemView[]): ItemView[] {
-  return items
-    .filter((item) => item.state !== 'running')
-    .sort(
-      (a, b) =>
-        STATE_ORDER[a.state] - STATE_ORDER[b.state] ||
-        b.updatedAt.localeCompare(a.updatedAt),
-    );
-}
-
-/**
- * The `/work` list as design/fleet-console.html draws it: an "Admitted
- * queue" panel (Pri · Item · Agent · State · Waiting) and the rest of the
- * page's items as "Recent work" in the same columns. Server-safe (no hooks).
- * Below `sm` both become one card list, with the same grouping.
- */
+/** Surface decisions and failures ahead of the queue on each loaded page. */
 export function WorkList({ items }: { items: ItemView[] }) {
-  if (items.length === 0) {
+  if (!items.length)
     return (
       <Text c="dimmed" size="sm">
         No work items yet.
       </Text>
     );
-  }
-
+  const latest = items
+    .filter((item) => item.state !== 'running')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const review = latest.filter(
+    (item) => item.state === 'failed' || item.state === 'parked',
+  );
   const queue = admittedQueue(items);
-  const recent = recentWork(items);
-  // Oldest across priorities, not the head of the queue.
-  const oldest = queue
-    .map(admittedAt)
-    .reduce<string | undefined>(
-      (min, at) => (min === undefined || at < min ? at : min),
-      undefined,
-    );
-
-  const queueMeta = [
-    'FIFO within priority',
-    providerCeilingMeta(),
-    oldest && `oldest ${relativeAge(oldest)}`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  const recentMeta = 'stopped first · then most recently updated';
+  const finished = latest.filter(
+    (item) => item.state === 'done' || item.state === 'canceled',
+  );
 
   const groups = (form: 'table' | 'card') => (
     <>
       <WorkPanel
-        title="Admitted queue"
-        items={queue}
-        admitted
-        meta={queueMeta}
+        title="Review next"
+        id="work-review"
+        items={review}
+        admitted={false}
         form={form}
       />
       <WorkPanel
-        title="Recent work"
-        items={recent}
+        title="In progress"
+        id="work-admitted-queue"
+        items={queue}
+        admitted
+        form={form}
+      />
+      <WorkPanel
+        title="Finished"
+        id="work-finished"
+        items={finished}
         admitted={false}
-        meta={recentMeta}
         form={form}
       />
     </>
@@ -203,38 +156,4 @@ export function WorkList({ items }: { items: ItemView[] }) {
       </Stack>
     </>
   );
-}
-
-/** Server-rendered age for a panel caption; rows use RelativeTime. */
-/** The mockup's `codex & opencode ceiling 1`: the server-owned live-claim
- * ceilings, providers sharing a ceiling named together. Codex's ceiling
- * applies only near a shared-login refresh (pipelineLiveClaimCeiling), so the
- * static caption omits it; live admission status reports the one in force. */
-export function providerCeilingMeta(
-  ceilings: Readonly<Record<string, number | undefined>> = {
-    ...QUEUE_PIPELINE_MAX_LIVE_CLAIMS,
-    codex: undefined,
-  },
-): string | undefined {
-  const byCeiling = new Map<number, string[]>();
-  for (const [pipeline, ceiling] of Object.entries(ceilings).sort()) {
-    if (ceiling === undefined) continue;
-    byCeiling.set(ceiling, [...(byCeiling.get(ceiling) ?? []), pipeline]);
-  }
-  const parts = [...byCeiling].map(
-    ([ceiling, pipelines]) => `${pipelines.join(' & ')} ceiling ${ceiling}`,
-  );
-  return parts.length === 0 ? undefined : parts.join(' · ');
-}
-
-function relativeAge(iso: string): string {
-  const minutes = Math.max(
-    0,
-    Math.round((Date.now() - Date.parse(iso)) / 60_000),
-  );
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24
-    ? `${hours}h ${minutes % 60}m`
-    : `${Math.floor(hours / 24)}d`;
 }

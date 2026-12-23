@@ -66,7 +66,7 @@ describe('ConsoleAppShell', () => {
     ).toHaveTextContent('Session detail');
   });
 
-  it('links the rail brand to the console root', () => {
+  it('links the rail brand to the workspace home', () => {
     render(
       <MantineProvider>
         <ConsoleAppShell current="sessions" title="Sessions" subtitle="All">
@@ -75,7 +75,7 @@ describe('ConsoleAppShell', () => {
       </MantineProvider>,
     );
 
-    expect(screen.getByTestId('rail-home')).toHaveAttribute('href', '/');
+    expect(screen.getByTestId('rail-home')).toHaveAttribute('href', '/work');
     expect(screen.getByTestId('rail-home')).toHaveAttribute(
       'data-prefetch',
       'false',

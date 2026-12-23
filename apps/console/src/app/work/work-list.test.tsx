@@ -3,12 +3,7 @@ import { MantineProvider } from '@mantine/core';
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import {
-  admittedAt,
-  admittedQueue,
-  providerCeilingMeta,
-  WorkList,
-} from './work-list';
+import { admittedAt, admittedQueue, WorkList } from './work-list';
 
 const item: ItemView = {
   id: '01J5Z3K9QX8F0N2B4V6C8D1E3G',
@@ -78,12 +73,17 @@ describe('WorkList', () => {
       { ...item, id: '01J5Z3K9QX8F0N2B4V6C8D1E3J', state: 'done' },
       item,
     ]);
+    expect(
+      within(screen.getByTestId('work-cards'))
+        .getAllByRole('heading', { hidden: true })
+        .map((node) => node.textContent),
+    ).toEqual(['Review next', 'In progress', 'Finished']);
     const queue = screen.getByTestId('work-admitted-queue');
-    expect(within(queue).getByText('Admitted queue')).toBeInTheDocument();
+    expect(within(queue).getByText('In progress')).toBeInTheDocument();
     expect(
       within(queue).getAllByRole('link', { name: /Add healthz/ }),
     ).toHaveLength(1);
-    const recent = within(screen.getByTestId('work-recent')).getAllByRole(
+    const recent = within(screen.getByTestId('work-review')).getAllByRole(
       'link',
       { name: /Add healthz/ },
     );
@@ -91,13 +91,14 @@ describe('WorkList', () => {
     expect(screen.getAllByText('parked')[0]).toBeInTheDocument();
   });
 
-  it('keeps the phone Recent work head when nothing has stopped', () => {
+  it('omits empty panels and provider limits on phones', () => {
     renderList([
       { ...item, id: '01J5Z3K9QX8F0N2B4V6C8D1E3H', state: 'running' },
     ]);
     const cards = screen.getByTestId('work-cards');
-    expect(within(cards).getByText('Recent work')).toBeInTheDocument();
-    expect(within(cards).getByText('None.')).toBeInTheDocument();
+    expect(
+      within(cards).queryByText(/Finished|Review next|ceiling/),
+    ).toBeNull();
   });
 
   it('orders the admitted queue by priority, FIFO within a priority', () => {
@@ -195,6 +196,7 @@ describe('WorkList', () => {
       },
       { ...item, id: '01J5Z3K9QX8F0N2B4V6C8D1E3H', state: 'done' },
     ]);
+    expect(screen.getAllByText('# Findings')).toHaveLength(2);
     expect(screen.getAllByText('done · report').length).toBeGreaterThan(0);
     expect(screen.getAllByText('done').length).toBeGreaterThan(0);
   });
@@ -203,19 +205,5 @@ describe('WorkList', () => {
     renderList([]);
     expect(screen.getByText(/No work items yet/)).toBeInTheDocument();
     expect(screen.queryByTestId('work-cards')).toBeNull();
-  });
-});
-
-describe('providerCeilingMeta', () => {
-  it('names providers that share a ceiling together', () => {
-    expect(providerCeilingMeta({ opencode: 1, codex: 1 })).toBe(
-      'codex & opencode ceiling 1',
-    );
-    expect(
-      providerCeilingMeta({ opencode: 1, codex: 2, claude: undefined }),
-    ).toBe('codex ceiling 2 · opencode ceiling 1');
-    expect(providerCeilingMeta({})).toBeUndefined();
-    // Codex is bounded only near a shared-login refresh, never statically.
-    expect(providerCeilingMeta()).not.toContain('codex');
   });
 });

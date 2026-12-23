@@ -108,59 +108,70 @@ export function Conversation({
   item: ItemView;
   canViewSessions?: boolean;
 }) {
+  const rounds = item.runs.map((run, index) => {
+    const isFirstRound = index === 0;
+    const clawQuestion = clawRoundQuestion(run);
+    const humanText =
+      clawQuestion ??
+      run.reply ??
+      (isFirstRound
+        ? (run.issue?.description ?? item.spec.description)
+        : undefined);
+    const humanPrincipal =
+      clawQuestion !== undefined || (isFirstRound && run.reply === undefined)
+        ? item.origin.principal
+        : (run.replyPrincipal ?? 'unknown');
+    const humanChannel =
+      clawQuestion !== undefined || (isFirstRound && run.reply === undefined)
+        ? item.origin.channel
+        : (run.replyChannel ?? 'unknown');
+    const session = item.sessions.find(
+      (s) => s.runId === run.runId && !isClaudeSubagentSessionId(s.sessionId),
+    );
+    return (
+      <Stack key={run.runId} gap="xs">
+        {run.issue ? <IssueSourceLink issue={run.issue} /> : null}
+        <ProviderFallbackSummary run={run} />
+        {humanText !== undefined && (
+          <HumanTurn
+            text={humanText}
+            principal={humanPrincipal}
+            channel={humanChannel}
+          />
+        )}
+        {(run.result?.summary === 'park' ||
+          run.result?.summary === 'handoff-summary') && (
+          <HumanNeededSummary actions={run.result.humanNeededActions} />
+        )}
+        {run.result?.message !== undefined && (
+          <AgentTurn
+            message={run.result.message}
+            report={run.result.summary === 'report'}
+            resultRef={resultRefs(run.result)}
+            sessionId={session?.sessionId}
+            canViewSessions={canViewSessions}
+          />
+        )}
+        {run.evidence && (
+          <details className="lcars-disclosure">
+            <summary className="lcars-disclosure__summary">Run details</summary>
+            <RunEvidenceSummary run={run} />
+          </details>
+        )}
+      </Stack>
+    );
+  });
   return (
     <Stack gap="md">
-      {item.runs.map((run, index) => {
-        const isFirstRound = index === 0;
-        const clawQuestion = clawRoundQuestion(run);
-        const humanText =
-          clawQuestion ??
-          run.reply ??
-          (isFirstRound
-            ? (run.issue?.description ?? item.spec.description)
-            : undefined);
-        const humanPrincipal =
-          clawQuestion !== undefined ||
-          (isFirstRound && run.reply === undefined)
-            ? item.origin.principal
-            : (run.replyPrincipal ?? 'unknown');
-        const humanChannel =
-          clawQuestion !== undefined ||
-          (isFirstRound && run.reply === undefined)
-            ? item.origin.channel
-            : (run.replyChannel ?? 'unknown');
-        const session = item.sessions.find(
-          (s) =>
-            s.runId === run.runId && !isClaudeSubagentSessionId(s.sessionId),
-        );
-        return (
-          <Stack key={run.runId} gap="xs">
-            {run.issue ? <IssueSourceLink issue={run.issue} /> : null}
-            <ProviderFallbackSummary run={run} />
-            {humanText !== undefined && (
-              <HumanTurn
-                text={humanText}
-                principal={humanPrincipal}
-                channel={humanChannel}
-              />
-            )}
-            {(run.result?.summary === 'park' ||
-              run.result?.summary === 'handoff-summary') && (
-              <HumanNeededSummary actions={run.result.humanNeededActions} />
-            )}
-            {run.result?.message !== undefined && (
-              <AgentTurn
-                message={run.result.message}
-                report={run.result.summary === 'report'}
-                resultRef={resultRefs(run.result)}
-                sessionId={session?.sessionId}
-                canViewSessions={canViewSessions}
-              />
-            )}
-            <RunEvidenceSummary run={run} />
-          </Stack>
-        );
-      })}
+      {rounds.length > 1 && (
+        <details className="lcars-disclosure">
+          <summary className="lcars-disclosure__summary">
+            Earlier rounds ({rounds.length - 1})
+          </summary>
+          <Stack gap="md">{rounds.slice(0, -1)}</Stack>
+        </details>
+      )}
+      {rounds.at(-1)}
     </Stack>
   );
 }

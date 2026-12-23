@@ -123,5 +123,7 @@ export function workListHref(params: WorkListParams): string {
   for (const [key, value] of Object.entries(params)) {
     if (value) query.set(key, value);
   }
+  if (![...query.keys()].some((key) => key !== 'repo'))
+    query.set('view', 'items');
   return `/work${query.size ? `?${query}` : ''}`;
 }

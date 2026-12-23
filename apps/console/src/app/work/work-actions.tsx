@@ -172,6 +172,11 @@ export function WorkActions({
         <Stack gap={4}>
           <Textarea
             label="Reply to the agent"
+            description={
+              state === 'done'
+                ? 'Request a follow-up on this item.'
+                : 'Reply with new instructions, or redispatch to retry without a reply.'
+            }
             value={replyText}
             onChange={(event) => setReplyText(event.currentTarget.value)}
             placeholder="Reply to the agent..."
@@ -195,6 +200,7 @@ export function WorkActions({
         {canRedispatch && (
           <Button
             size="compact-sm"
+            variant={canReply ? 'default' : 'filled'}
             aria-label={named('Redispatch')}
             disabled={isPending}
             loading={isPending}

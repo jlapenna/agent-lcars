@@ -77,8 +77,8 @@ test.describe('LCARS pill nav interaction states', () => {
   test('hovering a pill tints it, and leaving restores it', async ({
     page,
   }) => {
-    await page.goto('/');
-    // Sessions, not Bridge: the active pill is filled, so it has a non
+    await page.goto('/work');
+    // Sessions, not Work: the active pill is filled, so it has a non
     // transparent background before any hover and can't show the change.
     const before = await backgroundOf(page, 'Sessions');
     await sessionsPill(page).hover();
@@ -91,7 +91,7 @@ test.describe('LCARS pill nav interaction states', () => {
   });
 
   test('pressing a pill scales it down and releases', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/work');
     const pill = sessionsPill(page);
     const box = await pill.boundingBox();
     expect(box).not.toBeNull();
@@ -111,8 +111,6 @@ test.describe('LCARS pill nav interaction states', () => {
   test('Tab reaches every pill and each shows the focus ring', async ({
     page,
   }) => {
-    await page.goto('/');
-
     const ringOf = (name: string) =>
       nav(page)
         .getByRole('link', { name })
@@ -126,40 +124,46 @@ test.describe('LCARS pill nav interaction states', () => {
           };
         });
 
-    for (const name of [
-      'Bridge',
-      'Inbox',
-      'Shuttlebay',
-      'Agents',
-      'Work',
-      'Sessions',
-      'Costs',
-    ]) {
-      await nav(page).getByRole('link', { name }).focus();
-      const ring = await ringOf(name);
-      expect(ring.style).toBe('solid');
-      expect(ring.width).toBe('2px');
-      // Offset, not inset: the ring is drawn clear of the pill's own fill,
-      // which is what keeps it legible on the amber-filled active pill —
-      // #42's specific worry.
-      expect(ring.offset).toBe('2px');
-      expect(ring.color).not.toBe('rgba(0, 0, 0, 0)');
+    for (const [path, labels] of [
+      ['/work', ['Work', 'Inbox', 'Sessions', 'Diagnostics']],
+      ['/', ['Bridge', 'Agents', 'Shuttlebay', 'Costs', 'Developer']],
+    ] as const) {
+      await page.goto(path);
+      await expect(
+        page.locator('.console-header:not([data-streaming-fallback])'),
+      ).toBeVisible();
+      for (const name of labels) {
+        await nav(page).getByRole('link', { name }).focus();
+        const ring = await ringOf(name);
+        expect(ring.style).toBe('solid');
+        expect(ring.width, name).toBe('2px');
+        // Offset, not inset: the ring is drawn clear of the pill's own fill,
+        // which is what keeps it legible on the amber-filled active pill —
+        // #42's specific worry.
+        expect(ring.offset).toBe('2px');
+        expect(ring.color).not.toBe('rgba(0, 0, 0, 0)');
+      }
     }
   });
 
   test('keyboard focus actually walks the nav in order', async ({ page }) => {
-    await page.goto('/');
-    await deckPill(page).focus();
+    await page.goto('/work');
+    await workPill(page).focus();
     await page.keyboard.press('Tab');
     await expect(inboxPill(page)).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(shuttlebayPill(page)).toBeFocused();
+    await expect(sessionsPill(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(
+      nav(page).getByRole('link', { name: 'Diagnostics' }),
+    ).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(deckPill(page)).toHaveAttribute('aria-current', 'page');
+    await deckPill(page).focus();
     await page.keyboard.press('Tab');
     await expect(nav(page).getByRole('link', { name: 'Agents' })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(workPill(page)).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(sessionsPill(page)).toBeFocused();
+    await expect(shuttlebayPill(page)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(nav(page).getByRole('link', { name: 'Costs' })).toBeFocused();
   });
@@ -176,7 +180,7 @@ test.describe('pill nav transitions honor prefers-reduced-motion', () => {
     test.use({ contextOptions: { reducedMotion: 'no-preference' } });
 
     test('keeps its real transition duration', async ({ page }) => {
-      await page.goto('/');
+      await page.goto('/work');
       await expect(sessionsPill(page)).toBeVisible();
       await expect.poll(() => navTransitionSeconds(page)).toBeGreaterThan(0.05);
     });
@@ -186,7 +190,7 @@ test.describe('pill nav transitions honor prefers-reduced-motion', () => {
     test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
     test('collapses the transition to effectively zero', async ({ page }) => {
-      await page.goto('/');
+      await page.goto('/work');
       // global.css clamps to 0.01ms rather than 0 (keeping transitionend
       // firing), so this is a threshold, not an equality.
       await expect(sessionsPill(page)).toBeVisible();
@@ -204,7 +208,7 @@ test.describe('overlays inherit the LCARS theme', () => {
       page,
     }) => {
       await page.setViewportSize(viewport);
-      await page.goto('/');
+      await page.goto('/work?view=items');
       const trigger = page.getByRole('button', {
         name: 'New work',
         exact: true,
@@ -234,7 +238,7 @@ test.describe('overlays inherit the LCARS theme', () => {
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto('/');
+      await page.goto('/work?view=items');
       await page.getByRole('button', { name: 'New work' }).click();
       const dialog = page.getByRole('dialog');
       await dialog
@@ -292,7 +296,7 @@ test.describe('overlays inherit the LCARS theme', () => {
   test('the New work modal opens, is dismissible, and uses the app fonts', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/work?view=items');
     await page.getByRole('button', { name: 'New work' }).click();
 
     const dialog = page.getByRole('dialog');
@@ -324,7 +328,7 @@ test.describe('overlays inherit the LCARS theme', () => {
   test('New work persists urgent priority and resets the next draft to normal', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/work?view=items');
     await page.getByRole('button', { name: 'New work' }).click();
     const dialog = page.getByRole('dialog');
     const priority = dialog.getByRole('combobox', { name: 'Priority' });
@@ -333,7 +337,7 @@ test.describe('overlays inherit the LCARS theme', () => {
     await dialog.getByLabel('Description').fill('Verify urgent Work priority');
     await dialog.getByRole('button', { name: 'Create work item' }).click();
     const receipt = page.getByRole('link', {
-      name: /^Work item created as work:/,
+      name: /^Open work item/,
     });
     await expect(receipt).toBeVisible();
     const href = await receipt.getAttribute('href');
@@ -358,24 +362,34 @@ test.describe('overlays inherit the LCARS theme', () => {
   test('New work submits one repository-explicit native item', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/work?view=items');
     await page.getByRole('button', { name: 'New work' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Description').fill('Verify native Work contract');
     await dialog.getByRole('button', { name: 'Create work item' }).click();
 
     const receipt = page.getByRole('link', {
-      name: /^Work item created as work:/,
+      name: /^Open work item/,
     });
     await expect(receipt).toBeVisible();
     await expect(receipt).toHaveAttribute('href', /^\/work\//);
     await expect(dialog).toBeHidden();
+    await receipt.click();
+    await expect(
+      page.getByRole('heading', {
+        level: 1,
+        name: 'Verify native Work contract',
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Cancel', exact: true }),
+    ).toBeVisible();
   });
 
   test('New work remembers the selected agent after a page reload', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/work?view=items');
     await page.getByRole('button', { name: 'New work' }).click();
     let dialog = page.getByRole('dialog');
     await dialog.getByRole('combobox', { name: 'Agent' }).click();

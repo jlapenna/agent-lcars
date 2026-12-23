@@ -27,6 +27,7 @@ export function ConsoleCommandUtilities({
   refreshesAuthoritativeQueue = false,
   includeNavigation = false,
   includeQuickTask = true,
+  current,
   navigationHrefs,
 }: {
   watchedRepos: WatchedRepo[];
@@ -38,6 +39,7 @@ export function ConsoleCommandUtilities({
    * the production admin grant by default; `/work` resolves the signed-in
    * principal explicitly because that route also admits ungranted users. */
   includeQuickTask?: boolean;
+  current?: NavKey;
   navigationHrefs?: Partial<Record<NavKey, string>>;
 }) {
   return (
@@ -57,6 +59,7 @@ export function ConsoleCommandUtilities({
       <QueueUtilityMenu
         repositoryUrl={consoleRepositoryUrl()}
         includeNavigation={includeNavigation}
+        current={current}
         navigationHrefs={navigationHrefs}
         signOutControl={<SignOutButton />}
       />

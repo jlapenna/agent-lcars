@@ -6,11 +6,7 @@ import { type ReactNode, useState } from 'react';
 import type { SessionArchiveQuery } from '@/lib/session-archive';
 
 import { consoleNavigationHrefs } from './console-hrefs';
-import {
-  CONSOLE_DESTINATIONS,
-  consoleDestinations,
-  type NavKey,
-} from './console-navigation';
+import { consoleAreas, type NavKey } from './console-navigation';
 import { useConsoleNavigationKeys } from './console-navigation-context';
 import {
   useShellFiguresStale,
@@ -20,7 +16,7 @@ import {
 import { LinkPendingSignal } from './link-pending-signal';
 
 /**
- * A rail pill that prefetches on intent, not on sight. Every page shows every
+ * A rail pill that prefetches on intent, not on sight. Every page shows its
  * destination pill, and each section's App Shell is rendered per session on the
  * server, so viewport prefetching rendered every section on the instance
  * serving the page in view, for sections the user mostly never opened.
@@ -106,22 +102,27 @@ export function ConsoleNavRail({
   // never depends on a value that can still change.
   const showCountSlot =
     useShellIdentity()?.user.grants.includes('admin') ?? false;
+  const [area, other] = consoleAreas(current, allowedKeys);
+  const target = other?.pages[0];
+  const active =
+    allowedKeys && !allowedKeys.includes(current) && current !== 'settings'
+      ? area?.pages[0]?.key
+      : current;
   return (
     <nav className="lcars-nav" aria-label="Console sections">
-      {consoleDestinations(allowedKeys).map((item) => (
+      {area && <span className="lcars-area-label">{area.name}</span>}
+      {area?.pages.map((item, index) => (
         <IntentPrefetchLink
           key={item.key}
           href={hrefs[item.key] ?? item.href}
           className="lcars-nav-pill"
           data-destination={item.key}
           data-accent={item.accent}
-          data-active={item.key === current ? '' : undefined}
-          aria-current={item.key === current ? 'page' : undefined}
+          data-active={item.key === active ? '' : undefined}
+          aria-current={item.key === active ? 'page' : undefined}
         >
           <small className="lcars-nav-index" aria-hidden="true">
-            {String(
-              CONSOLE_DESTINATIONS.findIndex(({ key }) => key === item.key) + 1,
-            ).padStart(2, '0')}
+            {String(index + 1).padStart(2, '0')}
             {showCountSlot && NAV_COUNT_KEYS.includes(item.key) ? (
               <span className="lcars-nav-count">
                 {counts[item.key] === undefined ? '' : ` · ${counts[item.key]}`}
@@ -132,6 +133,15 @@ export function ConsoleNavRail({
           <LinkPendingSignal />
         </IntentPrefetchLink>
       ))}
+      {target && (
+        <IntentPrefetchLink
+          className="lcars-area-switch"
+          href={hrefs[target.key] ?? target.href}
+        >
+          {other.name} <span aria-hidden="true">→</span>
+          <LinkPendingSignal />
+        </IntentPrefetchLink>
+      )}
     </nav>
   );
 }

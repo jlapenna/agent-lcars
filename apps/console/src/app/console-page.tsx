@@ -14,7 +14,7 @@ import {
   consoleNavigationHrefs,
   type ConsoleNavigationScope,
 } from './console-hrefs';
-import type { NavKey } from './console-navigation';
+import { consoleArea, type NavKey } from './console-navigation';
 import { NavSuspense } from './nav-suspense';
 import { NavPageLoading } from './page-loading';
 
@@ -40,6 +40,8 @@ export interface ConsolePageView {
   /** Replaces the declared title once data names the page (a session or
    * an issue). */
   title?: string;
+  /** Give the split view the full width normally used for readouts. */
+  compact?: boolean;
   subtitle: ReactNode;
   /** When the page shows cached data: its age, in place of the load time. */
   dataAt?: string;
@@ -90,12 +92,17 @@ export function gateConsolePage(
 /** The header's utility cluster at both breakpoints. The phone's copy adds
  * the destination menu, whose links are the rail's. */
 function PageUtilities({
+  current,
   utilities = {},
   scope = {},
-}: Pick<ConsolePageView, 'utilities' | 'scope'>) {
+}: Pick<ConsolePageView, 'utilities' | 'scope'> & { current: NavKey }) {
   const shared = {
+    current,
+    navigationHrefs: consoleNavigationHrefs(scope),
     watchedRepos: getWatchedRepos(),
-    includeQuickTask: utilities.includeQuickTask ?? true,
+    includeQuickTask:
+      consoleArea(current) === 'Developer' &&
+      (utilities.includeQuickTask ?? true),
     initialRepoKey: utilities.initialRepoKey,
     sourceIdentities: utilities.sourceIdentities,
     refreshesAuthoritativeQueue: utilities.refreshesAuthoritativeQueue,
@@ -106,11 +113,7 @@ function PageUtilities({
         <ConsoleCommandUtilities {...shared} />
       </div>
       <div className="console-utilities--mobile">
-        <ConsoleCommandUtilities
-          {...shared}
-          includeNavigation
-          navigationHrefs={consoleNavigationHrefs(scope)}
-        />
+        <ConsoleCommandUtilities {...shared} includeNavigation />
       </div>
     </>
   );
@@ -129,13 +132,18 @@ export async function resolveConsolePage<RouteProps>(
   return (
     <ConsoleAppShell
       current={spec.current}
+      compact={view.compact}
       title={view.title ?? spec.title}
       subtitle={view.subtitle}
       dataAt={view.dataAt}
       repoFilter={view.scope?.repoFilter}
       archiveQuery={view.scope?.archiveQuery}
       utilities={
-        <PageUtilities utilities={view.utilities} scope={view.scope} />
+        <PageUtilities
+          current={spec.current}
+          utilities={view.utilities}
+          scope={view.scope}
+        />
       }
     >
       {view.body}

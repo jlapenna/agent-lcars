@@ -98,7 +98,7 @@ test.describe('Bridge destination summaries @smoke', () => {
     );
     await expect(sessionsSummary).toContainText('Runs finished · 24h');
     const workSummary = summaries.getByRole('link', { name: /^Work/ });
-    await expect(workSummary).toHaveAttribute('href', '/work');
+    await expect(workSummary).toHaveAttribute('href', '/work?view=items');
     await expect(workSummary).toContainText('Admitted queue');
     // Work's sub-pages and the review budget each have their own summary.
     for (const [name, href] of [
@@ -201,7 +201,6 @@ test.describe('Bridge destination summaries @smoke', () => {
     await page.goto('/sessions?repo=supersprinklesracing%2Fsprinkles');
     const rail = page.getByRole('navigation', { name: 'Console sections' });
     for (const [destination, path] of [
-      ['deck', '/'],
       ['inbox', '/inbox'],
       ['work', '/work'],
     ]) {
@@ -220,12 +219,13 @@ test.describe('Bridge destination summaries @smoke', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/?repo=supersprinklesracing%2Fsprinkles&agent=claude');
     const rail = page.getByRole('navigation', { name: 'Console sections' });
-    await expect(rail.locator('a[data-destination="work"]')).toHaveAttribute(
+    await expect(rail.getByRole('link', { name: 'Developer' })).toHaveAttribute(
       'href',
       '/work?repo=supersprinklesracing%2Fsprinkles',
     );
+    await page.getByRole('button', { name: 'More console options' }).click();
     await expect(
-      rail.locator('a[data-destination="sessions"]'),
+      page.getByRole('menuitem', { name: 'Sessions' }),
     ).toHaveAttribute(
       'href',
       '/sessions?repo=supersprinklesracing%2Fsprinkles',
@@ -247,8 +247,8 @@ test.describe('Bridge destination summaries @smoke', () => {
   test('keeps Find on the way from Sessions to Costs', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/sessions?q=4145');
-    const rail = page.getByRole('navigation', { name: 'Console sections' });
-    await expect(rail.locator('a[data-destination="costs"]')).toHaveAttribute(
+    await page.getByRole('button', { name: 'More console options' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Costs' })).toHaveAttribute(
       'href',
       '/costs?q=4145',
     );

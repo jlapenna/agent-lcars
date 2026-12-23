@@ -23,7 +23,7 @@ test.describe('/costs workspace @smoke', () => {
     const workspace = page.getByRole('region', { name: 'Cost ledger' });
     await expectDesktopBridgeHeader(header);
     await expect(workspace).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New work' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New work' })).toHaveCount(0);
     await expect(header.getByRole('button', { name: 'Refresh' })).toBeVisible();
     await expect(page.getByTestId('session-ledger')).toBeVisible();
     await expect(page.getByTestId('spend-breakdowns')).toBeVisible();
@@ -199,7 +199,7 @@ test.describe('/costs workspace @smoke', () => {
     );
     await expect(header.getByRole('link', { name: 'Costs' })).toBeVisible();
     await expect(header.getByRole('link', { name: 'Bridge' })).toBeVisible();
-    await expect(header.getByRole('link', { name: 'Inbox' })).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Developer' })).toBeVisible();
     await expect(
       header.getByRole('link', { name: 'Shuttlebay' }),
     ).toBeVisible();

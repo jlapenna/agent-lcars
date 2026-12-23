@@ -35,8 +35,10 @@ prototype updates it there too. A maintainer's decision about the console
 outranks an older drawing — record it here rather than let the two disagree.
 Decisions the prototype already carries:
 
-- The rail has seven destinations: Bridge, Inbox, Shuttlebay, Agents, Work,
-  Sessions and Costs, in the console's order and accents. Settings opens from
+- Developer groups Work, Inbox and Sessions. Diagnostics groups Bridge,
+  Agents, Shuttlebay and Costs and adds runners and tokens to the frame.
+  The rail links to the other workspace and the menu lists its destinations.
+  Compact menus show both groups. Settings opens from
   the ⋮ menu. Agents shows the Agent state table (state, runs and sessions
   now, provider queue, last 24 hours, last run) above Active dispatches and
   CLI sessions, whose left edges line up with it.
@@ -53,19 +55,19 @@ Decisions the prototype already carries:
 - Work includes an Issue sources sub-page for GitHub and Linear, with source links, current status, target repository, existing Work links, bounded refresh and explicit Run controls. Source refresh never dispatches work.
 - Jobs is a Work sub-page, not a destination
   ([`docs/console-information-architecture.md`](../docs/console-information-architecture.md)).
-  Every Work sub-page (Items, Schedules, Jobs with its Credentials view, Issue
-  sources) opens with one sub-navigation row above its workspace: square
-  segment modules at the secondary strength, the current one at full accent,
-  wrapping onto a second row on a narrow phone, each a 44px target below 64em.
-  It replaces the toolbar's and subtitle's ad hoc Schedules and Issue sources
-  links. The prototype opens on Work › Jobs; `#work/schedules`, `#work/jobs`
-  and `#work/issues` open the other sub-pages.
-- Work detail opens with a Timeline panel after Actions. Its event count
-  stays visible while collapsed. Expand **Full timeline** for an ordered
-  list with UTC timestamps, event descriptions and links to run details.
-  Long entries wrap on phones.
-- Work detail shows each round as its human turn, the agent's turn and, under
-  the agent's turn, two small dim lines of what the run's worker saw the agent
+  Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
+  The prototype starts at `#work`. Use `#work/items`, `#work/schedules`,
+  `#work/jobs` or `#work/issues` for the other pages.
+- Work Home pairs recent work with a goal composer. Select an item to
+  read its conversation and reply, retry, follow up or cancel as the item
+  allows. A phone shows the selected conversation on its own. Items owns
+  the searchable list and advanced filters. The creation receipt links
+  to the admitted work until dismissed.
+- Work detail folds earlier rounds and technical evidence. Actions and
+  deliverables follow the latest exchange, ahead of source and run history.
+  The Timeline panel follows Source. Expand **Full timeline** to read the events in order with UTC times and links to run details.
+  The conversation shows each round as its human turn, the agent's turn and, under
+  the agent's turn, a disclosure with two small dim lines of what the run's worker saw the agent
   do: its tool calls by kind, then the harness, stop reason, tokens, context,
   cost and turn time. A round with no record shows neither line. The lines
   wrap anywhere, so a phone never scrolls sideways for them. Every word in
@@ -73,7 +75,7 @@ Decisions the prototype already carries:
   left out only when it is exactly input plus output: a harness may count
   cache reads and writes in its total and not in its input, and then the
   total leads the counts. The prototype draws both cases as two rounds in a
-  panel below Recent work; production shows them on the Work item's own
+  panel below the item groups; production shows them on the Work item's own
   page.
 - A CLI session row offers **Open live ↗** beside **Open session** when the
   session runs in a terminal its host's viewer can show (a herdr-core pane on
@@ -99,7 +101,7 @@ Decisions the prototype already carries:
 - Inbox defaults to pending decisions. Completed reports open through their
   separate count button or the reason filter, with a return to decisions.
   Report permalinks remain readable without changing the list filter.
-- The header carries **New work** (omitted on `/work`, `/work/issues`,
+- The Developer header carries **New work** (omitted on `/work`, `/work/issues`,
   `/work/jobs`, and `/work/jobs/credentials`, and gated on work-creation permission on
   `/work/[id]`, `/work/schedules`, and `/settings`), Refresh, the ⋮ console
   menu (Share, **Settings** linking to `/settings` where users find browser
