@@ -743,6 +743,9 @@ body[data-work-page="home"] .subnav a[aria-current] {box-shadow:inset 0 -3px var
 body[data-work-page="home"] .subnav {margin-bottom:0}
 @media(min-width:64em){
   body[data-work-page="home"] .header {padding:12px 0}
+  body[data-work-page="home"] .subnav {align-items:center;min-height:60px}
+  body[data-work-page="home"] .desk-tools {padding:0;border:none;margin-left:auto;gap:12px}
+  body[data-work-page="home"] .desk-tools select.field {width:22vw;max-width:24rem;flex:none}
   body[data-work-page="home"] h1 {font-size:28px}
   body[data-work-page="home"] .nav {margin-top:12px}
 }
@@ -813,7 +816,6 @@ body[data-work-page="home"] .subnav {margin-bottom:0}
       <div><label><input type="radio" name="goal" value="change" checked> Make a change</label> <label><input type="radio" name="goal" value="report"> Read-only report</label></div>
       <label>Description<textarea autofocus class="field" placeholder="What should change, or what do you need to know?"></textarea></label>
       <label>Repo <select class="field"><option>jlapenna/homelab</option><option>jlapenna/agent-lcars</option><option>supersprinklesracing/sprinkles</option><option>jlapenna/messages-control</option></select></label>
-      
       <label>Agent <select class="field"><option>claude</option><option>codex</option></select></label>
       <label>Priority <select class="field"><option>normal</option><option>urgent</option></select></label>
       <details><summary>Fallback agents</summary><label><input type="checkbox"> codex</label></details>
@@ -1294,6 +1296,7 @@ const sampleTasks = [
  ['decision','Keep deployment logs searchable','Should we keep 30 days of logs online or archive after 7 days?\n\nSeven days fits the current disk budget. Searching older deploys would require restoring an archive.','Parked','jlapenna/homelab','2m','Reduce storage costs without losing the ability to debug a deployment.'],
  ['retry','Fix the mobile navigation','The last menu item is clipped at 390px. The desktop checks passed.','Failed','jlapenna/agent-lcars','12m','Make the navigation fit on narrow screens.'],
  ['active','Add keyboard shortcuts','Let me step through decisions without reaching for the mouse.','Running','jlapenna/agent-lcars','18m'],
+ ['storage','Check backup coverage','Verify that every persistent volume has a recent restore point.','Running','jlapenna/homelab','34m'],
  ['report','Audit session delivery','All 14 sessions arrived. Two took over a minute to appear while the importer was catching up.','Completed','jlapenna/agent-lcars','1h','Find delays in session delivery. Return a read-only report.'],
  ['release','Restore missing dashboard links','Fixed three broken links and verified both color schemes.','Completed','jlapenna/homelab','3h','Fix broken service links.']
 ];
@@ -1322,7 +1325,7 @@ function developerHome(focus) {
   </aside>
   ${selected?`<section style="${mark(selected)}" data-task="${selected[0]}"><div class="desk-route"><a class="${queueRepo?'':'desk-back'}" href="#work">← Back to work</a><a href="#work/items">Full details ↗</a>${next&&next!==selected?`<a href="#work/${next[0]}">Next item →</a>`:''}</div>
   <div class="desk-meta">${esc(selected[4])} · ${selected[5]}</div><h2>${esc(selected[1])}</h2>
-  <div class="desk-filters"><button data-latest aria-pressed="true">Latest</button><button data-conversation aria-pressed="false">Conversation</button></div>
+  <div class="desk-filters" style="max-width:16rem"><button data-latest aria-pressed="true">Latest</button><button data-conversation aria-pressed="false">Conversation</button></div>
   <div class="desk-history" hidden>${(rounds.get(selected[0])||[selected[6]]).filter(Boolean).map((message,i)=>`<p><b>${i%2?'Agent':'Request'}</b><br>${esc(message)}</p>`).join('')}</div>
   <div class="desk-answer"><span class="desk-signal">${labels[selected[3]]}</span><p>${esc(selected[2])}</p></div>
   <div class="desk-actions">
@@ -1336,6 +1339,7 @@ function resetQueue() {
   if (location.hash==='#work') render('work'); else location.hash='work';
 }
 document.addEventListener('change',e=>{
+ if(e.target.name==='goal') $('#brief textarea').placeholder=e.target.value==='report'?'What should the agent investigate?':'What should change? How will you know it works?';
  if(e.target.matches('[data-scope]')){queueRepo=e.target.value;queueFilter='All';resetQueue();}
 });
 document.addEventListener('click', e => {
@@ -1358,7 +1362,14 @@ document.addEventListener('click', e => {
   const text=field?.value.trim();
   const action=button.textContent;
   if (action==='Reply'||action==='Follow up') {
-    $('#response p').textContent=pane.querySelector('p:last-of-type').textContent;
+    $('#response p').textContent=pane.querySelector('.desk-answer p').textContent;
+    const key=pane.dataset.task;
+    if ($('#response').dataset.task!==key) {
+      $('#response').dataset.task=key;
+      $('#response textarea').value='';
+      $('#response [name=fresh-session]').checked=false;
+    }
+    $('#response h2').textContent=action;
     $('#response').showModal();
     return;
   }
@@ -1372,6 +1383,8 @@ document.addEventListener('click', e => {
     const target=pane.querySelector('select').value;queueRepo=target;queueFilter='All';
     field.value='';
     sampleTasks.unshift([key,text,pane.querySelector('[value=report]').checked?'Read-only report requested.':'Request queued.', 'Running', target,'now']);
+    pane.querySelector('[value=change]').checked=true;
+    field.placeholder='What should change? How will you know it works?';
     location.hash='work/'+key;
     return;
   }
@@ -1382,7 +1395,9 @@ document.addEventListener('click', e => {
   if (field) field.value='';
   task[2]=action==='Send reply'?'You replied · '+text:action==='Cancel'?'Canceled in this preview.':'Retry queued.';
   if (action!=='Cancel' && pane.querySelector('[name=fresh-session]:checked')) task[2]+=' · New session';
-  if(location.hash!=='#work/'+task[0]) location.hash='work/'+task[0]; else   render(location.hash.slice(1));
+  $('#response [name=fresh-session]').checked=false;
+  if(location.hash!=='#work/'+task[0]) location.hash='work/'+task[0];
+  else render(location.hash.slice(1));
 });
 const VIEWS = {
   home: { create: false, folded: [], tools: [], body: developerHome },
@@ -1534,6 +1549,7 @@ function render(route) {
   if (page) document.body.dataset.workPage = page.key; else delete document.body.dataset.workPage;
   $('#paths').hidden = page?.key !== 'items';
   if ($('#response').dataset.task !== sub) {
+    $('#response [name=fresh-session]').checked=false;
     $('#response textarea').value='';
     $('#response').dataset.task=sub;
   }
@@ -1573,6 +1589,8 @@ function render(route) {
     ${v.after ? `<span class="fold-group">${v.after.join('')}</span>` : ''}
     ${v.primary || ''}`;
   $('#content').innerHTML = v.body(sub === 'items' ? undefined : sub);
+  const launch=$('.desk-tools');
+  if(launch&&matchMedia('(min-width:64em)').matches) subnav.append(launch);
   labelTableFigures();
   if(page?.key === 'jobs') {
     $('#sync').textContent = 'Design prototype · sample data';
