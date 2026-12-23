@@ -408,10 +408,10 @@ describe('listRecentHookSessions', () => {
 });
 
 describe('session report metrics', () => {
-  it('exposes every kind and outcome from the start', () => {
+  it('exposes every kind and outcome from the start', async () => {
     const metrics = new DeliveryMetrics();
     metrics.countSessionReport('ended', 'reported');
-    const text = metrics.render();
+    const text = await metrics.render();
     expect(text).toContain(
       'lcars_events_agent_session_reports_total{kind="ended",outcome="reported"} 1',
     );

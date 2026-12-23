@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DeliveryMetrics, serveMetrics } from './metrics';
 
 describe('DeliveryMetrics', () => {
-  it('exposes every outcome and reason from the start, so idle reads as zero', () => {
-    const text = new DeliveryMetrics().render();
+  it('exposes every outcome and reason from the start, so idle reads as zero', async () => {
+    const text = await new DeliveryMetrics().render();
     for (const outcome of [
       'delivered',
       'undeliverable',
@@ -28,13 +28,13 @@ describe('DeliveryMetrics', () => {
     );
   });
 
-  it('counts outcomes and observes latency as a cumulative histogram', () => {
+  it('counts outcomes and observes latency as a cumulative histogram', async () => {
     const metrics = new DeliveryMetrics();
     metrics.count('delivered');
     metrics.countUndeliverable('session-ended');
     metrics.observeLatency(3);
     metrics.observeLatency(120);
-    const text = metrics.render();
+    const text = await metrics.render();
     expect(text).toContain(
       'lcars_events_agent_deliveries_total{outcome="delivered"} 1',
     );
@@ -63,18 +63,24 @@ describe('DeliveryMetrics', () => {
 });
 
 describe('local request metrics', () => {
-  it('counts local requests by op and outcome', () => {
+  it('counts local requests by op and outcome and escapes label values', async () => {
     const metrics = new DeliveryMetrics();
     metrics.countLocalRequest('subscribe', 'ok');
     metrics.countLocalRequest('subscribe', 'ok');
     metrics.countLocalRequest('list', 'not-configured');
-    const text = metrics.render();
+    metrics.countLocalRequest('sub"scribe', 'bad\\line\nval');
+    const text = await metrics.render();
     expect(text).toContain(
       'lcars_events_agent_local_requests_total{op="subscribe",outcome="ok"} 2',
     );
     expect(text).toContain(
       'lcars_events_agent_local_requests_total{op="list",outcome="not-configured"} 1',
     );
+    expect(text).toContain(
+      'lcars_events_agent_local_requests_total{op="sub\\"scribe",outcome="bad\\\\line\\nval"} 1',
+    );
+    expect(text).toContain('# HELP lcars_events_agent_outline_jobs_total ');
+    expect(text).toContain('# HELP lcars_events_agent_outline_errors_total ');
   });
 });
 

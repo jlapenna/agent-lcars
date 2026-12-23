@@ -10,6 +10,7 @@ import {
   getAgentTelemetryReaderFirestore,
   listSessionDocsByRunIds,
 } from '@agent-lcars/telemetry/server';
+import { Gauge, Registry } from 'prom-client';
 
 const MODELS = [
   'gpt-6.3-astra',
@@ -64,27 +65,20 @@ function attribution(
   return value === 'unknown' || allowed.includes(value) ? value : 'other';
 }
 
-function codexReviewUsageMetrics(
+async function codexReviewUsageMetrics(
   attempts: ReturnType<typeof reviewAttempts>,
   sessions: SessionDoc[] | undefined,
   complete: boolean,
-): string {
+): Promise<string> {
   const prefix = 'lcars_product_codex_review_';
-  const lines: string[] = [];
-  function gauge(name: string, help: string, samples: string[]) {
-    const metric = prefix + name;
-    lines.push(
-      `# HELP ${metric} ${help}`,
-      `# TYPE ${metric} gauge`,
-      ...samples.map((sample) => metric + sample),
-    );
-  }
+  const registry = new Registry();
+  const registers = [registry];
   const available = sessions !== undefined;
-  gauge(
-    'usage_read_complete',
-    'One when the run and session reads are complete.',
-    [` ${Number(complete && available)}`],
-  );
+  new Gauge({
+    name: `${prefix}usage_read_complete`,
+    help: 'One when the run and session reads are complete.',
+    registers,
+  }).set(Number(complete && available));
   const sessionsByRun = new Map<string, Map<string, SessionDoc>>();
   for (const session of sessions ?? []) {
     if (
@@ -100,6 +94,12 @@ function codexReviewUsageMetrics(
   const groups = new Map<
     string,
     {
+      labels: {
+        provider: 'codex';
+        model: string;
+        reasoning_effort: string;
+        outcome: 'review' | 'other';
+      };
       attempts: number;
       usage: Map<
         (typeof KINDS)[number],
@@ -120,10 +120,19 @@ function codexReviewUsageMetrics(
       run.state === 'finished' && run.result?.summary === 'review'
         ? 'review'
         : 'other';
-    const labels = `provider="codex",model="${model}",reasoning_effort="${effort}",outcome="${outcome}"`;
-    const group = groups.get(labels) ?? { attempts: 0, usage: new Map() };
+    const key = JSON.stringify([model, effort, outcome]);
+    const group = groups.get(key) ?? {
+      labels: {
+        provider: 'codex',
+        model,
+        reasoning_effort: effort,
+        outcome,
+      },
+      attempts: 0,
+      usage: new Map(),
+    };
     group.attempts++;
-    groups.set(labels, group);
+    groups.set(key, group);
     if (!roots.length || joined.some((session) => session.liveness !== 'ended'))
       continue;
     for (const kind of KINDS) {
@@ -145,11 +154,15 @@ function codexReviewUsageMetrics(
       group.usage.set(kind, usage);
     }
   }
-  gauge(
-    'attempts_window',
-    'Terminal Codex PR review attempts in the rolling hour.',
-    [...groups].map(([labels, group]) => `{${labels}} ${group.attempts}`),
-  );
+  const attemptsGauge = new Gauge({
+    name: `${prefix}attempts_window`,
+    help: 'Terminal Codex PR review attempts in the rolling hour.',
+    labelNames: ['provider', 'model', 'reasoning_effort', 'outcome'] as const,
+    registers,
+  });
+  for (const group of groups.values()) {
+    attemptsGauge.set(group.labels, group.attempts);
+  }
   if (available) {
     for (const [name, help, field] of [
       [
@@ -168,19 +181,26 @@ function codexReviewUsageMetrics(
         'max',
       ],
     ] as const) {
-      gauge(
-        name,
+      const metric = new Gauge({
+        name: `${prefix}${name}`,
         help,
-        [...groups].flatMap(([labels, group]) =>
-          [...group.usage].map(
-            ([kind, value]) =>
-              `{${labels},token_kind="${kind}"} ${value[field]}`,
-          ),
-        ),
-      );
+        labelNames: [
+          'provider',
+          'model',
+          'reasoning_effort',
+          'outcome',
+          'token_kind',
+        ] as const,
+        registers,
+      });
+      for (const group of groups.values()) {
+        for (const [kind, value] of group.usage) {
+          metric.set({ ...group.labels, token_kind: kind }, value[field]);
+        }
+      }
     }
   }
-  return lines.join('\n') + '\n';
+  return registry.metrics();
 }
 
 export async function readCodexReviewUsageMetrics(

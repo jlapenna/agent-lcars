@@ -1350,7 +1350,8 @@ export function runOrchestratorStoreContract(
         expect(records.outstandingOutbox).toMatchObject([
           { state: 'failed', deliveryFailures: 3, attempts: 1 },
         ]);
-        const text = lifecycleMetricSnapshot(records, clock.now()).prometheus;
+        const text = (await lifecycleMetricSnapshot(records, clock.now()))
+          .prometheus;
         expect(text).toContain(
           'lcars_product_admitted_window{pipeline="claude"} 1\n',
         );
