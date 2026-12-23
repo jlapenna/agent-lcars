@@ -249,6 +249,29 @@ describe('session-plan', () => {
     expect(merged?.proofs).toHaveLength(1);
   });
 
+  it('keeps step counters of a plan over the step cap when merging proofs', () => {
+    const steps = Array.from({ length: 80 }, (_, i) => ({
+      title: `Step ${i}`,
+      status: i < 30 ? ('completed' as const) : ('pending' as const),
+    }));
+    const filePlan = buildSessionPlan({ format: 'egm-lite', steps });
+    const proofPlan = buildSessionPlan({
+      format: 'egm-lite',
+      steps: [],
+      proofs: [{ label: 'Proof', kind: 'verification', status: 'passed' }],
+    });
+    for (const merged of [
+      mergeSessionPlans(filePlan, undefined, proofPlan.proofs),
+      mergeSessionPlans(filePlan, proofPlan),
+    ]) {
+      expect(merged?.totalSteps).toBe(80);
+      expect(merged?.completedSteps).toBe(30);
+      expect(merged?.truncated).toBe(true);
+      expect(merged?.steps).toHaveLength(50);
+      expect(merged?.proofs).toHaveLength(1);
+    }
+  });
+
   it('drops malformed plan on parseSessionDoc without breaking session read', () => {
     const summary = {
       sessionId: 'sess-1',

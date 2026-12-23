@@ -123,6 +123,27 @@ export function cleanSingleLine(
   return `${collapsed.slice(0, maxLength - 1).trimEnd()}…`;
 }
 
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
+  return value.slice(0, end);
+}
+
+/**
+ * Returns the path from the first `<segment>/` path component onward (at the
+ * start or after a `/`), requiring at least one character after it. Linear
+ * scan instead of a backtracking regex.
+ */
+function sliceFromSegment(path: string, segment: string): string | undefined {
+  const prefix = `${segment}/`;
+  const start = path.startsWith(prefix) ? 0 : path.indexOf(`/${prefix}`) + 1;
+  if (path.startsWith(prefix) || start > 0) {
+    const rest = path.slice(start);
+    if (rest.length > prefix.length) return rest;
+  }
+  return undefined;
+}
+
 /**
  * Normalizes a plan or proof file path so Firestore never stores raw
  * workstation home directories. Keeps repo-relative paths when inside `cwd`,
@@ -138,7 +159,7 @@ export function normalizePlanPath(
   if (!normalized) return undefined;
 
   if (cwd) {
-    const normCwd = cwd.replace(/\\/gu, '/').replace(/\/+$/u, '');
+    const normCwd = trimTrailingSlashes(cwd.replace(/\\/gu, '/'));
     if (normCwd && normalized.startsWith(`${normCwd}/`)) {
       return cleanSingleLine(
         normalized.slice(normCwd.length + 1),
@@ -161,14 +182,10 @@ export function normalizePlanPath(
       MAX_PLAN_PATH_LEN,
     );
   }
-  const openspecRel = normalized.match(/(?:^|\/)(openspec\/.+)$/u);
-  if (openspecRel?.[1]) {
-    return cleanSingleLine(openspecRel[1], MAX_PLAN_PATH_LEN);
-  }
-  const docsRel = normalized.match(/(?:^|\/)(docs\/.+)$/u);
-  if (docsRel?.[1]) {
-    return cleanSingleLine(docsRel[1], MAX_PLAN_PATH_LEN);
-  }
+  const openspecRel = sliceFromSegment(normalized, 'openspec');
+  if (openspecRel) return cleanSingleLine(openspecRel, MAX_PLAN_PATH_LEN);
+  const docsRel = sliceFromSegment(normalized, 'docs');
+  if (docsRel) return cleanSingleLine(docsRel, MAX_PLAN_PATH_LEN);
 
   if (normalized.startsWith('/') || /^[A-Za-z]:\//u.test(normalized)) {
     const parts = normalized.split('/').filter(Boolean);
@@ -401,6 +418,31 @@ export function parseSessionPlan(value: unknown): SessionPlan | undefined {
 }
 
 /**
+ * Rebuilds an already-built plan with replaced metadata or proofs while keeping
+ * its step counters and `truncated` flag. A built plan holds at most
+ * `MAX_SESSION_PLAN_STEPS` steps, so re-running `buildSessionPlan` over its
+ * steps alone would shrink the totals of a longer plan.
+ */
+function rebuildPlan(
+  base: SessionPlan,
+  fields: Partial<BuildSessionPlanInput>,
+): SessionPlan {
+  const built = buildSessionPlan({ ...base, ...fields, steps: base.steps });
+  const { truncated: _builtTruncated, ...rest } = built;
+  const truncated =
+    base.truncated === true || base.totalSteps > base.steps.length;
+  return {
+    ...rest,
+    totalSteps: base.totalSteps,
+    completedSteps: base.completedSteps,
+    inProgressSteps: base.inProgressSteps,
+    failedSteps: base.failedSteps,
+    skippedSteps: base.skippedSteps,
+    ...(truncated && { truncated: true }),
+  };
+}
+
+/**
  * Merges a file-backed plan (for example EGM or OpenSpec) with a live
  * tool-call plan (TodoWrite / update_plan / update_steps / todowrite).
  *
@@ -426,13 +468,13 @@ export function mergeSessionPlans(
 
   if (filePlan && !toolPlan) {
     return combinedProofs.length > (filePlan.proofs?.length ?? 0)
-      ? buildSessionPlan({ ...filePlan, proofs: combinedProofs })
+      ? rebuildPlan(filePlan, { proofs: combinedProofs })
       : filePlan;
   }
 
   if (!filePlan && toolPlan) {
     return combinedProofs.length > (toolPlan.proofs?.length ?? 0)
-      ? buildSessionPlan({ ...toolPlan, proofs: combinedProofs })
+      ? rebuildPlan(toolPlan, { proofs: combinedProofs })
       : toolPlan;
   }
 
@@ -442,8 +484,7 @@ export function mergeSessionPlans(
 
   if (isEgmPlanFormat(fp.format)) {
     if (fp.totalSteps > 0) {
-      return buildSessionPlan({
-        ...fp,
+      return rebuildPlan(fp, {
         proofs: combinedProofs,
         updatedAt:
           tp.updatedAt && (!fp.updatedAt || tp.updatedAt > fp.updatedAt)
@@ -451,25 +492,20 @@ export function mergeSessionPlans(
             : fp.updatedAt,
       });
     }
-    return buildSessionPlan({
+    return rebuildPlan(tp, {
       format: fp.format,
       title: fp.title ?? tp.title,
       sourcePath: fp.sourcePath ?? tp.sourcePath,
-      steps: tp.steps,
       proofs: combinedProofs,
       updatedAt: tp.updatedAt ?? fp.updatedAt,
     });
   }
 
   if (fp.totalSteps > 0) {
-    return buildSessionPlan({
-      ...fp,
-      proofs: combinedProofs,
-    });
+    return rebuildPlan(fp, { proofs: combinedProofs });
   }
 
-  return buildSessionPlan({
-    ...tp,
+  return rebuildPlan(tp, {
     title: tp.title ?? fp.title,
     sourcePath: fp.sourcePath ?? tp.sourcePath,
     proofs: combinedProofs,

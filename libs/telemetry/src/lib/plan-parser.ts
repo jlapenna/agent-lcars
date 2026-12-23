@@ -83,7 +83,7 @@ export function classifyProofFilePath(
 
 function stripMarkdownSyntax(text: string): string {
   return text
-    .replace(/\[([^\]]+)\]\([^)]+\)/gu, '$1')
+    .replace(/\[([^\]]{1,500})\]\([^)]{1,500}\)/gu, '$1')
     .replace(/`([^`]+)`/gu, '$1')
     .replace(/\*\*([^*]+)\*\*/gu, '$1')
     .replace(/__([^_]+)__/gu, '$1')
@@ -162,7 +162,7 @@ export function parseMarkdownPlan(
     }
     if (inCodeFence) continue;
 
-    const headingMatch = /^(#{1,4})\s+(.+)$/u.exec(trimmed);
+    const headingMatch = /^(#{1,4})[ \t]+(\S.*)$/u.exec(trimmed);
     if (headingMatch) {
       const level = headingMatch[1].length;
       const headingText = stripMarkdownSyntax(headingMatch[2]);
@@ -209,7 +209,9 @@ export function parseMarkdownPlan(
       continue;
     }
 
-    const checkboxMatch = /^\s*[-*+]\s+\[([ xX/~!-])\]\s+(.+)$/u.exec(rawLine);
+    const checkboxMatch = /^\s*[-*+][ \t]+\[([ xX/~!-])\][ \t]+(\S.*)$/u.exec(
+      rawLine,
+    );
     if (checkboxMatch) {
       const status = checkboxToStatus(checkboxMatch[1]);
       const stepTitle = stripMarkdownSyntax(checkboxMatch[2]);
@@ -227,7 +229,7 @@ export function parseMarkdownPlan(
     }
 
     if (inDetailedPlan && checkboxSteps.length === 0) {
-      const numberedMatch = /^\s*\d+\.\s+(.+)$/u.exec(rawLine);
+      const numberedMatch = /^\s*\d+\.[ \t]+(\S.*)$/u.exec(rawLine);
       if (numberedMatch) {
         const stepTitle = stripMarkdownSyntax(numberedMatch[1]);
         if (stepTitle) {
@@ -244,7 +246,7 @@ export function parseMarkdownPlan(
   const proofs: SessionPlanProof[] = [];
 
   // EGM-Lite inline Spec Review Status
-  const specReviewMatch = /\*\*Spec Review Status:\*\*\s*(.+)$/imu.exec(
+  const specReviewMatch = /\*\*Spec Review Status:\*\*[ \t]*(\S.*)$/imu.exec(
     content,
   );
   if (specReviewMatch?.[1]) {
@@ -361,8 +363,10 @@ export function parseProofReport(
     detail = `${majorCount} major finding${majorCount === 1 ? '' : 's'}`;
   } else {
     // Check checkboxes inside proof/verification files
-    const checked = (content.match(/^\s*[-*+]\s+\[[xX]\]\s+/gmu) ?? []).length;
-    const unchecked = (content.match(/^\s*[-*+]\s+\[ \]\s+/gmu) ?? []).length;
+    const checked = (content.match(/^[ \t]*[-*+][ \t]+\[[xX]\][ \t]+/gmu) ?? [])
+      .length;
+    const unchecked = (content.match(/^[ \t]*[-*+][ \t]+\[ \][ \t]+/gmu) ?? [])
+      .length;
     if (checked + unchecked > 0) {
       status = unchecked === 0 ? 'passed' : 'pending';
       detail = `${checked}/${checked + unchecked} checks`;
