@@ -28,6 +28,7 @@ import {
 import { EditWork } from '../work/edit-work';
 import { WorkSourceEvents } from '../work/event-work-activity';
 import { WorkActions } from '../work/work-actions';
+import { AcceptancePanel } from './acceptance-panel';
 import {
   ActionItemSummary,
   ProviderRoutingNotice,
@@ -319,6 +320,10 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
       )}
     </>
   );
+  const deliveries =
+    detail.item?.runs
+      .flatMap((r) => (r.delivery ? [r.delivery] : []))
+      .reverse() ?? [];
   const actions = sections.actions && (
     <OpsPanel title="Actions">
       <div id="item-actions" tabIndex={-1}>
@@ -330,6 +335,22 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
     <ConsoleWorkspace variant="detail" ariaLabel="Work item">
       <Stack gap={28} data-testid="item-page">
         {sections.summary}
+        {detail.task?.item.kind === 'pr' && (
+          <AcceptancePanel
+            key={detail.task.work.url + '@' + detail.task.item.headSha}
+            repo={detail.task.repo.owner + '/' + detail.task.repo.name}
+            number={detail.task.item.number}
+          />
+        )}
+        {deliveries.map((d) => (
+          <AcceptancePanel
+            key={d.runId + '@' + d.head}
+            repo={d.repo}
+            number={d.number}
+            anchor={'acceptance-' + (d.mergeCommit ?? d.runId)}
+            workId={detail.item?.id}
+          />
+        ))}
         {sections.history ? (
           <TaskDetailHistory
             item={sections.history}

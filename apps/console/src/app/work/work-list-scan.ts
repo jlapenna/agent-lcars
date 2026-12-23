@@ -34,12 +34,14 @@ export async function scanWorkPages<T, E>({
   cursor,
   matches,
   scan,
+  fill = WORK_SCAN_FILL,
 }: {
   list: WorkScanList<T, E>;
   cursor: string | undefined;
   matches: (item: T) => boolean;
   /** False reads exactly one page: nothing is filtered away. */
   scan: boolean;
+  fill?: number;
 }): Promise<WorkScanResult<T, E>> {
   const items: T[] = [];
   let pages = 0;
@@ -57,7 +59,7 @@ export async function scanWorkPages<T, E>({
   } while (
     scan &&
     next !== undefined &&
-    items.length < WORK_SCAN_FILL &&
+    items.length < fill &&
     pages < WORK_SCAN_MAX_PAGES
   );
   return { items, pages, ...(next === undefined ? {} : { nextCursor: next }) };

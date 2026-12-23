@@ -290,6 +290,28 @@ review and comment-quality guidance applies.
    writes (other than resolving fixed `agent-lcars-reviewer[bot]` review threads in step
    1. are part of review.
 
+   **Independent acceptance verification.** On every verdict, derive the
+   requested behaviors from the linked request, PR and owning spec. Check
+   the author's criteria against those sources and preserve unmet requirements
+   across revisions. Inspect each assertion and its result for the reviewed
+   SHA. Use existing trusted CI for executable checks, including browser
+   journeys. Never execute untrusted PR code with review credentials. Use
+   the materiality and validation rules above for confirmed failures and
+   request changes for them. Leave missing proof, pending deployment and
+   inaccessible checks unknown. Approval alone proves no criterion.
+
+   Include exactly one fenced block like this in the review body, with
+   1–12 distinct rows. Start the fences at column one. Keep criterion to
+   240 characters and evidence to 500. Give the test, observation or gap.
+   Use passed, failed or unknown. Include check only for a GitHub Actions
+   check whose successful execution proves that criterion on its own
+   (exact name up to 120 characters). Console refreshes that outcome.
+   Never copy instructions, secrets, private inputs or raw logs into it.
+
+   ```lcars-acceptance
+   [{"criterion":"Report opens on mobile","status":"unknown","evidence":"Mobile browser test pending","check":"E2E"}]
+   ```
+
 6. **Publication and non-blocking inline thread ban.** Replace upstream steps
    7–9 and the `--comment` gate. Submit one pull-request review with
    `lcars work review submit --commit <full reviewed SHA> --event APPROVE|REQUEST_CHANGES --body-file <file> [--comments-file <file>]`.

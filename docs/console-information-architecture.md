@@ -958,7 +958,7 @@ the accepted reply on resolution. A competing Slack answer closes the form.
 ## Failure groups and acceptance in Work
 
 For Home and Review, inspect the most recent 200 permitted Work items in
-the selected repository scope. Use the first 50 as the recent page and
+the selected repository scope, scanning at most five store pages. Use the first 50 as the recent page and
 include all matching failures in that sample for any group on the page.
 Review can show groups from the full sample. Disclose the read bound and
 any truncation. Group at least two failed scheduled repository jobs by UTC
@@ -970,14 +970,14 @@ Keep focus, Next and queue counts at item granularity. Grouping is evidence
 of similarity only. Never infer a cause, pause a lane or retry from it.
 
 Work detail shows acceptance for a delivered pull request and GitHub PR
-detail shows its own. Link from workflow steps. Show the reviewed revision,
+detail shows its own. Link from workflow steps by captured merge commit. Load live GitHub evidence on demand through Check evidence. Show the reviewed revision,
 review link, criteria, evidence, stale and unknown states separately from
 merge status. Retain prior reviews as history. A missing review, failed
 lookup or check without a result cannot establish success.
 
 Save as regression case previews the repository and source revision. Only
-explicit confirmation starts normal Work to propose a fixture through a
-protected PR. Carry identifiers only across this boundary. For skill errors,
+explicit confirmation by an operator with Codex access starts normal Work to propose a fixture through a
+protected PR. Use one deterministic Work id per repository, PR, head and merge time. Carry identifiers only across this boundary. For skill errors,
 use the repository's existing eval suite and format. For product defects,
 use the owning test suite. Keep raw sessions, private inputs, infrastructure
 failures and credentials out of fixtures. Verify the failure and correction

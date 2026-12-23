@@ -47,6 +47,7 @@ import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement, ORPCError } from '@orpc/server';
 import { z } from 'zod';
 
+import { readAcceptance } from './acceptance';
 import { anchorTarget } from './anchor-target';
 import { CODE_REVIEW_DISABLED_MESSAGE } from './code-review-control';
 import { type CodexAuthStore, CodexAuthStoreError } from './codex-auth-store';
@@ -2348,6 +2349,16 @@ export const runsRouter = os.router({
       throw errors.CONFLICT({
         message:
           'Review body contains a missing verdict or foreign attempt marker',
+      });
+    }
+    const criteria = readAcceptance(reviewBody);
+    if (
+      criteria === null ||
+      (event === 'APPROVE' && criteria?.some((c) => c.status === 'failed'))
+    ) {
+      throw errors.UNPROCESSABLE_CONTENT({
+        message:
+          'Use one valid lcars-acceptance array. A failed criterion requires REQUEST_CHANGES.',
       });
     }
     const verdict = `${reviewBody}\n\n${marker}`;

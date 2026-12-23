@@ -4450,6 +4450,19 @@ describe('submitReview', () => {
   it.each([
     { name: 'implementation run', mode: 'implement', status: 403, calls: 0 },
     { name: 'unbound run', binding: undefined, status: 409, calls: 0 },
+    {
+      name: 'malformed acceptance',
+      invalidEvidence: '```lcars-acceptance\n[]\n```',
+      status: 422,
+      calls: 0,
+    },
+    {
+      name: 'approval despite failed acceptance',
+      invalidEvidence:
+        '```lcars-acceptance\n[{"criterion":"Loads","status":"failed","evidence":"Blank page"}]\n```',
+      status: 422,
+      calls: 0,
+    },
     { name: 'wrong reviewed commit', commit: 'b', status: 409, calls: 0 },
     {
       name: 'moved PR head',
@@ -4807,9 +4820,11 @@ describe('submitReview', () => {
           commit_id: ('commit' in scenario ? scenario.commit : 'a').repeat(40),
           event,
           body:
-            'foreignMarker' in scenario
-              ? 'Reviewed.\n\n<!-- attempt-claim:g2:jlapenna/agent-lcars#42/r2 -->'
-              : 'Reviewed.',
+            'invalidEvidence' in scenario
+              ? scenario.invalidEvidence
+              : 'foreignMarker' in scenario
+                ? 'Reviewed.\n\n<!-- attempt-claim:g2:jlapenna/agent-lcars#42/r2 -->'
+                : 'Reviewed.',
           comments,
         },
       );
@@ -4823,6 +4838,7 @@ describe('submitReview', () => {
           !('binding' in scenario) &&
           !('commit' in scenario) &&
           !('invalidToken' in scenario) &&
+          !('invalidEvidence' in scenario) &&
           !('foreignMarker' in scenario) &&
           !('inline' in scenario)
           ? 1

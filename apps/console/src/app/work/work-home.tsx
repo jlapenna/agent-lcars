@@ -19,6 +19,7 @@ import { QuickTaskButton } from '../quick-task-button';
 import { RelativeTime } from '../relative-time';
 import { getItem, listItems } from './actions';
 import { clawRoundQuestion } from './event-work';
+import { type FailureGroup, recentQueue } from './failure-groups';
 import { QueuePreview, RepositoryScope, ThreadView } from './queue-controls';
 import { resultRefs } from './result-refs';
 import {
@@ -27,6 +28,7 @@ import {
   requestText,
   ThreadHistory,
 } from './thread-history';
+import { scanWorkPages } from './work-list-scan';
 import {
   groups as groupsForNavigation,
   homeLink,
@@ -120,12 +122,86 @@ function SelectedThread({ item }: { item: ItemView }) {
   );
 }
 
+function FailureSummary({ group: g }: { group: FailureGroup }) {
+  const times = g.members.map((i) => i.createdAt.slice(11, 16)).sort();
+  return (
+    <summary>
+      <strong>
+        {g.members.length} {g.family} failures
+      </strong>
+      <div>
+        {g.repositories} {g.repositories === 1 ? 'repository' : 'repositories'}{' '}
+        · {g.pipeline}
+      </div>
+      <div>
+        {g.day} · {times[0]}–{times.at(-1)} UTC
+      </div>
+      <div className="thread-excerpt">{g.message.slice(0, 240)}</div>
+      <small>
+        Cause unknown
+        {g.lastDay && (
+          <>
+            {' '}
+            · {g.lastDay} ·{' '}
+            {g.previous.filter((i) => i.state === 'done').length} of{' '}
+            {g.previous.length} completed in sample
+          </>
+        )}
+      </small>
+    </summary>
+  );
+}
+
 type Scope = Pick<HomeProps, 'repo' | 'queue' | 'focus' | 'isAdmin'>;
 
 async function Threads({ repo, queue, focus, isAdmin }: Scope) {
   const scope = repoScopedConsoleHrefs(repo);
-  const [error, page] = await listItems({ repo, limit: 50 });
-  const groups = workQueue(page?.items ?? [], queue);
+  const limit = queue === 'all' || queue === 'review' ? 200 : 50;
+  const scan = await scanWorkPages<ItemView, { message: string }>({
+    list: async (cursor) => {
+      const [error, page] = await listItems({ repo, limit, cursor });
+      return error ? { error } : { page };
+    },
+    cursor: undefined,
+    matches: () => true,
+    scan: !!repo,
+    fill: limit,
+  });
+  const error = 'error' in scan ? scan.error : undefined;
+  const page =
+    'items' in scan
+      ? {
+          items: scan.items.slice(0, limit),
+          hasMore: Boolean(scan.nextCursor) || scan.items.length > limit,
+        }
+      : undefined;
+  const sample = recentQueue(page?.items ?? [], queue === 'review');
+  const groups = workQueue(sample.items, queue);
+  function row({ item, run, label }: ReturnType<typeof queueEntry>) {
+    const excerpt =
+      item.state === 'running' ? run?.reply : run?.result?.message;
+    return (
+      <Link
+        key={item.id}
+        prefetch={false}
+        scroll={false}
+        className="thread-link"
+        data-state={item.state}
+        href={homeLink(repo, queue, item.id)}
+        aria-current={selected?.id === item.id ? 'page' : undefined}
+      >
+        <span className="thread-meta">
+          <b>{label}</b>
+          <RelativeTime iso={item.updatedAt} variant="compact" />
+        </span>
+        <strong>{workTitle(item)}</strong>
+        {excerpt && (
+          <span className="thread-excerpt">{excerpt.slice(0, 240)}</span>
+        )}
+        <small>{workRepository(item.spec) || item.spec.pipeline}</small>
+      </Link>
+    );
+  }
   const rows = groups.flatMap((group) => group.rows);
   const overview = Boolean(repo && !focus && queue === 'all');
   const pullRequests = overview
@@ -192,40 +268,19 @@ async function Threads({ repo, queue, focus, isAdmin }: Scope) {
                     {group.title}
                     <span>{group.rows.length}</span>
                   </h3>
-                  {group.rows.map(({ item, run, label }) => {
-                    const excerpt =
-                      item.state === 'running'
-                        ? run?.reply
-                        : run?.result?.message;
+                  {group.rows.map((entry) => {
+                    const match = sample.grouped.get(entry.item.id);
+                    if (!match) return row(entry);
+                    if (entry.item !== match.members[0]) return null;
                     return (
-                      <Link
-                        key={item.id}
-                        prefetch={false}
-                        scroll={false}
-                        className="thread-link"
-                        data-state={item.state}
-                        href={homeLink(repo, queue, item.id)}
-                        aria-current={
-                          selected?.id === item.id ? 'page' : undefined
-                        }
+                      <details
+                        key={entry.item.id}
+                        className="thread-failures"
+                        open={match.members.some((i) => i.id === id)}
                       >
-                        <span className="thread-meta">
-                          <b>{label}</b>
-                          <RelativeTime
-                            iso={item.updatedAt}
-                            variant="compact"
-                          />
-                        </span>
-                        <strong>{workTitle(item)}</strong>
-                        {excerpt && (
-                          <span className="thread-excerpt">
-                            {excerpt.slice(0, 240)}
-                          </span>
-                        )}
-                        <small>
-                          {workRepository(item.spec) || item.spec.pipeline}
-                        </small>
-                      </Link>
+                        <FailureSummary group={match} />
+                        {match.members.map((i) => row(queueEntry(i)))}
+                      </details>
                     );
                   })}
                 </section>
@@ -233,14 +288,26 @@ async function Threads({ repo, queue, focus, isAdmin }: Scope) {
             )}
             {!error && !rows.length && (
               <p>
-                {queue === 'all' && !page.nextCursor
+                {queue === 'all' && !page?.hasMore
                   ? 'No recent work. Choose New work to start a change or request a report.'
                   : 'No matches in recent work.'}
               </p>
             )}
           </div>
           <div className="thread-more">
-            {page?.nextCursor && <span>Showing up to 50 recent items</span>}
+            {'stoppedOn' in scan && scan.stoppedOn && (
+              <span role="alert">
+                Partial results. Could not load older items.
+              </span>
+            )}
+            {limit === 200 ? (
+              <span>
+                Failure groups cover {page?.items.length ?? 0} recent items
+                {page?.hasMore ? ' · Older items excluded' : ''}
+              </span>
+            ) : (
+              page?.hasMore && <span>Showing up to 50 recent items</span>
+            )}
             {isAdmin && (
               <a href={scope?.inbox ?? '/inbox'}>Answer decisions →</a>
             )}

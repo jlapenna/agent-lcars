@@ -5813,3 +5813,17 @@ a.lcars-readout .lcars-readout__detail {
 .thread-pane details:last-of-type {
   margin-bottom: 16px;
 }
+
+.thread-failures > summary {
+  cursor: pointer;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--lcars-hairline);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.thread-failures > summary small {
+  color: var(--lcars-ink-dim);
+}
+.thread-failures[open] .thread-link {
+  margin-inline-start: 16px;
+}
