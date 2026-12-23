@@ -20,6 +20,7 @@ export * from './lib/transcript-adapter';
 export * from './lib/transcript-timeline';
 export * from './lib/types';
 export {
+  asRecord,
   isHerdrPaneId,
   isSafeIdentifier,
   truncateTitle,

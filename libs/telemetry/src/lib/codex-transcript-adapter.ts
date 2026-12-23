@@ -9,6 +9,7 @@ import {
   findQualifiedPRs,
   isPRPublicationCommand,
 } from './deliverables';
+import { emptyTokens } from './tokens';
 import type { TranscriptAdapter } from './transcript-adapter-types';
 import {
   type CodexTokenUsage,
@@ -116,15 +117,6 @@ function publicationCommand(input: unknown): string | undefined {
   }
   const record = asRecord(input);
   return asString(record?.['cmd']) ?? asString(record?.['command']);
-}
-
-function emptyTokens(): TokenUsage {
-  return {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheCreationTokens: 0,
-    cacheReadTokens: 0,
-  };
 }
 
 function looksLikeCodexLine(line: string): boolean {

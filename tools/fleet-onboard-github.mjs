@@ -30,6 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { createAppJwt } from './configure-github-app-webhook.mjs';
+import { parseRepo as parseRepoParts } from './fleet-onboard.mjs';
 import { createApi } from './verify-onboarding.mjs';
 
 export const VARIABLE_NAMES = Object.freeze([
@@ -38,7 +39,6 @@ export const VARIABLE_NAMES = Object.freeze([
   'AGENT_LCARS_CLIENT_ID',
 ]);
 export const SECRET_NAME = 'AGENT_LCARS_PRIVATE_KEY';
-const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 const INSTALLATION_NOTE =
   'installations are a maintainer UI step; this tool never modifies them';
 
@@ -53,9 +53,7 @@ const safeMessage = (error) =>
     : 'request failed';
 
 export function parseRepo(value, flag = '--repo') {
-  if (!value || !REPO_PATTERN.test(value))
-    throw new ToolError(`${flag} must be OWNER/NAME`);
-  return value;
+  return parseRepoParts(value, flag, ToolError).full;
 }
 
 export function installationSettingsUrl(installation) {

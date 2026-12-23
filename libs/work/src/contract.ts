@@ -1,4 +1,5 @@
 import {
+  AGENT_HARNESSES,
   DISPATCH_PIPELINES,
   fitsWorkParamText,
   humanNeededActionsSchema,
@@ -1527,10 +1528,7 @@ const githubRunBriefSchema = z.strictObject({
   ...runBriefSharedSchema,
 });
 
-/** The harnesses that can run a repository-owned agent's turn
- * (docs/repository-agents.md): embedded OpenClaw, or an ACP harness the claw
- * runner image carries. */
-export const AGENT_HARNESSES = ['openclaw', 'claude', 'codex'] as const;
+export { AGENT_HARNESSES };
 export const agentHarnessSchema = z.enum(AGENT_HARNESSES);
 export type AgentHarness = z.infer<typeof agentHarnessSchema>;
 

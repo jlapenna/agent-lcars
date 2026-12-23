@@ -20,8 +20,13 @@ import { z } from 'zod';
 /** How many tool calls a record lists; `toolCallCount` counts them all. */
 export const RUN_EVIDENCE_TOOL_CALLS_MAX = 200;
 
-/** The harnesses a claw image carries. */
-export const RUN_EVIDENCE_HARNESSES = ['openclaw', 'claude', 'codex'] as const;
+/** The harnesses that can run a repository-owned agent's turn
+ * (docs/repository-agents.md): embedded OpenClaw, or an ACP harness the claw
+ * runner image carries. */
+export const AGENT_HARNESSES = ['openclaw', 'claude', 'codex'] as const;
+
+/** Alias kept for run-evidence schema readers; identical to {@link AGENT_HARNESSES}. */
+export const RUN_EVIDENCE_HARNESSES = AGENT_HARNESSES;
 /** ACP's tool kinds. */
 export const RUN_EVIDENCE_TOOL_KINDS = [
   'read',

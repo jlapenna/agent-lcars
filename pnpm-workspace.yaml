@@ -27,7 +27,6 @@ minimumReleaseAgeExclude:
 # Transitive Dependabot remediations (#3058): each parent pins a range that
 # excludes the first patched release, so floor the vulnerable range only.
 overrides:
-  'uuid@<11.1.1': 14.0.3
   'katex@<0.18.2': 0.19.1
   'glob@>=9.0.0 <=14.0.1': 15.0.9
   # @naxodev/gonx needs go-blueprint only for its project-scaffolding

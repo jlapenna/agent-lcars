@@ -3,8 +3,9 @@ import {
   findQualifiedPRs,
   isPRPublicationCommand,
 } from './deliverables';
+import { emptyTokens } from './tokens';
 import type { TranscriptAdapter } from './transcript-adapter-types';
-import { type QualifiedSessionPR, SessionSummary, TokenUsage } from './types';
+import { type QualifiedSessionPR, SessionSummary } from './types';
 import {
   asArray,
   asNumber,
@@ -27,15 +28,6 @@ const ANTIGRAVITY_STEP_TYPES = new Set([
   'SYSTEM_MESSAGE',
   'EPHEMERAL_MESSAGE',
 ]);
-
-function emptyTokens(): TokenUsage {
-  return {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheCreationTokens: 0,
-    cacheReadTokens: 0,
-  };
-}
 
 function unwrapStringArg(value: unknown): string | undefined {
   const str = asString(value);

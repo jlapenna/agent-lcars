@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 
+import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import {
   isLive,
   isWorkAnchor,
@@ -84,13 +85,9 @@ export const MAX_SUBSCRIPTIONS_PER_WORK = 16;
 /** Pipelines whose runs an event can resume: the agent CLIs the direct
  * runner starts in `event` mode. Recipes and claw agents run their own
  * modes and cannot be resumed this way. */
-const EVENT_RESUMABLE_PIPELINES: ReadonlySet<string> = new Set([
-  'claude',
-  'codex',
-  'opencode',
-  'agy',
-  'pi',
-]);
+const EVENT_RESUMABLE_PIPELINES: ReadonlySet<string> = new Set(
+  DISPATCH_PIPELINES,
+);
 const EVENT_RESUMABLE_MODES: ReadonlySet<string> = new Set([
   'implement',
   'reply',
