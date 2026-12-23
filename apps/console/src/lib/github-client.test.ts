@@ -608,4 +608,13 @@ describe('createGithubClient', () => {
     ).rejects.toThrow();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('disables synthetic throttle pacing against loopback E2E fixture URLs', async () => {
+    const { createGithubClient } = await freshGithubClientModule();
+    createGithubClient('e2e-token', {
+      baseUrl: 'http://127.0.0.1:4200/api/e2e/github',
+    });
+    const options = octokitConstructorSpy.mock.calls[0][0];
+    expect(options.throttle.enabled).toBe(false);
+  });
 });

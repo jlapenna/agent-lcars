@@ -218,6 +218,21 @@ export interface CreateGithubClientOptions {
   authorization?: string;
 }
 
+function isLoopbackBaseUrl(baseUrl: string | undefined): boolean {
+  if (!baseUrl) return false;
+  try {
+    const { hostname } = new URL(baseUrl);
+    return (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '::1' ||
+      hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Constructs a token-scoped Octokit client with the exact same retry,
  * throttling, timeout, mutation-retry-suppression, and `X-GitHub-Api-Version`
@@ -247,7 +262,13 @@ export function createGithubClient(
     retry: { retries: MAX_RATE_LIMIT_RETRIES },
     throttle: {
       ...createThrottleOptions(),
-      ...(options.fetch !== undefined ? { id: randomUUID() } : {}),
+      ...(options.fetch !== undefined || baseUrl !== undefined
+        ? { id: randomUUID() }
+        : {}),
+      // @octokit/plugin-throttling enforces 1s-3s write/notification spacing
+      // per bottleneck group; disable that synthetic pacing against loopback
+      // E2E fixture servers so multi-write actions do not exceed UI timeouts.
+      ...(isLoopbackBaseUrl(baseUrl) ? { enabled: false } : {}),
     },
   });
   disableRetryForMutations(octokit);
