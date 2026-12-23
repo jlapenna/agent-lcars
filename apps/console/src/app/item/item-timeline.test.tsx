@@ -179,13 +179,31 @@ describe('item timeline', () => {
     ['missing run', r3],
     ['different item', 'org/repo#43/r2'],
     ['unknown generation', 'other'],
-  ])('does not infer a decision from a follow-up with a %s', (_, id) => {
-    const story = show([
-      event('00:00:01', 'Waiting for a reply', r1),
-      event('00:00:59', 'Reply received', id),
-    ]);
+  ])('does not infer a decision from a follow-up (%s)', (_, id) => {
+    const story = show(
+      [
+        event('00:00:01', 'Waiting for a reply', r1),
+        event('00:00:59', 'Reply received', id),
+      ],
+      [{ runId: r1 }, { runId: id }],
+    );
     expect(story.getByText('The agent paused for a decision')).toBeVisible();
     expect(story.getByText('A reply started a follow-up')).toBeVisible();
+  });
+
+  it('pairs replies in conversation order even when a higher generation ran earlier', () => {
+    const story = show(
+      [
+        event('00:00:01', 'Run failed', r2),
+        event('00:01:00', 'Waiting for a reply', r1),
+        event('00:03:30', 'Reply received', r3),
+      ],
+      [{ runId: r2 }, { runId: r1 }, { runId: r3, reply: 'Use thirty days.' }],
+    );
+    expect(
+      story.getByText('The agent waited for a decision (2m 30s)'),
+    ).toBeVisible();
+    expect(story.getByText('“Use thirty days.”')).toBeVisible();
   });
 
   it('does not quote a reply without a visible conversation', () => {
@@ -198,7 +216,7 @@ describe('item timeline', () => {
             event('00:00:01', 'Waiting for a reply', r1),
             event('00:01:00', 'Reply received', r2),
           ]}
-          runs={[{ runId: r2, reply: 'Hidden reply' }]}
+          runs={[{ runId: r1 }, { runId: r2, reply: 'Hidden reply' }]}
         />
       </MantineProvider>,
     );
@@ -207,12 +225,15 @@ describe('item timeline', () => {
   });
 
   it('keeps closures and dependent work separate from decision replies', () => {
-    const story = show([
-      event('00:00:01', 'Waiting for a reply', r1),
-      event('00:01:00', 'Work item closed'),
-      event('00:02:00', 'Reply received', r2),
-      event('00:03:00', 'Waiting for dependent work', r2),
-    ]);
+    const story = show(
+      [
+        event('00:00:01', 'Waiting for a reply', r1),
+        event('00:01:00', 'Work item closed'),
+        event('00:02:00', 'Reply received', r2),
+        event('00:03:00', 'Waiting for dependent work', r2),
+      ],
+      [{ runId: r1 }, { runId: r2 }],
+    );
     expect(story.queryByText(/waited for a decision/i)).toBeNull();
     expect(story.getByText('A reply started a follow-up')).toBeVisible();
     expect(story.getByText(/wait for related work/)).toBeVisible();

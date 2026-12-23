@@ -111,6 +111,19 @@ export function workMilestones(
   }: { waitingRunId?: string; hasConversation: boolean },
 ) {
   const byId = new Map(runs.map((run) => [run.runId, run]));
+  // Conversation is oldest first by creation time. An older run can have
+  // a higher generation than the parked run. New replies use the task's
+  // next generation, so a gap in recorded history cannot resolve a wait.
+  const successors = new Map<string, string>();
+  let highest = 0;
+  for (const [i, { runId }] of runs.entries()) {
+    const generation = parseRunGeneration(runId);
+    if (generation === undefined) continue;
+    highest = Math.max(highest, generation);
+    const next = runs[i + 1]?.runId;
+    if (next === runId.replace(/\d+$/, String(highest + 1)))
+      successors.set(runId, next);
+  }
   const dispatched = new Map<string, string>();
   const story: Milestone[] = [];
   let retry:
@@ -217,13 +230,8 @@ export function workMilestones(
           answer(result?.message) ||
             answer(result?.humanNeededActions?.[0]?.text),
         );
-        // A reply can also start a follow-up after completed work. Pair
-        // only the next generation of the same item with this pause.
-        const generation = runId && parseRunGeneration(runId);
-        decision =
-          runId && typeof generation === 'number'
-            ? { successor: runId.replace(/\d+$/, String(generation + 1)), step }
-            : undefined;
+        const successor = runId && successors.get(runId);
+        decision = successor ? { successor, step } : undefined;
         break;
       }
       case 'Reply received': {
