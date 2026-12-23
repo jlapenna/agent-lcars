@@ -207,9 +207,12 @@ count as soon as it completes.
 
 ## Full-suite performance queries
 
-Agent LCARS marks the real console browser step in `Console E2E browser suite`,
-while retaining `E2E` as its
-required GitHub status context. The following selectors exclude unaffected-PR
+The following queries cover historical single-job LCARS browser runs.
+The current `Console E2E browser suite (…)` jobs each execute a partition,
+so they do not advertise the `[full-suite]` marker. For a selected run,
+use the earliest browser job start and latest browser job completion in
+Actions and require all three successful partitions. The required `E2E`
+check includes selection and aggregation. The following selectors exclude unaffected-PR
 short circuits and unassigned runner-label migration. Use `[14d]` in place of
 `[7d]` for the longer dashboard window.
 

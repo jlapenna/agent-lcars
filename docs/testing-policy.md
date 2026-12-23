@@ -56,6 +56,15 @@ canaries still belong where they protect a specific contract or safely
 exercise a failure. Label their evidence accurately: they supplement, rather
 than substitute for, real-work proof of the full development workflow.
 
+## LCARS verification time
+
+Keep server unit tests in Node and give browser-dependent unit tests a DOM.
+Independent Firestore cases may overlap only with separate data and per-test
+invariant checks. The emulator and selected browser suites always execute.
+Nx can reuse successful Go vet and isolated runner fixture checks when their
+source, test inputs and toolchain match. Measure cold execution separately
+from cache hits.
+
 ## Job capacity
 
 Every complete job is limited to 2 CPU, 6 GiB RAM and 40 GiB storage; smaller
