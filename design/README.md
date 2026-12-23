@@ -65,7 +65,9 @@ Decisions the prototype already carries:
   to the admitted work until dismissed.
 - Work detail folds earlier rounds and technical evidence. Actions and
   deliverables follow the latest exchange, ahead of source and run history.
-  The Timeline panel follows Source. Expand **Full timeline** to read the events in order with UTC times and links to run details.
+  After Source, Timeline connects runs by UTC day. Each run links to its
+  details and shows its outcome and elapsed time between observations.
+  Expand one run or all runs for exact times and gaps between events.
   The conversation shows each round as its human turn, the agent's turn and, under
   the agent's turn, a disclosure with two small dim lines of what the run's worker saw the agent
   do: its tool calls by kind, then the harness, stop reason, tokens, context,

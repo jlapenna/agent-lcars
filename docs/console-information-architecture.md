@@ -202,8 +202,14 @@ source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
-Timeline opens in place to show all recorded events for this item, oldest
-first, with an exact UTC time and a link to the relevant run. It interleaves
+Timeline shows a connected vertical sequence of milestones, oldest first,
+grouped by UTC day and then by consecutive events from the same run.
+Show the run link, trigger, recorded outcome when known, event count and
+time from first to last observation. Separate retries and interleaved runs
+stay in order. Item-only events between observations of the same run remain
+in place and are identified as item events. Other item events stand alone.
+Expand one group or all groups to see each step, its exact UTC time, details
+and gaps between steps. Single events need no expansion. The timeline interleaves
 the runs' recorded transitions (including repeated states, retries, replies,
 interventions and results) with source observations, queue and provider
 milestones, session starts and last activity, delivery observations and item
