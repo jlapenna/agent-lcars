@@ -5,8 +5,9 @@ import {
   type AgentEventSubscription,
   type AgentEventTarget,
   type CommentReceipt,
+  isPendingSubscriptionExpired,
 } from '@agent-lcars/work';
-import { Firestore } from '@google-cloud/firestore';
+import { FieldValue, Firestore } from '@google-cloud/firestore';
 
 import { OUTLINE_AGENT_DOCUMENTS } from './outline-event-store';
 
@@ -114,6 +115,12 @@ export interface AgentEventSubscriptionStore {
   listForKeyPrefix(prefix: string): Promise<StoredAgentEventSubscription[]>;
   /** Whether the document's last subscription ended undeliverable. */
   outlineFallbackEligible(documentId: string): Promise<boolean>;
+  /** Activates every unexpired pending Outline subscription for `documentId`
+   * once pike confirms `agentCreated === true`. */
+  activatePendingOutline(documentId: string, nowMs?: number): Promise<number>;
+  /** Revokes every pending Outline subscription for `documentId` when pike
+   * confirms `agentCreated === false`. */
+  revokePendingOutline(documentId: string): Promise<number>;
   /** Whether a document was removed. With `createdAt`, only the
    * subscription made at that time is removed: ids are deterministic, so one
    * removed and made again since the caller read it is left alone. */
@@ -161,6 +168,12 @@ function toDocument(
     ...(subscription.excludeActors === undefined
       ? {}
       : { excludeActors: [...subscription.excludeActors] }),
+    ...(subscription.status === undefined
+      ? {}
+      : { status: subscription.status }),
+    ...(subscription.pendingExpiresAt === undefined
+      ? {}
+      : { pendingExpiresAt: subscription.pendingExpiresAt }),
     target: { ...subscription.target },
     createdAt: subscription.createdAt,
   };
@@ -286,6 +299,43 @@ export class FirestoreAgentEventSubscriptionStore implements AgentEventSubscript
   async outlineFallbackEligible(documentId: string) {
     const snapshot = await this.outlineDocument(documentId).get();
     return snapshot.get('fallbackEligible') === true;
+  }
+
+  async activatePendingOutline(documentId: string, nowMs = Date.now()) {
+    const key = `outline:doc:${documentId}`;
+    const snap = await this.collection().where('key', '==', key).get();
+    let activated = 0;
+    const batch = this.firestore().batch();
+    for (const doc of snap.docs) {
+      const s = doc.data() as StoredAgentEventSubscription;
+      if (s.status !== 'pending') continue;
+      if (isPendingSubscriptionExpired(s, nowMs)) {
+        batch.delete(doc.ref);
+        continue;
+      }
+      batch.update(doc.ref, {
+        status: 'active',
+        pendingExpiresAt: FieldValue.delete(),
+      });
+      activated += 1;
+    }
+    if (snap.docs.length > 0) await batch.commit();
+    return activated;
+  }
+
+  async revokePendingOutline(documentId: string) {
+    const key = `outline:doc:${documentId}`;
+    const snap = await this.collection().where('key', '==', key).get();
+    let revoked = 0;
+    const batch = this.firestore().batch();
+    for (const doc of snap.docs) {
+      const s = doc.data() as StoredAgentEventSubscription;
+      if (s.status !== 'pending') continue;
+      batch.delete(doc.ref);
+      revoked += 1;
+    }
+    if (revoked > 0) await batch.commit();
+    return revoked;
   }
 
   async delete(id: string, createdAt?: string) {
@@ -420,6 +470,33 @@ export class MemoryAgentEventSubscriptionStore implements AgentEventSubscription
 
   async outlineFallbackEligible(documentId: string) {
     return this.outlineFallback.get(documentId) ?? false;
+  }
+
+  async activatePendingOutline(documentId: string, nowMs = Date.now()) {
+    const key = `outline:doc:${documentId}`;
+    let activated = 0;
+    for (const [id, s] of this.documents.entries()) {
+      if (s.key !== key || s.status !== 'pending') continue;
+      if (isPendingSubscriptionExpired(s, nowMs)) {
+        this.documents.delete(id);
+        continue;
+      }
+      const { pendingExpiresAt: _exp, ...rest } = s;
+      this.documents.set(id, { ...rest, status: 'active' });
+      activated += 1;
+    }
+    return activated;
+  }
+
+  async revokePendingOutline(documentId: string) {
+    const key = `outline:doc:${documentId}`;
+    let revoked = 0;
+    for (const [id, s] of this.documents.entries()) {
+      if (s.key !== key || s.status !== 'pending') continue;
+      this.documents.delete(id);
+      revoked += 1;
+    }
+    return revoked;
   }
 
   async delete(id: string, createdAt?: string) {

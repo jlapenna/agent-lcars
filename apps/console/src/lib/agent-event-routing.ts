@@ -9,6 +9,7 @@ import {
   agentEventSchema,
   type AgentEventTarget,
   eventEndsSubscription,
+  isPendingSubscription,
   renderAgentEventNotice,
   subscriptionMatches,
 } from '@agent-lcars/work';
@@ -142,8 +143,12 @@ export async function routeAgentEventToSubscriptions(
 ): Promise<{ eventId: string; deliveries: RoutedDelivery[] }> {
   const event = agentEventSchema.parse(input);
   const subscriptions = candidates
-    .filter((subscription) =>
-      subscriptionMatches(subscription, event, { origin: attribution.origin }),
+    .filter(
+      (subscription) =>
+        !isPendingSubscription(subscription) &&
+        subscriptionMatches(subscription, event, {
+          origin: attribution.origin,
+        }),
     )
     .sort((a, b) => a.id.localeCompare(b.id));
   const deliveries: RoutedDelivery[] = [];

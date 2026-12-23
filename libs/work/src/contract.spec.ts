@@ -735,10 +735,13 @@ describe('generateWorkOpenApi', () => {
     expect(Object.keys(doc.paths).sort()).toEqual(
       [
         '/anchors/github/owner',
+        '/artifacts',
+        '/artifacts/{id}',
         '/claw/agents/{owner}/{repo}/{name}/runs',
         '/dispatches/github',
         '/dispatches/github/cancel',
         '/dispatches/github/redispatch',
+        '/events/artifacts',
         '/events/comment-receipts',
         '/events/github',
         '/events/outline',
@@ -767,6 +770,7 @@ describe('generateWorkOpenApi', () => {
         '/schedules/{id}/disable',
         '/schedules/{id}/enable',
         '/runs/claim',
+        '/runs/{runId}/artifacts',
         '/runs/{runId}/brief',
         '/runs/{runId}/introspect',
         '/runs/{runId}/issue-source',
@@ -810,7 +814,7 @@ describe('generateWorkOpenApi', () => {
           },
         ),
       );
-    expect(operations).toHaveLength(22);
+    expect(operations).toHaveLength(24);
     for (const { path, method, operation } of operations)
       expect(operation.parameters, `${method.toUpperCase()} ${path}`).toEqual(
         expect.arrayContaining([
@@ -826,7 +830,7 @@ describe('generateWorkOpenApi', () => {
         (scheme: Record<string, unknown>) => 'runToken' in scheme,
       ),
     );
-    expect(workers).toHaveLength(18);
+    expect(workers).toHaveLength(20);
   });
   it('gives tick a distinct presentation: the cron tag and bearer security', async () => {
     // `tick` is a service operation guarded by the server-owned work.cron
@@ -962,6 +966,12 @@ describe('generateWorkOpenApi', () => {
       'POST /events/subscriptions': ['201', '400', '403', '409', '503'],
       'GET /events/subscriptions': ['200'],
       'DELETE /events/subscriptions/{id}': ['200', '404'],
+      'POST /events/artifacts': ['200', '400', '403', '409'],
+      'GET /events/artifacts': ['200', '400', '403'],
+      'POST /runs/{runId}/artifacts': ['200', '400', '401', '409'],
+      'GET /runs/{runId}/artifacts': ['200', '400', '401'],
+      'GET /artifacts': ['200', '400', '401', '403'],
+      'GET /artifacts/{id}': ['200', '401', '403', '404'],
     });
   });
 });

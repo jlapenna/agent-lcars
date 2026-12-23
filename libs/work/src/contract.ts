@@ -28,10 +28,22 @@ import {
   agentEventSessionIdSchema,
   agentEventSubscriptionIdSchema,
   agentEventSubscriptionRequestSchema,
+  agentEventSubscriptionStatusSchema,
   agentEventTargetSchema,
   agentEventWorkIdSchema,
   commentReceiptSchema,
 } from './agent-events';
+import {
+  ARTIFACT_HOST_PATTERN,
+  ARTIFACT_ID_PATTERN,
+  ARTIFACT_REPO_PATTERN,
+  artifactIdSchema,
+  artifactRecordSchema,
+  artifactSummarySchema,
+  artifactUpsertInputSchema,
+  DEFAULT_ARTIFACT_LIST_LIMIT,
+  MAX_ARTIFACT_LIST_LIMIT,
+} from './artifacts';
 import { parseCron } from './cron';
 import {
   jobCredentialObservationSchema,
@@ -2241,6 +2253,8 @@ export const agentEventSubscriptionViewSchema = z.strictObject({
   excludeActors: z.array(z.string()).optional(),
   excludeSelf: z.boolean().optional(),
   deliver: agentEventDeliveryModeSchema.optional(),
+  status: agentEventSubscriptionStatusSchema.optional(),
+  pendingExpiresAt: z.iso.datetime().optional(),
   target: agentEventTargetSchema,
   createdAt: z.iso.datetime(),
 });
@@ -2503,4 +2517,175 @@ export const agentEventsContract = {
         deleted: z.literal(true),
       }),
     ),
+};
+
+const artifactsBase = oc.meta(
+  openapi({ tags: ['artifacts'], spec: withBearer }),
+);
+
+const artifactListLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_ARTIFACT_LIST_LIMIT)
+  .default(DEFAULT_ARTIFACT_LIST_LIMIT);
+
+/**
+ * Zero-content artifact pointers (docs/artifacts.md).
+ *
+ * Dual-path write/read surfaces:
+ * - `/events/artifacts` (`events.deliver`): host delivery agent for a live
+ *   workstation session.
+ * - `/runs/{runId}/artifacts` (`runToken`): active claimed runner for a run.
+ * - `/artifacts` & `/artifacts/{id}` (Auth.js viewer or `work.operator`):
+ *   Console UI and operator reads.
+ */
+export const artifactsContract = {
+  eventsUpsert: artifactsBase
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/events/artifacts',
+        operationId: 'upsertHostSessionArtifact',
+        summary:
+          'Register or update an artifact pointer for a live session on the calling host',
+      }),
+    )
+    .errors({
+      BAD_REQUEST: { message: 'Invalid artifact pointer or URL' },
+      FORBIDDEN: { message: 'No live session on the calling host' },
+      CONFLICT: { message: 'Artifact limit reached for the session' },
+    })
+    .input(
+      z.strictObject({
+        sessionId: agentEventSessionIdSchema,
+        artifact: artifactUpsertInputSchema,
+      }),
+    )
+    .output(z.strictObject({ artifact: artifactSummarySchema })),
+  eventsRead: artifactsBase
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/events/artifacts',
+        operationId: 'readHostSessionArtifacts',
+        summary:
+          'List artifact summaries or fetch one artifact record for a session on the calling host',
+      }),
+    )
+    .errors({
+      BAD_REQUEST: { message: 'Invalid artifact query' },
+      FORBIDDEN: { message: 'No live session on the calling host' },
+    })
+    .input(
+      z.strictObject({
+        sessionId: agentEventSessionIdSchema,
+        id: artifactIdSchema.optional(),
+        limit: artifactListLimitSchema.optional(),
+      }),
+    )
+    .output(
+      z.union([
+        z.strictObject({ artifacts: z.array(artifactSummarySchema) }),
+        z.strictObject({ artifact: artifactRecordSchema.nullable() }),
+      ]),
+    ),
+  runsUpsert: oc
+    .meta(openapi({ tags: ['artifacts'], spec: withRunToken }))
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/runs/{runId}/artifacts',
+        operationId: 'upsertRunArtifact',
+        summary:
+          'Register or update an artifact pointer for an active claimed run',
+      }),
+    )
+    .errors({
+      BAD_REQUEST: { message: 'Invalid artifact pointer or URL' },
+      UNAUTHORIZED: { message: 'Invalid or expired run token' },
+      CONFLICT: { message: 'Artifact limit reached for the run owner' },
+    })
+    .input(
+      z.strictObject({
+        runId: runIdSchema,
+        artifact: artifactUpsertInputSchema,
+      }),
+    )
+    .output(
+      z.strictObject({
+        artifact: artifactSummarySchema,
+        canWatch: z.boolean(),
+      }),
+    ),
+  runsRead: oc
+    .meta(openapi({ tags: ['artifacts'], spec: withRunToken }))
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/runs/{runId}/artifacts',
+        operationId: 'readRunArtifacts',
+        summary:
+          'List artifact summaries or fetch one artifact record for an active claimed run',
+      }),
+    )
+    .errors({
+      BAD_REQUEST: { message: 'Invalid artifact query' },
+      UNAUTHORIZED: { message: 'Invalid or expired run token' },
+    })
+    .input(
+      z.strictObject({
+        runId: runIdSchema,
+        id: artifactIdSchema.optional(),
+        limit: artifactListLimitSchema.optional(),
+      }),
+    )
+    .output(
+      z.union([
+        z.strictObject({ artifacts: z.array(artifactSummarySchema) }),
+        z.strictObject({ artifact: artifactRecordSchema.nullable() }),
+      ]),
+    ),
+  list: artifactsBase
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/artifacts',
+        operationId: 'listArtifacts',
+        summary: 'List artifact summaries for an owner filter',
+      }),
+    )
+    .errors({
+      BAD_REQUEST: { message: 'Exactly one owner filter is required' },
+      UNAUTHORIZED: { message: 'Authentication required' },
+      FORBIDDEN: { message: 'Access to requested artifacts denied' },
+    })
+    .input(
+      z.strictObject({
+        workId: agentEventWorkIdSchema.optional(),
+        jobOccurrence: z.string().regex(ARTIFACT_ID_PATTERN).optional(),
+        repo: z.string().regex(ARTIFACT_REPO_PATTERN).optional(),
+        issue: z.coerce.number().int().positive().optional(),
+        host: z.string().regex(ARTIFACT_HOST_PATTERN).optional(),
+        sessionId: agentEventSessionIdSchema.optional(),
+        limit: artifactListLimitSchema.optional(),
+      }),
+    )
+    .output(z.strictObject({ artifacts: z.array(artifactSummarySchema) })),
+  get: artifactsBase
+    .meta(
+      openapi({
+        method: 'GET',
+        path: '/artifacts/{id}',
+        operationId: 'getArtifact',
+        summary: 'Fetch one artifact pointer record by id',
+      }),
+    )
+    .errors({
+      UNAUTHORIZED: { message: 'Authentication required' },
+      FORBIDDEN: { message: 'Access to artifact denied' },
+      NOT_FOUND: { message: 'Artifact not found' },
+    })
+    .input(z.strictObject({ id: artifactIdSchema }))
+    .output(z.strictObject({ artifact: artifactRecordSchema })),
 };

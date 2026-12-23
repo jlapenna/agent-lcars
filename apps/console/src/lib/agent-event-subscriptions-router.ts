@@ -17,10 +17,12 @@ import {
   type AgentEventTarget,
   GITHUB_STREAM_KINDS,
   isCommentSource,
+  isPendingSubscriptionExpired,
   MAX_AGENT_EVENT_CLOCK_SKEW_MS,
   parseAgentEventKey,
   parseAgentEventSelector,
   parseSubscriptionAddress,
+  PENDING_OUTLINE_SUBSCRIPTION_TTL_MS,
   validateSubscriptionRequest,
 } from '@agent-lcars/work';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
@@ -207,6 +209,14 @@ function view(
     ...(subscription.excludeActors === undefined
       ? {}
       : { excludeActors: [...subscription.excludeActors] }),
+    ...(subscription.status === 'pending'
+      ? {
+          status: 'pending' as const,
+          ...(subscription.pendingExpiresAt === undefined
+            ? {}
+            : { pendingExpiresAt: subscription.pendingExpiresAt }),
+        }
+      : {}),
     target: subscription.target,
     createdAt: subscription.createdAt,
   };
@@ -288,7 +298,7 @@ function requireHost(caller: Caller): string {
 }
 
 /** A run's own native Work, if an event can resume it. */
-function resumableWorkId(run: Run): string | undefined {
+export function resumableWorkId(run: Run): string | undefined {
   if (!isWorkAnchor(run.task)) return undefined;
   if (!EVENT_RESUMABLE_PIPELINES.has(run.pipeline)) return undefined;
   if (!EVENT_RESUMABLE_MODES.has(run.params?.['mode'] ?? '')) return undefined;
@@ -327,7 +337,7 @@ async function requireAvailableSource(
   context: AgentEventsContext,
   target: { type: 'session'; host: string } | { type: 'work' },
   githubStream = false,
-): Promise<void> {
+): Promise<'active' | 'pending'> {
   if (value.source === 'outline:doc') {
     if (!context.outline)
       throw new ORPCError('FORBIDDEN', {
@@ -337,10 +347,7 @@ async function requireAvailableSource(
     const observed = await context.outline.store.document(documentId);
     if (!observed?.agentCreated && observed?.creatorVerified !== true) {
       await context.outline.publish({ type: 'outline-observe', documentId });
-      throw new ORPCError('SERVICE_UNAVAILABLE', {
-        message:
-          'Outline creator verification is pending on pike; retry registration after that setup completes',
-      });
+      return 'pending';
     }
     if (!observed?.agentCreated)
       throw new ORPCError('FORBIDDEN', {
@@ -388,7 +395,7 @@ async function requireAvailableSource(
           requested.every((selector) => supported.includes(kindOf(selector))) &&
           (!value.until || supported.includes(kindOf(value.until)))
         )
-          return;
+          return 'active';
         throw new ORPCError('FORBIDDEN', {
           message: `GitHub preview streams support only ${supported.join(', ')}`,
         });
@@ -398,6 +405,7 @@ async function requireAvailableSource(
       });
     }
   }
+  return 'active';
 }
 
 export const agentEventsRouter = os.router({
@@ -425,6 +433,14 @@ export const agentEventsRouter = os.router({
             'Only the configured Outline source may attest document creators',
         });
       await context.outline.store.observe(input.documentId, input.agentCreated);
+      if (input.agentCreated) {
+        await context.store.activatePendingOutline(
+          input.documentId,
+          context.now().getTime(),
+        );
+      } else {
+        await context.store.revokePendingOutline(input.documentId);
+      }
       return { ok: true as const };
     },
   ),
@@ -552,18 +568,36 @@ export const agentEventsRouter = os.router({
           throw errors.BAD_REQUEST({
             message: 'A Work cannot subscribe to its own state',
           });
-        await requireAvailableSource(validated.value, context, {
-          type: 'work',
-        });
+        const availability = await requireAvailableSource(
+          validated.value,
+          context,
+          {
+            type: 'work',
+          },
+        );
         const target = { type: 'work' as const, workId };
         const subscription: AgentEventSubscription = {
           ...validated.value,
           id: agentEventSubscriptionId({ ...validated.value, target }),
+          ...(availability === 'pending'
+            ? {
+                status: 'pending' as const,
+                pendingExpiresAt: new Date(
+                  now.getTime() + PENDING_OUTLINE_SUBSCRIPTION_TTL_MS,
+                ).toISOString(),
+              }
+            : {}),
           target,
           createdAt: now.toISOString(),
         };
         const existing = await context.store.get(subscription.id);
-        if (existing !== undefined) return view(existing, context);
+        if (existing !== undefined) {
+          if (isPendingSubscriptionExpired(existing, now.getTime())) {
+            await context.store.delete(existing.id, existing.createdAt);
+          } else {
+            return view(existing, context);
+          }
+        }
         if (
           (await context.store.listForWork(workId)).length >=
           MAX_SUBSCRIPTIONS_PER_WORK
@@ -597,7 +631,7 @@ export const agentEventsRouter = os.router({
         throw errors.FORBIDDEN({
           message: `Session ${input.sessionId} is not a live session reported by ${host}`,
         });
-      await requireAvailableSource(
+      const availability = await requireAvailableSource(
         validated.value,
         context,
         { type: 'session', host },
@@ -611,11 +645,25 @@ export const agentEventsRouter = os.router({
       const subscription: AgentEventSubscription = {
         ...validated.value,
         id: agentEventSubscriptionId({ ...validated.value, target }),
+        ...(availability === 'pending'
+          ? {
+              status: 'pending' as const,
+              pendingExpiresAt: new Date(
+                now.getTime() + PENDING_OUTLINE_SUBSCRIPTION_TTL_MS,
+              ).toISOString(),
+            }
+          : {}),
         target,
         createdAt: now.toISOString(),
       };
       const existing = await context.store.get(subscription.id);
-      if (existing !== undefined) return view(existing, context);
+      if (existing !== undefined) {
+        if (isPendingSubscriptionExpired(existing, now.getTime())) {
+          await context.store.delete(existing.id, existing.createdAt);
+        } else {
+          return view(existing, context);
+        }
+      }
       if (
         (await context.store.countForSession(input.sessionId)) >=
         MAX_SUBSCRIPTIONS_PER_SESSION
@@ -646,8 +694,12 @@ export const agentEventsRouter = os.router({
         input.sessionId,
       );
     }
+    const nowMs = context.now().getTime();
     return {
       subscriptions: subscriptions
+        .filter(
+          (subscription) => !isPendingSubscriptionExpired(subscription, nowMs),
+        )
         .map((subscription) => view(subscription, context))
         .sort(
           (a, b) =>

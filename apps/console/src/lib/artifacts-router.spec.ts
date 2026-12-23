@@ -1,0 +1,326 @@
+import { createHash } from 'node:crypto';
+
+import type { Run } from '@agent-lcars/orchestrator';
+import type { SessionDoc } from '@agent-lcars/telemetry';
+import {
+  artifactRecordId,
+  type ArtifactUpsertInput,
+  MAX_ARTIFACTS_PER_SESSION,
+} from '@agent-lcars/work';
+import { describe, expect, it } from 'vitest';
+
+import {
+  type ArtifactsContext,
+  createArtifactsHandler,
+} from './artifacts-router';
+import { MemoryArtifactStore } from './artifacts-store';
+import type { WorkPrincipal } from './work-auth';
+import { workRequestForbiddenReason } from './work-authorization';
+
+const NOW = new Date('2026-12-23T04:00:00.000Z');
+const SHA_1 = '1'.repeat(64);
+const SHA_2 = '2'.repeat(64);
+const RUN_TOKEN = 'run-secret-token';
+const RUN_TOKEN_HASH = createHash('sha256').update(RUN_TOKEN).digest('hex');
+
+function hostPrincipal(host: string): WorkPrincipal {
+  return {
+    principal: `svc:agent-events-${host}`,
+    subject: `agent-events-${host}@agent-lcars-dev.iam.gserviceaccount.com`,
+    scopes: new Set(['events.deliver']),
+    pipelines: [],
+    via: 'google',
+  };
+}
+
+function operatorPrincipal(sourceRepository?: string): WorkPrincipal {
+  return {
+    principal: sourceRepository ? `gha:${sourceRepository}` : 'op:joe',
+    subject: sourceRepository ? `repo:${sourceRepository}` : 'joe@example.com',
+    scopes: new Set(['work.operator']),
+    pipelines: ['claude'],
+    via: sourceRepository ? 'oidc' : 'google',
+    ...(sourceRepository === undefined ? {} : { sourceRepository }),
+  };
+}
+
+function liveSessionDoc(
+  sessionId: string,
+  host: string,
+  repo?: { owner: string; name: string },
+): SessionDoc {
+  return {
+    sessionId,
+    source: 'cli',
+    agent: 'claude-code',
+    host,
+    liveness: 'live',
+    startedAt: NOW.toISOString(),
+    lastActivityAt: NOW.toISOString(),
+    observedAt: NOW.toISOString(),
+    turns: 1,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+    deliverables: { prNumbers: [], commitShas: [] },
+    ...(repo === undefined ? {} : { repo }),
+  };
+}
+
+function sampleInput(
+  overrides: Partial<ArtifactUpsertInput> = {},
+): ArtifactUpsertInput {
+  const externalId =
+    overrides.externalId ?? '11111111-2222-3333-4444-555555555555';
+  const provider = overrides.provider ?? 'outline';
+  return {
+    uri: overrides.uri ?? `lcars://artifact/${provider}/${externalId}`,
+    provider,
+    externalId,
+    title: 'Design Spec',
+    contentSha256: SHA_1,
+    remoteRevision: 1,
+    viewerUrl: `https://outline.lan.jlapenna.net/doc/${externalId}`,
+    watchKey: `outline:doc:${externalId}`,
+    totalFiles: 0,
+    files: [],
+    source: 'cli',
+    ...overrides,
+  };
+}
+
+function makeRun(overrides: Partial<Run> = {}): Run {
+  return {
+    runId: 'run-1',
+    task: { workId: '01J00000000000000000000001' },
+    pipeline: 'claude',
+    params: { mode: 'implement', repository: 'jlapenna/agent-lcars' },
+    state: 'running',
+    attempt: 1,
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+    leaseExpiresAt: new Date(NOW.getTime() + 60_000).toISOString(),
+    queue: { tokenHash: RUN_TOKEN_HASH, claimedAt: NOW.toISOString() },
+    ...overrides,
+  } as Run;
+}
+
+describe('artifacts router & store', () => {
+  const handler = createArtifactsHandler();
+
+  async function call(
+    method: string,
+    path: string,
+    context: ArtifactsContext,
+    body?: unknown,
+  ): Promise<Response> {
+    const request = new Request(
+      `https://lcars.example.net/api/work/v1${path}`,
+      {
+        method,
+        headers:
+          body === undefined ? {} : { 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      },
+    );
+    const res = await handler.handle(request, {
+      prefix: '/api/work/v1',
+      context,
+    });
+    expect(res.matched).toBe(true);
+    return res.response!;
+  }
+
+  it('upserts session artifacts, increments revision on changed sha, and enforces single 403 anti-enumeration', async () => {
+    const store = new MemoryArtifactStore();
+    const sessions = new Map<string, SessionDoc>([
+      [
+        's1',
+        liveSessionDoc('s1', 'pike', {
+          owner: 'jlapenna',
+          name: 'agent-lcars',
+        }),
+      ],
+      ['s-other', liveSessionDoc('s-other', 'laforge')],
+      ['s-ended', { ...liveSessionDoc('s-ended', 'pike'), liveness: 'ended' }],
+    ]);
+    const ctx: ArtifactsContext = {
+      principal: hostPrincipal('pike'),
+      store,
+      readRun: async () => undefined,
+      getSessionDoc: async (id) => sessions.get(id),
+      now: () => NOW,
+    };
+
+    const first = await call('POST', '/events/artifacts', ctx, {
+      sessionId: 's1',
+      artifact: sampleInput(),
+    });
+    expect(first.status).toBe(200);
+    const firstJson = (await first.json()) as {
+      artifact: { id: string; revision: number };
+    };
+    expect(firstJson.artifact.revision).toBe(1);
+
+    // Same sha256 is a no-op
+    const same = await call('POST', '/events/artifacts', ctx, {
+      sessionId: 's1',
+      artifact: sampleInput({ contentSha256: SHA_1 }),
+    });
+    expect(
+      ((await same.json()) as { artifact: { revision: number } }).artifact
+        .revision,
+    ).toBe(1);
+
+    // Changed sha256 increments revision
+    const updated = await call('POST', '/events/artifacts', ctx, {
+      sessionId: 's1',
+      artifact: sampleInput({ contentSha256: SHA_2, remoteRevision: 2 }),
+    });
+    expect(
+      ((await updated.json()) as { artifact: { revision: number } }).artifact
+        .revision,
+    ).toBe(2);
+
+    // Foreign host, unknown, and ended sessions all return single 403
+    for (const badSessionId of ['s-other', 's-missing', 's-ended']) {
+      const denied = await call('POST', '/events/artifacts', ctx, {
+        sessionId: badSessionId,
+        artifact: sampleInput(),
+      });
+      expect(denied.status).toBe(403);
+    }
+  });
+
+  it('enforces 64-item per-owner cap with 409 Conflict', async () => {
+    const store = new MemoryArtifactStore();
+    const doc = liveSessionDoc('s1', 'pike');
+    const ctx: ArtifactsContext = {
+      principal: hostPrincipal('pike'),
+      store,
+      readRun: async () => undefined,
+      getSessionDoc: async (id) => (id === 's1' ? doc : undefined),
+      now: () => NOW,
+    };
+    for (let i = 0; i < MAX_ARTIFACTS_PER_SESSION; i += 1) {
+      const res = await call('POST', '/events/artifacts', ctx, {
+        sessionId: 's1',
+        artifact: sampleInput({
+          externalId: `doc-${i}`,
+          viewerUrl: `https://outline.lan.jlapenna.net/doc/doc-${i}`,
+        }),
+      });
+      expect(res.status).toBe(200);
+    }
+    const over = await call('POST', '/events/artifacts', ctx, {
+      sessionId: 's1',
+      artifact: sampleInput({
+        externalId: 'doc-overflow',
+        viewerUrl: 'https://outline.lan.jlapenna.net/doc/doc-overflow',
+      }),
+    });
+    expect(over.status).toBe(409);
+  });
+
+  it('supports runToken upserts with canWatch and repository-bound OIDC 403 enforcement', async () => {
+    const store = new MemoryArtifactStore();
+    const workRun = makeRun();
+    const gooseRun = makeRun({
+      runId: 'run-goose',
+      pipeline: 'goose',
+      params: { mode: 'recipe', repository: 'jlapenna/agent-lcars' },
+    });
+    const runCtx: ArtifactsContext = {
+      bearerToken: RUN_TOKEN,
+      store,
+      readRun: async (id) =>
+        id === 'run-1' ? workRun : id === 'run-goose' ? gooseRun : undefined,
+      getSessionDoc: async () => undefined,
+      now: () => NOW,
+    };
+
+    const res1 = await call('POST', '/runs/run-1/artifacts', runCtx, {
+      artifact: sampleInput(),
+    });
+    expect(res1.status).toBe(200);
+    const json1 = (await res1.json()) as {
+      artifact: { id: string };
+      canWatch: boolean;
+    };
+    expect(json1.canWatch).toBe(true);
+
+    const res2 = await call('POST', '/runs/run-goose/artifacts', runCtx, {
+      artifact: sampleInput({
+        externalId: 'doc-2',
+        viewerUrl: 'https://outline.lan.jlapenna.net/doc/doc-2',
+      }),
+    });
+    expect(res2.status).toBe(200);
+    expect(((await res2.json()) as { canWatch: boolean }).canWatch).toBe(false);
+
+    // Repository-bound OIDC admission in workRequestForbiddenReason
+    const oidcAllowed = operatorPrincipal('jlapenna/agent-lcars');
+    const oidcForeign = operatorPrincipal('jlapenna/homelab');
+    expect(
+      workRequestForbiddenReason(
+        new Request(
+          `https://lcars.example.net/api/work/v1/artifacts/${json1.artifact.id}`,
+        ),
+        oidcAllowed,
+      ),
+    ).toBeUndefined();
+
+    // Matching OIDC can read point lookup
+    const okGet = await call('GET', `/artifacts/${json1.artifact.id}`, {
+      principal: oidcAllowed,
+      store,
+      readRun: async () => undefined,
+      getSessionDoc: async () => undefined,
+      now: () => NOW,
+    });
+    expect(okGet.status).toBe(200);
+
+    // Foreign OIDC gets 403
+    const deniedGet = await call('GET', `/artifacts/${json1.artifact.id}`, {
+      principal: oidcForeign,
+      store,
+      readRun: async () => undefined,
+      getSessionDoc: async () => undefined,
+      now: () => NOW,
+    });
+    expect(deniedGet.status).toBe(403);
+
+    // Repo-less session artifact is hidden from repository-bound OIDC (403) but visible to Console viewer
+    const sessionDoc = liveSessionDoc('s-norepo', 'pike');
+    await store.upsert({
+      input: sampleInput({
+        externalId: 'doc-norepo',
+        viewerUrl: 'https://outline.lan.jlapenna.net/doc/doc-norepo',
+      }),
+      owner: { kind: 'session', host: 'pike', sessionId: 's-norepo' },
+      now: NOW,
+    });
+    const noRepoId = artifactRecordId(
+      { kind: 'session', host: 'pike', sessionId: 's-norepo' },
+      'lcars://artifact/outline/doc-norepo',
+    );
+    const oidcNoRepo = await call('GET', `/artifacts/${noRepoId}`, {
+      principal: oidcAllowed,
+      store,
+      readRun: async () => undefined,
+      getSessionDoc: async () => sessionDoc,
+      now: () => NOW,
+    });
+    expect(oidcNoRepo.status).toBe(403);
+
+    const viewerOk = await call('GET', `/artifacts/${noRepoId}`, {
+      viewerLogin: 'jlapenna',
+      store,
+      readRun: async () => undefined,
+      getSessionDoc: async () => sessionDoc,
+      now: () => NOW,
+    });
+    expect(viewerOk.status).toBe(200);
+  });
+});

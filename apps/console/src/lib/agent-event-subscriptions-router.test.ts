@@ -81,28 +81,60 @@ describe('Outline source and creator authority', () => {
       expect(await f.ctx.store.listForKey(request.key)).toEqual([]);
     },
   );
-  it('does not leave a successful registration while creator verification is pending', async () => {
+  it('creates a pending subscription while creator verification is pending and activates or revokes on observation', async () => {
     const f = outlineFixture();
-    expect(
-      (await call(f.ctx, 'POST', '/events/subscriptions', request)).status,
-    ).toBe(503);
-    expect(await f.ctx.store.listForKey(request.key)).toEqual([]);
+    const pendingRes = await call(
+      f.ctx,
+      'POST',
+      '/events/subscriptions',
+      request,
+    );
+    expect(pendingRes.status).toBe(201);
+    expect(pendingRes.json['status']).toBe('pending');
+    expect(typeof pendingRes.json['pendingExpiresAt']).toBe('string');
     expect(f.publish).toHaveBeenCalledWith({
       type: 'outline-observe',
       documentId,
     });
-    f.documents.set(documentId, { agentCreated: true });
+    const storedPending = await f.ctx.store.listForKey(request.key);
+    expect(storedPending).toHaveLength(1);
+    expect(storedPending[0]?.status).toBe('pending');
+
+    // Confirming agentCreated === true activates the pending subscription
     expect(
-      (await call(f.ctx, 'POST', '/events/subscriptions', request)).status,
+      (
+        await call(f.ctx, 'POST', '/events/outline/observations', {
+          documentId,
+          agentCreated: true,
+        })
+      ).status,
+    ).toBe(200);
+    const storedActive = await f.ctx.store.listForKey(request.key);
+    expect(storedActive).toHaveLength(1);
+    expect(storedActive[0]?.status).toBe('active');
+    expect(storedActive[0]?.pendingExpiresAt).toBeUndefined();
+
+    // Confirming agentCreated === false revokes a pending subscription
+    const f2 = outlineFixture();
+    expect(
+      (await call(f2.ctx, 'POST', '/events/subscriptions', request)).status,
     ).toBe(201);
-    expect(await f.ctx.store.listForKey(request.key)).toHaveLength(1);
+    expect(
+      (
+        await call(f2.ctx, 'POST', '/events/outline/observations', {
+          documentId,
+          agentCreated: false,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await f2.ctx.store.listForKey(request.key)).toEqual([]);
   });
-  it('rechecks an old ambiguous negative and allows registration after access returns', async () => {
+  it('rechecks an old ambiguous negative and activates once access returns', async () => {
     const f = outlineFixture();
     f.documents.set(documentId, { agentCreated: false });
-    expect(
-      (await call(f.ctx, 'POST', '/events/subscriptions', request)).status,
-    ).toBe(503);
+    const res = await call(f.ctx, 'POST', '/events/subscriptions', request);
+    expect(res.status).toBe(201);
+    expect(res.json['status']).toBe('pending');
     expect(f.publish).toHaveBeenCalledWith({
       type: 'outline-observe',
       documentId,
@@ -115,9 +147,9 @@ describe('Outline source and creator authority', () => {
         })
       ).status,
     ).toBe(200);
-    expect(
-      (await call(f.ctx, 'POST', '/events/subscriptions', request)).status,
-    ).toBe(201);
+    const active = await f.ctx.store.listForKey(request.key);
+    expect(active).toHaveLength(1);
+    expect(active[0]?.status).toBe('active');
   });
   it('rejects another creator even when the session is local and live', async () => {
     const f = outlineFixture();

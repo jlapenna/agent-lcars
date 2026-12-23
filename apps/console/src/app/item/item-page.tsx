@@ -3,6 +3,8 @@ import { type ItemView, latestRun } from '@agent-lcars/work/derive';
 import { Alert, Badge, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 
+import { ArtifactList } from '@/components/artifact-list';
+
 import type { ItemAnchor } from '../../lib/item-href';
 import type { LogicalWork, LogicalWorkState } from '../../lib/logical-work';
 import type { TaskDetailResult } from '../../lib/task-detail';
@@ -257,6 +259,13 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
   const sections = detail.task
     ? githubSections(detail.task)
     : nativeSections(detail.item);
+  const artifactFilter = detail.task
+    ? {
+        kind: 'github' as const,
+        repo: `${detail.task.repo.owner}/${detail.task.repo.name}`,
+        issue: detail.task.item.number,
+      }
+    : { kind: 'work' as const, workId: detail.item.id };
   return (
     <ConsoleWorkspace variant="detail" ariaLabel="Work item">
       <Stack gap={28} data-testid="item-page">
@@ -277,6 +286,9 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
         ) : (
           sections.runs
         )}
+        <OpsPanel title="External artifacts">
+          <ArtifactList filter={artifactFilter} />
+        </OpsPanel>
       </Stack>
     </ConsoleWorkspace>
   );

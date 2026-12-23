@@ -8,6 +8,7 @@ import {
 import { Anchor, Group, SimpleGrid, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 
+import { ArtifactList } from '../../../components/artifact-list';
 import { CODEX_TOKEN_FIELDS } from '../../../lib/codex-session-usage';
 import {
   agentSessionResumeScript,
@@ -20,7 +21,6 @@ import {
   LIVENESS_LABELS,
   SourceBadge,
 } from '../../agent-activity-panel';
-import { ArtifactPreviewToggle } from '../../artifact-viewer';
 import { Eyebrow } from '../../eyebrow';
 import { formatCost, formatDuration } from '../../format';
 import { SESSION_LIVENESS_TONE, StateMark } from '../../ops-primitives';
@@ -224,22 +224,20 @@ export function SessionHeader({ doc, now }: { doc: SessionDoc; now: string }) {
         </Stack>
       )}
 
-      {cliHost && cliArtifacts.length > 0 && (
+      {cliHost && (
         <Stack gap={4}>
           <Eyebrow>Artifacts</Eyebrow>
-          <Group gap={6} wrap="wrap">
-            {cliArtifacts.map((filename) => {
-              const url = shareArtifactUrl(cliHost, doc.sessionId, filename);
-              return (
-                <Group key={filename} gap={4} wrap="nowrap">
-                  <Anchor href={url} target="_blank" rel="noreferrer" size="xs">
-                    {filename} ↗
-                  </Anchor>
-                  <ArtifactPreviewToggle url={url} filename={filename} />
-                </Group>
-              );
-            })}
-          </Group>
+          <ArtifactList
+            filter={{
+              kind: 'session',
+              host: cliHost,
+              sessionId: doc.sessionId,
+            }}
+            legacyFiles={cliArtifacts.map((filename) => ({
+              name: filename,
+              href: shareArtifactUrl(cliHost, doc.sessionId, filename),
+            }))}
+          />
         </Stack>
       )}
 

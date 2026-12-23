@@ -11,6 +11,8 @@ import {
 import { agentEventSubscriptionStore } from '@/lib/agent-event-store';
 import { createAgentEventsHandler } from '@/lib/agent-event-subscriptions-router';
 import { anchorSessionReads } from '@/lib/anchor-sessions';
+import { createArtifactsHandler } from '@/lib/artifacts-router';
+import { artifactStore } from '@/lib/artifacts-store';
 import { codexAuthStore } from '@/lib/codex-auth-store';
 import { costBudgetResponse } from '@/lib/cost-budget-readout';
 import {
@@ -65,6 +67,7 @@ const PREFIX = '/api/work/v1';
 const handler = createWorkHandler();
 const runsHandler = createRunsHandler();
 const agentEventsHandler = createAgentEventsHandler();
+const artifactsHandler = createArtifactsHandler();
 const verifyGoogleIdToken = googleIdTokenVerifier(
   process.env['AGENT_LCARS_WORK_AUDIENCE'] ?? 'agent-lcars-work',
 );
@@ -93,6 +96,7 @@ const verifyGoogleIdToken = googleIdTokenVerifier(
  */
 async function handle(request: Request): Promise<Response> {
   const bearerToken = rawBearerToken(request);
+  let viewerLogin: string | undefined;
   const principal = await authenticateWorkRequest(request, {
     verifyGoogleIdToken,
     verifySessionExpiryOidcToken: (token) =>
@@ -107,7 +111,11 @@ async function handle(request: Request): Promise<Response> {
         subject: githubActionsWorkSubject(identity.repository),
       };
     },
-    session: async () => (await auth()) as { user?: { login?: string } } | null,
+    session: async () => {
+      const s = (await auth()) as { user?: { login?: string } } | null;
+      viewerLogin = s?.user?.login;
+      return s;
+    },
     grants: workGrants,
   });
 
@@ -127,6 +135,28 @@ async function handle(request: Request): Promise<Response> {
   if (pathname === `${PREFIX}/jobs` || pathname.startsWith(`${PREFIX}/jobs/`))
     return withNoStore(await repositoryJobsHttp(request, principal));
   const runtime = createOrchestratorRuntime();
+  if (
+    pathname === `${PREFIX}/artifacts` ||
+    pathname.startsWith(`${PREFIX}/artifacts/`) ||
+    pathname === `${PREFIX}/events/artifacts` ||
+    /^\/api\/work\/v1\/runs\/[^/]+\/artifacts$/u.test(pathname)
+  ) {
+    const artifactsResult = await artifactsHandler.handle(request, {
+      prefix: PREFIX,
+      context: {
+        ...(principal === undefined ? {} : { principal }),
+        ...(viewerLogin === undefined ? {} : { viewerLogin }),
+        ...(bearerToken === undefined ? {} : { bearerToken }),
+        store: artifactStore,
+        readRun: (runId) => runtime.store.readRun(runId),
+        readTask: (anchor) => runtime.store.readTask(anchor),
+        getSessionDoc: sessionForResume,
+        now: () => new Date(),
+      },
+    });
+    if (artifactsResult.matched && artifactsResult.response !== undefined)
+      return withNoStore(artifactsResult.response);
+  }
   if (pathname.startsWith(`${PREFIX}/events/`)) {
     const eventsResult = await agentEventsHandler.handle(request, {
       prefix: PREFIX,

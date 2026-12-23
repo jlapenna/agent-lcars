@@ -186,6 +186,68 @@ resource "google_firestore_index" "native_tasks_state_work_id" {
   }
 }
 
+# Zero-content artifact pointer queries (docs/artifacts.md): session, native
+# Work, and repository job occurrence lists ordered newest-first.
+resource "google_firestore_index" "artifacts_owner_session_updated_at" {
+  project     = var.project_id
+  database    = google_firestore_database.dispatch_controller.name
+  collection  = "artifacts"
+  query_scope = "COLLECTION"
+
+  fields {
+    field_path = "owner.kind"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "owner.host"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "owner.sessionId"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "updatedAt"
+    order      = "DESCENDING"
+  }
+}
+
+resource "google_firestore_index" "artifacts_owner_work_updated_at" {
+  project     = var.project_id
+  database    = google_firestore_database.dispatch_controller.name
+  collection  = "artifacts"
+  query_scope = "COLLECTION"
+
+  fields {
+    field_path = "owner.kind"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "owner.workId"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "updatedAt"
+    order      = "DESCENDING"
+  }
+}
+
+resource "google_firestore_index" "artifacts_job_occurrence_updated_at" {
+  project     = var.project_id
+  database    = google_firestore_database.dispatch_controller.name
+  collection  = "artifacts"
+  query_scope = "COLLECTION"
+
+  fields {
+    field_path = "jobOccurrence"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "updatedAt"
+    order      = "DESCENDING"
+  }
+}
+
 resource "google_storage_bucket" "transcripts" {
   name                        = "${var.project_id}-session-transcripts"
   location                    = "US"

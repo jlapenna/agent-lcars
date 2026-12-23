@@ -604,6 +604,10 @@ export async function executeSessionEventsCommand(
     }
     return 0;
   }
+  if (!('deleted' in response)) {
+    deps.stderr('Unexpected response from events agent');
+    return 1;
+  }
   if (parsed.command === 'unwatch' && parsed.json) {
     deps.stdout(
       JSON.stringify({

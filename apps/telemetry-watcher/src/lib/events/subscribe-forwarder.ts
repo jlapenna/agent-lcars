@@ -3,6 +3,10 @@ import {
   agentEventsContract,
   type AgentEventSubscriptionRequest,
   type AgentEventSubscriptionView,
+  type ArtifactRecord,
+  artifactsContract,
+  type ArtifactSummary,
+  type ArtifactUpsertInput,
   type CommentReceipt,
   type OutlineSourceReport,
 } from '@agent-lcars/work';
@@ -64,6 +68,18 @@ export interface SubscriptionForwarder {
     kind: SessionReportKind,
     occurredAt: string,
   ): Promise<ForwardResult<SessionReportResult>>;
+  artifactUpsert?(
+    sessionId: string,
+    artifact: ArtifactUpsertInput,
+  ): Promise<ForwardResult<ArtifactSummary>>;
+  artifactList?(
+    sessionId: string,
+    limit?: number,
+  ): Promise<ForwardResult<readonly ArtifactSummary[]>>;
+  artifactGet?(
+    sessionId: string,
+    id: string,
+  ): Promise<ForwardResult<ArtifactRecord | null>>;
 }
 
 export type SessionReportKind = 'idle' | 'ended';
@@ -86,6 +102,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_MESSAGE_CHARS = 300;
 
 type AgentEventsClient = RouterContractClient<typeof agentEventsContract>;
+type ArtifactsClient = RouterContractClient<typeof artifactsContract>;
 
 /** The console's own message, bounded and on one line. */
 function serverMessage(error: ORPCError<string, unknown>): string | undefined {
@@ -200,6 +217,13 @@ export function workApiSubscriptionForwarder(
     fetch: deps.fetch,
   });
   const client: AgentEventsClient = createORPCClient(link);
+  const artifactsLink = new OpenAPILink(artifactsContract, {
+    origin: deps.origin,
+    url: '/api/work/v1',
+    headers: async () => ({ authorization: `Bearer ${await deps.idToken()}` }),
+    fetch: deps.fetch,
+  });
+  const artifactsClient: ArtifactsClient = createORPCClient(artifactsLink);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const call = async <T>(
     run: (signal: AbortSignal) => Promise<T>,
@@ -272,6 +296,39 @@ export function workApiSubscriptionForwarder(
     reportSession: (sessionId, kind, occurredAt) =>
       call((signal) =>
         client.reportSession({ sessionId, kind, occurredAt }, { signal }),
+      ),
+    artifactUpsert: (sessionId, artifact) =>
+      call(
+        async (signal) =>
+          (
+            await artifactsClient.eventsUpsert(
+              { sessionId, artifact },
+              { signal },
+            )
+          ).artifact,
+        { sessionId },
+      ),
+    artifactList: (sessionId, limit) =>
+      call(
+        async (signal) => {
+          const result = await artifactsClient.eventsRead(
+            { sessionId, ...(limit === undefined ? {} : { limit }) },
+            { signal },
+          );
+          return 'artifacts' in result ? result.artifacts : [];
+        },
+        { sessionId },
+      ),
+    artifactGet: (sessionId, id) =>
+      call(
+        async (signal) => {
+          const result = await artifactsClient.eventsRead(
+            { sessionId, id },
+            { signal },
+          );
+          return 'artifact' in result ? result.artifact : null;
+        },
+        { sessionId },
       ),
   };
 }
