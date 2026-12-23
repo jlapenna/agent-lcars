@@ -476,21 +476,29 @@ nudges reuse each harness's existing synchronous channel on `PostToolUse`:
 1. **Subagent and non-matching tool fast-path:** child/subagent invocations and
    tool names that cannot match Tier A or Tier B exit immediately before running
    any `git` privacy-gate subprocesses (`{}` on `agy`, silent on
-   `claude`/`codex`).
-2. **Repository/workspace privacy gate ([hooks-telemetry-design.md §4.1](hooks-telemetry-design.md#41-client-lcars-hook)):**
+   `claude`/`codex`). Tool names match case-insensitively.
+2. **Candidate-path fast-path (local, read-only):** for a Tier A tool the hook
+   parses the already-delivered `tool_input`/`tool_response` and, for shell/exec
+   tools, runs `fs.lstat` on the shareable-extension paths the command or output
+   mentions. It exits with `{}` when no regular, non-symlink file modified within
+   the last 30 s exists, so ordinary shell calls never reach the gate's `git`
+   subprocesses. This step reads nothing but the payload and those `lstat`
+   results and never emits a nudge or pointer.
+3. **Repository/workspace privacy gate ([hooks-telemetry-design.md §4.1](hooks-telemetry-design.md#41-client-lcars-hook)):**
    `cwd` must resolve to an enrolled repository or configured workspace root in
-   the local LCARS allowlist; unadmitted directories are skipped before reading
-   any tool payload or emitting artifact pointers/nudges.
-3. **Harness tool normalization:** maps file-write and MCP tool completions
+   the local LCARS allowlist; unadmitted directories are skipped before any
+   file is fingerprinted or dedupe state is written, and before any artifact
+   pointer or nudge is emitted.
+4. **Harness tool normalization:** maps file-write and MCP tool completions
    across all four harnesses into one `ToolCompleted` event evaluated on every
    matching tool completion (outside the 15s telemetry summary throttle).
 
 ### 7.3 Two-tier `PostToolUse` behavior (zero background Outline uploads)
 
-| Tier                                | Trigger (post fast-path & privacy-gate)                                                                          | Action                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A — Synchronous publish nudge**   | File write matching a Tier A target path (listed below).                                                         | Zero network I/O (target `< 50 ms` warm-path budget). Computes a dedupe key from `(sessionId, canonicalPath, fingerprint)` where `fingerprint` is SHA-256 for files `<= 4 MiB` and `(size, mtimeMs)` above `4 MiB`. Emits a one-line `additionalContext` instruction naming `lcars artifact publish outline <path>` at most once per dedupe key so the agent publishes explicitly in-turn and receives the confirmed URL immediately. |
-| **B — Passive MCP pointer capture** | Tool response from `outline` MCP returning a verified `outline.lan.jlapenna.net` URL (passing §3.3 URL hygiene). | Deduplicates per `(sessionId, canonicalUrl)` in local hook state, then spawns a detached, fire-and-forget `lcars artifact register --source hook-passive ...` (isolated from `lcars-hook-flush.cjs`) and emits a one-line `additionalContext` watch hint if not yet watched.                                                                                                                                                          |
+| Tier                                | Trigger (post fast-path & privacy-gate)                                                                                                                    | Action                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A — Synchronous publish nudge**   | File write, Codex `apply_patch`, or shell/exec command whose command or output names a recently written file matching a Tier A target path (listed below). | Zero network I/O (target `< 50 ms` warm-path budget). Computes a dedupe key from `(sessionId, canonicalPath, fingerprint)` where `fingerprint` is SHA-256 for files `<= 4 MiB` and `(size, mtimeMs)` above `4 MiB`. Emits a one-line `additionalContext` instruction naming `lcars artifact publish outline <path>` at most once per dedupe key so the agent publishes explicitly in-turn and receives the confirmed URL immediately. |
+| **B — Passive MCP pointer capture** | Tool response from `outline` MCP returning a verified `outline.lan.jlapenna.net` URL (passing §3.3 URL hygiene).                                           | Deduplicates per `(sessionId, canonicalUrl)` in local hook state, then spawns a detached, fire-and-forget `lcars artifact register --source hook-passive ...` (isolated from `lcars-hook-flush.cjs`) and emits a one-line `additionalContext` watch hint if not yet watched.                                                                                                                                                          |
 
 Tier A target paths:
 
@@ -499,9 +507,19 @@ Tier A target paths:
    `ArtifactMetadata.UserFacing === true` (excluding `scratch/` and
    `.system_generated/`).
 2. Claude Code `Write` / `Edit` under `~/.claude/plans/*.md`.
-3. Standalone shareable files matching a `share-viewer` extension under `/tmp/`,
-   `$TMPDIR`, `*/scratch/*`, or outside any Git worktree (never tracked repo
-   files or `/.claude/`, `/.codex/`, `/.gemini/`).
+3. Standalone shareable files matching a `share-viewer` extension (including
+   `.jsonl` and `.ndjson`) under `/tmp/`, `/mnt/data/`, `$TMPDIR`, `*/scratch/*`,
+   or outside any Git worktree (never tracked repo files or `/.claude/`,
+   `/.codex/`, `/.gemini/`).
+
+Tool inputs recognised as file writes are `Write`, `Edit`, `write`, `edit`,
+`create_file`, `write_file` and `edit_file` (path keys `file_path`, `filePath`,
+`path`, `Path`, `TargetFile`) and Codex `apply_patch` (`*** Add File`,
+`*** Update File` and `*** Move to:` paths). The shell/exec tools `Bash`, `exec`,
+`exec_command`, `shell`, `shell_command` and `run_command` count only when a
+shareable-extension path in the command or output names an existing regular,
+non-symlink file modified within the last 30 s. Suggested `lcars artifact
+publish` arguments are single-quoted.
 
 ## 8. Console UI migration and legacy retirement
 
