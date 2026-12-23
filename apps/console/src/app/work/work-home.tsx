@@ -9,6 +9,7 @@ import {
   type WatchedRepo,
 } from '../../lib/watched-repo';
 import { repoScopedConsoleHrefs } from '../console-hrefs';
+import { ConsoleMarkdown } from '../console-markdown';
 import { ConsoleWorkspace } from '../console-workspace';
 import { ExecutionStatus } from '../execution-status';
 import { HumanNeededSummary } from '../human-needed-summary';
@@ -56,7 +57,7 @@ function SelectedThread({ item }: { item: ItemView }) {
   const message = active ? instructions : result?.message?.trim();
   const repository = workRepository(item.spec);
   return (
-    <div data-state={item.state}>
+    <div className="conversation" data-state={item.state}>
       <div className="thread-meta">
         <span>
           {repository && repository + ' · '}
@@ -74,13 +75,13 @@ function SelectedThread({ item }: { item: ItemView }) {
             {!active && run?.reply && (
               <details>
                 <summary>Latest instructions</summary>
-                <p>{run.reply}</p>
+                <ConsoleMarkdown>{run.reply}</ConsoleMarkdown>
               </details>
             )}
             {request && (!active || run?.reply) && (
               <details>
                 <summary>Original request</summary>
-                <p>{request}</p>
+                <ConsoleMarkdown>{request}</ConsoleMarkdown>
               </details>
             )}
           </>
@@ -92,7 +93,12 @@ function SelectedThread({ item }: { item: ItemView }) {
               {active && run && <ExecutionStatus run={run} />}
             </div>
             {message && (
-              <p data-testid={active ? undefined : 'agent-turn'}>{message}</p>
+              <div
+                className="thread-message"
+                data-testid={active ? undefined : 'agent-turn'}
+              >
+                <ConsoleMarkdown>{message}</ConsoleMarkdown>
+              </div>
             )}
             {!message && !active && item.state !== 'canceled' && (
               <p>No message was recorded for this run.</p>
