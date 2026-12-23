@@ -254,6 +254,7 @@ const itemTimelineEventSchema = z.strictObject({
   label: z.string(),
   detail: z.string().optional(),
   runId: z.string().optional(),
+  sessionId: z.string().optional(),
 });
 export type ItemTimelineEvent = z.infer<typeof itemTimelineEventSchema>;
 
@@ -1863,6 +1864,8 @@ export const runsContract = {
         /** Trusted worker observed successful OS spawn of the provider CLI.
          * Omit for bootstrap/ordinary liveness; server records the first report. */
         providerProcessStarted: z.literal(true).optional(),
+        /** Archive restore result only. Provider activity is separate. */
+        sessionRestore: z.enum(['restored', 'failed']).optional(),
       }),
     )
     .output(

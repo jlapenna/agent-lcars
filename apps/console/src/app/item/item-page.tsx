@@ -9,6 +9,7 @@ import type { ItemAnchor } from '../../lib/item-href';
 import { itemTimeline } from '../../lib/item-timeline';
 import type { LogicalWork, LogicalWorkState } from '../../lib/logical-work';
 import type { TaskDetailResult } from '../../lib/task-detail';
+import { replyOptions } from '../../lib/watched-repo';
 import { PipelineBadge } from '../agent-activity-panel';
 import { ConsoleWorkspace } from '../console-workspace';
 import { IssueSourcePanel } from '../issue-source';
@@ -290,6 +291,16 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
       {sections.timeline && (
         <ItemTimeline
           events={sections.timeline}
+          canViewSessions={canViewSessions}
+          recoveryRunId={
+            sections.actions &&
+            sections.history?.state === 'failed' &&
+            (detail.task
+              ? replyOptions(detail.task.item).freshAvailable
+              : detail.item.spec.pipeline !== 'goose')
+              ? latestRun(sections.history.runs)?.runId
+              : undefined
+          }
           title={detail.task ? detail.task.item.title : detail.item.spec.title}
           runs={sections.history?.runs ?? detail.task?.runs ?? []}
         />
@@ -297,7 +308,11 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
     </>
   );
   const actions = sections.actions && (
-    <OpsPanel title="Actions">{sections.actions}</OpsPanel>
+    <OpsPanel title="Actions">
+      <div id="item-actions" tabIndex={-1}>
+        {sections.actions}
+      </div>
+    </OpsPanel>
   );
   return (
     <ConsoleWorkspace variant="detail" ariaLabel="Work item">

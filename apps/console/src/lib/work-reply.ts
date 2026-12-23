@@ -290,7 +290,7 @@ export async function requestReply(
       ...(request.expectedParkedRunId === undefined
         ? {}
         : { replyExpectedParkedRunId: request.expectedParkedRunId }),
-      ...(request.requestId !== undefined || (issue && request.resume === false)
+      ...(request.requestId !== undefined || request.resume === false
         ? { replyResumeRequested: String(request.resume ?? true) }
         : {}),
       ...(request.requestId === undefined

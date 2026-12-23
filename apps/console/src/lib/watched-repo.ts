@@ -169,6 +169,25 @@ export function selectedReplyPipeline(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+export function replyOptions(item: {
+  repo: WatchedRepo;
+  labels: string[];
+  kind: 'issue' | 'pr';
+}) {
+  const { repo, labels, kind } = item;
+  const assigned = selectedReplyPipeline(repo, labels, kind);
+  const targets =
+    assigned === undefined && matchingAgentPipelines(repo, labels).length === 0
+      ? supportedAgentPipelines(repo)
+      : [];
+  return {
+    assigned,
+    targets,
+    freshAvailable:
+      kind === 'issue' && (assigned !== undefined || targets.length > 0),
+  };
+}
+
 export function selectedAgentPipeline(
   repo: WatchedRepo,
   labels: string[],

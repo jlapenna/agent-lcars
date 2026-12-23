@@ -117,6 +117,13 @@ test.describe('native Work mutation journeys', () => {
       await expect(queuedRound.getByTestId('execution-status')).toHaveText(
         'Queued',
       );
+      const timeline = page.getByRole('list', { name: 'Work milestones' });
+      await expect(timeline.getByText('Session resume requested')).toHaveCount(
+        resume ? 1 : 0,
+      );
+      await expect(
+        timeline.getByText('Resumed the previous session'),
+      ).toHaveCount(0);
       const confirmation = page.getByTestId('work-reply-confirmation');
       await expect(confirmation).toContainText(TITLE);
       await expect(confirmation.getByRole('status')).toHaveText(

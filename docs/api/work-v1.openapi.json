@@ -6798,6 +6798,9 @@
                           },
                           "runId": {
                             "type": "string"
+                          },
+                          "sessionId": {
+                            "type": "string"
                           }
                         },
                         "required": ["at", "label"],
@@ -20044,6 +20047,10 @@
                   "providerProcessStarted": {
                     "type": "boolean",
                     "const": true
+                  },
+                  "sessionRestore": {
+                    "type": "string",
+                    "enum": ["restored", "failed"]
                   }
                 },
                 "additionalProperties": false

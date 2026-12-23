@@ -384,6 +384,14 @@ export const runQueueSchema = z.strictObject({
    * Server observation clock; not claim, heartbeat, authentication or first
    * model response. Optional on legacy workers; never inferred or backfilled. */
   providerProcessStartedAt: isoUtc.optional(),
+  /** First restore observation for this claim. Never supplied by admission. */
+  sessionRestore: z
+    .strictObject({
+      status: z.enum(['restored', 'failed']),
+      observedAt: isoUtc,
+      resumedAt: isoUtc.optional(),
+    })
+    .optional(),
   /** The executor's self-reported runner name. Unauthenticated: it labels
    * the claim and must match a later exit report, but grants nothing alone. */
   claimedBy: z.string().min(1).max(256).optional(),

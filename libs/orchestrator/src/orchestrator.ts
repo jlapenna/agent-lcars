@@ -454,6 +454,7 @@ export class Orchestrator {
     claimFingerprint?: string,
     providerProcessStarted?: boolean,
     firstHeartbeatNote?: string,
+    sessionRestore?: 'restored' | 'failed',
   ): Promise<Decision | Refusal> {
     return this.transactOnRun(runId, (task, run) =>
       renewLease({
@@ -462,6 +463,7 @@ export class Orchestrator {
         run,
         providerProcessStarted,
         firstHeartbeatNote,
+        sessionRestore,
         ...(claimFingerprint === undefined ? {} : { claimFingerprint }),
       }),
     );
@@ -526,7 +528,27 @@ export class Orchestrator {
     delivery?: DeliveryBinding,
     /** Set only after the triage owner validates this exact report/revision. */
     publishTriage?: boolean,
+    /** Server-read session activity for this claim, captured before settlement. */
+    resumedAt?: string,
   ): Promise<Decision | Refusal> {
+    function withSessionActivity(run: Run): Run {
+      const queue = run.queue;
+      const restore = queue?.sessionRestore;
+      if (
+        !resumedAt ||
+        !queue?.providerProcessStartedAt ||
+        restore?.status !== 'restored' ||
+        !claimFingerprint ||
+        claimFingerprint !== queue.tokenHash ||
+        resumedAt <= restore.observedAt ||
+        resumedAt <= queue.providerProcessStartedAt
+      )
+        return run;
+      return {
+        ...run,
+        queue: { ...queue, sessionRestore: { ...restore, resumedAt } },
+      };
+    }
     if (this.fallbackAuthority !== undefined && !result.ok) {
       return this.transactOnRun(
         runId,
@@ -535,7 +557,7 @@ export class Orchestrator {
           return reportResultWithFallback({
             now: decisionNow,
             task,
-            run,
+            run: withSessionActivity(run),
             result,
             ...(claimFingerprint === undefined ? {} : { claimFingerprint }),
             // Budget exhaustion can delay the successor claim. Keep the
@@ -599,7 +621,7 @@ export class Orchestrator {
           now: this.clock.now(),
           task,
           run: {
-            ...run,
+            ...withSessionActivity(run),
             ...(delivery === undefined ? {} : { delivery }),
             ...(publishTriage && result.ok
               ? { triagePublication: { state: 'pending' as const } }

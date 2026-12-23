@@ -103,6 +103,31 @@ const sectionOrder = () =>
   screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 describe('native item page', () => {
+  it('links only the current failed restore to the existing fresh session controls', () => {
+    const failed = {
+      ...parkedItem,
+      state: 'failed' as const,
+      timeline: [
+        {
+          at: parkedItem.updatedAt,
+          label: 'Session restore failed',
+          runId: 'work:x/r1',
+        },
+      ],
+    };
+    renderDetail(failed);
+    expect(screen.getByRole('link', { name: 'Go to Actions' })).toHaveAttribute(
+      'href',
+      '#item-actions',
+    );
+    expect(document.getElementById('item-actions')).toContainElement(
+      screen.getByRole('checkbox', { name: 'Start a new session' }),
+    );
+    cleanup();
+    renderDetail({ ...failed, state: 'running' });
+    expect(screen.queryByRole('link', { name: 'Go to Actions' })).toBeNull();
+  });
+
   it('renders the conversation view and a reply box for a parked item', () => {
     renderDetail(parkedItem);
     // The conversation view (Task 5) replaced the raw description block --

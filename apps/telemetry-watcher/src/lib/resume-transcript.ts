@@ -18,6 +18,8 @@ import { downloadTranscript } from './transcript-upload';
  *  a small, fixed bound rather than reusing the much larger export caps. */
 const IMPORT_MAX_BYTES = 64 * 1024;
 
+const openCodeExport = z.object({ info: z.object({ id: z.string() }) });
+
 const codexHeader = z.object({
   type: z.literal('session_meta'),
   payload: z.object({ id: z.string() }),
@@ -100,9 +102,8 @@ function destinationFor(options: ResumeTranscriptOptions): string | undefined {
  * local session store for `cwd`, so the QueueExecutor direct runner's later
  * `claude --resume <sessionId>` finds it.
  * Fails soft -- returns `undefined`, never throws -- on any download or
- * filesystem failure: a resume that cannot be prepared degrades to a
- * fresh run, matching every other telemetry failure mode in this
- * codebase (never block dispatch on a telemetry-adjacent step).
+ * filesystem failure. The direct runner requires a successful restore
+ * before launching a provider with a requested session.
  *
  * `sessionId` arrives from untrusted document content (the work payload's
  * `resume.sessionId`, read via `jq -r` by the callers that build this
@@ -120,7 +121,7 @@ export async function resumeTranscript(
 ): Promise<string | undefined> {
   if (!isSafeIdentifier(options.sessionId)) {
     logger.warn(
-      'agent-lcars-telemetry-watcher: resume-transcript rejected a session id that is not a safe identifier (path separators/traversal segments are not allowed), continuing without --resume',
+      'agent-lcars-telemetry-watcher: resume-transcript rejected a session id that is not a safe identifier (path separators/traversal segments are not allowed)',
     );
     return undefined;
   }
@@ -168,7 +169,7 @@ export async function resumeTranscript(
     return file;
   } catch (error) {
     logger.warn(
-      `agent-lcars-telemetry-watcher: resume-transcript failed for session ${options.sessionId}, continuing without --resume`,
+      `agent-lcars-telemetry-watcher: resume-transcript failed for session ${options.sessionId}`,
       error,
     );
     return undefined;
@@ -208,6 +209,16 @@ async function resumeOpenCodeSession(
     const contents = await download(options.transcriptGcsUri, {
       projectId: options.projectId,
     });
+    let exported: unknown;
+    try {
+      exported = JSON.parse(contents);
+    } catch {
+      // JSON parse errors can include private excerpts of the conversation.
+      return undefined;
+    }
+    const parsed = openCodeExport.safeParse(exported);
+    if (!parsed.success || parsed.data.info.id !== options.sessionId)
+      return undefined;
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-resume-'));
     const temporary = path.join(scratch, 'session.json');
     const writeFile =
@@ -237,7 +248,7 @@ async function resumeOpenCodeSession(
     }
   } catch (error) {
     logger.warn(
-      `agent-lcars-telemetry-watcher: resume-transcript failed to import OpenCode session ${options.sessionId}, continuing without --resume`,
+      `agent-lcars-telemetry-watcher: resume-transcript failed to import OpenCode session ${options.sessionId}`,
       error,
     );
     return undefined;

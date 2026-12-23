@@ -94,8 +94,8 @@ function parseRunnerResumeFlags(argv: string[]): RunnerResumeFlags {
  * <sessionId>` finds it. Prints the written path on success;
  * prints nothing (never throws, never exits nonzero) when a required
  * flag is missing, `--session-id` is not a safe identifier, or the
- * download fails -- fail-soft, matching `runner finalize`: a broken resume must degrade to a fresh run, never fail the
- * dispatch. `--session-id` is validated with the same `isSafeIdentifier`
+ * download fails. The direct runner treats empty output as a failed
+ * restore. `--session-id` is validated with the same `isSafeIdentifier`
  * guard `resumeTranscript` itself applies (defense in depth at the CLI
  * boundary, since `sessionId` arrives from untrusted document content) --
  * rejected here before `resumeTranscript` even runs. `--project-id` falls

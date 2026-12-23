@@ -694,24 +694,44 @@ fi
 # Restore uses the telemetry writer's own store. A caller that asked to
 # resume must never silently become a fresh dispatch: that loses the exact
 # conversation state the Work API persisted for this run.
+# A successful helper exit alone is insufficient. The sidecar also exits
+# zero on download/import errors and returns no receipt in that case.
+report_session_restore() {
+  local status="$1"
+  # Best effort for compatibility with older Console versions. The run token
+  # binds the observation to the claim. Never transmit a URI or local path.
+  curl -sf --config - >/dev/null 2>&1 <<CURLCFG || echo "Warning: session restore observation was not acknowledged" >&2
+url = "$RUNS_API/heartbeat"
+request = "POST"
+header = "$AUTH_HEADER"
+header = "content-type: application/json"
+connect-timeout = 3
+max-time = 5
+data = "{\"sessionRestore\":\"$status\"}"
+CURLCFG
+}
+
+restore_session() {
+  local receipt
+  if receipt="$(GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/telemetry-writer.json \
+    AGENT_TELEMETRY_PROJECT_ID=agent-lcars \
+    node /usr/local/lib/agent-lcars/sidecar.cjs runner resume "$@" \
+    --session-id "$RESUME_SESSION_ID" --transcript-uri "$RESUME_TRANSCRIPT_URI" \
+    --cwd "$PWD" 2>/dev/null)" &&
+    { [[ "$PIPELINE" = opencode && "$receipt" = "$RESUME_SESSION_ID" ]] ||
+      [[ "$PIPELINE" != opencode && -f "$receipt" && -s "$receipt" ]]; }; then
+    report_session_restore restored
+    return
+  fi
+  EARLY_FAILURE_MESSAGE='Session restore failed before provider startup. Select Start a new session to retry without the saved conversation.'
+  echo "FATAL: $EARLY_FAILURE_MESSAGE" >&2
+  report_session_restore failed
+  exit 1
+}
+
 RESUME_FLAG=()
 if [ "$PIPELINE" = "claude" ] && [ -n "$RESUME_SESSION_ID" ] && [ -n "$RESUME_TRANSCRIPT_URI" ]; then
-  # GOOGLE_APPLICATION_CREDENTIALS and AGENT_TELEMETRY_PROJECT_ID are
-  # exported inline exactly as sidecar-lifecycle.sh already does for
-  # `runner finalize` -- the same telemetry-writer
-  # credential and GCS project the transcript was uploaded to/from.
-  if ! resumed_path="$(GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/telemetry-writer.json \
-    AGENT_TELEMETRY_PROJECT_ID=agent-lcars \
-    node /usr/local/lib/agent-lcars/sidecar.cjs runner resume \
-    --session-id "$RESUME_SESSION_ID" --transcript-uri "$RESUME_TRANSCRIPT_URI" \
-    --cwd "$PWD" 2>/dev/null)"; then
-    echo "FATAL: requested Claude session restore failed" >&2
-    exit 1
-  fi
-  if [ -z "$resumed_path" ]; then
-    echo "FATAL: requested Claude session restore returned no local path" >&2
-    exit 1
-  fi
+  restore_session
   RESUME_FLAG=(--resume "$RESUME_SESSION_ID")
 fi
 
@@ -1299,22 +1319,7 @@ CURLCFG
   # calls load-bearing, because CODEX_HOME does not exist until now.
   CODEX_RESUME_ARGS=()
   if [ -n "$RESUME_SESSION_ID" ] && [ -n "$RESUME_TRANSCRIPT_URI" ]; then
-    # Same telemetry-writer credential and project the upload used. A
-    # caller that asked to resume must never silently become a fresh
-    # thread, so any failure here is fatal -- matching the Claude branch.
-    if ! resumed_path="$(GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/telemetry-writer.json \
-      AGENT_TELEMETRY_PROJECT_ID=agent-lcars \
-      node /usr/local/lib/agent-lcars/sidecar.cjs runner resume \
-      --agent codex --codex-home "$CODEX_HOME" \
-      --session-id "$RESUME_SESSION_ID" --transcript-uri "$RESUME_TRANSCRIPT_URI" \
-      --cwd "$PWD" 2>/dev/null)"; then
-      echo "FATAL: requested Codex session restore failed" >&2
-      exit 1
-    fi
-    if [ -z "$resumed_path" ]; then
-      echo "FATAL: requested Codex session restore returned no local path" >&2
-      exit 1
-    fi
+    restore_session --agent codex --codex-home "$CODEX_HOME"
     # Codex resolves the thread by the uuid in that file's name; no
     # migration step is needed and the recorded cwd need not match
     # (measured against codex-cli 0.151.0 and re-confirmed against the
@@ -1505,19 +1510,7 @@ elif [ "$PIPELINE" = "agy" ]; then
 
   AGY_RESUME_ARGS=()
   if [ -n "$RESUME_SESSION_ID" ] && [ -n "$RESUME_TRANSCRIPT_URI" ]; then
-    if ! resumed_path="$(GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/telemetry-writer.json \
-      AGENT_TELEMETRY_PROJECT_ID=agent-lcars \
-      node /usr/local/lib/agent-lcars/sidecar.cjs runner resume \
-      --agent antigravity \
-      --session-id "$RESUME_SESSION_ID" --transcript-uri "$RESUME_TRANSCRIPT_URI" \
-      --cwd "$PWD" 2>/dev/null)"; then
-      echo "FATAL: requested Antigravity session restore failed" >&2
-      exit 1
-    fi
-    if [ -z "$resumed_path" ]; then
-      echo "FATAL: requested Antigravity session restore returned no local path" >&2
-      exit 1
-    fi
+    restore_session --agent antigravity
     AGY_RESUME_ARGS=(--conversation "$RESUME_SESSION_ID")
   fi
   # Review rounds select the low variant of the account's model family;
@@ -1607,19 +1600,7 @@ else
   # SQLite store -- so this runs synchronously here, before the run below.
   OPENCODE_SESSION_ARGS=()
   if [ -n "$RESUME_SESSION_ID" ] && [ -n "$RESUME_TRANSCRIPT_URI" ]; then
-    # Same telemetry-writer credential and project the upload used. A
-    # caller that asked to resume must never silently become a fresh
-    # session, so any failure here is fatal -- matching the Claude and
-    # Codex branches.
-    if ! GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/telemetry-writer.json \
-      AGENT_TELEMETRY_PROJECT_ID=agent-lcars \
-      node /usr/local/lib/agent-lcars/sidecar.cjs runner resume \
-      --agent opencode \
-      --session-id "$RESUME_SESSION_ID" --transcript-uri "$RESUME_TRANSCRIPT_URI" \
-      --cwd "$PWD" >/dev/null 2>&1; then
-      echo "FATAL: requested OpenCode session restore failed" >&2
-      exit 1
-    fi
+    restore_session --agent opencode
     OPENCODE_SESSION_ARGS=(--session "$RESUME_SESSION_ID")
   fi
 
