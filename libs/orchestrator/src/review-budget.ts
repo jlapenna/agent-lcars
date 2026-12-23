@@ -91,8 +91,8 @@ export function reviewBudgetWindowAt(input: {
   };
 }
 
-/** Most charged claims one window records. Production funds ten claims an
- * hour; a fuller record leaves later claims charged without a refund path. */
+/** Maximum charged claims recorded per UTC hour. Once the record is full,
+ * subsequent claims stay charged without a refund path. */
 export const REVIEW_CHARGES_MAX = 256;
 
 /** Review claims charged to one UTC hour's allowance, by run id. Beside the
