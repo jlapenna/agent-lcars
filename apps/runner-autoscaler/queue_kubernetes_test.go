@@ -152,7 +152,7 @@ func TestKubernetesOrphanPlacementRequiresQueueOwnership(t *testing.T) {
 	}
 }
 func TestKubernetesLaunchProviderIsolationAndSingleAttempt(t *testing.T) {
-	for _, provider := range []string{"claude", "codex", "opencode", "agy"} {
+	for _, provider := range []string{"claude", "codex", "opencode", "agy", "pi"} {
 		t.Run(provider, func(t *testing.T) {
 			q, c := kubeQueueFixture()
 			ctx := context.Background()
@@ -216,7 +216,7 @@ func TestKubernetesLaunchProviderIsolationAndSingleAttempt(t *testing.T) {
 					hindsightEnv = true
 				}
 			}
-			if !keys["telemetry-writer.json"] || !keys["hindsight-api-token"] || !hindsightOptional || !hindsightMount || !hindsightEnv || keys["claude-code-oauth-token"] != (provider == "claude") || keys["opencode-llm-api-key"] != (provider == "opencode") || keys["antigravity-oauth-token"] != (provider == "agy") || volatile != (provider == "codex") {
+			if !keys["telemetry-writer.json"] || !keys["hindsight-api-token"] || !hindsightOptional || !hindsightMount || !hindsightEnv || keys["claude-code-oauth-token"] != (provider == "claude") || keys["opencode-llm-api-key"] != (provider == "opencode" || provider == "pi") || keys["antigravity-oauth-token"] != (provider == "agy") || volatile != (provider == "codex") {
 				t.Fatal("provider isolation violated")
 			}
 			secret, _ := c.CoreV1().Secrets(q.config.Namespace).Get(ctx, j.Name, meta.GetOptions{})

@@ -106,7 +106,7 @@ monotonic_seconds() {
   # append order, rather than another clock sample, relates these readings
   # to the timeout/workload receipts below.
   [[ "$scenario" =~ ^[a-z0-9-]{1,96}$ ]] || return 1
-  case "$provider" in claude|codex|opencode|agy) ;; *) return 1 ;; esac
+  case "$provider" in claude|codex|opencode|agy|pi) ;; *) return 1 ;; esac
   [[ "$value" =~ ^[0-9]+$ ]] || return 1
   if [ -z "$deadline" ]; then
     deadline=null
@@ -138,7 +138,7 @@ def receipt(event, **facts):
     provider = os.environ["FAKE_PIPELINE"]
     if not re.fullmatch(r"[a-z0-9-]{1,96}", scenario):
         raise ValueError("invalid fixture identity")
-    if provider not in ("claude", "codex", "opencode", "agy"):
+    if provider not in ("claude", "codex", "opencode", "agy", "pi"):
         raise ValueError("invalid fixture provider")
     row = dict(scenario=scenario, provider=provider, event=event,
                observedMonotonicNs=time.monotonic_ns(), **facts)
@@ -636,6 +636,28 @@ fi
 exit "${FAKE_WORKER_EXIT:-0}"
 FAKE
   chmod +x "$bindir/agy"
+  cat > "$bindir/pi" <<'FAKE'
+#!/usr/bin/env bash
+set -eu
+test -s "$PI_CODING_AGENT_DIR/models.json"
+test -d "$PI_CODING_AGENT_SESSION_DIR"
+[[ "$*" == *"--no-approve --no-mcp --provider homelab --model default"* ]]
+if [[ "$*" == *"--session-id "* ]]; then
+  args="$*"
+  session_id="${args#*--session-id }"
+  session_id="${session_id%% *}"
+  [ -n "$session_id" ]
+  [ "$FIXTURE_SCENARIO" != pi-mismatch ] || session_id=wrong
+  jq -cn --arg id "$session_id" --arg cwd "$PWD" '{type:"session",id:$id,cwd:$cwd}' > "$PI_CODING_AGENT_SESSION_DIR/round.jsonl"
+  echo 1 > "$WORKER_RUN_COUNT_FILE"
+else
+  [[ "$*" == *"--session $PI_CODING_AGENT_SESSION_DIR/round.jsonl --print -- "* ]]
+  echo 2 > "$WORKER_RUN_COUNT_FILE"
+fi
+[[ "$*" != *"fake-opencode-llm-key"* ]]
+printf '%s\n' 'pi final message'
+FAKE
+  chmod +x "$bindir/pi"
 
   cat > "$bindir/codex" <<'FAKE'
 #!/usr/bin/env bash
@@ -886,7 +908,7 @@ fi
 command="${args[$command_offset]:-}"
 round=0
 case "${command##*/}:${args[$((command_offset + 1))]:-}" in
-  claude:*|codex:exec|opencode:run|agy:*) round=1 ;;
+  claude:*|codex:exec|opencode:run|agy:*|pi:*) round=1 ;;
 esac
 if [ "$round" -eq 0 ]; then exec /usr/bin/timeout "$@"; fi
 [[ "$seconds" =~ ^[0-9]+s$ ]] || exit 2
@@ -908,7 +930,7 @@ cat > "$bindir/node" <<'FAKE'
 #!/usr/bin/env bash
 # Inline programs (the report message-length check) are real logic, not a
 # sidecar to stub: run them on the host's own Node.
-if [ "${1:-}" = -e ]; then exec "$REAL_NODE" "$@"; fi
+if [ "${1:-}" = -e ] || [ "${1:-}" = -p ]; then exec "$REAL_NODE" "$@"; fi
 echo "$@" >> "$NODE_ARGS_LOG"
 # Stands in for the real sidecar's `runner finalize` subcommand (issue
 # #1784): when direct-runner.sh's sidecar-lifecycle.sh threads
@@ -1095,6 +1117,7 @@ run_scenario() {
 
   printf '%s' 'fake-antigravity-oauth-token' > "$dir/antigravity-oauth-token"
   export AGY_TOKEN_FILE="$dir/antigravity-oauth-token"
+  export RUNNER_PI_BIN="$dir/bin/pi" RUNNER_PI_MODELS_FILE="$here/pi-models.json"
   export AGY_BIN="$dir/bin/agy"
 
   printf '%s' 'fake-opencode-llm-key' > "$dir/opencode-llm-api-key"
@@ -1218,6 +1241,16 @@ PY
 }
 
 if [[ ${1:-} != --delivery ]]; then
+FAKE_BRIEF_NO_RESUME=1 run_scenario pi-implement pi
+[ "$rc" -eq 0 ] || fail "pi implement: expected delivery, got $rc"
+grep -Fxq 'pi final message' "$scenario_runner_temp/last-message.txt" || fail "pi: missing final message"
+echo "scenario pi-implement: OK"
+FAKE_BRIEF_NO_RESUME=1 FAKE_GH_NO_MATCH=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2 run_scenario pi-correction pi
+[ "$rc" -eq 0 ] && [ "$(cat "$WORKER_RUN_COUNT_FILE")" = 2 ] || fail "pi: expected a same-session correction"
+FAKE_BRIEF_NO_RESUME=1 FAKE_GH_NO_MATCH=1 FAKE_GH_MATCH_AFTER_WORKER_RUNS=2 run_scenario pi-mismatch pi
+[ "$rc" -ne 0 ] && [ "$(cat "$WORKER_RUN_COUNT_FILE")" = 1 ] || fail "pi: continued a different session"
+echo "scenario pi-correction: OK"
+
 # A placement-delayed worker must acknowledge startup before any expensive
 # boundary. These are producer fixtures: the Console deadline tests below the
 # HTTP boundary own actual acceptance/expiry, not this fake HTTP server.

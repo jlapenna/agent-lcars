@@ -818,7 +818,7 @@ func (q *kubernetesQueue) legacyJobShape(l directRunnerLaunch, runTokenEnv core.
 	case "claude":
 		providerKey = "claude-code-oauth-token"
 	case "codex":
-	case "opencode":
+	case "opencode", "pi":
 		providerKey = "opencode-llm-api-key"
 	case "agy":
 		providerKey = "antigravity-oauth-token"

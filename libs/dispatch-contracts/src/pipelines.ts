@@ -13,7 +13,7 @@
  * some systems and invisible in others.
  */
 
-export type AgentPipeline = 'claude' | 'codex' | 'opencode' | 'agy';
+export type AgentPipeline = 'claude' | 'codex' | 'opencode' | 'agy' | 'pi';
 
 export interface PipelineContract {
   /** Stable identifier used as the orchestrator's
@@ -90,6 +90,16 @@ export const PIPELINE_CONTRACTS: Readonly<
     replyTrigger: '/agy',
     replyTriggerAliases: Object.freeze(['/antigravity']),
     redispatchCommand: '/agy',
+    botLogin: 'agent-lcars[bot]',
+  }),
+  pi: Object.freeze({
+    pipeline: 'pi',
+    displayName: 'Pi',
+    label: 'agent:pi',
+    reviewLabel: 'review:pi',
+    replyTrigger: '/pi',
+    replyTriggerAliases: Object.freeze([]),
+    redispatchCommand: '/pi',
     botLogin: 'agent-lcars[bot]',
   }),
 } as Record<AgentPipeline, PipelineContract>);

@@ -5545,6 +5545,29 @@ export function runOrchestratorStoreContract(
         );
       });
 
+      it.each([
+        ['pi', 'opencode'],
+        ['opencode', 'pi'],
+      ])(
+        'holds %s behind a claimed %s even with separate executor grants',
+        async (waiting, active) => {
+          const { store, orchestrator, clock } = await fixture();
+          const claim = async (pipeline: string, id: string) => {
+            const run = await queuedRun(orchestrator, id, pipeline);
+            await store.enqueueRun({ runId: run.runId, now: clock.now() });
+            return store.claimQueuedRun({
+              pipelines: [pipeline],
+              now: clock.now(),
+              claimedBy: 'runner-' + id,
+              claimedBySubject: 'executor@example.com',
+              tokenHash: '8'.repeat(64),
+            });
+          };
+          expect((await claim(active, 'q20'))?.pipeline).toBe(active);
+          expect(await claim(waiting, 'q21')).toBeUndefined();
+        },
+      );
+
       it('serializes OpenCode and admits its FIFO head after capacity releases', async () => {
         const { store, orchestrator, clock } = await fixture();
         const runs = [];

@@ -21,12 +21,14 @@ describe('watched repository agent capabilities', () => {
       'codex',
       'opencode',
       'agy',
+      'pi',
     ]);
     expect(supportedAgentLabels(standardRepo)).toEqual([
       'agent:claude',
       'agent:codex',
       'agent:opencode',
       'agent:agy',
+      'agent:pi',
     ]);
     expect(selectedAgentPipeline(standardRepo, ['agent:codex'])).toBe('codex');
   });

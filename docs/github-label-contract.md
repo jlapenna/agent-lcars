@@ -22,7 +22,7 @@ respective artifact facts.
 - `agent:*` requests the canonical executor to take the anchor over -- on an
   issue, implement it and open a PR; on a pull request, take the PR over and
   keep pushing commits to its branch. Apply one of `agent:claude`,
-  `agent:codex`, `agent:opencode`, or `agent:agy`. Label-triggered admission checks the
+  `agent:codex`, `agent:opencode`, `agent:agy`, or `agent:pi`. Label-triggered admission checks the
   complete delivered anchor label set and refuses multiple choices with
   `routing-label-conflict`, the namespace, sorted conflicting labels, and
   explicit maintainer resolution guidance. Immutable Work admission remains
@@ -98,8 +98,8 @@ Each manifest entry follows one of four profiles:
 | `type:*`          | All canonical types                                               | All canonical types                   | All canonical types                                               |
 | `status:*`        | Ready, blocked, needs-human, post-deploy, ledger                  | Same as Standard                      | Same as Standard                                                  |
 | `merge:*`         | `merge:stale-base-detected`, `merge:workflow-permission-required` | Same as Standard                      | Same as Standard                                                  |
-| `agent:*`         | Claude, Codex, OpenCode, Antigravity                              | Same as Standard                      | Same as Standard                                                  |
-| `review:*`        | `review`; Claude, Codex, OpenCode, Antigravity                    | Same as Standard                      | Same as Standard                                                  |
+| `agent:*`         | Claude, Codex, OpenCode, Antigravity, Pi                          | Same as Standard                      | Same as Standard                                                  |
+| `review:*`        | `review`; Claude, Codex, OpenCode, Antigravity, Pi                | Same as Standard                      | Same as Standard                                                  |
 | `agent-option:*`  | Cross-repo                                                        | Cross-repo                            | Cross-repo                                                        |
 | Intake/provenance | Quick task, Renovate                                              | Quick task, Renovate                  | Quick task, Renovate                                              |
 | Automation/CI     | None                                                              | None                                  | Heal, unstick PRs, visual refresh, functional/full E2E, snapshots |
@@ -108,7 +108,7 @@ Each manifest entry follows one of four profiles:
 
 Repository profiles deliberately share names without requiring every
 repository to install every label. Every watched repository uses the same
-canonical Claude, Codex, OpenCode, and Antigravity integrations unless it explicitly opts
+canonical Claude, Codex, OpenCode, Antigravity, and Pi integrations unless it explicitly opts
 out with `agents: false`. The admitted Work pipeline remains historical intent. An authorized sole
 `agent:*` replacement requests a fresh execution-provider handoff through the
 controller; the console does not rewrite historical provider facts.
@@ -208,7 +208,7 @@ they are not label-triggered admission.
 
 ## Tagged replies resume a parked session
 
-An explicit `@claude`/`@agent`/`/codex`/`/oc`/`/opencode`/`/agy`/`/antigravity`
+An explicit `@claude`/`@agent`/`/codex`/`/oc`/`/opencode`/`/agy`/`/antigravity`/`/pi`
 trigger is required for any GitHub comment to dispatch anything -- an ordinary
 comment with no trigger word does nothing, on any repository, on any anchor,
 parked or not (#1788).

@@ -467,7 +467,11 @@ Secret Manager version adds are not conditional.
 - **Seeding:** maintainer only, per OPERATIONS.md "Seed or re-seed the
   Console's Claude quota login".
 
-## `OPENCODE_LLM_API_KEY` (opencode lane)
+## `OPENCODE_LLM_API_KEY` (OpenCode and Pi)
+
+Pi jobs mount the same Homelab LiteLLM virtual key as OpenCode. Pi reads
+the projected file through its trusted model configuration. Keep the key
+out of command arguments, environment variables and saved sessions.
 
 A **LiteLLM virtual key** (`sk-…`) for the homelab LiteLLM proxy
 (`llm.jlapenna.net`) that `opencode.json` points every repo at. Mint a

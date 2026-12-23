@@ -41,6 +41,7 @@ export const RUNNER_CAPTURE_AGENTS: readonly SessionAgent[] = [
   'codex',
   'opencode',
   'antigravity',
+  'pi',
 ];
 
 /**
@@ -65,6 +66,7 @@ export function runnerWatchRoots(config: {
   claudeProjectsDir: string;
   codexSessionsDir: string;
   opencodeExportsDir: string;
+  piAgentDir?: string;
   antigravityBrainDir?: string;
 }): WatchRootConfig[] {
   return [
@@ -85,6 +87,15 @@ export function runnerWatchRoots(config: {
       adapter: 'opencode',
       projectDirAllowlist: ['sessions'],
     },
+    ...(config.piAgentDir
+      ? [
+          {
+            path: config.piAgentDir,
+            adapter: 'pi' as const,
+            projectDirAllowlist: ['sessions'],
+          },
+        ]
+      : []),
     ...(config.antigravityBrainDir
       ? [
           {

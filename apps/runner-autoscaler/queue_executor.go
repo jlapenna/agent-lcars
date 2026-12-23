@@ -210,7 +210,7 @@ func pollOnceWithOutcome(cfg queueExecutorConfig) (queuePollOutcome, error) {
 // fitsReviewSlot matches the legacy review shape used by the claim store.
 func fitsReviewSlot(pipeline, mode string) bool {
 	switch pipeline {
-	case "claude", "codex", "opencode", "agy":
+	case "claude", "codex", "opencode", "agy", "pi":
 		return mode == "review"
 	default:
 		return false

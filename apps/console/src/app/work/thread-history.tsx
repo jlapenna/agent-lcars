@@ -1,5 +1,6 @@
 import type { ItemView } from '@agent-lcars/work/derive';
 
+import { ConsoleMarkdown } from '../console-markdown';
 import { ExecutionStatus } from '../execution-status';
 import { RelativeTime } from '../relative-time';
 import { clawRoundQuestion } from './event-work';
@@ -66,13 +67,17 @@ export function ThreadHistory({ item }: { item: ItemView }) {
               <strong>
                 {run.reply ? 'Reply' : request ? 'Request' : 'Retry'}
               </strong>
-              {request && <p>{request}</p>}
+              {request && <ConsoleMarkdown>{request}</ConsoleMarkdown>}
             </div>
             <div className="thread-response">
               <strong>
                 {run.result?.summary === 'report' ? 'Report' : 'Agent'}
               </strong>
-              <p>{run.result?.message || run.state}</p>
+              {run.result?.message ? (
+                <ConsoleMarkdown>{run.result.message}</ConsoleMarkdown>
+              ) : (
+                <p>{run.state}</p>
+              )}
               <ExecutionStatus run={run} />
               <OutputLinks refs={resultRefs(run.result)} />
             </div>

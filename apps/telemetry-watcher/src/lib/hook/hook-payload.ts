@@ -1,7 +1,13 @@
 import { type SessionEventKind } from '@agent-lcars/telemetry';
 
 /** Runtimes whose hooks the `lcars hook <runtime>` client understands. */
-export const HOOK_RUNTIMES = ['claude', 'codex', 'opencode', 'agy'] as const;
+export const HOOK_RUNTIMES = [
+  'claude',
+  'codex',
+  'opencode',
+  'agy',
+  'pi',
+] as const;
 export type HookRuntime = (typeof HOOK_RUNTIMES)[number];
 
 export function isHookRuntime(value: unknown): value is HookRuntime {

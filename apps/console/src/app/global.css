@@ -2070,6 +2070,36 @@ a.lcars-readout .lcars-readout__detail {
   text-decoration: underline;
 }
 
+.conversation .lcars-markdown {
+  overflow-wrap: anywhere;
+}
+
+.conversation .lcars-markdown > :first-child {
+  margin-block-start: 0;
+}
+
+.conversation .lcars-markdown > :last-child {
+  margin-block-end: 0;
+}
+
+.conversation .lcars-markdown :is(pre, table) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.conversation .lcars-markdown table {
+  display: block;
+  width: fit-content;
+  overflow-wrap: normal;
+  border-collapse: collapse;
+}
+
+.conversation .lcars-markdown :is(th, td) {
+  padding: var(--lcars-space-1) var(--lcars-space-3);
+  border: 1px solid var(--lcars-hairline);
+  vertical-align: top;
+}
+
 .item-paths,
 .item-path {
   display: flex;
@@ -5568,7 +5598,7 @@ a.lcars-readout .lcars-readout__detail {
   max-width: 60rem;
   margin-inline: auto;
 }
-.thread-pane h2 {
+.thread-pane .conversation > h2 {
   margin: 12px 0;
   font-size: clamp(1.5rem, 2.5vw, 2.25rem);
   line-height: 1.15;
@@ -5583,14 +5613,13 @@ a.lcars-readout .lcars-readout__detail {
   margin-bottom: 12px;
   flex-wrap: wrap;
 }
-.thread-answer > p,
-.thread-pane details > p {
+.thread-answer > :is(p, .thread-message),
+.thread-pane details > .lcars-markdown {
   margin: 0;
   max-width: 64ch;
-  white-space: pre-wrap;
   line-height: 1.55;
 }
-.thread-answer > p {
+.thread-answer > :is(p, .thread-message) {
   font-size: 1.125rem;
   max-height: 40dvh;
   overflow: auto;
@@ -5750,14 +5779,10 @@ a.lcars-readout .lcars-readout__detail {
   max-height: 45dvh;
   overflow: auto;
 }
-.thread-history li {
+.thread-history > li {
   padding-bottom: 20px;
 }
-.thread-history p {
-  white-space: pre-wrap;
-  margin: 4px 0;
-}
-.thread-history strong {
+.thread-history :is(.thread-request, .thread-response) > strong {
   font-size: var(--lcars-text-base);
 }
 .thread-request,

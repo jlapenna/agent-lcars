@@ -42,6 +42,7 @@ const LOCAL_AGENT_INVOCATIONS: Record<
   claude: (prompt) => `claude ${prompt}`,
   codex: (prompt) => `codex ${prompt}`,
   opencode: (prompt) => `opencode run ${prompt}`,
+  pi: (prompt) => `pi -- ${prompt}`,
   agy: (prompt) => `agy ${prompt}`,
 };
 
