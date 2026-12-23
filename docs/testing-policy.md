@@ -65,6 +65,11 @@ Nx can reuse successful Go vet and isolated runner fixture checks when their
 source, test inputs and toolchain match. Measure cold execution separately
 from cache hits.
 
+Direct-runner scenarios may overlap in two independent processes. Give each
+process a private fake image, reset the executable search path for each
+scenario and wait for both results. Either failure fails verification. Keep
+the same scenarios and assertions on the serial and concurrent paths.
+
 ## Job capacity
 
 Every complete job is limited to 2 CPU, 6 GiB RAM and 40 GiB storage; smaller
