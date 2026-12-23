@@ -134,7 +134,8 @@ details for investigating run evidence.
 **Deploy status.** For admins, Work Home and Items rows summarize recorded
 deploy workflows for the latest run's completed delivery. In Delivery and
 the item page's Deliverables, show each matched workflow, status, source
-revision and link to the Actions run. Match the exact repository and merge
+revision and link to the Actions run for the ten most recently referenced
+distinct pull requests. Retain older links. Match the exact repository and merge
 commit from a completed delivery or a merged PR's stored projection. Keep
 missing observations distinct from unavailable data. Omit deploy information
 for work without merge evidence. A workflow result alone does not confirm

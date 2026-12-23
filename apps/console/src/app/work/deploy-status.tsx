@@ -41,6 +41,19 @@ export function deliveryRefs(run: ItemRunView, admin: boolean) {
   return refs;
 }
 
+// Keep the most recent ten distinct PRs in both views. All other outputs
+// stay available as plain links, without extra projection reads.
+export function recentPulls(refs: string[]) {
+  const pulls = new Map<string, string>();
+  for (const href of refs) {
+    const key = pullRequest(href);
+    if (!key) continue;
+    pulls.delete(key);
+    pulls.set(key, href);
+  }
+  return new Map([...pulls].slice(-10));
+}
+
 export async function DeployStatus({
   item,
   prKey,

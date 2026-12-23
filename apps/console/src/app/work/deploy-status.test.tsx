@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 import { deployRuns } from '../../lib/deploy-status';
-import { deliveryRefs, DeployStatus } from './deploy-status';
+import { deliveryRefs, DeployStatus, recentPulls } from './deploy-status';
 
 const { read } = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('../../lib/orchestrator-runtime', () => ({
@@ -90,4 +90,20 @@ it('adds a PR for a completed delivery without a reported URL only for admins', 
       true,
     ),
   ).toEqual([]);
+});
+
+it('keeps the newest ten distinct pull requests across repeated rounds', () => {
+  const urls = Array.from(
+    { length: 11 },
+    (_, i) => 'https://github.com/' + repo + '/pull/' + (i + 1),
+  );
+  const pulls = recentPulls([
+    ...urls,
+    urls[0] + '#discussion',
+    'https://example.org/report',
+  ]);
+  expect(pulls.size).toBe(10);
+  expect(pulls.has(repo + '#2')).toBe(false);
+  expect(pulls.has(repo + '#11')).toBe(true);
+  expect(pulls.get(repo + '#1')).toBe(urls[0] + '#discussion');
 });

@@ -16,9 +16,8 @@ import { outputReport } from '../../lib/output-report';
 import { DataTable } from '../data-table';
 import { OpsPanel } from '../ops-primitives';
 import { Conversation } from '../work/conversation';
-import { deliveryRefs, DeployStatus } from '../work/deploy-status';
+import { deliveryRefs, DeployStatus, recentPulls } from '../work/deploy-status';
 import { safeHttpUrl } from '../work/safe-url';
-import { pullRequest } from '../work/thread-history';
 import { RunRow } from './runs-section';
 import { SessionHistory } from './session-history';
 
@@ -80,13 +79,7 @@ export function TaskDetailHistory({
       : [];
   });
   const deployKeys = canViewDeploys
-    ? [
-        ...new Set(
-          deliverables
-            .flatMap(({ refs }) => refs.map(pullRequest))
-            .filter((key) => key !== undefined),
-        ),
-      ].slice(-10)
+    ? [...recentPulls(deliverables.flatMap(({ refs }) => refs)).keys()]
     : [];
   return (
     <Stack

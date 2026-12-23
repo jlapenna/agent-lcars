@@ -25,6 +25,7 @@ import {
   DeployStatus,
   githubAnchor,
   readPull,
+  recentPulls,
 } from './deploy-status';
 import { safeHttpUrl } from './safe-url';
 import {
@@ -146,15 +147,12 @@ function Conversation({
   source?: string[];
   children?: ReactNode;
 }) {
-  const refs = [
-    ...new Set(
-      [
-        ...(source ?? []),
-        ...(item?.runs.flatMap((run) => deliveryRefs(run, admin)) ?? []),
-      ].filter((href) => safeHttpUrl(href)),
-    ),
-  ];
-  const pulls = refs.filter(pullRequest);
+  const outputs = [
+    ...(source ?? []),
+    ...(item?.runs.flatMap((run) => deliveryRefs(run, admin)) ?? []),
+  ].filter((href) => safeHttpUrl(href));
+  const refs = [...new Set(outputs)];
+  const pulls = admin ? [...recentPulls(outputs).values()] : [];
   const result = item?.runs.at(-1)?.result;
   const multipleRounds = item && item.runs.length > 1;
   return (
@@ -192,17 +190,10 @@ function Conversation({
           className="desk-outputs"
         >
           <h3>Delivery</h3>
-          {admin &&
-            pulls
-              .slice(0, 10)
-              .map((href) => <Delivery href={href} key={href} item={item} />)}
-          <OutputLinks
-            refs={
-              admin
-                ? refs.filter((href) => !pulls.slice(0, 10).includes(href))
-                : refs
-            }
-          />
+          {pulls.map((href) => (
+            <Delivery href={href} key={href} item={item} />
+          ))}
+          <OutputLinks refs={refs.filter((href) => !pulls.includes(href))} />
         </section>
       )}
       <h3 id="conversation-start">Conversation</h3>
