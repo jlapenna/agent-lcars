@@ -792,6 +792,9 @@ describe('generateWorkOpenApi', () => {
         '/runs/{runId}/agent-runs/{workId}',
         '/runs/{runId}/codex-auth',
         '/runs/{runId}/recipe',
+        '/workflows',
+        '/workflows/{id}',
+        '/workflows/{id}/cancel',
       ].sort(),
     );
     expect(Object.keys(doc.paths['/items/{id}'] ?? {}).sort()).toEqual([
@@ -877,6 +880,11 @@ describe('generateWorkOpenApi', () => {
     );
 
     expect(statuses).toEqual({
+      'GET /workflows': ['200', '400', '401', '403', '404', '409'],
+      'PUT /workflows/{id}': ['200', '400', '401', '403', '404', '409'],
+      'GET /workflows/{id}': ['200', '400', '401', '403', '404', '409'],
+      'POST /workflows/{id}/cancel': ['200', '400', '401', '403', '404', '409'],
+
       // 201 always, replay included -- see the create meta's
       // successDescription.
       'PUT /items/{id}': ['201', '403', '409'],

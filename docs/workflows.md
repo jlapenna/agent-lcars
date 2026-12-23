@@ -1,0 +1,89 @@
+# Work workflows
+
+A workflow is a durable parent for a bounded directed acyclic graph of native
+Work. A skill or operator supplies the plan. LCARS evaluates the declared
+conditions without a coordinator process or model call. Each admitted child
+uses ordinary Work, provider capacity, leases, protected delivery and evidence.
+A workflow neither grants access nor overrides branch protection.
+
+## Authoring
+
+Use the signed-in Work › Workflows page or
+`lcars work workflow create <ULID> plan.json`. Keep the same id on retries.
+Use `lcars work workflow list`, `lcars work workflow get <ULID>` and
+`lcars work workflow cancel <ULID>` to inspect or stop it.
+
+```json
+{
+  "title": "Check a split release",
+  "parallelism": 2,
+  "timeoutMinutes": 240,
+  "steps": [
+    { "key": "api", "workId": "01JC0000000000000000000001" },
+    { "key": "ui", "workId": "01JC0000000000000000000002" },
+    {
+      "key": "verify",
+      "needs": ["api", "ui"],
+      "when": "merged",
+      "spec": {
+        "title": "Check integration",
+        "description": "Compare both landed changes against the release criteria and report gaps.",
+        "target": { "repo": "jlapenna/agent-lcars" },
+        "pipeline": "codex",
+        "deliverable": "report"
+      }
+    }
+  ]
+}
+```
+
+Each step either creates work from a native Work spec or observes an existing
+native coding item owned by the creator. Observations are roots. Never take
+ownership of linked items or implicitly cancel them. Step keys are unique,
+lowercase, start with a letter and contain at most 48 letters, digits or hyphens.
+Order is a scheduling tie-breaker. Reject missing, repeated and cyclic dependencies,
+duplicate linked ids, unknown fields and invalid combinations. A plan has 1–24
+steps, at most 128 KiB serialized, parallelism 1–8 (default 2), and a 1–10080
+minute deadline (default 1440). Limits bound transaction size and work per pass.
+The immutable parent id identifies one plan. Replanning uses a new id and can
+link existing results.
+
+## Outcomes and execution
+
+- `needs` defaults to empty. All predecessors must succeed for `when: success`
+  (default). `merged` additionally requires a complete protected delivery with
+  merge commit bound to each exact run. A report or an open PR never qualifies.
+  `settled` waits for all results including failures, skips and cancellations.
+  `failure` waits for all and requires at least one failure or cancellation.
+  Ineligible steps are skipped. A parked child waits for input and stays visible.
+  A failed branch fails the parent even when its diagnostic follow-up succeeds.
+  A missing required merge blocks that branch and fails the parent.
+- Each released step carries dependency ids, states, run references and available
+  merge commits in its brief. Keep result text out of cross-repository handoffs.
+  Observe native Work, including provider fallback and correction, through its
+  current run until settled. Freeze the observed result for the plan. A later
+  redispatch is separate work. `maxAttempts` (1–3, default 3) bounds native
+  worker-loss attempts per created step. A failed task is never blindly replayed.
+- Store parents in the orchestrator database beside tasks. Create the child,
+  dispatch outbox entry and parent link atomically. Re-evaluate on native state
+  events and at maintenance for recovery and deadlines. Concurrent or repeated
+  wakes cannot release the same step twice. Count running and parked owned items
+  against parallelism. No runner is held by the parent.
+- Cancellation and timeout stop new admissions and cancel unfinished owned work
+  through native cancellation semantics. Pending credential operations defer
+  cancellation until safe. They never undo a merge or external side effect.
+  Current creator grants and repository admission are checked on release. On lost
+  authority freeze new starts and surface the reason. Use normal child outcome,
+  outbox and queue metrics and log reconciliation errors through the Console.
+
+## API and operator access
+
+The Work API exposes PUT and GET `/workflows/{id}`, GET `/workflows` and
+POST `/workflows/{id}/cancel`. PUT accepts `{ "plan": ... }`. Authenticated
+unbound work operators control only their own workflows. Use the same identity
+for creation and inspection. For example, an impersonated CLI service account
+and a GitHub browser session can have different workflow lists. Run tokens, repository
+OIDC grants and plan data cannot confer this permission. Repeating a PUT with
+different normalized input conflicts. The list shows recent parents, and the
+individual read includes the plan, per-step status, evidence and child links.
+Source of truth for wire fields is the [Work contract](api/work-v1.openapi.json).

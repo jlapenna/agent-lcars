@@ -117,10 +117,29 @@ export async function checkTerminalTarget(
     typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) ? rawTurn : 0;
   const app = asRecord(terminal['status'])?.['app'];
   const acceptsRunning =
-    status === 'working' && (app === 'claude-code' || app === 'codex');
+    status === 'working' &&
+    (app === 'claude-code' || app === 'codex' || app === 'antigravity');
+  // herdr-core detects Antigravity's lifecycle from screen scraping (no Stop
+  // hook), which can freeze on `working` when a background task footer stays
+  // on screen. When LCARS's own `agy` Stop hook fired after herdr-core's last
+  // status change, the session is back at its prompt; omit `condition: 'idle'`
+  // so `hc send` does not reject on the stale screen status (dialogs stay
+  // blocked by both `status !== 'working'` here and `hc send` itself).
+  const statusMs = terminal['status_ms'];
+  const stoppedAt =
+    session.lastKind === 'stop'
+      ? Date.parse(session.lastShippedAt ?? session.updatedAt)
+      : Number.NaN;
+  const agyStoppedAfterStatus =
+    session.runtime === 'agy' &&
+    status === 'working' &&
+    typeof statusMs === 'number' &&
+    Number.isFinite(statusMs) &&
+    Number.isFinite(stoppedAt) &&
+    stoppedAt > statusMs;
   // hc cannot express an exact done/error predicate. Keep the existing
   // prompt path for those states, including hc's submission-time dialog check.
-  return AT_PROMPT.has(status)
+  return AT_PROMPT.has(status) || agyStoppedAfterStatus
     ? {
         kind: 'ready',
         address,

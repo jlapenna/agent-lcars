@@ -8,6 +8,8 @@ Use this index to retrieve the smallest current contract for a task.
 
 See [Work questions and Slack threads](work-interactions.md) for the shared agent, Console and Slack interaction contract.
 
+[Work workflows](workflows.md) governs dependent native Work, conditions and cancellation.
+
 | Need                                                                   | Canonical document                                             |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Human-needed handoff summaries and LLM configuration                   | [`human-needed-summaries.md`](human-needed-summaries.md)       |

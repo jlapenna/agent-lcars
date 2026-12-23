@@ -47,17 +47,18 @@ login sees Work alone. Settings stays in the menu and uses Developer navigation.
 | Sessions    | Finished runs and the session archive                                                                                                    | `/sessions`   |
 | Costs       | Spend and token ledgers                                                                                                                  | `/costs`      |
 
-Work has four sub-pages, shown as one sub-navigation row on each of them:
+Work has six sub-pages, shown as one sub-navigation row on each of them:
 
-| Sub-page      | Shows                                                                       | Route              |
-| ------------- | --------------------------------------------------------------------------- | ------------------ |
-| Home          | Start a task and act on recent work                                         | `/work`            |
-| Items         | Search, filter and page through the full list, stopped work and idle claims | `/work?view=items` |
-| Schedules     | Recurring native work                                                       | `/work/schedules`  |
-| Jobs          | Repository jobs, their sources and credentials                              | `/work/jobs`       |
-| Issue sources | Issue sources that admit work                                               | `/work/issues`     |
+| Sub-page      | Shows                                                                         | Route              |
+| ------------- | ----------------------------------------------------------------------------- | ------------------ |
+| Home          | Start a task and act on recent work                                           | `/work`            |
+| Items         | Search, filter and page through the full list, stopped work and idle claims   | `/work?view=items` |
+| Workflows     | Start a plan, inspect step dependencies and child Work, and cancel the parent | `/work/workflows`  |
+| Schedules     | Recurring native work                                                         | `/work/schedules`  |
+| Jobs          | Repository jobs, their sources and credentials                                | `/work/jobs`       |
+| Issue sources | Issue sources that admit work                                                 | `/work/issues`     |
 
-The row shows all four sub-pages to every visitor and marks the current one;
+The row shows all six sub-pages to every visitor and marks the current one;
 `/work/jobs/credentials` marks Jobs. Each sub-page keeps its own access rule
 and says so when a login lacks it: Jobs needs `work.operator` with the `goose`
 pipeline, its credentials view `secrets.admin`.
@@ -73,6 +74,8 @@ Bridge link to stopped work (`/?stoppedCursor=` with no other selection, or
 keeping `repo`, `agent` and `q`. Each saved link lands on the page that now
 owns the state it names, with that state; the exceptions below say where a
 link lands on less than it showed.
+
+Workflows has one list and one selected parent (`?id=<ULID>`). Show the deadline, concurrency, conditions, per-step state, reason, evidence and links to native items. Creation accepts the [workflow plan](workflows.md) as JSON. Operator access is required.
 
 ## Developer journeys
 

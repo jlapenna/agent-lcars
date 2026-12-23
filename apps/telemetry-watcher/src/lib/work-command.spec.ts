@@ -1329,3 +1329,29 @@ it('uses the active run credential for inbox reads and explicit acknowledgments'
     { op: 'inbox', runId, ack: 'csv' },
   ]);
 });
+
+it('uses the operator Work routes for workflow inspection and cancellation', async () => {
+  const id = item('running').id;
+  const d = deps({
+    'GET /api/work/v1/workflows': () => ({ workflows: [] }),
+    'GET /api/work/v1/workflows/{id}': () => ({ id }),
+    'POST /api/work/v1/workflows/{id}/cancel': () => ({
+      id,
+      state: 'canceled',
+    }),
+  });
+  for (const args of [['list'], ['get', id], ['cancel', id]]) {
+    expect(await executeWorkCommand(['workflow', ...args], d)).toEqual({
+      ok: true,
+    });
+  }
+  expect(d.out.map((line) => JSON.parse(line))).toEqual([
+    { workflows: [] },
+    { id },
+    { id, state: 'canceled' },
+  ]);
+  expect(
+    (await executeWorkCommand(['workflow', 'cancel', 'bad-id'], d)).ok,
+  ).toBe(false);
+  expect(d.calls).toHaveLength(3);
+});

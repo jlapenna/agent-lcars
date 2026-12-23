@@ -98,7 +98,7 @@ describe('checkTerminalTarget', () => {
     ['claude-code', 'working', true],
     ['codex', 'working', true],
     ['opencode', 'working', false],
-    ['antigravity', 'working', false],
+    ['antigravity', 'working', true],
     ['claude-code', 'blocked', false],
     ['codex', 'unknown', false],
   ] as const)(
@@ -123,6 +123,89 @@ describe('checkTerminalTarget', () => {
           SESSION,
         ),
       ).toEqual({ kind: 'busy', address: 't36', turn: 4, status });
+    },
+  );
+
+  it('treats an agy session as ready (without --if idle) when its Stop hook is newer than a stale working status_ms', async () => {
+    const statusMs = Date.parse('2026-12-23T04:00:30.773Z');
+    const result = await checkTerminalTarget(
+      deps(
+        state({
+          runtime: 'agy',
+          lastKind: 'stop',
+          lastShippedAt: '2026-12-23T05:49:09.435Z',
+        }),
+        terminal({
+          status: { app: 'antigravity', state: 'working' },
+          status_ms: statusMs,
+        }),
+      ),
+      SESSION,
+    );
+    expect(result).toEqual({ kind: 'ready', address: 't36', turn: 4 });
+  });
+
+  it.each([
+    [
+      'status_ms is newer than Stop',
+      {
+        runtime: 'agy' as const,
+        lastKind: 'stop' as const,
+        lastShippedAt: '2026-12-23T04:00:00.000Z',
+      },
+      {
+        status: { app: 'antigravity', state: 'working' },
+        status_ms: Date.parse('2026-12-23T04:00:30.000Z'),
+      },
+      {
+        kind: 'busy',
+        address: 't36',
+        turn: 4,
+        status: 'working',
+        acceptsRunning: true,
+      },
+    ],
+    [
+      'lastKind is prompt',
+      {
+        runtime: 'agy' as const,
+        lastKind: 'prompt' as const,
+        lastShippedAt: '2026-12-23T05:49:09.000Z',
+      },
+      {
+        status: { app: 'antigravity', state: 'working' },
+        status_ms: Date.parse('2026-12-23T04:00:30.000Z'),
+      },
+      {
+        kind: 'busy',
+        address: 't36',
+        turn: 4,
+        status: 'working',
+        acceptsRunning: true,
+      },
+    ],
+    [
+      'terminal is blocked on a dialog',
+      {
+        runtime: 'agy' as const,
+        lastKind: 'stop' as const,
+        lastShippedAt: '2026-12-23T05:49:09.000Z',
+      },
+      {
+        status: { app: 'antigravity', state: 'blocked' },
+        status_ms: Date.parse('2026-12-23T04:00:30.000Z'),
+      },
+      { kind: 'busy', address: 't36', turn: 4, status: 'blocked' },
+    ],
+  ])(
+    'keeps agy busy when %s',
+    async (_label, sessionOverrides, termOverrides, expected) => {
+      expect(
+        await checkTerminalTarget(
+          deps(state(sessionOverrides), terminal(termOverrides)),
+          SESSION,
+        ),
+      ).toEqual(expected);
     },
   );
 

@@ -25,6 +25,8 @@ import {
   itemsContract,
   itemStateSchema,
   REPOSITORY_JOB_REQUEST_MAX_BYTES,
+  workflowPlanSchema,
+  workflowsContract,
   workIdSchema,
   workReplyRequestIdSchema,
   workReplyTextSchema,
@@ -47,6 +49,7 @@ export const WORK_CLI_USAGE =
   '       work redispatch <owner/repo>#<n> --mode <implement|review> --request-id <key> [--fallback-pipelines <ordered,csv|none>] (another run of an admitted GitHub issue or PR)\n' +
   '       work cancel <owner/repo>#<n> [--run <run-id>] (cancel its active run only while no executor has claimed it; the anchor stays open)\n' +
   '       work reply <id> (--text "<text>" | --text-file <path>) [--pipeline <claude|codex|opencode|agy>] [--request-id <key>] [--fresh]\n' +
+  '       work workflow create <id> <plan.json> | work workflow list | work workflow get <id> | work workflow cancel <id>\n' +
   '       work job invoke --repo <owner/name> --name <recipe> --request-id <key> [--parameters <JSON>] [--profile <name>] | work job get <occurrence-id>\n' +
   '       work secrets <secrets|sets|grants|register|publish|grant|upload NAME|promote NAME --version N|disable NAME|enable NAME> (writes read protected stdin)\n' +
   '       work metrics [--json] (read-only lifecycle snapshot; rolling gauges, not counters)\n' +
@@ -425,6 +428,40 @@ export async function executeWorkCommand(
             'Work interaction refused (HTTP ' + response.status + ').',
           );
         deps.stdout(JSON.stringify(await response.json()));
+        return { ok: true };
+      }
+      case 'workflow': {
+        const [command, rawId, file] = rest;
+        const workflows: RouterContractClient<typeof workflowsContract> =
+          createORPCClient(
+            new OpenAPILink(workflowsContract, {
+              origin: deps.origin,
+              url: '/api/work/v1',
+              headers: async () => ({
+                authorization: `Bearer ${await deps.token()}`,
+              }),
+              fetch: deps.fetchImpl,
+            }),
+          );
+        if (command === 'list' && rest.length === 1) {
+          deps.stdout(JSON.stringify(await workflows.list({})));
+        } else if (rawId && file && command === 'create' && rest.length === 3) {
+          const id = workIdSchema.parse(rawId);
+          const plan = workflowPlanSchema.parse(
+            JSON.parse(readFileSync(file, 'utf8')),
+          );
+          deps.stdout(JSON.stringify(await workflows.create({ id, plan })));
+        } else if (
+          rawId &&
+          rest.length === 2 &&
+          (command === 'get' || command === 'cancel')
+        ) {
+          deps.stdout(
+            JSON.stringify(
+              await workflows[command]({ id: workIdSchema.parse(rawId) }),
+            ),
+          );
+        } else return usageFailure(deps);
         return { ok: true };
       }
       case 'source': {
