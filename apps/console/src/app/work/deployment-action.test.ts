@@ -6,6 +6,8 @@ const github = vi.hoisted(() => ({
   auth: vi.fn(),
   pull: vi.fn(),
   listWorkflowRuns: vi.fn(),
+  getWorkflowRun: vi.fn(),
+  deployRuns: vi.fn(),
   listJobsForWorkflowRunAttempt: vi.fn(),
   listDeployments: vi.fn(),
   listDeploymentStatuses: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock('@/lib/github-client', () => ({
   }),
   createGithubUserClient: () => ({ rest: { repos: github } }),
 }));
+vi.mock('@/lib/deploy-status', () => ({ deployRuns: github.deployRuns }));
 vi.mock('@/lib/deployment', () => ({
   controlPlaneRepository: () => 'a/console',
 }));
@@ -60,15 +63,19 @@ const probe = (conclusion: string) =>
       ],
     },
   });
-function deployments(runs: (typeof run)[]) {
-  github.listWorkflowRuns.mockImplementation(async ({ workflow_id }) => ({
-    data: {
-      workflow_runs:
-        workflow_id === 'ci.yml'
-          ? [{ head_sha: sha, status: 'completed', updated_at: at }]
-          : runs,
-    },
-  }));
+function deployments(runs: (typeof run)[], manual: (typeof run)[] = []) {
+  github.listWorkflowRuns.mockImplementation(
+    async ({ workflow_id, event }) => ({
+      data: {
+        workflow_runs:
+          workflow_id === 'ci.yml'
+            ? [{ head_sha: sha, status: 'completed', updated_at: at }]
+            : event === 'workflow_dispatch'
+              ? manual
+              : runs,
+      },
+    }),
+  );
 }
 beforeEach(() => {
   vi.resetAllMocks();
@@ -76,6 +83,7 @@ beforeEach(() => {
   github.pull.mockResolvedValue({
     data: { merged: true, merge_commit_sha: sha },
   });
+  github.deployRuns.mockResolvedValue([[]]);
   deployments([run]);
   probe('success');
 });
@@ -93,7 +101,7 @@ it('does not claim deployment while the source CI run is pending', async () => {
     data: { workflow_runs: [{ head_sha: sha, status: 'queued' }] },
   });
   expect((await inspectDeployment('a/console', 1)).state).toBe('Unverified');
-  expect(github.listWorkflowRuns).toHaveBeenCalledTimes(1);
+  expect(github.listJobsForWorkflowRunAttempt).not.toHaveBeenCalled();
 });
 it('verifies an exact source after main moves ahead of the triggering merge', async () => {
   expect(await inspectDeployment('a/console', 1)).toEqual({
@@ -110,7 +118,7 @@ it('verifies an exact source after main moves ahead of the triggering merge', as
       event: 'push',
     }),
   );
-  expect(github.listWorkflowRuns).toHaveBeenNthCalledWith(2, {
+  expect(github.listWorkflowRuns).toHaveBeenCalledWith({
     owner: 'a',
     repo: 'console',
     workflow_id: 'deploy-console.yml',
@@ -139,6 +147,66 @@ it.each([
   deployments([{ ...run, ...patch }]);
   expect((await inspectDeployment('a/console', 1)).state).toBe('Unverified');
   expect(github.listJobsForWorkflowRunAttempt).not.toHaveBeenCalled();
+});
+const manual = {
+  ...run,
+  id: 101,
+  run_number: 33,
+  event: 'workflow_dispatch',
+  html_url: 'https://github.com/a/console/actions/runs/101',
+};
+it('uses a later manual recovery for the exact source even outside the CI time window', async () => {
+  deployments(
+    [{ ...run, conclusion: 'failure' }],
+    [
+      manual,
+      {
+        ...manual,
+        id: 102,
+        run_number: 34,
+        display_title: 'Deploy console [source:' + 'c'.repeat(40) + ']',
+      },
+    ],
+  );
+  expect(await inspectDeployment('a/console', 1)).toEqual({
+    state: 'Verified',
+    sha,
+    at,
+    href: manual.html_url,
+  });
+  expect(github.listWorkflowRuns).toHaveBeenCalledWith({
+    owner: 'a',
+    repo: 'console',
+    branch: 'main',
+    workflow_id: 'deploy-console.yml',
+    event: 'workflow_dispatch',
+    per_page: 100,
+  });
+  expect(github.listJobsForWorkflowRunAttempt).toHaveBeenCalledWith(
+    expect.objectContaining({ run_id: 101, attempt_number: 2 }),
+  );
+});
+it('rechecks a recorded recovery older than the manual run list even without a retained CI push', async () => {
+  github.deployRuns.mockResolvedValue([
+    [{ run: 101, workflow: 'deploy-console.yml', status: 'verified' }],
+  ]);
+  github.listWorkflowRuns.mockResolvedValue({ data: { workflow_runs: [] } });
+  github.getWorkflowRun.mockResolvedValue({ data: manual });
+  expect((await inspectDeployment('a/console', 1)).state).toBe('Verified');
+  expect(github.getWorkflowRun).toHaveBeenCalledWith({
+    owner: 'a',
+    repo: 'console',
+    run_id: 101,
+  });
+  probe('skipped');
+  expect((await inspectDeployment('a/console', 1)).state).toBe('Unverified');
+});
+it('keeps a newer failure over an older manual recovery', async () => {
+  deployments(
+    [{ ...run, run_number: 34, id: 106, conclusion: 'failure' }],
+    [manual],
+  );
+  expect((await inspectDeployment('a/console', 1)).state).toBe('Failed');
 });
 it('does not use an older success after a failed attempt', async () => {
   deployments([run, { ...run, run_number: 32, conclusion: 'failure' }]);

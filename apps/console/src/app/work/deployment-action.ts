@@ -2,6 +2,7 @@
 
 import { auth, githubAccessTokenFor, withFreshGithubAccessToken } from '@/auth';
 import { createAdminAction } from '@/lib/auth-guards';
+import { deployRuns } from '@/lib/deploy-status';
 import { controlPlaneRepository } from '@/lib/deployment';
 import {
   createGithubUserClient,
@@ -28,7 +29,7 @@ type Evidence = {
 
 type Target = { owner: string; repo: string };
 
-async function consoleEvidence(target: Target, sha: string): Promise<Evidence> {
+async function automaticRuns(target: Target, sha: string) {
   const { actions } = getGithubClient().rest;
   // workflow_run uses the default branch tip for the downstream run's
   // head SHA. Locate the triggering push by SHA, then use its completion
@@ -43,7 +44,7 @@ async function consoleEvidence(target: Target, sha: string): Promise<Evidence> {
   });
   const trigger = ci.data.workflow_runs[0];
   if (!trigger || trigger.head_sha !== sha || trigger.status !== 'completed')
-    return { state: 'Unverified', sha };
+    return [];
   const completed = Date.parse(trigger.updated_at);
   const windowStart = new Date(completed - 30 * 60_000)
     .toISOString()
@@ -59,14 +60,44 @@ async function consoleEvidence(target: Target, sha: string): Promise<Evidence> {
     created: windowStart + '..' + windowEnd,
     per_page: 100,
   });
+  return data.workflow_runs;
+}
+
+async function consoleEvidence(target: Target, sha: string): Promise<Evidence> {
+  const { actions } = getGithubClient().rest;
+  // A manual recovery can occur long after the source push, even after
+  // its CI run has expired. Match the source marker across both triggers.
+  const [automatic, manual, [observed]] = await Promise.all([
+    automaticRuns(target, sha),
+    actions.listWorkflowRuns({
+      ...target,
+      workflow_id: 'deploy-console.yml',
+      branch: 'main',
+      event: 'workflow_dispatch',
+      per_page: 100,
+    }),
+    deployRuns([{ repo: target.owner + '/' + target.repo, mergeCommit: sha }]),
+  ]);
+  const candidates = [...automatic, ...manual.data.workflow_runs];
+  const recorded = observed?.find(
+    (entry) => entry.workflow === 'deploy-console.yml',
+  );
+  if (recorded && !candidates.some((run) => run.id === recorded.run)) {
+    const { data } = await actions.getWorkflowRun({
+      ...target,
+      run_id: recorded.run,
+    });
+    candidates.push(data);
+  }
   // The gate can finish green without deploying this commit. Only the
   // serving probe on the matching deployment is verification.
-  const run = data.workflow_runs
+  const run = candidates
     .filter(
       (candidate) =>
         candidate.path === '.github/workflows/deploy-console.yml' &&
         candidate.display_title === 'Deploy console [source:' + sha + ']' &&
-        candidate.event === 'workflow_run' &&
+        (candidate.event === 'workflow_run' ||
+          candidate.event === 'workflow_dispatch') &&
         candidate.head_branch === 'main' &&
         candidate.conclusion !== 'skipped',
     )

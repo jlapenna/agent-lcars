@@ -388,6 +388,7 @@ describe('agent-lcars Server Actions', () => {
         retryReplyToItem(DEFAULT_REPO, 42, 123, 'codex'),
       ).resolves.toEqual({
         ok: true,
+        warning: true,
         note: 'Agent dispatched, but updating the GitHub assignment failed.',
       });
     });
