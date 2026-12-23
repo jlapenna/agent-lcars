@@ -5622,6 +5622,8 @@ a.lcars-readout .lcars-readout__detail {
   margin: 0;
 }
 .desk-more .console-subnav__option {
+  background: transparent;
+  font-family: inherit;
   text-transform: none;
   font-size: inherit;
   letter-spacing: normal;
