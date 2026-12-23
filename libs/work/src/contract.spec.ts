@@ -750,6 +750,7 @@ describe('generateWorkOpenApi', () => {
         '/events/session',
         '/events/subscriptions',
         '/events/subscriptions/{id}',
+        '/interactions',
         '/issues',
         '/issues/source',
         '/issues/owner',
@@ -970,6 +971,7 @@ describe('generateWorkOpenApi', () => {
       'GET /events/artifacts': ['200', '400', '403'],
       'POST /runs/{runId}/artifacts': ['200', '400', '401', '409'],
       'GET /runs/{runId}/artifacts': ['200', '400', '401'],
+      'POST /interactions': ['200', '400', '403', '404', '409'],
       'GET /artifacts': ['200', '400', '401', '403'],
       'GET /artifacts/{id}': ['200', '401', '403', '404'],
     });
