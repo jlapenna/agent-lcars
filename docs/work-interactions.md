@@ -70,6 +70,21 @@ round. A completed item requires deliberate follow-up. Use a thread action to
 open the modal and check the actor again at submission. Keep the result in
 the thread. Send only public questions, updates and bounded status metadata.
 
+### Thread controls
+
+Link the compact status directly to the Work item. Routine updates and results
+have no button row. Keep agent text in plain text blocks. Each open question
+has one thread message with a single Answer button attached to the prompt.
+Parking the run, retrying delivery or sending progress must not repeat the
+question. Once answered, superseded or closed, edit that message in place to
+retire the button. Preserve the public question and omit submitted values.
+Track only the public prompt and delivery metadata needed for the edit.
+
+An authorized click on an obsolete Answer button explains privately that
+the question is closed and links to the item. Never open a newer question
+from an older button. Legacy Status buttons show the current state privately.
+Continue to enforce actor, thread, run and question checks at submission.
+
 Slack publishing is opt-in. Keep the legacy Sprinkles webhook completely
 separate by checking the immutable origin principal before any delivery.
 Never reassign historic threads. Disable the old intake and drain outstanding
