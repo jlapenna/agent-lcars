@@ -170,13 +170,32 @@ async function publish(
   await ref.update({ state: 'posted', ts: result.ts });
 }
 
+// A queued refresh may first see an agent's last say after it has parked.
+// Use the same receipt as the live update before delivering the new request.
+async function publicView(
+  token: string,
+  address: Address,
+  view: InteractionView & { pause?: string },
+): Promise<InteractionView> {
+  if (!view.pause) return view;
+  const { id, runId, update, state, pause } = view;
+  if (update && update !== pause) {
+    const progress = { id, state: 'running', runId, update };
+    await publish(token, address, progress, digest(progress));
+  }
+  return { id, runId, state, update: pause };
+}
+
 export async function processSlack(input: SlackInput, token: string) {
   const context = slackContext();
   await verifyChannel(token, input.channel);
   const view = await interact(input, context);
   const address = thread(input);
-  const current =
-    input.op === 'slack-view' ? view : await interact(address, context);
+  const current = await publicView(
+    token,
+    address,
+    input.op === 'slack-view' ? view : await interact(address, context),
+  );
   await publish(token, address, current, digest(current));
 }
 

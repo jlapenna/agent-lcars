@@ -138,3 +138,70 @@ describe('shared form', () => {
     expect(valid({ ...route, repo: 'a/c', channel: 'C2' })).toBe(true);
   });
 });
+
+describe('Slack pause explanation', () => {
+  const ask = 'Upload the LCARS logo in the Slack app settings.';
+  const handoff =
+    'Human ask: ' + ask + '\n\nPrivate diagnostics\nPARK access required';
+  const progress = {
+    runId,
+    update: { requestId: 'step', text: 'Checking settings' },
+  };
+  it('shows the current public request in the Slack card without exposing the full handoff', () => {
+    const view = project(answer.id, 'parked', progress, 'slack-view', handoff);
+    expect(view.pause).toBe(ask);
+    expect(view.update).toBe('Checking settings');
+    expect(JSON.stringify(view)).not.toContain('Private diagnostics');
+    expect(
+      project(answer.id, 'parked', progress, 'read', handoff).pause,
+    ).toBeUndefined();
+    expect(
+      project(answer.id, 'running', progress, 'slack-view', handoff).pause,
+    ).toBeUndefined();
+  });
+  it('does not duplicate an outstanding form or repeat a submitted answer', () => {
+    expect(
+      project(answer.id, 'parked', question, 'slack-view', handoff).pause,
+    ).toBeUndefined();
+    const answered = transition(question, answer, 'alice', 'running');
+    const view = project(answer.id, 'parked', answered, 'slack-view', handoff);
+    expect(view.pause).toBeUndefined();
+    expect(view.values).toBeUndefined();
+    expect(
+      project(
+        answer.id,
+        'parked',
+        { ...answered, seen: true },
+        'slack-view',
+        handoff,
+      ).pause,
+    ).toBe(ask);
+  });
+  it('includes validated options and keeps approvals in Console', () => {
+    const render = (details: string) =>
+      project(
+        answer.id,
+        'parked',
+        { runId },
+        'slack-view',
+        'Human ask: Choose a target.\n' + details,
+      ).pause;
+    expect(render('Human option: Test\nHuman option: Live\n\nPrivate')).toBe(
+      'Choose a target.\n• Test\n• Live\nReply in this thread with your choice.',
+    );
+    expect(render('Human approval: Go live')).toBe(
+      'Choose a target.\nReview the approval in LCARS.',
+    );
+  });
+  it('explains waits and unstructured pauses without leaking internal details', () => {
+    const render = (message?: string) =>
+      project(answer.id, 'parked', { runId }, 'slack-view', message).pause;
+    expect(
+      render('Waiting on event: private-key merged (subscription private-id)'),
+    ).toBe(
+      'The agent is waiting for an external event. View the work item for details.',
+    );
+    expect(render('Private log\nHuman ask: secret')).toBe(render());
+    expect(render()).toContain('View the work item');
+  });
+});
