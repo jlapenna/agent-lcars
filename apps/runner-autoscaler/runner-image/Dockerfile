@@ -965,7 +965,7 @@ RUN claude plugin marketplace add GoogleChrome/modern-web-guidance && \
     test -f /home/runner/.claude/plugins/marketplaces/egm/skills/egm/SKILL.md && \
     agy plugin install /home/runner/.claude/plugins/marketplaces/egm && \
     test -f /home/runner/.gemini/config/plugins/egm/skills/egm/SKILL.md && \
-    mkdir -p /home/runner/.gemini/antigravity-cli/skills /home/runner/.config/agents/skills && \
+    mkdir -p /home/runner/.gemini/antigravity-cli/skills /home/runner/.config/agents/skills /home/runner/.pi/agent/skills && \
     for skill in googlechrome/skills/modern-web-guidance googlechrome/skills/chrome-extensions \
       goland-claude-marketplace/plugin/skills/use-modern-go; do \
       src="/home/runner/.claude/plugins/marketplaces/$skill"; \
@@ -974,7 +974,9 @@ RUN claude plugin marketplace add GoogleChrome/modern-web-guidance && \
     done && \
     for skill in /home/runner/.claude/plugins/marketplaces/egm/skills/*; do \
       test -f "$skill/SKILL.md" || continue; \
-      ln -sfn "$skill" "/home/runner/.config/agents/skills/$(basename "$skill")"; \
+      name="$(basename "$skill")"; \
+      ln -sfn "$skill" "/home/runner/.config/agents/skills/$name"; \
+      ln -sfn "$skill" "/home/runner/.pi/agent/skills/$name"; \
     done
 
 # Stage the Hindsight coding-agent runtime and register hooks/MCP/skills for
