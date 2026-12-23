@@ -116,10 +116,13 @@ for (const journey of journeys) {
       journey.question,
     );
     const timeline = page.getByRole('region', { name: 'Timeline' });
-    await timeline.getByText(/Full timeline/).click();
     await expect(
       timeline.getByRole('link', { name: 'Run 1', exact: true }).first(),
     ).toBeVisible();
+    await timeline
+      .getByRole('button', { name: /Run 1.*events/ })
+      .first()
+      .click();
     await expect(
       timeline.getByText('Session started', { exact: true }).first(),
     ).toBeVisible();

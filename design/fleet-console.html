@@ -345,14 +345,13 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 .item-timeline { container-type: inline-size; }
 .timeline-day { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-md); font-weight: 600; }
 .timeline-track, .timeline-track ol { margin: 0; padding: 0; list-style: none; }
-.timeline-track { --axis: 7rem; padding-left: var(--axis); font-size: var(--text-md); overflow-wrap: anywhere; }
-.timeline-track > li:not(:last-child), .timeline-track ol { position: relative; }
-.timeline-track > li:not(:last-child)::before, .timeline-track > li:last-child ol::before { content: ""; position: absolute; left: 0; top: 22px; bottom: -22px; width: 2px; background: color-mix(in srgb, var(--accent) 55%, var(--surface)); }
-.timeline-track > li:last-child ol::before { top: -22px; bottom: 0; }
-.timeline-track > li:last-child ol li:last-child { background: linear-gradient(transparent 17px, var(--surface) 17px); }
+.timeline-track { padding-left: 7rem; font-size: var(--text-md); overflow-wrap: anywhere; }
+/* Connect the centres of consecutive milestones, including wrapped rows. */ .timeline-track > li:not(:last-child) > .timeline-row::after, .timeline-row:has(+ ol:not([hidden]))::after, .timeline-step:not(:last-child)::after, .timeline-track > li:not(:last-child) .timeline-step::after { content: ''; position: absolute; left: 0; top: 22px; bottom: -22px; border-left: 2px solid color-mix(in srgb, var(--accent) 55%, var(--surface)); }
+.timeline-track .timeline-step::after { top: 17px; }
+.timeline-track .timeline-row:has(+ ol:not([hidden]))::after, .timeline-track .timeline-step:not(:last-child)::after { bottom: -17px; }
 .timeline-row { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: var(--target-min); padding-left: var(--space-4); }
-.timeline-row::before { content: ""; position: absolute; left: -5px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); outline: 3px solid var(--surface); }
-.timeline-row time { position: absolute; right: calc(100% + var(--space-3)); top: 13px; color: var(--ink-dim); font: var(--text-sm)/18px var(--f-mono); }
+.timeline-row::before { z-index: 1; content: ''; position: absolute; left: -5px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); outline: 3px solid var(--surface); }
+.timeline-row time { position: absolute; right: calc(100% + var(--space-3)); top: 13px; white-space: nowrap; color: var(--ink-dim); font: var(--text-sm)/18px var(--f-mono); }
 .timeline-row a { display: flex; align-items: center; min-height: var(--target-min); font-weight: 600; }
 .timeline-toggle, .timeline-all { background: none; border: 0; cursor: pointer; color: var(--accent-ink); padding: 0; font: inherit; min-height: var(--target-min); }
 .timeline-all { margin-left: auto; font-size: var(--text-md); }
@@ -361,22 +360,27 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 .timeline-elapsed, .timeline-info { font-size: var(--text-sm); color: var(--ink-dim); }
 .timeline-elapsed { font-family: var(--f-mono); }
 .timeline-count { white-space: nowrap; }
-.timeline-count::after { content: "▸"; display: inline-block; margin-left: var(--space-2); }
-.timeline-toggle[aria-expanded="true"] .timeline-count::after { transform: rotate(90deg); }
+.timeline-count::after { content: ''; display: inline-block; border-block: 4px solid transparent; border-left: 6px solid currentColor; margin-left: var(--space-2); }
+.timeline-toggle[aria-expanded='true'] .timeline-count::after { transform: rotate(90deg); }
 .timeline-toggle:hover .timeline-count, .timeline-all:hover { text-decoration: underline; }
 .timeline-step { min-height: 34px; align-items: baseline; padding-block: var(--space-2); }
 .timeline-step::before { width: 6px; height: 6px; left: -2px; top: 14px; background: var(--ink-dim); }
 .timeline-step time { top: 8px; }
 .timeline-info { display: block; }
+.timeline-elapsed { white-space: nowrap; }
+@container (min-width: 661px) {
+.timeline-toggle .timeline-elapsed { width: 8ch; text-align: right; }
+.timeline-step .timeline-elapsed { margin-left: auto; margin-right: 6rem; }
+}
 @container (max-width: 660px) {
-  .timeline-track { --axis: 6px; }
-  .timeline-row { flex-wrap: wrap; row-gap: 0; }
-  .timeline-row time { position: static; }
-  .timeline-step .timeline-elapsed { order: -1; }
-  .timeline-step time { order: -2; }
-  .timeline-toggle { flex-basis: 100%; padding-bottom: var(--space-2); }
-  .timeline-label, .timeline-step .timeline-description { width: 100%; }
-  .timeline-count { margin-left: auto; }
+.timeline-track { padding-left: 6px; }
+.timeline-row { flex-wrap: wrap; row-gap: 0; }
+.timeline-row time { position: static; }
+.timeline-step .timeline-elapsed { order: -1; }
+.timeline-step time { order: -2; }
+.timeline-toggle { flex-basis: 100%; padding-bottom: var(--space-2); }
+.timeline-label, .timeline-step .timeline-description { width: 100%; }
+.timeline-count { margin-left: auto; }
 }
 .round { display: grid; gap: var(--space-2); padding: var(--space-3) 0; }
 .round .speaker { font: 500 var(--text-xs)/var(--leading-snug) var(--f-mono); text-transform: uppercase; letter-spacing: var(--tracking-display); color: var(--ink-dim); }
