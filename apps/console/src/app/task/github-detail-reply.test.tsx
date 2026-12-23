@@ -14,13 +14,17 @@ import {
   TEST_SPRINKLES_REPOSITORY,
 } from '../../test-support/watched-repos';
 import { replyToItem, retryReplyToItem } from '../actions';
+import { Triage } from '../work/triage';
 import { GithubDetailReply } from './github-detail-reply';
 
 vi.mock('../actions', () => ({
   replyToItem: vi.fn(),
   retryReplyToItem: vi.fn(),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const replace = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn(), replace }),
+}));
 const item = {
   repo: { owner: 'supersprinklesracing', name: 'sprinkles' },
   number: 42,
@@ -78,9 +82,21 @@ describe('GitHub detail reply boundary', () => {
     vi.mocked(retryReplyToItem)
       .mockResolvedValueOnce({ ok: false, message: 'Dispatch unavailable' })
       .mockResolvedValueOnce({ ok: true, note: 'Dispatched codex' });
+    const repo = 'supersprinklesracing/sprinkles';
+    const id = repo + '#42';
+    window.history.replaceState(
+      null,
+      '',
+      '/work?queue=review&repo=' +
+        encodeURIComponent(repo) +
+        '&focus=' +
+        encodeURIComponent(id),
+    );
     render(
       <MantineProvider>
-        <GithubDetailReply item={item} />
+        <Triage repo={repo} focus={id} ids={[id, 'another']}>
+          <GithubDetailReply item={item} />
+        </Triage>
       </MantineProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
@@ -103,6 +119,7 @@ describe('GitHub detail reply boundary', () => {
       { handoff: false, resume: false },
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(replace).not.toHaveBeenCalled();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry dispatch' }));
     });
@@ -110,6 +127,7 @@ describe('GitHub detail reply boundary', () => {
       'Dispatch unavailable',
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(replace).not.toHaveBeenCalled();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry dispatch' }));
     });
@@ -126,6 +144,10 @@ describe('GitHub detail reply boundary', () => {
       handoff: false,
       resume: false,
     });
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      '/work?repo=supersprinklesracing%2Fsprinkles&queue=review&focus=another',
+    );
+    window.history.replaceState(null, '', '/');
     expect(replyToItem).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByText('Reply posted, but dispatch failed.'),

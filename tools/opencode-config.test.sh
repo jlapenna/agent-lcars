@@ -104,6 +104,7 @@ jq -e '
 jq -e '.provider.homelab.options.apiKey == "{file:/run/secrets/opencode-llm-api-key}"' "$config" >/dev/null ||
   fail "the OpenCode provider must read its LiteLLM key from the file mount, never an agent-inherited environment variable"
 jq -e '.skills == ["/opt/repo-tools/plugins/repo-tools/skills",
+  "/home/runner/.claude/plugins/marketplaces/egm/skills",
   "/home/runner/.claude/plugins/marketplaces/googlechrome/skills",
   "/home/runner/.claude/plugins/marketplaces/goland-claude-marketplace/plugin/skills"]' "$config" >/dev/null ||
   fail "OpenCode must load repo-tools skills from the shared runner checkout and the upstream guidance plugins from the runner's Claude marketplace checkouts"

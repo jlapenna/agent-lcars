@@ -7,11 +7,10 @@ import type { ReactNode } from 'react';
 import { actionItemFromGithubAnchorProjection } from '../../lib/action-items';
 import { agentEventSubscriptionStore } from '../../lib/agent-event-store';
 import { getCachedQueueItems } from '../../lib/dashboard-data';
-import { getWatchedRepos } from '../../lib/github-client';
 import { itemHref } from '../../lib/item-href';
 import { readNativeEventWait } from '../../lib/native-event-wait';
 import { getTaskDetail } from '../../lib/task-detail';
-import { repoKey } from '../../lib/watched-repo';
+import { repoKey, type WatchedRepo } from '../../lib/watched-repo';
 import { ConsoleMarkdown } from '../console-markdown';
 import { HumanNeededSummary } from '../human-needed-summary';
 import { AcceptancePanel } from '../item/acceptance-panel';
@@ -22,26 +21,27 @@ import { GithubDetailReply } from '../task/github-detail-reply';
 import { ReviewWait } from '../task/review-wait';
 import { getItem } from './actions';
 import { context } from './context';
-import { resultRefs } from './result-refs';
+import { deliveryProgress } from './delivery-progress';
+import {
+  deliveryRefs,
+  DeployStatus,
+  githubAnchor,
+  readDeployStatus,
+  readPull,
+  recentPulls,
+  RecordedDeploy,
+} from './deploy-status';
+import { Deployment } from './deployment';
+import { homeLink } from './home-link';
+import { RelatedWork } from './related-work';
 import { safeHttpUrl } from './safe-url';
 import {
   OutputLinks,
   pullRequest,
   requestText,
   ThreadHistory,
-  uniquePullRequests,
 } from './thread-history';
-import { homeLink, queueEntry } from './work-queue';
-
-function githubAnchor(id: string) {
-  const match = /^([\w.-]+)\/([\w.-]+)#([1-9]\d{0,9})$/.exec(id);
-  if (!match) return;
-  const repo = getWatchedRepos().find(
-    (r) => repoKey(r) === match[1] + '/' + match[2],
-  );
-  if (repo) return { repo, number: Number(match[3]) };
-  return undefined;
-}
+import { queueEntry } from './work-queue';
 
 export function deliveryStatus(pr: GithubAnchorProjection) {
   if (pr.mergedAt) return 'Merged';
@@ -67,22 +67,40 @@ export function deliveryStatus(pr: GithubAnchorProjection) {
     .join(' · ');
 }
 
-async function Delivery({ href }: { href: string }) {
+async function readDelivery(href: string) {
   const key = pullRequest(href);
   const anchor = key && githubAnchor(key);
-  if (!anchor) return <OutputLinks refs={[href]} />;
-  const { runtime } = await context();
+  if (!anchor || !key) return;
   const repo = repoKey(anchor.repo);
-  const pr = await runtime.store
-    .readGithubAnchorProjection({ repo, issue: anchor.number })
-    .catch(() => undefined);
-  if (pr?.kind !== 'pr')
-    return (
-      <div>
-        <OutputLinks refs={[href]} /> · Status unavailable
-      </div>
-    );
+  const pr = await readPull(repo, anchor.number);
+  if (pr?.kind === 'pr') return { key, anchor, repo, pr, href };
+  return undefined;
+}
+
+type Pull = NonNullable<Awaited<ReturnType<typeof readDelivery>>>;
+
+async function Delivery({
+  work,
+  reply,
+  focus,
+  pull,
+  watchedRepos,
+  featured,
+}: {
+  work?: ItemView;
+  pull: Pull;
+  watchedRepos: WatchedRepo[];
+  featured: boolean;
+  reply?: ReactNode;
+  focus: string;
+}) {
+  const { key, anchor, repo, pr, href } = pull;
   const item = actionItemFromGithubAnchorProjection(pr, anchor.repo);
+  const recorded = await readDeployStatus({
+    item: work,
+    prKey: key,
+    mergeCommit: pr.mergedAt ? pr.mergeCommit : undefined,
+  });
   return (
     <section className="desk-pr" aria-label={'Delivery for ' + key}>
       <div className="desk-line">
@@ -90,12 +108,22 @@ async function Delivery({ href }: { href: string }) {
           {key} ↗
         </a>
         <strong>{deliveryStatus(pr)}</strong>
+        {reply}
         {pr.state === 'open' && <ItemOverflowMenu item={item} />}
       </div>
-      <span>{pr.title}</span>
+      {key !== focus && <span>{pr.title}</span>}
       <small>
         Updated <RelativeTime iso={pr.observedAt} variant="compact" />
       </small>
+      <Deployment
+        steps={deliveryProgress(pr)}
+        merged={!!pr.mergedAt}
+        recorded={recorded?.stage}
+        repo={repo}
+        number={anchor.number}
+      >
+        {recorded && <RecordedDeploy {...recorded} />}
+      </Deployment>
       <AcceptancePanel
         inDelivery
         anchor={'acceptance-' + key}
@@ -103,7 +131,21 @@ async function Delivery({ href }: { href: string }) {
         repo={repo}
         number={anchor.number}
       />
-      {pr.state === 'open' && <ReviewWait repo={repo} number={anchor.number} />}
+      <div className="desk-tools">
+        {pr.state === 'open' && (
+          <ReviewWait repo={repo} number={anchor.number} />
+        )}
+        <RelatedWork
+          repos={watchedRepos}
+          kind="PR"
+          id={key}
+          title={pr.title}
+          repository={repo}
+        />
+        {!featured && pr.state === 'open' && !!pr.failingChecks?.length && (
+          <Fix pull={pull} repos={watchedRepos} />
+        )}
+      </div>
       {!!pr.checkRuns?.length && (
         <details>
           <summary>
@@ -120,21 +162,126 @@ async function Delivery({ href }: { href: string }) {
           ))}
         </details>
       )}
-      {pr.failingChecks?.map((check) => (
-        <a
-          key={check.url + check.name}
-          href={safeHttpUrl(check.url)}
-          target="_blank"
-          rel="noreferrer"
-        >
-          Inspect failure · {check.name} ↗
-        </a>
-      ))}
+      {pr.failingChecks
+        ?.slice(featured && safeHttpUrl(pr.failingChecks[0]?.url) ? 1 : 0)
+        .map((check) => (
+          <a
+            key={check.url + check.name}
+            href={safeHttpUrl(check.url)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Inspect failure · {check.name} ↗
+          </a>
+        ))}
     </section>
   );
 }
 
-function Conversation({
+function Fix({ pull, repos }: { pull: Pull; repos: WatchedRepo[] }) {
+  return (
+    <RelatedWork
+      repos={repos}
+      kind="PR"
+      id={pull.key}
+      title={pull.pr.title}
+      repository={pull.repo}
+      failures={pull.pr.failingChecks?.map((check) => check.name)}
+    />
+  );
+}
+
+function taskUpdate(
+  deliveries: (Pull | undefined)[],
+  kind: 'task' | 'issue' | 'PR',
+  item?: ItemView,
+  summary?: string,
+  eventWait?: string,
+): {
+  headline?: string;
+  featured?: Pull;
+  review?: Pull;
+  attention?: boolean;
+} {
+  if (eventWait)
+    return {
+      headline:
+        'Waiting for ' +
+        eventWait +
+        '. Work will resume when the event arrives.',
+    };
+  const message = item?.runs.at(-1)?.result?.message;
+  if (summary) return { headline: summary, attention: true };
+  if (kind === 'task' && item?.state === 'parked')
+    return {
+      headline:
+        message ||
+        'The agent paused. Review the latest turn and reply to continue.',
+      attention: true,
+    };
+  if (kind === 'task' && item?.state === 'failed')
+    return {
+      headline:
+        message || 'Run failed. Retry the request or reply with a correction.',
+      attention: true,
+    };
+
+  const open = deliveries.filter(
+    (pull): pull is Pull => pull?.pr.state === 'open',
+  );
+  const featured = open.find((pull) => pull.pr.failingChecks?.length);
+  const failures = featured?.pr.failingChecks;
+  if (featured && failures?.length)
+    return {
+      headline:
+        featured.key +
+        ' · ' +
+        failures.length +
+        (failures.length === 1 ? ' failed check' : ' failed checks') +
+        ' · ' +
+        failures[0].name,
+      featured,
+      attention: true,
+    };
+  const waiting = open.find(
+    (pull) =>
+      pull.pr.unresolvedReviewThreadCount ||
+      pull.pr.requestedReviewerLogins?.length,
+  );
+  const review = waiting ?? open[0];
+  if (review)
+    return {
+      headline:
+        review.key +
+        ' · ' +
+        (review.pr.ciRunning && !waiting
+          ? 'Waiting for checks to finish.'
+          : deliveryStatus(review.pr)),
+      review,
+    };
+  if (item?.state === 'running')
+    return {
+      headline:
+        'Work is in progress. Follow this conversation for the next update.',
+    };
+  if (deliveries.some((p) => p?.pr.mergedAt))
+    return { headline: 'Merged changes. Check deployment evidence below.' };
+  if (kind === 'PR' && deliveries[0])
+    return {
+      headline:
+        deliveryStatus(deliveries[0].pr) +
+        '. Review the changes or start related work.',
+    };
+  if (kind === 'issue' && !message)
+    return { headline: 'Review the request and start work from this issue.' };
+  return { headline: message };
+}
+
+async function Conversation({
+  watchedRepos,
+  origin,
+  summary,
+  eventWait,
   item,
   repository,
   title,
@@ -145,6 +292,10 @@ function Conversation({
   source,
   children,
 }: {
+  watchedRepos: WatchedRepo[];
+  origin: { kind: 'task' | 'issue' | 'PR'; id: string };
+  summary?: string;
+  eventWait?: string;
   item?: ItemView;
   repository: string;
   title: string;
@@ -155,17 +306,25 @@ function Conversation({
   source?: string[];
   children?: ReactNode;
 }) {
-  const refs = [
-    ...new Set(
-      [
-        ...(source ?? []),
-        ...(item?.runs.flatMap((run) => resultRefs(run.result)) ?? []),
-      ].filter((href) => safeHttpUrl(href)),
-    ),
-  ];
-  const pulls = admin ? uniquePullRequests(refs).slice(0, 10) : [];
+  const outputs = [
+    ...(source ?? []),
+    ...(item?.runs.flatMap((run) => deliveryRefs(run, admin)) ?? []),
+  ].filter((href) => safeHttpUrl(href));
+  const refs = [...new Set(outputs)];
+  const pulls = admin ? recentPulls(outputs) : [];
+  const deliveries = await Promise.all(pulls.map(readDelivery));
+  const { headline, featured, review, attention } = taskUpdate(
+    deliveries,
+    origin.kind,
+    item,
+    summary,
+    eventWait,
+  );
+  const inspect = safeHttpUrl(featured?.pr.failingChecks?.[0]?.url);
   const result = item?.runs.at(-1)?.result;
   const multipleRounds = item && item.runs.length > 1;
+  const focusedPull = deliveries.find((pull) => pull?.key === origin.id);
+  const compactPull = focusedPull && !item?.runs.length;
   return (
     <section className="conversation desk-task" aria-label="Selected work">
       <div className="desk-line">
@@ -183,17 +342,53 @@ function Conversation({
         </Link>
       </div>
       <h2>{title}</h2>
-      <div className="desk-actions">
-        <strong>{label}</strong>
-        {actions}
-        {(multipleRounds || (refs.length > 0 && !!item?.runs.length)) && (
-          <nav className="desk-jumps" aria-label="Within this task">
-            <a href="#conversation-start">Request</a>
-            {multipleRounds && <a href="#latest-turn">Latest turn</a>}
-            {refs.length > 0 && <a href="#task-outputs">Delivery</a>}
-          </nav>
-        )}
-      </div>
+      {headline && (
+        <div className="desk-brief" data-attention={attention}>
+          <div className="desk-change">
+            <small>
+              {attention
+                ? item?.state === 'failed'
+                  ? 'Failure'
+                  : 'Needs attention'
+                : 'What changed'}
+            </small>
+            <span>{headline.trim().slice(0, 320)}</span>
+          </div>
+          {featured ? (
+            <div className="desk-tools">
+              {inspect && (
+                <a href={inspect} target="_blank" rel="noreferrer">
+                  Inspect failure ↗
+                </a>
+              )}
+              <Fix pull={featured} repos={watchedRepos} />
+            </div>
+          ) : (
+            review && (
+              <a href={review.href} target="_blank" rel="noreferrer">
+                Review changes ↗
+              </a>
+            )
+          )}
+        </div>
+      )}
+      {!compactPull && (
+        <div className="desk-actions">
+          <strong>
+            {focusedPull?.pr.mergedAt
+              ? 'Pull request #' + focusedPull.anchor.number + ' merged'
+              : label}
+          </strong>
+          {actions}
+          {(multipleRounds || (refs.length > 0 && !!item?.runs.length)) && (
+            <nav className="desk-jumps" aria-label="Within this task">
+              <a href="#conversation-start">Request</a>
+              {multipleRounds && <a href="#latest-turn">Latest turn</a>}
+              {refs.length > 0 && <a href="#task-outputs">Delivery</a>}
+            </nav>
+          )}
+        </div>
+      )}
       {refs.length > 0 && (
         <section
           id="task-outputs"
@@ -201,12 +396,42 @@ function Conversation({
           className="desk-outputs"
         >
           <h3>Delivery</h3>
-          {pulls.map((href) => (
-            <Delivery href={href} key={href} />
-          ))}
+          {pulls.map((href, index) => {
+            const pull = deliveries[index];
+            const key = pullRequest(href);
+            return pull ? (
+              <Delivery
+                key={href}
+                reply={
+                  compactPull && focusedPull === pull ? actions : undefined
+                }
+                focus={origin.id}
+                work={item}
+                pull={pull}
+                watchedRepos={watchedRepos}
+                featured={featured === pull}
+              />
+            ) : (
+              <div key={href}>
+                <OutputLinks refs={[href]} /> · Status unavailable
+                {key && <DeployStatus item={item} prKey={key} />}
+              </div>
+            );
+          })}
           <OutputLinks refs={refs.filter((href) => !pulls.includes(href))} />
         </section>
       )}
+      <div className="desk-context">
+        {origin.kind !== 'PR' && (
+          <RelatedWork
+            repos={watchedRepos}
+            repository={repository}
+            kind={origin.kind}
+            id={origin.id}
+            title={title}
+          />
+        )}
+      </div>
       <h3 id="conversation-start">Conversation</h3>
       {item &&
         (item.runs.length ? (
@@ -229,7 +454,9 @@ export async function TaskThread({
   repo,
   focus,
   isAdmin,
+  watchedRepos,
 }: {
+  watchedRepos: WatchedRepo[];
   repo?: string;
   focus: string;
   isAdmin: boolean;
@@ -264,6 +491,17 @@ export async function TaskThread({
     return (
       <Conversation
         admin
+        watchedRepos={watchedRepos}
+        origin={{ kind: item.kind === 'pr' ? 'PR' : 'issue', id: focus }}
+        summary={
+          anchorState === 'open'
+            ? (item.humanDecision?.ask ??
+              item.silentErrorDiagnosis ??
+              (item.actionTypes.includes('needs-human')
+                ? (message ?? item.lastCommentBody)
+                : undefined))
+            : undefined
+        }
         item={history}
         title={item.title}
         repository={project}
@@ -317,6 +555,9 @@ export async function TaskThread({
   return (
     <Conversation
       admin={isAdmin}
+      watchedRepos={watchedRepos}
+      origin={{ kind: 'task', id: focus }}
+      eventWait={wait?.kind}
       item={item}
       title={workTitle(item)}
       repository={workRepository(item.spec)}

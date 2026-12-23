@@ -31,6 +31,7 @@ interface RawAnchorDetails {
   headRepository?: { nameWithOwner?: string } | null;
   isDraft?: boolean;
   mergedAt?: string | null;
+  mergeCommit?: { oid: string } | null;
   mergeStateStatus?: string;
   autoMergeRequest?: { enabledAt?: string } | null;
   reviewDecision?: string | null;
@@ -136,7 +137,7 @@ export async function enrichGithubAnchorProjections(
           `${anchorAlias(projection.anchor.issue)}: issueOrPullRequest(number: ${projection.anchor.issue}) {
         ... on Issue { body comments(last: 1) { nodes { body url createdAt updatedAt author { __typename login } } } }
         ... on PullRequest {
-          body isDraft mergedAt mergeStateStatus reviewDecision
+          body isDraft mergedAt mergeCommit { oid } mergeStateStatus reviewDecision
           autoMergeRequest { enabledAt }
           createdAt headRefName headRefOid headRepository { nameWithOwner }
           comments(last: 1) { nodes { body url createdAt updatedAt author { __typename login } } }
@@ -219,7 +220,11 @@ export async function enrichGithubAnchorProjections(
           (detail.reviewThreads?.totalCount ?? threadNodes.length) -
             threadNodes.length,
         );
-      const { headSha: _previousHead, ...withoutHead } = projection;
+      const {
+        headSha: _previousHead,
+        mergeCommit: _previousMerge,
+        ...withoutHead
+      } = projection;
       enriched.set(`${projection.anchor.repo}#${projection.anchor.issue}`, {
         ...withoutHead,
         ...(detail.body === undefined || detail.body === null
@@ -258,6 +263,11 @@ export async function enrichGithubAnchorProjections(
               ...(mergeFieldFailed || detail.mergedAt === undefined
                 ? {}
                 : { mergedAt: detail.mergedAt }),
+              ...(!mergeFieldFailed &&
+              detail.mergedAt &&
+              detail.mergeCommit?.oid
+                ? { mergeCommit: detail.mergeCommit.oid }
+                : {}),
               mergeableState:
                 mergeableState === 'clean' ||
                 mergeableState === 'dirty' ||

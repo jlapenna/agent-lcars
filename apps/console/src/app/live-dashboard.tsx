@@ -18,7 +18,7 @@ import { refreshDashboard } from './refresh-action';
  * drafts, focus and client state survive. Only one stream is mounted per
  * route, outside the data Suspense boundary (never in both utility variants).
  */
-export function LiveDashboard() {
+export function LiveDashboard({ sessionId }: { sessionId?: string }) {
   const pathname = usePathname();
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [state, setState] = useState('Connecting — data may be stale');
@@ -76,7 +76,11 @@ export function LiveDashboard() {
     };
     const connect = () => {
       if (disposed) return;
-      const next = new EventSource(DASHBOARD_STREAM_URL);
+      const next = new EventSource(
+        sessionId
+          ? DASHBOARD_STREAM_URL + '?session=' + encodeURIComponent(sessionId)
+          : DASHBOARD_STREAM_URL,
+      );
       source = next;
       openedAt = Date.now();
       // EventSource can remain CONNECTING without ever producing an error.
@@ -129,7 +133,7 @@ export function LiveDashboard() {
       clearTimeout(reconnect);
       clearTimeout(stale);
     };
-  }, []);
+  }, [sessionId]);
   const label = pending
     ? 'Updating dashboard'
     : refreshFailed

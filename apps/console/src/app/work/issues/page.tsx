@@ -11,6 +11,7 @@ import { ToolbarSelect } from '../../console-toolbar';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { FilterToolbar } from '../../filter-toolbar';
 import { OpsPanel } from '../../ops-primitives';
+import { RelatedWork } from '../related-work';
 import { WorkSubnav } from '../work-subnav';
 import { listSources } from './actions';
 import { RefreshIssueSources, RunIssue } from './issue-controls';
@@ -136,6 +137,15 @@ async function IssuesContent({
                           .join(', ') || 'Unassigned'}
                       </Text>
                     </Stack>
+                    {canRun && reference.tracker === 'github' && (
+                      <RelatedWork
+                        repos={watchedRepos}
+                        repository={reference.repo}
+                        kind="issue"
+                        id={reference.repo + '#' + reference.issue}
+                        title={source.issue.title}
+                      />
+                    )}
                     {source.workId ? (
                       <Anchor href={`/work/${source.workId}`}>
                         Open Work →

@@ -80,6 +80,23 @@ subscribed PRs targeting that base branch; a head update schedules the same
 check for that PR. Unknown mergeability retries through the durable Cloud
 Task. These pushes do not admit issue Work.
 
+## Deploy observations
+
+The signed `workflow_run` delivery for a watched repository also feeds Work
+through the existing events task, independently of agent subscriptions. Track
+`deploy.yml`, `deploy-*.yml` and their `.yaml` equivalents on the default
+branch. Use the head SHA for pushes. For chained and manual workflows require
+one explicit full `[source:<sha>]` marker in the run title. A workflow run's
+head can name a different revision from the one being deployed.
+
+Store the newest run per workflow and source revision in the dispatch
+database, ordered by run, attempt and phase so duplicate and late webhooks
+cannot regress a completed attempt. Page loads read stored evidence only.
+For a successful Console workflow, inspect the exact attempt's deploy job.
+Only its successful serving check confirms deployment. A skipped rollout
+stays skipped. Other workflow successes remain workflow results. History
+starts with observed deliveries and does not require a backfill.
+
 ## Agent events from webhook deliveries
 
 Deliveries for fleet repositories also become `github:pr`, `github:issue` and
@@ -96,7 +113,7 @@ existing handling and never changes it:
   is logged at error. `push` is the exception: the intake route queues it
   itself and answers 503 when the enqueue reports `failed`, so GitHub
   redelivers it.
-- A delivery is queued only when the pure mapping
+- Apart from deploy observations and mergeability triggers, a delivery is queued only when the pure mapping
   (`apps/console/src/lib/github-agent-events.ts`) finds an event in it after
   the actor policy. It goes to the same `dispatch-webhooks` queue as
   admission, as its own task (`github-events-<delivery id>`), targeting

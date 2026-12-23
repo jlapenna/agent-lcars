@@ -6,12 +6,15 @@ directly (they load bundled fonts from `assets/fonts/` with no build step).
 `assets/icons/app-icon.svg` is the installed-app icon. Its glyph stays inside
 the central 80% maskable safe zone. Re-render `apps/console/public/icon-192.png`,
 `icon-512.png`, `apple-touch-icon.png` (180px) and `favicon.ico` (16/32/48px)
-from it when it changes.
+from it when it changes. In the [web app manifest](../apps/console/src/app/manifest.ts),
+set each PNG’s `?v=` value to the first eight hex digits of its SHA-256 digest
+for both regular and maskable icons. [Chrome checks icon URLs](https://developer.chrome.com/blog/improvements-to-web-app-updates)
+to detect changes for installed apps. Keep the manifest URL and app ID stable.
 
 [`assets/icons/github-avatar.svg`](assets/icons/github-avatar.svg) is the
 transparent GitHub App avatar source: the same glyph geometry and colors as
 `app-icon.svg`, with its background rectangle removed and the view box tightened
-to leave 10% padding on each side (the glyph fills 80% of the square).
+to leave at least 10% padding on each side (the star fills 80% of the height).
 [`assets/icons/github-avatar.png`](assets/icons/github-avatar.png) is its
 512×512 PNG export, ready to upload in the GitHub App's **Display information**
 settings. Regenerate it from the SVG after changing the source, preserving alpha:
@@ -25,6 +28,14 @@ the earlier Work Home example in `fleet-console.html`. Its sample tasks and
 simulated actions illustrate the developer flows. In the app a row opens its
 task before any mutation. GitHub controls depend on the viewer's role and
 available evidence. Work tools groups secondary destinations.
+
+Lead a focused task with the current decision and its actions. Only the
+Needs you queue moves to the next task after a successful resolution.
+Keep its position and previous/next controls together. Contextual starts
+open the New work dialog with an editable reference. In delivery, follow
+each pull request through review, checks and merge to dated deployment
+evidence. Keep missing verification visible. The [developer journeys](../docs/console-information-architecture.md#developer-journeys)
+define when these controls are available.
 
 `fleet-console.html` owns the remaining console routes: its elbow rail,
 header, workspace frame, panels and tables are what the routes are built to,

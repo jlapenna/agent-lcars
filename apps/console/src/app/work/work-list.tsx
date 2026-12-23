@@ -1,4 +1,3 @@
-import type { ItemView } from '@agent-lcars/work/derive';
 import {
   Stack,
   TableTbody,
@@ -9,12 +8,12 @@ import {
 } from '@mantine/core';
 
 import { DataTable } from '../data-table';
-import { admittedAt, ItemRow, priorityOf } from '../item-row';
+import { admittedAt, ItemRow, priorityOf, type WorkRowItem } from '../item-row';
 import { OpsPanel } from '../ops-primitives';
 
 export { admittedAt } from '../item-row';
 
-type Priority = ItemView['spec']['priority'];
+type Priority = WorkRowItem['spec']['priority'];
 
 /** Queue position: urgent before normal before background, FIFO within. */
 const PRIORITY_ORDER: Record<NonNullable<Priority>, number> = {
@@ -27,7 +26,7 @@ function WorkTable({
   items,
   admitted,
 }: {
-  items: ItemView[];
+  items: WorkRowItem[];
   admitted: boolean;
 }) {
   return (
@@ -61,7 +60,7 @@ function WorkPanel({
   form,
 }: {
   title: string;
-  items: ItemView[];
+  items: WorkRowItem[];
   id: string;
   admitted: boolean;
   form: 'table' | 'card';
@@ -86,7 +85,7 @@ function WorkPanel({
 }
 
 /** Admitted work - still running or waiting to run - in queue order. */
-export function admittedQueue(items: ItemView[]): ItemView[] {
+export function admittedQueue(items: WorkRowItem[]): WorkRowItem[] {
   return items
     .filter((item) => item.state === 'running')
     .sort(
@@ -97,7 +96,7 @@ export function admittedQueue(items: ItemView[]): ItemView[] {
 }
 
 /** Surface decisions and failures ahead of the queue on each loaded page. */
-export function WorkList({ items }: { items: ItemView[] }) {
+export function WorkList({ items }: { items: WorkRowItem[] }) {
   if (!items.length)
     return (
       <Text c="dimmed" size="sm">

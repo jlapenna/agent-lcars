@@ -216,9 +216,19 @@ export async function interact(input: Interaction, context: Context) {
       }
       tx.set(ref, changes);
     }
-    return { next, state, thread, changed: next !== baseline, parkedNote };
+    return {
+      next,
+      state,
+      thread,
+      changed: next !== baseline,
+      parkedNote,
+      handoff:
+        input.op === 'slack-view' && state === 'parked'
+          ? run.result?.message
+          : undefined,
+    };
   });
-  const view = project(id, result.state, result.next, input.op);
+  const view = project(id, result.state, result.next, input.op, result.handoff);
   // Slack must acknowledge the committed answer promptly. The persisted
   // notify and pending flags also cover an interrupted post-response task.
   const finish = async () => {

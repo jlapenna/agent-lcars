@@ -22,6 +22,7 @@ function toolArguments(input: string): Record<string, unknown> {
  * the wrong call. Let the caller display the ordered source events instead. */
 export function sessionTrajectory(
   events: TranscriptTimelineEvent[],
+  includeResults = false,
 ): TrajectoryDocument | undefined {
   const trajectories: TrajectoryWithSteps[] = [];
   function append(
@@ -36,10 +37,31 @@ export function sessionTrajectory(
       steps: [],
     };
     trajectories.push(entry);
-    const pending = new Map<string | number, Action>();
+    const pending = new Map<string | number, Action | undefined>();
     const agents = new Set<Action>();
+    function unpaired(event: TranscriptTimelineEvent) {
+      entry.steps.push({
+        step_id: entry.steps.length + 1,
+        source: 'system',
+        start_time: 'timestamp' in event ? event.timestamp : undefined,
+        content: [{ type: 'text', text: JSON.stringify(event) }],
+        extensions: {
+          'net.jlapenna.lcars': { kind: event.kind, unpaired: true },
+        },
+      });
+    }
     for (const [index, e] of items.entries()) {
       if (e.kind === 'result') {
+        if (includeResults)
+          entry.steps.push({
+            step_id: entry.steps.length + 1,
+            source: 'system',
+            start_time: e.timestamp,
+            content: [{ type: 'text', text: 'Result: ' + e.subtype }],
+            extensions: {
+              'net.jlapenna.lcars': { subtype: e.subtype, isError: e.isError },
+            },
+          });
         pending.clear();
         agents.clear();
         continue;
@@ -54,17 +76,22 @@ export function sessionTrajectory(
             parent_action_id: parent.action_id,
             parent_reason: 'subagent',
           })
-        )
-          return false;
+        ) {
+          if (!includeResults) return false;
+          unpaired(e);
+        }
         continue;
       }
       if (e.kind === 'tool_result') {
         const key =
           e.callId ||
           (pending.size === 1 ? pending.keys().next().value : undefined);
-        if (key === undefined) return false;
-        const action = pending.get(key);
-        if (!action) return false;
+        const action = key === undefined ? undefined : pending.get(key);
+        if (key === undefined || !action) {
+          if (!includeResults) return false;
+          unpaired(e);
+          continue;
+        }
         action.output = [{ type: 'text', text: e.content }];
         action.end_time = e.timestamp;
         action.errored = e.isError;
@@ -92,8 +119,8 @@ export function sessionTrajectory(
         start_time: e.timestamp,
       };
       const key = e.callId || index;
-      if (pending.has(key)) return false;
-      pending.set(key, action);
+      if (pending.has(key) && !includeResults) return false;
+      pending.set(key, pending.has(key) ? undefined : action);
       if (e.name === 'Task' || e.name === 'Agent') agents.add(action);
       entry.steps.push({
         step_id,

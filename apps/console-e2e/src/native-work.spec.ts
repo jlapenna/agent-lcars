@@ -415,6 +415,11 @@ test.describe('native Work mutation journeys', () => {
         exact: true,
       }),
     ).toBeVisible();
+    await issueRow.getByRole('button', { name: 'Start from issue' }).click();
+    await expect(
+      page.getByRole('dialog').getByLabel('Description', { exact: true }),
+    ).toHaveValue(/sprinkles\/issues\/9004/);
+    await page.keyboard.press('Escape');
     await issueRow.getByRole('button', { name: 'Run', exact: true }).click();
     await expect(page).toHaveURL('/task/supersprinklesracing/sprinkles/9004');
     await expect(
@@ -464,6 +469,10 @@ test('Developer workspace starts a request in a dialog and opens the admitted co
     selected.getByRole('textbox', { name: 'Reply to the agent' }),
   ).toHaveCount(0);
   await selected.getByRole('button', { name: 'Cancel' }).click();
+  await page
+    .getByRole('dialog', { name: 'Cancel work?' })
+    .getByRole('button', { name: 'Cancel work' })
+    .click();
   await expect(selected.getByText('Canceled', { exact: true })).toBeVisible();
 });
 
@@ -546,6 +555,7 @@ test('Developer workspace follows a scoped conversation across rounds', async ({
     .click();
   const history = pane.getByRole('list', { name: 'Conversation' });
   await expect(history).toContainText('Implement durable storage.');
+  await page.getByLabel('Advance after resolving').uncheck();
   await pane.getByRole('button', { name: 'Reply', exact: true }).click();
   await page
     .getByRole('textbox', { name: 'Reply to the agent' })
@@ -599,9 +609,28 @@ test('Developer workspace retains delivery evidence and links repository output'
   await expect(pane.getByText('Open · Checks running')).toBeVisible();
   await pane.getByRole('link', { name: 'Delivery', exact: true }).click();
   await expect(pane.getByRole('region', { name: 'Outputs' })).toBeInViewport();
+  await expect(
+    pane.getByRole('button', { name: 'Verify deployment' }),
+  ).toHaveCount(0);
+  await pane.getByRole('button', { name: 'Start from PR' }).click();
+  const draft = page
+    .getByRole('dialog')
+    .getByLabel('Description', { exact: true });
+  await expect(draft).toHaveValue(/sprinkles\/pull\/9420/);
+  await draft.fill('My edited request');
+  await page.keyboard.press('Escape');
+  await pane.getByRole('button', { name: 'Start from PR' }).click();
+  await expect(draft).toHaveValue('My edited request');
+  await page.keyboard.press('Escape');
   await seedTaskDelivery(true);
   await page.reload();
   await expect(pane.getByText('Merged', { exact: true })).toBeVisible();
+  await expect(
+    pane.getByRole('list', { name: 'Delivery progress' }),
+  ).toContainText('Unverified');
+  await expect(
+    pane.getByRole('button', { name: 'Verify deployment' }),
+  ).toBeVisible();
   await pane.getByText('Checks (1)').click();
   await expect(pane.getByRole('link', { name: 'Storage tests' })).toBeVisible();
   await expect(
@@ -639,6 +668,7 @@ test('Developer workspace answers GitHub without leaving the conversation', asyn
   await page.getByRole('link', { name: /sprinkles#9001/ }).click();
   const pane = page.getByRole('region', { name: 'Selected work' });
   await expect(pane).toContainText('Which retention window?');
+  await page.getByLabel('Advance after resolving').uncheck();
   await pane.getByRole('button', { name: 'Reply', exact: true }).click();
   await page
     .getByPlaceholder('Reply to the agent...')
@@ -652,4 +682,64 @@ test('Developer workspace answers GitHub without leaving the conversation', asyn
     reply: 'Use thirty days and retain the audit trail.',
   });
   await expect(page).toHaveURL(/queue=review&focus=.*%239001/);
+});
+
+test('Developer workspace works through Needs you and preserves the selected row', async ({
+  page,
+  request,
+}) => {
+  expect(
+    (
+      await request.post('/api/e2e/seed', {
+        data: { action: 'seed-inbox', resume: true },
+      })
+    ).ok(),
+  ).toBe(true);
+  await page.goto('/work?queue=review');
+  const row = page.getByRole('link', {
+    name: /Choose native decision storage/,
+  });
+  await row.click();
+  const triage = page.getByRole('navigation', {
+    name: 'Work through Needs you',
+  });
+  await expect(triage.getByRole('button', { name: /Next/ })).toBeEnabled();
+  await page.keyboard.press('j');
+  await expect(page).not.toHaveURL(new RegExp(ID));
+  const next = page.url();
+  await expect(
+    page.getByRole('heading', { name: 'Other repository native decision' }),
+  ).toBeVisible();
+  await page.keyboard.press('k');
+  await expect(page).toHaveURL(new RegExp(ID));
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Reply to the agent' })
+    .pressSequentially('Keep j and k in the reply.');
+  await expect(page).toHaveURL(new RegExp(ID));
+  await page.getByRole('button', { name: 'Send reply' }).click();
+  await expect(page).toHaveURL(next);
+  await page.getByRole('link', { name: /Back to Needs you/ }).click();
+  await expect(page.locator('.desk-row:focus')).toHaveAttribute(
+    'href',
+    new URL(next).pathname + new URL(next).search,
+  );
+});
+
+test('Developer workspace opens a failed check in a fix draft on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedTaskDelivery(false, true);
+  await page.goto('/work?focus=supersprinklesracing%2Fsprinkles%239420');
+  await expect(
+    page.getByRole('link', { name: 'Inspect failure ↗', exact: true }),
+  ).toHaveAttribute('href', /runs\/42/);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.getByRole('button', { name: 'Request a fix' }).click();
+  await expect(
+    page.getByRole('dialog').getByLabel('Description', { exact: true }),
+  ).toHaveValue(/sprinkles#9420[\s\S]*Storage tests/);
 });

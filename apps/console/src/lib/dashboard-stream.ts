@@ -19,6 +19,7 @@ let broker: Firestore | undefined;
  */
 export function subscribeDashboardChanges(
   onSignal: (signal: DashboardSignal) => void,
+  sessionId?: string,
 ): () => void {
   const stops: (() => void)[] = [];
   let closed = false;
@@ -37,6 +38,22 @@ export function subscribeDashboardChanges(
     logger.error('agent-lcars: dashboard subscription unavailable:', error);
     stop();
     onSignal({ state: 'degraded', changed: false });
+  }
+  if (sessionId) {
+    void Promise.resolve(getAgentTelemetryReaderFirestore())
+      .then((db) => {
+        if (closed) return;
+        stops.push(
+          db
+            .collection('sessions')
+            .doc(sessionId)
+            .onSnapshot(() => {
+              if (!closed) onSignal({ state: 'live', changed: true });
+            }, unavailable),
+        );
+      })
+      .catch(unavailable);
+    return stop;
   }
   const listen = (firestore: Firestore, collection: string, field: string) => {
     let initial = true;

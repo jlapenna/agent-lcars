@@ -174,6 +174,11 @@ async function prepareContrastState(page: Page, name: string) {
         .getByRole('region', { name: 'Continue work' })
         .getByRole('link', { name: /Choose native decision storage/ }),
     ).toBeVisible();
+    // Exercise the secondary links in their visible state after a theme switch.
+    await page.getByText('Work tools', { exact: true }).click();
+    await expect(
+      page.getByRole('navigation', { name: 'Work pages' }),
+    ).toBeVisible();
   } else if (name === 'Work items') {
     await expect(
       page.getByRole('link', {

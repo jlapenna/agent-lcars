@@ -5,7 +5,6 @@ import { FirestoreStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { workflowViewSchema } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 import { afterEach, expect, it, vi } from 'vitest';
-import { stringify } from 'yaml';
 
 import { jobKey, parseJobDefinition } from './repository-job-definition';
 import { validateJobResult } from './repository-job-result';
@@ -273,29 +272,33 @@ it.skipIf(!emulatorHost)(
   },
 );
 
-const auditManifest = stringify({
-  ...definition.job,
-  execution: {
-    harness: 'codex',
-    prompt: './prompt.md',
-    profile: 'job-artifacts',
-    timeout: '20m',
-    maxAttempts: 2,
-    resources: definition.job.execution.resources,
-  },
-  inputs: {},
-  result: { contract: 'report-v1', requiredArtifacts: ['report.md'] },
-  followUp: {
-    template: 'audit-v1',
-    title: 'Docs',
-    checks: ['core', 'console', 'runners', 'identity'].map((key) => ({
-      key,
-      description: 'Read ' + key,
-    })),
-    consolidate: 'Open one PR or no-op.',
-    verify: 'Verify.',
-    report: 'Report.',
-  },
+const auditManifest = readFileSync(
+  join(directory, '../spec-drift/job.yaml'),
+  'utf8',
+);
+const inventory = readFileSync(
+  join(directory, '../spec-drift/prompt.md'),
+  'utf8',
+);
+it('pins all four domains in the weekly spec drift job', () => {
+  const { job } = parseJobDefinition(
+    repository,
+    'b'.repeat(40),
+    'spec-drift',
+    auditManifest,
+    inventory,
+  );
+  expect(job.followUp?.checks.map((c) => c.key)).toEqual([
+    'core',
+    'console',
+    'runners',
+    'identity',
+  ]);
+  expect(job.triggers.schedule).toEqual({
+    cron: '0 9 * * 3',
+    timezone: 'America/Los_Angeles',
+  });
+  expect(job.result.contract).toBe('report-v1');
 });
 it('refuses a scheduled audit outside the approved binding', () => {
   for (const [repo, job] of [
@@ -303,7 +306,7 @@ it('refuses a scheduled audit outside the approved binding', () => {
     [repository, 'others'],
   ] as const)
     expect(() =>
-      parseJobDefinition(repo, 'a'.repeat(40), job, auditManifest, 'Inventory'),
+      parseJobDefinition(repo, 'a'.repeat(40), job, auditManifest, inventory),
     ).toThrow(/not authorized/u);
 });
 it.skipIf(!emulatorHost)(
@@ -319,7 +322,7 @@ it.skipIf(!emulatorHost)(
       'b'.repeat(40),
       'spec-drift',
       auditManifest,
-      'Inventory',
+      inventory,
     );
     const projectId = 'demo-docs-' + Date.now();
     const database = new Firestore({
@@ -333,7 +336,7 @@ it.skipIf(!emulatorHost)(
       databaseId: '(default)',
       emulatorHost,
     });
-    const now = new Date('2026-12-22T14:00:00.000Z');
+    const now = new Date('2026-12-23T17:00:00.000Z');
     const orchestrator = new Orchestrator(native, {
       now: () => now.toISOString(),
     });
@@ -398,6 +401,43 @@ it.skipIf(!emulatorHost)(
       expect(view.plan.steps).toHaveLength(7);
       expect(view.plan.steps[4]?.needs).toHaveLength(4);
       expect(JSON.stringify(view.plan)).not.toContain('d'.repeat(40));
+      const wake = () => runWorkflow(native, { id: view.id, grants, now });
+      for (const expected of [
+        ['check-core', 'check-console'],
+        ['check-runners', 'check-identity'],
+        ['consolidate'],
+        ['verify'],
+        ['report'],
+      ]) {
+        const running = (await wake()).steps.filter(
+          (s) => s.state === 'running',
+        );
+        expect(running.map((s) => s.key)).toEqual(expected);
+        for (const step of running) {
+          const check = step.key.startsWith('check-');
+          const message = check
+            ? 'Findings: 0\nInspected ' + step.key
+            : step.key === 'verify'
+              ? 'Verified: 0\nNo drift.'
+              : 'All four domains clean.';
+          await orchestrator.report(
+            step.runId!,
+            step.key === 'consolidate'
+              ? { ok: true, summary: 'no-op' }
+              : { ok: true, summary: 'report', message },
+          );
+        }
+      }
+      const done = await wake();
+      expect(done.state).toBe('done');
+      for (const key of ['consolidate', 'verify']) {
+        const step = done.steps.find((s) => s.key === key)!;
+        const task = await native.readTask({ workId: step.workId! });
+        expect(JSON.stringify(task?.task.work)).toContain(
+          'Inspected check-identity',
+        );
+      }
+      expect(done.steps.at(-1)?.report).toBe('All four domains clean.');
       const manual = await jobs.admit(
         id,
         'bad-inventory',
