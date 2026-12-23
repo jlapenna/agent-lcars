@@ -262,18 +262,23 @@ export async function processSlack(input: SlackInput, token: string) {
   }
   // A single refresh may see both the last progress update and a newer
   // request for help. Reuse the progress receipt before posting the request.
-  if (update && update !== pause) {
+  if (pause && update && update !== pause) {
     const progress = { id, state: 'running', runId, update };
+    await publish(token, address, progress, digest(progress));
+  }
+  const text = pause ?? update;
+  if (text) {
+    const progress = { id, state: 'running', runId, update: text };
     const shown = await publish(
       token,
       address,
-      pause ? progress : { ...progress, state },
+      { ...progress, state },
       digest(progress),
     );
-    if (!pause && (shown === state || state === 'running')) return;
+    if (shown === state) return;
   }
   if (state === 'running' || (state === 'parked' && form && !pause)) return;
-  const status = { id, state, runId, ...(pause ? { update: pause } : {}) };
+  const status = { id, state, runId };
   await publish(token, address, status, digest(status));
 }
 

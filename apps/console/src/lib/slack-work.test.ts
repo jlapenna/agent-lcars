@@ -733,3 +733,27 @@ it('does not let a concurrent question overtake the first reply', async () => {
     sent('chat.postMessage').map((post) => post.blocks[0].accessory.action_id),
   ).toEqual(['lcars_status', 'lcars_answer']);
 });
+
+it('does not repeat an update that becomes the request for help', async () => {
+  const update = 'Pick a target.';
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  vi.mocked(interact).mockResolvedValue({ ...view, update });
+  await processSlack(address, 'test');
+  vi.mocked(interact).mockResolvedValue({
+    ...view,
+    state: 'parked',
+    update,
+    pause: update,
+  });
+  await processSlack(address, 'test');
+  await processSlack(address, 'test');
+  const posts = sent('chat.postMessage');
+  expect(posts.map((p) => p.text)).toEqual([
+    'Work started',
+    'LCARS · Update',
+    'LCARS · parked',
+  ]);
+  expect(JSON.stringify(posts).match(/Pick a target/g)).toHaveLength(1);
+});
