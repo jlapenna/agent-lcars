@@ -390,7 +390,7 @@ const samples = [
     request:'Identify which query holds up the first render of Work. Recommend a smaller read.',
     message:'The work list loads each item’s full conversation before it can display the title. The report traces the read and proposes a smaller response.',
     report:[['Finding','Opening Work reads every message for every visible task. Long discussions delay the first row even though the list only needs the latest question.'],['Recommendation','Return the latest question, state and timestamp with each task. Fetch earlier messages when a reader opens the conversation.'],['Verification','Compare the first list request with short and long threads. The response size should depend on the number of rows, independent of thread length.']]},
-  {id:276,repo:3,kind:'done',age:'5h',title:'Skip temporary files during sync',pr:96,
+  {id:276,repo:3,kind:'done',age:'5h',title:'Skip temporary files during sync',pr:96,deploy:'Deploy workflow running',
     request:'Keep partial downloads out of the upload queue.',
     message:'The watcher ignores partial and temporary files. Renaming a finished download still schedules it for upload.',
     file:'uploader/watch.py',before:'if path.is_file():',after:'if path.is_file() and path.suffix not in (".part", ".tmp"):'}
@@ -477,7 +477,7 @@ function taskRow(t,all=false){
     ${marker(t)}
     <div class="copy">
       <h3 data-od-id="title-${t.id}"><a class="open-task" data-od-id="open-${t.id}" href="${escapeText(url(active,repo,t.id))}">${escapeText(primary)}</a></h3>
-      <div class="meta sub">${secondary}${reference(t)}${t.kind==='failed'?`${dot}<span class="failed">Manual task failed</span>`:''}${all&&!waiting?dot+`<span>${views[stageOf(t)]}</span>`:''}</div>
+      <div class="meta sub">${secondary}${reference(t)}${t.deploy?dot+escapeText(t.deploy):""}${t.kind==='failed'?`${dot}<span class="failed">Manual task failed</span>`:''}${all&&!waiting?dot+`<span>${views[stageOf(t)]}</span>`:''}</div>
     </div>
     <span class="age num">${ageOf(t)}</span>
     ${waiting?actionButton(t):t.kind==='done'?resultLink(t):`<span class="pull stage">${escapeText(t.stage)}</span>`}
@@ -516,6 +516,7 @@ function detail(t){
         <div class="meta sub">${reference(t)}${dot}<span>${t.type||'Change'}</span>${dot}<span class="${t.kind}">${output?'Example output':t.kind==='failed'?'Manual task failed':t.stage||views[stageOf(t)]}</span></div>
         ${t.branch?`<p class="meta">Base branch · ${escapeText(t.branch)}</p>`:''}
       </div>${actions}</div>
+      ${t.deploy?'<div class="meta">Deploy · <a href="https://github.com/jlapenna/sync-padd/actions/runs/123">deploy.yml · a70c349 · Running ↗</a></div>':''}
       ${output?result+`<a class="btn btn-ghost back" data-od-id="conversation" href="${escapeText(url(active,repo,t.id))}">${icon('back')}View conversation</a>`:messages}
     </section>`;
 }

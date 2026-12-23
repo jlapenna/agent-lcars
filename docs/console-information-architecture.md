@@ -131,6 +131,16 @@ check and merge evidence for linked pull requests when available. Never
 infer merge or deployment from a completed run. Preserve access to full
 details for investigating run evidence.
 
+**Deploy status.** For admins, Work Home and Items rows summarize recorded
+deploy workflows for the latest run's completed delivery. In Delivery and
+the item page's Deliverables, show each matched workflow, status, source
+revision and link to the Actions run. Match the exact repository and merge
+commit from a completed delivery or a merged PR's stored projection. Keep
+missing observations distinct from unavailable data. Omit deploy information
+for work without merge evidence. A workflow result alone does not confirm
+a production rollout. These observations never change the item's state.
+See [deploy observations](github-app-webhook-events.md#deploy-observations).
+
 **Cross-repository queue.** Open on a scannable list with no automatic
 selection. Needs you, In progress and Results can each be focused with
 `?queue=review|active|finished`. Include genuine human handbacks and
