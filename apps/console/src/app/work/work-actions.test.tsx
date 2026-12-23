@@ -17,7 +17,32 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 
+async function draftReply(value: string) {
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /^(Reply|Follow up)$/ }));
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value } });
+}
+
 describe('WorkActions', () => {
+  it('does not open a stale reply when a new question arrives', async () => {
+    const props = {
+      id: 'ID1',
+      state: 'parked' as const,
+      cancel: vi.fn(),
+      redispatch: vi.fn(),
+      reply: vi.fn(),
+    };
+    const form = (latestRunId: string) => (
+      <MantineProvider>
+        <WorkActions {...props} latestRunId={latestRunId} />
+      </MantineProvider>
+    );
+    const { rerender } = render(form('work:ID1/r1'));
+    await draftReply('Use Firestore.');
+    rerender(form('work:ID1/r2'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(props.reply).not.toHaveBeenCalled();
+  });
   it('keeps cancellation but prohibits coding continuations for recipe occurrences', () => {
     const noop = vi.fn(async () => [null, undefined] as const);
     render(
@@ -110,11 +135,9 @@ describe('WorkActions', () => {
         />
       </MantineProvider>,
     );
-    fireEvent.change(screen.getByRole('textbox'), {
-      target: { value: 'Use Firestore.' },
-    });
+    await draftReply('Use Firestore.');
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Reply/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     });
     await waitFor(() =>
       expect(reply).toHaveBeenCalledWith({ id: 'ID1', text: 'Use Firestore.' }),
@@ -133,7 +156,9 @@ describe('WorkActions', () => {
         />
       </MantineProvider>,
     );
-    expect(screen.getByRole('button', { name: /Reply/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Follow up' }),
+    ).toBeInTheDocument();
   });
 
   it.each([
@@ -167,15 +192,13 @@ describe('WorkActions', () => {
           <WorkActions {...props} state={state} />
         </MantineProvider>,
       );
-      fireEvent.change(screen.getByRole('textbox'), {
-        target: { value: 'Use Firestore.' },
-      });
+      await draftReply('Use Firestore.');
       // Reply starts an async transition; finish its act scope before
       // applying the refresh, even if the draft has already cleared.
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Reply/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
       });
-      await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       // Apply the real refresh's new state; a permanently parked test would
       // miss the original regression, which hid the note behind canReply.
       rerender(
@@ -232,13 +255,11 @@ describe('WorkActions', () => {
           <WorkActions {...props} state="parked" latestRunId="work:ID1/r1" />
         </MantineProvider>,
       );
-      fireEvent.change(screen.getByRole('textbox'), {
-        target: { value: 'Finish this quickly.' },
-      });
+      await draftReply('Finish this quickly.');
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Reply/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
       });
-      await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       // Never observe running: the accepted round finishes before refresh.
       rerender(
         <MantineProvider>
@@ -279,11 +300,9 @@ describe('WorkActions', () => {
         <WorkActions {...props} state="parked" latestRunId="work:ID1/r1" />
       </MantineProvider>,
     );
-    fireEvent.change(screen.getByRole('textbox'), {
-      target: { value: 'Start fresh.' },
-    });
+    await draftReply('Start fresh.');
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Reply/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
       // Another operator's r3 is visible before our r2 response arrives. Its
       // history is current, but resumed=false still describes r2 alone.
       rerender(
@@ -323,14 +342,12 @@ describe('WorkActions', () => {
         />
       </MantineProvider>,
     );
-    fireEvent.change(screen.getByRole('textbox'), {
-      target: { value: 'Keep my refused draft.' },
-    });
+    await draftReply('Keep my refused draft.');
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Reply/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Reply/i })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: 'Send reply' })).toBeEnabled(),
     );
     expect(screen.getByRole('textbox')).toHaveValue('Keep my refused draft.');
     expect(screen.queryByRole('status')).toBeNull();

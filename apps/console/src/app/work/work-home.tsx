@@ -9,7 +9,7 @@ import { ExecutionStatus } from '../execution-status';
 import { nativeItemActions } from '../item/item-page';
 import { LiveDashboard } from '../live-dashboard';
 import { ITEM_STATE_TONE, StateMark } from '../ops-primitives';
-import { QuickTaskDialog } from '../quick-task-dialog';
+import { QuickTaskButton } from '../quick-task-button';
 import { RelativeTime } from '../relative-time';
 import { getItem, listItems } from './actions';
 import { Conversation } from './conversation';
@@ -57,13 +57,18 @@ function ThreadGroup({
               </StateMark>
               <RelativeTime iso={item.updatedAt} variant="compact" />
             </span>
-            <strong>{workTitle(item)}</strong>
-            {message && item.state !== 'running' && (
-              <span className="thread-excerpt">{message.slice(0, 200)}</span>
-            )}
+            <span className="thread-summary">
+              <strong>{workTitle(item)}</strong>
+              {message && item.state !== 'running' && (
+                <span className="thread-excerpt">{message.slice(0, 200)}</span>
+              )}
+            </span>
             <small>
               {workRepository(item.spec)} · {item.spec.pipeline}
             </small>
+            <span className="thread-open" aria-hidden>
+              →
+            </span>
           </a>
         );
       })}
@@ -168,61 +173,50 @@ export function WorkHome({
         ariaLabel="Developer workspace"
         warnings={false}
       >
-        <div className="thread-layout" data-selected={focus ? '' : undefined}>
-          <aside
-            id="recent-work"
-            aria-label="Continue work"
-            className="thread-list"
-          >
-            <div className="thread-list-head">
-              <h2>Continue work</h2>
-              {repo && <a href="/work">Clear {repo} ×</a>}
-              {isAdmin && (
-                <a className="thread-inbox" href={scope?.inbox ?? '/inbox'}>
-                  Answer decisions <span aria-hidden>→</span>
-                </a>
-              )}
-              <a href={scope ? scope.work + '&view=items' : '/work?view=items'}>
-                Search all items →
-              </a>
-            </div>
-            {canCreateWork && (
+        <div className="thread-tools">
+          <h2>Recent work</h2>
+          {repo && <a href="/work">Clear {repo} ×</a>}
+          {isAdmin && (
+            <a className="thread-inbox" href={scope?.inbox ?? '/inbox'}>
+              Answer decisions →
+            </a>
+          )}
+          <a href={scope ? scope.work + '&view=items' : '/work?view=items'}>
+            Search all items →
+          </a>
+          {canCreateWork && (
+            <QuickTaskButton
+              primary
+              size="md"
+              watchedRepos={watchedRepos}
+              initialRepoKey={repo}
+              openInWorkspace
+            />
+          )}
+        </div>
+        <div
+          className="thread-layout"
+          data-selected={focus && canCreateWork ? '' : undefined}
+        >
+          <aside aria-label="Continue work" className="thread-list">
+            {canCreateWork ? (
               <Suspense fallback={<p>Loading recent work…</p>}>
                 <Threads repo={repo} focus={focus} />
               </Suspense>
+            ) : (
+              <p>Your GitHub login has no work grant.</p>
             )}
           </aside>
-          <section
-            className="thread-pane"
-            aria-label={focus ? 'Selected work' : 'Start work'}
-          >
-            {!canCreateWork ? (
-              <p>Your GitHub login has no work grant.</p>
-            ) : focus ? (
-              <>
-                <a className="thread-back" href={home}>
-                  ← Back to work
-                </a>
-                <Suspense key={focus} fallback={<p>Loading conversation…</p>}>
-                  <SelectedThread id={focus} isAdmin={isAdmin} repo={repo} />
-                </Suspense>
-              </>
-            ) : (
-              <>
-                <div className="thread-meta">
-                  <span className="lcars-eyebrow">New work</span>
-                  <a href="#recent-work" className="thread-jump">
-                    Continue work ↓
-                  </a>
-                </div>
-                <h2>What do you want to work on?</h2>
-                <QuickTaskDialog
-                  watchedRepos={watchedRepos}
-                  initialRepoKey={repo}
-                />
-              </>
-            )}
-          </section>
+          {focus && canCreateWork && (
+            <section className="thread-pane" aria-label="Selected work">
+              <a className="thread-back" href={home}>
+                ← Back to work
+              </a>
+              <Suspense key={focus} fallback={<p>Loading conversation…</p>}>
+                <SelectedThread id={focus} isAdmin={isAdmin} repo={repo} />
+              </Suspense>
+            </section>
+          )}
         </div>
       </ConsoleWorkspace>
     </>

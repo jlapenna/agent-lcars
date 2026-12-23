@@ -90,6 +90,11 @@ export function nativeItemActions(item: ItemView) {
     item.state === 'canceled' ||
     (item.spec.pipeline === 'goose' && item.state === 'done') ? undefined : (
     <WorkActions
+      key={item.id}
+      context={{
+        title: item.spec.title,
+        message: latestRun(item.runs)?.result?.message,
+      }}
       recipe={item.spec.pipeline === 'goose'}
       id={item.id}
       latestRunId={latestRun(item.runs)?.runId}
@@ -226,6 +231,7 @@ function githubSections(task: GithubItemDetail): Sections {
           {history && (
             <GithubDetailReply
               key={`${anchor.repo}#${item.number}`}
+              message={latestRun(history.runs)?.result?.message}
               item={item}
             />
           )}

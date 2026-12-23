@@ -1,11 +1,12 @@
 'use client';
 
 import type { ItemState } from '@agent-lcars/work/derive';
-import { Button, Group, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
+import { ReplyDialog } from '../item/reply-dialog';
 import { replyAdmissionMessage } from '../reply-admission-message';
 import { showErrorToast } from '../show-error-toast';
 
@@ -56,6 +57,7 @@ export function WorkActions({
   id,
   state,
   label,
+  context,
   latestRunId,
   cancel,
   redispatch,
@@ -73,6 +75,7 @@ export function WorkActions({
    *  button. Omitted on a detail page, where the page itself is the
    *  subject. */
   label?: string;
+  context?: { title: string; message?: string };
   latestRunId?: string;
   cancel: WorkAction;
   redispatch: RedispatchAction;
@@ -84,6 +87,9 @@ export function WorkActions({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  // A new round arriving through live refresh must not reopen an old dialog.
+  const [replyFor, setReplyFor] = useState<string>();
+  const round = latestRunId ?? id;
   const [replyText, setReplyText] = useState('');
   const [admission, setAdmission] = useState<{
     id: string;
@@ -150,6 +156,7 @@ export function WorkActions({
             }
           : undefined,
       );
+      setReplyFor(undefined);
       setReplyText('');
       notifications.show({ message: 'Replied', color: 'green' });
       router.refresh();
@@ -169,32 +176,27 @@ export function WorkActions({
         </Stack>
       )}
       {canReply && (
-        <Stack gap={4}>
-          <Textarea
-            label="Reply to the agent"
-            description={
-              state === 'done'
-                ? 'Request a follow-up on this item.'
-                : 'Reply with new instructions, or redispatch to retry without a reply.'
-            }
-            value={replyText}
-            onChange={(event) => setReplyText(event.currentTarget.value)}
-            placeholder="Reply to the agent..."
-            autosize
-            minRows={2}
-          />
-        </Stack>
+        <ReplyDialog
+          context={context}
+          opened={replyFor === round}
+          followUp={state === 'done'}
+          pending={isPending}
+          text={replyText}
+          onChange={setReplyText}
+          onClose={() => setReplyFor(undefined)}
+          onSend={runReply}
+        />
       )}
       <Group gap="xs">
         {canReply && (
           <Button
             size="compact-sm"
             aria-label={named('Reply to')}
-            disabled={isPending || replyText.trim().length === 0}
-            loading={isPending}
-            onClick={runReply}
+            aria-haspopup="dialog"
+            disabled={isPending}
+            onClick={() => setReplyFor(round)}
           >
-            Reply
+            {state === 'done' ? 'Follow up' : 'Reply'}
           </Button>
         )}
         {canRedispatch && (

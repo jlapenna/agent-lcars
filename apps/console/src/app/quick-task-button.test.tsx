@@ -4,7 +4,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { QuickTaskButton } from './quick-task-button';
-import { QuickTaskDialog } from './quick-task-dialog';
 import {
   createItem,
   createItemWithEvidence,
@@ -81,14 +80,17 @@ describe('New work creation', () => {
     const other = { owner: 'other', name: 'repo' };
     const form = (watchedRepos: (typeof REPO)[]) => (
       <MantineProvider>
-        <QuickTaskDialog
+        <QuickTaskButton
+          openInWorkspace
           watchedRepos={watchedRepos}
           initialRepoKey="supersprinklesracing/sprinkles"
         />
       </MantineProvider>
     );
     const { rerender } = render(form([REPO, other]));
-    fireEvent.change(screen.getByLabelText('Goal'), {
+    fireEvent.click(screen.getByRole('button', { name: 'New work' }));
+    await screen.findByRole('dialog', undefined, { timeout: 5_000 });
+    fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Fix the flaky test' },
     });
     fireEvent.click(screen.getByRole('combobox', { name: 'Repo' }));
@@ -101,7 +103,7 @@ describe('New work creation', () => {
     expect(screen.getByRole('combobox', { name: 'Repo' })).toHaveValue(
       'other/repo',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
     expect((createItem as Mock).mock.calls[0][0].spec.target.repo).toBe(
       'other/repo',

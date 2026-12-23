@@ -89,7 +89,10 @@ test.describe('native Work mutation journeys', () => {
       });
       expect(response.ok()).toBe(true);
       await page.goto(DETAIL);
-      const reply = page.getByRole('button', { name: 'Reply', exact: true });
+      await page.getByRole('button', { name: 'Reply', exact: true }).click();
+      const reply = page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Send reply' });
       await expect(reply).toBeDisabled();
       await page
         .getByPlaceholder('Reply to the agent...')
@@ -235,13 +238,17 @@ test.describe('native Work mutation journeys', () => {
     request,
   }) => {
     await page.goto(DETAIL);
+    const respond = page.getByRole('button', { name: 'Reply', exact: true });
+    await respond.click();
+    await page
+      .getByPlaceholder('Reply to the agent...')
+      .fill('Keep this refused reply.');
+    await page.keyboard.press('Escape');
+    await expect(respond).toBeFocused();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page
       .getByRole('textbox', { name: 'Title', exact: true })
       .fill('Refused title');
-    await page
-      .getByPlaceholder('Reply to the agent...')
-      .fill('Keep this refused reply.');
     const admitted = await request.post(`${API}/reply`, {
       headers: workAdminHeaders(baseURL),
       data: { text: 'Other operator reply' },
@@ -254,11 +261,18 @@ test.describe('native Work mutation journeys', () => {
     await expect(
       page.getByRole('textbox', { name: 'Title', exact: true }),
     ).toHaveValue('Refused title');
+    await page.getByRole('button', { name: 'Cancel edit' }).click();
     await expect(
       page.getByRole('heading', { name: TITLE, exact: true }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Reply', exact: true }).click();
-    await expect(page.getByText('task-busy', { exact: true })).toHaveCount(2);
+    await respond.click();
+    await expect(page.getByPlaceholder('Reply to the agent...')).toHaveValue(
+      'Keep this refused reply.',
+    );
+    await page.getByRole('button', { name: 'Send reply' }).click();
+    await expect(
+      page.getByText('task-busy', { exact: true }).last(),
+    ).toBeVisible();
     await expect(page.getByTestId('work-reply-confirmation')).toHaveCount(0);
     await expect(page.getByPlaceholder('Reply to the agent...')).toHaveValue(
       'Keep this refused reply.',
@@ -320,11 +334,12 @@ test.describe('native Work mutation journeys', () => {
       page.getByText('work.operator scope required', { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: TITLE, exact: true }),
-    ).toBeVisible();
-    await expect(
       page.getByRole('textbox', { name: 'Title', exact: true }),
     ).toHaveValue('Unauthorized edit');
+    await page.keyboard.press('Escape');
+    await expect(
+      page.getByRole('heading', { name: TITLE, exact: true }),
+    ).toBeVisible();
     await page.reload();
     await expect(
       page.getByText('Your GitHub login has no work grant.'),
@@ -385,16 +400,33 @@ test.describe('native Work mutation journeys', () => {
   });
 });
 
-test('Developer workspace starts a request inline and opens the admitted conversation', async ({
+test('Developer workspace starts a request in a dialog and opens the admitted conversation', async ({
   page,
 }) => {
   await page.goto('/work');
-  const compose = page.getByRole('region', { name: 'Start work' });
+  const start = page.getByRole('button', { name: 'New work' });
+  await start.click();
+  const compose = page.getByRole('dialog', { name: 'Create work item' });
+  await expect(compose.getByLabel('Description')).toBeFocused();
   await compose
-    .getByLabel('Goal', { exact: true })
+    .getByLabel('Description', { exact: true })
     .fill('Review the session archive for missing labels');
+  const preview = compose.getByTestId('quick-task-preview');
+  await expect(preview).toBeHidden();
+  await compose.getByText('Preview request').click();
+  await expect(preview).toContainText('Review the session archive');
+  await compose.getByText('Preview request').click();
   await compose.getByRole('checkbox', { name: 'Read-only report' }).check();
-  await compose.getByRole('button', { name: 'Request report' }).click();
+  await page.keyboard.press('Escape');
+  await expect(start).toBeFocused();
+  await start.click();
+  await expect(compose.getByLabel('Description')).toHaveValue(
+    'Review the session archive for missing labels',
+  );
+  await expect(
+    compose.getByRole('checkbox', { name: 'Read-only report' }),
+  ).toBeChecked();
+  await compose.getByRole('button', { name: 'Create work item' }).click();
   const receipt = page.getByRole('link', { name: /^Open work item/ });
   await expect(receipt).toHaveAttribute('href', /^\/work\?focus=/);
   await receipt.click();
@@ -420,8 +452,15 @@ for (const width of [390, 1280]) {
     await page.goto('/work');
     const threads = page.getByRole('complementary', { name: 'Continue work' });
     await expect(
-      threads.getByRole('link', { name: /Answer decisions/ }),
+      page.getByRole('link', { name: /Answer decisions/ }),
     ).toHaveAttribute('href', '/inbox');
+    await expect(
+      page.getByRole('button', { name: 'New work' }),
+    ).toBeInViewport();
+    await expect(page.getByRole('textbox')).toHaveCount(0);
+    await expect(
+      threads.getByText('Should native decisions use Firestore or GitHub?'),
+    ).toBeInViewport();
     await threads
       .getByRole('link', { name: /Choose native decision storage/ })
       .click();
@@ -435,10 +474,17 @@ for (const width of [390, 1280]) {
     await expect(
       selected.getByRole('button', { name: 'Redispatch' }),
     ).toBeVisible();
-    await selected
+    await expect(page.getByRole('textbox')).toHaveCount(0);
+    await selected.getByRole('button', { name: 'Reply', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Reply' });
+    await expect(dialog).toContainText(
+      'Should native decisions use Firestore or GitHub?',
+    );
+    await dialog
       .getByPlaceholder('Reply to the agent...')
       .fill('Store it in Firestore.');
-    await selected.getByRole('button', { name: 'Reply', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Send reply' }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(
       selected.getByText('Store it in Firestore.', { exact: true }),
     ).toBeVisible();

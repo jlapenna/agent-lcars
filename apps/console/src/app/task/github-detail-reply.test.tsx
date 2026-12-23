@@ -46,11 +46,13 @@ describe('GitHub detail reply boundary', () => {
         <GithubDetailReply item={item} />
       </MantineProvider>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    await screen.findByRole('dialog');
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Reply to the agent' }),
       { target: { value: 'Use Firestore.' } },
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     await waitFor(() =>
       expect(replyToItem).toHaveBeenCalledWith(
         item.repo,
@@ -81,12 +83,14 @@ describe('GitHub detail reply boundary', () => {
         <GithubDetailReply item={item} />
       </MantineProvider>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    await screen.findByRole('dialog');
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Reply to the agent' }),
       { target: { value: 'Use Firestore.' } },
     );
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry dispatch' }));
@@ -94,7 +98,7 @@ describe('GitHub detail reply boundary', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Dispatch unavailable',
     );
-    expect(screen.getByRole('textbox')).toHaveValue('');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry dispatch' }));
     });
@@ -126,11 +130,13 @@ describe('GitHub detail reply boundary', () => {
         <GithubDetailReply item={item} />
       </MantineProvider>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    await screen.findByRole('dialog');
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Reply to the agent' }),
       { target: { value: 'Keep this reply.' } },
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('task-busy');
     expect(screen.getByRole('textbox')).toHaveValue('Keep this reply.');
   });
