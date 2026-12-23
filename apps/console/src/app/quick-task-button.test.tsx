@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { QuickTaskButton } from './quick-task-button';
+import { QuickTaskDialog } from './quick-task-dialog';
 import {
   createItem,
   createItemWithEvidence,
@@ -74,6 +75,37 @@ describe('New work creation', () => {
     expect(
       screen.getByRole('link', { name: /Open work item/ }),
     ).toHaveAttribute('href', '/work/' + id);
+  });
+
+  it('keeps the draft target across a live refresh of a scoped workspace', async () => {
+    const other = { owner: 'other', name: 'repo' };
+    const form = (watchedRepos: (typeof REPO)[]) => (
+      <MantineProvider>
+        <QuickTaskDialog
+          watchedRepos={watchedRepos}
+          initialRepoKey="supersprinklesracing/sprinkles"
+        />
+      </MantineProvider>
+    );
+    const { rerender } = render(form([REPO, other]));
+    fireEvent.change(screen.getByLabelText('Goal'), {
+      target: { value: 'Fix the flaky test' },
+    });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Repo' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'other/repo' }));
+    expect(screen.getByRole('combobox', { name: 'Repo' })).toHaveValue(
+      'other/repo',
+    );
+
+    rerender(form([other, REPO]));
+    expect(screen.getByRole('combobox', { name: 'Repo' })).toHaveValue(
+      'other/repo',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }));
+    await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+    expect((createItem as Mock).mock.calls[0][0].spec.target.repo).toBe(
+      'other/repo',
+    );
   });
 
   it('files no GitHub issue unless the checkbox is ticked', async () => {

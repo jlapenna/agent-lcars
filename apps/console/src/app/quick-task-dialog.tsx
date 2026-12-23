@@ -139,12 +139,10 @@ export function QuickTaskDialog({
   const [screenshot, setScreenshot] = useState<File | null>(null);
   const [source, setSource] =
     useState<QuickTaskSourceContext>(emptySourceContext);
-  const [repoIndex, setRepoIndex] = useState(() => {
-    const index = watchedRepos.findIndex(
-      (repo) => repoKey(repo) === initialRepoKey,
-    );
-    return String(index >= 0 ? index : 0);
-  });
+  const [targetKey, setTargetKey] = useState(
+    () => initialRepoKey ?? (watchedRepos[0] && repoKey(watchedRepos[0])),
+  );
+  const initialized = useRef<{ scope?: string } | null>(null);
   const [pipeline, setPipeline] = useState<AgentPipeline>('claude');
   const [priority, setPriority] = useState<QueuePriority>('normal');
   const [fallbackPipelines, setFallbackPipelines] = useState<AgentPipeline[]>(
@@ -154,32 +152,28 @@ export function QuickTaskDialog({
   const [readOnlyReport, setReadOnlyReport] = useState(false);
   const submitInFlightRef = useRef(false);
 
-  // The modal is closed during hydration, so applying browser-local defaults
-  // in an effect is SSR-safe without flashing a different visible selection.
-  // Stable owner/name identity is persisted instead of the array index so a
-  // watched-repository reorder cannot silently select the wrong repository.
+  // Live updates replace the watched list. Apply URL and browser defaults
+  // only on entry to a scope, never over a draft's explicit target or agent.
   useEffect(() => {
+    if (initialized.current && initialized.current.scope === initialRepoKey)
+      return;
     const remembered = readQuickTaskPreferences();
-    const initialIndex = watchedRepos.findIndex(
-      (repo) => repoKey(repo) === initialRepoKey,
-    );
-    const rememberedIndex = watchedRepos.findIndex(
-      (repo) => repoKey(repo) === remembered.repoKey,
-    );
-    const nextIndex = initialIndex >= 0 ? initialIndex : rememberedIndex;
-    const resolvedIndex = nextIndex >= 0 ? nextIndex : 0;
-    const nextRepo = watchedRepos[resolvedIndex];
-    const nextPipelines = nextRepo ? supportedAgentPipelines(nextRepo) : [];
-
-    setRepoIndex(String(resolvedIndex));
+    const repo =
+      watchedRepos.find((item) => repoKey(item) === initialRepoKey) ??
+      watchedRepos.find((item) => repoKey(item) === remembered.repoKey) ??
+      watchedRepos[0];
+    if (!repo) return;
+    initialized.current = { scope: initialRepoKey };
+    setTargetKey(repoKey(repo));
+    const pipelines = supportedAgentPipelines(repo);
     setPipeline(
-      remembered.pipeline && nextPipelines.includes(remembered.pipeline)
+      remembered.pipeline && pipelines.includes(remembered.pipeline)
         ? remembered.pipeline
-        : (nextPipelines[0] ?? 'claude'),
+        : (pipelines[0] ?? 'claude'),
     );
   }, [initialRepoKey, watchedRepos]);
 
-  const selectedRepo = watchedRepos[Number(repoIndex)];
+  const selectedRepo = watchedRepos.find((repo) => repoKey(repo) === targetKey);
   const supportedPipelines = selectedRepo
     ? supportedAgentPipelines(selectedRepo)
     : [];
@@ -592,24 +586,25 @@ export function QuickTaskDialog({
         {watchedRepos.length === 1 && selectedRepo && (
           <Text size="sm">Repo · {repoKey(selectedRepo)}</Text>
         )}
-        {watchedRepos.length > 1 && (
+        {(watchedRepos.length > 1 || !selectedRepo) && (
           <Select
             label="Repo"
-            data={watchedRepos.map((repo, i) => ({
-              value: String(i),
+            data={watchedRepos.map((repo) => ({
+              value: repoKey(repo),
               label: repoDisplayName(repo),
             }))}
-            value={repoIndex}
+            value={selectedRepo ? targetKey : null}
+            placeholder="Choose a repository"
             onChange={(value) => {
-              const nextIndex = value ?? '0';
-              const nextRepo = watchedRepos[Number(nextIndex)];
-              const nextPipelines = nextRepo
-                ? supportedAgentPipelines(nextRepo)
-                : [];
+              const nextRepo = watchedRepos.find(
+                (repo) => repoKey(repo) === value,
+              );
+              if (!nextRepo) return;
+              const nextPipelines = supportedAgentPipelines(nextRepo);
               const nextPipeline = nextPipelines.includes(pipeline)
                 ? pipeline
                 : nextPipelines[0];
-              setRepoIndex(nextIndex);
+              setTargetKey(repoKey(nextRepo));
               if (nextPipeline) {
                 setPipeline(nextPipeline);
                 writeQuickTaskPreferences({
