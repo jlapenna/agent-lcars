@@ -33,6 +33,7 @@ const ROUTES = [
   { name: 'Costs', path: '/costs' },
   { name: 'Work', path: '/work' },
   { name: 'Work items', path: '/work?view=items' },
+  { name: 'Work reply', path: '/work/01J5Z3K9QX8F0N2B4V6C8D1E3G' },
   { name: 'Work edit', path: '/work/01J5Z3K9QX8F0N2B4V6C8D1E3G' },
   { name: 'Sessions', path: '/sessions' },
   { name: 'Session detail', path: `/sessions/${E2E_CLI_SESSION_IDS.live}` },
@@ -150,7 +151,12 @@ async function contrastFailures(page: Page): Promise<Failure[]> {
 }
 
 async function seedContrastRoute(request: APIRequestContext, name: string) {
-  if (name === 'Work' || name === 'Work items' || name === 'Work edit') {
+  if (
+    name === 'Work' ||
+    name === 'Work items' ||
+    name === 'Work edit' ||
+    name === 'Work reply'
+  ) {
     const seed = await request.post('/api/e2e/seed', {
       data: { action: 'seed-inbox' },
     });
@@ -162,7 +168,7 @@ async function prepareContrastState(page: Page, name: string) {
   // Measure populated, resolved bodies and controls, not a transient
   // Suspense skeleton that happens to contain no failing text.
   if (name === 'Work') {
-    await expect(page.getByLabel('Goal', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New work' })).toBeVisible();
     await expect(
       page
         .getByRole('complementary', { name: 'Continue work' })
@@ -186,11 +192,13 @@ async function prepareContrastState(page: Page, name: string) {
     await expect(
       page.getByRole('textbox', { name: 'Title', exact: true }),
     ).toBeVisible();
+  } else if (name === 'Work reply') {
+    await page.getByRole('button', { name: 'Reply', exact: true }).click();
     await page
       .getByPlaceholder('Reply to the agent...')
       .fill('Retain the audit trail.');
     await expect(
-      page.getByRole('button', { name: 'Reply', exact: true }),
+      page.getByRole('button', { name: 'Send reply', exact: true }),
     ).toBeEnabled();
   } else if (name === 'Inbox') {
     // Measure the toolbar controls and decision rows once they render.

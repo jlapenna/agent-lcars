@@ -25,6 +25,7 @@ export function QuickTaskButton({
   sourceIdentities,
   size = 'compact-sm',
   primary = false,
+  openInWorkspace = false,
 }: {
   watchedRepos: WatchedRepo[];
   initialRepoKey?: string;
@@ -33,6 +34,8 @@ export function QuickTaskButton({
   /** A route's primary toolbar action: a full route-accent block instead of
    * the header's compact command. */
   primary?: boolean;
+  /** Home's receipt opens the conversation in the recent work list. */
+  openInWorkspace?: boolean;
 }) {
   const [hydrated, setHydrated] = useState(false);
   const [activation, setActivation] = useState<QuickTaskActivation | null>(
@@ -46,6 +49,7 @@ export function QuickTaskButton({
         className={primary ? undefined : 'lcars-action-button'}
         size={size}
         disabled={!hydrated}
+        aria-haspopup="dialog"
         aria-busy={!!activation && !ready}
         onClick={() => {
           if (activation && !ready) return;
@@ -65,6 +69,7 @@ export function QuickTaskButton({
         <QuickTaskDialog
           watchedRepos={watchedRepos}
           initialRepoKey={initialRepoKey}
+          openInWorkspace={openInWorkspace}
           activation={activation}
           onReady={() => setReady(true)}
         />

@@ -126,23 +126,105 @@ describe('checkTerminalTarget', () => {
     },
   );
 
-  it('treats an agy session as ready (without --if idle) when its Stop hook is newer than a stale working status_ms', async () => {
-    const statusMs = Date.parse('2026-12-23T04:00:30.773Z');
-    const result = await checkTerminalTarget(
-      deps(
-        state({
-          runtime: 'agy',
-          lastKind: 'stop',
-          lastShippedAt: '2026-12-23T05:49:09.435Z',
-        }),
-        terminal({
-          status: { app: 'antigravity', state: 'working' },
-          status_ms: statusMs,
-        }),
-      ),
-      SESSION,
+  it.each(['agy', 'opencode'] as const)(
+    'treats a %s session as ready (without --if idle) when its Stop hook is newer than a stale working status_ms',
+    async (runtime) => {
+      const statusMs = Date.parse('2026-12-23T04:00:30.773Z');
+      const result = await checkTerminalTarget(
+        deps(
+          state({
+            runtime,
+            lastKind: 'stop',
+            lastShippedAt: '2026-12-23T05:49:09.435Z',
+          }),
+          terminal({
+            status: {
+              app: runtime === 'agy' ? 'antigravity' : 'opencode',
+              state: 'working',
+            },
+            status_ms: statusMs,
+          }),
+        ),
+        SESSION,
+      );
+      expect(result).toEqual({ kind: 'ready', address: 't36', turn: 4 });
+    },
+  );
+
+  it('settles a stale codex-not-visible session as gone once its recorded terminal is gone or after 24h', async () => {
+    const nowMs = Date.parse('2026-12-23T06:00:00.000Z');
+    const notVisible = vi.fn(
+      async () =>
+        ({ kind: 'unavailable', reason: 'codex-not-visible' }) as const,
     );
-    expect(result).toEqual({ kind: 'ready', address: 't36', turn: 4 });
+
+    // Recent (< 15m) invisible session stays unavailable even if pane is gone
+    const recent = {
+      ...deps(
+        state({
+          runtime: 'codex',
+          lastShippedAt: '2026-12-23T05:55:00.000Z',
+        }),
+        { ok: false, error: 'not_found', absent: false },
+      ),
+      findCodex: notVisible,
+      now: () => nowMs,
+    };
+    expect(await checkTerminalTarget(recent, SESSION)).toEqual({
+      kind: 'unavailable',
+      reason: 'codex-not-visible',
+    });
+
+    // Stale (>= 15m) invisible session with gone recorded pane becomes gone
+    const staleGonePane = {
+      ...deps(
+        state({
+          runtime: 'codex',
+          lastShippedAt: '2026-12-23T05:30:00.000Z',
+        }),
+        { ok: false, error: 'not_found', absent: false },
+      ),
+      findCodex: notVisible,
+      now: () => nowMs,
+    };
+    expect(await checkTerminalTarget(staleGonePane, SESSION)).toEqual({
+      kind: 'gone',
+      reason: 'terminal-gone',
+    });
+
+    // Stale (>= 15m, < 24h) invisible session whose recorded pane is still live (sibling) stays unavailable
+    const staleLivePane = {
+      ...deps(
+        state({
+          runtime: 'codex',
+          lastShippedAt: '2026-12-23T05:30:00.000Z',
+        }),
+        terminal(),
+      ),
+      findCodex: notVisible,
+      now: () => nowMs,
+    };
+    expect(await checkTerminalTarget(staleLivePane, SESSION)).toEqual({
+      kind: 'unavailable',
+      reason: 'codex-not-visible',
+    });
+
+    // Abandoned (>= 24h) invisible session becomes gone even if recorded pane is live
+    const abandoned = {
+      ...deps(
+        state({
+          runtime: 'codex',
+          lastShippedAt: '2026-12-21T05:30:00.000Z',
+        }),
+        terminal(),
+      ),
+      findCodex: notVisible,
+      now: () => nowMs,
+    };
+    expect(await checkTerminalTarget(abandoned, SESSION)).toEqual({
+      kind: 'gone',
+      reason: 'terminal-gone',
+    });
   });
 
   it.each([
