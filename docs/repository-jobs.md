@@ -540,3 +540,16 @@ which falls back to `skill-evals-agy`, so a scheduled weekly run that hits the
 Codex quota re-runs on Claude, and then on Antigravity if Claude is also out,
 without an operator. repo-tools reports Claude and Antigravity quota stops as
 `provider-limit` too.
+
+### Scheduled audit templates
+
+The approved `jlapenna/agent-lcars` job `spec-drift` carries an `audit-v1`
+template in `job.yaml` under `followUp`. The target comes from the job.
+Only a scheduled successful native report with the pinned revision as its
+inspected HEAD can start the workflow. Use the same atomic handoff, authority
+checks and occurrence link as frontend scans. No model output can choose a
+plan, pipeline or repository. Manual runs only establish the inventory.
+The previous successful inventory supplies a comparison window, independent
+of the audit outcome. All four domains inspect the full pinned snapshot
+even if the preceding workflow failed. One consolidator checks fresh main
+before submitting any edits. A clean result uses the native no-op.

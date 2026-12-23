@@ -72,7 +72,7 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
-Jobs › Latest run links a scheduled frontend scan to its remediation workflow when created, or shows why follow-up was withheld. Workflows includes scheduled repairs for eligible operators.
+Jobs › Latest run links a scheduled scan or inventory to its follow-up workflow when created, or shows why follow-up was withheld. Workflows includes scheduled repairs for eligible operators.
 
 Jobs › Latest run shows the same milestone timeline and expandable Event
 log as the associated Work item. Include the manual or scheduled trigger,
@@ -91,6 +91,11 @@ owns the state it names, with that state; the exceptions below say where a
 link lands on less than it showed.
 
 Workflows has one list and one selected parent (`?id=<ULID>`). Show the deadline, concurrency, conditions, per-step state, reason, evidence and links to native items. Creation accepts the [workflow plan](workflows.md) as JSON. Operator access is required.
+
+Show template choices and an editable preview in New workflow. The recent list
+summarizes progress and failures. Above the selected graph show elapsed time,
+findings, PR and verification evidence, measured improvements, and session cost
+with coverage. Link to child evidence and keep missing data distinct from zero.
 
 Draw the dependency graph from the validated plan on the selected workflow and
 in the creation dialog as the author edits. Dependencies flow down, with peers

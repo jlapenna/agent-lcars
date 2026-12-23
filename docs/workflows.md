@@ -111,3 +111,54 @@ OIDC grants and plan data cannot confer this permission. Repeating a PUT with
 different normalized input conflicts. The list shows recent parents, and the
 individual read includes the plan, per-step status, evidence and child links.
 Source of truth for wire fields is the [Work contract](api/work-v1.openapi.json).
+
+## Reusable templates
+
+The CLI's existing create command and New workflow accept a regular plan or a
+versioned template. Expansion is deterministic, previewable and local. Submit
+the validated plan to the usual PUT endpoint. The stored plan is immutable
+even when a later template changes. Templates have the same admission,
+idempotency, DAG, size and deadline limits as hand-written plans.
+
+```json
+{
+  "template": "audit-v1",
+  "repo": "jlapenna/agent-lcars",
+  "title": "Check canonical docs",
+  "checks": [
+    {
+      "key": "work",
+      "description": "Compare the Work README against its API."
+    },
+    {
+      "key": "console",
+      "description": "Check routes against the console guide."
+    }
+  ],
+  "consolidate": "Confirm each discrepancy. Open one docs-only PR or return a no-op.",
+  "verify": "Check the merged docs or independently confirm the no-op.",
+  "report": "List findings, verified changes and gaps."
+}
+```
+
+- `audit-v1` runs independent read-only checks, then one implementation
+  step with all their reports. Verify only after a protected merge or explicit
+  successful no-op (`when: delivered`). A final report waits for all outcomes.
+- `repairs-v1` takes the same input without `consolidate`. Each check describes
+  an independent fix with a separate merge-gated verification. Both templates
+  create background Codex work, at most two concurrent steps for six days.
+  Use 1–10 unique check keys of at most 32 characters. Domain guidance stays
+  in the calling skill or job definition.
+- `includeReports: true` requests bounded untrusted evidence from direct
+  report predecessors. Require created steps in the same repository.
+  Never forward linked work, failed output, secrets or cross-repository text.
+  Freeze successful inline reports up to 4000 characters. An unavailable
+  or oversized required check report blocks consolidation. The settled summary
+  can still run with explicit gaps. Full output remains on the child.
+- On a selected workflow, distinguish completion, protected PRs, explicit
+  no-ops, failed or blocked steps and reported verification evidence. Display
+  reported findings and improvements only with explicit evidence, never by
+  inferring an improvement from a completed run. Show elapsed time and
+  the cost of observed step runs when available. Deduplicate sessions,
+  separate reported and estimated amounts and flag missing coverage.
+  Session totals can include earlier activity. Exclude the originating job.
