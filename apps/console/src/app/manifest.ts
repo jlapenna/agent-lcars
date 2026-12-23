@@ -2,6 +2,11 @@ import type { MetadataRoute } from 'next';
 
 import { APP_GROUND } from '../lib/app-ground';
 
+// Change the URL when the PNG changes so installed Chrome apps fetch it.
+// manifest.test.ts checks each version against the file's SHA-256 prefix.
+const icon192 = '/icon-192.png?v=f474f115';
+const icon512 = '/icon-512.png?v=19b4edce';
+
 /**
  * Web app manifest that makes the console installable from Chrome (Android
  * "Install app" / WebAPK). Served at /manifest.webmanifest, which the auth
@@ -23,25 +28,25 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: APP_GROUND,
     icons: [
       {
-        src: '/icon-192.png',
+        src: icon192,
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icon-512.png',
+        src: icon512,
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icon-192.png',
+        src: icon192,
         sizes: '192x192',
         type: 'image/png',
         purpose: 'maskable',
       },
       {
-        src: '/icon-512.png',
+        src: icon512,
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',

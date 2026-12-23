@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -8,8 +9,7 @@ import manifest from './manifest';
 const publicDir = join(__dirname, '..', '..', 'public');
 
 /** Width and height from a PNG's IHDR chunk. */
-function pngSize(file: string): string {
-  const bytes = readFileSync(join(publicDir, file));
+function pngSize(bytes: Buffer): string {
   expect(bytes.subarray(1, 4).toString('ascii')).toBe('PNG');
   return `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`;
 }
@@ -25,7 +25,7 @@ describe('web app manifest', () => {
     expect(m.scope).toBe('/');
   });
 
-  it('ships 192px and 512px icons, each also maskable, that exist at their declared size', () => {
+  it('versions the regular and maskable icons by content and declares their actual sizes', () => {
     for (const purpose of ['any', 'maskable']) {
       const sizes = m.icons
         ?.filter((icon) => icon.purpose === purpose)
@@ -33,11 +33,21 @@ describe('web app manifest', () => {
       expect(sizes).toEqual(['192x192', '512x512']);
     }
     for (const icon of m.icons ?? []) {
-      expect(pngSize(icon.src.replace(/^\//, ''))).toBe(icon.sizes);
+      const url = new URL(icon.src, 'https://console.example');
+      expect(url.origin).toBe('https://console.example');
+      const bytes = readFileSync(join(publicDir, url.pathname));
+      expect(pngSize(bytes)).toBe(icon.sizes);
+      // Chrome skips icon downloads when the manifest URL for an icon stays the same.
+      const version = createHash('sha256')
+        .update(bytes)
+        .digest('hex')
+        .slice(0, 8);
+      expect(url.searchParams.get('v')).toBe(version);
     }
   });
 
   it('provides the apple touch icon referenced by the layout metadata', () => {
-    expect(pngSize('apple-touch-icon.png')).toBe('180x180');
+    const bytes = readFileSync(join(publicDir, 'apple-touch-icon.png'));
+    expect(pngSize(bytes)).toBe('180x180');
   });
 });
