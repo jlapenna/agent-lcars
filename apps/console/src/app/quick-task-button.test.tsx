@@ -10,6 +10,8 @@ import {
   createTrackingIssue,
 } from './work/actions';
 
+const push = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('./work/actions', () => ({
   createItem: vi.fn(),
   createItemWithEvidence: vi.fn(),
@@ -105,6 +107,11 @@ describe('New work creation', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
     await waitFor(() => expect(createItem).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/work\?focus=.+&repo=other%2Frepo$/),
+      ),
+    );
     expect((createItem as Mock).mock.calls[0][0].spec.target.repo).toBe(
       'other/repo',
     );

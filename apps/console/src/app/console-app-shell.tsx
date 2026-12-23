@@ -82,7 +82,11 @@ export function ConsoleAppShell({
         </a>
       )}
       {header.hideHeader || compact ? null : <ConsoleRail area={area} />}
-      <ConsoleHeader {...header} />
+      {compact ? (
+        <div className="workspace-account">{header.utilities}</div>
+      ) : (
+        <ConsoleHeader {...header} />
+      )}
       {header.hideHeader || compact ? null : <ReadoutStrip area={area} />}
       <main id="main-content" tabIndex={-1} className="console-page-content">
         {children}

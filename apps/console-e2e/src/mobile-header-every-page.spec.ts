@@ -86,7 +86,30 @@ const AUTHENTICATED_VIEWS = [
   },
 ] as const;
 
+async function openWorkTools(page: Page, path: string) {
+  if (path === '/work')
+    await page.getByText('Work tools', { exact: true }).click();
+}
+
 async function expectOneSharedMobileHeader(page: Page, current: string) {
+  if (new URL(page.url()).pathname === '/work' && !new URL(page.url()).search) {
+    await expect(page.locator('.console-header')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: 'Work', level: 1 }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Recent work' }).getByRole('link'),
+    ).toHaveCount(4);
+    await expect(
+      page.getByRole('button', { name: 'New work' }),
+    ).toBeInViewport();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    return;
+  }
   const header = page.locator(
     `.console-header[data-current="${current}"]:not([data-streaming-fallback])`,
   );
@@ -178,9 +201,11 @@ async function expectOneHeaderOverflowMenu(
   const header = page.locator(
     `.console-header[data-current="${current}"]:not([data-streaming-fallback])`,
   );
-  const utilities = header.locator(
-    `.console-utilities--${desktopSlot ? 'desktop' : 'mobile'}`,
-  );
+  const utilities = (
+    new URL(page.url()).pathname === '/work' && !new URL(page.url()).search
+      ? page.locator('.workspace-account')
+      : header
+  ).locator(`.console-utilities--${desktopSlot ? 'desktop' : 'mobile'}`);
   const trigger = utilities.getByRole('button', {
     name: 'More console options',
   });
@@ -236,6 +261,7 @@ test.describe('shared mobile header on every console page and view @mobile-layou
       for (const subpage of WORK_SUBPAGES) {
         await test.step(subpage.path, async () => {
           await page.goto(subpage.path);
+          await openWorkTools(page, subpage.path);
           const subnav = page.getByRole('navigation', { name: 'Work pages' });
           const links = subnav.getByRole('link');
           await expect(links).toHaveText([
