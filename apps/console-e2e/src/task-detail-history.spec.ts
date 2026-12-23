@@ -117,12 +117,15 @@ for (const journey of journeys) {
     );
     const timeline = page.getByRole('region', { name: 'Timeline' });
     await expect(
+      timeline.getByText('The agent asked for a reply'),
+    ).toBeVisible();
+    await expect(
+      timeline.getByText('Session started', { exact: true }).first(),
+    ).toBeHidden();
+    await timeline.getByText(/Event log/).click();
+    await expect(
       timeline.getByRole('link', { name: 'Run 1', exact: true }).first(),
     ).toBeVisible();
-    await timeline
-      .getByRole('button', { name: /Run 1.*events/ })
-      .first()
-      .click();
     await expect(
       timeline.getByText('Session started', { exact: true }).first(),
     ).toBeVisible();

@@ -307,6 +307,8 @@ describe('GitHub item page', () => {
   it('renders authoritative run history without an Actions-attempt fallback', () => {
     renderGithub(githubTask({ runs: [run] }));
     expect(screen.getByTestId('runs-section')).toBeInTheDocument();
+    expect(screen.getByText('Work was requested')).toBeVisible();
+    fireEvent.click(screen.getByText(/Event log/));
     const link = screen.getByRole<HTMLAnchorElement>('link', { name: 'Run 1' });
     expect(link).toHaveAttribute(
       'href',
