@@ -95,6 +95,7 @@ export function nativeItemActions(item: ItemView) {
         title: item.spec.title,
         message: latestRun(item.runs)?.result?.message,
       }}
+      issueBacked={Boolean(item.issue) || item.origin.channel === 'linear'}
       recipe={item.spec.pipeline === 'goose'}
       id={item.id}
       latestRunId={latestRun(item.runs)?.runId}

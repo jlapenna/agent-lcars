@@ -44,6 +44,7 @@ import { repositoryForbiddenReason } from './work-authorization';
 import { normalizeWorkPayload } from './work-from-github';
 import { forbiddenReason, type WorkContext } from './work-mint';
 import { requestReply } from './work-reply';
+import { freshSessionParams } from './work-resume-session';
 
 type IssueLookup = z.infer<typeof issueLookupSchema>;
 export type IssueSourceView = TrackerIssueProjection & { workId?: string };
@@ -324,6 +325,7 @@ export async function dispatchIssueSource(
     repo?: string;
     pipeline: WorkSpec['pipeline'];
     requestId: string;
+    resume?: boolean;
   },
 ): Promise<{ runId: string; workId?: string; location: string }> {
   if (!context.principal) throw new ORPCError('UNAUTHORIZED');
@@ -408,6 +410,7 @@ export async function dispatchIssueSource(
         text: `Dispatch requested from ${source.issue.identifier}.\n\n${source.issue.description}`,
         ref: key,
         pipeline: input.pipeline,
+        ...(input.resume === false ? { resume: false } : {}),
         channel: context.principal.via === 'session' ? 'console' : 'api',
         principal: context.principal.principal,
       });
@@ -418,7 +421,7 @@ export async function dispatchIssueSource(
     const result = await admitGithubWork(context.runtime, {
       anchor,
       requestId: `reply:${key}`,
-      params: { mode: 'implement' },
+      params: { mode: 'implement', ...freshSessionParams(input.resume) },
       issue: source.issue,
       authorization,
       work: normalizeWorkPayload({
@@ -474,6 +477,7 @@ export async function dispatchIssueSource(
       text: `Dispatch requested from ${source.issue.identifier}.\n\n${source.issue.description}`,
       ref: key,
       pipeline: input.pipeline,
+      ...(input.resume === false ? { resume: false } : {}),
       channel: context.principal.via === 'session' ? 'console' : 'api',
       principal: context.principal.principal,
     });

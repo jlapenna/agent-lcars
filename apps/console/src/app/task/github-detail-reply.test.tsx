@@ -59,7 +59,7 @@ describe('GitHub detail reply boundary', () => {
         42,
         'Use Firestore.',
         'codex',
-        false,
+        { handoff: false },
       ),
     );
     expect(await screen.findByRole('status')).toHaveTextContent(
@@ -73,7 +73,7 @@ describe('GitHub detail reply boundary', () => {
       dispatched: false,
       warning: true,
       note: 'Reply posted, but dispatch failed.',
-      retry: { commentId: 123, pipeline: 'codex' },
+      retry: { commentId: 123, pipeline: 'codex', resume: false },
     });
     vi.mocked(retryReplyToItem)
       .mockResolvedValueOnce({ ok: false, message: 'Dispatch unavailable' })
@@ -89,9 +89,20 @@ describe('GitHub detail reply boundary', () => {
       screen.getByRole('textbox', { name: 'Reply to the agent' }),
       { target: { value: 'Use Firestore.' } },
     );
+    const fresh = screen.getByRole('checkbox', { name: /Start a new session/ });
+    expect(fresh).not.toBeChecked();
+    fireEvent.click(fresh);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     });
+    expect(replyToItem).toHaveBeenCalledWith(
+      item.repo,
+      42,
+      'Use Firestore.',
+      'codex',
+      { handoff: false, resume: false },
+    );
+    expect(fresh).not.toBeChecked();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry dispatch' }));
     });
@@ -107,13 +118,10 @@ describe('GitHub detail reply boundary', () => {
         screen.queryByRole('button', { name: 'Retry dispatch' }),
       ).not.toBeInTheDocument(),
     );
-    expect(retryReplyToItem).toHaveBeenCalledWith(
-      item.repo,
-      42,
-      123,
-      'codex',
-      false,
-    );
+    expect(retryReplyToItem).toHaveBeenCalledWith(item.repo, 42, 123, 'codex', {
+      handoff: false,
+      resume: false,
+    });
     expect(replyToItem).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByText('Reply posted, but dispatch failed.'),

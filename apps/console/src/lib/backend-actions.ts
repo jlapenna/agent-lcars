@@ -39,6 +39,7 @@ import {
   supportedAgentPipelines,
 } from './watched-repo';
 import { workPayloadFromGithub } from './work-from-github';
+import { freshSessionParams } from './work-resume-session';
 
 const sha256Hex = (input: string): string =>
   createHash('sha256').update(input).digest('hex');
@@ -162,6 +163,12 @@ export class GithubReauthRequiredError extends ActionError {
     super(GITHUB_SIGN_IN_AGAIN, 401);
     this.name = 'GithubReauthRequiredError';
   }
+}
+
+export interface ReplyOptions {
+  /** Only an explicit choice can hand off an unlabeled PR or an admitted item. */
+  handoff?: boolean;
+  resume?: boolean;
 }
 
 export interface PostCommentResult {
@@ -313,11 +320,7 @@ export async function postComment(
   body: string,
   actor: CommentActor,
   assignedPipeline?: Pipeline,
-  /** The operator picked `assignedPipeline` in the reply's hand-off choice,
-   * rather than it being the card's current assignment. Only this explicit
-   * choice may give an unlabeled PR or already-admitted item to an agent; a
-   * stale assignment removed after render stays a plain comment. */
-  handoff = false,
+  options: ReplyOptions = {},
 ): Promise<PostCommentResult> {
   if (!body.trim()) {
     throw new ActionError('Comment body is required', 400);
@@ -345,7 +348,7 @@ export async function postComment(
     body,
     actorLogin,
     assignedPipeline,
-    handoff,
+    options,
     actor,
   );
   return {
@@ -364,7 +367,7 @@ export async function retryPostedComment(
   commentId: number,
   actorLogin: string,
   pipeline: Pipeline,
-  handoff = false,
+  options: ReplyOptions = {},
 ): Promise<Omit<PostCommentResult, 'url'>> {
   requireAgentIntegration(repo, pipeline);
   if (!actorLogin.trim())
@@ -391,7 +394,7 @@ export async function retryPostedComment(
     stripConsoleReplyMarker(comment.body),
     actorLogin,
     pipeline,
-    handoff,
+    options,
   );
 }
 
@@ -414,6 +417,7 @@ async function dispatchReplyToUnlabeledTask(
     currentLabels: string[];
     task: Task;
     isPullRequest?: boolean;
+    resume?: boolean;
     /** Absent on Retry dispatch, which has no operator token. */
     operator?: CommentActor;
   },
@@ -469,6 +473,7 @@ async function dispatchReplyToUnlabeledTask(
     params: {
       mode: 'reply',
       reply: input.body,
+      ...freshSessionParams(input.resume),
       replyChannel: 'console',
       replyPrincipal: `github:${input.actorLogin}`,
       ...crossRepoParam(input.currentLabels),
@@ -503,8 +508,8 @@ async function dispatchPostedReply(
   issueNumber: number,
   body: string,
   actorLogin: string,
-  assignedPipeline?: Pipeline,
-  handoff = false,
+  assignedPipeline: Pipeline | undefined,
+  { handoff = false, resume }: ReplyOptions,
   operator?: CommentActor,
 ): Promise<Omit<PostCommentResult, 'url'>> {
   // The inbox projection's exactly-one canonical agent label is the explicit
@@ -590,6 +595,7 @@ async function dispatchPostedReply(
           currentLabels,
           task: existingTask.task,
           isPullRequest: Boolean(issue.pull_request),
+          resume,
           ...(operator === undefined ? {} : { operator }),
         });
         handedBackToAgent = handedOff.dispatched;
@@ -645,6 +651,7 @@ async function dispatchPostedReply(
           params: {
             mode: 'reply',
             reply: body,
+            ...freshSessionParams(resume),
             replyChannel: 'console',
             replyPrincipal: `github:${actorLogin}`,
             ...crossRepoParam(currentLabels),
@@ -1139,6 +1146,7 @@ export async function retriggerIssue(
   callerId: string,
   actor: CommentActor,
   note?: string,
+  { resume }: { resume?: boolean } = {},
 ): Promise<void> {
   if (!DISPATCH_CALLER_ID_PATTERN.test(callerId)) {
     throw new ActionError('A valid dispatch caller ID is required', 400);
@@ -1207,7 +1215,7 @@ export async function retriggerIssue(
           fallbackPipelines: prFallback,
         }
       : {}),
-    params: { mode: 'implement' },
+    params: { mode: 'implement', ...freshSessionParams(resume) },
     work: existingWork,
   });
   if (outcome.kind === 'busy') {

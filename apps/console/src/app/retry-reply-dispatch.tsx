@@ -38,7 +38,7 @@ export function RetryReplyDispatch({
                 number,
                 retry.commentId,
                 retry.pipeline,
-                retry.handoff === true,
+                { handoff: retry.handoff === true, resume: retry.resume },
               );
               setFeedback({
                 ok: result.ok,

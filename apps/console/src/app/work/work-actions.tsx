@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
 import { ReplyDialog } from '../item/reply-dialog';
+import { NewSessionCheckbox } from '../new-session-checkbox';
 import { replyAdmissionMessage } from '../reply-admission-message';
 import { showErrorToast } from '../show-error-toast';
 
@@ -26,6 +27,7 @@ export type WorkActionResult = readonly [
 export type WorkAction = (input: { id: string }) => Promise<WorkActionResult>;
 export type RedispatchAction = (input: {
   id: string;
+  resume?: boolean;
 }) => Promise<WorkActionResult>;
 export type ReplyActionResult = readonly [
   { code: string; message: string } | null,
@@ -34,11 +36,16 @@ export type ReplyActionResult = readonly [
 export type ReplyAction = (input: {
   id: string;
   text: string;
+  resume?: boolean;
 }) => Promise<ReplyActionResult>;
 
 /** Work detail needs the accepted round's identity as well as the admission
  * mode so its confirmation cannot follow a different item or later round. */
-type WorkDetailReplyAction = (input: { id: string; text: string }) => Promise<
+type WorkDetailReplyAction = (input: {
+  id: string;
+  text: string;
+  resume?: boolean;
+}) => Promise<
   readonly [
     { code: string; message: string } | null,
     (
@@ -63,6 +70,7 @@ export function WorkActions({
   redispatch,
   reply,
   recipe = false,
+  issueBacked = false,
 }: {
   id: string;
   state: ItemState;
@@ -84,18 +92,22 @@ export function WorkActions({
    *  return to) and keeps its existing Cancel/Redispatch-only behavior. */
   reply?: WorkDetailReplyAction;
   recipe?: boolean;
+  issueBacked?: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   // A new round arriving through live refresh must not reopen an old dialog.
   const [replyFor, setReplyFor] = useState<string>();
   const round = latestRunId ?? id;
+  const [freshRetry, setFreshRetry] = useState(false);
+  const [fresh, setFresh] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [admission, setAdmission] = useState<{
     id: string;
     runId: string;
     title: string;
     resumed: boolean;
+    fresh: boolean;
   }>();
 
   const canCancel = state !== 'done' && state !== 'canceled';
@@ -127,11 +139,15 @@ export function WorkActions({
 
   const runRedispatch = () => {
     startTransition(async () => {
-      const [err] = await redispatch({ id });
+      const [err] = await redispatch({
+        id,
+        ...(freshRetry && issueBacked ? { resume: false } : {}),
+      });
       if (err) {
         showErrorToast(err.message);
         return;
       }
+      setFreshRetry(false);
       notifications.show({ message: 'Redispatched', color: 'green' });
       router.refresh();
     });
@@ -141,7 +157,11 @@ export function WorkActions({
     const text = replyText.trim();
     if (!text || reply === undefined) return;
     startTransition(async () => {
-      const [err, result] = await reply({ id, text });
+      const [err, result] = await reply({
+        id,
+        text,
+        ...(fresh ? { resume: false } : {}),
+      });
       if (err) {
         showErrorToast(err.message);
         return;
@@ -153,10 +173,12 @@ export function WorkActions({
               runId: result.admittedRunId,
               title: result.spec.title,
               resumed: result.resumed,
+              fresh,
             }
           : undefined,
       );
       setReplyFor(undefined);
+      setFresh(false);
       setReplyText('');
       notifications.show({ message: 'Replied', color: 'green' });
       router.refresh();
@@ -171,7 +193,7 @@ export function WorkActions({
             {admission.title}
           </Text>
           <Text role="status" size="sm">
-            {replyAdmissionMessage(admission.resumed)}
+            {replyAdmissionMessage(admission.resumed, admission.fresh)}
           </Text>
         </Stack>
       )}
@@ -185,6 +207,20 @@ export function WorkActions({
           onChange={setReplyText}
           onClose={() => setReplyFor(undefined)}
           onSend={runReply}
+        >
+          <NewSessionCheckbox
+            checked={fresh}
+            onChange={setFresh}
+            disabled={isPending}
+          />
+        </ReplyDialog>
+      )}
+      {issueBacked && canRedispatch && (
+        <NewSessionCheckbox
+          checked={freshRetry}
+          onChange={setFreshRetry}
+          disabled={isPending}
+          item={label}
         />
       )}
       <Group gap="xs">

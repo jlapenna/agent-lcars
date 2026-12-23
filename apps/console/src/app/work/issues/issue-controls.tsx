@@ -6,6 +6,7 @@ import { Button, Group, NativeSelect, Stack, Text } from '@mantine/core';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition } from 'react';
 
+import { NewSessionCheckbox } from '../../new-session-checkbox';
 import { dispatchSource, refreshSources } from './actions';
 
 export function RefreshIssueSources({
@@ -81,14 +82,17 @@ export function RefreshIssueSources({
 
 export function RunIssue({
   issue,
+  sourceUrl,
   repository,
   choices,
 }: {
   issue: IssueReference;
+  sourceUrl?: string;
   repository?: string;
   choices: { repo: string; pipeline: WorkSpec['pipeline'] }[];
 }) {
   const router = useRouter();
+  const [fresh, setFresh] = useState(false);
   const [selectedRepo, setSelectedRepo] = useState('');
   const [selectedPipeline, setPipeline] =
     useState<WorkSpec['pipeline']>('codex');
@@ -98,6 +102,11 @@ export function RunIssue({
     undefined,
   );
   const repos = [...new Set(choices.map((choice) => choice.repo))];
+  // Open GitHub projections include pull requests. Their canonical links
+  // use /pull/ even though the source reference also says "github".
+  const canStartFresh =
+    issue.tracker === 'github' && sourceUrl?.endsWith(`/issues/${issue.issue}`);
+  const startFresh = Boolean(canStartFresh && fresh);
   const repo = repository ?? (repos.includes(selectedRepo) ? selectedRepo : '');
   const pipelines = [
     ...new Set(
@@ -111,6 +120,14 @@ export function RunIssue({
     : pipelines[0];
   return (
     <Stack gap={4}>
+      {canStartFresh && (
+        <NewSessionCheckbox
+          checked={fresh}
+          onChange={setFresh}
+          disabled={pending}
+          item={`${issue.repo}#${issue.issue}`}
+        />
+      )}
       <Group gap="xs">
         {!repository ? (
           <NativeSelect
@@ -139,7 +156,12 @@ export function RunIssue({
           onClick={() =>
             start(async () => {
               if (!pipeline || !repo) return;
-              const selection = JSON.stringify([issue, repo, pipeline]);
+              const selection = JSON.stringify([
+                issue,
+                repo,
+                pipeline,
+                startFresh,
+              ]);
               if (receipt.current?.selection !== selection)
                 receipt.current = { selection, id: crypto.randomUUID() };
               const [failure, result] = await dispatchSource({
@@ -147,11 +169,13 @@ export function RunIssue({
                 repo,
                 pipeline,
                 requestId: receipt.current.id,
+                ...(startFresh ? { resume: false } : {}),
               });
               if (failure) {
                 setError(failure.message);
                 return;
               }
+              setFresh(false);
               router.push(result.location);
               router.refresh();
             })

@@ -352,12 +352,12 @@ describe('agent-lcars Server Actions', () => {
       });
 
       await expect(
-        replyToItem(DEFAULT_REPO, 42, 'hi', 'claude'),
+        replyToItem(DEFAULT_REPO, 42, 'hi', 'claude', { resume: false }),
       ).resolves.toEqual({
         ok: true,
         dispatched: false,
         warning: true,
-        retry: { commentId: 123, pipeline: 'claude' },
+        retry: { commentId: 123, pipeline: 'claude', resume: false },
         note: 'Reply posted, but dispatch failed. Use Retry dispatch to send the posted reply without posting it again.',
       });
       expect(revalidatePath).toHaveBeenCalledWith('/');
@@ -374,7 +374,7 @@ describe('agent-lcars Server Actions', () => {
         123,
         'jlapenna',
         'codex',
-        false,
+        {},
       );
       expect(postComment).not.toHaveBeenCalled();
     });
@@ -438,7 +438,7 @@ describe('agent-lcars Server Actions', () => {
         'hi',
         { login: 'jlapenna', githubToken: 'operator-token' },
         'codex',
-        false,
+        {},
       );
     });
 
@@ -487,7 +487,9 @@ describe('agent-lcars Server Actions', () => {
         dispatchWarning: 'provider-handoff-requested',
       });
 
-      const result = await replyToItem(DEFAULT_REPO, 42, 'hi', 'codex', true);
+      const result = await replyToItem(DEFAULT_REPO, 42, 'hi', 'codex', {
+        handoff: true,
+      });
 
       expect(postComment).toHaveBeenCalledWith(
         DEFAULT_REPO,
@@ -495,7 +497,7 @@ describe('agent-lcars Server Actions', () => {
         'hi',
         { login: 'jlapenna', githubToken: 'operator-token' },
         'codex',
-        true,
+        { handoff: true },
       );
       expect(result).toMatchObject({
         ok: true,
@@ -509,7 +511,9 @@ describe('agent-lcars Server Actions', () => {
       (retriggerIssueLib as Mock).mockResolvedValue(undefined);
 
       await expect(
-        retriggerIssue(DEFAULT_REPO, 42, DISPATCH_ID, 'try again'),
+        retriggerIssue(DEFAULT_REPO, 42, DISPATCH_ID, 'try again', {
+          resume: false,
+        }),
       ).resolves.toEqual({
         ok: true,
       });
@@ -519,6 +523,7 @@ describe('agent-lcars Server Actions', () => {
         DISPATCH_ID,
         { login: 'jlapenna', githubToken: 'operator-token' },
         'try again',
+        { resume: false },
       );
     });
 

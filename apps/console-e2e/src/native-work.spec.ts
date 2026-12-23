@@ -79,13 +79,20 @@ test.describe('native Work mutation journeys', () => {
     ).toContainText('parked');
   });
 
-  for (const resume of [false, true]) {
-    test(`reply persists a new conversation round with ${resume ? 'resume binding' : 'fresh fallback'}`, async ({
+  for (const choice of [
+    'fresh fallback',
+    'resume binding',
+    'explicit fresh start',
+  ]) {
+    const resume = choice === 'resume binding';
+    const fresh = choice === 'explicit fresh start';
+
+    test(`reply persists a new conversation round with ${choice}`, async ({
       page,
       request,
     }) => {
       const response = await request.post('/api/e2e/seed', {
-        data: { action: 'seed-inbox-only', resume },
+        data: { action: 'seed-inbox-only', resume: resume || fresh },
       });
       expect(response.ok()).toBe(true);
       await page.goto(DETAIL);
@@ -97,6 +104,11 @@ test.describe('native Work mutation journeys', () => {
       await page
         .getByPlaceholder('Reply to the agent...')
         .fill('Use Firestore and retain the audit trail.');
+      const newSession = page.getByRole('checkbox', {
+        name: 'Start a new session',
+      });
+      await expect(newSession).not.toBeChecked();
+      await newSession.setChecked(fresh);
       await reply.click();
       const queuedRound = page
         .getByRole('row')
@@ -113,7 +125,9 @@ test.describe('native Work mutation journeys', () => {
       await expect(confirmation.getByRole('status')).toHaveText(
         resume
           ? 'Reply admitted with a saved transcript. Resume will be attempted when the agent starts.'
-          : 'Reply admitted for a fresh session — no resumable transcript.',
+          : fresh
+            ? 'Reply admitted for a new session as requested.'
+            : 'Reply admitted for a fresh session — no resumable transcript.',
       );
       await expect(page.getByPlaceholder('Reply to the agent...')).toHaveCount(
         0,

@@ -119,6 +119,11 @@ scopes Home. Both views use the same Work permissions, reads and mutations.
    completed round. The source, recipe and GitHub admission rules still
    decide which actions are available. Keep evidence and run records
    available for investigation without interleaving them with the reply.
+   Offer **Start a new session** beside Work and Inbox agent replies,
+   GitHub issue Retrigger and Run, and issue-backed Redispatch. It starts
+   unchecked and applies only to that submission. Keep the choice with
+   the draft through sign-in or a dispatch retry. Omit it for comment-only
+   replies, pull requests and actions that always start fresh.
 
 ## Agents
 
