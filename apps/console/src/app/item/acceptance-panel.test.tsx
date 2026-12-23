@@ -59,3 +59,17 @@ it('checks evidence and confirms a minimal regression request with safe retry', 
     'sensitive reviewer detail',
   );
 });
+
+it('leaves the PR link to the enclosing Delivery section', () => {
+  render(
+    <MantineProvider>
+      <a href="https://github.com/o/r/pull/9420">o/r#9420</a>
+      <AcceptancePanel repo="o/r" number={9420} inDelivery />
+    </MantineProvider>,
+  );
+  expect(screen.getByRole('link', { name: /#9420/ })).toHaveAttribute(
+    'href',
+    'https://github.com/o/r/pull/9420',
+  );
+  expect(screen.getByRole('button', { name: 'Check evidence' })).toBeVisible();
+});

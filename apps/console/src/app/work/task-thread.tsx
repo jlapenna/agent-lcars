@@ -96,6 +96,7 @@ async function Delivery({ href }: { href: string }) {
         Updated <RelativeTime iso={pr.observedAt} variant="compact" />
       </small>
       <AcceptancePanel
+        inDelivery
         anchor={'acceptance-' + key}
         key={key + '@' + item.headSha}
         repo={repo}

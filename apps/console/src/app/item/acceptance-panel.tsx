@@ -15,11 +15,14 @@ export function AcceptancePanel({
   repo,
   number,
   anchor,
+  inDelivery = false,
   workId,
 }: {
   repo: string;
   number: number;
   anchor?: string;
+  /** The surrounding delivery already links the PR. */
+  inDelivery?: boolean;
   workId?: string;
 }) {
   const [result, setResult] = useState<Result>();
@@ -79,12 +82,14 @@ export function AcceptancePanel({
         }
       >
         <Stack gap="xs" style={{ overflowWrap: 'anywhere' }}>
-          <Text size="sm">
-            <a href={pr}>
-              {repo}#{number}
-            </a>
-            {result && ' · ' + result.head.slice(0, 12)}
-          </Text>
+          {!inDelivery && (
+            <Text size="sm">
+              <a href={pr}>
+                {repo}#{number}
+              </a>
+            </Text>
+          )}
+          {result && <Text size="sm">Head · {result.head.slice(0, 12)}</Text>}
           {result === null && (
             <Text role="alert">Acceptance evidence is unavailable.</Text>
           )}
