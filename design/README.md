@@ -11,7 +11,7 @@ from it when it changes.
 [`assets/icons/github-avatar.svg`](assets/icons/github-avatar.svg) is the
 transparent GitHub App avatar source: the same glyph geometry and colors as
 `app-icon.svg`, with its background rectangle removed and the view box tightened
-to leave 10% padding on each side (the glyph fills 80% of the square).
+to leave at least 10% padding on each side (the star fills 80% of the height).
 [`assets/icons/github-avatar.png`](assets/icons/github-avatar.png) is its
 512×512 PNG export, ready to upload in the GitHub App's **Display information**
 settings. Regenerate it from the SVG after changing the source, preserving alpha:

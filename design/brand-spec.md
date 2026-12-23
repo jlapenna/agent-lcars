@@ -9,8 +9,8 @@ flat square controls, and a single concentric elbow that frames the page.
 
 ## Logo
 
-A four-point navigation star sits inside a tilted, segmented orbit. The broad
-amber sweep and cool return arc borrow the curves and square cuts of the
+An amber four-point navigation star sits inside a tilted orbit. Two blue
+sweeps meet teal and violet elbows across square cuts borrowed from the
 console frame. Keep open space around the star so its silhouette holds at
 16px. Use the [app icon](assets/icons/app-icon.svg) on the dark ground and
 the [transparent mark](assets/icons/github-avatar.svg) for the GitHub avatar.
