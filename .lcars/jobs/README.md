@@ -29,3 +29,11 @@ to `agy`, then `claude`) under the built-in `repository` profile
 `OPERATIONS.md`, and component READMEs) across all four repository domains
 against `HEAD`, opens a protected PR with verified doc-only fixes when factual
 drift is found, or settles as a clean no-op with `report.md` when none exists.
+
+`skill-regressions` runs Sundays at 06:15 Pacific using the repository
+profile. It reads the previous seven days of interactive Hindsight conversations
+in this repository through the shared `repo-skill-evals discover` command.
+The LCARS Work report exposes counts, topic labels and opaque candidate IDs.
+Recover a private draft locally with `repo-skill-evals discover --days 30 --out
+drafts.json` in the same repository. Review and sanitize each draft before
+proposing a regression test. The job never edits suites or promotes candidates.
