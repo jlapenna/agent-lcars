@@ -1871,7 +1871,8 @@ describe('native delivery finalization reuses terminal outcome and session expir
     });
     expect(retired.failed).toHaveLength(1);
     expect(await pendingMonitors(f.store, at(DUE + 500 * HOUR))).toEqual([]);
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    // 3 outbox drain attempts × (1 initial + 2 Octokit GET retries on 502)
+    expect(fetchImpl).toHaveBeenCalledTimes(9);
     // Retirement is the outbox entry's alone: the binding still records the
     // unmerged PR for a human to resolve.
     expect((await f.store.readTask(f.run.task))!.task.delivery).toMatchObject({
@@ -1881,16 +1882,17 @@ describe('native delivery finalization reuses terminal outcome and session expir
   });
   it('a successful observation after failures forgets the failure clock', async () => {
     const f = await waiting();
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockImplementation(async () => openDraftPr(f.run.runId));
+    let fail = true;
+    const fetchImpl = vi.fn(async () =>
+      fail ? new Response(null, { status: 503 }) : openDraftPr(f.run.runId),
+    );
     const deps = { ...f.deps, fetchImpl };
     const entryId = `delivery/${f.run.runId}`;
 
     expect((await drainOutbox({ ...deps, now: () => at(DUE) })).failed).toEqual(
       [{ entryId, error: 'Delivery read refused (503)' }],
     );
+    fail = false;
     expect(
       (await drainOutbox({ ...deps, now: () => at(DUE + 60_000) })).failed,
     ).toEqual([]);

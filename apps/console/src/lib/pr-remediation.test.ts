@@ -269,7 +269,7 @@ function createFixture() {
       if (url.includes('/assignees')) {
         return Response.json({ assignees: [{ login: 'agent-lcars-bot' }] });
       }
-      return new Response(JSON.stringify({ id: 1 }), { status: 201 });
+      return Response.json({ id: 1 }, { status: 201 });
     },
   ) as unknown as typeof fetch;
 
