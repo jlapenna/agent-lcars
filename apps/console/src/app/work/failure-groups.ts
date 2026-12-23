@@ -81,19 +81,3 @@ export function failureGroups(items: ItemView[]) {
       };
     });
 }
-export type FailureGroup = ReturnType<typeof failureGroups>[number];
-
-export function recentQueue(items: ItemView[], review: boolean) {
-  const recent = review ? items : items.slice(0, 50);
-  const visible = new Set(recent.map((i) => i.id));
-  const grouped = new Map<string, FailureGroup>();
-  for (const group of failureGroups(items)) {
-    if (group.members.some((i) => visible.has(i.id))) {
-      for (const i of group.members) grouped.set(i.id, group);
-    }
-  }
-  return {
-    grouped,
-    items: items.filter((i) => visible.has(i.id) || grouped.has(i.id)),
-  };
-}

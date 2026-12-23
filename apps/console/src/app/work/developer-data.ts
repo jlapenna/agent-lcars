@@ -13,6 +13,7 @@ import { mayAccessStoredWork } from '../../lib/work-authorization';
 import { isWorkOperatorPrincipal } from '../../lib/work-mint';
 import { listItems } from './actions';
 import { context } from './context';
+import { failureGroups } from './failure-groups';
 import { scanWorkPages, WORK_SCAN_FILL } from './work-list-scan';
 
 async function githubWork(repo?: string) {
@@ -41,17 +42,27 @@ async function githubWork(repo?: string) {
   };
 }
 
-async function recentWork(repo?: string) {
+async function recentWork(
+  repo: string | undefined,
+  includeAutomation: boolean,
+) {
+  // Share the operator-filtered read. Keep scanning for developer tasks
+  // even if the entire first page consists of scheduled jobs.
+  const sample: ItemView[] = [];
+  const minimumSample = includeAutomation ? 200 : 0;
   const page = await scanWorkPages<ItemView, { message: string }>({
     cursor: undefined,
     scan: true,
+    minimumSample,
     list: async (cursor) => {
       const [error, data] = await listItems({
         repo,
         cursor,
-        limit: WORK_SCAN_FILL,
+        limit: Math.max(WORK_SCAN_FILL, minimumSample - sample.length),
       });
-      return error ? { error } : { page: data };
+      if (error) return { error };
+      if (includeAutomation) sample.push(...data.items);
+      return { page: data };
     },
     matches: (item) =>
       item.origin.channel !== 'cron' &&
@@ -60,7 +71,18 @@ async function recentWork(repo?: string) {
       item.issue?.state !== 'closed',
   });
   if ('error' in page) throw new Error(page.error.message);
-  return page;
+  const items = sample.slice(0, minimumSample);
+  return {
+    ...page,
+    items: page.items.slice(0, WORK_SCAN_FILL),
+    automation: includeAutomation
+      ? {
+          groups: failureGroups(items),
+          sampleSize: items.length,
+          truncated: sample.length > items.length || !!page.nextCursor,
+        }
+      : undefined,
+  };
 }
 
 async function decisions(repo?: string) {
@@ -78,9 +100,13 @@ async function decisions(repo?: string) {
   );
 }
 
-export async function developerData(repo: string | undefined, admin: boolean) {
+export async function developerData(
+  repo: string | undefined,
+  admin: boolean,
+  includeAutomation = false,
+) {
   const [recent, parks, github] = await Promise.allSettled([
-    recentWork(repo),
+    recentWork(repo, includeAutomation),
     decisions(repo),
     admin ? githubWork(repo) : undefined,
   ]);
@@ -102,6 +128,8 @@ export async function developerData(repo: string | undefined, admin: boolean) {
   if (github.status === 'rejected' || github.value?.partial)
     warnings.push('GitHub activity may be incomplete.');
   return {
+    automation:
+      recent.status === 'fulfilled' ? recent.value.automation : undefined,
     native: [...native.values()],
     github: github.status === 'fulfilled' ? (github.value?.items ?? []) : [],
     warnings,

@@ -34,17 +34,19 @@ export async function scanWorkPages<T, E>({
   cursor,
   matches,
   scan,
-  fill = WORK_SCAN_FILL,
+  minimumSample = 0,
 }: {
   list: WorkScanList<T, E>;
   cursor: string | undefined;
   matches: (item: T) => boolean;
   /** False reads exactly one page: nothing is filtered away. */
   scan: boolean;
-  fill?: number;
+  /** Optional minimum number of items before applying the view filter. */
+  minimumSample?: number;
 }): Promise<WorkScanResult<T, E>> {
   const items: T[] = [];
   let pages = 0;
+  let sampled = 0;
   let next = cursor;
   do {
     const result = await list(next);
@@ -54,12 +56,13 @@ export async function scanWorkPages<T, E>({
         : { items, pages, nextCursor: next, stoppedOn: result.error };
     }
     pages += 1;
+    sampled += result.page.items.length;
     items.push(...result.page.items.filter(matches));
     next = result.page.nextCursor;
   } while (
     scan &&
     next !== undefined &&
-    items.length < fill &&
+    (items.length < WORK_SCAN_FILL || sampled < minimumSample) &&
     pages < WORK_SCAN_MAX_PAGES
   );
   return { items, pages, ...(next === undefined ? {} : { nextCursor: next }) };

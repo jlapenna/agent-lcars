@@ -109,3 +109,39 @@ it('keeps native tasks available when decision data is unavailable', async () =>
   expect(view.native.map((row) => row.id)).toEqual(['retry']);
   expect(view.warnings).toHaveLength(2);
 });
+
+it('groups scheduled errors separately without crowding older developer work out of the queue', async () => {
+  const day = '2026-12-20T15:00:00.000Z';
+  const job = {
+    ...task,
+    origin: { ...origin, channel: 'cron' },
+    spec: { ...spec, title: 'skill-evals · acme/web' },
+    createdAt: day,
+    updatedAt: day,
+    runs: [
+      {
+        pipeline: 'goose',
+        createdAt: day,
+        result: { summary: 'agent-failed', message: 'Server error' },
+      },
+    ],
+  };
+  native
+    .mockResolvedValueOnce([
+      null,
+      {
+        items: Array.from({ length: 200 }, (_, i) => ({
+          ...job,
+          id: String(i),
+        })),
+        nextCursor: 'older',
+      },
+    ])
+    .mockResolvedValueOnce([null, { items: [{ ...task, id: 'retry' }] }]);
+  cards.mockResolvedValueOnce([]);
+  const view = await developerData('acme/web', false, true);
+  expect(view.native.map((i) => i.id)).toEqual(['retry']);
+  expect(view.automation?.groups).toHaveLength(1);
+  expect(view.automation?.groups[0]?.members).toHaveLength(200);
+  expect(view.automation?.truncated).toBe(true);
+});

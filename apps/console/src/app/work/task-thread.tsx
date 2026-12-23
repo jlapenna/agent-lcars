@@ -14,6 +14,7 @@ import { getTaskDetail } from '../../lib/task-detail';
 import { repoKey } from '../../lib/watched-repo';
 import { ConsoleMarkdown } from '../console-markdown';
 import { HumanNeededSummary } from '../human-needed-summary';
+import { AcceptancePanel } from '../item/acceptance-panel';
 import { nativeItemActions } from '../item/item-page';
 import { ItemOverflowMenu } from '../item-overflow-menu';
 import { RelativeTime } from '../relative-time';
@@ -94,6 +95,12 @@ async function Delivery({ href }: { href: string }) {
       <small>
         Updated <RelativeTime iso={pr.observedAt} variant="compact" />
       </small>
+      <AcceptancePanel
+        anchor={'acceptance-' + key}
+        key={key + '@' + item.headSha}
+        repo={repo}
+        number={anchor.number}
+      />
       {pr.state === 'open' && <ReviewWait repo={repo} number={anchor.number} />}
       {!!pr.checkRuns?.length && (
         <details>

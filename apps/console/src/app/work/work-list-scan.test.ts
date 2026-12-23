@@ -114,7 +114,7 @@ it('fills a scoped failure sample past unrelated pages', async () => {
   const result = await scanWorkPages({
     list,
     scan: true,
-    fill: 200,
+    minimumSample: 200,
     cursor: undefined,
     matches: () => true,
   });

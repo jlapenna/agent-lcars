@@ -150,7 +150,11 @@ function TaskRow({
 }
 
 async function TaskList({ repo, queue, isAdmin }: Scope) {
-  const { native, github, warnings } = await developerData(repo, isAdmin);
+  const { native, github, warnings, automation } = await developerData(
+    repo,
+    isAdmin,
+    queue === 'all' || queue === 'review',
+  );
   const sections = workQueue(native, queue);
   const pulls =
     repo && queue === 'all'
@@ -292,6 +296,64 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
           </section>
         );
       })}
+      {automation && automation.groups.length > 0 && (
+        <section aria-label="Automation" className="desk-failures">
+          <h2>
+            Automation{' '}
+            <span>
+              {automation.groups.length} failure{' '}
+              {automation.groups.length === 1 ? 'group' : 'groups'}
+            </span>
+          </h2>
+          {automation.groups.map((g) => {
+            const times = g.members
+              .map((i) => i.createdAt.slice(11, 16))
+              .sort();
+            return (
+              <details key={g.members[0]?.id}>
+                <summary>
+                  <strong>
+                    {g.members.length} {g.family} failures
+                  </strong>{' '}
+                  · {g.repositories}{' '}
+                  {g.repositories === 1 ? 'repository' : 'repositories'} ·{' '}
+                  {g.pipeline}
+                  <span>
+                    {g.day} · {times[0]}–{times.at(-1)} UTC
+                  </span>
+                  <span>{g.message.slice(0, 240)}</span>
+                </summary>
+                <p>
+                  Cause unknown
+                  {g.lastDay && (
+                    <>
+                      {' '}
+                      · {g.lastDay} ·{' '}
+                      {g.previous.filter((i) => i.state === 'done').length} of{' '}
+                      {g.previous.length} completed in sample
+                    </>
+                  )}
+                </p>
+                {g.members.map((item) => (
+                  <TaskRow
+                    key={item.id}
+                    href={'/work/' + item.id}
+                    title={workTitle(item)}
+                    project={workRepository(item.spec)}
+                    label="Run failed"
+                    updated={item.updatedAt}
+                    action="Inspect"
+                  />
+                ))}
+              </details>
+            );
+          })}
+          <p>
+            Grouped across {automation.sampleSize} recent items
+            {automation.truncated ? ' · Older items excluded' : ''}
+          </p>
+        </section>
+      )}
       <Link
         className="desk-search"
         href={items ? items.work + '&view=items' : '/work?view=items'}

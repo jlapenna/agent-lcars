@@ -1,7 +1,7 @@
 import type { ItemView } from '@agent-lcars/work/derive';
 import { expect, it } from 'vitest';
 
-import { failureGroups, recentQueue } from './failure-groups';
+import { failureGroups } from './failure-groups';
 import { pullRequest, requestText } from './thread-history';
 import { homeLink, queueName, workQueue } from './work-queue';
 
@@ -114,15 +114,14 @@ it('groups only equivalent scheduled failures across the recent page boundary', 
     older,
     cron('20', 'Timeout'),
   ];
-  const result = recentQueue(list, false);
-  expect(result.items).toHaveLength(68);
-  expect(result.grouped.size).toBe(19);
-  expect(result.grouped.get('0')).toMatchObject({
+  const result = failureGroups(list);
+  expect(result).toHaveLength(1);
+  expect(result[0]?.members).toEqual(failures);
+  expect(result[0]).toMatchObject({
     repositories: 14,
     previous: [older],
     family: 'skill-evals',
   });
-  expect(recentQueue(list, true).items).toEqual(list);
 });
 it('keeps manual runs, other days, pipelines, categories and empty failures separate', () => {
   const f = cron('0');
