@@ -406,7 +406,10 @@ export const workRouter = os.router({
     },
   ),
   maintenanceTick: cron.maintenanceTick.handler(async ({ context }) => {
-    const result = await handleReconcile(context.runtime);
+    const result = await handleReconcile(
+      context.runtime,
+      context.deferScheduledDreams,
+    );
     if (result.status !== 200) {
       throw new ORPCError('INTERNAL_SERVER_ERROR', {
         message: 'maintenance tick failed',

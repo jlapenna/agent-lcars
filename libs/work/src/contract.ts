@@ -290,6 +290,15 @@ const base = oc.meta(openapi({ tags: ['items'], spec: withBearer }));
 export const maintenanceTickOutputSchema = z.strictObject({
   jobCredentials: jobCredentialObservationSchema.optional(),
   repositoryAgents: repositoryAgentObservationSchema.optional(),
+  dreamSuccesses: z
+    .array(
+      z.strictObject({
+        repository: z.string().min(1).max(160),
+        lastSuccess: z.iso.datetime().nullable(),
+      }),
+    )
+    .max(32)
+    .optional(),
   queueBacklog: z
     .strictObject({
       observedAt: z.iso.datetime(),

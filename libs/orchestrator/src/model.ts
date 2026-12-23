@@ -698,6 +698,12 @@ export const runSchema = z.strictObject({
 /** Input records admit pre-priority history; the schema's output fills normal. */
 export type Run = z.input<typeof runSchema>;
 
+export function isScheduledDream(run: Run) {
+  return (
+    run.pipeline === 'opencode' && run.params?.['scheduledDream'] === 'true'
+  );
+}
+
 export function hasOperatorReviewRequest(
   run: Pick<
     Run,

@@ -1092,6 +1092,7 @@ export class MemoryStore implements OrchestratorStore {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
     automaticReviewsEnabledSince?: string | null;
@@ -1112,6 +1113,7 @@ export class MemoryStore implements OrchestratorStore {
       this.#priorityPositions,
       Object.fromEntries(this.#credentialWindows),
       input.reviewOnly,
+      input.deferScheduledDreams,
     );
     if (candidate === undefined) return undefined;
     const claimed = claimQueuedRun(candidate, input);

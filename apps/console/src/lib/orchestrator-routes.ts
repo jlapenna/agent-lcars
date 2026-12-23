@@ -19,6 +19,8 @@ import {
 } from '@agent-lcars/orchestrator';
 import {
   type JobCredentialObservation,
+  type MaintenanceTickOutput,
+  maintenanceTickOutputSchema,
   type RepositoryAgentObservation,
   repositoryAgentObservationSchema,
 } from '@agent-lcars/work';
@@ -97,6 +99,7 @@ export interface OrchestratorRouteDeps {
     options?: { includePausedReviewWait?: boolean },
   ) => Promise<PullRequestReviewState | null>;
   executeRepositoryJobs?: (deadline: number) => Promise<void>;
+  observeDreams?: () => Promise<MaintenanceTickOutput['dreamSuccesses']>;
   observeJobCredentials?: () => Promise<JobCredentialObservation>;
   /** Repository-owned agent catalog health; a failed read omits it. */
   observeRepositoryAgents?: () => Promise<RepositoryAgentObservation>;
@@ -967,6 +970,7 @@ async function withinDeadline<T>(
  */
 export async function handleReconcile(
   deps: OrchestratorRouteDeps,
+  deferScheduledDreams = false,
 ): Promise<RouteResult> {
   try {
     // Leave headroom inside the production ticker’s 60-second HTTP deadline.
@@ -1007,6 +1011,11 @@ export async function handleReconcile(
     // the same deadline: a failed or slow catalog read omits the observation
     // (the executor reports it unavailable) and never fails or delays
     // maintenance past the executor's HTTP deadline.
+    const dreams = withinDeadline(
+      deps.observeDreams?.(),
+      modelDeadline,
+      'Hindsight dreams',
+    );
     const repositoryAgentObservation = withinDeadline(
       deps.observeRepositoryAgents?.(),
       modelDeadline,
@@ -1021,7 +1030,10 @@ export async function handleReconcile(
         const observedAt = new Date().toISOString();
         return {
           observedAt,
-          providers: projectQueuedBacklog(runs, observedAt, cooldowns, holds),
+          providers: projectQueuedBacklog(runs, observedAt, cooldowns, {
+            ...holds,
+            deferScheduledDreams,
+          }),
         };
       }),
       modelDeadline,
@@ -1052,40 +1064,43 @@ export async function handleReconcile(
     // Optional health telemetry is attached only when it is valid on the
     // wire and the whole reply still fits the executor's 64 KiB limit; it
     // never turns a completed maintenance pass into a failed one.
-    const repositoryAgents = fitObservation(observed, {
-      jobCredentials,
-      credentialRecovery,
-      queueBacklog,
+    const dreamSuccesses =
+      maintenanceTickOutputSchema.shape.dreamSuccesses.safeParse(
+        await dreams,
+      ).data;
+    const body = {
+      ...(jobCredentials === undefined ? {} : { jobCredentials }),
+      ...(queueBacklog === undefined ? {} : { queueBacklog }),
+      ...(credentialRecovery === undefined ? {} : { credentialRecovery }),
       lost: swept.lost.map((run) => run.runId),
       retried: swept.retried,
       rerouted,
       dispatched: drained.dispatched,
       reported: drained.reported,
-      outboxDrainFailed: drained.failed,
-    });
-    return {
-      status: 200,
-      body: {
-        ...(jobCredentials === undefined ? {} : { jobCredentials }),
-        ...(repositoryAgents === undefined ? {} : { repositoryAgents }),
-        ...(queueBacklog === undefined ? {} : { queueBacklog }),
-        ...(credentialRecovery === undefined ? {} : { credentialRecovery }),
-        lost: swept.lost.map((run) => run.runId),
-        retried: swept.retried,
-        rerouted,
-        dispatched: drained.dispatched,
-        reported: drained.reported,
-        outboxProcessed,
-        outboxContinuationNeeded: outboxProcessed === outboxLimit,
-        // #1548: the drain itself now logs every per-entry failure (see
-        // `orchestrator-dispatch.ts`'s `logOutboxFailure`), but surfacing it
-        // here means a reconcile run's response already shows an outbox
-        // problem without needing a separate log lookup.
-        ...(drained.failed.length === 0
-          ? {}
-          : { outboxDrainFailed: drained.failed }),
-      },
+      outboxProcessed,
+      outboxContinuationNeeded: outboxProcessed === outboxLimit,
+      // #1548: the drain itself now logs every per-entry failure (see
+      // `orchestrator-dispatch.ts`'s `logOutboxFailure`), but surfacing it
+      // here means a reconcile run's response already shows an outbox
+      // problem without needing a separate log lookup.
+      ...(drained.failed.length === 0
+        ? {}
+        : { outboxDrainFailed: drained.failed }),
     };
+    const repositoryAgents = fitObservation(observed, body);
+    const response = {
+      ...body,
+      ...(repositoryAgents === undefined ? {} : { repositoryAgents }),
+    };
+    if (dreamSuccesses !== undefined) {
+      const withDreams = { ...response, dreamSuccesses };
+      if (
+        Buffer.byteLength(JSON.stringify(withDreams)) <=
+        MAINTENANCE_REPLY_BUDGET_BYTES
+      )
+        return { status: 200, body: withDreams };
+    }
+    return { status: 200, body: response };
   } catch (error) {
     return internalError('reconcile', error);
   }
