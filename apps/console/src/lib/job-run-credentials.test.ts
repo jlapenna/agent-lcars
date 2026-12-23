@@ -331,6 +331,10 @@ it('appends Outline artifact instructions to served Goose recipe briefs when pro
   const response = await request('recipe');
   expect(response.status).toBe(200);
   expect(response.body.fileRecipeText).toContain('## Artifact outputs');
-  expect(response.body.fileRecipeText).toContain('outline-share');
-  expect(response.body.definition.recipeText).toContain('outline-share');
+  expect(response.body.fileRecipeText).toContain(
+    'lcars artifact publish outline',
+  );
+  expect(response.body.definition.recipeText).toContain(
+    'lcars artifact publish outline',
+  );
 });

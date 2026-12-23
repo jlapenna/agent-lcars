@@ -1,0 +1,361 @@
+import { createHash } from 'node:crypto';
+
+import {
+  type ArtifactSource,
+  artifactUpsertInputSchema,
+  DEFAULT_ARTIFACT_LIST_LIMIT,
+} from '@agent-lcars/work';
+
+import {
+  defaultSessionEventsCommandDeps,
+  executeSessionEventsCommand,
+} from '../session-events-command';
+import { publishGarage } from './garage-adapter';
+import { fetchOutlineFeedback, publishOutline } from './outline-adapter';
+import { type ArtifactTransport, createArtifactTransport } from './transport';
+
+export const ARTIFACT_CLI_USAGE = [
+  'usage:',
+  '  lcars artifact publish outline (--title "<text>" | --doc <id-or-url>) [--replace [--force-replace] | --append] [--summary "<text>" | --summary-file <path>] [--collection <name>] [--viewer <slug>] [--watch | --no-watch] [--json] [FILE...]',
+  '  lcars artifact publish garage --prefix <prefix> [--bucket <name>] [--rclone-config <path>] [--title "<text>"] [--json] <FILE_OR_DIR...>',
+  '  lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]',
+  '  lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch] [--json]',
+  '  lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--limit <n>] [--json]',
+  '  lcars artifact get <id> [--json]',
+].join('\n');
+
+export interface ArtifactCommandDeps {
+  readonly env: NodeJS.ProcessEnv;
+  readonly stdout: (line: string) => void;
+  readonly stderr: (line: string) => void;
+  readonly fetchImpl?: typeof fetch;
+  readonly transport?: ArtifactTransport;
+  readonly readSecret?: (name: string) => string | undefined;
+  readonly watchKey?: (key: string) => Promise<{ ok: boolean; error?: string }>;
+  readonly runRclone?: (args: readonly string[]) => {
+    readonly status: number | null;
+    readonly stderr: string;
+  };
+}
+
+export function defaultArtifactCommandDeps(
+  env: NodeJS.ProcessEnv = process.env,
+): ArtifactCommandDeps {
+  return {
+    env,
+    stdout: (line) => process.stdout.write(`${line}\n`),
+    stderr: (line) => process.stderr.write(`${line}\n`),
+    watchKey: async (key) => {
+      const errLines: string[] = [];
+      const baseDeps = defaultSessionEventsCommandDeps(env);
+      const code = await executeSessionEventsCommand(['watch', key], {
+        ...baseDeps,
+        stdout: () => undefined,
+        stderr: (line) => errLines.push(line),
+      });
+      return code === 0
+        ? { ok: true }
+        : { ok: false, error: errLines.join('; ') || `exit ${code}` };
+    },
+  };
+}
+
+function parseFlags(argv: readonly string[]): {
+  readonly flags: Map<string, string | boolean>;
+  readonly positional: string[];
+} {
+  const flags = new Map<string, string | boolean>();
+  const positional: string[] = [];
+  const valueFlags = new Set([
+    '--title',
+    '--doc',
+    '--summary',
+    '--summary-file',
+    '--collection',
+    '--viewer',
+    '--bucket',
+    '--prefix',
+    '--rclone-config',
+    '--since',
+    '--provider',
+    '--display-name',
+    '--external-id',
+    '--source',
+    '--watch',
+    '--session',
+    '--host',
+    '--work',
+    '--job',
+    '--limit',
+  ]);
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--') {
+      positional.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg === '--watch') {
+      const next = argv[i + 1];
+      if (next && !next.startsWith('--')) {
+        flags.set('--watch', next);
+        i += 1;
+      } else {
+        flags.set('--watch', true);
+      }
+      continue;
+    }
+    if (valueFlags.has(arg)) {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error(`Missing value for ${arg}`);
+      }
+      flags.set(arg, next);
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--')) {
+      flags.set(arg, true);
+      continue;
+    }
+    positional.push(arg);
+  }
+  return { flags, positional };
+}
+
+function strFlag(
+  flags: Map<string, string | boolean>,
+  name: string,
+): string | undefined {
+  const v = flags.get(name);
+  return typeof v === 'string' ? v : undefined;
+}
+
+export async function executeArtifactCommand(
+  argv: readonly string[],
+  deps: ArtifactCommandDeps,
+): Promise<number> {
+  if (
+    argv.length === 0 ||
+    argv[0] === '--help' ||
+    argv[0] === '-h' ||
+    argv[0] === 'help'
+  ) {
+    deps.stderr(ARTIFACT_CLI_USAGE);
+    return argv.length === 0 ? 2 : 0;
+  }
+
+  const sub = argv[0];
+  const transport =
+    deps.transport ??
+    createArtifactTransport({ env: deps.env, fetchImpl: deps.fetchImpl });
+
+  try {
+    if (sub === 'publish') {
+      const provider = argv[1];
+      if (!provider || provider === '--help' || provider === '-h') {
+        deps.stderr(ARTIFACT_CLI_USAGE);
+        return provider ? 0 : 2;
+      }
+      const { flags, positional } = parseFlags(argv.slice(2));
+      const asJson = flags.get('--json') === true;
+
+      if (provider === 'outline') {
+        const result = await publishOutline(
+          {
+            title: strFlag(flags, '--title'),
+            doc: strFlag(flags, '--doc'),
+            replace: flags.get('--replace') === true,
+            forceReplace: flags.get('--force-replace') === true,
+            summary: strFlag(flags, '--summary'),
+            summaryFile: strFlag(flags, '--summary-file'),
+            collection: strFlag(flags, '--collection'),
+            viewer: strFlag(flags, '--viewer'),
+            watch: flags.has('--watch'),
+            noWatch: flags.get('--no-watch') === true,
+            files: positional,
+          },
+          {
+            env: deps.env,
+            fetchImpl: deps.fetchImpl,
+            transport,
+            readSecret: deps.readSecret,
+            watchDoc: deps.watchKey,
+          },
+        );
+        if (result.watchWarning) deps.stderr(result.watchWarning);
+        deps.stdout(asJson ? JSON.stringify(result) : result.url);
+        return 0;
+      }
+
+      if (provider === 'garage') {
+        const result = await publishGarage(
+          {
+            bucket: strFlag(flags, '--bucket'),
+            prefix: strFlag(flags, '--prefix'),
+            rcloneConfig: strFlag(flags, '--rclone-config'),
+            title: strFlag(flags, '--title'),
+            sources: positional,
+          },
+          {
+            env: deps.env,
+            transport,
+            runRclone: deps.runRclone,
+          },
+        );
+        deps.stdout(asJson ? JSON.stringify(result) : result.uri);
+        return 0;
+      }
+
+      deps.stderr(
+        `Unknown artifact provider "${provider}". Built-in providers: outline, garage. Use \`lcars artifact register\` for external services.`,
+      );
+      return 2;
+    }
+
+    if (sub === 'feedback') {
+      const { flags, positional } = parseFlags(argv.slice(1));
+      const target = positional[0];
+      if (!target) {
+        deps.stderr(ARTIFACT_CLI_USAGE);
+        return 2;
+      }
+      const envelope = await fetchOutlineFeedback(
+        target,
+        { since: strFlag(flags, '--since') },
+        {
+          env: deps.env,
+          fetchImpl: deps.fetchImpl,
+          transport,
+          readSecret: deps.readSecret,
+        },
+      );
+      deps.stdout(JSON.stringify(envelope, null, 2));
+      return 0;
+    }
+
+    if (sub === 'register') {
+      const { flags, positional } = parseFlags(argv.slice(1));
+      const target = positional[0];
+      const title = strFlag(flags, '--title');
+      const provider = strFlag(flags, '--provider');
+      if (!target || !title || !provider) {
+        deps.stderr(ARTIFACT_CLI_USAGE);
+        return 2;
+      }
+      const isUri = target.startsWith('lcars://artifact/');
+      const viewerUrl = isUri ? undefined : target;
+      const externalId =
+        strFlag(flags, '--external-id') ??
+        (isUri
+          ? target.slice(`lcars://artifact/${provider}/`.length)
+          : createHash('sha256').update(target).digest('hex').slice(0, 32));
+      const uri = isUri ? target : `lcars://artifact/${provider}/${externalId}`;
+      const rawSource = strFlag(flags, '--source') ?? 'register';
+      const source: ArtifactSource =
+        rawSource === 'hook-passive' ? 'hook-passive' : 'register';
+      const watchKey = strFlag(flags, '--watch');
+      const viewer = strFlag(flags, '--viewer');
+      const displayName = strFlag(flags, '--display-name');
+
+      const parsedInput = artifactUpsertInputSchema.safeParse({
+        uri,
+        provider,
+        ...(viewer ? { viewer } : {}),
+        ...(displayName ? { displayName } : {}),
+        externalId,
+        title,
+        ...(viewerUrl ? { viewerUrl } : {}),
+        ...(watchKey ? { watchKey } : {}),
+        totalFiles: 0,
+        files: [],
+        source,
+      });
+      if (!parsedInput.success) {
+        deps.stderr(
+          `Invalid artifact register input: ${parsedInput.error.issues[0]?.message ?? 'validation failed'}`,
+        );
+        return 2;
+      }
+
+      const upserted = await transport.upsert(parsedInput.data);
+      if (!upserted.ok) {
+        deps.stderr(upserted.error);
+        return 1;
+      }
+      if (watchKey && flags.get('--no-watch') !== true && deps.watchKey) {
+        const watched = await deps.watchKey(watchKey);
+        if (!watched.ok) {
+          deps.stderr(
+            `Artifact registered, but watch registration failed: ${watched.error ?? 'unknown error'}`,
+          );
+        }
+      }
+      if (flags.get('--json') === true) {
+        deps.stdout(JSON.stringify(upserted.artifact));
+      } else {
+        deps.stdout(upserted.artifact.viewerUrl ?? upserted.artifact.uri);
+      }
+      return 0;
+    }
+
+    if (sub === 'list') {
+      const { flags } = parseFlags(argv.slice(1));
+      const rawLimit = strFlag(flags, '--limit');
+      const limit = rawLimit ? Number(rawLimit) : DEFAULT_ARTIFACT_LIST_LIMIT;
+      const res = await transport.list({
+        sessionId: strFlag(flags, '--session'),
+        host: strFlag(flags, '--host'),
+        workId: strFlag(flags, '--work'),
+        jobOccurrence: strFlag(flags, '--job'),
+        limit,
+      });
+      if (!res.ok) {
+        deps.stderr(res.error);
+        return 1;
+      }
+      if (flags.get('--json') === true) {
+        deps.stdout(JSON.stringify({ artifacts: res.artifacts }));
+      } else if (res.artifacts.length === 0) {
+        deps.stdout('No artifacts registered.');
+      } else {
+        for (const a of res.artifacts) {
+          const badge = a.displayName ?? a.viewer ?? a.provider;
+          deps.stdout(
+            `${a.id.slice(0, 12)}  [${badge}]  v${a.revision}  ${a.title}  ${a.viewerUrl ?? a.uri}`,
+          );
+        }
+      }
+      return 0;
+    }
+
+    if (sub === 'get') {
+      const { flags, positional } = parseFlags(argv.slice(1));
+      const id = positional[0];
+      if (!id) {
+        deps.stderr(ARTIFACT_CLI_USAGE);
+        return 2;
+      }
+      const res = await transport.get(id);
+      if (!res.ok) {
+        deps.stderr(res.error);
+        return 1;
+      }
+      if (!res.artifact) {
+        deps.stderr(`Artifact ${id} not found`);
+        return 1;
+      }
+      deps.stdout(
+        flags.get('--json') === true
+          ? JSON.stringify(res.artifact)
+          : JSON.stringify(res.artifact, null, 2),
+      );
+      return 0;
+    }
+
+    deps.stderr(ARTIFACT_CLI_USAGE);
+    return 2;
+  } catch (error) {
+    deps.stderr(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}
