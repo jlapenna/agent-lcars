@@ -12,7 +12,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { WorkContext } from './work-mint';
 import { requestReply } from './work-reply';
-import { resumeUriFor, selectResumeSession } from './work-resume-session';
+import {
+  resumeUriFor,
+  selectResumeSession,
+  sessionSelection,
+} from './work-resume-session';
 
 /** A minimal, valid `IssueAgentSessionDoc` -- every field the type
  *  requires, none of the ones it doesn't. Mirrors `work-router.test.ts`'s
@@ -107,6 +111,9 @@ describe('selectResumeSession', () => {
     });
     expect(selectResumeSession([root, child], runIds, 'codex')).toBe(root);
     expect(selectResumeSession([child], runIds, 'codex')).toBeUndefined();
+    expect(sessionSelection([child], runIds, 'codex')).toEqual({
+      freshReason: 'no-session',
+    });
   });
 
   it('selects an antigravity session for an agy reply using transcriptGcsUri', () => {
@@ -134,6 +141,9 @@ describe('selectResumeSession', () => {
     // resumable, and selecting it would resume into redaction markers.
     const doc = session({ agent: 'opencode', resumeGcsUri: undefined });
     expect(selectResumeSession([doc], runIds, 'opencode')).toBeUndefined();
+    expect(sessionSelection([doc], runIds, 'opencode')).toEqual({
+      freshReason: 'missing-archive',
+    });
   });
 
   it('selects an opencode session that has a raw export', () => {
@@ -406,6 +416,7 @@ describe('requestReply', () => {
     expect(await store.readRun(old.runId)).toMatchObject({ state: 'canceled' });
     expect(await store.readActiveRun(ANCHOR)).toMatchObject({
       pipeline: 'opencode',
+      sessionDecision: { reason: 'provider-changed' },
       params: { reply: '/opencode Retry the original task.' },
     });
     expect((await store.readTask(ANCHOR))?.task.work).toEqual(first.task.work);

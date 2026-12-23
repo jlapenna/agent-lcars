@@ -97,6 +97,24 @@ function delivery(overrides: {
 }
 
 describe('attemptTaggedReplyResume', () => {
+  it('keeps a tagged pull request reply outside issue metrics', async () => {
+    const { orchestrator, deps, store } = fixture();
+    await parkTask(orchestrator);
+    const event = delivery({});
+    const result = await attemptTaggedReplyResume(deps, {
+      ...event,
+      payload: {
+        ...event.payload,
+        issue: { ...event.payload.issue, pull_request: {} },
+      },
+    });
+    expect(result?.status).toBe(200);
+    expect(
+      (await store.listRuns({ repo: REPO, issue: ISSUE })).at(-1)
+        ?.sessionDecision?.scope,
+    ).toBe('pr');
+  });
+
   it('resumes the session when a tagged comment lands on a parked anchor', async () => {
     const { orchestrator, deps, store } = fixture();
     await parkTask(orchestrator);

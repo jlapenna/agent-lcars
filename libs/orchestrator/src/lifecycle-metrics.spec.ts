@@ -76,6 +76,85 @@ function delivered(
   };
 }
 
+it('counts settled issue decisions once per pipeline, separating unavailable proof from a failure', () => {
+  const issue = (
+    id: string,
+    reason: NonNullable<Run['sessionDecision']>['reason'],
+    over: Partial<Run> = {},
+  ): Run => ({
+    ...delivered(),
+    runId: id,
+    sessionDecision: { scope: 'issue', reason },
+    queue: { state: 'retired', providerProcessStartedAt: createdAt },
+    ...over,
+  });
+  const restored = { status: 'restored', observedAt: createdAt } as const;
+  const confirmed = issue('1', 'resume', {
+    queue: {
+      state: 'retired',
+      providerProcessStartedAt: createdAt,
+      sessionRestore: { ...restored, resumedAt: '2026-10-10T11:41:00.000Z' },
+    },
+  });
+  const text = snapshot([
+    confirmed,
+    confirmed,
+    issue('2', 'resume', {
+      queue: {
+        state: 'retired',
+        sessionRestore: { status: 'failed', observedAt: createdAt },
+      },
+    }),
+    issue('3', 'resume', {
+      queue: {
+        state: 'retired',
+        providerProcessStartedAt: createdAt,
+        sessionRestore: restored,
+      },
+    }),
+    issue('4', 'resume'),
+    issue('5', 'explicit-fresh'),
+    issue('6', 'provider-changed'),
+    issue('7', 'missing-archive'),
+    issue('8', 'no-session', { pipeline: 'pi' }),
+    issue('9', 'resume', { requestSource: 'auto-retry' }),
+    issue('10', 'resume', { state: 'running' }),
+    issue('11', 'resume', {
+      sessionDecision: { scope: 'work', reason: 'resume' },
+    }),
+    issue('12', 'resume', {
+      events: [
+        { at: '2026-10-10T10:59:59.000Z', to: 'finished', by: 'report' },
+      ],
+    }),
+    issue('13', 'explicit-fresh', { queue: undefined }),
+    issue('14', 'selected'),
+    issue('15', 'resume', {
+      sessionDecision: { scope: 'pr', reason: 'resume' },
+    }),
+    delivered(),
+  ]);
+  expect(text).toContain(
+    'lcars_product_session_eligible_window{pipeline="claude"} 5\n',
+  );
+  expect(text).toContain(
+    'lcars_product_session_eligible_window{pipeline="pi"} 1\n',
+  );
+  for (const [outcome, count] of Object.entries({
+    confirmed: 1,
+    failed: 1,
+    unconfirmed: 3,
+    explicit_fresh: 1,
+    automatic_fresh: 2,
+  }))
+    expect(text).toContain(
+      `lcars_product_session_reuse_window{pipeline="claude",outcome="${outcome}"} ${count}\n`,
+    );
+  expect(snapshot([confirmed], { complete: false })).not.toContain(
+    'lcars_product_session_',
+  );
+});
+
 function deliveryMeasurements(original: Run) {
   const text = snapshot([original]);
   return {

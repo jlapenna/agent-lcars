@@ -30,7 +30,11 @@ import { isClosedItemState } from './session-expiry';
 import { hasCrossRepoOption } from './watched-repo';
 import { forbiddenReason, type WorkContext } from './work-mint';
 import { authorizeProviderFallback } from './work-provider-fallback';
-import { issueContinuation, resumeParamsFor } from './work-resume-session';
+import {
+  issueContinuation,
+  sessionSelection,
+  workSession,
+} from './work-resume-session';
 
 export interface ReplyRequest {
   /** The orchestrator's own anchor union: `{ workId }` for a native item,
@@ -38,6 +42,7 @@ export interface ReplyRequest {
    *  routes through exactly the machinery a native item already does --
    *  see `tagged-reply-resume.ts`. */
   task: TaskId;
+  githubKind?: 'pr' | 'issue';
   text: string;
   channel: WorkOrigin['channel'];
   principal: string;
@@ -253,24 +258,39 @@ export async function requestReply(
 
   // Cross-CLI resume is meaningless: a Codex thread cannot continue a
   // Claude session. Switching pipeline is allowed, it just starts fresh.
-  const mayResume =
-    (request.resume ?? true) && pipeline === (latest?.pipeline ?? pipeline);
+  const skip =
+    request.resume === false
+      ? 'explicit-fresh'
+      : latest && pipeline !== latest.pipeline
+        ? 'provider-changed'
+        : undefined;
   const issue = issueReferenceForTask(task.task);
-  const continuation =
-    mayResume && issue
-      ? await issueContinuation(runs, context.sessionDocsForRuns)
-      : undefined;
-  let resumeParams: Record<string, string> = {};
-  if (mayResume && !issue) {
-    const runIds = new Set(runs.map((r) => r.runId));
-    const sessions = await context.sessionDocsForRuns([...runIds]);
-    resumeParams = resumeParamsFor(sessions, runIds, pipeline);
-  }
+  const continuation = issue
+    ? await issueContinuation(
+        runs,
+        context.sessionDocsForRuns,
+        skip,
+        request.githubKind,
+      )
+    : undefined;
+  const runIds = new Set(runs.map((r) => r.runId));
+  const native = issue
+    ? undefined
+    : workSession(
+        skip
+          ? { freshReason: skip }
+          : sessionSelection(
+              await context.sessionDocsForRuns([...runIds]),
+              runIds,
+              pipeline,
+            ),
+      );
 
   const outcome = await context.runtime.orchestrator.request({
     taskId: request.task,
     requestId,
     continuation,
+    sessionDecision: native?.sessionDecision,
     pipeline,
     priority: latest?.priority ?? spec.priority ?? 'normal',
     ...(intervention === undefined ? {} : { intervention }),
@@ -316,7 +336,7 @@ export async function requestReply(
               request.fallbackPipelines ?? null,
             ),
           }),
-      ...resumeParams,
+      ...native?.params,
     },
   });
   if (isRefusal(outcome)) {

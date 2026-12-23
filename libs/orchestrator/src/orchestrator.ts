@@ -36,6 +36,7 @@ import { advanceDelivery, type DeliveryObservation } from './delivery';
 import { usesCodexCredentials } from './model';
 import {
   type DeliveryBinding,
+  type FreshSessionReason,
   type GithubAnchorProjection,
   isLive,
   isPolicyHeldAutomaticReview,
@@ -117,15 +118,17 @@ export interface RequestInput {
   pipeline: string;
   priority?: QueuePriority;
   params?: Record<string, string>;
-  /** Optional session state resolved before admission. Discard it if another
-   * run won the race or the transaction selects a different provider. */
+  sessionDecision?: Run['sessionDecision'];
+  /** Recheck any pre-admission lookup against the committed task. */
   continuation?: {
+    scope?: 'issue' | 'pr';
     afterRunId: string;
     pipeline: string;
     crossRepo: boolean;
-    resumeSessionId: string;
-    resumeTranscriptGcsUri: string;
-  };
+  } & (
+    | { resumeSessionId: string; resumeTranscriptGcsUri: string }
+    | { freshReason: FreshSessionReason }
+  );
   operatorReviewRequest?: Run['operatorReviewRequest'];
   /** Typed action provenance supplied only by a trusted admission adapter. */
   intervention?: OperationalIntervention;
@@ -193,17 +196,21 @@ function applyIssueContinuation(
   continuation: RequestInput['continuation'],
   task: Task | undefined,
   pipeline: string,
-) {
-  if (
-    continuation !== undefined &&
-    task !== undefined &&
-    continuation.pipeline === pipeline &&
-    continuation.crossRepo === (params['crossRepo'] === 'true') &&
-    continuation.afterRunId === `${taskKey(task.task)}/r${task.runCount}`
-  ) {
-    params['resumeSessionId'] = continuation.resumeSessionId;
-    params['resumeTranscriptGcsUri'] = continuation.resumeTranscriptGcsUri;
-  }
+): Run['sessionDecision'] {
+  if (!continuation || !task) return undefined;
+  const scope = continuation.scope ?? 'issue';
+  const fresh = (reason: FreshSessionReason) => ({ scope, reason });
+  if (params['replyResumeRequested'] === 'false')
+    return fresh('explicit-fresh');
+  if (continuation.afterRunId !== `${taskKey(task.task)}/r${task.runCount}`)
+    return fresh('history-changed');
+  if (continuation.pipeline !== pipeline) return fresh('provider-changed');
+  if (continuation.crossRepo !== (params['crossRepo'] === 'true'))
+    return fresh('access-changed');
+  if ('freshReason' in continuation) return fresh(continuation.freshReason);
+  params['resumeSessionId'] = continuation.resumeSessionId;
+  params['resumeTranscriptGcsUri'] = continuation.resumeTranscriptGcsUri;
+  return { scope, reason: 'resume' };
 }
 
 export class Orchestrator {
@@ -340,8 +347,17 @@ export class Orchestrator {
             : input.providerFallbackForPipeline(pipeline, latestRun);
         const params = { ...input.params, ...decisionParams };
         const { continuation } = input;
-        applyIssueContinuation(params, continuation, task?.task, pipeline);
+        const sessionDecision =
+          applyIssueContinuation(
+            params,
+            continuation && githubProjection?.kind === 'pr'
+              ? { ...continuation, scope: 'pr' }
+              : continuation,
+            task?.task,
+            pipeline,
+          ) ?? input.sessionDecision;
         const requestArgs = {
+          sessionDecision,
           now,
           taskId: input.taskId,
           requestId,
@@ -1030,6 +1046,7 @@ export class Orchestrator {
     pipeline: string;
     priority?: QueuePriority;
     params?: Record<string, string>;
+    sessionDecision?: Run['sessionDecision'];
     continuation?: RequestInput['continuation'];
   }): Promise<Decision | Refusal> {
     const now = this.clock.now();
@@ -1039,13 +1056,14 @@ export class Orchestrator {
       requestSource: 'event',
       decide: ({ task, activeRun, previousRun, requestId }) => {
         const params = { ...input.params };
-        applyIssueContinuation(
+        const sessionDecision = applyIssueContinuation(
           params,
           input.continuation,
           task?.task,
           input.pipeline,
         );
         return admitEventResume({
+          sessionDecision: sessionDecision ?? input.sessionDecision,
           now,
           task: task?.task,
           activeRun,
