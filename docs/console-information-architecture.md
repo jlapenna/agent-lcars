@@ -72,6 +72,8 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
+Jobs › Latest run links a scheduled frontend scan to its remediation workflow when created, or shows why follow-up was withheld. Workflows includes scheduled repairs for eligible operators.
+
 Jobs › Latest run shows the same milestone timeline and expandable Event
 log as the associated Work item. Include the manual or scheduled trigger,
 any fallback profile and the recorded job outcome. Keep the job outcome
@@ -104,50 +106,46 @@ without creating Work.
 
 ## Developer journeys
 
-Work Home is a review queue across repositories. Use the compact header
-without fleet readouts. Put repository scope and **New work** beside Work
-pages where space allows. Keep access to the full search in Items and
-**Answer decisions** in Inbox for admins. Forms stay in dialogs.
+Work Home is the developer workspace. The LCARS elbow frames a persistent
+rail with developer destinations and repositories. Keep automation and
+diagnostics separate. At narrow widths keep New work
+and repository choice within reach and fold secondary navigation. Use the
+shared login, role gates and account menu. Keep forms in dialogs.
 
-- Group up to 50 recent items by Review (parked and failed), In progress
-  and Finished, newest update first within each group. Show counts and
-  allow focusing one group with `?queue=review|active|finished`. These
-  counts cover the recent page. Show an escape to Items for older work.
-  Prioritize items a developer can answer or retry over source-managed work.
-  Avoid implying every parked item is a decision.
-- At desktop width show the first item immediately. Lead with the agent's
-  latest question, failure, or delivered result, safe links to the output,
-  and allowed actions. Show current instructions and execution state for
-  active work. Keep earlier rounds and technical evidence in Full details.
-  Keep the original request available in a disclosure. A failed run leads
-  with Retry, a parked item with Reply, a delivered result with Follow up.
-  A phone opens on message previews and drills into one item at a time.
-- Select an item (`?focus=<id>`) or move to the next item without losing
-  repository or group scope. Pin a selection through live updates and
-  admission, even when it leaves the group. Keep actions tied to the
-  displayed item. Back to work returns to the queue.
+**One task from request to delivery.** Both lists open the same full-page
+conversation at `?focus=<id>`. A GitHub task uses its qualified repository
+and number. Keep the original scope in the URL and the task open across
+live updates, retries, admissions and completion, even after it leaves the
+list. Provide a way back to that scope. New work opens the admitted task.
+Show the original request and each subsequent reply and outcome in order.
+Keep the action and links to the original request and latest turn within
+reach on long threads. Offer a jump to delivery when there are outputs.
+Name the return destination when coming from a specific queue.
+Collect outputs across rounds. For admins, show stored GitHub review,
+check and merge evidence for linked pull requests when available. Never
+infer merge or deployment from a completed run. Preserve access to full
+details for investigating run evidence.
 
-**Repository overview.** Choosing a repository opens its recent work
-(`?repo=owner/name`) in parallel groups for review, active tasks and
-outcomes. Collect linked GitHub pull requests from the runs in that scope
-and label them as linked work, without claiming a live PR status. Keep
-New work scoped to the repository. Opening a task or narrowing to one
-group returns to the queue and task layout. Provide a route back to the
-overview on desktop and phone.
+**Cross-repository queue.** Open on a scannable list with no automatic
+selection. Needs you, In progress and Results can each be focused with
+`?queue=review|active|finished`. Include genuine human handbacks and
+retryable failures, recent developer tasks, and, for admins, GitHub
+decisions and active work. Distinguish event waits from questions. Keep
+scheduled automation, internal summaries and job invocations out of recent
+developer work. Use bounded recent reads with an escape to all Items.
+Show missing data explicitly. Never use a GitHub key for native mutations.
 
-**Conversation.** Within a task, Latest focuses on the present action.
-Conversation shows the request, replies and agent responses in round
-order, including output links. Share the action controls between the
-views. Keep the selected view across admissions on that task. Changing
-tasks opens Latest. Leave run evidence, session IDs and routing records to
-Full details.
+**Repository overview.** Choosing a repository (`?repo=owner/name`)
+brings its questions, open pull requests, active work and recent results
+together. Preserve repository scope in New work, group links and the
+return path from a conversation.
 
-Open New work in the shared creation dialog. Its receipt on Home links back
-to the new conversation. Edits, replies and follow-ups open in dialogs on both Work item routes
-where available. Include the latest agent message for context when replying.
-Keep a dismissed creation or reply draft when reopening on the same page.
-Keep the form open on a refused edit or reply. Retry uses the existing redispatch action. Keep the session choice in
-the reply dialog or the issue retry dialog. Cancel remains available where permitted.
+**Actions.** Open creation, edits, replies and follow-ups in dialogs.
+Include the latest message when replying. Keep dismissed drafts on the same
+page and the dialog open on refusal. Keep session choice in the reply or
+issue retry dialog. Use existing action permissions for decisions, retries,
+cancellation, GitHub replies and review. Keep technical investigation in
+Full details, Sessions and Diagnostics.
 
 Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
@@ -267,8 +265,8 @@ The item page leads with the summary and Conversation. Both here and in
 Work Home, the conversation renders requests, replies and agent reports as
 GitHub Flavored Markdown through the console's shared renderer. Wide tables
 and code blocks scroll within the message. Editors retain the original text.
-Earlier rounds fold above the latest, and each round's execution evidence
-opens on demand.
+On the item page, earlier rounds fold above the latest. Each round's
+execution evidence opens on demand.
 Actions follow the exchange, then Deliverables, Source (including edit and
 source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
@@ -957,20 +955,20 @@ the accepted reply on resolution. A competing Slack answer closes the form.
 
 ## Failure groups and acceptance in Work
 
-For Home and Review, inspect the most recent 200 permitted Work items in
-the selected repository scope, scanning at most five store pages. Use the first 50 as the recent page and
-include all matching failures in that sample for any group on the page.
-Review can show groups from the full sample. Disclose the read bound and
+In Overview and Needs you, put recurring scheduled failures in a separate
+Automation section below the developer lists. Keep developer task counts,
+actions and filters independent. Inspect up to 200 recent permitted items
+in scope with at most five store pages. Disclose the sample size and
 any truncation. Group at least two failed scheduled repository jobs by UTC
 creation day, job family (including numbered shards), executing pipeline,
 result category and whitespace-normalized error. Keep other items separate.
 Show the number of items and repositories, time range, shared error, links
 to each item and available previous-day-of-execution outcomes for those jobs.
-Keep focus, Next and queue counts at item granularity. Grouping is evidence
+Grouping is evidence
 of similarity only. Never infer a cause, pause a lane or retry from it.
 
 Work detail shows acceptance for a delivered pull request and GitHub PR
-detail shows its own. Link from workflow steps by captured merge commit. Load live GitHub evidence on demand through Check evidence. Show the reviewed revision,
+detail shows its own. Include the same check in Delivery on the admin task conversation. Link from workflow steps by captured merge commit. Load live GitHub evidence on demand through Check evidence. Show the reviewed revision,
 review link, criteria, evidence, stale and unknown states separately from
 merge status. Retain prior reviews as history. A missing review, failed
 lookup or check without a result cannot establish success.

@@ -77,7 +77,7 @@ test.describe('LCARS pill nav interaction states', () => {
   test('hovering a pill tints it, and leaving restores it', async ({
     page,
   }) => {
-    await page.goto('/work');
+    await page.goto('/work?view=items');
     // Sessions, not Work: the active pill is filled, so it has a non
     // transparent background before any hover and can't show the change.
     const before = await backgroundOf(page, 'Sessions');
@@ -91,7 +91,7 @@ test.describe('LCARS pill nav interaction states', () => {
   });
 
   test('pressing a pill scales it down and releases', async ({ page }) => {
-    await page.goto('/work');
+    await page.goto('/work?view=items');
     const pill = sessionsPill(page);
     const box = await pill.boundingBox();
     expect(box).not.toBeNull();
@@ -125,7 +125,7 @@ test.describe('LCARS pill nav interaction states', () => {
         });
 
     for (const [path, labels] of [
-      ['/work', ['Work', 'Inbox', 'Sessions', 'Diagnostics']],
+      ['/work?view=items', ['Work', 'Inbox', 'Sessions', 'Diagnostics']],
       ['/', ['Bridge', 'Agents', 'Shuttlebay', 'Costs', 'Developer']],
     ] as const) {
       await page.goto(path);
@@ -147,7 +147,7 @@ test.describe('LCARS pill nav interaction states', () => {
   });
 
   test('keyboard focus actually walks the nav in order', async ({ page }) => {
-    await page.goto('/work');
+    await page.goto('/work?view=items');
     await workPill(page).focus();
     await page.keyboard.press('Tab');
     await expect(inboxPill(page)).toBeFocused();
@@ -180,7 +180,7 @@ test.describe('pill nav transitions honor prefers-reduced-motion', () => {
     test.use({ contextOptions: { reducedMotion: 'no-preference' } });
 
     test('keeps its real transition duration', async ({ page }) => {
-      await page.goto('/work');
+      await page.goto('/work?view=items');
       await expect(sessionsPill(page)).toBeVisible();
       await expect.poll(() => navTransitionSeconds(page)).toBeGreaterThan(0.05);
     });
@@ -190,7 +190,7 @@ test.describe('pill nav transitions honor prefers-reduced-motion', () => {
     test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
     test('collapses the transition to effectively zero', async ({ page }) => {
-      await page.goto('/work');
+      await page.goto('/work?view=items');
       // global.css clamps to 0.01ms rather than 0 (keeping transitionend
       // firing), so this is a threshold, not an equality.
       await expect(sessionsPill(page)).toBeVisible();

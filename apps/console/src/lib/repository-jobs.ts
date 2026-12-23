@@ -10,6 +10,7 @@ import {
 } from '@agent-lcars/orchestrator';
 import { deriveItemState, slotItemId } from '@agent-lcars/work';
 
+import { scheduleRepairs } from './frontend-remediation';
 import type { JobSecrets } from './job-secrets';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import {
@@ -602,7 +603,11 @@ export class RepositoryJobs {
           },
         };
       }
+      const { workflow, withheld } = success
+        ? scheduleRepairs(current, saved, this)
+        : {};
       return {
+        ...(workflow ? { workflow } : {}),
         job: {
           ...rest,
           ...(success
@@ -617,6 +622,8 @@ export class RepositoryJobs {
         occurrence: {
           ...saved,
           ...(artifact ? { artifact } : {}),
+          ...(workflow ? { workflowId: workflow.id } : {}),
+          ...(withheld ? { workflowWithheld: withheld } : {}),
           successful: Boolean(success),
           reconciledAt: this.deps.now().toISOString(),
         },

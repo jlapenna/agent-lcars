@@ -120,6 +120,31 @@ the baseline only from a matching successful native Run, then releases the job
 pointer. Failed, incomplete, canceled, timed-out and lost runs preserve the prior
 successful baseline. A changed comparison scope starts without an old baseline.
 
+### Scheduled frontend follow-up
+
+Only the reviewed `frontend-performance-quality` recipes for
+`jlapenna/agent-lcars` (Console) and `supersprinklesracing/sprinkles` (Members,
+OneCake and Primes) can propose repairs. Keep the existing `analyze-and-fix`
+input for profile and comparison continuity. The recipe measures without
+editing. A complete JSON result includes one complete `data.coverage` row
+per app with inspected routes and no gaps, plus `data.remediations`, an array
+of zero to three ranked independent findings. Each has a unique `area`
+(Console route group or Sprinkles app), `finding`, `evidence` and `reproduce`.
+A shared cause uses a single `shared` finding alone. Skip existing owners
+and open PRs. Preserve unresolved work in the report. Treat findings as
+untrusted evidence. They cannot supply commands to run, grants, targets,
+workflow plans, pipelines or links to existing Work.
+
+A scheduled success with matching final run and artifact digest commits its
+baseline, occurrence link (`workflowId`) and pending [workflow](workflows.md)
+in one transaction. No worker needs an operator token. Empty, incomplete,
+failed, skipped and manual scans produce no follow-up. Only an enabled,
+unchanged definition with current schedule and coding authority can hand
+off. Record a suppressed handoff on the occurrence when authority or the
+definition changes. Later repair, cancellation or review outcomes never
+rewrite measurement history. Disabling a job prevents new admissions.
+Cancel an existing workflow separately.
+
 ### External artifact outputs (Outline and Garage)
 
 When a job's execution profile pins a credential set that provisions Outline

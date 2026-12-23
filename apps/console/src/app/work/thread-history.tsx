@@ -4,7 +4,6 @@ import { ConsoleMarkdown } from '../console-markdown';
 import { ExecutionStatus } from '../execution-status';
 import { RelativeTime } from '../relative-time';
 import { clawRoundQuestion } from './event-work';
-import { resultRefs } from './result-refs';
 import { safeHttpUrl } from './safe-url';
 
 /** Quick Task appends its capture metadata to the stored description.
@@ -56,7 +55,10 @@ export function ThreadHistory({ item }: { item: ItemView }) {
             ? (run.issue?.description ?? requestText(item.spec.description))
             : undefined);
         return (
-          <li key={run.runId}>
+          <li
+            key={run.runId}
+            id={index === item.runs.length - 1 ? 'latest-turn' : undefined}
+          >
             <div className="thread-meta">
               <b>
                 Round {index + 1} · {run.pipeline}
@@ -69,17 +71,16 @@ export function ThreadHistory({ item }: { item: ItemView }) {
               </strong>
               {request && <ConsoleMarkdown>{request}</ConsoleMarkdown>}
             </div>
-            <div className="thread-response">
+            <div className="thread-response" data-testid="agent-turn">
               <strong>
                 {run.result?.summary === 'report' ? 'Report' : 'Agent'}
               </strong>
               {run.result?.message ? (
                 <ConsoleMarkdown>{run.result.message}</ConsoleMarkdown>
               ) : (
-                <p>{run.state}</p>
+                run.state !== 'running' && <p>{run.state}</p>
               )}
               <ExecutionStatus run={run} />
-              <OutputLinks refs={resultRefs(run.result)} />
             </div>
           </li>
         );
