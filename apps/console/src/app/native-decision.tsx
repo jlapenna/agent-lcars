@@ -19,6 +19,7 @@ import {
   type NativeDecisionCard,
 } from './inbox-card';
 import { WorkItemSummary } from './item/item-summary';
+import { NewSessionCheckbox } from './new-session-checkbox';
 import { RelativeTime } from './relative-time';
 import { replyAdmissionMessage } from './reply-admission-message';
 import { AgentForm, useAgentQuestion } from './work/agent-form';
@@ -50,6 +51,7 @@ export function NativeDecisionDetail({
   );
   const submitting = useRef(false);
   const [answeredRunId, setAnsweredRunId] = useState<string>();
+  const [fresh, setFresh] = useState(false);
   const [text, setText] = useState('');
   const [feedback, setFeedback] = useState<string>();
   const [pending, startTransition] = useTransition();
@@ -69,6 +71,7 @@ export function NativeDecisionDetail({
         const [error, result] = await replyToWorkItem({
           id: work.anchor.workId,
           text: body.trim(),
+          ...(decisionRunId === undefined && fresh ? { resume: false } : {}),
           ...(decisionRunId === undefined
             ? {}
             : {
@@ -82,7 +85,11 @@ export function NativeDecisionDetail({
         }
         setAnsweredRunId(parkedRunId);
         setText('');
-        const message = replyAdmissionMessage(result?.resumed === true);
+        setFresh(false);
+        const message = replyAdmissionMessage(
+          result?.resumed === true,
+          decisionRunId === undefined && fresh,
+        );
         if (onReplyAdmitted) {
           setFeedback(undefined);
           onReplyAdmitted(message);
@@ -168,6 +175,11 @@ export function NativeDecisionDetail({
             onChange={(event) => setText(event.currentTarget.value)}
             autosize
             minRows={3}
+          />
+          <NewSessionCheckbox
+            checked={fresh}
+            onChange={setFresh}
+            disabled={!canReply || pending}
           />
           <Button
             onClick={() => reply(text)}

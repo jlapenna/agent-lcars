@@ -206,6 +206,15 @@ describe('first-class issue source operations', () => {
             : { workId: first.workId! },
         ),
       ).toHaveLength(1);
+      const fresh = await dispatchIssueSource(f.context, {
+        ...input,
+        requestId: 'rework',
+        resume: false,
+      });
+      expect((await f.store.readRun(fresh.runId))?.params).toMatchObject({
+        mode: 'reply',
+        replyResumeRequested: 'false',
+      });
     },
   );
   it('refuses a new dispatch from an oversized Linear issue', async () => {

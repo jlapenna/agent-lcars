@@ -113,6 +113,11 @@ scopes Home. Both views use the same Work permissions, reads and mutations.
    completed round. The source, recipe and GitHub admission rules still
    decide which actions are available. Keep evidence and run records
    available for investigation without interleaving them with the reply.
+   Offer **Start a new session** beside Work and Inbox agent replies,
+   GitHub issue Retrigger and Run, and issue-backed Redispatch. It starts
+   unchecked and applies only to that submission. Keep the choice with
+   the draft through sign-in or a dispatch retry. Omit it for comment-only
+   replies, pull requests and actions that always start fresh.
 
 ## Agents
 
@@ -202,8 +207,17 @@ source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
-Timeline opens in place to show all recorded events for this item, oldest
-first, with an exact UTC time and a link to the relevant run. It interleaves
+Timeline tells the story of the work, oldest first on a connected time axis
+by UTC day. Lead with the request, what interrupted it, how it resumed and
+what the agent reported or still needs. Use the item's title and concise,
+attributed result excerpts. Distinguish a successful attempt from a merged
+deliverable. Combine repeated failures and their automatic retries when the
+record supports it. Surface waits of at least a minute between dispatch and
+runner claim. Keep routine startup, heartbeat and session evidence out of
+the main story. Do not infer a cause or outcome from missing evidence.
+
+An in-place Event log retains every observation, exact UTC time, details and
+links to run records. It interleaves
 the runs' recorded transitions (including repeated states, retries, replies,
 interventions and results) with source observations, queue and provider
 milestones, session starts and last activity, delivery observations and item

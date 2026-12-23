@@ -40,6 +40,56 @@ describe('RunIssue', () => {
     dispatchSourceMock.mockResolvedValue([null, { location: '/work/ID1' }]);
   });
 
+  it('omits the new session choice for a GitHub pull request', () => {
+    render(
+      <MantineProvider>
+        <RunIssue
+          issue={{ tracker: 'github', repo: 'owner/repo', issue: 42 }}
+          sourceUrl="https://github.com/owner/repo/pull/42"
+          repository="owner/repo"
+          choices={[{ repo: 'owner/repo', pipeline: 'codex' }]}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
+  });
+
+  it('binds a new session to one GitHub Run command and its retries', async () => {
+    const issue = { tracker: 'github' as const, repo: 'owner/repo', issue: 42 };
+    dispatchSourceMock
+      .mockResolvedValueOnce([{ message: 'retry' }])
+      .mockResolvedValueOnce([{ message: 'retry' }]);
+    render(
+      <MantineProvider>
+        <RunIssue
+          issue={issue}
+          sourceUrl="https://github.com/owner/repo/issues/42"
+          repository={issue.repo}
+          choices={[{ repo: issue.repo, pipeline: 'codex' }]}
+        />
+      </MantineProvider>,
+    );
+    const run = screen.getByRole('button', { name: 'Run' });
+    const fresh = screen.getByRole('checkbox', { name: /Start a new session/ });
+    await act(async () => {
+      fireEvent.click(run);
+    });
+    fireEvent.click(fresh);
+    await act(async () => {
+      fireEvent.click(run);
+    });
+    expect(fresh).toBeChecked();
+    await act(async () => {
+      fireEvent.click(run);
+    });
+    const [first, second, retry] = dispatchSourceMock.mock.calls;
+    expect(first[0].requestId).not.toEqual(second[0].requestId);
+    expect(second[0]).toMatchObject({ issue, resume: false });
+    expect(retry).toEqual(second);
+    expect(fresh).not.toBeChecked();
+  });
+
   it('submits the refreshed repository when a mounted row rerenders from one repository to another', async () => {
     const choices = [
       { repo: 'jlapenna/old', pipeline: 'codex' as const },

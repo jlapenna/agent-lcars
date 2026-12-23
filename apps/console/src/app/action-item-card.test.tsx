@@ -469,6 +469,9 @@ describe('ActionItemCard', () => {
       renderCard(item, { kind: 'reply' });
 
       fireEvent.click(screen.getByText('@claude'));
+      expect(
+        screen.queryByRole('checkbox', { name: /Start a new session/ }),
+      ).toBeNull();
       fireEvent.change(screen.getByPlaceholderText('Reply…'), {
         target: { value: 'Fix the failing E2E checks' },
       });
@@ -480,7 +483,7 @@ describe('ActionItemCard', () => {
           item.number,
           'Fix the failing E2E checks',
           'claude',
-          true,
+          { handoff: true },
         );
       });
     });
@@ -504,7 +507,7 @@ describe('ActionItemCard', () => {
           item.number,
           'Please address this',
           'codex',
-          false,
+          { handoff: false },
         );
       });
     });
@@ -552,7 +555,7 @@ describe('ActionItemCard', () => {
 
     it('sends the refused reply, with its hand-off choice, once back from GitHub', async () => {
       vi.mocked(replyToItem).mockResolvedValueOnce(REFUSED);
-      const item = makeItem({ kind: 'pr', labels: [] });
+      const item = makeItem({ kind: 'issue', labels: [] });
       const first = render(
         <MantineProvider>
           <ActionItemCard
@@ -560,7 +563,13 @@ describe('ActionItemCard', () => {
           />
         </MantineProvider>,
       );
+      expect(
+        screen.queryByRole('checkbox', { name: /Start a new session/ }),
+      ).toBeNull();
       fireEvent.click(screen.getByText('@claude'));
+      fireEvent.click(
+        screen.getByRole('checkbox', { name: /Start a new session/ }),
+      );
       fireEvent.change(screen.getByPlaceholderText('Reply…'), {
         target: { value: 'Fix the failing E2E checks' },
       });
@@ -582,7 +591,7 @@ describe('ActionItemCard', () => {
         item.number,
         'Fix the failing E2E checks',
         'claude',
-        true,
+        { handoff: true, resume: false },
       );
       // Sent exactly once: a later render of the same card finds nothing.
       renderCard(item, { kind: 'reply' });

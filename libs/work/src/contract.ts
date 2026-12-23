@@ -563,6 +563,7 @@ export const itemsContract = {
         repo: workTargetSchema.shape.repo.optional(),
         pipeline: z.enum(PIPELINES),
         requestId: z.string().min(1).max(128),
+        resume: z.boolean().optional(),
       }),
     )
     .output(
@@ -907,6 +908,7 @@ export const itemsContract = {
         // Session ids are opaque UUIDs from the agent CLI, not ULIDs --
         // bounded generously above any real id.
         resumeSessionId: z.string().min(1).max(256).optional(),
+        resume: z.boolean().optional(),
         fallbackPipelines: fallbackPipelinesSchema.optional(),
       }),
     )

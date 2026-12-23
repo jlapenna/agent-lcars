@@ -142,6 +142,11 @@ with a buffer of that size. `--pipeline` requests a provider allowed by the call
 current grant. `--fresh` disables resume; otherwise the server selects a
 resumable session from this item's own runs, or admits a fresh session.
 
+For a single clean start, send `resume: false` to item reply, item
+redispatch or issue dispatch. Omission keeps the usual session selection.
+Redispatch rejects a fresh start combined with an explicit `resumeSessionId`.
+An issue dispatch replay returns its original admission.
+
 The CLI prints a request key before sending. Keep it and use `--request-id`
 with the same input to retry a lost response. Keys are scoped to the item
 and authenticated principal. A replay returns the original admitted run,

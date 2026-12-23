@@ -520,7 +520,7 @@ export function renderJobArtifactInstructions(
   ];
   if (hasOutline) {
     lines.push(
-      `- **Outline (\`OUTLINE_AGENT_API_KEY\` provisioned):** Publish human-facing outputs (reports, plots, screenshots, tables, HTML, PDFs, or Markdown artifacts) to Outline with \`outline-share --title "${definition.name} · ${definition.repository}" --summary-file <path> [FILE...]\` (or \`--doc <url-or-id>\` to update an existing document). Include the resulting Outline document URL in your report. Never print \`OUTLINE_AGENT_API_KEY\`.`,
+      `- **Outline (\`OUTLINE_AGENT_API_KEY\` provisioned):** Publish human-facing outputs (reports, plots, screenshots, tables, HTML, PDFs, or Markdown artifacts) to Outline with \`lcars artifact publish outline --title "${definition.name} · ${definition.repository}" --summary-file <path> [FILE...]\` (or \`--doc <url-or-id>\` to update an existing document). Include the resulting Outline document URL in your report. Never print \`OUTLINE_AGENT_API_KEY\`.`,
     );
   }
   if (garageFiles.length > 0) {
@@ -539,11 +539,11 @@ export function renderJobArtifactInstructions(
         `- **Garage (${fileList} provisioned):** Archive evaluation runs to Garage (\`https://s3.lan.jlapenna.net\`, bucket \`eval-history\`) using \`repo-eval-history\` with \`EVAL_HISTORY_REMOTE=garage:eval-history\` and \`EVAL_HISTORY_RCLONE_CONFIG="$LCARS_JOB_SECRET_FILES_DIR/${primary}"\`. Never print credentials or rclone config. Record the evaluation run ID in your report.`,
       );
     } else {
-      const target = hasJobArtifactsBucket
-        ? `garage:lcars-job-artifacts/${definition.name}/<unique-prefix>/`
-        : 'garage:<approved-bucket>/<unique-prefix>/';
+      const bucketArg = hasJobArtifactsBucket
+        ? '--bucket lcars-job-artifacts'
+        : '--bucket <approved-bucket>';
       lines.push(
-        `- **Garage (${fileList} provisioned):** Store durable private blobs, structured datasets, or evaluation archives in Garage (\`https://s3.lan.jlapenna.net\`) using \`rclone --config "$LCARS_JOB_SECRET_FILES_DIR/${primary}" copy <src> ${target} --immutable --checksum\` (or \`repo-eval-history\` for evaluation runs). Never overwrite prior runs (use \`--immutable\`, never \`sync\` or \`purge\`) and never print credentials or rclone config. Record the Garage bucket/prefix or run ID in your report.`,
+        `- **Garage (${fileList} provisioned):** Store durable private blobs, structured datasets, or evaluation archives in Garage (\`https://s3.lan.jlapenna.net\`) using \`lcars artifact publish garage ${bucketArg} --prefix "${definition.name}/<unique-prefix>" --rclone-config "$LCARS_JOB_SECRET_FILES_DIR/${primary}" <src>\` (or \`repo-eval-history\` for evaluation runs). Never overwrite prior runs and never print credentials or rclone config. Record the Garage URI or run ID in your report.`,
       );
     }
   }

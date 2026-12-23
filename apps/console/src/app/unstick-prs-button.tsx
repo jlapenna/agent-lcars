@@ -40,7 +40,7 @@ export function UnstickPrsButton({
   const restoreRefusedContext = useEffectEvent(() => {
     const refused = takePendingDraft(draftKey);
     if (refused === undefined) return;
-    setContext(refused);
+    setContext(refused.text);
     setOpened(true);
   });
   useEffect(() => restoreRefusedContext(), [draftKey]);
