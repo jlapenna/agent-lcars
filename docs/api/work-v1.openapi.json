@@ -16919,7 +16919,13 @@
                                 },
                                 "pipeline": {
                                   "type": "string",
-                                  "enum": ["claude", "codex", "opencode", "agy"]
+                                  "enum": [
+                                    "claude",
+                                    "codex",
+                                    "opencode",
+                                    "agy",
+                                    "pi"
+                                  ]
                                 },
                                 "priority": {
                                   "default": "normal",
@@ -16927,7 +16933,7 @@
                                   "enum": ["urgent", "normal", "background"]
                                 },
                                 "fallbackPipelines": {
-                                  "maxItems": 3,
+                                  "maxItems": 4,
                                   "type": "array",
                                   "items": {
                                     "type": "string",
@@ -16935,7 +16941,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   }
                                 },
@@ -17073,7 +17080,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   },
                                   "priority": {
@@ -17082,7 +17090,7 @@
                                     "enum": ["urgent", "normal", "background"]
                                   },
                                   "fallbackPipelines": {
-                                    "maxItems": 3,
+                                    "maxItems": 4,
                                     "type": "array",
                                     "items": {
                                       "type": "string",
@@ -17090,7 +17098,8 @@
                                         "claude",
                                         "codex",
                                         "opencode",
-                                        "agy"
+                                        "agy",
+                                        "pi"
                                       ]
                                     }
                                   },
@@ -17424,7 +17433,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   },
                                   "priority": {
@@ -17433,7 +17443,7 @@
                                     "enum": ["urgent", "normal", "background"]
                                   },
                                   "fallbackPipelines": {
-                                    "maxItems": 3,
+                                    "maxItems": 4,
                                     "type": "array",
                                     "items": {
                                       "type": "string",
@@ -17441,7 +17451,8 @@
                                         "claude",
                                         "codex",
                                         "opencode",
-                                        "agy"
+                                        "agy",
+                                        "pi"
                                       ]
                                     }
                                   },
@@ -17771,7 +17782,8 @@
                                             "claude",
                                             "codex",
                                             "opencode",
-                                            "agy"
+                                            "agy",
+                                            "pi"
                                           ]
                                         },
                                         "priority": {
@@ -17784,7 +17796,7 @@
                                           ]
                                         },
                                         "fallbackPipelines": {
-                                          "maxItems": 3,
+                                          "maxItems": 4,
                                           "type": "array",
                                           "items": {
                                             "type": "string",
@@ -17792,7 +17804,8 @@
                                               "claude",
                                               "codex",
                                               "opencode",
-                                              "agy"
+                                              "agy",
+                                              "pi"
                                             ]
                                           }
                                         },
@@ -18138,7 +18151,8 @@
                                       "claude",
                                       "codex",
                                       "opencode",
-                                      "agy"
+                                      "agy",
+                                      "pi"
                                     ]
                                   },
                                   "priority": {
@@ -18147,7 +18161,7 @@
                                     "enum": ["urgent", "normal", "background"]
                                   },
                                   "fallbackPipelines": {
-                                    "maxItems": 3,
+                                    "maxItems": 4,
                                     "type": "array",
                                     "items": {
                                       "type": "string",
@@ -18155,7 +18169,8 @@
                                         "claude",
                                         "codex",
                                         "opencode",
-                                        "agy"
+                                        "agy",
+                                        "pi"
                                       ]
                                     }
                                   },
