@@ -21,6 +21,8 @@ import {
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
+import { useResolution } from '../work/triage';
+
 async function interact(body: Interaction, signal?: AbortSignal) {
   const response = await fetch('/api/work/v1/interactions', {
     method: 'POST',
@@ -122,6 +124,7 @@ function FormFields({
   disabled: boolean;
 }) {
   const router = useRouter();
+  const resolve = useResolution();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState('');
@@ -179,7 +182,7 @@ function FormFields({
               ? 'Answer saved. Continuation queued.'
               : 'Answer saved for the agent.',
           );
-          router.refresh();
+          if (!resolve(id)) router.refresh();
         } catch (err) {
           setError(err instanceof Error ? err.message : 'Unable to submit.');
         } finally {

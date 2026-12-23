@@ -20,6 +20,7 @@ import type { ActionItem } from '../lib/action-items';
 import { derivePrimaryAction, type Pipeline } from '../lib/primary-action';
 import {
   matchingAgentPipelines,
+  repoItemKey,
   supportedAgentPipelines,
 } from '../lib/watched-repo';
 import {
@@ -33,6 +34,7 @@ import {
 } from './actions';
 import { beginOperatorReauth } from './operator-reauth';
 import { showErrorToast } from './show-error-toast';
+import { useResolution } from './work/triage';
 
 /**
  * The item-specific actions (edit, close, assign, merge/rebase, mute) an
@@ -59,6 +61,7 @@ export function useItemOverflowMenu(
   confirmClose?: () => void;
 } {
   const [isPending, startTransition] = useTransition();
+  const resolve = useResolution();
   const [editOpened, setEditOpened] = useState(false);
   const [editTitle, setEditTitle] = useState(item?.title ?? '');
   const [editBody, setEditBody] = useState(item?.body ?? '');
@@ -113,6 +116,7 @@ export function useItemOverflowMenu(
         showErrorToast(result.message);
         return;
       }
+      resolve(repoItemKey(item.repo, item.number));
       notifications.show({
         message: `#${item.number} closed`,
         color: 'green',
@@ -169,6 +173,7 @@ export function useItemOverflowMenu(
         showErrorToast(result.message);
         return;
       }
+      resolve(repoItemKey(item.repo, item.number));
       notifications.show({
         message: `Cleared needs-human on #${item.number}`,
         color: 'green',
@@ -212,6 +217,7 @@ export function useItemOverflowMenu(
         showErrorToast(result.message);
         return;
       }
+      if (!result.note) resolve(repoItemKey(item.repo, item.number));
       notifications.show({
         message:
           result.note ??

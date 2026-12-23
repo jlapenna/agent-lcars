@@ -10,6 +10,7 @@ import { ReplyDialog } from '../item/reply-dialog';
 import { NewSessionCheckbox } from '../new-session-checkbox';
 import { replyAdmissionMessage } from '../reply-admission-message';
 import { showErrorToast } from '../show-error-toast';
+import { useResolution } from '../work/triage';
 import { AgentForm, useAgentQuestion } from './agent-form';
 
 /**
@@ -98,10 +99,12 @@ export function WorkActions({
   workspace?: boolean;
 }) {
   const router = useRouter();
+  const resolve = useResolution();
   const [isPending, startTransition] = useTransition();
   // A new round arriving through live refresh must not reopen an old dialog.
   const [replyFor, setReplyFor] = useState<string>();
   const round = latestRunId ?? id;
+  const [cancelFor, setCancelFor] = useState<string>();
   const [retryFor, setRetryFor] = useState<string>();
   const [freshRetry, setFreshRetry] = useState(false);
   const [fresh, setFresh] = useState(false);
@@ -144,8 +147,9 @@ export function WorkActions({
         showErrorToast(err.message);
         return;
       }
+      setCancelFor(undefined);
       notifications.show({ message: 'Canceled', color: 'green' });
-      router.refresh();
+      if (!resolve(id)) router.refresh();
     });
   };
 
@@ -162,7 +166,7 @@ export function WorkActions({
       setRetryFor(undefined);
       setFreshRetry(false);
       notifications.show({ message: 'Redispatched', color: 'green' });
-      router.refresh();
+      if (!resolve(id)) router.refresh();
     });
   };
 
@@ -194,7 +198,7 @@ export function WorkActions({
       setFresh(false);
       setReplyText('');
       notifications.show({ message: 'Replied', color: 'green' });
-      router.refresh();
+      if (!resolve(id)) router.refresh();
     });
   };
 
@@ -243,6 +247,30 @@ export function WorkActions({
           />
         </ReplyDialog>
       )}
+      {workspace && canCancel && (
+        <Modal
+          title="Cancel work?"
+          opened={cancelFor === round}
+          onClose={() => setCancelFor(undefined)}
+        >
+          <Stack>
+            <Text>{context?.title}</Text>
+            <Text>Stop this task and keep its conversation in Results.</Text>
+            <Group justify="flex-end">
+              <Button
+                variant="default"
+                disabled={isPending}
+                onClick={() => setCancelFor(undefined)}
+              >
+                Keep working
+              </Button>
+              <Button color="red" loading={isPending} onClick={runCancel}>
+                Cancel work
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
       {issueBacked && canRedispatch && (
         <Modal
           opened={retryFor === round}
@@ -286,7 +314,8 @@ export function WorkActions({
             aria-label={named('Cancel')}
             disabled={isPending}
             loading={isPending}
-            onClick={runCancel}
+            aria-haspopup={workspace ? 'dialog' : undefined}
+            onClick={workspace ? () => setCancelFor(round) : runCancel}
           >
             Cancel
           </Button>

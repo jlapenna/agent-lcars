@@ -117,6 +117,7 @@ export interface QuickTaskActivation {
 export function QuickTaskDialog({
   watchedRepos,
   initialRepoKey,
+  initialDescription,
   activation,
   openInWorkspace,
   onReady,
@@ -129,6 +130,7 @@ export function QuickTaskDialog({
    * the surrounding page. The picker falls back to the first watched repo
    * only when that identity is absent or no longer configured. */
   initialRepoKey?: string;
+  initialDescription?: string;
   activation: QuickTaskActivation;
   openInWorkspace?: boolean;
   onReady?: () => void;
@@ -204,6 +206,7 @@ export function QuickTaskDialog({
     // source snapshot is captured after each successful submission, when
     // handleCreate clears capturedAt along with the rest of the draft.
     if (!source.capturedAt) {
+      if (initialDescription) setDescription(initialDescription);
       setSource(
         captureQuickTaskSource(
           {

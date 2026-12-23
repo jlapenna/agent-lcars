@@ -13,13 +13,7 @@ export function queueName(value?: string) {
   return groups.find(([id]) => id === value)?.[0] ?? 'all';
 }
 
-export function homeLink(repo?: string, queue: Queue = 'all', focus?: string) {
-  const params = new URLSearchParams();
-  if (repo) params.set('repo', repo);
-  if (queue !== 'all') params.set('queue', queue);
-  if (focus) params.set('focus', focus);
-  return params.size ? '/work?' + params : '/work';
-}
+export { homeLink } from './home-link';
 
 export function queueEntry(item: ItemView) {
   const run = latestRun(item.runs);

@@ -19,6 +19,7 @@ import { RepositoryScope } from './queue-controls';
 import { resultRefs } from './result-refs';
 import { TaskThread } from './task-thread';
 import { OutputLinks, pullRequest, requestText } from './thread-history';
+import { RestorePlace, Triage } from './triage';
 import { groups, homeLink, type Queue, workQueue } from './work-queue';
 import { WorkSubnav } from './work-subnav';
 
@@ -149,6 +150,37 @@ function TaskRow({
   );
 }
 
+async function FocusedTask({
+  repo,
+  queue,
+  focus,
+  isAdmin,
+  watchedRepos,
+}: Scope & { focus: string; watchedRepos: WatchedRepo[] }) {
+  const thread = (
+    <TaskThread
+      key={focus}
+      focus={focus}
+      repo={repo}
+      isAdmin={isAdmin}
+      watchedRepos={watchedRepos}
+    />
+  );
+  if (queue !== 'review') return thread;
+  const { native, github } = await developerData(repo, isAdmin);
+  const ids = [
+    ...workQueue(native, 'review').flatMap((group) =>
+      group.rows.map((row) => row.item.id),
+    ),
+    ...github.filter((row) => row.review).map((row) => row.id),
+  ];
+  return (
+    <Triage focus={focus} repo={repo} ids={ids}>
+      {thread}
+    </Triage>
+  );
+}
+
 async function TaskList({ repo, queue, isAdmin }: Scope) {
   const { native, github, warnings } = await developerData(repo, isAdmin);
   const sections = workQueue(native, queue);
@@ -170,6 +202,7 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
 
   return (
     <section aria-label="Continue work" className="desk-list">
+      {queue === 'review' && <RestorePlace scope={homeLink(repo, queue)} />}
       {warnings.map((warning) => (
         <p key={warning} role="alert">
           {warning}
@@ -365,7 +398,11 @@ export function WorkHome(props: HomeProps) {
                   )
                 )}
                 <Suspense
-                  key={homeLink(repo, queue, focus)}
+                  key={
+                    queue === 'review' && focus
+                      ? homeLink(repo, queue) + '/triage'
+                      : homeLink(repo, queue, focus)
+                  }
                   fallback={
                     <p role="status">
                       {focus ? 'Opening task…' : 'Loading work…'}
@@ -373,7 +410,7 @@ export function WorkHome(props: HomeProps) {
                   }
                 >
                   {focus ? (
-                    <TaskThread focus={focus} repo={repo} isAdmin={isAdmin} />
+                    <FocusedTask {...props} focus={focus} />
                   ) : (
                     <TaskList repo={repo} queue={queue} isAdmin={isAdmin} />
                   )}

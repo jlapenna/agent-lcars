@@ -242,7 +242,7 @@ export async function seedNativePlacementRetry() {
   return outcome.run.runId;
 }
 
-export async function seedTaskDelivery(merged = false) {
+export async function seedTaskDelivery(merged = false, failed = false) {
   const store = new FirestoreStore(emulatorOptions());
   const anchor = { repo: 'supersprinklesracing/sprinkles', issue: 9420 };
   const now = new Date().toISOString();
@@ -262,12 +262,20 @@ export async function seedTaskDelivery(merged = false) {
       sourceUpdatedAt: now,
       observedAt: now,
       mergedAt: merged ? now : null,
-      ciRunning: !merged,
+      ciRunning: !merged && !failed,
+      failingChecks: failed
+        ? [
+            {
+              name: 'Storage tests',
+              url: 'https://github.com/supersprinklesracing/sprinkles/actions/runs/42',
+            },
+          ]
+        : [],
       checkRuns: [
         {
           name: 'Storage tests',
-          status: merged ? 'completed' : 'in_progress',
-          conclusion: merged ? 'success' : null,
+          status: merged || failed ? 'completed' : 'in_progress',
+          conclusion: failed ? 'failure' : merged ? 'success' : null,
           url: 'https://github.com/supersprinklesracing/sprinkles/actions/runs/42',
         },
       ],

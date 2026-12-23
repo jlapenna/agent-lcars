@@ -22,6 +22,8 @@ const QuickTaskDialog = dynamic(
 export function QuickTaskButton({
   watchedRepos,
   initialRepoKey,
+  initialDescription,
+  label = 'New work',
   sourceIdentities,
   size = 'compact-sm',
   primary = false,
@@ -29,6 +31,8 @@ export function QuickTaskButton({
 }: {
   watchedRepos: WatchedRepo[];
   initialRepoKey?: string;
+  initialDescription?: string;
+  label?: string;
   sourceIdentities?: QuickTaskSourceIdentity[];
   size?: string;
   /** A route's primary toolbar action: a full route-accent block instead of
@@ -63,12 +67,13 @@ export function QuickTaskButton({
           });
         }}
       >
-        New work
+        {label}
       </Button>
       {activation && (
         <QuickTaskDialog
           watchedRepos={watchedRepos}
           initialRepoKey={initialRepoKey}
+          initialDescription={initialDescription}
           openInWorkspace={openInWorkspace}
           activation={activation}
           onReady={() => setReady(true)}
