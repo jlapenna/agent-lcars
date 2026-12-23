@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  DISPATCH_PIPELINES,
   QUEUE_PRIORITIES,
   type QueuePriority,
 } from '@agent-lcars/dispatch-contracts';
@@ -58,13 +59,8 @@ import {
   createTrackingIssue,
 } from './work/actions';
 
-const PIPELINE_OPTIONS: { value: AgentPipeline; label: string }[] = [
-  { value: 'claude', label: 'claude' },
-  { value: 'codex', label: 'codex' },
-  { value: 'opencode', label: 'opencode' },
-  { value: 'agy', label: 'agy' },
-  { value: 'pi', label: 'pi' },
-];
+const PIPELINE_OPTIONS: { value: AgentPipeline; label: string }[] =
+  DISPATCH_PIPELINES.map((pipeline) => ({ value: pipeline, label: pipeline }));
 
 const emptySourceContext = (): QuickTaskSourceContext => ({
   route: '',

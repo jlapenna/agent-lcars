@@ -46,6 +46,7 @@ export {
 } from './quick-task';
 export type { RunEvidence, RunEvidenceReport } from './run-evidence';
 export {
+  AGENT_HARNESSES,
   plainRunEvidence,
   recordRunEvidence,
   RUN_EVIDENCE_TOOL_CALLS_MAX,

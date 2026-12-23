@@ -93,7 +93,7 @@ lcars work owner jlapenna/agent-lcars#2502 --json
 ```
 
 Its grant carries `work.reader`, `costs.reader` and `work.operator` for the
-four coding pipelines and `goose`. The same identity can inspect issues,
+five coding pipelines and `goose`. The same identity can inspect issues,
 dispatch authorized work, use `work list` and `work status`, and run
 repository jobs on the built-in `repository` profile with `work job invoke`.
 The historical account

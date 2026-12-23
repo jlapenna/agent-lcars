@@ -11,6 +11,7 @@ import {
 import { parseArgs, promisify } from 'node:util';
 
 import {
+  type AgentPipeline,
   QUEUE_PRIORITIES,
   type QueuePriority,
   WORK_PARAM_TEXT_MAX_BYTES,
@@ -907,8 +908,7 @@ export async function executeWorkCommand(
           spec: {
             title,
             description,
-            pipeline: pipeline as
-              'claude' | 'codex' | 'opencode' | 'agy' | 'pi',
+            pipeline: pipeline as AgentPipeline,
             priority: (priority ?? 'normal') as QueuePriority,
             ...(fallbackPipelines === undefined ? {} : { fallbackPipelines }),
             ...(deliverable === undefined ? {} : { deliverable: 'report' }),

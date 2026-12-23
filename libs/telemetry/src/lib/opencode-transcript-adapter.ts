@@ -1,3 +1,6 @@
+import { parseOpencodeTodoWrite } from './plan-parser';
+import type { SessionPlan } from './session-plan';
+import { emptyTokens } from './tokens';
 import type { TranscriptAdapter } from './transcript-adapter-types';
 import { SessionSummary, TokenUsage } from './types';
 import {
@@ -27,15 +30,6 @@ function tokenUsage(value: unknown): TokenUsage | undefined {
     outputTokens: Math.max(0, asNumber(tokens['output']) ?? 0),
     cacheCreationTokens: Math.max(0, asNumber(cache?.['write']) ?? 0),
     cacheReadTokens: Math.max(0, asNumber(cache?.['read']) ?? 0),
-  };
-}
-
-function emptyTokens(): TokenUsage {
-  return {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheCreationTokens: 0,
-    cacheReadTokens: 0,
   };
 }
 
@@ -91,6 +85,7 @@ export const opencodeAdapter: TranscriptAdapter = {
     let messageProviderId: string | undefined;
     const toolCallCounts: Record<string, number> = {};
     let lastToolCall: SessionSummary['lastToolCall'];
+    let plan: SessionPlan | undefined;
 
     for (const messageValue of messages) {
       const message = asRecord(messageValue);
@@ -134,6 +129,13 @@ export const opencodeAdapter: TranscriptAdapter = {
           toolCallCounts[name] = (toolCallCounts[name] ?? 0) + 1;
 
           const state = asRecord(part['state']);
+          if (name.toLowerCase() === 'todowrite') {
+            const parsedPlan = parseOpencodeTodoWrite(
+              state?.['input'] ?? part['input'],
+              timestamp(asRecord(state?.['time'])?.['end']) ?? messageActivity,
+            );
+            if (parsedPlan) plan = parsedPlan;
+          }
           const stateTime = asRecord(state?.['time']);
           const toolTimestamp =
             timestamp(stateTime?.['end']) ??
@@ -191,6 +193,13 @@ export const opencodeAdapter: TranscriptAdapter = {
 
         const partTime = asRecord(part['time']);
         const state = asRecord(part['state']);
+        if (name.toLowerCase() === 'todowrite') {
+          const parsedPlan = parseOpencodeTodoWrite(
+            part['input'] ?? state?.['input'],
+            timestamp(partTime?.['completed']) ?? messageActivity,
+          );
+          if (parsedPlan) plan = parsedPlan;
+        }
         const stateTime = asRecord(state?.['time']);
         const toolTimestamp =
           timestamp(partTime?.['completed']) ??
@@ -243,6 +252,7 @@ export const opencodeAdapter: TranscriptAdapter = {
           title: truncateTitle(title),
           titleSource: 'generated' as const,
         }),
+        ...(plan && { plan }),
         deliverables: {
           // Production exports are sanitized and their strict materializer
           // intentionally drops tool commands/output. No safe deliverable

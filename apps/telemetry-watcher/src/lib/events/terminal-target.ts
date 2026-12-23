@@ -1,3 +1,5 @@
+import { asRecord } from '@agent-lcars/telemetry';
+
 import type { HerdrCoreAnswer } from '../hook/herdr-pane';
 import type { HookSessionState } from '../hook/hook-state';
 
@@ -75,12 +77,6 @@ export interface TerminalTargetDependencies {
   /** `processStartIdentity` of a local PID. */
   readonly processStart: (pid: number) => string | undefined;
   readonly now?: () => number;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 export async function checkTerminalTarget(

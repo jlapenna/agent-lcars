@@ -3,8 +3,21 @@ import {
   findQualifiedPRs,
   isPRPublicationCommand,
 } from './deliverables';
+import {
+  classifyPlanFilePath,
+  classifyProofFilePath,
+  parseAntigravityUpdateSteps,
+  parseMarkdownPlan,
+  parseProofReport,
+} from './plan-parser';
+import {
+  mergeSessionPlans,
+  type SessionPlan,
+  type SessionPlanProof,
+} from './session-plan';
+import { emptyTokens } from './tokens';
 import type { TranscriptAdapter } from './transcript-adapter-types';
-import { type QualifiedSessionPR, SessionSummary, TokenUsage } from './types';
+import { type QualifiedSessionPR, SessionSummary } from './types';
 import {
   asArray,
   asNumber,
@@ -27,15 +40,6 @@ const ANTIGRAVITY_STEP_TYPES = new Set([
   'SYSTEM_MESSAGE',
   'EPHEMERAL_MESSAGE',
 ]);
-
-function emptyTokens(): TokenUsage {
-  return {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheCreationTokens: 0,
-    cacheReadTokens: 0,
-  };
-}
 
 function unwrapStringArg(value: unknown): string | undefined {
   const str = asString(value);
@@ -164,6 +168,9 @@ export const antigravityAdapter: TranscriptAdapter = {
     const tokens = emptyTokens();
     let lastToolCall: SessionSummary['lastToolCall'];
     const toolCallCounts: Record<string, number> = {};
+    let toolPlan: SessionPlan | undefined;
+    let filePlan: SessionPlan | undefined;
+    const planProofs: SessionPlanProof[] = [];
     const prNumbers = new Set<number>();
     const qualifiedPRs = new Map<string, QualifiedSessionPR>();
     const commitShas = new Set<string>();
@@ -268,6 +275,39 @@ export const antigravityAdapter: TranscriptAdapter = {
             lastToolCall = { name, timestamp };
           }
           const args = asRecord(tc?.['args']);
+          if (name === 'update_steps' && args) {
+            let stepsArg: unknown = args['steps'];
+            if (typeof stepsArg === 'string') {
+              try {
+                stepsArg = JSON.parse(stepsArg);
+              } catch {
+                stepsArg = undefined;
+              }
+            }
+            const parsed = parseAntigravityUpdateSteps(
+              { steps: stepsArg },
+              timestamp,
+            );
+            if (parsed) toolPlan = parsed;
+          } else if (name === 'write_file' && args) {
+            const targetPath = unwrapStringArg(args['Path'] ?? args['path']);
+            const fileContent = unwrapStringArg(
+              args['Content'] ?? args['content'],
+            );
+            if (targetPath && fileContent) {
+              if (classifyPlanFilePath(targetPath)) {
+                const parsed = parseMarkdownPlan(fileContent, {
+                  filePath: targetPath,
+                  cwd,
+                  updatedAt: timestamp,
+                });
+                if (parsed) filePlan = parsed;
+              } else if (classifyProofFilePath(targetPath)) {
+                const proof = parseProofReport(fileContent, targetPath, cwd);
+                if (proof) planProofs.push(proof);
+              }
+            }
+          }
           const command =
             name === 'run_command'
               ? unwrapStringArg(args?.['CommandLine'] ?? args?.['command'])
@@ -316,6 +356,10 @@ export const antigravityAdapter: TranscriptAdapter = {
         tokens,
         ...(lastToolCall && { lastToolCall }),
         ...(title && { title, titleSource: 'inferred' as const }),
+        ...(() => {
+          const merged = mergeSessionPlans(filePlan, toolPlan, planProofs);
+          return merged ? { plan: merged } : {};
+        })(),
         deliverables: {
           prNumbers: Array.from(prNumbers),
           ...(qualifiedPRs.size > 0 && {

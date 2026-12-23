@@ -11,6 +11,7 @@ import {
 } from './autoscaler-status';
 import { createOrchestratorRuntime } from './orchestrator-runtime';
 import { resolveRunnerWork, withRunnerWork } from './runner-work';
+import { withinDeadline } from './within-deadline';
 
 const READ_DEADLINE_MS = 5000;
 const ADMISSION_REFRESH_MS = 30_000;
@@ -46,24 +47,11 @@ function readTelemetry(): Promise<AutoscalerStatusResult> {
   return read;
 }
 
-async function withinDeadline<T>(
+function boundedRead<T>(
   read: Promise<T>,
   deadlineMs = READ_DEADLINE_MS,
 ): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      read,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('Shuttlebay evidence read timed out')),
-          Math.max(0, deadlineMs),
-        );
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
+  return withinDeadline(read, deadlineMs, 'Shuttlebay evidence read timed out');
 }
 
 /** Admission and host evidence fail independently; neither failure is zero. */
@@ -73,7 +61,7 @@ export async function withProviderAdmission(
   try {
     return {
       ...result,
-      providerAdmission: await withinDeadline(readAdmission()),
+      providerAdmission: await boundedRead(readAdmission()),
     };
   } catch (error) {
     logger.error('agent-lcars: provider admission unavailable:', error);
@@ -87,7 +75,7 @@ export async function withProviderAdmission(
 
 async function boundedTelemetry(): Promise<AutoscalerStatusResult> {
   try {
-    return await withinDeadline(readTelemetry());
+    return await boundedRead(readTelemetry());
   } catch (error) {
     logger.error('agent-lcars: runner telemetry unavailable:', error);
     return {
@@ -105,7 +93,7 @@ async function boundedTelemetryWithRunnerWork(): Promise<AutoscalerStatusResult>
   const started = Date.now();
   const telemetry = await boundedTelemetry();
   try {
-    await withinDeadline(
+    await boundedRead(
       resolveRunnerWork(telemetry),
       READ_DEADLINE_MS - (Date.now() - started),
     );
