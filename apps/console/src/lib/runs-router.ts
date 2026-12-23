@@ -77,6 +77,7 @@ import type { JobSecrets } from './job-secrets';
 import { jobSecrets } from './job-secrets-runtime';
 import { linearConfig, linearIssueInRepository } from './linear-config';
 import type { DrainOutboxResult } from './orchestrator-dispatch';
+import { recipeReportSummary } from './output-report';
 import {
   DeliveryReadUnavailable,
   readyDeliveryBinding,
@@ -1498,9 +1499,7 @@ export const runsRouter = os.router({
       await externalizeRunMessage(context.store, run.runId, {
         ok: artifact.successful,
         ref: `job-result:${artifact.digest}`,
-        summary: artifact.successful
-          ? 'Recipe completed'
-          : 'Recipe coverage incomplete',
+        summary: recipeReportSummary(artifact.successful),
         message: String(artifact.artifacts['report.md']),
       }),
       run.queue?.tokenHash ?? '',

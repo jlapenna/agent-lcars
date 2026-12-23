@@ -2,6 +2,8 @@ import { isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
 import type { ItemView } from '@agent-lcars/work/derive';
 import { Anchor, Badge, Code, Group, Stack, Text } from '@mantine/core';
 
+import { outputReport } from '../../lib/output-report';
+import { ConsoleMarkdown } from '../console-markdown';
 import { HumanNeededSummary } from '../human-needed-summary';
 import { IssueSourceLink } from '../issue-source';
 import { clawRoundQuestion } from './event-work';
@@ -53,7 +55,7 @@ function AgentTurn({
 }: {
   message: string;
   /** The message is the round's deliverable, not commentary on one. */
-  report: boolean;
+  report: ReturnType<typeof outputReport>;
   resultRef: string[];
   sessionId: string | undefined;
   canViewSessions: boolean;
@@ -66,13 +68,18 @@ function AgentTurn({
         </Text>
         {report && (
           <Badge size="xs" color="teal" variant="light">
-            Report
+            {report.preview ? 'Report preview' : 'Report'}
           </Badge>
         )}
+        {report?.warning && <Text size="sm">{report.warning}</Text>}
       </Group>
-      <Text style={report ? { whiteSpace: 'pre-wrap' } : undefined}>
-        {message}
-      </Text>
+      {report ? (
+        <div className="output-report">
+          <ConsoleMarkdown hideImages>{message}</ConsoleMarkdown>
+        </div>
+      ) : (
+        <Text>{message}</Text>
+      )}
       <Group gap="xs">
         <>
           {resultRef.map((value) => (
@@ -149,7 +156,7 @@ export function Conversation({
             {run.result?.message !== undefined && (
               <AgentTurn
                 message={run.result.message}
-                report={run.result.summary === 'report'}
+                report={outputReport(run)}
                 resultRef={resultRefs(run.result)}
                 sessionId={session?.sessionId}
                 canViewSessions={canViewSessions}

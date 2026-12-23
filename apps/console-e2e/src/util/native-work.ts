@@ -45,10 +45,13 @@ export async function seedNativeHandoff(message: string) {
   await updateNativeResult((result) => ({ ...result, message }));
 }
 
-export async function seedNativeSummary(message: string) {
+export async function seedNativeOutput(
+  summary: 'inbox-summary' | 'report',
+  message: string,
+) {
   await updateNativeResult(() => ({
     ok: true,
-    summary: 'inbox-summary',
+    summary,
     message,
   }));
 }

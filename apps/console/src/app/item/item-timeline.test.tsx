@@ -161,6 +161,73 @@ describe('item timeline', () => {
     expect(story.queryByRole('link')).toBeNull();
   });
 
+  it('links recipe reports with their recorded coverage and ignores failed worker logs', () => {
+    const recipe = {
+      ok: false,
+      ref: 'job-result:' + 'a'.repeat(64),
+      summary: 'Recipe coverage incomplete',
+      message: 'One host was offline.',
+    };
+    const story = show(
+      [
+        event('01:00:01', 'Run failed', r1),
+        event('01:00:02', 'Run failed', r2),
+        event('01:00:03', 'Run succeeded', r3),
+      ],
+      [
+        {
+          runId: r1,
+          pipeline: 'goose',
+          result: { ...recipe, ref: undefined, message: 'worker log' },
+        },
+        { runId: r2, pipeline: 'goose', result: recipe },
+        {
+          runId: r3,
+          pipeline: 'goose',
+          result: {
+            ...recipe,
+            ok: true,
+            summary: 'Recipe completed',
+            message: '# Hosts\n\nAll hosts healthy.\n\n| Host | Status |',
+          },
+        },
+      ],
+    );
+    expect(story.queryByText('worker log')).toBeNull();
+    expect(story.getByText('One host was offline.')).toBeVisible();
+    expect(story.getByText('All hosts healthy.')).toBeVisible();
+    expect(
+      story.getByText('The recipe returned a report with incomplete coverage'),
+    ).toBeVisible();
+    expect(
+      story.getByRole('link', { name: 'Read partial report' }),
+    ).toHaveAttribute('href', '#output-' + encodeURIComponent(r2));
+    expect(
+      story.getByRole('link', { name: 'Read full report' }),
+    ).toHaveAttribute('href', '#output-' + encodeURIComponent(r3));
+  });
+
+  it('labels a report recovered after provider exit', () => {
+    const story = show(
+      [event('01:00:02', 'Run succeeded', r1)],
+      [
+        {
+          runId: r1,
+          result: {
+            ok: true,
+            summary: 'report',
+            message: 'Findings',
+            recoveredAfterProviderExit: 1,
+          },
+        },
+      ],
+    );
+    expect(story.getByText(/recovered.*may be incomplete/i)).toBeVisible();
+    expect(
+      story.getByRole('link', { name: 'Read recovered report' }),
+    ).toBeVisible();
+  });
+
   it('labels the link as a preview if the full answer could not be loaded', () => {
     const story = show(
       [event('01:00:02', 'Run succeeded', r1)],

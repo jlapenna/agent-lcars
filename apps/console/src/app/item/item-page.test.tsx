@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -220,9 +221,14 @@ describe('claw agent run detail', () => {
         />
       </MantineProvider>,
     );
-    const links = screen.getAllByRole<HTMLAnchorElement>('link', {
-      name: 'Read full report',
-    });
+    const reportLinks = (panel: HTMLElement) =>
+      within(panel).getAllByRole<HTMLAnchorElement>('link', {
+        name: 'Read full report',
+      });
+    const links = reportLinks(screen.getByRole('region', { name: 'Timeline' }));
+    expect(
+      reportLinks(screen.getByTestId('task-deliverables')).map((a) => a.hash),
+    ).toEqual(links.map((a) => a.hash));
     expect(links).toHaveLength(2);
     for (const [index, link] of links.entries()) {
       const target = document.getElementById(

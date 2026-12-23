@@ -50,10 +50,19 @@ function remarkDropHtmlComments() {
  *    4.5:1 AA bar, and neither is a colour this palette contains (#1843).
  *    HTML comments are dropped rather than escaped, matching GitHub.
  */
-export function ConsoleMarkdown({ children }: { children: string }) {
+export function ConsoleMarkdown({
+  children,
+  hideImages,
+}: {
+  children: string;
+  hideImages?: boolean;
+}) {
   return (
     <div className="lcars-markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkDropHtmlComments]}>
+      <ReactMarkdown
+        components={hideImages ? { img: ({ alt }) => alt ?? null } : undefined}
+        remarkPlugins={[remarkGfm, remarkDropHtmlComments]}
+      >
         {children}
       </ReactMarkdown>
     </div>

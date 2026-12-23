@@ -2,17 +2,18 @@ import { parseRunGeneration } from '@agent-lcars/dispatch-contracts';
 import type { ItemTimelineEvent } from '@agent-lcars/work';
 import type { ItemRunView } from '@agent-lcars/work/derive';
 
+import { outputHref, outputReport } from '../../lib/output-report';
 import { formatDuration } from '../format';
 
 export type TimelineRun = Pick<ItemRunView, 'runId' | 'result'> &
-  Partial<Pick<ItemRunView, 'state'>>;
+  Partial<Pick<ItemRunView, 'state' | 'pipeline'>>;
 
 type Milestone = {
   at: string;
   headline: string;
   detail?: string;
   ref?: string;
-  output?: { runId: string; label: string };
+  output?: { href: string; label: string };
 };
 
 const changes = new Map([
@@ -40,6 +41,16 @@ function answer(message?: string) {
   return text.slice(0, 200).replace(/\s+\S*$/, '') + '…';
 }
 
+// Prefer the opening finding over a heading or the source of a table.
+function reportExcerpt(message?: string, title?: string) {
+  const opening = message
+    ?.trim()
+    .replace(/^#{1,6} [^\n]*\n?/, '')
+    .trimStart();
+  if (!opening || /^(?:\||#|```)/.test(opening)) return title;
+  return answer(opening.split(/\n\s*\n/, 1)[0]);
+}
+
 const failures = new Map([
   ['provider-capacity', 'The provider had no capacity'],
   ['provider-limit', 'The agent reached a provider limit'],
@@ -59,7 +70,8 @@ const outcomes = new Map([
 ]);
 
 function generatedOutput(result: TimelineRun['result']) {
-  if (!result?.ok || result.summary === 'no-op') return;
+  if (!result?.ok || result.summary === 'no-op' || result.summary === 'park')
+    return;
   if (result.summary === 'handoff-summary' && result.humanNeededActions?.length)
     return {
       headline: 'The agent generated the handoff summary',
@@ -71,8 +83,6 @@ function generatedOutput(result: TimelineRun['result']) {
       headline: 'The agent generated the inbox summary',
       kind: 'summary',
     };
-  if (result.summary === 'report')
-    return { headline: 'The agent generated a report', kind: 'report' };
   return { headline: 'The agent generated the final output', kind: 'output' };
 }
 
@@ -112,6 +122,19 @@ export function workMilestones(
       story.push(step);
       return step;
     };
+    if (run && (label === 'Run succeeded' || label === 'Run failed')) {
+      const report = outputReport(run);
+      if (report && result?.ok === (label === 'Run succeeded')) {
+        const step: Milestone = add(
+          report.headline,
+          reportExcerpt(result.message, report.title),
+          result.ref,
+        );
+        step.output = report;
+        retry = undefined;
+        continue;
+      }
+    }
     switch (label) {
       case 'Run requested':
       case 'Run admitted':
@@ -197,7 +220,7 @@ export function workMilestones(
         );
         if (output && runId) {
           step.output = {
-            runId,
+            href: outputHref(runId),
             label: result?.messageOverflow
               ? 'Read preview'
               : `Read full ${output.kind}`,

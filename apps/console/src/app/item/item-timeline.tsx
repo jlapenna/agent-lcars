@@ -55,10 +55,7 @@ export function ItemTimeline({
                     {(href || (hasConversation && output)) && (
                       <Group gap="md" mt={4}>
                         {hasConversation && output && (
-                          <Anchor
-                            size="sm"
-                            href={`#output-${encodeURIComponent(output.runId)}`}
-                          >
+                          <Anchor size="sm" href={output.href}>
                             {output.label}
                           </Anchor>
                         )}

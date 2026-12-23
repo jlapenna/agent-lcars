@@ -254,12 +254,22 @@ it("labels a report as the round's result, and only a report", () => {
         pipeline: 'claude',
         createdAt: '2026-08-26T10:00:00.000Z',
         updatedAt: '2026-08-26T10:05:00.000Z',
-        result: { ok: true, summary: 'report', message: '# Findings' },
+        result: {
+          ok: true,
+          summary: 'report',
+          message:
+            '# Findings\n\n![remote](https://example.com/track)\n\n[unsafe](javascript:alert)',
+        },
       },
     ],
   });
   expect(screen.getByText('Report')).toBeTruthy();
-  expect(screen.getByText('# Findings')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Findings' })).toBeVisible();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.getByText('unsafe')).not.toHaveAttribute(
+    'href',
+    'javascript:alert',
+  );
 });
 
 it('does not label an ordinary agent turn as a report', () => {

@@ -2048,6 +2048,31 @@ a.lcars-readout .lcars-readout__detail {
   color: color-mix(in srgb, var(--badge-color) 65%, white);
 }
 
+.output-report {
+  overflow-x: auto;
+  min-width: 0;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.output-report :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--mantine-font-size-md);
+  margin-block: 1em 0.4em;
+}
+
+.output-report .lcars-markdown > :first-child {
+  margin-top: 0;
+}
+
+.output-report table {
+  border-collapse: collapse;
+}
+
+.output-report :is(th, td) {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--mantine-color-default-border);
+  text-align: start;
+}
+
 /* ---- Rendered Markdown (#1843) ----
    GitHub issue and comment bodies, agent transcript turns, artifact previews.
    `ConsoleMarkdown` is the only thing that renders these, and until it
