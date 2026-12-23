@@ -35,7 +35,7 @@ const run = {
   run_number: 31,
   run_attempt: 2,
   path: '.github/workflows/deploy-console.yml',
-  head_sha: sha,
+  head_sha: 'b'.repeat(40),
   display_title: 'Deploy console [source:' + sha + ']',
   event: 'workflow_run',
   head_branch: 'main',
@@ -60,13 +60,23 @@ const probe = (conclusion: string) =>
       ],
     },
   });
+function deployments(runs: (typeof run)[]) {
+  github.listWorkflowRuns.mockImplementation(async ({ workflow_id }) => ({
+    data: {
+      workflow_runs:
+        workflow_id === 'ci.yml'
+          ? [{ head_sha: sha, status: 'completed', updated_at: at }]
+          : runs,
+    },
+  }));
+}
 beforeEach(() => {
   vi.resetAllMocks();
   github.auth.mockResolvedValue({ user: { id: 'admin', isAdmin: true } });
   github.pull.mockResolvedValue({
     data: { merged: true, merge_commit_sha: sha },
   });
-  github.listWorkflowRuns.mockResolvedValue({ data: { workflow_runs: [run] } });
+  deployments([run]);
   probe('success');
 });
 it('requires admin and a watched pull number before a live read', async () => {
@@ -78,12 +88,36 @@ it('requires admin and a watched pull number before a live read', async () => {
   await inspectDeployment('a/console', -1);
   expect(github.pull).not.toHaveBeenCalled();
 });
-it('only verifies the serving probe on the matching merge and workflow attempt', async () => {
+it('does not claim deployment while the source CI run is pending', async () => {
+  github.listWorkflowRuns.mockResolvedValueOnce({
+    data: { workflow_runs: [{ head_sha: sha, status: 'queued' }] },
+  });
+  expect((await inspectDeployment('a/console', 1)).state).toBe('Unverified');
+  expect(github.listWorkflowRuns).toHaveBeenCalledTimes(1);
+});
+it('verifies an exact source after main moves ahead of the triggering merge', async () => {
   expect(await inspectDeployment('a/console', 1)).toEqual({
     state: 'Verified',
     sha,
     at,
     href: run.html_url,
+  });
+  expect(github.listWorkflowRuns).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({
+      workflow_id: 'ci.yml',
+      head_sha: sha,
+      event: 'push',
+    }),
+  );
+  expect(github.listWorkflowRuns).toHaveBeenNthCalledWith(2, {
+    owner: 'a',
+    repo: 'console',
+    workflow_id: 'deploy-console.yml',
+    event: 'workflow_run',
+    branch: 'main',
+    created: '2026-12-23T09:30:00Z..2026-12-23T10:30:00Z',
+    per_page: 100,
   });
   expect(github.listJobsForWorkflowRunAttempt).toHaveBeenCalledWith(
     expect.objectContaining({ run_id: 99, attempt_number: 2 }),
@@ -92,23 +126,22 @@ it('only verifies the serving probe on the matching merge and workflow attempt',
   expect((await inspectDeployment('a/console', 1)).state).toBe('Unverified');
 });
 it.each([
-  { head_sha: 'other' },
+  {
+    head_sha: sha,
+    display_title: 'Deploy console [source:' + 'b'.repeat(40) + ']',
+  },
+  { head_branch: 'unrelated' },
+  { path: '.github/workflows/ci.yml' },
   { display_title: 'Other' },
   { event: 'pull_request' },
   { conclusion: 'skipped' },
 ])('ignores unrelated or skipped runs %j', async (patch) => {
-  github.listWorkflowRuns.mockResolvedValue({
-    data: { workflow_runs: [{ ...run, ...patch }] },
-  });
+  deployments([{ ...run, ...patch }]);
   expect((await inspectDeployment('a/console', 1)).state).toBe('Unverified');
   expect(github.listJobsForWorkflowRunAttempt).not.toHaveBeenCalled();
 });
 it('does not use an older success after a failed attempt', async () => {
-  github.listWorkflowRuns.mockResolvedValue({
-    data: {
-      workflow_runs: [run, { ...run, run_number: 32, conclusion: 'failure' }],
-    },
-  });
+  deployments([run, { ...run, run_number: 32, conclusion: 'failure' }]);
   expect((await inspectDeployment('a/console', 1)).state).toBe('Failed');
 });
 it('does not treat an open PR test merge SHA as delivery', async () => {

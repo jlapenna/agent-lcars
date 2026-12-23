@@ -30,13 +30,34 @@ type Target = { owner: string; repo: string };
 
 async function consoleEvidence(target: Target, sha: string): Promise<Evidence> {
   const { actions } = getGithubClient().rest;
+  // workflow_run uses the default branch tip for the downstream run's
+  // head SHA. Locate the triggering push by SHA, then use its completion
+  // time to bound the deployment lookup even for older merges.
+  const ci = await actions.listWorkflowRuns({
+    ...target,
+    workflow_id: 'ci.yml',
+    branch: 'main',
+    event: 'push',
+    head_sha: sha,
+    per_page: 1,
+  });
+  const trigger = ci.data.workflow_runs[0];
+  if (!trigger || trigger.head_sha !== sha || trigger.status !== 'completed')
+    return { state: 'Unverified', sha };
+  const completed = Date.parse(trigger.updated_at);
+  const windowStart = new Date(completed - 30 * 60_000)
+    .toISOString()
+    .replace('.000Z', 'Z');
+  const windowEnd = new Date(completed + 30 * 60_000)
+    .toISOString()
+    .replace('.000Z', 'Z');
   const { data } = await actions.listWorkflowRuns({
     ...target,
     workflow_id: 'deploy-console.yml',
     branch: 'main',
     event: 'workflow_run',
-    head_sha: sha,
-    per_page: 30,
+    created: windowStart + '..' + windowEnd,
+    per_page: 100,
   });
   // The gate can finish green without deploying this commit. Only the
   // serving probe on the matching deployment is verification.
@@ -44,7 +65,6 @@ async function consoleEvidence(target: Target, sha: string): Promise<Evidence> {
     .filter(
       (candidate) =>
         candidate.path === '.github/workflows/deploy-console.yml' &&
-        candidate.head_sha === sha &&
         candidate.display_title === 'Deploy console [source:' + sha + ']' &&
         candidate.event === 'workflow_run' &&
         candidate.head_branch === 'main' &&
