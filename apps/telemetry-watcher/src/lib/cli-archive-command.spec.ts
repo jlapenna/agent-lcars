@@ -318,6 +318,28 @@ describe('explicit CLI snapshot consent', () => {
 });
 
 describe('foreground live consent', () => {
+  it('does not pair records across a gap larger than the rolling window', async () => {
+    const { deps, file, uploaded } = fixture();
+    const event = (message: string) =>
+      JSON.stringify({
+        type: 'event_msg',
+        payload: { type: 'agent_message', message },
+      }) + '\n';
+    fs.appendFileSync(file, event('x'.repeat(524288)) + event('after the gap'));
+    deps.changes = async function* () {
+      yield;
+    };
+    deps.updateLive = vi.fn().mockResolvedValue(true);
+    expect(
+      await executeCliArchiveCommand(['--consent', file, '--follow'], deps),
+    ).toMatchObject({ ok: true });
+    expect(uploaded.bytes?.toString()).toBe(event('after the gap'));
+    expect(deps.updateLive).toHaveBeenCalledWith(
+      expect.anything(),
+      undefined,
+      expect.objectContaining({ truncated: true }),
+    );
+  });
   it('fences a repeated revocation during initial validation before uploading', async () => {
     const { deps, file } = fixture();
     const original = await deps.getSession('session-1');

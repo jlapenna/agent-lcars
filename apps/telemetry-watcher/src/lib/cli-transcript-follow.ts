@@ -115,6 +115,7 @@ export async function followCliTranscript({
   let boundary = Buffer.alloc(0);
   let offset = 0;
   let truncated = false;
+  let gap = false;
   const tail: Buffer[] = [];
   let bytes = 0;
   function* append() {
@@ -129,8 +130,15 @@ export async function followCliTranscript({
       const data = Buffer.from(line + '\n');
       if (data.length > LIVE_TRANSCRIPT_BYTES) {
         truncated = true;
-        // Preserve smaller complete records and signal that the window has gaps.
+        // Show the previous window until we have a new complete record.
+        gap = true;
       } else {
+        if (gap) {
+          // Ordered tool results cannot be paired across a skipped record.
+          tail.length = 0;
+          bytes = 0;
+          gap = false;
+        }
         while (bytes + data.length > LIVE_TRANSCRIPT_BYTES) {
           bytes -= tail.shift()?.length ?? 0;
           truncated = true;
