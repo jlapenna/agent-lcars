@@ -2213,6 +2213,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128
+                  },
+                  "resume": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["issue", "pipeline", "requestId"],
@@ -12330,6 +12333,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256
+                  },
+                  "resume": {
+                    "type": "boolean"
                   },
                   "fallbackPipelines": {
                     "maxItems": 3,

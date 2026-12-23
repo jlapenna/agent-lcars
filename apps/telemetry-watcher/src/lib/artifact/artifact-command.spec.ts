@@ -1,0 +1,566 @@
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+
+import type { ArtifactRecord, ArtifactSummary } from '@agent-lcars/work';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  type ArtifactCommandDeps,
+  executeArtifactCommand,
+} from './artifact-command';
+import {
+  type OutlineCommentRecord,
+  parseOutlineAnchor,
+  reconstructOutlineFeedback,
+} from './feedback';
+import type { ArtifactTransport } from './transport';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-artifact-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function memoryTransport(initial: ArtifactRecord[] = []): {
+  transport: ArtifactTransport;
+  records: Map<string, ArtifactRecord>;
+} {
+  const records = new Map<string, ArtifactRecord>();
+  for (const r of initial) records.set(r.id, r);
+  return {
+    records,
+    transport: {
+      mode: 'session',
+      async upsert(input) {
+        const id = createHash('sha256')
+          .update(`session:pike:s1:${input.uri}`)
+          .digest('hex');
+        const prev = records.get(id);
+        const record: ArtifactRecord = {
+          id,
+          ...input,
+          revision: prev ? prev.revision + 1 : 1,
+          owner: { kind: 'session', host: 'pike', sessionId: 's1' },
+          createdAt: prev?.createdAt ?? '2026-12-23T00:00:00.000Z',
+          updatedAt: '2026-12-23T00:00:00.000Z',
+        };
+        records.set(id, record);
+        const { files: _f, contentSha256: _s, ...summary } = record;
+        return {
+          ok: true,
+          artifact: summary as ArtifactSummary,
+          canWatch: true,
+        };
+      },
+      async list() {
+        return {
+          ok: true,
+          artifacts: [...records.values()].map(
+            ({ files: _f, contentSha256: _s, ...summary }) =>
+              summary as ArtifactSummary,
+          ),
+        };
+      },
+      async get(id) {
+        return { ok: true, artifact: records.get(id) ?? null };
+      },
+    },
+  };
+}
+
+describe('feedback ProseMirror anchor & thread reconstruction', () => {
+  it('parses code_inline lcars-anchor tokens and falls back to legacy labels', () => {
+    const attId = '11111111-2222-3333-4444-555555555555';
+    const anchorJson = JSON.stringify({
+      version: 1,
+      kind: 'pcb.net',
+      label: 'layer F.Cu · net +3V3',
+      details: { layer: 'F.Cu', net: '+3V3' },
+    });
+    const parsed = parseOutlineAnchor(
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: `📎 board.kicad_pcb (attachment ${attId}) · layer F.Cu `,
+              },
+              {
+                type: 'text',
+                text: `lcars-anchor:${anchorJson}`,
+                marks: [{ type: 'code_inline' }],
+              },
+            ],
+          },
+        ],
+      },
+      `📎 board.kicad_pcb (attachment ${attId}) · layer F.Cu`,
+    );
+    expect(parsed.attachmentId).toBe(attId);
+    expect(parsed.anchor).toEqual({
+      version: 1,
+      kind: 'pcb.net',
+      label: 'layer F.Cu · net +3V3',
+      details: { layer: 'F.Cu', net: '+3V3' },
+    });
+
+    const legacy = parseOutlineAnchor(
+      undefined,
+      `📎 chart.png (attachment ${attId}) · pixel 120, 44`,
+    );
+    expect(legacy.anchor).toEqual({
+      version: 1,
+      kind: 'legacy',
+      label: 'pixel 120, 44',
+    });
+  });
+
+  it('joins out-of-order parentCommentId replies across >100 comments and supports --since and empty cursor', () => {
+    const empty = reconstructOutlineFeedback({
+      uri: 'lcars://artifact/outline/11111111-2222-3333-4444-555555555555',
+      comments: [],
+    });
+    expect(empty.cursor).toBe('');
+    expect(empty.threads).toEqual([]);
+
+    const comments: OutlineCommentRecord[] = [];
+    // Put child replies BEFORE their roots to test out-of-order joining
+    comments.push({
+      id: 'reply-1',
+      parentCommentId: 'root-0',
+      createdAt: '2026-12-23T01:05:00.000Z',
+      createdBy: { name: 'Agent' },
+      data: {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Fixed!' }] },
+        ],
+      },
+    });
+    for (let i = 0; i < 105; i += 1) {
+      comments.push({
+        id: `root-${i}`,
+        createdAt: `2026-12-23T00:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`,
+        createdBy: { name: 'Joe' },
+        data: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [{ type: 'text', text: `Note ${i}` }],
+            },
+          ],
+        },
+      });
+    }
+
+    const full = reconstructOutlineFeedback({
+      uri: 'lcars://artifact/outline/11111111-2222-3333-4444-555555555555',
+      comments,
+    });
+    expect(full.threads).toHaveLength(105);
+    expect(full.threads[0]?.messages).toHaveLength(2);
+    expect(full.threads[0]?.messages[1]?.body).toBe('Fixed!');
+
+    const since = reconstructOutlineFeedback({
+      uri: 'lcars://artifact/outline/11111111-2222-3333-4444-555555555555',
+      comments,
+      since: '2026-12-23T01:00:00.000Z|z',
+    });
+    expect(since.threads).toHaveLength(1);
+    expect(since.threads[0]?.id).toBe('root-0');
+    expect(since.threads[0]?.messages).toHaveLength(2);
+  });
+});
+
+describe('lcars artifact CLI commands', () => {
+  it('registers custom external domain editor with provider/viewer/displayName and watch', async () => {
+    const { transport } = memoryTransport();
+    const out: string[] = [];
+    const err: string[] = [];
+    const watchKey = vi.fn(async () => ({ ok: true }));
+    const deps: ArtifactCommandDeps = {
+      env: {},
+      stdout: (l) => out.push(l),
+      stderr: (l) => err.push(l),
+      transport,
+      watchKey,
+    };
+
+    const code = await executeArtifactCommand(
+      [
+        'register',
+        'https://x1c.lan.jlapenna.net/jobs/99',
+        '--title',
+        'Gridfinity bin',
+        '--provider',
+        'x1c',
+        '--viewer',
+        'x1c-workshop',
+        '--display-name',
+        'X1C Workshop',
+        '--watch',
+        'hook:x1c',
+        '--json',
+      ],
+      deps,
+    );
+    expect(code).toBe(0);
+    expect(err).toEqual([]);
+    expect(watchKey).toHaveBeenCalledWith('hook:x1c');
+    const summary = JSON.parse(out[0]!) as ArtifactSummary;
+    expect(summary.provider).toBe('x1c');
+    expect(summary.viewer).toBe('x1c-workshop');
+    expect(summary.displayName).toBe('X1C Workshop');
+  });
+
+  it('refuses --replace on Outline when prior revision is missing or human edited without --force-replace', async () => {
+    const docId = '11111111-2222-3333-4444-555555555555';
+    const { transport } = memoryTransport();
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (String(_url).endsWith('/documents.info')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              title: 'Spec',
+              text: 'Human edited text',
+              revision: 4,
+              url: `/doc/${docId}`,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (String(_url).endsWith('/documents.update')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              title: 'Spec',
+              text: body.text,
+              revision: 5,
+              url: `/doc/${docId}`,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const err: string[] = [];
+    const out: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: { OUTLINE_AGENT_API_KEY: 'ol_test' },
+      stdout: (l) => out.push(l),
+      stderr: (l) => err.push(l),
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      transport,
+    };
+
+    const refused = await executeArtifactCommand(
+      ['publish', 'outline', '--doc', docId, '--replace', '--summary', 'New'],
+      deps,
+    );
+    expect(refused).toBe(1);
+    expect(err.join('\n')).toMatch(/no prior remoteRevision/i);
+
+    const forced = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--doc',
+        docId,
+        '--replace',
+        '--force-replace',
+        '--summary',
+        'New',
+        '--no-watch',
+      ],
+      deps,
+    );
+    expect(forced).toBe(0);
+    expect(out[0]).toContain(docId);
+  });
+
+  it('refuses garage eval-history and caps >32 files in ArtifactRecord without mutating bucket', async () => {
+    const dir = makeTempDir();
+    const conf = path.join(dir, 'garage-rclone');
+    fs.writeFileSync(conf, '[garage]\ntype = s3\n');
+    const payloadDir = path.join(dir, 'payload');
+    fs.mkdirSync(payloadDir);
+    for (let i = 0; i < 35; i += 1) {
+      fs.writeFileSync(
+        path.join(payloadDir, `f-${String(i).padStart(2, '0')}.txt`),
+        `data-${i}`,
+      );
+    }
+
+    const { transport, records } = memoryTransport();
+    const runRclone = vi.fn(() => ({ status: 0, stderr: '' }));
+    const err: string[] = [];
+    const out: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: {},
+      stdout: (l) => out.push(l),
+      stderr: (l) => err.push(l),
+      transport,
+      runRclone,
+    };
+
+    const refused = await executeArtifactCommand(
+      [
+        'publish',
+        'garage',
+        '--bucket',
+        'eval-history',
+        '--prefix',
+        'eval/1',
+        '--rclone-config',
+        conf,
+        payloadDir,
+      ],
+      deps,
+    );
+    expect(refused).toBe(1);
+    expect(err.join('\n')).toContain('repo-eval-history');
+    expect(runRclone).not.toHaveBeenCalled();
+
+    const ok = await executeArtifactCommand(
+      [
+        'publish',
+        'garage',
+        '--bucket',
+        'lcars-job-artifacts',
+        '--prefix',
+        'nightly/run-1',
+        '--rclone-config',
+        conf,
+        payloadDir,
+      ],
+      deps,
+    );
+    expect(ok).toBe(0);
+    expect(runRclone).toHaveBeenCalledTimes(1);
+    // No synthetic lcars-manifest.json created in payloadDir
+    expect(fs.existsSync(path.join(payloadDir, 'lcars-manifest.json'))).toBe(
+      false,
+    );
+    const stored = [...records.values()][0]!;
+    expect(stored.totalFiles).toBe(35);
+    expect(stored.files).toHaveLength(32);
+  });
+
+  it('keeps positional files after boolean --watch on publish, warns on failed upsert, and rejects invalid --limit', async () => {
+    const dir = makeTempDir();
+    const plotFile = path.join(dir, 'plot.png');
+    fs.writeFileSync(plotFile, 'PNGDATA');
+    const docId = 'dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb';
+    let attachmentUploaded = false;
+
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/collections.list')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'col-1', name: 'Shares' }] }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/attachments.create')) {
+        attachmentUploaded = true;
+        return new Response(
+          JSON.stringify({
+            data: {
+              uploadUrl: 'https://outline.lan.jlapenna.net/upload',
+              form: {},
+              attachment: {
+                id: 'att-1',
+                url: '/api/attachments.redirect?id=att-1',
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/upload')) {
+        return new Response(null, { status: 204 });
+      }
+      if (
+        url.endsWith('/api/documents.create') ||
+        url.endsWith('/api/documents.update')
+      ) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              url: `/doc/plot-${docId}`,
+              title: 'Plot',
+              revision: 1,
+              text: 'summary',
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const failingTransport: ArtifactTransport = {
+      mode: 'session',
+      upsert: async () => ({
+        ok: false,
+        error: 'HTTP 409 artifact cap reached',
+      }),
+      list: async () => ({ ok: true, artifacts: [] }),
+      get: async () => ({ ok: true, artifact: null }),
+    };
+
+    const out: string[] = [];
+    const err: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: { OUTLINE_AGENT_API_KEY: 'test-key' },
+      stdout: (l) => out.push(l),
+      stderr: (l) => err.push(l),
+      fetchImpl,
+      transport: failingTransport,
+    };
+
+    const code = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--title',
+        'Plot',
+        '--summary',
+        'Hi',
+        '--watch',
+        plotFile,
+      ],
+      deps,
+    );
+    expect(code).toBe(0);
+    expect(attachmentUploaded).toBe(true);
+    expect(err.join('\n')).toContain('HTTP 409 artifact cap reached');
+
+    const badLimit = await executeArtifactCommand(
+      ['list', '--limit', 'abc'],
+      deps,
+    );
+    expect(badLimit).toBe(2);
+  });
+
+  it('does not advance remoteRevision on an empty Outline append so human edits still block --replace', async () => {
+    const docId = 'eeeeeeee-ffff-4aaa-8bbb-cccccccccccc';
+    let docRevision = 1;
+    let docText = 'Agent v1';
+    const { transport, records } = memoryTransport();
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/collections.list')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'col-1', name: 'Shares' }] }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/documents.create')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              url: `/doc/rev-${docId}`,
+              title: 'Rev test',
+              revision: docRevision,
+              text: docText,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/documents.info')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              url: `/doc/rev-${docId}`,
+              title: 'Rev test',
+              revision: docRevision,
+              text: docText,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const out: string[] = [];
+    const err: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: { OUTLINE_AGENT_API_KEY: 'test-key' },
+      stdout: (l) => out.push(l),
+      stderr: (l) => err.push(l),
+      fetchImpl,
+      transport,
+    };
+
+    expect(
+      await executeArtifactCommand(
+        [
+          'publish',
+          'outline',
+          '--title',
+          'Rev test',
+          '--summary',
+          'Agent v1',
+          '--no-watch',
+        ],
+        deps,
+      ),
+    ).toBe(0);
+
+    // Human edits doc to revision 2
+    docRevision = 2;
+    docText = 'Human edited v2';
+
+    // Empty append (--doc with no summary/files) must NOT advance remoteRevision to 2
+    expect(
+      await executeArtifactCommand(
+        ['publish', 'outline', '--doc', docId, '--no-watch'],
+        deps,
+      ),
+    ).toBe(0);
+    expect([...records.values()][0]?.remoteRevision).toBe(1);
+
+    // Subsequent --replace must still fail closed on the human edit
+    const replaced = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--doc',
+        docId,
+        '--replace',
+        '--summary',
+        'Overwrite',
+        '--no-watch',
+      ],
+      deps,
+    );
+    expect(replaced).toBe(1);
+    expect(err.join('\n')).toContain('Human edit conflict');
+  });
+});

@@ -90,6 +90,8 @@ export function nativeItemActions(item: ItemView) {
     item.state === 'canceled' ||
     (item.spec.pipeline === 'goose' && item.state === 'done') ? undefined : (
     <WorkActions
+      key={item.id}
+      issueBacked={Boolean(item.issue) || item.origin.channel === 'linear'}
       recipe={item.spec.pipeline === 'goose'}
       id={item.id}
       latestRunId={latestRun(item.runs)?.runId}

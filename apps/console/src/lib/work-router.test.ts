@@ -1940,48 +1940,59 @@ describe('items routes', () => {
     expect(fresh?.params).toEqual({ mode: 'implement' });
   });
 
-  it('automatically resumes a parked Linear issue on redispatch', async () => {
-    const ctx = context();
-    const taskId = { workId: ID };
-    const issue: TrackerIssue = {
-      ...admittedIssue,
-      reference: {
-        tracker: 'linear',
-        organizationId: '11111111-1111-4111-8111-111111111111',
-        issueId: '22222222-2222-4222-8222-222222222222',
-      },
-      identifier: 'ENG-42',
-      url: 'https://linear.app/example/issue/ENG-42',
-    };
-    const first = await ctx.runtime.orchestrator.request({
-      taskId,
-      requestId: 'linear',
-      pipeline: spec.pipeline,
-      params: { mode: 'implement' },
-      issue,
-      work: {
-        origin: { principal: operator.principal, channel: 'linear' },
-        spec,
-      },
-    });
-    if (isRefusal(first)) throw new Error(first.reason);
-    const intentId = decidedRun(first).runId;
-    await ctx.runtime.orchestrator.report(intentId, {
-      ok: true,
-      summary: 'park',
-    });
-    ctx.sessionDocsForRuns = async () => [
-      sessionDoc({ intentId, transcriptGcsUri: 'gs://bucket/sess_1.jsonl' }),
-    ];
-    expect((await call(ctx, 'POST', `/items/${ID}/redispatch`)).status).toBe(
-      200,
-    );
-    expect((await ctx.runtime.store.readActiveRun(taskId))?.params).toEqual({
-      mode: 'implement',
-      resumeSessionId: 'sess_1',
-      resumeTranscriptGcsUri: 'gs://bucket/sess_1.jsonl',
-    });
-  });
+  it.each([true, false])(
+    'respects session choice on Linear redispatch (resume=%s)',
+    async (resume) => {
+      const ctx = context();
+      const taskId = { workId: ID };
+      const issue: TrackerIssue = {
+        ...admittedIssue,
+        reference: {
+          tracker: 'linear',
+          organizationId: '11111111-1111-4111-8111-111111111111',
+          issueId: '22222222-2222-4222-8222-222222222222',
+        },
+        identifier: 'ENG-42',
+        url: 'https://linear.app/example/issue/ENG-42',
+      };
+      const first = await ctx.runtime.orchestrator.request({
+        taskId,
+        requestId: 'linear',
+        pipeline: spec.pipeline,
+        params: { mode: 'implement' },
+        issue,
+        work: {
+          origin: { principal: operator.principal, channel: 'linear' },
+          spec,
+        },
+      });
+      if (isRefusal(first)) throw new Error(first.reason);
+      const intentId = decidedRun(first).runId;
+      await ctx.runtime.orchestrator.report(intentId, {
+        ok: true,
+        summary: 'park',
+      });
+      ctx.sessionDocsForRuns = async () => [
+        sessionDoc({ intentId, transcriptGcsUri: 'gs://bucket/sess_1.jsonl' }),
+      ];
+      const response = await call(
+        ctx,
+        'POST',
+        `/items/${ID}/redispatch`,
+        resume ? {} : { resume: false },
+      );
+      expect(response.status).toBe(200);
+      expect((await ctx.runtime.store.readActiveRun(taskId))?.params).toEqual(
+        !resume
+          ? { mode: 'implement', replyResumeRequested: 'false' }
+          : {
+              mode: 'implement',
+              resumeSessionId: 'sess_1',
+              resumeTranscriptGcsUri: 'gs://bucket/sess_1.jsonl',
+            },
+      );
+    },
+  );
 
   it('redispatch creates a fresh run', async () => {
     const ctx = context();
@@ -2140,6 +2151,17 @@ describe('items routes', () => {
         resumeSessionId: 'sess_1',
         resumeTranscriptGcsUri: 'gs://bucket/runs/x/claude-code/sess_1.jsonl',
       });
+    });
+
+    it('rejects an explicit session combined with a fresh start', async () => {
+      const ctx = context();
+      await parkedItem(ctx);
+      const response = await call(ctx, 'POST', `/items/${ID}/redispatch`, {
+        resume: false,
+        resumeSessionId: 'sess_1',
+      });
+      expect(response.status).toBe(400);
+      expect(await ctx.runtime.store.listRuns({ workId: ID })).toHaveLength(1);
     });
 
     it('refuses BAD_REQUEST for an unknown session id', async () => {

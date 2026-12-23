@@ -15,7 +15,7 @@ variable "job_secret_names" {
   # `claude plugin eval`, and an rclone profile for the dedicated LCARS-jobs
   # Garage key that archives eval history).
   # outline-agent-api-key: Outline API token for repository jobs that publish
-  # human-facing outputs via `outline-share`.
+  # human-facing outputs via `lcars artifact publish outline`.
   # job-artifacts-garage-rclone: rclone profile for the dedicated 10 GiB
   # `lcars-job-artifacts` Garage bucket (Homelab docs/garage.md).
   default = ["github-jlapenna", "job-artifacts-garage-rclone", "outline-agent-api-key", "skill-evals-claude-token", "skill-evals-garage-rclone", "weekly-duty-ssh"]

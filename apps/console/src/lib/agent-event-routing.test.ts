@@ -342,7 +342,7 @@ describe('routeAgentEvent', () => {
 describe('routing to a real Work (#3570)', () => {
   const WORK_ID = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
 
-  async function workWithLiveRun() {
+  async function workWithLiveRun(origin?: Record<string, string>) {
     const orchestratorStore = new MemoryStore();
     const orchestrator = new Orchestrator(orchestratorStore, {
       now: () => '2026-11-25T12:00:00.000Z',
@@ -351,7 +351,7 @@ describe('routing to a real Work (#3570)', () => {
       taskId: { workId: WORK_ID },
       requestId: 'req-1',
       pipeline: 'claude',
-      work: { spec: { title: 'waits on a PR' } },
+      work: { spec: { title: 'waits on a PR' }, ...(origin ? { origin } : {}) },
       params: { mode: 'implement' },
     });
     if (isRefusal(first)) throw new Error(first.reason);
@@ -370,6 +370,40 @@ describe('routing to a real Work (#3570)', () => {
       deps: { ...deps, resumeWork: queueWorkEventResume(orchestrator) },
     };
   }
+
+  it('respects the last fresh issue run when resuming for an event', async () => {
+    const f = await workWithLiveRun({
+      channel: 'linear',
+      thread: JSON.stringify({
+        organizationId: '11111111-1111-4111-8111-111111111111',
+        issueId: '22222222-2222-4222-8222-222222222222',
+      }),
+    });
+    const taskId = { workId: WORK_ID };
+    await f.orchestrator.report(f.firstRunId, { ok: true, summary: 'park' });
+    const fresh = await f.orchestrator.request({
+      taskId,
+      requestId: 'reset',
+      pipeline: 'claude',
+      params: { mode: 'implement', replyResumeRequested: 'false' },
+    });
+    if (isRefusal(fresh)) throw new Error(fresh.reason);
+    const resetId = decidedRun(fresh).runId;
+    await routeAgentEvent(review, f.deps);
+    await f.orchestrator.report(resetId, { ok: true, summary: 'park' });
+    const sessionDocsForRuns = vi.fn().mockResolvedValue([]);
+    expect(
+      await admitWorkEventResume(
+        {
+          store: f.orchestratorStore,
+          orchestrator: f.orchestrator,
+          sessionDocsForRuns,
+        },
+        taskId,
+      ),
+    ).toBe('admitted');
+    expect(sessionDocsForRuns).toHaveBeenCalledExactlyOnceWith([resetId]);
+  });
 
   it(`keeps the subscription past ${MAX_PENDING_EVENT_RESUMES} events while a run holds the Work, and a later merged still resumes it`, async () => {
     const f = await workWithLiveRun();

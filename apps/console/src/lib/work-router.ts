@@ -68,7 +68,7 @@ import {
   readReviewQueueHolds,
 } from './work-provider-fallback';
 import { requestReply } from './work-reply';
-import { issueContinuation } from './work-resume-session';
+import { freshSessionParams, issueContinuation } from './work-resume-session';
 import { workflowRouter } from './workflow-router';
 
 export type { WorkContext } from './work-mint';
@@ -791,6 +791,11 @@ export const workRouter = os.router({
       // transcript for the new run to actually resume from.
       let resumeParams: Record<string, string> | undefined;
       if (input.resumeSessionId !== undefined) {
+        if (input.resume === false)
+          throw errors.BAD_REQUEST({
+            message:
+              'Cannot select a session and request a fresh start together',
+          });
         const session = await context.getSessionDoc(input.resumeSessionId);
         const runIds = new Set(runs.map((run) => run.runId));
         if (
@@ -832,10 +837,16 @@ export const workRouter = os.router({
           input.fallbackPipelines ?? spec.fallbackPipelines,
         ),
         continuation:
-          resumeParams === undefined && issueReferenceForTask(task.task)
+          input.resume !== false &&
+          resumeParams === undefined &&
+          issueReferenceForTask(task.task)
             ? await issueContinuation(runs, context.sessionDocsForRuns)
             : undefined,
-        params: { mode: 'implement', ...resumeParams },
+        params: {
+          mode: 'implement',
+          ...freshSessionParams(input.resume),
+          ...resumeParams,
+        },
       });
       if (isRefusal(outcome)) {
         throw errors.CONFLICT({ message: outcome.reason });

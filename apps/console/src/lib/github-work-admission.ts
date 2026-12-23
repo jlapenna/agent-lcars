@@ -73,6 +73,7 @@ async function githubIssueContinuation(
   { anchorKind, priorRuns, params }: GithubDispatchContext,
 ): Promise<RequestInput['continuation']> {
   if (
+    params['replyResumeRequested'] === 'false' ||
     !runtime.sessionDocsForRuns ||
     (params['mode'] !== 'implement' && params['mode'] !== 'reply') ||
     params['runbook']

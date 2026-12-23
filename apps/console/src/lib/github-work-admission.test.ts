@@ -116,6 +116,43 @@ describe('admitGithubWork', () => {
     },
   );
 
+  it('skips session lookup on reset and only considers the new history on the next retry', async () => {
+    const sessionDocsForRuns = vi.fn().mockResolvedValue([]);
+    const runtime = { ...fixture(), sessionDocsForRuns };
+    const input = {
+      anchor: ANCHOR,
+      anchorKind: 'issue' as const,
+      work: work(),
+      params: { mode: 'implement' },
+    };
+    const first = await admitGithubWork(runtime, {
+      ...input,
+      requestId: 'first',
+    });
+    if (first.kind !== 'accepted') throw new Error('expected admission');
+    await runtime.orchestrator.report(first.runId, {
+      ok: true,
+      summary: 'park',
+    });
+    const reset = await admitGithubWork(runtime, {
+      ...input,
+      requestId: 'reset',
+      params: { mode: 'reply', reply: 'Rework', replyResumeRequested: 'false' },
+    });
+    if (reset.kind !== 'accepted') throw new Error('expected reset');
+    expect(sessionDocsForRuns).not.toHaveBeenCalled();
+    await runtime.orchestrator.report(reset.runId, {
+      ok: true,
+      summary: 'park',
+    });
+    const next = await admitGithubWork(runtime, {
+      ...input,
+      requestId: 'next',
+    });
+    expect(next.kind).toBe('accepted');
+    expect(sessionDocsForRuns).toHaveBeenCalledExactlyOnceWith([reset.runId]);
+  });
+
   it('rejects old deliveries after resume and frees an obsolete queued review for a fresh PR event', async () => {
     const runtime = fixture();
     const old = {
