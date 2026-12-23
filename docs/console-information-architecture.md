@@ -146,6 +146,17 @@ the evidence link and time. Neither proves the version is still live today.
 Never infer success from a comment, a skipped verification or a green build.
 Keep live GitHub requests out of rendering and automatic refreshes.
 
+**Deploy status.** For admins, Work Home and Items rows summarize recorded
+deploy workflows for the latest run's completed delivery. In Delivery and
+the item page's Deliverables, show each matched workflow, status, source
+revision and link to the Actions run for the ten most recently referenced
+distinct pull requests. Retain older links. Match the exact repository and merge
+commit from a completed delivery or a merged PR's stored projection. Keep
+missing observations distinct from unavailable data. Omit deploy information
+for work without merge evidence. A workflow result alone does not confirm
+a production rollout. These observations never change the item's state.
+See [deploy observations](github-app-webhook-events.md#deploy-observations).
+
 **Cross-repository queue.** Open on a scannable list with no automatic
 selection. Needs you, In progress and Results can each be focused with
 `?queue=review|active|finished`. Include genuine human handbacks and
@@ -401,6 +412,21 @@ nested work under the initiating call when the association is unambiguous.
 Original events remain available for exact inputs, outputs and ordering.
 Keep archive paging, expiry, redaction, warnings and terminal results visible.
 A partial page cannot establish whether a call or session finished.
+
+Follow a session automatically through admin-only, session-scoped change
+notifications. Notifications carry no transcript content. Re-read the session
+through the authorized detail reader on changes, reconnect and live expiry.
+Show the source host's explicitly shared live window separately from the
+archive. Sessions without live sharing receive metadata updates and any
+authorized archive upon publication. A revoked, superseded or expired window
+must disappear. No browser action may turn on source-host uploads.
+
+Search loaded events, including collapsed and nested content, filter by tool,
+and jump between failures. Follow latest scrolls to new activity until paused.
+State the window or paging limit where it applies. Download the unfiltered
+loaded events as ATIF v2 JSONL in the browser. Include explicit results, mark
+partial windows and retain unmatched events without guessing associations.
+Never fetch unseen pages or upload local content to export it.
 
 In browsers with read-only file selection, Follow local file lets an operator
 view a growing native log or a refreshed OpenCode export for that harness.

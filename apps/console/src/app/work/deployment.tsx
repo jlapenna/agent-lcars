@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@mantine/core';
-import { useState, useTransition } from 'react';
+import { type ReactNode, useState, useTransition } from 'react';
 
 import type { deliveryProgress } from './delivery-progress';
 import { inspectDeployment } from './deployment-action';
@@ -24,11 +24,15 @@ export function Deployment({
   number,
   steps,
   merged,
+  recorded,
+  children,
 }: {
   repo: string;
   number: number;
   steps: ReturnType<typeof deliveryProgress>;
   merged: boolean;
+  recorded?: string;
+  children?: ReactNode;
 }) {
   const [pending, start] = useTransition();
   const [result, setResult] =
@@ -40,7 +44,7 @@ export function Deployment({
         {Object.entries({
           ...steps,
           Deployment: merged
-            ? (result?.state ?? 'Unverified')
+            ? (result?.state ?? recorded ?? 'Unverified')
             : steps.Merge === 'Closed'
               ? 'Not merged'
               : steps.Merge === 'Unknown'
@@ -53,6 +57,7 @@ export function Deployment({
           </li>
         ))}
       </ol>
+      {children}
       {merged && (
         <div>
           <Button

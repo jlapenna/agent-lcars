@@ -14,6 +14,7 @@ import {
   agentEventSubscriptionStore,
   type StoredAgentEventSubscription,
 } from './agent-event-store';
+import { deployEvent } from './deploy-status';
 import {
   type CheckRunState,
   finalizeGithubAgentEvent,
@@ -402,7 +403,7 @@ export async function routeGithubAgentEvents(
 /**
  * Hands a delivery to its own Cloud Task for {@link routeGithubAgentEvents}
  * when, by the pure mapping and the actor policy, it stands for at least one
- * event; anything else costs nothing more. Never throws: a webhook route
+ * event or a deploy observation. Never throws: a webhook route
  * calls this after its own handling, and an event must never fail or retry
  * admission. A failed enqueue is logged at error; the task name is fixed
  * per delivery, so a retried caller enqueues it at most once.
@@ -428,7 +429,12 @@ export async function queueGithubAgentEvents(
       payload,
       receivedAt: new Date().toISOString(),
     });
-    if (candidates.length === 0 && trigger === undefined) return 'no-event';
+    if (
+      candidates.length === 0 &&
+      trigger === undefined &&
+      !deployEvent(envelope.eventName, payload)
+    )
+      return 'no-event';
     return (
       await enqueue({
         ...envelope,

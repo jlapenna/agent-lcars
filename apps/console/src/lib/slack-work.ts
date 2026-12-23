@@ -16,7 +16,13 @@ import {
   createOrchestratorRuntime,
   createScheduleStore,
 } from './orchestrator-runtime';
-import { slackCard, slackModal, slackValues } from './slack-blocks';
+import {
+  closedQuestion,
+  slackCard,
+  slackModal,
+  slackNotice,
+  slackValues,
+} from './slack-blocks';
 import { slackApi, verifyChannel } from './slack-http';
 import { grantForPrincipal, workGrants } from './work-grants';
 import { awaitingForm, interact } from './work-interactions-router';
@@ -128,6 +134,8 @@ function thread(input: SlackInput): Address {
   return { op: 'slack-view', app, team, channel, repo, root };
 }
 
+const consoleUrl = () => required('AUTH_URL').replace(/\/$/u, '');
+
 function receipt(address: Address, key: string) {
   return interactionDb()
     .collection('slack-deliveries')
@@ -144,19 +152,34 @@ async function publish(
 ) {
   const ref = receipt(address, key);
   const db = interactionDb();
-  const claimed = await db.runTransaction(async (tx) => {
+  const existing = await db.runTransaction(async (tx) => {
     const prior = await tx.get(ref);
-    if (prior.exists) return false;
-    tx.create(ref, { state: 'sending', createdAt: new Date() });
-    return true;
+    if (prior.exists) return prior;
+    tx.create(ref, {
+      state: 'sending',
+      createdAt: new Date(),
+      workState: view.state,
+    });
+    return undefined;
   });
-  if (!claimed) return;
+  if (existing) {
+    // Do not let a concurrent refresh overtake a post still in flight.
+    // An abandoned reservation stays fenced without starving later messages.
+    if (
+      existing.get('state') === 'sending' &&
+      Date.now() - (existing.createTime?.toMillis() ?? Date.now()) < 30_000
+    )
+      throw new Error('Slack delivery in progress');
+    return existing.get('workState') as string | undefined;
+  }
   let result;
   try {
     result = await slackApi(token, 'chat.postMessage', {
       channel: address.channel,
       thread_ts: address.root,
-      ...slackCard(view, required('AUTH_URL').replace(/\/$/u, '')),
+      ...slackCard(view, consoleUrl()),
+      unfurl_links: false,
+      unfurl_media: false,
     });
   } catch {
     logger.warn('Slack delivery requires reconciliation for %s', view.id);
@@ -167,7 +190,48 @@ async function publish(
     await ref.delete();
     throw new Error('Slack declined delivery');
   }
-  await ref.update({ state: 'posted', ts: result.ts });
+  await ref.update({
+    state: 'posted',
+    ts: result.ts,
+    ...(view.form
+      ? { openThread: digest(address), prompt: view.form.prompt }
+      : {}),
+  });
+  return view.state;
+}
+
+function questionKey(view: InteractionView) {
+  return digest([view.runId, view.form?.requestId]);
+}
+
+// Read the authoritative view *after* finding posted questions. A resume can
+// race chat.postMessage and an older task must never retire a newer button.
+async function retireQuestions(
+  token: string,
+  address: Address,
+  context: WorkContext,
+) {
+  const open = await interactionDb()
+    .collection('slack-deliveries')
+    .where('openThread', '==', digest(address))
+    .get();
+  if (open.empty) return;
+  const latest = await interact(address, context);
+  const current = latest.form && receipt(address, questionKey(latest)).id;
+  for (const doc of open.docs) {
+    if (doc.id === current && !latest.answeredBy) continue;
+    const result = await slackApi(token, 'chat.update', {
+      channel: address.channel,
+      ts: doc.get('ts'),
+      ...closedQuestion(
+        doc.get('prompt'),
+        doc.id === current && !!latest.answeredBy,
+      ),
+    });
+    if (!result.ok && result.error !== 'message_not_found')
+      throw new Error('Slack question edit declined');
+    await doc.ref.update({ openThread: null, prompt: null });
+  }
 }
 
 export async function processSlack(input: SlackInput, token: string) {
@@ -175,9 +239,47 @@ export async function processSlack(input: SlackInput, token: string) {
   await verifyChannel(token, input.channel);
   const view = await interact(input, context);
   const address = thread(input);
+  // Reuse the original first-run receipt across retries, resumes and rollouts.
+  const start = {
+    id: view.id,
+    state: 'running',
+    runId: 'work:' + view.id + '/r1',
+  };
+  await publish(token, address, start, digest(start));
   const current =
     input.op === 'slack-view' ? view : await interact(address, context);
-  await publish(token, address, current, digest(current));
+  const { form, update, runId, state, id, answeredBy, pause } = current;
+  try {
+    if (form && !answeredBy)
+      await publish(
+        token,
+        address,
+        { id, state, runId, form },
+        questionKey(current),
+      );
+  } finally {
+    await retireQuestions(token, address, context);
+  }
+  // A single refresh may see both the last progress update and a newer
+  // request for help. Reuse the progress receipt before posting the request.
+  if (pause && update && update !== pause) {
+    const progress = { id, state: 'running', runId, update };
+    await publish(token, address, progress, digest(progress));
+  }
+  const text = pause ?? update;
+  if (text) {
+    const progress = { id, state: 'running', runId, update: text };
+    const shown = await publish(
+      token,
+      address,
+      { ...progress, state },
+      digest(progress),
+    );
+    if (shown === state) return;
+  }
+  if (state === 'running' || (state === 'parked' && form && !pause)) return;
+  const status = { id, state, runId };
+  await publish(token, address, status, digest(status));
 }
 
 const actor = {
@@ -255,28 +357,26 @@ export async function slackAction(
   if (p.type === 'block_actions') {
     const button = p.actions[0];
     if (button.action_id === 'lcars_open') return;
-    if (button.action_id === 'lcars_status') {
-      await publish(token, thread(input), view, digest(p.trigger_id));
-      return;
-    }
-    if (
-      !form ||
-      view.answeredBy ||
-      button.value !== JSON.stringify([runId, form.requestId])
-    )
-      denied();
+    const answer = button.action_id === 'lcars_answer';
+    const modal =
+      answer &&
+      form &&
+      !view.answeredBy &&
+      button.value === JSON.stringify([runId, form.requestId])
+        ? slackModal(
+            form,
+            JSON.stringify({
+              channel,
+              root,
+              user,
+              runId,
+              questionId: form.requestId,
+            }),
+          )
+        : slackNotice(view, consoleUrl(), answer);
     const result = await slackApi(token, 'views.open', {
       trigger_id: p.trigger_id,
-      view: slackModal(
-        form,
-        JSON.stringify({
-          channel,
-          root,
-          user,
-          runId,
-          questionId: form.requestId,
-        }),
-      ),
+      view: modal,
     });
     if (!result.ok) throw new Error('Slack declined the modal');
     return;

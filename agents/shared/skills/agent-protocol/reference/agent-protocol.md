@@ -185,7 +185,10 @@ omit these lines. Put a blank line before the supporting context. Each button
 sends the operator's choice as a reply tied to the original ask.
 
 Include the affected target in the ask and keep the request to 400 characters
-or less. Follow the line with why human authority is required, what you already
+or less. For Slack Work, the thread shows this line and any option labels.
+Name the blocker and the action needed together in plain text. Keep private
+context, credentials and submitted answers out of those lines.
+Follow the line with why human authority is required, what you already
 tried, and what will let the agent resume.
 Start the terminal response with this decision block. For an issue anchor,
 also put the same block first in the park comment, before the markers.

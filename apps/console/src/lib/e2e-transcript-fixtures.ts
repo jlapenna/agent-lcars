@@ -17,6 +17,16 @@ export const E2E_PAGINATED_SESSION_ID = 'e2e-claude-paginated';
 
 export function getE2eTranscript(uri: string): string | undefined {
   if (!uri.startsWith('gs://e2e-transcripts/')) return undefined;
+  if (
+    uri ===
+    'gs://e2e-transcripts/cli-consented-v1/claude-code/e2e-cli-session-live/live-' +
+      'a'.repeat(36) +
+      '.jsonl'
+  )
+    return JSON.stringify({
+      type: 'user',
+      message: { role: 'user', content: 'Shared from the foreground CLI.' },
+    });
   const id = uri
     .split('/')
     .at(-1)

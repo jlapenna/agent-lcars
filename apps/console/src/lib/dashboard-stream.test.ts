@@ -60,6 +60,23 @@ describe('bounded authoritative dashboard change feeds', () => {
     vi.resetAllMocks();
   });
 
+  it('only watches the requested session and never emits its content', async () => {
+    const unsubscribe = vi.fn();
+    const onSnapshot = vi.fn().mockReturnValue(unsubscribe);
+    const doc = vi.fn().mockReturnValue({ onSnapshot });
+    const collection = vi.fn().mockReturnValue({ doc });
+    mocks.telemetry.mockResolvedValue({ collection });
+    const signal = vi.fn();
+    const stop = subscribeDashboardChanges(signal, 'one');
+    await Promise.resolve();
+    expect(collection).toHaveBeenCalledWith('sessions');
+    expect(doc).toHaveBeenCalledWith('one');
+    expect(mocks.queries).toHaveLength(0);
+    onSnapshot.mock.calls[0][0]({ private: 'data' });
+    expect(signal).toHaveBeenCalledWith({ state: 'live', changed: true });
+    stop();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
   it('waits for every initial snapshot, emits only health/invalidation, and disposes all listeners', async () => {
     mocks.telemetry.mockResolvedValue(new Firestore());
     const signal = vi.fn();

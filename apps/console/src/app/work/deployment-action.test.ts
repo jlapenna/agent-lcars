@@ -26,7 +26,7 @@ vi.mock('@/lib/github-client', () => ({
   createGithubUserClient: () => ({ rest: { repos: github } }),
 }));
 vi.mock('@/lib/deployment', () => ({
-  isControlPlaneRepository: (name: string) => name === 'a/console',
+  controlPlaneRepository: () => 'a/console',
 }));
 const sha = 'a'.repeat(40);
 const at = '2026-12-23T10:00:00Z';

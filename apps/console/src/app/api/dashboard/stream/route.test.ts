@@ -37,6 +37,20 @@ describe('authorized dashboard SSE lifecycle', () => {
     },
   );
 
+  it('validates a session scope before subscribing', async () => {
+    mocks.auth.mockResolvedValue({ user: { isAdmin: true } });
+    expect(
+      (await GET(new Request('http://console/stream?session=a%2Fb'))).status,
+    ).toBe(400);
+    expect(mocks.subscribe).not.toHaveBeenCalled();
+    mocks.subscribe.mockReturnValue(mocks.stop);
+    const response = await GET(
+      new Request('http://console/stream?session=one'),
+    );
+    expect(mocks.subscribe).toHaveBeenCalledWith(expect.any(Function), 'one');
+    await response.body?.cancel();
+    expect(mocks.stop).toHaveBeenCalledTimes(1);
+  });
   it('coalesces changes, sends health without invalidating, and disposes on abort', async () => {
     vi.useFakeTimers();
     mocks.auth.mockResolvedValue({ user: { isAdmin: true } });

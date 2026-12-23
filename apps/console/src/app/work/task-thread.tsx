@@ -7,7 +7,6 @@ import type { ReactNode } from 'react';
 import { actionItemFromGithubAnchorProjection } from '../../lib/action-items';
 import { agentEventSubscriptionStore } from '../../lib/agent-event-store';
 import { getCachedQueueItems } from '../../lib/dashboard-data';
-import { getWatchedRepos } from '../../lib/github-client';
 import { itemHref } from '../../lib/item-href';
 import { readNativeEventWait } from '../../lib/native-event-wait';
 import { getTaskDetail } from '../../lib/task-detail';
@@ -22,29 +21,26 @@ import { ReviewWait } from '../task/review-wait';
 import { getItem } from './actions';
 import { context } from './context';
 import { deliveryProgress } from './delivery-progress';
+import {
+  deliveryRefs,
+  DeployStatus,
+  githubAnchor,
+  readDeployStatus,
+  readPull,
+  recentPulls,
+  RecordedDeploy,
+} from './deploy-status';
 import { Deployment } from './deployment';
 import { homeLink } from './home-link';
 import { RelatedWork } from './related-work';
-import { resultRefs } from './result-refs';
 import { safeHttpUrl } from './safe-url';
 import {
   OutputLinks,
   pullRequest,
   requestText,
   ThreadHistory,
-  uniquePullRequests,
 } from './thread-history';
 import { queueEntry } from './work-queue';
-
-function githubAnchor(id: string) {
-  const match = /^([\w.-]+)\/([\w.-]+)#([1-9]\d{0,9})$/.exec(id);
-  if (!match) return;
-  const repo = getWatchedRepos().find(
-    (r) => repoKey(r) === match[1] + '/' + match[2],
-  );
-  if (repo) return { repo, number: Number(match[3]) };
-  return undefined;
-}
 
 export function deliveryStatus(pr: GithubAnchorProjection) {
   if (pr.mergedAt) return 'Merged';
@@ -74,24 +70,23 @@ async function readDelivery(href: string) {
   const key = pullRequest(href);
   const anchor = key && githubAnchor(key);
   if (!anchor || !key) return;
-  const { runtime } = await context();
   const repo = repoKey(anchor.repo);
-  const pr = await runtime.store
-    .readGithubAnchorProjection({ repo, issue: anchor.number })
-    .catch(() => undefined);
+  const pr = await readPull(repo, anchor.number);
   if (pr?.kind === 'pr') return { key, anchor, repo, pr, href };
   return undefined;
 }
 
 type Pull = NonNullable<Awaited<ReturnType<typeof readDelivery>>>;
 
-function Delivery({
+async function Delivery({
+  work,
   reply,
   focus,
   pull,
   watchedRepos,
   featured,
 }: {
+  work?: ItemView;
   pull: Pull;
   watchedRepos: WatchedRepo[];
   featured: boolean;
@@ -100,6 +95,11 @@ function Delivery({
 }) {
   const { key, anchor, repo, pr, href } = pull;
   const item = actionItemFromGithubAnchorProjection(pr, anchor.repo);
+  const recorded = await readDeployStatus({
+    item: work,
+    prKey: key,
+    mergeCommit: pr.mergedAt ? pr.mergeCommit : undefined,
+  });
   return (
     <section className="desk-pr" aria-label={'Delivery for ' + key}>
       <div className="desk-line">
@@ -117,9 +117,12 @@ function Delivery({
       <Deployment
         steps={deliveryProgress(pr)}
         merged={!!pr.mergedAt}
+        recorded={recorded?.stage}
         repo={repo}
         number={anchor.number}
-      />
+      >
+        {recorded && <RecordedDeploy {...recorded} />}
+      </Deployment>
       <div className="desk-tools">
         {pr.state === 'open' && (
           <ReviewWait repo={repo} number={anchor.number} />
@@ -295,15 +298,12 @@ async function Conversation({
   source?: string[];
   children?: ReactNode;
 }) {
-  const refs = [
-    ...new Set(
-      [
-        ...(source ?? []),
-        ...(item?.runs.flatMap((run) => resultRefs(run.result)) ?? []),
-      ].filter((href) => safeHttpUrl(href)),
-    ),
-  ];
-  const pulls = admin ? uniquePullRequests(refs).slice(0, 10) : [];
+  const outputs = [
+    ...(source ?? []),
+    ...(item?.runs.flatMap((run) => deliveryRefs(run, admin)) ?? []),
+  ].filter((href) => safeHttpUrl(href));
+  const refs = [...new Set(outputs)];
+  const pulls = admin ? recentPulls(outputs) : [];
   const deliveries = await Promise.all(pulls.map(readDelivery));
   const { headline, featured, review, attention } = taskUpdate(
     deliveries,
@@ -390,6 +390,7 @@ async function Conversation({
           <h3>Delivery</h3>
           {pulls.map((href, index) => {
             const pull = deliveries[index];
+            const key = pullRequest(href);
             return pull ? (
               <Delivery
                 key={href}
@@ -397,6 +398,7 @@ async function Conversation({
                   compactPull && focusedPull === pull ? actions : undefined
                 }
                 focus={origin.id}
+                work={item}
                 pull={pull}
                 watchedRepos={watchedRepos}
                 featured={featured === pull}
@@ -404,6 +406,7 @@ async function Conversation({
             ) : (
               <div key={href}>
                 <OutputLinks refs={[href]} /> · Status unavailable
+                {key && <DeployStatus item={item} prKey={key} />}
               </div>
             );
           })}

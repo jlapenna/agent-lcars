@@ -20,6 +20,12 @@ export async function GET(request: Request): Promise<Response> {
   if (!session?.user?.isAdmin) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const sessionId = new URL(request.url).searchParams.get('session');
+  if (
+    sessionId !== null &&
+    !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}$/.test(sessionId)
+  )
+    return NextResponse.json({ error: 'Invalid session id' }, { status: 400 });
   let closed = false;
   let unsubscribe: (() => void) | undefined;
   let lifetime: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +78,7 @@ export async function GET(request: Request): Promise<Response> {
           flush = undefined;
           send({ state, changed: true });
         }, DASHBOARD_REFRESH_INTERVAL_MS);
-      });
+      }, sessionId ?? undefined);
       if (closed) {
         stop();
         return;

@@ -25,6 +25,7 @@ import {
   replyToWorkItem,
   updateItem,
 } from '../work/actions';
+import { DeployStatus } from '../work/deploy-status';
 import { EditWork } from '../work/edit-work';
 import { WorkSourceEvents } from '../work/event-work-activity';
 import { WorkActions } from '../work/work-actions';
@@ -64,7 +65,7 @@ export type ItemDetail =
 
 export interface ItemPageProps {
   detail: ItemDetail;
-  /** Session links open `/sessions`, which is admin only. */
+  /** The admin gate covers both session links and GitHub deployment evidence. */
   canViewSessions: boolean;
 }
 
@@ -149,7 +150,7 @@ function logicalProvenance(work: LogicalWork): string {
       : 'no authoritative run history';
 }
 
-function githubSections(task: GithubItemDetail): Sections {
+function githubSections(task: GithubItemDetail, isAdmin: boolean): Sections {
   const { work, item, runs, anchorState, spec, history } = task;
   const anchor: ItemAnchor = {
     repo: `${task.repo.owner}/${task.repo.name}`,
@@ -201,6 +202,12 @@ function githubSections(task: GithubItemDetail): Sections {
         menu={<ItemOverflowMenu item={item} />}
       >
         {history && <ProviderRoutingNotice work={history} />}
+        {isAdmin && task.mergeCommit && (
+          <DeployStatus
+            prKey={anchor.repo + '#' + anchor.issue}
+            mergeCommit={task.mergeCommit}
+          />
+        )}
         {work.anomalies.length > 0 && (
           <Stack gap={6} data-testid="logical-work-anomalies">
             {work.anomalies.map((anomaly, index) => (
@@ -281,7 +288,7 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
     );
   }
   const sections = detail.task
-    ? githubSections(detail.task)
+    ? githubSections(detail.task, canViewSessions)
     : nativeSections(detail.item);
   const artifactFilter = detail.task
     ? {
@@ -337,6 +344,7 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
             actions={actions}
             source={source}
             audit={sections.audit}
+            canViewDeploys={canViewSessions}
             canViewSessions={canViewSessions}
           />
         ) : (

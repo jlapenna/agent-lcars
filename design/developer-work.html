@@ -447,7 +447,7 @@ const samples = [
     request:'Identify which query holds up the first render of Work. Recommend a smaller read.',
     message:'The work list loads each item’s full conversation before it can display the title. The report traces the read and proposes a smaller response.',
     report:[['Finding','Opening Work reads every message for every visible task. Long discussions delay the first row even though the list only needs the latest question.'],['Recommendation','Return the latest question, state and timestamp with each task. Fetch earlier messages when a reader opens the conversation.'],['Verification','Compare the first list request with short and long threads. The response size should depend on the number of rows, independent of thread length.']]},
-  {id:276,repo:3,kind:'done',age:'5h',title:'Skip temporary files during sync',pr:96,
+  {id:276,repo:3,kind:'done',age:'5h',title:'Skip temporary files during sync',pr:96,deploy:'Deploy workflow running',
     request:'Keep partial downloads out of the upload queue.',
     message:'The watcher ignores partial and temporary files. Renaming a finished download still schedules it for upload.',
     file:'uploader/watch.py',before:'if path.is_file():',after:'if path.is_file() and path.suffix not in (".part", ".tmp"):'}
@@ -457,7 +457,7 @@ const deliveries={
   418:{implementation:'Complete',review:'Unknown',checks:'Failed',merge:'Blocked',
     failedCheck:{name:'Windows worktree tests',reason:'Branch detection returned an empty name for a linked checkout on Windows.'}},
   96:{implementation:'Complete',review:'Approved',checks:'Passed',merge:'Merged',
-    evidence:{revision:'a13e9c2',at:'2026-12-22T18:42:00Z',date:'22 Dec 2026 · 18:42 UTC',
+    evidence:{revision:'a70c349',at:'2026-12-22T18:42:00Z',date:'22 Dec 2026 · 18:42 UTC',
       observation:'The running sync-padd uploader reported the merge revision. A partial download stayed out of the upload queue until it was renamed.'}}
 };
 const storageKey = 'lcars.developer-work.v1';
@@ -554,7 +554,7 @@ function taskRow(t,all=false){
     ${marker(t)}
     <div class="copy">
       <h3 data-od-id="title-${t.id}"><a class="open-task" data-od-id="open-${t.id}" href="${escapeText(url(active,repo,t.id))}">${escapeText(primary)}</a></h3>
-      <div class="meta sub">${secondary}${reference(t)}${t.kind==='failed'?`${dot}<span class="failed">Manual task failed</span>`:''}${t.pr?dot+deliveryStatus(t):''}${all&&!waiting?dot+`<span>${views[stageOf(t)]}</span>`:''}</div>
+      <div class="meta sub">${secondary}${reference(t)}${t.kind==='failed'?`${dot}<span class="failed">Manual task failed</span>`:''}${t.pr?dot+deliveryStatus(t):''}${t.deploy&&!t.verified?dot+escapeText(t.deploy):''}${all&&!waiting?dot+`<span>${views[stageOf(t)]}</span>`:''}</div>
     </div>
     <span class="age num">${ageOf(t)}</span>
     ${waiting?actionButton(t):t.kind==='done'?resultLink(t):`<span class="pull stage">${escapeText(t.stage)}</span>`}
@@ -628,6 +628,7 @@ function deliveryStrip(t){
   return `<section class="delivery" data-od-id="delivery" aria-label="Pull request delivery">
     <div class="row-between"><h3 data-od-id="delivery-title">PR #${t.pr} delivery</h3><span class="meta">Sample data</span></div>
     <ol class="stages">${stages.join('')}</ol>
+    ${t.deploy?`<div class="meta">Deploy · <a href="https://github.com/jlapenna/sync-padd/actions/runs/123">deploy.yml · a70c349 · ${proof?'Verified':'Running'} ↗</a></div>`:''}
     ${proof?`<div class="evidence" data-od-id="evidence" tabindex="-1">
       <strong class="passed">Sample evidence · Production</strong>
       <div class="meta num"><time datetime="${proof.at}">${proof.date}</time> · Revision ${proof.revision}</div>

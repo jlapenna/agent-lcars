@@ -147,6 +147,19 @@ fences an upload racing revocation or another snapshot. Hook writes preserve
 this archive state, and task history/session details retain their existing
 reader behavior. Commands return nonzero on failure and redact provider errors.
 
+For a running Claude Code, Codex or Antigravity CLI session,
+`lcars session archive --consent /absolute/path/to/transcript.jsonl --follow`
+shares a rolling window in the foreground. The operator consents to this
+file and its appends for this invocation only. Existing one-shot consent
+never starts a stream. Use the same identity, validation, allowlist, bucket
+and lifecycle checks as a snapshot. Pin the open file, process only complete
+JSONL records, coalesce updates and limit the visible tail to 512 KiB.
+Do not replace an existing archive. Stop with Ctrl-C. Revocation also
+invalidates any active publisher. A lost publisher's lease expires within
+two minutes. Remove superseded objects on a best-effort basis. The same
+seven-day storage lifecycle applies to residual objects. Hooks still send
+metadata only.
+
 The existing flusher bundle owns Firestore and Storage access, keeping the
 interactive hook bundle free of those clients. The writer checks the deployed
 bucket metadata for the reviewed seven-day Delete rule covering all versions

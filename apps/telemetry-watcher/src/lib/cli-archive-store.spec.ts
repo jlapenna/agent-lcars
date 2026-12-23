@@ -154,8 +154,33 @@ it('preserves the capture fence through a real hook reduction and rejects public
       '2026-11-01T00:00:00Z',
     ),
   ).toBe(false);
-  expect(state.data['cliTranscriptArchive']).toEqual({ status: 'expired' });
+  expect(state.data['cliTranscriptArchive']).toEqual({
+    status: 'expired',
+    captureId: expect.any(String),
+  });
   expect(state.data['transcriptGcsUri']).toBeUndefined();
+});
+it('rejects a live window racing a second revocation while already expired', async () => {
+  const store = deps();
+  await store.revoke((await store.getSession('session-1'))!);
+  const session = (await store.getSession('session-1'))!;
+  await store.revoke(session);
+  expect(
+    await store.updateLive!(session, undefined, {
+      publisher: 'publisher-1',
+      revision: 'revision-1',
+      expiresAt: '2026-10-25T00:02:00Z',
+      host: 'host',
+      agent: 'codex',
+      repo: 'owner/repo',
+      truncated: false,
+    }),
+  ).toBe(false);
+  const current = (await store.getSession('session-1'))!;
+  expect(current.cliTranscriptArchive?.captureId).not.toBe(
+    session.cliTranscriptArchive?.captureId,
+  );
+  expect(current.cliTranscriptArchive?.live).toBeUndefined();
 });
 it('does not turn an ambiguously acknowledged successful publication into failed', async () => {
   const store = deps();

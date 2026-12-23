@@ -3,6 +3,7 @@ import { workTitle } from '@agent-lcars/work/derive';
 import Link from 'next/link';
 import { Suspense } from 'react';
 
+import { deploySummaries } from '../../lib/deploy-status';
 import {
   repoDisplayName,
   repoKey,
@@ -185,6 +186,9 @@ async function FocusedTask({
 async function TaskList({ repo, queue, isAdmin }: Scope) {
   const { native, github, warnings } = await developerData(repo, isAdmin);
   const sections = workQueue(native, queue);
+  const summaries = isAdmin
+    ? await deploySummaries(sections.flatMap((s) => s.rows.map((r) => r.item)))
+    : undefined;
   const pulls =
     repo && queue === 'all'
       ? uniquePullRequests(
@@ -271,7 +275,9 @@ async function TaskList({ repo, queue, isAdmin }: Scope) {
                 key={item.id}
                 href={homeLink(repo, queue, item.id)}
                 title={workTitle(item)}
-                label={label}
+                label={[label, summaries?.get(item.id)]
+                  .filter(Boolean)
+                  .join(' · ')}
                 updated={item.updatedAt}
                 project={workRepository(item.spec) || item.spec.pipeline}
                 excerpt={

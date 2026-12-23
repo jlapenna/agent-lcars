@@ -2,6 +2,7 @@ import { logger } from '@agent-lcars/logging';
 import { required } from '@agent-lcars/util-server';
 import { NextResponse } from 'next/server';
 
+import { recordDeployEvent } from '@/lib/deploy-status';
 import {
   defaultGithubAgentEventDeps,
   routeGithubAgentEvents,
@@ -68,6 +69,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       defaultGithubAgentEventDeps(createOrchestratorRuntime()),
       attempt >= MAX_PROCESS_ATTEMPTS,
     );
+    await recordDeployEvent(eventName, payload);
     logger.info('agent-lcars: GitHub agent events processed', {
       eventName,
       ...result,

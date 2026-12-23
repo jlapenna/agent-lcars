@@ -2,7 +2,7 @@
 
 import { auth, githubAccessTokenFor, withFreshGithubAccessToken } from '@/auth';
 import { createAdminAction } from '@/lib/auth-guards';
-import { isControlPlaneRepository } from '@/lib/deployment';
+import { controlPlaneRepository } from '@/lib/deployment';
 import {
   createGithubUserClient,
   getGithubClient,
@@ -160,7 +160,7 @@ export async function inspectDeployment(
     const sha = pr.merge_commit_sha;
     if (!pr.merged || !sha || !/^[a-f0-9]{40}$/.test(sha))
       return { state: 'Unverified' };
-    if (isControlPlaneRepository(repository))
+    if (repository === controlPlaneRepository())
       return await consoleEvidence(target, sha);
     const token = githubAccessTokenFor(
       await withFreshGithubAccessToken(session),
