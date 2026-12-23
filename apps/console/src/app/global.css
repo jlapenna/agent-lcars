@@ -130,6 +130,14 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   color: var(--lcars-ink-dim);
   font-weight: 500;
 }
+.session-attempts {
+  border-left: 3px solid var(--lcars-teal);
+  padding: var(--lcars-space-2) var(--lcars-space-3);
+  margin-block: var(--lcars-space-2);
+}
+.lcars-disclosure .session-attempts {
+  border-left-color: var(--lcars-periwinkle);
+}
 .timeline-track {
   margin: var(--lcars-space-4) 0 0;
   padding: 0 0 0 5.5rem;

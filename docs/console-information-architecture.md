@@ -273,7 +273,7 @@ and code blocks scroll within the message. Editors retain the original text.
 On the item page, earlier rounds fold above the latest. Each round's
 execution evidence opens on demand.
 Actions follow the exchange, then Deliverables, Source (including edit and
-source activity), Timeline, Runs, Sessions and External artifacts. A section the
+source activity), Timeline, Runs, Session history and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
@@ -319,6 +319,15 @@ missing archives. Use a generic explanation for older runs without one. Link the
 people with session access. On a current restore failure with available
 controls, link to Actions and explain how to retry in a new session.
 Opening the link never dispatches work.
+
+Session history on both item routes groups consecutive runs by provider
+session, newest group first. Show run links, timestamps, session titles and
+the recorded reason for each fresh start. Share the timeline's strongest
+evidence. Only confirmed reuse joins a run to the preceding session. Keep
+failed, unconfirmed and unknown attempts distinct. Preserve additional
+sessions captured for a run. Fold prior groups on phones. Limit session
+links and direct links to archived transcripts to viewers with session
+access. Opening history or a transcript never starts work.
 
 An in-place Event log retains every observation, exact UTC time, details and
 links to run records. It interleaves

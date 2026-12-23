@@ -537,6 +537,14 @@ function ItemSessionCard({
       ) : (
         <Text size="sm">{label}</Text>
       )}
+      {canViewSessions && session.transcriptGcsUri && (
+        <Anchor
+          href={`/sessions/${encodeURIComponent(session.sessionId)}#transcript`}
+          size="sm"
+        >
+          Transcript
+        </Anchor>
+      )}
       {pinned && (
         <Badge size="xs" variant="outline" color="teal">
           pinned
