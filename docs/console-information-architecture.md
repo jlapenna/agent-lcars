@@ -216,6 +216,13 @@ record supports it. Surface waits of at least a minute between dispatch and
 runner claim. Keep routine startup, heartbeat and session evidence out of
 the main story. Do not infer a cause or outcome from missing evidence.
 
+When a successful attempt returns an answer, report or summary, show what
+it generated at the recorded completion time. Link the milestone to that
+attempt's output in Conversation, including inside folded earlier rounds.
+Keep a separate link for an external deliverable. A success without output,
+a request for a reply or a failed attempt cannot establish generation.
+Show no in-page link without a matching conversation target.
+
 An in-place Event log retains every observation, exact UTC time, details and
 links to run records. It interleaves
 the runs' recorded transitions (including repeated states, retries, replies,
