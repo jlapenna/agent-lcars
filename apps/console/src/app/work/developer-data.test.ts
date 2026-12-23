@@ -110,6 +110,31 @@ it('keeps native tasks available when decision data is unavailable', async () =>
   expect(view.warnings).toHaveLength(2);
 });
 
+it.each([false, true])(
+  'keeps all developer matches on the final page (automation sample enabled: %s)',
+  async (includeAutomation) => {
+    const tasks = Array.from({ length: 99 }, (_, i) => ({
+      ...task,
+      id: String(i),
+      state: i === 98 ? 'running' : 'failed',
+    }));
+    if (includeAutomation) {
+      native.mockResolvedValueOnce([null, { items: tasks }]);
+    } else {
+      native
+        .mockResolvedValueOnce([
+          null,
+          { items: tasks.slice(0, 49), nextCursor: 'older' },
+        ])
+        .mockResolvedValueOnce([null, { items: tasks.slice(49) }]);
+    }
+    cards.mockResolvedValueOnce([]);
+    const view = await developerData('acme/web', false, includeAutomation);
+    expect(view.native).toHaveLength(99);
+    expect(view.native.at(-1)).toEqual(tasks.at(-1));
+  },
+);
+
 it('groups scheduled errors separately without crowding older developer work out of the queue', async () => {
   const day = '2026-12-20T15:00:00.000Z';
   const job = {

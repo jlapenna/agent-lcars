@@ -88,7 +88,6 @@ async function recentWork(
   const items = sample.slice(0, minimumSample);
   return {
     ...page,
-    items: page.items.slice(0, WORK_SCAN_FILL),
     automation: includeAutomation
       ? {
           groups: failureGroups(items),
