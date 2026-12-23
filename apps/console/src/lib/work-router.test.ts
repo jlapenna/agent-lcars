@@ -1280,6 +1280,23 @@ describe('items routes', () => {
     ]);
   });
 
+  it('omits truncated session counts without disrupting other maintenance observations', async () => {
+    const drain = vi
+      .fn()
+      .mockResolvedValue({ dispatched: [], reported: [], failed: [] });
+    const ctx = context({
+      principal: cronTick,
+      runtime: { ...context().runtime, drain },
+    });
+    vi.spyOn(ctx.runtime.store, 'listRecentRuns').mockResolvedValueOnce(
+      Array(1001).fill({}),
+    );
+    const response = await call(ctx, 'POST', '/maintenance/tick', {});
+    expect(response.status).toBe(200);
+    expect(response.json).not.toHaveProperty('sessionReuse');
+    expect(response.json).toHaveProperty('queueBacklog');
+  });
+
   it('allows only work.cron to run bounded maintenance', async () => {
     const drain = vi.fn().mockResolvedValue({
       dispatched: [],
@@ -1351,6 +1368,25 @@ describe('items routes', () => {
         throw new Error('Expected durable maintenance retry');
       expect(response.json).toEqual({
         credentialRecovery: result,
+        sessionReuse: {
+          observedAt: expect.any(String),
+          providers: [
+            'claude',
+            'codex',
+            'opencode',
+            'agy',
+            'pi',
+            'unknown',
+          ].map((pipeline) => ({
+            pipeline,
+            eligible: 0,
+            confirmed: 0,
+            failed: 0,
+            unconfirmed: 0,
+            explicit_fresh: 0,
+            automatic_fresh: 0,
+          })),
+        },
         queueBacklog: {
           observedAt: expect.any(String),
           providers: [
@@ -1946,7 +1982,7 @@ describe('items routes', () => {
     expect(fresh?.params).toEqual({ mode: 'implement' });
   });
 
-  it.each([true, false])(
+  it.each([true, false, 'selected'] as const)(
     'respects session choice on Linear redispatch (resume=%s)',
     async (resume) => {
       const ctx = context();
@@ -1978,6 +2014,8 @@ describe('items routes', () => {
         ok: true,
         summary: 'park',
       });
+      ctx.getSessionDoc = async () =>
+        sessionDoc({ intentId, transcriptGcsUri: 'gs://bucket/sess_1.jsonl' });
       ctx.sessionDocsForRuns = async () => [
         sessionDoc({ intentId, transcriptGcsUri: 'gs://bucket/sess_1.jsonl' }),
       ];
@@ -1985,9 +2023,24 @@ describe('items routes', () => {
         ctx,
         'POST',
         `/items/${ID}/redispatch`,
-        resume ? {} : { resume: false },
+        resume === 'selected'
+          ? { resumeSessionId: 'sess_1' }
+          : resume
+            ? {}
+            : { resume: false },
       );
       expect(response.status).toBe(200);
+      expect(
+        (await ctx.runtime.store.readActiveRun(taskId))?.sessionDecision,
+      ).toEqual({
+        scope: 'issue',
+        reason:
+          resume === 'selected'
+            ? 'selected'
+            : resume
+              ? 'resume'
+              : 'explicit-fresh',
+      });
       expect((await ctx.runtime.store.readActiveRun(taskId))?.params).toEqual(
         !resume
           ? { mode: 'implement', replyResumeRequested: 'false' }

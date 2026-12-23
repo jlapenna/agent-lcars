@@ -48,6 +48,8 @@ type scheduleTickFailure struct {
 }
 
 type maintenanceTickResponse struct {
+	DreamSuccesses           []dreamSuccess              `json:"dreamSuccesses"`
+	SessionReuse             *sessionReuseObservation    `json:"sessionReuse"`
 	JobCredentials           *jobCredentialObservation   `json:"jobCredentials"`
 	RepositoryAgents         *repositoryAgentObservation `json:"repositoryAgents"`
 	QueueBacklog             *queueBacklogObservation    `json:"queueBacklog"`
@@ -67,9 +69,10 @@ type maintenanceTickResponse struct {
 // ticking schedules only needs the existing Work API URL and its Google ID
 // token path. It neither claims a run nor knows any provider or repository.
 type scheduleTickerConfig struct {
-	consoleURL string
-	httpClient *http.Client
-	idToken    func() (string, error)
+	dreamReadinessURL string
+	consoleURL        string
+	httpClient        *http.Client
+	idToken           func() (string, error)
 }
 
 // schedulerCredentialsPath returns the configured Google service-account key
@@ -154,6 +157,9 @@ func postCronTick(cfg scheduleTickerConfig, path string, validate func([]byte) e
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	if path == "/api/work/v1/maintenance/tick" && cfg.dreamReadinessURL != "" && !dreamsReady(cfg.dreamReadinessURL) {
+		req.Header.Set("X-LCARS-Defer-Scheduled-Dreams", "true")
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -242,12 +248,15 @@ func runScheduleTicker(ctx context.Context, cfg scheduleTickerConfig, logger *sl
 		result, err := tickMaintenanceOnce(cfg)
 		if err != nil {
 			credentialMetrics.record(nil, time.Now())
+			recordDreams(nil)
 			repositoryAgentsMetrics.record(nil, time.Now())
 			queueBacklogMetrics.record(nil, time.Now())
+			sessionReuseMetrics.record(nil, time.Now())
 			recordMaintenanceTick(false)
 			logger.Warn("maintenance tick failed", slog.String("error", err.Error()))
 			return
 		}
+		recordDreams(result.DreamSuccesses)
 		credentialState := "unknown"
 		if !credentialMetrics.record(result.JobCredentials, time.Now()) {
 			logger.Warn("job credential observation unavailable")
@@ -259,6 +268,9 @@ func runScheduleTicker(ctx context.Context, cfg scheduleTickerConfig, logger *sl
 		}
 		if !repositoryAgentsMetrics.record(result.RepositoryAgents, time.Now()) {
 			logger.Warn("repository agent catalog observation unavailable")
+		}
+		if !sessionReuseMetrics.record(result.SessionReuse, time.Now()) {
+			logger.Warn("session reuse observation unavailable")
 		}
 		if !queueBacklogMetrics.record(result.QueueBacklog, time.Now()) {
 			logger.Warn("queue backlog observation unavailable")

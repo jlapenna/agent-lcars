@@ -3902,6 +3902,107 @@
                       ],
                       "additionalProperties": false
                     },
+                    "dreamSuccesses": {
+                      "maxItems": 32,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "repository": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          },
+                          "lastSuccess": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["repository", "lastSuccess"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "sessionReuse": {
+                      "type": "object",
+                      "properties": {
+                        "observedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "providers": {
+                          "minItems": 6,
+                          "maxItems": 6,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "pipeline": {
+                                "type": "string",
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "agy",
+                                  "pi",
+                                  "unknown"
+                                ]
+                              },
+                              "eligible": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "confirmed": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "failed": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "unconfirmed": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "explicit_fresh": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "automatic_fresh": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "pipeline",
+                              "eligible",
+                              "confirmed",
+                              "failed",
+                              "unconfirmed",
+                              "explicit_fresh",
+                              "automatic_fresh"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["observedAt", "providers"],
+                      "additionalProperties": false
+                    },
                     "queueBacklog": {
                       "type": "object",
                       "properties": {
@@ -17570,6 +17671,7 @@
                               "enum": [
                                 "success",
                                 "merged",
+                                "delivered",
                                 "settled",
                                 "failure"
                               ]
@@ -17646,6 +17748,10 @@
                             "workId": {
                               "type": "string",
                               "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                            },
+                            "includeReports": {
+                              "type": "boolean",
+                              "const": true
                             },
                             "maxAttempts": {
                               "default": 3,
@@ -17727,6 +17833,7 @@
                                 "enum": [
                                   "success",
                                   "merged",
+                                  "delivered",
                                   "settled",
                                   "failure"
                                 ]
@@ -17804,6 +17911,10 @@
                               "workId": {
                                 "type": "string",
                                 "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                              },
+                              "includeReports": {
+                                "type": "boolean",
+                                "const": true
                               },
                               "maxAttempts": {
                                 "default": 3,
@@ -17888,6 +17999,30 @@
                           },
                           "mergeCommit": {
                             "type": "string"
+                          },
+                          "noOp": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "report": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "pullRequest": {
+                            "type": "object",
+                            "properties": {
+                              "repo": {
+                                "type": "string",
+                                "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["repo", "number"],
+                            "additionalProperties": false
                           },
                           "reason": {
                             "type": "string"
@@ -18080,6 +18215,7 @@
                                 "enum": [
                                   "success",
                                   "merged",
+                                  "delivered",
                                   "settled",
                                   "failure"
                                 ]
@@ -18157,6 +18293,10 @@
                               "workId": {
                                 "type": "string",
                                 "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                              },
+                              "includeReports": {
+                                "type": "boolean",
+                                "const": true
                               },
                               "maxAttempts": {
                                 "default": 3,
@@ -18241,6 +18381,30 @@
                           },
                           "mergeCommit": {
                             "type": "string"
+                          },
+                          "noOp": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "report": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "pullRequest": {
+                            "type": "object",
+                            "properties": {
+                              "repo": {
+                                "type": "string",
+                                "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["repo", "number"],
+                            "additionalProperties": false
                           },
                           "reason": {
                             "type": "string"
@@ -18429,6 +18593,7 @@
                                       "enum": [
                                         "success",
                                         "merged",
+                                        "delivered",
                                         "settled",
                                         "failure"
                                       ]
@@ -18510,6 +18675,10 @@
                                     "workId": {
                                       "type": "string",
                                       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                                    },
+                                    "includeReports": {
+                                      "type": "boolean",
+                                      "const": true
                                     },
                                     "maxAttempts": {
                                       "default": 3,
@@ -18599,6 +18768,30 @@
                                 },
                                 "mergeCommit": {
                                   "type": "string"
+                                },
+                                "noOp": {
+                                  "type": "boolean",
+                                  "const": true
+                                },
+                                "report": {
+                                  "type": "string",
+                                  "maxLength": 4000
+                                },
+                                "pullRequest": {
+                                  "type": "object",
+                                  "properties": {
+                                    "repo": {
+                                      "type": "string",
+                                      "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                                    },
+                                    "number": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": ["repo", "number"],
+                                  "additionalProperties": false
                                 },
                                 "reason": {
                                   "type": "string"
@@ -18798,6 +18991,7 @@
                                 "enum": [
                                   "success",
                                   "merged",
+                                  "delivered",
                                   "settled",
                                   "failure"
                                 ]
@@ -18875,6 +19069,10 @@
                               "workId": {
                                 "type": "string",
                                 "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                              },
+                              "includeReports": {
+                                "type": "boolean",
+                                "const": true
                               },
                               "maxAttempts": {
                                 "default": 3,
@@ -18959,6 +19157,30 @@
                           },
                           "mergeCommit": {
                             "type": "string"
+                          },
+                          "noOp": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "report": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "pullRequest": {
+                            "type": "object",
+                            "properties": {
+                              "repo": {
+                                "type": "string",
+                                "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+                              },
+                              "number": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["repo", "number"],
+                            "additionalProperties": false
                           },
                           "reason": {
                             "type": "string"

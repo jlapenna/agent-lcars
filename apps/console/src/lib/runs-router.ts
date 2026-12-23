@@ -142,6 +142,7 @@ async function completionActivity(run: Run, read = sessionsForRuns) {
 }
 
 export interface RunsContext {
+  deferScheduledDreams?: boolean;
   sessionsFor?: typeof sessionsForRuns;
   /** Set by the route from `Authorization: Bearer <token>` verbatim --
    *  unlike `WorkContext.principal`, never itself verified against Google/
@@ -1302,6 +1303,7 @@ export const runsRouter = os.router({
         claimedBy: input.runner,
         placementAware: input.placementAware,
         reviewOnly: input.reviewOnly,
+        deferScheduledDreams: context.deferScheduledDreams,
         excludeReviews,
         automaticReviewsEnabledSince: policy.automaticReviewsEnabledSince,
         allowOperatorReviewRequests,

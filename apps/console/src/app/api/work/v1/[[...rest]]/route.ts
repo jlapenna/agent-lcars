@@ -232,9 +232,12 @@ async function handle(request: Request): Promise<Response> {
     if (eventsResult.matched && eventsResult.response !== undefined)
       return withNoStore(eventsResult.response);
   }
+  const deferScheduledDreams =
+    request.headers.get('x-lcars-defer-scheduled-dreams') === 'true';
   const runsResult = await runsHandler.handle(request, {
     prefix: PREFIX,
     context: {
+      deferScheduledDreams,
       reviewerCheckoutV2:
         request.headers.get('x-lcars-reviewer-checkout') === 'v2',
       ...(bearerToken === undefined ? {} : { bearerToken }),
@@ -294,6 +297,7 @@ async function handle(request: Request): Promise<Response> {
     return withNoStore(runsResult.response);
 
   const workContext = {
+    deferScheduledDreams,
     awaitingForm,
     ...(principal === undefined ? {} : { principal }),
     runtime,

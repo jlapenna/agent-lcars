@@ -11,8 +11,10 @@ try {
   // Exercise the `setup(ctx)` context + compaction + delete hooks.
   await writeFile(root, 'AUTHORITATIVE ROOT\n');
   const registered = new Map();
+  let history = [];
   const cleanup = await contextLifecycle.setup({
     session: {
+      context: async () => history,
       hook: (name, fn) => registered.set(name, fn),
     },
     event: {
@@ -22,6 +24,43 @@ try {
     },
   });
   const context = registered.get('context');
+  const exhausted = {
+    type: 'assistant',
+    finish: 'length',
+    tokens: { output: 0, reasoning: 8192 },
+    content: [{ type: 'reasoning' }],
+  };
+  const again = { type: 'synthetic' };
+  const reasoningPair = [
+    { role: 'assistant', content: exhausted.content },
+    { role: 'user' },
+  ];
+  async function effort(turns) {
+    history = turns;
+    const options = { maxTokens: 8192 };
+    await context({
+      sessionID: 'probe',
+      options,
+      messages: [...reasoningPair, ...reasoningPair],
+    });
+    return options.reasoningEffort;
+  }
+  assert.equal(await effort([exhausted, again, exhausted, again]), 'none');
+  assert.equal(await effort([exhausted, again]), undefined);
+  assert.equal(
+    await effort([exhausted, again, exhausted, { type: 'user' }]),
+    undefined,
+  );
+  for (const productive of [
+    { finish: 'stop' },
+    { tokens: { output: 1, reasoning: 8191 } },
+    { content: [{ type: 'tool-call' }] },
+  ]) {
+    assert.equal(
+      await effort([exhausted, again, { ...exhausted, ...productive }, again]),
+      undefined,
+    );
+  }
   const rootSystem = [
     {
       type: 'text',

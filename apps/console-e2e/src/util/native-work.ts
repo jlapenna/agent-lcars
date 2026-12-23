@@ -241,3 +241,36 @@ export async function seedNativePlacementRetry() {
     throw new Error('Retry fixture was not admitted');
   return outcome.run.runId;
 }
+
+export async function seedTaskDelivery(merged = false) {
+  const store = new FirestoreStore(emulatorOptions());
+  const anchor = { repo: 'supersprinklesracing/sprinkles', issue: 9420 };
+  const now = new Date().toISOString();
+  const generation = await store.beginGithubAnchorProjectionRefresh(anchor);
+  await store.applyGithubAnchorProjectionRefresh({
+    anchor,
+    generation,
+    projection: {
+      anchor,
+      kind: 'pr',
+      state: merged ? 'closed' : 'open',
+      title: 'Store decisions in Firestore',
+      body: 'Preserve the audit trail.',
+      url: 'https://github.com/supersprinklesracing/sprinkles/pull/9420',
+      labels: [],
+      assigneeLogins: [],
+      sourceUpdatedAt: now,
+      observedAt: now,
+      mergedAt: merged ? now : null,
+      ciRunning: !merged,
+      checkRuns: [
+        {
+          name: 'Storage tests',
+          status: merged ? 'completed' : 'in_progress',
+          conclusion: merged ? 'success' : null,
+          url: 'https://github.com/supersprinklesracing/sprinkles/actions/runs/42',
+        },
+      ],
+    },
+  });
+}

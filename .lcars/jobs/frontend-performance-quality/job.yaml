@@ -1,5 +1,5 @@
 version: 1
-description: Weekly frontend performance and quality analysis, root cause investigation, and verified fixes.
+description: Measure frontend quality weekly. Complete scheduled scans can start independent fixes and merge-gated checks.
 triggers:
   manual: true
   schedule:

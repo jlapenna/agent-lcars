@@ -34,7 +34,7 @@ export function QuickTaskButton({
   /** A route's primary toolbar action: a full route-accent block instead of
    * the header's compact command. */
   primary?: boolean;
-  /** Home's receipt opens the conversation in the recent work list. */
+  /** Open the admitted task in the developer workspace. */
   openInWorkspace?: boolean;
 }) {
   const [hydrated, setHydrated] = useState(false);

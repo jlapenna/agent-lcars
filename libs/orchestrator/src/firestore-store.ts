@@ -158,6 +158,10 @@ const requestBindingSchema = z.strictObject({
   firstSourceRequestId: z.string().min(1).max(512),
 });
 
+export function workflowCollection(prefix = 'orchestrator-') {
+  return prefix + 'workflows';
+}
+
 export interface FirestoreStoreOptions {
   readonly projectId: string;
   readonly databaseId: string;
@@ -275,7 +279,7 @@ export class FirestoreStore implements OrchestratorStore {
       .collection(`${prefix}review-budget`)
       .doc('charges');
     this.#sourceWorkIds = this.#firestore.collection(`${prefix}work-sources`);
-    this.#workflows = this.#firestore.collection(prefix + 'workflows');
+    this.#workflows = this.#firestore.collection(workflowCollection(prefix));
     this.#tasks = this.#firestore.collection(`${prefix}tasks`);
     this.#runs = this.#firestore.collection(`${prefix}runs`);
     this.#issueSnapshots = this.#firestore.collection(
@@ -360,12 +364,16 @@ export class FirestoreStore implements OrchestratorStore {
     const doc = await this.#workflows.doc(id).get();
     return doc.exists ? workflowDocumentSchema.parse(doc.data()) : undefined;
   }
-  async recentWorkflows(owner: string) {
-    const page = await this.#workflows
-      .where('owner', '==', owner)
-      .orderBy(FieldPath.documentId())
-      .limitToLast(50)
-      .get();
+  async recentWorkflows(owner: string | { scheduled: true }) {
+    // Ordering on the optional source field excludes personal workflows.
+    // The source Work ULID sorts by scan time even after scheduler rotation.
+    const query =
+      typeof owner === 'string'
+        ? this.#workflows
+            .where('owner', '==', owner)
+            .orderBy(FieldPath.documentId())
+        : this.#workflows.orderBy('sourceJobWorkId');
+    const page = await query.limitToLast(50).get();
     return page.docs
       .reverse()
       .map((doc) => workflowDocumentSchema.parse(doc.data()));
@@ -1662,13 +1670,21 @@ export class FirestoreStore implements OrchestratorStore {
     );
   }
 
-  async listRecentRuns(limit: number, before?: RunListCursor): Promise<Run[]> {
+  async listRecentRuns(
+    limit: number,
+    before?: RunListCursor,
+    since?: string,
+  ): Promise<Run[]> {
     // A global updatedAt order needs only Firestore's automatic single-field
     // index. Do not add a state filter here: filtering another field before
     // ordering would require a composite index and turn this bounded console
     // read into deployment configuration. The document-id tiebreak matches
     // the index's implicit `__name__` order, so it needs no index either.
-    const ordered = this.#runs
+    const ordered = (
+      since === undefined
+        ? this.#runs
+        : this.#runs.where('updatedAt', '>=', since)
+    )
       .orderBy('updatedAt', 'desc')
       .orderBy(FieldPath.documentId(), 'desc');
     const snapshot = await (
@@ -1774,6 +1790,7 @@ export class FirestoreStore implements OrchestratorStore {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
     automaticReviewsEnabledSince?: string | null;
@@ -1882,6 +1899,7 @@ export class FirestoreStore implements OrchestratorStore {
             ]),
           ),
           input.reviewOnly,
+          input.deferScheduledDreams,
         );
       let selected = selectRun(queued.map(({ run }) => run));
       const limit = this.#reviewRoundsPerHour;

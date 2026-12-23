@@ -1355,3 +1355,39 @@ it('uses the operator Work routes for workflow inspection and cancellation', asy
   ).toBe(false);
   expect(d.calls).toHaveLength(3);
 });
+
+it('compiles a reusable repair template before PUT and rejects invalid edits locally', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lcars-workflow-'));
+  try {
+    const id = item('running').id;
+    const file = join(dir, 'plan.json');
+    const draft = {
+      template: 'repairs-v1',
+      title: 'Repair',
+      repo: 'example/app',
+      checks: [{ key: 'api', description: 'Fix the API.' }],
+      verify: 'Check the API.',
+      report: 'Report findings.',
+    };
+    writeFileSync(file, JSON.stringify(draft));
+    const d = deps({
+      'PUT /api/work/v1/workflows/{id}': ({ body }) => JSON.parse(String(body)),
+    });
+    const args = ['workflow', 'create', id, file];
+    expect(await executeWorkCommand(args, d)).toEqual({ ok: true });
+    expect(JSON.parse(d.out[0]!)).toMatchObject({
+      plan: {
+        steps: [
+          { key: 'fix-api' },
+          { key: 'verify-api', when: 'merged' },
+          { key: 'report', when: 'settled' },
+        ],
+      },
+    });
+    writeFileSync(file, JSON.stringify({ ...draft, checks: [] }));
+    expect((await executeWorkCommand(args, d)).ok).toBe(false);
+    expect(d.calls).toHaveLength(1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

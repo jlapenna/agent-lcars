@@ -179,20 +179,25 @@ function SessionDetailViewContent({
             <SessionHeader doc={detail.doc} now={generatedAt} />
           </OpsPanel>
 
-          <LocalTranscript key={detail.doc.sessionId} agent={detail.doc.agent}>
-            <LiveDashboard sessionId={detail.doc.sessionId} />
-            {detail.live && (
-              <RemoteTranscript
-                window={detail.live}
-                sessionId={detail.doc.sessionId}
-                agent={detail.doc.agent}
+          <div id="transcript">
+            <LocalTranscript
+              key={detail.doc.sessionId}
+              agent={detail.doc.agent}
+            >
+              <LiveDashboard sessionId={detail.doc.sessionId} />
+              {detail.live && (
+                <RemoteTranscript
+                  window={detail.live}
+                  sessionId={detail.doc.sessionId}
+                  agent={detail.doc.agent}
+                />
+              )}
+              <ArchivedSessionTranscript
+                doc={detail.doc}
+                transcript={detail.transcript}
               />
-            )}
-            <ArchivedSessionTranscript
-              doc={detail.doc}
-              transcript={detail.transcript}
-            />
-          </LocalTranscript>
+            </LocalTranscript>
+          </div>
         </Stack>
       )}
     </ConsoleWorkspace>

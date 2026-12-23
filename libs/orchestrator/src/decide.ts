@@ -298,6 +298,7 @@ export interface RequestRunInput {
   pipeline: string;
   priority?: QueuePriority;
   params?: Record<string, string>;
+  sessionDecision?: Run['sessionDecision'];
   operatorReviewRequest?: Run['operatorReviewRequest'];
   intervention?: OperationalIntervention;
   work?: WorkPayload;
@@ -423,6 +424,7 @@ export function requestRun(input: RequestRunInput): Decision | Refusal {
     pipeline: input.pipeline,
     priority: input.priority,
     params: input.params,
+    sessionDecision: input.sessionDecision,
     operatorReviewRequest: input.operatorReviewRequest,
     intervention: input.intervention,
     providerFallback: input.providerFallback,
@@ -615,6 +617,7 @@ function mintRun(input: {
   pipeline: string;
   priority?: QueuePriority;
   params?: Record<string, string>;
+  sessionDecision?: Run['sessionDecision'];
   operatorReviewRequest?: Run['operatorReviewRequest'];
   intervention?: OperationalIntervention;
   providerFallback?: ProviderFallbackRequest | ProviderFallback;
@@ -652,6 +655,7 @@ function mintRun(input: {
           revisionAttempt: input.revisionAttempt ?? 1,
         }),
     ...(params === undefined ? {} : { params }),
+    ...(input.sessionDecision && { sessionDecision: input.sessionDecision }),
     ...(input.operatorReviewRequest === undefined
       ? {}
       : { operatorReviewRequest: input.operatorReviewRequest }),
@@ -1428,6 +1432,7 @@ function settleLostAndRetry(
       : lostRun.placementWaits === undefined
         ? {}
         : { placementWaits: lostRun.placementWaits }),
+    sessionDecision: lostRun.sessionDecision,
     ...(lostRun.params === undefined ? {} : { params: lostRun.params }),
     ...(lostRun.providerFallback === undefined
       ? {}
@@ -1783,6 +1788,7 @@ export function admitEventResume(input: {
   requestId: string;
   pipeline: string;
   priority?: QueuePriority;
+  sessionDecision?: Run['sessionDecision'];
   /** Resume-session params chosen by the caller, e.g. `resumeSessionId`. */
   params?: Record<string, string>;
 }): Decision | Refusal {
@@ -1821,6 +1827,7 @@ export function admitEventResume(input: {
     requestId,
     issue: task.issue,
     requestSource: 'event',
+    sessionDecision: input.sessionDecision,
     pipeline: input.pipeline,
     priority: input.priority,
     params,

@@ -16,6 +16,15 @@ the desired working-set size are separate:
 These are runner settings, not workstation or LiteLLM routing changes. The
 agent execution budget remains the runner's 80-minute budget. Nothing changes the task's feature scope.
 
+## Reasoning-only continuations
+
+If two consecutive working turns use the entire 8,192-token output allowance
+for reasoning without visible text or a tool call, disable thinking on the
+next automatic continuation in that session. Keep the normal effort for
+productive turns and new prompts. This consumes the existing continuation
+budget and never reruns a tool, starts a new job or extends the deadline.
+Compaction keeps its separate limit.
+
 ## Sizing the threshold
 
 Measured on OpenCode 2.3.2

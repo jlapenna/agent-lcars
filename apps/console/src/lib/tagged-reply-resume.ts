@@ -75,6 +75,7 @@ export async function attemptTaggedReplyResume(
     createReplyContext(deps, TAGGED_REPLY_PRINCIPAL),
     {
       task: { repo: repository.full_name, issue: issue.number },
+      githubKind: issue.pull_request ? 'pr' : 'issue',
       text: comment.body,
       // Preserve the validated trigger's provider choice. requestReply starts
       // fresh on a provider switch and keeps the original Work spec intact.

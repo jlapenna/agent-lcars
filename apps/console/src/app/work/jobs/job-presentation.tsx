@@ -112,6 +112,16 @@ export function RunResult({
       {!occurrence.skipped ? (
         <Link href={workHref}>Open Work for status and cancellation</Link>
       ) : null}
+      {occurrence.workflowId && (
+        <p>
+          <Link href={'/work/workflows?id=' + occurrence.workflowId}>
+            Open follow-up workflow
+          </Link>
+        </p>
+      )}
+      {occurrence.workflowWithheld && (
+        <p>Follow-up withheld · {occurrence.workflowWithheld}</p>
+      )}
       <JobRunTimeline
         key={occurrence.id}
         occurrence={occurrence}

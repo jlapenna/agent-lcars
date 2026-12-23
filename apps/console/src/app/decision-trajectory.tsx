@@ -4,13 +4,104 @@ import { Anchor, Group, Stack, Text, Title } from '@mantine/core';
 import { useEffect, useState } from 'react';
 
 import type { SessionTrajectoryPreview } from '../lib/session-transcript';
+import { LazyConsoleMarkdown } from './lazy-console-markdown';
+
+type Message = SessionTrajectoryPreview['messages'][number];
+
+function formReply(text: string) {
+  if (!text.startsWith('{')) return;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      !('question' in value) ||
+      typeof value.question !== 'string' ||
+      !('values' in value) ||
+      !value.values ||
+      typeof value.values !== 'object' ||
+      Array.isArray(value.values) ||
+      Object.keys(value).some((key) => key !== 'question' && key !== 'values')
+    )
+      return;
+    const answers = Object.entries(value.values);
+    if (!answers.length || answers.some(([, v]) => typeof v !== 'string'))
+      return;
+    return { question: value.question, answers };
+  } catch {
+    // A clipped form or a literal JSON message is still readable as text.
+    return;
+  }
+}
+
+function Turn({ message }: { message: Message }) {
+  const reply = message.role === 'user' && formReply(message.text);
+  return (
+    <div className="decision-turn" data-speaker={message.role}>
+      <span className="decision-turn__speaker">
+        {message.role === 'assistant' ? 'Agent' : 'User'}
+      </span>
+      <div className="conversation">
+        {reply ? (
+          <>
+            <p>{reply.question}</p>
+            <dl>
+              {reply.answers.map(([name, value]) => (
+                <div key={name}>
+                  <dt>{name}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        ) : (
+          <LazyConsoleMarkdown hideImages>{message.text}</LazyConsoleMarkdown>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ConversationPreview({
+  messages,
+  displayedText,
+}: {
+  messages: Message[];
+  displayedText?: string;
+}) {
+  const latest = messages.at(-1);
+  if (!latest) return null;
+  const repeated =
+    latest.role === 'assistant' && latest.text.trim() === displayedText?.trim();
+  const earlier = messages.slice(0, -1);
+  return (
+    <>
+      {earlier.length > 0 && (
+        <details className="decision-history">
+          <summary>Earlier messages ({earlier.length})</summary>
+          {earlier.map((message, i) => (
+            <Turn key={i} message={message} />
+          ))}
+        </details>
+      )}
+      {!repeated && <Turn message={latest} />}
+      {repeated && !earlier.length && (
+        <Text size="sm" c="dimmed">
+          The latest message is shown above.
+        </Text>
+      )}
+    </>
+  );
+}
 
 export function DecisionTrajectory({
   runId,
   sessionId,
+  displayedText,
 }: {
   runId: string;
   sessionId: string;
+  displayedText?: string;
 }) {
   const [preview, setPreview] = useState<
     SessionTrajectoryPreview | 'unavailable'
@@ -35,31 +126,25 @@ export function DecisionTrajectory({
   }, [runId, sessionHref]);
 
   return (
-    <Stack gap="xs" component="section">
+    <Stack
+      gap="xs"
+      component="section"
+      aria-label="Recent messages"
+      className="decision-trajectory"
+    >
       <Group justify="space-between">
         <Title order={3} size="h5">
-          Recent trajectory messages
+          Recent messages
         </Title>
         <Anchor href={sessionHref} size="sm">
           Open session
         </Anchor>
       </Group>
       {preview && preview !== 'unavailable' && preview.messages.length > 0 ? (
-        <ol>
-          {preview.messages.map(({ role, text }, index) => (
-            <li key={index}>
-              <Text size="xs" fw={600}>
-                {role === 'assistant' ? 'Agent' : 'User'}
-              </Text>
-              <Text
-                size="sm"
-                style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-              >
-                {text}
-              </Text>
-            </li>
-          ))}
-        </ol>
+        <ConversationPreview
+          messages={preview.messages}
+          displayedText={displayedText}
+        />
       ) : (
         <Text component="p" size="sm" c="dimmed" role="status">
           {preview === undefined

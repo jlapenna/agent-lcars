@@ -12,6 +12,7 @@ import {
 import {
   Button,
   Checkbox,
+  Modal,
   NativeSelect,
   Stack,
   Text,
@@ -70,8 +71,10 @@ export function AgentForm({
   view: InteractionView;
   disabled?: boolean;
 }) {
+  const [answerFor, setAnswerFor] = useState<string>();
   const form = view.form;
   if (!form) return view.update ? <Text>{view.update}</Text> : null;
+  const key = view.id + ':' + view.runId + ':' + form.requestId;
   return (
     <Stack gap="xs">
       {view.update && <Text>{view.update}</Text>}
@@ -79,13 +82,29 @@ export function AgentForm({
       {view.answeredBy ? (
         <Text role="status">Answered by {view.answeredBy}</Text>
       ) : (
-        <FormFields
-          key={view.runId + ':' + form.requestId}
-          form={form}
-          id={view.id}
-          runId={view.runId}
-          disabled={disabled}
-        />
+        <>
+          <Button
+            aria-haspopup="dialog"
+            disabled={disabled}
+            onClick={() => setAnswerFor(key)}
+          >
+            Answer question
+          </Button>
+          <Modal
+            key={key}
+            title={form.prompt}
+            opened={answerFor === key}
+            onClose={() => setAnswerFor(undefined)}
+            keepMounted
+          >
+            <FormFields
+              form={form}
+              id={view.id}
+              runId={view.runId}
+              disabled={disabled}
+            />
+          </Modal>
+        </>
       )}
     </Stack>
   );

@@ -710,6 +710,10 @@ The metrics endpoint exposes the queue worker's own health:
   agent catalog observation from the maintenance reply: agents by admission
   state, and per repository the last refresh attempt, success and failure
   ([docs/repository-agents.md](../../docs/repository-agents.md#health)).
+- The shared executor exports [issue session reuse](../../docs/product-lifecycle-metrics.md#issue-session-reuse)
+  from each maintenance reply, alongside `lcars_session_reuse_read_available`
+  and `lcars_session_reuse_observed_timestamp_seconds`. A missing or invalid
+  snapshot drops the counts and timestamp independently of queue health.
 - `lcars_queue_backlog_read_available`,
   `lcars_queue_backlog_observed_timestamp_seconds`,
   `lcars_product_oldest_queued_seconds{pipeline}`, and

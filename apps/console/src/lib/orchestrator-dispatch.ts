@@ -42,6 +42,7 @@ import { recordTriagePublication } from './fleet-triage-work';
 import { loadGithubAnchorLifecycle } from './github-anchor-lifecycle';
 import type { DispatchTokenProvider } from './github-app-tokens';
 import { admitHandoffSummary } from './handoff-summary-work';
+import { issueReferenceForTask } from './issue-trackers';
 import { deliverLinearOutcome } from './linear-outcome';
 import { publishLinearState } from './linear-state';
 import {
@@ -60,7 +61,7 @@ import {
   queueWorkEventResume,
   type WorkEventResumeDeps,
 } from './work-event-resume';
-import { resumeParamsFor } from './work-resume-session';
+import { sessionSelection, workSession } from './work-resume-session';
 import { notifySlack, SLACK_PRINCIPAL } from './work-slack';
 
 /**
@@ -479,20 +480,32 @@ async function handleAgentDependency(
       );
       return undefined;
     });
-  const params =
-    sessions === undefined
-      ? {}
-      : resumeParamsFor(sessions, new Set([parent.runId]), parent.pipeline);
+  const selection = sessionSelection(
+    sessions,
+    new Set([parent.runId]),
+    parent.pipeline,
+  );
+  const issue = issueReferenceForTask(task) && !parent.params?.runbook;
+  const native = issue ? undefined : workSession(selection);
   const outcome = await deps.orchestrator.request({
     taskId: parent.task,
     requestId: agentDependencyEntryId(parent.runId),
     requestSource: 'event',
+    sessionDecision: native?.sessionDecision,
+    continuation: issue
+      ? {
+          afterRunId: parent.runId,
+          pipeline: parent.pipeline,
+          crossRepo: parent.params?.crossRepo === 'true',
+          ...selection,
+        }
+      : undefined,
     expectedDependency: { runId: parent.runId, workId },
     pipeline: parent.pipeline,
     ...(parent.priority === undefined ? {} : { priority: parent.priority }),
     params: {
       mode: 'implement',
-      ...params,
+      ...native?.params,
       ...(parent.params?.context === undefined
         ? {}
         : { context: parent.params.context }),

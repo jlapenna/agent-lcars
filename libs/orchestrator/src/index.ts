@@ -5,7 +5,11 @@ export {
   FirestoreScheduleStore,
   type FirestoreScheduleStoreOptions,
 } from './firestore-schedule-store';
-export { FirestoreStore, type FirestoreStoreOptions } from './firestore-store';
+export {
+  FirestoreStore,
+  type FirestoreStoreOptions,
+  workflowCollection,
+} from './firestore-store';
 export { readRunIssue, readRunIssues } from './issue-snapshot';
 export * from './item-state';
 export * from './lifecycle-metrics';

@@ -7,6 +7,7 @@ import type { PrimaryAction } from '../lib/primary-action';
 export interface BoardCard {
   decisionSummary?: ReactNode;
   trajectorySessionId?: string;
+  trajectorySnapshotId?: string;
   item: ActionItem;
   primaryAction?: PrimaryAction;
   /** Prepared on the server with the canonical untrusted Markdown renderer. */

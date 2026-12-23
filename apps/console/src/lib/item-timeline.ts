@@ -1,5 +1,6 @@
 import {
   compareRunOrder,
+  type FreshSessionReason,
   type Run,
   type RunEvent,
   type Task,
@@ -64,6 +65,19 @@ export function resumedSessionAt(
   return activity ? new Date(activity.lastActivityAt).toISOString() : undefined;
 }
 
+const FRESH_DETAILS = {
+  'provider-changed':
+    'The provider changed. Sessions cannot move between providers.',
+  'access-changed': 'Cross-repository access changed since the previous run.',
+  'history-changed':
+    'Another run was admitted while LCARS was checking the previous session.',
+  'incompatible-history': 'No earlier coding run was eligible to continue.',
+  'unsupported-provider': 'This provider does not support session reuse.',
+  'no-session': 'No matching top-level session was recorded for this provider.',
+  'missing-archive': 'The previous session had no usable archive.',
+  'telemetry-unavailable': 'LCARS could not read session history.',
+} satisfies Record<Exclude<FreshSessionReason, 'explicit-fresh'>, string>;
+
 function sessionEvents(
   run: Run,
   sessions: ItemView['sessions'],
@@ -102,7 +116,18 @@ function sessionEvents(
   }
   if (!started || params?.['runbook']) return [];
   const mode = params?.['mode'];
-  const explicit = params?.['replyResumeRequested'] === 'false';
+  const reason = run.sessionDecision?.reason;
+  const explicit =
+    params?.['replyResumeRequested'] === 'false' || reason === 'explicit-fresh';
+  const detail =
+    run.requestSource === 'provider-fallback'
+      ? 'LCARS switched to a fallback provider.'
+      : reason &&
+          reason !== 'resume' &&
+          reason !== 'selected' &&
+          reason !== 'explicit-fresh'
+        ? FRESH_DETAILS[reason]
+        : 'No compatible session was selected.';
   if (
     !explicit &&
     mode !== 'reply' &&
@@ -115,7 +140,7 @@ function sessionEvents(
       at: started,
       runId,
       label: explicit ? 'Started fresh by request' : 'Started fresh',
-      ...(!explicit && { detail: 'No compatible session was selected.' }),
+      ...(!explicit && { detail }),
     },
   ];
 }

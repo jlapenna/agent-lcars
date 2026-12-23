@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 
 import { fitsWorkDescription } from '@agent-lcars/dispatch-contracts';
 import {
+  auditTemplateSchema,
   type CredentialSet,
   credentialSetReferenceSchema,
+  expandWorkflow,
   latestDueSlot,
   parseCron,
   PIPELINES,
@@ -143,6 +145,7 @@ export const repositoryJobSchema = z
     }),
     execution: z.union([gooseJobExecutionSchema, harnessJobExecutionSchema]),
     inputs: jobInputsSchema,
+    followUp: auditTemplateSchema.optional(),
     parameters: z.array(recipeParameterSchema).max(32).optional(),
     concurrency: z.strictObject({
       maxRuns: z.literal(1),
@@ -306,6 +309,45 @@ function yaml(text: string): unknown {
   if (document.errors.length) throw new Error('Invalid YAML');
   return document.toJS({ maxAliasCount: 0 });
 }
+export function pinnedAudit(
+  template: z.output<typeof auditTemplateSchema>,
+  repo: string,
+  revision: string,
+  workId: string,
+  previousRevision?: string,
+) {
+  const source =
+    'Inspect commit ' +
+    revision +
+    '. Inventory Work ' +
+    workId +
+    '. ' +
+    (previousRevision ? 'Previous inventory ' + previousRevision + '. ' : '');
+  return expandWorkflow({
+    ...template,
+    repo,
+    checks: template.checks.map((c) => ({
+      ...c,
+      description: source + c.description,
+    })),
+  });
+}
+
+export function canScheduleAudit(
+  repo: string,
+  jobName: string,
+  job: JobDefinition['job'],
+) {
+  return (
+    repo === 'jlapenna/agent-lcars' &&
+    jobName === 'spec-drift' &&
+    job.result.contract === 'report-v1' &&
+    isHarnessJobExecution(job.execution) &&
+    job.execution.harness === 'codex' &&
+    job.execution.profile === 'job-artifacts' &&
+    !!job.triggers.schedule
+  );
+}
 export function parseJobDefinition(
   repo: string,
   revision: string,
@@ -314,6 +356,12 @@ export function parseJobDefinition(
   recipeText: string,
 ): JobDefinition {
   const job = repositoryJobSchema.parse(yaml(jobText));
+  if (job.followUp) {
+    if (!canScheduleAudit(repo, jobName, job))
+      throw new Error('Scheduled audit template not authorized');
+    // Budget the full comparison window even on the first run.
+    pinnedAudit(job.followUp, repo, revision, '0'.repeat(26), revision);
+  }
   let parameters: z.infer<typeof recipeParameterSchema>[];
   if (isHarnessJobExecution(job.execution)) {
     if (!recipeText.trim()) throw new Error('Prompt must not be empty');

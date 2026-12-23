@@ -1,5 +1,6 @@
 import {
   compareRunOrder,
+  type FreshSessionReason,
   isLive,
   type RequestInput,
   type Run,
@@ -64,23 +65,41 @@ export function selectResumeSession(
     .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))[0];
 }
 
-/** The resume request for the newest session of `runs` the pipeline can
- * restore, or no params when none can be: the run then starts fresh and
- * reads its input from the brief. Shared by human replies and event
- * resumes. */
-export function resumeParamsFor(
-  sessions: readonly SessionDoc[],
+type Selection =
+  | { resumeSessionId: string; resumeTranscriptGcsUri: string }
+  | { freshReason: FreshSessionReason };
+
+/** Only a matching top-level conversation can be missing its archive.
+ * A child session or a foreign run never supplies even that evidence. */
+export function sessionSelection(
+  sessions: readonly SessionDoc[] | undefined,
   runIds: ReadonlySet<string>,
   pipeline: string,
-): Record<string, string> {
+): Selection {
+  if (sessions === undefined) return { freshReason: 'telemetry-unavailable' };
+  const agent = RESUMABLE_PIPELINES[pipeline];
+  if (!agent) return { freshReason: 'unsupported-provider' };
   const chosen = selectResumeSession(sessions, runIds, pipeline);
-  const resumeUri = chosen === undefined ? undefined : resumeUriFor(chosen);
-  return chosen === undefined || resumeUri === undefined
-    ? {}
-    : {
-        resumeSessionId: chosen.sessionId,
-        resumeTranscriptGcsUri: resumeUri,
-      };
+  const uri = chosen && resumeUriFor(chosen);
+  if (chosen && uri)
+    return { resumeSessionId: chosen.sessionId, resumeTranscriptGcsUri: uri };
+  const matching = sessions.some(
+    (doc) =>
+      doc.source === 'issue-agent' &&
+      doc.intentId !== undefined &&
+      runIds.has(doc.intentId) &&
+      doc.agent === agent &&
+      parentSessionIdOf(doc) === undefined,
+  );
+  return { freshReason: matching ? 'missing-archive' : 'no-session' };
+}
+
+export function workSession(selection: Selection) {
+  const reason = 'freshReason' in selection ? selection.freshReason : 'resume';
+  return {
+    sessionDecision: { scope: 'work', reason } as const,
+    params: 'freshReason' in selection ? {} : selection,
+  };
 }
 
 // Share the explicit reply reset marker with issue retries. The next
@@ -93,13 +112,23 @@ export function freshSessionParams(resume?: boolean): Record<string, string> {
  * startup can leave no archive, so look back through earlier attempts too. */
 export async function issueContinuation(
   runs: readonly Run[],
-  readSessions: (ids: string[]) => Promise<SessionDoc[]>,
+  readSessions:
+    ((ids: string[]) => Promise<SessionDoc[] | undefined>) | undefined,
+  skip?: 'explicit-fresh' | 'provider-changed',
+  scope: 'pr' | 'issue' = 'issue',
 ): Promise<RequestInput['continuation']> {
   const newestFirst = [...runs].sort((a, b) => compareRunOrder(b, a));
   const latest = newestFirst[0];
   if (!latest) return undefined;
   const crossRepo = latest.params?.['crossRepo'] === 'true';
 
+  const previous = {
+    scope,
+    afterRunId: latest.runId,
+    crossRepo,
+    pipeline: latest.pipeline,
+  };
+  if (skip) return { ...previous, freshReason: skip };
   const ids = new Set<string>();
   for (const run of newestFirst) {
     const mode = run.params?.['mode'];
@@ -114,20 +143,7 @@ export async function issueContinuation(
     if (run.state !== 'canceled') ids.add(run.runId);
     if (run.params?.['replyResumeRequested'] === 'false') break;
   }
-  if (!ids.size) return undefined;
-  const params = resumeParamsFor(
-    await readSessions([...ids]),
-    ids,
-    latest.pipeline,
-  );
-  const sessionId = params['resumeSessionId'];
-  const uri = params['resumeTranscriptGcsUri'];
-  if (!sessionId || !uri) return undefined;
-  return {
-    afterRunId: latest.runId,
-    crossRepo,
-    pipeline: latest.pipeline,
-    resumeSessionId: sessionId,
-    resumeTranscriptGcsUri: uri,
-  };
+  if (!ids.size) return { ...previous, freshReason: 'incompatible-history' };
+  const sessions = await readSessions?.([...ids]);
+  return { ...previous, ...sessionSelection(sessions, ids, latest.pipeline) };
 }

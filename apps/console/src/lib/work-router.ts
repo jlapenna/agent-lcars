@@ -406,7 +406,10 @@ export const workRouter = os.router({
     },
   ),
   maintenanceTick: cron.maintenanceTick.handler(async ({ context }) => {
-    const result = await handleReconcile(context.runtime);
+    const result = await handleReconcile(
+      context.runtime,
+      context.deferScheduledDreams,
+    );
     if (result.status !== 200) {
       throw new ORPCError('INTERNAL_SERVER_ERROR', {
         message: 'maintenance tick failed',
@@ -832,8 +835,15 @@ export const workRouter = os.router({
         };
       }
 
+      const issue = issueReferenceForTask(task.task);
       const outcome = await context.runtime.orchestrator.request({
         taskId: { workId: input.id },
+        ...(resumeParams && {
+          sessionDecision: {
+            scope: issue ? 'issue' : 'work',
+            reason: 'selected',
+          },
+        }),
         requestId: `${input.id}:${task.task.runCount + 1}`,
         pipeline: spec.pipeline,
         priority: spec.priority,
@@ -847,10 +857,12 @@ export const workRouter = os.router({
           input.fallbackPipelines ?? spec.fallbackPipelines,
         ),
         continuation:
-          input.resume !== false &&
-          resumeParams === undefined &&
-          issueReferenceForTask(task.task)
-            ? await issueContinuation(runs, context.sessionDocsForRuns)
+          resumeParams === undefined && issue
+            ? await issueContinuation(
+                runs,
+                context.sessionDocsForRuns,
+                input.resume === false ? 'explicit-fresh' : undefined,
+              )
             : undefined,
         params: {
           mode: 'implement',

@@ -141,10 +141,14 @@ export class MemoryStore implements OrchestratorStore {
   async readWorkflow(id: string) {
     return structuredClone(this.#workflows.get(id));
   }
-  async recentWorkflows(owner: string) {
+  async recentWorkflows(owner: string | { scheduled: true }) {
     return structuredClone(
       [...this.#workflows.values()]
-        .filter((w) => w.owner === owner)
+        .filter((w) =>
+          typeof owner === 'string'
+            ? w.owner === owner
+            : Boolean(w.sourceJobWorkId),
+        )
         .sort((a, b) => b.id.localeCompare(a.id))
         .slice(0, 50),
     );
@@ -1016,7 +1020,11 @@ export class MemoryStore implements OrchestratorStore {
     );
   }
 
-  async listRecentRuns(limit: number, before?: RunListCursor): Promise<Run[]> {
+  async listRecentRuns(
+    limit: number,
+    before?: RunListCursor,
+    since?: string,
+  ): Promise<Run[]> {
     const newestFirst = (
       left: Pick<Run, 'updatedAt' | 'runId'>,
       right: Pick<Run, 'updatedAt' | 'runId'>,
@@ -1029,6 +1037,7 @@ export class MemoryStore implements OrchestratorStore {
         : { updatedAt: before.updatedAt, runId: before.runId };
     return structuredClone(
       [...this.#runs.values()]
+        .filter((run) => since === undefined || run.updatedAt >= since)
         .filter((run) => cursor === undefined || newestFirst(cursor, run) < 0)
         .sort(newestFirst)
         .slice(0, limit),
@@ -1092,6 +1101,7 @@ export class MemoryStore implements OrchestratorStore {
     tokenHash: string;
     placementAware?: boolean;
     reviewOnly?: boolean;
+    deferScheduledDreams?: boolean;
     excludeReviews?: boolean;
     allowOperatorReviewRequests?: boolean;
     automaticReviewsEnabledSince?: string | null;
@@ -1112,6 +1122,7 @@ export class MemoryStore implements OrchestratorStore {
       this.#priorityPositions,
       Object.fromEntries(this.#credentialWindows),
       input.reviewOnly,
+      input.deferScheduledDreams,
     );
     if (candidate === undefined) return undefined;
     const claimed = claimQueuedRun(candidate, input);

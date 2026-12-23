@@ -30,6 +30,7 @@ import type {
   JobOccurrence,
   JobStore,
 } from './repository-job-store';
+import { scheduleFollowUp, validInventory } from './scheduled-workflow';
 import type { WorkPrincipal } from './work-auth';
 import { scopedWorkGrant } from './work-authorization';
 
@@ -100,6 +101,29 @@ function stoppedOnProviderLimit(
 
 export class RepositoryJobs {
   constructor(readonly deps: RepositoryJobsDeps) {}
+
+  async dreamSuccesses() {
+    const dreams = (await this.deps.store.list()).filter(
+      (job) =>
+        job.name === 'hindsight-dream' &&
+        job.enabled &&
+        !job.error &&
+        job.definition?.job.triggers.schedule,
+    );
+    if (dreams.length > 32) throw new Error('Dream observation exceeds limit');
+    return Promise.all(
+      dreams.map(async (job) => {
+        if (!job.baseline)
+          return { repository: job.repository, lastSuccess: null };
+        const saved = await this.deps.store.readOccurrence(
+          job.baseline.occurrence,
+        );
+        if (saved?.jobId !== job.id || !saved.successful || !saved.reconciledAt)
+          throw new Error('Missing dream baseline');
+        return { repository: job.repository, lastSuccess: saved.reconciledAt };
+      }),
+    );
+  }
 
   async listFor(principal: WorkPrincipal): Promise<CatalogJob[]> {
     const granted = scopedWorkGrant(principal, this.deps.granted);
@@ -419,6 +443,11 @@ export class RepositoryJobs {
         params: {
           mode: 'implement',
           jobOccurrence: occurrence.id,
+          ...(occurrence.trigger === 'schedule' &&
+          occurrence.definition.name === 'hindsight-dream' &&
+          execution.harness === 'opencode'
+            ? { scheduledDream: 'true' }
+            : {}),
           maxAttempts: String(execution.maxAttempts),
           timeoutMinutes: String(parseInt(execution.timeout, 10)),
           ...(profile.crossRepo === true ? { crossRepo: 'true' } : {}),
@@ -557,7 +586,9 @@ export class RepositoryJobs {
           ? run.state === 'finished' &&
             run.result?.ok === true &&
             run.result.summary === 'report' &&
-            Boolean(message?.trim())
+            Boolean(message?.trim()) &&
+            (!occurrence.definition.job.followUp ||
+              validInventory(occurrence.definition.revision, message))
           : deliverySatisfied &&
             run.state === 'finished' &&
             run.result?.ok === true &&
@@ -578,11 +609,17 @@ export class RepositoryJobs {
         baseline: reportText,
       };
     }
+    const previous =
+      occurrence.definition.job.followUp &&
+      occurrence.baselineOccurrence &&
+      harnessArtifact?.successful
+        ? await this.deps.store.readOccurrence(occurrence.baselineOccurrence)
+        : undefined;
     const fallback = await this.reserveFallback(job, occurrence, run);
     await this.deps.store.mutate(job.id, occurrence.id, (current, saved) => {
       if (!current || !saved || current.active !== occurrence.id) return {};
       const { active: _active, ...rest } = current;
-      const artifact = saved.artifact ?? harnessArtifact;
+      const artifact = isHarness ? harnessArtifact : saved.artifact;
       const success = isHarness
         ? Boolean(artifact?.successful)
         : run.state === 'finished' &&
@@ -602,7 +639,16 @@ export class RepositoryJobs {
           },
         };
       }
+      const { workflow, withheld } = success
+        ? scheduleFollowUp(
+            current,
+            artifact ? { ...saved, artifact } : saved,
+            this,
+            previous,
+          )
+        : {};
       return {
+        ...(workflow ? { workflow } : {}),
         job: {
           ...rest,
           ...(success
@@ -617,6 +663,8 @@ export class RepositoryJobs {
         occurrence: {
           ...saved,
           ...(artifact ? { artifact } : {}),
+          ...(workflow ? { workflowId: workflow.id } : {}),
+          ...(withheld ? { workflowWithheld: withheld } : {}),
           successful: Boolean(success),
           reconciledAt: this.deps.now().toISOString(),
         },

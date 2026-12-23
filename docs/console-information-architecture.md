@@ -72,6 +72,8 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
+Jobs › Latest run links a scheduled scan or inventory to its follow-up workflow when created, or shows why follow-up was withheld. Workflows includes scheduled repairs for eligible operators.
+
 Jobs › Latest run shows the same milestone timeline and expandable Event
 log as the associated Work item. Include the manual or scheduled trigger,
 any fallback profile and the recorded job outcome. Keep the job outcome
@@ -90,6 +92,11 @@ link lands on less than it showed.
 
 Workflows has one list and one selected parent (`?id=<ULID>`). Show the deadline, concurrency, conditions, per-step state, reason, evidence and links to native items. Creation accepts the [workflow plan](workflows.md) as JSON. Operator access is required.
 
+Show template choices and an editable preview in New workflow. The recent list
+summarizes progress and failures. Above the selected graph show elapsed time,
+findings, PR and verification evidence, measured improvements, and session cost
+with coverage. Link to child evidence and keep missing data distinct from zero.
+
 Draw the dependency graph from the validated plan on the selected workflow and
 in the creation dialog as the author edits. Dependencies flow down, with peers
 on the same row and arrows into joins. Rows describe dependency depth, not
@@ -104,50 +111,46 @@ without creating Work.
 
 ## Developer journeys
 
-Work Home is a review queue across repositories. Use the compact header
-without fleet readouts. Put repository scope and **New work** beside Work
-pages where space allows. Keep access to the full search in Items and
-**Answer decisions** in Inbox for admins. Forms stay in dialogs.
+Work Home is the developer workspace. The LCARS elbow frames a persistent
+rail with developer destinations and repositories. Keep automation and
+diagnostics separate. At narrow widths keep New work
+and repository choice within reach and fold secondary navigation. Use the
+shared login, role gates and account menu. Keep forms in dialogs.
 
-- Group up to 50 recent items by Review (parked and failed), In progress
-  and Finished, newest update first within each group. Show counts and
-  allow focusing one group with `?queue=review|active|finished`. These
-  counts cover the recent page. Show an escape to Items for older work.
-  Prioritize items a developer can answer or retry over source-managed work.
-  Avoid implying every parked item is a decision.
-- At desktop width show the first item immediately. Lead with the agent's
-  latest question, failure, or delivered result, safe links to the output,
-  and allowed actions. Show current instructions and execution state for
-  active work. Keep earlier rounds and technical evidence in Full details.
-  Keep the original request available in a disclosure. A failed run leads
-  with Retry, a parked item with Reply, a delivered result with Follow up.
-  A phone opens on message previews and drills into one item at a time.
-- Select an item (`?focus=<id>`) or move to the next item without losing
-  repository or group scope. Pin a selection through live updates and
-  admission, even when it leaves the group. Keep actions tied to the
-  displayed item. Back to work returns to the queue.
+**One task from request to delivery.** Both lists open the same full-page
+conversation at `?focus=<id>`. A GitHub task uses its qualified repository
+and number. Keep the original scope in the URL and the task open across
+live updates, retries, admissions and completion, even after it leaves the
+list. Provide a way back to that scope. New work opens the admitted task.
+Show the original request and each subsequent reply and outcome in order.
+Keep the action and links to the original request and latest turn within
+reach on long threads. Offer a jump to delivery when there are outputs.
+Name the return destination when coming from a specific queue.
+Collect outputs across rounds. For admins, show stored GitHub review,
+check and merge evidence for linked pull requests when available. Never
+infer merge or deployment from a completed run. Preserve access to full
+details for investigating run evidence.
 
-**Repository overview.** Choosing a repository opens its recent work
-(`?repo=owner/name`) in parallel groups for review, active tasks and
-outcomes. Collect linked GitHub pull requests from the runs in that scope
-and label them as linked work, without claiming a live PR status. Keep
-New work scoped to the repository. Opening a task or narrowing to one
-group returns to the queue and task layout. Provide a route back to the
-overview on desktop and phone.
+**Cross-repository queue.** Open on a scannable list with no automatic
+selection. Needs you, In progress and Results can each be focused with
+`?queue=review|active|finished`. Include genuine human handbacks and
+retryable failures, recent developer tasks, and, for admins, GitHub
+decisions and active work. Distinguish event waits from questions. Keep
+scheduled automation, internal summaries and job invocations out of recent
+developer work. Use bounded recent reads with an escape to all Items.
+Show missing data explicitly. Never use a GitHub key for native mutations.
 
-**Conversation.** Within a task, Latest focuses on the present action.
-Conversation shows the request, replies and agent responses in round
-order, including output links. Share the action controls between the
-views. Keep the selected view across admissions on that task. Changing
-tasks opens Latest. Leave run evidence, session IDs and routing records to
-Full details.
+**Repository overview.** Choosing a repository (`?repo=owner/name`)
+brings its questions, open pull requests, active work and recent results
+together. Preserve repository scope in New work, group links and the
+return path from a conversation.
 
-Open New work in the shared creation dialog. Its receipt on Home links back
-to the new conversation. Edits, replies and follow-ups open in dialogs on both Work item routes
-where available. Include the latest agent message for context when replying.
-Keep a dismissed creation or reply draft when reopening on the same page.
-Keep the form open on a refused edit or reply. Retry uses the existing redispatch action. Keep the session choice in
-the reply dialog or the issue retry dialog. Cancel remains available where permitted.
+**Actions.** Open creation, edits, replies and follow-ups in dialogs.
+Include the latest message when replying. Keep dismissed drafts on the same
+page and the dialog open on refusal. Keep session choice in the reply or
+issue retry dialog. Use existing action permissions for decisions, retries,
+cancellation, GitHub replies and review. Keep technical investigation in
+Full details, Sessions and Diagnostics.
 
 Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
@@ -267,10 +270,10 @@ The item page leads with the summary and Conversation. Both here and in
 Work Home, the conversation renders requests, replies and agent reports as
 GitHub Flavored Markdown through the console's shared renderer. Wide tables
 and code blocks scroll within the message. Editors retain the original text.
-Earlier rounds fold above the latest, and each round's execution evidence
-opens on demand.
+On the item page, earlier rounds fold above the latest. Each round's
+execution evidence opens on demand.
 Actions follow the exchange, then Deliverables, Source (including edit and
-source activity), Timeline, Runs, Sessions and External artifacts. A section the
+source activity), Timeline, Runs, Session history and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
@@ -310,10 +313,21 @@ For follow-ups, show the strongest session evidence for each attempt.
 Distinguish a requested resume, a restored archive, activity confirming a
 resumed conversation, and a failed restore. Show a fresh start after
 provider startup, distinguishing the operator's explicit choice from a run
-with no compatible session selected. Link the previous session only for
+with no compatible session selected. Explain automatic fresh starts from
+the decision saved at admission, including unavailable telemetry and
+missing archives. Use a generic explanation for older runs without one. Link the previous session only for
 people with session access. On a current restore failure with available
 controls, link to Actions and explain how to retry in a new session.
 Opening the link never dispatches work.
+
+Session history on both item routes groups consecutive runs by provider
+session, newest group first. Show run links, timestamps, session titles and
+the recorded reason for each fresh start. Share the timeline's strongest
+evidence. Only confirmed reuse joins a run to the preceding session. Keep
+failed, unconfirmed and unknown attempts distinct. Preserve additional
+sessions captured for a run. Fold prior groups on phones. Limit session
+links and direct links to archived transcripts to viewers with session
+access. Opening history or a transcript never starts work.
 
 An in-place Event log retains every observation, exact UTC time, details and
 links to run records. It interleaves
@@ -336,6 +350,15 @@ and a Bridge post-deploy or blocked item, which never reaches the Inbox) keeps
 the controls the page does not carry - retrigger, the reply hand-off and the
 local-agent prompt - until the page carries them. A run or session row
 previews through the same row component the lists use.
+
+The Inbox preview keeps the question and its response controls together.
+Show recent session messages as a compact conversation with speaker labels,
+formatted Markdown and a link to the full session. Fold earlier messages
+above the latest and avoid repeating the answer already on the card. For
+runner-wrapped replies, show the human response, including readable form
+values. Keep the original transcript available in Sessions. A selected
+native item that has resumed follows its latest run. An old question and
+its snooze action must not appear as a current decision.
 
 ### Session transcript
 

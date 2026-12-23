@@ -68,6 +68,14 @@ latest run again in the transaction before recording both the session ID
 and restore URI. A duplicate delivery keeps the original decision. Once
 recorded, a restore failure remains visible to the operator.
 
+At admission, record a bounded session decision for follow-ups. Keep the
+transaction's final provider, cross-repository access and latest-run checks
+authoritative. Distinguish explicit resets, incompatible history, provider
+or access changes, intervening work, unavailable telemetry, no matching
+top-level session and a missing usable archive. Keep the decision with
+the run even when telemetry subsequently changes. Never infer that a
+missing read proves there was no session.
+
 A saved session ID and archive URI record intent. The runner reports the
 archive restore result through its authenticated heartbeat. Only the first
 result for the current claim and a complete resume request counts. Missing

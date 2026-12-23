@@ -48,6 +48,8 @@ describe('admitGithubWork', () => {
     'intervening run',
     'changed access',
     'no archive',
+    'unavailable',
+    'no session',
   ] as const)(
     'preserves the Console reply and only resumes a compatible issue session (%s)',
     async (scenario) => {
@@ -66,6 +68,8 @@ describe('admitGithubWork', () => {
         summary: 'park',
       });
       const sessionDocsForRuns = vi.fn().mockImplementation(async () => {
+        if (scenario === 'unavailable') return undefined;
+        if (scenario === 'no session') return [];
         if (scenario === 'intervening run') {
           const other = await admitGithubWork(runtime, {
             ...original,
@@ -104,6 +108,19 @@ describe('admitGithubWork', () => {
         throw new Error('expected follow-up admission');
       const generation = scenario === 'intervening run' ? 3 : 2;
       expect(next.runId).toBe(`${REPO}#${ANCHOR.issue}/r${generation}`);
+      expect(
+        (await runtime.store.readRun(next.runId))?.sessionDecision,
+      ).toEqual({
+        scope: 'issue',
+        reason: {
+          compatible: 'resume',
+          'no archive': 'missing-archive',
+          'changed access': 'access-changed',
+          'intervening run': 'history-changed',
+          'no session': 'no-session',
+          unavailable: 'telemetry-unavailable',
+        }[scenario],
+      });
       expect((await runtime.store.readRun(next.runId))?.params).toEqual({
         ...params,
         ...(scenario === 'compatible'
@@ -141,6 +158,9 @@ describe('admitGithubWork', () => {
     });
     if (reset.kind !== 'accepted') throw new Error('expected reset');
     expect(sessionDocsForRuns).not.toHaveBeenCalled();
+    expect((await runtime.store.readRun(reset.runId))?.sessionDecision).toEqual(
+      { scope: 'issue', reason: 'explicit-fresh' },
+    );
     await runtime.orchestrator.report(reset.runId, {
       ok: true,
       summary: 'park',
