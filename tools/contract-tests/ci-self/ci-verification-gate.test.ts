@@ -142,7 +142,7 @@ esac
       (workflow.jobs[job].steps ?? [])
         .map((step) => step.run?.replace(/\s+/gu, ' ').trim() ?? '')
         .filter((run) => run.includes('nx run-many -t test'));
-    const targets = './tools/nx run-many -t test typecheck build test-race';
+    const targets = './tools/nx run-many -t test typecheck build';
     expect(workflow.env.NX_CONSOLE_SHARD_PROJECTS).toBe(
       '@agent-lcars/console,@agent-lcars/console-e2e',
     );
@@ -163,9 +163,20 @@ esac
     const build = steps.find((step) => step.run?.includes('nx run-many'));
     expect(build?.if).toBe("matrix.environment == 'node'");
     expect(build?.run?.trim().split('\n')).toEqual([
-      './tools/nx run-many -t typecheck build test-race --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2',
+      './tools/nx run-many -t typecheck build --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2',
       './tools/nx run-many -t test --projects=@agent-lcars/console-e2e --parallel=2',
     ]);
+    const race = steps.filter((step) => step.run?.includes('test-race'));
+    expect(race).toEqual([
+      expect.objectContaining({
+        if: "matrix.environment == 'dom'",
+        env: expect.objectContaining({ CGO_ENABLED: '1' }),
+        run: './tools/nx run-many -t test-race --all --parallel=2',
+      }),
+    ]);
+    expect(steps.filter((step) => step.run === 'pnpm check:contracts')).toEqual(
+      [expect.objectContaining({ if: "matrix.environment == 'dom'" })],
+    );
     const project = JSON.parse(
       readFileSync('apps/console/project.json', 'utf8'),
     );

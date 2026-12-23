@@ -221,7 +221,7 @@ make_fake_bins() {
   mkdir -p "$bindir"
 
   cat > "$bindir/curl" <<'FAKE'
-#!/usr/bin/env bash
+#!/bin/bash
 url=""
 config_stdin=false
 prev=""
@@ -237,10 +237,17 @@ done
 
 data_binary_file=""
 if $config_stdin; then
-  config_body="$(cat)"
-  cfg_url="$(printf '%s\n' "$config_body" | sed -nE 's/^url = "(.*)"$/\1/p')"
-  [ -n "$cfg_url" ] && url="$cfg_url"
-  data_binary_file="$(printf '%s\n' "$config_body" | sed -nE 's/^data-binary = "@(.*)"$/\1/p')"
+  # Parse the two quoted fields here instead of starting sed for every call.
+  # Keep the original lines for header and write-out checks below.
+  config_body=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    config_body+="$line"$'\n'
+    if [[ $line =~ ^'url = "'(.*)'"'$ ]]; then
+      url="${BASH_REMATCH[1]}"
+    elif [[ $line =~ ^'data-binary = "@'(.*)'"'$ ]]; then
+      data_binary_file="${BASH_REMATCH[1]}"
+    fi
+  done
   # Fails closed if a caller ever regresses and puts the raw token back in
   # the URL -- proves this for every call a scenario makes, not just the
   # one a scenario explicitly asserts on afterward.

@@ -19,11 +19,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # The Console matrix runs these projects (#2082). The workspace
-  # shard runs every other project (`--all --exclude` of the same list), so
-  # together they run the one `test typecheck build test-race` task set the
-  # single job used to. Each uses the agent-lcars-ci lane's 2 CPU / 5 GiB
-  # limit, which is below the general CI memory ceiling.
+  # Split test, typecheck and build by project (#2082). The workspace
+  # excludes exactly the projects the Console matrix covers. Race tests
+  # run once across all projects in the DOM job.
   NX_CONSOLE_SHARD_PROJECTS: '@agent-lcars/console,@agent-lcars/console-e2e'
 
 jobs:
@@ -46,14 +44,9 @@ jobs:
     # Self-hosted for everything trusted (push to main, workflow_dispatch,
     # and a same-repo PR branch -- opening one already
     # requires write access to this repo); ubuntu-slim only for a
-    # pull_request whose head is a fork (#408's rationale). This job's `nx
-    # run-many` includes @agent-lcars/runner-autoscaler:test-race (`go test
-    # -race`), which needs cgo -- the runner image now bakes in a C
-    # toolchain (gcc/libc6-dev, #410) via EXTRA_APT_PACKAGES, so trusted work
-    # uses the capped fleet lane; fork work uses the capped hosted lane.
-    #
+    # pull_request whose head is a fork (#408's rationale).
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-slim' || 'agent-lcars-ci' }}
-    # The supported cold runner path can reach Go/race verification at 30m
+    # The supported cold runner path can reach Go verification at 30m
     # (#2507). Keep the complete gate bounded without changing its resources.
     timeout-minutes: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 15 || 60 }}
 
@@ -205,7 +198,7 @@ jobs:
       # used to run in an advisory `ci-tooling.yml` lane, which meant no person
       # or system acted on failure. Keep the earned coverage in the required
       # Verify path; policy/config assertions run through `check:contracts`
-      # below. The optional local console-cache diagnostic had no shipping
+      # in the Console matrix. The optional cache diagnostic had no shipping
       # consumer and was deleted with that advisory lane (#1605).
       - name: Test repository symlink integrity
         run: bash tools/check-repo-symlinks.test.sh
@@ -258,9 +251,6 @@ jobs:
       - name: Check dependency integrity
         run: pnpm check:dependencies
 
-      - name: Check contracts
-        run: pnpm check:contracts
-
       - name: Lint
         run: pnpm lint
 
@@ -280,7 +270,7 @@ jobs:
           # Force it rather than trust the cached auto-detection.
           CGO_ENABLED: '1'
         run: >-
-          ./tools/nx run-many -t test typecheck build test-race --all
+          ./tools/nx run-many -t test typecheck build --all
           --exclude="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
 
   verify-full-console:
@@ -302,8 +292,7 @@ jobs:
           url: ${{ vars.NX_CACHE_URL }}
           write-token: ${{ secrets.NX_CACHE_TOKEN }}
 
-      # Nx's Go plugin reads apps/runner-autoscaler/go.mod to build the
-      # project graph even when this partition runs no Go task.
+      # Both groups need Go for the project graph. DOM also runs race tests.
       - name: Detect baked Go
         id: go-tooling
         env:
@@ -326,15 +315,14 @@ jobs:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/console-node-compile
         run: ./tools/nx run @agent-lcars/console:test:ci-${{ matrix.environment }}
 
-      # The shorter Node group also owns the build. Run all other targets
-      # once, including any test target added to console-e2e.
+      # Run the Console build once, including any future console-e2e tests.
       - name: Typecheck and build Console
         if: matrix.environment == 'node'
         env:
           NODE_OPTIONS: --max-old-space-size=6144
           NX_MAX_PARALLEL: 2
         run: |
-          ./tools/nx run-many -t typecheck build test-race --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
+          ./tools/nx run-many -t typecheck build --projects="$NX_CONSOLE_SHARD_PROJECTS" --parallel=2
           ./tools/nx run-many -t test --projects=@agent-lcars/console-e2e --parallel=2
 
       - name: Check formatting
@@ -344,6 +332,19 @@ jobs:
       - name: Test the claw runner launcher (#3349)
         if: matrix.environment == 'dom'
         run: ./tools/nx run @agent-lcars/runner-autoscaler:test-claw
+
+      - name: Check contracts
+        if: matrix.environment == 'dom'
+        run: pnpm check:contracts
+
+      # Race instrumentation needs a separate Go build and a C compiler
+      # (#410). Run it here so it can overlap the ordinary workspace build
+      # without competing for the same two CPUs.
+      - name: Race tests (all projects)
+        if: matrix.environment == 'dom'
+        env:
+          CGO_ENABLED: '1'
+        run: ./tools/nx run-many -t test-race --all --parallel=2
 
   verify-integration:
     name: Integration verification

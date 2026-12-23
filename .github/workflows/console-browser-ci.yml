@@ -257,9 +257,9 @@ jobs:
         env:
           PARTITION: ${{ matrix.partition }}
         run: |
-          notifications='(inbox-notifications|text-contrast)\.spec\.ts '
+          notifications='(inbox-notifications|populated-dashboard)\.spec\.ts '
           dashboards='(live-dashboard|work-pagination)\.spec\.ts '
-          interactions='(inbox-actions|mobile-header-every-page|populated-dashboard|nav-perf)\.spec\.ts '
+          interactions='(inbox-actions|mobile-header-every-page|nav-perf|native-work|text-contrast)\.spec\.ts '
           # Playwright matches "project file suite title". The complement
           # includes every new spec without maintaining a second file list.
           case "$PARTITION" in
