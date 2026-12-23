@@ -1,0 +1,312 @@
+import { createHash } from 'node:crypto';
+
+import { z } from 'zod';
+
+import {
+  agentEventSessionIdSchema,
+  agentEventWorkIdSchema,
+} from './agent-events';
+
+/**
+ * Pure, side-effect-free LCARS artifact pointer contract (docs/artifacts.md).
+ *
+ * Keeps all file bytes, prose, comments, and anchors on LAN services while
+ * LCARS stores canonical pointers, provenance, and Console visibility.
+ * Must stay free of Firestore or server-only imports so CLI bundles can
+ * depend on `@agent-lcars/work`.
+ */
+
+export const MAX_ARTIFACTS_PER_SESSION = 64;
+export const MAX_ARTIFACTS_PER_WORK = 64;
+export const MAX_ARTIFACTS_PER_GITHUB_ANCHOR = 64;
+export const MAX_ARTIFACT_FILES = 32;
+export const MAX_ARTIFACT_RECORD_BYTES = 32 * 1024;
+export const MAX_ARTIFACT_URL_BYTES = 1024;
+export const MAX_ARTIFACT_LIST_LIMIT = 64;
+export const DEFAULT_ARTIFACT_LIST_LIMIT = 20;
+
+export const ARTIFACT_SLUG_PATTERN = /^[a-z][a-z0-9-]{0,31}$/u;
+export const ARTIFACT_EXTERNAL_ID_PATTERN =
+  /^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$/u;
+export const ARTIFACT_URI_PATTERN =
+  /^lcars:\/\/artifact\/([a-z][a-z0-9-]{0,31})\/([A-Za-z0-9][A-Za-z0-9._/@:-]{0,383})$/u;
+export const ARTIFACT_ID_PATTERN = /^[0-9a-f]{64}$/u;
+export const ARTIFACT_SHA256_PATTERN = /^[0-9a-f]{64}$/u;
+export const ARTIFACT_HOST_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/u;
+export const ARTIFACT_REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
+
+const FORBIDDEN_QUERY_PARAM_EXACT: ReadonlySet<string> = new Set([
+  'awsaccesskeyid',
+  'signature',
+  'sig',
+  'token',
+  'access_token',
+  'api_key',
+  'apikey',
+  'key',
+  'secret',
+  'auth',
+  'credential',
+]);
+
+const BUILTIN_PROVIDER_ORIGINS: Readonly<Record<string, readonly string[]>> = {
+  outline: [
+    'https://outline.lan.jlapenna.net',
+    'https://share.lan.jlapenna.net',
+  ],
+};
+
+/** Validates an artifact URL (`viewerUrl`, `files[].viewerUrl`, `downloadUrl`).
+ * Rejects non-https, embedded userinfo, oversized URLs, and credential or
+ * presigned-URL query parameters (never strips silently). */
+export function artifactUrlValidationError(
+  raw: string,
+  provider?: string,
+): string | undefined {
+  if (Buffer.byteLength(raw, 'utf8') > MAX_ARTIFACT_URL_BYTES) {
+    return `URL exceeds ${MAX_ARTIFACT_URL_BYTES} UTF-8 bytes`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return 'Malformed URL';
+  }
+  if (parsed.protocol !== 'https:') {
+    return 'URL must use https:';
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return 'URL must not contain userinfo credentials';
+  }
+  for (const key of parsed.searchParams.keys()) {
+    const lower = key.toLowerCase();
+    if (lower.startsWith('x-amz-') || FORBIDDEN_QUERY_PARAM_EXACT.has(lower)) {
+      return `URL contains forbidden credential or presigned parameter: ${key}`;
+    }
+  }
+  if (provider !== undefined) {
+    const allowed = BUILTIN_PROVIDER_ORIGINS[provider];
+    if (allowed !== undefined && !allowed.includes(parsed.origin)) {
+      return `URL origin ${parsed.origin} is not allowed for provider ${provider}`;
+    }
+  }
+  return undefined;
+}
+
+export const artifactSlugSchema = z.string().regex(ARTIFACT_SLUG_PATTERN);
+
+export const artifactExternalIdSchema = z
+  .string()
+  .min(1)
+  .max(384)
+  .regex(ARTIFACT_EXTERNAL_ID_PATTERN)
+  .refine(
+    (value) => !value.split('/').includes('..'),
+    'externalId must not contain ".." path segments',
+  );
+
+export const artifactUriSchema = z
+  .string()
+  .max(512)
+  .regex(ARTIFACT_URI_PATTERN)
+  .refine(
+    (value) => !value.split('/').includes('..'),
+    'uri must not contain ".." path segments',
+  );
+
+export const artifactIdSchema = z.string().regex(ARTIFACT_ID_PATTERN);
+export const artifactSha256Schema = z.string().regex(ARTIFACT_SHA256_PATTERN);
+
+export const artifactUrlSchema = z
+  .string()
+  .min(1)
+  .max(MAX_ARTIFACT_URL_BYTES)
+  .superRefine((value, ctx) => {
+    const error = artifactUrlValidationError(value);
+    if (error !== undefined) {
+      ctx.addIssue({ code: 'custom', message: error });
+    }
+  });
+
+export const artifactTitleSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine(
+    (value) => !/[\r\n]/u.test(value),
+    'title must be a single line without line breaks',
+  );
+
+export const artifactDisplayNameSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine(
+    (value) => !/[\r\n]/u.test(value),
+    'displayName must be a single line without line breaks',
+  );
+
+export const artifactRemoteRevisionSchema = z.union([
+  z.number().int().nonnegative(),
+  z.string().min(1).max(128),
+]);
+export type ArtifactRemoteRevision = z.infer<
+  typeof artifactRemoteRevisionSchema
+>;
+
+export const artifactSourceSchema = z.enum(['cli', 'hook-passive', 'register']);
+export type ArtifactSource = z.infer<typeof artifactSourceSchema>;
+
+export const artifactFileEntrySchema = z.strictObject({
+  name: z
+    .string()
+    .min(1)
+    .max(256)
+    .refine((value) => !/[\r\n]/u.test(value), 'file name must be single-line'),
+  attachmentId: z.string().min(1).max(128).optional(),
+  mimeType: z.string().min(1).max(128).optional(),
+  bytes: z.number().int().nonnegative().optional(),
+  sha256: artifactSha256Schema.optional(),
+  viewer: artifactSlugSchema.optional(),
+  viewerUrl: artifactUrlSchema.optional(),
+  downloadUrl: artifactUrlSchema.optional(),
+});
+export type ArtifactFileEntry = z.infer<typeof artifactFileEntrySchema>;
+
+export const artifactOwnerSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('session'),
+    host: z.string().regex(ARTIFACT_HOST_PATTERN),
+    sessionId: agentEventSessionIdSchema,
+  }),
+  z.strictObject({
+    kind: z.literal('work'),
+    workId: agentEventWorkIdSchema,
+    latestRunId: z.string().min(1).max(128).optional(),
+    jobOccurrence: z.string().regex(ARTIFACT_ID_PATTERN).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('github'),
+    repo: z.string().regex(ARTIFACT_REPO_PATTERN),
+    issue: z.number().int().positive(),
+    latestRunId: z.string().min(1).max(128),
+  }),
+]);
+export type ArtifactOwner = z.infer<typeof artifactOwnerSchema>;
+
+/** Caller-supplied fields for artifact pointer upserts. Server-derived fields
+ * (`id`, `revision`, `owner`, `jobOccurrence`, `repository`, `createdAt`,
+ * `updatedAt`) are never accepted from callers. */
+export const artifactUpsertInputSchema = z
+  .strictObject({
+    uri: artifactUriSchema,
+    provider: artifactSlugSchema,
+    viewer: artifactSlugSchema.optional(),
+    displayName: artifactDisplayNameSchema.optional(),
+    externalId: artifactExternalIdSchema,
+    title: artifactTitleSchema,
+    contentSha256: artifactSha256Schema.optional(),
+    remoteRevision: artifactRemoteRevisionSchema.optional(),
+    viewerUrl: artifactUrlSchema.optional(),
+    watchKey: z.string().min(1).max(512).optional(),
+    totalFiles: z.number().int().nonnegative(),
+    files: z.array(artifactFileEntrySchema).max(MAX_ARTIFACT_FILES),
+    source: artifactSourceSchema,
+  })
+  .superRefine((input, ctx) => {
+    const expectedUri = `lcars://artifact/${input.provider}/${input.externalId}`;
+    if (input.uri !== expectedUri) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['uri'],
+        message: `uri must equal ${expectedUri}`,
+      });
+    }
+    if (input.totalFiles < input.files.length) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['totalFiles'],
+        message: 'totalFiles cannot be less than files.length',
+      });
+    }
+    if (input.source !== 'register') {
+      if (input.viewerUrl !== undefined) {
+        const err = artifactUrlValidationError(input.viewerUrl, input.provider);
+        if (err !== undefined) {
+          ctx.addIssue({ code: 'custom', path: ['viewerUrl'], message: err });
+        }
+      }
+      for (const [idx, file] of input.files.entries()) {
+        for (const field of ['viewerUrl', 'downloadUrl'] as const) {
+          const url = file[field];
+          if (url !== undefined) {
+            const err = artifactUrlValidationError(url, input.provider);
+            if (err !== undefined) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['files', idx, field],
+                message: err,
+              });
+            }
+          }
+        }
+      }
+    }
+  });
+export type ArtifactUpsertInput = z.infer<typeof artifactUpsertInputSchema>;
+
+export const artifactRecordSchema = z.strictObject({
+  id: artifactIdSchema,
+  uri: artifactUriSchema,
+  provider: artifactSlugSchema,
+  viewer: artifactSlugSchema.optional(),
+  displayName: artifactDisplayNameSchema.optional(),
+  externalId: artifactExternalIdSchema,
+  title: artifactTitleSchema,
+  revision: z.number().int().positive(),
+  contentSha256: artifactSha256Schema.optional(),
+  remoteRevision: artifactRemoteRevisionSchema.optional(),
+  viewerUrl: artifactUrlSchema.optional(),
+  watchKey: z.string().min(1).max(512).optional(),
+  totalFiles: z.number().int().nonnegative(),
+  files: z.array(artifactFileEntrySchema).max(MAX_ARTIFACT_FILES),
+  owner: artifactOwnerSchema,
+  jobOccurrence: z.string().regex(ARTIFACT_ID_PATTERN).optional(),
+  repository: z.string().regex(ARTIFACT_REPO_PATTERN).optional(),
+  source: artifactSourceSchema,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type ArtifactRecord = z.infer<typeof artifactRecordSchema>;
+
+export const artifactSummarySchema = artifactRecordSchema.omit({
+  files: true,
+  contentSha256: true,
+});
+export type ArtifactSummary = z.infer<typeof artifactSummarySchema>;
+
+export function toArtifactSummary(record: ArtifactRecord): ArtifactSummary {
+  const { files: _files, contentSha256: _sha, ...summary } = record;
+  return summary;
+}
+
+export function ownerIdentityKey(owner: ArtifactOwner): string {
+  switch (owner.kind) {
+    case 'session':
+      return `session:${owner.host}:${owner.sessionId}`;
+    case 'work':
+      return `work:${owner.workId}`;
+    case 'github':
+      return `github:${owner.repo.toLowerCase()}#${owner.issue}`;
+  }
+}
+
+export function artifactRecordId(owner: ArtifactOwner, uri: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify([ownerIdentityKey(owner), uri]))
+    .digest('hex');
+}
+
+export function artifactRecordByteLength(record: ArtifactRecord): number {
+  return Buffer.byteLength(JSON.stringify(record), 'utf8');
+}

@@ -520,6 +520,13 @@ export const agentEventSubscriptionIdSchema = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u);
 
+export const PENDING_OUTLINE_SUBSCRIPTION_TTL_MS = 5 * 60_000;
+
+export const agentEventSubscriptionStatusSchema = z.enum(['active', 'pending']);
+export type AgentEventSubscriptionStatus = z.infer<
+  typeof agentEventSubscriptionStatusSchema
+>;
+
 export interface AgentEventSubscription {
   readonly id: string;
   readonly key: string;
@@ -534,8 +541,29 @@ export interface AgentEventSubscription {
   readonly excludeActors?: readonly string[];
   readonly excludeSelf?: boolean;
   readonly deliver?: AgentEventDeliveryMode;
+  /** Absent or `'active'` for normal subscriptions; `'pending'` while Outline
+   * creator verification is in flight on pike (never delivered to while pending). */
+  readonly status?: AgentEventSubscriptionStatus;
+  /** ISO-8601 UTC expiry timestamp when `status === 'pending'`. */
+  readonly pendingExpiresAt?: string;
   readonly target: AgentEventTarget;
   readonly createdAt: string;
+}
+
+export function isPendingSubscription(
+  subscription: Pick<AgentEventSubscription, 'status'>,
+): boolean {
+  return subscription.status === 'pending';
+}
+
+export function isPendingSubscriptionExpired(
+  subscription: Pick<AgentEventSubscription, 'status' | 'pendingExpiresAt'>,
+  nowMs: number,
+): boolean {
+  if (subscription.status !== 'pending') return false;
+  if (subscription.pendingExpiresAt === undefined) return true;
+  const expiresMs = Date.parse(subscription.pendingExpiresAt);
+  return !Number.isFinite(expiresMs) || expiresMs <= nowMs;
 }
 
 export type ValidatedSubscription =

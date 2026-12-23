@@ -3,7 +3,12 @@ import {
   agentEventSubscriptionIdSchema,
   agentEventSubscriptionRequestSchema,
   agentEventSubscriptionViewSchema,
+  artifactIdSchema,
+  artifactRecordSchema,
+  artifactSummarySchema,
+  artifactUpsertInputSchema,
   commentReceiptSchema,
+  MAX_ARTIFACT_LIST_LIMIT,
 } from '@agent-lcars/work';
 import { z } from 'zod';
 
@@ -64,6 +69,24 @@ export const localRequestSchema = z.discriminatedUnion('op', [
     op: z.literal('unsubscribe'),
     id: agentEventSubscriptionIdSchema,
   }),
+  z.strictObject({
+    version: z.literal(1),
+    op: z.literal('artifact-upsert'),
+    sessionId: agentEventSessionIdSchema,
+    artifact: artifactUpsertInputSchema,
+  }),
+  z.strictObject({
+    version: z.literal(1),
+    op: z.literal('artifact-list'),
+    sessionId: agentEventSessionIdSchema,
+    limit: z.number().int().min(1).max(MAX_ARTIFACT_LIST_LIMIT).optional(),
+  }),
+  z.strictObject({
+    version: z.literal(1),
+    op: z.literal('artifact-get'),
+    sessionId: agentEventSessionIdSchema,
+    id: artifactIdSchema,
+  }),
 ]);
 export type LocalRequest = z.infer<typeof localRequestSchema>;
 
@@ -111,6 +134,18 @@ export const localResponseSchema = z.union([
         occurredAt: z.iso.datetime(),
       })
       .optional(),
+  }),
+  z.strictObject({
+    ok: z.literal(true),
+    artifact: artifactSummarySchema,
+  }),
+  z.strictObject({
+    ok: z.literal(true),
+    artifacts: z.array(artifactSummarySchema),
+  }),
+  z.strictObject({
+    ok: z.literal(true),
+    artifact: artifactRecordSchema.nullable(),
   }),
   z.strictObject({
     ok: z.literal(false),

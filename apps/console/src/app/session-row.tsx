@@ -9,6 +9,7 @@ import {
   Text,
 } from '@mantine/core';
 
+import { ArtifactList } from '../components/artifact-list';
 import type { CliSession } from '../lib/cli-sessions';
 import { sessionLiveViewUrl, shareArtifactUrl } from '../lib/deployment';
 import {
@@ -22,7 +23,6 @@ import {
   RowTitle,
   SourceBadge,
 } from './agent-activity-panel';
-import { ArtifactPreviewToggle } from './artifact-viewer';
 import { BridgePaneLink } from './bridge-pane-link';
 import { formatDuration } from './format';
 import { SESSION_LIVENESS_TONE, StateMark } from './ops-primitives';
@@ -495,25 +495,15 @@ function CliSessionPreview({ session }: { session: CliSession }) {
           </Anchor>
         )}
       </Group>
-      {host && artifacts && artifacts.length > 0 && (
-        <Stack gap={2}>
-          <Group gap={6} wrap="wrap">
-            <Text size="xs" c="dimmed">
-              Artifacts:
-            </Text>
-            {artifacts.map((filename) => {
-              const url = shareArtifactUrl(host, session.sessionId, filename);
-              return (
-                <Group key={filename} gap={4} wrap="nowrap">
-                  <Anchor href={url} target="_blank" rel="noreferrer" size="xs">
-                    {filename} ↗
-                  </Anchor>
-                  <ArtifactPreviewToggle url={url} filename={filename} />
-                </Group>
-              );
-            })}
-          </Group>
-        </Stack>
+      {host && (
+        <ArtifactList
+          compact
+          filter={{ kind: 'session', host, sessionId: session.sessionId }}
+          legacyFiles={(artifacts ?? []).map((filename) => ({
+            name: filename,
+            href: shareArtifactUrl(host, session.sessionId, filename),
+          }))}
+        />
       )}
     </Stack>
   );

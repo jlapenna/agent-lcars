@@ -174,6 +174,66 @@ export async function handleLocalRequest(
         response: { ok: false, error: result.error, message: result.message },
       };
     }
+    case 'artifact-upsert': {
+      if (!forwarder.artifactUpsert)
+        return {
+          request,
+          response: {
+            ok: false,
+            error: 'unavailable',
+            message: 'The host cannot register artifacts',
+          },
+        };
+      const result = await forwarder.artifactUpsert(
+        request.sessionId,
+        request.artifact,
+      );
+      return {
+        request,
+        response: result.ok
+          ? { ok: true, artifact: result.value }
+          : { ok: false, error: result.error, message: result.message },
+      };
+    }
+    case 'artifact-list': {
+      if (!forwarder.artifactList)
+        return {
+          request,
+          response: {
+            ok: false,
+            error: 'unavailable',
+            message: 'The host cannot list artifacts',
+          },
+        };
+      const result = await forwarder.artifactList(
+        request.sessionId,
+        request.limit,
+      );
+      return {
+        request,
+        response: result.ok
+          ? { ok: true, artifacts: [...result.value] }
+          : { ok: false, error: result.error, message: result.message },
+      };
+    }
+    case 'artifact-get': {
+      if (!forwarder.artifactGet)
+        return {
+          request,
+          response: {
+            ok: false,
+            error: 'unavailable',
+            message: 'The host cannot read artifacts',
+          },
+        };
+      const result = await forwarder.artifactGet(request.sessionId, request.id);
+      return {
+        request,
+        response: result.ok
+          ? { ok: true, artifact: result.value }
+          : { ok: false, error: result.error, message: result.message },
+      };
+    }
   }
 }
 

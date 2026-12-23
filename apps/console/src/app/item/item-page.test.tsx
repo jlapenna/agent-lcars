@@ -121,6 +121,7 @@ describe('native item page', () => {
       'Runs',
       'Sessions',
       'Deliverables',
+      'External artifacts',
     ]);
     expect(screen.queryByRole('link', { name: 'Add healthz' })).toBeNull();
   });
@@ -357,6 +358,7 @@ describe('GitHub item page', () => {
       'Runs',
       'Sessions',
       'Deliverables',
+      'External artifacts',
     ]);
     expect(screen.getByTestId('work-spec-snapshot')).toBeInTheDocument();
     expect(screen.getByTestId('item-summary-state')).toHaveTextContent(

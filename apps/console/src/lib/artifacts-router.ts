@@ -1,0 +1,398 @@
+import 'server-only';
+
+import {
+  isLive,
+  isWorkAnchor,
+  type Run,
+  runRecoveryDeadline,
+} from '@agent-lcars/orchestrator';
+import type { SessionDoc } from '@agent-lcars/telemetry';
+import {
+  type ArtifactOwner,
+  type ArtifactRecord,
+  artifactsContract,
+  toArtifactSummary,
+} from '@agent-lcars/work';
+import { OpenAPIHandler } from '@orpc/openapi/fetch';
+import { implement, ORPCError } from '@orpc/server';
+
+import {
+  deliveryHost,
+  resumableWorkId,
+  sessionLiveOnHost,
+} from './agent-event-subscriptions-router';
+import {
+  ArtifactLimitError,
+  type ArtifactStore,
+  ArtifactTooLargeError,
+} from './artifacts-store';
+import { runTokenMatches } from './run-token';
+import type { WorkPrincipal } from './work-auth';
+
+export interface ArtifactsContext {
+  principal?: WorkPrincipal;
+  /** Signed-in Auth.js Console viewer login when the caller has a browser
+   * session but no `work.operator` grant. */
+  viewerLogin?: string;
+  bearerToken?: string;
+  store: ArtifactStore;
+  readRun: (runId: string) => Promise<Run | undefined>;
+  readTask?: (anchor: Run['task']) => Promise<{ task?: unknown } | undefined>;
+  getSessionDoc: (sessionId: string) => Promise<SessionDoc | undefined>;
+  now: () => Date;
+}
+
+const os = implement(artifactsContract).$context<ArtifactsContext>();
+
+function requireDeliveryHost(principal: WorkPrincipal | undefined): string {
+  if (!principal?.scopes.has('events.deliver')) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'events.deliver scope required',
+    });
+  }
+  const host = deliveryHost(principal);
+  if (host === undefined) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'Only a host delivery identity may manage session artifacts',
+    });
+  }
+  return host;
+}
+
+async function requireClaimedRun(
+  context: ArtifactsContext,
+  runId: string,
+): Promise<Run> {
+  if (context.bearerToken === undefined) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'Run token required',
+    });
+  }
+  const run = await context.readRun(runId);
+  if (
+    run?.queue?.tokenHash === undefined ||
+    !runTokenMatches(context.bearerToken, run.queue.tokenHash) ||
+    !isLive(run.state) ||
+    Date.parse(runRecoveryDeadline(run) ?? run.leaseExpiresAt) <=
+      context.now().getTime()
+  ) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'Invalid or expired run token',
+    });
+  }
+  return run;
+}
+
+function sessionRepository(doc: SessionDoc | undefined): string | undefined {
+  if (doc?.repo?.owner && doc.repo.name) {
+    return `${doc.repo.owner}/${doc.repo.name}`;
+  }
+  return undefined;
+}
+
+function ownerFromRun(
+  run: Run,
+  task?: { task?: unknown },
+): {
+  owner: Extract<ArtifactOwner, { kind: 'work' | 'github' }>;
+  repository?: string;
+  canWatch: boolean;
+} {
+  const jobOccurrence =
+    typeof run.params?.['jobOccurrence'] === 'string' &&
+    /^[0-9a-f]{64}$/u.test(run.params['jobOccurrence'])
+      ? run.params['jobOccurrence']
+      : undefined;
+
+  if (isWorkAnchor(run.task)) {
+    const rawTask = task?.task as { repo?: unknown } | undefined;
+    const taskRepo =
+      typeof rawTask?.repo === 'string'
+        ? rawTask.repo
+        : typeof run.params?.['repository'] === 'string'
+          ? run.params['repository']
+          : undefined;
+    return {
+      owner: {
+        kind: 'work',
+        workId: run.task.workId,
+        latestRunId: run.runId,
+        ...(jobOccurrence === undefined ? {} : { jobOccurrence }),
+      },
+      repository: taskRepo,
+      canWatch: resumableWorkId(run) !== undefined,
+    };
+  }
+
+  return {
+    owner: {
+      kind: 'github',
+      repo: run.task.repo.toLowerCase(),
+      issue: run.task.issue,
+      latestRunId: run.runId,
+    },
+    repository: run.task.repo,
+    canWatch: false,
+  };
+}
+
+function authorizeReadCaller(context: ArtifactsContext): {
+  sourceRepository?: string;
+} {
+  const { principal, viewerLogin } = context;
+  if (principal !== undefined) {
+    if (
+      principal.scopes.has('work.operator') ||
+      principal.scopes.has('work.reader')
+    ) {
+      return {
+        ...(principal.sourceRepository === undefined
+          ? {}
+          : { sourceRepository: principal.sourceRepository }),
+      };
+    }
+    if (principal.via === 'session') {
+      return {};
+    }
+    throw new ORPCError('FORBIDDEN', {
+      message: 'Principal may not read artifacts',
+    });
+  }
+  if (viewerLogin !== undefined) {
+    return {};
+  }
+  throw new ORPCError('UNAUTHORIZED', {
+    message: 'Authentication required to read artifacts',
+  });
+}
+
+function recordVisibleToCaller(
+  record: Pick<ArtifactRecord, 'repository'>,
+  sourceRepository: string | undefined,
+): boolean {
+  if (sourceRepository === undefined) return true;
+  if (record.repository === undefined) return false;
+  return record.repository.toLowerCase() === sourceRepository.toLowerCase();
+}
+
+export const artifactsRouter = os.router({
+  eventsUpsert: os.eventsUpsert.handler(async ({ input, context, errors }) => {
+    const host = requireDeliveryHost(context.principal);
+    const now = context.now();
+    const doc = await context.getSessionDoc(input.sessionId);
+    if (!sessionLiveOnHost(doc, host, now)) {
+      throw errors.FORBIDDEN({
+        message: `Session ${input.sessionId} is not a live session reported by ${host}`,
+      });
+    }
+    try {
+      const record = await context.store.upsert({
+        input: input.artifact,
+        owner: { kind: 'session', host, sessionId: input.sessionId },
+        repository: sessionRepository(doc),
+        now,
+      });
+      return { artifact: toArtifactSummary(record) };
+    } catch (error) {
+      if (error instanceof ArtifactLimitError) {
+        throw errors.CONFLICT({ message: error.message });
+      }
+      if (error instanceof ArtifactTooLargeError) {
+        throw errors.BAD_REQUEST({ message: error.message });
+      }
+      throw error;
+    }
+  }),
+
+  eventsRead: os.eventsRead.handler(async ({ input, context, errors }) => {
+    const host = requireDeliveryHost(context.principal);
+    const now = context.now();
+    const doc = await context.getSessionDoc(input.sessionId);
+    if (!sessionLiveOnHost(doc, host, now)) {
+      throw errors.FORBIDDEN({
+        message: `Session ${input.sessionId} is not a live session reported by ${host}`,
+      });
+    }
+    if (input.id !== undefined) {
+      const found = await context.store.get(input.id);
+      if (
+        found === undefined ||
+        found.owner.kind !== 'session' ||
+        found.owner.host !== host ||
+        found.owner.sessionId !== input.sessionId
+      ) {
+        return { artifact: null };
+      }
+      return { artifact: found };
+    }
+    const artifacts = await context.store.listBySession(
+      host,
+      input.sessionId,
+      input.limit,
+    );
+    return { artifacts };
+  }),
+
+  runsUpsert: os.runsUpsert.handler(async ({ input, context, errors }) => {
+    const run = await requireClaimedRun(context, input.runId);
+    const task = context.readTask
+      ? await context.readTask(run.task)
+      : undefined;
+    const { owner, repository, canWatch } = ownerFromRun(run, task);
+    try {
+      const record = await context.store.upsert({
+        input: input.artifact,
+        owner,
+        repository,
+        now: context.now(),
+      });
+      return { artifact: toArtifactSummary(record), canWatch };
+    } catch (error) {
+      if (error instanceof ArtifactLimitError) {
+        throw errors.CONFLICT({ message: error.message });
+      }
+      if (error instanceof ArtifactTooLargeError) {
+        throw errors.BAD_REQUEST({ message: error.message });
+      }
+      throw error;
+    }
+  }),
+
+  runsRead: os.runsRead.handler(async ({ input, context }) => {
+    const run = await requireClaimedRun(context, input.runId);
+    const { owner } = ownerFromRun(run);
+    if (input.id !== undefined) {
+      const found = await context.store.get(input.id);
+      if (found === undefined) return { artifact: null };
+      const matches =
+        owner.kind === 'work'
+          ? found.owner.kind === 'work' && found.owner.workId === owner.workId
+          : found.owner.kind === 'github' &&
+            found.owner.repo === owner.repo &&
+            found.owner.issue === owner.issue;
+      return { artifact: matches ? found : null };
+    }
+    const artifacts =
+      owner.kind === 'work'
+        ? await context.store.listByWork(owner.workId, input.limit)
+        : await context.store.listByGithubAnchor(
+            owner.repo,
+            owner.issue,
+            input.limit,
+          );
+    return { artifacts };
+  }),
+
+  list: os.list.handler(async ({ input, context, errors }) => {
+    const { sourceRepository } = authorizeReadCaller(context);
+    const hasWork = input.workId !== undefined;
+    const hasJob = input.jobOccurrence !== undefined;
+    const hasGithub = input.repo !== undefined || input.issue !== undefined;
+    const hasSession =
+      input.host !== undefined || input.sessionId !== undefined;
+    const count =
+      Number(hasWork) + Number(hasJob) + Number(hasGithub) + Number(hasSession);
+    if (count !== 1) {
+      throw errors.BAD_REQUEST({
+        message:
+          'Exactly one owner filter (workId, jobOccurrence, repo+issue, or host+sessionId) is required',
+      });
+    }
+    if (hasGithub && (input.repo === undefined || input.issue === undefined)) {
+      throw errors.BAD_REQUEST({
+        message: 'Both repo and issue are required for a GitHub filter',
+      });
+    }
+    if (
+      hasSession &&
+      (input.host === undefined || input.sessionId === undefined)
+    ) {
+      throw errors.BAD_REQUEST({
+        message: 'Both host and sessionId are required for a session filter',
+      });
+    }
+    if (
+      hasGithub &&
+      sourceRepository !== undefined &&
+      input.repo?.toLowerCase() !== sourceRepository.toLowerCase()
+    ) {
+      throw errors.FORBIDDEN({
+        message: 'Caller repository does not match target repository',
+      });
+    }
+
+    let artifacts =
+      input.workId !== undefined
+        ? await context.store.listByWork(input.workId, input.limit)
+        : input.jobOccurrence !== undefined
+          ? await context.store.listByJobOccurrence(
+              input.jobOccurrence,
+              input.limit,
+            )
+          : input.repo !== undefined && input.issue !== undefined
+            ? await context.store.listByGithubAnchor(
+                input.repo,
+                input.issue,
+                input.limit,
+              )
+            : input.host !== undefined && input.sessionId !== undefined
+              ? await context.store.listBySession(
+                  input.host,
+                  input.sessionId,
+                  input.limit,
+                )
+              : [];
+
+    if (sourceRepository !== undefined) {
+      if (
+        artifacts.some(
+          (record) => !recordVisibleToCaller(record, sourceRepository),
+        )
+      ) {
+        artifacts = artifacts.filter((record) =>
+          recordVisibleToCaller(record, sourceRepository),
+        );
+      }
+      if (
+        hasSession &&
+        artifacts.length === 0 &&
+        input.sessionId !== undefined
+      ) {
+        const doc = await context.getSessionDoc(input.sessionId);
+        const repo = sessionRepository(doc);
+        if (
+          repo === undefined ||
+          repo.toLowerCase() !== sourceRepository.toLowerCase()
+        ) {
+          throw errors.FORBIDDEN({
+            message: 'Repository-bound caller cannot access this session',
+          });
+        }
+      }
+    }
+    return { artifacts };
+  }),
+
+  get: os.get.handler(async ({ input, context, errors }) => {
+    const { sourceRepository } = authorizeReadCaller(context);
+    const found = await context.store.get(input.id);
+    if (found === undefined) {
+      if (sourceRepository !== undefined) {
+        throw errors.FORBIDDEN({
+          message: 'Access to artifact denied',
+        });
+      }
+      throw errors.NOT_FOUND({ message: 'Artifact not found' });
+    }
+    if (!recordVisibleToCaller(found, sourceRepository)) {
+      throw errors.FORBIDDEN({
+        message: 'Repository-bound caller cannot access this artifact',
+      });
+    }
+    return { artifact: found };
+  }),
+});
+
+export function createArtifactsHandler(): OpenAPIHandler<ArtifactsContext> {
+  return new OpenAPIHandler(artifactsRouter);
+}

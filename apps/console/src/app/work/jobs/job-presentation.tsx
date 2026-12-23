@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { ArtifactList } from '@/components/artifact-list';
 import type { CatalogJob, JobOccurrence } from '@/lib/repository-job-store';
 
 import { StateMark } from '../../ops-primitives';
@@ -113,6 +114,10 @@ export function RunResult({ occurrence }: { occurrence: JobOccurrence }) {
       ) : (
         <p className={styles.muted}>No validated artifacts yet.</p>
       )}
+      <ArtifactList
+        filter={{ kind: 'job', jobOccurrence: occurrence.id }}
+        heading="External artifacts"
+      />
     </div>
   );
 }

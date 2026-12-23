@@ -3,6 +3,7 @@ import { ZodToJsonSchemaConverter } from '@orpc/zod';
 
 import {
   agentEventsContract,
+  artifactsContract,
   dispatchesContract,
   itemsContract,
   runsContract,
@@ -21,6 +22,7 @@ export async function generateWorkOpenApi(): Promise<object> {
       dispatches: dispatchesContract,
       runs: runsContract,
       events: agentEventsContract,
+      artifacts: artifactsContract,
     },
     {
       base: {

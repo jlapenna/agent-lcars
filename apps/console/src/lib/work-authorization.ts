@@ -85,6 +85,7 @@ const repositoryBoundOperations: ReadonlyArray<readonly [string, RegExp]> = [
   ['GET', /^\/jobs\/occurrences\/[a-f0-9]{64}$/u],
   ['POST', /^\/jobs\/(?:refresh|invoke)$/u],
   ['POST', /^\/jobs\/[a-f0-9]{64}\/(?:enable|invoke)$/u],
+  ['GET', /^\/artifacts(?:\/[a-f0-9]{64})?$/u],
 ];
 
 /** Cookie authority requires the configured public origin across the Work API.
