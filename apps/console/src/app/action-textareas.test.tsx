@@ -70,6 +70,11 @@ describe('action textarea labels', () => {
       fireEvent.change(await screen.findByRole('textbox'), {
         target: { value: 'Rebase first' },
       });
+      const choice = screen.getByRole('checkbox', {
+        name: /Start a new session/,
+      });
+      expect(choice).not.toBeChecked();
+      fireEvent.click(choice);
       fireEvent.click(screen.getByRole('button', { name: 'Retrigger now' }));
       await waitFor(() => expect(refreshGithubSignIn).toHaveBeenCalledOnce());
       first.unmount();
@@ -80,7 +85,16 @@ describe('action textarea labels', () => {
         ((await screen.findByRole('textbox')) as HTMLTextAreaElement).value,
       ).toBe('Rebase first');
       // Restored, not re-sent: the operator decides.
-      expect(retriggerIssue).toHaveBeenCalledOnce();
+      expect(
+        screen.getByRole('checkbox', { name: /Start a new session/ }),
+      ).toBeChecked();
+      expect(retriggerIssue).toHaveBeenCalledExactlyOnceWith(
+        repo,
+        42,
+        expect.any(String),
+        'Rebase first',
+        { resume: false },
+      );
     });
 
     it('renews the sign-in and brings the unstick context back with the page', async () => {

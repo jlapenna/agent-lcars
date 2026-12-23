@@ -143,6 +143,7 @@ async function IssuesContent({
                     ) : canRun ? (
                       <RunIssue
                         issue={reference}
+                        sourceUrl={source.issue.url}
                         repository={source.repo}
                         choices={choices}
                       />

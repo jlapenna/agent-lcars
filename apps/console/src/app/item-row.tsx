@@ -284,6 +284,8 @@ function StoppedItemCard({
         spec: item.spec,
       }) ? null : 'workId' in item.anchor ? (
         <WorkActions
+          key={item.anchor.workId}
+          issueBacked={Boolean(item.issue) || item.origin.channel === 'linear'}
           id={item.anchor.workId}
           state={item.state}
           label={item.spec.title}

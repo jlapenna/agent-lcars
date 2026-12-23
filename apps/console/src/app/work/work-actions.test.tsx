@@ -69,6 +69,43 @@ describe('WorkActions', () => {
     },
   );
 
+  it.each(['Reply', 'Redispatch'])(
+    'starts fresh for a single %s on an issue',
+    async (action) => {
+      const submit = vi.fn().mockResolvedValue([null, undefined]);
+      render(
+        <MantineProvider>
+          <WorkActions
+            id="x"
+            state="parked"
+            issueBacked
+            cancel={vi.fn()}
+            redispatch={submit}
+            reply={submit}
+          />
+        </MantineProvider>,
+      );
+      const fresh = screen.getByRole('checkbox', {
+        name: /Start a new session/,
+      });
+      expect(fresh).not.toBeChecked();
+      fireEvent.click(fresh);
+      if (action === 'Reply')
+        fireEvent.change(screen.getByRole('textbox'), {
+          target: { value: 'Rework it' },
+        });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: action }));
+      });
+      expect(submit).toHaveBeenCalledExactlyOnceWith({
+        id: 'x',
+        resume: false,
+        ...(action === 'Reply' ? { text: 'Rework it' } : {}),
+      });
+      expect(fresh).not.toBeChecked();
+    },
+  );
+
   it('offers no actions at all while a run is live', () => {
     const noop = vi.fn(async () => [null, undefined] as const);
     const { container } = render(

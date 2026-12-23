@@ -137,6 +137,11 @@ export function BridgeDetail({
               spec: detail.item.spec,
             }) ? null : 'workId' in detail.item.anchor ? (
               <WorkActions
+                key={detail.item.anchor.workId}
+                issueBacked={
+                  Boolean(detail.item.issue) ||
+                  detail.item.origin.channel === 'linear'
+                }
                 id={detail.item.anchor.workId}
                 state={detail.item.state}
                 cancel={cancel}

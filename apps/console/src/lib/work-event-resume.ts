@@ -12,8 +12,9 @@ import {
 import type { SessionDoc } from '@agent-lcars/telemetry';
 import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
+import { issueReferenceForTask } from './issue-trackers';
 import { isClosedItemState } from './session-expiry';
-import { resumeParamsFor } from './work-resume-session';
+import { issueContinuation, resumeParamsFor } from './work-resume-session';
 
 /**
  * Event-resume for dispatched Work (#3570). A run subscribes on behalf of
@@ -90,9 +91,14 @@ export async function admitWorkEventResume(
   const latest = latestRun(runs);
   if (latest === undefined) return 'nothing';
   const before = deriveItemState(task, runs);
+  const issue = issueReferenceForTask(task);
+  const continuation =
+    issue && deps.sessionDocsForRuns
+      ? await issueContinuation(runs, deps.sessionDocsForRuns)
+      : undefined;
   const runIds = new Set(runs.map((run) => run.runId));
   const params =
-    deps.sessionDocsForRuns === undefined
+    issue || deps.sessionDocsForRuns === undefined
       ? {}
       : resumeParamsFor(
           await deps.sessionDocsForRuns([...runIds]),
@@ -105,6 +111,7 @@ export async function admitWorkEventResume(
     pipeline: latest.pipeline,
     ...(latest.priority === undefined ? {} : { priority: latest.priority }),
     params,
+    continuation,
   });
   if (!isRefusal(outcome)) {
     // Reopening a done or failed item: its close stamped every session's
