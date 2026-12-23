@@ -1,0 +1,176 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { hashRunToken } from './run-token';
+import { interactionsHandler } from './work-interactions-router';
+import type { WorkContext } from './work-mint';
+
+const docs = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+vi.mock('./work-slack', async (original) => {
+  const actual = await original<typeof import('./work-slack')>();
+  function collection(name: string) {
+    return {
+      doc: (key: string) => ({
+        path: name + '/' + key,
+        collection: (child: string) =>
+          collection(name + '/' + key + '/' + child),
+      }),
+    };
+  }
+  type Ref = { path: string };
+  const tx = {
+    get: async ({ path }: Ref) => ({
+      exists: docs.has(path),
+      data: () => docs.get(path),
+      get: (field: string) => docs.get(path)?.[field],
+    }),
+    set: ({ path }: Ref, data: Record<string, unknown>) => docs.set(path, data),
+    create: ({ path }: Ref, data: Record<string, unknown>) => {
+      expect(docs.has(path)).toBe(false);
+      docs.set(path, data);
+    },
+  };
+  return {
+    ...actual,
+    interactionDb: () => ({
+      collection,
+      runTransaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
+    }),
+  };
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  docs.clear();
+});
+const id = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+const runId = 'work:' + id + '/r1';
+const now = '2026-12-01T00:00:00Z';
+const repo = 'jlapenna/agent-lcars';
+const operator = {
+  principal: 'user:jlapenna',
+  subject: 'github:jlapenna',
+  via: 'session',
+  pipelines: ['codex'],
+  scopes: new Set(['work.operator']),
+};
+async function send(body: object, auth: object) {
+  const result = await interactionsHandler.handle(
+    new Request('https://lcars.test/api/work/v1/interactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+    {
+      prefix: '/api/work/v1',
+      context: { ...auth, now: () => new Date(now) } as WorkContext,
+    },
+  );
+  if (!result.response) throw new Error('unmatched interaction');
+  return { status: result.response.status, data: await result.response.json() };
+}
+it('round trips the shared API through real run schemas and the active token gate', async () => {
+  vi.stubEnv('AGENT_LCARS_CONTROL_PLANE_REPOSITORIES', repo);
+  const task = { workId: id };
+  const work = {
+    origin: { principal: operator.principal, channel: 'console' },
+    spec: {
+      target: { repo },
+      title: 'Task',
+      description: 'Request',
+      pipeline: 'codex',
+    },
+  };
+  docs.set('orchestrator-tasks/' + encodeURIComponent('work:' + id), {
+    revision: 1,
+    task: {
+      task,
+      activeRunId: runId,
+      runCount: 1,
+      consecutiveLost: 0,
+      updatedAt: now,
+      work,
+    },
+  });
+  docs.set('orchestrator-runs/' + encodeURIComponent(runId), {
+    task,
+    runId,
+    requestId: id,
+    requestSource: 'caller',
+    events: [],
+    state: 'running',
+    pipeline: 'codex',
+    createdAt: now,
+    updatedAt: now,
+    leaseExpiresAt: '2026-12-01T01:00:00Z',
+    queue: { state: 'claimed', tokenHash: hashRunToken('active') },
+  });
+  const form = {
+    requestId: 'test',
+    prompt: 'Which day?',
+    fields: [{ id: 'day', kind: 'date', label: 'Day', required: true }],
+  };
+  const agent = { bearerToken: 'active' };
+  const ask = { op: 'ask', runId, form };
+  expect((await send(ask, { bearerToken: 'expired' })).status).toBe(403);
+  expect((await send(ask, agent)).status).toBe(200);
+  expect((await send({ op: 'read', id }, {})).status).toBe(403);
+  const view = await send({ op: 'read', id }, { principal: operator });
+  expect(view.data).toMatchObject({ id, form });
+  const answer = {
+    op: 'answer',
+    runId,
+    id,
+    questionId: 'test',
+    requestId: 'one',
+    values: { day: '2027-01-04' },
+  };
+  expect((await send(answer, { principal: operator })).status).toBe(200);
+  expect(
+    (await send({ ...answer, requestId: 'two' }, { principal: operator }))
+      .status,
+  ).toBe(409);
+  expect((await send({ op: 'inbox', runId }, agent)).data).toMatchObject({
+    values: answer.values,
+  });
+  expect(docs.get('work-interactions/' + id)?.['pending']).toBe(true);
+  expect((await send({ op: 'inbox', runId, ack: 'test' }, agent)).status).toBe(
+    200,
+  );
+  expect(docs.get('work-interactions/' + id)?.['pending']).toBe(false);
+});
+it('denies a mismatched repository before allocating a Slack binding', async () => {
+  vi.stubEnv(
+    'AGENT_LCARS_SLACK_POLICY',
+    JSON.stringify({
+      app: 'A',
+      team: 'T',
+      routes: [
+        {
+          channel: 'C',
+          repo,
+          pipeline: 'codex',
+          users: { U: 'user:jlapenna' },
+        },
+      ],
+    }),
+  );
+  const principal = {
+    ...operator,
+    principal: 'svc:lcars-slack-jlapenna',
+    via: 'google',
+    channel: 'slack',
+    scopes: new Set(['slack.interact']),
+  };
+  const input = {
+    op: 'slack-root',
+    app: 'A',
+    team: 'T',
+    user: 'U',
+    channel: 'C',
+    repo: 'another/repo',
+    root: '1.000002',
+    text: 'Task',
+  };
+  expect((await send(input, { principal })).status).toBe(403);
+  expect(docs.size).toBe(0);
+});

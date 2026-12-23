@@ -13,6 +13,7 @@ import {
   googleIdTokenVerifier,
 } from '@/lib/work-auth';
 import { workGrants } from '@/lib/work-grants';
+import { awaitingForm } from '@/lib/work-interactions-router';
 import type { WorkContext } from '@/lib/work-mint';
 import {
   sessionDocsForRuns,
@@ -64,6 +65,7 @@ async function buildContext(): Promise<WorkContext> {
     ...anchorSessionReads,
     scheduleStore: createScheduleStore(),
     grants: workGrants,
+    awaitingForm,
     now: () => new Date(),
   };
 }

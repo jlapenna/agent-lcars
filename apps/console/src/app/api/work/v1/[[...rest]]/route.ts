@@ -52,6 +52,7 @@ import { workRequestForbiddenReason } from '@/lib/work-authorization';
 import { queueWorkEventResume } from '@/lib/work-event-resume';
 import { workGrants } from '@/lib/work-grants';
 import {
+  awaitingForm,
   interactionsHandler,
   reconcileInteractions,
 } from '@/lib/work-interactions-router';
@@ -293,6 +294,7 @@ async function handle(request: Request): Promise<Response> {
     return withNoStore(runsResult.response);
 
   const workContext = {
+    awaitingForm,
     ...(principal === undefined ? {} : { principal }),
     runtime,
     sessionsFor: sessionsForRuns,

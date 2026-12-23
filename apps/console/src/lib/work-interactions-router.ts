@@ -46,6 +46,13 @@ type Context = WorkContext & { bearerToken?: string };
 const os = implement(interactionsContract).$context<Context>();
 const records = () => interactionDb().collection('work-interactions');
 
+export async function awaitingForm(id: string, runId: string) {
+  const data: ConversationState | undefined = (
+    await records().doc(id).get()
+  ).get('record');
+  return data?.runId === runId && !!data.form && !data.seen;
+}
+
 function answerDigest(input: Extract<Interaction, { values: unknown }>) {
   return createHash('sha256')
     .update(
@@ -279,6 +286,7 @@ async function resumeAnswer(
     { ...context, principal },
     {
       task: { workId: id },
+      validatedAnswer: true,
       channel: answer.channel,
       principal: answer.actor,
       expectedParkedRunId: runId,
