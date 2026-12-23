@@ -167,11 +167,12 @@ What each destination shows, and where a thing can be opened, is owned by
 This rule covers the frame those destinations share.
 
 Work Home uses a dedicated developer frame inside the shared shell.
-Use a quiet sidebar for New work, task groups and repositories, with tools
-and Diagnostics secondary. Replace the elbow and readouts with one slim
-title row. A single column holds the action list, repository overview or
+Keep the single LCARS elbow, signal bands, square modules and condensed
+display type. The broad rail turns into the top arm above Work and carries
+New work, numbered task groups and repositories in place of fleet figures.
+Keep tools and Diagnostics secondary. A single column holds the action list, repository overview or
 full task thread. Reserve accent color for the next action and status.
-Collapse the sidebar on phones. Keep long conversations readable and
+Use a compact elbow and horizontal task navigation on phones. Keep long conversations readable and
 actions within reach.
 
 **Work forms belong in dialogs.** Open creation, reply, follow-up and edit

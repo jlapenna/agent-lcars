@@ -104,8 +104,9 @@ without creating Work.
 
 ## Developer journeys
 
-Work Home is the developer workspace. A persistent sidebar separates task
-navigation from automation and diagnostics. At narrow widths keep New work
+Work Home is the developer workspace. The LCARS elbow frames a persistent
+rail with developer destinations and repositories. Keep automation and
+diagnostics separate. At narrow widths keep New work
 and repository choice within reach and fold secondary navigation. Use the
 shared login, role gates and account menu. Keep forms in dialogs.
 
