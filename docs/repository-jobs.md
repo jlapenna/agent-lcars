@@ -35,7 +35,7 @@ run. The existing five-minute maintenance tick admits at most the latest due
 minute in its five-minute window; older occurrences are never backfilled.
 A scheduled `hindsight-dream` on OpenCode keeps its original Work identity
 queued while the Spark pair is in maintenance, unavailable or unknown. A
-configured executor sends `deferScheduledDreams: true` on its claim in these
+configured executor sends the `X-LCARS-Defer-Scheduled-Dreams: true` header on its claim in these
 states. The store excludes those runs before fair selection. This restriction
 cannot expand the executor grant. Manual requests and other jobs remain
 eligible. No worker starts or attempt is consumed while waiting. Overlapping
