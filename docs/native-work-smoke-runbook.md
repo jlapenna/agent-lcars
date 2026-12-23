@@ -105,7 +105,7 @@ anchor. For an implementation item on the default PR path:
 gh workflow run work-create.yml \
   -f title='<real task title>' \
   -f description='<authorized useful standalone outcome and acceptance>' \
-  -f repo=<owner/repo> -f pipeline=<claude|codex|opencode|agy>
+  -f repo=<owner/repo> -f pipeline=<claude|codex|opencode|agy|pi>
 lcars watch https://github.com/jlapenna/agent-lcars/actions/runs/<actual-work-create-workflow-run-id>
 gh run view <actual-work-create-workflow-run-id> --repo jlapenna/agent-lcars \
   --json status,conclusion

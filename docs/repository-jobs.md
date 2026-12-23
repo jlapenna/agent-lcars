@@ -4,7 +4,7 @@
 
 Repositories own `.lcars/jobs/<name>/job.yaml` paired with either `recipe.yaml`
 (executed by Goose) or `prompt.md` (executed by a native coding/report harness:
-`claude`, `codex`, `opencode` or `agy`). A job is a
+`claude`, `codex`, `opencode`, `agy` or `pi`). A job is a
 bounded, unattended operation with explicit inputs and a verifiable result.
 Interactive skills, continuously running services and arbitrary agent sessions
 remain their existing kinds of capability. Goose executes recipes and native
@@ -106,7 +106,7 @@ receipt or records a skipped overlap. Changed parameters under an existing manua
 request ID conflict. Reservations contain deterministic Work identity; an
 interrupted mint is retried by the existing maintenance tick without duplicating
 Work. Goose jobs use the internal `goose` pipeline and native harness jobs run on
-their declared coding pipeline (`claude`, `codex`, `opencode`, `agy`) with a
+their declared coding pipeline (`claude`, `codex`, `opencode`, `agy`, `pi`) with a
 server-minted `jobOccurrence` binding; public coding intake cannot forge a job
 snapshot.
 
