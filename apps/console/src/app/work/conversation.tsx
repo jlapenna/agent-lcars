@@ -1,7 +1,8 @@
 import { isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
 import type { ItemView } from '@agent-lcars/work/derive';
-import { Anchor, Badge, Code, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Badge, Group, Stack, Text } from '@mantine/core';
 
+import { ConsoleMarkdown } from '../console-markdown';
 import { HumanNeededSummary } from '../human-needed-summary';
 import { IssueSourceLink } from '../issue-source';
 import { clawRoundQuestion } from './event-work';
@@ -37,9 +38,7 @@ function HumanTurn({
       <Text size="xs" c="dimmed">
         {principal} via {channel}
       </Text>
-      <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-        {text}
-      </Code>
+      <ConsoleMarkdown>{text}</ConsoleMarkdown>
     </Stack>
   );
 }
@@ -70,9 +69,7 @@ function AgentTurn({
           </Badge>
         )}
       </Group>
-      <Text style={report ? { whiteSpace: 'pre-wrap' } : undefined}>
-        {message}
-      </Text>
+      <ConsoleMarkdown>{message}</ConsoleMarkdown>
       <Group gap="xs">
         <>
           {resultRef.map((value) => (
@@ -162,7 +159,7 @@ export function Conversation({
     );
   });
   return (
-    <Stack gap="md">
+    <Stack gap="md" className="conversation">
       {rounds.length > 1 && (
         <details className="lcars-disclosure">
           <summary className="lcars-disclosure__summary">
@@ -171,7 +168,9 @@ export function Conversation({
           <Stack gap="md">{rounds.slice(0, -1)}</Stack>
         </details>
       )}
-      {rounds.at(-1)}
+      {rounds.at(-1) ?? (
+        <ConsoleMarkdown>{item.spec.description}</ConsoleMarkdown>
+      )}
     </Stack>
   );
 }

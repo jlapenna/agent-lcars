@@ -148,6 +148,42 @@ describe('Conversation', () => {
     expect(screen.getByText('Confirmed: using Firestore.')).toBeInTheDocument();
   });
 
+  it('renders Markdown in the opening request and follow-up exchange', () => {
+    const [first, second] = itemWithTwoRounds.runs;
+    renderConversation({
+      ...itemWithTwoRounds,
+      spec: { ...baseItem.spec, description: 'Check `backups`.' },
+      runs: [
+        first!,
+        {
+          ...second!,
+          reply: 'Read the [runbook](https://example.org/docs).',
+          result: { ok: true, summary: 'park', message: '**Retry** now?' },
+        },
+      ],
+    });
+    expect(
+      screen.getByText('backups', { selector: 'code' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'runbook' })).toHaveAttribute(
+      'href',
+      'https://example.org/docs',
+    );
+    expect(
+      screen.getByText('Retry', { selector: 'strong' }),
+    ).toBeInTheDocument();
+  });
+
+  it('renders the request on Work Home before the first run', () => {
+    renderConversation({
+      ...baseItem,
+      spec: { ...baseItem.spec, description: '## Requested checks' },
+    });
+    expect(
+      screen.getByRole('heading', { name: 'Requested checks' }),
+    ).toBeVisible();
+  });
+
   it('renders a round with no agent message without an empty agent bubble', () => {
     renderConversation(itemWithLiveRound);
     expect(screen.queryByTestId('agent-turn')).not.toBeInTheDocument();
@@ -243,7 +279,7 @@ it('keeps fallback provenance and exact result links when session access is with
   expect(screen.queryByRole('link', { name: 'session' })).toBeNull();
 });
 
-it("labels a report as the round's result, and only a report", () => {
+it('renders a labelled Markdown report with headings and tables', () => {
   renderConversation({
     ...baseItem,
     state: 'done',
@@ -254,12 +290,19 @@ it("labels a report as the round's result, and only a report", () => {
         pipeline: 'claude',
         createdAt: '2026-08-26T10:00:00.000Z',
         updatedAt: '2026-08-26T10:05:00.000Z',
-        result: { ok: true, summary: 'report', message: '# Findings' },
+        result: {
+          ok: true,
+          summary: 'report',
+          message:
+            '# Findings\n\n| Service | Status |\n| --- | --- |\n| Backup | OK |',
+        },
       },
     ],
   });
   expect(screen.getByText('Report')).toBeTruthy();
-  expect(screen.getByText('# Findings')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Findings' })).toBeVisible();
+  expect(screen.getByRole('columnheader', { name: 'Service' })).toBeVisible();
+  expect(screen.getByRole('cell', { name: 'Backup' })).toBeVisible();
 });
 
 it('does not label an ordinary agent turn as a report', () => {

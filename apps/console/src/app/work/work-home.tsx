@@ -139,11 +139,7 @@ async function SelectedThread({
       <h2>{workTitle(item)}</h2>
       {item.state === 'running' && run && <ExecutionStatus run={run} />}
       <div className="thread-conversation">
-        {item.runs.length ? (
-          <Conversation item={item} canViewSessions={isAdmin} />
-        ) : (
-          item.spec.description
-        )}
+        <Conversation item={item} canViewSessions={isAdmin} />
       </div>
       {nativeItemActions(item)}
     </>
