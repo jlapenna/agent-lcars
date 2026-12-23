@@ -26,7 +26,8 @@ Replaying its request ID with identical content is safe. Reject stale, changed,
 cross-item or unauthorized submissions. Concurrent submissions serialize with
 the owning task and run. Explicit submission sends typed values to the agent.
 A plain note cannot supply a form answer. A live answer stays available to
-the active worker at its next inbox checkpoint. A parked answer uses a stable
+the active worker at its next inbox checkpoint. Reading is non-destructive.
+Only `inbox --ack <questionId>` marks an answer consumed. A parked answer uses a stable
 reply key and expected parked run ID. Never start a concurrent round. Canceled
 or superseded work rejects new answers. Keep pending inputs and delivery
 receipts separate from conversational text and never log their contents.
