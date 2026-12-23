@@ -379,7 +379,7 @@ Recorded exceptions:
 - A finished run's reference and title open its session page, or a preview
   when it has no session, rather than its item page as on the old Agents
   page; the row keeps an "item" link to the item page.
-- The item page puts Actions above Conversation.
+- The item page puts Actions immediately after Conversation.
 - A preview's meta line shows the effective provider.
 - The autoscaler and token-rate read warnings appear on Shuttlebay only.
 - The Work rail pill no longer shows queue depth; the frame's readout strip

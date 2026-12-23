@@ -55,16 +55,14 @@ Decisions the prototype already carries:
 - Work includes an Issue sources sub-page for GitHub and Linear, with source links, current status, target repository, existing Work links, bounded refresh and explicit Run controls. Source refresh never dispatches work.
 - Jobs is a Work sub-page, not a destination
   ([`docs/console-information-architecture.md`](../docs/console-information-architecture.md)).
-  Every Work sub-page (Items, Schedules, Jobs with its Credentials view, Issue
-  sources) opens with one sub-navigation row above its workspace: square
-  segment modules at the secondary strength, the current one at full accent,
-  wrapping onto a second row on a narrow phone, each a 44px target below 64em.
-  It replaces the toolbar's and subtitle's ad hoc Schedules and Issue sources
-  links. The prototype opens on Work › Items; `#work/schedules`, `#work/jobs`
-  and `#work/issues` open the other sub-pages.
-- Work opens on two paths. Start work launches a goal-first form. Continue
-  work opens decisions or focuses the list on running, parked, failed or
-  completed items. A creation receipt links to the item until dismissed.
+  Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
+  The prototype starts at `#work`. Use `#work/items`, `#work/schedules`,
+  `#work/jobs` or `#work/issues` for the other pages.
+- Work Home pairs recent work with a goal composer. Select an item to
+  read its conversation and reply, retry, follow up or cancel as the item
+  allows. A phone shows the selected conversation on its own. Items owns
+  the searchable list and advanced filters. The creation receipt links
+  to the admitted work until dismissed.
 - Work detail folds earlier rounds and technical evidence. Actions and
   deliverables follow the latest exchange, ahead of source and run history.
   The Timeline panel follows Source. Expand **Full timeline** to read the events in order with UTC times and links to run details.
@@ -77,7 +75,7 @@ Decisions the prototype already carries:
   left out only when it is exactly input plus output: a harness may count
   cache reads and writes in its total and not in its input, and then the
   total leads the counts. The prototype draws both cases as two rounds in a
-  panel below Recent work; production shows them on the Work item's own
+  panel below the item groups; production shows them on the Work item's own
   page.
 - A CLI session row offers **Open live ↗** beside **Open session** when the
   session runs in a terminal its host's viewer can show (a herdr-core pane on

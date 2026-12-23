@@ -96,7 +96,12 @@ h1 { margin: 0; font: 700 var(--text-display)/var(--leading-flat) var(--f-displa
 .desk h2 { margin-block:24px 12px; }
 .desk textarea { width:100%; height:10rem; }
 .desk button { margin:16px 8px 0 0; }
-body[data-work-page="home"] :is(#toolbar,#warnband) {display:none}
+body[data-work-page="home"] :is(#toolbar,#warnband,.rail-head,.rail-body,.strip) {display:none}
+body[data-work-page="home"] .page { display:block; padding-inline:16px; }
+body[data-work-page="home"] .desk section { overflow-wrap:anywhere; }
+body[data-work-page="home"] .desk section h2 { font:600 clamp(24px,3vw,40px)/1.15 var(--f-body); text-transform:none; }
+body[data-work-page="home"] .desk a {overflow-wrap:anywhere;}
+@media(max-width:47.99em){ .desk[data-selected] aside { display:none } }
 @media(max-width:47.99em){ .desk {display:flex; flex-direction:column-reverse} }
 #paths:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-block-end: var(--space-4); }
 #paths > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); border-left: 3px solid var(--accent); padding-left: var(--space-3); }
@@ -1240,11 +1245,11 @@ function developerHome(focus) {
     ['report', 'Audit session delivery', 'All 14 sessions were delivered.', 'Completed']
   ];
   const selected = threads.find(t => t[0] === focus);
-  return `<div class="desk"><aside><a href="#work" class="btn btn-primary">＋ Start work</a><h2>Continue work</h2>
+  return `<div class="desk" ${selected ? 'data-selected' : ''}><aside><a href="#work" class="btn btn-primary">＋ Start work</a><h2>Continue work</h2>
   <a href="#inbox">Answer decisions →</a>
   ${threads.map(t => `<a href="#work/${t[0]}"><small>${t[3]} · agent-lcars</small><strong>${t[1]}</strong>${t[2]}</a>`).join('')}
   <a href="#work/items">Browse all items →</a></aside><section>
-  ${selected ? `<h2>${selected[1]}</h2><p>${selected[2]}</p>
+  ${selected ? `<a href="#work">← Back to work</a><h2>${selected[1]}</h2><p>${selected[2]}</p>
   ${focus === 'active' ? '' : '<textarea class="field" aria-label="Reply" placeholder="Reply to the agent"></textarea><button class="btn btn-primary">Reply</button>'}
   ${['decision','retry'].includes(focus) ? '<button class="btn">Redispatch</button>' : ''}
   ${focus !== 'report' ? '<button class="btn">Cancel</button>' : ''}` :
