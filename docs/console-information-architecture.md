@@ -347,6 +347,9 @@ A partial page cannot establish whether a call or session finished.
 
 In browsers with read-only file selection, Follow local file lets an operator
 view a growing native log or a refreshed OpenCode export for that harness.
+Local and archived OpenCode sessions accept both 1.x and 2.x exports.
+Show tool errors and explicit turn outcomes separately, so a failed tool
+can be followed by a successful turn.
 Label the chosen file separately from the session archive. Never merge its
 events with the archive, upload them or persist the handle. Stop returns to
 the archive. Local reads show up to 250 recent events from the last 2 MiB

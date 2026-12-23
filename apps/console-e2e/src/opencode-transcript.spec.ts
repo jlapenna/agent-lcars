@@ -213,3 +213,73 @@ test('follows a local JSONL file through a tool result and returns to the archiv
   await expect(page.getByText('First page prompt.')).toBeVisible();
   await expect(page.getByText('Local only prompt')).toHaveCount(0);
 });
+
+test('refreshes a local OpenCode 2 export and restores the selected archive', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let finished = false;
+    window.addEventListener('finish-export', () => {
+      finished = true;
+    });
+    Object.assign(window, {
+      showOpenFilePicker: async () => [
+        {
+          name: 'session.json',
+          getFile: async () =>
+            new File(
+              [
+                JSON.stringify({
+                  info: { id: 'ses_local' },
+                  messages: [
+                    { type: 'user', text: 'Inspect the local export' },
+                    {
+                      type: 'assistant',
+                      content: [
+                        {
+                          type: 'tool',
+                          name: 'shell',
+                          id: 'call',
+                          state: {
+                            input: { command: 'inspect local' },
+                            ...(finished
+                              ? {
+                                  status: 'error',
+                                  error: { message: 'Local command failed' },
+                                }
+                              : { status: 'running' }),
+                          },
+                        },
+                      ],
+                    },
+                    ...(finished
+                      ? [{ type: 'idle', outcome: 'interrupted' }]
+                      : []),
+                  ],
+                }),
+              ],
+              'session.json',
+              { lastModified: finished ? 2 : 1 },
+            ),
+        },
+      ],
+    });
+  });
+  await page.goto('/sessions/e2e-opencode-full');
+  await page.getByRole('button', { name: 'Follow local file' }).click();
+  await expect(page.getByText('Inspect the local export')).toBeVisible();
+  const tool = page.getByRole('button', { name: /inspect local/ });
+  await expect(tool).toHaveAttribute('data-status', 'unknown');
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-export')));
+  await expect(tool).toHaveAttribute('data-status', 'failed');
+  await expect(page.getByTestId('transcript-result-banner')).toContainText(
+    'interrupted',
+  );
+  await page.getByRole('button', { name: 'Original events' }).click();
+  await page.getByText('tool result', { exact: true }).click();
+  await expect(
+    page.getByText('Local command failed', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Stop following' }).click();
+  await expect(page.getByText('Audit the OpenCode archive.')).toBeVisible();
+});

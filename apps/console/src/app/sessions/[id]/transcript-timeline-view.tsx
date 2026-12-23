@@ -104,7 +104,13 @@ function TranscriptEventView({ event }: { event: TranscriptTimelineEvent }) {
     case 'result':
       return (
         <Alert
-          color={event.isError ? 'red' : 'green'}
+          color={
+            event.isError
+              ? 'red'
+              : event.subtype === 'interrupted'
+                ? 'gray'
+                : 'green'
+          }
           variant="light"
           data-testid="transcript-result-banner"
         >
