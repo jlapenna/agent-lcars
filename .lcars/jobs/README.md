@@ -33,6 +33,8 @@ Workflows for the audit outcome.
 profile. It reads the previous seven days of interactive Hindsight conversations
 in this repository through the shared `repo-skill-evals discover` command.
 The LCARS Work report exposes counts, topic labels and opaque candidate IDs.
-Recover a private draft locally with `repo-skill-evals discover --days 30 --out
-drafts.json` in the same repository. Review and sanitize each draft before
-proposing a regression test. The job never edits suites or promotes candidates.
+From the repository root, run
+`repo-skill-evals discover --days 30 --out "$HOME/agent-lcars-skill-drafts.json"`
+to recover private drafts locally. Keep the raw file outside Git. Review and
+sanitize each draft before proposing a test. The job never edits suites or
+promotes candidates.
