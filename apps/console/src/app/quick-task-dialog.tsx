@@ -62,6 +62,7 @@ const PIPELINE_OPTIONS: { value: AgentPipeline; label: string }[] = [
   { value: 'codex', label: 'codex' },
   { value: 'opencode', label: 'opencode' },
   { value: 'agy', label: 'agy' },
+  { value: 'pi', label: 'pi' },
 ];
 
 const emptySourceContext = (): QuickTaskSourceContext => ({

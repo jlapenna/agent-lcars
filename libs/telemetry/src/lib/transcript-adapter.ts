@@ -1,4 +1,5 @@
 import { antigravityAdapter } from './antigravity-transcript-adapter';
+import { piAdapter } from './pi-transcript-adapter';
 import { codexAdapter } from './codex-transcript-adapter';
 import { opencodeAdapter } from './opencode-transcript-adapter';
 import { reduceTranscriptLines } from './reducer';
@@ -74,6 +75,7 @@ export const TRANSCRIPT_ADAPTERS: TranscriptAdapter[] = [
   codexAdapter,
   opencodeAdapter,
   antigravityAdapter,
+  piAdapter,
 ];
 
 /**

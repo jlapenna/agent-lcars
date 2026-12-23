@@ -105,6 +105,7 @@ case "$PIPELINE" in
   claude) AGENT_NAME=Claude ;;
   codex) AGENT_NAME=Codex ;;
   opencode) AGENT_NAME=OpenCode ;;
+  pi) AGENT_NAME=Pi ;;
   agy) AGENT_NAME=Antigravity ;;
   goose) AGENT_NAME=Goose ;;
   *) AGENT_NAME=Unknown ;;
@@ -216,6 +217,42 @@ cleanup_codex_material() {
     rm -rf -- "$CODEX_RUNTIME_DIR"
     CODEX_RUNTIME_DIR=''
   fi
+}
+start_litellm_proxy() {
+  # Keep the request on the authenticated LiteLLM edge while capturing the
+  # deployment id LiteLLM selected for each response. The loopback-only proxy
+  # maps that id through the same virtual-key-authorized /model/info surface
+  # and writes only a bounded model identifier; agent tool shells receive
+  # neither the key nor direct access to llama-swap.
+  OPENCODE_PROXY_DIR="$RUNNER_TEMP/opencode-proxy"
+  OPENCODE_PROXY_PORT_FILE="$OPENCODE_PROXY_DIR/port"
+  OPENCODE_RESOLVED_MODEL_FILE="$OPENCODE_PROXY_DIR/resolved-model"
+  # The proxy keeps LiteLLM's backend-unreachable responses since the last
+  # successful inference here; a failed round with events left is a
+  # provider-capacity stop (see the outcome classification below).
+  OPENCODE_BACKEND_FAILURE_FILE="$OPENCODE_PROXY_DIR/backend-failures"
+  mkdir -m 700 -p "$OPENCODE_PROXY_DIR"
+  OPENCODE_PROXY_UPSTREAM="${OPENCODE_PROXY_UPSTREAM:-https://llm.lan.jlapenna.net}"
+  OPENCODE_PROXY_NODE="${OPENCODE_PROXY_NODE:-/usr/bin/node}"
+  OPENCODE_PROXY_SCRIPT="${OPENCODE_PROXY_SCRIPT:-/usr/local/lib/agent-lcars/opencode-litellm-proxy.mjs}"
+  OPENCODE_PROXY_UPSTREAM="$OPENCODE_PROXY_UPSTREAM" \
+    OPENCODE_PROXY_RESOLVED_MODEL_FILE="$OPENCODE_RESOLVED_MODEL_FILE" \
+    OPENCODE_PROXY_PORT_FILE="$OPENCODE_PROXY_PORT_FILE" \
+    OPENCODE_PROXY_FAILURE_FILE="$OPENCODE_BACKEND_FAILURE_FILE" \
+    "$OPENCODE_PROXY_NODE" "$OPENCODE_PROXY_SCRIPT" &
+  OPENCODE_PROXY_PID=$!
+  for _ in $(seq 1 50); do
+    [ -s "$OPENCODE_PROXY_PORT_FILE" ] && break
+    kill -0 "$OPENCODE_PROXY_PID" 2>/dev/null || break
+    sleep 0.1
+  done
+  OPENCODE_PROXY_PORT="$(cat "$OPENCODE_PROXY_PORT_FILE" 2>/dev/null || true)"
+  case "$OPENCODE_PROXY_PORT" in
+    '' | *[!0-9]*)
+      echo "FATAL: Runner LiteLLM telemetry proxy failed to start" >&2
+      exit 1
+      ;;
+  esac
 }
 cleanup_opencode_proxy() {
   if [ -n "$OPENCODE_PROXY_PID" ]; then
@@ -331,7 +368,7 @@ if [ "$AGENT_NAME" = "Unknown" ]; then
   exit 1
 fi
 case "$PIPELINE:$MODE" in
-  goose:recipe|claude:implement|claude:review|claude:reply|claude:event|codex:implement|codex:review|codex:reply|codex:event|opencode:implement|opencode:review|opencode:reply|opencode:event|agy:implement|agy:review|agy:reply|agy:event) ;;
+  goose:recipe|claude:implement|claude:review|claude:reply|claude:event|codex:implement|codex:review|codex:reply|codex:event|opencode:implement|opencode:review|opencode:reply|opencode:event|agy:implement|agy:review|agy:reply|agy:event|pi:implement|pi:review|pi:reply|pi:event) ;;
   *)
     echo "FATAL: direct runner received unsupported mode '$MODE' for pipeline '$PIPELINE'" >&2
     exit 1
@@ -730,7 +767,7 @@ if [ "$ANCHOR_TYPE" = github ] && [ "$MODE" = review ]; then
   # Leave time for the runner to report agent-timeout and let Console
   # hand the review to another provider while the Pod is still alive.
   BUDGET_MINUTES=20
-  if [ "$PIPELINE" = opencode ]; then
+  if [ "$PIPELINE" = opencode ] || [ "$PIPELINE" = pi ]; then
     # OpenCode reviews in one serial session on the shared local model, and it
     # is the last cross-model reviewer: a timeout there leaves no hosted
     # provider to hand to. Give it twice the hosted budget.
@@ -1492,6 +1529,74 @@ CURLCFG
       RUNNER_FORCED_FAILURE=codex-auth-persist-failed
     fi
   fi
+elif [ "$PIPELINE" = "pi" ]; then
+  OPENCODE_TOKEN_FILE="${OPENCODE_TOKEN_FILE:-/run/secrets/opencode-llm-api-key}"
+  if [ ! -s "$OPENCODE_TOKEN_FILE" ] || [ ! -r "$OPENCODE_TOKEN_FILE" ]; then
+    echo "FATAL: Pi requires the mounted LiteLLM key" >&2
+    exit 1
+  fi
+  export PI_CODING_AGENT_DIR="$RUNNER_TEMP/pi"
+  export PI_CODING_AGENT_SESSION_DIR="$PI_CODING_AGENT_DIR/sessions"
+  mkdir -m 700 -p "$PI_CODING_AGENT_DIR" "$PI_CODING_AGENT_SESSION_DIR"
+  # This trusted configuration reads the mounted key on demand. No project
+  # settings, extensions or MCP servers are loaded from the checkout.
+  start_litellm_proxy
+  jq --arg url "http://127.0.0.1:${OPENCODE_PROXY_PORT}/v1" '.providers.homelab.baseUrl = $url' \
+    "${RUNNER_PI_MODELS_FILE:-/usr/local/lib/agent-lcars/pi-models.json}" > "$PI_CODING_AGENT_DIR/models.json"
+  activate_hook_telemetry
+  PI_SESSION="${RESUME_SESSION_ID:-$(node -p 'crypto.randomUUID()')}"
+  PI_SESSION_ARGS=(--session-id "$PI_SESSION")
+  if [ -n "$RESUME_SESSION_ID" ] || [ -n "$RESUME_TRANSCRIPT_URI" ]; then
+    if ! resumed_path="$(GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/telemetry-writer.json \
+      AGENT_TELEMETRY_PROJECT_ID=agent-lcars \
+      node /usr/local/lib/agent-lcars/sidecar.cjs runner resume \
+      --agent pi --session-id "$RESUME_SESSION_ID" --transcript-uri "$RESUME_TRANSCRIPT_URI" \
+      --cwd "$PWD" 2>/dev/null)" || [ ! -s "$resumed_path" ]; then
+      echo "FATAL: requested Pi session restore failed" >&2
+      exit 1
+    fi
+    PI_SESSION_ARGS=(--session "$resumed_path")
+  fi
+  LAST_MESSAGE_FILE="$RUNNER_TEMP/last-message.txt"
+  PROVIDER_DEADLINE=$(($(monotonic_seconds) + PROVIDER_TIMEOUT_SECONDS))
+  # --session-id creates a new conversation on a miss. Corrections and
+  # restores must instead open the exact persisted file.
+  pi_round_session() {
+    local file header match=''
+    for file in "$PI_CODING_AGENT_SESSION_DIR"/*.jsonl; do
+      [ -f "$file" ] && [ ! -L "$file" ] || continue
+      IFS= read -r header < "$file" || continue
+      jq -e --arg id "$PI_SESSION" --arg cwd "$PWD" \
+        '.type == "session" and .id == $id and .cwd == $cwd' <<< "$header" >/dev/null 2>&1 || continue
+      [ -z "$match" ] || return 1
+      match="$file"
+    done
+    [ -n "$match" ] && printf '%s\n' "$match"
+  }
+  run_pi_round() {
+    local remaining
+    remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
+    [ "$remaining" -gt 0 ] || return 124
+    run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
+      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${RUNNER_PI_BIN:-/usr/local/bin/pi}" \
+      --offline --no-approve --no-mcp --provider homelab --model default \
+      --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}" \
+      --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
+    return "${PIPESTATUS[0]}"
+  }
+  set +e
+  run_pi_round "$AGENT_PROMPT"
+  AGENT_EXIT=$?
+  set -e
+  if worker_completion_needed "$AGENT_EXIT" "$PROVIDER_DEADLINE" "$LAST_MESSAGE_FILE" &&
+    pi_session_path="$(pi_round_session)" &&
+    worker_authorize_correction && [ $((PROVIDER_DEADLINE - $(monotonic_seconds))) -gt 0 ]; then
+    set +e
+    PI_SESSION_ARGS=(--session "$pi_session_path")
+    run_pi_round "$WORKER_COMPLETION_PROMPT"
+    AGENT_EXIT=$?
+    set -e
+  fi
 elif [ "$PIPELINE" = "agy" ]; then
   AGY_TOKEN_FILE="${AGY_TOKEN_FILE:-/run/secrets/antigravity-oauth-token}"
   if [ ! -r "$AGY_TOKEN_FILE" ]; then
@@ -1624,43 +1729,11 @@ else
   fi
 
   OPENCODE_MODEL="${OPENCODE_MODEL:-homelab/default}"
-  # Keep the request on the authenticated LiteLLM edge while capturing the
-  # deployment id LiteLLM selected for each response. The loopback-only proxy
-  # maps that id through the same virtual-key-authorized /model/info surface
-  # and writes only a bounded model identifier; agent tool shells receive
-  # neither the key nor direct access to llama-swap.
-  OPENCODE_PROXY_DIR="$RUNNER_TEMP/opencode-proxy"
-  OPENCODE_PROXY_PORT_FILE="$OPENCODE_PROXY_DIR/port"
-  OPENCODE_RESOLVED_MODEL_FILE="$OPENCODE_PROXY_DIR/resolved-model"
-  # The proxy keeps LiteLLM's backend-unreachable responses since the last
-  # successful inference here; a failed round with events left is a
-  # provider-capacity stop (see the outcome classification below).
-  OPENCODE_BACKEND_FAILURE_FILE="$OPENCODE_PROXY_DIR/backend-failures"
+  start_litellm_proxy
   OPENCODE_CONFIG_DIR="$OPENCODE_PROXY_DIR/config"
   mkdir -m 700 -p "$OPENCODE_PROXY_DIR" "$OPENCODE_CONFIG_DIR"
   OPENCODE_BASE_CONFIG_DIR="${OPENCODE_BASE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"
   cp -R "$OPENCODE_BASE_CONFIG_DIR/." "$OPENCODE_CONFIG_DIR/"
-  OPENCODE_PROXY_UPSTREAM="${OPENCODE_PROXY_UPSTREAM:-https://llm.lan.jlapenna.net}"
-  OPENCODE_PROXY_NODE="${OPENCODE_PROXY_NODE:-/usr/bin/node}"
-  OPENCODE_PROXY_SCRIPT="${OPENCODE_PROXY_SCRIPT:-/usr/local/lib/agent-lcars/opencode-litellm-proxy.mjs}"
-  OPENCODE_PROXY_UPSTREAM="$OPENCODE_PROXY_UPSTREAM" \
-    OPENCODE_PROXY_RESOLVED_MODEL_FILE="$OPENCODE_RESOLVED_MODEL_FILE" \
-    OPENCODE_PROXY_PORT_FILE="$OPENCODE_PROXY_PORT_FILE" \
-    OPENCODE_PROXY_FAILURE_FILE="$OPENCODE_BACKEND_FAILURE_FILE" \
-    "$OPENCODE_PROXY_NODE" "$OPENCODE_PROXY_SCRIPT" &
-  OPENCODE_PROXY_PID=$!
-  for _ in $(seq 1 50); do
-    [ -s "$OPENCODE_PROXY_PORT_FILE" ] && break
-    kill -0 "$OPENCODE_PROXY_PID" 2>/dev/null || break
-    sleep 0.1
-  done
-  OPENCODE_PROXY_PORT="$(cat "$OPENCODE_PROXY_PORT_FILE" 2>/dev/null || true)"
-  case "$OPENCODE_PROXY_PORT" in
-    '' | *[!0-9]*)
-      echo "FATAL: OpenCode LiteLLM telemetry proxy failed to start" >&2
-      exit 1
-      ;;
-  esac
   opencode_proxy_config="$OPENCODE_CONFIG_DIR/opencode.json.tmp"
   # Review runs keep the medium reasoning budget their qualification bounded
   # (#3364); other modes send none, so the lane applies the model's default.
@@ -1835,6 +1908,8 @@ stated execution failure."
   # (`$LAST_MESSAGE_FILE`, read near the end of this script). Populated by
   # `"$SIDECAR_LIFECYCLE" finalize` below, not by this branch.
   LAST_MESSAGE_FILE="$OPENCODE_LAST_MESSAGE_FILE"
+fi
+if [ "$PIPELINE" = opencode ] || [ "$PIPELINE" = pi ]; then
   cleanup_opencode_proxy
   if [ -s "$OPENCODE_RESOLVED_MODEL_FILE" ]; then
     OPENCODE_RESOLVED_MODEL="$(tr -d '\r\n' < "$OPENCODE_RESOLVED_MODEL_FILE")"
@@ -1991,7 +2066,7 @@ if [ "$PIPELINE" = agy ] && [ "$AGENT_EXIT" -ne 0 ] && [ -z "${PROVIDER_FAILURE_
 fi
 # OpenCode's events come from the runner's own loopback LiteLLM proxy, never
 # from OpenCode's output, which also carries the agent's tool results.
-if [ "$PIPELINE" = opencode ] && [ "$AGENT_EXIT" -ne 0 ] && [ -z "${PROVIDER_FAILURE_FILE:-}" ] &&
+if { [ "$PIPELINE" = opencode ] || [ "$PIPELINE" = pi ]; } && [ "$AGENT_EXIT" -ne 0 ] && [ -z "${PROVIDER_FAILURE_FILE:-}" ] &&
   [ -s "${OPENCODE_BACKEND_FAILURE_FILE:-}" ]; then
   PROVIDER_FAILURE_FILE="$OPENCODE_BACKEND_FAILURE_FILE"
 fi

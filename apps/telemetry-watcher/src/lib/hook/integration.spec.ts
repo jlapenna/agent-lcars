@@ -35,6 +35,24 @@ const readJson = (file: string) =>
   JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
 
 describe('lcars integration', () => {
+  it('installs and removes the Pi extension only in the configured agent directory', () => {
+    const home = tempHome();
+    const env = { PI_CODING_AGENT_DIR: path.join(home, 'custom') };
+    const file = path.join(
+      env.PI_CODING_AGENT_DIR,
+      'extensions/lcars-telemetry.ts',
+    );
+    expect(installIntegration('pi', home, env).installed).toBe(true);
+    expect(installIntegration('pi', home, env).installed).toBe(true);
+    expect(fs.readFileSync(file, 'utf8')).toContain("pi.on('agent_settled'");
+    expect(integrationStatus('pi', home, {}).installed).toBe(false);
+    expect(uninstallIntegration('pi', home, env).installed).toBe(false);
+    fs.writeFileSync(file, 'foreign');
+    expect(() => installIntegration('pi', home, env)).toThrow(/Unmanaged/);
+    expect(() => uninstallIntegration('pi', home, env)).toThrow(/Unmanaged/);
+    expect(fs.readFileSync(file, 'utf8')).toBe('foreign');
+  });
+
   it('installs a versioned stub and constant hook entries without disturbing other settings', () => {
     const home = tempHome();
     const settingsPath = path.join(home, '.claude/settings.json');
@@ -788,7 +806,8 @@ describe('lcars integration', () => {
     expect(stdout).toHaveBeenCalledWith(
       `opencode: installed (plugin v${INTEGRATION_VERSION})`,
     );
-    expect(stdout).toHaveBeenLastCalledWith(
+    expect(stdout).toHaveBeenLastCalledWith('pi: installed (plugin v1)');
+    expect(stdout).toHaveBeenCalledWith(
       `agy: installed (stub v${INTEGRATION_VERSION}, 4/4 hook entries)`,
     );
     expect(

@@ -13,6 +13,7 @@ import {
   isHerdrPaneId,
   isSafeIdentifier,
   opencodeAdapter,
+  piAdapter,
   parseClaudeSubagentPath,
   type SessionAgent,
   type SessionEventKind,
@@ -77,6 +78,7 @@ export const HOOK_CLI_USAGE =
   'usage: lcars hook claude [--inline]   (reads one Claude Code hook payload on stdin)\n' +
   '       lcars hook codex  [--inline]   (reads one Codex hook payload on stdin)\n' +
   '       lcars hook opencode [--inline] (reads one payload from the OpenCode lcars-telemetry plugin on stdin)\n' +
+  '       lcars hook pi [--inline] (reads one Pi extension payload on stdin)\n' +
   '       lcars hook agy [<event>] [--inline] (reads one Antigravity hook payload on stdin)\n' +
   '       lcars hook flush               (writes spooled events to the telemetry store, via lcars-hook-flush.cjs)\n' +
   '       lcars hook notice              (returns pending PostToolUse context for the current session)\n' +
@@ -348,6 +350,7 @@ const RUNTIME_PROFILES: Readonly<Record<HookRuntime, RuntimeProfile>> = {
   // export-shaped snapshot as transcript_path; the same reducer that reads
   // `opencode session export` output summarizes it.
   opencode: { agent: 'opencode', adapter: opencodeAdapter },
+  pi: { agent: 'pi', adapter: piAdapter },
   agy: { agent: 'antigravity', adapter: antigravityAdapter },
 };
 

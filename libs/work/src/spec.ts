@@ -1,6 +1,6 @@
 import {
   fitsWorkDescription,
-  PIPELINE_CONTRACTS,
+  DISPATCH_PIPELINES,
   QUEUE_PRIORITIES,
   serializedJsonBytes,
   WORK_DESCRIPTION_TOO_LARGE,
@@ -27,9 +27,7 @@ export const workDescriptionSchema = z
     message: `Description ${WORK_DESCRIPTION_TOO_LARGE}`,
   });
 
-export const PIPELINES = Object.freeze(
-  Object.keys(PIPELINE_CONTRACTS) as ['claude', 'codex', 'opencode', 'agy'],
-);
+export const PIPELINES = DISPATCH_PIPELINES;
 
 export const workTargetSchema = z.strictObject({
   repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/u),

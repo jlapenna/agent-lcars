@@ -51,7 +51,7 @@ printed only for `--help`.
 - `lcars comment <key-or-uri> --body-file <path> [--parent-comment-id <uuid>]`:
   post a GitHub PR, issue, or Outline document comment and register its
   receipt with active `--exclude-self` watches (`src/lib/comment-command.ts`).
-- `lcars hook <claude|codex|opencode> [--inline]`,
+- `lcars hook <claude|codex|opencode|pi> [--inline]`,
   `lcars hook agy [<event>] [--inline]`, `lcars hook notice`, and
   `lcars hook flush`: the hook client ([Hook client](#hook-client-lcars-hook)).
   `lcars hook notice` returns pending `PostToolUse` context for the current
@@ -60,7 +60,7 @@ printed only for `--help`.
   installed integration always passes it.
 - `lcars events agent`: the workstation event delivery agent
   ([Event delivery agent](#event-delivery-agent-lcars-events-agent)).
-- `lcars integration <install|uninstall|status> <claude|codex|opencode|agy|all>`:
+- `lcars integration <install|uninstall|status> <claude|codex|opencode|agy|pi|all>`:
   installs or removes the runtime hook entries ([Host setup](#host-setup)).
 - `lcars work ...`: the Work API client (`create`, `status`, `list`,
   `cancel`, `redispatch`, `reply`, `job`, `secrets`, `metrics`, `outbox`,
@@ -183,7 +183,7 @@ and `libs/telemetry/src/lib/session-title-selection.ts` for the rank.
 
   (`lcars session title --clear` removes it.) The CLI resolves the session
   id itself, in order: `LCARS_SESSION_ID` → `CLAUDE_CODE_SESSION_ID` →
-  `CODEX_THREAD_ID` → `ANTIGRAVITY_CONVERSATION_ID` → `OPENCODE_SESSION_ID`.
+  `CODEX_THREAD_ID` → `ANTIGRAVITY_CONVERSATION_ID` → `OPENCODE_SESSION_ID` → `PI_SESSION_ID`.
   Each runtime exports its native variable to the commands it runs. The first
   one present _and_ passing `isSafeIdentifier`
   wins — a present-but-unsafe value is a hard failure, not a fall-through to
@@ -258,7 +258,7 @@ always exits 0. Every decision is one line in
 3. Install the hook entries and their launcher stubs:
 
    ```bash
-   lcars integration install all      # or: claude | codex | opencode | agy
+   lcars integration install all      # or: claude | codex | opencode | agy | pi
    lcars integration status all
    ```
 
@@ -267,7 +267,7 @@ always exits 0. Every decision is one line in
    `~/.claude/settings.json`, `~/.codex/hooks.json` and
    `~/.gemini/config/hooks.json` (Antigravity: `SessionStart`,
    `PreInvocation`, `PostToolUse` and `Stop`; `ANTIGRAVITY_CONFIG_DIR` moves
-   it), and installs the OpenCode plugin. Reinstalling refreshes those handlers, removes
+   it), and installs the OpenCode plugin and Pi extension. Reinstalling refreshes those handlers, removes
    duplicate copies and preserves other hooks. For Claude Code and Codex,
    `PostToolUse` runs asynchronous telemetry alongside a synchronous notice
    hook. Review new or changed Codex handlers with `/hooks`. Until the

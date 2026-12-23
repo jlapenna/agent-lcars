@@ -118,6 +118,7 @@ const SESSION_AGENT: Record<AgentPipeline, SessionAgent> = {
   claude: 'claude-code',
   codex: 'codex',
   opencode: 'opencode',
+  pi: 'pi',
   agy: 'antigravity',
 };
 

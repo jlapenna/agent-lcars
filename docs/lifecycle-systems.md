@@ -38,7 +38,8 @@ available through Git history.
 
 Select `pi` explicitly for Work, including as an ordered fallback. Pi uses
 the native coding run contract and the existing Homelab LiteLLM default
-route. It does not change automatic reviewer order or the default pipeline.
+route. Both clients share one live inference slot, even when only one is
+granted to an executor. Pi does not change automatic reviewer order or the default pipeline.
 The direct runner uses a pinned Pi CLI in print mode, a run-local session
 directory and a single session for continuation rounds. Only a validated
 same-provider archive can seed a resumed round. The normal attempt evidence,

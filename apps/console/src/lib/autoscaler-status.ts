@@ -37,6 +37,7 @@ export interface QueueClaimWindow {
   codex: number;
   opencode: number;
   agy?: number;
+  pi?: number;
   windowStart: string;
   windowEnd: string;
 }
@@ -255,6 +256,8 @@ function parseClaimWindow(
       (key) =>
         !Number.isSafeInteger(record[key]) || (record[key] as number) < 0,
     ) ||
+    (record['pi'] !== undefined &&
+      (!Number.isSafeInteger(record['pi']) || (record['pi'] as number) < 0)) ||
     (record['agy'] !== undefined &&
       (!Number.isSafeInteger(record['agy']) || (record['agy'] as number) < 0))
   )
@@ -263,6 +266,7 @@ function parseClaimWindow(
     claude: record['claude'] as number,
     codex: record['codex'] as number,
     opencode: record['opencode'] as number,
+    ...(record['pi'] !== undefined ? { pi: record['pi'] as number } : {}),
     ...(record['agy'] !== undefined ? { agy: record['agy'] as number } : {}),
     windowStart: start,
     windowEnd: end,
