@@ -125,9 +125,7 @@ export async function notifySlack(thread: string) {
   if (!config) denied();
   if (team !== config.team || channel !== config.channel || !root) denied();
   publisher ??= new PubSub({ projectId: required('PROJECT_ID') });
-  await publisher
-    .topic(required('AGENT_LCARS_SLACK_TOPIC'))
-    .publishMessage({
-      json: { app: config.app, team, channel, root, repo: config.repo },
-    });
+  await publisher.topic(required('AGENT_LCARS_SLACK_TOPIC')).publishMessage({
+    json: { app: config.app, team, channel, root, repo: config.repo },
+  });
 }
