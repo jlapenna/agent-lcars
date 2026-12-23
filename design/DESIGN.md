@@ -166,11 +166,16 @@ What each destination shows, and where a thing can be opened, is owned by
 [`docs/console-information-architecture.md`](../docs/console-information-architecture.md).
 This rule covers the frame those destinations share.
 
-Work Home uses the compact header at every width. The space normally
-occupied by fleet readouts goes to the list of items and a wide writing
-surface. Use one split workspace with a hairline divider, status marks,
-a clear selection and a prominent action. Phones stack the composer and
-list and open a selected conversation on its own.
+Work Home uses the compact header at every width. Keep repository scope
+and New work on one line. Show a narrow queue beside the first item from
+48em up. Mark the selection with a violet spine. Use the status mark and
+a matching rule to draw the eye to the latest message. Put actions beside
+that message and fold the request below. Phones show the queue or one
+item at a time. Preserve room for the question and its primary action.
+
+**Work forms belong in dialogs.** Open creation, reply, follow-up and edit
+fields only on request. Keep the action that opens each dialog visible,
+focus its first field and return focus to the action on dismissal.
 
 Every primary destination puts its content in `ConsoleWorkspace`. The frame
 owns the ground, the edge, the warning band and the toolbar band; a route
