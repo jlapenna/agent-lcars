@@ -3348,33 +3348,34 @@ describe('heartbeat', () => {
         observedAt: NOW,
       });
       expect(queue?.providerProcessStartedAt).toBeUndefined();
-      if (sessionRestore === 'restored') {
+      if (sessionRestore === 'restored')
         await call(ctx, 'POST', path, { providerProcessStarted: true });
-        const resumedAt = '2026-08-26T10:01:05.000Z';
-        setNow('2026-08-26T10:01:10.000Z');
-        const sessionsFor = vi.fn().mockResolvedValue([
-          {
-            runId,
-            sessionId: 'sess_1',
-            startedAt: NOW,
-            lastActivityAt: resumedAt,
-          },
-        ]);
-        const done = await call(
-          { ...ctx, sessionsFor },
-          'POST',
-          runPath(runId, '/complete'),
-          {
-            outcome: 'runner-failed',
-            message: 'Later failure',
-          },
-        );
-        expect(done.status).toBe(200);
-        expect(sessionsFor).toHaveBeenCalledWith([runId]);
-        expect(
-          (await store.readRun(runId))?.queue?.sessionRestore?.resumedAt,
-        ).toBe(resumedAt);
-      }
+      const resumedAt = '2026-08-26T10:01:05.000Z';
+      setNow('2026-08-26T10:01:10.000Z');
+      const sessionsFor = vi.fn().mockResolvedValue([
+        {
+          runId,
+          sessionId: 'sess_1',
+          startedAt: NOW,
+          lastActivityAt: resumedAt,
+        },
+      ]);
+      const done = await call(
+        { ...ctx, sessionsFor },
+        'POST',
+        runPath(runId, '/complete'),
+        {
+          outcome: 'runner-failed',
+          message: 'Later failure',
+        },
+      );
+      expect(done.status).toBe(200);
+      expect(sessionsFor.mock.calls).toEqual(
+        sessionRestore === 'restored' ? [[[runId]]] : [],
+      );
+      expect(
+        (await store.readRun(runId))?.queue?.sessionRestore?.resumedAt,
+      ).toBe(sessionRestore === 'restored' ? resumedAt : undefined);
     },
   );
 
