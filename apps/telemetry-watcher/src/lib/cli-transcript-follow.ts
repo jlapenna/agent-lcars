@@ -13,7 +13,7 @@ import {
 import type {
   ArchiveSession,
   CliArchiveDependencies,
-} from './cli-archive-command';
+} from './cli-archive-types';
 import { readTranscriptLinesFromFd } from './read-transcript-lines';
 
 /** Coalesce bursts and renew an idle lease without repeatedly uploading bytes. */
