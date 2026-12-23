@@ -76,27 +76,41 @@ link lands on less than it showed.
 
 ## Developer journeys
 
-Work Home opens on the full-width list of recent native work, grouped by
-what a developer can do next. Its compact frame omits the fleet rail and
-readouts. Keep New work, Answer decisions and Search all items together
-above the list, subject to access. The first screen shows work even on a
-phone. Selecting an item (`?focus=<id>`) opens its conversation, status,
-result links and permitted actions beside the list. On a phone show the
-chosen task on its own with a way back. Keep repository scope across these
-steps. Open the full item for edits, provenance, run records or sessions.
+Work Home is a review queue across repositories. Use the compact header
+without fleet readouts. Put repository scope and **New work** beside Work
+pages where space allows. Keep access to the full search in Items and
+**Answer decisions** in Inbox for admins. Forms stay in dialogs.
+
+- Group up to 50 recent items by Review (parked and failed), In progress
+  and Finished, newest update first within each group. Show counts and
+  allow focusing one group with `?queue=review|active|finished`. These
+  counts cover the recent page. Show an escape to Items for older work.
+  Prioritize items a developer can answer or retry over source-managed work.
+  Avoid implying every parked item is a decision.
+- At desktop width show the first item immediately. Lead with the agent's
+  latest question, failure, or delivered result, safe links to the output,
+  and allowed actions. Show current instructions and execution state for
+  active work. Keep earlier rounds and technical evidence in Full details.
+  Keep the original request available in a disclosure. A failed run leads
+  with Retry, a parked item with Reply, a delivered result with Follow up.
+  A phone opens on message previews and drills into one item at a time.
+- Select an item (`?focus=<id>`) or move to the next item without losing
+  repository or group scope. Pin a selection through live updates and
+  admission, even when it leaves the group. Keep actions tied to the
+  displayed item. Back to work returns to the queue.
 
 Open New work in the shared creation dialog. Its receipt on Home links back
 to the new conversation. Edits, replies and follow-ups open in dialogs on both Work item routes
 where available. Include the latest agent message for context when replying.
 Keep a dismissed creation or reply draft when reopening on the same page.
-Keep the form open on a refused edit or reply. Redispatch and Cancel stay
-available directly when permitted.
+Keep the form open on a refused edit or reply. Retry uses the existing redispatch action. Keep the session choice in
+the reply dialog or the issue retry dialog. Cancel remains available where permitted.
 
 Items keeps the full toolbar, paging and the stopped and idle sections.
 Existing filter and preview URLs still open Items. A repository alone
 scopes Home. Both views use the same Work permissions, reads and mutations.
 
-1. **Start work**. New work starts with the desired change or question.
+1. **Start work**. New work offers Make a change or Read-only report with a prompt for each.
    The developer chooses a repository and can request a read-only report.
    A watched repository in scope takes precedence over a remembered default.
    Keep agent and priority visible, with fallback routing behind a disclosure.
@@ -108,7 +122,7 @@ scopes Home. Both views use the same Work permissions, reads and mutations.
    restart paging and clear any stopped preview. Avoid empty queue panels
    when a state excludes them. State shortcuts use the same Work access
    as the list. A stopped item is not necessarily a human decision.
-   On each page, lead with **Review next** (parked and failed), followed by
+   In Items, lead with **Review next** (parked and failed), followed by
    **In progress** (including queued work) and **Finished** (completed or
    canceled). Omit empty groups. Show a short preview of the latest agent
    message on inactive items so developers can choose what to open. Keep

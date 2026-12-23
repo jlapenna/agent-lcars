@@ -166,12 +166,12 @@ What each destination shows, and where a thing can be opened, is owned by
 [`docs/console-information-architecture.md`](../docs/console-information-architecture.md).
 This rule covers the frame those destinations share.
 
-Work Home uses the compact header at every width. Give the full width to
-recent work until an item is selected. Use a compact action row with one
-prominent New work button. Keep the latest question or result beside each
-task's status and title. A selection opens a split workspace with a
-hairline divider and a clear selection. Phones show the list or one
-conversation at a time.
+Work Home uses the compact header at every width. Keep repository scope
+and New work on one line. Show a narrow queue beside the first item from
+48em up. Mark the selection with a violet spine. Use the status mark and
+a matching rule to draw the eye to the latest message. Put actions beside
+that message and fold the request below. Phones show the queue or one
+item at a time. Preserve room for the question and its primary action.
 
 **Work forms belong in dialogs.** Open creation, reply, follow-up and edit
 fields only on request. Keep the action that opens each dialog visible,
