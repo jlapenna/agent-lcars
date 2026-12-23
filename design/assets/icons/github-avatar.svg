@@ -1,8 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="96 96 320 320">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="6 6 500 500">
   <!-- Transparent avatar; glyph geometry and colors match app-icon.svg. -->
-  <path fill="#ff9f45" d="M192 128H384V176H240A32 32 0 0 0 208 208V384H128V192A64 64 0 0 1 192 128Z"/>
-  <rect x="232" y="232" width="152" height="40" fill="#4fb8c4"/>
-  <rect x="232" y="344" width="72" height="40" fill="#6c8fe0"/>
-  <rect x="312" y="344" width="32" height="40" fill="#b15fc7"/>
-  <rect x="352" y="344" width="32" height="40" fill="#e0b84b"/>
+  <g transform="translate(256 256)">
+    <path fill="#6c8fe0" d="M-192 0C-192 -80 -132 -158 -48 -180V-128Q-128 -86 -128 0Z
+                             M192 0C192 80 132 158 48 180V128Q128 86 128 0Z"/>
+    <path fill="#4fb8c4" d="M-192 32A120 120 0 0 0 -72 152H-48V88H-72A56 56 0 0 1 -128 32Z"/>
+    <path fill="#b15fc7" d="M192 -32A120 120 0 0 0 72 -152H48V-88H72A56 56 0 0 1 128 -32Z"/>
+    <path fill="#ff9f45" d="M0 -200C28 -28 28 -28 88 0C28 28 28 28 0 200
+                             C-28 28 -28 28 -88 0C-28 -28 -28 -28 0 -200Z"/>
+  </g>
 </svg>
