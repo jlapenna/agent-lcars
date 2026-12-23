@@ -23,6 +23,18 @@ when the form is active. The question alone does not park a run. If the form
 is unavailable, keep the standard decision block. A continuation receives
 the submitted values in the reply and should use them without asking again.
 
+### Explaining a pause in Slack
+
+For a Slack-origin task that parks without an outstanding form, show the
+current run’s explicit `Human ask:` and validated choice labels as plain
+text in the public thread. Write that first line for channel readers.
+Explain what is blocked and the next action. A form already carries the
+question. Do not repeat it or publish submitted values. Keep the supporting
+handoff, transcript, subscription IDs and diagnostic output in Console.
+If the agent declares an event wait, describe the wait without promising
+automatic resumption. Without a public request, direct readers to the Work
+item for details. Do not infer a request from free-form handoff text.
+
 ## Protocol
 
 POST JSON to `/api/work/v1/interactions`. Use the Work bearer or same-origin
