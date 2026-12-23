@@ -104,6 +104,51 @@ const sectionOrder = () =>
   screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 describe('native item page', () => {
+  it('shows one acceptance panel per PR and preserves the workflow merge anchor across runs', () => {
+    const mergeCommit = 'c'.repeat(40);
+    function run(
+      id: number,
+      repo: string,
+      number: number,
+      merged = false,
+    ): ItemView['runs'][number] {
+      const runId = 'work:x/r' + id;
+      return {
+        runId,
+        state: 'finished',
+        pipeline: 'claude',
+        createdAt: parkedItem.createdAt,
+        updatedAt: parkedItem.updatedAt,
+        delivery: {
+          runId,
+          repo,
+          number,
+          baseRef: 'main',
+          head: 'a'.repeat(40),
+          observedAt: parkedItem.updatedAt,
+          state: merged ? 'complete' : 'waiting',
+          ...(merged ? { mergeCommit } : {}),
+        },
+      };
+    }
+    renderDetail({
+      ...parkedItem,
+      runs: [
+        run(1, 'org/app', 7),
+        run(2, 'org/app', 7, true),
+        run(3, 'org/app', 7),
+        run(4, 'org/other', 7),
+        run(5, 'org/app', 8),
+      ],
+    });
+    expect(
+      screen.getAllByRole('button', { name: 'Check evidence' }),
+    ).toHaveLength(3);
+    expect(
+      document.getElementById('acceptance-' + mergeCommit),
+    ).toContainElement(screen.getByRole('link', { name: 'org/app#7' }));
+  });
+
   it('links only the current failed restore to the existing fresh session controls', async () => {
     const failed = {
       ...parkedItem,

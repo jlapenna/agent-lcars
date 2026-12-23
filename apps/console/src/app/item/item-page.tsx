@@ -1,3 +1,4 @@
+import type { DeliveryBinding } from '@agent-lcars/orchestrator';
 import { isSourceManagedWork, type ItemTimelineEvent } from '@agent-lcars/work';
 import { type ItemView, latestRun } from '@agent-lcars/work/derive';
 import { Alert, Badge, Stack, Text } from '@mantine/core';
@@ -50,6 +51,20 @@ const LOGICAL_STATE_LABELS: Record<LogicalWorkState, string> = {
 };
 
 type NativeItemDetail = ItemView & { timeline?: ItemTimelineEvent[] };
+
+function acceptanceDeliveries(runs: ItemView['runs']) {
+  const byPr = new Map<string, DeliveryBinding>();
+  // Corrections can hand off the same PR again. Keep its latest binding,
+  // preferring the merge commit targeted by the workflow step link.
+  for (const { delivery } of [...runs].reverse()) {
+    if (!delivery) continue;
+    const key = delivery.repo.toLowerCase() + '#' + delivery.number;
+    const previous = byPr.get(key);
+    if (!previous || (!previous.mergeCommit && delivery.mergeCommit))
+      byPr.set(key, delivery);
+  }
+  return [...byPr.values()];
+}
 
 export type GithubItemDetail = Extract<TaskDetailResult, { status: 'ok' }>;
 
@@ -327,10 +342,7 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
       )}
     </>
   );
-  const deliveries =
-    detail.item?.runs
-      .flatMap((r) => (r.delivery ? [r.delivery] : []))
-      .reverse() ?? [];
+  const deliveries = acceptanceDeliveries(detail.item?.runs ?? []);
   const actions = sections.actions && (
     <OpsPanel title="Actions">
       <div id="item-actions" tabIndex={-1}>
