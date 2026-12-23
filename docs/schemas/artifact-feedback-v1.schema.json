@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lcars.jlapenna.net/schemas/artifact-feedback-v1.schema.json",
+  "title": "LCARS Artifact Feedback Envelope v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "uri", "provider", "cursor", "threads"],
+  "properties": {
+    "version": { "const": 1 },
+    "uri": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^lcars://artifact/[a-z][a-z0-9-]{0,31}/[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$"
+    },
+    "provider": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "viewer": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "remoteRevision": {
+      "type": ["integer", "string", "null"]
+    },
+    "conflictWithLocal": {
+      "type": "boolean"
+    },
+    "cursor": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "threads": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/thread" }
+    }
+  },
+  "$defs": {
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "kind", "label"],
+      "properties": {
+        "version": { "const": 1 },
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "details": {
+          "type": "object"
+        }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "author", "createdAt", "body"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "body": { "type": "string" }
+      }
+    },
+    "thread": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "resolved", "messages"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "resolved": { "type": "boolean" },
+        "file": { "type": ["string", "null"], "maxLength": 256 },
+        "attachmentId": { "type": ["string", "null"], "maxLength": 128 },
+        "quote": { "type": ["string", "null"], "maxLength": 2048 },
+        "anchor": {
+          "oneOf": [{ "$ref": "#/$defs/anchor" }, { "type": "null" }]
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/message" }
+        }
+      }
+    }
+  }
+}

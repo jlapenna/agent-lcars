@@ -1,60 +1,95 @@
 # Artifact pass-through interface, collaborative review, and harness hooks
 
 LCARS routes and tracks agent outputs through the same zero-content boundary as
-[event subscriptions](event-subscriptions.md): **artifact services keep all
-file bytes, authentication, rendering, commenting UI, and backups on the LAN;
-LCARS owns canonical pointers, provenance, Console visibility, feedback watch
-routing, and default harness hooks.**
+[event-subscriptions.md](event-subscriptions.md): **artifact services keep all
+file bytes, prose/comment bodies, authentication, rendering, commenting UI, and
+backups on the LAN; LCARS owns canonical pointers, provenance, Console
+visibility, feedback watch routing, and harness context hooks.**
 
-## 1. Core principle: human-agent collaboration and viewer extensibility
+## 1. Problem, goals, and non-goals
 
-An artifact is not just a stored file — it is a shared workspace where Joe can
-inspect what an agent produced, pin spatial or semantic feedback, edit directly,
-and wake the owning session or Work item to iterate in place.
+### 1.1 Problem
 
-Every output an agent produces follows a four-tier routing hierarchy, resolved
-dynamically by priority so **new specialized viewers can be added without
-changing `agent-lcars`**:
+Agent outputs currently fragment across ad-hoc tools with no shared lifecycle:
 
-| Priority                                                                                                                           | Surface                                                                                                                  | When to use                                                                                                                                                                                                                                                   | Human-agent feedback loop                                                                                                                    |
-| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Specialized viewer or domain editor** (`priority >= 100`, e.g. `x1c`, `labels`, future PCB / trace / slicer / canvas viewers) | Standalone personal service (`lcars-artifact-<provider>`) **or** stateless attachment viewer over Outline storage (§4.4) | Any format or workflow claimed by an installed viewer manifest (`handles.extensions` / `mimeTypes`)                                                                                                                                                           | Domain-native annotations wake the agent via `hook:<service>` (standalone) or `outline:doc:<uuid>` (Outline-backed viewer)                   |
-| **2. Native Outline document** (`priority 50`, `outline`)                                                                          | Outline (`outline.lan.jlapenna.net`, `Shares` collection)                                                                | Anything Outline renders and edits natively: Markdown reports, plans, specs, tables, and inline images/diagrams                                                                                                                                               | Collaborative prose editing (`get_document_changes`) + text-selection comments and threaded replies (`outline:doc:<uuid>` + `lcars comment`) |
-| **3. Outline + generic `share-viewer`** (`priority 40`, `outline` attachment)                                                      | Outline attachment opened in `share-viewer` on Outline's origin                                                          | Rich interactive or structured formats Outline's prose editor cannot render or pin directly and no specialized viewer claims: interactive HTML / OpenDesign prototypes, PDFs, large CSV/TSV tables, JSON trees, diffs/logs, audio/video, standalone 3D meshes | Spatial/semantic pin comments stored as threaded Outline comments on the parent doc (`outline:doc:<uuid>`)                                   |
-| **4. Private object storage** (`priority 10`, `garage`)                                                                            | Garage S3 (`s3.lan.jlapenna.net`, `lcars-job-artifacts` / `eval-history`)                                                | Non-interactive machine archives, raw evaluation traces, or datasets not meant for direct human annotation                                                                                                                                                    | Durable immutable storage; when a run also has human takeaways, it publishes its human summary to Outline referencing the Garage URI         |
+- `outline-share` uploads files to Outline without recording provenance on the
+  owning LCARS session, Work item, or job occurrence, leaving Console blind to
+  what an agent published.
+- `SessionDoc.artifacts` only tracks legacy `share.lan` filenames and cannot
+  represent Outline documents, Garage prefixes, or domain editors (`x1c`,
+  `labels`).
+- `share-viewer` v1 lacks paginated comment reconstruction, threaded agent
+  replies, structured anchor recall, and page-level CSP isolation for untrusted
+  HTML attachments.
+- Harness artifact behavior is split across host-specific glue (such as a
+  `PostToolUse` `.md` `jq` hook in `jlapenna/homegit`, the operator's dotfiles
+  and skills repository) with no unified privacy gate or cross-harness contract.
 
-Under this hierarchy, `share-media` / `share-viewer` is **not** a competing
-destination beside Outline — it is the default fallback attachment viewer and
-spatial commenting shell when neither Outline's prose editor nor a higher-priority
-specialized viewer claims the format.
+### 1.2 Goals
 
-### Boundary and non-goals
+1. Give agents one CLI (`lcars artifact`) and one pointer record
+   (`ArtifactRecord`) across interactive workstations and dispatched runners.
+2. Support collaborative human-agent review: Outline prose editing, spatial
+   attachment pinning via `share-viewer`, and exact-self-suppressed replies via
+   existing `lcars comment`.
+3. Keep the pointer schema and viewer URL contract open so domain editors
+   (`x1c`, `labels`) and future specialized viewers plug in without schema
+   migrations in `agent-lcars`.
+4. Integrate with all four coding harnesses (`claude`, `codex`, `opencode`,
+   `agy`) without invalidating Codex's hook-command trust hashes (Codex hashes
+   the exact command string in its hook config for user approval) or coupling
+   outbound artifact publishing into the telemetry flusher.
 
-The Console runs on Firebase App Hosting (GCP) and cannot reach LAN-only or
-mesh-VPN services (`outline.lan.jlapenna.net`, `s3.lan.jlapenna.net`,
-`replicator.lan.jlapenna.net`, `labels.lan.jlapenna.net`, or future viewer
-origins). Consequently:
+### 1.3 Non-goals (v1)
 
-- **Pass-through execution runs in the caller's environment.** Uploads, updates,
-  feedback fetches, and downloads execute inside `lcars artifact` (or an
-  external `lcars-artifact-<provider>` plugin) on the workstation or
-  QueueExecutor Pod using that environment's own credentials (`secrets` store on
-  workstations, granted [job secrets](job-secrets.md) in Pods).
-- **Zero third-party bytes, comment bodies, or provider tokens enter LCARS.**
-  Work API requests, Firestore records, and hook spools carry only identifiers,
-  titles, file manifests (names, byte counts, SHA-256 digests), URLs, and watch
-  keys.
-- **Zero-touch viewer extensibility.** Adding a new specialized viewer never
-  requires editing `libs/work` enums, `lcars hook` hardcoded tool lists, or
-  Console badge tables. Providers, viewers, anchor kinds, file extensions, and
-  URL origins are open, manifest-driven contracts (§4.4, §5.4).
-- **Job result contracts stay intact.** Firestore-staged job results
-  (`report.md`, `result.json`, `findings.json`, `coverage.json` in
-  [repository-jobs.md](repository-jobs.md)) continue to drive server-side
-  baseline comparison and settlement; external Outline, specialized-viewer, and
-  Garage artifacts attach to the same `jobOccurrence`.
+- Storing file bytes, prose, comment bodies, or anchor payloads in Firestore or
+  LCARS APIs. (Existing structured job outputs `report.md` and `result.json`
+  from [repository-jobs.md](repository-jobs.md) remain separate from external
+  LAN artifacts.)
+- Building an OS-level plugin discovery/IPC framework before three or more
+  external providers require automatic format routing, or a sandboxed
+  third-party micro-frontend iframe runtime before a concrete specialized
+  viewer is built.
+- Mutating destination Garage buckets or human-editable Outline prose with
+  machine-only manifest files.
+- Background auto-uploading draft files from `PostToolUse` hooks or adding a
+  unified download wrapper (`fetch`); agents publish explicitly via
+  `lcars artifact publish` and receive confirmed URLs in-turn.
+- In-viewer historical attachment revision switching in `share-viewer` (Outline
+  native revision history covers prior document revisions).
 
-## 2. Canonical addressing and record schema
+## 2. Routing hierarchy and separated responsibilities
+
+An artifact is a shared workspace where a human reviewer can inspect what an
+agent produced, pin spatial or semantic feedback, edit directly, and wake the
+owning session or Work item to iterate in place.
+
+| Tier                                       | Surface                                                                                                                             | When to use                                                                                                                                                                         | Human-agent feedback loop                                                                                                                                                                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **1. Specialized domain editor or viewer** | Standalone service (`x1c`, `labels`, …) registered via `lcars artifact register`, or a named `share-viewer` mode (`?viewer=<slug>`) | Domain workflows that already have a dedicated LAN editor or specialized viewer                                                                                                     | Domain-native annotations wake the agent via `hook:<service>` or `outline:doc:<uuid>`                                                                                                                        |
+| **2. Native Outline document**             | Outline (`outline.lan.jlapenna.net`, `Shares` collection)                                                                           | Anything Outline renders and edits natively: Markdown reports, plans, specs, tables, and inline images/diagrams                                                                     | Collaborative prose editing (`documents.info` revision check) + text-quote comments and threaded replies (`outline:doc:<uuid>` + `lcars comment`)                                                            |
+| **3. Outline + generic `share-viewer`**    | Outline attachment opened at `share.lan.jlapenna.net/share-viewer/`                                                                 | Interactive or structured formats Outline's prose editor cannot render or pin directly: HTML prototypes/decks, PDFs, CSV/TSV tables, JSON trees, diffs/logs, audio/video, 3D meshes | Spatial/semantic pin comments stored as threaded Outline comments on the parent doc (`outline:doc:<uuid>`)                                                                                                   |
+| **4. Private object storage**              | Garage S3 (`s3.lan.jlapenna.net`, `lcars-job-artifacts` / `eval-history`)                                                           | Non-interactive machine archives, raw evaluation traces, or datasets not meant for direct human annotation                                                                          | Immutable storage (`repo-eval-history`, the eval-archive CLI, for `eval-history`; `rclone copy --immutable` for `lcars-job-artifacts`); human takeaways publish separately to Outline linking the Garage URI |
+
+`share-viewer` (and the `share-media` agent skill in `jlapenna/homegit`) is
+**not** a competing destination beside Outline — `share-viewer` is the
+attachment viewing and spatial-commenting layer on Outline's origin when
+neither Outline's prose editor nor a dedicated domain editor handles the format
+natively.
+
+### 2.1 Four separated responsibilities
+
+1. **Detection:** privacy-gated local inspection of tool completions and file
+   paths.
+2. **Publication:** explicit caller-side upload or update directly against the
+   provider API using caller-scoped credentials.
+3. **Pointer registration:** bounded, zero-content metadata upsert into
+   Firestore `artifacts/{id}`.
+4. **Collaboration context delivery:** delivering review nudges and
+   `[lcars-event]` feedback notices through each harness's synchronous context
+   channel without touching telemetry shipping.
+
+## 3. Canonical addressing, pointer schema, and URL hygiene
 
 Every registered artifact has a canonical URI:
 
@@ -62,451 +97,638 @@ Every registered artifact has a canonical URI:
 lcars://artifact/<provider>/<external-id>
 ```
 
-- `<provider>` is an open slug matching `^[a-z][a-z0-9-]{0,31}$` (`outline`,
-  `garage`, `x1c`, `labels`, `pcb-viewer`, `trace-viewer`, `external`, …).
-- `<external-id>` is the provider's stable identifier path (an Outline document
-  UUID, `lcars-job-artifacts/weekly-audit/2026-12-22`, an X1C Replicator project
-  slug `clamp-bar`, or a URL digest for `external`).
+Storage `provider` (`outline`, `garage`, `x1c`, `labels`, `external`, …) and
+interactive `viewer` (`share-viewer`, `pcb-viewer`, …) are separate open slugs
+so an Outline-stored attachment (`provider: "outline"`) can open in a
+specialized viewer without changing LCARS schemas. Field-level syntax, regex,
+and size constraints are owned by `libs/work/src/artifacts.ts` and
+[artifact-feedback-v1.schema.json](schemas/artifact-feedback-v1.schema.json).
 
-Storage `provider` and interactive `viewer` are modeled separately so an
-artifact stored in Outline (`provider: "outline"`) can open in a specialized
-attachment viewer (`viewer: "pcb-viewer"`, `displayName: "PCB Viewer"`) while a
-standalone service (`provider: "x1c"`, `viewer: "replicator"`) owns both.
+### 3.1 Firestore pointer record (`artifacts/{id}`)
 
-Schema (`libs/work/src/artifacts.ts`, stored in Firestore collection
-`artifacts/{id}` in the dispatch database):
+Stored in LCARS's named Firestore dispatch database (the database configured
+for Work, runs, and sessions). **No prose summary, comment text, anchor
+payload, or duplicated watch-subscription state is stored in `ArtifactRecord`:**
 
-| Field            | Type                                                                                         | Meaning                                                                                                         |
-| ---------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `id`             | `string` (SHA-256 hex)                                                                       | Deterministic key over `(ownerKey, uri)` so in-place revisions update one record                                |
-| `uri`            | `string` (`<= 512` chars)                                                                    | Canonical `lcars://artifact/<provider>/<external-id>`                                                           |
-| `provider`       | `string` (`^[a-z][a-z0-9-]{0,31}$`)                                                          | Open storage/service provider slug (`outline`, `garage`, `x1c`, `labels`, `external`, …)                        |
-| `viewer`         | `string` (`^[a-z][a-z0-9-]{0,31}$`, optional)                                                | Open viewer slug when distinct from `provider` (`share-viewer`, `pcb-viewer`, `trace-viewer`, …)                |
-| `displayName`    | `string` (`1..64` chars, optional)                                                           | Human label rendered by Console badges (`"PCB Viewer"`, `"X1C Replicator"`); falls back to `viewer ?? provider` |
-| `externalId`     | `string` (`<= 384` chars)                                                                    | Provider-scoped identifier                                                                                      |
-| `title`          | `string` (`1..256` chars)                                                                    | Human-readable artifact title                                                                                   |
-| `revision`       | `number` (positive int, optional)                                                            | Monotonic revision counter incremented on each in-place update                                                  |
-| `summary`        | `string` (`<= 4096` chars, optional)                                                         | Short plain/Markdown summary (never full document bodies)                                                       |
-| `viewerUrl`      | `https://` URL (`<= 2048` chars, optional)                                                   | Primary browser review/editor URL (omitted for raw Garage S3 prefixes)                                          |
-| `watchKey`       | `string` (`<= 512` chars, optional)                                                          | Canonical `lcars://...` event subscription address for comments, edits, or annotations                          |
-| `subscriptionId` | `string` (optional)                                                                          | Active LCARS event subscription ID when a watch is registered                                                   |
-| `files`          | `ArtifactFileEntry[]` (`<= 64` items)                                                        | `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                        |
-| `owner`          | `{ type: 'session', host, sessionId }` or `{ type: 'work', workId, runId?, jobOccurrence? }` | Authoritative session or Work/Job owner                                                                         |
-| `repository`     | `owner/name` (optional)                                                                      | Associated repository when known from session telemetry or Work target                                          |
-| `source`         | `'cli' \| 'hook-auto' \| 'hook-passive' \| 'register'`                                       | How the record was captured                                                                                     |
-| `createdAt`      | ISO-8601 UTC                                                                                 | First registration timestamp (preserved across in-place updates)                                                |
-| `updatedAt`      | ISO-8601 UTC                                                                                 | Latest upsert timestamp                                                                                         |
+| Field            | Set by | Meaning                                                                                                                                                    |
+| ---------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | Server | Deterministic SHA-256 key over `[ownerIdentityKey, uri]` so revisions update one record in place                                                           |
+| `uri`            | Caller | Canonical `lcars://artifact/<provider>/<external-id>`                                                                                                      |
+| `provider`       | Caller | Open storage/service provider slug                                                                                                                         |
+| `viewer`         | Caller | Optional open viewer slug when distinct from `provider`                                                                                                    |
+| `displayName`    | Caller | Optional human badge label (Console falls back to `viewer ?? provider`)                                                                                    |
+| `externalId`     | Caller | Provider-scoped stable identifier                                                                                                                          |
+| `title`          | Caller | Single-line human-readable title                                                                                                                           |
+| `revision`       | Server | Monotonic positive integer incremented transactionally when `contentSha256` changes                                                                        |
+| `contentSha256`  | Caller | Optional aggregate digest of published inputs; identical digest makes re-upsert a no-op                                                                    |
+| `remoteRevision` | Caller | Optional provider revision counter (e.g. Outline `doc.revision`) from the agent's last write, enabling human-edit conflict checks across ephemeral runners |
+| `viewerUrl`      | Caller | Optional sanitized `https://` browser review/editor URL (omitted for raw Garage prefixes)                                                                  |
+| `watchKey`       | Caller | Optional canonical `lcars://...` subscription address when watchable (live watch state lives in `agent-event-subscriptions`)                               |
+| `totalFiles`     | Caller | Non-negative total file count (may exceed `files.length` when capped at 32 entries)                                                                        |
+| `files`          | Caller | Bounded manifest (`<= 32` entries): `{ name, attachmentId?, mimeType?, bytes?, sha256?, viewer?, viewerUrl?, downloadUrl? }`                               |
+| `owner`          | Server | Authoritative session, native Work, or GitHub-anchored run owner (§3.2)                                                                                    |
+| `jobOccurrence`  | Server | Optional repository job occurrence ID mirrored from `owner.jobOccurrence` for top-level indexing                                                           |
+| `repository`     | Server | Optional authoritative `owner/name` (from Work/GitHub target or verified session telemetry)                                                                |
+| `source`         | Caller | `'cli' \| 'hook-passive' \| 'register'`                                                                                                                    |
+| `createdAt`      | Server | Immutable ISO-8601 UTC creation timestamp                                                                                                                  |
+| `updatedAt`      | Server | Latest changed upsert timestamp                                                                                                                            |
 
-Composite indexes on `artifacts` cover `(owner.host, owner.sessionId, updatedAt desc)`,
-`(owner.workId, updatedAt desc)`, and `(owner.jobOccurrence, updatedAt desc)`.
+`ArtifactUpsertInput` (sent on upsert requests in §4.1–§4.2) consists strictly
+of the **Caller**-set fields above; all **Server**-set fields are derived
+authoritatively by LCARS and rejected or ignored if supplied by the caller.
+Compact list view `ArtifactSummary` omits `files` and `contentSha256`.
 
-## 3. Transport, authentication, and Work API
+**Quotas and size bounds:**
 
-`lcars artifact` reuses the dual-path authentication model of `lcars watch` and
-`lcars comment`, requiring **no new host service accounts or worker keys**:
+- Serialized `ArtifactRecord` size is bounded to `<= 32 KiB` UTF-8 so
+  `artifact-get` responses stay well below the local socket's 64 KiB frame cap.
+- Server enforces per-owner caps (`MAX_ARTIFACTS_PER_SESSION = 64`,
+  `MAX_ARTIFACTS_PER_WORK = 64`, `MAX_ARTIFACTS_PER_GITHUB_ANCHOR = 64`),
+  returning `409 Conflict` when a new `uri` would exceed the cap (in-place
+  updates to an existing `uri` remain allowed).
+- Initial composite Firestore indexes cover only the queries consumed by the
+  initial Console and API views:
+  - `(owner.kind, owner.host, owner.sessionId, updatedAt desc)`
+  - `(owner.kind, owner.workId, updatedAt desc)`
+  - `(jobOccurrence, updatedAt desc)`
+    Additional indexes (such as `(owner.kind, owner.repo, owner.issue, updatedAt desc)`
+    or `(repository, updatedAt desc)`) are added only when a concrete query
+    consumes them.
 
-1. **Workstation sessions (`LCARS_RUN_TOKEN` unset):**
-   `lcars artifact` and `lcars hook` send `{ type: 'artifact.upsert' | 'artifact.list' }`
-   over the local `lcars-events-agent` Unix domain socket (`LCARS_EVENTS_SOCKET`).
-   The host events agent forwards the request to
-   `POST /api/work/v1/agent-events/artifacts` authenticated as
-   `svc:agent-events-<host>` (`events.deliver` scope). The Console accepts a
-   session-owned write only when `host` matches the caller's host grant and
-   session telemetry reports `sessionId` on that host; forged host or session
-   fields fail with `403`.
-2. **Dispatched QueueExecutor runs (`LCARS_RUN_ID` and `LCARS_RUN_TOKEN` set):**
-   `lcars artifact` calls `POST /api/work/v1/runs/{runId}/artifacts` directly
-   with `Authorization: Bearer $LCARS_RUN_TOKEN`. The Console binds
-   `owner: { type: 'work', workId, runId, jobOccurrence }` and `repository`
-   from the authoritative Run and Task records; caller body fields cannot
-   override ownership.
-3. **Operators and Console UI:**
-   `GET /api/work/v1/artifacts` filters by `workId`, `jobOccurrence`, or
-   `host` + `sessionId` (with optional `repository`), gated by the caller's
-   Auth.js session or `work.operator` repository grant (`no-store`).
+### 3.2 Owner identity and `ownerIdentityKey`
 
-## 4. CLI, feedback retrieval, and extensible viewer/provider discovery
+Artifact owners span three anchor shapes (matching
+`apps/console/src/lib/runs-router.ts` and workstation telemetry):
 
-```sh
-# Pass-through upload/update + LCARS pointer upsert + automatic watch registration
-# (<provider> may be `auto` to select the highest-priority registered viewer/provider)
-lcars artifact publish <provider|auto> [provider-options...] [FILE...]
+1. **Workstation session:** `{ kind: 'session', host, sessionId }` →
+   `session:<host>:<sessionId>`.
+2. **Native Work item (including repository jobs):**
+   `{ kind: 'work', workId, latestRunId?, jobOccurrence? }` → `work:<workId>`
+   (stable across resumed runs; `jobOccurrence` is mirrored at top level when
+   present).
+3. **GitHub-anchored run without native `workId`:**
+   `{ kind: 'github', repo, issue, latestRunId }` → `github:<repo>#<issue>`.
 
-# Read normalized human feedback (comments, pinned anchors, doc edits, annotations)
-lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]
+### 3.3 URL credential and signed-URL hygiene
 
-# Reply in thread with exact-self attribution (delegates to lcars comment / plugin)
-lcars comment <watch-key-or-uri> [--parent-comment-id <id>] --body-file <path>
+Both the CLI and server enforce URL hygiene on `viewerUrl` and
+`files[].viewerUrl` / `downloadUrl`:
 
-# Attach an existing editor/viewer URL without uploading files
-lcars artifact register <url-or-uri> --title "<text>" [--provider <name>] [--viewer <name>] [--watch <key-or-uri>] [--no-watch]
+- Scheme must be `https:` with no embedded userinfo and bounded length.
+- URLs carrying credential or presigned-URL query parameters (such as AWS S3
+  signature parameters, tokens, or API keys) are **rejected with `400`** — never
+  stripped silently — so callers store stable redirect links (such as Outline's
+  `attachments.redirect?id=<uuid>`) or `attachmentId` rather than short-lived
+  signed URLs.
+- Built-in providers validate against their known LAN origins (`outline.lan.jlapenna.net`,
+  `share.lan.jlapenna.net`); explicit `lcars artifact register` accepts arbitrary
+  `https://` origins subject to the credential-parameter rejection above.
 
-# Inspect installed providers/viewers and artifacts
-lcars artifact providers [--json]
-lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--json]
-lcars artifact fetch <id-or-uri> --output <path>
-```
+## 4. Transport, wire protocol, and authorization
 
-Common flags on `publish` and `register`:
+### 4.1 Local workstation events socket (`apps/telemetry-watcher/src/lib/events/local-protocol.ts`)
 
-- `--watch <key-or-uri>` / `--no-watch`: interactive workstation sessions
-  subscribe to a returned `watchKey` by default; one-shot repository job runs
-  (`jobOccurrence` set) skip watch registration by default unless `--watch` is
-  supplied.
-- `--viewer <slug>` / `--viewer-url <template>`: override which attachment
-  viewer renders uploaded files on Outline-backed artifacts.
-- `--json`: emit the full `ArtifactRecord` JSON rather than the plain URL/URI.
-
-### 4.1 Open anchor schema and unified feedback read (`lcars artifact feedback`)
-
-When an `[lcars-event]` notice wakes an agent on an artifact watch, the agent
-calls `lcars artifact feedback <id-url-or-uri>` (passing through directly to
-the provider API on the LAN — LCARS never sees the text).
-
-Anchors use an **open, schema-versioned envelope** rather than a closed enum so
-specialized viewers can introduce domain-specific coordinate systems (`pcb.net`,
-`trace.span`, `gcode.layer`, `schematic.pin`, `canvas.node`) with zero changes
-to `agent-lcars`:
+Workstation commands talk to `lcars-events-agent` (the host-level event
+delivery daemon documented in [event-subscriptions.md](event-subscriptions.md))
+over its Unix domain socket `LCARS_EVENTS_SOCKET`, extending the existing
+`version: 1`, `op`-discriminated NDJSON protocol without ever accepting `host`
+from the client:
 
 ```ts
-interface ArtifactFeedbackAnchor {
-  version: 1;
-  /** Open namespaced identifier matching `^[a-z][a-z0-9._-]{0,63}$`. */
-  kind: string;
-  /** Concise human-readable location summary always shown in prose & prompts. */
-  label: string;
-  /** Viewer-defined structured payload (<= 16 KiB JSON), passed through untouched. */
-  details?: Record<string, unknown>;
-}
+// Requests
+{ version: 1, op: 'artifact-upsert', sessionId: string, artifact: ArtifactUpsertInput }
+{ version: 1, op: 'artifact-list', sessionId: string, limit?: number }
+{ version: 1, op: 'artifact-get', sessionId: string, id: string }
+
+// Responses
+{ ok: true, artifact: ArtifactSummary }
+{ ok: true, artifacts: ArtifactSummary[] }
+{ ok: true, artifact: ArtifactRecord | null }
 ```
 
-Every provider returns one normalized feedback envelope:
+- `artifact-list` returns compact `ArtifactSummary` items with a bounded
+  `limit` (default `20`, max `64`, matching `MAX_ARTIFACTS_PER_SESSION`) so
+  every artifact for a session is reachable and responses fit inside the
+  existing 64 KiB socket frame cap without cursor machinery. Full `files[]`
+  manifests are fetched per item via `artifact-get`.
+- **Same-user trust boundary and anti-enumeration:** matching `lcars watch` and
+  `lcars comment`, the mode-`0600` socket inside a mode-`0700` directory
+  authenticates the local OS user, while `lcars-events-agent` authenticates the
+  host to LCARS as `svc:agent-events-<host>` (`events.deliver`). Server-side
+  validation in `apps/console/src/lib/agent-event-subscriptions-router.ts`
+  reuses `deliveryHost()` and `sessionLiveOnHost()`, returning a single
+  `403 FORBIDDEN` whenever `sessionLiveOnHost()` is false (preserving the
+  anti-enumeration invariant across unknown, foreign-host, and ended sessions).
 
-```json
-{
-  "uri": "lcars://artifact/outline/11111111-2222-3333-4444-555555555555",
-  "provider": "outline",
-  "viewer": "share-viewer",
-  "revision": 2,
-  "cursor": "2026-12-22T21:55:00.000Z",
-  "documentChangedSinceAgentEdit": false,
-  "diff": null,
-  "threads": [
-    {
-      "id": "root-comment-uuid",
-      "resolved": false,
-      "file": "dashboard.html",
-      "attachmentId": "att-uuid",
-      "anchor": {
-        "version": 1,
-        "kind": "dom",
-        "label": "slide 2 · #latency-card button.retry",
-        "details": {
-          "selector": "#latency-card button.retry",
-          "slide": 2,
-          "rect": { "xPct": 64.2, "yPct": 31.0, "wPct": 12.5, "hPct": 6.0 }
-        }
-      },
-      "messages": [
-        {
-          "id": "root-comment-uuid",
-          "author": "Joe LaPenna",
-          "createdAt": "...",
-          "body": "Make this secondary, not primary."
-        }
-      ]
-    }
-  ]
-}
+### 4.2 Work API routes and per-caller authorization
+
+Routes reuse LCARS's existing auth schemes: `bearerAuth` (service/operator
+bearer tokens scoped by role such as `events.deliver` or `work.operator`),
+`runToken` (per-run worker token issued when a runner claims a run), and
+Auth.js browser sessions for Console users.
+
+| Route                                      | Auth scheme                                       | Caller & server-enforced scope                                                                                                                                                                                        |
+| ------------------------------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/work/v1/events/artifacts`       | `bearerAuth` (`events.deliver`)                   | `svc:agent-events-<host>` only. Derives `host` from `deliveryHost()`, requires `sessionLiveOnHost(host, sessionId)` (`403` otherwise), sets `repository` from stored session doc when present.                        |
+| `GET /api/work/v1/events/artifacts`        | `bearerAuth` (`events.deliver`)                   | `svc:agent-events-<host>` only. Lists bounded `ArtifactSummary` rows or fetches one `id` for a `sessionId` belonging to `deliveryHost()`.                                                                             |
+| `POST /api/work/v1/runs/{runId}/artifacts` | `runToken`                                        | Active claimed worker for `runId`. Derives `owner`, `jobOccurrence`, and `repository` strictly from the authoritative Run and Task records; returns `{ artifact: ArtifactSummary, canWatch: boolean }`.               |
+| `GET /api/work/v1/runs/{runId}/artifacts`  | `runToken`                                        | Active claimed worker for `runId`. Lists or fetches artifacts owned by this run's `workId` (or `github` anchor).                                                                                                      |
+| `GET /api/work/v1/artifacts`               | Auth.js session or `bearerAuth` (`work.operator`) | List endpoint; requires one owner filter (`workId`, `jobOccurrence`, `repo`+`issue`, or `host`+`sessionId`) and enforces the caller policy below.                                                                     |
+| `GET /api/work/v1/artifacts/{id}`          | Auth.js session or `bearerAuth` (`work.operator`) | Point lookup by `id` (no owner query filter required); loads the record and authorizes against `record.owner` and `record.repository` using the caller policy below, returning `403`/`404` without leaking existence. |
+
+Caller authorization policy for `GET /api/work/v1/artifacts` and
+`GET /api/work/v1/artifacts/{id}`:
+
+- **Operator principal (`work.operator`):** limited to repositories covered by
+  its grant. An unscoped operator may read repo-less workstation session
+  artifacts; repository-bound principals (such as GitHub OIDC) enforce
+  `record.repository === caller.repository` and return `403` on repo-less
+  records.
+- **Signed-in Console viewer without `work.operator`:** permitted only when
+  Console's existing viewer role authorizes that user to read the artifact's
+  owning session, Work item, `github` anchor, or `jobOccurrence` (`403`
+  otherwise).
+
+All responses set `Cache-Control: no-store`.
+
+### 4.3 Watch eligibility (`canWatch`) and Outline subscription reconciliation
+
+Watch state has a **single source of truth**: `agent-event-subscriptions`
+([event-subscriptions.md](event-subscriptions.md)). `ArtifactRecord` stores only
+the static `watchKey` when applicable, and Console derives live watch status by
+matching `watchKey` against active subscriptions for the session or Work item.
+
+1. **Run watch eligibility (`canWatch`):**
+   - Workstation live sessions: `canWatch = true` (`lcars artifact publish outline`
+     auto-subscribes by default; pass `--no-watch` to opt out).
+   - Native Work coding/report runs supporting event-resume: `canWatch = true`
+     (auto-subscribes by default; scheduled repository job runs with
+     `jobOccurrence` set default to not watching unless `--watch` is passed).
+   - Non-resumable single-shot `goose` recipe runs and GitHub-anchored runs
+     without a native `workId` (neither can be woken by an LCARS event):
+     `canWatch = false`. Passing `--watch` prints a warning on `stderr`
+     explaining that the run cannot be woken by events, without discarding the
+     published artifact.
+2. **Pending Outline verification in `agent-event-subscriptions`:**
+   Outline creator verification runs in `outline-observe` on Pike (the LAN
+   events host documented in [event-subscriptions.md](event-subscriptions.md)).
+   In `apps/console/src/lib/agent-event-subscriptions-router.ts`,
+   `requireAvailableSource` dispatches `{ type: 'outline-observe', documentId }`
+   to Pike on demand, and Pike attests creator ownership via `observeOutline`
+   (`context.outline.store.observe(documentId, agentCreated)`). Immediately
+   after creating a new Outline document, that attestation may not have arrived
+   yet, causing `subscribe` to return `503` (`outline creator verification is pending`).
+   To eliminate client polling loops for both `lcars artifact` and direct
+   `lcars watch outline:doc:<uuid>` callers:
+   - `subscribe` still publishes `{ type: 'outline-observe', documentId }` to
+     Pike and creates a `pending` subscription record with a **5-minute TTL**
+     counting against existing `MAX_SUBSCRIPTIONS_PER_SESSION` (64) and
+     `MAX_SUBSCRIPTIONS_PER_WORK` (16) caps.
+   - **Authorization invariant:** `routeEvent` / webhook routing MUST NOT
+     deliver any event to a `pending` subscription until `observeOutline`
+     confirms `agentCreated === true` and transitions the subscription to
+     active.
+   - If `observeOutline` reports `agentCreated === false`, the `pending`
+     subscription is immediately revoked. Expired `pending` records are ignored
+     on read/route and pruned on maintenance ticks or Firestore TTL.
+
+## 5. CLI, collaboration loop, and extensibility seam
+
+```sh
+# Pass-through upload/update + pointer upsert + optional lcars watch
+lcars artifact publish <outline|garage> [provider-options...] [--watch | --no-watch] [FILE...]
+
+# Read normalized human feedback (comments, anchors, prose diff)
+lcars artifact feedback <id-url-or-uri> [--since <cursor>] [--json]
+
+# Attach an existing editor/viewer URL without uploading files (x1c, labels, future services)
+lcars artifact register <url-or-uri> --title "<text>" --provider <name> [--viewer <name>] [--display-name "<label>"] [--external-id "<id>"] [--source <register|hook-passive>] [--watch <key-or-uri>] [--no-watch]
+
+# Inspect registered artifacts
+lcars artifact list [--session <id> [--host <host>] | --work <id> | --job <occurrence-id>] [--json]
+lcars artifact get <id> [--json]
 ```
 
-### 4.2 Built-in core adapters (`outline` and `garage`)
+**Replies reuse `lcars comment`:** replying to Outline or GitHub artifact
+feedback uses existing `lcars comment <key-or-uri> --body-file <path> [--parent-comment-id <uuid>]`
+([event-subscriptions.md](event-subscriptions.md#attribute-a-comment)), which
+already owns exact-self watch suppression and begin/confirm receipt attribution.
 
-Built into `apps/telemetry-watcher` so `workstation-cli` and `runner-image`
-share one implementation:
+### 5.1 Caller-side feedback envelope and open anchor schema
+
+Because comment bodies and anchor coordinates never enter LCARS storage, their
+wire contract is published in
+[artifact-feedback-v1.schema.json](schemas/artifact-feedback-v1.schema.json).
+Anchors carry `{ version: 1, kind, label, details? }` where `kind` is an open
+namespaced slug (`viewport`, `pdf`, `lines`, `table`, `json`, `image`,
+`model3d`, `media`, `legacy`, or any future domain slug such as `pcb.net`) and
+`details` is preserved untouched so future specialized viewers work without
+LCARS schema changes.
+
+`lcars artifact feedback` returns:
+
+- `cursor`: opaque composite cursor (`"<updatedAt>|<id>"`, or `""` when
+  `threads` is empty) covering new comments, edits, and resolution transitions
+  without timestamp-tie loss.
+- `remoteRevision` and `conflictWithLocal`: whether a human edited the Outline
+  document since the `remoteRevision` / `contentSha256` recorded on the owning
+  `ArtifactRecord`.
+- `threads[]`: reconstructed across **all** paginated comment pages on the
+  document:
+  1. Root comments (`parentCommentId == null`) are classified as either
+     attachment-scoped (first line carries `(attachment <att-uuid>)`) or
+     document-prose-scoped (`attachmentId: null`, carrying Outline's highlighted
+     text quote when present).
+  2. Child replies (`parentCommentId != null`) are joined onto their root thread
+     by `parentCommentId` regardless of arrival order and without requiring
+     replies to repeat the attachment header.
+
+### 5.2 Built-in adapters (`outline` and `garage`)
 
 - **`outline`:**
-  - Flags: `--title "<text>"` (create) or `--doc <uuid-slug-or-url>` (update in
-    place; replaces prose by default, `--append` appends), `--summary "<text>"`
-    or `--summary-file <path>`, `--collection <name>` (default `Shares`),
-    `--viewer <slug>`, `[FILE...]`.
-  - Per-file viewer routing:
-    - Pure Markdown (`--summary-file report.md` with no extra binary files)
-      becomes the Outline document body itself so Joe can edit and comment on
-      prose natively.
-    - For each attached file, `lcars` consults registered attachment-viewer
-      manifests (§4.4) by `priority`: if a specialized attachment viewer claims
-      the extension/MIME type (for example `.kicad_pcb` → `pcb-viewer`,
-      `.pftrace` → `trace-viewer`), the document links that file to that
-      specialized viewer's URL template; inline web images embed inline plus a
-      `pin in viewer` link; other rich files link to `share-viewer`; unrecognized
-      binaries render a direct download link.
-    - Re-publishing a file with the same `name` onto `--doc <id>` updates the
-      document's attachment link to the new attachment UUID while preserving
-      prior attachment IDs in the viewer's revision selector (§5.3).
+  - Flags: `--title "<text>"` (create) or `--doc <uuid-slug-or-url>` (update),
+    `--replace` vs `--append` (default `--append` on explicit CLI `--doc` calls
+    for backwards compatibility with `outline-share`; `--replace` replaces the
+    body only after passing the human-edit conflict check), `--force-replace`
+    (explicit override after reconciling human edits), `--summary` /
+    `--summary-file`, `--collection <name>` (default `Shares`), `--viewer <slug>`,
+    `--watch` / `--no-watch`, `[FILE...]`.
+  - **Human-edit conflict protection (per-owner, works across ephemeral runners):**
+    `ArtifactRecord` is the single source of truth for the Outline
+    `remoteRevision` and `contentSha256` from the agent's last write for that
+    `ownerIdentityKey`. Before `--replace`, `lcars` fetches `documents.info` and
+    compares against the current owner's recorded `remoteRevision` /
+    `contentSha256`: if `doc.revision` advanced and the current body digest
+    differs — or if the current owner has no prior `remoteRevision` on an
+    existing `--doc` (such as after a workstation-to-runner handoff) —
+    `--replace` fails closed and directs the agent to run
+    `lcars artifact feedback` and reconcile (or pass `--force-replace` once
+    reconciled).
+  - **No prose mutation for revision tracking:** `lcars` does not embed machine
+    metadata inside human-editable Outline Markdown.
   - Credential: `OUTLINE_AGENT_API_KEY` from the environment, falling back on
-    workstations only to `secrets get OUTLINE_AGENT_API_KEY`; never accepted on
-    argv and never printed.
-  - Watch key: `lcars://outline/doc/<doc-uuid>?kinds=all&exclude-self=true`.
+    workstations only to the operator's encrypted `secrets` CLI
+    (`secrets get OUTLINE_AGENT_API_KEY`).
 - **`garage`:**
-  - Flags: `--bucket <name>` (default `lcars-job-artifacts`),
-    `--prefix <key-prefix>` (required; no `..` or leading `/`),
-    `--title "<text>"`, `--rclone-config <path>` (defaults to
-    `$LCARS_JOB_SECRET_FILES_DIR/garage-rclone` when set), `[FILE_OR_DIR...]`.
-  - Hashes staged files (SHA-256 + byte size), runs
-    `rclone copy --immutable --checksum` to `garage:<bucket>/<prefix>/` (never
-    `sync` or `purge`), and registers `uri: lcars://artifact/garage/<bucket>/<prefix>`.
+  - `eval-history` is reserved for `repo-eval-history` (see `jlapenna/homelab`
+    `docs/garage.md`); `lcars artifact publish garage --bucket eval-history`
+    refuses raw file copies and points callers to `repo-eval-history`.
+  - General job blobs default to `--bucket lcars-job-artifacts` using
+    `--rclone-config "$LCARS_JOB_SECRET_FILES_DIR/garage-rclone"`
+    ([job-secrets.md](job-secrets.md)) — jobs that bind a different secret
+    filename (such as `skill-evals-garage-rclone`) pass `--rclone-config`
+    explicitly. Callers must provide a safe `--prefix <job>/<occurrence-or-run>/...`
+    matching `[A-Za-z0-9._/-]` (no spaces, `%`, `..`, or leading `/`). On
+    workstations without an explicit `--rclone-config` granting the requested
+    bucket, `publish garage` fails closed before invoking `rclone`.
+  - Never writes synthetic manifest files into the destination Garage bucket;
+    when a directory has `> 32` files, LCARS records the prefix URI, `totalFiles`,
+    and the first 32 entries in `ArtifactRecord.files`.
 
-### 4.3 Two extension modes for new specialized viewers
+### 5.3 Extensibility seam for domain editors and future specialized viewers
 
-A future specialized viewer can integrate with LCARS in either of two ways,
-choosing how much infrastructure it wants to own:
+- **Standalone domain editors today (`x1c`, `labels`, future services):**
+  Domain skills/tools publish through their own LAN API and call
+  `lcars artifact register <url> --title "<text>" --provider <name> [--viewer <name>] --watch <hook-key>`.
+  This requires zero schema or code changes in `agent-lcars`.
+- **Specialized viewers over Outline storage:**
+  A future specialized viewer (e.g. `pcb-viewer`, `trace-viewer`) uploads files
+  as normal Outline attachments and opens them through the single canonical
+  `share-viewer` URL (`?viewer=<slug>&doc=<uuid>&att=<uuid>&name=<encoded>`),
+  writing comments with its own `kind` slug under
+  [artifact-feedback-v1.schema.json](schemas/artifact-feedback-v1.schema.json).
+- **Deferred until needed:** static manifest auto-routing (`artifact-providers.d`),
+  compiled manifest caches, and external plugin `execFile` IPC are deferred
+  until at least three independent external providers require automatic format
+  dispatch.
 
-1. **Mode A — Standalone domain service (`mode: "plugin"`):**
-   For services with their own backend state, domain API, or physical hardware
-   (such as `jlapenna/x1c` Replicator or `jlapenna/labels`). The owning repo
-   ships `lcars-artifact-<provider>` on `PATH` implementing:
-   - `publish <args...>` → `stdout` JSON receipt (`<= 64 KiB`):
-     `{ uri, externalId, title, viewer?, displayName?, revision?, summary?, viewerUrl?, watchKey?, files? }`.
-   - `feedback <uri> [--since <cursor>]` → §4.1 feedback JSON envelope.
-   - `fetch <uri> --output <path>` → local download.
-   - `describe` (optional) → prints its declarative manifest (§4.4) if no static
-     manifest file is installed.
-2. **Mode B — Stateless attachment viewer over Outline (`mode: "outline-attachment-viewer"`):**
-   For specialized visual/interactive viewers (for example a future PCB viewer,
-   flamegraph/trace viewer, G-code layer viewer, or notebook viewer) that want
-   custom rendering and domain-specific pinning **without** running their own
-   database, auth, Restic backup, or webhook service:
-   - Uploads go through the built-in `outline` adapter into Garage-backed
-     `outline-attachments` on a normal Outline `Shares` document.
-   - The viewer is a static/web route (hosted on Outline's origin via Homelab
-     Caddy, or embedding inside `share-viewer` via the §5.4 `postMessage`
-     bridge) opened with `?doc=<docId>&att=<attId>&name=<name>`.
-   - It reads the attachment via `/api/attachments.redirect?id=<attId>` using
-     the signed-in reader's Outline session and writes pinned comments with its
-     custom `<!-- lcars-anchor:{"version":1,"kind":"<viewer>.<anchor>",...} -->`
-     straight to Outline's `comments.create` API — immediately inheriting
-     Restic backups, `outline:doc:<uuid>` agent wakeups, `lcars comment`
-     threaded replies, and `lcars artifact feedback` parsing with zero backend
-     code!
+## 6. `share-viewer` interface contract (cross-repo boundary)
 
-### 4.4 Declarative viewer/provider manifest discovery
+`jlapenna/homelab` owns `share-viewer`'s implementation, renderer modules,
+Caddy routes, and browser tests (see `jlapenna/homelab` `docs/outline.md`).
+`agent-lcars` owns only the cross-repo URL, anchor, and security contract that
+`lcars artifact` relies on:
 
-Skills, Homelab roles, and runner images register specialized viewers by
-dropping a JSON manifest into `~/.config/agent-lcars/artifact-providers.d/<slug>.json`
-(and/or `/etc/agent-lcars/artifact-providers.d/<slug>.json` in runner images):
+1. **Canonical URL:**
+   `https://share.lan.jlapenna.net/share-viewer/?doc=<doc-uuid>&att=<att-uuid>&name=<encoded-name>[&viewer=<slug>]`
+   (redirected by Homelab Caddy to Outline's origin under `/share-viewer/`).
+2. **ProseMirror `code_inline` anchor wire format:**
+   To survive Outline 1.14 ProseMirror serialization without Markdown
+   emphasis/bracket escaping bugs (enforced by automated Outline round-trip
+   tests), anchors are encoded as a backticked inline-code token in the first
+   paragraph:
+   ```markdown
+   📎 report.html (attachment 11111111-2222-3333-4444-555555555555) · top-left card `lcars-anchor:{"version":1,"kind":"viewport","label":"top-left card","details":{"x":0.42,"y":0.18}}`
 
-```json
-{
-  "version": 1,
-  "name": "pcb-viewer",
-  "displayName": "PCB Viewer",
-  "mode": "outline-attachment-viewer",
-  "priority": 110,
-  "handles": {
-    "extensions": [".kicad_pcb", ".kicad_sch", ".gbr"],
-    "mimeTypes": ["application/x-kicad-pcb", "application/x-gerber"],
-    "urlOrigins": ["https://pcb.lan.jlapenna.net"]
-  },
-  "attachmentViewerUrlTemplate": "https://share.lan.jlapenna.net/pcb-viewer/?doc={doc}&att={att}&name={name}",
-  "hookCapture": {
-    "toolPatterns": ["mcp__pcb_workshop__*"],
-    "urlFields": ["viewer.url", "viewerUrl"]
-  },
-  "watchSource": "outline:doc"
-}
-```
+   Tighten the spacing on the header cards.
+   ```
+   Readers parse the `lcars-anchor:` inline-code token in the first paragraph
+   and fall back to legacy v1 first-line label text (`kind: "legacy"`) when
+   absent or malformed.
+3. **Collaborative review capabilities:**
+   - Paginated `comments.list` thread reconstruction joining child replies by
+     `parentCommentId` so agent `lcars comment` replies render in-thread and
+     humans can reply or resolve/unresolve threads directly in the viewer.
+   - Structured anchor recall for existing built-in renderers (`image`, `table`,
+     `json`, `model3d`, `viewport` for isolated HTML) plus incremental additions
+     (`pdf`, `lines`, `media`).
+4. **CSP and untrusted HTML isolation:**
+   Untrusted HTML attachments must not force `outline.lan.jlapenna.net/share-viewer/`
+   to drop its page-level CSP. Homelab (`jlapenna/homelab` `docs/outline.md`)
+   owns the Caddy routing and sandbox bootstrap mechanics; the cross-repo
+   security and anchor contract is:
+   - The host shell on `outline.lan.jlapenna.net/share-viewer/` enforces a
+     page-level CSP and isolates untrusted HTML inside an opaque-origin sandbox
+     on a cookie-less origin (`share.lan.jlapenna.net`) using one-way,
+     one-shot `postMessage` HTML transfer after origin/parent verification.
+   - Untrusted HTML has no access to Outline cookies, CSRF tokens, or saved
+     comments, and cannot submit pin-proposal RPCs; click-pinning stays in the
+     host shell overlay and records viewport-relative coordinates
+     (`kind: "viewport"`), with the known limitation that scrolling inside the
+     untrusted iframe is not tracked by the host overlay.
 
-`lcars` and `lcars hook` cache the merged directory table keyed by directory
-`mtime` (`< 1 ms` steady-state read). Installing one manifest file automatically
-wires five places with **zero edits to `agent-lcars`**:
+## 7. Four-harness integration (`lcars hook`)
 
-1. **`lcars artifact publish auto FILE...`:** routes matching files to the
-   highest-`priority` manifest (`plugin` → invokes `lcars-artifact-<name>`;
-   `outline-attachment-viewer` → publishes via `outline` using that viewer's
-   `attachmentViewerUrlTemplate`, `viewer`, and `displayName`).
-2. **`lcars artifact publish outline FILE...`:** links matching attachments to
-   that specialized viewer instead of generic `share-viewer`.
-3. **`SessionStart` hook guidance (§6.2):** dynamically lists currently
-   installed specialized viewers and their claimed formats.
-4. **`PostToolUse` Tier B passive capture (§6.3):** matches `handles.urlOrigins`
-   and `hookCapture` against MCP/CLI tool outputs to auto-register pointers.
-5. **`PostToolUse` Tier C smart share nudges (§6.3):** recognizes
-   `handles.extensions` on standalone files and suggests the exact
-   `lcars artifact publish <name>` command.
+`lcars integration install <claude|codex|opencode|agy>` keeps the existing
+telemetry flusher (`lcars-hook-flush.cjs`, its `events.ndjson` spool, and its
+`telemetry-writer` Firestore credentials; see
+[hooks-telemetry-design.md](hooks-telemetry-design.md)) **strictly
+telemetry-only** — zero outbound Outline API calls and no `Stop` / `SessionEnd`
+network drain barriers.
 
-## 5. Generic viewing, commenting, and embedded-viewer bridge (`share-viewer` v2)
+### 7.1 Harness-specific context delivery (preserving Codex trust hashes)
 
-Homelab's `share-viewer` (`caddy/www/share-viewer/`, served same-origin on
-`outline.lan.jlapenna.net/share-viewer/` via the `share.lan` redirect) provides
-both:
+Telemetry hooks (`lcars hook <runtime>`) retain their existing per-event
+sync/async configuration in
+`apps/telemetry-watcher/src/lib/hook/integration.ts`, remain silent on `stdout`
+for `claude`/`codex`, and make no Outline API calls. Model-visible artifact
+nudges reuse each harness's existing synchronous channel on `PostToolUse`:
 
-1. Built-in renderers for common formats Outline's prose editor cannot render or
-   pin directly.
-2. A reusable **host shell** (Outline session auth, attachment revision
-   switcher, pin overlay/recall, threaded comment sidebar, comment resolution)
-   that any future embedded viewer or interactive HTML artifact can drive via a
-   standard `postMessage` bridge (§5.4).
+| Harness                 | Installed synchronous entrypoint                                                         | Delivery mechanism & required stub change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Claude Code**         | Existing `lcars hook notice` on `PostToolUse`                                            | Composes pending `[lcars-event]` socket notices and local artifact nudges inside `emitHookNotice` (`apps/telemetry-watcher/src/lib/hook/hook-notice-output.ts`) into a single `{ hookSpecificOutput: { hookEventName, additionalContext } }` payload. Keep the `LCARS_RUN_ID` early-exit guard in `stubScript` so dispatched runners never boot Node.js synchronously on `PostToolUse` (runners receive explicit `lcars artifact publish` instructions in dispatch/job prompts); remove only the `HC_TERMINAL_ID` gate so non-herdr interactive Claude workstations receive artifact nudges. |
+| **Codex**               | Existing `lcars hook notice` on `PostToolUse` (command string in `hooks.json` unchanged) | Preserves both Codex's `hooks.json` command string/trust hash (`apps/telemetry-watcher/src/lib/hook/integration.ts`) and the `LCARS_RUN_ID` early-exit gate in `stubScript`, enabling workstation artifact nudges through `emitHookNotice` without adding runner startup overhead.                                                                                                                                                                                                                                                                                                           |
+| **Antigravity (`agy`)** | `lcars hook agy <SessionStart\|PreInvocation\|PostToolUse\|Stop>`                        | Update `stubScript('agy')` (bumping `INTEGRATION_VERSION`) to forward `lcars hook agy`'s validated JSON stdout directly instead of printing `{}` unconditionally and discarding stdout; fall back to `{}` on error while keeping telemetry flush detached.                                                                                                                                                                                                                                                                                                                                   |
+| **OpenCode**            | `agents/opencode/lcars-telemetry/index.js` in-process plugin                             | Evaluates normalized `ToolCompleted` events independent of the 15s telemetry snapshot throttle and injects artifact nudges via the plugin SDK's message/system-context hook.                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
-### 5.1 Built-in format renderers and spatial/semantic anchors
+### 7.2 Privacy-gated detection and normalized `ToolCompleted`
 
-`share-viewer` organizes built-in renderers through a modular ES-module registry
-(`registerRenderer({ id, extensions, mimeTypes, mount, renderPins, focusAnchor })`)
-so adding a new built-in renderer requires no edits to auth or comment-thread
-code:
+1. **Subagent and non-matching tool fast-path:** child/subagent invocations and
+   tool names that cannot match Tier A or Tier B exit immediately before running
+   any `git` privacy-gate subprocesses (`{}` on `agy`, silent on
+   `claude`/`codex`).
+2. **Repository/workspace privacy gate ([hooks-telemetry-design.md §4.1](hooks-telemetry-design.md#41-client-lcars-hook)):**
+   `cwd` must resolve to an enrolled repository or configured workspace root in
+   the local LCARS allowlist; unadmitted directories are skipped before reading
+   any tool payload or emitting artifact pointers/nudges.
+3. **Harness tool normalization:** maps file-write and MCP tool completions
+   across all four harnesses into one `ToolCompleted` event evaluated on every
+   matching tool completion (outside the 15s telemetry summary throttle).
 
-| Renderer ID | Formats                                                                                  | Pinning & structured `anchor` (`version: 1`)                                                                                                                                                                                                   |
-| ----------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `html`      | `.html`, `.htm` (OpenDesign prototypes, decks, interactive dashboards, embedded viewers) | **Interact vs. Pin/Draw toggle** so normal clicks/scrolling work until pinning is active; bounding-box / freehand callout (`kind: "dom"`) **plus** automatic `lcars-viewer-bridge:v1` custom anchors (§5.4) when the iframe speaks the bridge. |
-| `pdf`       | `.pdf`                                                                                   | Hash-pinned `pdf.js` canvas + text layer; pins `(page, rectPct, quote)` (`kind: "pdf"`).                                                                                                                                                       |
-| `lines`     | `.diff`, `.patch`, `.log`, `.txt`, source files                                          | Line-numbered monospace/diff view; click or drag `lineStart..lineEnd` (`kind: "lines"`).                                                                                                                                                       |
-| `table`     | `.csv`, `.tsv`                                                                           | Sortable/filterable grid; `(row, column, primaryKey)` bound to source row identity (`kind: "table"`).                                                                                                                                          |
-| `json`      | `.json`                                                                                  | Searchable collapsible tree; exact `JSONPath` (`$.metrics.p99`, `kind: "json"`).                                                                                                                                                               |
-| `image`     | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`                                         | Zoom/pan stage; natural-pixel point `(x, y)` or dragged region `(x, y, w, h)` (`kind: "image"`).                                                                                                                                               |
-| `model3d`   | `.stl`, `.3mf`, `.step`, `.stp`                                                          | Hash-pinned `three.js` + `occt-import-js`; raycast 3D surface point `(x, y, z)`, normal, and camera pose (`kind: "3d"`).                                                                                                                       |
-| `media`     | `.mp4`, `.webm`, `.mp3`, `.wav`                                                          | Native player; paused timestamp `tSeconds` + optional video frame rect (`kind: "media"`).                                                                                                                                                      |
+### 7.3 Two-tier `PostToolUse` behavior (zero background Outline uploads)
 
-### 5.2 Dual human-readable + machine-parseable comment encoding
+| Tier                                | Trigger (post fast-path & privacy-gate)                                                                          | Action                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A — Synchronous publish nudge**   | File write matching a Tier A target path (listed below).                                                         | Zero network I/O (target `< 50 ms` warm-path budget). Computes a dedupe key from `(sessionId, canonicalPath, fingerprint)` where `fingerprint` is SHA-256 for files `<= 4 MiB` and `(size, mtimeMs)` above `4 MiB`. Emits a one-line `additionalContext` instruction naming `lcars artifact publish outline <path>` at most once per dedupe key so the agent publishes explicitly in-turn and receives the confirmed URL immediately. |
+| **B — Passive MCP pointer capture** | Tool response from `outline` MCP returning a verified `outline.lan.jlapenna.net` URL (passing §3.3 URL hygiene). | Deduplicates per `(sessionId, canonicalUrl)` in local hook state, then spawns a detached, fire-and-forget `lcars artifact register --source hook-passive ...` (isolated from `lcars-hook-flush.cjs`) and emits a one-line `additionalContext` watch hint if not yet watched.                                                                                                                                                          |
 
-Comments created by `share-viewer` (or any Mode B Outline-attachment viewer)
-write clean Outline Markdown with a trailing HTML-comment JSON payload on line 1:
+Tier A target paths:
 
-```markdown
-📎 board.kicad_pcb (attachment <att-uuid>) · layer F.Cu · net +3V3 at (14.2mm, 8.5mm) <!-- lcars-anchor:{"version":1,"kind":"pcb.net","label":"layer F.Cu · net +3V3 at (14.2mm, 8.5mm)","details":{"layer":"F.Cu","net":"+3V3","xMm":14.2,"yMm":8.5}} -->
+1. Antigravity `write_file` / `edit_file` under
+   `<appDataDir>/brain/<conversationId>/*.md` with
+   `ArtifactMetadata.UserFacing === true` (excluding `scratch/` and
+   `.system_generated/`).
+2. Claude Code `Write` / `Edit` under `~/.claude/plans/*.md`.
+3. Standalone shareable files matching a `share-viewer` extension under `/tmp/`,
+   `$TMPDIR`, `*/scratch/*`, or outside any Git worktree (never tracked repo
+   files or `/.claude/`, `/.codex/`, `/.gemini/`).
 
-Add a 100nF decoupling cap closer to U3 pin 2.
-```
+## 8. Console UI migration and legacy retirement
 
-Outline web readers see readable prose; `lcars artifact feedback` and the
-creating viewer parse the exact `ArtifactFeedbackAnchor` JSON. Legacy v1
-comments without `<!-- lcars-anchor:... -->` parse as
-`{ version: 1, kind: "legacy", label: "..." }`.
+- **Viewer-agnostic `ArtifactList`:** renders `ArtifactSummary` /
+  `ArtifactRecord` items with loading, empty, `403` forbidden, and
+  LAN-unreachable states, showing `displayName ?? viewer ?? provider`,
+  `v<revision>` when `revision > 1`, and live watch state derived from active
+  `agent-event-subscriptions` matching `watchKey`. Never iframes arbitrary LAN
+  URLs inside Console.
+- **Console views:** session list row (`apps/console/src/app/session-row.tsx`),
+  session detail header (`apps/console/src/app/sessions/[id]/session-header.tsx`),
+  Work / GitHub item detail (`apps/console/src/app/item/item-page.tsx`,
+  rendering both `/work/[id]` and `/task/<owner>/<repo>/<issue>`), and job
+  occurrence detail (`apps/console/src/app/work/jobs/job-presentation.tsx`,
+  visually distinct as **External artifacts** alongside existing structured
+  Firestore job result artifacts `report.md` / `result.json` from
+  [repository-jobs.md](repository-jobs.md)).
+- **Historical `share.lan` compatibility:** existing `SessionDoc.artifacts`
+  string filenames render through a read-only legacy adapter only for historical
+  sessions with no `ArtifactRecord` rows.
+- **Retired/narrowed surfaces (once replacement capabilities ship):**
+  - `/usr/local/bin/outline-share` and `renderJobArtifactInstructions`
+    (`apps/console/src/lib/repository-job-definition.ts`) → replaced once
+    `lcars artifact publish outline` and `lcars artifact publish garage` ship.
+  - `share-media` skill (`jlapenna/homegit`) → drops `outline_share.py` upload
+    and watch-retry code, narrowing to routing guidance on `lcars artifact`.
+  - `~/.claude/settings.json` `.md` `jq` `PostToolUse` hook (`jlapenna/homegit`)
+    → removed once four-harness `lcars hook` artifact nudges roll out.
 
-### 5.3 Interactive pin recall, threaded replies, and revision history
+## 9. Alternatives Considered
 
-1. **Saved pins on stage:** `share-viewer` passes all unresolved anchors for the
-   current attachment to the active renderer (`renderPins`), displaying numbered
-   markers. Clicking a comment in the sidebar (or a marker on stage) invokes
-   `focusAnchor(anchor)` to jump directly to that page, line, cell, JSON node,
-   timestamp, DOM slide/selector, 3D camera, or custom viewer coordinate.
-2. **Threaded human-agent conversation:** comments group by `parentCommentId`,
-   show the agent's `lcars comment` replies inline, support in-thread replies
-   and Outline comment resolution (`comments.resolve` / `comments.unresolve`),
-   and filter resolved pins.
-3. **Attachment revision switcher:** sibling attachments on the same Outline
-   document sharing a filename expose a `v1 / v2 (latest)` header switcher so
-   Joe can compare updates against earlier comments.
+| Decision                     | Chosen design                                                                                                                 | Rejected alternative(s)                                                                                 | Rejection rationale                                                                                                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Content boundary**         | Zero-content Firestore pointers (`artifacts/{id}`); bytes and comments stay in LAN services                                   | Store artifact bytes, prose summaries, or comment mirrors in Firestore                                  | Duplicates LAN backup/auth surfaces, risks leaking private repo/personal content into GCP, and drifts from Outline/Garage truth.                                          |
+| **Firestore layout**         | Top-level `artifacts/{id}` collection keyed by `SHA-256([ownerIdentityKey, uri])`                                             | Subcollections under `sessions/{id}/artifacts` and `work/{id}/artifacts`                                | Splits queries across three parent collections (`session`, `work`, `github`), complicates `jobOccurrence` lookups, and requires duplicate security/index definitions.     |
+| **Watch state ownership**    | Single source of truth in `agent-event-subscriptions` (with `pending` Outline verification in `subscribe` + `observeOutline`) | Mirror `watchState` / `subscriptionId` on `ArtifactRecord` or sleep in a 15s CLI polling loop           | Mirrored watch fields go stale on `lcars watch`/`unwatch`; client polling adds latency and leaves direct `lcars watch` callers with the same `503` race.                  |
+| **Anchor storage**           | Inline-code `lcars-anchor:{...}` token inside Outline ProseMirror comments                                                    | Separate LCARS annotation database or HTML comments in Markdown                                         | Separate DB violates zero-content boundary and disconnects pins from Outline's comment UI; HTML comments are stripped by ProseMirror.                                     |
+| **Untrusted HTML isolation** | Cookie-less `share.lan.jlapenna.net` opaque-origin sandbox + one-shot `postMessage` load + host overlay                       | `srcdoc` iframe with no page-level CSP on Outline's origin, or iframe-to-parent `pick` RPC              | `srcdoc` inherits parent CSP, forcing Outline's authenticated origin to drop CSP; untrusted `pick` RPC expands XSS/spoofing surface without solving scroll safely.        |
+| **Harness publishing**       | Synchronous zero-network `PostToolUse` nudges + explicit in-turn `lcars artifact publish`                                     | Background auto-upload queue coupled into `lcars-hook-flush.cjs` with `Stop`/`SessionEnd` drain barrier | Mixes `OUTLINE_AGENT_API_KEY` into the `telemetry-writer` flusher, conflicts with Codex's 3s `SessionEnd` kill cap, and strands confirmed URLs after the final tool call. |
+| **Provider extensibility**   | Open `provider`/`viewer` slugs + `lcars artifact register` + `?viewer=<slug>` URL seam                                        | OS-level `artifact-providers.d/*.json` manifest discovery, compiled cache, and `execFile` plugin IPC    | YAGNI with only two built-in providers (`outline`, `garage`) and zero external viewers needing auto-routing today.                                                        |
 
-### 5.4 Embedded specialized-viewer `postMessage` bridge (`lcars-viewer-bridge:v1`)
+## 10. Risks, Limits & Mitigations
 
-Any sandboxed iframe rendered inside `share-viewer` — whether an agent-generated
-interactive HTML prototype, an OpenDesign deck, or a dedicated specialized
-viewer bundle — can opt into rich semantic pinning and pin recall without
-needing parent-origin cookies or Outline API access by speaking a small
-structured `postMessage` protocol (`sandbox="allow-scripts allow-forms"`, opaque
-origin preserved):
+| Risk or limit                                         | Impact                                                                                                                                              | Mitigation                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Unbounded Firestore growth / runaway loops**        | A noisy agent or passive MCP hook could flood `artifacts/{id}` or exceed the 64 KiB local socket frame limit.                                       | Server enforces `MAX_ARTIFACTS_PER_SESSION = 64`, `MAX_ARTIFACTS_PER_WORK = 64`, `MAX_ARTIFACTS_PER_GITHUB_ANCHOR = 64` (`409 Conflict`), caps `ArtifactRecord` at `<= 32 KiB` UTF-8 (`<= 32` file entries), and dedupes Tier B spawns per `(sessionId, canonicalUrl)`. |
+| **Pending Outline subscription authorization bypass** | A caller subscribing to a non-agent-created human Outline doc could receive private comment events before Pike responds.                            | `routeEvent` strictly blocks delivery to `pending` subscriptions until `observeOutline` confirms `agentCreated === true`; `pending` entries count against existing session/work subscription caps and expire after a 5-minute TTL.                                      |
+| **Credential leakage via signed URLs**                | Presigned Garage S3 URLs or tokenized links stored in Firestore would expose bearer credentials in Console/API responses.                           | Both CLI and server reject URLs with userinfo or credential/presigned query parameters with `400` (never silently stripping).                                                                                                                                           |
+| **Cross-origin sandbox XSS / auth redirect**          | An opaque-origin iframe cannot send Authelia cookies and must not read Outline session cookies or accept untrusted `postMessage` frames.            | Homelab serves the static sandbox bootstrap page without Authelia auth and pinned to Outline via `frame-ancestors`; sandbox verifies `event.origin` and `event.source === window.parent` and accepts only a single `postMessage` load.                                  |
+| **Human-edit overwrites across resumed runs**         | A resumed Work run on a new ephemeral runner lacks local CLI state and could overwrite human edits in Outline.                                      | Store `remoteRevision` and `contentSha256` per `ownerIdentityKey` on `ArtifactRecord`; `--replace` fails closed on revision mismatch or missing prior `remoteRevision` unless `--force-replace` is passed.                                                              |
+| **Hook latency / `PostToolUse` timeout**              | Hashing large files or spawning `git` on every tool call could breach Codex/Claude hook timeouts.                                                   | Fast-path exit on non-matching tool names before the privacy gate; cap synchronous SHA-256 hashing at `4 MiB` (falling back to `(size, mtimeMs)`).                                                                                                                      |
+| **Isolated HTML scroll offset**                       | Parent `#overlay` cannot inspect an opaque-origin iframe's scroll position, so `viewport` pins shift if the user scrolls inside an HTML attachment. | Documented as a known v1 trade-off of strict CSP isolation; interactive multi-section documents should use native Outline prose or a dedicated native renderer.                                                                                                         |
 
-- **Iframe → `share-viewer` host:**
-  - `{ protocol: "lcars-viewer-bridge:v1", type: "ready", capabilities: ["pick", "focus", "pins"] }`
-  - `{ protocol: "lcars-viewer-bridge:v1", type: "pick", anchor: { version: 1, kind: "<custom>", label: "...", details: { ... } } }`
-- **`share-viewer` host → Iframe:**
-  - `{ protocol: "lcars-viewer-bridge:v1", type: "set-mode", mode: "interact" | "pin" }`
-  - `{ protocol: "lcars-viewer-bridge:v1", type: "render-pins", pins: [{ commentId, number, resolved, anchor }] }`
-  - `{ protocol: "lcars-viewer-bridge:v1", type: "focus-anchor", commentId, anchor }`
+## 11. Detailed Implementation Plan
 
-Host validation: `share-viewer` verifies `event.source === iframe.contentWindow`,
-validates `anchor` against the bounded §4.1 schema (`<= 16 KiB`, plain data
-only, never HTML), and renders `label` via `textContent`. This lets a future
-specialized viewer ship as a single self-contained HTML/JS bundle (or static
-route) while `share-viewer` owns authentication, comment storage, threading, and
-LCARS event wakeups.
+Each phase ships as a self-contained, verifiable pull request (or pair of PRs
+when spanning repositories) in sequence:
 
-## 6. Default harness integration (`lcars hook`)
+### Phase 1 — Pointer contract, store, dual-path routes, socket, pending Outline watch & Console UI (`jlapenna/agent-lcars`)
 
-`lcars integration install <claude|codex|opencode|agy>` wires LCARS as the
-default artifact system across every supported coding harness on workstations
-and QueueExecutor runners (`hook-telemetry-bootstrap.sh`).
+**File changes:**
 
-### 6.1 Hot-path latency invariant
+| Action | Path                                                                                                                                                                                                                                                 | Purpose                                                                                                                                                                                                                                                                                                                    |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create | `libs/work/src/artifacts.ts`                                                                                                                                                                                                                         | Pure Zod schemas (`ArtifactOwner`, `ArtifactFileEntry`, `ArtifactUpsertInput`, `ArtifactRecord`, `ArtifactSummary`), URL hygiene validator, ID helper, and `<= 32 KiB` size check (zero Firestore imports).                                                                                                                |
+| Modify | `libs/work/src/index.ts`, `libs/work/src/contract.ts`, `libs/work/src/agent-events.ts`                                                                                                                                                               | Re-export artifact schemas, register Work API artifact routes in the oRPC contract, and add `status: 'active' \| 'pending'` + `pendingExpiresAt?: string` to `AgentEventSubscription` / `AgentEventSubscriptionView`.                                                                                                      |
+| Modify | `docs/work-api.openapi.json` (regenerated via `pnpm run work:openapi`)                                                                                                                                                                               | Regenerate the OpenAPI schema and verify with `pnpm exec tsx tools/work-openapi.mts --check`.                                                                                                                                                                                                                              |
+| Create | `apps/console/src/lib/artifacts-store.ts`                                                                                                                                                                                                            | Server-only (`import 'server-only'`) Firestore store on the `dispatch_controller` database with transactional upsert, per-owner 64-item cap, list, and point-lookup queries.                                                                                                                                               |
+| Create | `apps/console/src/lib/artifacts-router.ts`                                                                                                                                                                                                           | Dedicated oRPC routers for `/events/artifacts`, `/runs/{runId}/artifacts`, and `/artifacts` + `/artifacts/{id}` (mounted outside `workRouter`'s `operator` middleware so Auth.js Console viewers without `work.operator` are authorized directly).                                                                         |
+| Modify | `apps/console/src/lib/work-authorization.ts`, `apps/console/src/app/api/work/v1/[[...rest]]/route.ts`                                                                                                                                                | Add `GET /artifacts` and `GET /artifacts/{id}` to `repositoryBoundOperations`; wire the artifacts handlers and `withNoStore` into `[[...rest]]/route.ts`.                                                                                                                                                                  |
+| Modify | `apps/console/src/lib/agent-event-store.ts`, `apps/console/src/lib/agent-event-subscriptions-router.ts`, `apps/console/src/lib/agent-event-routing.ts`, `apps/console/src/lib/outline-event-source.ts`                                               | Persist `pending` Outline subscriptions (5-min TTL), block delivery to `pending` subscriptions in `routeAgentEvent` / `routeAgentEventToSubscriptions`, and activate/revoke matching `outline:doc:<documentId>` subscriptions on `observeOutline`.                                                                         |
+| Modify | `infra/terraform/main.tf`                                                                                                                                                                                                                            | Add the 3 initial `google_firestore_index` resources on `artifacts` (`(owner.kind, owner.host, owner.sessionId, updatedAt desc)`, `(owner.kind, owner.workId, updatedAt desc)`, `(jobOccurrence, updatedAt desc)`) and Firestore TTL field config on `agentEventSubscriptions` (`pendingExpiresAt`) if TTL expiry is used. |
+| Modify | `apps/telemetry-watcher/src/lib/events/local-protocol.ts`, `apps/telemetry-watcher/src/lib/events/local-socket-server.ts`, `apps/telemetry-watcher/src/lib/events/subscribe-forwarder.ts`                                                            | Add `version: 1` `artifact-upsert`, `artifact-list` (`limit <= 64`), and `artifact-get` ops and forward them to `/api/work/v1/events/artifacts`.                                                                                                                                                                           |
+| Create | `apps/console/src/components/artifact-list.tsx`                                                                                                                                                                                                      | Viewer-agnostic `ArtifactList` component (loading, empty, `403`, LAN-unreachable states; badge `displayName ?? viewer ?? provider`; `v<revision>`; live watch badge showing `watching` / `pending` from active subscriptions; no arbitrary LAN iframes).                                                                   |
+| Modify | `apps/console/src/app/session-row.tsx`, `apps/console/src/app/sessions/[id]/session-header.tsx`, `apps/console/src/app/item/item-page.tsx`, `apps/console/src/app/work/jobs/job-presentation.tsx`, `apps/console/src/components/artifact-viewer.tsx` | Wire `ArtifactList` into all 4 views (preserving read-only legacy `SessionDoc.artifacts` fallback when no `ArtifactRecord` rows exist).                                                                                                                                                                                    |
 
-Non-artifact tool calls classify and skip in **under 1 ms** using the in-memory
-manifest table (`tool_name` and path) with zero disk, socket, or network I/O,
-preserving the `< 300 ms` `lcars hook` budget in
-[hooks-telemetry-design.md](hooks-telemetry-design.md#41-client-lcars-hook).
+**Concrete Phase 1 contracts:**
 
-### 6.2 Dynamic `SessionStart` / initial `PreInvocation` standing rule
+- **Field & ID rules (`libs/work/src/artifacts.ts`):**
+  - `provider`, `viewer`: `^[a-z][a-z0-9-]{0,31}$`; `displayName`: `1..64` chars;
+    `externalId`: `1..384` chars matching `^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,383}$`
+    (no `..`); `title`: single-line `1..256` chars; `remoteRevision`: optional
+    `integer | string`; `files`: `<= 32` entries; `id`: full 64-char hex
+    `SHA-256(JSON.stringify([ownerIdentityKey, uri]))`; size bound:
+    `Buffer.byteLength(JSON.stringify(record), 'utf8') <= 32768`.
+  - **URL hygiene denylist (case-insensitive query parameter names rejected with `400`):**
+    `x-amz-*`, `awsaccesskeyid`, `signature`, `sig`, `token`, `access_token`,
+    `api_key`, `apikey`, `key`, `secret`, `auth`, `credential`.
+- **HTTP route envelopes:**
+  - `POST /api/work/v1/events/artifacts` → `{ artifact: ArtifactSummary }`;
+    `GET /api/work/v1/events/artifacts?sessionId=<id>&limit=<1..64>` →
+    `{ artifacts: ArtifactSummary[] }`;
+    `GET /api/work/v1/events/artifacts?sessionId=<id>&id=<artifactId>` →
+    `{ artifact: ArtifactRecord | null }`.
+  - `POST /api/work/v1/runs/{runId}/artifacts` →
+    `{ artifact: ArtifactSummary, canWatch: boolean }`;
+    `GET /api/work/v1/runs/{runId}/artifacts?limit=<1..64>` →
+    `{ artifacts: ArtifactSummary[] }`;
+    `GET /api/work/v1/runs/{runId}/artifacts?id=<artifactId>` →
+    `{ artifact: ArtifactRecord | null }`.
+  - `GET /api/work/v1/artifacts?workId|jobOccurrence|(repo&issue)|(host&sessionId)&limit=<1..64>`
+    → `{ artifacts: ArtifactSummary[] }`;
+    `GET /api/work/v1/artifacts/{id}` → `{ artifact: ArtifactRecord }`.
+- **Pending Outline subscriptions:** `list` returns `pending` subscriptions with
+  `status: 'pending'` (ignoring expired ones); `subscribe` replaces an expired
+  `pending` record in place and returns an unexpired one idempotently;
+  `AgentEventSubscriptionStore` adds `activatePendingOutline(documentId)` and
+  `revokePendingOutline(documentId)` called by `observeOutline`.
 
-On `SessionStart` (Claude Code, Codex) and the first `PreInvocation` of an
-Antigravity conversation, `lcars hook` builds a compact 3-line
-`additionalContext` rule from the currently installed §4.4 provider manifests:
+**Verification:** unit, store, router, socket, and component tests verifying
+single `403` anti-enumeration, `409` per-owner cap, repository-bound OIDC `403`
+on repo-less/foreign-repo rows, Auth.js viewer point-lookup auth, presigned-URL
+`400`, `> 32 KiB` rejection, concurrent revision upsert, pending Outline
+`subscribe` → active/revoked/expired & blocked-delivery, and all 4 Console
+views.
 
-> Collaborative user-facing outputs go through `lcars artifact`: use an
-> installed specialized viewer when its domain/format matches (`<dynamically
-listed from manifests>`), native Outline (`lcars artifact publish outline`)
-> for prose reports/plans, Outline + `share-viewer` attachments for rich
-> interactive/structured files (`lcars artifact publish auto ...` selects
-> automatically), and Garage only for non-interactive machine archives. Share
-> the returned review URL and read `[lcars-event]` feedback with
-> `lcars artifact feedback`.
+---
 
-### 6.3 Manifest-driven `PostToolUse` three-tier handling
+### Phase 2 — `lcars artifact` CLI, `outline`/`garage` adapters & `feedback` (`jlapenna/agent-lcars`)
 
-| Tier                                        | Trigger                                                                                                                                                                                                                                                                                 | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A — Auto-publish harness artifact sinks** | 1. Antigravity `write_file` / `edit_file` targeting `<appDataDir>/brain/<conversationId>/*.md` with `ArtifactMetadata.UserFacing === true` (excluding `scratch/` and `.system_generated/`).<br>2. Claude Code `Write` / `Edit` targeting `~/.claude/plans/*.md`.                        | Maps `(sessionId, canonicalPath)` in `~/.local/state/agent-lcars/harness-artifacts/<sessionId>.json` (`atomic-file.ts`). First write creates a native Outline `Shares` doc; subsequent edits update that exact `outlineDocId` in place (full body replacement), incrementing `revision`. Upserts the LCARS artifact (`source: 'hook-auto'`), registers `lcars watch` once, and returns `hookSpecificOutput.additionalContext` with the live `https://outline.lan.jlapenna.net/doc/...` URL. |
-| **B — Passive MCP / editor capture**        | Any tool response matching `outline` MCP, built-in URL origins, **or any installed §4.4 manifest's `handles.urlOrigins` / `hookCapture` rules**.                                                                                                                                        | Passively upserts the LCARS artifact pointer (`source: 'hook-passive'`, preserving the manifest's `provider`, `viewer`, and `displayName`) and emits a one-line `additionalContext` watch hint if `watchSource` is not yet watched.                                                                                                                                                                                                                                                         |
-| **C — Smart standalone-file share nudge**   | `Write` / `Edit` / `write_file` writing a file whose extension is in `share-viewer`'s built-in set **or any installed §4.4 manifest's `handles.extensions`**, located under `/tmp/`, `$TMPDIR`, `*/scratch/*`, or outside any Git worktree (never tracked repo files or harness state). | Emits a one-line `additionalContext` nudge naming the highest-priority matching command (`lcars artifact publish <matched-provider> ...`) at most once per `(sessionId, canonicalPath)`. Replaces homegit's Claude-only `.md` `jq` hook.                                                                                                                                                                                                                                                    |
+**File changes:**
 
-Failure isolation: Tier A/B/C never exit non-zero and never block tool calls.
-If Outline or the local events socket is unreachable during Tier A auto-publish,
-the hook logs locally and returns an `additionalContext` warning so the agent
-never reports a broken link.
+| Action          | Path                                                                                                                                                                                                                                                                                                    | Purpose                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create          | `apps/telemetry-watcher/src/lib/artifact/artifact-command.ts`, `apps/telemetry-watcher/src/lib/artifact/transport.ts`, `apps/telemetry-watcher/src/lib/artifact/outline-adapter.ts`, `apps/telemetry-watcher/src/lib/artifact/garage-adapter.ts`, `apps/telemetry-watcher/src/lib/artifact/feedback.ts` | Implement `lcars artifact publish\|feedback\|register\|list\|get`, workstation/runner transport resolution, Outline & Garage adapters, and feedback envelope reconstruction. |
+| Modify          | `apps/telemetry-watcher/src/lib/session-title-annotation-command.ts`                                                                                                                                                                                                                                    | Dispatch `lcars artifact ...` in the `lcars` CLI bundle.                                                                                                                     |
+| Modify          | `apps/console/src/lib/repository-job-definition.ts`                                                                                                                                                                                                                                                     | Cut over `renderJobArtifactInstructions` from `outline-share` to `lcars artifact publish outline` and `lcars artifact publish garage`.                                       |
+| Modify / Delete | `apps/runner-autoscaler/runner-image/Dockerfile`, delete `apps/runner-autoscaler/runner-image/runtime/outline-share.py`                                                                                                                                                                                 | Retire `/usr/local/bin/outline-share` from the runner image.                                                                                                                 |
 
-**OpenCode plugin (`agents/opencode/lcars-telemetry/`):** evaluates the same
-manifest-driven Tier A/B predicates asynchronously on completed tool parts.
+**Concrete Phase 2 contracts:**
 
-## 7. Console UI and legacy retirement
+- **Transport & auth precedence:** if `LCARS_RUN_ID` + `LCARS_RUN_TOKEN` +
+  `LCARS_API_URL` are set, use `/api/work/v1/runs/{runId}/artifacts`; else if
+  `LCARS_EVENTS_SOCKET` is reachable, use the local Unix socket for the active
+  session; for operator cross-session queries (`list --work`, `--job`, `--host`),
+  use `LCARS_API_URL` + operator bearer token (`LCARS_API_TOKEN` / `work.operator`).
+- **`contentSha256` & Outline body format:** for `outline`, `contentSha256` is
+  the SHA-256 of the UTF-8 document Markdown text submitted to Outline (matching
+  `documents.info`'s `data.text` for conflict comparison). When `[FILE...]`
+  includes a single `.md` file without `--summary`, its contents become the
+  document body; non-Markdown files upload via Outline `attachments.create` and
+  append/embed links (`share.lan.jlapenna.net/share-viewer/?doc=<doc>&att=<att>&name=<encoded>[&viewer=<slug>]`)
+  below the summary.
+- **`--since <cursor>` semantics:** `cursor` is `"<updatedAt>|<id>"` (or `""`
+  when `threads` is empty). A thread is included when its latest message
+  `updatedAt` or resolution timestamp sorts lexicographically after `cursor`, and
+  matching threads are returned in full (root + all replies).
+- **Garage adapter:** `externalId` is `<bucket>/<prefix>` (prefix matching
+  `^[A-Za-z0-9._/-]+$`, no `..` or leading `/`). Runs
+  `rclone copy --immutable --config <rclone-config> <src> garage:<bucket>/<prefix>`
+  and populates up to 32 `files[]` entries (`name`, `bytes`, `sha256`, `mimeType`)
+  from local file stat/hash before upload without writing any manifest object to
+  Garage.
 
-### 7.1 Unified, viewer-agnostic Console `ArtifactList`
+**Verification:** automated tests verifying Outline 1.14 ProseMirror
+`code_inline` anchor round-trip, `> 100`-comment out-of-order `parentCommentId`
+thread join, `--since` cursor filtering, cross-runner and missing-revision
+`--replace` refusal, custom `--provider`/`--viewer`/`--display-name` `register`,
+and Garage `eval-history` refusal + `> 32`-file no-bucket-mutation.
 
-Session detail (`/sessions/...`, Bridge CLI session preview), Work item detail
-(`/work/[id]`), and Job detail (`/work/jobs` occurrence view) render registered
-`ArtifactRecord` items from `/api/work/v1/artifacts` without hardcoding viewer
-types:
+---
 
-- Badge label renders `record.displayName ?? record.viewer ?? record.provider`
-  so newly introduced specialized viewers display cleanly with zero Console code
-  changes.
-- Shows `title`, `v<revision>` badge when `revision > 1`, per-file chips (each
-  linking its own `file.viewerUrl` when routed to a specialized viewer or
-  `share-viewer`), relative `updatedAt`, active watch indicator
-  (`subscriptionId` present), and primary `viewerUrl` link.
-- Storage-only records without `viewerUrl` (such as `garage`) render copyable
-  `lcars artifact fetch <uri>` and storage path references alongside their
-  SHA-256 `files[]` manifest.
+### Phase 3 — `share-viewer` v2 collaborative review & CSP isolation (`jlapenna/homelab`)
 
-### 7.2 Retired and narrowed surfaces
+**File changes (`jlapenna/homelab`):**
 
-- `share.lan.jlapenna.net/<session>/<file>` URL synthesis in
-  `apps/console/src/app/artifact-viewer.tsx` and `SessionSummary.artifacts`
-  host-directory discovery (kept only as a read fallback for historical session
-  docs).
-- `/usr/local/bin/outline-share` in `apps/runner-autoscaler/runner-image/`
-  (replaced by `lcars artifact publish outline`; `renderJobArtifactInstructions`
-  switches to `lcars artifact publish outline` and `lcars artifact publish garage`).
-- `share-media` skill in `jlapenna/homegit`: drops `outline_share.py` upload and
-  watch-retry plumbing and narrows to a concise decision skill teaching the §1
-  routing hierarchy (`lcars artifact publish auto|outline` and
-  `lcars artifact feedback`).
-- `~/.claude/settings.json` `.md` `jq` `PostToolUse` hook in `jlapenna/homegit`
-  (replaced across all four harnesses by manifest-driven `lcars hook`).
+| Action          | Path                                        | Purpose                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modify          | `caddy/Caddyfile`, `docs/outline.md`        | Serve static `/share-viewer-sandbox/` on `share.lan.jlapenna.net` before Authelia `forward_auth` with `Content-Security-Policy: frame-ancestors https://outline.lan.jlapenna.net`; add strict page-level CSP header on `outline.lan.jlapenna.net/share-viewer/`.                                                                                                             |
+| Create          | `caddy/www/share-viewer-sandbox/index.html` | Minimal static bootstrap page verifying `event.origin === "https://outline.lan.jlapenna.net"` and `event.source === window.parent`, emitting `{ type: "sandbox-ready" }`, and rendering a single `{ type: "render-html", html }` payload.                                                                                                                                    |
+| Modify          | `caddy/www/share-viewer/index.html`         | Load untrusted HTML via `<iframe sandbox="allow-scripts allow-forms" src="https://share.lan.jlapenna.net/share-viewer-sandbox/">`, add paginated `comments.list` thread sidebar with `parentCommentId` replies and resolve/unresolve, and read/write `code_inline` `lcars-anchor:` tokens for existing built-in renderers (`viewport`, `image`, `table`, `json`, `model3d`). |
+| Create / Modify | `tests/test_share_viewer.py`                | Browser verification tests.                                                                                                                                                                                                                                                                                                                                                  |
 
-## 8. Phased delivery and acceptance
+_Scope note:_ additional renderers (`pdf`, `lines`, `media`) ship in follow-up
+PRs in `jlapenna/homelab` after Phase 3 core review and CSP isolation land.
+Concrete per-renderer `details` schemas (`viewport: { x, y }`,
+`image: { x, y, w?, h? }`, `table: { row, col? }`, `json: { pointer }`,
+`model3d: { position: [x,y,z], normal?: [x,y,z] }`) are validated against
+[artifact-feedback-v1.schema.json](schemas/artifact-feedback-v1.schema.json).
 
-| Phase                                                                  | Repository                                  | Scope                                                                                                                                                                                                                                                                | Acceptance proof                                                                                                                                                                                                                      |
-| ---------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1 — Open contract, store, API & viewer-agnostic Console UI**         | `jlapenna/agent-lcars`                      | `libs/work/src/artifacts.ts` (open `provider`/`viewer`/`displayName` + open `ArtifactFeedbackAnchor` v1), regenerated OpenAPI, Firestore `artifacts` store + indexes, local-socket + run-token + operator routes, Console `ArtifactList`.                            | Contract + router unit tests (unknown future `provider`/`viewer`/`anchor.kind` round-trip without schema edits; forged session/host `403`; idempotent revision upsert), Console rendering tests with synthetic future viewer records. |
-| **2 — `lcars artifact` CLI, manifest discovery & `outline`/`garage`**  | `jlapenna/agent-lcars`                      | `lcars artifact publish\|feedback\|register\|providers\|list\|fetch`, `artifact-providers.d/*.json` loader (`auto` routing + Mode A plugin runner + Mode B `attachmentViewerUrlTemplate`), built-in `outline` & `garage`, `/usr/local/bin/outline-share` retirement. | Unit tests proving a dropped-in fixture manifest (`pcb-viewer`) routes `publish auto`, overrides Outline attachment viewer links, and round-trips custom `pcb.net` feedback anchors with zero code edits.                             |
-| **3 — `share-viewer` v2 modular renderers & `lcars-viewer-bridge:v1`** | `jlapenna/homelab`                          | `caddy/www/share-viewer/`: ES-module renderer registry, saved-pin recall, threaded replies & resolution, revision switcher, `lcars-anchor` JSON, `lcars-viewer-bridge:v1` `postMessage` host, plus built-in `pdf`, `lines`, `html`, `media` renderers.               | Playwright tests (`tests/test_share_viewer.py`) including a custom iframe speaking `lcars-viewer-bridge:v1` that emits a custom anchor, reloads saved pins, and receives `focus-anchor`.                                              |
-| **4 — Manifest-driven 4-harness `lcars hook` & skill cleanup**         | `jlapenna/agent-lcars` + `jlapenna/homegit` | Dynamic `SessionStart`/`PreInvocation` rule, manifest-driven `PostToolUse` Tiers A/B/C across `claude`, `codex`, `agy`, `opencode`, `< 1 ms` cached fast-path benchmark; simplify `share-media` and remove Claude `.md` `jq` hook.                                   | Unit tests proving a newly added provider manifest automatically activates Tier B passive capture and Tier C extension nudges across all 4 harnesses; live multi-edit Outline sync proof.                                             |
-| **5 — Initial domain editor plugins & manifests**                      | `jlapenna/x1c`, `jlapenna/labels`           | `x1c.json` + `lcars-artifact-x1c` and `labels.json` + `lcars-artifact-labels` manifests/plugins installed via their owning skills.                                                                                                                                   | Publishing an X1C revision or label template registers via manifest discovery, displays its `displayName` badge in Console, and round-trips feedback through `lcars artifact feedback`.                                               |
+**Verification:** browser tests in `jlapenna/homelab` verifying page-level CSP
+on Outline origin, Authelia-free sandbox load, untrusted HTML isolation from
+cookies/comments, single-load origin check, `code_inline` anchor round-trip
+with `lcars artifact feedback`, and in-thread rendering of `lcars comment`
+replies.
+
+---
+
+### Phase 4 — 4-harness `lcars hook` context & passive capture (`jlapenna/agent-lcars` + `jlapenna/homegit`)
+
+**File changes:**
+
+| Action          | Path                                                                                                                                                                    | Purpose                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modify          | `apps/telemetry-watcher/src/lib/hook/integration.ts`                                                                                                                    | Keep `[ -z "${LCARS_RUN_ID:-}" ]                                                                                                                                                                                                                                                                                                                                                                                     |     | exit 0`and Codex's`hooks.json`command string unchanged; remove`HC_TERMINAL_ID`gate on Claude's`notice`branch; update`stubScript('agy')`to forward`lcars hook agy`JSON stdout; bump`INTEGRATION_VERSION`. |
+| Modify          | `apps/telemetry-watcher/src/lib/hook/hook-command.ts`, `apps/telemetry-watcher/src/lib/hook/hook-notice-output.ts`, `apps/telemetry-watcher/src/lib/hook/hook-state.ts` | Read `PostToolUse` stdin in `lcars hook notice`, fast-path exit on non-matching tool names before the privacy gate, evaluate Tier A/B independently of `lcars-events-agent` socket availability, store bounded deduplication entries (`<= 256` LRU entries per session in `hook-state.ts`), and compose nudges with socket notices in `emitHookNotice` (keeping receipt confirmation scoped only to socket notices). |
+| Modify          | `agents/opencode/lcars-telemetry/index.js`, `apps/telemetry-watcher/src/lib/hook/opencode-plugin-source.ts`                                                             | Update both in lockstep (required by `integration.spec.ts`) to evaluate normalized `ToolCompleted` events outside the 15s telemetry throttle and inject nudges via the OpenCode plugin context hook.                                                                                                                                                                                                                 |
+| Modify / Delete | `jlapenna/homegit`: `skills/share-media/SKILL.md`, `.claude/settings.json`                                                                                              | Narrow `share-media` to `lcars artifact` routing guidance and remove the legacy `.md` `jq` `PostToolUse` hook.                                                                                                                                                                                                                                                                                                       |
+
+**Concrete Phase 4 rules:**
+
+- **Tier A `share-viewer` extensions:** `.html`, `.htm`, `.pdf`, `.csv`, `.tsv`,
+  `.json`, `.stl`, `.3mf`, `.step`, `.stp`, `.png`, `.jpg`, `.jpeg`, `.webp`,
+  `.svg`.
+- **Tier B Outline MCP matching:** matches tool names ending in
+  `create_document` or `update_document` (e.g. `mcp__outline__*`) whose JSON
+  response contains a verified `https://outline.lan.jlapenna.net/doc/...` URL
+  and `id`/`title`, spawning detached `lcars artifact register --source hook-passive --provider outline --external-id <id> --title <title> <url>`
+  (isolated from `lcars-hook-flush.cjs`).
+
+**Verification:** execution tests of generated hook-wrapper scripts inspecting
+`stdout` across all 4 harnesses, Codex `hooks.json` command-string invariance
+test, runner `LCARS_RUN_ID` early-exit test, unadmitted-repo privacy rejection
+test, `> 4 MiB` fallback hash test, telemetry flusher isolation check,
+`integration.spec.ts` OpenCode source parity test, and deduplicated nudge /
+Tier B spawn tests.
+
+---
+
+### Follow-up Consumer Integration — Domain editors (`jlapenna/x1c`, `jlapenna/labels`)
+
+Out of scope for the `agent-lcars` PR sequence above; once Phase 2 ships, each
+domain repository adds a lightweight registration call in its own PR:
+
+- `jlapenna/x1c`: invoke
+  `lcars artifact register <viewerUrl> --title "<text>" --provider x1c --display-name "X1C Workshop" --watch hook:x1c`.
+- `jlapenna/labels`: invoke
+  `lcars artifact register <viewerUrl> --title "<text>" --provider labels --display-name "Label Editor" --watch hook:labels`.
+- **Verification:** workstation session test in each repo confirming Console
+  displays the `displayName` badge and `hook:<service>` wakes the session.
