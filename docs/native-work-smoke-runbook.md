@@ -187,6 +187,6 @@ delivery to end the run sooner.
 Read a schedule's current `revision`, then send it as `expectedRevision` in
 edit, delete, enable, or disable requests. Bodyless toggles return 400; a
 stale revision returns 409 without applying the change. The `work-create`
-workflow's `schedule-disable` action reads the revision first and fails on
-409 so a concurrent operator change cannot be reported as a successful
-disable.
+workflow's `schedule-disable` and `schedule-delete` actions read the revision
+first and fail on 409 so a concurrent operator change cannot be reported as
+a successful mutation. `schedule-delete` requires a disabled schedule.
