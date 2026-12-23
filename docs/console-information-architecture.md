@@ -86,8 +86,8 @@ chosen task on its own with a way back. Keep repository scope across these
 steps. Open the full item for edits, provenance, run records or sessions.
 
 Open New work in the shared creation dialog. Its receipt on Home links back
-to the new conversation. Native task edits, replies and follow-ups also
-open in dialogs. Include the latest agent message for context when replying.
+to the new conversation. Edits, replies and follow-ups open in dialogs on both Work item routes
+where available. Include the latest agent message for context when replying.
 Keep a dismissed creation or reply draft when reopening on the same page.
 Keep the form open on a refused edit or reply. Redispatch and Cancel stay
 available directly when permitted.
