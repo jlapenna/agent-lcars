@@ -34,6 +34,24 @@ available through Git history.
    drain. Expiry alone is not deletion authority. Both perform bounded retry; an exhausted retry budget parks the
    task for manual action.
 
+## Session reuse on issue follow-ups
+
+Reapplying an agent label to a GitHub issue, retrying it, or sending a
+Console or API follow-up starts a new run with the current brief, attempt
+identity and comment window. When possible, the run continues the issue's
+previous conversation. The same default applies to redispatching parked or
+failed Linear work. Explicit session selection and fresh replies keep their
+existing semantics.
+
+Admission uses the newest restorable top-level agent session from the
+issue's own settled coding runs on the same provider. A provider switch,
+review, runbook or change in cross-repository access breaks continuity.
+Pull-request automation is separate. Missing session telemetry or a missing
+archive reference means a fresh start. Admission checks the provider and
+latest run again in the transaction before recording both the session ID
+and restore URI. A duplicate delivery keeps the original decision. Once
+recorded, a restore failure remains visible to the operator.
+
 ## Authorized label provider handoff
 
 A sole `agent:*` replacement from the Console administrator allowlist uses
