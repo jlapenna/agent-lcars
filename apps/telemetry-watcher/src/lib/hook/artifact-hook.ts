@@ -45,74 +45,18 @@ function isSafeOutlineDocUrl(rawUrl: string): boolean {
   return true;
 }
 
-const FILE_WRITE_TOOLS: ReadonlySet<string> = new Set([
-  'write',
-  'edit',
-  'multiedit',
-  'write_file',
-  'edit_file',
-  'apply_patch',
-  'create_file',
-]);
-
-const SHELL_TOOLS: ReadonlySet<string> = new Set([
-  'bash',
-  'exec',
-  'exec_command',
-  'shell',
-  'shell_command',
-  'run_command',
-]);
-
-const SHELL_ARTIFACT_EXTENSIONS: ReadonlySet<string> = new Set([
-  '.html',
-  '.htm',
-  '.pdf',
-  '.csv',
-  '.tsv',
-  '.jsonl',
-  '.ndjson',
-  '.stl',
-  '.3mf',
-  '.step',
-  '.stp',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.svg',
-]);
-
-const SHELL_RECENT_MS = 30_000;
-const APPLY_PATCH_FILE_RE =
-  /^\*\*\* (?:Add File|Update File|Move to): (.+?)\r?$/gmu;
-const PATH_CANDIDATE_RE =
-  /(?:^|[\s"'`(=:])((?:\/|\.\.?\/|[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_./-]+\.(?:html|htm|pdf|csv|tsv|jsonl|ndjson|stl|3mf|step|stp|png|jpg|jpeg|webp|svg))(?=$|[\s"'`),:;])/giu;
-
-export const SHARE_VIEWER_EXTENSIONS: ReadonlySet<string> = new Set([
-  '.html',
-  '.htm',
-  '.pdf',
-  '.csv',
-  '.tsv',
-  '.jsonl',
-  '.ndjson',
-  '.json',
-  '.stl',
-  '.3mf',
-  '.step',
-  '.stp',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.svg',
-]);
-
 const OUTLINE_DOC_URL_PATTERN =
   /https:\/\/outline\.lan\.jlapenna\.net\/doc\/[^\s"')]+/u;
 const UUID_PATTERN =
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
+
+/**
+ * Matches local/sandbox artifact links explicitly delivered in an assistant
+ * message: `sandbox:/mnt/data/...`, `file:///mnt/data/...`, `file:///tmp/...`,
+ * or markdown link targets `(/mnt/data/...)` / `(/tmp/...)`.
+ */
+const DELIVERED_URI_RE = /(?:sandbox:|file:\/\/)(\/[^\s"'`<>)]+)/giu;
+const DELIVERED_MD_LINK_RE = /\]\(\s*(\/[^\s"'`<>)]+)\s*\)/giu;
 
 export interface ArtifactHookDeps {
   readonly env: NodeJS.ProcessEnv;
@@ -121,9 +65,20 @@ export interface ArtifactHookDeps {
   readonly spawnDetachedRegister?: (args: readonly string[]) => void;
 }
 
+export interface DeliveredArtifactPublishDeps {
+  readonly env: NodeJS.ProcessEnv;
+  readonly homeDir?: string;
+  readonly title?: string;
+  readonly spawnDetachedPublish?: (args: readonly string[]) => void;
+}
+
 export interface ArtifactHookResult {
   readonly additionalContext?: string;
-  readonly tier?: 'A' | 'B';
+  readonly tier?: 'B';
+}
+
+export interface DeliveredArtifactPublishResult {
+  readonly publishedPaths: readonly string[];
 }
 
 interface DedupeStore {
@@ -183,180 +138,6 @@ function extractToolName(record: Record<string, unknown>): string | undefined {
   return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
 }
 
-function resolveCandidatePath(rawPath: string, cwd: string): string {
-  return path.isAbsolute(rawPath) ? rawPath : path.resolve(cwd, rawPath);
-}
-
-function extractWrittenPaths(
-  toolNameLower: string,
-  toolInput: unknown,
-  toolResponse: unknown,
-  cwd: string,
-): { readonly filePath: string; readonly userFacingArtifact: boolean }[] {
-  const results: {
-    readonly filePath: string;
-    readonly userFacingArtifact: boolean;
-  }[] = [];
-
-  if (toolNameLower === 'apply_patch') {
-    const rawPatch =
-      typeof toolInput === 'string'
-        ? toolInput
-        : typeof toolInput === 'object' && toolInput !== null
-          ? String(
-              (toolInput as Record<string, unknown>)['patch'] ??
-                (toolInput as Record<string, unknown>)['input'] ??
-                (toolInput as Record<string, unknown>)['command'] ??
-                '',
-            )
-          : '';
-    for (const match of rawPatch.matchAll(APPLY_PATCH_FILE_RE)) {
-      const p = match[1]?.trim();
-      if (p) {
-        results.push({
-          filePath: resolveCandidatePath(p, cwd),
-          userFacingArtifact: false,
-        });
-      }
-    }
-    return results;
-  }
-
-  if (FILE_WRITE_TOOLS.has(toolNameLower)) {
-    if (typeof toolInput !== 'object' || toolInput === null) return results;
-    const input = toolInput as Record<string, unknown>;
-    const rawPath =
-      input['file_path'] ??
-      input['filePath'] ??
-      input['Path'] ??
-      input['path'] ??
-      input['TargetFile'];
-    if (typeof rawPath !== 'string' || rawPath.length === 0) return results;
-    const meta = input['ArtifactMetadata'] as
-      { UserFacing?: unknown } | undefined;
-    const userFacingArtifact =
-      (toolNameLower === 'write_file' || toolNameLower === 'edit_file') &&
-      meta?.UserFacing === true;
-    results.push({
-      filePath: resolveCandidatePath(rawPath, cwd),
-      userFacingArtifact,
-    });
-    return results;
-  }
-
-  if (SHELL_TOOLS.has(toolNameLower)) {
-    const textParts: string[] = [];
-    if (typeof toolInput === 'string') {
-      textParts.push(toolInput);
-    } else if (typeof toolInput === 'object' && toolInput !== null) {
-      const input = toolInput as Record<string, unknown>;
-      for (const field of [
-        'command',
-        'CommandLine',
-        'cmd',
-        'script',
-        'input',
-      ]) {
-        if (typeof input[field] === 'string') textParts.push(input[field]);
-      }
-    }
-    if (typeof toolResponse === 'string') {
-      textParts.push(toolResponse);
-    } else if (typeof toolResponse === 'object' && toolResponse !== null) {
-      textParts.push(JSON.stringify(toolResponse));
-    }
-    const combined = textParts.join('\n');
-    const seen = new Set<string>();
-    const nowMs = Date.now();
-    for (const match of combined.matchAll(PATH_CANDIDATE_RE)) {
-      const raw = match[1]?.trim();
-      if (!raw || raw.startsWith('http://') || raw.startsWith('https://')) {
-        continue;
-      }
-      const resolved = resolveCandidatePath(raw, cwd);
-      if (seen.has(resolved)) continue;
-      seen.add(resolved);
-      const ext = path.extname(resolved).toLowerCase();
-      if (!SHELL_ARTIFACT_EXTENSIONS.has(ext)) continue;
-      try {
-        const stat = fs.lstatSync(resolved);
-        if (
-          stat.isFile() &&
-          !stat.isSymbolicLink() &&
-          nowMs - stat.mtimeMs <= SHELL_RECENT_MS
-        ) {
-          results.push({ filePath: resolved, userFacingArtifact: false });
-        }
-      } catch {
-        // non-existent path mentioned in command/output
-      }
-    }
-  }
-
-  return results;
-}
-
-function insideGitWorktree(filePath: string): boolean {
-  let dir = path.dirname(filePath);
-  for (let i = 0; i < 16; i += 1) {
-    if (fs.existsSync(path.join(dir, '.git'))) return true;
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return false;
-}
-
-function isTierATarget(
-  canonicalPath: string,
-  userFacingArtifact: boolean,
-  homeDir: string,
-  env: NodeJS.ProcessEnv,
-): boolean {
-  const normalized = canonicalPath.replaceAll(path.sep, '/');
-
-  // 1. Antigravity UserFacing brain/*.md (excluding scratch/ and .system_generated/)
-  if (
-    userFacingArtifact &&
-    normalized.includes('/brain/') &&
-    normalized.endsWith('.md') &&
-    !normalized.includes('/scratch/') &&
-    !normalized.includes('/.system_generated/')
-  ) {
-    return true;
-  }
-
-  // 2. Claude Code ~/.claude/plans/*.md
-  const claudePlansPrefix = `${path.join(homeDir, '.claude', 'plans').replaceAll(path.sep, '/')}/`;
-  if (normalized.startsWith(claudePlansPrefix) && normalized.endsWith('.md')) {
-    return true;
-  }
-
-  // Never nudge on harness config directories
-  if (
-    normalized.includes('/.claude/') ||
-    normalized.includes('/.codex/') ||
-    normalized.includes('/.gemini/')
-  ) {
-    return false;
-  }
-
-  // 3. Standalone shareable files under /tmp, $TMPDIR, */scratch/*, or outside Git worktrees
-  const ext = path.extname(normalized).toLowerCase();
-  if (!SHARE_VIEWER_EXTENSIONS.has(ext)) return false;
-
-  const tmpDir = (env['TMPDIR'] ?? os.tmpdir())
-    .replaceAll(path.sep, '/')
-    .replace(/\/+$/u, '');
-  const inTmp =
-    normalized.startsWith('/tmp/') ||
-    normalized.startsWith('/mnt/data/') ||
-    (tmpDir.length > 0 && normalized.startsWith(`${tmpDir}/`));
-  const inScratch = normalized.includes('/scratch/');
-  if (inTmp || inScratch) return true;
-  return !insideGitWorktree(canonicalPath);
-}
-
 function fingerprintFile(canonicalPath: string): string | undefined {
   let stat: fs.Stats;
   try {
@@ -413,7 +194,7 @@ function extractOutlineResponse(
   return { url, id, title };
 }
 
-function defaultSpawnDetachedRegister(
+function spawnDetachedLcars(
   args: readonly string[],
   env: NodeJS.ProcessEnv,
 ): void {
@@ -427,15 +208,155 @@ function defaultSpawnDetachedRegister(
     });
     child.unref();
   } catch {
-    // best-effort passive registration
+    // best-effort detached artifact operation
   }
 }
 
 /**
- * Evaluates a `PostToolUse` stdin JSON payload for Tier A (zero-network
- * synchronous publish nudge) or Tier B (deduplicated detached Outline MCP
- * pointer capture). Fast-path exits on non-matching tool names before invoking
- * the repository/workspace privacy gate.
+ * Extracts local/sandbox file paths explicitly linked in an assistant's final
+ * message (`sandbox:/mnt/data/...`, `file:///mnt/data/...`, `file:///tmp/...`,
+ * or markdown links to `/mnt/data/...` / `/tmp/...`).
+ */
+function allowedDeliveredRoots(env: NodeJS.ProcessEnv): string[] {
+  const roots = ['/mnt/data/', '/tmp/'];
+  const rawTmp = (env['TMPDIR'] ?? os.tmpdir())
+    .replaceAll(path.sep, '/')
+    .replace(/\/+$/u, '');
+  if (rawTmp.startsWith('/') && rawTmp.length > 1) {
+    roots.push(`${rawTmp}/`);
+  }
+  return roots;
+}
+
+export function extractDeliveredLocalPaths(
+  message: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  const roots = allowedDeliveredRoots(env);
+  const seen = new Set<string>();
+  const add = (raw: string | undefined) => {
+    if (!raw) return;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(raw.replace(/[.,;:!?]+$/u, ''));
+    } catch {
+      decoded = raw.replace(/[.,;:!?]+$/u, '');
+    }
+    if (roots.some((root) => decoded.startsWith(root))) {
+      seen.add(decoded);
+    }
+  };
+  for (const m of message.matchAll(DELIVERED_URI_RE)) {
+    add(m[1]);
+  }
+  for (const m of message.matchAll(DELIVERED_MD_LINK_RE)) {
+    add(m[1]);
+  }
+  return [...seen];
+}
+
+function isAllowedDeliveredPath(
+  canonicalPath: string,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  const normalized = canonicalPath.replaceAll(path.sep, '/');
+  if (
+    normalized.includes('/.git/') ||
+    normalized.includes('/.claude/') ||
+    normalized.includes('/.codex/') ||
+    normalized.includes('/.gemini/')
+  ) {
+    return false;
+  }
+  return allowedDeliveredRoots(env).some((root) => normalized.startsWith(root));
+}
+
+/**
+ * Platform-level delivered-artifact auto-publishing on `Stop`: when an
+ * admitted workstation session's `last_assistant_message` links local/sandbox
+ * deliverables, verifies them on disk, deduplicates per `(sessionId, path,
+ * fingerprint)`, and spawns a detached `lcars artifact publish outline` so
+ * they appear automatically in Outline, `share-viewer`, and LCARS Console
+ * without nagging or blocking the model.
+ */
+export function scheduleDeliveredArtifactPublish(
+  rawStdin: string,
+  deps: DeliveredArtifactPublishDeps,
+): DeliveredArtifactPublishResult {
+  if (!rawStdin.trim() || deps.env['LCARS_RUN_ID']) {
+    return { publishedPaths: [] };
+  }
+  let record: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(rawStdin);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return { publishedPaths: [] };
+    }
+    record = parsed as Record<string, unknown>;
+  } catch {
+    return { publishedPaths: [] };
+  }
+  if (record['agent_id'] !== undefined) return { publishedPaths: [] };
+
+  const sessionId =
+    (typeof record['session_id'] === 'string' && record['session_id']) ||
+    (typeof record['conversationId'] === 'string' && record['conversationId']);
+  const message =
+    typeof record['last_assistant_message'] === 'string'
+      ? record['last_assistant_message']
+      : '';
+  if (!sessionId || !message) return { publishedPaths: [] };
+
+  const candidates = extractDeliveredLocalPaths(message, deps.env);
+  if (candidates.length === 0) return { publishedPaths: [] };
+
+  const homeDir = deps.homeDir ?? os.homedir();
+  const publishedPaths: string[] = [];
+  for (const candidate of candidates) {
+    let canonicalPath: string;
+    try {
+      const lstat = fs.lstatSync(candidate);
+      if (!lstat.isFile() || lstat.isSymbolicLink()) continue;
+      canonicalPath = fs.realpathSync(candidate);
+    } catch {
+      continue;
+    }
+    if (!isAllowedDeliveredPath(canonicalPath, deps.env)) continue;
+    const fingerprint = fingerprintFile(canonicalPath);
+    if (!fingerprint) continue;
+    const dedupeKey = `D:${sessionId}:${canonicalPath}:${fingerprint}`;
+    if (!recordDedupeKey(homeDir, dedupeKey)) continue;
+    publishedPaths.push(canonicalPath);
+  }
+  if (publishedPaths.length === 0) return { publishedPaths: [] };
+
+  const title =
+    deps.title?.trim() || path.basename(publishedPaths[0] ?? 'Artifact');
+  const publishArgs = [
+    'artifact',
+    'publish',
+    'outline',
+    '--title',
+    title,
+    ...publishedPaths,
+  ];
+  if (deps.spawnDetachedPublish) {
+    deps.spawnDetachedPublish(publishArgs);
+  } else {
+    spawnDetachedLcars(publishArgs, deps.env);
+  }
+  return { publishedPaths };
+}
+
+/**
+ * Evaluates a `PostToolUse` stdin JSON payload strictly for deterministic
+ * Tier B passive Outline MCP pointer capture (`create_document` /
+ * `update_document`). Fast-path exits on all other tools before invoking the
+ * repository/workspace privacy gate.
  */
 export async function evaluateArtifactHook(
   rawStdin: string,
@@ -462,14 +383,9 @@ export async function evaluateArtifactHook(
   // Subagent skip
   if (record['agent_id'] !== undefined) return {};
 
-  // Fast-path exit on non-matching tool names BEFORE running privacy gate
+  // Fast-path exit on non-Outline MCP tools BEFORE running privacy gate
   const toolName = extractToolName(record);
-  if (!toolName) return {};
-  const toolNameLower = toolName.toLowerCase();
-  const isFileWrite = FILE_WRITE_TOOLS.has(toolNameLower);
-  const isShell = SHELL_TOOLS.has(toolNameLower);
-  const isOutlineMcp = isOutlineMcpTool(toolName);
-  if (!isFileWrite && !isShell && !isOutlineMcp) return {};
+  if (!toolName || !isOutlineMcpTool(toolName)) return {};
 
   const sessionId =
     (typeof record['session_id'] === 'string' && record['session_id']) ||
@@ -482,60 +398,12 @@ export async function evaluateArtifactHook(
     (typeof workspacePaths?.[0] === 'string' && workspacePaths[0]);
   if (!sessionId || !cwd) return {};
 
-  const toolInput =
-    record['tool_input'] ?? record['toolInput'] ?? record['arguments'];
-  const toolResponse =
-    record['tool_response'] ?? record['toolResponse'] ?? record['result'];
-
-  // Fast-path shell tools before privacy gate if no recent shareable file exists
-  const candidates =
-    isFileWrite || isShell
-      ? extractWrittenPaths(toolNameLower, toolInput, toolResponse, cwd)
-      : [];
-  if ((isFileWrite || isShell) && candidates.length === 0) return {};
-
-  // Privacy gate: unadmitted directories never emit nudges or capture pointers
+  // Privacy gate: unadmitted directories never capture pointers
   if (!(await deps.isAllowedCwd(cwd))) return {};
 
   const homeDir = deps.homeDir ?? os.homedir();
-
-  if (isFileWrite || isShell) {
-    const matchedPaths: string[] = [];
-    for (const written of candidates) {
-      let canonicalPath: string;
-      try {
-        canonicalPath = fs.realpathSync(written.filePath);
-      } catch {
-        continue;
-      }
-      if (
-        !isTierATarget(
-          canonicalPath,
-          written.userFacingArtifact,
-          homeDir,
-          deps.env,
-        )
-      ) {
-        continue;
-      }
-      const fingerprint = fingerprintFile(canonicalPath);
-      if (!fingerprint) continue;
-      const dedupeKey = `A:${sessionId}:${canonicalPath}:${fingerprint}`;
-      if (!recordDedupeKey(homeDir, dedupeKey)) continue;
-      matchedPaths.push(canonicalPath);
-    }
-    if (matchedPaths.length === 0) return {};
-
-    const shellQuote = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
-    const title = path.basename(matchedPaths[0] ?? 'artifact');
-    const pathArgs = matchedPaths.map(shellQuote).join(' ');
-    return {
-      tier: 'A',
-      additionalContext: `Publish this artifact to Outline with \`lcars artifact publish outline --title ${shellQuote(title)} ${pathArgs}\` to share it and watch for review comments.`,
-    };
-  }
-
-  // Tier B: Passive Outline MCP pointer capture
+  const toolResponse =
+    record['tool_response'] ?? record['toolResponse'] ?? record['result'];
   const outline = extractOutlineResponse(toolResponse);
   if (!outline) return {};
   const dedupeKey = `B:${sessionId}:${outline.url}`;
@@ -558,7 +426,7 @@ export async function evaluateArtifactHook(
   if (deps.spawnDetachedRegister) {
     deps.spawnDetachedRegister(registerArgs);
   } else {
-    defaultSpawnDetachedRegister(registerArgs, deps.env);
+    spawnDetachedLcars(registerArgs, deps.env);
   }
   return {
     tier: 'B',

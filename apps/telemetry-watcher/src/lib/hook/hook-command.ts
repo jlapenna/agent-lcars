@@ -37,7 +37,10 @@ import {
   readSessionTitleOverlay,
 } from '../session-title-annotation-source';
 import { SESSION_STATE_DIRECTORY } from '../session-title-paths';
-import { evaluateArtifactHook } from './artifact-hook';
+import {
+  evaluateArtifactHook,
+  scheduleDeliveredArtifactPublish,
+} from './artifact-hook';
 import { findCodexRollout } from './codex-rollout';
 import { acquireFileLock, releaseFileLock } from './file-lock';
 import {
@@ -725,6 +728,16 @@ async function handleRuntimeHook(
       writeOutput,
       artifactResult.additionalContext,
     );
+  }
+
+  // Platform-level delivered-artifact auto-publishing on Stop: when an
+  // admitted workstation session's final message links local/sandbox files
+  // (e.g. sandbox:/mnt/data/...), publish them detached to Outline + LCARS.
+  if (kind === 'stop' && !payload.isSubagent && !config.runner) {
+    scheduleDeliveredArtifactPublish(rawStdin, {
+      env: deps.env,
+      homeDir: deps.homeDirectory,
+    });
   }
 
   // The terminal lookup runs herdr-core, so it happens before the session

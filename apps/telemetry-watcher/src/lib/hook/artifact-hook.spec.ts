@@ -4,12 +4,16 @@ import * as path from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { evaluateArtifactHook } from './artifact-hook';
+import {
+  evaluateArtifactHook,
+  extractDeliveredLocalPaths,
+  scheduleDeliveredArtifactPublish,
+} from './artifact-hook';
 
 const tempDirs: string[] = [];
 
-function makeTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-art-hook-'));
+function makeTempDir(prefix = 'lcars-art-hook-'): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
 }
@@ -20,102 +24,23 @@ afterEach(() => {
   }
 });
 
-describe('artifact-hook (Tier A & Tier B)', () => {
-  it('fast-path exits on non-matching tools before calling privacy gate', async () => {
+describe('artifact-hook (Tier B MCP capture & Stop delivered-artifact auto-publish)', () => {
+  it('fast-path exits on Write/Bash/exec without calling privacy gate (no heuristic PostToolUse nudges)', async () => {
     const isAllowedCwd = vi.fn(() => true);
-    const res = await evaluateArtifactHook(
-      JSON.stringify({
-        hook_event_name: 'PostToolUse',
-        session_id: 's1',
-        cwd: '/repo',
-        tool_name: 'Bash',
-        tool_input: { command: 'ls' },
-      }),
-      { env: {}, isAllowedCwd },
-    );
-    expect(res).toEqual({});
+    for (const toolName of ['Bash', 'Write', 'exec', 'apply_patch']) {
+      const res = await evaluateArtifactHook(
+        JSON.stringify({
+          hook_event_name: 'PostToolUse',
+          session_id: 's1',
+          cwd: '/repo',
+          tool_name: toolName,
+          tool_input: { file_path: '/tmp/foo.png', command: 'ls' },
+        }),
+        { env: {}, isAllowedCwd },
+      );
+      expect(res).toEqual({});
+    }
     expect(isAllowedCwd).not.toHaveBeenCalled();
-  });
-
-  it('rejects unadmitted repositories via privacy gate', async () => {
-    const home = makeTempDir();
-    const plansDir = path.join(home, '.claude', 'plans');
-    fs.mkdirSync(plansDir, { recursive: true });
-    const planFile = path.join(plansDir, 'plan.md');
-    fs.writeFileSync(planFile, '# Plan\n');
-
-    const res = await evaluateArtifactHook(
-      JSON.stringify({
-        hook_event_name: 'PostToolUse',
-        session_id: 's1',
-        cwd: '/private/unadmitted',
-        tool_name: 'Write',
-        tool_input: { file_path: planFile },
-      }),
-      { env: {}, homeDir: home, isAllowedCwd: () => false },
-    );
-    expect(res).toEqual({});
-  });
-
-  it('emits deduplicated Tier A nudge for ~/.claude/plans/*.md and re-nudges on content change', async () => {
-    const home = makeTempDir();
-    const plansDir = path.join(home, '.claude', 'plans');
-    fs.mkdirSync(plansDir, { recursive: true });
-    const planFile = path.join(plansDir, 'design.md');
-    fs.writeFileSync(planFile, '# V1\n');
-
-    const payload = JSON.stringify({
-      hook_event_name: 'PostToolUse',
-      session_id: 's1',
-      cwd: '/home/jlapenna/p/agent-lcars',
-      tool_name: 'Write',
-      tool_input: { file_path: planFile },
-    });
-
-    const first = await evaluateArtifactHook(payload, {
-      env: {},
-      homeDir: home,
-      isAllowedCwd: () => true,
-    });
-    expect(first.tier).toBe('A');
-    expect(first.additionalContext).toContain('lcars artifact publish outline');
-
-    // Same content is deduplicated
-    const dup = await evaluateArtifactHook(payload, {
-      env: {},
-      homeDir: home,
-      isAllowedCwd: () => true,
-    });
-    expect(dup).toEqual({});
-
-    // Modified content gets a new nudge
-    fs.writeFileSync(planFile, '# V2\n');
-    const updated = await evaluateArtifactHook(payload, {
-      env: {},
-      homeDir: home,
-      isAllowedCwd: () => true,
-    });
-    expect(updated.tier).toBe('A');
-  });
-
-  it('uses (size, mtimeMs) fallback for > 4 MiB files without error', async () => {
-    const home = makeTempDir();
-    const bigFile = path.join(home, 'scratch', 'large.html');
-    fs.mkdirSync(path.dirname(bigFile), { recursive: true });
-    fs.writeFileSync(bigFile, Buffer.alloc(4 * 1024 * 1024 + 64, 65));
-
-    const res = await evaluateArtifactHook(
-      JSON.stringify({
-        hook_event_name: 'PostToolUse',
-        session_id: 's1',
-        cwd: '/home/jlapenna/p/agent-lcars',
-        tool_name: 'Write',
-        tool_input: { file_path: bigFile },
-      }),
-      { env: {}, homeDir: home, isAllowedCwd: () => true },
-    );
-    expect(res.tier).toBe('A');
-    expect(res.additionalContext).toContain('large.html');
   });
 
   it('spawns deduplicated detached Tier B register for Outline MCP create_document', async () => {
@@ -145,7 +70,6 @@ describe('artifact-hook (Tier A & Tier B)', () => {
     expect(spawned[0]).toContain('hook-passive');
     expect(first.additionalContext).toContain(`outline:doc:${docId}`);
 
-    // Duplicate response for same URL is deduplicated
     const second = await evaluateArtifactHook(payload, {
       env: {},
       homeDir: home,
@@ -156,84 +80,71 @@ describe('artifact-hook (Tier A & Tier B)', () => {
     expect(spawned).toHaveLength(1);
   });
 
-  it('exits early on runners when LCARS_RUN_ID is set', async () => {
-    const home = makeTempDir();
-    const plansDir = path.join(home, '.claude', 'plans');
-    fs.mkdirSync(plansDir, { recursive: true });
-    const planFile = path.join(plansDir, 'runner.md');
-    fs.writeFileSync(planFile, '# Runner\n');
-
-    const isAllowedCwd = vi.fn(() => true);
-    const res = await evaluateArtifactHook(
-      JSON.stringify({
-        hook_event_name: 'PostToolUse',
-        session_id: 's1',
-        cwd: '/home/jlapenna/p/agent-lcars',
-        tool_name: 'Write',
-        tool_input: { file_path: planFile },
-      }),
-      { env: { LCARS_RUN_ID: 'run-123' }, homeDir: home, isAllowedCwd },
+  it('extracts sandbox:/mnt/data, file:///tmp, and markdown local links from assistant messages', () => {
+    const paths = extractDeliveredLocalPaths(
+      [
+        '![Exploded](sandbox:/mnt/data/deck-elecrow-attachment.png)',
+        '[STEP](sandbox:/mnt/data/deck-elecrow-open.step)',
+        '[Plan](/mnt/data/worldtour-plan.md)',
+        'See file:///tmp/report.html.',
+        'Ignore https://outline.lan.jlapenna.net/doc/abc and /etc/passwd.',
+      ].join('\n'),
     );
-    expect(res).toEqual({});
-    expect(isAllowedCwd).not.toHaveBeenCalled();
+    expect(paths).toEqual([
+      '/mnt/data/deck-elecrow-attachment.png',
+      '/mnt/data/deck-elecrow-open.step',
+      '/tmp/report.html',
+      '/mnt/data/worldtour-plan.md',
+    ]);
   });
 
-  it('nudges on Codex apply_patch and shell/exec tools writing shareable files, and OpenCode lowercase write', async () => {
+  it('auto-publishes delivered local files on Stop once per (session, path, fingerprint) and skips runners', () => {
     const home = makeTempDir();
-    const outDir = path.join(home, 'scratch');
-    fs.mkdirSync(outDir, { recursive: true });
-    const pngFile = path.join(outDir, 'deck-elecrow-attachment.png');
-    const stepFile = path.join(outDir, 'deck-elecrow-open.step');
-    const htmlFile = path.join(outDir, 'report.html');
-    fs.writeFileSync(pngFile, 'PNG');
-    fs.writeFileSync(stepFile, 'STEP');
-    fs.writeFileSync(htmlFile, '<h1>ok</h1>');
+    const outDir = makeTempDir('lcars-delivered-');
+    const pngFile = path.join(outDir, 'plot.png');
+    const csvFile = path.join(outDir, 'results.csv');
+    fs.writeFileSync(pngFile, 'PNGDATA');
+    fs.writeFileSync(csvFile, 'a,b\n1,2\n');
 
-    // Codex exec writing PNG + STEP
-    const execRes = await evaluateArtifactHook(
-      JSON.stringify({
-        hook_event_name: 'PostToolUse',
-        session_id: 's-codex-exec',
-        cwd: outDir,
-        tool_name: 'exec',
-        tool_input: {
-          command: `python3 render.py --out ${pngFile} ${stepFile}`,
-        },
-      }),
-      { env: {}, homeDir: home, isAllowedCwd: () => true },
-    );
-    expect(execRes.tier).toBe('A');
-    expect(execRes.additionalContext).toContain(pngFile);
-    expect(execRes.additionalContext).toContain(stepFile);
+    const spawned: string[][] = [];
+    const payload = JSON.stringify({
+      hook_event_name: 'Stop',
+      session_id: 's-stop-1',
+      last_assistant_message: `Here are your files:\n![Plot](file://${pngFile})\n[CSV](${csvFile})`,
+    });
 
-    // Codex apply_patch adding an HTML file
-    const patchRes = await evaluateArtifactHook(
-      JSON.stringify({
-        hook_event_name: 'PostToolUse',
-        session_id: 's-codex-patch',
-        cwd: outDir,
-        tool_name: 'apply_patch',
-        tool_input: `*** Begin Patch\n*** Add File: ${htmlFile}\n+<h1>ok</h1>\n*** End Patch`,
-      }),
-      { env: {}, homeDir: home, isAllowedCwd: () => true },
-    );
-    expect(patchRes.tier).toBe('A');
-    expect(patchRes.additionalContext).toContain(htmlFile);
+    const first = scheduleDeliveredArtifactPublish(payload, {
+      env: {},
+      homeDir: home,
+      spawnDetachedPublish: (args) => spawned.push([...args]),
+    });
+    expect(first.publishedPaths).toEqual([
+      fs.realpathSync(pngFile),
+      fs.realpathSync(csvFile),
+    ]);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]?.slice(0, 4)).toEqual([
+      'artifact',
+      'publish',
+      'outline',
+      '--title',
+    ]);
 
-    // OpenCode lowercase write with filePath
-    const ocFile = path.join(outDir, 'chart.svg');
-    fs.writeFileSync(ocFile, '<svg/>');
-    const ocRes = await evaluateArtifactHook(
-      JSON.stringify({
-        hook_event_name: 'PostToolUse',
-        session_id: 's-opencode',
-        cwd: outDir,
-        tool_name: 'write',
-        tool_input: { filePath: ocFile },
-      }),
-      { env: {}, homeDir: home, isAllowedCwd: () => true },
-    );
-    expect(ocRes.tier).toBe('A');
-    expect(ocRes.additionalContext).toContain(ocFile);
+    // Same files in a later turn are deduplicated
+    const dup = scheduleDeliveredArtifactPublish(payload, {
+      env: {},
+      homeDir: home,
+      spawnDetachedPublish: (args) => spawned.push([...args]),
+    });
+    expect(dup.publishedPaths).toEqual([]);
+    expect(spawned).toHaveLength(1);
+
+    // Dispatched runners exit early
+    const runner = scheduleDeliveredArtifactPublish(payload, {
+      env: { LCARS_RUN_ID: 'run-1' },
+      homeDir: home,
+      spawnDetachedPublish: (args) => spawned.push([...args]),
+    });
+    expect(runner.publishedPaths).toEqual([]);
   });
 });
