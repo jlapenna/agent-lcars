@@ -9,7 +9,10 @@ const domTests = [
   'src/app/{operator-reauth,quick-task-preferences,use-decision-snoozes}.test.ts',
 ];
 
-// The VM pool gives each file its own context while amortizing jsdom imports.
+// The VM pool isolates each file while reusing dependency imports. Next's
+// require hook needs a real filename and schedule equality needs native
+// structuredClone prototypes. Keep those tests in separate processes.
+const forkNodeTests = ['src/proxy.test.ts', 'src/lib/schedule-router.test.ts'];
 // Keep process isolation for the location stub (non-configurable inside a VM)
 // and the schedule store's strict equality across structuredClone prototypes.
 const forkDomTests = [
@@ -63,7 +66,17 @@ export default createVitestConfig({
           extends: true,
           test: {
             name: '@agent-lcars/console-node',
-            exclude: domTests,
+            exclude: [...domTests, ...forkNodeTests],
+            // Keep the real Firestore clients in their own processes.
+            pool: process.env.FIRESTORE_EMULATOR_HOST ? 'forks' : 'vmThreads',
+            vmMemoryLimit: '450MB',
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: '@agent-lcars/console-node-forks',
+            include: forkNodeTests,
           },
         },
         {

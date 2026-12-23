@@ -5,6 +5,17 @@ import {
   sweepArmedTimers,
 } from './src/test-support/timer-hygiene';
 
+// VM contexts reuse a worker's process.env. Restore direct writes and
+// deletions as well as vi.stubEnv changes before the next file loads.
+const originalEnv = { ...process.env };
+afterAll(() => {
+  vi.unstubAllEnvs();
+  for (const key of Object.keys(process.env)) {
+    if (!Object.hasOwn(originalEnv, key)) delete process.env[key];
+  }
+  Object.assign(process.env, originalEnv);
+});
+
 // Route fixtures use a healthy, empty policy store. Policy persistence tests
 // exercise the real reader against a controlled Firestore dependency.
 vi.mock('./src/lib/review-policy', async (importOriginal) => {
