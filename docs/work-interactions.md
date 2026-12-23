@@ -72,13 +72,16 @@ the thread. Send only public questions, updates and bounded status metadata.
 
 ### Thread controls
 
-Link the compact status directly to the Work item. Acknowledge the initial
-start at most once per thread. Resuming an item must not post another
-standalone running message. Show progress as the agent's text with a Work
-link, without repeating the running label. A change in state alone must
-not repost the same progress text from that run. If the update has already
-appeared, send only the final status. Routine updates and results have no
-button row. Keep agent text in plain text blocks. Each open question
+Keep thread controls on the first LCARS reply. Leave the human root intact.
+This acknowledgement has one compact section with an Open in LCARS link
+and a Status button. Status opens a private view of the current Work state
+without posting a reply. Retries, refreshes and resumes keep the same
+acknowledgement. Even if the first delivery already has a question or result,
+put the controls first and keep them off that content.
+
+Show progress as the agent's text without a running label. A change in state
+alone must not repost that text. If the update has already appeared, send
+only the final status. Keep agent text in plain text blocks. Each open question
 has one thread message with a single Answer button attached to the prompt.
 Parking the run, retrying delivery or sending progress must not repeat the
 question. Once answered, superseded or closed, edit that message in place to
@@ -87,7 +90,7 @@ Track only the public prompt and delivery metadata needed for the edit.
 
 An authorized click on an obsolete Answer button explains privately that
 the question is closed and links to the item. Never open a newer question
-from an older button. Legacy Status buttons show the current state privately.
+from an older button. Older Status buttons use the same private view.
 Continue to enforce actor, thread, run and question checks at submission.
 
 Slack publishing is opt-in. Keep the legacy Sprinkles webhook completely
