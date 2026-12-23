@@ -69,6 +69,7 @@ import {
 } from './work-provider-fallback';
 import { requestReply } from './work-reply';
 import { freshSessionParams, issueContinuation } from './work-resume-session';
+import { workflowRouter } from './workflow-router';
 
 export type { WorkContext } from './work-mint';
 
@@ -923,6 +924,7 @@ export function createWorkHandler(): OpenAPIHandler<WorkContext> {
   return new OpenAPIHandler({
     items: workRouter,
     schedules: scheduleRouter,
+    workflows: workflowRouter,
     dispatches: githubDispatchRouter,
   });
 }

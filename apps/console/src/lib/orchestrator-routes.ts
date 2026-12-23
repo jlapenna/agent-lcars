@@ -72,6 +72,7 @@ import type { WorkEventResumeDeps } from './work-event-resume';
  */
 
 export interface OrchestratorRouteDeps {
+  reconcileWorkflows?: (deadline: number) => Promise<void>;
   store: OrchestratorStore;
   sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
   executeModelWork?: (deadline: number) => Promise<void>;
@@ -976,6 +977,12 @@ export async function handleReconcile(
     // ten-second claim request. Every choice rechecks the requesting grant;
     // the ordinary claim transaction still enforces the executor grant.
     const rerouted = await deps.orchestrator.rerouteQueued();
+    const workflowDeadline = Math.min(modelDeadline, Date.now() + 5000);
+    await withinDeadline(
+      deps.reconcileWorkflows?.(workflowDeadline),
+      workflowDeadline,
+      'Workflows',
+    );
     // Enqueue any missed open-PR remediations before the single outbox drain
     // below so newly minted `dispatch-run` entries share `drained` and its
     // failed-entry exclusion without a second drain pass.

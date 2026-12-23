@@ -103,7 +103,7 @@ const sectionOrder = () =>
   screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 describe('native item page', () => {
-  it('links only the current failed restore to the existing fresh session controls', () => {
+  it('links only the current failed restore to the existing fresh session controls', async () => {
     const failed = {
       ...parkedItem,
       state: 'failed' as const,
@@ -120,9 +120,12 @@ describe('native item page', () => {
       'href',
       '#item-actions',
     );
-    expect(document.getElementById('item-actions')).toContainElement(
-      screen.getByRole('checkbox', { name: 'Start a new session' }),
-    );
+    const reply = screen.getByRole('button', { name: /Reply/i });
+    expect(document.getElementById('item-actions')).toContainElement(reply);
+    fireEvent.click(reply);
+    expect(
+      await screen.findByRole('checkbox', { name: 'Start a new session' }),
+    ).not.toBeChecked();
     cleanup();
     renderDetail({ ...failed, state: 'running' });
     expect(screen.queryByRole('link', { name: 'Go to Actions' })).toBeNull();
@@ -402,8 +405,6 @@ describe('GitHub item page', () => {
     expect(screen.getByTestId('item-summary-state')).toHaveTextContent(
       'parked',
     );
-    expect(
-      screen.getByRole('textbox', { name: 'Reply to the agent' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument();
   });
 });

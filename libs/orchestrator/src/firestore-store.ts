@@ -112,6 +112,9 @@ import {
   type TaskListCursor,
   type TaskSortKey,
   type VersionedTask,
+  type WorkflowChild,
+  workflowDocumentSchema,
+  type WorkflowTransaction,
 } from './store';
 
 /** The two fields `listRunRefsWithSummary` projects from a run document. */
@@ -222,6 +225,7 @@ class ReviewBudgetReadError extends Error {}
 
 export class FirestoreStore implements OrchestratorStore {
   readonly #firestore: Firestore;
+  readonly #workflows: CollectionReference;
   readonly #tasks: CollectionReference;
   readonly #runs: CollectionReference;
   readonly #issueSnapshots: CollectionReference;
@@ -270,6 +274,7 @@ export class FirestoreStore implements OrchestratorStore {
       .collection(`${prefix}review-budget`)
       .doc('charges');
     this.#sourceWorkIds = this.#firestore.collection(`${prefix}work-sources`);
+    this.#workflows = this.#firestore.collection(prefix + 'workflows');
     this.#tasks = this.#firestore.collection(`${prefix}tasks`);
     this.#runs = this.#firestore.collection(`${prefix}runs`);
     this.#issueSnapshots = this.#firestore.collection(
@@ -348,6 +353,90 @@ export class FirestoreStore implements OrchestratorStore {
       if (cooldown === undefined) tx.delete(ref);
       else tx.set(ref, cooldown);
     }
+  }
+
+  async readWorkflow(id: string) {
+    const doc = await this.#workflows.doc(id).get();
+    return doc.exists ? workflowDocumentSchema.parse(doc.data()) : undefined;
+  }
+  async recentWorkflows(owner: string) {
+    const page = await this.#workflows
+      .where('owner', '==', owner)
+      .orderBy(FieldPath.documentId())
+      .limitToLast(50)
+      .get();
+    return page.docs
+      .reverse()
+      .map((doc) => workflowDocumentSchema.parse(doc.data()));
+  }
+  async activeWorkflowIds(workId?: string) {
+    const query =
+      workId === undefined
+        ? this.#workflows.where('active', '==', true)
+        : this.#workflows.where('workIds', 'array-contains', workId);
+    return (await readAllPages(query.select(), FIRESTORE_READ_PAGE_SIZE)).map(
+      (doc) => doc.id,
+    );
+  }
+
+  /** Serialize step release against the parent, cancellation and all current
+   * prerequisites. New task ids use create preconditions, never upserts. */
+  async transactWorkflow(input: WorkflowTransaction) {
+    const ref = this.#workflows.doc(input.id);
+    return this.#firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const current = snap.exists
+        ? workflowDocumentSchema.parse(snap.data())
+        : undefined;
+      const children = new Map<string, WorkflowChild>();
+      await Promise.all(
+        (current?.workIds ?? input.linkedIds).map(async (workId) => {
+          const anchor = { workId };
+          const doc = await tx.get(this.#taskRef(anchor));
+          if (!doc.exists) return;
+          const item = taskDocSchema.parse(doc.data());
+          const run = await tx.get(
+            this.#runRef(taskKey(anchor) + '/r' + item.task.runCount),
+          );
+          children.set(workId, {
+            ...item,
+            latest: runSchema.parse(run.data()),
+          });
+        }),
+      );
+      const change = input.decide(current, children);
+      if (!change) return current;
+      for (const decision of change.decisions) {
+        const anchor = decision.task.task;
+        if (
+          !isWorkAnchor(anchor) ||
+          decision.additionalRuns ||
+          decision.newIssueSnapshot
+        )
+          throw new Error('Invalid workflow decision');
+        const prev = children.get(anchor.workId);
+        const revision = (prev?.revision ?? 0) + 1;
+        const written = taskWrite({
+          previous: prev?.task,
+          task: decision.task,
+          stored: prev ? [prev.latest] : [],
+          written: [decision.run],
+          revision,
+        });
+        const taskDoc = { task: decision.task, revision, ...written.stored };
+        if (prev) tx.set(this.#taskRef(anchor), taskDoc);
+        else tx.create(this.#taskRef(anchor), taskDoc);
+        if (decision.run) {
+          const runRef = this.#runRef(decision.run.runId);
+          if (prev) tx.set(runRef, decision.run);
+          else tx.create(runRef, decision.run);
+        }
+        for (const entry of [...decision.outbox, ...written.events])
+          tx.set(this.#outboxRef(entry.entryId), entry);
+      }
+      tx.set(ref, workflowDocumentSchema.parse(change.document));
+      return change.document;
+    });
   }
 
   async readTask(id: TaskId): Promise<VersionedTask | undefined> {

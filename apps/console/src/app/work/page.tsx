@@ -32,6 +32,7 @@ import {
   type WorkListParams,
 } from './work-list-query';
 import { scanWorkPages } from './work-list-scan';
+import { queueName } from './work-queue';
 import { WorkReadWarnings } from './work-read-warnings';
 import {
   ClaimedIdleWorkSection,
@@ -315,7 +316,7 @@ interface WorkViewProps {
 }
 
 type WorkPageParams = WorkListParams &
-  WorkSectionParams & { view?: string; focus?: string };
+  WorkSectionParams & { view?: string; focus?: string; queue?: string };
 /** As Next delivers them: a repeated parameter arrives as an array. */
 type RawWorkPageParams = Record<string, string | string[] | undefined>;
 
@@ -328,7 +329,7 @@ export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
     // The sections' own state stays out of the Work list's query, so paging
     // stopped work or previewing a row does not re-read the list.
     // Every reader below takes one string per filter: normalize once.
-    const { stoppedCursor, sel, view, focus, ...query }: WorkPageParams =
+    const { stoppedCursor, sel, view, focus, queue, ...query }: WorkPageParams =
       firstParamValues(await route.searchParams);
     const repo = workRepoScope(query.repo);
     const isAdmin = session.user?.isAdmin === true;
@@ -357,6 +358,7 @@ export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
         <WorkHome
           repo={repo}
           focus={focus}
+          queue={queueName(queue)}
           watchedRepos={watchedRepos}
           isAdmin={isAdmin}
           canCreateWork={canCreateWork}

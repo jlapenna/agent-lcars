@@ -575,6 +575,10 @@ expected:
   parent's terminal. A remaining `rejected` report is a session the console
   does not attribute to this host or no longer shows live; it is not retried.
 
+## Workflow dependencies
+
+[Work workflows](workflows.md) joins multiple native items. The parent advances on child state changes and maintenance, separately from event-resume and single-investigator waits.
+
 ## Event-resume for dispatched Work
 
 A dispatched run of native Work that must continue after an outside event
