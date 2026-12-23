@@ -947,7 +947,8 @@ RUN claude plugin marketplace add /opt/repo-tools && \
 # reads the skills from the Claude marketplace checkouts checked below,
 # Antigravity installs EGM natively via `agy plugin install` and copies the
 # standalone skills, and Goose reads ~/.config/agents/skills (which Codex and
-# OpenCode ignore, so they see no duplicates).
+# OpenCode ignore, so they see no duplicates). Pi loads the EGM skills from
+# the Claude checkout through `--skill` in direct-runner.sh.
 RUN codex plugin marketplace add GoogleChrome/modern-web-guidance && \
     codex plugin marketplace add JetBrains/go-modern-guidelines && \
     codex plugin marketplace add google/elephant-goldfish-model && \
@@ -965,7 +966,7 @@ RUN claude plugin marketplace add GoogleChrome/modern-web-guidance && \
     test -f /home/runner/.claude/plugins/marketplaces/egm/skills/egm/SKILL.md && \
     agy plugin install /home/runner/.claude/plugins/marketplaces/egm && \
     test -f /home/runner/.gemini/config/plugins/egm/skills/egm/SKILL.md && \
-    mkdir -p /home/runner/.gemini/antigravity-cli/skills /home/runner/.config/agents/skills /home/runner/.pi/agent/skills && \
+    mkdir -p /home/runner/.gemini/antigravity-cli/skills /home/runner/.config/agents/skills && \
     for skill in googlechrome/skills/modern-web-guidance googlechrome/skills/chrome-extensions \
       goland-claude-marketplace/plugin/skills/use-modern-go; do \
       src="/home/runner/.claude/plugins/marketplaces/$skill"; \
@@ -976,7 +977,6 @@ RUN claude plugin marketplace add GoogleChrome/modern-web-guidance && \
       test -f "$skill/SKILL.md" || continue; \
       name="$(basename "$skill")"; \
       ln -sfn "$skill" "/home/runner/.config/agents/skills/$name"; \
-      ln -sfn "$skill" "/home/runner/.pi/agent/skills/$name"; \
     done
 
 # Stage the Hindsight coding-agent runtime and register hooks/MCP/skills for

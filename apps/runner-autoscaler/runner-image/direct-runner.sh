@@ -1543,6 +1543,9 @@ elif [ "$PIPELINE" = "pi" ]; then
   export PI_CODING_AGENT_DIR="$RUNNER_TEMP/pi"
   export PI_CODING_AGENT_SESSION_DIR="$PI_CODING_AGENT_DIR/sessions"
   mkdir -m 700 -p "$PI_CODING_AGENT_DIR" "$PI_CODING_AGENT_SESSION_DIR"
+  # Pi does not see user skills under its per-run agent directory, so the
+  # image's EGM skills are passed with --skill, from the checkout where their
+  # ../../resources references resolve.
   # This trusted configuration reads the mounted key on demand. No project
   # settings, extensions or MCP servers are loaded from the checkout.
   start_litellm_proxy
@@ -1585,6 +1588,7 @@ elif [ "$PIPELINE" = "pi" ]; then
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${RUNNER_PI_BIN:-/usr/local/bin/pi}" \
       --offline --no-approve --no-mcp --provider homelab --model default \
+      --skill "$HOME/.claude/plugins/marketplaces/egm/skills" \
       --session-dir "$PI_CODING_AGENT_SESSION_DIR" "${PI_SESSION_ARGS[@]}" \
       --print -- "$1" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
     return "${PIPESTATUS[0]}"

@@ -81,7 +81,7 @@ check "Hindsight OpenCode wrapper is installed" bash -c \
 check "Hindsight skill is installed for Claude, Codex and Antigravity" bash -c \
   'test -f "$1/.claude/skills/hindsight-coding-agent/SKILL.md" && test -f "$1/.agents/skills/hindsight-coding-agent/SKILL.md" && test -f "$1/.gemini/antigravity-cli/skills/hindsight-coding-agent/SKILL.md"' _ "$home"
 check "EGM plugin is installed for Claude, Antigravity and Pi" bash -c \
-  'test -f "$1/.claude/plugins/marketplaces/egm/skills/egm/SKILL.md" && test -f "$1/.gemini/config/plugins/egm/skills/egm/SKILL.md" && test -f "$1/.pi/agent/skills/egm/SKILL.md"' _ "$home"
+  'test -f "$1/.claude/plugins/marketplaces/egm/skills/egm/SKILL.md" && test -f "$1/.gemini/config/plugins/egm/skills/egm/SKILL.md"' _ "$home"
 check "image carries disabled Hindsight config with no baked token" \
   jq -e '.disabled == true and (.apiToken // null) == null' "$home/.hindsight/coding-agent.json" >/dev/null
 
