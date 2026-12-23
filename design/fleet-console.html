@@ -342,9 +342,22 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 
 .empty-note { color: var(--ink-dim); font-size: var(--text-md); padding: var(--space-3) 0; }
 /* ---- Work detail: one round, and what its agent was seen to do ---- */
-.item-events { list-style: none; padding: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
-.item-events li { padding: var(--space-2) 0; border-top: 1px solid var(--hairline); }
-.item-events time { color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.item-timeline { container-type: inline-size; overflow-wrap: anywhere; }
+.timeline-day { margin: var(--space-3) 0; font-size: var(--text-md); color: var(--ink-dim); font-weight: 500; }
+.timeline-track { margin: 0; padding: 0 0 0 5.5rem; list-style: none; }
+.timeline-track li { position: relative; padding: 0 0 var(--space-5) var(--space-4); }
+.timeline-track li:not(:last-child)::after { content: ""; position: absolute; left: 0; top: 10px; bottom: -10px; border-left: 2px solid color-mix(in srgb, var(--accent) 55%, var(--surface)); }
+.timeline-track li::before { content: ""; position: absolute; z-index: 1; left: -4px; top: 5px; width: 10px; height: 10px; background: var(--accent); outline: 3px solid var(--surface); border-radius: 50%; }
+.timeline-track time { position: absolute; right: calc(100% + var(--space-3)); top: 0; color: var(--ink-dim); font: var(--text-sm)/20px var(--f-mono); white-space: nowrap; }
+.timeline-track strong { display: block; font-size: var(--text-base); line-height: 20px; font-weight: 600; }
+.timeline-track p { margin: var(--space-1) 0 0; max-width: 72ch; font-size: var(--text-md); color: var(--ink-dim); }
+.timeline-log { list-style: none; margin: 0; padding: 0; font-size: var(--text-sm); }
+.timeline-log li { padding: var(--space-2) 0; border-top: 1px solid var(--hairline); }
+.timeline-log time { font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+@container (max-width: 460px) {
+  .timeline-track { padding-left: 6px; }
+  .timeline-track time { display: block; position: static; }
+}
 .round { display: grid; gap: var(--space-2); padding: var(--space-3) 0; }
 .round .speaker { font: 500 var(--text-xs)/var(--leading-snug) var(--f-mono); text-transform: uppercase; letter-spacing: var(--tracking-display); color: var(--ink-dim); }
 .round .said { margin: 0; }
@@ -1083,18 +1096,24 @@ function recentWorkPanel(title, states, filter) {
     </div></section>`;
 }
 function workDetailPanel() {
+  const runs = [['03:14:', 1, 42], ['03:16:', 5, 17]];
   return `<section class="panel" data-od-id="panel-work-timeline"><div>
-    <div class="panel-head"><h2>Timeline</h2><span class="count">6</span></div>
-    <details><summary>Full timeline · oldest first · UTC</summary>
-      <ol class="item-events">
-        <li><time>2026-12-21 03:14:00</time> · <a href="#round-1">Run 1</a> · Run requested · claw-investigator</li>
-        <li><time>2026-12-21 03:14:01</time> · <a href="#round-1">Run 1</a> · Dispatched · claw-investigator</li>
-        <li><time>2026-12-21 03:14:42</time> · <a href="#round-1">Run 1</a> · Run succeeded · report</li>
-        <li><time>2026-12-21 03:16:00</time> · <a href="#round-2">Run 2</a> · Run requested · claw-investigator</li>
-        <li><time>2026-12-21 03:16:05</time> · <a href="#round-2">Run 2</a> · Dispatched · claw-investigator</li>
-        <li><time>2026-12-21 03:16:17</time> · <a href="#round-2">Run 2</a> · Run succeeded · report</li>
+    <div class="panel-head"><h2>Timeline</h2></div>
+    <div class="item-timeline"><h3 class="timeline-day">21 Dec 2026 · UTC</h3>
+      <ol class="timeline-track">
+        <li><time>03:14:00</time><strong>Investigation requested</strong><p>Backup volume usage on pike</p></li>
+        <li><time>03:14:42</time><strong>The agent reported its findings</strong><p>The volume is at 41% and grew 0.3% over the last week.</p></li>
+        <li><time>03:16:00</time><strong>A reply started a follow-up</strong></li>
+        <li><time>03:16:17</time><strong>The agent reported its findings</strong><p>At 63%, steady since the retention change on the 4th.</p></li>
       </ol>
-    </details></div></section>
+      <details class="seen"><summary>Event log · 6 events</summary>
+        <ol class="timeline-log">${runs.map(([start, dispatch, total], i) => `
+          <li><time>2026-12-21 ${start}00</time> · <a href="#round-${i+1}">Run ${i+1}</a> · ${i ? 'Reply received' : 'Run requested'}</li>
+          <li><time>2026-12-21 ${start}0${dispatch}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Dispatched</li>
+          <li><time>2026-12-21 ${start}${total}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Run succeeded</li>`).join('')}
+        </ol>
+      </details>
+    </div></div></section>
     <section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">2 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
     <details><summary>Earlier rounds (1)</summary><div class="round" id="round-1" data-od-id="work-detail-round">
       <div class="speaker">user:jlapenna · api</div>

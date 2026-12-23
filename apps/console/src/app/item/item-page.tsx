@@ -287,7 +287,13 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
     <>
       {sections.source && <OpsPanel title="Source">{sections.source}</OpsPanel>}
       {sections.history && <WorkSourceEvents item={sections.history} />}
-      {sections.timeline && <ItemTimeline events={sections.timeline} />}
+      {sections.timeline && (
+        <ItemTimeline
+          events={sections.timeline}
+          title={detail.task ? detail.task.item.title : detail.item.spec.title}
+          runs={sections.history?.runs ?? detail.task?.runs ?? []}
+        />
+      )}
     </>
   );
   const actions = sections.actions && (
