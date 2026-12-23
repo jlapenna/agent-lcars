@@ -37,6 +37,7 @@ export interface GaragePublishResult {
   readonly externalId: string;
   readonly totalFiles: number;
   readonly artifact?: ArtifactSummary;
+  readonly warning?: string;
 }
 
 function collectFiles(
@@ -164,6 +165,7 @@ export async function publishGarage(
   const contentSha256 = digest.digest('hex');
 
   let artifact: ArtifactSummary | undefined;
+  let warning: string | undefined;
   if (deps.transport.mode !== 'none') {
     const upserted = await deps.transport.upsert({
       uri,
@@ -177,6 +179,8 @@ export async function publishGarage(
     });
     if (upserted.ok) {
       artifact = upserted.artifact;
+    } else {
+      warning = `Artifact uploaded to Garage, but LCARS pointer registration failed: ${upserted.error}`;
     }
   }
 
@@ -186,5 +190,6 @@ export async function publishGarage(
     externalId,
     totalFiles: allFiles.length,
     ...(artifact ? { artifact } : {}),
+    ...(warning ? { warning } : {}),
   };
 }

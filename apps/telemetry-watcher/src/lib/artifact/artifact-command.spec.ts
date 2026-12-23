@@ -365,4 +365,102 @@ describe('lcars artifact CLI commands', () => {
     expect(stored.totalFiles).toBe(35);
     expect(stored.files).toHaveLength(32);
   });
+
+  it('keeps positional files after boolean --watch on publish, warns on failed upsert, and rejects invalid --limit', async () => {
+    const dir = makeTempDir();
+    const plotFile = path.join(dir, 'plot.png');
+    fs.writeFileSync(plotFile, 'PNGDATA');
+    const docId = 'dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb';
+    let attachmentUploaded = false;
+
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/collections.list')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'col-1', name: 'Shares' }] }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/attachments.create')) {
+        attachmentUploaded = true;
+        return new Response(
+          JSON.stringify({
+            data: {
+              uploadUrl: 'https://outline.lan.jlapenna.net/upload',
+              form: {},
+              attachment: {
+                id: 'att-1',
+                url: '/api/attachments.redirect?id=att-1',
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/upload')) {
+        return new Response(null, { status: 204 });
+      }
+      if (
+        url.endsWith('/api/documents.create') ||
+        url.endsWith('/api/documents.update')
+      ) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              url: `/doc/plot-${docId}`,
+              title: 'Plot',
+              revision: 1,
+              text: 'summary',
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+
+    const failingTransport: ArtifactTransport = {
+      mode: 'session',
+      upsert: async () => ({
+        ok: false,
+        error: 'HTTP 409 artifact cap reached',
+      }),
+      list: async () => ({ ok: true, artifacts: [] }),
+      get: async () => ({ ok: true, artifact: null }),
+    };
+
+    const out: string[] = [];
+    const err: string[] = [];
+    const deps: ArtifactCommandDeps = {
+      env: { OUTLINE_AGENT_API_KEY: 'test-key' },
+      stdout: (l) => out.push(l),
+      stderr: (l) => err.push(l),
+      fetchImpl,
+      transport: failingTransport,
+    };
+
+    const code = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--title',
+        'Plot',
+        '--summary',
+        'Hi',
+        '--watch',
+        plotFile,
+      ],
+      deps,
+    );
+    expect(code).toBe(0);
+    expect(attachmentUploaded).toBe(true);
+    expect(err.join('\n')).toContain('HTTP 409 artifact cap reached');
+
+    const badLimit = await executeArtifactCommand(
+      ['list', '--limit', 'abc'],
+      deps,
+    );
+    expect(badLimit).toBe(2);
+  });
 });

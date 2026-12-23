@@ -60,7 +60,10 @@ export function defaultArtifactCommandDeps(
   };
 }
 
-function parseFlags(argv: readonly string[]): {
+function parseFlags(
+  argv: readonly string[],
+  options: { readonly watchTakesValue?: boolean } = {},
+): {
   readonly flags: Map<string, string | boolean>;
   readonly positional: string[];
 } {
@@ -81,7 +84,6 @@ function parseFlags(argv: readonly string[]): {
     '--display-name',
     '--external-id',
     '--source',
-    '--watch',
     '--session',
     '--host',
     '--work',
@@ -95,8 +97,11 @@ function parseFlags(argv: readonly string[]): {
       break;
     }
     if (arg === '--watch') {
-      const next = argv[i + 1];
-      if (next && !next.startsWith('--')) {
+      if (options.watchTakesValue) {
+        const next = argv[i + 1];
+        if (next === undefined || next.startsWith('--')) {
+          throw new Error('Missing value for --watch');
+        }
         flags.set('--watch', next);
         i += 1;
       } else {
@@ -202,6 +207,7 @@ export async function executeArtifactCommand(
             runRclone: deps.runRclone,
           },
         );
+        if (result.warning) deps.stderr(result.warning);
         deps.stdout(asJson ? JSON.stringify(result) : result.uri);
         return 0;
       }
@@ -234,7 +240,9 @@ export async function executeArtifactCommand(
     }
 
     if (sub === 'register') {
-      const { flags, positional } = parseFlags(argv.slice(1));
+      const { flags, positional } = parseFlags(argv.slice(1), {
+        watchTakesValue: true,
+      });
       const target = positional[0];
       const title = strFlag(flags, '--title');
       const provider = strFlag(flags, '--provider');
@@ -302,6 +310,12 @@ export async function executeArtifactCommand(
       const { flags } = parseFlags(argv.slice(1));
       const rawLimit = strFlag(flags, '--limit');
       const limit = rawLimit ? Number(rawLimit) : DEFAULT_ARTIFACT_LIST_LIMIT;
+      if (!Number.isInteger(limit) || limit < 1) {
+        deps.stderr(
+          `Invalid --limit value "${rawLimit}": expected a positive integer`,
+        );
+        return 2;
+      }
       const res = await transport.list({
         sessionId: strFlag(flags, '--session'),
         host: strFlag(flags, '--host'),

@@ -152,10 +152,17 @@ async function outlineApi<T>(
     },
     body: JSON.stringify(body),
   });
-  const payload = (await res.json()) as { data?: T; message?: string };
-  if (!res.ok || payload.data === undefined) {
+  const rawBody = await res.text();
+  let payload: { data?: T; message?: string } | undefined;
+  try {
+    payload = JSON.parse(rawBody) as { data?: T; message?: string };
+  } catch {
+    payload = undefined;
+  }
+  if (!res.ok || payload?.data === undefined) {
+    const detail = payload?.message ?? rawBody.slice(0, 200).trim();
     throw new Error(
-      `Outline ${method} failed: HTTP ${res.status} ${payload.message ?? ''}`.trim(),
+      `Outline ${method} failed: HTTP ${res.status} ${detail}`.trim(),
     );
   }
   return payload.data;
@@ -513,6 +520,8 @@ export async function publishOutline(
           }
         }
       }
+    } else {
+      watchWarning = `Artifact published to Outline, but LCARS pointer registration failed: ${upserted.error}`;
     }
   }
 
