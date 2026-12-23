@@ -29,8 +29,8 @@ POST JSON to `/api/work/v1/interactions`. Use the Work bearer or same-origin
 session for operators and the active native run token for agent commands.
 The generated Work contract defines the wire shapes. A run can ask, send a
 short public update or read input only on its own current coding Work. The
-operator can read and answer by Work ID. Only the new dedicated Google
-service grant with Slack scope may submit Slack events. Resolve a permitted
+operator can read and answer by Work ID. Slack operations are internal to Console. Only verified Slack deliveries
+can enter the Slack handler. Resolve a permitted
 actor for the enrolled app, team and channel at the server. Recheck current
 Work grants, pipeline and repository on every write.
 
@@ -48,7 +48,20 @@ receipts separate from conversational text and never log their contents.
 
 ## Dedicated Slack installation
 
-Use a single jlapenna app and an independent Socket Mode service. Treat the
+The dedicated jlapenna app sends Events API and interactive requests to
+`POST /api/control-plane/slack/webhook` in Console. Verify the Slack v0
+signature over the bounded original body and reject timestamps more than
+five minutes in the past before decoding JSON or form data. Answer URL
+verification only after authentication. Acknowledge accepted messages
+after durable enqueue on the existing webhook queue. Its OIDC-authenticated
+`POST /api/control-plane/slack/process` admits messages and publishes the
+current public thread view. Open modals and validate submissions inline.
+Bind actions to their thread, actor and question. Never copy answer values
+into cards. Ignore `note:` replies. Check membership, private channel name
+and sharing status before using the bot. Use the Work outbox and pending
+interaction notices to request refreshes. No separate worker is required.
+
+Treat the
 verified root timestamp as an opaque string. Reserve a Work ULID once per app,
 team, channel and root. Duplicate root delivery reuses that admission. Replies
 resolve the existing binding and never start a second item. Ignore bot echoes
@@ -61,7 +74,7 @@ Slack publishing is opt-in. Keep the legacy Sprinkles webhook completely
 separate by checking the immutable origin principal before any delivery.
 Never reassign historic threads. Disable the old intake and drain outstanding
 Sprinkles work before retiring the old grant and receiver. New traffic must
-never fall back to that webhook. Disabling the adapter leaves Console usable.
+never fall back to that webhook. Disabling Slack intake leaves Console usable.
 
 ### Repository routing
 
@@ -70,4 +83,4 @@ workspace. The mapping is one-to-one. Reject duplicate channel IDs and duplicate
 repository names ignoring case. Resolve the exact team, app and channel ID
 before admission or delivery. No global repository default or message prefix
 can override this policy. Persist the binding with its original repository
-and refuse drift. The initial proposed pair is #agent-lcars and jlapenna/agent-lcars.
+and refuse drift. The initial pair is #agent-lcars and jlapenna/agent-lcars.
