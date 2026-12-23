@@ -65,9 +65,9 @@ Decisions the prototype already carries:
   to the admitted work until dismissed.
 - Work detail folds earlier rounds and technical evidence. Actions and
   deliverables follow the latest exchange, ahead of source and run history.
-  After Source, Timeline connects runs by UTC day. Each run links to its
-  details and shows its outcome and elapsed time between observations.
-  Expand one run or all runs for exact times and gaps between events.
+  After Source, Timeline shows the request, setbacks and recovery, decisions,
+  and the agent's outcome. Expand **Event log** for every UTC observation
+  and links to the runs.
   The conversation shows each round as its human turn, the agent's turn and, under
   the agent's turn, a disclosure with two small dim lines of what the run's worker saw the agent
   do: its tool calls by kind, then the harness, stop reason, tokens, context,

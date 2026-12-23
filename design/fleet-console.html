@@ -342,45 +342,21 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 
 .empty-note { color: var(--ink-dim); font-size: var(--text-md); padding: var(--space-3) 0; }
 /* ---- Work detail: one round, and what its agent was seen to do ---- */
-.item-timeline { container-type: inline-size; }
-.timeline-day { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-md); font-weight: 600; }
-.timeline-track, .timeline-track ol { margin: 0; padding: 0; list-style: none; }
-.timeline-track { padding-left: 7rem; font-size: var(--text-md); overflow-wrap: anywhere; }
-/* Connect the centres of consecutive milestones, including wrapped rows. */ .timeline-track > li:not(:last-child) > .timeline-row::after, .timeline-row:has(+ ol:not([hidden]))::after, .timeline-step:not(:last-child)::after, .timeline-track > li:not(:last-child) .timeline-step::after { content: ''; position: absolute; left: 0; top: 22px; bottom: -22px; border-left: 2px solid color-mix(in srgb, var(--accent) 55%, var(--surface)); }
-.timeline-track .timeline-step::after { top: 17px; }
-.timeline-track .timeline-row:has(+ ol:not([hidden]))::after, .timeline-track .timeline-step:not(:last-child)::after { bottom: -17px; }
-.timeline-row { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: var(--target-min); padding-left: var(--space-4); }
-.timeline-row::before { z-index: 1; content: ''; position: absolute; left: -5px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); outline: 3px solid var(--surface); }
-.timeline-row time { position: absolute; right: calc(100% + var(--space-3)); top: 13px; white-space: nowrap; color: var(--ink-dim); font: var(--text-sm)/18px var(--f-mono); }
-.timeline-row a { display: flex; align-items: center; min-height: var(--target-min); font-weight: 600; }
-.timeline-toggle, .timeline-all { background: none; border: 0; cursor: pointer; color: var(--accent-ink); padding: 0; font: inherit; min-height: var(--target-min); }
-.timeline-all { margin-left: auto; font-size: var(--text-md); }
-.timeline-toggle { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); text-align: left; }
-.timeline-label { color: var(--ink); margin-right: auto; }
-.timeline-elapsed, .timeline-info { font-size: var(--text-sm); color: var(--ink-dim); }
-.timeline-elapsed { font-family: var(--f-mono); }
-.timeline-count { white-space: nowrap; }
-.timeline-count::after { content: ''; display: inline-block; border-block: 4px solid transparent; border-left: 6px solid currentColor; margin-left: var(--space-2); }
-.timeline-toggle[aria-expanded='true'] .timeline-count::after { transform: rotate(90deg); }
-.timeline-toggle:hover .timeline-count, .timeline-all:hover { text-decoration: underline; }
-.timeline-step { min-height: 34px; align-items: baseline; padding-block: var(--space-2); }
-.timeline-step::before { width: 6px; height: 6px; left: -2px; top: 14px; background: var(--ink-dim); }
-.timeline-step time { top: 8px; }
-.timeline-info { display: block; }
-.timeline-elapsed { white-space: nowrap; }
-@container (min-width: 661px) {
-.timeline-toggle .timeline-elapsed { width: 8ch; text-align: right; }
-.timeline-step .timeline-elapsed { margin-left: auto; margin-right: 6rem; }
-}
-@container (max-width: 660px) {
-.timeline-track { padding-left: 6px; }
-.timeline-row { flex-wrap: wrap; row-gap: 0; }
-.timeline-row time { position: static; }
-.timeline-step .timeline-elapsed { order: -1; }
-.timeline-step time { order: -2; }
-.timeline-toggle { flex-basis: 100%; padding-bottom: var(--space-2); }
-.timeline-label, .timeline-step .timeline-description { width: 100%; }
-.timeline-count { margin-left: auto; }
+.item-timeline { container-type: inline-size; overflow-wrap: anywhere; }
+.timeline-day { margin: var(--space-3) 0; font-size: var(--text-md); color: var(--ink-dim); font-weight: 500; }
+.timeline-track { margin: 0; padding: 0 0 0 5.5rem; list-style: none; }
+.timeline-track li { position: relative; padding: 0 0 var(--space-5) var(--space-4); }
+.timeline-track li:not(:last-child)::after { content: ""; position: absolute; left: 0; top: 10px; bottom: -10px; border-left: 2px solid color-mix(in srgb, var(--accent) 55%, var(--surface)); }
+.timeline-track li::before { content: ""; position: absolute; z-index: 1; left: -4px; top: 5px; width: 10px; height: 10px; background: var(--accent); outline: 3px solid var(--surface); border-radius: 50%; }
+.timeline-track time { position: absolute; right: calc(100% + var(--space-3)); top: 0; color: var(--ink-dim); font: var(--text-sm)/20px var(--f-mono); white-space: nowrap; }
+.timeline-track strong { display: block; font-size: var(--text-base); line-height: 20px; font-weight: 600; }
+.timeline-track p { margin: var(--space-1) 0 0; max-width: 72ch; font-size: var(--text-md); color: var(--ink-dim); }
+.timeline-log { list-style: none; margin: 0; padding: 0; font-size: var(--text-sm); }
+.timeline-log li { padding: var(--space-2) 0; border-top: 1px solid var(--hairline); }
+.timeline-log time { font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+@container (max-width: 460px) {
+  .timeline-track { padding-left: 6px; }
+  .timeline-track time { display: block; position: static; }
 }
 .round { display: grid; gap: var(--space-2); padding: var(--space-3) 0; }
 .round .speaker { font: 500 var(--text-xs)/var(--leading-snug) var(--f-mono); text-transform: uppercase; letter-spacing: var(--tracking-display); color: var(--ink-dim); }
@@ -1119,33 +1095,24 @@ function recentWorkPanel(title, states, filter) {
     <table class="record-table"><thead><tr><th>Pri</th><th>Item</th><th>Agent</th><th>State</th><th class="num">Updated</th></tr></thead><tbody>${rows}</tbody></table>
     </div></section>`;
 }
-function toggleTimeline(button) {
-  const panel = button.closest('.panel');
-  const controls = [...panel.querySelectorAll('.timeline-toggle')];
-  const all = panel.querySelector('.timeline-all');
-  const expand = button === all ? all.textContent === 'Expand all' : button.getAttribute('aria-expanded') === 'false';
-  for (const control of controls) {
-    if (button !== all && button !== control) continue;
-    control.setAttribute('aria-expanded', String(expand));
-    control.parentElement.nextElementSibling.hidden = !expand;
-  }
-  all.textContent = controls.every(control => control.getAttribute('aria-expanded') === 'true') ? 'Collapse all' : 'Expand all';
-}
 function workDetailPanel() {
   const runs = [['03:14:', 1, 42], ['03:16:', 5, 17]];
   return `<section class="panel" data-od-id="panel-work-timeline"><div>
-    <div class="panel-head"><h2>Timeline</h2><span class="count">6 events</span><button class="timeline-all" onclick="toggleTimeline(this)">Expand all</button></div>
+    <div class="panel-head"><h2>Timeline</h2></div>
     <div class="item-timeline"><h3 class="timeline-day">21 Dec 2026 · UTC</h3>
-      <ol class="timeline-track">${runs.map(([start, dispatch, total], i) => `
-        <li><div class="timeline-row"><time>${start}00</time><a href="#round-${i+1}">Run ${i+1}</a>
-          <button class="timeline-toggle" aria-expanded="false" onclick="toggleTimeline(this)"><span class="timeline-label">Run requested</span><span class="state ok">Succeeded</span><span class="timeline-elapsed">${total}s</span><span class="timeline-count">3 events</span></button></div>
-          <ol hidden>
-            <li class="timeline-row timeline-step"><time>${start}00</time><span class="timeline-description">Run requested<span class="timeline-info">claw-investigator</span></span></li>
-            <li class="timeline-row timeline-step"><time>${start}0${dispatch}</time><span class="timeline-description">Dispatched<span class="timeline-info">claw-investigator</span></span><span class="timeline-elapsed">+${dispatch}s</span></li>
-            <li class="timeline-row timeline-step"><time>${start}${total}</time><span class="timeline-description">Run succeeded<span class="timeline-info">report</span></span><span class="timeline-elapsed">+${total-dispatch}s</span></li>
-          </ol>
-        </li>`).join('')}
+      <ol class="timeline-track">
+        <li><time>03:14:00</time><strong>Investigation requested</strong><p>Backup volume usage on pike</p></li>
+        <li><time>03:14:42</time><strong>The agent reported its findings</strong><p>The volume is at 41% and grew 0.3% over the last week.</p></li>
+        <li><time>03:16:00</time><strong>A reply started a follow-up</strong></li>
+        <li><time>03:16:17</time><strong>The agent reported its findings</strong><p>At 63%, steady since the retention change on the 4th.</p></li>
       </ol>
+      <details class="seen"><summary>Event log · 6 events</summary>
+        <ol class="timeline-log">${runs.map(([start, dispatch, total], i) => `
+          <li><time>2026-12-21 ${start}00</time> · <a href="#round-${i+1}">Run ${i+1}</a> · ${i ? 'Reply received' : 'Run requested'}</li>
+          <li><time>2026-12-21 ${start}0${dispatch}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Dispatched</li>
+          <li><time>2026-12-21 ${start}${total}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Run succeeded</li>`).join('')}
+        </ol>
+      </details>
     </div></div></section>
     <section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">2 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
     <details><summary>Earlier rounds (1)</summary><div class="round" id="round-1" data-od-id="work-detail-round">

@@ -202,14 +202,17 @@ source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
 
-Timeline shows a connected vertical sequence of milestones, oldest first,
-grouped by UTC day and then by consecutive events from the same run.
-Show the run link, trigger, recorded outcome when known, event count and
-time from first to last observation. Separate retries and interleaved runs
-stay in order. Item-only events between observations of the same run remain
-in place and are identified as item events. Other item events stand alone.
-Expand one group or all groups to see each step, its exact UTC time, details
-and gaps between steps. Single events need no expansion. The timeline interleaves
+Timeline tells the story of the work, oldest first on a connected time axis
+by UTC day. Lead with the request, what interrupted it, how it resumed and
+what the agent reported or still needs. Use the item's title and concise,
+attributed result excerpts. Distinguish a successful attempt from a merged
+deliverable. Combine repeated failures and their automatic retries when the
+record supports it. Surface waits of at least a minute between dispatch and
+runner claim. Keep routine startup, heartbeat and session evidence out of
+the main story. Do not infer a cause or outcome from missing evidence.
+
+An in-place Event log retains every observation, exact UTC time, details and
+links to run records. It interleaves
 the runs' recorded transitions (including repeated states, retries, replies,
 interventions and results) with source observations, queue and provider
 milestones, session starts and last activity, delivery observations and item
