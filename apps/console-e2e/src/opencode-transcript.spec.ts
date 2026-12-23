@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, test } from '@playwright/test';
 
 import { resetCliSessions } from './seed';
@@ -275,6 +277,25 @@ test('refreshes a local OpenCode 2 export and restores the selected archive', as
   await expect(page.getByTestId('transcript-result-banner')).toContainText(
     'interrupted',
   );
+  await page.getByLabel('Filter by tool').selectOption('shell');
+  await expect(page.getByText('2 matching events')).toBeVisible();
+  await page.getByLabel('Search loaded events').fill('command failed');
+  await expect(page.getByText('1 matching events')).toBeVisible();
+  await page.getByRole('button', { name: 'Next failure (1)' }).click();
+  await expect(page.getByText('Failure 1 of 1')).toBeVisible();
+  await expect(
+    page.getByText('Local command failed', { exact: true }),
+  ).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export loaded ATIF' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('session.atif.jsonl');
+  const text = await readFile(await download.path(), 'utf8');
+  expect(text).toContain('ATIF-v2.0');
+  expect(text).toContain('Inspect the local export');
+  expect(text).toContain('Local command failed');
+  await page.getByRole('button', { name: 'Follow latest' }).click();
+  await page.getByRole('button', { name: 'Pause following' }).click();
   await page.getByRole('button', { name: 'Original events' }).click();
   await page.getByText('tool result', { exact: true }).click();
   await expect(
@@ -282,4 +303,32 @@ test('refreshes a local OpenCode 2 export and restores the selected archive', as
   ).toBeVisible();
   await page.getByRole('button', { name: 'Stop following' }).click();
   await expect(page.getByText('Audit the OpenCode archive.')).toBeVisible();
+});
+
+test('shows and revokes a live CLI window without reloading the detail page', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/sessions/e2e-cli-session-live');
+  await expect(page.getByTestId('live-dashboard-status')).toContainText(
+    'Live updates connected',
+  );
+  const shared = page.getByText('Shared from the foreground CLI.');
+  await expect(shared).toHaveCount(0);
+  expect(
+    (
+      await request.post('/api/e2e/seed', { data: { action: 'share-live' } })
+    ).ok(),
+  ).toBe(true);
+  await expect(shared).toBeVisible({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Follow latest' }).click();
+  expect(
+    (
+      await request.post('/api/e2e/seed', { data: { action: 'revoke-live' } })
+    ).ok(),
+  ).toBe(true);
+  await expect(shared).toHaveCount(0, { timeout: 20000 });
+  await expect(page.getByTestId('cli-transcript-state')).toContainText(
+    'expired',
+  );
 });

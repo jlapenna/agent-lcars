@@ -9,7 +9,9 @@ import {
   antigravityAdapter,
   claudeCodeAdapter,
   CLI_TRANSCRIPT_SAFETY_MAX_BYTES,
+  type CliTranscriptArchive,
   codexAdapter,
+  type LiveTranscriptWindow,
   MAX_TRANSCRIPT_LINE_BYTES,
   SESSION_WRITTEN_AT_FIELD,
   type SessionDoc,
@@ -17,13 +19,14 @@ import {
 import { FieldValue, Firestore } from '@google-cloud/firestore';
 import { Storage } from '@google-cloud/storage';
 
+import { followCliTranscript } from './cli-transcript-follow';
 import { loadHookClientConfig } from './hook/hook-config';
 import { matchesRepoAllowlist } from './hook/repo-allowlist';
 import { readTranscriptLinesFromFd } from './read-transcript-lines';
 import { resolveSessionId } from './session-id';
 
 export const CLI_ARCHIVE_USAGE =
-  'usage: lcars session archive --consent <transcript.jsonl> | --revoke';
+  'usage: lcars session archive --consent <transcript.jsonl> [--follow] | --revoke';
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const PREFIX = 'cli-consented-v1/';
 const UPLOAD_CHUNK_BYTES = 64 * 1024;
@@ -61,10 +64,10 @@ export function cliArchiveRetentionReady(metadata: unknown): boolean {
   });
 }
 
-type ArchiveSession = Pick<
+export type ArchiveSession = Pick<
   SessionDoc,
   'sessionId' | 'source' | 'agent' | 'repo'
-> & { host?: string };
+> & { host?: string; cliTranscriptArchive?: CliTranscriptArchive };
 export interface CliArchiveDependencies {
   env: NodeJS.ProcessEnv;
   now: () => Date;
@@ -72,6 +75,13 @@ export interface CliArchiveDependencies {
   host: string;
   repos: readonly string[];
   bucket: string;
+  updateLive?: (
+    session: ArchiveSession,
+    previous: LiveTranscriptWindow | undefined,
+    next: LiveTranscriptWindow | undefined,
+  ) => Promise<boolean>;
+  onLiveStart?: () => void;
+  changes?: (file: string) => AsyncIterable<void>;
   maxBytes?: number;
   maxLineBytes?: number;
   getSession: (sessionId: string) => Promise<ArchiveSession | undefined>;
@@ -245,12 +255,32 @@ function sameSession(
   );
 }
 
-/** Explicit, one-session snapshot consent; never scans or enables future uploads. */
+/** Check before upload and again inside the publication transaction. */
+function hasLiveConsent(
+  current: ArchiveSession | undefined,
+  session: ArchiveSession,
+  previous: LiveTranscriptWindow | undefined,
+) {
+  const archive = current?.cliTranscriptArchive;
+  return (
+    sameSession(current, session) &&
+    archive?.captureId === session.cliTranscriptArchive?.captureId &&
+    (archive?.status ?? 'pending') ===
+      (session.cliTranscriptArchive?.status ?? 'pending') &&
+    archive?.live?.publisher === previous?.publisher &&
+    archive?.live?.revision === previous?.revision
+  );
+}
+
+/** Explicit per-session snapshot or foreground follow. Never scans other files. */
 export async function executeCliArchiveCommand(
   args: readonly string[],
   deps: CliArchiveDependencies,
 ): Promise<{ ok: boolean; message: string }> {
+  const follow =
+    args.length === 3 && args[0] === '--consent' && args[2] === '--follow';
   if (!(
+    follow ||
     (args.length === 2 && args[0] === '--consent') ||
     (args.length === 1 && args[0] === '--revoke')
   ))
@@ -298,8 +328,6 @@ export async function executeCliArchiveCommand(
     const maxBytes = deps.maxBytes ?? CLI_TRANSCRIPT_SAFETY_MAX_BYTES;
     const maxLineBytes = deps.maxLineBytes ?? MAX_TRANSCRIPT_LINE_BYTES;
     sourceFd = openCliArchiveFd(args[1], maxBytes);
-    stagedSnapshot = createPrivateStagingSnapshot();
-    const stageFd = stagedSnapshot.fd;
     const adapter =
       sessionAgent === 'codex'
         ? codexAdapter
@@ -307,6 +335,31 @@ export async function executeCliArchiveCommand(
           ? antigravityAdapter
           : claudeCodeAdapter;
 
+    if (follow) {
+      return await followCliTranscript({
+        file: args[1],
+        fd: sourceFd,
+        deps,
+        session,
+        stillConsented: async (previous) =>
+          hasLiveConsent(
+            await deps.getSession(session.sessionId),
+            session,
+            previous,
+          ),
+        validate: (line) =>
+          validateTranscriptLine(line, sessionAgent, expectedSessionId),
+        identify: (lines) => {
+          const summaries = adapter.reduce(lines, args[1]);
+          return (
+            summaries.length === 1 &&
+            summaries[0].sessionId === expectedSessionId
+          );
+        },
+      });
+    }
+    stagedSnapshot = createPrivateStagingSnapshot();
+    const stageFd = stagedSnapshot.fd;
     let stagedBytes = 0;
     let validatedBytes = 0;
     let validatedLineCount = 0;
@@ -440,10 +493,34 @@ export function defaultCliArchiveDependencies(
     bucket,
     now: () => new Date(),
     id: randomUUID,
+    onLiveStart: () => {
+      process.stderr.write('Live sharing active. Press Ctrl-C to stop.\n');
+    },
     getSession: async (id) => {
       const doc = await ref(id).get();
       return doc.exists ? (doc.data() as ArchiveSession) : undefined;
     },
+    updateLive: (session, previous, next) =>
+      store.runTransaction(async (tx) => {
+        const doc = await tx.get(ref(session.sessionId));
+        const current = doc.data() as ArchiveSession | undefined;
+        const archive = current?.cliTranscriptArchive;
+        if (!hasLiveConsent(current, session, previous)) return false;
+        const updated: CliTranscriptArchive = {
+          ...archive,
+          status: archive?.status ?? 'pending',
+        };
+        if (next) updated.live = next;
+        else delete updated.live;
+        tx.update(doc.ref, {
+          [SESSION_WRITTEN_AT_FIELD]: FieldValue.serverTimestamp(),
+          cliTranscriptArchive:
+            !next && updated.status === 'pending' && !updated.captureId
+              ? FieldValue.delete()
+              : updated,
+        });
+        return true;
+      }),
     claim: async (session, captureId) => {
       await store.runTransaction(async (tx) => {
         const doc = await tx.get(ref(session.sessionId));
@@ -495,7 +572,7 @@ export function defaultCliArchiveDependencies(
           throw new Error('session-changed');
         tx.update(doc.ref, {
           [SESSION_WRITTEN_AT_FIELD]: FieldValue.serverTimestamp(),
-          cliTranscriptArchive: { status: 'expired' },
+          cliTranscriptArchive: { status: 'expired', captureId: randomUUID() },
           transcriptGcsUri: FieldValue.delete(),
           renderable: FieldValue.delete(),
         });
@@ -528,10 +605,16 @@ export function defaultCliArchiveDependencies(
       }
     },
     remove: async (object) => {
-      await storage
-        .bucket(bucket)
-        .file(object)
-        .delete({ ignoreNotFound: true });
+      const target = storage.bucket(bucket).file(object);
+      if (/\/live-[a-f0-9-]{36}\.jsonl$/.test(object)) {
+        // The archive bucket is versioned. A bare delete retains every tail.
+        const [metadata] = await target.getMetadata();
+        if (!metadata.generation) throw new Error('missing-generation');
+        await storage
+          .bucket(bucket)
+          .file(object, { generation: metadata.generation })
+          .delete({ ignoreNotFound: true });
+      } else await target.delete({ ignoreNotFound: true });
     },
   };
 }

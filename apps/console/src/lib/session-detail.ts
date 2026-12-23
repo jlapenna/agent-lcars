@@ -1,20 +1,103 @@
 import 'server-only';
 
 import { logger } from '@agent-lcars/logging';
-import type { SessionDoc } from '@agent-lcars/telemetry';
 import {
+  LIVE_TRANSCRIPT_BYTES,
+  LIVE_TRANSCRIPT_LEASE_MS,
+  liveTranscriptObject,
+  parseTranscriptTimeline,
+  type SessionDoc,
+} from '@agent-lcars/telemetry';
+import {
+  fetchSessionTranscript,
+  getAgentSessionTranscriptsBucketName,
   getAgentTelemetryReaderFirestore,
   getSessionDoc,
 } from '@agent-lcars/telemetry/server';
+import { isE2eTesting } from '@agent-lcars/util-server';
 
+import { getE2eTranscript } from './e2e-transcript-fixtures';
 import {
   getSessionTranscript,
   resolveSessionTranscriptTarget,
   type SessionTranscriptResult,
 } from './session-transcript';
 
+export interface LiveWindow extends SessionTranscriptResult {
+  expiresAt: string;
+  truncated: boolean;
+}
+
+export async function getLiveWindow(
+  doc: SessionDoc,
+): Promise<LiveWindow | undefined> {
+  if (doc.source !== 'cli' || !doc.repo || !doc.host) return;
+  const live = doc.cliTranscriptArchive?.live;
+  if (
+    !live ||
+    live.host !== doc.host ||
+    live.agent !== doc.agent ||
+    live.repo !== doc.repo.owner + '/' + doc.repo.name ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(doc.sessionId) ||
+    typeof live.revision !== 'string' ||
+    !/^[0-9a-f-]{36}$/.test(live.revision)
+  )
+    return;
+  const remaining = Date.parse(live.expiresAt) - Date.now();
+  if (!(remaining > 0 && remaining <= LIVE_TRANSCRIPT_LEASE_MS)) return;
+  const object = liveTranscriptObject(doc.agent, doc.sessionId, live.revision);
+  const window = { expiresAt: live.expiresAt, truncated: live.truncated };
+  try {
+    const raw = isE2eTesting()
+      ? getE2eTranscript('gs://e2e-transcripts/' + object)
+      : await fetchSessionTranscript(
+          'gs://' + getAgentSessionTranscriptsBucketName() + '/' + object,
+          LIVE_TRANSCRIPT_BYTES,
+        );
+    if (raw === undefined) return;
+    const latest = await getSessionDoc(
+      await getAgentTelemetryReaderFirestore(),
+      doc.sessionId,
+    );
+    if (
+      latest?.source !== 'cli' ||
+      latest.host !== live.host ||
+      latest.agent !== live.agent ||
+      latest.repo?.owner !== doc.repo.owner ||
+      latest.repo?.name !== doc.repo.name ||
+      latest.cliTranscriptArchive?.live?.publisher !== live.publisher ||
+      latest.cliTranscriptArchive?.live?.revision !== live.revision ||
+      Date.parse(live.expiresAt) <= Date.now()
+    )
+      return;
+    const { events, hadUnparseableLines } = parseTranscriptTimeline(
+      raw,
+      doc.agent,
+    );
+    return {
+      ...window,
+      events: events.slice(-250),
+      truncated: live.truncated || events.length > 250,
+      ...(hadUnparseableLines && {
+        warning: 'Some live records could not be read.',
+      }),
+    };
+  } catch {
+    return {
+      ...window,
+      events: [],
+      warning: 'Live transcript temporarily unavailable.',
+    };
+  }
+}
+
 export type SessionDetailResult =
-  | { status: 'ok'; doc: SessionDoc; transcript?: SessionTranscriptResult }
+  | {
+      status: 'ok';
+      doc: SessionDoc;
+      transcript?: SessionTranscriptResult;
+      live?: LiveWindow;
+    }
   | { status: 'not-found' }
   | { status: 'error'; warning: string };
 
@@ -67,5 +150,11 @@ export async function getSessionDetail(
         ? { events: [], warning: target.warning }
         : undefined;
 
-  return { status: 'ok', doc, ...(transcript && { transcript }) };
+  const live = await getLiveWindow(doc);
+  return {
+    status: 'ok',
+    doc,
+    ...(transcript && { transcript }),
+    ...(live && { live }),
+  };
 }

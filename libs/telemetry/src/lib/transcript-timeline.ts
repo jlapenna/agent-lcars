@@ -1,3 +1,6 @@
+import type { Action } from '@assistant-ui/trajectory';
+import { antigravityFold } from '@assistant-ui/trajectory/convert';
+
 import { extractAntigravityUserRequest } from './antigravity-transcript-adapter';
 import { SessionAgent } from './types';
 import { asArray, asBoolean, asRecord, asString } from './unknown-value';
@@ -368,61 +371,100 @@ function eventsFromCodexLine(
   return [];
 }
 
-/** Converts an Antigravity step line into zero or more shared timeline events. */
-function eventsFromAntigravityLine(
-  raw: Record<string, unknown>,
-  timestamp: string | undefined,
-): TranscriptTimelineEvent[] {
-  const source = asString(raw['source']);
-  const stepType = asString(raw['type']);
-  const content = asString(raw['content']);
-
-  if (stepType === 'USER_INPUT' && source === 'USER_EXPLICIT') {
-    if (!content) return [];
-    const body = extractAntigravityUserRequest(content);
-    if (!body) return [];
-    return [{ kind: 'text', role: 'user', text: body, timestamp }];
-  }
-
-  if (stepType === 'PLANNER_RESPONSE') {
-    const events: TranscriptTimelineEvent[] = [];
-    if (content && content.trim()) {
-      events.push({
-        kind: 'text',
-        role: 'assistant',
-        text: content,
-        timestamp,
-      });
+// Give each page its own fold. No persisted files are resolved from the
+// supplied log. The byte position keeps generated IDs unique across pages.
+function antigravityReader() {
+  const fold = antigravityFold({
+    path: 'brain/session/.system_generated/logs/transcript_full.jsonl',
+    session: 'session',
+  });
+  const ids = new WeakMap<Action, string>();
+  const seen = new WeakSet<Action>();
+  return (
+    raw: Record<string, unknown>,
+    line: string,
+    offset: number,
+    timestamp?: string,
+  ): TranscriptTimelineEvent[] => {
+    const type = raw['type'];
+    const content = asString(raw['content']);
+    if (type === 'USER_INPUT' && raw['source'] === 'USER_EXPLICIT') {
+      const text = content && extractAntigravityUserRequest(content);
+      return text ? [{ kind: 'text', role: 'user', text, timestamp }] : [];
     }
-    for (const tc of asArray(raw['tool_calls']) ?? []) {
-      const record = asRecord(tc);
-      const name = asString(record?.['name']);
-      if (!name) continue;
-      const args = record?.['args'] ?? {};
-      const inputJson =
-        typeof args === 'string' ? args : JSON.stringify(args, null, 2);
-      events.push({
-        kind: 'tool_use',
-        name,
-        inputJson,
-        timestamp,
-      });
+    const run = type === 'GENERIC' && raw['source'] === 'MODEL';
+    if (type !== 'PLANNER_RESPONSE' && !run) return [];
+    // Older agy logs omit the planner source and accept string arguments.
+    fold.line(
+      raw['source'] === 'MODEL'
+        ? line
+        : JSON.stringify({ ...raw, source: 'MODEL' }),
+      offset,
+    );
+    const { changed } = fold.takeChanges();
+    if (run) {
+      for (const step of changed)
+        for (const action of step.actions ?? []) {
+          if (!action.output || seen.has(action)) continue;
+          seen.add(action);
+          return [
+            {
+              kind: 'tool_result',
+              callId: ids.get(action),
+              content: content || action.error?.message || '',
+              isError: action.errored,
+              timestamp,
+            },
+          ];
+        }
+      // Page boundaries can separate a result from its call.
+      const status = asString(raw['status']) ?? '';
+      const failed = ['ERROR', 'INVALID', 'CANCELED'].includes(status);
+      const output =
+        content || asString(raw['error']) || (failed ? status : '');
+      return output
+        ? [
+            {
+              kind: 'tool_result',
+              content: output,
+              timestamp,
+              ...(failed && { isError: true }),
+            },
+          ]
+        : [];
+    }
+    const events: TranscriptTimelineEvent[] = [];
+    const sourceCalls = (asArray(raw['tool_calls']) ?? [])
+      .map(asRecord)
+      .filter(Boolean);
+    for (const step of changed) {
+      for (const part of step.content ?? [])
+        if (part.type === 'text' && part.text?.trim())
+          events.push({
+            kind: 'text',
+            role: 'assistant',
+            text: part.text,
+            timestamp,
+          });
+      for (const [index, action] of (step.actions ?? []).entries()) {
+        const callId = offset + '-' + index;
+        ids.set(action, callId);
+        const args = sourceCalls[index]?.['args'];
+        if (!sourceCalls[index]?.['name']) continue;
+        events.push({
+          kind: 'tool_use',
+          name: action.name ?? 'tool',
+          callId,
+          inputJson:
+            typeof args === 'string'
+              ? args
+              : JSON.stringify(args ?? action.arguments ?? {}, null, 2),
+          timestamp,
+        });
+      }
     }
     return events;
-  }
-
-  if (stepType === 'GENERIC' && source === 'MODEL') {
-    if (!content) return [];
-    return [
-      {
-        kind: 'tool_result',
-        content,
-        timestamp,
-      },
-    ];
-  }
-
-  return [];
+  };
 }
 
 function openCodeTime(value: unknown): string | undefined {
@@ -693,6 +735,8 @@ export function parseTranscriptTimelineChunk(
     sidechainContinuesPrevious = false;
   };
 
+  const readAntigravity =
+    agent === 'antigravity' ? antigravityReader() : undefined;
   let lineStart = 0;
   while (lineStart < usable.length) {
     const nl = usable.indexOf(0x0a, lineStart);
@@ -722,11 +766,10 @@ export function parseTranscriptTimelineChunk(
     }
 
     const timestamp = asString(raw['timestamp']) ?? asString(raw['created_at']);
-    if (agent === 'antigravity' || agent === 'pi') {
-      const lineEvents =
-        agent === 'pi'
-          ? eventsFromPiLine(raw, timestamp)
-          : eventsFromAntigravityLine(raw, timestamp);
+    if (readAntigravity || agent === 'pi') {
+      const lineEvents = readAntigravity
+        ? readAntigravity(raw, trimmed, nextByteOffset, timestamp)
+        : eventsFromPiLine(raw, timestamp);
       appendItems(events, lineEvents);
       pendingToolResults = updatePendingToolResults(
         pendingToolResults,

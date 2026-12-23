@@ -316,3 +316,107 @@ describe('explicit CLI snapshot consent', () => {
     );
   });
 });
+
+describe('foreground live consent', () => {
+  it('fences a repeated revocation during initial validation before uploading', async () => {
+    const { deps, file } = fixture();
+    const original = await deps.getSession('session-1');
+    if (!original) throw new Error('missing fixture');
+    const revoked = (captureId: string) => ({
+      ...original,
+      cliTranscriptArchive: { status: 'expired' as const, captureId },
+    });
+    vi.mocked(deps.getSession)
+      .mockResolvedValueOnce(revoked('old'))
+      .mockResolvedValue(revoked('new'));
+    deps.updateLive = vi.fn();
+    deps.changes = async function* () {
+      yield;
+    };
+    expect(
+      await executeCliArchiveCommand(['--consent', file, '--follow'], deps),
+    ).toMatchObject({ ok: false });
+    expect(deps.upload).not.toHaveBeenCalled();
+    expect(deps.updateLive).not.toHaveBeenCalled();
+  });
+  it('follows complete appends, renews without reuploading and removes the window on stop', async () => {
+    const { deps, file, uploaded } = fixture();
+    let id = 0;
+    deps.id = () => String(++id);
+    const session = await deps.getSession('session-1');
+    if (!session) throw new Error('missing fixture');
+    deps.updateLive = vi.fn<NonNullable<CliArchiveDependencies['updateLive']>>(
+      async (_, _previous, live) => {
+        vi.mocked(deps.getSession).mockResolvedValue({
+          ...session,
+          cliTranscriptArchive: { status: 'pending', live },
+        });
+        return true;
+      },
+    );
+    const original = fs.readFileSync(file, 'utf8');
+    const part = '{"type":"event_msg","payload":{';
+    deps.changes = async function* () {
+      yield;
+      expect(uploaded.bytes?.toString()).toBe(original);
+      fs.appendFileSync(file, part);
+      yield;
+      expect(deps.upload).toHaveBeenCalledTimes(1);
+      fs.appendFileSync(file, '}}\n');
+      yield;
+      expect(uploaded.bytes?.toString()).toBe(original + part + '}}\n');
+    };
+    const result = await executeCliArchiveCommand(
+      ['--consent', file, '--follow'],
+      deps,
+    );
+    expect(result.ok).toBe(true);
+    expect(deps.claim).not.toHaveBeenCalled();
+    expect(deps.updateLive).toHaveBeenCalledTimes(4);
+    expect(deps.updateLive).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ publisher: '1', revision: '3' }),
+      undefined,
+    );
+    expect(deps.remove).toHaveBeenCalledTimes(2);
+  });
+  it.each(['replaced', 'rewritten', 'mixed', 'revoked'])(
+    'stops on %s without granting fresh consent',
+    async (reason) => {
+      const { deps, file } = fixture();
+      deps.updateLive = vi
+        .fn()
+        .mockResolvedValueOnce(true)
+        .mockResolvedValue(false);
+      deps.changes = async function* () {
+        yield;
+        if (reason === 'replaced') {
+          fs.renameSync(file, file + '.old');
+          fs.copyFileSync(file + '.old', file);
+        } else if (reason === 'rewritten') {
+          fs.writeFileSync(
+            file,
+            fs.readFileSync(file, 'utf8').replace('session-1', 'session-2') +
+              '{"type":"event_msg","payload":{}}\n',
+          );
+        } else if (reason === 'revoked') {
+          fs.appendFileSync(file, '{"type":"event_msg","payload":{}}\n');
+        } else if (reason === 'mixed') {
+          fs.appendFileSync(
+            file,
+            '{"type":"session_meta","payload":{"id":"other"}}\n',
+          );
+        }
+        yield;
+        throw new Error('unexpected continuation');
+      };
+      expect(
+        (await executeCliArchiveCommand(['--consent', file, '--follow'], deps))
+          .ok,
+      ).toBe(false);
+      expect(deps.upload).toHaveBeenCalledTimes(1);
+      expect(deps.remove).toHaveBeenCalledTimes(1);
+      expect(deps.claim).not.toHaveBeenCalled();
+    },
+  );
+});
