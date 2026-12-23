@@ -195,10 +195,9 @@ test('follows a local JSONL file through a tool result and returns to the archiv
   await expect(page.getByText('First page prompt.')).toHaveCount(0);
   const call = page.getByRole('button', { name: /echo local/ });
   await expect(call).toBeVisible();
-  const row = page.locator('[data-action-id]').filter({ has: call });
-  await expect(row).toHaveAttribute('data-status', 'unknown');
+  await expect(call).toHaveAttribute('data-status', 'unknown');
   await page.evaluate(() => window.dispatchEvent(new Event('complete-tool')));
-  await expect(row).toHaveAttribute('data-status', 'done');
+  await expect(call).toHaveAttribute('data-status', 'done');
   await call.click();
   await expect(page.getByText('local output')).toBeVisible();
   await page.keyboard.press('Escape');
