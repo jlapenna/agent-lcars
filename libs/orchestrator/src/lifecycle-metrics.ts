@@ -3,8 +3,8 @@ import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
 import {
   deliveryBindingSchema,
   isLive,
-  isScheduledDream,
   isPolicyHeldAutomaticReview,
+  isScheduledDream,
   operationalInterventionSchema,
   type OutboxEntry,
   type ReviewClaimPolicy,
