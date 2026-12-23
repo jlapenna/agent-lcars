@@ -68,7 +68,9 @@ write_exe "$bin/hindsight-coding-agents" 'exit 0'
 mkdir -p "$home/.hindsight/coding-agents/dist" "$home/.config/opencode" \
   "$home/.claude/skills/hindsight-coding-agent" \
   "$home/.agents/skills/hindsight-coding-agent" \
-  "$home/.gemini/antigravity-cli/skills/hindsight-coding-agent"
+  "$home/.gemini/antigravity-cli/skills/hindsight-coding-agent" \
+  "$home/.claude/plugins/marketplaces/egm/skills/egm" \
+  "$home/.gemini/config/plugins/egm/skills/egm"
 chmod 700 "$home/.hindsight"
 (umask 077; printf '{"disabled":true}\n' > "$home/.hindsight/coding-agent.json")
 : > "$home/.hindsight/coding-agents/index.js"
@@ -76,6 +78,8 @@ chmod 700 "$home/.hindsight"
 : > "$home/.claude/skills/hindsight-coding-agent/SKILL.md"
 : > "$home/.agents/skills/hindsight-coding-agent/SKILL.md"
 : > "$home/.gemini/antigravity-cli/skills/hindsight-coding-agent/SKILL.md"
+: > "$home/.claude/plugins/marketplaces/egm/skills/egm/SKILL.md"
+: > "$home/.gemini/config/plugins/egm/skills/egm/SKILL.md"
 cp -R "$repo_root/agents/opencode/hindsight" "$home/.config/opencode/hindsight"
 # Real SQLite/schema behavior is tested by the image's two build layers.
 write_exe "$lib/check-opencode-store.sh" 'exit 0'
