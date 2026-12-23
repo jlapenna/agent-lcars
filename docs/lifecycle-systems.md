@@ -63,6 +63,10 @@ result for the current claim and a complete resume request counts. Missing
 reports, including those from older runners, leave the outcome unconfirmed.
 Only matching activity in the requested session on this run after both
 restoration and provider startup confirms the agent continued the conversation.
+At completion, retain that activity time on the run when available so a
+later resume of the same session cannot erase the confirmation. A missing
+or unavailable telemetry read leaves continuation unconfirmed and never
+blocks settlement.
 A restore error stops the run before the provider starts. Starting over
 requires an explicit operator choice.
 

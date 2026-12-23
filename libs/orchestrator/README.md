@@ -131,6 +131,8 @@ first heartbeat, provided it reports before the startup deadline.
 A run with both resume parameters can record one `queue.sessionRestore`
 observation on a token-authenticated heartbeat. Keep its status and server
 time with the claim, independently of the provider process start time.
+A completion may preserve the matching session activity time as
+`queue.sessionRestore.resumedAt` after restoration and provider startup.
 Releasing the claim clears its observations.
 
 A claimed run with no heartbeat becomes eligible for loss settlement at that

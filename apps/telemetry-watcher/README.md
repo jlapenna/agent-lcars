@@ -121,10 +121,11 @@ publish-then-pin scheme whose pin silently went stale for months (#29).
    `node sidecar.cjs runner resume --session-id <id> --transcript-uri
 <gcsUri> --cwd <dir>` — to download a prior session's archived
    transcript into the provider's local session store. See `src/main.ts`'s
-   `_runRunnerResumeForTesting`. Fail-soft like finalize:
-   prints nothing and never exits nonzero on a missing flag, an unsafe
-   session id, or a failed download — a broken resume degrades to a fresh
-   run rather than failing the dispatch.
+   `_runRunnerResumeForTesting`. Success prints the path of the restored
+   transcript or, after validating the export's `info.id` and successfully
+   importing it, the requested OpenCode session ID. On failure the helper
+   prints nothing and exits zero. The direct runner checks this output and
+   stops a requested resume if the restore failed.
 
 ## Archived CLI transcripts
 
