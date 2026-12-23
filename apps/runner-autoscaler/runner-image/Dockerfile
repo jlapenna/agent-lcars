@@ -947,7 +947,7 @@ RUN claude plugin marketplace add /opt/repo-tools && \
 # Third-party web, Go guidance, and EGM plugins follow their upstream default
 # branches directly, with no vendoring or review step. This layer sits after
 # the repo-tools layer, so each repo-tools-driven rebuild refreshes them.
-# Codex dispatches copy this ~/.codex; OpenCode (agents/opencode/opencode.json)
+# Codex dispatches link the installed plugin trees; OpenCode (agents/opencode/opencode.json)
 # reads the skills from the Claude marketplace checkouts checked below,
 # Antigravity installs EGM natively via `agy plugin install` and copies the
 # standalone skills, and Goose reads ~/.config/agents/skills (which Codex and
