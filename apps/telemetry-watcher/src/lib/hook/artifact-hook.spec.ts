@@ -177,4 +177,63 @@ describe('artifact-hook (Tier A & Tier B)', () => {
     expect(res).toEqual({});
     expect(isAllowedCwd).not.toHaveBeenCalled();
   });
+
+  it('nudges on Codex apply_patch and shell/exec tools writing shareable files, and OpenCode lowercase write', async () => {
+    const home = makeTempDir();
+    const outDir = path.join(home, 'scratch');
+    fs.mkdirSync(outDir, { recursive: true });
+    const pngFile = path.join(outDir, 'deck-elecrow-attachment.png');
+    const stepFile = path.join(outDir, 'deck-elecrow-open.step');
+    const htmlFile = path.join(outDir, 'report.html');
+    fs.writeFileSync(pngFile, 'PNG');
+    fs.writeFileSync(stepFile, 'STEP');
+    fs.writeFileSync(htmlFile, '<h1>ok</h1>');
+
+    // Codex exec writing PNG + STEP
+    const execRes = await evaluateArtifactHook(
+      JSON.stringify({
+        hook_event_name: 'PostToolUse',
+        session_id: 's-codex-exec',
+        cwd: outDir,
+        tool_name: 'exec',
+        tool_input: {
+          command: `python3 render.py --out ${pngFile} ${stepFile}`,
+        },
+      }),
+      { env: {}, homeDir: home, isAllowedCwd: () => true },
+    );
+    expect(execRes.tier).toBe('A');
+    expect(execRes.additionalContext).toContain(pngFile);
+    expect(execRes.additionalContext).toContain(stepFile);
+
+    // Codex apply_patch adding an HTML file
+    const patchRes = await evaluateArtifactHook(
+      JSON.stringify({
+        hook_event_name: 'PostToolUse',
+        session_id: 's-codex-patch',
+        cwd: outDir,
+        tool_name: 'apply_patch',
+        tool_input: `*** Begin Patch\n*** Add File: ${htmlFile}\n+<h1>ok</h1>\n*** End Patch`,
+      }),
+      { env: {}, homeDir: home, isAllowedCwd: () => true },
+    );
+    expect(patchRes.tier).toBe('A');
+    expect(patchRes.additionalContext).toContain(htmlFile);
+
+    // OpenCode lowercase write with filePath
+    const ocFile = path.join(outDir, 'chart.svg');
+    fs.writeFileSync(ocFile, '<svg/>');
+    const ocRes = await evaluateArtifactHook(
+      JSON.stringify({
+        hook_event_name: 'PostToolUse',
+        session_id: 's-opencode',
+        cwd: outDir,
+        tool_name: 'write',
+        tool_input: { filePath: ocFile },
+      }),
+      { env: {}, homeDir: home, isAllowedCwd: () => true },
+    );
+    expect(ocRes.tier).toBe('A');
+    expect(ocRes.additionalContext).toContain(ocFile);
+  });
 });
