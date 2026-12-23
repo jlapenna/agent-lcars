@@ -72,8 +72,11 @@ the thread. Send only public questions, updates and bounded status metadata.
 
 ### Thread controls
 
-Link the compact status directly to the Work item. Routine updates and results
-have no button row. Keep agent text in plain text blocks. Each open question
+Link the compact status directly to the Work item. Acknowledge the initial
+start at most once per thread. Resuming an item must not post another
+standalone running message. Show progress as the agent's text with a Work
+link, without repeating the running label. Preserve terminal outcomes.
+Routine updates and results have no button row. Keep agent text in plain text blocks. Each open question
 has one thread message with a single Answer button attached to the prompt.
 Parking the run, retrying delivery or sending progress must not repeat the
 question. Once answered, superseded or closed, edit that message in place to
