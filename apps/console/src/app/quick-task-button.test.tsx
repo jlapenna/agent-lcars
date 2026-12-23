@@ -194,9 +194,7 @@ describe('New work creation', () => {
     const issueCheckbox = screen.getByLabelText(/File a GitHub issue/u);
     fireEvent.click(issueCheckbox);
     expect(issueCheckbox).toBeChecked();
-    fireEvent.click(
-      screen.getByRole('checkbox', { name: /Read-only report/u }),
-    );
+    fireEvent.click(screen.getByRole('radio', { name: /Read-only report/u }));
     expect(issueCheckbox).not.toBeChecked();
     expect(issueCheckbox).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Description'), {
@@ -379,9 +377,7 @@ describe('New work creation', () => {
         files: [new File(['image'], 'screen.png', { type: 'image/png' })],
       },
     });
-    fireEvent.click(
-      screen.getByRole('checkbox', { name: /Read-only report/u }),
-    );
+    fireEvent.click(screen.getByRole('radio', { name: /Read-only report/u }));
     fireEvent.click(screen.getByRole('button', { name: 'Create work item' }));
     await waitFor(() =>
       expect(createItemWithEvidence).toHaveBeenCalledTimes(1),

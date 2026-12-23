@@ -85,12 +85,13 @@ interface Sections {
   runs?: ReactNode;
 }
 
-export function nativeItemActions(item: ItemView) {
+export function nativeItemActions(item: ItemView, workspace = false) {
   return isSourceManagedWork({ origin: item.origin, spec: item.spec }) ||
     item.state === 'canceled' ||
     (item.spec.pipeline === 'goose' && item.state === 'done') ? undefined : (
     <WorkActions
       key={item.id}
+      workspace={workspace}
       context={{
         title: item.spec.title,
         message: latestRun(item.runs)?.result?.message,

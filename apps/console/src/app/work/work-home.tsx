@@ -1,190 +1,328 @@
 import { workRepository } from '@agent-lcars/work';
-import { type ItemView, latestRun, workTitle } from '@agent-lcars/work/derive';
+import { type ItemView, workTitle } from '@agent-lcars/work/derive';
+import Link from 'next/link';
 import { Suspense } from 'react';
 
-import type { WatchedRepo } from '../../lib/watched-repo';
+import {
+  repoDisplayName,
+  repoKey,
+  type WatchedRepo,
+} from '../../lib/watched-repo';
 import { repoScopedConsoleHrefs } from '../console-hrefs';
 import { ConsoleWorkspace } from '../console-workspace';
 import { ExecutionStatus } from '../execution-status';
+import { HumanNeededSummary } from '../human-needed-summary';
 import { nativeItemActions } from '../item/item-page';
 import { LiveDashboard } from '../live-dashboard';
-import { ITEM_STATE_TONE, StateMark } from '../ops-primitives';
 import { QuickTaskButton } from '../quick-task-button';
 import { RelativeTime } from '../relative-time';
 import { getItem, listItems } from './actions';
-import { Conversation } from './conversation';
+import { clawRoundQuestion } from './event-work';
+import { QueuePreview, RepositoryScope, ThreadView } from './queue-controls';
+import { resultRefs } from './result-refs';
+import {
+  OutputLinks,
+  pullRequest,
+  requestText,
+  ThreadHistory,
+} from './thread-history';
+import {
+  groups as groupsForNavigation,
+  homeLink,
+  type Queue,
+  queueEntry,
+  workQueue,
+} from './work-queue';
 import { WorkSubnav } from './work-subnav';
 
 interface HomeProps {
   repo?: string;
   focus?: string;
+  queue: Queue;
   isAdmin: boolean;
   canCreateWork: boolean;
   watchedRepos: WatchedRepo[];
 }
 
-function homeLink(repo?: string, focus?: string) {
-  const params = new URLSearchParams();
-  if (repo) params.set('repo', repo);
-  if (focus) params.set('focus', focus);
-  return params.size ? '/work?' + params : '/work';
-}
-
-function ThreadGroup({
-  title,
-  items,
-  focus,
-  repo,
-}: Pick<HomeProps, 'focus' | 'repo'> & { title: string; items: ItemView[] }) {
-  if (!items.length) return null;
+function SelectedThread({ item }: { item: ItemView }) {
+  const { run, managed, label } = queueEntry(item);
+  const result = run?.result;
+  const request =
+    (run && clawRoundQuestion(run)) ||
+    run?.issue?.description ||
+    requestText(item.spec.description);
+  const active = item.state === 'running';
+  const instructions = run?.reply ?? request;
+  const message = active ? instructions : result?.message?.trim();
+  const repository = workRepository(item.spec);
   return (
-    <section className="thread-group">
-      <h3>
-        {title} <span>{items.length}</span>
-      </h3>
-      {items.map((item) => {
-        const message = latestRun(item.runs)?.result?.message?.trim();
-        return (
-          <a
-            key={item.id}
-            className="thread-link"
-            href={homeLink(repo, item.id)}
-            aria-current={focus === item.id ? 'page' : undefined}
-          >
-            <span className="thread-meta">
-              <StateMark tone={ITEM_STATE_TONE[item.state]}>
-                {item.state}
-              </StateMark>
-              <RelativeTime iso={item.updatedAt} variant="compact" />
-            </span>
-            <span className="thread-summary">
-              <strong>{workTitle(item)}</strong>
-              {message && item.state !== 'running' && (
-                <span className="thread-excerpt">{message.slice(0, 200)}</span>
-              )}
-            </span>
-            <small>
-              {workRepository(item.spec)} · {item.spec.pipeline}
-            </small>
-            <span className="thread-open" aria-hidden>
-              →
-            </span>
-          </a>
-        );
-      })}
-    </section>
-  );
-}
-
-async function Threads({ repo, focus }: Pick<HomeProps, 'repo' | 'focus'>) {
-  const [error, page] = await listItems({ repo, limit: 50 });
-  if (error)
-    return <p role="alert">Could not load recent work. {error.message}</p>;
-  const items = [...page.items].sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  );
-  if (!items.length)
-    return (
-      <p>
-        {page.nextCursor
-          ? 'No matches in recent work. Browse all items to search further.'
-          : 'No recent work. Start a task to see it here.'}
-      </p>
-    );
-  return (
-    <>
-      <ThreadGroup
-        title="Review next"
-        items={items.filter(
-          (i) => i.state === 'parked' || i.state === 'failed',
-        )}
-        repo={repo}
-        focus={focus}
-      />
-      <ThreadGroup
-        title="In progress"
-        items={items.filter((i) => i.state === 'running')}
-        repo={repo}
-        focus={focus}
-      />
-      <ThreadGroup
-        title="Finished"
-        items={items.filter(
-          (i) => i.state === 'done' || i.state === 'canceled',
-        )}
-        repo={repo}
-        focus={focus}
-      />
-    </>
-  );
-}
-
-async function SelectedThread({
-  id,
-  isAdmin,
-  repo,
-}: {
-  id: string;
-  isAdmin: boolean;
-  repo?: string;
-}) {
-  const [error, item] = await getItem({ id });
-  if (error || !item || (repo && repo !== workRepository(item.spec)))
-    return (
-      <p role="alert">This item is unavailable in the current workspace.</p>
-    );
-  const run = latestRun(item.runs);
-  return (
-    <>
+    <div data-state={item.state}>
       <div className="thread-meta">
-        <StateMark tone={ITEM_STATE_TONE[item.state]}>{item.state}</StateMark>
-        {workRepository(item.spec)} · {run?.pipeline ?? item.spec.pipeline}
-        <a href={'/work/' + encodeURIComponent(id)}>Full details →</a>
+        <span>
+          {repository && repository + ' · '}
+          {run?.pipeline ?? item.spec.pipeline}
+        </span>
+        <RelativeTime iso={item.updatedAt} variant="compact" />
       </div>
       <h2>{workTitle(item)}</h2>
-      {item.state === 'running' && run && <ExecutionStatus run={run} />}
-      <div className="thread-conversation">
-        {item.runs.length ? (
-          <Conversation item={item} canViewSessions={isAdmin} />
-        ) : (
-          item.spec.description
+      <ThreadView
+        rounds={item.runs.length}
+        history={<ThreadHistory item={item} />}
+        actions={nativeItemActions(item, true)}
+        context={
+          <>
+            {!active && run?.reply && (
+              <details>
+                <summary>Latest instructions</summary>
+                <p>{run.reply}</p>
+              </details>
+            )}
+            {request && (!active || run?.reply) && (
+              <details>
+                <summary>Original request</summary>
+                <p>{request}</p>
+              </details>
+            )}
+          </>
+        }
+        latest={
+          <div className="thread-answer">
+            <div className="thread-signal">
+              {label}
+              {active && run && <ExecutionStatus run={run} />}
+            </div>
+            {message && (
+              <p data-testid={active ? undefined : 'agent-turn'}>{message}</p>
+            )}
+            {!message && !active && item.state !== 'canceled' && (
+              <p>No message was recorded for this run.</p>
+            )}
+            {(result?.summary === 'park' ||
+              result?.summary === 'handoff-summary') && (
+              <HumanNeededSummary actions={result.humanNeededActions} />
+            )}
+            <OutputLinks refs={resultRefs(result)} />
+            {managed && (
+              <p>
+                Managed by its source. Open full details to trace this update.
+              </p>
+            )}
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+type Scope = Pick<HomeProps, 'repo' | 'queue' | 'focus' | 'isAdmin'>;
+
+async function Threads({ repo, queue, focus, isAdmin }: Scope) {
+  const scope = repoScopedConsoleHrefs(repo);
+  const [error, page] = await listItems({ repo, limit: 50 });
+  const groups = workQueue(page?.items ?? [], queue);
+  const rows = groups.flatMap((group) => group.rows);
+  const overview = Boolean(repo && !focus && queue === 'all');
+  const pullRequests = overview
+    ? [
+        ...new Set(
+          rows
+            .flatMap(({ item }) =>
+              item.runs.flatMap((run) => resultRefs(run.result)),
+            )
+            .filter(pullRequest),
+        ),
+      ]
+    : [];
+  const first = overview ? undefined : rows[0]?.item;
+  let selected: ItemView | undefined;
+  const id = focus ?? first?.id;
+  if (id) {
+    // Single-item reads include admitted issue snapshots for each round.
+    const [, item] = await getItem({ id });
+    if (item && (!repo || repo === workRepository(item.spec))) selected = item;
+  }
+  const index = rows.findIndex(({ item }) => item.id === selected?.id);
+  const next = rows[index + 1] ?? rows[0];
+  const home = homeLink(repo, queue);
+  const selectedHref = id && homeLink(repo, queue, id);
+  return (
+    <QueuePreview key={home} first={selectedHref} explicit={Boolean(focus)}>
+      <div
+        className="thread-layout"
+        data-overview={overview ? '' : undefined}
+        data-selected={focus ? '' : undefined}
+      >
+        <aside aria-label="Continue work" className="thread-list">
+          {overview && (
+            <div className="thread-overview">
+              <h2>{repo}</h2>
+              {pullRequests.length > 0 && (
+                <section aria-label="Linked pull requests">
+                  <h3>Linked pull requests</h3>
+                  <OutputLinks refs={pullRequests} />
+                </section>
+              )}
+            </div>
+          )}
+          <nav aria-label="Recent work" className="thread-filters">
+            {groupsForNavigation.map(([value, title]) => (
+              <Link
+                key={value}
+                prefetch={false}
+                href={homeLink(repo, value)}
+                aria-current={value === queue ? 'page' : undefined}
+              >
+                {title}
+              </Link>
+            ))}
+          </nav>
+          <div className="thread-groups">
+            {error ? (
+              <p role="alert">Could not load recent work. {error.message}</p>
+            ) : (
+              groups.map((group) => (
+                <section className="thread-group" key={group.key}>
+                  <h3>
+                    {group.title}
+                    <span>{group.rows.length}</span>
+                  </h3>
+                  {group.rows.map(({ item, run, label }) => {
+                    const excerpt =
+                      item.state === 'running'
+                        ? run?.reply
+                        : run?.result?.message;
+                    return (
+                      <Link
+                        key={item.id}
+                        prefetch={false}
+                        scroll={false}
+                        className="thread-link"
+                        data-state={item.state}
+                        href={homeLink(repo, queue, item.id)}
+                        aria-current={
+                          selected?.id === item.id ? 'page' : undefined
+                        }
+                      >
+                        <span className="thread-meta">
+                          <b>{label}</b>
+                          <RelativeTime
+                            iso={item.updatedAt}
+                            variant="compact"
+                          />
+                        </span>
+                        <strong>{workTitle(item)}</strong>
+                        {excerpt && (
+                          <span className="thread-excerpt">
+                            {excerpt.slice(0, 240)}
+                          </span>
+                        )}
+                        <small>
+                          {workRepository(item.spec) || item.spec.pipeline}
+                        </small>
+                      </Link>
+                    );
+                  })}
+                </section>
+              ))
+            )}
+            {!error && !rows.length && (
+              <p>
+                {queue === 'all' && !page.nextCursor
+                  ? 'No recent work. Choose New work to start a change or request a report.'
+                  : 'No matches in recent work.'}
+              </p>
+            )}
+          </div>
+          <div className="thread-more">
+            {page?.nextCursor && <span>Showing up to 50 recent items</span>}
+            {isAdmin && (
+              <a href={scope?.inbox ?? '/inbox'}>Answer decisions →</a>
+            )}
+            <a href={scope ? scope.work + '&view=items' : '/work?view=items'}>
+              Search all items →
+            </a>
+          </div>
+        </aside>
+        {id && (
+          <section className="thread-pane" aria-label="Selected work">
+            <div className="thread-route">
+              <Link
+                className="thread-back"
+                data-visible={focus ? '' : undefined}
+                prefetch={false}
+                href={home}
+              >
+                ← Back to work
+              </Link>
+              {repo && queue !== 'all' && (
+                <Link prefetch={false} href={homeLink(repo)}>
+                  Repository
+                </Link>
+              )}
+              {selected && (
+                <Link
+                  prefetch={false}
+                  href={'/work/' + encodeURIComponent(selected.id)}
+                >
+                  Full details ↗
+                </Link>
+              )}
+              {next && next.item.id !== selected?.id && (
+                <Link
+                  prefetch={false}
+                  href={homeLink(repo, queue, next.item.id)}
+                >
+                  Next item →
+                </Link>
+              )}
+            </div>
+            {selected ? (
+              <SelectedThread key={selected.id} item={selected} />
+            ) : (
+              <p role="alert">
+                This item is unavailable in the current workspace.
+              </p>
+            )}
+          </section>
         )}
       </div>
-      {nativeItemActions(item)}
-    </>
+    </QueuePreview>
   );
 }
 
 export function WorkHome({
   repo,
   focus,
+  queue,
   isAdmin,
   canCreateWork,
   watchedRepos,
 }: HomeProps) {
-  const scope = repoScopedConsoleHrefs(repo);
-  const home = homeLink(repo);
   return (
     <>
       {isAdmin && <LiveDashboard />}
-      <WorkSubnav current="home" repo={repo} />
-      <ConsoleWorkspace
-        variant="split"
-        ariaLabel="Developer workspace"
-        warnings={false}
+      <div
+        className="thread-tools"
+        data-selected={focus && canCreateWork ? '' : undefined}
       >
-        <div className="thread-tools">
-          <h2>Recent work</h2>
-          {repo && <a href="/work">Clear {repo} ×</a>}
-          {isAdmin && (
-            <a className="thread-inbox" href={scope?.inbox ?? '/inbox'}>
-              Answer decisions →
-            </a>
-          )}
-          <a href={scope ? scope.work + '&view=items' : '/work?view=items'}>
-            Search all items →
-          </a>
-          {canCreateWork && (
+        <WorkSubnav current="home" repo={repo} />
+        {canCreateWork && (
+          <div className="thread-launch">
+            <RepositoryScope
+              repo={repo}
+              options={[
+                {
+                  name: 'All repositories',
+                  key: '',
+                  href: homeLink(),
+                },
+                ...watchedRepos.map((r) => ({
+                  name: repoDisplayName(r),
+                  key: repoKey(r),
+                  href: homeLink(repoKey(r)),
+                })),
+              ]}
+            />
             <QuickTaskButton
               primary
               size="md"
@@ -192,32 +330,26 @@ export function WorkHome({
               initialRepoKey={repo}
               openInWorkspace
             />
-          )}
-        </div>
-        <div
-          className="thread-layout"
-          data-selected={focus && canCreateWork ? '' : undefined}
-        >
-          <aside aria-label="Continue work" className="thread-list">
-            {canCreateWork ? (
-              <Suspense fallback={<p>Loading recent work…</p>}>
-                <Threads repo={repo} focus={focus} />
-              </Suspense>
-            ) : (
-              <p>Your GitHub login has no work grant.</p>
-            )}
-          </aside>
-          {focus && canCreateWork && (
-            <section className="thread-pane" aria-label="Selected work">
-              <a className="thread-back" href={home}>
-                ← Back to work
-              </a>
-              <Suspense key={focus} fallback={<p>Loading conversation…</p>}>
-                <SelectedThread id={focus} isAdmin={isAdmin} repo={repo} />
-              </Suspense>
-            </section>
-          )}
-        </div>
+          </div>
+        )}
+      </div>
+      <ConsoleWorkspace
+        variant="split"
+        ariaLabel="Developer workspace"
+        warnings={false}
+      >
+        {canCreateWork ? (
+          <Suspense fallback={<p>Loading recent work…</p>}>
+            <Threads
+              repo={repo}
+              focus={focus}
+              queue={queue}
+              isAdmin={isAdmin}
+            />
+          </Suspense>
+        ) : (
+          <p>Your GitHub login has no work grant.</p>
+        )}
       </ConsoleWorkspace>
     </>
   );

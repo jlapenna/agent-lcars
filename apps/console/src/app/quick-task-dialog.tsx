@@ -13,6 +13,7 @@ import {
   Modal,
   NativeSelect,
   Paper,
+  Radio,
   Select,
   Stack,
   Text,
@@ -541,6 +542,27 @@ export function QuickTaskDialog({
       closeButtonProps={{ 'aria-label': 'Close' }}
     >
       <Stack gap="sm">
+        <Radio.Group
+          aria-label="Outcome"
+          value={readOnlyReport ? 'report' : 'change'}
+          onChange={(value) => {
+            setReadOnlyReport(value === 'report');
+            if (value === 'report') setFileGithubIssue(false);
+          }}
+        >
+          <div className="dialog-outcome">
+            <Radio
+              value="change"
+              label="Make a change"
+              description="Implement and verify the change."
+            />
+            <Radio
+              value="report"
+              label="Read-only report"
+              description="Return findings here without edits."
+            />
+          </div>
+        </Radio.Group>
         <Textarea
           label="Description"
           data-autofocus
@@ -549,7 +571,11 @@ export function QuickTaskDialog({
             setDescription(e.currentTarget.value);
           }}
           onKeyDown={handleSubmitShortcut}
-          placeholder="What should change, or what do you need to know?"
+          placeholder={
+            readOnlyReport
+              ? 'What should the agent investigate? What would help you decide?'
+              : 'What should change? How will you know it works?'
+          }
           autosize
           minRows={4}
           maxRows={10}
@@ -559,18 +585,6 @@ export function QuickTaskDialog({
             {lowInformationGuidance} You can still file this task as-is.
           </Text>
         )}
-        <Checkbox
-          label="Read-only report"
-          description="Return findings in Work without changing the repository."
-          checked={readOnlyReport}
-          onChange={(e) => {
-            const checked = e.currentTarget.checked;
-            setReadOnlyReport(checked);
-            if (checked) {
-              setFileGithubIssue(false);
-            }
-          }}
-        />
         <div className="dialog-settings">
           {watchedRepos.length === 1 && selectedRepo && (
             <Text size="sm">Repo · {repoKey(selectedRepo)}</Text>

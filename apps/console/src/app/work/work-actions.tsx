@@ -1,7 +1,7 @@
 'use client';
 
 import type { ItemState } from '@agent-lcars/work/derive';
-import { Button, Group, Stack, Text } from '@mantine/core';
+import { Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
@@ -71,6 +71,7 @@ export function WorkActions({
   reply,
   recipe = false,
   issueBacked = false,
+  workspace = false,
 }: {
   id: string;
   state: ItemState;
@@ -93,12 +94,14 @@ export function WorkActions({
   reply?: WorkDetailReplyAction;
   recipe?: boolean;
   issueBacked?: boolean;
+  workspace?: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   // A new round arriving through live refresh must not reopen an old dialog.
   const [replyFor, setReplyFor] = useState<string>();
   const round = latestRunId ?? id;
+  const [retryFor, setRetryFor] = useState<string>();
   const [freshRetry, setFreshRetry] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [replyText, setReplyText] = useState('');
@@ -147,6 +150,7 @@ export function WorkActions({
         showErrorToast(err.message);
         return;
       }
+      setRetryFor(undefined);
       setFreshRetry(false);
       notifications.show({ message: 'Redispatched', color: 'green' });
       router.refresh();
@@ -185,6 +189,20 @@ export function WorkActions({
     });
   };
 
+  const retryFirst = workspace && state === 'failed';
+  const retryButton = canRedispatch && (
+    <Button
+      size="compact-sm"
+      variant={retryFirst || !canReply ? 'filled' : 'default'}
+      aria-label={named('Redispatch')}
+      aria-haspopup={issueBacked ? 'dialog' : undefined}
+      disabled={isPending}
+      loading={isPending}
+      onClick={issueBacked ? () => setRetryFor(round) : runRedispatch}
+    >
+      {workspace ? 'Retry' : 'Redispatch'}
+    </Button>
+  );
   return (
     <Stack gap="xs">
       {admission?.id === id && admission.runId === latestRunId && (
@@ -216,17 +234,31 @@ export function WorkActions({
         </ReplyDialog>
       )}
       {issueBacked && canRedispatch && (
-        <NewSessionCheckbox
-          checked={freshRetry}
-          onChange={setFreshRetry}
-          disabled={isPending}
-          item={label}
-        />
+        <Modal
+          opened={retryFor === round}
+          title="Retry work"
+          onClose={() => setRetryFor(undefined)}
+        >
+          <Stack>
+            <Text>{context?.title ?? label}</Text>
+            <NewSessionCheckbox
+              checked={freshRetry}
+              onChange={setFreshRetry}
+              disabled={isPending}
+              item={label}
+            />
+            <Button onClick={runRedispatch} loading={isPending}>
+              Retry work
+            </Button>
+          </Stack>
+        </Modal>
       )}
       <Group gap="xs">
+        {retryFirst && retryButton}
         {canReply && (
           <Button
             size="compact-sm"
+            variant={retryFirst ? 'default' : 'filled'}
             aria-label={named('Reply to')}
             aria-haspopup="dialog"
             disabled={isPending}
@@ -235,18 +267,7 @@ export function WorkActions({
             {state === 'done' ? 'Follow up' : 'Reply'}
           </Button>
         )}
-        {canRedispatch && (
-          <Button
-            size="compact-sm"
-            variant={canReply ? 'default' : 'filled'}
-            aria-label={named('Redispatch')}
-            disabled={isPending}
-            loading={isPending}
-            onClick={runRedispatch}
-          >
-            Redispatch
-          </Button>
-        )}
+        {!retryFirst && retryButton}
         {canCancel && (
           <Button
             variant="subtle"

@@ -6,6 +6,7 @@ import {
   NATIVE_WORK_ID as ID,
   NATIVE_WORK_TITLE as TITLE,
   readNativeRuns,
+  seedDetailNavigationEvidence,
   WORK_ADMIN_HEADERS,
   workAdminHeaders,
 } from './util/native-work';
@@ -430,7 +431,7 @@ test('Developer workspace starts a request in a dialog and opens the admitted co
   await compose.getByText('Preview request').click();
   await expect(preview).toContainText('Review the session archive');
   await compose.getByText('Preview request').click();
-  await compose.getByRole('checkbox', { name: 'Read-only report' }).check();
+  await compose.getByRole('radio', { name: 'Read-only report' }).check();
   await page.keyboard.press('Escape');
   await expect(start).toBeFocused();
   await start.click();
@@ -438,7 +439,7 @@ test('Developer workspace starts a request in a dialog and opens the admitted co
     'Review the session archive for missing labels',
   );
   await expect(
-    compose.getByRole('checkbox', { name: 'Read-only report' }),
+    compose.getByRole('radio', { name: 'Read-only report' }),
   ).toBeChecked();
   await compose.getByRole('button', { name: 'Create work item' }).click();
   const receipt = page.getByRole('link', { name: /^Open work item/ });
@@ -455,7 +456,7 @@ test('Developer workspace starts a request in a dialog and opens the admitted co
     selected.getByRole('textbox', { name: 'Reply to the agent' }),
   ).toHaveCount(0);
   await selected.getByRole('button', { name: 'Cancel' }).click();
-  await expect(selected.getByText('canceled', { exact: true })).toBeVisible();
+  await expect(selected.getByText('Canceled', { exact: true })).toBeVisible();
 });
 
 for (const width of [390, 1280]) {
@@ -485,9 +486,7 @@ for (const width of [390, 1280]) {
     await expect(
       selected.getByRole('link', { name: /Full details/ }),
     ).toHaveAttribute('href', DETAIL);
-    await expect(
-      selected.getByRole('button', { name: 'Redispatch' }),
-    ).toBeVisible();
+    await expect(selected.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(page.getByRole('textbox')).toHaveCount(0);
     await selected.getByRole('button', { name: 'Reply', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Reply' });
@@ -516,3 +515,73 @@ for (const width of [390, 1280]) {
     ).toBeVisible();
   });
 }
+
+test('Developer workspace follows a scoped conversation across rounds', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto('/work');
+  const pane = page.getByRole('region', { name: 'Selected work' });
+  await expect(pane.getByTestId('agent-turn')).toBeInViewport();
+  await expect(
+    pane.getByRole('button', { name: 'Reply', exact: true }),
+  ).toBeInViewport();
+  const repo = 'supersprinklesracing/sprinkles';
+  await page
+    .getByRole('combobox', { name: 'Repository', exact: true })
+    .selectOption(repo);
+  await expect(page.getByRole('heading', { name: repo })).toBeVisible();
+  await page
+    .getByRole('navigation', { name: 'Recent work' })
+    .getByText('Review', { exact: true })
+    .click();
+  await expect(page).toHaveURL(/queue=review/);
+  await pane.getByRole('button', { name: /Conversation/ }).click();
+  const history = pane.getByRole('list', { name: 'Conversation' });
+  await expect(history).toContainText('Implement durable storage.');
+  await pane.getByRole('button', { name: 'Reply', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Reply to the agent' })
+    .fill('Preserve the audit trail.');
+  await page.getByRole('button', { name: 'Send reply' }).click();
+  await expect(history.getByRole('listitem')).toHaveCount(2);
+  await expect(history).toContainText('Preserve the audit trail.');
+  await expect(pane.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await pane.getByRole('link', { name: 'Repository' }).click();
+  await expect(
+    page.getByRole('heading', { name: /In progress/ }),
+  ).toBeVisible();
+});
+
+test('Developer workspace steps through the queue and links repository output', async ({
+  page,
+  request,
+}) => {
+  const seeded = await request.post('/api/e2e/seed', {
+    data: { action: 'seed-inbox', resume: true },
+  });
+  expect(seeded.ok()).toBe(true);
+  const { ref } = await seedDetailNavigationEvidence();
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto('/work');
+  const pane = page.getByRole('region', { name: 'Selected work' });
+  await expect(pane.getByRole('link', { name: /#9420/ })).toHaveAttribute(
+    'href',
+    ref,
+  );
+  await pane.getByRole('link', { name: /Next item/ }).click();
+  await expect(
+    pane.getByRole('heading', { name: 'Other repository native decision' }),
+  ).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Repository', exact: true })
+    .selectOption('supersprinklesracing/sprinkles');
+  await expect(
+    page
+      .getByRole('region', { name: 'Linked pull requests' })
+      .getByRole('link'),
+  ).toHaveAttribute('href', ref);
+  await expect(page.getByText('Other repository native decision')).toHaveCount(
+    0,
+  );
+});

@@ -110,10 +110,8 @@ describe('WorkActions', () => {
           />
         </MantineProvider>,
       );
-      if (action === 'Reply') {
-        fireEvent.click(screen.getByRole('button', { name: action }));
-        await screen.findByRole('dialog');
-      }
+      fireEvent.click(screen.getByRole('button', { name: action }));
+      await screen.findByRole('dialog');
       const fresh = screen.getByRole('checkbox', {
         name: /Start a new session/,
       });
@@ -126,7 +124,7 @@ describe('WorkActions', () => {
       await act(async () => {
         fireEvent.click(
           screen.getByRole('button', {
-            name: action === 'Reply' ? 'Send reply' : action,
+            name: action === 'Reply' ? 'Send reply' : 'Retry work',
           }),
         );
       });
@@ -135,7 +133,11 @@ describe('WorkActions', () => {
         resume: false,
         ...(action === 'Reply' ? { text: 'Rework it' } : {}),
       });
-      expect(fresh).not.toBeChecked();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: action }));
+      expect(
+        await screen.findByRole('checkbox', { name: /Start a new session/ }),
+      ).not.toBeChecked();
     },
   );
 
