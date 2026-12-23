@@ -290,6 +290,7 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
       {sections.timeline && (
         <ItemTimeline
           events={sections.timeline}
+          hasConversation={Boolean(sections.history)}
           title={detail.task ? detail.task.item.title : detail.item.spec.title}
           runs={sections.history?.runs ?? detail.task?.runs ?? []}
         />

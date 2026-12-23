@@ -7,6 +7,7 @@ import {
   NATIVE_WORK_ID,
   readNativeRuns,
   seedDetailNavigationEvidence,
+  seedNativeSummary,
 } from './util/native-work';
 import { readTaskAdmission } from './util/orchestrator-seed';
 
@@ -178,3 +179,31 @@ for (const journey of journeys) {
     );
   });
 }
+
+test('timeline opens the generated summary after a follow-up folds it away', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ending = 'The nightly backup finished at 03:12.';
+  await seedNativeSummary(
+    'The backup volume is at 41%. ' +
+      'Capacity is stable. '.repeat(12) +
+      ending,
+  );
+  await page.goto(`/work/${NATIVE_WORK_ID}`);
+  const timeline = page.getByRole('region', { name: 'Timeline' });
+  const link = timeline.getByRole('link', { name: 'Read full summary' });
+  await expect(link).toBeVisible();
+  await expect(timeline).not.toContainText(ending);
+  await page
+    .getByRole('textbox', { name: 'Reply to the agent' })
+    .fill('Check snapshots too.');
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(page.getByTestId('work-reply-confirmation')).toBeVisible();
+  await page.reload();
+  const output = page.getByTestId('agent-turn').filter({ hasText: ending });
+  await expect(output).toBeHidden();
+  await link.click();
+  await expect(output).toBeInViewport();
+  await expect(output).toBeVisible();
+});

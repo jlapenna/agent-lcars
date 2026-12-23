@@ -139,18 +139,23 @@ export function Conversation({
             channel={humanChannel}
           />
         )}
-        {(run.result?.summary === 'park' ||
-          run.result?.summary === 'handoff-summary') && (
-          <HumanNeededSummary actions={run.result.humanNeededActions} />
-        )}
-        {run.result?.message !== undefined && (
-          <AgentTurn
-            message={run.result.message}
-            report={run.result.summary === 'report'}
-            resultRef={resultRefs(run.result)}
-            sessionId={session?.sessionId}
-            canViewSessions={canViewSessions}
-          />
+        {(run.result?.message !== undefined ||
+          Boolean(run.result?.humanNeededActions?.length)) && (
+          <Stack id={`output-${run.runId}`} tabIndex={-1} gap="xs">
+            {(run.result?.summary === 'park' ||
+              run.result?.summary === 'handoff-summary') && (
+              <HumanNeededSummary actions={run.result.humanNeededActions} />
+            )}
+            {run.result?.message !== undefined && (
+              <AgentTurn
+                message={run.result.message}
+                report={run.result.summary === 'report'}
+                resultRef={resultRefs(run.result)}
+                sessionId={session?.sessionId}
+                canViewSessions={canViewSessions}
+              />
+            )}
+          </Stack>
         )}
         {run.evidence && (
           <details className="lcars-disclosure">

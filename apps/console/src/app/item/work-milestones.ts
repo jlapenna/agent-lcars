@@ -12,6 +12,7 @@ type Milestone = {
   headline: string;
   detail?: string;
   ref?: string;
+  output?: { runId: string; label: string };
 };
 
 const changes = new Map([
@@ -50,14 +51,30 @@ const failures = new Map([
 ]);
 
 const outcomes = new Map([
-  ['inbox-summary', 'The inbox summary was ready'],
-  ['report', 'The agent reported its findings'],
   ['review', 'The agent completed its review'],
   ['pull-request', 'The agent reported a pull request'],
   ['comment', 'The agent left a comment'],
   ['no-op', 'The agent reported no changes'],
   ['merged-deliverable', 'The agent reported a merged change'],
 ]);
+
+function generatedOutput(result: TimelineRun['result']) {
+  if (!result?.ok || result.summary === 'no-op') return;
+  if (result.summary === 'handoff-summary' && result.humanNeededActions?.length)
+    return {
+      headline: 'The agent generated the handoff summary',
+      kind: 'summary',
+    };
+  if (!result.message?.trim()) return;
+  if (result.summary === 'inbox-summary')
+    return {
+      headline: 'The agent generated the inbox summary',
+      kind: 'summary',
+    };
+  if (result.summary === 'report')
+    return { headline: 'The agent generated a report', kind: 'report' };
+  return { headline: 'The agent generated the final output', kind: 'output' };
+}
 
 function failure(result: TimelineRun['result'], count: number) {
   if (
@@ -167,16 +184,27 @@ export function workMilestones(
       case 'Waiting for a reply':
         add('The agent asked for a reply', answer(result?.message));
         break;
-      case 'Run succeeded':
-        add(
+      case 'Run succeeded': {
+        const output = generatedOutput(result);
+        const step: Milestone = add(
           outcomes.get(result?.summary ?? '') ??
+            output?.headline ??
             (result?.ref
               ? 'The agent shared a deliverable'
               : 'The agent finished this attempt'),
           answer(result?.message),
           result?.ref,
         );
+        if (output && runId) {
+          step.output = {
+            runId,
+            label: result?.messageOverflow
+              ? 'Read preview'
+              : `Read full ${output.kind}`,
+          };
+        }
         break;
+      }
       case 'Delivery waiting':
         add(
           detail

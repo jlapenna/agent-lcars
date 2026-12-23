@@ -17,7 +17,12 @@ function show(
 ) {
   render(
     <MantineProvider>
-      <ItemTimeline title="Daily on-duty digest" events={events} runs={runs} />
+      <ItemTimeline
+        hasConversation
+        title="Daily on-duty digest"
+        events={events}
+        runs={runs}
+      />
     </MantineProvider>,
   );
   return within(
@@ -68,7 +73,15 @@ describe('item timeline', () => {
       story.getByText(/retried automatically after each failure/),
     ).toBeVisible();
     expect(story.getByText(/8m 29s/)).toBeVisible();
-    expect(story.getByText('The inbox summary was ready')).toBeVisible();
+    expect(
+      story.getByText('The agent generated the inbox summary'),
+    ).toBeVisible();
+    const output = story.getByRole('link', { name: 'Read full summary' });
+    expect(output).toHaveAttribute('href', '#output-org%2Frepo%2342%2Fr3');
+    expect(output.closest('li')?.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-12-21T03:08:40.123Z',
+    );
     expect(story.getByText(/The backup job needs attention/)).toBeVisible();
     expect(screen.getByText('First worker heartbeat')).not.toBeVisible();
     fireEvent.click(screen.getByText(/Event log/));
@@ -114,12 +127,81 @@ describe('item timeline', () => {
       ],
     );
     expect(story.getByText(/Which volume/)).toBeVisible();
+    expect(
+      story.getByText('The agent generated the final output'),
+    ).toBeVisible();
+    expect(
+      story.getByRole('link', { name: 'Read full output' }),
+    ).toHaveAttribute('href', '#output-org%2Frepo%2342%2Fr2');
     expect(story.getByText(/reply started a follow-up/)).toBeVisible();
     expect(
       story.getByRole('link', { name: 'View deliverable' }),
     ).toHaveAttribute('href', 'https://github.com/org/repo/pull/123');
     expect(story.getByText(/waiting to merge/)).toBeVisible();
     expect(story.getByText(/org\/repo#123 merged/)).toBeVisible();
+  });
+
+  it('does not present a failed message, empty success or question as final output', () => {
+    const story = show(
+      [
+        event('01:00:01', 'Run failed', r1),
+        event('01:00:02', 'Run succeeded', r2),
+        event('01:00:03', 'Waiting for a reply', r3),
+      ],
+      [
+        { runId: r1, result: { ok: false, message: 'worker log' } },
+        { runId: r2, result: { ok: true, message: '   ' } },
+        {
+          runId: r3,
+          result: { ok: true, summary: 'park', message: 'Which storage?' },
+        },
+      ],
+    );
+    expect(story.queryByText(/generated/)).toBeNull();
+    expect(story.queryByRole('link')).toBeNull();
+  });
+
+  it('labels the link as a preview if the full answer could not be loaded', () => {
+    const story = show(
+      [event('01:00:02', 'Run succeeded', r1)],
+      [
+        {
+          runId: r1,
+          result: {
+            ok: true,
+            summary: 'report',
+            message: 'Partial result',
+            messageOverflow: {
+              sha256: 'a'.repeat(64),
+              chars: 50000,
+              bytes: 50000,
+              chunks: 1,
+            },
+          },
+        },
+      ],
+    );
+    expect(story.getByRole('link', { name: 'Read preview' })).toBeVisible();
+    expect(story.queryByText('Read full report')).toBeNull();
+  });
+
+  it('links a generated handoff to its action list even without a message', () => {
+    const story = show(
+      [event('01:00:02', 'Run succeeded', r2)],
+      [
+        {
+          runId: r2,
+          result: {
+            ok: true,
+            summary: 'handoff-summary',
+            humanNeededActions: [{ text: 'Choose storage.' }],
+          },
+        },
+      ],
+    );
+    expect(
+      story.getByRole('link', { name: 'Read full summary' }),
+    ).toHaveAttribute('href', '#output-org%2Frepo%2342%2Fr2');
   });
 
   it('preserves interleaved attempts and never borrows a claim or result across runs', () => {

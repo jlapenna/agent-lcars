@@ -1,6 +1,6 @@
 import { parseRunGeneration } from '@agent-lcars/dispatch-contracts';
 import type { ItemTimelineEvent } from '@agent-lcars/work';
-import { Anchor, Text } from '@mantine/core';
+import { Anchor, Group, Text } from '@mantine/core';
 
 import { OpsPanel } from '../ops-primitives';
 import { safeHttpUrl } from '../work/safe-url';
@@ -15,10 +15,12 @@ export function ItemTimeline({
   events,
   title,
   runs,
+  hasConversation,
 }: {
   events: ItemTimelineEvent[];
   title: string;
   runs: TimelineRun[];
+  hasConversation: boolean;
 }) {
   const utc = events.map((event) =>
     event.at.endsWith('Z')
@@ -36,7 +38,7 @@ export function ItemTimeline({
         <div className="item-timeline">
           {story.length > 0 ? (
             <ol className="timeline-track" aria-label="Work milestones">
-              {story.map(({ at, headline, detail, ref }, i) => {
+              {story.map(({ at, headline, detail, ref, output }, i) => {
                 const href = safeHttpUrl(ref);
                 const newDay =
                   at.slice(0, 10) !== story[i - 1]?.at.slice(0, 10);
@@ -50,10 +52,22 @@ export function ItemTimeline({
                     <time dateTime={at}>{at.slice(11, 19)}</time>
                     <strong>{headline}</strong>
                     {detail && <p>{detail}</p>}
-                    {href && (
-                      <Anchor href={href} size="sm">
-                        View deliverable
-                      </Anchor>
+                    {(href || (hasConversation && output)) && (
+                      <Group gap="md" mt={4}>
+                        {hasConversation && output && (
+                          <Anchor
+                            size="sm"
+                            href={`#output-${encodeURIComponent(output.runId)}`}
+                          >
+                            {output.label}
+                          </Anchor>
+                        )}
+                        {href && (
+                          <Anchor href={href} size="sm">
+                            View deliverable
+                          </Anchor>
+                        )}
+                      </Group>
                     )}
                   </li>
                 );
