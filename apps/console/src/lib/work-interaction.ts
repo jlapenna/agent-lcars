@@ -9,6 +9,8 @@ import {
 } from '@agent-lcars/work';
 import { ORPCError } from '@orpc/server';
 
+import { humanDecisionFromHandoff } from './human-ask';
+
 export interface Answer {
   requestId: string;
   actor: string;
@@ -122,14 +124,37 @@ export function transition(
   }
 }
 
+// Only the decision header is public. The rest of a run's handoff can
+// include diagnostic output or private context meant for Console.
+function slackPause(handoff?: string) {
+  const decision = humanDecisionFromHandoff(handoff);
+  if (decision) {
+    const { ask, choices } = decision;
+    if (choices[0]?.kind === 'approval')
+      return ask + '\nReview the approval in LCARS.';
+    if (!choices.length) return ask;
+    return [
+      ask,
+      ...choices.map((choice) => '• ' + choice.label),
+      'Reply in this thread with your choice.',
+    ].join('\n');
+  }
+  if (handoff?.trimStart().startsWith('Waiting on event:'))
+    return 'The agent is waiting for an external event. View the work item for details.';
+  return 'The agent paused without a public request. View the work item for details.';
+}
+
 export function project(
   id: string,
   state: string,
   record: ConversationState,
   op: Interaction['op'],
-): InteractionView {
+  handoff?: string,
+): InteractionView & { pause?: string } {
   const { runId, form, answer, update, notes } = record;
   const slack = op.startsWith('slack-');
+  const paused =
+    op === 'slack-view' && state === 'parked' && (!form || record.seen);
   return {
     id,
     state,
@@ -144,6 +169,7 @@ export function project(
         }
       : {}),
     ...(update ? { update: update.text } : {}),
+    ...(paused ? { pause: slackPause(handoff) } : {}),
     ...(op === 'inbox' && notes
       ? { notes: notes.map(({ actor, text }) => ({ actor, text })) }
       : {}),

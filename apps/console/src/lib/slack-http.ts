@@ -75,7 +75,8 @@ const result = z.object({
 
 export async function slackApi(
   token: string,
-  method: 'conversations.info' | 'chat.postMessage' | 'views.open',
+  method:
+    'conversations.info' | 'chat.postMessage' | 'chat.update' | 'views.open',
   body: object,
 ) {
   const info = method === 'conversations.info';
@@ -94,7 +95,7 @@ export async function slackApi(
       ...(info ? {} : { body: JSON.stringify(body) }),
       redirect: 'error',
       cache: 'no-store',
-      signal: AbortSignal.timeout(method === 'chat.postMessage' ? 8000 : 1800),
+      signal: AbortSignal.timeout(method.startsWith('chat.') ? 8000 : 1800),
     },
   );
   // A rate-limited message was definitively rejected. Let the queue retry.

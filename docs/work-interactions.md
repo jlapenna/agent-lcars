@@ -23,6 +23,18 @@ when the form is active. The question alone does not park a run. If the form
 is unavailable, keep the standard decision block. A continuation receives
 the submitted values in the reply and should use them without asking again.
 
+### Explaining a pause in Slack
+
+For a Slack-origin task that parks without an outstanding form, show the
+current run’s explicit `Human ask:` and validated choice labels as plain
+text in the public thread. Write that first line for channel readers.
+Explain what is blocked and the next action. A form already carries the
+question. Do not repeat it or publish submitted values. Keep the supporting
+handoff, transcript, subscription IDs and diagnostic output in Console.
+If the agent declares an event wait, describe the wait without promising
+automatic resumption. Without a public request, direct readers to the Work
+item for details. Do not infer a request from free-form handoff text.
+
 ## Protocol
 
 POST JSON to `/api/work/v1/interactions`. Use the Work bearer or same-origin
@@ -69,6 +81,29 @@ and edits. A running reply becomes input. A parked reply resumes its exact
 round. A completed item requires deliberate follow-up. Use a thread action to
 open the modal and check the actor again at submission. Keep the result in
 the thread. Send only public questions, updates and bounded status metadata.
+
+### Thread controls
+
+Keep thread controls on the first LCARS reply. Leave the human root intact.
+This acknowledgement has one compact section with an Open in LCARS link
+and a Status button. Status opens a private view of the current Work state
+without posting a reply. Retries, refreshes and resumes keep the same
+acknowledgement. Even if the first delivery already has a question or result,
+put the controls first and keep them off that content.
+
+Show progress as the agent's text without a running label. A change in state
+alone must not repost that text. If the update has already appeared, send
+only the final status. Keep agent text in plain text blocks. Each open question
+has one thread message with a single Answer button attached to the prompt.
+Parking the run, retrying delivery or sending progress must not repeat the
+question. Once answered, superseded or closed, edit that message in place to
+retire the button. Preserve the public question and omit submitted values.
+Track only the public prompt and delivery metadata needed for the edit.
+
+An authorized click on an obsolete Answer button explains privately that
+the question is closed and links to the item. Never open a newer question
+from an older button. Older Status buttons use the same private view.
+Continue to enforce actor, thread, run and question checks at submission.
 
 Slack publishing is opt-in. Keep the legacy Sprinkles webhook completely
 separate by checking the immutable origin principal before any delivery.
