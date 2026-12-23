@@ -8,6 +8,6 @@
     "@earendil-works/pi-coding-agent": "1.11.0",
     "@openai/codex": "0.179.0",
     "@opencode/cli": "2.6.6",
-    "@vectorize-io/hindsight-coding-agents": "0.9.1"
+    "@vectorize-io/hindsight-coding-agents": "0.10.1"
   }
 }
