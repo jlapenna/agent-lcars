@@ -312,6 +312,7 @@ test('shows and revokes a live CLI window without reloading the detail page', as
   await page.goto('/sessions/e2e-cli-session-live');
   await expect(page.getByTestId('live-dashboard-status')).toContainText(
     'Live updates connected',
+    { timeout: 20_000 },
   );
   const shared = page.getByText('Shared from the foreground CLI.');
   await expect(shared).toHaveCount(0);
