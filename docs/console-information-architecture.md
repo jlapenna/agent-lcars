@@ -256,7 +256,8 @@ the main story. Do not infer a cause or outcome from missing evidence.
 
 Show what decision the agent paused for. Mark the current parked round as
 waiting. When a reply starts the next round of this item, show how long
-the agent waited for a decision and when the reply resumed work. Measure
+the agent waited for a decision and when the reply resumed work. Quote
+a short excerpt of that reply if it is available in Conversation. Measure
 from the recorded pause to the reply, excluding subsequent queue time.
 Keep ordinary follow-ups and dependency waits distinct. An unmatched pause
 does not establish that anyone answered.
