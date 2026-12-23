@@ -298,6 +298,96 @@ describe('lcars artifact CLI commands', () => {
     expect(out[0]).toContain(docId);
   });
 
+  it('routes .pdf attachments through share-viewer with a download fallback link', async () => {
+    const dir = makeTempDir();
+    const pdfPath = path.join(dir, 'report.pdf');
+    fs.writeFileSync(pdfPath, '%PDF-1.4\n');
+
+    const docId = '22222222-3333-4444-5555-666666666666';
+    const attId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const { transport } = memoryTransport();
+    let updatedText = '';
+    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (target.endsWith('/collections.list')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'col-1', name: 'Shares' }] }),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith('/documents.create')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              title: 'PDF Smoke',
+              text: '',
+              revision: 1,
+              url: `/doc/${docId}`,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith('/attachments.create')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              uploadUrl: 'https://outline.lan.jlapenna.net/upload',
+              form: { key: 'k' },
+              attachment: {
+                id: attId,
+                url: `/api/attachments.redirect?id=${attId}`,
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (target === 'https://outline.lan.jlapenna.net/upload') {
+        return new Response(null, { status: 204 });
+      }
+      if (target.endsWith('/documents.update')) {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        updatedText = String(body.text ?? '');
+        return new Response(
+          JSON.stringify({
+            data: {
+              id: docId,
+              title: 'PDF Smoke',
+              text: updatedText,
+              revision: 2,
+              url: `/doc/${docId}`,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await executeArtifactCommand(
+      ['publish', 'outline', '--title', 'PDF Smoke', '--no-watch', pdfPath],
+      {
+        env: { OUTLINE_AGENT_API_KEY: 'ol_test' },
+        stdout: (l) => out.push(l),
+        stderr: (l) => err.push(l),
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        transport,
+      },
+    );
+    expect(code).toBe(0);
+    expect(err).toEqual([]);
+    expect(updatedText).toContain(
+      `https://share.lan.jlapenna.net/share-viewer/?doc=${docId}&att=${attId}&name=report.pdf`,
+    );
+    expect(updatedText).toContain(
+      `([download](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId}))`,
+    );
+  });
+
   it('refuses garage eval-history and caps >32 files in ArtifactRecord without mutating bucket', async () => {
     const dir = makeTempDir();
     const conf = path.join(dir, 'garage-rclone');
