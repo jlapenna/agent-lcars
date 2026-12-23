@@ -60,6 +60,13 @@ export type UndeliverableReason = (typeof UNDELIVERABLE_REASONS)[number];
  * leaving the program at its prompt. */
 const AT_PROMPT = new Set(['idle', 'done', 'error']);
 
+/** How long a Codex session whose recorded terminal is gone can remain
+ * invisible before it is treated as gone (covers resuming in another tab). */
+const CODEX_GONE_AFTER_MS = 15 * 60 * 1000;
+/** How long an invisible Codex session with no hook activity can remain
+ * before it is treated as gone even if a sibling still holds its old pane. */
+const CODEX_ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
+
 export interface TerminalTargetDependencies {
   readonly findCodex?: (id: string) => Promise<TargetCheck>;
   readonly readSession: (sessionId: string) => HookSessionState | undefined;
@@ -67,6 +74,7 @@ export interface TerminalTargetDependencies {
   readonly getTerminal: (address: string) => Promise<HerdrCoreAnswer>;
   /** `processStartIdentity` of a local PID. */
   readonly processStart: (pid: number) => string | undefined;
+  readonly now?: () => number;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -84,8 +92,29 @@ export async function checkTerminalTarget(
   if (session.lastKind === 'end') {
     return { kind: 'gone', reason: 'session-ended' };
   }
-  if (session.runtime === 'codex' && deps.findCodex)
-    return deps.findCodex(sessionId);
+  if (session.runtime === 'codex' && deps.findCodex) {
+    const found = await deps.findCodex(sessionId);
+    if (found.kind === 'unavailable' && found.reason === 'codex-not-visible') {
+      const lastActiveMs = Date.parse(
+        session.lastShippedAt ?? session.updatedAt,
+      );
+      const nowMs = (deps.now ?? Date.now)();
+      const ageMs = Number.isFinite(lastActiveMs) ? nowMs - lastActiveMs : 0;
+      if (ageMs >= CODEX_ABANDONED_AFTER_MS) {
+        return { kind: 'gone', reason: 'terminal-gone' };
+      }
+      if (ageMs >= CODEX_GONE_AFTER_MS && session.herdrPaneId) {
+        const pane = await deps.getTerminal(session.herdrPaneId);
+        const paneGone = !pane.ok
+          ? pane.absent ||
+            pane.error === 'not_found' ||
+            pane.error === 'finished'
+          : asRecord(pane.result)?.['state'] !== 'live';
+        if (paneGone) return { kind: 'gone', reason: 'terminal-gone' };
+      }
+    }
+    return found;
+  }
   const address = session.herdrPaneId;
   const recorded = session.herdrForeground;
   if (!address || !recorded) return { kind: 'gone', reason: 'not-addressable' };
@@ -119,19 +148,20 @@ export async function checkTerminalTarget(
   const acceptsRunning =
     status === 'working' &&
     (app === 'claude-code' || app === 'codex' || app === 'antigravity');
-  // herdr-core detects Antigravity's lifecycle from screen scraping (no Stop
-  // hook), which can freeze on `working` when a background task footer stays
-  // on screen. When LCARS's own `agy` Stop hook fired after herdr-core's last
-  // status change, the session is back at its prompt; omit `condition: 'idle'`
-  // so `hc send` does not reject on the stale screen status (dialogs stay
-  // blocked by both `status !== 'working'` here and `hc send` itself).
+  // herdr-core detects Antigravity and OpenCode lifecycle from screen scraping
+  // (no Stop hook), which can freeze on `working` (e.g. when a background task
+  // footer stays on screen). herdr-core's `status_ms` is an epoch-millisecond
+  // timestamp; when LCARS's own Stop hook fired after `status_ms`, the session
+  // is back at its prompt. Omit `condition: 'idle'` so `hc send` does not
+  // reject on the stale screen status (dialogs stay blocked by both
+  // `status !== 'working'` here and `hc send` itself).
   const statusMs = terminal['status_ms'];
   const stoppedAt =
     session.lastKind === 'stop'
       ? Date.parse(session.lastShippedAt ?? session.updatedAt)
       : Number.NaN;
-  const agyStoppedAfterStatus =
-    session.runtime === 'agy' &&
+  const hookStoppedAfterStatus =
+    (session.runtime === 'agy' || session.runtime === 'opencode') &&
     status === 'working' &&
     typeof statusMs === 'number' &&
     Number.isFinite(statusMs) &&
@@ -139,7 +169,7 @@ export async function checkTerminalTarget(
     stoppedAt > statusMs;
   // hc cannot express an exact done/error predicate. Keep the existing
   // prompt path for those states, including hc's submission-time dialog check.
-  return AT_PROMPT.has(status) || agyStoppedAfterStatus
+  return AT_PROMPT.has(status) || hookStoppedAfterStatus
     ? {
         kind: 'ready',
         address,
