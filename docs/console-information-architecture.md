@@ -447,7 +447,7 @@ These figures are defined here because they moved:
   It links `/sessions` with `window=24h`, so the list it opens holds the runs
   it counts.
 - **Agents working** (Bridge's Agents summary) counts the agents whose state
-  on Agents is `working`, over all four agents, fleet-wide; its detail counts
+  on Agents is `working`, across all dispatch pipelines fleet-wide; its detail counts
   those waiting for a runner and those cooling down. It derives the states
   with Agents' `deriveAgentStates` from the live-run and CLI session reads
   Bridge already holds, plus the provider cooldown records alone (one
