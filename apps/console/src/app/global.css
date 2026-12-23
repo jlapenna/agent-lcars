@@ -119,6 +119,23 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   text-transform: uppercase;
 }
 
+.item-events {
+  margin: 0;
+  list-style: none;
+  font-size: var(--lcars-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.item-events li {
+  padding-block: var(--lcars-space-2);
+  border-bottom: 1px solid var(--lcars-hairline-subtle);
+}
+
+.item-events time {
+  color: var(--lcars-ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- Shared disclosures ----
    Browser-default summaries left equivalent operational disclosures looking
    and behaving differently across the console: route data warnings, Inbox's

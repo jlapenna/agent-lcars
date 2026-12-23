@@ -713,6 +713,35 @@ describe('claw work read and cancel rules', () => {
     expect((await call(ctx, 'POST', `/items/${ID}/cancel`)).status).toBe(200);
   });
 
+  it('returns all transitions only for an authorized timeline read', async () => {
+    const ctx = context();
+    await call(ctx, 'PUT', `/items/${ID}`, { spec });
+    const canceled = await call(ctx, 'POST', `/items/${ID}/cancel`);
+    expect(canceled.json).not.toHaveProperty('timeline');
+    const path = `/items/${ID}?timeline=full`;
+    const detail = await call(ctx, 'GET', path);
+    expect(detail.status).toBe(200);
+    expect(detail.json.timeline).toEqual([
+      expect.objectContaining({
+        label: 'Run requested',
+        runId: `work:${ID}/r1`,
+      }),
+      expect.objectContaining({
+        label: 'Run canceled',
+        detail: expect.stringContaining(operator.principal),
+      }),
+    ]);
+    expect((await call(ctx, 'GET', `/items/${ID}`)).json).not.toHaveProperty(
+      'timeline',
+    );
+    expect((await call(ctx, 'GET', '/items')).json.items[0]).not.toHaveProperty(
+      'timeline',
+    );
+    expect(
+      (await call({ ...ctx, principal: clawAdmitter }, 'GET', path)).status,
+    ).toBe(404);
+  });
+
   it("returns a run's evidence on the item's own read, and never on a listing", async () => {
     const ctx = context();
     expect((await call(ctx, 'PUT', `/items/${ID}`, { spec })).status).toBe(201);

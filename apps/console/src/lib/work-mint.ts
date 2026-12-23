@@ -22,6 +22,7 @@ import { ORPCError } from '@orpc/server';
 import type { AnchorSessionReads } from './anchor-sessions';
 import { withHandoffActions } from './handoff-summary-work';
 import { withItemRunIssues } from './item-run-issues';
+import { itemTimeline } from './item-timeline';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
 import type { AgentProfile } from './repository-agent-runs';
 import type { AgentStore } from './repository-agent-store';
@@ -126,11 +127,15 @@ export async function viewWithEvidence(
   context: WorkContext,
   workId: string,
   task: Task,
+  timeline?: 'full',
 ) {
   const { item, runs } = await viewOf(context, workId, task);
   const store = context.runtime.store;
   return {
     ...item,
+    ...(timeline === 'full'
+      ? { timeline: itemTimeline(runs, item, task) }
+      : {}),
     runs: await withRunEvidence(store, item.runs, runs, (error) =>
       logger.error(
         'agent-lcars: run evidence unreadable for work %s; serving the item without it: %s',

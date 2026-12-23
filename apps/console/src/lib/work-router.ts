@@ -482,11 +482,11 @@ export const workRouter = os.router({
         !ownsClawWork(principal, stored.task.work)
       )
         throw errors.NOT_FOUND();
-      return viewWithEvidence(context, input.id, stored.task);
+      return viewWithEvidence(context, input.id, stored.task, input.timeline);
     }
     const task = await readWorkTask(context, input.id);
     if (task === undefined) throw errors.NOT_FOUND();
-    return viewWithEvidence(context, input.id, task.task);
+    return viewWithEvidence(context, input.id, task.task, input.timeline);
   }),
 
   list: operator.list.handler(async ({ input, context }) => {

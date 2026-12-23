@@ -1,4 +1,4 @@
-import { isSourceManagedWork } from '@agent-lcars/work';
+import { isSourceManagedWork, type ItemTimelineEvent } from '@agent-lcars/work';
 import { type ItemView, latestRun } from '@agent-lcars/work/derive';
 import { Alert, Badge, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { ArtifactList } from '@/components/artifact-list';
 
 import type { ItemAnchor } from '../../lib/item-href';
+import { itemTimeline } from '../../lib/item-timeline';
 import type { LogicalWork, LogicalWorkState } from '../../lib/logical-work';
 import type { TaskDetailResult } from '../../lib/task-detail';
 import { PipelineBadge } from '../agent-activity-panel';
@@ -33,6 +34,7 @@ import {
   WorkProvenance,
   workState,
 } from './item-summary';
+import { ItemTimeline } from './item-timeline';
 
 const LOGICAL_STATE_LABELS: Record<LogicalWorkState, string> = {
   unavailable: 'Unavailable',
@@ -44,13 +46,19 @@ const LOGICAL_STATE_LABELS: Record<LogicalWorkState, string> = {
   unknown: 'unknown',
 };
 
+type NativeItemDetail = ItemView & { timeline?: ItemTimelineEvent[] };
+
 export type GithubItemDetail = Extract<TaskDetailResult, { status: 'ok' }>;
 
 /** What an item route loaded. The anchor decides which data exists; the page
  * renders whatever sections that data supports. */
 export type ItemDetail =
   | { status: 'error'; message: string }
-  | { status: 'ok'; item: ItemView; task?: undefined }
+  | {
+      status: 'ok';
+      item: NativeItemDetail;
+      task?: undefined;
+    }
   | { status: 'ok'; task: GithubItemDetail; item?: undefined };
 
 export interface ItemPageProps {
@@ -71,12 +79,13 @@ interface Sections {
   summary: ReactNode;
   source?: ReactNode;
   actions?: ReactNode;
+  timeline?: ItemTimelineEvent[];
   history?: ItemView;
   audit?: ReactNode;
   runs?: ReactNode;
 }
 
-function nativeSections(item: ItemView): Sections {
+function nativeSections(item: NativeItemDetail): Sections {
   const sourceManaged = isSourceManagedWork({
     origin: item.origin,
     spec: item.spec,
@@ -113,6 +122,7 @@ function nativeSections(item: ItemView): Sections {
         reply={replyToWorkItem}
       />
     ),
+    timeline: item.timeline ?? [],
     history: item,
   };
 }
@@ -215,6 +225,7 @@ function githubSections(task: GithubItemDetail): Sections {
           )}
         </Stack>
       ) : undefined,
+    timeline: history || runs.length ? itemTimeline(runs, history) : undefined,
     history,
     audit:
       runs.length > 0 ? (
@@ -239,7 +250,7 @@ function githubSections(task: GithubItemDetail): Sections {
  * The one work item page (docs/console-information-architecture.md, "One
  * detail page per thing"). `/work/<id>` and `/task/<owner>/<repo>/<n>` each
  * authorize and load their anchor, then render this. The sections are always
- * in the same order - summary, source, actions, then Conversation, Runs,
+ * in the same order - summary, source, actions, then Timeline, Conversation, Runs,
  * Sessions and Deliverables - and a section the anchor's data does not
  * support (a GitHub anchor's edit form, a native item's review wait) is
  * simply absent.
@@ -277,6 +288,7 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
         {sections.actions && (
           <OpsPanel title="Actions">{sections.actions}</OpsPanel>
         )}
+        {sections.timeline && <ItemTimeline events={sections.timeline} />}
         {sections.history ? (
           <TaskDetailHistory
             item={sections.history}

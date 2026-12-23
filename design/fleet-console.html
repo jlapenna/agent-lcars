@@ -318,6 +318,9 @@ table.sess .cell-clip { max-width: none; width: auto; overflow: hidden; }
 
 .empty-note { color: var(--ink-dim); font-size: var(--text-md); padding: var(--space-3) 0; }
 /* ---- Work detail: one round, and what its agent was seen to do ---- */
+.item-events { list-style: none; padding: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.item-events li { padding: var(--space-2) 0; border-top: 1px solid var(--hairline); }
+.item-events time { color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 .round { display: grid; gap: var(--space-2); padding: var(--space-3) 0; }
 .round .speaker { font: 500 var(--text-xs)/var(--leading-snug) var(--f-mono); text-transform: uppercase; letter-spacing: var(--tracking-display); color: var(--ink-dim); }
 .round .said { margin: 0; }
@@ -1037,8 +1040,20 @@ function recentWorkPanel() {
     </div></section>`;
 }
 function workDetailPanel() {
-  return `<section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">2 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
-    <div class="round" data-od-id="work-detail-round">
+  return `<section class="panel" data-od-id="panel-work-timeline"><div>
+    <div class="panel-head"><h2>Timeline</h2><span class="count">6</span></div>
+    <details><summary>Full timeline · oldest first · UTC</summary>
+      <ol class="item-events">
+        <li><time>2026-12-21 03:14:00</time> · <a href="#round-1">Run 1</a> · Run requested · claw-investigator</li>
+        <li><time>2026-12-21 03:14:01</time> · <a href="#round-1">Run 1</a> · Dispatched · claw-investigator</li>
+        <li><time>2026-12-21 03:14:42</time> · <a href="#round-1">Run 1</a> · Run succeeded · report</li>
+        <li><time>2026-12-21 03:16:00</time> · <a href="#round-2">Run 2</a> · Run requested · claw-investigator</li>
+        <li><time>2026-12-21 03:16:05</time> · <a href="#round-2">Run 2</a> · Dispatched · claw-investigator</li>
+        <li><time>2026-12-21 03:16:17</time> · <a href="#round-2">Run 2</a> · Run succeeded · report</li>
+      </ol>
+    </details></div></section>
+    <section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">2 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
+    <div class="round" id="round-1" data-od-id="work-detail-round">
       <div class="speaker">user:jlapenna · api</div>
       <p class="said">Is the backup volume on pike filling up?</p>
       <div class="speaker">Agent · report</div>
@@ -1048,7 +1063,7 @@ function workDetailPanel() {
         <div><b>Harness</b> · openclaw · Stopped: end_turn · Tokens: 51,000 in, 2,000 out, 40,000 cached · Context: 53,000 of 200,000 · Cost: USD 0.0450 · Turn: 41 s</div>
       </div>
     </div>
-    <div class="round" data-od-id="work-detail-round-total">
+    <div class="round" id="round-2" data-od-id="work-detail-round-total">
       <div class="speaker">user:jlapenna · console</div>
       <p class="said">And the snapshots volume?</p>
       <div class="speaker">Agent · report</div>

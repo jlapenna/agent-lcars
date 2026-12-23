@@ -60,6 +60,10 @@ Decisions the prototype already carries:
   It replaces the toolbar's and subtitle's ad hoc Schedules and Issue sources
   links. The prototype opens on Work › Jobs; `#work/schedules`, `#work/jobs`
   and `#work/issues` open the other sub-pages.
+- Work detail opens with a Timeline panel after Actions. Its event count
+  stays visible while collapsed. Expand **Full timeline** for an ordered
+  list with UTC timestamps, event descriptions and links to run details.
+  Long entries wrap on phones.
 - Work detail shows each round as its human turn, the agent's turn and, under
   the agent's turn, two small dim lines of what the run's worker saw the agent
   do: its tool calls by kind, then the harness, stop reason, tokens, context,
