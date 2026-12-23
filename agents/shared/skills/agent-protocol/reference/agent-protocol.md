@@ -295,7 +295,7 @@ This is a headless CI run: the process exits the moment you end your turn,
 and nothing resumes later. Work strictly synchronously — never launch
 subagents that outlive the coordinating turn, never schedule wakeups or otherwise wait for
 something to finish later, and never treat your own reasoning as if a user
-just replied (no live user is watching; questions go through §4, they do
+just replied (native Work can read explicit answers per implement.md; other questions go through §4 and do
 not get answered inline). A "success" conclusion on the job itself is not
 proof anything was delivered — see §5.
 

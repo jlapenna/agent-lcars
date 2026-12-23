@@ -6,6 +6,8 @@ Use this index to retrieve the smallest current contract for a task.
 
 ## System and operations
 
+See [Work questions and Slack threads](work-interactions.md) for the shared agent, Console and Slack interaction contract.
+
 | Need                                                                   | Canonical document                                             |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Human-needed handoff summaries and LLM configuration                   | [`human-needed-summaries.md`](human-needed-summaries.md)       |
