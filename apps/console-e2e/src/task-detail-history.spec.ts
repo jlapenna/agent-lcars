@@ -54,10 +54,10 @@ const journeys = [
       );
       const runs = await readNativeRuns();
       const reply = runs.find((run) => run.runId.endsWith('/r2'));
-      expect(reply?.params?.['resumeSessionId']).toBe(
-        'e2e-native-resume-session',
-      );
-      return reply?.runId;
+      return {
+        run: reply,
+        expected: { params: { resumeSessionId: 'e2e-native-resume-session' } },
+      };
     },
   },
   {
@@ -71,17 +71,21 @@ const journeys = [
         page.getByRole('status').filter({ hasText: 'Dispatched claude' }),
       ).toBeVisible();
       const admission = await readTaskAdmission(E2E_ITEM_NUMBERS.humanNeeded);
-      expect(admission.run?.params).toMatchObject({
-        mode: 'reply',
-        reply: 'Use thirty days and retain the audit trail.',
-        replyChannel: 'console',
-        replyPrincipal: 'github:e2e-agent-lcars-admin',
-      });
-      expect(admission.run?.state).toBe('running');
       await expect(
         page.getByRole('button', { name: 'Redispatch', exact: true }),
       ).toHaveCount(0);
-      return admission.run?.runId;
+      return {
+        run: admission.run,
+        expected: {
+          state: 'running',
+          params: {
+            mode: 'reply',
+            reply: 'Use thirty days and retain the audit trail.',
+            replyChannel: 'console',
+            replyPrincipal: 'github:e2e-agent-lcars-admin',
+          },
+        },
+      };
     },
   },
 ];
@@ -175,8 +179,9 @@ for (const journey of journeys) {
       .getByRole('textbox', { name: 'Reply to the agent', exact: true })
       .fill('Use thirty days and retain the audit trail.');
     await dialog.getByRole('button', { name: 'Send reply' }).click();
-    const replyId = await journey.verifyReply(page);
-    if (!replyId) throw new Error('Missing admitted run');
+    const { run, expected } = await journey.verifyReply(page);
+    expect(run).toMatchObject(expected);
+    const replyId = String(run?.runId);
     await page.reload();
     await expect(
       timeline.getByText(/The agent waited for a decision/),
