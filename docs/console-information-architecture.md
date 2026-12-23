@@ -139,9 +139,21 @@ not choose between the two routes.
 
 The item page has, in order: the summary, the source (issue or native
 description, with edit where allowed, then any source activity), the item's
-actions, then Conversation, Runs, Sessions and Deliverables. A section the
+actions, then Timeline, Conversation, Runs, Sessions and Deliverables. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
 wait) is absent rather than rendered differently.
+
+Timeline opens in place to show all recorded events for this item, oldest
+first, with an exact UTC time and a link to the relevant run. It interleaves
+the runs' recorded transitions (including repeated states, retries, replies,
+interventions and results) with source observations, queue and provider
+milestones, session starts and last activity, delivery observations and item
+closure where recorded. Equal times keep run generation and recording order.
+An executor claim or a dispatch alone never means a provider started. An
+operator transition alone never identifies a human. Missing history stays
+missing, including on a GitHub anchor without a Task. The timeline carries
+neither session transcripts nor prompts. Conversation and Runs retain the
+full details.
 
 A selection pane (`?sel=` on Bridge, `?item=` on Inbox) is a preview of the
 page, not another page. It renders the item through the same summary component

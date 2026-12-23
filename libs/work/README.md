@@ -25,6 +25,16 @@ variables: `LCARS_URL`, and either `LCARS_TOKEN` or the combination of
 Regenerate `docs/api/work-v1.openapi.json` with `pnpm work:openapi`; CI
 fails when it is stale.
 
+## Item timeline
+
+`GET /api/work/v1/items/{id}?timeline=full` includes a `timeline` array on
+the authorized item read. Each entry has the recorded `at` timestamp, an
+event `label`, and optional `detail` and `runId`. Entries follow the
+[Console item timeline](../../docs/console-information-architecture.md#one-detail-page-per-thing)
+order. The projection uses the item's existing records, so it can only show
+retained observations. It omits raw run parameters, credentials, notices and
+transcripts. Ordinary reads, lists and mutations omit the array.
+
 ## Read-only lifecycle metrics
 
 `GET /api/work/v1/metrics/lifecycle` returns the full observation and
