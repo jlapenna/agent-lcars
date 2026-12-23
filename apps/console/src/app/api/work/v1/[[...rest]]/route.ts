@@ -51,6 +51,10 @@ import {
 import { workRequestForbiddenReason } from '@/lib/work-authorization';
 import { queueWorkEventResume } from '@/lib/work-event-resume';
 import { workGrants } from '@/lib/work-grants';
+import {
+  interactionsHandler,
+  reconcileInteractions,
+} from '@/lib/work-interactions-router';
 import { createWorkHandler } from '@/lib/work-router';
 import {
   sessionDocsForRuns,
@@ -288,22 +292,36 @@ async function handle(request: Request): Promise<Response> {
   if (runsResult.matched && runsResult.response !== undefined)
     return withNoStore(runsResult.response);
 
+  const workContext = {
+    ...(principal === undefined ? {} : { principal }),
+    runtime,
+    sessionsFor: sessionsForRuns,
+    getSessionDoc: sessionForResume,
+    sessionDocsForRuns,
+    // Repository-scoped: the anchor-owner query must see every recent
+    // session for the anchor's repository.
+    ...anchorSessionReads,
+    scheduleStore: createScheduleStore(),
+    grants: workGrants,
+    now: () => new Date(),
+  };
+  if (pathname === PREFIX + '/interactions') {
+    const result = await interactionsHandler.handle(request, {
+      prefix: PREFIX,
+      context: { ...workContext, ...(bearerToken ? { bearerToken } : {}) },
+    });
+    return withNoStore(result.response ?? new Response(null, { status: 404 }));
+  }
   const { matched, response } = await handler.handle(request, {
     prefix: PREFIX,
-    context: {
-      ...(principal === undefined ? {} : { principal }),
-      runtime,
-      sessionsFor: sessionsForRuns,
-      getSessionDoc: sessionForResume,
-      sessionDocsForRuns,
-      // Repository-scoped: the anchor-owner query must see every recent
-      // session for the anchor's repository.
-      ...anchorSessionReads,
-      scheduleStore: createScheduleStore(),
-      grants: workGrants,
-      now: () => new Date(),
-    },
+    context: workContext,
   });
+  if (
+    pathname === PREFIX + '/maintenance/tick' &&
+    response?.ok &&
+    principal?.scopes.has('work.cron')
+  )
+    after(() => reconcileInteractions(workContext));
   return withNoStore(
     matched && response !== undefined
       ? response

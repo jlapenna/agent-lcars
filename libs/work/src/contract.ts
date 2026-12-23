@@ -45,6 +45,7 @@ import {
   MAX_ARTIFACT_LIST_LIMIT,
 } from './artifacts';
 import { parseCron } from './cron';
+import { interactionSchema, interactionViewSchema } from './interactions';
 import {
   jobCredentialObservationSchema,
   jobSecretDeliverySchema,
@@ -2708,4 +2709,31 @@ export const artifactsContract = {
     })
     .input(z.strictObject({ id: artifactIdSchema }))
     .output(z.strictObject({ artifact: artifactRecordSchema })),
+};
+
+export const interactionsContract = {
+  interact: base
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/interactions',
+        operationId: 'interactWithWork',
+        summary: 'Ask, read or answer a native Work question',
+        spec: (current) => ({
+          ...current,
+          security: [{ bearerAuth: [] }, { runToken: [] }] as Record<
+            string,
+            string[]
+          >[],
+        }),
+      }),
+    )
+    .errors({
+      FORBIDDEN: { message: 'Not authorized for this interaction' },
+      CONFLICT: { message: 'This question changed' },
+      NOT_FOUND: { message: 'No such item' },
+      BAD_REQUEST: { message: 'Invalid form submission' },
+    })
+    .input(interactionSchema)
+    .output(interactionViewSchema),
 };

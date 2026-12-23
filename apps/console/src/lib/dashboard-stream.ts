@@ -23,7 +23,7 @@ export function subscribeDashboardChanges(
   const stops: (() => void)[] = [];
   let closed = false;
   let degraded = false;
-  let remaining = 5;
+  let remaining = 6;
   const signal = () => {
     if (!closed && remaining === 0)
       onSignal({ state: degraded ? 'degraded' : 'live', changed: true });
@@ -82,6 +82,7 @@ export function subscribeDashboardChanges(
     listen(broker, 'orchestrator-github-anchors', 'streamChangedAt');
     listen(broker, 'orchestrator-tasks', 'task.updatedAt');
     listen(broker, 'orchestrator-runs', 'updatedAt');
+    listen(broker, 'work-interactions', 'updatedAt');
     void Promise.resolve(getAgentTelemetryReaderFirestore())
       .then((telemetry) => {
         if (closed) return;

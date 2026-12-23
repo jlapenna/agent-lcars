@@ -55,6 +55,7 @@ export const WORK_CLI_USAGE =
   '       work owner linear:<identifier> [--json] | work issue <owner/repo#n|linear:identifier>\n' +
   '       work issues [refresh] --tracker <github|linear> [--repo <owner/name>] [--team <uuid>] [--cursor <cursor>]\n' +
   '       work dispatch <owner/repo#n|linear:identifier> --pipeline <claude|codex|opencode|agy> --request-id <key> [--repo <owner/name>]\n' +
+  '       work ask --file <question.json> | work say --file <update.json> | work inbox (native runs only)\n' +
   '       work source [--cursor <cursor>] (inside an LCARS run: read its issue and comments without tracker credentials)\n' +
   '       work review submit --commit <sha> --event <APPROVE|REQUEST_CHANGES> --body-file <path> [--comments-file <path>]\n' +
   '       work review park --body-file <path> | work review resolve-threads <thread-id>... (inside an LCARS review run: publish through Console)\n' +
@@ -383,6 +384,46 @@ export async function executeWorkCommand(
   const c = client(deps);
   try {
     switch (sub) {
+      case 'ask':
+      case 'say':
+      case 'inbox': {
+        if (!deps.runId || !deps.runToken)
+          throw new Error('This operation requires an active native Work run.');
+        const { values } = parseArgs({
+          args: rest,
+          strict: true,
+          options: { file: { type: 'string' } },
+        });
+        if ((sub === 'inbox') !== (values.file === undefined))
+          return usageFailure(deps);
+        const document =
+          values.file === undefined
+            ? {}
+            : JSON.parse(readReplyFile(values.file));
+        const response = await deps.fetchImpl(
+          deps.origin + '/api/work/v1/interactions',
+          {
+            method: 'POST',
+            redirect: 'error',
+            signal: AbortSignal.timeout(15000),
+            headers: {
+              authorization: 'Bearer ' + deps.runToken,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({
+              ...(sub === 'ask' ? { form: document } : document),
+              op: sub,
+              runId: deps.runId,
+            }),
+          },
+        );
+        if (!response.ok)
+          throw new Error(
+            'Work interaction refused (HTTP ' + response.status + ').',
+          );
+        deps.stdout(JSON.stringify(await response.json()));
+        return { ok: true };
+      }
       case 'source': {
         const parsed = parseArgs({
           args: rest,

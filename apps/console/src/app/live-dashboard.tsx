@@ -40,6 +40,7 @@ export function LiveDashboard() {
           try {
             // revalidatePath returns the new RSC tree in this same action
             // without a second navigation/fetch.
+            window.dispatchEvent(new Event('lcars:work-refresh'));
             await refreshDashboard(pathname);
             setRefreshFailed(false);
             setSyncedAt(Date.now());

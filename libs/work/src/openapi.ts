@@ -5,6 +5,7 @@ import {
   agentEventsContract,
   artifactsContract,
   dispatchesContract,
+  interactionsContract,
   itemsContract,
   runsContract,
   schedulesContract,
@@ -18,6 +19,7 @@ export async function generateWorkOpenApi(): Promise<object> {
   return generator.generate(
     {
       items: itemsContract,
+      interactions: interactionsContract,
       schedules: schedulesContract,
       dispatches: dispatchesContract,
       runs: runsContract,

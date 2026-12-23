@@ -21,6 +21,7 @@ import {
 import { WorkItemSummary } from './item/item-summary';
 import { RelativeTime } from './relative-time';
 import { replyAdmissionMessage } from './reply-admission-message';
+import { AgentForm, useAgentQuestion } from './work/agent-form';
 import type { ReplyAction } from './work/work-actions';
 
 export function NativeDecisionDetail({
@@ -43,6 +44,10 @@ export function NativeDecisionDetail({
       : undefined;
   const parkedRunId =
     work.state === 'parked' ? work.runs.at(-1)?.runId : undefined;
+  const question = useAgentQuestion(
+    work.anchor.workId,
+    card.waitingOnEvent ? undefined : parkedRunId,
+  );
   const submitting = useRef(false);
   const [answeredRunId, setAnsweredRunId] = useState<string>();
   const [text, setText] = useState('');
@@ -110,7 +115,7 @@ export function NativeDecisionDetail({
           {decision.ask}
         </Text>
       )}
-      {decision && parkedRunId && (
+      {!question?.form && decision && parkedRunId && (
         <HumanDecisionButtons
           decision={decision}
           disabled={
@@ -145,7 +150,9 @@ export function NativeDecisionDetail({
         </Text>
       )}
       {trajectory}
-      {replyToWorkItem && (canReply || text || pending) ? (
+      {question?.form ? (
+        <AgentForm view={question} disabled={!canReply} />
+      ) : replyToWorkItem && (canReply || text || pending) ? (
         <>
           <Textarea
             style={{ width: '100%' }}

@@ -29,6 +29,7 @@ const workScopeSchema = z.enum([
    *  remove event subscriptions for sessions on the host its verified
    *  service-account email names (#3538). No Work API read or mutation. */
   'events.deliver',
+  'slack.interact',
 ]);
 
 /** A pipeline name checked against the same closed set `workSpecSchema`

@@ -61,6 +61,7 @@ import {
   type WorkEventResumeDeps,
 } from './work-event-resume';
 import { resumeParamsFor } from './work-resume-session';
+import { notifySlack, SLACK_PRINCIPAL } from './work-slack';
 
 /**
  * The outbox drain: turns `@agent-lcars/orchestrator` decisions into real
@@ -1024,6 +1025,16 @@ async function deliverNativeOutcome(
   // reach here; only the origin is read.
   const origin = storedWorkPayloadSchema.parse(task.work).origin;
   if (origin.thread === undefined) {
+    await settleClaim(deps, entry, 'done');
+    return;
+  }
+  if (origin.channel === 'slack' && origin.principal === SLACK_PRINCIPAL) {
+    try {
+      await notifySlack(origin.thread);
+    } catch (error) {
+      await settleRetryableFailure(deps, entry, result, error);
+      return;
+    }
     await settleClaim(deps, entry, 'done');
     return;
   }
