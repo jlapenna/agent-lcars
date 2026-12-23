@@ -30,6 +30,12 @@ let mockSearch = 'repo=agent%2Flcars';
 // resync effect keys off that identity.
 let cachedParams: [string, URLSearchParams] | undefined;
 const mockReplace = vi.fn();
+// Test run selection without waiting for the Markdown chunk.
+vi.mock('./lazy-console-markdown', () => ({
+  LazyConsoleMarkdown: ({ children }: { children: string }) => (
+    <p>{children}</p>
+  ),
+}));
 vi.mock('./decision-snooze-actions', () => ({
   readDecisionSnoozes: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
   snoozeDecision: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
@@ -234,6 +240,19 @@ const nativeCard: NativeDecisionCard = {
 };
 
 describe('QueueWorkspace native Reply refresh', () => {
+  it('does not offer snooze on a bookmarked item after its decision was answered', () => {
+    const selected: NativeDecisionCard = {
+      ...nativeCard,
+      queued: false,
+      canReply: false,
+      work: { ...nativeCard.work, state: 'done' },
+    };
+    renderWorkspace([], selected.work.id, selected);
+    expect(screen.getByRole('link', { name: 'Choose storage' })).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Snooze decision' }),
+    ).toBeNull();
+  });
   it.each([true, false])(
     'retains admission when another decision remains=%s',
     async (another) => {

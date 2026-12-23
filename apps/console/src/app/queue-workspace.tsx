@@ -35,6 +35,7 @@ import {
   inboxCardMetadata,
   inboxCardSignature,
   inboxDecisionRunId,
+  nativeCardText,
   REPORT_DISMISS_MINUTES,
 } from './inbox-card';
 import { InboxMobileCommandDeck } from './inbox-mobile-command-deck';
@@ -350,6 +351,11 @@ export function QueueWorkspace({
       key={JSON.stringify([trajectoryRunId, selectedCard.trajectorySessionId])}
       runId={trajectoryRunId}
       sessionId={selectedCard.trajectorySessionId}
+      displayedText={
+        'work' in selectedCard
+          ? nativeCardText(selectedCard)
+          : selectedCard.item.lastCommentBody
+      }
     />
   );
   // Automatic waits are intentionally absent from the queue. Only the live
@@ -839,16 +845,18 @@ export function QueueWorkspace({
           )}
           {selectedCard && 'work' in selectedCard ? (
             <Stack gap="xs">
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                disabled={pending}
-                onClick={() => snoozeOrDismiss(selectedCard)}
-              >
-                {selectedCard.kind === 'report'
-                  ? 'Dismiss report'
-                  : 'Snooze decision'}
-              </Button>
+              {selectedCard.queued && (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  disabled={pending}
+                  onClick={() => snoozeOrDismiss(selectedCard)}
+                >
+                  {selectedCard.kind === 'report'
+                    ? 'Dismiss report'
+                    : 'Snooze decision'}
+                </Button>
+              )}
               <NativeDecisionDetail
                 key={selectedCard.work.id}
                 card={

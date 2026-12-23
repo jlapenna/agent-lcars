@@ -92,12 +92,15 @@ export function nativeCardTime(card: NativeDecisionCard): string {
   );
 }
 
-/** What a native row and detail show: the report, or the parked question. */
+/** The current question, report or outcome for a bookmarked selection. */
 export function nativeCardText(card: NativeDecisionCard): string {
-  return (
-    (card.kind === 'report' && nativeReportRun(card.work)?.result?.message) ||
-    nativeDecisionQuestion(card.work)
-  );
+  if (card.kind === 'report')
+    return nativeReportRun(card.work)?.result?.message ?? '';
+  if (card.work.state === 'parked') return nativeDecisionQuestion(card.work);
+  // A bookmarked decision can outlive the wait. Never replay an older park
+  // as the question or answer for the round now in progress.
+  const latest = card.work.runs.at(-1)?.result;
+  return latest?.summary === 'park' ? '' : (latest?.message ?? '');
 }
 
 export function nativeDecisionRun(work: NativeWork) {
@@ -107,7 +110,7 @@ export function nativeDecisionRun(work: NativeWork) {
 export function inboxDecisionRunId(card: InboxCard): string | undefined {
   return 'work' in card
     ? card.kind === 'decision' && !card.waitingOnEvent
-      ? nativeDecisionRun(card.work)?.runId
+      ? card.work.runs.at(-1)?.runId
       : undefined
     : card.item.decisionRunId;
 }

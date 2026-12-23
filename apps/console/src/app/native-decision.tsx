@@ -107,16 +107,18 @@ export function NativeDecisionDetail({
       data-testid="native-decision-detail"
     >
       <WorkItemSummary work={work} anchor={work.anchor} />
-      <Text size="sm" c="dimmed">
-        {card.waitingOnEvent
-          ? 'Waiting on event'
-          : work.state === 'parked'
-            ? 'Human needed'
+      {(card.waitingOnEvent ||
+        work.state === 'parked' ||
+        card.kind === 'report') && (
+        <Text size="sm" c="dimmed">
+          {card.waitingOnEvent
+            ? 'Waiting on event'
             : card.kind === 'report'
               ? 'Report ready'
-              : work.state}{' '}
-        · <RelativeTime iso={nativeCardTime(card)} />
-      </Text>
+              : 'Human needed'}{' '}
+          · <RelativeTime iso={nativeCardTime(card)} />
+        </Text>
+      )}
       {decision && (
         <Text size="sm" fw={600} aria-label="Human ask">
           {decision.ask}
@@ -153,12 +155,15 @@ export function NativeDecisionDetail({
           historical
         />
       )}
-      {card.question ?? (
-        <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {nativeCardText(card)}
-        </Text>
+      {nativeCardText(card) && (
+        <div className="conversation decision-body">
+          {card.question ?? (
+            <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {nativeCardText(card)}
+            </Text>
+          )}
+        </div>
       )}
-      {trajectory}
       {question?.form && !question.answeredBy ? (
         <AgentForm view={question} disabled={!canReply} />
       ) : replyToWorkItem && (canReply || text || pending) ? (
@@ -207,6 +212,7 @@ export function NativeDecisionDetail({
           {feedback}
         </Text>
       )}
+      {trajectory}
     </Stack>
   );
 }
