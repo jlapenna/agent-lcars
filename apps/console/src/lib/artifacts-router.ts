@@ -44,6 +44,32 @@ export interface ArtifactsContext {
 
 const os = implement(artifactsContract).$context<ArtifactsContext>();
 
+const eventsAuth = os.use(async ({ context, next }) => {
+  const host = requireDeliveryHost(context.principal);
+  return next({ context: { host } });
+});
+
+const runAuth = os.use(async ({ context, next }) => {
+  if (context.bearerToken === undefined) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'Run token required',
+    });
+  }
+  // A bearer that verified as a non-run principal (e.g. work.reader) cannot
+  // use run-token endpoints.
+  if (context.principal !== undefined) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'Run token required',
+    });
+  }
+  return next({ context: {} });
+});
+
+const readAuth = os.use(async ({ context, next }) => {
+  const { sourceRepository } = authorizeReadCaller(context);
+  return next({ context: { sourceRepository } });
+});
+
 function requireDeliveryHost(principal: WorkPrincipal | undefined): string {
   if (!principal?.scopes.has('events.deliver')) {
     throw new ORPCError('UNAUTHORIZED', {
@@ -141,10 +167,7 @@ function authorizeReadCaller(context: ArtifactsContext): {
 } {
   const { principal, viewerLogin } = context;
   if (principal !== undefined) {
-    if (
-      principal.scopes.has('work.operator') ||
-      principal.scopes.has('work.reader')
-    ) {
+    if (principal.scopes.has('work.operator')) {
       return {
         ...(principal.sourceRepository === undefined
           ? {}
@@ -176,64 +199,68 @@ function recordVisibleToCaller(
 }
 
 export const artifactsRouter = os.router({
-  eventsUpsert: os.eventsUpsert.handler(async ({ input, context, errors }) => {
-    const host = requireDeliveryHost(context.principal);
-    const now = context.now();
-    const doc = await context.getSessionDoc(input.sessionId);
-    if (!sessionLiveOnHost(doc, host, now)) {
-      throw errors.FORBIDDEN({
-        message: `Session ${input.sessionId} is not a live session reported by ${host}`,
-      });
-    }
-    try {
-      const record = await context.store.upsert({
-        input: input.artifact,
-        owner: { kind: 'session', host, sessionId: input.sessionId },
-        repository: sessionRepository(doc),
-        now,
-      });
-      return { artifact: toArtifactSummary(record) };
-    } catch (error) {
-      if (error instanceof ArtifactLimitError) {
-        throw errors.CONFLICT({ message: error.message });
+  eventsUpsert: eventsAuth.eventsUpsert.handler(
+    async ({ input, context, errors }) => {
+      const host = context.host;
+      const now = context.now();
+      const doc = await context.getSessionDoc(input.sessionId);
+      if (!sessionLiveOnHost(doc, host, now)) {
+        throw errors.FORBIDDEN({
+          message: `Session ${input.sessionId} is not a live session reported by ${host}`,
+        });
       }
-      if (error instanceof ArtifactTooLargeError) {
-        throw errors.BAD_REQUEST({ message: error.message });
+      try {
+        const record = await context.store.upsert({
+          input: input.artifact,
+          owner: { kind: 'session', host, sessionId: input.sessionId },
+          repository: sessionRepository(doc),
+          now,
+        });
+        return { artifact: toArtifactSummary(record) };
+      } catch (error) {
+        if (error instanceof ArtifactLimitError) {
+          throw errors.CONFLICT({ message: error.message });
+        }
+        if (error instanceof ArtifactTooLargeError) {
+          throw errors.BAD_REQUEST({ message: error.message });
+        }
+        throw error;
       }
-      throw error;
-    }
-  }),
+    },
+  ),
 
-  eventsRead: os.eventsRead.handler(async ({ input, context, errors }) => {
-    const host = requireDeliveryHost(context.principal);
-    const now = context.now();
-    const doc = await context.getSessionDoc(input.sessionId);
-    if (!sessionLiveOnHost(doc, host, now)) {
-      throw errors.FORBIDDEN({
-        message: `Session ${input.sessionId} is not a live session reported by ${host}`,
-      });
-    }
-    if (input.id !== undefined) {
-      const found = await context.store.get(input.id);
-      if (
-        found === undefined ||
-        found.owner.kind !== 'session' ||
-        found.owner.host !== host ||
-        found.owner.sessionId !== input.sessionId
-      ) {
-        return { artifact: null };
+  eventsRead: eventsAuth.eventsRead.handler(
+    async ({ input, context, errors }) => {
+      const host = context.host;
+      const now = context.now();
+      const doc = await context.getSessionDoc(input.sessionId);
+      if (!sessionLiveOnHost(doc, host, now)) {
+        throw errors.FORBIDDEN({
+          message: `Session ${input.sessionId} is not a live session reported by ${host}`,
+        });
       }
-      return { artifact: found };
-    }
-    const artifacts = await context.store.listBySession(
-      host,
-      input.sessionId,
-      input.limit,
-    );
-    return { artifacts };
-  }),
+      if (input.id !== undefined) {
+        const found = await context.store.get(input.id);
+        if (
+          found === undefined ||
+          found.owner.kind !== 'session' ||
+          found.owner.host !== host ||
+          found.owner.sessionId !== input.sessionId
+        ) {
+          return { artifact: null };
+        }
+        return { artifact: found };
+      }
+      const artifacts = await context.store.listBySession(
+        host,
+        input.sessionId,
+        input.limit,
+      );
+      return { artifacts };
+    },
+  ),
 
-  runsUpsert: os.runsUpsert.handler(async ({ input, context, errors }) => {
+  runsUpsert: runAuth.runsUpsert.handler(async ({ input, context, errors }) => {
     const run = await requireClaimedRun(context, input.runId);
     const task = context.readTask
       ? await context.readTask(run.task)
@@ -258,7 +285,7 @@ export const artifactsRouter = os.router({
     }
   }),
 
-  runsRead: os.runsRead.handler(async ({ input, context }) => {
+  runsRead: runAuth.runsRead.handler(async ({ input, context }) => {
     const run = await requireClaimedRun(context, input.runId);
     const { owner } = ownerFromRun(run);
     if (input.id !== undefined) {
@@ -283,8 +310,8 @@ export const artifactsRouter = os.router({
     return { artifacts };
   }),
 
-  list: os.list.handler(async ({ input, context, errors }) => {
-    const { sourceRepository } = authorizeReadCaller(context);
+  list: readAuth.list.handler(async ({ input, context, errors }) => {
+    const { sourceRepository } = context;
     const hasWork = input.workId !== undefined;
     const hasJob = input.jobOccurrence !== undefined;
     const hasGithub = input.repo !== undefined || input.issue !== undefined;
@@ -373,8 +400,8 @@ export const artifactsRouter = os.router({
     return { artifacts };
   }),
 
-  get: os.get.handler(async ({ input, context, errors }) => {
-    const { sourceRepository } = authorizeReadCaller(context);
+  get: readAuth.get.handler(async ({ input, context, errors }) => {
+    const { sourceRepository } = context;
     const found = await context.store.get(input.id);
     if (found === undefined) {
       if (sourceRepository !== undefined) {
