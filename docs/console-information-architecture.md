@@ -246,8 +246,12 @@ address follows the item's anchor, which is either a native work id or a GitHub
 issue, never both. One helper turns an anchor into its address; call sites do
 not choose between the two routes.
 
-The item page leads with the summary and Conversation. Earlier rounds fold
-above the latest, and each round's execution evidence opens on demand.
+The item page leads with the summary and Conversation. Both here and in
+Work Home, the conversation renders requests, replies and agent reports as
+GitHub Flavored Markdown through the console's shared renderer. Wide tables
+and code blocks scroll within the message. Editors retain the original text.
+Earlier rounds fold above the latest, and each round's execution evidence
+opens on demand.
 Actions follow the exchange, then Deliverables, Source (including edit and
 source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review

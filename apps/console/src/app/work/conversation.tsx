@@ -1,6 +1,6 @@
 import { isClaudeSubagentSessionId } from '@agent-lcars/telemetry';
 import type { ItemView } from '@agent-lcars/work/derive';
-import { Anchor, Badge, Code, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Badge, Group, Stack, Text } from '@mantine/core';
 
 import { outputReport } from '../../lib/output-report';
 import { ConsoleMarkdown } from '../console-markdown';
@@ -39,9 +39,7 @@ function HumanTurn({
       <Text size="xs" c="dimmed">
         {principal} via {channel}
       </Text>
-      <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-        {text}
-      </Code>
+      <ConsoleMarkdown>{text}</ConsoleMarkdown>
     </Stack>
   );
 }
@@ -73,13 +71,7 @@ function AgentTurn({
         )}
         {report?.warning && <Text size="sm">{report.warning}</Text>}
       </Group>
-      {report ? (
-        <div className="output-report">
-          <ConsoleMarkdown hideImages>{message}</ConsoleMarkdown>
-        </div>
-      ) : (
-        <Text>{message}</Text>
-      )}
+      <ConsoleMarkdown hideImages={Boolean(report)}>{message}</ConsoleMarkdown>
       <Group gap="xs">
         <>
           {resultRef.map((value) => (
@@ -174,7 +166,7 @@ export function Conversation({
     );
   });
   return (
-    <Stack gap="md">
+    <Stack gap="md" className="conversation">
       {rounds.length > 1 && (
         <details className="lcars-disclosure">
           <summary className="lcars-disclosure__summary">
