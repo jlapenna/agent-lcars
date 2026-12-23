@@ -80,7 +80,9 @@ link existing results.
 
 The Work API exposes PUT and GET `/workflows/{id}`, GET `/workflows` and
 POST `/workflows/{id}/cancel`. PUT accepts `{ "plan": ... }`. Authenticated
-unbound work operators control only their own workflows. Run tokens, repository
+unbound work operators control only their own workflows. Use the same identity
+for creation and inspection. For example, an impersonated CLI service account
+and a GitHub browser session can have different workflow lists. Run tokens, repository
 OIDC grants and plan data cannot confer this permission. Repeating a PUT with
 different normalized input conflicts. The list shows recent parents, and the
 individual read includes the plan, per-step status, evidence and child links.
