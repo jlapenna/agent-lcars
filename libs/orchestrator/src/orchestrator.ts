@@ -117,6 +117,15 @@ export interface RequestInput {
   pipeline: string;
   priority?: QueuePriority;
   params?: Record<string, string>;
+  /** Optional session state resolved before admission. Discard it if another
+   * run won the race or the transaction selects a different provider. */
+  continuation?: {
+    afterRunId: string;
+    pipeline: string;
+    crossRepo: boolean;
+    resumeSessionId: string;
+    resumeTranscriptGcsUri: string;
+  };
   operatorReviewRequest?: Run['operatorReviewRequest'];
   /** Typed action provenance supplied only by a trusted admission adapter. */
   intervention?: OperationalIntervention;
@@ -311,6 +320,20 @@ export class Orchestrator {
           input.providerFallbackForPipeline === undefined
             ? input.providerFallback
             : input.providerFallbackForPipeline(pipeline, latestRun);
+        const params = { ...input.params, ...decisionParams };
+        const { continuation } = input;
+        if (
+          continuation !== undefined &&
+          task !== undefined &&
+          continuation.pipeline === pipeline &&
+          continuation.crossRepo === (params['crossRepo'] === 'true') &&
+          continuation.afterRunId ===
+            `${taskKey(input.taskId)}/r${task.task.runCount}`
+        ) {
+          params['resumeSessionId'] = continuation.resumeSessionId;
+          params['resumeTranscriptGcsUri'] =
+            continuation.resumeTranscriptGcsUri;
+        }
         const requestArgs = {
           now,
           taskId: input.taskId,
@@ -320,9 +343,11 @@ export class Orchestrator {
           priority:
             input.priority ??
             (input.replaceQueuedRunId ? activeRun?.priority : undefined),
-          ...(input.params === undefined && decisionParams === undefined
+          ...(input.params === undefined &&
+          decisionParams === undefined &&
+          !continuation
             ? {}
-            : { params: { ...input.params, ...decisionParams } }),
+            : { params }),
           ...(input.operatorReviewRequest === undefined
             ? {}
             : { operatorReviewRequest: input.operatorReviewRequest }),

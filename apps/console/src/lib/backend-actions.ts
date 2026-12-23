@@ -457,6 +457,7 @@ async function dispatchReplyToUnlabeledTask(
     : undefined;
   const outcome = await admitGithubWork(runtime, {
     anchor: { repo: repoKey(input.repo), issue: input.issueNumber },
+    anchorKind: input.isPullRequest ? 'pr' : 'issue',
     requestId: `console-reply:${randomUUID()}`,
     expectedEffectivePipeline: input.assignedPipeline,
     ...(prFallback?.length
@@ -632,6 +633,7 @@ async function dispatchPostedReply(
           : undefined;
         const outcome = await admitGithubWork(runtime, {
           anchor: taskId,
+          anchorKind: issue.pull_request ? 'pr' : 'issue',
           requestId: `console-reply:${randomUUID()}`,
           expectedEffectivePipeline: assignedPipeline,
           ...(prFallback?.length
@@ -1196,6 +1198,7 @@ export async function retriggerIssue(
       : undefined;
   const outcome = await admitGithubWork(runtime, {
     anchor: taskId,
+    anchorKind: projection?.kind,
     requestId: `console-retry:${randomUUID()}`,
     followEffectivePipeline: true,
     ...(prFallback?.length

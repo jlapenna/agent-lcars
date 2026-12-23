@@ -43,6 +43,79 @@ function fixture() {
 }
 
 describe('admitGithubWork', () => {
+  it.each([
+    'compatible',
+    'intervening run',
+    'changed access',
+    'no archive',
+  ] as const)(
+    'preserves the Console reply and only resumes a compatible issue session (%s)',
+    async (scenario) => {
+      const runtime = fixture();
+      const original = {
+        anchor: ANCHOR,
+        anchorKind: 'issue' as const,
+        work: work(),
+        params: { mode: 'implement' },
+        requestId: 'first',
+      };
+      const first = await admitGithubWork(runtime, original);
+      if (first.kind !== 'accepted') throw new Error('expected admission');
+      await runtime.orchestrator.report(first.runId, {
+        ok: true,
+        summary: 'park',
+      });
+      const sessionDocsForRuns = vi.fn().mockImplementation(async () => {
+        if (scenario === 'intervening run') {
+          const other = await admitGithubWork(runtime, {
+            ...original,
+            requestId: 'other',
+          });
+          if (other.kind !== 'accepted')
+            throw new Error('expected intervening admission');
+          await runtime.orchestrator.report(other.runId, { ok: true });
+        }
+        return [
+          {
+            source: 'issue-agent',
+            agent: 'claude-code',
+            intentId: first.runId,
+            sessionId: 'prior',
+            transcriptGcsUri:
+              scenario === 'no archive' ? undefined : 'gs://bucket/prior.jsonl',
+          },
+        ];
+      });
+      const params = {
+        mode: 'reply',
+        reply: 'Continue',
+        ...(scenario === 'changed access' ? { crossRepo: 'true' } : {}),
+      };
+      const next = await admitGithubWork(
+        { ...runtime, sessionDocsForRuns },
+        {
+          ...original,
+          requestId: 'follow-up',
+          expectedEffectivePipeline: 'claude',
+          params,
+        },
+      );
+      if (next.kind !== 'accepted')
+        throw new Error('expected follow-up admission');
+      const generation = scenario === 'intervening run' ? 3 : 2;
+      expect(next.runId).toBe(`${REPO}#${ANCHOR.issue}/r${generation}`);
+      expect((await runtime.store.readRun(next.runId))?.params).toEqual({
+        ...params,
+        ...(scenario === 'compatible'
+          ? {
+              resumeSessionId: 'prior',
+              resumeTranscriptGcsUri: 'gs://bucket/prior.jsonl',
+            }
+          : {}),
+      });
+    },
+  );
+
   it('rejects old deliveries after resume and frees an obsolete queued review for a fresh PR event', async () => {
     const runtime = fixture();
     const old = {
@@ -673,20 +746,36 @@ it('filters explicit redispatch fallback against the effective handoff provider'
   });
   if (first.kind !== 'accepted') throw new Error('first admission failed');
   await orchestrator.report(first.runId, { ok: true });
-  const switched = await admitGithubWork(runtime, {
-    anchor: ANCHOR,
-    requestId: 'switch-provider',
-    params: { mode: 'implement' },
-    work: work('opencode'),
-    labelRouting: {
-      mode: 'implement',
-      trigger: 'agent:opencode',
-      labels: [{ name: 'agent:opencode' }],
-      actor: 'jlapenna',
-      requestedAt: '2026-08-31T00:01:00.000Z',
+  const sessionDocsForRuns = vi.fn().mockResolvedValue([
+    {
+      source: 'issue-agent',
+      agent: 'codex',
+      intentId: first.runId,
+      sessionId: 'old-provider',
+      transcriptGcsUri: 'gs://bucket/codex.jsonl',
     },
-  });
+  ]);
+  const switched = await admitGithubWork(
+    { ...runtime, sessionDocsForRuns },
+    {
+      anchor: ANCHOR,
+      anchorKind: 'issue',
+      requestId: 'switch-provider',
+      params: { mode: 'implement' },
+      work: work('opencode'),
+      labelRouting: {
+        mode: 'implement',
+        trigger: 'agent:opencode',
+        labels: [{ name: 'agent:opencode' }],
+        actor: 'jlapenna',
+        requestedAt: '2026-08-31T00:01:00.000Z',
+      },
+    },
+  );
   if (switched.kind !== 'accepted') throw new Error('handoff failed');
+  expect((await store.readRun(switched.runId))?.params).toEqual({
+    mode: 'implement',
+  });
   await orchestrator.report(switched.runId, { ok: true });
   const next = await redispatchGithubWork(runtime, {
     anchor: ANCHOR,

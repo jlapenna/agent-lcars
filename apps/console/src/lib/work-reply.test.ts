@@ -254,6 +254,7 @@ async function parkGithubTask(orchestrator: Orchestrator): Promise<void> {
     taskId: ANCHOR,
     requestId: 'first',
     pipeline: 'claude',
+    params: { mode: 'implement' },
     work: { origin: { principal: 'github:jlapenna', channel: 'github' }, spec },
   });
   if (isRefusal(outcome)) throw new Error('unexpected refusal in fixture');
@@ -471,6 +472,42 @@ describe('requestReply', () => {
     });
   });
 
+  it.each(['fresh start', 'provider switch', 'failed startup'] as const)(
+    'looks back for an issue archive only within the same conversation after a %s',
+    async (scenario) => {
+      const { orchestrator, context } = fixture({
+        principal: { ...operator, pipelines: ['claude', 'codex'] },
+        sessionDocsForRuns: async () => [session({ intentId: RUN_1 })],
+      });
+      await parkGithubTask(orchestrator);
+      const request = {
+        task: ANCHOR,
+        text: 'Continue',
+        channel: 'github' as const,
+        principal: 'github:jlapenna',
+      };
+      const first = await requestReply(context, {
+        ...request,
+        resume: scenario !== 'fresh start',
+        pipeline: scenario === 'provider switch' ? 'codex' : 'claude',
+      });
+      if (!first.ok) throw new Error(first.message);
+      await orchestrator.report(first.runId, { ok: false });
+      if (scenario === 'provider switch') {
+        const back = await requestReply(context, {
+          ...request,
+          pipeline: 'claude',
+        });
+        if (!back.ok) throw new Error(back.message);
+        await orchestrator.report(back.runId, { ok: false });
+      }
+      expect(await requestReply(context, request)).toMatchObject({
+        ok: true,
+        resumed: scenario === 'failed startup',
+      });
+    },
+  );
+
   it('stores a complete GitHub-sized reply whole', async () => {
     const { store, orchestrator, context } = fixture();
     await parkGithubTask(orchestrator);
@@ -530,6 +567,7 @@ describe('requestReply', () => {
       taskId: ANCHOR,
       requestId: 'first',
       pipeline: 'opencode',
+      params: { mode: 'implement' },
       work: {
         origin: { principal: 'github:jlapenna', channel: 'github' },
         spec: { ...spec, pipeline: 'codex' },
