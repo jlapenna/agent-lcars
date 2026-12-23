@@ -116,7 +116,7 @@ jobs:
           cache-dependency-path: apps/runner-autoscaler/go.mod
           cache: false
 
-      - name: Test revision-checked schedule-disable workflow
+      - name: Test revision-checked schedule mutation workflow
         run: bash tools/work-schedule-disable.test.sh
 
       - name: Test the work-session-expiry workflow

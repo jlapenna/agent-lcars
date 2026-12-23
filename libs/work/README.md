@@ -232,6 +232,13 @@ gh workflow run work-create.yml \
 
 The run's step summary links the item's console page and names its first run.
 
+For schedule retirement, dispatch `work-create.yml` with
+`-f action=schedule-delete -f id=<schedule-id>`. The workflow uses its
+existing creator identity and only deletes a schedule whose current view is
+disabled. It submits the observed configuration revision to the Work API,
+which rejects concurrent changes. This supports retiring schedules that the
+workflow created for repositories since removed from the control plane.
+
 ## Dispatching a GitHub anchor from Actions
 
 `POST /api/work/v1/dispatches/github` is the contract-first route
