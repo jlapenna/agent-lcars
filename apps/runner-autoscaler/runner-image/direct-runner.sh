@@ -1154,9 +1154,20 @@ if [ "$PIPELINE" = "codex" ]; then
     echo "FATAL: runner image must not contain Codex authentication" >&2
     exit 1
   fi
-  if [ -d "$HOME/.codex" ]; then
-    cp -a "$HOME/.codex/." "$CODEX_HOME/"
-  fi
+  # Copy only mutable configuration into the private credential/session tmpfs.
+  # The image's plugin trees can fill that volume before an agent can park.
+  # Each job has its own container, so use its installed assets in place.
+  for file in config.toml hooks.json; do
+    if [ -f "$HOME/.codex/$file" ]; then
+      cp -- "$HOME/.codex/$file" "$CODEX_HOME/$file"
+    fi
+  done
+  for tree in plugins/cache .tmp/marketplaces; do
+    if [ -d "$HOME/.codex/$tree" ]; then
+      mkdir -p "$CODEX_HOME/${tree%/*}"
+      ln -s "$HOME/.codex/$tree" "$CODEX_HOME/$tree"
+    fi
+  done
 fi
 
 # Every pipeline reports live telemetry through its provider's own hooks

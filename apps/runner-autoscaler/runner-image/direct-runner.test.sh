@@ -710,6 +710,18 @@ if [ -n "${FAKE_NATIVE_OUTCOME:-}" ]; then
     printf '%s' "${FAKE_REPORT_BODY//@ATTEMPT@/$ATTEMPT_ID}" >> "$NATIVE_WORK_OUTCOME_FILE"
   fi
 fi
+if [ "$FIXTURE_SCENARIO" = codex-native-park ]; then
+  # Inspect the live home before the runner removes it during finalization.
+  for file in plugins/cache/fixture .tmp/marketplaces/fixture config.toml hooks.json; do
+    if [[ -s "$CODEX_HOME/$file" ]]; then
+      if [[ "$CODEX_HOME/$file" -ef "$HOME/.codex/$file" ]]; then
+        echo "shared $file"
+      else
+        echo "private $file"
+      fi
+    fi
+  done > "$CODEX_SESSIONS_DIR_LOG.seed"
+fi
 printf '%s' "$CODEX_HOME/sessions" > "$CODEX_SESSIONS_DIR_LOG"
 mkdir -p "$CODEX_HOME/sessions/2026/08/28"
 printf '%s\n' '{"type":"session_meta","payload":{"id":"sess-codex-test"}}' > "$CODEX_HOME/sessions/2026/08/28/sess-codex-test.jsonl"
@@ -1064,6 +1076,13 @@ run_scenario() {
   export HOME="$dir/home"
   export LCARS_CODEX_VOLATILE_DIR="$dir/codex-volatile"
   mkdir -p "$scenario_runner_temp" "$HOME" "$LCARS_CODEX_VOLATILE_DIR"
+  if [ "$name" = codex-native-park ]; then
+    mkdir -p "$HOME/.codex/plugins/cache" "$HOME/.codex/.tmp/marketplaces"
+    echo '# image config' > "$HOME/.codex/config.toml"
+    echo '{}' > "$HOME/.codex/hooks.json"
+    echo plugin > "$HOME/.codex/plugins/cache/fixture"
+    echo marketplace > "$HOME/.codex/.tmp/marketplaces/fixture"
+  fi
   mkdir -p "$HOME/.config/opencode"
   cp -R "$repo_root/agents/opencode/." "$HOME/.config/opencode/"
   export OPENCODE_PROXY_NODE="$real_node"
@@ -2194,6 +2213,12 @@ native_outcome_file="$scenario_runner_temp/native-work-terminal-outcome.txt"
 printf '<!-- agent-result:v1:park:g1:work:01DIRECTRUNNERTESTFIXTURE1/r1 -->\n<!-- attempt-claim:g1:work:01DIRECTRUNNERTESTFIXTURE1/r1 -->\n' | cmp -s - "$native_outcome_file" ||
   fail "codex native park: provider did not receive the shared native outcome contract ($(cat "$native_outcome_file" 2>/dev/null))"
 
+diff -u - "$CODEX_SESSIONS_DIR_LOG.seed" <<'EXPECTED' || fail "codex native park: unexpected plugin or config copy"
+shared plugins/cache/fixture
+shared .tmp/marketplaces/fixture
+private config.toml
+private hooks.json
+EXPECTED
 echo "scenario codex-native-park: OK"
 
 # A non-report message within the completion bound is sent byte-for-byte,
