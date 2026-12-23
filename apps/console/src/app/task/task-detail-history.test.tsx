@@ -4,6 +4,7 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { SessionRow } from '../session-row';
+import { sessionGroups } from './session-history';
 import { RunsTable, TaskDetailHistory } from './task-detail-history';
 
 const item: ItemView = {
@@ -54,6 +55,152 @@ const item: ItemView = {
     },
   ],
 };
+
+describe('Session history', () => {
+  const target = {
+    runId: 'r2',
+    sessionId: item.sessions[0].sessionId,
+    at: item.updatedAt,
+  };
+  const confirmed = { ...target, label: 'Resumed the previous session' };
+  const archived = { ...target, label: 'Session archive restored' };
+  const request = { ...target, label: 'Session resume requested' };
+  const failed = { ...target, label: 'Session restore failed' };
+  const history = {
+    ...item,
+    sessions: [
+      { ...item.sessions[0], transcriptGcsUri: 'gs://bucket/archived' },
+    ],
+  };
+  it('keeps one provider session across confirmed attempts even with simultaneous receipts', () => {
+    render(
+      <MantineProvider>
+        <TaskDetailHistory
+          item={history}
+          events={[confirmed, archived, request]}
+          canViewSessions
+        />
+      </MantineProvider>,
+    );
+    const panel = within(
+      screen.getByRole('region', { name: 'Session history' }),
+    );
+    expect(panel.getByText('Latest · codex · 2 runs')).toBeVisible();
+    expect(panel.getByText(confirmed.label)).toBeVisible();
+    expect(panel.getByRole('link', { name: 'Transcript' })).toHaveAttribute(
+      'href',
+      '/sessions/session%2Fa#transcript',
+    );
+    expect(panel.getByRole('link', { name: 'Run r2' })).toHaveAttribute(
+      'href',
+      '#run-r2',
+    );
+    expect(panel.queryByText(request.label)).toBeNull();
+  });
+  it.each([
+    [request, 'Restore unconfirmed.'],
+    [archived, 'Activity in the previous session is unconfirmed.'],
+    [failed, 'Session restore failed'],
+  ] as const)(
+    'keeps the attempt separate and hides privileged links for $label',
+    (event, message) => {
+      render(
+        <MantineProvider>
+          <TaskDetailHistory
+            item={history}
+            events={[event]}
+            canViewSessions={false}
+          />
+        </MantineProvider>,
+      );
+      const panel = screen.getByRole('region', { name: 'Session history' });
+      expect(within(panel).getByText(message)).toBeVisible();
+      expect(panel.querySelector('details')).not.toHaveAttribute('open');
+      expect(panel.querySelector('a[href^="/sessions"]')).toBeNull();
+      expect(panel.innerHTML).not.toContain('gs://');
+    },
+  );
+  it('does not bridge a provider change, different session or gap in evidence', () => {
+    expect(
+      sessionGroups(
+        {
+          ...item,
+          runs: [item.runs[0], { ...item.runs[1], pipeline: 'claude' }],
+        },
+        [confirmed],
+      ),
+    ).toHaveLength(2);
+    expect(
+      sessionGroups(item, [{ ...confirmed, sessionId: 'different' }]),
+    ).toHaveLength(2);
+    const third = { ...item.runs[1], runId: 'r3' };
+    expect(
+      sessionGroups({ ...item, runs: [...item.runs, third] }, [
+        failed,
+        { ...confirmed, runId: third.runId },
+      ]),
+    ).toHaveLength(3);
+  });
+  it('identifies the requested session without claiming the queued attempt reused it', () => {
+    render(
+      <MantineProvider>
+        <TaskDetailHistory item={history} events={[request]} canViewSessions />
+      </MantineProvider>,
+    );
+    const panel = within(
+      screen.getByRole('region', { name: 'Session history' }),
+    );
+    expect(
+      panel.getByRole('link', {
+        name: 'Requested session · Retention discussion',
+      }),
+    ).toHaveAttribute('href', '/sessions/session%2Fa');
+    expect(panel.getByText('Restore unconfirmed.')).toBeVisible();
+    expect(panel.queryByText(confirmed.label)).toBeNull();
+  });
+  it('distinguishes an active attempt without telemetry from a historical gap', () => {
+    render(
+      <MantineProvider>
+        <TaskDetailHistory
+          item={{
+            ...item,
+            sessions: [],
+            runs: [item.runs[0], { ...item.runs[1], state: 'running' }],
+          }}
+          canViewSessions
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByText('No session recorded yet')).toBeVisible();
+    expect(
+      screen.getByText('Session history unknown').closest('details'),
+    ).not.toHaveAttribute('open');
+  });
+  it('keeps an older unknown run explicit alongside a recorded fresh start', () => {
+    const reason = 'The previous session had no usable archive.';
+    render(
+      <MantineProvider>
+        <TaskDetailHistory
+          item={{ ...item, sessions: [] }}
+          events={[
+            {
+              runId: 'r2',
+              at: item.updatedAt,
+              label: 'Started fresh',
+              detail: reason,
+            },
+          ]}
+          canViewSessions
+        />
+      </MantineProvider>,
+    );
+    const panel = screen.getByRole('region', { name: 'Session history' });
+    expect(within(panel).getByText(reason)).toBeVisible();
+    expect(
+      within(panel).getByText('Session history unknown').closest('details'),
+    ).not.toHaveAttribute('open');
+  });
+});
 
 describe('TaskDetailHistory', () => {
   it('names a partial recipe report and preserves its related links without listing the digest', () => {
@@ -122,7 +269,7 @@ describe('TaskDetailHistory', () => {
     );
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
-    ).toEqual(['Conversation', 'Deliverables', 'Runs', 'Sessions']);
+    ).toEqual(['Conversation', 'Deliverables', 'Runs', 'Session history']);
   });
 
   it('names sessions without linking them when sessions are not viewable', () => {

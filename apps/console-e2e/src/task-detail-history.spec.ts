@@ -53,11 +53,11 @@ const journeys = [
         'Resume will be attempted when the agent starts.',
       );
       const runs = await readNativeRuns();
-      expect(
-        runs.find((run) => run.runId.endsWith('/r2'))?.params?.[
-          'resumeSessionId'
-        ],
-      ).toBe('e2e-native-resume-session');
+      const reply = runs.find((run) => run.runId.endsWith('/r2'));
+      expect(reply?.params?.['resumeSessionId']).toBe(
+        'e2e-native-resume-session',
+      );
+      return reply?.runId;
     },
   },
   {
@@ -81,6 +81,7 @@ const journeys = [
       await expect(
         page.getByRole('button', { name: 'Redispatch', exact: true }),
       ).toHaveCount(0);
+      return admission.run?.runId;
     },
   },
 ];
@@ -131,7 +132,7 @@ for (const journey of journeys) {
     for (const heading of [
       'Conversation',
       'Runs',
-      'Sessions',
+      'Session history',
       'Deliverables',
     ]) {
       await expect(
@@ -146,8 +147,16 @@ for (const journey of journeys) {
     await expect(
       history.getByTestId('task-deliverables').getByRole('link'),
     ).toHaveAttribute('href', ref);
+    const panel = history.getByRole('region', { name: 'Session history' });
+    await expect(panel.getByRole('link', { name: 'Run 1' })).toBeVisible();
+    const transcript = panel.getByRole('link', { name: 'Transcript' });
+    await expect(transcript).toHaveAttribute(
+      'href',
+      `/sessions/${sessionId}#transcript`,
+    );
     const session = history.getByRole('link', {
       name: 'Task detail audit session',
+      exact: true,
     });
     await expect(session).toHaveAttribute('href', `/sessions/${sessionId}`);
     await session.click();
@@ -166,12 +175,26 @@ for (const journey of journeys) {
       .getByRole('textbox', { name: 'Reply to the agent', exact: true })
       .fill('Use thirty days and retain the audit trail.');
     await dialog.getByRole('button', { name: 'Send reply' }).click();
-    await journey.verifyReply(page);
+    const replyId = await journey.verifyReply(page);
+    if (!replyId) throw new Error('Missing admitted run');
     await page.reload();
     await expect(
       timeline.getByText(/The agent waited for a decision/),
     ).toBeVisible();
     await expect(timeline.getByText('A reply resumed the work')).toBeVisible();
+    const latestRun = panel.getByRole('link', { name: /^Run / });
+    await expect(latestRun).toHaveAttribute(
+      'href',
+      '#run-' + encodeURIComponent(replyId),
+    );
+    await latestRun.click();
+    await expect(page.getByTestId('item-run-row-' + replyId)).toBeInViewport();
+    await expect(session).toBeHidden();
+    await panel.locator('summary').first().click();
+    await expect(session).toBeVisible();
+    await transcript.click();
+    await expect(page.locator('#transcript')).toBeInViewport();
+    await page.goto(detailPath);
     await expect(timeline.getByText('Waiting for a decision')).toHaveCount(0);
     await expect(timeline).toContainText(
       '“Use thirty days and retain the audit trail.”',
