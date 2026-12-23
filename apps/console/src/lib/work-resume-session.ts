@@ -82,6 +82,12 @@ export function resumeParamsFor(
       };
 }
 
+// Share the explicit reply reset marker with issue retries. The next
+// lookup may use this run's archive, but never search past this run.
+export function freshSessionParams(resume?: boolean): Record<string, string> {
+  return resume === false ? { replyResumeRequested: 'false' } : {};
+}
+
 /** Continue only the current stretch of compatible issue work. A failed
  * startup can leave no archive, so look back through earlier attempts too. */
 export async function issueContinuation(

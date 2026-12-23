@@ -63,7 +63,7 @@ describe('operator re-authorization', () => {
     beginOperatorReauth({ draft });
 
     expect(takePendingDraft('retrigger:jlapenna/homelab#7')).toBeUndefined();
-    expect(takePendingDraft(draft.key)).toBe('try again');
+    expect(takePendingDraft(draft.key)).toEqual(draft);
     expect(takePendingDraft(draft.key)).toBeUndefined();
   });
 

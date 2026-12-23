@@ -26,6 +26,7 @@ import {
   dispatchUnstickPrs as dispatchUnstickPrsLib,
   GithubReauthRequiredError,
   postComment,
+  type ReplyOptions,
   retriggerIssue as retriggerIssueLib,
   retryPostedComment,
   updateIssueContent as updateIssueContentLib,
@@ -148,7 +149,7 @@ export type ReplyResult =
       dispatched: boolean;
       note: string;
       warning?: true;
-      retry?: { commentId: number; pipeline: Pipeline; handoff?: true };
+      retry?: { commentId: number; pipeline: Pipeline } & ReplyOptions;
     }
   | ActionFailure;
 
@@ -157,8 +158,7 @@ export async function replyToItem(
   number: number,
   body: string,
   assignedPipeline?: Pipeline,
-  /** The operator chose `assignedPipeline` in the reply's hand-off control. */
-  handoff = false,
+  options: ReplyOptions = {},
 ): Promise<ReplyResult> {
   const session = await requireAdmin();
   try {
@@ -168,7 +168,7 @@ export async function replyToItem(
       body,
       await operatorFor(session),
       assignedPipeline,
-      handoff,
+      options,
     );
     revalidateDashboard();
     // A reply that dispatched nobody is a success, but not the one the
@@ -183,7 +183,8 @@ export async function replyToItem(
             retry: {
               commentId: retryCommentId,
               pipeline: assignedPipeline,
-              ...(handoff ? { handoff: true as const } : {}),
+              ...(options.handoff ? { handoff: true } : {}),
+              ...(options.resume === false ? { resume: false } : {}),
             },
           }
         : {}),
@@ -271,7 +272,7 @@ export async function retryReplyToItem(
   number: number,
   commentId: number,
   pipeline: Pipeline,
-  handoff = false,
+  options: ReplyOptions = {},
 ): Promise<ActionResult> {
   const session = await requireAdmin();
   try {
@@ -283,7 +284,7 @@ export async function retryReplyToItem(
       commentId,
       session.user.login,
       pipeline,
-      handoff,
+      options,
     );
     revalidateDashboard();
     if (!result.dispatched) {
@@ -376,6 +377,7 @@ export async function retriggerIssue(
   number: number,
   callerId: string,
   note?: string,
+  options: { resume?: boolean } = {},
 ): Promise<ActionResult> {
   const session = await requireAdmin();
   try {
@@ -385,6 +387,7 @@ export async function retriggerIssue(
       callerId,
       await operatorFor(session),
       note,
+      options,
     );
     revalidateDashboard();
     return { ok: true };

@@ -12,12 +12,14 @@ import {
   supportedAgentPipelines,
 } from '../../lib/watched-repo';
 import { type ReplyResult, replyToItem } from '../actions';
+import { NewSessionCheckbox } from '../new-session-checkbox';
 import { RetryReplyDispatch } from '../retry-reply-dispatch';
 
 /** Uses GitHub's existing authenticated reply/admission path. Never adapts
  * a GitHub task key into a native Work mutation. */
 export function GithubDetailReply({ item }: { item: ActionItem }) {
   const router = useRouter();
+  const [fresh, setFresh] = useState(false);
   const [text, setText] = useState('');
   const [chosen, setChosen] = useState<Pipeline>();
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string }>();
@@ -25,6 +27,7 @@ export function GithubDetailReply({ item }: { item: ActionItem }) {
     useState<Extract<ReplyResult, { ok: true }>['retry']>();
   const [pending, startTransition] = useTransition();
   const assigned = selectedReplyPipeline(item.repo, item.labels, item.kind);
+  const canStartFresh = item.kind === 'issue' && Boolean(assigned ?? chosen);
   const targets =
     assigned === undefined &&
     matchingAgentPipelines(item.repo, item.labels).length === 0
@@ -54,6 +57,13 @@ export function GithubDetailReply({ item }: { item: ActionItem }) {
         minRows={2}
         disabled={pending}
       />
+      {canStartFresh && (
+        <NewSessionCheckbox
+          checked={fresh}
+          onChange={setFresh}
+          disabled={pending}
+        />
+      )}
       <Button
         size="compact-sm"
         disabled={pending || !text.trim()}
@@ -65,7 +75,10 @@ export function GithubDetailReply({ item }: { item: ActionItem }) {
               item.number,
               text.trim(),
               assigned ?? chosen,
-              assigned === undefined && chosen !== undefined,
+              {
+                handoff: assigned === undefined && chosen !== undefined,
+                ...(canStartFresh && fresh ? { resume: false } : {}),
+              },
             );
             setFeedback({
               ok: result.ok,
@@ -73,6 +86,7 @@ export function GithubDetailReply({ item }: { item: ActionItem }) {
             });
             if (result.ok) {
               setRetry(result.retry);
+              setFresh(false);
               setText('');
               router.refresh();
             }

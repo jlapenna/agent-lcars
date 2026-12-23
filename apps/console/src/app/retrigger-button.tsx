@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useState, useTransition } from 'react';
 
 import type { WatchedRepo } from '../lib/watched-repo';
 import { retriggerIssue } from './actions';
+import { NewSessionCheckbox } from './new-session-checkbox';
 import { beginOperatorReauth, takePendingDraft } from './operator-reauth';
 import { createRandomId } from './random-id';
 import { showErrorToast } from './show-error-toast';
@@ -32,6 +33,7 @@ export function RetriggerButton({
   onError?: (message: string) => void;
   size?: string;
 }) {
+  const [fresh, setFresh] = useState(false);
   const [opened, setOpened] = useState(false);
   const [note, setNote] = useState('');
   const [isPending, startTransition] = useTransition();
@@ -42,7 +44,8 @@ export function RetriggerButton({
   const restoreRefusedNote = useEffectEvent(() => {
     const refused = takePendingDraft(draftKey);
     if (refused === undefined) return;
-    setNote(refused);
+    setNote(refused.text);
+    setFresh(refused.fresh === true);
     setOpened(true);
   });
   useEffect(() => restoreRefusedNote(), [draftKey]);
@@ -55,11 +58,12 @@ export function RetriggerButton({
         issueNumber,
         createRandomId(),
         note.trim() || undefined,
+        fresh ? { resume: false } : {},
       );
       if (!result.ok) {
         if (
           result.reauth &&
-          beginOperatorReauth({ draft: { key: draftKey, text: note } })
+          beginOperatorReauth({ draft: { key: draftKey, text: note, fresh } })
         ) {
           notifications.show({
             message: `#${issueNumber}: refreshing your GitHub sign-in. Retrigger again when the page returns; your note is kept.`,
@@ -72,6 +76,7 @@ export function RetriggerButton({
         return;
       }
       setNote('');
+      setFresh(false);
       notifications.show({
         message: result.note
           ? `#${issueNumber} retriggered — ${result.note}`
@@ -110,6 +115,11 @@ export function RetriggerButton({
             placeholder="Optional steering note — posted on the issue before the fresh run starts"
             autosize
             minRows={2}
+          />
+          <NewSessionCheckbox
+            checked={fresh}
+            onChange={setFresh}
+            disabled={isPending}
           />
           <Button
             disabled={isPending}

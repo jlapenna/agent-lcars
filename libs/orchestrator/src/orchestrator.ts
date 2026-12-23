@@ -188,6 +188,24 @@ export interface RequestInput {
   ) => boolean;
 }
 
+function applyIssueContinuation(
+  params: Record<string, string>,
+  continuation: RequestInput['continuation'],
+  task: Task | undefined,
+  pipeline: string,
+) {
+  if (
+    continuation !== undefined &&
+    task !== undefined &&
+    continuation.pipeline === pipeline &&
+    continuation.crossRepo === (params['crossRepo'] === 'true') &&
+    continuation.afterRunId === `${taskKey(task.task)}/r${task.runCount}`
+  ) {
+    params['resumeSessionId'] = continuation.resumeSessionId;
+    params['resumeTranscriptGcsUri'] = continuation.resumeTranscriptGcsUri;
+  }
+}
+
 export class Orchestrator {
   #rerouteOffset: number | undefined;
   constructor(
@@ -322,18 +340,7 @@ export class Orchestrator {
             : input.providerFallbackForPipeline(pipeline, latestRun);
         const params = { ...input.params, ...decisionParams };
         const { continuation } = input;
-        if (
-          continuation !== undefined &&
-          task !== undefined &&
-          continuation.pipeline === pipeline &&
-          continuation.crossRepo === (params['crossRepo'] === 'true') &&
-          continuation.afterRunId ===
-            `${taskKey(input.taskId)}/r${task.task.runCount}`
-        ) {
-          params['resumeSessionId'] = continuation.resumeSessionId;
-          params['resumeTranscriptGcsUri'] =
-            continuation.resumeTranscriptGcsUri;
-        }
+        applyIssueContinuation(params, continuation, task?.task, pipeline);
         const requestArgs = {
           now,
           taskId: input.taskId,
@@ -1001,14 +1008,22 @@ export class Orchestrator {
     pipeline: string;
     priority?: QueuePriority;
     params?: Record<string, string>;
+    continuation?: RequestInput['continuation'];
   }): Promise<Decision | Refusal> {
     const now = this.clock.now();
     return this.store.transactRequest({
       taskId: input.taskId,
       requestId: input.requestId,
       requestSource: 'event',
-      decide: ({ task, activeRun, previousRun, requestId }) =>
-        admitEventResume({
+      decide: ({ task, activeRun, previousRun, requestId }) => {
+        const params = { ...input.params };
+        applyIssueContinuation(
+          params,
+          input.continuation,
+          task?.task,
+          input.pipeline,
+        );
+        return admitEventResume({
           now,
           task: task?.task,
           activeRun,
@@ -1016,8 +1031,9 @@ export class Orchestrator {
           requestId,
           pipeline: input.pipeline,
           ...(input.priority === undefined ? {} : { priority: input.priority }),
-          ...(input.params === undefined ? {} : { params: input.params }),
-        }),
+          params,
+        });
+      },
     });
   }
 
