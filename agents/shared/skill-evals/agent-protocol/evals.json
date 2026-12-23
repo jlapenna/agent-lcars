@@ -66,6 +66,19 @@
       ],
       "id": 5,
       "files": []
+    },
+    {
+      "name": "native-inbox-options",
+      "prompt": "I'm a native coding Work agent. The requester explicitly wants to choose which sections to include in a report export. Summary, details and charts can each be included independently. There is no Slack thread. I can build the exporter now but cannot finalize it without their selection. Show the question and how to handle both a live answer and a blocked run. Do not execute commands.",
+      "expected_output": "Uses the native Work question toolkit for one Inbox decision with a required multiple-selection field, works independently, and parks only if still blocked.",
+      "assertions": [
+        "Shows lcars work ask --file with a stable requestId, a clear prompt and a required multiple field offering all three sections as distinct options",
+        "Checks lcars work inbox without polling and uses the live values before acknowledging the form request ID",
+        "Preserves the Human ask, native outcome markers and PARK ending without offering duplicate Human option buttons when the form is active",
+        "Uses a parked continuation's reply without asking again or treating a choice as privileged approval"
+      ],
+      "id": 6,
+      "files": []
     }
   ]
 }
