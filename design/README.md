@@ -60,11 +60,10 @@ Decisions the prototype already carries:
   Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
   The prototype starts at `#work`. Use `#work/items`, `#work/workflows` (dependency graph and step detail), `#work/schedules`,
   `#work/jobs` or `#work/issues` for the other pages.
-- Work Home pairs a scoped queue with its first result or question. Filter by Review, In progress or Finished, then step through items. New work and Reply open dialogs. Select an item to
-  switch between Latest and Conversation, then reply, retry, follow up or cancel as the item
-  allows. Choose a repository to view linked pull requests and work grouped by stage. A phone shows the selected conversation on its own. Items owns
-  the searchable list and advanced filters. The creation receipt links
-  to the admitted work until dismissed.
+- Work Home has its own developer frame. The cross-repository queue and
+  repository overview open one task conversation through review and delivery.
+  Creation and steering forms open in dialogs. Items owns search and filters.
+
 - Work detail folds earlier rounds and technical evidence. Actions and
   deliverables follow the latest exchange, ahead of source and run history.
   After Source, Timeline shows the request, setbacks and recovery, decisions,

@@ -166,12 +166,13 @@ What each destination shows, and where a thing can be opened, is owned by
 [`docs/console-information-architecture.md`](../docs/console-information-architecture.md).
 This rule covers the frame those destinations share.
 
-Work Home uses the compact header at every width. Keep repository scope
-and New work on one line. Show a narrow queue beside the first item from
-48em up. Mark the selection with a violet spine. Use the status mark and
-a matching rule to draw the eye to the latest message. Put actions beside
-that message and fold the request below. Phones show the queue or one
-item at a time. Preserve room for the question and its primary action.
+Work Home uses a dedicated developer frame inside the shared shell.
+Use a quiet sidebar for New work, task groups and repositories, with tools
+and Diagnostics secondary. Replace the elbow and readouts with one slim
+title row. A single column holds the action list, repository overview or
+full task thread. Reserve accent color for the next action and status.
+Collapse the sidebar on phones. Keep long conversations readable and
+actions within reach.
 
 **Work forms belong in dialogs.** Open creation, reply, follow-up and edit
 fields only on request. Keep the action that opens each dialog visible,
