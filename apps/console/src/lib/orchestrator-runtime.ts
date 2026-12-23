@@ -52,6 +52,8 @@ import {
 import { labelStoreReads } from './read-accounting';
 import { observeRepositoryAgents } from './repository-agents-runtime';
 import { maintainRepositoryJobs } from './repository-jobs-runtime';
+import { workGrants } from './work-grants';
+import { reconcileWorkflows } from './workflow-engine';
 
 /**
  * Builds the orchestrator's real runtime dependencies -- a Firestore-backed
@@ -397,6 +399,14 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
         labelToken: () => github.tokens.tokenFor(repo),
       });
     },
+    reconcileWorkflows: (deadline) =>
+      reconcileWorkflows(
+        store,
+        workGrants(),
+        undefined,
+        deadline,
+        cached?.expireItemSessions,
+      ),
     drain: (limit?: number) => {
       const github = orchestratorGithubRuntimeDeps(process.env);
       return drainOutbox(
@@ -408,6 +418,14 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
             ? {}
             : { expireItemSessions: cached.expireItemSessions }),
           ...github,
+          reconcileWorkflows: (workId) =>
+            reconcileWorkflows(
+              store,
+              workGrants(),
+              workId,
+              undefined,
+              cached?.expireItemSessions,
+            ),
         },
         limit,
       );

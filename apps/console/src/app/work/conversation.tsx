@@ -168,9 +168,7 @@ export function Conversation({
           <Stack gap="md">{rounds.slice(0, -1)}</Stack>
         </details>
       )}
-      {rounds.at(-1) ?? (
-        <ConsoleMarkdown>{item.spec.description}</ConsoleMarkdown>
-      )}
+      {rounds.at(-1)}
     </Stack>
   );
 }

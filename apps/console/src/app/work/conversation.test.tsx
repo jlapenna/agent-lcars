@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { Conversation } from './conversation';
+import { ThreadHistory } from './thread-history';
 
 const baseItem: ItemView = {
   id: '01J5Z3K9QX8F0N2B4V6C8D1E3G',
@@ -148,41 +149,39 @@ describe('Conversation', () => {
     expect(screen.getByText('Confirmed: using Firestore.')).toBeInTheDocument();
   });
 
-  it('renders Markdown in the opening request and follow-up exchange', () => {
-    const [first, second] = itemWithTwoRounds.runs;
-    renderConversation({
-      ...itemWithTwoRounds,
-      spec: { ...baseItem.spec, description: 'Check `backups`.' },
-      runs: [
-        first!,
-        {
-          ...second!,
-          reply: 'Read the [runbook](https://example.org/docs).',
-          result: { ok: true, summary: 'park', message: '**Retry** now?' },
-        },
-      ],
-    });
-    expect(
-      screen.getByText('backups', { selector: 'code' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'runbook' })).toHaveAttribute(
-      'href',
-      'https://example.org/docs',
-    );
-    expect(
-      screen.getByText('Retry', { selector: 'strong' }),
-    ).toBeInTheDocument();
-  });
-
-  it('renders the request on Work Home before the first run', () => {
-    renderConversation({
-      ...baseItem,
-      spec: { ...baseItem.spec, description: '## Requested checks' },
-    });
-    expect(
-      screen.getByRole('heading', { name: 'Requested checks' }),
-    ).toBeVisible();
-  });
+  it.each([Conversation, ThreadHistory])(
+    'renders Markdown in the opening request and follow-up exchange in %s',
+    (History) => {
+      const [first, second] = itemWithTwoRounds.runs;
+      const item: ItemView = {
+        ...itemWithTwoRounds,
+        spec: { ...baseItem.spec, description: 'Check `backups`.' },
+        runs: [
+          first!,
+          {
+            ...second!,
+            reply: 'Read the [runbook](https://example.org/docs).',
+            result: { ok: true, summary: 'park', message: '**Retry** now?' },
+          },
+        ],
+      };
+      render(
+        <MantineProvider>
+          <History item={item} />
+        </MantineProvider>,
+      );
+      expect(
+        screen.getByText('backups', { selector: 'code' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'runbook' })).toHaveAttribute(
+        'href',
+        'https://example.org/docs',
+      );
+      expect(
+        screen.getByText('Retry', { selector: 'strong' }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it('renders a round with no agent message without an empty agent bubble', () => {
     renderConversation(itemWithLiveRound);
