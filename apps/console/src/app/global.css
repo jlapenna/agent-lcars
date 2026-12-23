@@ -5824,6 +5824,18 @@ a.lcars-readout .lcars-readout__detail {
     monospace;
   color: var(--lcars-ink-dim);
 }
+.desk-failures summary {
+  cursor: pointer;
+  padding: 14px 8px;
+  border-bottom: 1px solid var(--desk-edge);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.desk-failures summary span {
+  display: block;
+  color: var(--lcars-ink-dim);
+}
+
 .desk-row {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;

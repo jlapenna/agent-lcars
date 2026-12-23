@@ -1162,6 +1162,11 @@ function readTimelineOutput(event, link) {
 function workDetailPanel() {
   const runs = [['03:14:', 1, 42], ['03:15:', 2, 12], ['03:16:', 5, 17]];
   return `<section class="panel" data-od-id="panel-work-deliverables"><div>
+    <div class="panel-head"><h2>Acceptance</h2></div>
+    <p>1 of 2 verified · <a href="#work">Review at 51bd731</a></p>
+    <p>Passed · Opens the report · Browser check</p>
+    <p>Unknown · Mobile navigation · Awaiting E2E</p>
+    <button type="button" class="btn btn-secondary" onclick="document.getElementById('brief').showModal()">Save as regression case</button>
     <div class="panel-head"><h2>Deliverables</h2></div>
     <p>Round 1 · <a href="#output-1" onclick="readTimelineOutput(event, this)">Read full report</a></p>
     <p>Round 2 · <a href="https://github.com/jlapenna/agent-lcars/actions/runs/123">Deploy console · 346ac28 · Deploy verified ↗</a></p>
@@ -1366,6 +1371,7 @@ function developerHome(focus) {
   <div class="desk" ${focus?'data-selected':''}><aside>
   <div class="desk-filters">${['All','Review','In progress','Finished'].map(k=>`<button data-filter="${k}" aria-pressed="${queueFilter===k}">${k}</button>`).join('')}</div>
   ${visible.map(([key,items])=>items.length?`<h3>${key} <span>${items.length}</span></h3>${items.map(t=>`<a style="${mark(t)}" href="#work/${t[0]}" ${t===selected?'aria-current="page"':''}><span class="desk-meta"><b>${labels[t[3]]}</b>${t[5]}</span><strong>${esc(t[1])}</strong><span class="desk-excerpt">${esc(t[2])}</span><small>${esc(t[4])}</small></a>`).join('')}`:'').join('')}
+  ${!queueRepo && ['All','Review'].includes(queueFilter)?'<h3>Automation</h3><details><summary>19 skill-evals failures · 14 repositories</summary><p>Goose · Server error · Cause unknown</p><a href="#work/items">Inspect affected work →</a></details>':''}
   <a href="#inbox">Answer decisions →</a><a href="#work/items">Search all items →</a>
   </aside>
   ${selected?`<section style="${mark(selected)}" data-task="${selected[0]}"><div class="desk-route"><a class="${queueRepo?'':'desk-back'}" href="#work">← Back to work</a><a href="#work/items">Full details ↗</a>${next&&next!==selected?`<a href="#work/${next[0]}">Next item →</a>`:''}</div>

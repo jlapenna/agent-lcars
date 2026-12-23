@@ -1,6 +1,7 @@
 import type { ItemView } from '@agent-lcars/work/derive';
 import { expect, it } from 'vitest';
 
+import { failureGroups } from './failure-groups';
 import { homeLink } from './home-link';
 import { pullRequest, requestText, uniquePullRequests } from './thread-history';
 import { queueName, workQueue } from './work-queue';
@@ -67,6 +68,84 @@ it('keeps the captured route out of the request while retaining authored heading
     requestText(goal + '\n\n## Source context\n\n- Repository: `o/r`'),
   ).toBe(goal);
   expect(requestText(goal)).toBe(goal);
+});
+
+function cron(
+  id: string,
+  message = 'Server error',
+  day = '2026-12-20',
+): ItemView {
+  const repo = 'org/r' + (Number(id) % 14);
+  const createdAt = day + 'T15:00:00.000Z';
+  return {
+    ...item,
+    id,
+    createdAt,
+    state: 'failed',
+    origin: { ...item.origin, channel: 'cron' },
+    spec: {
+      ...item.spec,
+      title:
+        (Number(id) >= 14 ? 'skill-evals-2' : 'skill-evals') + ' · ' + repo,
+      target: { repo },
+    },
+    runs: [
+      {
+        createdAt,
+        updatedAt: createdAt,
+        runId: id,
+        state: 'failed',
+        pipeline: 'goose',
+        result: { ok: false, summary: 'agent-failed', message },
+      },
+    ],
+  };
+}
+it('groups only equivalent scheduled failures across the recent page boundary', () => {
+  const failures = Array.from({ length: 19 }, (_, i) => cron(String(i)));
+  const older = {
+    ...cron('0', 'Server error', '2026-12-13'),
+    id: 'older',
+    state: 'done' as const,
+  };
+  const list = [
+    ...failures.slice(0, 1),
+    ...Array.from({ length: 50 }, (_, i) => ({ ...item, id: 'p' + i })),
+    ...failures.slice(1),
+    older,
+    cron('20', 'Timeout'),
+  ];
+  const result = failureGroups(list);
+  expect(result).toHaveLength(1);
+  expect(result[0]?.members).toEqual(failures);
+  expect(result[0]).toMatchObject({
+    repositories: 14,
+    previous: [older],
+    family: 'skill-evals',
+  });
+});
+it('keeps manual runs, other days, pipelines, categories and empty failures separate', () => {
+  const f = cron('0');
+  expect(
+    failureGroups([
+      f,
+      { ...f, origin: item.origin },
+      cron('2', '', '2026-12-20'),
+      cron('3', 'Server error', '2026-12-21'),
+      { ...f, runs: f.runs.map((r) => ({ ...r, pipeline: 'pi' })) },
+      {
+        ...f,
+        runs: f.runs.map((r) => ({
+          ...r,
+          result: {
+            ok: false,
+            summary: 'runner-failed',
+            message: 'Server error',
+          },
+        })),
+      },
+    ]),
+  ).toEqual([]);
 });
 
 it('counts one delivery per repository and PR across review and comment links', () => {

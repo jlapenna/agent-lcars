@@ -1035,3 +1035,31 @@ A native Work item shows the current [agent form](work-interactions.md) in
 Work Home and item detail. A parked human decision offers the same controls
 in Inbox. Keep field labels visible, retain drafts on invalid input and show
 the accepted reply on resolution. A competing Slack answer closes the form.
+
+## Failure groups and acceptance in Work
+
+In Overview and Needs you, put recurring scheduled failures in a separate
+Automation section below the developer lists. Keep developer task counts,
+actions and filters independent. Inspect up to 200 recent permitted items
+in scope with at most five store pages. Disclose the sample size and
+any truncation. Group at least two failed scheduled repository jobs by UTC
+creation day, job family (including numbered shards), executing pipeline,
+result category and whitespace-normalized error. Keep other items separate.
+Show the number of items and repositories, time range, shared error, links
+to each item and available previous-day-of-execution outcomes for those jobs.
+Grouping is evidence
+of similarity only. Never infer a cause, pause a lane or retry from it.
+
+Work detail shows acceptance for a delivered pull request and GitHub PR
+detail shows its own. Include the same check in Delivery on the admin task conversation. Link from workflow steps by captured merge commit. Load live GitHub evidence on demand through Check evidence. Show the reviewed revision,
+review link, criteria, evidence, stale and unknown states separately from
+merge status. Retain prior reviews as history. A missing review, failed
+lookup or check without a result cannot establish success.
+
+Save as regression case previews the repository and source revision. Only
+explicit confirmation by an operator with Codex access starts normal Work to propose a fixture through a
+protected PR. Use one deterministic Work id per repository, PR, head and merge time. Carry identifiers only across this boundary. For skill errors,
+use the repository's existing eval suite and format. For product defects,
+use the owning test suite. Keep raw sessions, private inputs, infrastructure
+failures and credentials out of fixtures. Verify the failure and correction
+where possible and report unavailable comparisons explicitly.

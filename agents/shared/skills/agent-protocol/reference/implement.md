@@ -10,6 +10,12 @@ Section numbers match the main file exactly, so `§4`-`§7` cross-references fro
 any repo still resolve: read each numbered section here as the continuation of
 the same-numbered section there.
 
+For a code change, derive a short list of observable acceptance criteria
+from the request and owning spec before editing. Preserve the original
+criteria in the PR description through corrections. Map each to its test
+or verification step, including any deployment observation still needed.
+Keep private request details out of the PR.
+
 ## 4. Parking — blocked on a human
 
 End your response with `PARK <blocker and resume trigger>`. A park is a

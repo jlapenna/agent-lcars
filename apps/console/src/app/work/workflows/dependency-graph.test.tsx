@@ -80,7 +80,13 @@ it('shows the selected result, its neighbors, and its native evidence', () => {
     screen.getByRole('button', { name: /^join ·/, pressed: true }),
   ).toHaveFocus();
   fireEvent.click(detail.getByRole('button', { name: /start/ }));
-  expect(detail.getByRole('link')).toHaveAttribute('href', '/work/' + id);
+  expect(detail.getByRole('link', { name: /Open Work/ })).toHaveAttribute(
+    'href',
+    '/work/' + id,
+  );
+  expect(
+    detail.getByRole('link', { name: 'Check acceptance evidence' }),
+  ).toHaveAttribute('href', '/work/' + id + '#acceptance-' + 'a'.repeat(40));
   expect(detail.getByText('a'.repeat(40))).toBeVisible();
 });
 

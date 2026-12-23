@@ -13,6 +13,7 @@ import { getTaskDetail } from '../../lib/task-detail';
 import { repoKey, type WatchedRepo } from '../../lib/watched-repo';
 import { ConsoleMarkdown } from '../console-markdown';
 import { HumanNeededSummary } from '../human-needed-summary';
+import { AcceptancePanel } from '../item/acceptance-panel';
 import { nativeItemActions } from '../item/item-page';
 import { ItemOverflowMenu } from '../item-overflow-menu';
 import { RelativeTime } from '../relative-time';
@@ -123,6 +124,13 @@ async function Delivery({
       >
         {recorded && <RecordedDeploy {...recorded} />}
       </Deployment>
+      <AcceptancePanel
+        inDelivery
+        anchor={'acceptance-' + key}
+        key={key + '@' + item.headSha}
+        repo={repo}
+        number={anchor.number}
+      />
       <div className="desk-tools">
         {pr.state === 'open' && (
           <ReviewWait repo={repo} number={anchor.number} />

@@ -201,6 +201,13 @@ export function DependencyGraph({
             <div className={styles.reason}>{current.reason}</div>
           )}
           {workId && <Link href={'/work/' + workId}>Open Work · {workId}</Link>}
+          {workId && current?.mergeCommit && (
+            <Link
+              href={'/work/' + workId + '#acceptance-' + current.mergeCommit}
+            >
+              Check acceptance evidence
+            </Link>
+          )}
           {current?.mergeCommit && (
             <div>
               Merged at <code>{current.mergeCommit}</code>
