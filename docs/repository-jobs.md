@@ -549,7 +549,9 @@ Only a scheduled successful native report with the pinned revision as its
 inspected HEAD can start the workflow. Use the same atomic handoff, authority
 checks and occurrence link as frontend scans. No model output can choose a
 plan, pipeline or repository. Manual runs only establish the inventory.
-The previous successful inventory supplies a comparison window, independent
+Reject a mismatched inventory before advancing even a manual baseline.
+Validate the expanded plan with maximum revision metadata before admission.
+The stored previous successful inventory supplies a comparison window, independent
 of the audit outcome. All four domains inspect the full pinned snapshot
 even if the preceding workflow failed. One consolidator checks fresh main
 before submitting any edits. A clean result uses the native no-op.

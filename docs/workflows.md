@@ -143,7 +143,11 @@ idempotency, DAG, size and deadline limits as hand-written plans.
 
 - `audit-v1` runs independent read-only checks, then one implementation
   step with all their reports. Verify only after a protected merge or explicit
-  successful no-op (`when: delivered`). A final report waits for all outcomes.
+  successful no-op (`when: delivered`). Verification receives the original
+  scope and evidence. With `includeReports`, direct read-only report inputs
+  must succeed and provide evidence while the delivery condition applies
+  to the remaining prerequisites. Require at least one delivery prerequisite.
+  A final report waits for all outcomes.
 - `repairs-v1` takes the same input without `consolidate`. Each check describes
   an independent fix with a separate merge-gated verification. Both templates
   create background Codex work, at most two concurrent steps for six days.
@@ -153,7 +157,7 @@ idempotency, DAG, size and deadline limits as hand-written plans.
   report predecessors. Require created steps in the same repository.
   Never forward linked work, failed output, secrets or cross-repository text.
   Freeze successful inline reports up to 4000 characters. An unavailable
-  or oversized required check report blocks consolidation. The settled summary
+  or oversized required check report blocks consolidation. Withhold recognizable credentials. The settled summary
   can still run with explicit gaps. Full output remains on the child.
 - On a selected workflow, distinguish completion, protected PRs, explicit
   no-ops, failed or blocked steps and reported verification evidence. Display
