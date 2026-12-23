@@ -1,0 +1,477 @@
+import { asArray, asRecord, asString } from './unknown-value';
+
+export const SESSION_PLAN_FORMATS = [
+  'egm-lite',
+  'egm-classic',
+  'egm-openspec',
+  'claude-plan',
+  'codex-plan',
+  'antigravity-plan',
+  'opencode-plan',
+  'superpowers-plan',
+  'markdown-plan',
+] as const;
+
+export type SessionPlanFormat = (typeof SESSION_PLAN_FORMATS)[number];
+
+export const SESSION_PLAN_FORMAT_LABELS: Record<SessionPlanFormat, string> = {
+  'egm-lite': 'EGM Lite',
+  'egm-classic': 'EGM Classic',
+  'egm-openspec': 'OpenSpec',
+  'claude-plan': 'Claude Plan',
+  'codex-plan': 'Codex Plan',
+  'antigravity-plan': 'Antigravity Plan',
+  'opencode-plan': 'OpenCode Plan',
+  'superpowers-plan': 'Superpowers',
+  'markdown-plan': 'Markdown Plan',
+};
+
+export const SESSION_PLAN_STEP_STATUSES = [
+  'pending',
+  'in_progress',
+  'completed',
+  'skipped',
+  'failed',
+] as const;
+
+export type SessionPlanStepStatus = (typeof SESSION_PLAN_STEP_STATUSES)[number];
+
+export const SESSION_PLAN_PROOF_KINDS = [
+  'spec-review',
+  'diff-review',
+  'goldfish-review',
+  'verification',
+  'drift-report',
+] as const;
+
+export type SessionPlanProofKind = (typeof SESSION_PLAN_PROOF_KINDS)[number];
+
+export const SESSION_PLAN_PROOF_STATUSES = [
+  'passed',
+  'failed',
+  'pending',
+  'skipped',
+] as const;
+
+export type SessionPlanProofStatus =
+  (typeof SESSION_PLAN_PROOF_STATUSES)[number];
+
+export interface SessionPlanStep {
+  title: string;
+  status: SessionPlanStepStatus;
+  section?: string;
+}
+
+export interface SessionPlanProof {
+  label: string;
+  kind: SessionPlanProofKind;
+  status: SessionPlanProofStatus;
+  path?: string;
+  detail?: string;
+}
+
+export interface SessionPlan {
+  format: SessionPlanFormat;
+  title?: string;
+  sourcePath?: string;
+  totalSteps: number;
+  completedSteps: number;
+  inProgressSteps: number;
+  failedSteps: number;
+  skippedSteps: number;
+  steps: SessionPlanStep[];
+  truncated?: boolean;
+  proofs?: SessionPlanProof[];
+  updatedAt?: string;
+}
+
+export const MAX_SESSION_PLAN_STEPS = 50;
+export const MAX_SESSION_PLAN_PROOFS = 10;
+export const MAX_PLAN_TITLE_LEN = 160;
+export const MAX_PLAN_SECTION_LEN = 80;
+export const MAX_PLAN_PATH_LEN = 200;
+export const MAX_PROOF_LABEL_LEN = 80;
+export const MAX_PROOF_DETAIL_LEN = 120;
+
+const FORMAT_SET = new Set<string>(SESSION_PLAN_FORMATS);
+const STEP_STATUS_SET = new Set<string>(SESSION_PLAN_STEP_STATUSES);
+const PROOF_KIND_SET = new Set<string>(SESSION_PLAN_PROOF_KINDS);
+const PROOF_STATUS_SET = new Set<string>(SESSION_PLAN_PROOF_STATUSES);
+
+export function isSessionPlanFormat(
+  value: unknown,
+): value is SessionPlanFormat {
+  return typeof value === 'string' && FORMAT_SET.has(value);
+}
+
+export function isEgmPlanFormat(format: SessionPlanFormat): boolean {
+  return (
+    format === 'egm-lite' ||
+    format === 'egm-classic' ||
+    format === 'egm-openspec'
+  );
+}
+
+export function cleanSingleLine(
+  value: string | undefined,
+  maxLength: number,
+): string | undefined {
+  if (!value) return undefined;
+  const collapsed = value.replace(/\s+/gu, ' ').trim();
+  if (!collapsed) return undefined;
+  if (collapsed.length <= maxLength) return collapsed;
+  return `${collapsed.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+/**
+ * Normalizes a plan or proof file path so Firestore never stores raw
+ * workstation home directories. Keeps repo-relative paths when inside `cwd`,
+ * collapses `~/.claude/plans/<name>` / `~/.codex/plans/<name>`, and falls back
+ * to the basename for other absolute paths.
+ */
+export function normalizePlanPath(
+  rawPath: string | undefined,
+  cwd?: string,
+): string | undefined {
+  if (!rawPath) return undefined;
+  const normalized = rawPath.replace(/\\/gu, '/').trim();
+  if (!normalized) return undefined;
+
+  if (cwd) {
+    const normCwd = cwd.replace(/\\/gu, '/').replace(/\/+$/u, '');
+    if (normCwd && normalized.startsWith(`${normCwd}/`)) {
+      return cleanSingleLine(
+        normalized.slice(normCwd.length + 1),
+        MAX_PLAN_PATH_LEN,
+      );
+    }
+  }
+
+  const claudePlans = normalized.match(/\/\.claude\/plans\/([^/]+)$/u);
+  if (claudePlans?.[1]) {
+    return cleanSingleLine(
+      `~/.claude/plans/${claudePlans[1]}`,
+      MAX_PLAN_PATH_LEN,
+    );
+  }
+  const codexPlans = normalized.match(/\/\.codex\/plans\/([^/]+)$/u);
+  if (codexPlans?.[1]) {
+    return cleanSingleLine(
+      `~/.codex/plans/${codexPlans[1]}`,
+      MAX_PLAN_PATH_LEN,
+    );
+  }
+  const openspecRel = normalized.match(/(?:^|\/)(openspec\/.+)$/u);
+  if (openspecRel?.[1]) {
+    return cleanSingleLine(openspecRel[1], MAX_PLAN_PATH_LEN);
+  }
+  const docsRel = normalized.match(/(?:^|\/)(docs\/.+)$/u);
+  if (docsRel?.[1]) {
+    return cleanSingleLine(docsRel[1], MAX_PLAN_PATH_LEN);
+  }
+
+  if (normalized.startsWith('/') || /^[A-Za-z]:\//u.test(normalized)) {
+    const parts = normalized.split('/').filter(Boolean);
+    const base = parts[parts.length - 1];
+    return cleanSingleLine(base, MAX_PLAN_PATH_LEN);
+  }
+
+  return cleanSingleLine(normalized.replace(/^\.\//u, ''), MAX_PLAN_PATH_LEN);
+}
+
+export interface BuildSessionPlanInput {
+  format: SessionPlanFormat;
+  title?: string;
+  sourcePath?: string;
+  steps: readonly SessionPlanStep[];
+  proofs?: readonly SessionPlanProof[];
+  updatedAt?: string;
+}
+
+export function buildSessionPlan(input: BuildSessionPlanInput): SessionPlan {
+  const sanitizedSteps: SessionPlanStep[] = [];
+  let completedSteps = 0;
+  let inProgressSteps = 0;
+  let failedSteps = 0;
+  let skippedSteps = 0;
+
+  for (const rawStep of input.steps) {
+    const title = cleanSingleLine(rawStep.title, MAX_PLAN_TITLE_LEN);
+    if (!title) continue;
+    const status = STEP_STATUS_SET.has(rawStep.status)
+      ? rawStep.status
+      : 'pending';
+    if (status === 'completed') completedSteps++;
+    else if (status === 'in_progress') inProgressSteps++;
+    else if (status === 'failed') failedSteps++;
+    else if (status === 'skipped') skippedSteps++;
+
+    if (sanitizedSteps.length < MAX_SESSION_PLAN_STEPS) {
+      const section = cleanSingleLine(rawStep.section, MAX_PLAN_SECTION_LEN);
+      sanitizedSteps.push({
+        title,
+        status,
+        ...(section && { section }),
+      });
+    }
+  }
+
+  const totalSteps =
+    completedSteps +
+    inProgressSteps +
+    failedSteps +
+    skippedSteps +
+    input.steps.filter((s) => {
+      const t = cleanSingleLine(s.title, MAX_PLAN_TITLE_LEN);
+      if (!t) return false;
+      const st = STEP_STATUS_SET.has(s.status) ? s.status : 'pending';
+      return st === 'pending';
+    }).length;
+
+  const sanitizedProofs: SessionPlanProof[] = [];
+  if (input.proofs) {
+    const seen = new Set<string>();
+    for (const rawProof of input.proofs) {
+      if (sanitizedProofs.length >= MAX_SESSION_PLAN_PROOFS) break;
+      const label = cleanSingleLine(rawProof.label, MAX_PROOF_LABEL_LEN);
+      if (!label) continue;
+      if (!PROOF_KIND_SET.has(rawProof.kind)) continue;
+      if (!PROOF_STATUS_SET.has(rawProof.status)) continue;
+      const key = `${rawProof.kind}:${label.toLowerCase()}:${rawProof.path ?? ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const proofPath = cleanSingleLine(rawProof.path, MAX_PLAN_PATH_LEN);
+      const detail = cleanSingleLine(rawProof.detail, MAX_PROOF_DETAIL_LEN);
+      sanitizedProofs.push({
+        label,
+        kind: rawProof.kind,
+        status: rawProof.status,
+        ...(proofPath && { path: proofPath }),
+        ...(detail && { detail }),
+      });
+    }
+  }
+
+  const title = cleanSingleLine(input.title, MAX_PLAN_TITLE_LEN);
+  const sourcePath = cleanSingleLine(input.sourcePath, MAX_PLAN_PATH_LEN);
+  const updatedAt =
+    input.updatedAt && Number.isFinite(Date.parse(input.updatedAt))
+      ? input.updatedAt
+      : undefined;
+
+  return {
+    format: input.format,
+    ...(title && { title }),
+    ...(sourcePath && { sourcePath }),
+    totalSteps,
+    completedSteps,
+    inProgressSteps,
+    failedSteps,
+    skippedSteps,
+    steps: sanitizedSteps,
+    ...(totalSteps > MAX_SESSION_PLAN_STEPS && { truncated: true }),
+    ...(sanitizedProofs.length > 0 && { proofs: sanitizedProofs }),
+    ...(updatedAt && { updatedAt }),
+  };
+}
+
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * Defensively validates a persisted or spooled `SessionPlan`. Returns
+ * `undefined` when malformed so a bad plan never makes a session unreadable.
+ */
+export function parseSessionPlan(value: unknown): SessionPlan | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const format = record['format'];
+  if (!isSessionPlanFormat(format)) return undefined;
+
+  const totalSteps = record['totalSteps'];
+  const completedSteps = record['completedSteps'];
+  const inProgressSteps = record['inProgressSteps'];
+  const failedSteps = record['failedSteps'];
+  const skippedSteps = record['skippedSteps'];
+  if (
+    !isNonNegativeInt(totalSteps) ||
+    !isNonNegativeInt(completedSteps) ||
+    !isNonNegativeInt(inProgressSteps) ||
+    !isNonNegativeInt(failedSteps) ||
+    !isNonNegativeInt(skippedSteps)
+  ) {
+    return undefined;
+  }
+
+  const rawSteps = asArray(record['steps']);
+  if (!rawSteps || rawSteps.length > MAX_SESSION_PLAN_STEPS) return undefined;
+  const steps: SessionPlanStep[] = [];
+  for (const item of rawSteps) {
+    const stepRecord = asRecord(item);
+    if (!stepRecord) return undefined;
+    const title = cleanSingleLine(
+      asString(stepRecord['title']),
+      MAX_PLAN_TITLE_LEN,
+    );
+    const status = stepRecord['status'];
+    if (!title || typeof status !== 'string' || !STEP_STATUS_SET.has(status)) {
+      return undefined;
+    }
+    const section = cleanSingleLine(
+      asString(stepRecord['section']),
+      MAX_PLAN_SECTION_LEN,
+    );
+    steps.push({
+      title,
+      status: status as SessionPlanStepStatus,
+      ...(section && { section }),
+    });
+  }
+
+  let proofs: SessionPlanProof[] | undefined;
+  if (record['proofs'] !== undefined) {
+    const rawProofs = asArray(record['proofs']);
+    if (!rawProofs || rawProofs.length > MAX_SESSION_PLAN_PROOFS) {
+      return undefined;
+    }
+    proofs = [];
+    for (const item of rawProofs) {
+      const proofRecord = asRecord(item);
+      if (!proofRecord) return undefined;
+      const label = cleanSingleLine(
+        asString(proofRecord['label']),
+        MAX_PROOF_LABEL_LEN,
+      );
+      const kind = proofRecord['kind'];
+      const status = proofRecord['status'];
+      if (
+        !label ||
+        typeof kind !== 'string' ||
+        !PROOF_KIND_SET.has(kind) ||
+        typeof status !== 'string' ||
+        !PROOF_STATUS_SET.has(status)
+      ) {
+        return undefined;
+      }
+      const proofPath = cleanSingleLine(
+        asString(proofRecord['path']),
+        MAX_PLAN_PATH_LEN,
+      );
+      const detail = cleanSingleLine(
+        asString(proofRecord['detail']),
+        MAX_PROOF_DETAIL_LEN,
+      );
+      proofs.push({
+        label,
+        kind: kind as SessionPlanProofKind,
+        status: status as SessionPlanProofStatus,
+        ...(proofPath && { path: proofPath }),
+        ...(detail && { detail }),
+      });
+    }
+  }
+
+  const title = cleanSingleLine(asString(record['title']), MAX_PLAN_TITLE_LEN);
+  const sourcePath = cleanSingleLine(
+    asString(record['sourcePath']),
+    MAX_PLAN_PATH_LEN,
+  );
+  const rawUpdatedAt = asString(record['updatedAt']);
+  const updatedAt =
+    rawUpdatedAt && Number.isFinite(Date.parse(rawUpdatedAt))
+      ? rawUpdatedAt
+      : undefined;
+  const truncated = record['truncated'] === true;
+
+  return {
+    format,
+    ...(title && { title }),
+    ...(sourcePath && { sourcePath }),
+    totalSteps,
+    completedSteps,
+    inProgressSteps,
+    failedSteps,
+    skippedSteps,
+    steps,
+    ...(truncated && { truncated: true }),
+    ...(proofs && proofs.length > 0 && { proofs }),
+    ...(updatedAt && { updatedAt }),
+  };
+}
+
+/**
+ * Merges a file-backed plan (for example EGM or OpenSpec) with a live
+ * tool-call plan (TodoWrite / update_plan / update_steps / todowrite).
+ *
+ * - An EGM/OpenSpec file with parsed steps takes precedence.
+ * - An EGM/OpenSpec file without checkboxes (such as a classic design doc)
+ *   pairs with live tool-call steps while keeping its EGM format, sourcePath,
+ *   title, and proofs.
+ * - Otherwise whichever source has parsed steps wins, preferring file plans
+ *   when both have steps.
+ */
+export function mergeSessionPlans(
+  filePlan: SessionPlan | undefined,
+  toolPlan: SessionPlan | undefined,
+  extraProofs?: readonly SessionPlanProof[],
+): SessionPlan | undefined {
+  const combinedProofs = [
+    ...(filePlan?.proofs ?? []),
+    ...(toolPlan?.proofs ?? []),
+    ...(extraProofs ?? []),
+  ];
+
+  if (!filePlan && !toolPlan) return undefined;
+
+  if (filePlan && !toolPlan) {
+    return combinedProofs.length > (filePlan.proofs?.length ?? 0)
+      ? buildSessionPlan({ ...filePlan, proofs: combinedProofs })
+      : filePlan;
+  }
+
+  if (!filePlan && toolPlan) {
+    return combinedProofs.length > (toolPlan.proofs?.length ?? 0)
+      ? buildSessionPlan({ ...toolPlan, proofs: combinedProofs })
+      : toolPlan;
+  }
+
+  // Both filePlan and toolPlan exist.
+  const fp = filePlan!;
+  const tp = toolPlan!;
+
+  if (isEgmPlanFormat(fp.format)) {
+    if (fp.totalSteps > 0) {
+      return buildSessionPlan({
+        ...fp,
+        proofs: combinedProofs,
+        updatedAt:
+          tp.updatedAt && (!fp.updatedAt || tp.updatedAt > fp.updatedAt)
+            ? tp.updatedAt
+            : fp.updatedAt,
+      });
+    }
+    return buildSessionPlan({
+      format: fp.format,
+      title: fp.title ?? tp.title,
+      sourcePath: fp.sourcePath ?? tp.sourcePath,
+      steps: tp.steps,
+      proofs: combinedProofs,
+      updatedAt: tp.updatedAt ?? fp.updatedAt,
+    });
+  }
+
+  if (fp.totalSteps > 0) {
+    return buildSessionPlan({
+      ...fp,
+      proofs: combinedProofs,
+    });
+  }
+
+  return buildSessionPlan({
+    ...tp,
+    title: tp.title ?? fp.title,
+    sourcePath: fp.sourcePath ?? tp.sourcePath,
+    proofs: combinedProofs,
+  });
+}

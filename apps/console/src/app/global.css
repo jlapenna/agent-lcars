@@ -5813,3 +5813,42 @@ a.lcars-readout .lcars-readout__detail {
 .thread-pane details:last-of-type {
   margin-bottom: 16px;
 }
+
+.plan-progress-bar {
+  height: 8px;
+  width: 100%;
+  background: var(--lcars-surface-tint-strong);
+  border: 1px solid var(--lcars-hairline);
+}
+
+.plan-progress-bar__fill {
+  height: 100%;
+  background: var(--lcars-accent);
+  transition: width 150ms ease-out;
+}
+
+.plan-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--lcars-hairline-subtle);
+}
+
+.plan-step {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--lcars-hairline-subtle);
+  min-width: 0;
+}
+
+.plan-step[data-status='skipped'] .plan-step__title {
+  text-decoration: line-through;
+  color: var(--lcars-ink-dim);
+}
+
+.plan-step__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

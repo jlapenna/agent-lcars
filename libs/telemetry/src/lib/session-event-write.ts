@@ -43,6 +43,7 @@ export function summaryFromSessionDoc(doc: SessionDoc): SessionSummary {
       }),
     ...(doc.totalCostUsd !== undefined && { totalCostUsd: doc.totalCostUsd }),
     ...(doc.result && { result: doc.result }),
+    ...(doc.plan && { plan: doc.plan }),
     ...(doc.repo && { repo: doc.repo }),
     ...(doc.source === 'cli' && {
       ...(doc.host && { host: doc.host }),

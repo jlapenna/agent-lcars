@@ -2,6 +2,8 @@ import type { RunState } from '@agent-lcars/orchestrator';
 import type {
   RunStatusClassification,
   SessionLiveness,
+  SessionPlanProofStatus,
+  SessionPlanStepStatus,
 } from '@agent-lcars/telemetry';
 import type { ItemState } from '@agent-lcars/work/derive';
 import type { ReactNode } from 'react';
@@ -131,6 +133,21 @@ export const SESSION_LIVENESS_TONE: Record<SessionLiveness, StateTone> = {
   idle: 'warn',
   ended: 'neutral',
   stale: 'fail',
+};
+
+export const PLAN_STEP_TONE: Record<SessionPlanStepStatus, StateTone> = {
+  completed: 'ok',
+  in_progress: 'busy',
+  failed: 'fail',
+  skipped: 'idle',
+  pending: 'neutral',
+};
+
+export const PLAN_PROOF_TONE: Record<SessionPlanProofStatus, StateTone> = {
+  passed: 'ok',
+  failed: 'fail',
+  pending: 'warn',
+  skipped: 'idle',
 };
 
 /** An orchestrator run (an item's Runs). A finished run whose result is not

@@ -6,6 +6,20 @@ import {
   isPRPublicationCommand,
 } from './deliverables';
 import {
+  classifyPlanFilePath,
+  classifyProofFilePath,
+  parseClaudeTodoWrite,
+  parseMarkdownPlan,
+  parseProofReport,
+} from './plan-parser';
+import {
+  buildSessionPlan,
+  mergeSessionPlans,
+  type SessionPlan,
+  type SessionPlanProof,
+  type SessionPlanStep,
+} from './session-plan';
+import {
   type QualifiedSessionPR,
   ReduceTranscriptOptions,
   SessionResult,
@@ -54,6 +68,12 @@ interface SessionState {
     { command: string; assistantUuid?: string; isSidechain: boolean }
   >;
   backgroundPublications: ClaudeBackgroundPublications;
+  toolPlan?: SessionPlan;
+  filePlan?: SessionPlan;
+  taskSteps: Map<string, SessionPlanStep>;
+  taskOrder: string[];
+  taskPlanUpdatedAt?: string;
+  planProofs: SessionPlanProof[];
 }
 
 const CLAUDE_SUBAGENT_SEPARATOR = '--subagent--';
@@ -156,6 +176,9 @@ function createState(sessionId: string, host?: string): SessionState {
     commitShas: new Set(),
     pendingBashCommands: new Map(),
     backgroundPublications: new ClaudeBackgroundPublications(sessionId),
+    taskSteps: new Map(),
+    taskOrder: [],
+    planProofs: [],
   };
 }
 
@@ -312,6 +335,55 @@ function applyMessage(
             isSidechain,
           });
         }
+      } else if (name === 'TodoWrite') {
+        const parsed = parseClaudeTodoWrite(record['input'], timestamp);
+        if (parsed) state.toolPlan = parsed;
+      } else if (name === 'TaskCreate') {
+        const input = asRecord(record['input']);
+        const subject = asString(input?.['subject']);
+        if (subject) {
+          const taskId = String(state.taskOrder.length + 1);
+          state.taskOrder.push(taskId);
+          state.taskSteps.set(taskId, { title: subject, status: 'pending' });
+          state.taskPlanUpdatedAt = timestamp ?? state.taskPlanUpdatedAt;
+        }
+      } else if (name === 'TaskUpdate') {
+        const input = asRecord(record['input']);
+        const taskId = asString(input?.['taskId']);
+        const existing = taskId ? state.taskSteps.get(taskId) : undefined;
+        if (taskId && existing) {
+          const rawStatus = asString(input?.['status'])?.toLowerCase();
+          const status =
+            rawStatus === 'completed'
+              ? 'completed'
+              : rawStatus === 'in_progress'
+                ? 'in_progress'
+                : rawStatus === 'deleted'
+                  ? 'skipped'
+                  : rawStatus === 'pending'
+                    ? 'pending'
+                    : existing.status;
+          const subject = asString(input?.['subject']) ?? existing.title;
+          state.taskSteps.set(taskId, { ...existing, title: subject, status });
+          state.taskPlanUpdatedAt = timestamp ?? state.taskPlanUpdatedAt;
+        }
+      } else if (name === 'Write') {
+        const input = asRecord(record['input']);
+        const filePath = asString(input?.['file_path']);
+        const contentText = asString(input?.['content']);
+        if (filePath && contentText) {
+          if (classifyPlanFilePath(filePath)) {
+            const parsed = parseMarkdownPlan(contentText, {
+              filePath,
+              cwd: state.cwd,
+              updatedAt: timestamp,
+            });
+            if (parsed) state.filePlan = parsed;
+          } else if (classifyProofFilePath(filePath)) {
+            const proof = parseProofReport(contentText, filePath, state.cwd);
+            if (proof) state.planProofs.push(proof);
+          }
+        }
       }
     }
   }
@@ -442,6 +514,25 @@ function finalizeState(state: SessionState): SessionSummary {
       totalCostUsd: Math.max(0, state.totalCostUsd),
     }),
     ...(state.result && { result: state.result }),
+    ...(() => {
+      const taskToolPlan =
+        !state.toolPlan && state.taskOrder.length > 0
+          ? buildSessionPlan({
+              format: 'claude-plan',
+              title: 'Claude tasks',
+              steps: state.taskOrder
+                .map((id) => state.taskSteps.get(id))
+                .filter((s): s is SessionPlanStep => Boolean(s)),
+              updatedAt: state.taskPlanUpdatedAt,
+            })
+          : state.toolPlan;
+      const plan = mergeSessionPlans(
+        state.filePlan,
+        taskToolPlan,
+        state.planProofs,
+      );
+      return plan ? { plan } : {};
+    })(),
     deliverables: {
       ...(state.branch && { branch: state.branch }),
       prNumbers: Array.from(state.prNumbers),

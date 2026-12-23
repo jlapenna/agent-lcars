@@ -11,6 +11,7 @@ import { OpsPanel } from '../../ops-primitives';
 import { LocalTranscript } from './local-transcript';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
 import { SessionHeader } from './session-header';
+import { SessionPlanPanel } from './session-plan-panel';
 import { SessionTimeline } from './session-timeline';
 
 interface PageProps {
@@ -171,6 +172,8 @@ function SessionDetailViewContent({
           <OpsPanel title="Session">
             <SessionHeader doc={detail.doc} now={generatedAt} />
           </OpsPanel>
+
+          {detail.doc.plan && <SessionPlanPanel plan={detail.doc.plan} />}
 
           <LocalTranscript key={detail.doc.sessionId} agent={detail.doc.agent}>
             <ArchivedSessionTranscript
