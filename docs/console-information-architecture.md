@@ -72,6 +72,8 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
+Jobs › Latest run links a scheduled frontend scan to its remediation workflow when created, or shows why follow-up was withheld. Workflows includes scheduled repairs for eligible operators.
+
 Jobs › Latest run shows the same milestone timeline and expandable Event
 log as the associated Work item. Include the manual or scheduled trigger,
 any fallback profile and the recorded job outcome. Keep the job outcome
