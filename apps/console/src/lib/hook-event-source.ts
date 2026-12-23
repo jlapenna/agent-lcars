@@ -13,7 +13,6 @@ import {
   RESERVED_HOOK_KINDS,
 } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
-import { GoogleAuth } from 'google-auth-library';
 import { z } from 'zod';
 
 import {
@@ -24,6 +23,7 @@ import {
   readBoundedRequestBody,
   RequestBodyTimeoutError,
 } from './bounded-request-body';
+import { readConsoleSecret } from './console-runtime-secret';
 import {
   parseOutlineSignature,
   verifyOutlineSignature,
@@ -257,43 +257,9 @@ export class SecretManagerHookSourceRegistry implements HookSourceRegistry {
   }
 }
 
-let auth: GoogleAuth | undefined;
-async function readRegistrySecret(): Promise<string | undefined> {
-  const configured = process.env[HOOK_SOURCES_SECRET];
-  if (configured) return configured;
-  auth ??= new GoogleAuth({
-    scopes: ['https://www.googleapis.com/auth/cloud-platform'],
-  });
-  const client = await auth.getClient();
-  let data: unknown;
-  let failed: number | 'error' | undefined;
-  try {
-    ({ data } = await client.request({
-      url: `https://secretmanager.googleapis.com/v1/projects/${required('PROJECT_ID')}/secrets/${HOOK_SOURCES_SECRET}/versions/latest:access`,
-      timeout: 10_000,
-      retry: false,
-    }));
-  } catch (error) {
-    failed =
-      (error as { response?: { status?: number } }).response?.status ??
-      (error as { status?: number }).status ??
-      'error';
-  }
-  // No container, or a container with no enabled version: nothing is
-  // registered yet.
-  if (failed === 404 || failed === 400) return undefined;
-  // Only the status: an authenticated client error can carry headers.
-  if (failed !== undefined)
-    throw new Error(`hook source registry read failed (${failed})`);
-  const payload = z
-    .object({ payload: z.object({ data: z.string() }) })
-    .parse(data).payload.data;
-  return Buffer.from(payload, 'base64').toString('utf8');
-}
-
 export const hookSourceRegistry: HookSourceRegistry =
   new SecretManagerHookSourceRegistry(
-    readRegistrySecret,
+    () => readConsoleSecret(HOOK_SOURCES_SECRET),
     Date.now,
     (sources, readAt) =>
       purgeHookSubscriptions(sources, agentEventSubscriptionStore, readAt),
