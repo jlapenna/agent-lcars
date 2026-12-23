@@ -11,6 +11,7 @@ import {
 } from '@mantine/core';
 import type { ReactNode } from 'react';
 
+import { outputReport } from '../../lib/output-report';
 import { DataTable } from '../data-table';
 import { OpsPanel } from '../ops-primitives';
 import { SessionRow } from '../session-row';
@@ -63,9 +64,15 @@ export function TaskDetailHistory({
   /** Session links open `/sessions`, which is admin only. */
   canViewSessions: boolean;
 }) {
-  const deliverables = item.runs.filter(
-    (run) => resultRefs(run.result).length > 0,
-  );
+  const deliverables = item.runs.flatMap((run, index) => {
+    const report = outputReport(run);
+    const refs = resultRefs(run.result).filter(
+      (ref) => ref !== report?.artifactRef,
+    );
+    return report || refs.length
+      ? [{ run, round: index + 1, report, refs }]
+      : [];
+  });
   return (
     <Stack
       gap="md"
@@ -92,12 +99,19 @@ export function TaskDetailHistory({
             No deliverables yet.
           </Text>
         ) : (
-          deliverables.map((run) => (
+          deliverables.map(({ run, round, report, refs }) => (
             <Group key={run.runId} gap="xs" wrap="wrap">
               <Text size="xs" c="dimmed">
-                {run.runId}
+                {report ? `Round ${round}` : run.runId}
               </Text>
-              {resultRefs(run.result).map((ref) =>
+              {report?.title && <Text size="sm">{report.title}</Text>}
+              {report && (
+                <Anchor size="sm" href={report.href}>
+                  {report.label}
+                </Anchor>
+              )}
+              {report?.warning && <Text size="sm">{report.warning}</Text>}
+              {refs.map((ref) =>
                 safeHttpUrl(ref) ? (
                   <Anchor
                     key={ref}

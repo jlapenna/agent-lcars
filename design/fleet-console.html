@@ -1151,44 +1151,65 @@ function recentWorkPanel(title, states, filter) {
     <table class="record-table"><thead><tr><th>Pri</th><th>Item</th><th>Agent</th><th>State</th><th class="num">Updated</th></tr></thead><tbody>${rows}</tbody></table>
     </div></section>`;
 }
+function readTimelineOutput(event, link) {
+  event.preventDefault();
+  const output = document.getElementById(link.hash.slice(1));
+  const earlier = output.closest('details');
+  if (earlier) earlier.open = true;
+  output.focus();
+  output.scrollIntoView({block: 'center'});
+}
 function workDetailPanel() {
-  const runs = [['03:14:', 1, 42], ['03:16:', 5, 17]];
-  return `<section class="panel" data-od-id="panel-work-timeline"><div>
+  const runs = [['03:14:', 1, 42], ['03:15:', 2, 12], ['03:16:', 5, 17]];
+  return `<section class="panel" data-od-id="panel-work-deliverables"><div>
+    <div class="panel-head"><h2>Deliverables</h2></div>
+    <p>Round 1 · <a href="#output-1" onclick="readTimelineOutput(event, this)">Read full report</a></p>
+    <p>Round 3 · <a href="#output-2" onclick="readTimelineOutput(event, this)">Read full report</a></p>
+  </div></section>
+  <section class="panel" data-od-id="panel-work-timeline"><div>
     <div class="panel-head"><h2>Timeline</h2></div>
     <div class="item-timeline"><h3 class="timeline-day">21 Dec 2026 · UTC</h3>
       <ol class="timeline-track">
         <li><time>03:14:00</time><strong>Investigation requested</strong><p>Backup volume usage on pike</p></li>
-        <li><time>03:14:42</time><strong>The agent reported its findings</strong><p>The volume is at 41% and grew 0.3% over the last week.</p></li>
-        <li><time>03:16:00</time><strong>A reply started a follow-up</strong></li>
-        <li><time>03:16:09</time><strong>Resumed the previous session</strong><p><a href="#round-1">Previous session</a></p></li>
-        <li><time>03:16:17</time><strong>The agent reported its findings</strong><p>At 63%, steady since the retention change on the 4th.</p></li>
+        <li><time>03:14:42</time><strong>The agent generated a report</strong><p>The volume is at 41% and grew 0.3% over the last week.</p><a href="#output-1" onclick="readTimelineOutput(event, this)">Read full report</a></li>
+        <li><time>03:15:00</time><strong>A reply started a follow-up</strong></li>
+        <li><time>03:15:12</time><strong>The agent waited for a decision (48s)</strong><p>Should I check local snapshots or the off-site copy?</p></li>
+        <li><time>03:16:00</time><strong>A reply resumed the work</strong><p>“Check local snapshots.”</p></li>
+        <li><time>03:16:09</time><strong>Resumed the previous session</strong><p><a href="#round-2">Previous session</a></p></li>
+        <li><time>03:16:17</time><strong>The agent generated a report</strong><p>At 63%, steady since the retention change on the 4th.</p><a href="#output-2" onclick="readTimelineOutput(event, this)">Read full report</a></li>
       </ol>
-      <details class="seen"><summary>Event log · 9 events</summary>
+      <details class="seen"><summary>Event log · 12 events</summary>
         <ol class="timeline-log">${runs.map(([start, dispatch, total], i) => `
           <li><time>2026-12-21 ${start}00</time> · <a href="#round-${i+1}">Run ${i+1}</a> · ${i ? 'Reply received' : 'Run requested'}</li>
-          ${i ? '<li><time>2026-12-21 03:16:00</time> · Run 2 · Session resume requested</li>' : ''}
+          ${i === 2 ? '<li><time>2026-12-21 03:16:00</time> · Run 3 · Session resume requested</li>' : ''}
           <li><time>2026-12-21 ${start}0${dispatch}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Dispatched</li>
-          ${i ? '<li><time>2026-12-21 03:16:08</time> · Run 2 · Session archive restored</li><li><time>2026-12-21 03:16:09</time> · Run 2 · Resumed the previous session</li>' : ''}
-          <li><time>2026-12-21 ${start}${total}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · Run succeeded</li>`).join('')}
+          ${i === 2 ? '<li><time>2026-12-21 03:16:08</time> · Run 3 · Session archive restored</li><li><time>2026-12-21 03:16:09</time> · Run 3 · Resumed the previous session</li>' : ''}
+          <li><time>2026-12-21 ${start}${total}</time> · <a href="#round-${i+1}">Run ${i+1}</a> · ${i === 1 ? 'Waiting for a reply' : 'Run succeeded'}</li>`).join('')}
         </ol>
       </details>
     </div></div></section>
-    <section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">2 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
-    <details><summary>Earlier rounds (1)</summary><div class="round" id="round-1" data-od-id="work-detail-round">
+    <section class="panel" data-od-id="panel-work-detail"><div><div class="panel-head"><h2>Work detail</h2><span class="count">3 rounds</span><span class="meta">jlapenna/homelab · investigator · report</span></div>
+    <details><summary>Earlier rounds (2)</summary><div class="round" id="round-1" data-od-id="work-detail-round">
       <div class="speaker">user:jlapenna · api</div>
       <p class="said">Is the backup volume on pike filling up?</p>
       <div class="speaker">Agent · report</div>
-      <p class="said">No. The volume is at 41% and grew 0.3% over the last week. The nightly job finished at 03:12 with no errors.</p>
+      <p class="said" id="output-1" tabindex="-1">No. The volume is at 41% and grew 0.3% over the last week. The nightly job finished at 03:12 with no errors.</p>
       <details class="seen" data-od-id="work-detail-run-evidence">
         <summary>Run details</summary><div><b>Tool calls</b> · 4 (execute 2, read 1, fetch 1; 1 failed; 1 unfinished)</div>
         <div><b>Harness</b> · openclaw · Stopped: end_turn · Tokens: 51,000 in, 2,000 out, 40,000 cached · Context: 53,000 of 200,000 · Cost: USD 0.0450 · Turn: 41 s</div>
       </details>
     </div>
-    </details><div class="round" id="round-2" data-od-id="work-detail-round-total">
+    <div class="round" id="round-2">
       <div class="speaker">user:jlapenna · console</div>
       <p class="said">And the snapshots volume?</p>
+      <div class="speaker">Agent</div>
+      <p class="said">Should I check local snapshots or the off-site copy?</p>
+    </div>
+    </details><div class="round" id="round-3" data-od-id="work-detail-round-total">
+      <div class="speaker">user:jlapenna · console</div>
+      <p class="said">Check local snapshots.</p>
       <div class="speaker">Agent · report</div>
-      <p class="said">At 63%, steady since the retention change on the 4th.</p>
+      <p class="said" id="output-2" tabindex="-1">At 63%, steady since the retention change on the 4th.</p>
       <details class="seen" data-od-id="work-detail-run-evidence-total">
         <summary>Run details</summary><div><b>Tool calls</b> · 1 (execute 1)</div>
         <div><b>Harness</b> · claude · Stopped: end_turn · Tokens: 44,200 total, 1,000 in, 200 out, 40,000 cached, 3,000 written to cache · Turn: 12 s</div>
@@ -1508,7 +1529,15 @@ function sessionChoice() {
   return '<label class="line"><input type="checkbox" name="fresh-session"> Start a new session <span class="dim">Skip the previous agent conversation.</span></label>';
 }
 function issueSourcesPanel() { return `<section class="panel" data-od-id="panel-issue-sources"><div><div class="panel-head"><h2>Issue sources</h2><span class="count">2</span><span class="meta">GitHub · Linear</span></div><div class="ops-rows"><div class="op-row"><div><strong>Document credential rotation</strong><div class="ref">SPR-84</div><div class="line">Linear · Tech · jlapenna/agent-lcars · Backlog</div></div><a class="source-link" href="#work">Open Work →</a></div><div class="op-row"><div><strong>Improve issue routing</strong><div class="ref">agent-lcars#3200</div><div class="line">GitHub · jlapenna/agent-lcars · Open · ${sourceAdmitted ? 'Work queued locally' : 'no Work admitted'}</div></div>${sourceAdmitted ? '' : sessionChoice()}<button class="btn btn-secondary" type="button" id="source-run" ${sourceAdmitted ? 'disabled' : ''}>${sourceAdmitted ? 'Queued · simulated' : 'Run'}</button></div></div><div class="empty-note" id="source-result" role="status">Issue status comes from the source. Run admits a separate Work item.</div></div></section>`; }
-function jobLatest(j) { const run = jobUI.runs[j.id]; return `<div class="job-section" data-od-id="jobs-latest"><h3>${jobUI.work ? 'Work detail · simulated' : 'Latest run'}</h3>${run ? `<div class="job-notice"><strong>Queued · simulated</strong><p>This interaction created a local example only. No Work was admitted and no execution has started.</p></div><dl class="job-facts"><div><dt>Trigger</dt><dd>Manual · this prototype session</dd></div><div><dt>Parameters</dt><dd>${Object.entries(run).map(([k,v]) => `${esc(k)}: ${esc(v || 'Not set')}`).join('<br>')}</dd></div><div><dt>Result</dt><dd>Not available</dd></div></dl>${jobUI.work ? jobButton('latest', 'Back to latest run') : jobButton('work', 'Open simulated Work')}<h3>Artifacts</h3><p class="job-caption">No validated artifacts yet. When returned, artifact names and links belong here, tied to this occurrence.</p>` : `<p>No run history supplied.</p><p class="job-caption">Latest status, Work and artifacts appear together when an occurrence is available. No completed audits or results are implied.</p><dl class="job-facts"><div><dt>Work</dt><dd>Not supplied</dd></div><div><dt>Artifacts</dt><dd>Not supplied</dd></div></dl>`}</div>`; }
+function jobTimeline() {
+  return `<section class="item-timeline" aria-label="Timeline">
+    <h3>Timeline</h3><h4 class="timeline-day">21 Dec 2026 · UTC · simulated</h4>
+    <ol class="timeline-track"><li><time>03:14:00</time><strong>A manual run was requested</strong></li></ol>
+    <details class="seen"><summary>Event log · 1 event</summary>
+      <ol class="timeline-log"><li><time>2026-12-21 03:14:00</time> · Manual job requested</li></ol>
+    </details></section>`;
+}
+function jobLatest(j) { const run = jobUI.runs[j.id]; return `<div class="job-section" data-od-id="jobs-latest"><h3>${jobUI.work ? 'Work detail · simulated' : 'Latest run'}</h3>${run ? `<div class="job-notice"><strong>Queued · simulated</strong><p>This interaction created a local example only. No Work was admitted and no execution has started.</p></div><dl class="job-facts"><div><dt>Trigger</dt><dd>Manual · this prototype session</dd></div><div><dt>Parameters</dt><dd>${Object.entries(run).map(([k,v]) => `${esc(k)}: ${esc(v || 'Not set')}`).join('<br>')}</dd></div><div><dt>Result</dt><dd>Not available</dd></div></dl>${jobUI.work ? jobButton('latest', 'Back to latest run') : jobButton('work', 'Open simulated Work')}${jobTimeline()}<h3>Artifacts</h3><p class="job-caption">No validated artifacts yet. When returned, artifact names and links belong here, tied to this occurrence.</p>` : `<p>No run history supplied.</p><p class="job-caption">Latest status, Work and artifacts appear together when an occurrence is available. No completed audits or results are implied.</p><dl class="job-facts"><div><dt>Work</dt><dd>Not supplied</dd></div><div><dt>Artifacts</dt><dd>Not supplied</dd></div></dl>`}</div>`; }
 function jobParameters(j) { if (j.id === 'sprinkles-heal') return [{ key:'pull_request', label:'Pull request number', hint:'Required · positive whole number', required:true, pattern:'[1-9][0-9]*', value:'' }]; if (j.id === 'sprinkles-verify') return [{ key:'deployment_url', label:'Deployment URL', hint:'Required · HTTPS address', required:true, pattern:'https://.+', value:'' },{ key:'expected_revision', label:'Expected revision', hint:'Required · commit or release reference', required:true, value:'' }]; return [{ key:'target_ref', label:'Target revision', hint:'Required · branch, tag or commit', required:true, value:'main' }]; }
 function jobRunForm(j) { const draft = jobUI.drafts[j.id] || {}; return `<form class="job-form" id="job-run-form" novalidate data-od-id="jobs-run-form"><h3>Run once</h3><p class="job-caption">Example parameters for interaction review; the real form must come from the installed recipe schema. Scheduled runs stay unchanged.</p>${jobParameters(j).map(p => `<label for="job-param-${p.key}">${p.label}<input class="field" id="job-param-${p.key}" name="${p.key}" data-job-param="${p.key}" data-od-id="jobs-param-${p.key}" value="${esc(draft[p.key] ?? p.value)}" maxlength="2048" ${p.required ? 'required' : ''} ${p.pattern ? `pattern="${p.pattern}"` : ''} aria-describedby="job-hint-${p.key} job-error-${p.key}"><span class="job-caption" id="job-hint-${p.key}">${p.hint}</span><span class="job-issue" id="job-error-${p.key}" role="alert"></span></label>`).join('')}<label for="job-note">Run note <span class="job-caption">Optional · local context for this example</span><textarea class="field" id="job-note" name="note" data-job-param="note" maxlength="2048" data-od-id="jobs-run-note">${esc(draft.note || '')}</textarea></label><p class="job-caption">Repository: ${esc(j.repo)}<br>Execution: one manual occurrence · simulated</p><div id="job-form-error" role="alert"></div><div class="job-actions"><button class="btn btn-primary" type="submit" data-od-id="jobs-queue-run">Queue simulated run</button>${jobButton('cancel-run','Cancel')}</div></form>`; }
 function jobDetail() { const j = job(); if (!j) return ''; return `<aside class="job-detail" id="job-detail" data-od-id="jobs-selected-detail" aria-labelledby="job-detail-title">${jobButton('back','← All jobs')}<div class="job-detail-head"><span class="job-repo">${esc(jobRepo(j))}</span><h2 id="job-detail-title" tabindex="-1" data-od-id="jobs-detail-title">${j.title}</h2><div class="job-actions"><span class="job-state ${j.invalid ? 'invalid' : j.enabled ? 'enabled' : 'disabled'}">${jobState(j)}</span><span class="job-caption">${j.invalid ? 'Needs attention' : 'Repository-owned job'}</span>${j.enabled && !jobUI.confirm && !jobUI.runForm ? jobButton('toggle','Disable') : ''}${!jobUI.runForm && !jobUI.confirm && (jobUI.tab !== 'definition' || j.enabled) ? jobButton('run','Run now',j.enabled && !j.invalid,!j.enabled || j.invalid) : ''}</div>${!j.enabled ? `<p class="job-caption">${j.invalid ? 'Refresh and review the source before enabling or running.' : 'Run now is unavailable until you review and enable this job.'}</p>` : ''}</div>${j.invalid ? `<div class="job-section"><div class="job-notice error" role="alert" data-od-id="jobs-source-error"><h3>Source refresh failed</h3><p>The registered entry is retained. Its current definition, recipe and schedule are unavailable; the underlying error was not supplied.</p>${jobButton('repair','Review repository source',true)}</div>${jobLatest(j)}</div>` : jobUI.confirm ? `<div class="job-section"><div class="job-notice" data-od-id="jobs-state-confirm"><h3>${j.enabled ? 'Disable this job?' : 'Enable reviewed definition?'}</h3><p>${j.enabled ? 'Future scheduled and manual admissions will be blocked. Existing Work is not canceled.' : `${j.cron ? `Scheduled execution becomes eligible ${j.schedule.toLowerCase()}.` : 'This job stays manual only.'} Manual runs become available. Enabling does not start a run now.`}</p><p class="job-caption">${esc(j.repo)} / ${j.name}<br>Prototype only · no live state will change.</p><div class="job-actions">${jobButton('confirm-state',j.enabled ? 'Confirm disable' : 'Confirm enable',true)}${jobButton('cancel-state','Keep current state')}</div></div></div>` : `<nav class="job-tabs" aria-label="Selected job sections">${[['overview','Overview'],['definition','Definition & recipe'],['latest','Latest run']].map(([key,label]) => `<button type="button" data-job-tab="${key}" data-od-id="jobs-tab-${key}" aria-pressed="${jobUI.tab === key}" aria-controls="job-tab-content">${label}</button>`).join('')}</nav><section id="job-tab-content" aria-label="${jobUI.tab === 'definition' ? 'Definition and recipe' : jobUI.tab === 'latest' ? 'Latest run' : 'Overview'}">${jobUI.runForm ? jobRunForm(j) : jobUI.tab === 'definition' ? jobDefinition(j) : jobUI.tab === 'latest' ? jobLatest(j) : jobOverview(j)}</section>`}</aside>`; }

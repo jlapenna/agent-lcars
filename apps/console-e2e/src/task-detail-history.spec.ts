@@ -7,6 +7,7 @@ import {
   NATIVE_WORK_ID,
   readNativeRuns,
   seedDetailNavigationEvidence,
+  seedNativeOutput,
 } from './util/native-work';
 import { readTaskAdmission } from './util/orchestrator-seed';
 
@@ -116,9 +117,7 @@ for (const journey of journeys) {
       journey.question,
     );
     const timeline = page.getByRole('region', { name: 'Timeline' });
-    await expect(
-      timeline.getByText('The agent asked for a reply'),
-    ).toBeVisible();
+    await expect(timeline.getByText('Waiting for a decision')).toBeVisible();
     await expect(
       timeline.getByText('Session started', { exact: true }).first(),
     ).toBeHidden();
@@ -170,6 +169,14 @@ for (const journey of journeys) {
     await journey.verifyReply(page);
     await page.reload();
     await expect(
+      timeline.getByText(/The agent waited for a decision/),
+    ).toBeVisible();
+    await expect(timeline.getByText('A reply resumed the work')).toBeVisible();
+    await expect(timeline.getByText('Waiting for a decision')).toHaveCount(0);
+    await expect(timeline).toContainText(
+      '“Use thirty days and retain the audit trail.”',
+    );
+    await expect(
       page
         .getByTestId('task-detail-history')
         .getByText('Use thirty days and retain the audit trail.', {
@@ -181,3 +188,56 @@ for (const journey of journeys) {
     );
   });
 }
+
+test('timeline opens the generated summary after a follow-up folds it away', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ending = 'The nightly backup finished at 03:12.';
+  await seedNativeOutput(
+    'inbox-summary',
+    'The backup volume is at 41%. ' +
+      'Capacity is stable. '.repeat(12) +
+      ending,
+  );
+  await page.goto(`/work/${NATIVE_WORK_ID}`);
+  const timeline = page.getByRole('region', { name: 'Timeline' });
+  const link = timeline.getByRole('link', { name: 'Read full summary' });
+  await expect(link).toBeVisible();
+  await expect(timeline).not.toContainText(ending);
+  await page.getByRole('button', { name: 'Follow up', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Follow up' });
+  await dialog
+    .getByRole('textbox', { name: 'Reply to the agent' })
+    .fill('Check snapshots too.');
+  await dialog.getByRole('button', { name: 'Send reply' }).click();
+  await expect(page.getByTestId('work-reply-confirmation')).toBeVisible();
+  await page.reload();
+  const output = page.getByTestId('agent-turn').filter({ hasText: ending });
+  await expect(output).toBeHidden();
+  await link.click();
+  await expect(output).toBeInViewport();
+  await expect(output).toBeVisible();
+});
+
+test('output report links lead to the formatted findings on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedNativeOutput(
+    'report',
+    '# Backup capacity\n\n| Volume | Used |\n| --- | --- |\n| Snapshots | 41% |\n\nRetention is on schedule.',
+  );
+  await page.goto(`/work/${NATIVE_WORK_ID}`);
+  const turn = page.getByTestId('agent-turn');
+  const heading = turn.getByRole('heading', { name: 'Backup capacity' });
+  await expect(turn.getByRole('cell', { name: '41%' })).toBeVisible();
+  for (const section of [
+    page.getByRole('region', { name: 'Timeline' }),
+    page.getByTestId('task-deliverables'),
+  ]) {
+    await section.getByRole('link', { name: 'Read full report' }).click();
+    await expect(heading).toBeInViewport();
+  }
+  await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 390);
+});

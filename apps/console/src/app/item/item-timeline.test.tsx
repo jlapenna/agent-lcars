@@ -14,10 +14,17 @@ function event(time: string, label: string, runId?: string): ItemTimelineEvent {
 function show(
   events: ItemTimelineEvent[],
   runs: Parameters<typeof ItemTimeline>[0]['runs'] = [],
+  waitingRunId?: string,
 ) {
   render(
     <MantineProvider>
-      <ItemTimeline title="Daily on-duty digest" events={events} runs={runs} />
+      <ItemTimeline
+        waitingRunId={waitingRunId}
+        hasConversation
+        title="Daily on-duty digest"
+        events={events}
+        runs={runs}
+      />
     </MantineProvider>,
   );
   return within(
@@ -44,6 +51,7 @@ describe('item timeline', () => {
             events={events}
             runs={[]}
             title="Rework"
+            hasConversation={false}
             canViewSessions={canViewSessions}
           />
         </MantineProvider>,
@@ -110,7 +118,15 @@ describe('item timeline', () => {
       story.getByText(/retried automatically after each failure/),
     ).toBeVisible();
     expect(story.getByText(/8m 29s/)).toBeVisible();
-    expect(story.getByText('The inbox summary was ready')).toBeVisible();
+    expect(
+      story.getByText('The agent generated the inbox summary'),
+    ).toBeVisible();
+    const output = story.getByRole('link', { name: 'Read full summary' });
+    expect(output).toHaveAttribute('href', '#output-org%2Frepo%2342%2Fr3');
+    expect(output.closest('li')?.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-12-21T03:08:40.123Z',
+    );
     expect(story.getByText(/The backup job needs attention/)).toBeVisible();
     expect(screen.getByText('First worker heartbeat')).not.toBeVisible();
     fireEvent.click(screen.getByText(/Event log/));
@@ -126,6 +142,9 @@ describe('item timeline', () => {
       [
         event('00:00:01', 'Waiting for a reply', r1),
         event('00:01:00', 'Reply received', r2),
+        event('00:01:00', 'Session resume requested', r2),
+        event('00:01:03', 'Session archive restored', r2),
+        event('00:01:05', 'Resumed the previous session', r2),
         event('00:01:10', 'Run succeeded', r2),
         {
           ...event('00:01:11', 'Delivery waiting', r2),
@@ -147,6 +166,7 @@ describe('item timeline', () => {
         },
         {
           runId: r2,
+          reply: 'Check the backup volume.',
           result: {
             ok: true,
             message: 'Added a disk alert.',
@@ -156,12 +176,245 @@ describe('item timeline', () => {
       ],
     );
     expect(story.getByText(/Which volume/)).toBeVisible();
-    expect(story.getByText(/reply started a follow-up/)).toBeVisible();
+    expect(
+      story.getByText('The agent generated the final output'),
+    ).toBeVisible();
+    expect(
+      story.getByRole('link', { name: 'Read full output' }),
+    ).toHaveAttribute('href', '#output-org%2Frepo%2342%2Fr2');
+    expect(
+      story.getByText('The agent waited for a decision (59s)'),
+    ).toBeVisible();
+    expect(story.getByText('A reply resumed the work')).toBeVisible();
+    expect(story.getByText('“Check the backup volume.”')).toBeVisible();
+    expect(story.getByText('Resumed the previous session')).toBeVisible();
+    expect(story.queryByText('Session archive restored')).toBeNull();
     expect(
       story.getByRole('link', { name: 'View deliverable' }),
     ).toHaveAttribute('href', 'https://github.com/org/repo/pull/123');
     expect(story.getByText(/waiting to merge/)).toBeVisible();
     expect(story.getByText(/org\/repo#123 merged/)).toBeVisible();
+  });
+
+  it('separates successive decisions, including an open one, across midnight', () => {
+    const story = show(
+      [
+        event('23:57:00', 'Waiting for a reply', r1),
+        event('23:58:00', 'Last session activity', r1),
+        { at: '2026-12-22T00:02:15Z', label: 'Reply received', runId: r2 },
+        { at: '2026-12-22T00:04:15Z', label: 'Waiting for a reply', runId: r2 },
+      ],
+      [
+        {
+          runId: r1,
+          result: { ok: true, summary: 'park', message: 'Which service?' },
+        },
+        {
+          runId: r2,
+          result: { ok: true, summary: 'park', message: 'Which region?' },
+        },
+      ],
+      r2,
+    );
+    expect(
+      story.getByText('The agent waited for a decision (5m 15s)'),
+    ).toBeVisible();
+    expect(story.getByText('Waiting for a decision')).toBeVisible();
+    expect(story.getByText('Which region?')).toBeVisible();
+  });
+
+  it.each([
+    ['missing run', r3],
+    ['different item', 'org/repo#43/r2'],
+    ['unknown generation', 'other'],
+  ])('does not infer a decision from a follow-up (%s)', (_, id) => {
+    const story = show(
+      [
+        event('00:00:01', 'Waiting for a reply', r1),
+        event('00:00:59', 'Reply received', id),
+      ],
+      [{ runId: r1 }, { runId: id }],
+    );
+    expect(story.getByText('The agent paused for a decision')).toBeVisible();
+    expect(story.getByText('A reply started a follow-up')).toBeVisible();
+  });
+
+  it('pairs replies in conversation order even when a higher generation ran earlier', () => {
+    const story = show(
+      [
+        event('00:00:01', 'Run failed', r2),
+        event('00:01:00', 'Waiting for a reply', r1),
+        event('00:03:30', 'Reply received', r3),
+      ],
+      [{ runId: r2 }, { runId: r1 }, { runId: r3, reply: 'Use thirty days.' }],
+    );
+    expect(
+      story.getByText('The agent waited for a decision (2m 30s)'),
+    ).toBeVisible();
+    expect(story.getByText('“Use thirty days.”')).toBeVisible();
+  });
+
+  it('does not quote a reply without a visible conversation', () => {
+    render(
+      <MantineProvider>
+        <ItemTimeline
+          hasConversation={false}
+          title="Backup"
+          events={[
+            event('00:00:01', 'Waiting for a reply', r1),
+            event('00:01:00', 'Reply received', r2),
+          ]}
+          runs={[{ runId: r1 }, { runId: r2, reply: 'Hidden reply' }]}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.getByText('A reply resumed the work')).toBeVisible();
+    expect(screen.queryByText(/Hidden reply/)).toBeNull();
+  });
+
+  it('keeps closures and dependent work separate from decision replies', () => {
+    const story = show(
+      [
+        event('00:00:01', 'Waiting for a reply', r1),
+        event('00:01:00', 'Work item closed'),
+        event('00:02:00', 'Reply received', r2),
+        event('00:03:00', 'Waiting for dependent work', r2),
+      ],
+      [{ runId: r1 }, { runId: r2 }],
+    );
+    expect(story.queryByText(/waited for a decision/i)).toBeNull();
+    expect(story.getByText('A reply started a follow-up')).toBeVisible();
+    expect(story.getByText(/wait for related work/)).toBeVisible();
+  });
+
+  it('does not present a failed message, empty success or question as final output', () => {
+    const story = show(
+      [
+        event('01:00:01', 'Run failed', r1),
+        event('01:00:02', 'Run succeeded', r2),
+        event('01:00:03', 'Waiting for a reply', r3),
+      ],
+      [
+        { runId: r1, result: { ok: false, message: 'worker log' } },
+        { runId: r2, result: { ok: true, message: '   ' } },
+        {
+          runId: r3,
+          result: { ok: true, summary: 'park', message: 'Which storage?' },
+        },
+      ],
+    );
+    expect(story.queryByText(/generated/)).toBeNull();
+    expect(story.queryByRole('link')).toBeNull();
+  });
+
+  it('links recipe reports with their recorded coverage and ignores failed worker logs', () => {
+    const recipe = {
+      ok: false,
+      ref: 'job-result:' + 'a'.repeat(64),
+      summary: 'Recipe coverage incomplete',
+      message: 'One host was offline.',
+    };
+    const story = show(
+      [
+        event('01:00:01', 'Run failed', r1),
+        event('01:00:02', 'Run failed', r2),
+        event('01:00:03', 'Run succeeded', r3),
+      ],
+      [
+        {
+          runId: r1,
+          pipeline: 'goose',
+          result: { ...recipe, ref: undefined, message: 'worker log' },
+        },
+        { runId: r2, pipeline: 'goose', result: recipe },
+        {
+          runId: r3,
+          pipeline: 'goose',
+          result: {
+            ...recipe,
+            ok: true,
+            summary: 'Recipe completed',
+            message: '# Hosts\n\nAll hosts healthy.\n\n| Host | Status |',
+          },
+        },
+      ],
+    );
+    expect(story.queryByText('worker log')).toBeNull();
+    expect(story.getByText('One host was offline.')).toBeVisible();
+    expect(story.getByText('All hosts healthy.')).toBeVisible();
+    expect(
+      story.getByText('The recipe returned a report with incomplete coverage'),
+    ).toBeVisible();
+    expect(
+      story.getByRole('link', { name: 'Read partial report' }),
+    ).toHaveAttribute('href', '#output-' + encodeURIComponent(r2));
+    expect(
+      story.getByRole('link', { name: 'Read full report' }),
+    ).toHaveAttribute('href', '#output-' + encodeURIComponent(r3));
+  });
+
+  it('labels a report recovered after provider exit', () => {
+    const story = show(
+      [event('01:00:02', 'Run succeeded', r1)],
+      [
+        {
+          runId: r1,
+          result: {
+            ok: true,
+            summary: 'report',
+            message: 'Findings',
+            recoveredAfterProviderExit: 1,
+          },
+        },
+      ],
+    );
+    expect(story.getByText(/recovered.*may be incomplete/i)).toBeVisible();
+    expect(
+      story.getByRole('link', { name: 'Read recovered report' }),
+    ).toBeVisible();
+  });
+
+  it('labels the link as a preview if the full answer could not be loaded', () => {
+    const story = show(
+      [event('01:00:02', 'Run succeeded', r1)],
+      [
+        {
+          runId: r1,
+          result: {
+            ok: true,
+            summary: 'report',
+            message: 'Partial result',
+            messageOverflow: {
+              sha256: 'a'.repeat(64),
+              chars: 50000,
+              bytes: 50000,
+              chunks: 1,
+            },
+          },
+        },
+      ],
+    );
+    expect(story.getByRole('link', { name: 'Read preview' })).toBeVisible();
+    expect(story.queryByText('Read full report')).toBeNull();
+  });
+
+  it('links a generated handoff to its action list even without a message', () => {
+    const story = show(
+      [event('01:00:02', 'Run succeeded', r2)],
+      [
+        {
+          runId: r2,
+          result: {
+            ok: true,
+            summary: 'handoff-summary',
+            humanNeededActions: [{ text: 'Choose storage.' }],
+          },
+        },
+      ],
+    );
+    expect(
+      story.getByRole('link', { name: 'Read full summary' }),
+    ).toHaveAttribute('href', '#output-org%2Frepo%2342%2Fr2');
   });
 
   it('preserves interleaved attempts and never borrows a claim or result across runs', () => {

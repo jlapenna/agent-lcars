@@ -297,6 +297,12 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
       {sections.timeline && (
         <ItemTimeline
           events={sections.timeline}
+          hasConversation={Boolean(sections.history)}
+          waitingRunId={
+            sections.history?.state === 'parked'
+              ? latestRun(sections.history.runs)?.runId
+              : undefined
+          }
           canViewSessions={canViewSessions}
           recoveryRunId={
             sections.actions &&

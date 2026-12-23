@@ -72,6 +72,14 @@ Jobs and Schedules group visible entries alphabetically by full repository
 name, preserving list order within each group. Schedules without a readable
 target remain actionable in a final “Repository unavailable” group.
 
+Jobs › Latest run shows the same milestone timeline and expandable Event
+log as the associated Work item. Include the manual or scheduled trigger,
+any fallback profile and the recorded job outcome. Keep the job outcome
+separate from an attempt finishing. A skipped occurrence explains the
+overlap without linking to Work. Run and output links open the matching
+round in Work. Refresh run reloads the history. If Work history is
+unavailable, retain the recorded job facts and artifacts and say so.
+
 `/jobs` and `/jobs/credentials` are retired; they redirect to `/work/jobs`
 and `/work/jobs/credentials`, keeping their query string. A
 Bridge link to stopped work (`/?stoppedCursor=` with no other selection, or
@@ -274,6 +282,29 @@ deliverable. Combine repeated failures and their automatic retries when the
 record supports it. Surface waits of at least a minute between dispatch and
 runner claim. Keep routine startup, heartbeat and session evidence out of
 the main story. Do not infer a cause or outcome from missing evidence.
+
+Show what decision the agent paused for. Mark the current parked round as
+waiting. When a reply starts the next round of this item, show how long
+the agent waited for a decision and when the reply resumed work. Quote
+a short excerpt of that reply if it is available in Conversation. Measure
+from the recorded pause to the reply, excluding subsequent queue time.
+Keep ordinary follow-ups and dependency waits distinct. An unmatched pause
+does not establish that anyone answered.
+
+When a successful attempt returns an answer, report or summary, show what
+it generated at the recorded completion time. Link the milestone to that
+attempt's output in Conversation, including inside folded earlier rounds.
+Keep a separate link for an external deliverable. A success without output,
+a request for a reply or a failed attempt cannot establish generation.
+Show no in-page link without a matching conversation target.
+
+List output reports in Deliverables by round, with the same link as the
+timeline. This includes native reports and validated repository recipe
+reports. Read the report as formatted Markdown in Conversation. Mark
+recovered reports as possibly incomplete and truncated messages as previews.
+A recipe can return a validated report with incomplete coverage. Link that
+report at the failed attempt and label the gap without claiming success.
+Ordinary failure messages are never reports.
 
 For follow-ups, show the strongest session evidence for each attempt.
 Distinguish a requested resume, a restored archive, activity confirming a

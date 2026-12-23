@@ -4,6 +4,7 @@ import { ArtifactList } from '@/components/artifact-list';
 import type { CatalogJob, JobOccurrence } from '@/lib/repository-job-store';
 
 import { StateMark } from '../../ops-primitives';
+import { JobRunTimeline } from './job-run-timeline';
 import styles from './jobs.module.css';
 
 export async function jobsApi<T>(path: string, body?: unknown): Promise<T> {
@@ -52,7 +53,14 @@ export function jobSchedule(job: CatalogJob): string {
   return `${match[3] === '*' ? 'Daily' : days[Number(match[3])]} at ${match[2].padStart(2, '0')}:${match[1].padStart(2, '0')} ${schedule.timezone}`;
 }
 
-export function RunResult({ occurrence }: { occurrence: JobOccurrence }) {
+export function RunResult({
+  occurrence,
+  title,
+}: {
+  occurrence: JobOccurrence;
+  title: string;
+}) {
+  const workHref = `/work/${encodeURIComponent(occurrence.workId)}`;
   return (
     <div className={styles.section}>
       <StateMark
@@ -102,10 +110,14 @@ export function RunResult({ occurrence }: { occurrence: JobOccurrence }) {
         </div>
       </dl>
       {!occurrence.skipped ? (
-        <Link href={`/work/${encodeURIComponent(occurrence.workId)}`}>
-          Open Work for status and cancellation
-        </Link>
+        <Link href={workHref}>Open Work for status and cancellation</Link>
       ) : null}
+      <JobRunTimeline
+        key={occurrence.id}
+        occurrence={occurrence}
+        workHref={workHref}
+        title={title}
+      />
       {occurrence.artifact ? (
         <details>
           <summary>Validated artifacts</summary>

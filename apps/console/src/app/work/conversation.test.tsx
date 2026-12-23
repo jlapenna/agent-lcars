@@ -293,7 +293,7 @@ it('renders a labelled Markdown report with headings and tables', () => {
           ok: true,
           summary: 'report',
           message:
-            '# Findings\n\n| Service | Status |\n| --- | --- |\n| Backup | OK |',
+            '# Findings\n\n| Service | Status |\n| --- | --- |\n| Backup | OK |\n\n![remote](https://example.com/track)\n\n[unsafe](javascript:alert)',
         },
       },
     ],
@@ -302,6 +302,11 @@ it('renders a labelled Markdown report with headings and tables', () => {
   expect(screen.getByRole('heading', { name: 'Findings' })).toBeVisible();
   expect(screen.getByRole('columnheader', { name: 'Service' })).toBeVisible();
   expect(screen.getByRole('cell', { name: 'Backup' })).toBeVisible();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.getByText('unsafe')).not.toHaveAttribute(
+    'href',
+    'javascript:alert',
+  );
 });
 
 it('does not label an ordinary agent turn as a report', () => {

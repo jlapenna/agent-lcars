@@ -4,7 +4,13 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { parse } from 'yaml';
 
+import { resetCliSessions } from './seed';
 import { useE2eAdminBeforeEach } from './util/e2e-test-utils';
+import {
+  NATIVE_WORK_ID,
+  readNativeRuns,
+  seedNativeOutput,
+} from './util/native-work';
 
 useE2eAdminBeforeEach();
 
@@ -383,4 +389,68 @@ test('retired Jobs addresses land on Work › Jobs with their query', async ({
   await expect(
     page.getByRole('heading', { name: 'Job credentials', exact: true }),
   ).toBeVisible();
+});
+
+test('latest job run follows the Work timeline from decision to report on a phone', async ({
+  page,
+  request,
+}) => {
+  await resetCliSessions();
+  try {
+    const seeded = await request.post('/api/e2e/seed', {
+      data: { action: 'seed-inbox-only' },
+    });
+    expect(seeded.ok()).toBe(true);
+    const [workRun] = await readNativeRuns();
+    const job = { ...catalog()[0], latest: '4'.repeat(64) };
+    await page.route('**/api/work/v1/jobs', (route) =>
+      route.fulfill({ json: [job] }),
+    );
+    await page.route('**/api/work/v1/jobs/occurrences/*', (route) =>
+      route.fulfill({
+        json: {
+          id: job.latest,
+          jobId: job.id,
+          createdAt: workRun.createdAt,
+          workId: NATIVE_WORK_ID,
+          trigger: 'schedule',
+          profile: { name: 'repository' },
+          skipped: false,
+        },
+      }),
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/work/jobs');
+    await page
+      .getByRole('button', { name: /Frontend performance quality/ })
+      .click();
+    await page.getByRole('button', { name: 'Latest run' }).click();
+    const timeline = page.getByRole('region', { name: 'Timeline' });
+    await expect(
+      timeline.getByText('The schedule triggered this run'),
+    ).toBeVisible();
+    await expect(timeline.getByText('Waiting for a decision')).toBeVisible();
+    await seedNativeOutput('report', '# Audit findings\n\nAll checks passed.');
+    await page.getByRole('button', { name: 'Refresh run' }).click();
+    const report = timeline.getByRole('link', { name: 'Read full report' });
+    await expect(report).toBeVisible();
+    await timeline.getByText(/Event log/).click();
+    await expect(
+      timeline.getByRole('link', { name: 'Run 1' }).first(),
+    ).toHaveAttribute(
+      'href',
+      `/work/${NATIVE_WORK_ID}#run-work%3A${NATIVE_WORK_ID}%2Fr1`,
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await report.click();
+    await expect(
+      page.getByRole('heading', { name: 'Audit findings' }),
+    ).toBeInViewport();
+  } finally {
+    await resetCliSessions();
+  }
 });

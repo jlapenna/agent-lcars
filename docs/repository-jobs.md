@@ -237,6 +237,10 @@ The authenticated Jobs surface lists definitions, source errors, enabled state,
 schedule/timezone, resources, latest occurrence and baseline. Operators can
 refresh a repository now, disable (veto) or re-enable a job, invoke a manual occurrence, inspect
 artifacts and follow the native Work link for cancellation and execution detail.
+Latest run combines occurrence timestamps with the authorized Work timeline.
+The request, overlap skip or fallback, execution milestones and recorded
+settlement remain distinguishable. Reports and attempts link to the
+corresponding Work round. Opening the registry alone reads no Work histories.
 API authorization is enforced server-side independently of the UI.
 
 Member repositories own their job definitions and caller cutover controls.

@@ -42,6 +42,23 @@ export async function readNativeRuns() {
 }
 
 export async function seedNativeHandoff(message: string) {
+  await updateNativeResult((result) => ({ ...result, message }));
+}
+
+export async function seedNativeOutput(
+  summary: 'inbox-summary' | 'report',
+  message: string,
+) {
+  await updateNativeResult(() => ({
+    ok: true,
+    summary,
+    message,
+  }));
+}
+
+async function updateNativeResult(
+  update: (result: NonNullable<Run['result']>) => NonNullable<Run['result']>,
+) {
   const store = new FirestoreStore(emulatorOptions());
   const anchor = { workId: NATIVE_WORK_ID };
   const [versioned, run] = await Promise.all([
@@ -54,7 +71,7 @@ export async function seedNativeHandoff(message: string) {
     expectedRevision: versioned.revision,
     decision: {
       task: versioned.task,
-      run: { ...run, result: { ...run.result, message } },
+      run: { ...run, result: update(run.result) },
       outbox: [],
     },
   });

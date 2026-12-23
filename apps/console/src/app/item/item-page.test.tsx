@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -229,6 +230,44 @@ describe('claw agent run detail', () => {
     sessions: [],
   };
 
+  it('links each report to its own complete message even when earlier rounds are folded', () => {
+    render(
+      <MantineProvider>
+        <ItemPageContent
+          canViewSessions={false}
+          detail={{
+            status: 'ok',
+            item: {
+              ...clawItem,
+              timeline: clawItem.runs.map((r) => ({
+                runId: r.runId,
+                at: r.updatedAt,
+                label: 'Run succeeded',
+              })),
+            },
+          }}
+        />
+      </MantineProvider>,
+    );
+    const reportLinks = (panel: HTMLElement) =>
+      within(panel).getAllByRole<HTMLAnchorElement>('link', {
+        name: 'Read full report',
+      });
+    const links = reportLinks(screen.getByRole('region', { name: 'Timeline' }));
+    expect(
+      reportLinks(screen.getByTestId('task-deliverables')).map((a) => a.hash),
+    ).toEqual(links.map((a) => a.hash));
+    expect(links).toHaveLength(2);
+    for (const [index, link] of links.entries()) {
+      const target = document.getElementById(
+        decodeURIComponent(link.hash.slice(1)),
+      );
+      expect(target).toHaveTextContent(
+        clawItem.runs[index].result?.message ?? 'Missing report',
+      );
+    }
+  });
+
   it("shows each round's own question beside its report and offers no coding mutations", () => {
     renderDetail(clawItem);
     expect(screen.getAllByText(first)).toHaveLength(1);
@@ -330,6 +369,26 @@ describe('GitHub item page', () => {
     );
     expect(screen.getByText('authoritative state rev 3')).toBeInTheDocument();
     expect(screen.getByTestId('no-authoritative-runs')).toBeInTheDocument();
+  });
+
+  it('does not offer a conversation link on a GitHub item without conversation history', () => {
+    renderGithub(
+      githubTask({
+        runs: [
+          {
+            ...run,
+            state: 'finished',
+            events: [
+              ...run.events,
+              { at: run.updatedAt, by: 'report', to: 'finished' },
+            ],
+            result: { ok: true, summary: 'report', message: 'Volume at 41%.' },
+          },
+        ],
+      }),
+    );
+    expect(screen.getByText('The agent generated a report')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Read full report' })).toBeNull();
   });
 
   it('renders authoritative run history without an Actions-attempt fallback', () => {

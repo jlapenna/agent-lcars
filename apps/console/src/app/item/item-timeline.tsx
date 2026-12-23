@@ -1,6 +1,6 @@
 import { parseRunGeneration } from '@agent-lcars/dispatch-contracts';
 import type { ItemTimelineEvent } from '@agent-lcars/work';
-import { Anchor, Text } from '@mantine/core';
+import { Anchor, Group, Text } from '@mantine/core';
 
 import { OpsPanel } from '../ops-primitives';
 import { safeHttpUrl } from '../work/safe-url';
@@ -15,12 +15,19 @@ export function ItemTimeline({
   events,
   title,
   runs,
+  hasConversation,
+  waitingRunId,
+  workHref = '',
   canViewSessions = false,
   recoveryRunId,
 }: {
   events: ItemTimelineEvent[];
   title: string;
   runs: TimelineRun[];
+  hasConversation: boolean;
+  waitingRunId?: string;
+  /** Jobs links to the Work page that owns the run and output anchors. */
+  workHref?: string;
   canViewSessions?: boolean;
   recoveryRunId?: string;
 }) {
@@ -29,7 +36,10 @@ export function ItemTimeline({
       ? event
       : { ...event, at: new Date(event.at).toISOString() },
   );
-  const story = workMilestones(utc, title, runs);
+  const story = workMilestones(utc, title, runs, {
+    waitingRunId,
+    hasConversation,
+  });
   return (
     <OpsPanel title="Timeline" aria-label="Timeline">
       {utc.length === 0 ? (
@@ -42,7 +52,15 @@ export function ItemTimeline({
             <ol className="timeline-track" aria-label="Work milestones">
               {story.map(
                 (
-                  { at, headline, detail, ref, sessionId, restoreFailureRunId },
+                  {
+                    at,
+                    headline,
+                    detail,
+                    ref,
+                    output,
+                    sessionId,
+                    restoreFailureRunId,
+                  },
                   i,
                 ) => {
                   const href = safeHttpUrl(ref);
@@ -76,10 +94,19 @@ export function ItemTimeline({
                             then select <b>Start a new session</b>.
                           </p>
                         )}
-                      {href && (
-                        <Anchor href={href} size="sm">
-                          View deliverable
-                        </Anchor>
+                      {(href || (hasConversation && output)) && (
+                        <Group gap="md" mt={4}>
+                          {hasConversation && output && (
+                            <Anchor size="sm" href={workHref + output.href}>
+                              {output.label}
+                            </Anchor>
+                          )}
+                          {href && (
+                            <Anchor href={href} size="sm">
+                              View deliverable
+                            </Anchor>
+                          )}
+                        </Group>
                       )}
                     </li>
                   );
@@ -109,7 +136,7 @@ export function ItemTimeline({
                     <>
                       <Anchor
                         size="sm"
-                        href={`#run-${encodeURIComponent(runId)}`}
+                        href={`${workHref}#run-${encodeURIComponent(runId)}`}
                         title={runId}
                       >
                         Run {parseRunGeneration(runId) ?? runId}

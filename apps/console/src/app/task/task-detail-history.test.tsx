@@ -56,6 +56,43 @@ const item: ItemView = {
 };
 
 describe('TaskDetailHistory', () => {
+  it('names a partial recipe report and preserves its related links without listing the digest', () => {
+    const run = {
+      ...item.runs[0],
+      pipeline: 'goose',
+      result: {
+        ok: false,
+        summary: 'Recipe coverage incomplete',
+        message: '# Backup capacity\n\nOne host was offline.',
+        ref: 'job-result:' + 'a'.repeat(64),
+        relatedRefs: ['https://example.org/evidence'],
+      },
+    };
+    render(
+      <MantineProvider>
+        <TaskDetailHistory
+          item={{ ...item, runs: [run] }}
+          canViewSessions={false}
+        />
+      </MantineProvider>,
+    );
+    const panel = within(screen.getByTestId('task-deliverables'));
+    expect(panel.getByText('Backup capacity')).toBeVisible();
+    expect(panel.getByText('Incomplete coverage')).toBeVisible();
+    expect(
+      panel.getByRole('link', { name: 'Read partial report' }),
+    ).toHaveAttribute('href', '#output-r1');
+    expect(
+      panel.getByRole('link', { name: 'https://example.org/evidence' }),
+    ).toBeVisible();
+    expect(panel.queryByText(/job-result:/)).toBeNull();
+    const turn = within(screen.getByTestId('agent-turn'));
+    expect(
+      turn.getByRole('heading', { name: 'Backup capacity' }),
+    ).toBeVisible();
+    expect(turn.getByText('Incomplete coverage')).toBeVisible();
+  });
+
   it('shows rounds, sessions and safe deliverables', () => {
     render(
       <MantineProvider>

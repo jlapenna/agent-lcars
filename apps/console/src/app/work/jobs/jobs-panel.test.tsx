@@ -4,7 +4,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { JobsPanel } from './jobs-panel';
 
-afterEach(() => vi.unstubAllGlobals());
+const getItem = vi.hoisted(() => vi.fn());
+vi.mock('../actions', () => ({ getItem }));
+vi.mock('@/components/artifact-list', () => ({ ArtifactList: () => null }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  getItem.mockReset();
+});
 
 it('keeps a newer registry refresh when the initial request resolves late', async () => {
   let finishInitial!: (response: Response) => void;
@@ -113,4 +120,165 @@ it('groups matching jobs by repository and selects the first visible job', async
     'aria-current',
     'true',
   );
+});
+
+const workId = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
+const runId = `work:${workId}/r1`;
+async function openLatest(overrides: Record<string, unknown> = {}) {
+  const job = {
+    id: 'job',
+    repository: 'org/widgets',
+    name: 'daily-audit',
+    enabled: true,
+    latest: 'occurrence',
+  };
+  const occurrence = {
+    id: job.latest,
+    jobId: job.id,
+    workId,
+    trigger: 'schedule',
+    createdAt: '2026-12-21T01:00:00Z',
+    profile: { name: 'repository' },
+    skipped: false,
+    ...overrides,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) =>
+      Response.json(
+        path.endsWith('/occurrences/occurrence') ? occurrence : [job],
+      ),
+    ),
+  );
+  render(
+    <MantineProvider>
+      <JobsPanel repositories={[job.repository]} />
+    </MantineProvider>,
+  );
+  const latest = await screen.findByRole('button', { name: 'Latest run' });
+  expect(getItem).not.toHaveBeenCalled();
+  fireEvent.click(latest);
+  return within(await screen.findByRole('region', { name: 'Timeline' }));
+}
+
+it('shows the scheduled trigger, work report and job outcome with links to the exact round', async () => {
+  getItem.mockResolvedValue([
+    null,
+    {
+      id: workId,
+      state: 'done',
+      runs: [
+        {
+          runId,
+          result: {
+            ok: true,
+            summary: 'report',
+            message: 'All backups passed.',
+          },
+        },
+      ],
+      timeline: [
+        { runId, at: '2026-12-21T01:00:01Z', label: 'Run requested' },
+        { runId, at: '2026-12-21T01:04:00Z', label: 'Run succeeded' },
+      ],
+    },
+  ]);
+  const timeline = await openLatest({
+    reconciledAt: '2026-12-21T01:05:00Z',
+    successful: true,
+  });
+  expect(await timeline.findByText('All backups passed.')).toBeVisible();
+  expect(timeline.getByText('The schedule triggered this run')).toBeVisible();
+  expect(timeline.queryByText('Work was requested')).toBeNull();
+  expect(timeline.getByText('The job completed successfully')).toBeVisible();
+  expect(getItem).toHaveBeenCalledWith({ id: workId, timeline: 'full' });
+  expect(
+    timeline.getByRole('link', { name: 'Read full report' }),
+  ).toHaveAttribute(
+    'href',
+    `/work/${workId}#output-${encodeURIComponent(runId)}`,
+  );
+  fireEvent.click(timeline.getByText('Event log · 4 events'));
+  expect(timeline.getAllByRole('link', { name: 'Run 1' })[0]).toHaveAttribute(
+    'href',
+    `/work/${workId}#run-${encodeURIComponent(runId)}`,
+  );
+});
+
+it('explains a skipped manual run without looking up nonexistent Work', async () => {
+  const timeline = await openLatest({ trigger: 'manual', skipped: true });
+  expect(timeline.getByText('A manual run was skipped')).toBeVisible();
+  expect(timeline.getByText('Another run was already active.')).toBeVisible();
+  expect(screen.queryByRole('link', { name: /Open Work/ })).toBeNull();
+  expect(getItem).not.toHaveBeenCalled();
+});
+
+it('keeps the job facts when Work is unavailable and refreshes the timeline', async () => {
+  getItem
+    .mockResolvedValueOnce([{ code: 'FORBIDDEN' }, undefined])
+    .mockResolvedValueOnce([
+      null,
+      {
+        id: workId,
+        state: 'parked',
+        runs: [
+          {
+            runId,
+            result: { ok: true, summary: 'park', message: 'Which region?' },
+          },
+        ],
+        timeline: [
+          { at: '2026-12-21T01:02:01Z', runId, label: 'Waiting for a reply' },
+        ],
+      },
+    ]);
+  const timeline = await openLatest({
+    trigger: 'manual',
+    fallbackOf: 'prior',
+    fallbackProfiles: ['primary'],
+  });
+  expect(await screen.findByText(/Work history is unavailable/)).toBeVisible();
+  expect(timeline.queryByText('A manual run was requested')).toBeNull();
+  expect(
+    within(timeline.getByRole('list', { name: 'Work milestones' })).getByText(
+      /manual run retried with repository after primary/,
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh run' }));
+  expect(await screen.findByText('Waiting for a decision')).toBeVisible();
+  expect(screen.getByText('Which region?')).toBeVisible();
+  expect(screen.queryByText(/Work history is unavailable/)).toBeNull();
+});
+
+it('keeps an unsuccessful job separate from an individual successful attempt', async () => {
+  getItem.mockResolvedValue([
+    null,
+    {
+      id: workId,
+      state: 'done',
+      runs: [{ runId, result: { ok: true } }],
+      timeline: [
+        { runId, at: '2026-12-21T01:00:00Z', label: 'Run requested' },
+        { runId, at: '2026-12-21T01:01:00Z', label: 'Run succeeded' },
+      ],
+    },
+  ]);
+  const timeline = await openLatest({
+    trigger: 'manual',
+    reconciledAt: '2026-12-21T01:05:00Z',
+    successful: false,
+  });
+  const story = within(timeline.getByRole('list', { name: 'Work milestones' }));
+  expect(
+    await story.findByText('The agent finished this attempt'),
+  ).toBeVisible();
+  expect(
+    story
+      .getAllByRole('listitem')
+      .map((step) => step.querySelector('strong')?.textContent),
+  ).toEqual([
+    'A manual run was requested',
+    'The agent finished this attempt',
+    'The job finished unsuccessfully',
+  ]);
 });

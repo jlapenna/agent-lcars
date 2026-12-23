@@ -44,7 +44,9 @@ Decisions the prototype already carries:
   CLI sessions, whose left edges line up with it.
 - Jobs lists all registered jobs, including disabled and invalid sources, with
   search and state filters. One selected detail holds the overview, definition
-  review and latest run; phones return to the list with All jobs. Repository
+  review and latest run. Latest run shares the Work timeline, with the job
+  trigger, overlap or fallback, decision waits, report links and recorded
+  outcome. Phones return to the list with All jobs. Repository
   installation is a separate explicit action and never implicitly enables jobs.
   Review is bound to the installed definition digest. Production uses the
   allowed-repository selector and existing refresh API; prototype source previews
@@ -66,7 +68,11 @@ Decisions the prototype already carries:
 - Work detail folds earlier rounds and technical evidence. Actions and
   deliverables follow the latest exchange, ahead of source and run history.
   After Source, Timeline shows the request, setbacks and recovery, decisions,
-  and the agent's outcome. Expand **Event log** for every UTC observation
+  and the agent's outcome. A decision wait includes the question and, after
+  a matching reply, the elapsed wait and when work resumed. Follow a generated result to the full answer
+  in its conversation round. Deliverables also links each output report to
+  that round. Label previews, recovered reports and incomplete recipe coverage
+  wherever the report appears. Expand **Event log** for every UTC observation
   and links to the runs.
   The conversation shows each round as its human turn, the agent's turn and, under
   the agent's turn, a disclosure with two small dim lines of what the run's worker saw the agent
