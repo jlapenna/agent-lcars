@@ -10,9 +10,9 @@ import {
   workSpecSchema,
 } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
-import { PubSub } from '@google-cloud/pubsub';
 import { ORPCError } from '@orpc/server';
 
+import { enqueueSlackTask } from './hosted-webhook-queue';
 import { grantForPrincipal } from './work-grants';
 import { conflict } from './work-interaction';
 import { mintItem, type WorkContext } from './work-mint';
@@ -56,7 +56,7 @@ export async function bindSlack(input: SlackInput, context: WorkContext) {
   const config = slackPolicy(input.channel);
   if (
     !config ||
-    svc?.via !== 'google' ||
+    svc?.via !== 'slack' ||
     svc.principal !== SLACK_PRINCIPAL ||
     !svc.scopes.has('slack.interact') ||
     svc.channel !== 'slack' ||
@@ -118,14 +118,18 @@ export async function bindSlack(input: SlackInput, context: WorkContext) {
   }
   return { id, actor, thread, config, ref };
 }
-let publisher: PubSub | undefined;
+
 export async function notifySlack(thread: string) {
   const [team, channel, root] = thread.split('/');
   const config = slackPolicy(channel ?? '');
   if (!config) denied();
   if (team !== config.team || channel !== config.channel || !root) denied();
-  publisher ??= new PubSub({ projectId: required('PROJECT_ID') });
-  await publisher.topic(required('AGENT_LCARS_SLACK_TOPIC')).publishMessage({
-    json: { app: config.app, team, channel, root, repo: config.repo },
+  await enqueueSlackTask({
+    op: 'slack-view',
+    app: config.app,
+    team,
+    channel,
+    root,
+    repo: config.repo,
   });
 }

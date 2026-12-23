@@ -6,7 +6,7 @@ exact contract.
 
 ## System trajectory
 
-An inbound GitHub or Linear webhook, native Work request, schedule tick, or
+An inbound GitHub, Linear or Slack webhook, native Work request, schedule tick, or
 reply enters the console's Work API and orchestration layer. Repository-owned
 jobs (`.lcars/jobs`) and claw agents (`.lcars/agents`) are cataloged from each
 control-plane repository's default branch and admitted through the same layer.
@@ -22,11 +22,13 @@ delivers outcomes back to their origin: GitHub comments, Linear state, and
 outcome webhooks for configured native channels with a threaded origin,
 authenticated by an audience-specific Google ID token rather than a payload
 signature (`AGENT_LCARS_OUTCOME_WEBHOOKS`,
-`apps/console/src/lib/outcome-webhook.ts`). The console exposes the resulting
+`apps/console/src/lib/outcome-webhook.ts`). Console owns the dedicated Slack app’s signed intake and thread replies
+through its existing webhook queue ([Work interactions](docs/work-interactions.md)).
+The console exposes the resulting
 decisions, active runs, and session evidence to maintainers.
 
 ```text
-GitHub / Linear / Work API / schedule / .lcars jobs + agents
+GitHub / Linear / Slack / Work API / schedule / .lcars jobs + agents
             |
             v
   console + orchestrator ----> durable work/run/outbox state

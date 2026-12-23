@@ -157,7 +157,7 @@ it('denies a mismatched repository before allocating a Slack binding', async () 
   const principal = {
     ...operator,
     principal: 'svc:lcars-slack-jlapenna',
-    via: 'google',
+    via: 'slack',
     channel: 'slack',
     scopes: new Set(['slack.interact']),
   };
@@ -172,5 +172,13 @@ it('denies a mismatched repository before allocating a Slack binding', async () 
     text: 'Task',
   };
   expect((await send(input, { principal })).status).toBe(403);
+  expect(
+    (
+      await send(
+        { ...input, repo },
+        { principal: { ...principal, via: 'google' } },
+      )
+    ).status,
+  ).toBe(403);
   expect(docs.size).toBe(0);
 });

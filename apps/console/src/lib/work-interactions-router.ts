@@ -42,7 +42,10 @@ import {
   slackPolicy,
 } from './work-slack';
 
-type Context = WorkContext & { bearerToken?: string };
+type Context = WorkContext & {
+  bearerToken?: string;
+  defer?: (task: () => Promise<void>) => void;
+};
 const os = implement(interactionsContract).$context<Context>();
 const records = () => interactionDb().collection('work-interactions');
 
@@ -66,7 +69,7 @@ function answerDigest(input: Extract<Interaction, { values: unknown }>) {
     .digest('hex');
 }
 
-async function interact(input: Interaction, context: Context) {
+export async function interact(input: Interaction, context: Context) {
   const agent =
     input.op === 'ask' || input.op === 'say' || input.op === 'inbox';
   const slack = 'app' in input ? await bindSlack(input, context) : undefined;
@@ -216,28 +219,39 @@ async function interact(input: Interaction, context: Context) {
     return { next, state, thread, changed: next !== baseline, parkedNote };
   });
   const view = project(id, result.state, result.next, input.op);
-  if (result.thread && result.changed)
-    await flushNotice(id).catch(() =>
-      logger.warn('Slack notice pending for Work %s', id),
+  // Slack must acknowledge the committed answer promptly. The persisted
+  // notify and pending flags also cover an interrupted post-response task.
+  const finish = async () => {
+    if (result.thread && result.changed)
+      await flushNotice(id).catch(() =>
+        logger.warn('Slack notice pending for Work %s', id),
+      );
+    if (result.parkedNote && input.op === 'slack-reply') {
+      const reply = await requestReply(context, {
+        task: { workId: id },
+        channel: 'slack',
+        principal: actor,
+        text: input.text,
+        requestId: 'slack:' + input.requestId,
+        expectedParkedRunId: result.next.runId,
+      });
+      if (!reply.ok) conflict(reply.message);
+      view.continuation = reply.runId;
+    } else if (
+      result.state === 'parked' &&
+      (input.op === 'answer' || input.op === 'slack-answer')
+    ) {
+      const next = await resumeAnswer(context, id, result.next);
+      if (next) view.continuation = next;
+    }
+  };
+  if (input.op === 'slack-answer' && context.defer)
+    context.defer(() =>
+      finish().catch(() =>
+        logger.warn('Slack answer pending reconciliation for %s', id),
+      ),
     );
-  if (result.parkedNote && input.op === 'slack-reply') {
-    const reply = await requestReply(context, {
-      task: { workId: id },
-      channel: 'slack',
-      principal: actor,
-      text: input.text,
-      requestId: 'slack:' + input.requestId,
-      expectedParkedRunId: result.next.runId,
-    });
-    if (!reply.ok) conflict(reply.message);
-    view.continuation = reply.runId;
-  } else if (
-    result.state === 'parked' &&
-    (input.op === 'answer' || input.op === 'slack-answer')
-  ) {
-    const next = await resumeAnswer(context, id, result.next);
-    if (next) view.continuation = next;
-  }
+  else await finish();
   return view;
 }
 
