@@ -231,3 +231,39 @@ export async function enqueueGitHubAgentEvents(
     throw error;
   }
 }
+
+export function slackTaskTarget() {
+  return (
+    required('AUTH_URL').replace(/\/$/u, '') +
+    '/api/control-plane/slack/process'
+  );
+}
+
+export async function enqueueSlackTask(
+  input: Extract<import('@agent-lcars/work').Interaction, { app: string }>,
+  queue: WebhookTaskQueue = defaultWebhookTaskQueue,
+) {
+  const url = slackTaskTarget();
+  const body = Buffer.from(JSON.stringify(input));
+  // Refresh requests must survive the queue's task-name retention period.
+  const key =
+    input.op === 'slack-view'
+      ? crypto.randomUUID()
+      : createHash('sha256').update(body).digest('hex');
+  try {
+    await queue.enqueue({
+      taskId: 'slack-' + key,
+      url,
+      body,
+      headers: { 'content-type': 'application/json' },
+      oidcToken: {
+        serviceAccountEmail: required(
+          'AGENT_LCARS_WEBHOOK_TASK_SERVICE_ACCOUNT',
+        ),
+        audience: url,
+      },
+    });
+  } catch (error) {
+    if (!isAlreadyExists(error)) throw error;
+  }
+}

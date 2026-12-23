@@ -19,6 +19,8 @@ const EXPECTED_PUBLIC_ROUTES = [
   '/login',
   '/api/logs/error',
   '/api/control-plane/webhook',
+  '/api/control-plane/slack/webhook',
+  '/api/control-plane/slack/process',
   '/api/control-plane/linear/webhook',
   '/api/control-plane/outline/webhook',
   '/api/control-plane/linear/process',
