@@ -13,6 +13,7 @@ import { DecisionRow } from './decision-row';
 import {
   inboxCardMetadata,
   inboxCardSignature,
+  inboxDecisionRunId,
   type NativeDecisionCard,
 } from './inbox-card';
 import { NativeDecisionDetail } from './native-decision';
@@ -540,4 +541,37 @@ describe('native report card', () => {
     expect(screen.getByLabelText('Ask a follow-up')).toBeTruthy();
     expect(screen.queryByText(/Agent parked without a question/u)).toBeNull();
   });
+});
+
+it('follows the current run after a decision is answered and never offers the old question', () => {
+  const completed: NativeDecisionCard = {
+    ...card,
+    queued: false,
+    canReply: false,
+    work: {
+      ...card.work,
+      state: 'done',
+      runs: [
+        ...card.work.runs,
+        {
+          ...card.work.runs[0],
+          runId: 'r2',
+          result: {
+            ok: true,
+            summary: 'noop',
+            message: 'Shared the checklist.',
+          },
+        },
+      ],
+    },
+  };
+  expect(inboxDecisionRunId(completed)).toBe('r2');
+  render(
+    <MantineProvider>
+      <NativeDecisionDetail card={completed} />
+    </MantineProvider>,
+  );
+  expect(screen.getByText('Shared the checklist.')).toBeVisible();
+  expect(screen.queryByText('Which storage should I use?')).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
 });

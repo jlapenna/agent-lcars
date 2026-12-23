@@ -337,6 +337,15 @@ the controls the page does not carry - retrigger, the reply hand-off and the
 local-agent prompt - until the page carries them. A run or session row
 previews through the same row component the lists use.
 
+The Inbox preview keeps the question and its response controls together.
+Show recent session messages as a compact conversation with speaker labels,
+formatted Markdown and a link to the full session. Fold earlier messages
+above the latest and avoid repeating the answer already on the card. For
+runner-wrapped replies, show the human response, including readable form
+values. Keep the original transcript available in Sessions. A selected
+native item that has resumed follows its latest run. An old question and
+its snooze action must not appear as a current decision.
+
 ### Session transcript
 
 On `/sessions/<id>`, the timeline pairs actions with their outputs and shows

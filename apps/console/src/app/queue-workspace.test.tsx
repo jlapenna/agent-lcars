@@ -30,6 +30,12 @@ let mockSearch = 'repo=agent%2Flcars';
 // resync effect keys off that identity.
 let cachedParams: [string, URLSearchParams] | undefined;
 const mockReplace = vi.fn();
+// Test run selection without waiting for the Markdown chunk.
+vi.mock('./lazy-console-markdown', () => ({
+  LazyConsoleMarkdown: ({ children }: { children: string }) => (
+    <p>{children}</p>
+  ),
+}));
 vi.mock('./decision-snooze-actions', () => ({
   readDecisionSnoozes: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
   snoozeDecision: vi.fn().mockResolvedValue({ ok: true, entries: {} }),
@@ -172,6 +178,39 @@ it('reloads recent messages when the same session parks on a new run', async () 
   expect(screen.queryByText('First park')).toBeNull();
 });
 
+it('retries an unavailable preview when the same session publishes its archive', async () => {
+  const request = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        messages: [{ role: 'assistant', text: 'Archived outcome' }],
+      }),
+    );
+  const card = {
+    ...makeCard({ decisionRunId: 'same-run' }),
+    trajectorySessionId: 'same-session',
+  };
+  const selected = 'agent/lcars#249';
+  const view = renderWorkspace([card], selected, card);
+  expect(
+    await screen.findByText('Recent messages are unavailable.'),
+  ).toBeVisible();
+  const ready = { ...card, trajectorySnapshotId: 'new-archive' };
+  view.rerender(
+    <MantineProvider>
+      <QueueWorkspace
+        cards={[ready]}
+        selectedCard={ready}
+        selectedItemKey={selected}
+        watchedRepos={[{ owner: 'agent', name: 'lcars' }]}
+      />
+    </MantineProvider>,
+  );
+  expect(await screen.findByText('Archived outcome')).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 describe('queueSelectionHref', () => {
   it('adds an encoded item while preserving the repo filter', () => {
     expect(
@@ -234,6 +273,19 @@ const nativeCard: NativeDecisionCard = {
 };
 
 describe('QueueWorkspace native Reply refresh', () => {
+  it('does not offer snooze on a bookmarked item after its decision was answered', () => {
+    const selected: NativeDecisionCard = {
+      ...nativeCard,
+      queued: false,
+      canReply: false,
+      work: { ...nativeCard.work, state: 'done' },
+    };
+    renderWorkspace([], selected.work.id, selected);
+    expect(screen.getByRole('link', { name: 'Choose storage' })).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Snooze decision' }),
+    ).toBeNull();
+  });
   it.each([true, false])(
     'retains admission when another decision remains=%s',
     async (another) => {
@@ -330,6 +382,11 @@ describe('QueueWorkspace native Reply refresh', () => {
     input.focus();
     fireEvent.change(input, { target: { value: 'Keep my draft here' } });
     view.rerender(workspace([makeCard()]));
+    expect(
+      screen.queryByRole('button', { name: 'Snooze decision' }),
+    ).toBeNull();
+    expect(screen.queryByText(/Human needed ·/)).toBeNull();
+    expect(screen.queryByText('Which storage should I use?')).toBeNull();
     expect(input).toHaveValue('Keep my draft here');
     expect(input).toHaveFocus();
     expect(
