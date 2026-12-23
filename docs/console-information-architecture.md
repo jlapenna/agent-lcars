@@ -116,7 +116,9 @@ and number. Keep the original scope in the URL and the task open across
 live updates, retries, admissions and completion, even after it leaves the
 list. Provide a way back to that scope. New work opens the admitted task.
 Show the original request and each subsequent reply and outcome in order.
-Make the current action and the latest turn easy to reach on long threads.
+Keep the action and links to the original request and latest turn within
+reach on long threads. Offer a jump to delivery when there are outputs.
+Name the return destination when coming from a specific queue.
 Collect outputs across rounds. For admins, show stored GitHub review,
 check and merge evidence for linked pull requests when available. Never
 infer merge or deployment from a completed run. Preserve access to full
@@ -261,8 +263,8 @@ The item page leads with the summary and Conversation. Both here and in
 Work Home, the conversation renders requests, replies and agent reports as
 GitHub Flavored Markdown through the console's shared renderer. Wide tables
 and code blocks scroll within the message. Editors retain the original text.
-Earlier rounds fold above the latest, and each round's execution evidence
-opens on demand.
+On the item page, earlier rounds fold above the latest. Each round's
+execution evidence opens on demand.
 Actions follow the exchange, then Deliverables, Source (including edit and
 source activity), Timeline, Runs, Sessions and External artifacts. A section the
 anchor's data cannot supply (a GitHub anchor's edit form, a native item's review
