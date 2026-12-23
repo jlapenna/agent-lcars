@@ -286,3 +286,84 @@ it('keeps an unsuccessful job separate from an individual successful attempt', a
     'The job finished unsuccessfully',
   ]);
 });
+
+function scheduledJob(name: string, fields: Record<string, unknown>) {
+  const repository = 'jlapenna/agent-lcars';
+  return {
+    id: name,
+    repository,
+    name,
+    enabled: true,
+    definition: {
+      repository,
+      name,
+      job: {
+        triggers: {
+          manual: true,
+          schedule: { cron: '0 9 * * 3', timezone: 'America/Los_Angeles' },
+        },
+        execution: { timeout: '20m' },
+        inputs: {},
+        ...fields,
+      },
+    },
+  };
+}
+
+it('previews the configured audit and distinguishes a repair example without starting either job', async () => {
+  const inventory = scheduledJob('spec-drift', {
+    followUp: {
+      template: 'audit-v1',
+      title: 'Documentation audit',
+      checks: ['core', 'console', 'runners', 'identity'].map((key) => ({
+        key,
+        description: 'Check the docs.',
+      })),
+      consolidate: 'Compare reports.',
+      verify: 'Verify corrections.',
+      report: 'Summarize the audit.',
+    },
+  });
+  const scan = scheduledJob('frontend-performance-quality', {
+    inputs: { mode: 'analyze-and-fix', scope: 'console' },
+    result: { contract: 'json-v1' },
+  });
+  const request = vi.fn(async () =>
+    Response.json([
+      inventory,
+      scan,
+      { ...inventory, id: 'old', name: 'old', error: 'Source unavailable' },
+      scheduledJob('regular', {}),
+    ]),
+  );
+  vi.stubGlobal('fetch', request);
+  render(
+    <MantineProvider>
+      <JobsPanel repositories={[inventory.repository]} />
+    </MantineProvider>,
+  );
+  await screen.findByText('4 registered');
+  const registry = within(
+    screen.getByRole('region', { name: 'Registered jobs' }),
+  );
+  const select = (name: RegExp) =>
+    fireEvent.click(registry.getByRole('button', { name }));
+  select(/Spec drift/);
+  fireEvent.click(screen.getByText('Scheduled workflow'));
+  expect(screen.getByText(/7 steps · Up to 2 at once/)).toBeVisible();
+  expect(screen.getByText(/Manual runs/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /^verify ·/ }));
+  expect(
+    screen.getByText(/After a verified merge or explicit no-op/),
+  ).toBeVisible();
+  select(/Frontend performance quality/);
+  fireEvent.click(screen.getByText('Scheduled workflow'));
+  expect(screen.getByText(/Example for one repair area/)).toBeVisible();
+  expect(screen.getByText(/3 steps · Up to 2 at once/)).toBeVisible();
+  expect(screen.getByRole('button', { name: /^verify-area ·/ })).toBeVisible();
+  select(/Regular/);
+  expect(screen.queryByText('Scheduled workflow')).toBeNull();
+  select(/Old/);
+  expect(screen.queryByText('Scheduled workflow')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});

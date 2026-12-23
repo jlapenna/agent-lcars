@@ -6,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 
 import { cancelWorkflow, createWorkflow } from './actions';
 import { DependencyGraph } from './dependency-graph';
+import { ExampleGraph } from './example-graph';
 import { graphLayout, nodeHeight } from './graph-layout';
 import { Outcomes, workflowSpend } from './outcomes';
 import { WorkflowControls } from './workflow-controls';
@@ -173,12 +174,9 @@ it('shows partial cost, merges and reported improvements separately', () => {
     <MantineProvider>
       <Outcomes
         view={{
-          id,
-          plan,
           state: 'failed',
           createdAt: at,
           updatedAt: at,
-          deadline: at,
           steps,
         }}
         spend={spend}
@@ -193,4 +191,19 @@ it('shows partial cost, merges and reported improvements separately', () => {
     'href',
     'https://github.com/example/app/pull/4',
   );
+});
+
+it('labels the example outcomes and keeps sample steps separate from live work', () => {
+  render(
+    <MantineProvider>
+      <ExampleGraph />
+    </MantineProvider>,
+  );
+  const sample = within(
+    screen.getByRole('region', { name: 'Sample outcomes' }),
+  );
+  expect(sample.getByText('2 of 4 succeeded')).toBeVisible();
+  expect(sample.getByText('Cost unavailable')).toBeVisible();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Start workflow' })).toBeNull();
 });

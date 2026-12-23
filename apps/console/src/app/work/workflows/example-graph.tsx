@@ -1,6 +1,7 @@
-import { workflowPlanSchema } from '@agent-lcars/work';
+import { workflowPlanSchema, type WorkflowResult } from '@agent-lcars/work';
 
 import { DependencyGraph } from './dependency-graph';
+import { Outcomes } from './outcomes';
 
 const example = workflowPlanSchema.parse({
   title: 'Split release',
@@ -22,16 +23,25 @@ const example = workflowPlanSchema.parse({
   })),
 });
 
+const steps: WorkflowResult[] = [
+  { key: 'design', state: 'done' },
+  { key: 'api', state: 'done' },
+  { key: 'ui', state: 'running' },
+  { key: 'verify', state: 'waiting' },
+];
+
 export function ExampleGraph() {
+  const createdAt = '2026-01-01T12:00:00Z';
+  const updatedAt = '2026-01-01T12:12:00Z';
   return (
-    <DependencyGraph
-      plan={example}
-      results={[
-        { key: 'design', state: 'done' },
-        { key: 'api', state: 'done' },
-        { key: 'ui', state: 'running' },
-        { key: 'verify', state: 'waiting' },
-      ]}
-    />
+    <>
+      <Outcomes
+        example
+        view={{ steps, state: 'running', createdAt, updatedAt }}
+        spend="Cost unavailable"
+        now={Date.parse(updatedAt)}
+      />
+      <DependencyGraph plan={example} results={steps} />
+    </>
   );
 }
