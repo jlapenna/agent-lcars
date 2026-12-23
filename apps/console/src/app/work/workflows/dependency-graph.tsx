@@ -13,12 +13,14 @@ type Step = WorkflowPlan['steps'][number];
 const labels = {
   success: 'On success',
   merged: 'Merge gate',
+  delivered: 'Delivery gate',
   failure: 'On failure',
   settled: 'On settlement',
 };
 const conditions = {
   success: 'After all prerequisites succeed',
   merged: 'After all prerequisites merge',
+  delivered: 'After a verified merge or explicit no-op',
   failure: 'After all settle and at least one fails, is blocked or is canceled',
   settled: 'After all prerequisites settle, including skipped steps',
 };
@@ -199,6 +201,13 @@ export function DependencyGraph({
             <div className={styles.reason}>{current.reason}</div>
           )}
           {workId && <Link href={'/work/' + workId}>Open Work · {workId}</Link>}
+          {workId && current?.mergeCommit && (
+            <Link
+              href={'/work/' + workId + '#acceptance-' + current.mergeCommit}
+            >
+              Check acceptance evidence
+            </Link>
+          )}
           {current?.mergeCommit && (
             <div>
               Merged at <code>{current.mergeCommit}</code>

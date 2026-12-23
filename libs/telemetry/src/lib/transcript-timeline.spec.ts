@@ -1022,3 +1022,62 @@ describe('isRenderableTranscriptAgent', () => {
     expect(isRenderableTranscriptAgent('gemini')).toBe(false);
   });
 });
+
+describe('Antigravity converter compatibility', () => {
+  it('pairs parallel tools in order and retains the native command output without disclosing reasoning', () => {
+    const log = [
+      {
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        step_index: 3,
+        thinking: 'private',
+        content: 'Read',
+        tool_calls: [
+          { name: 'read', args: { file: 'a' } },
+          { name: 'run_command', args: { CommandLine: 'false' } },
+        ],
+      },
+      { source: 'MODEL', type: 'GENERIC', status: 'DONE', content: 'contents' },
+      {
+        source: 'MODEL',
+        type: 'GENERIC',
+        status: 'DONE',
+        content: 'Command exited with code 1.\n\nCommand output:\nfailed',
+      },
+    ]
+      .map((row) => JSON.stringify(row))
+      .join('\n');
+    const { events } = parseTranscriptTimeline(log, 'antigravity');
+    expect(events).toMatchObject([
+      { kind: 'text', role: 'assistant', text: 'Read' },
+      { kind: 'tool_use', name: 'read', callId: expect.any(String) },
+      { kind: 'tool_use', name: 'run_command', callId: expect.any(String) },
+      { kind: 'tool_result', callId: expect.any(String), content: 'contents' },
+      {
+        kind: 'tool_result',
+        callId: expect.any(String),
+        isError: true,
+        content: 'Command exited with code 1.\n\nCommand output:\nfailed',
+      },
+    ]);
+    expect(events[1]).toMatchObject({
+      callId: (events[3] as { callId: string }).callId,
+    });
+    expect(events[2]).toMatchObject({
+      callId: (events[4] as { callId: string }).callId,
+    });
+    expect(JSON.stringify(events)).not.toContain('private');
+  });
+});
+
+it('retains explicit Antigravity failures across a page boundary', () => {
+  const raw = JSON.stringify({
+    type: 'GENERIC',
+    source: 'MODEL',
+    status: 'ERROR',
+    error: 'failed',
+  });
+  expect(parseTranscriptTimeline(raw, 'antigravity').events).toMatchObject([
+    { kind: 'tool_result', isError: true, content: 'failed' },
+  ]);
+});

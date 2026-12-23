@@ -45,6 +45,10 @@ export async function seedNativeHandoff(message: string) {
   await updateNativeResult((result) => ({ ...result, message }));
 }
 
+export async function seedRelatedReview(url: string) {
+  await updateNativeResult((result) => ({ ...result, relatedRefs: [url] }));
+}
+
 export async function seedNativeOutput(
   summary: 'inbox-summary' | 'report',
   message: string,
@@ -240,4 +244,45 @@ export async function seedNativePlacementRetry() {
   if ('refused' in outcome || !outcome.run)
     throw new Error('Retry fixture was not admitted');
   return outcome.run.runId;
+}
+
+export async function seedTaskDelivery(merged = false, failed = false) {
+  const store = new FirestoreStore(emulatorOptions());
+  const anchor = { repo: 'supersprinklesracing/sprinkles', issue: 9420 };
+  const now = new Date().toISOString();
+  const generation = await store.beginGithubAnchorProjectionRefresh(anchor);
+  await store.applyGithubAnchorProjectionRefresh({
+    anchor,
+    generation,
+    projection: {
+      anchor,
+      kind: 'pr',
+      state: merged ? 'closed' : 'open',
+      title: 'Store decisions in Firestore',
+      body: 'Preserve the audit trail.',
+      url: 'https://github.com/supersprinklesracing/sprinkles/pull/9420',
+      labels: [],
+      assigneeLogins: [],
+      sourceUpdatedAt: now,
+      observedAt: now,
+      mergedAt: merged ? now : null,
+      ciRunning: !merged && !failed,
+      failingChecks: failed
+        ? [
+            {
+              name: 'Storage tests',
+              url: 'https://github.com/supersprinklesracing/sprinkles/actions/runs/42',
+            },
+          ]
+        : [],
+      checkRuns: [
+        {
+          name: 'Storage tests',
+          status: merged || failed ? 'completed' : 'in_progress',
+          conclusion: failed ? 'failure' : merged ? 'success' : null,
+          url: 'https://github.com/supersprinklesracing/sprinkles/actions/runs/42',
+        },
+      ],
+    },
+  });
 }

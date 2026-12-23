@@ -935,7 +935,7 @@ const QUEUE = [
 const RECENT_WORK = [
   ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'console: keep the Inbox row actions on one edge', 'claude', 'fail', 'failed', '2h ago', 'The phone layout test failed at 390px.'],
   ['P3', 'jlapenna/homelab', 'svc:production-verifier', 'Audit source-landed closure candidates', 'opencode', 'warn', 'parked', '4h ago', 'Which changes still need production verification?'],
-  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'telemetry: retain Codex child publications', 'codex', 'ok', 'done', '6h ago', 'Child publications are now included in the report.'],
+  ['P2', 'jlapenna/agent-lcars', 'user:jlapenna', 'telemetry: retain Codex child publications', 'codex', 'ok', 'done', '6h ago', 'Child publications are now included in the report.', 'Deploy verified'],
   ['P3', 'supersprinklesracing/sprinkles', 'user:jlapenna', 'members: settle the Strava connect copy', 'claude', 'neutral', 'canceled', '1d ago'],
 ];
 const CLI = [
@@ -1145,7 +1145,7 @@ function queuePanel() {
 function recentWorkPanel(title, states, filter) {
   const items = RECENT_WORK.filter((w) => states.includes(w[6]) && (!filter || filter === w[6]));
   if (!items.length) return '';
-  const rows = items.map((w) => `<tr><td class="mono">${w[0]}</td><td class="cell-clip" style="width:46%"><strong class="work-title">${w[3]}</strong><span class="links work-meta">${w[1]} · ${w[2]}</span><span class="links">${w[8] || ''}</span></td>
+  const rows = items.map((w) => `<tr><td class="mono">${w[0]}</td><td class="cell-clip" style="width:46%"><strong class="work-title">${w[3]}</strong><span class="links work-meta">${w[1]} · ${w[2]}</span><span class="links">${w[8] || ''}</span>${w[9] ? '<span class="links">'+w[9]+'</span>' : ''}</td>
     <td><span class="tag">${w[4]}</span></td><td><span class="state ${w[5]}">${w[6]}</span></td><td class="num">${w[7]}</td></tr>`).join('');
   return `<section class="panel" data-od-id="panel-${states[0]}"><div><div class="panel-head"><h2>${title}</h2><span class="count">${items.length}</span></div>
     <table class="record-table"><thead><tr><th>Pri</th><th>Item</th><th>Agent</th><th>State</th><th class="num">Updated</th></tr></thead><tbody>${rows}</tbody></table>
@@ -1162,8 +1162,14 @@ function readTimelineOutput(event, link) {
 function workDetailPanel() {
   const runs = [['03:14:', 1, 42], ['03:15:', 2, 12], ['03:16:', 5, 17]];
   return `<section class="panel" data-od-id="panel-work-deliverables"><div>
+    <div class="panel-head"><h2>Acceptance</h2></div>
+    <p>1 of 2 verified · <a href="#work">Review at 51bd731</a></p>
+    <p>Passed · Opens the report · Browser check</p>
+    <p>Unknown · Mobile navigation · Awaiting E2E</p>
+    <button type="button" class="btn btn-secondary" onclick="document.getElementById('brief').showModal()">Save as regression case</button>
     <div class="panel-head"><h2>Deliverables</h2></div>
     <p>Round 1 · <a href="#output-1" onclick="readTimelineOutput(event, this)">Read full report</a></p>
+    <p>Round 2 · <a href="https://github.com/jlapenna/agent-lcars/actions/runs/123">Deploy console · 346ac28 · Deploy verified ↗</a></p>
     <p>Round 3 · <a href="#output-2" onclick="readTimelineOutput(event, this)">Read full report</a></p>
   </div></section>
   <section class="panel" data-od-id="panel-work-timeline"><div>
@@ -1365,6 +1371,7 @@ function developerHome(focus) {
   <div class="desk" ${focus?'data-selected':''}><aside>
   <div class="desk-filters">${['All','Review','In progress','Finished'].map(k=>`<button data-filter="${k}" aria-pressed="${queueFilter===k}">${k}</button>`).join('')}</div>
   ${visible.map(([key,items])=>items.length?`<h3>${key} <span>${items.length}</span></h3>${items.map(t=>`<a style="${mark(t)}" href="#work/${t[0]}" ${t===selected?'aria-current="page"':''}><span class="desk-meta"><b>${labels[t[3]]}</b>${t[5]}</span><strong>${esc(t[1])}</strong><span class="desk-excerpt">${esc(t[2])}</span><small>${esc(t[4])}</small></a>`).join('')}`:'').join('')}
+  ${!queueRepo && ['All','Review'].includes(queueFilter)?'<h3>Automation</h3><details><summary>19 skill-evals failures · 14 repositories</summary><p>Goose · Server error · Cause unknown</p><a href="#work/items">Inspect affected work →</a></details>':''}
   <a href="#inbox">Answer decisions →</a><a href="#work/items">Search all items →</a>
   </aside>
   ${selected?`<section style="${mark(selected)}" data-task="${selected[0]}"><div class="desk-route"><a class="${queueRepo?'':'desk-back'}" href="#work">← Back to work</a><a href="#work/items">Full details ↗</a>${next&&next!==selected?`<a href="#work/${next[0]}">Next item →</a>`:''}</div>
@@ -1470,7 +1477,10 @@ const VIEWS = {
      Jobs (#work/jobs) is VIEWS.jobs below. */
   workflows: { folded: [], tools: [], primary: '<button class="btn btn-primary push" data-od-id="primary-action">New workflow</button>', body: () => `
     <section class="panel"><div style="min-width:0">
+      <div class="meta">New workflow · Custom plan / Audit / Independent repairs · Preview before starting</div>
       <div class="panel-head"><h2>Check a split release</h2><span class="meta">Running · 2 at once · deadline 18:00 UTC</span><button class="btn">Cancel workflow</button></div>
+      <div class="meta">2 of 4 done · 1 merged · 0 failed · 12 min · $0.80 estimated (partial)</div>
+      <div>Verification pending · Findings and measured gains unavailable</div>
       <div style="display:flex;flex-wrap:wrap;gap:var(--space-4);padding-block:var(--space-4)">
         <div style="flex:2 1 320px;min-width:0;overflow:auto">
           <svg viewBox="0 0 380 300" role="img" aria-label="Plan branches into API and UI. Verify waits for both merges." style="display:block;width:100%;min-width:300px;max-width:480px;margin:auto">

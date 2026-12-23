@@ -116,6 +116,10 @@ export const githubAnchorProjectionSchema = z.strictObject({
   /** PR merge evidence from GitHub. null means known unmerged; omitted is
    * unknown (including projections written before this field existed). */
   mergedAt: isoUtc.nullable().optional(),
+  mergeCommit: z
+    .string()
+    .regex(/^[a-f0-9]{40}$/u)
+    .optional(),
   mergeableState: z
     .enum([
       'clean',
@@ -720,6 +724,12 @@ export type FreshSessionReason = Exclude<
   NonNullable<Run['sessionDecision']>['reason'],
   'resume' | 'selected'
 >;
+
+export function isScheduledDream(run: Run) {
+  return (
+    run.pipeline === 'opencode' && run.params?.['scheduledDream'] === 'true'
+  );
+}
 
 export function hasOperatorReviewRequest(
   run: Pick<

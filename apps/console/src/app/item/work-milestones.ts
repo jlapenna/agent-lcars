@@ -4,6 +4,7 @@ import type { ItemRunView } from '@agent-lcars/work/derive';
 
 import { outputHref, outputReport } from '../../lib/output-report';
 import { formatDuration } from '../format';
+import { sessionContinuity, sessionExplanation } from './session-continuity';
 
 export type TimelineRun = Pick<ItemRunView, 'runId' | 'result'> &
   Partial<Pick<ItemRunView, 'state' | 'pipeline' | 'reply'>>;
@@ -134,23 +135,7 @@ export function workMilestones(
     | { failedId: string; successor?: string; step: Milestone; count: number }
     | undefined;
   let decision: { successor: string; step: Milestone } | undefined;
-  // Keep the individual observations in the log and show just the
-  // furthest confirmed stage for each attempt in the main timeline.
-  const continuity = new Map<string, ItemTimelineEvent>();
-  for (const event of events) {
-    if (
-      event.runId &&
-      [
-        'Session resume requested',
-        'Session archive restored',
-        'Session restore failed',
-        'Resumed the previous session',
-        'Started fresh by request',
-        'Started fresh',
-      ].includes(event.label)
-    )
-      continuity.set(event.runId, event);
-  }
+  const continuity = sessionContinuity(events);
   let requested = false;
   let jobRequested = false;
   for (const event of events) {
@@ -177,16 +162,10 @@ export function workMilestones(
       }
     }
     if (runId && continuity.get(runId) === event) {
-      const description =
-        label === 'Session resume requested'
-          ? 'Restore unconfirmed.'
-          : label === 'Session archive restored'
-            ? 'Activity in the previous session is unconfirmed.'
-            : detail;
       story.push({
         at,
         headline: label,
-        detail: description,
+        detail: sessionExplanation(event),
         sessionId: event.sessionId,
         ...(label === 'Session restore failed' && {
           restoreFailureRunId: runId,

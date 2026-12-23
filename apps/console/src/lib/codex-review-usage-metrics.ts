@@ -5,25 +5,13 @@ import {
   LIFECYCLE_METRICS_WINDOW_SECONDS,
   type LifecycleMetricRecords,
 } from '@agent-lcars/orchestrator';
-import type { SessionDoc } from '@agent-lcars/telemetry';
+import { CODEX_MODELS, type SessionDoc } from '@agent-lcars/telemetry';
 import {
   getAgentTelemetryReaderFirestore,
   listSessionDocsByRunIds,
 } from '@agent-lcars/telemetry/server';
+import { Gauge, Registry } from 'prom-client';
 
-const MODELS = [
-  'gpt-6.3-astra',
-  'gpt-6.2-astra',
-  'gpt-6-astra',
-  'gpt-6.2-sol',
-  'gpt-6.1-sol',
-  'gpt-6-sol',
-  'gpt-6.1-terra',
-  'gpt-6-luna',
-  'gpt-5.6-sol',
-  'gpt-5.6-terra',
-  'gpt-5.6-luna',
-];
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const KINDS = ['input', 'cached_input', 'output', 'reasoning'] as const;
 const MAX_RUNS = 300;
@@ -56,7 +44,7 @@ function reviewAttempts(records: LifecycleMetricRecords, observedAt: string) {
 function attribution(
   roots: SessionDoc[],
   field: 'model' | 'codexReasoningEffort',
-  allowed: string[],
+  allowed: readonly string[],
 ): string {
   const reported = new Set(roots.map((session) => session[field] || 'unknown'));
   if (reported.size > 1) return 'mixed';
@@ -64,27 +52,20 @@ function attribution(
   return value === 'unknown' || allowed.includes(value) ? value : 'other';
 }
 
-function codexReviewUsageMetrics(
+async function codexReviewUsageMetrics(
   attempts: ReturnType<typeof reviewAttempts>,
   sessions: SessionDoc[] | undefined,
   complete: boolean,
-): string {
+): Promise<string> {
   const prefix = 'lcars_product_codex_review_';
-  const lines: string[] = [];
-  function gauge(name: string, help: string, samples: string[]) {
-    const metric = prefix + name;
-    lines.push(
-      `# HELP ${metric} ${help}`,
-      `# TYPE ${metric} gauge`,
-      ...samples.map((sample) => metric + sample),
-    );
-  }
+  const registry = new Registry();
+  const registers = [registry];
   const available = sessions !== undefined;
-  gauge(
-    'usage_read_complete',
-    'One when the run and session reads are complete.',
-    [` ${Number(complete && available)}`],
-  );
+  new Gauge({
+    name: `${prefix}usage_read_complete`,
+    help: 'One when the run and session reads are complete.',
+    registers,
+  }).set(Number(complete && available));
   const sessionsByRun = new Map<string, Map<string, SessionDoc>>();
   for (const session of sessions ?? []) {
     if (
@@ -100,6 +81,12 @@ function codexReviewUsageMetrics(
   const groups = new Map<
     string,
     {
+      labels: {
+        provider: 'codex';
+        model: string;
+        reasoning_effort: string;
+        outcome: 'review' | 'other';
+      };
       attempts: number;
       usage: Map<
         (typeof KINDS)[number],
@@ -114,16 +101,25 @@ function codexReviewUsageMetrics(
   for (const run of attempts) {
     const joined = [...(sessionsByRun.get(run.runId)?.values() ?? [])];
     const roots = joined.filter((session) => !session.parentSessionId);
-    const model = attribution(roots, 'model', MODELS);
+    const model = attribution(roots, 'model', CODEX_MODELS);
     const effort = attribution(roots, 'codexReasoningEffort', EFFORTS);
     const outcome =
       run.state === 'finished' && run.result?.summary === 'review'
         ? 'review'
         : 'other';
-    const labels = `provider="codex",model="${model}",reasoning_effort="${effort}",outcome="${outcome}"`;
-    const group = groups.get(labels) ?? { attempts: 0, usage: new Map() };
+    const key = JSON.stringify([model, effort, outcome]);
+    const group = groups.get(key) ?? {
+      labels: {
+        provider: 'codex',
+        model,
+        reasoning_effort: effort,
+        outcome,
+      },
+      attempts: 0,
+      usage: new Map(),
+    };
     group.attempts++;
-    groups.set(labels, group);
+    groups.set(key, group);
     if (!roots.length || joined.some((session) => session.liveness !== 'ended'))
       continue;
     for (const kind of KINDS) {
@@ -145,11 +141,15 @@ function codexReviewUsageMetrics(
       group.usage.set(kind, usage);
     }
   }
-  gauge(
-    'attempts_window',
-    'Terminal Codex PR review attempts in the rolling hour.',
-    [...groups].map(([labels, group]) => `{${labels}} ${group.attempts}`),
-  );
+  const attemptsGauge = new Gauge({
+    name: `${prefix}attempts_window`,
+    help: 'Terminal Codex PR review attempts in the rolling hour.',
+    labelNames: ['provider', 'model', 'reasoning_effort', 'outcome'] as const,
+    registers,
+  });
+  for (const group of groups.values()) {
+    attemptsGauge.set(group.labels, group.attempts);
+  }
   if (available) {
     for (const [name, help, field] of [
       [
@@ -168,19 +168,26 @@ function codexReviewUsageMetrics(
         'max',
       ],
     ] as const) {
-      gauge(
-        name,
+      const metric = new Gauge({
+        name: `${prefix}${name}`,
         help,
-        [...groups].flatMap(([labels, group]) =>
-          [...group.usage].map(
-            ([kind, value]) =>
-              `{${labels},token_kind="${kind}"} ${value[field]}`,
-          ),
-        ),
-      );
+        labelNames: [
+          'provider',
+          'model',
+          'reasoning_effort',
+          'outcome',
+          'token_kind',
+        ] as const,
+        registers,
+      });
+      for (const group of groups.values()) {
+        for (const [kind, value] of group.usage) {
+          metric.set({ ...group.labels, token_kind: kind }, value[field]);
+        }
+      }
     }
   }
-  return lines.join('\n') + '\n';
+  return registry.metrics();
 }
 
 export async function readCodexReviewUsageMetrics(

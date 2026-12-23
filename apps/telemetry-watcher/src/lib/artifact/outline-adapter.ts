@@ -43,6 +43,7 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
 };
 
 const VIEWABLE_EXTS = new Set([
+  '.pdf',
   '.stl',
   '.3mf',
   '.step',

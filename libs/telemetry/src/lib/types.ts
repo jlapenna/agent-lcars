@@ -1,3 +1,5 @@
+import type { SessionPlan } from './session-plan';
+
 export type SessionSource = 'cli' | 'issue-agent';
 
 /**
@@ -239,6 +241,9 @@ export interface SessionSummary {
   /** Present only for sessions whose transcript included a terminal
    * `type: "result"` line — see {@link SessionResult}. */
   result?: SessionResult;
+  /** Bounded structured execution plan and proofs observed from EGM/plan files
+   * or harness plan tool calls (docs/session-plans.md). */
+  plan?: SessionPlan;
 }
 
 export interface ReduceTranscriptOptions {
@@ -343,6 +348,8 @@ interface BaseSessionDoc {
   spend?: { tokens: number; costUsd: number };
   /** See {@link SessionSummary.result} / {@link SessionResult}. */
   result?: SessionResult;
+  /** See {@link SessionSummary.plan}. */
+  plan?: SessionPlan;
 }
 
 export interface CliSessionDoc extends BaseSessionDoc {

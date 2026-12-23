@@ -189,7 +189,7 @@ it('shows the scheduled trigger, work report and job outcome with links to the e
     workflowId: '01J5Z3K9QX8F0N2B4V6C8D1E3H',
   });
   expect(
-    screen.getByRole('link', { name: 'Open remediation workflow' }),
+    screen.getByRole('link', { name: 'Open follow-up workflow' }),
   ).toHaveAttribute('href', '/work/workflows?id=01J5Z3K9QX8F0N2B4V6C8D1E3H');
   expect(await timeline.findByText('All backups passed.')).toBeVisible();
   expect(timeline.getByText('The schedule triggered this run')).toBeVisible();

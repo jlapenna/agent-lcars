@@ -3,6 +3,7 @@ import type {
   IssueAgentSessionDoc,
 } from '@agent-lcars/telemetry';
 import {
+  fetchSessionTranscript,
   getSessionDoc,
   MAX_RUNNER_TRANSCRIPT_LINE_BYTES,
   MAX_TRANSCRIPT_SINGLE_LINE_BYTES,
@@ -20,6 +21,8 @@ vi.mock('@agent-lcars/telemetry/server', async () => {
     ...actual,
     getAgentTelemetryReaderFirestore: vi.fn(),
     getSessionDoc: vi.fn(),
+    getAgentSessionTranscriptsBucketName: () => 'archives',
+    fetchSessionTranscript: vi.fn(),
   };
 });
 
@@ -81,6 +84,62 @@ function agentDoc(
 describe('getSessionDetail', () => {
   afterEach(() => vi.resetAllMocks());
 
+  it('reads a bounded live window and rechecks consent after fetching', async () => {
+    const live = {
+      publisher: 'p',
+      revision: 'a'.repeat(36),
+      agent: 'claude-code',
+      host: 'host',
+      repo: 'owner/repo',
+      truncated: false,
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    };
+    const doc = cliDoc({
+      host: 'host',
+      repo: { owner: 'owner', name: 'repo' },
+      cliTranscriptArchive: { status: 'pending', live },
+    });
+    vi.mocked(getSessionDoc).mockResolvedValue(doc);
+    vi.mocked(fetchSessionTranscript).mockResolvedValue(
+      '{"type":"user","message":{"role":"user","content":"shared"}}\n'.repeat(
+        251,
+      ),
+    );
+    const result = await getSessionDetail('cli-1');
+    expect(result).toMatchObject({
+      status: 'ok',
+      live: { truncated: true, events: expect.any(Array) },
+    });
+    if (result.status !== 'ok') throw new Error('missing session');
+    expect(result.live?.events).toHaveLength(250);
+    expect(fetchSessionTranscript).toHaveBeenCalledWith(
+      'gs://archives/cli-consented-v1/claude-code/cli-1/live-' +
+        live.revision +
+        '.jsonl',
+      524288,
+    );
+    vi.mocked(getSessionDoc)
+      .mockResolvedValueOnce(doc)
+      .mockResolvedValueOnce(cliDoc());
+    expect(await getSessionDetail('cli-1')).not.toHaveProperty('live');
+    vi.mocked(fetchSessionTranscript).mockClear();
+    for (const change of [
+      { host: 'elsewhere' },
+      { repo: 'other/repo' },
+      { revision: '../unexpected' },
+      { expiresAt: '2000-01-01' },
+    ]) {
+      vi.mocked(getSessionDoc).mockResolvedValue({
+        ...doc,
+        cliTranscriptArchive: {
+          status: 'pending',
+          live: { ...live, ...change },
+        },
+      });
+      expect(await getSessionDetail('cli-1')).not.toHaveProperty('live');
+    }
+    expect(fetchSessionTranscript).not.toHaveBeenCalled();
+  });
   it('returns not-found when the doc does not exist', async () => {
     (getSessionDoc as Mock).mockResolvedValue(undefined);
 

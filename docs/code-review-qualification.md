@@ -205,11 +205,13 @@ The fleet allowance bounds review attempts across providers. Set
 `AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR` on the Console to change it. Settings
 shows the current allowance and remaining rounds. Values that do not parse
 as nonnegative safe integers give a zero allowance. A limit below two cannot
-fund a claim. The
-unit is a provider execution round, not billed tokens, dollars, or account quota.
-The default allowance is six rounds per UTC hour; production sets 20 in
-`apps/console/apphosting.yaml`. Each claim reserves two rounds at
-claim time to cover the initial execution and the one supported correction. An
+fund a claim. The allowance counts provider execution rounds and is separate
+from billed tokens, dollars, and account quota.
+
+The default allowance is six rounds per UTC hour. Production sets 200 rounds
+in `apps/console/apphosting.yaml`, enough for 100 review starts across all
+providers per UTC hour. Each claim reserves two rounds at claim time to cover
+the initial execution and the one supported correction. An
 unused correction reservation is kept until the window ends, including when a
 claim is lost. Each retry reserves its own rounds.
 

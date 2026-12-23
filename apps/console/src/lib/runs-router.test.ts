@@ -4450,6 +4450,19 @@ describe('submitReview', () => {
   it.each([
     { name: 'implementation run', mode: 'implement', status: 403, calls: 0 },
     { name: 'unbound run', binding: undefined, status: 409, calls: 0 },
+    {
+      name: 'malformed acceptance',
+      invalidEvidence: '```lcars-acceptance\n[]\n```',
+      status: 422,
+      calls: 0,
+    },
+    {
+      name: 'approval despite failed acceptance',
+      invalidEvidence:
+        '```lcars-acceptance\n[{"criterion":"Loads","status":"failed","evidence":"Blank page"}]\n```',
+      status: 422,
+      calls: 0,
+    },
     { name: 'wrong reviewed commit', commit: 'b', status: 409, calls: 0 },
     {
       name: 'moved PR head',
@@ -4541,7 +4554,8 @@ describe('submitReview', () => {
       name: 'post-approval head unavailable',
       verificationUnavailable: true,
       status: 502,
-      calls: 4,
+      // 1 head read + 1 review POST + 3 post-approval head reads (1 + 2 GET retries on 503) + 1 dismissal
+      calls: 6,
     },
     {
       name: 'dismissal refused',
@@ -4698,27 +4712,33 @@ describe('submitReview', () => {
                 status: scenario.publicationStatus,
               })
           : Response.json({ id: 7, html_url: reviewUrl }),
-      )
-      .mockResolvedValueOnce(
-        'verificationUnavailable' in scenario
-          ? new Response(null, {
-              status: 503,
-              headers: { 'x-github-request-id': 'HEAD:503' },
-            })
-          : Response.json({
-              head: {
-                sha: ('postApprovalHead' in scenario
-                  ? scenario.postApprovalHead
-                  : 'a'
-                ).repeat(40),
-              },
-            }),
-      )
-      .mockResolvedValueOnce(
-        new Response(null, {
-          status: 'dismissalRefused' in scenario ? 403 : 200,
+      );
+    if ('verificationUnavailable' in scenario) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        github.mockResolvedValueOnce(
+          new Response(null, {
+            status: 503,
+            headers: { 'x-github-request-id': 'HEAD:503' },
+          }),
+        );
+      }
+    } else {
+      github.mockResolvedValueOnce(
+        Response.json({
+          head: {
+            sha: ('postApprovalHead' in scenario
+              ? scenario.postApprovalHead
+              : 'a'
+            ).repeat(40),
+          },
         }),
       );
+    }
+    github.mockResolvedValueOnce(
+      new Response(null, {
+        status: 'dismissalRefused' in scenario ? 403 : 200,
+      }),
+    );
     if ('policyUnavailable' in scenario) {
       vi.mocked(readEffectiveReviewPolicy).mockResolvedValueOnce({
         ...initialReviewPolicy(),
@@ -4807,9 +4827,11 @@ describe('submitReview', () => {
           commit_id: ('commit' in scenario ? scenario.commit : 'a').repeat(40),
           event,
           body:
-            'foreignMarker' in scenario
-              ? 'Reviewed.\n\n<!-- attempt-claim:g2:jlapenna/agent-lcars#42/r2 -->'
-              : 'Reviewed.',
+            'invalidEvidence' in scenario
+              ? scenario.invalidEvidence
+              : 'foreignMarker' in scenario
+                ? 'Reviewed.\n\n<!-- attempt-claim:g2:jlapenna/agent-lcars#42/r2 -->'
+                : 'Reviewed.',
           comments,
         },
       );
@@ -4823,6 +4845,7 @@ describe('submitReview', () => {
           !('binding' in scenario) &&
           !('commit' in scenario) &&
           !('invalidToken' in scenario) &&
+          !('invalidEvidence' in scenario) &&
           !('foreignMarker' in scenario) &&
           !('inline' in scenario)
           ? 1
@@ -4889,9 +4912,9 @@ describe('submitReview', () => {
           }),
         }),
       ];
-      expect(github.mock.calls[3]).toEqual(
-        scenario.calls === 4 ? expectedDismissal : undefined,
-      );
+      expect(
+        scenario.calls >= 4 ? github.mock.calls.at(-1) : github.mock.calls[3],
+      ).toEqual(scenario.calls >= 4 ? expectedDismissal : undefined);
       // Only the Console's own superseded refusal marks the run, with the
       // head it observed; the next heartbeat tells the runner not to correct.
       expect((await store.readRun(runId))?.reviewSuperseded).toEqual(

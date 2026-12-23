@@ -25,9 +25,11 @@ import {
   replyToWorkItem,
   updateItem,
 } from '../work/actions';
+import { DeployStatus } from '../work/deploy-status';
 import { EditWork } from '../work/edit-work';
 import { WorkSourceEvents } from '../work/event-work-activity';
 import { WorkActions } from '../work/work-actions';
+import { AcceptancePanel } from './acceptance-panel';
 import {
   ActionItemSummary,
   ProviderRoutingNotice,
@@ -64,7 +66,7 @@ export type ItemDetail =
 
 export interface ItemPageProps {
   detail: ItemDetail;
-  /** Session links open `/sessions`, which is admin only. */
+  /** The admin gate covers both session links and GitHub deployment evidence. */
   canViewSessions: boolean;
 }
 
@@ -149,7 +151,7 @@ function logicalProvenance(work: LogicalWork): string {
       : 'no authoritative run history';
 }
 
-function githubSections(task: GithubItemDetail): Sections {
+function githubSections(task: GithubItemDetail, isAdmin: boolean): Sections {
   const { work, item, runs, anchorState, spec, history } = task;
   const anchor: ItemAnchor = {
     repo: `${task.repo.owner}/${task.repo.name}`,
@@ -201,6 +203,12 @@ function githubSections(task: GithubItemDetail): Sections {
         menu={<ItemOverflowMenu item={item} />}
       >
         {history && <ProviderRoutingNotice work={history} />}
+        {isAdmin && task.mergeCommit && (
+          <DeployStatus
+            prKey={anchor.repo + '#' + anchor.issue}
+            mergeCommit={task.mergeCommit}
+          />
+        )}
         {work.anomalies.length > 0 && (
           <Stack gap={6} data-testid="logical-work-anomalies">
             {work.anomalies.map((anomaly, index) => (
@@ -281,7 +289,7 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
     );
   }
   const sections = detail.task
-    ? githubSections(detail.task)
+    ? githubSections(detail.task, canViewSessions)
     : nativeSections(detail.item);
   const artifactFilter = detail.task
     ? {
@@ -319,6 +327,10 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
       )}
     </>
   );
+  const deliveries =
+    detail.item?.runs
+      .flatMap((r) => (r.delivery ? [r.delivery] : []))
+      .reverse() ?? [];
   const actions = sections.actions && (
     <OpsPanel title="Actions">
       <div id="item-actions" tabIndex={-1}>
@@ -330,12 +342,30 @@ export function ItemPageContent({ detail, canViewSessions }: ItemPageProps) {
     <ConsoleWorkspace variant="detail" ariaLabel="Work item">
       <Stack gap={28} data-testid="item-page">
         {sections.summary}
+        {detail.task?.item.kind === 'pr' && (
+          <AcceptancePanel
+            key={detail.task.work.url + '@' + detail.task.item.headSha}
+            repo={detail.task.repo.owner + '/' + detail.task.repo.name}
+            number={detail.task.item.number}
+          />
+        )}
+        {deliveries.map((d) => (
+          <AcceptancePanel
+            key={d.runId + '@' + d.head}
+            repo={d.repo}
+            number={d.number}
+            anchor={'acceptance-' + (d.mergeCommit ?? d.runId)}
+            workId={detail.item?.id}
+          />
+        ))}
         {sections.history ? (
           <TaskDetailHistory
             item={sections.history}
+            events={sections.timeline}
             actions={actions}
             source={source}
             audit={sections.audit}
+            canViewDeploys={canViewSessions}
             canViewSessions={canViewSessions}
           />
         ) : (

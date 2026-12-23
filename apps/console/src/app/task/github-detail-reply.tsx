@@ -6,11 +6,12 @@ import { useState, useTransition } from 'react';
 
 import type { ActionItem } from '../../lib/action-items';
 import type { Pipeline } from '../../lib/primary-action';
-import { replyOptions } from '../../lib/watched-repo';
+import { replyOptions, repoItemKey } from '../../lib/watched-repo';
 import { type ReplyResult, replyToItem } from '../actions';
 import { ReplyDialog } from '../item/reply-dialog';
 import { NewSessionCheckbox } from '../new-session-checkbox';
 import { RetryReplyDispatch } from '../retry-reply-dispatch';
+import { useResolution } from '../work/triage';
 
 /** Uses GitHub's existing authenticated reply/admission path. Never adapts
  * a GitHub task key into a native Work mutation. */
@@ -22,6 +23,7 @@ export function GithubDetailReply({
   message?: string;
 }) {
   const router = useRouter();
+  const resolve = useResolution();
   const [opened, setOpened] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [text, setText] = useState('');
@@ -72,7 +74,13 @@ export function GithubDetailReply({
               setRetry(result.retry);
               setFresh(false);
               setText('');
-              router.refresh();
+              if (
+                !result.dispatched ||
+                result.retry ||
+                result.warning ||
+                !resolve(repoItemKey(item.repo, item.number))
+              )
+                router.refresh();
             }
           })
         }
@@ -110,7 +118,10 @@ export function GithubDetailReply({
           repo={item.repo}
           number={item.number}
           retry={retry}
-          onDispatched={() => setFeedback(undefined)}
+          onDispatched={(warning) => {
+            setFeedback(undefined);
+            if (!warning) resolve(repoItemKey(item.repo, item.number));
+          }}
         />
       )}
       {feedback?.ok && (

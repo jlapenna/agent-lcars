@@ -108,3 +108,16 @@ describe('scanWorkPages', () => {
     });
   });
 });
+
+it('fills a scoped failure sample past unrelated pages', async () => {
+  const list = pagesOf([[], Array(60).fill(1), Array(140).fill(2), [3]]);
+  const result = await scanWorkPages({
+    list,
+    scan: true,
+    minimumSample: 200,
+    cursor: undefined,
+    matches: () => true,
+  });
+  expect(result).toMatchObject({ pages: 3, nextCursor: 'c3' });
+  expect('items' in result && result.items.length).toBe(200);
+});

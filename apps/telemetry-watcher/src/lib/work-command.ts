@@ -11,6 +11,7 @@ import {
 import { parseArgs, promisify } from 'node:util';
 
 import {
+  type AgentPipeline,
   QUEUE_PRIORITIES,
   type QueuePriority,
   WORK_PARAM_TEXT_MAX_BYTES,
@@ -18,6 +19,7 @@ import {
 import {
   type AnchorOwner,
   dispatchesContract,
+  expandWorkflow,
   fallbackPipelinesSchema,
   githubDispatchAnchorSchema,
   issueLookupSchema,
@@ -25,7 +27,6 @@ import {
   itemsContract,
   itemStateSchema,
   REPOSITORY_JOB_REQUEST_MAX_BYTES,
-  workflowPlanSchema,
   workflowsContract,
   workIdSchema,
   workReplyRequestIdSchema,
@@ -447,9 +448,7 @@ export async function executeWorkCommand(
           deps.stdout(JSON.stringify(await workflows.list({})));
         } else if (rawId && file && command === 'create' && rest.length === 3) {
           const id = workIdSchema.parse(rawId);
-          const plan = workflowPlanSchema.parse(
-            JSON.parse(readFileSync(file, 'utf8')),
-          );
+          const plan = expandWorkflow(JSON.parse(readFileSync(file, 'utf8')));
           deps.stdout(JSON.stringify(await workflows.create({ id, plan })));
         } else if (
           rawId &&
@@ -909,8 +908,7 @@ export async function executeWorkCommand(
           spec: {
             title,
             description,
-            pipeline: pipeline as
-              'claude' | 'codex' | 'opencode' | 'agy' | 'pi',
+            pipeline: pipeline as AgentPipeline,
             priority: (priority ?? 'normal') as QueuePriority,
             ...(fallbackPipelines === undefined ? {} : { fallbackPipelines }),
             ...(deliverable === undefined ? {} : { deliverable: 'report' }),

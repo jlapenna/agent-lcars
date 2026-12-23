@@ -22,13 +22,12 @@ against `HEAD`, compacts duplicate/ephemeral facts and completed initiative
 pages, records bounded cross-cutting evolution notes, and reconciles
 consolidations and stale knowledge pages; report only.
 
-`spec-drift` runs weekly on Wednesday at 09:00 Pacific on `codex` (falling back
-to `agy`, then `claude`) under the built-in `repository` profile
-(`deliverable-v1`): it audits canonical domain documentation (`docs/*.md`,
-`design/DESIGN.md`, `design/README.md`, `ARCHITECTURE.md`, `README.md`,
-`OPERATIONS.md`, and component READMEs) across all four repository domains
-against `HEAD`, opens a protected PR with verified doc-only fixes when factual
-drift is found, or settles as a clean no-op with `report.md` when none exists.
+`spec-drift` runs Wednesday at 09:00 Pacific. A read-only inventory runs on
+Codex with AgY and Claude fallbacks under `job-artifacts`. Scheduled inventories
+start an [audit workflow](../../docs/workflows.md#reusable-templates) with four
+read-only domain checks, one docs-only PR or no-op, verification and a report.
+Manual runs only refresh the inventory. See Jobs for the inventory and
+Workflows for the audit outcome.
 
 `skill-regressions` runs Sundays at 06:15 Pacific using the repository
 profile. It reads the previous seven days of interactive Hindsight conversations

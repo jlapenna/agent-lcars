@@ -2,7 +2,7 @@ import 'server-only';
 
 import { optional } from '@agent-lcars/util-server';
 
-import { GITHUB_API_VERSION } from './github-client';
+import { createGithubClient, githubResponseStatus } from './github-client';
 
 /** How long the console waits for GitHub's verdict before reporting none. */
 const TOKEN_CHECK_TIMEOUT_MS = 5_000;
@@ -42,26 +42,18 @@ export async function describeRefusedOperatorToken(
     return undefined;
   }
   try {
-    const response = await fetch(
-      `https://api.github.com/applications/${encodeURIComponent(clientId)}/token`,
+    const client = createGithubClient('', {
+      timeoutMs: TOKEN_CHECK_TIMEOUT_MS,
+      authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
+    });
+    const { data } = await client.request(
+      'POST /applications/{client_id}/token',
       {
-        method: 'POST',
-        headers: {
-          accept: 'application/vnd.github+json',
-          authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`,
-          'content-type': 'application/json',
-          'x-github-api-version': GITHUB_API_VERSION,
-        },
-        body: JSON.stringify({ access_token: accessToken }),
-        signal: AbortSignal.timeout(TOKEN_CHECK_TIMEOUT_MS),
+        client_id: clientId,
+        access_token: accessToken,
       },
     );
-    // 404 is GitHub's documented answer for a token it does not hold. Every
-    // other failure, including the 422 it also uses for abuse protection,
-    // establishes nothing about the registry.
-    if (response.status === 404) return { tokenRecord: 'absent' };
-    if (!response.ok) return { tokenRecord: 'unknown' };
-    const record = (await response.json()) as {
+    const record = data as {
       created_at?: unknown;
       expires_at?: unknown;
     };
@@ -74,7 +66,11 @@ export async function describeRefusedOperatorToken(
         ? { tokenRecordExpiresAt: record.expires_at }
         : {}),
     };
-  } catch {
+  } catch (error) {
+    // 404 is GitHub's documented answer for a token it does not hold. Every
+    // other failure, including the 422 it also uses for abuse protection,
+    // establishes nothing about the registry.
+    if (githubResponseStatus(error) === 404) return { tokenRecord: 'absent' };
     return { tokenRecord: 'unknown' };
   }
 }

@@ -36,6 +36,7 @@ import type { WorkGrant } from './work-grants';
 import { authorizeProviderFallback } from './work-provider-fallback';
 
 export interface WorkContext {
+  deferScheduledDreams?: boolean;
   /** A parked structured question accepts only a validated form answer. */
   awaitingForm?: (id: string, runId: string) => Promise<boolean>;
   /** Resolved by the route from the request's bearer token or session;

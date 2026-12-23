@@ -1,3 +1,4 @@
+import type { ItemTimelineEvent } from '@agent-lcars/work';
 import type { ItemView } from '@agent-lcars/work/derive';
 import {
   Anchor,
@@ -14,11 +15,12 @@ import type { ReactNode } from 'react';
 import { outputReport } from '../../lib/output-report';
 import { DataTable } from '../data-table';
 import { OpsPanel } from '../ops-primitives';
-import { SessionRow } from '../session-row';
 import { Conversation } from '../work/conversation';
-import { resultRefs } from '../work/result-refs';
+import { deliveryRefs, DeployStatus, recentPulls } from '../work/deploy-status';
 import { safeHttpUrl } from '../work/safe-url';
+import { pullRequest } from '../work/thread-history';
 import { RunRow } from './runs-section';
+import { SessionHistory } from './session-history';
 
 export function RunsTable({ runs }: { runs: ItemView['runs'] }) {
   if (runs.length === 0) {
@@ -52,27 +54,36 @@ export function RunsTable({ runs }: { runs: ItemView['runs'] }) {
 /** Keep the reply and result alongside the conversation on both item routes. */
 export function TaskDetailHistory({
   item,
+  events = [],
   actions,
   source,
   audit,
+  canViewDeploys = false,
   canViewSessions,
 }: {
   item: ItemView;
+  events?: ItemTimelineEvent[];
   actions?: ReactNode;
   source?: ReactNode;
   audit?: ReactNode;
+  canViewDeploys?: boolean;
   /** Session links open `/sessions`, which is admin only. */
   canViewSessions: boolean;
 }) {
   const deliverables = item.runs.flatMap((run, index) => {
     const report = outputReport(run);
-    const refs = resultRefs(run.result).filter(
+    const refs = deliveryRefs(run, canViewDeploys).filter(
       (ref) => ref !== report?.artifactRef,
     );
     return report || refs.length
       ? [{ run, round: index + 1, report, refs }]
       : [];
   });
+  const deployKeys = canViewDeploys
+    ? recentPulls(deliverables.flatMap(({ refs }) => refs))
+        .map(pullRequest)
+        .filter((key) => key !== undefined)
+    : [];
   return (
     <Stack
       gap="md"
@@ -94,6 +105,9 @@ export function TaskDetailHistory({
         count={deliverables.length}
         data-testid="task-deliverables"
       >
+        {deployKeys.map((prKey) => (
+          <DeployStatus key={prKey} prKey={prKey} item={item} />
+        ))}
         {deliverables.length === 0 ? (
           <Text size="sm" c="dimmed">
             No deliverables yet.
@@ -137,31 +151,11 @@ export function TaskDetailHistory({
         <RunsTable runs={item.runs} />
         {audit}
       </OpsPanel>
-      <OpsPanel title="Sessions" count={item.sessions.length}>
-        {item.sessions.length === 0 ? (
-          <Text c="dimmed" size="sm">
-            No sessions yet.
-          </Text>
-        ) : (
-          <Stack gap={4}>
-            {item.sessions.map((session) => (
-              <SessionRow
-                key={session.sessionId}
-                form="card"
-                itemSession={session}
-                canViewSessions={canViewSessions}
-                // The item is still open: derived from state already on
-                // hand, not a new fetch.
-                pinned={
-                  item.state === 'running' ||
-                  item.state === 'parked' ||
-                  item.state === 'failed'
-                }
-              />
-            ))}
-          </Stack>
-        )}
-      </OpsPanel>
+      <SessionHistory
+        item={item}
+        events={events}
+        canViewSessions={canViewSessions}
+      />
     </Stack>
   );
 }

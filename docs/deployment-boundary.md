@@ -163,7 +163,7 @@ server-owned schedule and maintenance ticks.
 
 `svc:work-reader` (`work-reader@agent-lcars.iam.gserviceaccount.com`) is the
 interactive-session Work CLI identity (#2502). Its grant declares
-`work.reader`, `costs.reader` and `work.operator` for the four coding
+`work.reader`, `costs.reader` and `work.operator` for the five coding
 pipelines and `goose`, covering ownership queries, authorized Work operations
 and repository jobs on the built-in `repository` profile. The
 historical account name remains stable. Only the maintainer's Google

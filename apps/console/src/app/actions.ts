@@ -273,7 +273,7 @@ export async function retryReplyToItem(
   commentId: number,
   pipeline: Pipeline,
   options: ReplyOptions = {},
-): Promise<ActionResult> {
+): Promise<{ ok: true; note: string; warning?: true } | ActionFailure> {
   const session = await requireAdmin();
   try {
     if (!session.user.login)
@@ -300,6 +300,7 @@ export async function retryReplyToItem(
     }
     return {
       ok: true,
+      ...(result.dispatchWarning ? { warning: true as const } : {}),
       note:
         result.dispatchWarning === 'assignment-update-failed'
           ? 'Agent dispatched, but updating the GitHub assignment failed.'

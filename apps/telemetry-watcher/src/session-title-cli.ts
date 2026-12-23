@@ -50,7 +50,7 @@ void (async () => {
       [flusherBundlePath(), 'archive', ...argv.slice(2)],
       {
         stdio: 'inherit',
-        timeout: 120_000,
+        timeout: argv[4] === '--follow' ? 0 : 120_000,
       },
     );
     process.exitCode = child.status === 0 ? 0 : 1;

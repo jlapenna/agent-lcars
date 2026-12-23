@@ -67,6 +67,17 @@ from the source, never from elapsed time. Keep native transcripts and the
 summary reducers independent of the display format. A replacement converter
 must preserve the existing fixtures, including restricted OpenCode exports.
 
+The published Antigravity converter pairs native model tools with their
+ordered runs. The timeline preserves raw output and legacy records, excludes
+reasoning and never infers outcomes from wall-clock time. Adopt other
+upstream converters only after the corresponding compatibility fixtures pass,
+including ID-less calls and restricted exports.
+
+A CLI session may also carry a short-lived live window under its archive
+consent record. Its lease, host, session, provider and object identity are
+independent of the immutable archive cursor. Only the consenting foreground
+publisher can renew its lease. A replacement or revocation fences old writes.
+
 The OpenCode timeline reads both 1.x `info`/`parts` messages and 2.x flat
 messages in a single session export. Preserve turn order, tool IDs, timing,
 explicit tool failures, text outputs and idle outcomes. A pending tool or a

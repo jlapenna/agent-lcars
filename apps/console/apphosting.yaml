@@ -318,10 +318,10 @@ env:
     value: 'true'
     availability:
       - RUNTIME
-  # Fleet code review allowance in provider rounds per UTC hour (two per claim,
-  # so 20 funds ten review claims an hour). See docs/code-review-qualification.md.
+  # Each review reserves two provider rounds, so 200 rounds fund 100 review
+  # starts per UTC hour fleet-wide. See docs/code-review-qualification.md.
   - variable: AGENT_LCARS_REVIEW_ROUNDS_PER_HOUR
-    value: '20'
+    value: '200'
     availability:
       - RUNTIME
   - variable: AGENT_LCARS_WATCHED_REPOS

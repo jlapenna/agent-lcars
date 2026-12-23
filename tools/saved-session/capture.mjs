@@ -16,6 +16,7 @@ import {
   sessionStatus,
   STORAGE_BACKENDS,
 } from './saved-session-lib.mjs';
+import { readAuthenticatedSession } from './session-readiness.mjs';
 
 function usage() {
   console.error(
@@ -24,18 +25,6 @@ function usage() {
       '[--project <gcp-project>] [--secret-name <name>]\n' +
       '  --origin defaults to AGENT_LCARS_CONSOLE_URL when set',
   );
-}
-
-async function readAuthenticatedSession(context, origin) {
-  const response = await context.request.get(
-    new URL('/api/auth/session', origin).toString(),
-  );
-  if (!response.ok()) {
-    throw new Error(
-      `Auth.js session endpoint returned ${response.status()} ${response.statusText()}.`,
-    );
-  }
-  return response.json();
 }
 
 async function main() {

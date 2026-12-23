@@ -18,7 +18,7 @@ export function RetryReplyDispatch({
   repo: WatchedRepo;
   number: number;
   retry: Retry;
-  onDispatched?: () => void;
+  onDispatched?: (warning: boolean) => void;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -47,7 +47,7 @@ export function RetryReplyDispatch({
                   : result.message,
               });
               if (result.ok) {
-                onDispatched?.();
+                onDispatched?.(!!result.warning);
                 router.refresh();
               }
             })

@@ -28,6 +28,7 @@ import { formatDuration } from './format';
 import { SESSION_LIVENESS_TONE, StateMark } from './ops-primitives';
 import { RelativeTime } from './relative-time';
 import { SessionStatusLine } from './session-status-line';
+import { PlanProgressMark } from './sessions/[id]/session-plan-panel';
 
 /**
  * The one session row (docs/console-information-architecture.md, "Rows,
@@ -215,6 +216,11 @@ function ArchivedSessionTableRow({
       </TableTd>
       <TableTd>
         <LivenessMark liveness={row.liveness} testId="session-row-liveness" />
+        {row.plan && (
+          <div style={{ marginTop: 4 }}>
+            <PlanProgressMark plan={row.plan} />
+          </div>
+        )}
         {row.prUrls.length > 0 && (
           <Group gap={6} wrap="wrap" className="session-prs">
             {prs.map((pr) => (
@@ -290,6 +296,7 @@ function ArchivedSessionCard({ row }: { row: ArchivedSession }) {
         </Anchor>
 
         <Status session={row} />
+        <PlanProgressMark plan={row.plan} />
 
         {(row.model || row.resolvedModel) && (
           <Text size="xs" c="dimmed">
@@ -403,6 +410,7 @@ function CliSessionCard({
           />
           <AgentBadge agent={session.agent} />
           {session.repo && <RepoBadge repo={session.repo} />}
+          <PlanProgressMark plan={session.plan} />
         </Group>
       </Stack>
       {liveViewUrl ? (
@@ -456,6 +464,7 @@ function CliSessionPreview({ session }: { session: CliSession }) {
         />
         <AgentBadge agent={session.agent} />
         {session.repo && <RepoBadge repo={session.repo} />}
+        <PlanProgressMark plan={session.plan} />
         {session.pr && (
           <Anchor
             href={session.pr.url}
@@ -536,6 +545,14 @@ function ItemSessionCard({
         </Anchor>
       ) : (
         <Text size="sm">{label}</Text>
+      )}
+      {canViewSessions && session.transcriptGcsUri && (
+        <Anchor
+          href={`/sessions/${encodeURIComponent(session.sessionId)}#transcript`}
+          size="sm"
+        >
+          Transcript
+        </Anchor>
       )}
       {pinned && (
         <Badge size="xs" variant="outline" color="teal">

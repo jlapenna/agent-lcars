@@ -147,4 +147,108 @@ describe('artifact-hook (Tier B MCP capture & Stop delivered-artifact auto-publi
     });
     expect(runner.publishedPaths).toEqual([]);
   });
+
+  it('extracts delivered local files from transcript_path on Stop for opencode, pi, and agy', () => {
+    const home = makeTempDir();
+    const outDir = makeTempDir('lcars-delivered-harnesses-');
+    const report = path.join(outDir, 'summary.pdf');
+    fs.writeFileSync(report, '%PDF-1.4\n');
+    const realReport = fs.realpathSync(report);
+
+    // 1. OpenCode v2 export JSON
+    const ocTranscript = path.join(outDir, 'opencode-export.json');
+    fs.writeFileSync(
+      ocTranscript,
+      JSON.stringify({
+        info: { id: 'oc-1' },
+        messages: [
+          { type: 'user', content: 'make pdf' },
+          {
+            type: 'assistant',
+            content: `Exported to [summary](file://${report}).`,
+          },
+        ],
+      }),
+    );
+    const ocSpawned: string[][] = [];
+    const ocRes = scheduleDeliveredArtifactPublish(
+      JSON.stringify({
+        hook_event_name: 'Stop',
+        session_id: 'oc-1',
+        transcript_path: ocTranscript,
+      }),
+      {
+        env: {},
+        homeDir: home,
+        runtime: 'opencode',
+        spawnDetachedPublish: (args) => ocSpawned.push([...args]),
+      },
+    );
+    expect(ocRes.publishedPaths).toEqual([realReport]);
+    expect(ocSpawned).toHaveLength(1);
+
+    // 2. Pi JSONL transcript
+    const piTranscript = path.join(outDir, 'pi-session.jsonl');
+    fs.writeFileSync(
+      piTranscript,
+      [
+        JSON.stringify({ type: 'session', id: 'pi-1', cwd: '/tmp' }),
+        JSON.stringify({
+          type: 'message',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'text', text: `Report ready at sandbox:${report}` },
+            ],
+          },
+        }),
+      ].join('\n') + '\n',
+    );
+    const piSpawned: string[][] = [];
+    const piRes = scheduleDeliveredArtifactPublish(
+      JSON.stringify({
+        hook_event_name: 'Stop',
+        session_id: 'pi-1',
+        transcript_path: piTranscript,
+      }),
+      {
+        env: {},
+        homeDir: home,
+        runtime: 'pi',
+        spawnDetachedPublish: (args) => piSpawned.push([...args]),
+      },
+    );
+    expect(piRes.publishedPaths).toEqual([realReport]);
+    expect(piSpawned).toHaveLength(1);
+
+    // 3. Antigravity transcript.jsonl
+    const agyTranscript = path.join(outDir, 'agy-transcript.jsonl');
+    fs.writeFileSync(
+      agyTranscript,
+      [
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          content: `Generated [summary](file://${report}).`,
+        }),
+      ].join('\n') + '\n',
+    );
+    const agySpawned: string[][] = [];
+    const agyRes = scheduleDeliveredArtifactPublish(
+      JSON.stringify({
+        hook_event_name: 'Stop',
+        conversationId: 'agy-1',
+        transcriptPath: agyTranscript,
+      }),
+      {
+        env: {},
+        homeDir: home,
+        runtime: 'agy',
+        spawnDetachedPublish: (args) => agySpawned.push([...args]),
+      },
+    );
+    expect(agyRes.publishedPaths).toEqual([realReport]);
+    expect(agySpawned).toHaveLength(1);
+  });
 });

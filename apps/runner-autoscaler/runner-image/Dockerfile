@@ -578,19 +578,23 @@ COPY cache-terraform-providers.py /usr/local/lib/agent-lcars/cache-terraform-pro
 # release's published SHA256SUMS entry. amd64 builds natively and keeps uv.
 # uv installs packages into this interpreter, never pip, so its bundled pip is
 # removed: it only ships pip's vendored certifi/urllib3/msgpack CVEs.
-ARG UV_PYTHON_ARM64_ARCHIVE=cpython-3.14.7%2B20260929-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz
+# Deliberately refreshed alongside uv's managed CPython 3.14 build rather than
+# by Renovate: python-build-standalone tags are date-stamped (YYYYMMDD) and
+# each release bundles multiple CPython patch versions.
+ARG UV_PYTHON_ARM64_VERSION=3.14.7
+ARG UV_PYTHON_ARM64_RELEASE=20260929
 ARG UV_PYTHON_ARM64_SHA256=9b8bd45d06fc3fcdc56f2713a62535fe1c019816461ae87c170dd56184dd3f4d
 RUN test "$(terraform version -json | jq -r .terraform_version)" = "$TERRAFORM_VERSION" && \
     if [ "$TARGETARCH" = arm64 ]; then \
       archive="$(mktemp)" && unpacked="$(mktemp -d)" && \
       curl -fsSL --retry 3 -o "$archive" \
-        "https://releases.astral.sh/github/python-build-standalone/releases/download/20260929/$UV_PYTHON_ARM64_ARCHIVE" && \
+        "https://releases.astral.sh/github/python-build-standalone/releases/download/${UV_PYTHON_ARM64_RELEASE}/cpython-${UV_PYTHON_ARM64_VERSION}%2B${UV_PYTHON_ARM64_RELEASE}-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz" && \
       echo "$UV_PYTHON_ARM64_SHA256  $archive" | sha256sum -c - && \
       tar -xzf "$archive" -C "$unpacked" && \
-      mkdir -p "$UV_PYTHON_INSTALL_DIR/cpython-3.14.7-linux-aarch64-gnu" && \
-      cp -a "$unpacked/python/." "$UV_PYTHON_INSTALL_DIR/cpython-3.14.7-linux-aarch64-gnu/" && \
+      mkdir -p "$UV_PYTHON_INSTALL_DIR/cpython-${UV_PYTHON_ARM64_VERSION}-linux-aarch64-gnu" && \
+      cp -a "$unpacked/python/." "$UV_PYTHON_INSTALL_DIR/cpython-${UV_PYTHON_ARM64_VERSION}-linux-aarch64-gnu/" && \
       rm -rf "$archive" "$unpacked" && \
-      "$UV_PYTHON_INSTALL_DIR/cpython-3.14.7-linux-aarch64-gnu/bin/python3" --version; \
+      "$UV_PYTHON_INSTALL_DIR/cpython-${UV_PYTHON_ARM64_VERSION}-linux-aarch64-gnu/bin/python3" --version; \
     else \
       uv python install 3.14; \
     fi && \
@@ -940,29 +944,43 @@ RUN codex plugin marketplace add /opt/repo-tools && \
     codex plugin add repo-tools@repo-tools
 RUN claude plugin marketplace add /opt/repo-tools && \
     claude plugin install repo-tools@repo-tools
-# Third-party web and Go guidance plugins follow their upstream default
+# Third-party web, Go guidance, and EGM plugins follow their upstream default
 # branches directly, with no vendoring or review step. This layer sits after
 # the repo-tools layer, so each repo-tools-driven rebuild refreshes them.
 # Codex dispatches copy this ~/.codex; OpenCode (agents/opencode/opencode.json)
-# reads the skills from the Claude marketplace checkouts checked below, and
-# Antigravity and Goose get copies (Goose reads ~/.config/agents/skills,
-# which Codex and OpenCode ignore, so they see no duplicates).
+# reads the skills from the Claude marketplace checkouts checked below,
+# Antigravity installs EGM natively via `agy plugin install` and copies the
+# standalone skills, and Goose reads ~/.config/agents/skills (which Codex and
+# OpenCode ignore, so they see no duplicates). Pi loads the EGM skills from
+# the Claude checkout through `--skill` in direct-runner.sh.
 RUN codex plugin marketplace add GoogleChrome/modern-web-guidance && \
     codex plugin marketplace add JetBrains/go-modern-guidelines && \
+    codex plugin marketplace add google/elephant-goldfish-model && \
     codex plugin add modern-web-guidance@googlechrome && \
-    codex plugin add modern-go-guidelines@goland-codex-marketplace
+    codex plugin add modern-go-guidelines@goland-codex-marketplace && \
+    codex plugin add egm@egm
 RUN claude plugin marketplace add GoogleChrome/modern-web-guidance && \
     claude plugin marketplace add JetBrains/go-modern-guidelines && \
+    claude plugin marketplace add google/elephant-goldfish-model && \
     claude plugin install modern-web-guidance@googlechrome && \
     claude plugin install modern-go-guidelines@goland-claude-marketplace && \
+    claude plugin install egm@egm && \
     test -f /home/runner/.claude/plugins/marketplaces/googlechrome/skills/modern-web-guidance/SKILL.md && \
     test -f /home/runner/.claude/plugins/marketplaces/goland-claude-marketplace/plugin/skills/use-modern-go/SKILL.md && \
+    test -f /home/runner/.claude/plugins/marketplaces/egm/skills/egm/SKILL.md && \
+    agy plugin install /home/runner/.claude/plugins/marketplaces/egm && \
+    test -f /home/runner/.gemini/config/plugins/egm/skills/egm/SKILL.md && \
     mkdir -p /home/runner/.gemini/antigravity-cli/skills /home/runner/.config/agents/skills && \
     for skill in googlechrome/skills/modern-web-guidance googlechrome/skills/chrome-extensions \
       goland-claude-marketplace/plugin/skills/use-modern-go; do \
       src="/home/runner/.claude/plugins/marketplaces/$skill"; \
       test -f "$src/SKILL.md" && cp -R "$src" /home/runner/.gemini/antigravity-cli/skills/ && \
         cp -R "$src" /home/runner/.config/agents/skills/ || exit 1; \
+    done && \
+    for skill in /home/runner/.claude/plugins/marketplaces/egm/skills/*; do \
+      test -f "$skill/SKILL.md" || continue; \
+      name="$(basename "$skill")"; \
+      ln -sfn "$skill" "/home/runner/.config/agents/skills/$name"; \
     done
 
 # Stage the Hindsight coding-agent runtime and register hooks/MCP/skills for

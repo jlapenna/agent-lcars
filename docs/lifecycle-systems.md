@@ -1152,3 +1152,27 @@ retains up to 4,096 jobs. If it cannot take a job, Pike leaves it in Pub/Sub for
 retry. Pending count and oldest publication time cover the local backlog.
 Progress alerts distinguish an old backlog that is completing jobs from one
 that is stalled.
+
+## Acceptance evidence
+
+Implementation agents derive observable criteria from the original request
+and spec before editing and carry them into the PR description. The
+independent reviewer reconciles them against the request and applicable
+contract, including on re-review. No manual checklist is required. The
+reviewer inspects tests and exact-revision results for each behavior and
+reports any unverified behavior explicitly. A validated material defect
+uses REQUEST_CHANGES and the existing bounded PR remediation path. Missing
+evidence alone does not change the review verdict. Post-deployment checks
+remain separate Work and never change delivery semantics.
+
+The review body carries a single fenced lcars-acceptance JSON array with
+1–12 rows. Each row has criterion (1–240 characters), status (passed,
+failed or unknown), evidence (1–500 characters) and optionally check (the
+exact check run name, 1–120 characters). The Console rejects malformed
+blocks and approval with a failed criterion. Older clients without a block
+remain compatible. Read only the LCARS reviewer identity's marked reviews
+in watched repositories. GitHub supplies the revision and review identity.
+A later push makes older results historical. For named checks use current
+GitHub Actions check runs for that head, so a pending result can resolve
+without another review. Treat ambiguous, skipped or missing checks as
+unknown. Never infer success from approval alone.

@@ -645,6 +645,7 @@ set -eu
 test -s "$PI_CODING_AGENT_DIR/models.json"
 test -d "$PI_CODING_AGENT_SESSION_DIR"
 [[ "$*" == *"--no-approve --no-mcp --provider homelab --model default"* ]]
+[[ "$*" == *"--skill $HOME/.claude/plugins/marketplaces/egm/skills "* ]]
 if [[ "$*" == *"--session-id "* ]]; then
   args="$*"
   session_id="${args#*--session-id }"

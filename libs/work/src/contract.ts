@@ -1,4 +1,5 @@
 import {
+  AGENT_HARNESSES,
   DISPATCH_PIPELINES,
   fitsWorkParamText,
   humanNeededActionsSchema,
@@ -290,6 +291,15 @@ const base = oc.meta(openapi({ tags: ['items'], spec: withBearer }));
 export const maintenanceTickOutputSchema = z.strictObject({
   jobCredentials: jobCredentialObservationSchema.optional(),
   repositoryAgents: repositoryAgentObservationSchema.optional(),
+  dreamSuccesses: z
+    .array(
+      z.strictObject({
+        repository: z.string().min(1).max(160),
+        lastSuccess: z.iso.datetime().nullable(),
+      }),
+    )
+    .max(32)
+    .optional(),
   sessionReuse: z
     .strictObject({
       observedAt: z.iso.datetime(),
@@ -1518,10 +1528,7 @@ const githubRunBriefSchema = z.strictObject({
   ...runBriefSharedSchema,
 });
 
-/** The harnesses that can run a repository-owned agent's turn
- * (docs/repository-agents.md): embedded OpenClaw, or an ACP harness the claw
- * runner image carries. */
-export const AGENT_HARNESSES = ['openclaw', 'claude', 'codex'] as const;
+export { AGENT_HARNESSES };
 export const agentHarnessSchema = z.enum(AGENT_HARNESSES);
 export type AgentHarness = z.infer<typeof agentHarnessSchema>;
 

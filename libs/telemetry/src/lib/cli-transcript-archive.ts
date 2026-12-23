@@ -20,4 +20,26 @@ export interface CliTranscriptArchive {
   expiresAt?: string;
   /** Fences publication against concurrent revocation or a newer capture. */
   captureId?: string;
+  live?: LiveTranscriptWindow;
+}
+
+export const LIVE_TRANSCRIPT_BYTES = 512 * 1024;
+export const LIVE_TRANSCRIPT_LEASE_MS = 120_000;
+
+export interface LiveTranscriptWindow {
+  publisher: string;
+  revision: string;
+  expiresAt: string;
+  host: string;
+  agent: string;
+  repo: string;
+  truncated: boolean;
+}
+
+export function liveTranscriptObject(
+  agent: string,
+  sessionId: string,
+  revision: string,
+) {
+  return `cli-consented-v1/${agent}/${sessionId}/live-${revision}.jsonl`;
 }

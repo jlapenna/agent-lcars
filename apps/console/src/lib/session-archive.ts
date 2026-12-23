@@ -6,6 +6,7 @@ import type {
   SessionAgent,
   SessionDoc,
   SessionLiveness,
+  SessionPlan,
   SessionSource,
 } from '@agent-lcars/telemetry';
 import {
@@ -194,6 +195,16 @@ export interface SessionRow {
   startedAt: string;
   lastActivityAt: string;
   liveness: SessionLiveness;
+  plan?: Pick<
+    SessionPlan,
+    | 'format'
+    | 'title'
+    | 'totalSteps'
+    | 'completedSteps'
+    | 'inProgressSteps'
+    | 'failedSteps'
+    | 'skippedSteps'
+  >;
 }
 
 function issueUrl(repo: WatchedRepo, issueNumber: number): string {
@@ -273,6 +284,17 @@ export function toSessionRow(doc: SessionDoc, now: string): SessionRow {
       now,
       doc.observedAt,
     ),
+    ...(doc.plan && {
+      plan: {
+        format: doc.plan.format,
+        ...(doc.plan.title && { title: doc.plan.title }),
+        totalSteps: doc.plan.totalSteps,
+        completedSteps: doc.plan.completedSteps,
+        inProgressSteps: doc.plan.inProgressSteps,
+        failedSteps: doc.plan.failedSteps,
+        skippedSteps: doc.plan.skippedSteps,
+      },
+    }),
   };
 }
 

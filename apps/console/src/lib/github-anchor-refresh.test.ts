@@ -371,15 +371,18 @@ describe('merge evidence enrichment', () => {
   it.each([null, '2026-08-30T12:00:00.000Z'])(
     'stores mergedAt %s and clears stale evidence with explicit null',
     async (mergedAt) => {
-      const graphql = vi
-        .fn()
-        .mockResolvedValue({ repository: { i42: { mergedAt } } });
+      const graphql = vi.fn().mockResolvedValue({
+        repository: {
+          i42: { mergedAt, mergeCommit: { oid: 'c'.repeat(40) } },
+        },
+      });
       const [result] = await enrichGithubAnchorProjections(
         anchor.repo,
         [{ ...projection(), mergedAt: '2026-08-29T12:00:00.000Z' }],
         { graphql },
       );
       expect(result?.mergedAt).toBe(mergedAt);
+      expect(result?.mergeCommit).toBe(mergedAt ? 'c'.repeat(40) : undefined);
       expect(graphql).toHaveBeenCalledWith(
         expect.stringContaining('mergedAt'),
         expect.anything(),

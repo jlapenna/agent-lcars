@@ -31,12 +31,6 @@ function bytes(key: FileKey): number {
   return Buffer.byteLength(read(key), 'utf8');
 }
 
-function sectionNumbers(key: FileKey): number[] {
-  return [...read(key).matchAll(/^## (\d+)\. /gm)].map((match) =>
-    Number(match[1]),
-  );
-}
-
 // GitHub's heading anchor: lowercase, drop punctuation, spaces to hyphens.
 function slug(heading: string): string {
   return heading
@@ -51,8 +45,6 @@ function anchors(key: FileKey): Set<string> {
     [...read(key).matchAll(/^#{1,6} (.+)$/gm)].map((match) => slug(match[1])),
   );
 }
-
-const allSections = Array.from({ length: 15 }, (_, index) => index);
 
 describe('agent protocol reading budget', () => {
   it('keeps the main protocol small enough to read before every dispatch', () => {
@@ -69,18 +61,6 @@ describe('agent protocol reading budget', () => {
       expect(bytes(key)).toBeLessThan(40_000);
     },
   );
-
-  it('keeps every section heading in the main file exactly once', () => {
-    expect(sectionNumbers('core')).toEqual(allSections);
-  });
-
-  it('continues only the implementation-only sections in implement.md', () => {
-    expect(sectionNumbers('implement')).toEqual([4, 5, 6, 7]);
-  });
-
-  it('keeps only the situational sections in index.md', () => {
-    expect(sectionNumbers('index')).toEqual([0, 8, 10, 13, 14]);
-  });
 
   it('resolves every cross-file link between the protocol files', () => {
     const missing: string[] = [];

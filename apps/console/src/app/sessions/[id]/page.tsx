@@ -7,10 +7,13 @@ import { getSessionDetail } from '../../../lib/session-detail';
 import type { SessionTranscriptResult } from '../../../lib/session-transcript';
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
+import { LiveDashboard } from '../../live-dashboard';
 import { OpsPanel } from '../../ops-primitives';
 import { LocalTranscript } from './local-transcript';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
+import { RemoteTranscript } from './remote-transcript';
 import { SessionHeader } from './session-header';
+import { SessionPlanPanel } from './session-plan-panel';
 import { SessionTimeline } from './session-timeline';
 
 interface PageProps {
@@ -32,6 +35,8 @@ export function ArchivedSessionTranscript({
 }) {
   if (!doc.transcriptGcsUri) {
     if (doc.source !== 'cli') return null;
+    if (doc.cliTranscriptArchive?.live && !doc.cliTranscriptArchive.captureId)
+      return null;
     const status = doc.cliTranscriptArchive?.status;
     const messages = {
       pending: 'Transcript archival enabled; waiting for the session to end.',
@@ -92,6 +97,7 @@ export function ArchivedSessionTranscript({
       <PaginatedTranscriptView
         key={`${doc.sessionId}:${transcript.snapshotId ?? transcript.nextCursor}`}
         sessionId={doc.sessionId}
+        agent={agent}
         initialEvents={transcript.events}
         initialNextCursor={transcript.nextCursor}
         initialWarning={transcript.warning}
@@ -102,6 +108,8 @@ export function ArchivedSessionTranscript({
   return (
     <OpsPanel title="Transcript" count={transcript.events.length}>
       <SessionTimeline
+        sessionId={doc.sessionId}
+        agent={agent}
         events={transcript.events}
         warning={transcript.warning}
       />
@@ -172,12 +180,27 @@ function SessionDetailViewContent({
             <SessionHeader doc={detail.doc} now={generatedAt} />
           </OpsPanel>
 
-          <LocalTranscript key={detail.doc.sessionId} agent={detail.doc.agent}>
-            <ArchivedSessionTranscript
-              doc={detail.doc}
-              transcript={detail.transcript}
-            />
-          </LocalTranscript>
+          {detail.doc.plan && <SessionPlanPanel plan={detail.doc.plan} />}
+
+          <div id="transcript">
+            <LocalTranscript
+              key={detail.doc.sessionId}
+              agent={detail.doc.agent}
+            >
+              <LiveDashboard sessionId={detail.doc.sessionId} />
+              {detail.live && (
+                <RemoteTranscript
+                  window={detail.live}
+                  sessionId={detail.doc.sessionId}
+                  agent={detail.doc.agent}
+                />
+              )}
+              <ArchivedSessionTranscript
+                doc={detail.doc}
+                transcript={detail.transcript}
+              />
+            </LocalTranscript>
+          </div>
         </Stack>
       )}
     </ConsoleWorkspace>

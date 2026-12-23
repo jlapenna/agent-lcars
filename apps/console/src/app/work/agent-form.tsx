@@ -12,6 +12,7 @@ import {
 import {
   Button,
   Checkbox,
+  Modal,
   NativeSelect,
   Stack,
   Text,
@@ -19,6 +20,8 @@ import {
 } from '@mantine/core';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+
+import { useResolution } from '../work/triage';
 
 async function interact(body: Interaction, signal?: AbortSignal) {
   const response = await fetch('/api/work/v1/interactions', {
@@ -70,8 +73,10 @@ export function AgentForm({
   view: InteractionView;
   disabled?: boolean;
 }) {
+  const [answerFor, setAnswerFor] = useState<string>();
   const form = view.form;
   if (!form) return view.update ? <Text>{view.update}</Text> : null;
+  const key = view.id + ':' + view.runId + ':' + form.requestId;
   return (
     <Stack gap="xs">
       {view.update && <Text>{view.update}</Text>}
@@ -79,13 +84,29 @@ export function AgentForm({
       {view.answeredBy ? (
         <Text role="status">Answered by {view.answeredBy}</Text>
       ) : (
-        <FormFields
-          key={view.runId + ':' + form.requestId}
-          form={form}
-          id={view.id}
-          runId={view.runId}
-          disabled={disabled}
-        />
+        <>
+          <Button
+            aria-haspopup="dialog"
+            disabled={disabled}
+            onClick={() => setAnswerFor(key)}
+          >
+            Answer question
+          </Button>
+          <Modal
+            key={key}
+            title={form.prompt}
+            opened={answerFor === key}
+            onClose={() => setAnswerFor(undefined)}
+            keepMounted
+          >
+            <FormFields
+              form={form}
+              id={view.id}
+              runId={view.runId}
+              disabled={disabled}
+            />
+          </Modal>
+        </>
       )}
     </Stack>
   );
@@ -103,6 +124,7 @@ function FormFields({
   disabled: boolean;
 }) {
   const router = useRouter();
+  const resolve = useResolution();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState('');
@@ -160,7 +182,7 @@ function FormFields({
               ? 'Answer saved. Continuation queued.'
               : 'Answer saved for the agent.',
           );
-          router.refresh();
+          if (!resolve(id)) router.refresh();
         } catch (err) {
           setError(err instanceof Error ? err.message : 'Unable to submit.');
         } finally {

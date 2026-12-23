@@ -163,6 +163,7 @@ describe('antigravityAdapter', () => {
       },
       {
         kind: 'tool_use',
+        callId: expect.any(String),
         name: 'run_command',
         inputJson: JSON.stringify(
           {
@@ -177,10 +178,14 @@ describe('antigravityAdapter', () => {
       },
       {
         kind: 'tool_result',
+        callId: expect.any(String),
         content:
           'Command exited with code 0.\n\nCommand output:\n[feat/fix abc1234] Fix telemetry\nhttps://github.com/octo/example/pull/42\n',
         timestamp: '2026-11-05T18:13:30.000000000Z',
       },
     ]);
+    const call = parsed.events[2];
+    if (call.kind !== 'tool_use') throw new Error('missing call');
+    expect(parsed.events[3]).toMatchObject({ callId: call.callId });
   });
 });
