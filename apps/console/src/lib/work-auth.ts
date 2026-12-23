@@ -22,7 +22,7 @@ export interface WorkPrincipal {
   subject: string;
   scopes: ReadonlySet<WorkScope>;
   pipelines: readonly string[];
-  via: 'google' | 'session' | 'oidc';
+  via: 'google' | 'session' | 'oidc' | 'slack';
   /** Present only for a GitHub Actions OIDC identity. GitHub-anchor
    * dispatch keeps the anchor bound to this signed source repository. */
   sourceRepository?: string;

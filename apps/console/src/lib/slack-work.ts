@@ -1,0 +1,310 @@
+import 'server-only';
+
+import { createHash } from 'node:crypto';
+
+import { logger } from '@agent-lcars/logging';
+import { required } from '@agent-lcars/util-server';
+import {
+  type Interaction,
+  interactionSchema,
+  type InteractionView,
+} from '@agent-lcars/work';
+import { z } from 'zod';
+
+import { anchorSessionReads } from './anchor-sessions';
+import {
+  createOrchestratorRuntime,
+  createScheduleStore,
+} from './orchestrator-runtime';
+import { slackCard, slackModal, slackValues } from './slack-blocks';
+import { slackApi, verifyChannel } from './slack-http';
+import { grantForPrincipal, workGrants } from './work-grants';
+import { awaitingForm, interact } from './work-interactions-router';
+import type { WorkContext } from './work-mint';
+import {
+  sessionDocsForRuns,
+  sessionForResume,
+  sessionsForRuns,
+} from './work-sessions';
+import {
+  denied,
+  interactionDb,
+  SLACK_PRINCIPAL,
+  slackActor,
+  slackPolicy,
+} from './work-slack';
+
+type SlackInput = Extract<Interaction, { app: string }>;
+type Address = Extract<SlackInput, { op: 'slack-view' }>;
+const digest = (data: unknown) =>
+  createHash('sha256').update(JSON.stringify(data)).digest('hex');
+
+function slackContext(): WorkContext {
+  const grant = grantForPrincipal(SLACK_PRINCIPAL);
+  if (
+    !grant ||
+    grant.channel !== 'slack' ||
+    !grant.subjects.includes('slack-webhook-adapter')
+  )
+    denied();
+  return {
+    principal: {
+      principal: grant.principal,
+      via: 'slack',
+      channel: 'slack',
+      subject: 'slack-webhook-adapter',
+      scopes: new Set(grant.scopes),
+      pipelines: grant.pipelines,
+    },
+    runtime: createOrchestratorRuntime(),
+    grants: workGrants,
+    awaitingForm,
+    sessionsFor: sessionsForRuns,
+    getSessionDoc: sessionForResume,
+    sessionDocsForRuns,
+    ...anchorSessionReads,
+    scheduleStore: createScheduleStore(),
+    now: () => new Date(),
+  };
+}
+
+const message = z.object({
+  api_app_id: z.string(),
+  team_id: z.string(),
+  type: z.literal('event_callback'),
+  is_ext_shared_channel: z.literal(false).optional(),
+  event: z.object({
+    type: z.literal('message'),
+    channel: z.string(),
+    user: z.string(),
+    ts: z.string().regex(/^\d{1,16}\.\d{6}$/u),
+    thread_ts: z.string().optional(),
+    text: z.string().trim(),
+    subtype: z.never().optional(),
+    bot_id: z.never().optional(),
+    app_id: z.never().optional(),
+    user_team: z.string().optional(),
+  }),
+});
+
+export function slackMessage(raw: unknown) {
+  const result = message.safeParse(raw);
+  if (!result.success) return;
+  const { api_app_id: app, team_id: team, event: e } = result.data;
+  const { channel, user, text, ts } = e;
+  const policy = slackPolicy(channel);
+  if (
+    !policy ||
+    policy.app !== app ||
+    policy.team !== team ||
+    (e.user_team && e.user_team !== team) ||
+    !Object.hasOwn(policy.users, user)
+  )
+    return;
+  const root = e.thread_ts ?? ts;
+  if (root !== ts && /^note:/iu.test(text)) return;
+  const parsed = interactionSchema.safeParse({
+    app,
+    team,
+    channel,
+    user,
+    text,
+    root,
+    repo: policy.repo,
+    ...(root === ts
+      ? { op: 'slack-root' }
+      : { op: 'slack-reply', requestId: digest([team, channel, ts]) }),
+  });
+  if (
+    parsed.success &&
+    (parsed.data.op === 'slack-root' || parsed.data.op === 'slack-reply')
+  )
+    return parsed.data;
+  return undefined;
+}
+
+function thread(input: SlackInput): Address {
+  const { app, team, channel, repo, root } = input;
+  return { op: 'slack-view', app, team, channel, repo, root };
+}
+
+function receipt(address: Address, key: string) {
+  return interactionDb()
+    .collection('slack-deliveries')
+    .doc(digest([address, key]));
+}
+
+// Reserve each public projection once. A lost response is ambiguous, so
+// never blindly replay chat.postMessage after a transport failure.
+async function publish(
+  token: string,
+  address: Address,
+  view: InteractionView,
+  key: string,
+) {
+  const ref = receipt(address, key);
+  const db = interactionDb();
+  const claimed = await db.runTransaction(async (tx) => {
+    const prior = await tx.get(ref);
+    if (prior.exists) return false;
+    tx.create(ref, { state: 'sending', createdAt: new Date() });
+    return true;
+  });
+  if (!claimed) return;
+  let result;
+  try {
+    result = await slackApi(token, 'chat.postMessage', {
+      channel: address.channel,
+      thread_ts: address.root,
+      ...slackCard(view, required('AUTH_URL').replace(/\/$/u, '')),
+    });
+  } catch {
+    logger.warn('Slack delivery requires reconciliation for %s', view.id);
+    await ref.update({ state: 'uncertain' });
+    throw new Error('Slack delivery uncertain');
+  }
+  if (!result.ok || !result.ts) {
+    await ref.delete();
+    throw new Error('Slack declined delivery');
+  }
+  await ref.update({ state: 'posted', ts: result.ts });
+}
+
+export async function processSlack(input: SlackInput, token: string) {
+  const context = slackContext();
+  await verifyChannel(token, input.channel);
+  const view = await interact(input, context);
+  const address = thread(input);
+  const current =
+    input.op === 'slack-view' ? view : await interact(address, context);
+  await publish(token, address, current, digest(current));
+}
+
+const actor = {
+  api_app_id: z.string(),
+  team: z.object({ id: z.string() }),
+  user: z.object({ id: z.string() }),
+};
+const action = z.object({
+  ...actor,
+  type: z.literal('block_actions'),
+  trigger_id: z.string(),
+  channel: z.object({ id: z.string() }),
+  message: z.object({ thread_ts: z.string(), ts: z.string() }),
+  actions: z.tuple([
+    z.object({
+      action_id: z.enum(['lcars_answer', 'lcars_status', 'lcars_open']),
+      value: z.string().optional(),
+    }),
+  ]),
+});
+const submission = z.object({
+  ...actor,
+  type: z.literal('view_submission'),
+  view: z.object({
+    id: z.string(),
+    callback_id: z.literal('lcars_answer'),
+    private_metadata: z.string(),
+    state: z.object({ values: z.unknown() }),
+  }),
+});
+const metadata = z.object({
+  channel: z.string(),
+  root: z.string(),
+  user: z.string(),
+  runId: z.string(),
+  questionId: z.string(),
+});
+
+export async function slackAction(
+  raw: unknown,
+  token: string,
+  defer: (task: () => Promise<void>) => void,
+) {
+  const p = z.discriminatedUnion('type', [action, submission]).parse(raw);
+  const user = p.user.id;
+  const source =
+    p.type === 'block_actions'
+      ? { channel: p.channel.id, root: p.message.thread_ts, user }
+      : metadata.parse(JSON.parse(p.view.private_metadata));
+  const { channel, root } = source;
+  const policy = slackPolicy(channel);
+  if (
+    !policy ||
+    policy.app !== p.api_app_id ||
+    policy.team !== p.team.id ||
+    user !== source.user
+  )
+    denied();
+  const context = slackContext();
+  slackActor(user, channel, context);
+  const input = interactionSchema.parse({
+    op: 'slack-view',
+    channel,
+    root,
+    repo: policy.repo,
+    app: policy.app,
+    team: policy.team,
+  });
+  if (input.op !== 'slack-view') denied();
+  const [view] = await Promise.all([
+    interact(input, context),
+    verifyChannel(token, channel),
+  ]);
+  const { form, runId } = view;
+  if (p.type === 'block_actions') {
+    const button = p.actions[0];
+    if (button.action_id === 'lcars_open') return;
+    if (button.action_id === 'lcars_status') {
+      await publish(token, thread(input), view, digest(p.trigger_id));
+      return;
+    }
+    if (
+      !form ||
+      view.answeredBy ||
+      button.value !== JSON.stringify([runId, form.requestId])
+    )
+      denied();
+    const result = await slackApi(token, 'views.open', {
+      trigger_id: p.trigger_id,
+      view: slackModal(
+        form,
+        JSON.stringify({
+          channel,
+          root,
+          user,
+          runId,
+          questionId: form.requestId,
+        }),
+      ),
+    });
+    if (!result.ok) throw new Error('Slack declined the modal');
+    return;
+  }
+  if (
+    !form ||
+    !('runId' in source) ||
+    source.runId !== runId ||
+    source.questionId !== form.requestId
+  )
+    denied();
+  const parsed = slackValues(form, p.view.state.values);
+  if (!parsed.values)
+    return {
+      response_action: 'errors',
+      errors: { [parsed.error]: 'Check this value.' },
+    };
+  await interact(
+    interactionSchema.parse({
+      ...input,
+      op: 'slack-answer',
+      runId,
+      user,
+      questionId: form.requestId,
+      requestId: digest([user, p.view.id]),
+      values: parsed.values,
+    }),
+    { ...context, defer },
+  );
+  return { response_action: 'clear' };
+}

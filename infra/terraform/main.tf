@@ -635,6 +635,7 @@ resource "google_secret_manager_secret" "runtime" {
     # latest version at run time, so apphosting.yaml does not bind it and a
     # new version registers a source without a rollout.
     "AGENT_LCARS_HOOK_SOURCES",
+    "AGENT_LCARS_SLACK",
   ])
   secret_id = each.value
   replication {
