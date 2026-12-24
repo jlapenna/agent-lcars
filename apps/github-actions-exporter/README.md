@@ -323,8 +323,8 @@ minutes. The five-run pre-change baseline is recorded in Agent LCARS issue
 ## Verification
 
 ```sh
-uv run --no-project --no-env-file --with-requirements requirements.lock --with ruff==0.16.1 ruff check exporter.py tests
-uv run --no-project --no-env-file --with-requirements requirements.lock --with ruff==0.16.1 ruff format --check exporter.py tests
+uv run --no-project --no-env-file --with-requirements requirements.lock --with-requirements requirements-dev.txt ruff check exporter.py tests
+uv run --no-project --no-env-file --with-requirements requirements.lock --with-requirements requirements-dev.txt ruff format --check exporter.py tests
 uv run --no-project --no-env-file --with-requirements requirements.lock python -W error::ResourceWarning -m unittest discover -s tests -v
 docker build -t agent-lcars-github-actions-exporter:local .
 ```

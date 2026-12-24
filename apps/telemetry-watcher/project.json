@@ -20,9 +20,6 @@
         "tsConfig": "apps/telemetry-watcher/tsconfig.build.json",
         "skipTypeCheck": true,
         "esbuildOptions": {
-          "alias": {
-            "abort-controller": "apps/telemetry-watcher/src/lib/native-abort-controller-shim.cjs"
-          },
           "sourcemap": false
         }
       }
@@ -104,9 +101,6 @@
         "tsConfig": "apps/telemetry-watcher/tsconfig.build.json",
         "skipTypeCheck": true,
         "esbuildOptions": {
-          "alias": {
-            "abort-controller": "apps/telemetry-watcher/src/lib/native-abort-controller-shim.cjs"
-          },
           "sourcemap": false
         }
       },
@@ -114,9 +108,6 @@
         "development": {},
         "production": {
           "esbuildOptions": {
-            "alias": {
-              "abort-controller": "apps/telemetry-watcher/src/lib/native-abort-controller-shim.cjs"
-            },
             "sourcemap": false
           }
         }
@@ -138,9 +129,6 @@
         "tsConfig": "apps/telemetry-watcher/tsconfig.build.json",
         "skipTypeCheck": true,
         "esbuildOptions": {
-          "alias": {
-            "abort-controller": "apps/telemetry-watcher/src/lib/native-abort-controller-shim.cjs"
-          },
           "sourcemap": false
         }
       },
@@ -148,9 +136,6 @@
         "development": {},
         "production": {
           "esbuildOptions": {
-            "alias": {
-              "abort-controller": "apps/telemetry-watcher/src/lib/native-abort-controller-shim.cjs"
-            },
             "sourcemap": false
           }
         }

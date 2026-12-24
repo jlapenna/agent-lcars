@@ -16,8 +16,8 @@
       "executor": "nx:run-commands",
       "options": {
         "commands": [
-          "uv run --no-project --no-env-file --with-requirements requirements.lock --with ruff==0.16.1 ruff check exporter.py tests",
-          "uv run --no-project --no-env-file --with-requirements requirements.lock --with ruff==0.16.1 ruff format --check exporter.py tests"
+          "uv run --no-project --no-env-file --with-requirements requirements.lock --with-requirements requirements-dev.txt ruff check exporter.py tests",
+          "uv run --no-project --no-env-file --with-requirements requirements.lock --with-requirements requirements-dev.txt ruff format --check exporter.py tests"
         ],
         "parallel": false,
         "cwd": "apps/github-actions-exporter"

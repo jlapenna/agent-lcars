@@ -139,7 +139,7 @@
       "draftPR": true
     },
     {
-      "description": "CI's JDK deliberately tracks a floating Temurin major line ('25'), like node '24' and actions/setup-java v6. The java-version datasource can only offer exact builds (re-bumped every quarter) or a new major, and the JVM here only runs the Firestore emulator: the runner image installs openjdk-25-jre-headless and the E2E sandbox image the same package (firebase-tools 16 requires Java 25), so moving setup-java alone would split the fleet across two JVMs for no benefit. Same rule and reasoning as sprinkles. Keep all three on the same major.",
+      "description": "CI's JDK deliberately tracks a floating Temurin major line ('25'), like node '26' and actions/setup-java v6. The java-version datasource can only offer exact builds (re-bumped every quarter) or a new major, and the JVM here only runs the Firestore emulator: the runner image installs openjdk-25-jre-headless and the E2E sandbox image the same package (firebase-tools 16 requires Java 25), so moving setup-java alone would split the fleet across two JVMs for no benefit. Same rule and reasoning as sprinkles. Keep all three on the same major.",
       "enabled": false,
       "matchDatasources": ["java-version"],
       "matchDepNames": ["java-jdk"]
