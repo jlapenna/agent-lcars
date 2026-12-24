@@ -18,9 +18,11 @@ import { useResolution } from '../work/triage';
 export function GithubDetailReply({
   item,
   message,
+  secondary = false,
 }: {
   item: ActionItem;
   message?: string;
+  secondary?: boolean;
 }) {
   const router = useRouter();
   const resolve = useResolution();
@@ -39,14 +41,24 @@ export function GithubDetailReply({
       <Group>
         <Button
           size="compact-sm"
+          variant={secondary ? 'default' : 'filled'}
           aria-haspopup="dialog"
           disabled={pending}
           onClick={() => setOpened(true)}
         >
-          Reply
+          {secondary ? 'Reply on GitHub' : 'Reply'}
         </Button>
       </Group>
       <ReplyDialog
+        title={secondary ? 'Reply on GitHub' : undefined}
+        inputLabel={secondary ? 'GitHub comment' : undefined}
+        submitLabel={
+          secondary
+            ? (assigned ?? chosen)
+              ? 'Post and hand off'
+              : 'Post comment'
+            : undefined
+        }
         context={{ title: item.title, message }}
         opened={opened}
         pending={pending}
@@ -85,6 +97,13 @@ export function GithubDetailReply({
           })
         }
       >
+        {secondary && (
+          <Text size="sm">
+            {(assigned ?? chosen)
+              ? `Posts a GitHub comment and requests a handoff to ${assigned ?? chosen}.`
+              : 'Posts a GitHub comment only. The agent will stay paused.'}
+          </Text>
+        )}
         {targets.length > 0 && (
           <Select
             label="Reply, handing off to"

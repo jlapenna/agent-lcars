@@ -26,6 +26,7 @@ import { groups, type Queue, workQueue } from './work-queue';
 import { WorkSubnav } from './work-subnav';
 
 interface HomeProps {
+  operatorLogin?: string;
   repo?: string;
   focus?: string;
   queue: Queue;
@@ -157,11 +158,17 @@ async function FocusedTask({
   queue,
   focus,
   isAdmin,
+  operatorLogin,
   watchedRepos,
-}: Scope & { focus: string; watchedRepos: WatchedRepo[] }) {
+}: Scope & {
+  operatorLogin?: string;
+  focus: string;
+  watchedRepos: WatchedRepo[];
+}) {
   const thread = (
     <TaskThread
       key={focus}
+      operatorLogin={operatorLogin}
       focus={focus}
       repo={repo}
       isAdmin={isAdmin}

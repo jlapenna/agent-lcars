@@ -33,6 +33,8 @@ import {
 } from './deploy-status';
 import { Deployment } from './deployment';
 import { homeLink } from './home-link';
+import { parkedQuestion } from './parked-handoff';
+import { AnswerAgent, ParkedQuestion, type Question } from './parked-question';
 import { RelatedWork } from './related-work';
 import { safeHttpUrl } from './safe-url';
 import {
@@ -211,7 +213,15 @@ function taskUpdate(
         eventWait +
         '. Work will resume when the event arrives.',
     };
-  const message = item?.runs.at(-1)?.result?.message;
+  const latest = item?.runs.at(-1);
+  if (kind !== 'task' && item?.state === 'running' && latest?.reply) {
+    return {
+      headline: latest.queue?.providerProcessStartedAt
+        ? 'The agent is working on your reply.'
+        : 'Reply accepted. Waiting for the agent to start.',
+    };
+  }
+  const message = latest?.result?.message;
   if (summary) return { headline: summary, attention: true };
   if (kind === 'task' && item?.state === 'parked')
     return {
@@ -282,6 +292,7 @@ async function Conversation({
   watchedRepos,
   origin,
   summary,
+  question,
   eventWait,
   item,
   repository,
@@ -296,6 +307,7 @@ async function Conversation({
   watchedRepos: WatchedRepo[];
   origin: { kind: 'task' | 'issue' | 'PR'; id: string };
   summary?: string;
+  question?: Question;
   eventWait?: string;
   item?: ItemView;
   repository: string;
@@ -315,7 +327,7 @@ async function Conversation({
   const pulls = admin ? recentPulls(outputs) : [];
   const deliveries = await Promise.all(pulls.map(readDelivery));
   const { headline, featured, review, attention } = taskUpdate(
-    deliveries,
+    question ? [] : deliveries,
     origin.kind,
     item,
     summary,
@@ -326,6 +338,24 @@ async function Conversation({
   const multipleRounds = item && item.runs.length > 1;
   const focusedPull = deliveries.find((pull) => pull?.key === origin.id);
   const compactPull = focusedPull && !item?.runs.length;
+  const conversation = (
+    <>
+      <h3 id="conversation-start">Conversation</h3>
+      {item &&
+        (item.runs.length ? (
+          <ThreadHistory item={item} />
+        ) : (
+          <ConsoleMarkdown>
+            {requestText(item.spec.description)}
+          </ConsoleMarkdown>
+        ))}
+      {(result?.summary === 'park' ||
+        result?.summary === 'handoff-summary') && (
+        <HumanNeededSummary actions={result.humanNeededActions} />
+      )}
+      {children}
+    </>
+  );
   return (
     <section className="conversation desk-task" aria-label="Selected work">
       <div className="desk-line">
@@ -343,43 +373,49 @@ async function Conversation({
         </Link>
       </div>
       <h2>{title}</h2>
-      {headline && (
-        <div className="desk-brief" data-attention={attention}>
-          <div className="desk-change">
-            <small>
-              {attention
-                ? item?.state === 'failed'
-                  ? 'Failure'
-                  : 'Needs attention'
-                : 'What changed'}
-            </small>
-            <span>{headline.trim().slice(0, 320)}</span>
-          </div>
-          {featured ? (
-            <div className="desk-tools">
-              {inspect && (
-                <a href={inspect} target="_blank" rel="noreferrer">
-                  Inspect failure ↗
-                </a>
-              )}
-              <Fix pull={featured} repos={watchedRepos} />
+      {question ? (
+        <ParkedQuestion question={question} label={label} />
+      ) : (
+        headline && (
+          <div className="desk-brief" data-attention={attention}>
+            <div className="desk-change">
+              <small>
+                {attention
+                  ? item?.state === 'failed'
+                    ? 'Failure'
+                    : 'Needs attention'
+                  : 'What changed'}
+              </small>
+              <span>{headline.trim().slice(0, 320)}</span>
             </div>
-          ) : (
-            review && (
-              <a href={review.href} target="_blank" rel="noreferrer">
-                Review changes ↗
-              </a>
-            )
-          )}
-        </div>
+            {featured ? (
+              <div className="desk-tools">
+                {inspect && (
+                  <a href={inspect} target="_blank" rel="noreferrer">
+                    Inspect failure ↗
+                  </a>
+                )}
+                <Fix pull={featured} repos={watchedRepos} />
+              </div>
+            ) : (
+              review && (
+                <a href={review.href} target="_blank" rel="noreferrer">
+                  Review changes ↗
+                </a>
+              )
+            )}
+          </div>
+        )
       )}
       {!compactPull && (
-        <div className="desk-actions">
-          <strong>
-            {focusedPull?.pr.mergedAt
-              ? 'Pull request #' + focusedPull.anchor.number + ' merged'
-              : label}
-          </strong>
+        <div className="desk-actions" data-question={!!question}>
+          {!question && (
+            <strong>
+              {focusedPull?.pr.mergedAt
+                ? 'Pull request #' + focusedPull.anchor.number + ' merged'
+                : label}
+            </strong>
+          )}
           {actions}
           {(multipleRounds || (refs.length > 0 && !!item?.runs.length)) && (
             <nav className="desk-jumps" aria-label="Within this task">
@@ -390,6 +426,7 @@ async function Conversation({
           )}
         </div>
       )}
+      {question && conversation}
       {refs.length > 0 && (
         <section
           id="task-outputs"
@@ -433,30 +470,19 @@ async function Conversation({
           />
         )}
       </div>
-      <h3 id="conversation-start">Conversation</h3>
-      {item &&
-        (item.runs.length ? (
-          <ThreadHistory item={item} />
-        ) : (
-          <ConsoleMarkdown>
-            {requestText(item.spec.description)}
-          </ConsoleMarkdown>
-        ))}
-      {(result?.summary === 'park' ||
-        result?.summary === 'handoff-summary') && (
-        <HumanNeededSummary actions={result.humanNeededActions} />
-      )}
-      {children}
+      {!question && conversation}
     </section>
   );
 }
 
 export async function TaskThread({
+  operatorLogin,
   repo,
   focus,
   isAdmin,
   watchedRepos,
 }: {
+  operatorLogin?: string;
   watchedRepos: WatchedRepo[];
   repo?: string;
   focus: string;
@@ -474,6 +500,10 @@ export async function TaskThread({
     const { item, history, anchorState } = task;
     const project = repoKey(anchor.repo);
     const message = history?.runs.at(-1)?.result?.message;
+    const question =
+      anchorState === 'open'
+        ? parkedQuestion(item, history, operatorLogin)
+        : undefined;
     const linked =
       item.kind === 'issue'
         ? await getCachedQueueItems()
@@ -494,12 +524,12 @@ export async function TaskThread({
         admin
         watchedRepos={watchedRepos}
         origin={{ kind: item.kind === 'pr' ? 'PR' : 'issue', id: focus }}
+        question={question}
         summary={
           anchorState === 'open'
-            ? (item.humanDecision?.ask ??
-              item.silentErrorDiagnosis ??
-              (item.actionTypes.includes('needs-human')
-                ? (message ?? item.lastCommentBody)
+            ? (item.silentErrorDiagnosis ??
+              (!history?.runs.length && item.actionTypes.includes('needs-human')
+                ? (item.humanDecision?.ask ?? item.lastCommentBody)
                 : undefined))
             : undefined
         }
@@ -511,17 +541,25 @@ export async function TaskThread({
           ' #' +
           item.number +
           ' · ' +
-          anchorState
+          (anchorState === 'open' && item.draft ? 'draft' : anchorState)
         }
         details={itemHref({ repo: project, issue: item.number })}
         source={[item.url, ...(linked ?? [])]}
         actions={
           anchorState === 'open' && (
             <>
+              {question && operatorLogin && (
+                <AnswerAgent
+                  key={question.runId}
+                  item={item}
+                  question={question}
+                />
+              )}
               <GithubDetailReply
+                secondary={!!question}
                 key={focus}
                 item={item}
-                message={message ?? item.lastCommentBody}
+                message={question?.ask ?? message ?? item.lastCommentBody}
               />
               {item.kind === 'issue' && <ItemOverflowMenu item={item} />}
             </>
@@ -532,12 +570,14 @@ export async function TaskThread({
         {!history && item.body && (
           <ConsoleMarkdown>{item.body}</ConsoleMarkdown>
         )}
-        {item.lastCommentBody && item.lastCommentBody !== message && (
-          <div className="thread-response">
-            <strong>{item.lastCommentAuthor ?? 'Latest comment'}</strong>
-            <ConsoleMarkdown>{item.lastCommentBody}</ConsoleMarkdown>
-          </div>
-        )}
+        {!question?.comment &&
+          item.lastCommentBody &&
+          item.lastCommentBody !== message && (
+            <div className="thread-response">
+              <strong>{item.lastCommentAuthor ?? 'Latest comment'}</strong>
+              <ConsoleMarkdown>{item.lastCommentBody}</ConsoleMarkdown>
+            </div>
+          )}
         <HumanNeededSummary actions={item.humanNeededActions} />
       </Conversation>
     );

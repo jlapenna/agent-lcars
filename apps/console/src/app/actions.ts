@@ -216,6 +216,27 @@ export async function answerGithubDecision(
   runId: string,
   selection: HumanChoice,
 ): Promise<ActionResult> {
+  return submitGithubAnswer(repo, number, runId, { selection });
+}
+
+/** Work replies go straight to the parked task. The public comment
+ * composer remains a separate, explicit GitHub write. */
+export async function continueGithubWork(
+  repo: WatchedRepo,
+  number: number,
+  runId: string,
+  text: string,
+  fresh = false,
+): Promise<ActionResult> {
+  return submitGithubAnswer(repo, number, runId, { text, fresh });
+}
+
+async function submitGithubAnswer(
+  repo: WatchedRepo,
+  number: number,
+  runId: string,
+  answer: { selection: HumanChoice } | { text: string; fresh: boolean },
+): Promise<ActionResult> {
   await requireAdmin();
   try {
     const resolved = resolveWatchedRepo(repo);
@@ -232,26 +253,50 @@ export async function answerGithubDecision(
       !/^\d+$/.test(runId.slice(key.length + 2))
     )
       throw new ActionError('Invalid parked run', 400);
-    const run = await work.runtime.store.readRun(runId);
-    const decision =
-      run && taskKey(run.task) === key
-        ? await readGithubHumanDecision(work.runtime.store, run)
-        : undefined;
-    const choice = decision?.choices.find(
-      (candidate) =>
-        candidate.kind === selection?.kind &&
-        candidate.label === selection?.label,
-    );
-    if (!decision || !choice)
-      throw new ActionError(
-        'This decision changed. Refresh to see the current handoff.',
-        409,
+    let text: string;
+    let githubKind: 'pr' | 'issue' | undefined;
+    if ('selection' in answer) {
+      const { selection } = answer;
+      const run = await work.runtime.store.readRun(runId);
+      const decision =
+        run && taskKey(run.task) === key
+          ? await readGithubHumanDecision(work.runtime.store, run)
+          : undefined;
+      const choice = decision?.choices.find(
+        (candidate) =>
+          candidate.kind === selection?.kind &&
+          candidate.label === selection?.label,
       );
+      if (!decision || !choice)
+        throw new ActionError(
+          'This decision changed. Refresh to see the current handoff.',
+          409,
+        );
+      text = humanDecisionReply(decision.ask, choice);
+    } else {
+      if (typeof answer.text !== 'string' || !answer.text.trim())
+        throw new ActionError('Enter instructions for the agent.', 400);
+      text = answer.text.trim();
+      const anchor = await work.runtime.store.readGithubAnchorProjection(task);
+      if (
+        !anchor ||
+        anchor.state !== 'open' ||
+        !anchor.labels.includes('status:needs-human')
+      )
+        throw new ActionError(
+          'This decision changed. Refresh to see the current question.',
+          409,
+        );
+      githubKind = anchor.kind;
+    }
+    // requestReply checks the latest run and label again at admission.
     const reply = await requestReply(
       work,
       {
         task,
-        text: humanDecisionReply(decision.ask, choice),
+        text,
+        ...(githubKind && { githubKind }),
+        ...('fresh' in answer && answer.fresh === true && { resume: false }),
         channel: 'console',
         principal: work.principal.principal,
         expectedParkedRunId: runId,
@@ -261,7 +306,13 @@ export async function answerGithubDecision(
     );
     if (!reply.ok) return { ok: false, message: reply.message };
     revalidateDashboard();
-    return { ok: true, note: replyAdmissionMessage(reply.resumed) };
+    return {
+      ok: true,
+      note: replyAdmissionMessage(
+        reply.resumed,
+        'fresh' in answer && answer.fresh === true,
+      ),
+    };
   } catch (error) {
     return toFailure(error);
   }

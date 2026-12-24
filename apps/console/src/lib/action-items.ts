@@ -55,6 +55,7 @@ export interface ActionItem {
   lastCommentBody?: string;
   lastCommentUrl?: string;
   lastCommentAuthor?: string;
+  lastCommentCreatedAt?: string;
   parentNumber?: number;
   subIssues?: SubIssuesSummary;
   linkedIssueNumbers?: number[];
@@ -218,6 +219,7 @@ export function actionItemFromGithubAnchorProjection(
       : {
           lastCommentBody: projection.lastComment.body,
           lastCommentUrl: projection.lastComment.url,
+          lastCommentCreatedAt: projection.lastComment.createdAt,
           ...(projection.lastComment.author === undefined
             ? {}
             : { lastCommentAuthor: projection.lastComment.author }),

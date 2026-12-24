@@ -369,6 +369,7 @@ export default consolePage<{ searchParams: Promise<RawWorkPageParams> }>({
       utilities: { includeQuickTask: false },
       body: home ? (
         <WorkHome
+          operatorLogin={canCreateWork ? session.user?.login : undefined}
           repo={repo}
           focus={focus}
           queue={queueName(queue)}

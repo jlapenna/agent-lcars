@@ -1,6 +1,7 @@
 import {
   decidedRun,
   FirestoreStore,
+  type GithubAnchorProjection,
   Orchestrator,
 } from '@agent-lcars/orchestrator';
 
@@ -78,6 +79,7 @@ export async function updateDashboardAnchor(params: {
   labels?: string[];
   title?: string;
   remove?: boolean;
+  lastComment?: GithubAnchorProjection['lastComment'];
   mergeableState?: 'clean' | 'behind';
   requestedReviewerLogins?: string[];
   sourceUpdatedAt?: string;
@@ -96,6 +98,7 @@ export async function updateDashboardAnchor(params: {
           projection: {
             ...current,
             labels: params.labels ?? current.labels,
+            ...(params.lastComment && { lastComment: params.lastComment }),
             title: params.title ?? current.title,
             sourceUpdatedAt: params.sourceUpdatedAt ?? current.sourceUpdatedAt,
             ...(params.mergeableState

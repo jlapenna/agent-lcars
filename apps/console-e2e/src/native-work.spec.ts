@@ -669,11 +669,13 @@ test('Developer workspace answers GitHub without leaving the conversation', asyn
   const pane = page.getByRole('region', { name: 'Selected work' });
   await expect(pane).toContainText('Which retention window?');
   await page.getByLabel('Advance after resolving').uncheck();
-  await pane.getByRole('button', { name: 'Reply', exact: true }).click();
+  await pane
+    .getByRole('button', { name: 'Reply on GitHub', exact: true })
+    .click();
   await page
-    .getByPlaceholder('Reply to the agent...')
+    .getByRole('textbox', { name: 'GitHub comment' })
     .fill('Use thirty days and retain the audit trail.');
-  await page.getByRole('button', { name: 'Send reply' }).click();
+  await page.getByRole('button', { name: 'Post and hand off' }).click();
   await expect(
     pane.getByRole('status').filter({ hasText: 'Dispatched claude' }),
   ).toBeVisible();
