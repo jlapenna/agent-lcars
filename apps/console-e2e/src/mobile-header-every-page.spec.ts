@@ -226,6 +226,7 @@ const WORK_SUBPAGES = [
   { path: '/work/jobs', current: 'Jobs' },
   { path: '/work/jobs/credentials', current: 'Jobs' },
   { path: '/work/issues', current: 'Issue sources' },
+  { path: '/work/performance', current: 'Performance' },
 ] as const;
 
 usePopulatedFixtures();
@@ -271,6 +272,7 @@ test.describe('shared mobile header on every console page and view @mobile-layou
             'Schedules',
             'Jobs',
             'Issue sources',
+            'Performance',
           ]);
           await expect(subnav.locator('[aria-current="page"]')).toHaveText(
             subpage.current,
