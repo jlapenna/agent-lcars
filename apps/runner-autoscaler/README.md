@@ -240,6 +240,8 @@ attempt and deadline.
 
 - Implementation can deliver a PR, a justified no-op or a park. A human-owned
   PR needs a stamped comment after a push.
+  A GitHub reply that only answers a question can deliver the answer in
+  one stamped comment.
 - Native report Work gets the private file markers, full answer and recovery
   instructions without the implementation PR ending. A real blocker or a
   justified no-op still uses the two-line outcome record.
