@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import * as os from 'node:os';
+import * as path from 'node:path';
 
 import {
   type ArtifactSource,
@@ -6,6 +8,7 @@ import {
   DEFAULT_ARTIFACT_LIST_LIMIT,
 } from '@agent-lcars/work';
 
+import { appendHookLog } from '../hook/hook-log';
 import {
   defaultSessionEventsCommandDeps,
   executeSessionEventsCommand,
@@ -26,6 +29,7 @@ export const ARTIFACT_CLI_USAGE = [
 
 export interface ArtifactCommandDeps {
   readonly env: NodeJS.ProcessEnv;
+  readonly homeDir?: string;
   readonly stdout: (line: string) => void;
   readonly stderr: (line: string) => void;
   readonly fetchImpl?: typeof fetch;
@@ -135,6 +139,32 @@ function strFlag(
   return typeof v === 'string' ? v : undefined;
 }
 
+function hookLogSessionTag(env: NodeJS.ProcessEnv): string | undefined {
+  const raw = env['LCARS_HOOK_LOG_SESSION']?.trim();
+  if (!raw) return undefined;
+  const safe = raw.replace(/[^A-Za-z0-9_-]/gu, '').slice(0, 16);
+  return safe.length > 0 ? safe : undefined;
+}
+
+function hookLogStateDirectory(deps: ArtifactCommandDeps): string {
+  const home = deps.homeDir ?? deps.env['HOME'] ?? os.homedir();
+  return path.join(home, '.local', 'state', 'agent-lcars');
+}
+
+function classifyPublishFailure(error: unknown): string {
+  const msg = error instanceof Error ? error.message : String(error);
+  const httpMatch = /\bHTTP\s+(\d{3})\b/iu.exec(msg);
+  if (httpMatch) return `http_${httpMatch[1]}`;
+  if (/OUTLINE_AGENT_API_KEY|missing.*key|secret/iu.test(msg)) {
+    return 'missing_credential';
+  }
+  if (/ENOENT|no such file/iu.test(msg)) return 'file_not_found';
+  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|fetch failed|network/iu.test(msg)) {
+    return 'network_error';
+  }
+  return 'error';
+}
+
 export async function executeArtifactCommand(
   argv: readonly string[],
   deps: ArtifactCommandDeps,
@@ -165,31 +195,48 @@ export async function executeArtifactCommand(
       const asJson = flags.get('--json') === true;
 
       if (provider === 'outline') {
-        const result = await publishOutline(
-          {
-            title: strFlag(flags, '--title'),
-            doc: strFlag(flags, '--doc'),
-            replace: flags.get('--replace') === true,
-            forceReplace: flags.get('--force-replace') === true,
-            summary: strFlag(flags, '--summary'),
-            summaryFile: strFlag(flags, '--summary-file'),
-            collection: strFlag(flags, '--collection'),
-            viewer: strFlag(flags, '--viewer'),
-            watch: flags.has('--watch'),
-            noWatch: flags.get('--no-watch') === true,
-            files: positional,
-          },
-          {
-            env: deps.env,
-            fetchImpl: deps.fetchImpl,
-            transport,
-            readSecret: deps.readSecret,
-            watchDoc: deps.watchKey,
-          },
-        );
-        if (result.watchWarning) deps.stderr(result.watchWarning);
-        deps.stdout(asJson ? JSON.stringify(result) : result.url);
-        return 0;
+        const hookSession = hookLogSessionTag(deps.env);
+        try {
+          const result = await publishOutline(
+            {
+              title: strFlag(flags, '--title'),
+              doc: strFlag(flags, '--doc'),
+              replace: flags.get('--replace') === true,
+              forceReplace: flags.get('--force-replace') === true,
+              summary: strFlag(flags, '--summary'),
+              summaryFile: strFlag(flags, '--summary-file'),
+              collection: strFlag(flags, '--collection'),
+              viewer: strFlag(flags, '--viewer'),
+              watch: flags.has('--watch'),
+              noWatch: flags.get('--no-watch') === true,
+              files: positional,
+            },
+            {
+              env: deps.env,
+              fetchImpl: deps.fetchImpl,
+              transport,
+              readSecret: deps.readSecret,
+              watchDoc: deps.watchKey,
+            },
+          );
+          if (hookSession) {
+            appendHookLog(
+              hookLogStateDirectory(deps),
+              `${new Date().toISOString()} artifact delivered-publish ok session=${hookSession} files=${positional.length}`,
+            );
+          }
+          if (result.watchWarning) deps.stderr(result.watchWarning);
+          deps.stdout(asJson ? JSON.stringify(result) : result.url);
+          return 0;
+        } catch (error) {
+          if (hookSession) {
+            appendHookLog(
+              hookLogStateDirectory(deps),
+              `${new Date().toISOString()} artifact delivered-publish failed session=${hookSession} files=${positional.length} reason=${classifyPublishFailure(error)}`,
+            );
+          }
+          throw error;
+        }
       }
 
       if (provider === 'garage') {

@@ -551,7 +551,10 @@ export function scheduleDeliveredArtifactPublish(
   if (deps.spawnDetachedPublish) {
     deps.spawnDetachedPublish(publishArgs);
   } else {
-    spawnDetachedLcars(publishArgs, deps.env);
+    spawnDetachedLcars(publishArgs, {
+      ...deps.env,
+      LCARS_HOOK_LOG_SESSION: sessionId.slice(0, 8),
+    });
   }
   return { publishedPaths };
 }

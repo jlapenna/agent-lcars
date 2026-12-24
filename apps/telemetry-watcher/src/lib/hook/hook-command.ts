@@ -735,12 +735,18 @@ async function handleRuntimeHook(
   // admitted workstation session's final message links local/sandbox files
   // (e.g. sandbox:/mnt/data/...), publish them detached to Outline + LCARS.
   if (kind === 'stop' && !payload.isSubagent && !config.runner) {
-    scheduleDeliveredArtifactPublish(rawStdin, {
+    const delivered = scheduleDeliveredArtifactPublish(rawStdin, {
       env: deps.env,
       homeDir: deps.homeDirectory,
       runtime,
       transcriptPath: payload.transcriptPath,
     });
+    if (delivered.publishedPaths.length > 0) {
+      log(
+        'delivered-publish',
+        `session=${sessionTag} scheduled files=${delivered.publishedPaths.length}`,
+      );
+    }
   }
 
   // The terminal lookup runs herdr-core, so it happens before the session
