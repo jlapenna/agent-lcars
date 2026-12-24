@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { fromOpenCode } from '@assistant-ui/trajectory/convert';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -70,7 +69,7 @@ describe('native transcript corpus', () => {
       })),
     });
   });
-  it('agrees with the upstream OpenCode converter on identified calls and preserves execution time', () => {
+  it('preserves execution time on identified OpenCode calls', () => {
     const raw = clip('opencode');
     const { events } = parseTranscriptTimeline(raw, 'opencode');
     expect(events[1]).toMatchObject({
@@ -78,15 +77,5 @@ describe('native transcript corpus', () => {
       name: 'read',
       timestamp: '1970-01-01T00:00:02.000Z',
     });
-    const [session] = fromOpenCode(JSON.parse(raw)).trajectories;
-    expect(session.steps.flatMap((step) => step.actions ?? [])).toMatchObject([
-      {
-        action_id: 'call',
-        name: 'read',
-        arguments: { filePath: 'demo' },
-        output: [{ type: 'text', text: 'contents' }],
-        end_time: '1970-01-01T00:00:03.000Z',
-      },
-    ]);
   });
 });

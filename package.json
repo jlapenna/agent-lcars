@@ -27,7 +27,7 @@
     "node": ">=26.13.0 <27"
   },
   "dependencies": {
-    "@assistant-ui/trajectory": "^0.1.4",
+    "@assistant-ui/trajectory": "^0.1.3",
     "@google-cloud/firestore": "^9.4.1",
     "@google-cloud/pubsub": "^6.4.1",
     "@google-cloud/storage": "^9.0.0",
