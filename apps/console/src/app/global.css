@@ -5155,6 +5155,18 @@ a.lcars-readout .lcars-readout__detail {
     border: 0;
   }
 
+  .period-comparison[data-stack] tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow-wrap: anywhere;
+  }
+
+  .period-comparison[data-stack] tbody th {
+    grid-column: 1 / -1;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+
   .data-table[data-stack] td.ops-cell-clip {
     grid-column: 1 / -1;
     width: auto;

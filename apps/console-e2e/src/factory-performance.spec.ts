@@ -12,9 +12,13 @@ test('compares acceptance coverage and traces a verification to its Work', async
   try {
     await page.goto('/work/performance');
     const table = page.getByRole('table', { name: 'Factory outcomes' });
+    const coverage = table
+      .getByRole('row')
+      .filter({ hasText: 'Acceptance coverage' });
+    await expect(coverage).toContainText('100%');
     await expect(
-      table.getByRole('row').filter({ hasText: 'Acceptance coverage' }),
-    ).toContainText('100%');
+      table.getByRole('columnheader', { name: 'Previous 7 days' }),
+    ).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Verification', exact: true }),
     ).toHaveAttribute('href', '/work/' + NATIVE_WORK_ID);
@@ -24,6 +28,20 @@ test('compares acceptance coverage and traces a verification to its Work', async
     await expect(
       page.getByText(/Work evidence appears on the delivered PR/),
     ).toBeVisible();
+
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 720 });
+      await coverage.scrollIntoViewIfNeeded();
+      await expect(coverage).toBeInViewport({ ratio: 1 });
+      await expect(
+        coverage.getByRole('cell', { name: /Last 7 days.*100%/ }),
+      ).toBeInViewport({ ratio: 1 });
+      await expect(
+        coverage.getByRole('cell', {
+          name: /Previous 7 days.*0 of 0 criteria/,
+        }),
+      ).toBeInViewport({ ratio: 1 });
+    }
   } finally {
     await clear();
   }

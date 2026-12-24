@@ -23,6 +23,8 @@ import { WorkSubnav } from '../work-subnav';
 import { metrics, week } from './metrics';
 
 type Summary = ReturnType<typeof metrics>;
+const currentPeriod = 'Last 7 days';
+const previousPeriod = 'Previous 7 days';
 const pct = (n?: number) => (n === undefined ? UNAVAILABLE : n + '%');
 function values(s: Summary) {
   return [
@@ -59,7 +61,7 @@ function values(s: Summary) {
 function Receipt({ row }: { row: Outcome }) {
   const done = row.state === 'recovered' || row.state === 'verified';
   return (
-    <Stack gap={4}>
+    <Stack gap={4} className="ops-wrap">
       <Group gap="xs">
         <StateMark tone={done ? 'ok' : row.due ? 'busy' : 'warn'}>
           {row.state}
@@ -178,29 +180,35 @@ async function Performance() {
             <Text>Cost data is incomplete.</Text>
           )}
           <DataTable
+            stack
+            className="period-comparison"
             aria-label="Factory outcomes"
-            minWidth={540}
-            scrollLabel="Compare delivery periods"
           >
             <TableThead>
               <TableTr>
                 <TableTh>Metric</TableTh>
-                <TableTh>Last 7 days</TableTh>
-                <TableTh>Previous 7 days</TableTh>
+                <TableTh>{currentPeriod}</TableTh>
+                <TableTh>{previousPeriod}</TableTh>
               </TableTr>
             </TableThead>
             <TableTbody>
               {current.map(([label, value, note], i) => (
                 <TableTr key={label}>
-                  <TableTh>{label}</TableTh>
+                  <TableTh scope="row">{label}</TableTh>
                   <TableTd>
+                    <Text hiddenFrom="sm" size="xs" c="dimmed">
+                      {currentPeriod}
+                    </Text>
                     <Text fw={600}>{value}</Text>
                     <Text size="xs" c="dimmed">
                       {note}
                     </Text>
                   </TableTd>
                   <TableTd>
-                    {previous[i]?.[1]}
+                    <Text hiddenFrom="sm" size="xs" c="dimmed">
+                      {previousPeriod}
+                    </Text>
+                    <Text>{previous[i]?.[1]}</Text>
                     <Text size="xs" c="dimmed">
                       {previous[i]?.[2]}
                     </Text>
@@ -237,11 +245,11 @@ async function Performance() {
 
 export default consolePage({
   current: 'work',
-  title: 'Factory Performance',
+  title: 'Performance',
   access: 'signed-in',
   render({ session }) {
     return {
-      subtitle: 'Verification, regression capture and recovery',
+      subtitle: 'Factory verification, regression capture and recovery',
       body: (
         <>
           <WorkSubnav current="performance" />
