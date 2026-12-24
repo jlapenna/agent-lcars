@@ -6,20 +6,32 @@ import { controlPlaneRepository } from '@/lib/deployment';
 
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
+import { LiveDashboard } from '../../live-dashboard';
 import { OpsPanel, StateMark } from '../../ops-primitives';
 import { context } from '../context';
 import { WorkSubnav } from '../work-subnav';
 import { getWorkflow, listWorkflows } from './actions';
 import { DependencyGraph } from './dependency-graph';
 import { ExampleGraph } from './example-graph';
-import { Outcomes, progress, workflowSpend } from './outcomes';
+import { type InspectionQuery, workflowTelemetry } from './inspection';
+import { Outcomes, progress } from './outcomes';
 import { tone } from './tone';
 import { WorkflowControls } from './workflow-controls';
 
-async function Detail({ view }: { view: WorkflowView }) {
+type Query = InspectionQuery & { id?: string };
+type Access = { isAdmin: boolean; query: Query };
+async function Detail({
+  view,
+  isAdmin,
+  query,
+}: { view: WorkflowView } & Access) {
   const ctx = await context();
-  const runs = view.steps.flatMap((s) => (s.runId ? [s.runId] : []));
-  const spend = workflowSpend(view.steps, await ctx.sessionDocsForRuns(runs));
+  const { spend, inspection } = await workflowTelemetry(
+    view.steps,
+    isAdmin,
+    query,
+    ctx.sessionDocsForRuns,
+  );
   return (
     <OpsPanel
       title={view.plan.title}
@@ -37,7 +49,15 @@ async function Detail({ view }: { view: WorkflowView }) {
         </Text>
         {view.reason && <Text>{view.reason}</Text>}
         <Outcomes view={view} now={ctx.now().getTime()} spend={spend} />
-        <DependencyGraph key={view.id} plan={view.plan} results={view.steps} />
+        {isAdmin && <LiveDashboard />}
+        <DependencyGraph
+          inspection={inspection}
+          workflowId={isAdmin ? view.id : undefined}
+          query={isAdmin ? query : undefined}
+          key={view.id}
+          plan={view.plan}
+          results={view.steps}
+        />
         <details>
           <summary>All steps</summary>
           <Stack>
@@ -93,13 +113,14 @@ async function Detail({ view }: { view: WorkflowView }) {
   );
 }
 
-async function Content({ id }: { id?: string }) {
+async function Content({ query, isAdmin }: Access) {
+  const { id } = query;
   if (id !== undefined) {
     if (!workIdSchema.safeParse(id).success)
       return <Text>Invalid workflow id.</Text>;
     const [err, view] = await getWorkflow({ id });
     if (err) return <Text>Could not load workflow. {err.message}</Text>;
-    return <Detail view={view} />;
+    return <Detail view={view} query={query} isAdmin={isAdmin} />;
   }
   const [err, data] = await listWorkflows({});
   if (err) return <Text>Could not load workflows. {err.message}</Text>;
@@ -135,20 +156,20 @@ async function Content({ id }: { id?: string }) {
   );
 }
 
-export default consolePage<{ searchParams: Promise<{ id?: string }> }>({
+export default consolePage<{ searchParams: Promise<Query> }>({
   current: 'work',
   title: 'Workflows',
   loadingRows: 4,
   access: 'signed-in',
-  async render({ route }) {
-    const { id } = await route.searchParams;
+  async render({ route, session }) {
+    const query = await route.searchParams;
     return {
       subtitle: 'Dependent Work items',
       body: (
         <>
           <WorkSubnav current="workflows" />
           <ConsoleWorkspace ariaLabel="Workflows">
-            <Content id={id} />
+            <Content query={query} isAdmin={session.user?.isAdmin === true} />
           </ConsoleWorkspace>
         </>
       ),

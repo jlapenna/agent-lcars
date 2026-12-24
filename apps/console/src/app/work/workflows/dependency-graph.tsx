@@ -2,11 +2,14 @@
 
 import type { WorkflowPlan, WorkflowResult } from '@agent-lcars/work';
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useRef, useState, useTransition } from 'react';
 
 import { StateMark } from '../../ops-primitives';
 import styles from './dependency-graph.module.css';
-import { graphLayout, nodeHeight } from './graph-layout';
+import { graphLayout, nodeHeight, preferredStep } from './graph-layout';
+import type { Attempt, Inspection, InspectionQuery } from './inspection';
+import { drillLink, StepInspector } from './step-inspector';
 import { tone } from './tone';
 
 type Step = WorkflowPlan['steps'][number];
@@ -30,26 +33,56 @@ function condition(step: Step) {
   return conditions[step.when];
 }
 
-export function DependencyGraph({
-  plan,
-  results,
-}: {
+type GraphProps = {
   plan: WorkflowPlan;
   results?: WorkflowResult[];
-}) {
-  const graph = graphLayout(plan.steps);
-  const [selection, select] = useState<string>();
+  inspection?: Inspection;
+  workflowId?: string;
+  query?: InspectionQuery;
+  sample?: Attempt;
+};
+export function DependencyGraph(props: GraphProps) {
+  return props.workflowId ? (
+    <LiveGraph {...props} workflowId={props.workflowId} />
+  ) : (
+    <Graph {...props} />
+  );
+}
+function LiveGraph(props: GraphProps & { workflowId: string }) {
+  const router = useRouter();
+  const [pending, transition] = useTransition();
+  function navigate(key: string) {
+    transition(() =>
+      router.replace(drillLink(props.workflowId, key), { scroll: false }),
+    );
+  }
+  return <Graph {...props} pending={pending} navigate={navigate} />;
+}
+function Graph({
+  plan,
+  results,
+  inspection,
+  workflowId,
+  query,
+  sample,
+  pending,
+  navigate,
+}: GraphProps & { pending?: boolean; navigate?: (key: string) => void }) {
+  const height = inspection?.badges.length ? nodeHeight + 42 : nodeHeight;
+  const graph = graphLayout(plan.steps, height);
+  const [selection, setSelection] = useState<string>();
+  const select = navigate ?? setSelection;
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const states = new Map(results?.map((r) => [r.key, r]));
-  const first =
-    results?.find((r) => ['blocked', 'failed', 'parked'].includes(r.state)) ??
-    results?.find((r) => r.state === 'waiting');
+  const selectedKey =
+    inspection?.current?.key ?? selection ?? preferredStep(results);
   const selected =
-    graph.nodes.find((n) => n.step.key === (selection ?? first?.key)) ??
-    graph.nodes[0];
+    graph.nodes.find((n) => n.step.key === selectedKey) ?? graph.nodes[0];
   if (!selected) return null;
   const { step } = selected;
   const current = states.get(step.key);
+  const attempt =
+    inspection?.current ?? (sample?.key === step.key ? sample : undefined);
   const workId = current?.workId ?? step.workId;
   const next = graph.nodes
     .filter((n) => n.step.needs.includes(step.key))
@@ -84,6 +117,33 @@ export function DependencyGraph({
       )
     );
   }
+  const overview = (
+    <>
+      {step.spec && (
+        <div>
+          {step.spec.title}
+          <div className={styles.meta}>
+            {step.spec.target.repo} · {step.spec.pipeline}
+          </div>
+        </div>
+      )}
+      <div>{condition(step)}</div>
+      {current?.reason && <div className={styles.reason}>{current.reason}</div>}
+      {workId && <Link href={'/work/' + workId}>Open Work · {workId}</Link>}
+      {workId && current?.mergeCommit && (
+        <Link href={'/work/' + workId + '#acceptance-' + current.mergeCommit}>
+          Check acceptance evidence
+        </Link>
+      )}
+      {current?.mergeCommit && (
+        <div>
+          Merged at <code>{current.mergeCommit}</code>
+        </div>
+      )}
+      {neighbors('Requires', step.needs)}
+      {neighbors('Leads to', next)}
+    </>
+  );
   return (
     <section className={styles.graph} aria-label="Step dependencies">
       <div className={styles.heading}>
@@ -93,7 +153,8 @@ export function DependencyGraph({
           to {plan.parallelism} at once
         </span>
       </div>
-      <div className={styles.split}>
+      {inspection && <div className={styles.meta}>{inspection.summary}</div>}
+      <div className={styles.split} aria-busy={pending}>
         <div className={styles.viewport}>
           <div
             className={styles.canvas}
@@ -124,6 +185,7 @@ export function DependencyGraph({
             {graph.nodes.map((node) => {
               const item = node.step;
               const state = states.get(item.key)?.state;
+              const badge = inspection?.badges.find((b) => b.key === item.key);
               return (
                 <button
                   key={item.key}
@@ -137,6 +199,8 @@ export function DependencyGraph({
                     item.key,
                     state,
                     condition(item),
+                    badge?.label,
+                    badge?.gates && 'Proofs ' + badge.gates,
                     item.needs.join(', '),
                   ]
                     .filter(Boolean)
@@ -151,7 +215,7 @@ export function DependencyGraph({
                     left: (100 * node.x) / graph.width + '%',
                     top: node.y,
                     width: (100 * graph.nodeWidth) / graph.width + '%',
-                    height: nodeHeight,
+                    height,
                   }}
                   onClick={() => select(item.key)}
                 >
@@ -171,6 +235,12 @@ export function DependencyGraph({
                         <span>{labels[item.when]}</span>
                       )}
                   </span>
+                  {badge && (
+                    <>
+                      <span className={styles.plan}>{badge.label}</span>
+                      <span>{badge.gates && 'Proofs · ' + badge.gates}</span>
+                    </>
+                  )}
                 </button>
               );
             })}
@@ -185,36 +255,30 @@ export function DependencyGraph({
           <div className={styles.heading}>
             <strong>{step.key}</strong>
             {current && (
-              <StateMark tone={tone(current.state)}>{current.state}</StateMark>
+              <StateMark tone={tone(current.state)}>
+                {query?.attempt !== undefined ? 'Latest · ' : ''}
+                {current.state}
+              </StateMark>
             )}
           </div>
-          {step.spec && (
-            <div>
-              {step.spec.title}
-              <div className={styles.meta}>
-                {step.spec.target.repo} · {step.spec.pipeline}
-              </div>
-            </div>
-          )}
-          <div>{condition(step)}</div>
-          {current?.reason && (
-            <div className={styles.reason}>{current.reason}</div>
-          )}
-          {workId && <Link href={'/work/' + workId}>Open Work · {workId}</Link>}
-          {workId && current?.mergeCommit && (
-            <Link
-              href={'/work/' + workId + '#acceptance-' + current.mergeCommit}
+          {pending && <span role="status">Loading step…</span>}
+          {attempt ? (
+            <StepInspector
+              key={JSON.stringify([
+                attempt.key,
+                query?.attempt,
+                query?.session,
+                query?.tab,
+              ])}
+              id={workflowId}
+              current={attempt}
+              query={query}
             >
-              Check acceptance evidence
-            </Link>
+              {overview}
+            </StepInspector>
+          ) : (
+            overview
           )}
-          {current?.mergeCommit && (
-            <div>
-              Merged at <code>{current.mergeCommit}</code>
-            </div>
-          )}
-          {neighbors('Requires', step.needs)}
-          {neighbors('Leads to', next)}
         </div>
       </div>
     </section>

@@ -1,13 +1,14 @@
-import type { WorkflowPlan } from '@agent-lcars/work';
+import type { WorkflowPlan, WorkflowResult } from '@agent-lcars/work';
 
 export const nodeHeight = 78;
 const gap = 48;
-const pitch = nodeHeight + gap;
+
 const column = 208;
 
 // Plan validation guarantees a DAG. Longest paths put every prerequisite
 // above its consumers even when the plan lists consumers first.
-export function graphLayout(steps: WorkflowPlan['steps']) {
+export function graphLayout(steps: WorkflowPlan['steps'], height = nodeHeight) {
+  const pitch = height + gap;
   const byKey = new Map(steps.map((step) => [step.key, step]));
   const ranks = new Map<string, number>();
   function rank(key: string): number {
@@ -46,7 +47,7 @@ export function graphLayout(steps: WorkflowPlan['steps']) {
     to.step.needs.map((key) => {
       const from = positions.get(key);
       if (!from) throw new Error('Missing graph node ' + key);
-      const y = from.y + nodeHeight;
+      const y = from.y + height;
       const mid = y + gap / 2;
       const side = lane.get(key);
       const d =
@@ -64,4 +65,11 @@ export function graphLayout(steps: WorkflowPlan['steps']) {
     minWidth: widest * 134 + margin,
     nodeWidth: column - 18,
   };
+}
+
+export function preferredStep(results?: WorkflowResult[]) {
+  return (
+    results?.find((r) => ['blocked', 'failed', 'parked'].includes(r.state)) ??
+    results?.find((r) => r.state === 'waiting')
+  )?.key;
 }
