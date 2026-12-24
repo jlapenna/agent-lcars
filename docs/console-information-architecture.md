@@ -826,16 +826,9 @@ Recorded deviations:
 - Live runs, finished runs, sessions, work items, decisions, item runs,
   schedules, spend and runners each draw their rows with their one
   component. `design-system-contract.test.ts` fails when another file
-  draws one of their rows (by its row test ids and classes), when the
-  owner draws a form or view's row a second time (it counts each row's
-  root test id or class in the owner file), or when a retired row
-  component (`LiveRunRow`, `CliSessionRow`, `SessionCard`, `SessionsList`,
-  `WorkCard`, `CompactItemRow`, `QueueItemRow`, `NativeDecisionRow`,
-  `ScheduleCard`, `IssueLedgerTableCompact`, `WeekLedgerTableCompact`)
-  returns. A list keeps its own head, grouping, paging and disclosure;
-  `RunsTable` and the ledgers' tables are lists that draw `RunRow` and
-  `LedgerRow`. The count cannot tell a second drawing from a new form
-  added on purpose; adding one updates its count.
+  draws one of their rows (by its row test ids and classes). A list keeps
+  its own head, grouping, paging and disclosure; `RunsTable` and the
+  ledgers' tables are lists that draw `RunRow` and `LedgerRow`.
 - Not under the guard, each drawn once by one list:
   - A job's entry is an inline list item in `work/jobs/jobs-panel.tsx`
     with no test id or class of its own to guard; it becomes a row
