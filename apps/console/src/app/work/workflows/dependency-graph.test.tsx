@@ -207,3 +207,88 @@ it('labels the example outcomes and keeps sample steps separate from live work',
   expect(screen.queryByRole('link')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Start workflow' })).toBeNull();
 });
+
+it('preserves the Plan tab as sessions arrive and resets observations between attempts', () => {
+  const root = {
+    sessionId: 's1',
+    agent: 'codex' as const,
+    lastActivityAt: '2026-01-01T00:00:00Z',
+    liveness: 'live' as const,
+    delegated: false,
+  };
+  const initial = {
+    format: 'egm-lite' as const,
+    totalSteps: 1,
+    completedSteps: 0,
+    inProgressSteps: 1,
+    failedSteps: 0,
+    skippedSteps: 0,
+    steps: [{ title: 'Wire endpoint', status: 'in_progress' as const }],
+  };
+  const completed = {
+    ...initial,
+    completedSteps: 1,
+    inProgressSteps: 0,
+    steps: [{ title: 'Wire endpoint', status: 'completed' as const }],
+  };
+  const show = (
+    attempt: number,
+    snapshot?: typeof initial | typeof completed,
+  ) => (
+    <MantineProvider>
+      <DependencyGraph
+        plan={plan}
+        workflowId={id}
+        query={{ step: 'api' }}
+        inspection={{
+          summary: 'Current runs',
+          badges: [],
+          current: {
+            key: 'api',
+            attempts: [attempt],
+            attempt,
+            runId: 'work:item/r' + attempt,
+            session: snapshot ? root : undefined,
+            plan: snapshot,
+          },
+        }}
+      />
+    </MantineProvider>
+  );
+  const { rerender } = render(show(1));
+  const detail = within(screen.getByRole('group', { name: 'Selected step' }));
+  fireEvent.click(detail.getByRole('button', { name: 'Plan' }));
+  rerender(show(1, initial));
+  expect(detail.getByText('Wire endpoint')).toBeVisible();
+  expect(
+    detail.getByRole('link', { name: 'Open plan in session' }),
+  ).toHaveAttribute('href', '/sessions/s1#plan');
+  expect(detail.getByRole('link', { name: 'Permalink' })).toHaveAttribute(
+    'href',
+    '/work/workflows?id=' + id + '&step=api&tab=Plan&attempt=1&session=s1',
+  );
+  rerender(show(1, completed));
+  expect(detail.getByText(/Last change observed/)).toBeVisible();
+  rerender(show(2, initial));
+  expect(detail.queryByText(/Last change observed/)).toBeNull();
+  expect(
+    detail.getByRole('button', { name: 'Plan', pressed: true }),
+  ).toBeVisible();
+});
+
+it('opens the sample plan and proof without manufacturing any live links', () => {
+  render(
+    <MantineProvider>
+      <ExampleGraph />
+    </MantineProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /^ui · .*EGM Lite/ }));
+  const step = within(screen.getByRole('group', { name: 'Selected step' }));
+  fireEvent.click(step.getByRole('button', { name: 'Plan' }));
+  expect(step.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+  fireEvent.click(step.getByRole('button', { name: 'Evidence' }));
+  expect(step.getByText('pending')).toBeVisible();
+  expect(step.getByText('Waiting for the preview deployment')).toBeVisible();
+  fireEvent.click(step.getByRole('button', { name: 'Session' }));
+  expect(step.queryByRole('link')).toBeNull();
+});

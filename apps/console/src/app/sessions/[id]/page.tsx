@@ -180,7 +180,11 @@ function SessionDetailViewContent({
             <SessionHeader doc={detail.doc} now={generatedAt} />
           </OpsPanel>
 
-          {detail.doc.plan && <SessionPlanPanel plan={detail.doc.plan} />}
+          {detail.doc.plan && (
+            <div id="plan">
+              <SessionPlanPanel plan={detail.doc.plan} />
+            </div>
+          )}
 
           <div id="transcript">
             <LocalTranscript

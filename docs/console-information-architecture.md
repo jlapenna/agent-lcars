@@ -117,6 +117,16 @@ a labeled, read-only example so a new operator can inspect a split and join
 without creating Work. Show illustrative outcomes above that example graph
 and label them as sample data even when the list is empty.
 
+### Workflow inspection
+
+On a workflow detail page, admins see agent plan progress and proof status
+beside the dependency graph. Selecting a node keeps the graph in place.
+Overview explains dependencies and the latest Work outcome. Plan shows the
+session plan, Evidence shows reported proof gates, and Session identifies the
+run and related sessions. Links can select a step, attempt, session and view.
+Live refresh preserves the selection. The Split release example uses fictional
+data without session links. Job previews remain definition-only.
+
 ## Developer journeys
 
 Work Home is the developer workspace. The LCARS elbow frames a persistent

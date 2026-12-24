@@ -27,6 +27,20 @@ test('traces a workflow join by keyboard and previews a draft without submitting
     .getByRole('button', { name: /verify/ })
     .click();
   await expect(graph.getByText('After all prerequisites merge')).toBeVisible();
+  await graph.getByRole('button', { name: /^ui · .*EGM Lite/ }).click();
+  const step = graph.getByRole('group', { name: 'Selected step' });
+  await step.getByRole('button', { name: 'Plan' }).click();
+  await expect(step.getByRole('progressbar')).toHaveAttribute(
+    'aria-valuenow',
+    '1',
+  );
+  await expect(step.getByText('Wire the endpoint')).toBeVisible();
+  await step.getByRole('button', { name: 'Evidence' }).click();
+  await expect(step.getByText('pending', { exact: true })).toBeVisible();
+  await expect(
+    step.getByText('Waiting for the preview deployment'),
+  ).toBeVisible();
+  await expect(step.getByRole('link')).toHaveCount(0);
   await page.getByRole('button', { name: 'New workflow' }).click();
   const dialog = page.getByRole('dialog', { name: 'New workflow' });
   await expect(

@@ -15,7 +15,7 @@ describe('refreshDashboard', () => {
     revalidatePath.mockReset();
   });
 
-  it.each(['/', '/inbox', '/agents', '/sessions', '/work'])(
+  it.each(['/', '/inbox', '/agents', '/sessions', '/work', '/work/workflows'])(
     'refreshes the live route %s',
     async (path) => {
       await refreshDashboard(path);
