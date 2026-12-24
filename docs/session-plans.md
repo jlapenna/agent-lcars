@@ -82,6 +82,9 @@ present in the same session:
 - If a file-backed EGM design doc has no step checkboxes of its own and the
   agent tracks live execution via native plan tool calls, the live step list is
   kept while preserving the EGM format label, `sourcePath`, and proofs.
+- Proofs sharing a kind, label and path keep the latest report. Proofs from
+  files and companion reports take the 10 slots before those already on the
+  tool or existing plan.
 - When a lifecycle-only hook event arrives without a new summary, any existing
   `plan` on the stored `SessionDoc` is preserved.
 

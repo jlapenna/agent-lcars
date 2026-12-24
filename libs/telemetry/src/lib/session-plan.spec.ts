@@ -399,6 +399,36 @@ describe('session-plan', () => {
     ).toEqual(freshExtraProofs[0]);
   });
 
+  it('keeps a new file proof when the existing plan already fills every slot', () => {
+    const existingPlan = buildSessionPlan({
+      format: 'egm-lite',
+      steps: [{ title: 'Step 1', status: 'completed' }],
+      proofs: Array.from({ length: MAX_SESSION_PLAN_PROOFS }, (_, i) => ({
+        label: `Check ${i + 1}`,
+        kind: 'verification' as const,
+        status: 'passed' as const,
+      })),
+    });
+    const failed = {
+      label: 'Spec Review',
+      kind: 'spec-review' as const,
+      status: 'failed' as const,
+    };
+    const filePlan = buildSessionPlan({
+      format: 'egm-lite',
+      steps: [{ title: 'Step 1', status: 'completed' }],
+      proofs: [failed],
+    });
+
+    for (const merged of [
+      mergeSessionPlans(filePlan, existingPlan),
+      mergeSessionPlans(undefined, existingPlan, [failed]),
+    ]) {
+      expect(merged?.proofs).toHaveLength(MAX_SESSION_PLAN_PROOFS);
+      expect(merged?.proofs).toContainEqual(failed);
+    }
+  });
+
   it('drops malformed plan on parseSessionDoc without breaking session read', () => {
     const summary = {
       sessionId: 'sess-1',

@@ -461,22 +461,25 @@ export function mergeSessionPlans(
   toolPlan: SessionPlan | undefined,
   extraProofs?: readonly SessionPlanProof[],
 ): SessionPlan | undefined {
+  const freshProofs = [...(filePlan?.proofs ?? []), ...(extraProofs ?? [])];
+  // `buildSessionPlan` assigns capped slots on a key's first occurrence and
+  // keeps its last value, so fresh proofs both lead and close the list.
   const combinedProofs = [
+    ...freshProofs,
     ...(toolPlan?.proofs ?? []),
-    ...(filePlan?.proofs ?? []),
-    ...(extraProofs ?? []),
+    ...freshProofs,
   ];
 
   if (!filePlan && !toolPlan) return undefined;
 
   if (filePlan && !toolPlan) {
-    return combinedProofs.length > (filePlan.proofs?.length ?? 0)
+    return extraProofs?.length
       ? rebuildPlan(filePlan, { proofs: combinedProofs })
       : filePlan;
   }
 
   if (!filePlan && toolPlan) {
-    return combinedProofs.length > (toolPlan.proofs?.length ?? 0)
+    return extraProofs?.length
       ? rebuildPlan(toolPlan, { proofs: combinedProofs })
       : toolPlan;
   }
