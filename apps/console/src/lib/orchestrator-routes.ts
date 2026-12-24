@@ -76,6 +76,8 @@ import type { WorkEventResumeDeps } from './work-event-resume';
  */
 
 export interface OrchestratorRouteDeps {
+  registerFactoryMerge?: (payload: unknown) => Promise<void>;
+  executeFactory?: (deadline: number) => Promise<void>;
   reconcileWorkflows?: (deadline: number) => Promise<void>;
   store: OrchestratorStore;
   sessionDocsForRuns?: WorkEventResumeDeps['sessionDocsForRuns'];
@@ -529,6 +531,8 @@ export async function handleWebhookDelivery(
       );
     }
     // A failed withdrawal throws: the delivery is retried rather than lost.
+    if (input.event === 'pull_request')
+      await deps.registerFactoryMerge?.(input.payload);
     await withdrawFleetApproval(deps, input);
     await recoverStaleApprovalOnDismissal(deps, input);
     let interpreted = interpretDelivery(input);
@@ -1067,6 +1071,7 @@ export async function handleReconcile(
       deps.executeModelWork?.(modelDeadline),
       deps.executeRepositoryJobs?.(modelDeadline),
       deps.observeJobCredentials?.(),
+      deps.executeFactory?.(modelDeadline),
     ]);
     for (const result of maintenance)
       if (result.status === 'rejected') throw result.reason;

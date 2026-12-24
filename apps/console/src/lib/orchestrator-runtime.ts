@@ -34,6 +34,8 @@ import {
 } from '@/lib/work-provider-fallback';
 import { sessionDocsForRuns } from '@/lib/work-sessions';
 
+import { maintainFactory } from './factory-runtime';
+import { registerMerge } from './factory-store';
 import { reconcileFleetTriage } from './fleet-triage-work';
 import { withdrawApprovalOrBlock } from './github-review-dismissal';
 import {
@@ -292,6 +294,9 @@ export function createOrchestratorRuntime(): OrchestratorRouteDeps {
     ...(isE2eTesting()
       ? {}
       : {
+          registerFactoryMerge: registerMerge,
+          executeFactory: (deadline) =>
+            maintainFactory(createOrchestratorRuntime(), deadline),
           recoverStaleLcarsApproval: async (input) => {
             if (await reconcileStaleApproval(input)) {
               await cached?.reconcilePullRequestRemediation?.({

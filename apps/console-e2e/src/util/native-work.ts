@@ -286,3 +286,37 @@ export async function seedTaskDelivery(merged = false, failed = false) {
     },
   });
 }
+
+/** One receipt in the local demo database. No worker or paid dispatch. */
+export async function seedFactoryReceipt() {
+  const db = new Firestore(emulatorOptions());
+  const ref = db.collection('orchestrator-factory').doc('browser-delivery');
+  await ref.set({
+    kind: 'delivery',
+    at: new Date().toISOString(),
+    state: 'verified',
+    repo: 'jlapenna/agent-lcars',
+    number: 4255,
+    head: 'a'.repeat(40),
+    first: true,
+    interventions: 0,
+    total: 1,
+    passed: 1,
+    verification: NATIVE_WORK_ID,
+    tests: [
+      {
+        index: 1,
+        source: 'isolated',
+        test: 'Work evidence appears on the delivered PR',
+        status: 'passed',
+      },
+    ],
+  });
+  return async () => {
+    try {
+      await ref.delete();
+    } finally {
+      await db.terminate();
+    }
+  };
+}

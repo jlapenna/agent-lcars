@@ -92,6 +92,19 @@ test.describe('Work operator access', () => {
     await expect(
       page.getByRole('region', { name: 'Repository jobs' }),
     ).toHaveCount(0);
+    await workPages
+      .getByRole('link', { name: 'Performance', exact: true })
+      .click();
+    await expect(page).toHaveURL('/work/performance');
+    await expect(
+      workPages.getByRole('link', { name: 'Performance', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(
+      page.getByRole('region', { name: 'Performance access' }),
+    ).toHaveText('Admin access is required to view Factory Performance.');
+    await expect(
+      page.getByRole('region', { name: 'Factory Performance' }),
+    ).toHaveCount(0);
     await page.goto(`/work/${NATIVE_WORK_ID}`);
     await expect(
       page.getByRole('heading', { name: NATIVE_WORK_TITLE, exact: true }),

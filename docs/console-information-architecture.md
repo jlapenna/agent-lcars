@@ -52,18 +52,19 @@ login sees Work alone. Settings stays in the menu and uses Developer navigation.
 | Sessions    | Finished runs and the session archive                                                                                                    | `/sessions`   |
 | Costs       | Spend and token ledgers                                                                                                                  | `/costs`      |
 
-Work has six sub-pages, shown as one sub-navigation row on each of them:
+Work has seven sub-pages, shown as one sub-navigation row on each of them:
 
-| Sub-page      | Shows                                                                         | Route              |
-| ------------- | ----------------------------------------------------------------------------- | ------------------ |
-| Home          | Start a task and act on recent work                                           | `/work`            |
-| Items         | Search, filter and page through the full list, stopped work and idle claims   | `/work?view=items` |
-| Workflows     | Start a plan, inspect step dependencies and child Work, and cancel the parent | `/work/workflows`  |
-| Schedules     | Recurring native work                                                         | `/work/schedules`  |
-| Jobs          | Repository jobs, their sources and credentials                                | `/work/jobs`       |
-| Issue sources | Issue sources that admit work                                                 | `/work/issues`     |
+| Sub-page      | Shows                                                                         | Route               |
+| ------------- | ----------------------------------------------------------------------------- | ------------------- |
+| Home          | Start a task and act on recent work                                           | `/work`             |
+| Items         | Search, filter and page through the full list, stopped work and idle claims   | `/work?view=items`  |
+| Workflows     | Start a plan, inspect step dependencies and child Work, and cancel the parent | `/work/workflows`   |
+| Schedules     | Recurring native work                                                         | `/work/schedules`   |
+| Jobs          | Repository jobs, their sources and credentials                                | `/work/jobs`        |
+| Issue sources | Issue sources that admit work                                                 | `/work/issues`      |
+| Performance   | Factory Performance and automated follow-ups (admin)                          | `/work/performance` |
 
-The row shows all six sub-pages to every visitor and marks the current one;
+The row shows all seven sub-pages to every visitor and marks the current one;
 `/work/jobs/credentials` marks Jobs. Each sub-page keeps its own access rule
 and says so when a login lacks it: Jobs needs `work.operator` with the `goose`
 pipeline, its credentials view `secrets.admin`.
@@ -1094,7 +1095,7 @@ result category and whitespace-normalized error. Keep other items separate.
 Show the number of items and repositories, time range, shared error, links
 to each item and available previous-day-of-execution outcomes for those jobs.
 Grouping is evidence
-of similarity only. Never infer a cause, pause a lane or retry from it.
+of similarity only. Never infer a cause or retry from similarity alone. See Factory Performance for diagnosis and verified recovery.
 
 Work detail shows acceptance for a delivered pull request and GitHub PR
 detail shows its own. Include the same check in Delivery on the admin task conversation. Link from workflow steps by captured merge commit. Load live GitHub evidence on demand through Check evidence. Show the reviewed revision,
@@ -1102,10 +1103,29 @@ review link, criteria, evidence, stale and unknown states separately from
 merge status. Retain prior reviews as history. A missing review, failed
 lookup or check without a result cannot establish success.
 
-Save as regression case previews the repository and source revision. Only
-explicit confirmation by an operator with Codex access starts normal Work to propose a fixture through a
+Save as regression case previews the repository and source revision. Manual capture requires
+confirmation by an operator with Codex access. Automatic capture shares its identity after a corrected failed criterion. Both start normal Work to propose a fixture through a
 protected PR. Use one deterministic Work id per repository, PR, head and merge time. Carry identifiers only across this boundary. For skill errors,
 use the repository's existing eval suite and format. For product defects,
 use the owning test suite. Keep raw sessions, private inputs, infrastructure
 failures and credentials out of fixtures. Verify the failure and correction
 where possible and report unavailable comparisons explicitly.
+
+## Factory Performance
+
+Work → Performance is an admin-only read of recent automation receipts.
+Compare this and the preceding seven-day interval, disclosing sample limits.
+Show links to source PRs, test evidence, regression and correction Work,
+diagnoses and retry progress. Acceptance detail overlays only matching
+review and head evidence and labels its source. Reading never starts Work.
+
+- Verified deliveries have all criteria passed. Divide attributed session
+  spend for priced verified PRs by those PRs, with price coverage and
+  estimated shares disclosed. Use the existing cost ledger.
+- First-attempt success means a verified PR whose first marked review
+  approved that revision. Coverage counts passed criteria over all criteria.
+- Human interventions count formal human change requests per delivery.
+- Recurrence counts diagnosed failure signatures seen on a previous day
+  in the sample. Recovery counts fully recovered groups over observed groups.
+- Empty denominators and missing data stay unavailable. List incomplete,
+  stopped and pending automation separately from successful outcomes.

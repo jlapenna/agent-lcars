@@ -3,10 +3,11 @@
 import { slotItemId } from '@agent-lcars/work';
 
 import { auth } from '@/auth';
-import { acceptanceHistory, assessAcceptance } from '@/lib/acceptance';
 import { createAdminAction } from '@/lib/auth-guards';
-import { REPO_HEADER } from '@/lib/github-app-tokens';
-import { getGithubClient, parseRepoFilterParam } from '@/lib/github-client';
+import { overlay } from '@/lib/factory';
+import { reviewSnapshot } from '@/lib/factory-github';
+import { deliveryEvidence } from '@/lib/factory-store';
+import { parseRepoFilterParam } from '@/lib/github-client';
 import { resolvePrincipal } from '@/lib/work-grants';
 
 import { getItem } from '../work/actions';
@@ -44,34 +45,16 @@ export async function inspectAcceptance(
     number <= 0
   )
     return null;
-  const client = getGithubClient();
-  const params = {
-    owner: watched.owner,
-    repo: watched.name,
-    pull_number: number,
-    headers: { [REPO_HEADER]: repo },
-  };
   try {
-    const reviews = await client.paginate(client.rest.pulls.listReviews, {
-      ...params,
-      per_page: 100,
-    });
-    const history = acceptanceHistory(reviews);
-    const { data: pr } = await client.rest.pulls.get(params);
-    const head = pr.head.sha;
-    const checks =
-      history[0]?.commit === head && history[0].rows.some((row) => row.check)
-        ? await client
-            .paginate(client.rest.checks.listForRef, {
-              owner: watched.owner,
-              repo: watched.name,
-              headers: params.headers,
-              ref: head,
-              per_page: 100,
-              filter: 'latest',
-            })
-            .catch(() => [])
-        : [];
+    const { pr, head, history, applicable, fingerprint } = await reviewSnapshot(
+      repo,
+      number,
+    );
+    const record =
+      pr.merged && history.length
+        ? await deliveryEvidence(repo, number, head).catch(() => undefined)
+        : undefined;
+    const match = record?.fingerprint === fingerprint ? record : undefined;
     return {
       head,
       regressionId:
@@ -81,7 +64,14 @@ export async function inspectAcceptance(
               new Date(pr.merged_at),
             )
           : undefined,
-      history: assessAcceptance(history.slice(0, 10), head, checks),
+      verification: match?.verification,
+      history: history.map((review) => ({
+        ...review,
+        rows: overlay(
+          review.rows,
+          review.stale ? [] : applicable(match?.tests ?? []),
+        ),
+      })),
     };
   } catch {
     return null;
