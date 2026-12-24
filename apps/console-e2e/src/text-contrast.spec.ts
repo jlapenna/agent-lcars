@@ -226,6 +226,7 @@ async function prepareContrastState(page: Page, name: string) {
         .getByTestId('session-header')
         .getByRole('button', { name: 'Preview report.md' }),
     ).toBeVisible();
+    await expect(page.getByTestId('session-plan-panel')).toBeVisible();
   } else if (name === 'Shuttlebay') {
     await expect(
       page.getByTestId('arc-lane-e2e-fixture-runners'),

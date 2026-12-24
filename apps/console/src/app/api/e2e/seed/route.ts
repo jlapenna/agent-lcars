@@ -103,6 +103,53 @@ function fixtureSessions(): CliSessionDoc[] {
       title: 'E2E fixture: live CLI session',
       artifacts: ['report.md', 'chart.png'],
       deliverables: { prNumbers: [], commitShas: [] },
+      plan: {
+        format: 'egm-lite',
+        title: 'EGM-Lite Checklist: Session Plan Coverage',
+        sourcePath: 'egm_lite_checklist.md',
+        totalSteps: 4,
+        completedSteps: 2,
+        inProgressSteps: 1,
+        failedSteps: 0,
+        skippedSteps: 0,
+        steps: [
+          {
+            title: 'Author canonical session-plans spec',
+            status: 'completed',
+            section: 'Phase 1',
+          },
+          {
+            title: 'Add EGM and multi-format plan parsers',
+            status: 'completed',
+            section: 'Phase 1',
+          },
+          {
+            title: 'Verify WCAG AA contrast on SessionPlanPanel',
+            status: 'in_progress',
+            section: 'Phase 2',
+          },
+          {
+            title: 'Verify mobile overflow at 390px',
+            status: 'pending',
+            section: 'Phase 2',
+          },
+        ],
+        proofs: [
+          {
+            label: 'Spec Review',
+            kind: 'spec-review',
+            status: 'passed',
+            detail: 'LGTM',
+          },
+          {
+            label: 'Empirical Tests',
+            kind: 'verification',
+            status: 'pending',
+            detail: '1 scheduled',
+          },
+        ],
+        updatedAt: liveLastActivityAt,
+      },
     },
     {
       sessionId: E2E_CLI_SESSION_IDS.idle,
