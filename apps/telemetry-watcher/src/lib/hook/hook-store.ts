@@ -78,6 +78,22 @@ function parseStored(data: unknown): SessionDoc | undefined {
   }
 }
 
+/** Firestore rejects non-strings, empty/whitespace IDs, slashes, dot segments,
+ * `__.*__` reserved names, and IDs over 1,500 UTF-8 bytes synchronously in
+ * `.doc(id)`. Validating up front keeps malformed spool records on the
+ * `'invalid'` drop path instead of retrying them forever. */
+export function isValidSessionDocumentId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    !value.includes('/') &&
+    value !== '.' &&
+    value !== '..' &&
+    !/^__.*__$/.test(value) &&
+    Buffer.byteLength(value, 'utf8') <= 1500
+  );
+}
+
 export function createHookEventWriter(
   options: HookWriterCredentials,
   databaseId = process.env['AGENT_TELEMETRY_DATABASE_ID'] ?? '(default)',
@@ -90,12 +106,23 @@ export function createHookEventWriter(
     ...(options.emulatorHost && { host: options.emulatorHost, ssl: false }),
   });
   return {
-    apply(event, now) {
-      const ref = firestore
-        .collection(SESSIONS_COLLECTION)
-        .doc(event.sessionId);
-      return firestore
-        .runTransaction(async (transaction) => {
+    async apply(event, now) {
+      if (
+        typeof event !== 'object' ||
+        event === null ||
+        Array.isArray(event) ||
+        !isValidSessionDocumentId(event.sessionId)
+      ) {
+        return 'invalid';
+      }
+      let ref;
+      try {
+        ref = firestore.collection(SESSIONS_COLLECTION).doc(event.sessionId);
+      } catch {
+        return 'invalid';
+      }
+      try {
+        return await firestore.runTransaction(async (transaction) => {
           const snapshot = await transaction.get(ref);
           const stored = snapshot.exists ? snapshot.data() : undefined;
           let payload: Record<string, unknown>;
@@ -117,11 +144,11 @@ export function createHookEventWriter(
           }
           transaction.set(ref, payload, { merge: true });
           return 'applied' as const;
-        })
-        .catch((error: unknown) => {
-          if (isTransientFirestoreError(error)) throw error;
-          return 'invalid' as const;
         });
+      } catch (error: unknown) {
+        if (isTransientFirestoreError(error)) throw error;
+        return 'invalid';
+      }
     },
   };
 }

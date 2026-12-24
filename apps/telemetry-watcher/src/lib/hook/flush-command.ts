@@ -12,7 +12,11 @@ import {
 } from './hook-config';
 import { appendHookLog } from './hook-log';
 import { hookSessionLockPath, markHookSessionDelivered } from './hook-state';
-import { createHookEventWriter, type HookEventWriter } from './hook-store';
+import {
+  createHookEventWriter,
+  type HookEventWriter,
+  isValidSessionDocumentId,
+} from './hook-store';
 import { drainSpool, spoolPath } from './spool';
 
 /**
@@ -63,6 +67,22 @@ export async function runFlush(deps: FlushDependencies): Promise<FlushResult> {
   }
   const writer = await deps.createWriter(config.writer);
   const result = await drainSpool(spoolPath(stateDirectory), async (event) => {
+    const record =
+      typeof event === 'object' && event !== null && !Array.isArray(event)
+        ? (event as Record<string, unknown>)
+        : undefined;
+    const rawSessionId = record?.['sessionId'];
+    const rawKind = record?.['kind'];
+    const dropInvalid = (): 'drop' => {
+      appendHookLog(
+        stateDirectory,
+        `${deps.now().toISOString()} flush drop invalid session=${typeof rawSessionId === 'string' ? rawSessionId.slice(0, 8) : undefined} kind=${typeof rawKind === 'string' ? rawKind : undefined}`,
+      );
+      return 'drop';
+    };
+    if (!isValidSessionDocumentId(rawSessionId)) {
+      return dropInvalid();
+    }
     const sessionEvent = event as SessionEventV1;
     let outcome: Awaited<ReturnType<HookEventWriter['apply']>>;
     try {
@@ -76,11 +96,7 @@ export async function runFlush(deps: FlushDependencies): Promise<FlushResult> {
       return 'retry';
     }
     if (outcome === 'invalid') {
-      appendHookLog(
-        stateDirectory,
-        `${deps.now().toISOString()} flush drop invalid session=${sessionEvent.sessionId?.slice(0, 8)} kind=${sessionEvent.kind}`,
-      );
-      return 'drop';
+      return dropInvalid();
     }
     // Under the hook's per-session lock, so this read-modify-write cannot
     // drop a field (`seq`, `repoScoped`) a concurrent hook just wrote.
