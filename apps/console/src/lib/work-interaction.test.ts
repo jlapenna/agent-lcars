@@ -1,6 +1,6 @@
 import {
-  interactionSchema,
   formSchema,
+  interactionSchema,
   invalidField,
   slackPolicySchema,
 } from '@agent-lcars/work';

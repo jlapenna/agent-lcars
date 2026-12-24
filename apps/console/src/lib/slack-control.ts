@@ -4,14 +4,14 @@ import { z } from 'zod';
 
 import { operation, type SlackControl } from './slack-control-schema';
 export {
-  type SlackControl,
   controlMeta,
+  type SlackControl,
   slackControlSchema,
 } from './slack-control-schema';
 import { grantForPrincipal } from './work-grants';
 import type { WorkContext } from './work-mint';
-import { workRouter } from './work-router';
 import { requestReply } from './work-reply';
+import { workRouter } from './work-router';
 import { denied, resolveRoute, slackActor } from './work-slack';
 
 export type SlackView = InteractionView & {

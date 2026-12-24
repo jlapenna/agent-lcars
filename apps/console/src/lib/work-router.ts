@@ -67,9 +67,9 @@ import {
   authorizeProviderFallback,
   readReviewQueueHolds,
 } from './work-provider-fallback';
-import { refreshSlackWork } from './work-slack';
 import { requestReply } from './work-reply';
 import { freshSessionParams, issueContinuation } from './work-resume-session';
+import { refreshSlackWork } from './work-slack';
 import { workflowRouter } from './workflow-router';
 
 export type { WorkContext } from './work-mint';

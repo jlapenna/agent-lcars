@@ -6,8 +6,8 @@ import { logger } from '@agent-lcars/logging';
 import { required } from '@agent-lcars/util-server';
 import {
   type Interaction,
-  storedWorkPayloadSchema,
   slackPolicySchema,
+  storedWorkPayloadSchema,
   ulid,
   workSpecSchema,
 } from '@agent-lcars/work';

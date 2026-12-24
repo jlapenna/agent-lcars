@@ -25,7 +25,6 @@ import {
 } from '@agent-lcars/work';
 import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
-import { refreshSlackWork } from './work-slack';
 import { issueReferenceForTask } from './issue-trackers';
 import { isClosedItemState } from './session-expiry';
 import { hasCrossRepoOption } from './watched-repo';
@@ -36,6 +35,7 @@ import {
   sessionSelection,
   workSession,
 } from './work-resume-session';
+import { refreshSlackWork } from './work-slack';
 
 export interface ReplyRequest {
   /** The orchestrator's own anchor union: `{ workId }` for a native item,

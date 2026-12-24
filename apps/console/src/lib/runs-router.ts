@@ -108,7 +108,6 @@ import {
   appendRecipeInstructions,
   fileParameterRecipe,
 } from './repository-job-recipe';
-import { refreshSlackWork } from './work-slack';
 import { validateJobResult } from './repository-job-result';
 import type { JobOccurrence } from './repository-job-store';
 import type { RepositoryJobs } from './repository-jobs';
@@ -123,6 +122,7 @@ import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
 import { sessionsForRuns } from './work-sessions';
+import { refreshSlackWork } from './work-slack';
 
 // The telemetry document follows the session to its next run. Snapshot the
 // evidence before releasing this claim, within a bounded best-effort read.

@@ -26,9 +26,9 @@ vi.mock('./lifecycle-cost-metrics', () => ({
     async () => 'lcars_product_session_cost_read_available 0\n',
   ),
 }));
-import { applyControl, type SlackControl } from './slack-control';
 import { controlPlaneRepository } from './deployment';
 import { drainOutbox } from './orchestrator-dispatch';
+import { applyControl, type SlackControl } from './slack-control';
 import { createWorkHandler, type WorkContext } from './work-router';
 
 const ID = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
