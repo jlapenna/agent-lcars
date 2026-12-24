@@ -39,6 +39,7 @@ import {
   approveAndRebase,
   clearHumanNeeded,
   closeIssue,
+  continueGithubWork,
   dispatchUnstickPrs,
   mergePr,
   rebasePr,
@@ -48,6 +49,13 @@ import {
   retryReplyToItem,
   updateIssueContent,
 } from './actions';
+
+const { requestReply, context } = vi.hoisted(() => ({
+  requestReply: vi.fn(),
+  context: vi.fn(),
+}));
+vi.mock('../lib/work-reply', () => ({ requestReply }));
+vi.mock('./work/context', () => ({ context }));
 
 const DISPATCH_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -133,6 +141,93 @@ describe('agent-lcars Server Actions', () => {
 
   afterEach(() => {
     configureTestWatchedRepos([TEST_HOME_REPOSITORY]);
+  });
+
+  describe('continue paused GitHub work', () => {
+    const runId = 'supersprinklesracing/sprinkles#42/r3';
+    beforeEach(() => {
+      context.mockResolvedValue({
+        runtime: {
+          store: {
+            readGithubAnchorProjection: vi.fn().mockResolvedValue({
+              kind: 'pr',
+              state: 'open',
+              labels: ['status:needs-human'],
+            }),
+          },
+        },
+        principal: {
+          principal: 'user:operator',
+          scopes: new Set(['work.operator']),
+        },
+      });
+    });
+    it('sends reviewed text for the parked run without reposting the comment', async () => {
+      requestReply.mockResolvedValue({ ok: true, resumed: true });
+      const send = () =>
+        continueGithubWork(DEFAULT_REPO, 42, runId, ' Keep data. ');
+      expect(await send()).toMatchObject({ ok: true });
+      await send();
+      expect(requestReply).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          task: { repo: 'supersprinklesracing/sprinkles', issue: 42 },
+          githubKind: 'pr',
+          text: 'Keep data.',
+          expectedParkedRunId: runId,
+          channel: 'console',
+          principal: 'user:operator',
+          requestId: expect.any(String),
+        }),
+        expect.objectContaining({ kind: 'work-api-reply' }),
+      );
+      expect(requestReply.mock.calls[1]).toEqual(requestReply.mock.calls[0]);
+      expect(postComment).not.toHaveBeenCalled();
+    });
+    it('refuses an unrelated run, empty answer or missing grant', async () => {
+      expect(
+        await continueGithubWork(DEFAULT_REPO, 41, runId, 'Go'),
+      ).toMatchObject({ ok: false });
+      expect(
+        await continueGithubWork(DEFAULT_REPO, 42, runId, '   '),
+      ).toMatchObject({ ok: false });
+      context.mockResolvedValue({ principal: undefined });
+      expect(
+        await continueGithubWork(DEFAULT_REPO, 42, runId, 'Go'),
+      ).toMatchObject({ ok: false });
+      expect(requestReply).not.toHaveBeenCalled();
+    });
+    it.each([
+      undefined,
+      { state: 'closed', labels: ['status:needs-human'] },
+      { state: 'open', labels: [] },
+    ])('refuses a missing, closed or resolved anchor (%j)', async (anchor) => {
+      context.mockResolvedValue({
+        runtime: {
+          store: {
+            readGithubAnchorProjection: vi.fn().mockResolvedValue(anchor),
+          },
+        },
+        principal: {
+          principal: 'user:operator',
+          scopes: new Set(['work.operator']),
+        },
+      });
+      expect(
+        await continueGithubWork(DEFAULT_REPO, 42, runId, 'Go'),
+      ).toMatchObject({ ok: false });
+      expect(requestReply).not.toHaveBeenCalled();
+    });
+    it('returns the admission refusal without posting or resolving', async () => {
+      requestReply.mockResolvedValue({
+        ok: false,
+        message: 'This decision changed.',
+      });
+      expect(await continueGithubWork(DEFAULT_REPO, 42, runId, 'Stop')).toEqual(
+        { ok: false, message: 'This decision changed.' },
+      );
+      expect(postComment).not.toHaveBeenCalled();
+    });
   });
 
   // Server Actions must not `throw` for expected/user-facing errors: Next.js

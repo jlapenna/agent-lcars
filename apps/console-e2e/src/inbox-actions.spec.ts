@@ -199,6 +199,74 @@ async function expectScope(page: Page, url: string) {
   expect(new URL(page.url()).searchParams.get('repo')).toBe(REPOSITORY);
 }
 
+test('Work sends a parked agent the reviewed comment without reposting it on GitHub', async ({
+  page,
+  request,
+}) => {
+  const issue = E2E_ITEM_NUMBERS.humanNeeded;
+  const ask = 'Which retention window should I use?';
+  const runId = await seedGithubPark(
+    issue,
+    `I posted the question.\n\nHuman ask: ${ask}\n\nHuman option: Keep 30 days\nHuman option: Keep 90 days`,
+  );
+  const comment = 'Keep 90 days.';
+  await updateDashboardAnchor({
+    issue,
+    labels: ['status:needs-human'],
+    lastComment: {
+      author: 'e2e-agent-lcars-admin',
+      body: consoleReply(comment),
+      createdAt: new Date().toISOString(),
+      url: `https://github.com/${REPOSITORY}/issues/${issue}#issuecomment-42`,
+    },
+  });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(`/work?focus=${REPO_QUERY}%23${issue}`);
+  const question = page.getByRole('region', { name: 'Decision needed' });
+  await expect(question).toContainText(ask);
+  await expect(question.getByRole('listitem')).toHaveText([
+    'Keep 30 days',
+    'Keep 90 days',
+  ]);
+  await expect(question).toContainText(comment);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole('button', { name: 'Reply on GitHub' }).click();
+  await expect(page.getByRole('dialog')).toContainText(
+    'Posts a GitHub comment only',
+  );
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Answer agent' }).click();
+  const field = page.getByRole('textbox', {
+    name: 'Instructions for the agent',
+  });
+  await expect(field).toHaveValue(comment);
+  const reply = 'Keep 90 days and preserve the audit trail.';
+  await field.fill(reply);
+  await page.getByRole('button', { name: 'Send to agent' }).click();
+  await expect
+    .poll(() => readTaskAdmission(issue))
+    .toMatchObject({
+      run: {
+        pipeline: 'claude',
+        params: { mode: 'reply', reply, replyExpectedParkedRunId: runId },
+      },
+    });
+  await expect(question).toHaveCount(0);
+  await expect(
+    page.getByText(/Reply accepted. Waiting for the agent/),
+  ).toBeVisible();
+  await expect(page.getByText(reply, { exact: true })).toBeVisible();
+  expect(
+    (await journal(request)).filter(
+      ({ path }) => path === pathFor(`issues/${issue}/comments`),
+    ),
+  ).toEqual([]);
+});
+
 test.describe('Inbox authorized action journeys', () => {
   test('Comment only posts once without Work; a selected pipeline hands off once on mobile', async ({
     page,

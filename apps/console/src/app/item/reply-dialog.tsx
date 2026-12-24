@@ -7,6 +7,9 @@ import type { ReactNode } from 'react';
  * discards a reply or changes which service receives it. */
 export function ReplyDialog({
   context,
+  title,
+  submitLabel,
+  inputLabel,
   followUp,
   opened,
   pending,
@@ -16,6 +19,9 @@ export function ReplyDialog({
   onSend,
   children,
 }: {
+  title?: string;
+  submitLabel?: string;
+  inputLabel?: string;
   context?: { title: string; message?: string };
   followUp?: boolean;
   opened: boolean;
@@ -29,7 +35,7 @@ export function ReplyDialog({
   return (
     <Modal
       opened={opened}
-      title={followUp ? 'Follow up' : 'Reply'}
+      title={title ?? (followUp ? 'Follow up' : 'Reply')}
       closeButtonProps={{ 'aria-label': 'Close' }}
       onClose={onClose}
       size="lg"
@@ -55,13 +61,14 @@ export function ReplyDialog({
         )}
         <Textarea
           data-autofocus
-          label="Reply to the agent"
+          label={inputLabel ?? 'Reply to the agent'}
           value={text}
           onChange={(event) => onChange(event.currentTarget.value)}
           placeholder={
-            followUp
+            inputLabel ??
+            (followUp
               ? 'What should the agent do next?'
-              : 'Reply to the agent...'
+              : 'Reply to the agent...')
           }
           disabled={pending}
           autosize
@@ -75,7 +82,7 @@ export function ReplyDialog({
             loading={pending}
             onClick={onSend}
           >
-            Send reply
+            {submitLabel ?? 'Send reply'}
           </Button>
         </Group>
       </Stack>
