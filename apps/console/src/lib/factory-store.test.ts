@@ -82,11 +82,17 @@ describe.skipIf(!emulator)('factory transaction boundary', () => {
         '1',
         '2',
       ]);
-      const now = Date.now();
-      for (let i = 0; i < 12; i++)
-        expect(await reserve(String(i), now)).toBe(true);
+
+      // Start just below the daily cap without making hundreds of writes.
+      const now = Date.parse('2026-01-01T23:59:59.999Z');
+      const ledger = database.doc('orchestrator-factory-budgets/2026-01-01');
+      const keys = Array.from({ length: 999 }, (_, i) => String(i));
+      await ledger.set({ keys });
+      expect(await reserve('last', now)).toBe(true);
       expect(await reserve('0', now)).toBe(true);
       expect(await reserve('overflow', now)).toBe(false);
+      expect((await ledger.get()).get('keys')).toEqual([...keys, 'last']);
+      expect(await reserve('overflow', now + 1)).toBe(true);
     } finally {
       vi.unstubAllEnvs();
       await database.terminate();
