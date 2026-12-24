@@ -2214,6 +2214,32 @@ a.lcars-readout .lcars-readout__detail {
   }
 }
 
+/* Share tracks across the two rows above the workspace. The Work tools
+   menu and in-panel filters use the same links outside this position. */
+@media (max-width: 40em) {
+  .console-page-content > .console-subnav {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+  }
+
+  .console-page-content > .console-subnav > .console-subnav__option {
+    padding-inline: 2px;
+    line-height: 1.25;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .console-page-content > .console-subnav > [data-wide] {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 21.99em) {
+  .console-page-content > .console-subnav > .console-subnav__option {
+    letter-spacing: normal;
+  }
+}
+
 /* In the Sessions panel header, beside the meta it names: compact enough to
    share the title row. */
 .ops-panel__head .segment-toggle {
@@ -5153,6 +5179,18 @@ a.lcars-readout .lcars-readout__detail {
   .data-table[data-stack] td {
     padding: 0;
     border: 0;
+  }
+
+  .period-comparison[data-stack] tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow-wrap: anywhere;
+  }
+
+  .period-comparison[data-stack] tbody th {
+    grid-column: 1 / -1;
+    padding: 0;
+    border: 0;
+    white-space: normal;
   }
 
   .data-table[data-stack] td.ops-cell-clip {
