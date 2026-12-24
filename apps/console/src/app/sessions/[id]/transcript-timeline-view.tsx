@@ -4,7 +4,6 @@ import type {
 } from '@agent-lcars/telemetry';
 import { isElisionDivider } from '@agent-lcars/telemetry';
 import { Alert, Box, Stack, Text } from '@mantine/core';
-
 import { useState } from 'react';
 
 import { ConsoleMarkdown } from '../../console-markdown';
