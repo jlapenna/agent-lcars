@@ -245,21 +245,23 @@ export function buildSessionPlan(input: BuildSessionPlanInput): SessionPlan {
       return st === 'pending';
     }).length;
 
-  const sanitizedProofs: SessionPlanProof[] = [];
+  const proofsByKey = new Map<string, SessionPlanProof>();
   if (input.proofs) {
-    const seen = new Set<string>();
     for (const rawProof of input.proofs) {
-      if (sanitizedProofs.length >= MAX_SESSION_PLAN_PROOFS) break;
       const label = cleanSingleLine(rawProof.label, MAX_PROOF_LABEL_LEN);
       if (!label) continue;
       if (!PROOF_KIND_SET.has(rawProof.kind)) continue;
       if (!PROOF_STATUS_SET.has(rawProof.status)) continue;
-      const key = `${rawProof.kind}:${label.toLowerCase()}:${rawProof.path ?? ''}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
       const proofPath = cleanSingleLine(rawProof.path, MAX_PLAN_PATH_LEN);
+      const key = `${rawProof.kind}:${label.toLowerCase()}:${proofPath ?? ''}`;
+      if (
+        !proofsByKey.has(key) &&
+        proofsByKey.size >= MAX_SESSION_PLAN_PROOFS
+      ) {
+        continue;
+      }
       const detail = cleanSingleLine(rawProof.detail, MAX_PROOF_DETAIL_LEN);
-      sanitizedProofs.push({
+      proofsByKey.set(key, {
         label,
         kind: rawProof.kind,
         status: rawProof.status,
@@ -268,6 +270,7 @@ export function buildSessionPlan(input: BuildSessionPlanInput): SessionPlan {
       });
     }
   }
+  const sanitizedProofs = Array.from(proofsByKey.values());
 
   const title = cleanSingleLine(input.title, MAX_PLAN_TITLE_LEN);
   const sourcePath = cleanSingleLine(input.sourcePath, MAX_PLAN_PATH_LEN);
@@ -459,8 +462,8 @@ export function mergeSessionPlans(
   extraProofs?: readonly SessionPlanProof[],
 ): SessionPlan | undefined {
   const combinedProofs = [
-    ...(filePlan?.proofs ?? []),
     ...(toolPlan?.proofs ?? []),
+    ...(filePlan?.proofs ?? []),
     ...(extraProofs ?? []),
   ];
 
