@@ -31,6 +31,22 @@ test('compares acceptance coverage and traces a verification to its Work', async
 
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 720 });
+      const tabs = page.getByRole('navigation', { name: 'Work pages' });
+      const [home, items, workflows, schedules, jobs, sources, performance] =
+        await tabs.getByRole('link').evaluateAll((links) =>
+          links.map((link) => {
+            const { top, left, right } = link.getBoundingClientRect();
+            return { top, left, right };
+          }),
+        );
+      expect(jobs.top).toBeGreaterThan(home.top);
+      expect(jobs.left).toBe(home.left);
+      expect(jobs.right).toBe(home.right);
+      expect(sources.left).toBe(items.left);
+      expect(sources.right).toBe(workflows.right);
+      expect(performance.left).toBe(schedules.left);
+      expect(performance.right).toBe(schedules.right);
+
       await coverage.scrollIntoViewIfNeeded();
       await expect(coverage).toBeInViewport({ ratio: 1 });
       await expect(
