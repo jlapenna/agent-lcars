@@ -129,4 +129,77 @@ describe('runFlush', () => {
     expect(d.createWriter).not.toHaveBeenCalled();
     expect(remaining(home)).toBe(1);
   });
+
+  it('drops permanently malformed spool records and flushes subsequent valid events', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-flush-'));
+    homes.push(home);
+    const file = spoolPath(path.join(home, STATE_DIR));
+    appendToSpool(file, null);
+    appendToSpool(file, ['not-an-object']);
+    appendToSpool(file, { version: 1, kind: 'tool' });
+    appendToSpool(file, { version: 1, sessionId: '', kind: 'tool' });
+    appendToSpool(file, { version: 1, sessionId: '   ', kind: 'tool' });
+    appendToSpool(file, { version: 1, sessionId: 'bad/path', kind: 'tool' });
+    appendToSpool(file, { version: 1, sessionId: '..', kind: 'tool' });
+    appendToSpool(file, { version: 1, sessionId: 42, kind: 'tool' });
+    appendToSpool(file, {
+      version: 1,
+      sessionId: 's-valid',
+      seq: 1,
+      kind: 'tool',
+    });
+
+    const applied: string[] = [];
+    const apply = vi.fn(async (event: SessionEventV1) => {
+      if (
+        typeof event?.sessionId !== 'string' ||
+        event.sessionId.length === 0
+      ) {
+        throw new Error(
+          'Value for argument "documentPath" is not a valid resource path',
+        );
+      }
+      applied.push(event.sessionId);
+      return 'applied' as const;
+    });
+    const d = deps(home, { apply });
+
+    expect(await runFlush(d)).toEqual({
+      action: 'flushed',
+      detail: 'sent=1 dropped=8 remaining=0',
+    });
+    expect(applied).toEqual(['s-valid']);
+    expect(remaining(home)).toBe(0);
+    const log = fs.readFileSync(path.join(home, STATE_DIR, 'hook.log'), 'utf8');
+    expect(log).toContain('flush drop invalid');
+    expect(log).not.toContain('flush retry');
+  });
+
+  it('still retries valid events on transient writer failures after dropping corrupt records', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-flush-'));
+    homes.push(home);
+    const file = spoolPath(path.join(home, STATE_DIR));
+    appendToSpool(file, { version: 1, sessionId: '', kind: 'tool' });
+    appendToSpool(file, {
+      version: 1,
+      sessionId: 's-valid',
+      seq: 1,
+      kind: 'tool',
+    });
+
+    const d = deps(home, {
+      apply: vi.fn(async () => {
+        throw new Error('UNAVAILABLE');
+      }),
+    });
+
+    expect(await runFlush(d)).toEqual({
+      action: 'flushed',
+      detail: 'sent=0 dropped=1 remaining=1',
+    });
+    expect(remaining(home)).toBe(1);
+    const log = fs.readFileSync(path.join(home, STATE_DIR, 'hook.log'), 'utf8');
+    expect(log).toContain('flush drop invalid');
+    expect(log).toContain('flush retry Error');
+  });
 });
