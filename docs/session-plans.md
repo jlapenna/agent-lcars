@@ -100,3 +100,17 @@ present in the same session:
   indicator (format label and `completed/total`) on `table`, `card`, and
   `preview` forms when `plan` is present, without duplicating the full step
   list.
+
+## Workflow drill-down
+
+After workflow access checks, only admins receive session data. Derive run
+keys from the workflow results, never URL parameters. Within each run, prefer
+the most recently active root even when it has no plan. Expose bounded plan
+fields, session identity and activity, and same-run delegation only. Proof
+paths are text. Missing telemetry, no recorded plan and pending gates are
+different states. All supported formats use the session plan presentation.
+
+Compare recorded steps and proof statuses across adjacent attempts or across
+successive observations of one session while the inspector is open. These
+are snapshots, not a persistent event log. Truncated lists cannot establish
+that an omitted step was removed.

@@ -76,7 +76,7 @@ Decisions the prototype already carries:
 - Jobs is a Work sub-page, not a destination
   ([`docs/console-information-architecture.md`](../docs/console-information-architecture.md)).
   Home, Items, Schedules, Jobs and Issue sources share the Work sub-navigation.
-  The prototype starts at `#work`. Use `#work/items`, `#work/workflows` (dependency graph, step detail and sample outcomes), `#work/schedules`,
+  The prototype starts at `#work`. Use `#work/items`, `#work/workflows` (dependency graph, step plans, proofs and sample outcomes), `#work/schedules`,
   `#work/jobs` or `#work/issues` for the other pages.
 - Work Home has its own developer frame. The cross-repository queue and
   repository overview open one task conversation through review and delivery.

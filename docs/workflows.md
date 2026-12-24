@@ -67,6 +67,16 @@ time. Frontend scans show a one-area example since validated findings determine
 which repairs run. A clean scan can produce no workflow. **Run now** runs only
 the source job. Use **Latest run** for actual follow-up evidence.
 
+## Inspecting agent progress
+
+Workflow delivery and acceptance are independent of agent plan progress.
+For admins, summarize the latest root session per distinct current run, without
+counting retries or delegated sessions twice. Indicate missing telemetry.
+Use the selected node to explore the latest three attempts of native Work,
+including delegated sessions recorded against the same exact run. Compare
+adjacent recorded root plans when available. The inspector is read-only and
+never changes scheduling, dependencies, acceptance or the delivery verdict.
+
 ## Outcomes and execution
 
 - `needs` defaults to empty. All predecessors must succeed for `when: success`
