@@ -84,6 +84,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await openToolbarFilters(page);
   await moreFilters.click();
   await page.getByLabel('State', { exact: true }).selectOption('parked');
+  await page.waitForURL((url) => url.searchParams.get('state') === 'parked');
   await expect(page).not.toHaveURL(/cursor=/);
   // The newest store page holds no parked fixture; the view reads on to the
   // older page that does instead of showing an empty page (#1546).
