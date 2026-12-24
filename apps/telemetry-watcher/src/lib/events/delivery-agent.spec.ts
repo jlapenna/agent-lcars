@@ -198,7 +198,7 @@ describe('DeliveryAgent', () => {
     const first = harness([{ ...READY, codex: true }], [], {
       codexSubmissions,
       sendCodex: async (_session, ids, _since, render) => {
-        render(ids);
+        await render(ids);
         return false;
       },
     });
@@ -215,6 +215,35 @@ describe('DeliveryAgent', () => {
     expect(message.ack).not.toHaveBeenCalled();
   });
 
+  it.each<TargetCheck>([
+    { kind: 'unavailable', reason: 'codex-ambiguous' },
+    { kind: 'gone', reason: 'session-ended' },
+    { ...READY, codex: true, address: 't37' },
+    { ...READY, codex: true, turn: 5 },
+    { ...WORKING, codex: true, acceptsRunning: true },
+    BLOCKED,
+  ])(
+    'does not submit if the target changes during native receipt lookup %#',
+    async (changed) => {
+      const submitted = vi.fn();
+      const pin = vi.fn();
+      const h = harness([{ ...READY, codex: true }, changed], [], {
+        codexSubmissions: { has: () => false, record: pin },
+        sendCodex: async (_id, ids, _since, render) => {
+          const text = await render(ids);
+          if (text) submitted(text);
+          return !!text;
+        },
+      });
+      const msg = inbound();
+      expect(await h.agent.handle(msg)).toBe('retried');
+      expect(submitted).not.toHaveBeenCalled();
+      expect(pin).not.toHaveBeenCalled();
+      expect(msg.ack).not.toHaveBeenCalled();
+      expect(h.deps.send).not.toHaveBeenCalled();
+    },
+  );
+
   it('holds an ambiguous Codex target without submitting or acknowledging', async () => {
     const h = harness(
       [{ kind: 'unavailable', reason: 'codex-ambiguous' }],
@@ -227,6 +256,20 @@ describe('DeliveryAgent', () => {
     expect(h.deps.send).not.toHaveBeenCalled();
     expect(message.ack).not.toHaveBeenCalled();
     expect(h.logs.at(-1)).toMatchObject({ reason: 'codex-ambiguous' });
+  });
+
+  it('logs scan failure counts on retry without screen text', async () => {
+    const scanIssues = { failed: 1, incomplete: 2 };
+    const h = harness(
+      [{ kind: 'unavailable', reason: 'codex-identity-unknown', scanIssues }],
+      [],
+      { options: { holdMs: 100 } },
+    );
+    expect(await h.agent.handle(inbound())).toBe('retried');
+    expect(h.logs.at(-1)).toMatchObject({
+      reason: 'codex-identity-unknown',
+      scanIssues,
+    });
   });
 
   it('retries later when herdr-core does not answer', async () => {
@@ -1008,6 +1051,51 @@ describe('DeliveryAgent', () => {
       expect(h.deps.send).not.toHaveBeenCalled();
     });
 
+    it('keeps a hook notice eligible when the idle digest loses readiness before queue/add', async () => {
+      const running: TargetCheck = {
+        ...WORKING,
+        codex: true,
+        acceptsRunning: true,
+      };
+      const h = harness([{ ...READY, codex: true }, running], [], {
+        sendCodex: async (_id, ids, _since, render) => !!(await render(ids)),
+      });
+      const idle = makeMsg('sub-idle', 'a', 'review', 1, 'idle');
+      const later = makeMsg('sub-hook', 'b', 'comment', 2);
+      expect(
+        await Promise.all([idle, later].map((m) => h.agent.handle(m))),
+      ).toEqual(['retried', 'delivered']);
+      expect(h.sent).toHaveLength(1);
+      expect(h.sent[0]).toContain('sub-hook');
+      expect(h.sent[0]).not.toContain('sub-idle');
+      expect(idle.nack).toHaveBeenCalledOnce();
+      expect(later.ack).toHaveBeenCalledOnce();
+    });
+
+    it('lets newer hook notices progress after a native submission exhausts its hold', async () => {
+      const h = harness(
+        [{ ...WORKING, codex: true, acceptsRunning: true }],
+        [],
+        {
+          codexSubmissions: {
+            has: (id) => id === 'sub-native:a',
+            record: vi.fn(),
+          },
+          options: { holdMs: 1000 },
+        },
+      );
+      const first = h.agent.handle(makeMsg('sub-native', 'a', 'review', 1));
+      h.clock.t += 1000;
+      const later = h.agent.handle(makeMsg('sub-hook', 'b', 'comment', 2));
+      expect(await Promise.all([first, later])).toEqual([
+        'retried',
+        'delivered',
+      ]);
+      expect(h.sent).toHaveLength(1);
+      expect(h.sent[0]).toContain('sub-hook');
+      expect(h.sent[0]).not.toContain('sub-native');
+    });
+
     it('passes an idle-only watch while working and excludes it from the running digest', async () => {
       const running: TargetCheck = { ...WORKING, acceptsRunning: true };
       const h = harness([running, running, READY]);
@@ -1091,6 +1179,25 @@ describe('DeliveryAgent', () => {
       expect(h.sent).toHaveLength(1);
       expect(h.sent[0]).toContain('25 notices arrived');
       expect(h.sent[0]).toContain('25. github:pr:');
+    });
+
+    it('keeps order across digests when a smaller notice would fit ahead of a larger one', async () => {
+      const { h, release } = gated({ maxDigestBytes: 600 });
+      const messages = [
+        makeMsg('first', 'a', 'review', 1),
+        makeMsg('second'.repeat(20), 'b', 'review', 2),
+        makeMsg('third', 'c', 'review', 3),
+      ];
+      const results = messages.map((msg) => h.agent.handle(msg));
+      release();
+      expect(await Promise.all(results)).toEqual([
+        'delivered',
+        'delivered',
+        'delivered',
+      ]);
+      expect(h.sent.join('\n')).toMatch(
+        /Subscription first[\s\S]*Subscription second[\s\S]*Subscription third/u,
+      );
     });
 
     it('types what does not fit one hc send in a later digest', async () => {

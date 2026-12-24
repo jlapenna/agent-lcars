@@ -36,7 +36,7 @@ export async function deliverCodexNotice(
   threadId: string,
   deliveryIds: string[],
   since: number,
-  render: (ids: readonly string[]) => string,
+  render: (ids: readonly string[]) => Promise<string | undefined> | string,
   wait = () => delay(1000),
 ): Promise<boolean> {
   const hashes = new Map(
@@ -103,10 +103,12 @@ export async function deliverCodexNotice(
         .filter(([, id]) => needed.has(id))
         .map(([hash]) => hash)
         .join('.');
+    const text = await render(missing);
+    if (text === undefined) return false;
     await request('thread/queue/add', {
       threadId,
       clientUserMessageId,
-      input: [{ type: 'text', text: render(missing) }],
+      input: [{ type: 'text', text }],
     });
   }
   // Queued is not delivered. Require the intended thread's user-message
@@ -125,7 +127,7 @@ export async function sendCodexNotice(
   threadId: string,
   ids: string[],
   since: number,
-  render: (ids: readonly string[]) => string,
+  render: (ids: readonly string[]) => Promise<string | undefined> | string,
 ): Promise<boolean> {
   if (!codexThreadId.test(threadId)) return false;
   const child = spawn(binary, ['app-server', '--listen', 'stdio://'], {

@@ -79,6 +79,32 @@ describe('checkTerminalTarget', () => {
     });
     expect(d.findCodex).not.toHaveBeenCalled();
   });
+  it.each(['idle', 'working', 'unknown'])(
+    'never routes a legacy record through terminal input when Codex is %s',
+    async (status) => {
+      const d = deps(
+        state(),
+        terminal({ status: { app: 'codex', state: status } }),
+      );
+      expect(await checkTerminalTarget(d, SESSION)).toMatchObject({
+        kind: 'unavailable',
+      });
+    },
+  );
+
+  it('does not expire an old session on an incomplete scan', async () => {
+    const d = {
+      ...deps(state({ runtime: 'codex' }), { ok: false, absent: true }),
+      now: () => Date.parse('2026-12-23T06:00:00Z'),
+      findCodex: async () =>
+        ({ kind: 'unavailable', reason: 'codex-identity-unknown' }) as const,
+    };
+    expect(await checkTerminalTarget(d, SESSION)).toMatchObject({
+      kind: 'unavailable',
+    });
+    expect(d.getTerminal).not.toHaveBeenCalled();
+  });
+
   it.each(['idle', 'done', 'error'])(
     'is ready when the terminal still runs the session, which reports %s',
     async (status) => {
@@ -96,11 +122,10 @@ describe('checkTerminalTarget', () => {
 
   it.each([
     ['claude-code', 'working', true],
-    ['codex', 'working', true],
+
     ['opencode', 'working', false],
     ['antigravity', 'working', true],
     ['claude-code', 'blocked', false],
-    ['codex', 'unknown', false],
   ] as const)(
     'classifies %s in %s for running delivery',
     async (app, status, accepts) => {

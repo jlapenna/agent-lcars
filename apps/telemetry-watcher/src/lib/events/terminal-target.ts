@@ -35,7 +35,11 @@ export type TargetCheck =
       readonly status: string;
       readonly acceptsRunning?: true;
     }
-  | { readonly kind: 'unavailable'; readonly reason?: string }
+  | {
+      readonly kind: 'unavailable';
+      readonly reason?: string;
+      readonly scanIssues?: Record<string, number>;
+    }
   | { readonly kind: 'gone'; readonly reason: UndeliverableReason };
 
 export const UNDELIVERABLE_REASONS = [
@@ -88,7 +92,9 @@ export async function checkTerminalTarget(
   if (session.lastKind === 'end') {
     return { kind: 'gone', reason: 'session-ended' };
   }
-  if (session.runtime === 'codex' && deps.findCodex) {
+  if (session.runtime === 'codex') {
+    if (!deps.findCodex)
+      return { kind: 'unavailable', reason: 'codex-identity-unknown' };
     const found = await deps.findCodex(sessionId);
     if (found.kind === 'unavailable' && found.reason === 'codex-not-visible') {
       const lastActiveMs = Date.parse(
@@ -141,9 +147,12 @@ export async function checkTerminalTarget(
   const turn =
     typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) ? rawTurn : 0;
   const app = asRecord(terminal['status'])?.['app'];
+  // A legacy hook record may lack runtime. A matching foreground process
+  // cannot identify a Codex thread, so never fall through to hc send.
+  if (app === 'codex' || asRecord(terminal['foreground'])?.['name'] === 'codex')
+    return { kind: 'unavailable', reason: 'codex-identity-unknown' };
   const acceptsRunning =
-    status === 'working' &&
-    (app === 'claude-code' || app === 'codex' || app === 'antigravity');
+    status === 'working' && (app === 'claude-code' || app === 'antigravity');
   // herdr-core detects Antigravity and OpenCode lifecycle from screen scraping
   // (no Stop hook), which can freeze on `working` (e.g. when a background task
   // footer stays on screen). herdr-core's `status_ms` is an epoch-millisecond

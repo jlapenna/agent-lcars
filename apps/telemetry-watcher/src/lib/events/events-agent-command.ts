@@ -522,15 +522,16 @@ export async function executeEventsAgentCommand(
       EVENTS_STATE_SUBDIRECTORY,
     );
     const findCodex = codexTerminalTargets(socketPath);
+    const reporterCodex = codexTerminalTargets(socketPath, 1000);
     const readSession = (id: string) =>
       readHookSessionState(config.stateDirectory, id);
     const localCodex = path.join(proc.home, '.local', 'bin', 'codex');
     const codex = fs.existsSync(localCodex) ? localCodex : 'codex';
-    const checkTarget = (sessionId: string) =>
+    const checkTarget = (sessionId: string, lookup = findCodex) =>
       checkTerminalTarget(
         {
           readSession,
-          findCodex,
+          findCodex: lookup,
           getTerminal: (address) =>
             callHerdrCore(socketPath, 'terminal.get', { terminal: address }),
           processStart: (pid) => processStartIdentity(pid),
@@ -661,7 +662,7 @@ export async function executeEventsAgentCommand(
     const reporter = new SessionReporter({
       listSessions: () =>
         listRecentHookSessions(config.stateDirectory, Date.now()),
-      checkTarget,
+      checkTarget: (id) => checkTarget(id, reporterCodex),
       report: (sessionId, kind, occurredAt) =>
         forwarder.reportSession(sessionId, kind, occurredAt),
       reported: fileDeliveredStore(eventsState, Date.now, SESSION_REPORTS_FILE),

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as core from '../hook/herdr-pane';
 import { deliverCodexNotice } from './codex-notice';
@@ -16,54 +16,196 @@ const screen = (id: string) =>
   ' · main\n  ← for agents · ? for shortcuts\n';
 
 describe('Codex session delivery', () => {
-  it('matches three sibling frontends even when every hook reports the first terminal', async () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function terminals() {
+    const entries = addresses.map((address) => ({
+      address,
+      state: 'live',
+      status: { app: 'codex', state: 'idle' },
+      turn: 4,
+    }));
     const list = vi.spyOn(core, 'listHerdrCoreTerminals').mockResolvedValue({
       ok: true,
-      terminals: addresses.map((address) => ({
-        address,
-        state: 'live',
-        status: { app: 'codex', state: 'idle' },
-        turn: 4,
-      })),
+      terminals: entries,
     });
-    const visible = [...ids];
+    const screens = ids.map((id) => ({
+      how: 'screen',
+      complete: true,
+      text: screen(id),
+    }));
     const read = vi
       .spyOn(core, 'callHerdrCore')
       .mockImplementation(async (_socket, _method, { terminal }) => ({
         ok: true,
-        result: {
-          how: 'screen',
-          complete: true,
-          text: screen(visible[addresses.indexOf(String(terminal))]!),
-        },
+        result: screens[addresses.indexOf(String(terminal))],
       }));
-    try {
-      const target = codexTerminalTargets('local');
-      for (const [i, id] of ids.entries())
-        expect(await target(id)).toMatchObject({
-          kind: 'ready',
-          address: addresses[i],
-          codex: true,
-        });
-      expect(list).toHaveBeenCalledTimes(1);
-      visible[1] = ids[0]!;
-      expect(await codexTerminalTargets('local')(ids[0]!)).toEqual({
-        kind: 'unavailable',
-        reason: 'codex-ambiguous',
+    return { entries, screens, list, read };
+  }
+
+  it('shares one scan across reporter checks for siblings with the same hook terminal', async () => {
+    const { list } = terminals();
+    const target = codexTerminalTargets('local', 1000);
+    for (const [i, id] of ids.entries())
+      expect(await target(id)).toMatchObject({
+        kind: 'ready',
+        address: addresses[i],
+        codex: true,
       });
-      visible[1] = 'hidden';
-      expect(await codexTerminalTargets('local')(ids[0]!)).toEqual({
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['← for agents', '? for shortcuts', 'tab to queue message'])(
+    'accepts a full ID above %s',
+    (hint) => {
+      expect(visibleCodexThread('  ' + ids[0] + ' · main\n  ' + hint)).toBe(
+        ids[0],
+      );
+    },
+  );
+
+  it.each([
+    screen('hidden') + '\n› ' + ids[0],
+    screen(ids[0]!) + '  dialog',
+    screen(ids[0]!.slice(0, 24)),
+    screen(ids[0] + ' · ' + ids[1]),
+    '› ' + ids[0] + '\n  tab to queue message',
+    '  ' + ids[0] + '\n  tab to queue message in a prompt',
+    '  ' + ids[0] + '\n  unknown hint',
+  ])(
+    'rejects prompt, scrollback, truncated or ambiguous identity %#',
+    (text) => {
+      expect(visibleCodexThread(text)).toBeUndefined();
+    },
+  );
+
+  it.each([
+    'failed',
+    'rejected',
+    'incomplete',
+    'history',
+    'hidden',
+    'narrow',
+    'no-status',
+  ])('isolates a %s sibling without proving absence', async (mode) => {
+    const { screens, read, entries } = terminals();
+    if (mode === 'failed')
+      read.mockResolvedValueOnce({ ok: false, absent: false });
+    if (mode === 'rejected')
+      read.mockRejectedValueOnce(new Error('unavailable'));
+    if (mode === 'incomplete') screens[0]!.complete = false;
+    if (mode === 'history') screens[0]!.how = 'history';
+    if (mode === 'hidden') screens[0]!.text = screen('hidden');
+    if (mode === 'narrow') screens[0]!.text = screen(ids[0]!.slice(0, 24));
+    if (mode === 'no-status') entries[0]!.status.state = '';
+    const target = codexTerminalTargets('local', 1000);
+    expect(await target(ids[1]!)).toMatchObject({
+      kind: 'ready',
+      address: addresses[1],
+      codex: true,
+    });
+    expect(await target(ids[0]!)).toMatchObject({
+      kind: 'unavailable',
+      reason: 'codex-identity-unknown',
+    });
+  });
+
+  it.each(['incomplete', 'no-app'])(
+    'uses %s screen evidence only to veto a duplicate',
+    async (mode) => {
+      const { entries, screens } = terminals();
+      if (mode === 'incomplete') screens[1]!.complete = false;
+      else
+        Object.assign(entries[1]!, {
+          status: null,
+          foreground: { name: 'codex' },
+        });
+      const target = codexTerminalTargets('local');
+      expect(await target(ids[1]!)).toMatchObject({
         kind: 'unavailable',
         reason: 'codex-identity-unknown',
       });
-      expect(
-        visibleCodexThread(screen('hidden') + '\n› ' + ids[0]),
-      ).toBeUndefined();
-    } finally {
-      list.mockRestore();
-      read.mockRestore();
-    }
+      screens[1]!.text = screen(ids[0]!);
+      expect(await target(ids[0]!)).toMatchObject({
+        kind: 'unavailable',
+        reason: 'codex-ambiguous',
+      });
+      expect(await target(ids[2]!)).toMatchObject({
+        kind: 'ready',
+        address: addresses[2],
+      });
+    },
+  );
+
+  it('refuses duplicate evidence even with missing status, multiple UUIDs or a failed third screen', async () => {
+    const { entries, screens } = terminals();
+    screens[2]!.complete = false;
+    screens[1]!.text = screen(ids[0]!);
+    entries[1]!.status.state = '';
+    const target = codexTerminalTargets('local');
+    expect(await target(ids[0]!)).toMatchObject({
+      kind: 'unavailable',
+      reason: 'codex-ambiguous',
+    });
+    entries[1]!.status.state = 'idle';
+    screens[1]!.text = screen(ids[0] + ' · ' + ids[1]);
+    expect(await target(ids[0]!)).toMatchObject({
+      kind: 'unavailable',
+      reason: 'codex-ambiguous',
+    });
   });
+
+  it('refreshes delivery scans immediately on a switch, a dialog, a duplicate and a list failure', async () => {
+    const { entries, screens, list } = terminals();
+    const target = codexTerminalTargets('local');
+    const id = ids[0]!;
+    expect(await target(id)).toMatchObject({ kind: 'ready' });
+    entries[0]!.status.state = 'working';
+    expect(await target(id)).toMatchObject({
+      kind: 'busy',
+      acceptsRunning: true,
+      codex: true,
+    });
+    entries[0]!.status.state = 'blocked';
+    expect(await target(id)).toEqual({
+      kind: 'busy',
+      status: 'blocked',
+      address: addresses[0],
+      turn: 4,
+    });
+    screens[1]!.text = screen(id);
+    expect(await target(id)).toMatchObject({
+      kind: 'unavailable',
+      reason: 'codex-ambiguous',
+    });
+    screens[0]!.text = screens[1]!.text = screen(ids[2]!);
+    expect(await target(id)).toMatchObject({
+      kind: 'unavailable',
+      reason: 'codex-not-visible',
+    });
+    list.mockResolvedValueOnce({ ok: false, absent: false });
+    expect(await target(id)).toMatchObject({
+      kind: 'unavailable',
+      reason: 'codex-identity-unknown',
+    });
+  });
+
+  it('does not enqueue if the final identity check fails after reading receipts', async () => {
+    const rpc = vi.fn(async (_method: string) => ({
+      data: [],
+      nextCursor: null,
+    }));
+    expect(
+      await deliverCodexNotice(rpc, ids[0]!, ['one'], 0, async () => undefined),
+    ).toBe(false);
+    expect(rpc.mock.calls.map(([method]) => method)).toEqual([
+      'thread/queue/list',
+      'thread/turns/list',
+    ]);
+  });
+
   it('reconciles an earlier digest by native client ID before queueing fresh members', async () => {
     const queued: string[] = [];
     const received: string[] = [];
