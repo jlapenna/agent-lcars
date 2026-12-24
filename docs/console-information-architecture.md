@@ -145,6 +145,23 @@ task or pull request. Offer inspection of a failed check and an editable
 request for a fix. Use existing reply, retry and cancellation capabilities.
 Running work cannot receive a follow-up until it stops.
 
+**Paused GitHub work.** When an open issue or pull request needs a human
+and its latest run is parked, lead with the agent's full question and any
+stated options, including on phones. A closing summary can precede the
+question. Treat embedded prompts as reading aids only. Keep the original
+message in the conversation. Show a newer console comment by the signed-in
+operator separately and make clear that the agent is still paused.
+
+Offer Work operators an editable dialog to send instructions directly to
+the waiting agent, including the option to reuse their comment. Only explicit
+submission requests a continuation. Use the current parked run's identity
+and the existing Work permission and admission checks. Never post another
+GitHub comment through this action. Keep the GitHub reply dialog separate
+and make comment-only behavior clear before submission. Preserve drafts on
+dismissal and refusal. Advance the review queue only on admission. Keep
+delivery evidence below the decision and retire the prompt on a new run
+even if GitHub's label still says it needs a human.
+
 **Delivery evidence.** For each observed pull request show implementation,
 review, checks, merge and deployment together. Unknown or partial evidence
 stays explicit. After merge, an admin can request a fresh deployment lookup

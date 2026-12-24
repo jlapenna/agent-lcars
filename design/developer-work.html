@@ -420,7 +420,7 @@ const repos = ['agent-lcars','homelab','repo-tools','sync-padd'];
 const views = {overview:'Overview',needs:'Needs you',progress:'In progress',results:'Results',all:'All items'};
 const groups = ['needs','progress','results'];
 const samples = [
-  {id:284,repo:0,kind:'ask',age:'4m',title:'Add repository filters to Work',
+  {id:284,repo:0,issue:733,kind:'ask',options:['Remember my last repository','Start with all repositories'],comment:'Remember my last repository on this device.',age:'4m',title:'Add repository filters to Work',
     request:'Let me filter work by repository. Keep the list useful when I switch between projects.',
     message:'Should the repo filter persist across sessions?'},
   {id:283,repo:1,issue:731,kind:'review',age:'18m',title:'Rotate backup snapshots',
@@ -476,7 +476,7 @@ function save(){
 const escapeText = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const stageOf = t => t.kind==='running'?'progress':['done','cancelled'].includes(t.kind)?'results':'needs';
 const source = t => t.issue ? `GitHub #${t.issue}` : `W-${t.id}`;
-const labelOf = t => ({ask:'Reply',review:'Review',failed:'Retry',running:'Cancel work'})[t.kind];
+const labelOf = t => ({ask:'Answer agent',review:'Review',failed:'Retry',running:'Cancel work'})[t.kind];
 const symbol = {ask:'ask', review:'ask', failed:'failed', running:'progress', done:'results', cancelled:'close'};
 const dot = '<span class="divider" aria-hidden="true"></span>';
 const byId = id => state.items.find(t=>t.id===Number(id));
@@ -661,6 +661,15 @@ function changed(t){
   if(t.kind==='review')return 'The weekly backup can miss a run when the host sleeps. '+t.message;
   return t.message||t.request;
 }
+function decision(t){
+  return `<div class="change" data-od-id="latest-change"><div>
+    <h3 data-od-id="change-heading">Agent paused · Decision needed</h3>
+    <p>${escapeText(t.message)}</p>
+    <ul>${t.options.map(option=>`<li>${escapeText(option)}</li>`).join('')}</ul>
+    <h3>Your GitHub comment</h3><p>${escapeText(t.comment)}</p>
+    <p>The agent is still paused. Send instructions to continue.</p>
+  </div>${nextActions(t)}</div>`;
+}
 function detail(t){
   const artifact=t.pr?'Pull request #'+t.pr:'Report';
   const summary=output?`${artifact} · ${t.title}`:t.title;
@@ -676,7 +685,7 @@ function detail(t){
         ${t.origin?`<p class="meta source-note">Source · <span class="num">${escapeText(t.origin)}</span></p>`:''}
         ${t.branch?`<p class="meta">Base branch · ${escapeText(t.branch)}</p>`:''}
       </div></div>
-      <div class="change" data-od-id="latest-change"><div><h3 data-od-id="change-heading">What changed</h3><p>${escapeText(changed(t))}</p></div>${nextActions(t)}</div>
+      ${t.kind==='ask'&&t.options?decision(t):`<div class="change" data-od-id="latest-change"><div><h3 data-od-id="change-heading">What changed</h3><p>${escapeText(changed(t))}</p></div>${nextActions(t)}</div>`}
       ${deliveryStrip(t)}
       ${origins(t)}
       ${output?result+`<a class="btn btn-ghost back" data-od-id="conversation" href="${escapeText(url(active,repo,t.id))}">${icon('back')}View conversation</a>`:`<div class="thread" data-od-id="conversation-thread"><h3 class="thread-title" data-od-id="thread-title">Conversation</h3>${messages}</div>`}
@@ -824,12 +833,12 @@ function resume(t,text,status){
 function respond(t,review=false){
   if(!['ask','review'].includes(t.kind))return;
   const key='reply-'+t.id;
-  const draft=state.drafts[key]?.text||'';
+  const draft=state.drafts[key]?.text??t.comment??'';
   const title=review?'Review request':labelOf(t);
   const body=`<div class="meta wrap">${escapeText(t.title)} · ${repos[t.repo]} ${source(t)}</div>
     <p>${escapeText(t.message||t.request)}</p>${t.context?`<p>${escapeText(t.context)}</p>`:''}
     ${messageField(review?'Decision or requested changes':title,draft)}`;
-  showDialog(title,body,review?'Send decision':'Send reply',data=>{
+  showDialog(title,body+(t.comment?'<p>This sends instructions directly to the agent without posting a GitHub comment.</p>':''),review?'Send decision':'Send to agent',data=>{
     resume(t,data.text.trim(),'Resuming');
   },key);
   if(review){
