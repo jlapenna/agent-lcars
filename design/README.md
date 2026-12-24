@@ -32,7 +32,7 @@ available evidence. Work tools groups secondary destinations.
 Lead a focused task with the current decision and its actions. Only the
 Needs you queue moves to the next task after a successful resolution.
 Keep its position and previous/next controls together. Contextual starts
-open the New work dialog with an editable reference. In delivery, follow
+open the New work dialog with an editable reference. In the Progress section, follow
 each pull request through review, checks and merge to dated deployment
 evidence. Keep missing verification visible. The [developer journeys](../docs/console-information-architecture.md#developer-journeys)
 define when these controls are available.

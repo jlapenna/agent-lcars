@@ -143,7 +143,8 @@ live updates, retries, admissions and completion, even after it leaves the
 list. Provide a way back to that scope. New work opens the admitted task.
 Show the original request and each subsequent reply and outcome in order.
 Keep the action and links to the original request and latest turn within
-reach on long threads. Offer a jump to delivery when there are outputs.
+reach on long threads. When there are outputs, label both the jump link and
+the section heading **Progress**.
 Name the return destination when coming from a specific queue.
 Collect outputs across rounds. For admins, show stored GitHub review,
 check and merge evidence for linked pull requests when available. Never
@@ -173,7 +174,7 @@ dismissal and refusal. Advance the review queue only on admission. Keep
 delivery evidence below the decision and retire the prompt on a new run
 even if GitHub's label still says it needs a human.
 
-**Delivery evidence.** For each observed pull request show implementation,
+**Progress.** For each observed pull request show implementation,
 review, checks, merge and deployment together. Unknown or partial evidence
 stays explicit. After merge, an admin can request a fresh deployment lookup
 for the exact merge commit in a watched repository. Distinguish an explicit
@@ -183,7 +184,7 @@ Never infer success from a comment, a skipped verification or a green build.
 Keep live GitHub requests out of rendering and automatic refreshes.
 
 **Deploy status.** For admins, Work Home and Items rows summarize recorded
-deploy workflows for the latest run's completed delivery. In Delivery and
+deploy workflows for the latest run's completed delivery. In the Progress section and
 the item page's Deliverables, show each matched workflow, status, source
 revision and link to the Actions run for the ten most recently referenced
 distinct pull requests. Retain older links. Match the exact repository and merge
@@ -1091,7 +1092,7 @@ Grouping is evidence
 of similarity only. Never infer a cause or retry from similarity alone. See Factory Performance for diagnosis and verified recovery.
 
 Work detail shows acceptance for a delivered pull request and GitHub PR
-detail shows its own. Include the same check in Delivery on the admin task conversation. Link from workflow steps by captured merge commit. Load live GitHub evidence on demand through Check evidence. Show the reviewed revision,
+detail shows its own. Include the same check in the Progress section of the admin task conversation. Link from workflow steps by captured merge commit. Load live GitHub evidence on demand through Check evidence. Show the reviewed revision,
 review link, criteria, evidence, stale and unknown states separately from
 merge status. Retain prior reviews as history. A missing review, failed
 lookup or check without a result cannot establish success.

@@ -625,8 +625,8 @@ function deliveryStrip(t){
     const tone=value==='Unknown'?'unknown':value==='Failed'||value==='Blocked'?'failed':'passed';
     return `<li data-od-id="stage-${key}" class="${tone}"><strong>${label}</strong><span class="num">${value}</span></li>`;
   });
-  return `<section class="delivery" data-od-id="delivery" aria-label="Pull request delivery">
-    <div class="row-between"><h3 data-od-id="delivery-title">PR #${t.pr} delivery</h3><span class="meta">Sample data</span></div>
+  return `<section class="delivery" data-od-id="delivery" aria-label="Progress">
+    <div class="row-between"><h3 data-od-id="delivery-title">Progress</h3><span class="meta">PR #${t.pr} · Sample data</span></div>
     <ol class="stages">${stages.join('')}</ol>
     ${t.deploy?`<div class="meta">Deploy · <a href="https://github.com/jlapenna/sync-padd/actions/runs/123">deploy.yml · a70c349 · ${proof?'Verified':'Running'} ↗</a></div>`:''}
     ${proof?`<div class="evidence" data-od-id="evidence" tabindex="-1">
