@@ -13,6 +13,7 @@ import { reduceTranscript } from './reducer';
 import { buildSessionDoc, parseSessionDoc } from './session-doc';
 import {
   buildSessionPlan,
+  MAX_SESSION_PLAN_PROOFS,
   MAX_SESSION_PLAN_STEPS,
   mergeSessionPlans,
   normalizePlanPath,
@@ -269,6 +270,162 @@ describe('session-plan', () => {
       expect(merged?.truncated).toBe(true);
       expect(merged?.steps).toHaveLength(50);
       expect(merged?.proofs).toHaveLength(1);
+    }
+  });
+
+  it('prefers the latest proof status when duplicate proofs share kind, label, and path', () => {
+    const filler = Array.from(
+      { length: MAX_SESSION_PLAN_PROOFS - 1 },
+      (_, i) => ({
+        label: `Check ${i + 1}`,
+        kind: 'verification' as const,
+        status: 'passed' as const,
+      }),
+    );
+    const plan = buildSessionPlan({
+      format: 'egm-lite',
+      steps: [{ title: 'Ship fix', status: 'completed' }],
+      proofs: [
+        {
+          label: 'Goldfish Review',
+          kind: 'goldfish-review',
+          status: 'failed',
+          path: 'goldfish_review_report.md',
+          detail: '1 blocker',
+        },
+        ...filler,
+        {
+          label: 'Goldfish Review',
+          kind: 'goldfish-review',
+          status: 'passed',
+          path: 'goldfish_review_report.md',
+          detail: 'LGTM',
+        },
+        {
+          label: 'Overflow Proof',
+          kind: 'verification',
+          status: 'passed',
+        },
+      ],
+    });
+
+    expect(plan.proofs).toHaveLength(MAX_SESSION_PLAN_PROOFS);
+    expect(plan.proofs?.[0]).toEqual({
+      label: 'Goldfish Review',
+      kind: 'goldfish-review',
+      status: 'passed',
+      path: 'goldfish_review_report.md',
+      detail: 'LGTM',
+    });
+    expect(plan.proofs?.some((proof) => proof.label === 'Overflow Proof')).toBe(
+      false,
+    );
+  });
+
+  it('lets freshly read file and companion proofs override stale existing proofs on merge', () => {
+    const existingPlan = buildSessionPlan({
+      format: 'egm-lite',
+      sourcePath: 'egm_lite_checklist.md',
+      steps: [{ title: 'Step 1', status: 'in_progress' }],
+      proofs: [
+        {
+          label: 'Spec Review',
+          kind: 'spec-review',
+          status: 'failed',
+          detail: '1 blocker',
+        },
+        {
+          label: 'Goldfish Review',
+          kind: 'goldfish-review',
+          status: 'failed',
+          path: 'goldfish_review_report.md',
+          detail: '1 blocker',
+        },
+      ],
+    });
+    const freshFilePlan = buildSessionPlan({
+      format: 'egm-lite',
+      sourcePath: 'egm_lite_checklist.md',
+      steps: [{ title: 'Step 1', status: 'completed' }],
+      proofs: [
+        {
+          label: 'Spec Review',
+          kind: 'spec-review',
+          status: 'passed',
+          detail: 'LGTM',
+        },
+      ],
+    });
+    const freshExtraProofs = [
+      {
+        label: 'Goldfish Review',
+        kind: 'goldfish-review' as const,
+        status: 'passed' as const,
+        path: 'goldfish_review_report.md',
+        detail: 'LGTM',
+      },
+    ];
+
+    const merged = mergeSessionPlans(
+      freshFilePlan,
+      existingPlan,
+      freshExtraProofs,
+    );
+    expect(merged?.proofs).toEqual([
+      {
+        label: 'Spec Review',
+        kind: 'spec-review',
+        status: 'passed',
+        detail: 'LGTM',
+      },
+      {
+        label: 'Goldfish Review',
+        kind: 'goldfish-review',
+        status: 'passed',
+        path: 'goldfish_review_report.md',
+        detail: 'LGTM',
+      },
+    ]);
+
+    const mergedToolOnly = mergeSessionPlans(
+      undefined,
+      existingPlan,
+      freshExtraProofs,
+    );
+    expect(
+      mergedToolOnly?.proofs?.find(
+        (proof) => proof.label === 'Goldfish Review',
+      ),
+    ).toEqual(freshExtraProofs[0]);
+  });
+
+  it('keeps a new file proof when the existing plan already fills every slot', () => {
+    const existingPlan = buildSessionPlan({
+      format: 'egm-lite',
+      steps: [{ title: 'Step 1', status: 'completed' }],
+      proofs: Array.from({ length: MAX_SESSION_PLAN_PROOFS }, (_, i) => ({
+        label: `Check ${i + 1}`,
+        kind: 'verification' as const,
+        status: 'passed' as const,
+      })),
+    });
+    const failed = {
+      label: 'Spec Review',
+      kind: 'spec-review' as const,
+      status: 'failed' as const,
+    };
+    const filePlan = buildSessionPlan({
+      format: 'egm-lite',
+      steps: [{ title: 'Step 1', status: 'completed' }],
+      proofs: [failed],
+    });
+
+    for (const merged of [
+      mergeSessionPlans(filePlan, existingPlan),
+      mergeSessionPlans(undefined, existingPlan, [failed]),
+    ]) {
+      expect(merged?.proofs).toHaveLength(MAX_SESSION_PLAN_PROOFS);
+      expect(merged?.proofs).toContainEqual(failed);
     }
   });
 
