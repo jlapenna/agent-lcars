@@ -418,7 +418,13 @@ launcher sends `lcars events ...` to its own bundle
   typed. A finished delivery id is recorded under
   `~/.local/state/agent-lcars/events-agent/delivered.json`, so a repeat is
   dropped.
-- **Target check:** for Codex, the host reads the full thread UUID from the live Codex TUI status line. Include `thread-id` in `tui.status_line`. A missing identity, an unreadable Codex screen, or two terminals displaying the same thread keeps delivery pending. The agent logs the reason on retry. For other harnesses the hook records the herdr-core terminal a session runs
+- **Target check:** for Codex, the host reads the full thread UUID from the live Codex TUI status line. Include `thread-id` in `tui.status_line`. The status line must sit immediately above a recognized footer hint, including `tab to queue message`.
+  Exactly one complete local screen must identify the requested thread with a known status.
+  A failed read or hidden identity on another terminal cannot veto that match.
+  Duplicate or ambiguous matches stay pending. With no match, an incomplete scan
+  remains retryable even for an old session. Only a complete scan can establish
+  absence for the stale-session timeout. Retry logs distinguish incomplete scans
+  from absence without recording terminal text. For other harnesses the hook records the herdr-core terminal a session runs
   in and that terminal's foreground process (the session's own process, by
   PID, boot id and start time). Delivery requires that the terminal's
   foreground is still exactly that process, the session has not recorded its
@@ -434,7 +440,9 @@ launcher sends `lcars events ...` to its own bundle
   confirmation with the same receipt. If the host loses all confirmations,
   Pub/Sub can redeliver the notice. A second concurrent
   hook cannot claim the same offer. A missing hook leaves the notice pending
-  for the prompt. At an idle Codex prompt the host queues a message for the exact thread UUID. It records delivery only when that thread’s history contains the matching user-message client ID. Redelivery checks both the native queue and history for each member of a digest. Other harnesses use terminal input. At their prompt
+  for the prompt. At an idle Codex prompt the host checks the target again after looking up
+  receipts and before queueing a message for the exact thread UUID. A changed
+  terminal, turn or readiness defers submission. It records delivery only when that thread’s history contains the matching user-message client ID. Redelivery checks both the native queue and history for each member of a digest. Other harnesses use terminal input. At their prompt
   the agent confirms a turn started
   within 15 seconds, repeating the submission once if necessary. A terminal
   that disappears or fails both attempts goes to the source fallback.
@@ -443,8 +451,8 @@ launcher sends `lcars events ...` to its own bundle
   error prompts the existing send checks for blocked dialogs at submission,
   with a window for the operator to start a turn after the prompt check.
 - **Digest:** eligible notices for a session share one submission in
-  chronological order, up to 64 KiB. While working, idle-only entries stay
-  queued for the prompt. Each entry keeps its subscription line and settles
+  chronological order, up to 64 KiB. While working, idle-only entries and previously submitted Codex notices stay
+  on the prompt path. Their wait cannot block newer hook-eligible notices. Each entry keeps its subscription line and settles
   with the digest. A refused submission returns its entries to the queue.
 - **Observability:** Prometheus metrics on `127.0.0.1:9478/metrics`
   (`LCARS_EVENTS_METRICS_PORT`), `/healthz`, and JSON log lines on stdout that
