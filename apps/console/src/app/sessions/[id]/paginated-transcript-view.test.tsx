@@ -263,6 +263,32 @@ describe('complete archive reads', () => {
     expect(search).toHaveFocus();
   });
 
+  it('lets a new search supersede a pending Inbox link even if the last page arrives late', async () => {
+    const last = text('Last');
+    window.history.replaceState(
+      null,
+      '',
+      await transcriptLink('snap', 1, last),
+    );
+    const pending = Promise.withResolvers<Response>();
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(pending.promise);
+    mount('next');
+    const search = screen.getByLabelText('Search loaded events');
+    search.focus();
+    fireEvent.change(search, { target: { value: 'First' } });
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(window.location.hash).toBe('');
+    await act(async () =>
+      pending.resolve(Response.json({ events: [last], hasMore: false })),
+    );
+    expect(screen.getByText('1 matching events')).toBeVisible();
+    expect(screen.queryByText(/Linked message/)).toBeNull();
+    expect(search).toHaveFocus();
+    expect(screen.getByText('Search full archive')).toBeEnabled();
+  });
+
   it('cancels an export and ignores a late last page', async () => {
     let finish!: (response: Response) => void;
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(

@@ -62,12 +62,23 @@ export function PaginatedTranscriptView({
   const [progress, setProgress] = useState<number>();
   const [notice, setNotice] = useState<string>();
   const [turn, setTurn] = useState<TranscriptTextEvent>();
-  const active = useRef<AbortController | undefined>(undefined);
+  const active = useRef<
+    { controller: AbortController; action: Action } | undefined
+  >(undefined);
   const input = useRef<HTMLInputElement>(null);
   const loading = progress !== undefined;
   const stopped = failure?.status === 409 || failure?.status === 410;
 
+  const cancel = useCallback(() => {
+    active.current?.controller.abort();
+    active.current = undefined;
+    setProgress(undefined);
+  }, []);
+
   const clearTurn = useCallback(() => {
+    // Keep explicit exports and full searches running when filters change.
+    if (active.current?.action === 'turn') cancel();
+    setNotice((current) => (current === missingTurn ? undefined : current));
     setTurn(undefined);
     if (window.location.hash.startsWith('#turn=')) {
       window.history.replaceState(
@@ -76,13 +87,8 @@ export function PaginatedTranscriptView({
         window.location.pathname + window.location.search,
       );
     }
-  }, []);
+  }, [cancel]);
 
-  function cancel() {
-    active.current?.abort();
-    active.current = undefined;
-    setProgress(undefined);
-  }
   async function load(action: Action, hash = '') {
     if (active.current || stopped) return;
     const fromEnd = parseTurnLink(hash, snapshotId);
@@ -91,7 +97,7 @@ export function PaginatedTranscriptView({
       return;
     }
     const controller = new AbortController();
-    active.current = controller;
+    active.current = { controller, action };
     const { signal } = controller;
     setProgress(0);
     setNotice(undefined);
@@ -137,7 +143,7 @@ export function PaginatedTranscriptView({
               ),
         );
     } finally {
-      if (active.current === controller) {
+      if (active.current?.controller === controller) {
         active.current = undefined;
         setProgress(undefined);
       }
@@ -156,7 +162,7 @@ export function PaginatedTranscriptView({
     onHash();
     window.addEventListener('hashchange', onHash);
     return () => {
-      active.current?.abort();
+      active.current?.controller.abort();
       active.current = undefined;
       window.removeEventListener('hashchange', onHash);
     };
@@ -179,7 +185,13 @@ export function PaginatedTranscriptView({
                 <Text size="sm" role="status">
                   Reading archive… {progress} additional pages loaded
                 </Text>
-                <Button size="xs" variant="default" onClick={cancel}>
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={() =>
+                    active.current?.action === 'turn' ? clearTurn() : cancel()
+                  }
+                >
                   Cancel
                 </Button>
               </>
