@@ -9,7 +9,8 @@ import { StateMark } from '../../ops-primitives';
 import styles from './dependency-graph.module.css';
 import { graphLayout, nodeHeight, preferredStep } from './graph-layout';
 import type { Attempt, Inspection, InspectionQuery } from './inspection';
-import { drillLink, StepInspector } from './step-inspector';
+import { drillLink } from './inspection-link';
+import { StepInspector } from './step-inspector';
 import { tone } from './tone';
 
 type Step = WorkflowPlan['steps'][number];
@@ -53,7 +54,9 @@ function LiveGraph(props: GraphProps & { workflowId: string }) {
   const [pending, transition] = useTransition();
   function navigate(key: string) {
     transition(() =>
-      router.replace(drillLink(props.workflowId, key), { scroll: false }),
+      router.replace(drillLink(props.workflowId, key, 'Overview'), {
+        scroll: false,
+      }),
     );
   }
   return <Graph {...props} pending={pending} navigate={navigate} />;

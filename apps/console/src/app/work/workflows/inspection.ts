@@ -8,6 +8,7 @@ import {
 import type { WorkflowResult } from '@agent-lcars/work';
 
 import { preferredStep } from './graph-layout';
+import { drillLink } from './inspection-link';
 import { workflowSpend } from './outcomes';
 
 export type InspectionQuery = {
@@ -16,6 +17,21 @@ export type InspectionQuery = {
   session?: string;
   tab?: string;
 };
+
+// Resolve the default once, before the inspector or refresh stream mounts.
+// Subsequent refreshes must read the same step even if another needs attention.
+export function initialStepHref(
+  id: string,
+  steps: WorkflowResult[],
+  query: InspectionQuery,
+) {
+  if (query.step !== undefined) return undefined;
+  const key = preferredStep(steps) ?? steps[0]?.key;
+  return key
+    ? drillLink(id, key, query.tab, query.attempt, query.session)
+    : undefined;
+}
+
 type Session = Pick<
   SessionDoc,
   'sessionId' | 'agent' | 'lastActivityAt' | 'liveness'
@@ -137,8 +153,7 @@ export async function inspectRuns(
     ? 'Session telemetry unavailable'
     : summarize(runs.size, plans);
   const result: Inspection = { summary, badges };
-  const key = query.step ?? preferredStep(steps) ?? steps[0]?.key;
-  const step = steps.find((s) => s.key === key);
+  const step = steps.find((s) => s.key === query.step);
   if (!step) return result;
   const rows = history(step);
   const index =

@@ -9,20 +9,8 @@ import { RelativeTime } from '../../relative-time';
 import { SessionPlanPanel } from '../../sessions/[id]/session-plan-panel';
 import styles from './dependency-graph.module.css';
 import type { Attempt, InspectionQuery } from './inspection';
+import { drillLink } from './inspection-link';
 import { planChanges } from './plan-changes';
-
-export function drillLink(
-  id: string,
-  step: string,
-  tab = 'Overview',
-  attempt?: number,
-  session?: string,
-) {
-  const url = new URLSearchParams({ id, step, tab });
-  if (attempt !== undefined) url.set('attempt', String(attempt));
-  if (session) url.set('session', session);
-  return '/work/workflows?' + url.toString();
-}
 
 function Changes({ title, changes }: { title: string; changes: string[] }) {
   return (

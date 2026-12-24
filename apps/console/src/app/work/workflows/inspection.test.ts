@@ -2,7 +2,7 @@ import type { SessionDoc, SessionPlan } from '@agent-lcars/telemetry';
 import type { WorkflowResult } from '@agent-lcars/work';
 import { expect, it, vi } from 'vitest';
 
-import { inspectRuns, workflowTelemetry } from './inspection';
+import { initialStepHref, inspectRuns, workflowTelemetry } from './inspection';
 import { planChanges } from './plan-changes';
 
 const runId = 'work:item/r4';
@@ -141,4 +141,35 @@ it('keeps session fields and history reads out of non-admin workflow results', a
   expect(data.inspection).toBeUndefined();
   expect(JSON.stringify(data)).not.toMatch(/private|root|Build|egm-lite/);
   expect(read.mock.calls).toEqual([[['work:item/r4']]]);
+});
+
+it('pins the default node before live updates can change which node needs attention', async () => {
+  const waiting: WorkflowResult = { key: 'ui', state: 'waiting' };
+  const first = [step, waiting];
+  const refreshed: WorkflowResult[] = [
+    { ...step, state: 'blocked' },
+    { ...waiting, state: 'running' },
+  ];
+  const href = initialStepHref('workflow', first, {});
+  expect(href).toBe('/work/workflows?id=workflow&step=ui');
+  const query = Object.fromEntries(
+    new URL(href ?? '', 'https://console.test').searchParams,
+  );
+  expect(initialStepHref('workflow', refreshed, query)).toBeUndefined();
+  const live = await inspectRuns(refreshed, [], query, vi.fn());
+  expect(live.current?.key).toBe('ui');
+  expect(initialStepHref('workflow', refreshed, {})).toBe(
+    '/work/workflows?id=workflow&step=api',
+  );
+});
+it('preserves the requested tab, attempt and session when filling in a missing step', () => {
+  const href = initialStepHref('workflow', [step], {
+    tab: 'Evidence',
+    attempt: '3',
+    session: 'a:b',
+  });
+  expect(href).toBe(
+    '/work/workflows?id=workflow&step=api&tab=Evidence&attempt=3&session=a%3Ab',
+  );
+  expect(initialStepHref('workflow', [], {})).toBeUndefined();
 });

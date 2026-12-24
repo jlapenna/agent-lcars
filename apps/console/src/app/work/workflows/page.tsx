@@ -1,6 +1,7 @@
 import { type WorkflowView, workIdSchema } from '@agent-lcars/work';
 import { Group, Stack, Text } from '@mantine/core';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
 import { controlPlaneRepository } from '@/lib/deployment';
 
@@ -13,7 +14,11 @@ import { WorkSubnav } from '../work-subnav';
 import { getWorkflow, listWorkflows } from './actions';
 import { DependencyGraph } from './dependency-graph';
 import { ExampleGraph } from './example-graph';
-import { type InspectionQuery, workflowTelemetry } from './inspection';
+import {
+  initialStepHref,
+  type InspectionQuery,
+  workflowTelemetry,
+} from './inspection';
 import { Outcomes, progress } from './outcomes';
 import { tone } from './tone';
 import { WorkflowControls } from './workflow-controls';
@@ -120,6 +125,10 @@ async function Content({ query, isAdmin }: Access) {
       return <Text>Invalid workflow id.</Text>;
     const [err, view] = await getWorkflow({ id });
     if (err) return <Text>Could not load workflow. {err.message}</Text>;
+    if (isAdmin) {
+      const href = initialStepHref(view.id, view.steps, query);
+      if (href) redirect(href);
+    }
     return <Detail view={view} query={query} isAdmin={isAdmin} />;
   }
   const [err, data] = await listWorkflows({});
