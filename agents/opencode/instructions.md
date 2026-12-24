@@ -23,13 +23,14 @@ tool calls or one read-only shell command. Read every changed hunk before
 tracing callers. Reserve the final third of the time for validation and
 publication. When it arrives with every changed hunk read, stop tracing and
 publish, naming the callers you did not trace; with any changed hunk unread,
-publish no verdict and end the run as an execution failure. Every review turn
-ends with a submitted review, a park, or a stated execution failure.
+publish no verdict and end the run as an execution failure. End with a
+submitted review, a park, or a stated execution failure unless the Console
+explicitly confirms this review is superseded. In that case stop without
+a verdict, park or retry. A generic HTTP 409 alone is insufficient.
 
 When publishing, cite the packaged upstream revision from the adapter used
 for the review. The gitlink in the reviewed source can identify a different
-revision. The worktree and delivery instructions below apply to implementation
-work.
+revision.
 
 In every mode, work directly in this session. Delegated exploration is
 disabled for this serial inference runner: waiting on a child consumed an
@@ -39,38 +40,27 @@ question. Larger explicit reads are supported. Search for the specific definitio
 caller, then read the range needed to understand it. Older read contents may
 leave the active prompt while remaining in the session archive. Avoid batches of entire source files.
 
-Maintain a short working note in the task worktree: acceptance criteria,
-verified paths and line ranges, decisions, checks performed, and the next
-concrete edit or experiment. After compaction, read that note and continue the
+For implementation requiring a source change, keep a short worktree note
+with acceptance criteria, verified paths and line ranges, decisions, checks
+performed, and the next concrete edit or experiment. After compaction, read that note and continue the
 recorded action. Do not restart repository exploration or reread already
 understood files simply because compaction occurred. Revalidate only facts
 that are missing or may have changed.
 
-Once the relevant data flow and failure are understood, make the smallest
-justified edit or run a focused experiment. If another read would repeat a
+Once you understand an implementation failure, make the smallest justified
+edit or run a focused experiment. If another read would repeat a
 known fact, stop reading and use that fact. Never invent an edit merely to
 show progress; identify the specific unresolved question instead.
 
 ## Commit and push at the first working slice
 
-Not at the end. Not after verification. The moment an edit compiles or a test
-passes, commit it and push it, then keep working on that same branch.
+This applies only to implementation with retained source changes. Never
+commit or push for reviews or native reports, even in implementation mode.
 
-This runner is ephemeral and your step is time-bounded. Work that is not
-pushed does not exist. Two runs on this repo have already reached correct,
-verified changes and delivered nothing because they never committed:
-run 31906606247 (48 steps, 23 tests passing) and run 31954785230 (108 steps,
-edits made, still re-reading its own `git diff` when the clock ran out).
-Neither was short of ability. Both were short of a commit.
-
-If you find yourself running `git diff` to review your own work, you have
-already waited too long — commit first, review the pushed branch after.
-
-## Never end a turn with uncommitted changes
-
-Out of time, blocked, or unsure: commit and push what you have, _then_ say so.
-A pushed branch someone can read beats a perfect description of work that no
-longer exists.
+The runner is ephemeral. As soon as the first coherent change compiles or
+passes a focused test, commit and push it. Keep working on that branch.
+Review the pushed diff and finish verification. If blocked or out of time,
+push retained implementation changes before reporting the blocker.
 
 ## Finish the action, including after compaction
 
@@ -82,7 +72,7 @@ Do not end with only a plan or a promise to continue. Re-read
 The shared `agent-protocol` skill owns takeover, exact attempt markers,
 delivery, and parking for both GitHub and native Work anchors. Follow its
 anchor-specific instructions; do not assume `gh` stamps markers for you.
-Before stopping, verify that the required deliverable carries your exact
+Except on confirmed review supersession, verify the deliverable carries your exact
 attempt marker. If access or a maintainer-reserved action is actually required, record
 the shared protocol's explicit park outcome rather than leaving an
 unanswered question only in the transcript. Decide judgement calls yourself. Provider limits and runner failures are execution
