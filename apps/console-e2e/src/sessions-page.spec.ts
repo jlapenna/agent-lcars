@@ -299,4 +299,64 @@ test.describe('/sessions workspace @smoke', () => {
       ),
     ).toBe(true);
   });
+
+  test('renders the EGM-Lite plan panel and archive progress without overflow', async ({
+    page,
+  }) => {
+    await page.goto(`/sessions/${E2E_CLI_SESSION_IDS.live}`);
+    await expect(page.getByTestId('session-plan-panel')).toBeVisible();
+    await expect(page.getByTestId('session-plan-title')).toHaveText(
+      'EGM-Lite Checklist: Session Plan Coverage',
+    );
+    await expect(page.getByTestId('session-plan-source')).toHaveText(
+      'egm_lite_checklist.md',
+    );
+    await expect(page.getByTestId('session-plan-bar')).toHaveAttribute(
+      'aria-valuenow',
+      '2',
+    );
+    await expect(page.getByTestId('session-plan-bar')).toHaveAttribute(
+      'aria-valuemax',
+      '4',
+    );
+    await expect(page.getByTestId('session-plan-proof')).toHaveCount(2);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('session-plan-panel')).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/sessions?view=flat');
+    const row = page.getByTestId(`session-row-${E2E_CLI_SESSION_IDS.live}`);
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId('session-plan-progress')).toHaveText(
+      'EGM Lite · 2/4',
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const card = page.getByTestId(`session-card-${E2E_CLI_SESSION_IDS.live}`);
+    await expect(card).toBeVisible();
+    await expect(card.getByTestId('session-plan-progress')).toHaveText(
+      'EGM Lite · 2/4',
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  });
 });
