@@ -26,9 +26,9 @@ import {
   verificationSpec,
 } from './factory-work';
 import type { OrchestratorRouteDeps } from './orchestrator-routes';
+import { regressionSpec } from './regression';
 import { jobDigest } from './repository-job-definition';
 import { RecoveryIneligible } from './repository-jobs';
-import { regressionSpec } from './regression';
 import {
   jobAutomationPrincipal,
   repositoryJobs,

@@ -2,9 +2,9 @@ import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
 import { slotItemId } from '@agent-lcars/work';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import type { Delivery, Outcome, FailureGroup } from './factory';
-import { jobDigest } from './repository-job-definition';
+import type { Delivery, FailureGroup, Outcome } from './factory';
 import { maintainFactory } from './factory-runtime';
+import { jobDigest } from './repository-job-definition';
 
 const data = vi.hoisted(() => ({
   queue: [] as Outcome[],
