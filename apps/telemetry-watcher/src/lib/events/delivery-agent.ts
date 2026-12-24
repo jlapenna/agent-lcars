@@ -80,7 +80,7 @@ export interface DeliveryAgentDependencies {
     sessionId: string,
     ids: string[],
     since: number,
-    render: (ids: readonly string[]) => string,
+    render: (ids: readonly string[]) => Promise<string | undefined>,
   ) => Promise<boolean>;
   readonly hooks?: Pick<HookNotices, 'offer'>;
   /** Once submitted to Codex's native queue, reconcile this delivery there
@@ -117,7 +117,11 @@ type Attempt =
        * turn: settled with it, never typed again. */
       readonly companions?: readonly PendingItem[];
     }
-  | { readonly kind: 'retry'; readonly why: string }
+  | {
+      readonly kind: 'retry';
+      readonly why: string;
+      readonly scanIssues?: Record<string, number>;
+    }
   | { readonly kind: 'yield' }
   | {
       readonly kind: 'canceled';
@@ -684,11 +688,12 @@ export class DeliveryAgent {
         msg: 'released for a later attempt',
         outcome: 'retried',
         reason: result.why,
+        ...(result.scanIssues && { scanIssues: result.scanIssues }),
         ...fields(delivery),
       });
       deps.metrics.count('retried');
       await this.release(item);
-      return result.why === 'busy-working' && delivery.deliver === 'idle'
+      return result.why === 'busy-working' && !this.canDeliverWhileWorking(item)
         ? 'retried-idle'
         : 'retried';
     }
@@ -892,8 +897,10 @@ export class DeliveryAgent {
     const companions: PendingItem[] = [];
     const kept: PendingItem[] = [];
     let bytes = Buffer.byteLength(this.noticeFor(item));
+    let full = false;
     for (const pending of state.pending) {
       const size =
+        !full &&
         (!running || this.canDeliverWhileWorking(pending)) &&
         this.canJoinDigest(pending)
           ? Buffer.byteLength(this.noticeFor(pending))
@@ -902,6 +909,8 @@ export class DeliveryAgent {
         bytes += size;
         companions.push(pending);
       } else {
+        // A later, smaller notice must not overtake the first that did not fit.
+        if (size !== undefined) full = true;
         kept.push(pending);
       }
     }
@@ -1126,11 +1135,28 @@ export class DeliveryAgent {
         const companions = item.companions ?? [];
         if (check.codex) {
           const group = [item, ...companions];
+          let retryReason = 'codex-prompt-unconfirmed';
           const confirmed = await deps.sendCodex?.(
             delivery.sessionId,
             group.map((e) => e.delivery.deliveryId),
             Math.min(...group.map((e) => e.message.publishTime.getTime())),
-            (ids) => {
+            async (ids) => {
+              // The queue/history lookup can take seconds. Never submit on a
+              // reporter snapshot, a changed target or a canceled digest.
+              const current = await deps.checkTarget(delivery.sessionId);
+              if (
+                current.kind !== 'ready' ||
+                !current.codex ||
+                current.address !== check.address ||
+                current.turn !== check.turn ||
+                group.some((entry) => !this.canJoinDigest(entry))
+              ) {
+                retryReason =
+                  current.kind === 'busy' && current.acceptsRunning
+                    ? 'busy-working'
+                    : 'codex-target-changed';
+                return undefined;
+              }
               for (const id of ids)
                 deps.codexSubmissions?.record(id, deps.now());
               const [first, ...rest] = group.filter((e) =>
@@ -1144,7 +1170,7 @@ export class DeliveryAgent {
           );
           return confirmed
             ? { kind: 'delivered', attempt: 1, companions }
-            : { kind: 'retry', why: 'codex-prompt-unconfirmed' };
+            : { kind: 'retry', why: retryReason };
         }
         const text = companions.length
           ? this.digestFor(item, companions)
@@ -1186,6 +1212,8 @@ export class DeliveryAgent {
       if (deps.now() + backoff > deadline) {
         return {
           kind: 'retry',
+          ...(check.kind === 'unavailable' &&
+            check.scanIssues && { scanIssues: check.scanIssues }),
           why:
             check.kind === 'busy'
               ? `busy-${check.status}`

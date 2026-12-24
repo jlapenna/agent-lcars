@@ -1,103 +1,131 @@
-import { isHerdrPaneId } from '@agent-lcars/telemetry';
+import { asRecord, isHerdrPaneId } from '@agent-lcars/telemetry';
 
 import { callHerdrCore, listHerdrCoreTerminals } from '../hook/herdr-pane';
 import type { TargetCheck } from './terminal-target';
 
 export const codexThreadId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
-// Only the configured TUI status line identifies the visible thread. A UUID
-// in scrollback, a prompt, or the shared app-server environment does not.
-export function visibleCodexThread(screen: string): string | undefined {
+// Only the configured TUI status line identifies a thread. Keep conflicting
+// IDs as evidence against a match, never as possible delivery addresses.
+function footerIds(screen: string): string[] {
   const lines = screen.trimEnd().split('\n');
-  const last = lines.at(-1) ?? '';
-  if (!/^\s*(?:← for agents\b|\? for shortcuts\b)/u.test(last))
-    return undefined;
+  const hint = lines.at(-1)?.trim() ?? '';
+  if (
+    !/^(?:← for agents|\? for shortcuts|tab to queue message)(?:$| · | {2,})/u.test(
+      hint,
+    )
+  )
+    return [];
   const footer = lines.at(-2);
-  if (!footer?.startsWith('  ')) return undefined;
-  const ids = footer
+  if (!footer?.startsWith('  ')) return [];
+  return footer
     .trim()
     .split(' · ')
     .filter((part) => codexThreadId.test(part));
+}
+
+export function visibleCodexThread(screen: string): string | undefined {
+  const ids = footerIds(screen);
   return ids.length === 1 ? ids[0] : undefined;
 }
 
-interface VisibleThread {
-  id: string;
+interface Screen {
+  ids: string[];
   address: string;
-  status: string;
+  status?: string;
   turn: number;
 }
 
-/** A reporter tick checks many sessions. Share a short-lived snapshot of
- * thread IDs and status, never the terminal text. */
-export function codexTerminalTargets(socket: string) {
-  let cached: Promise<VisibleThread[] | undefined> | undefined;
+async function snapshot(socket: string) {
+  const list = await listHerdrCoreTerminals(socket).catch(() => undefined);
+  if (!list?.ok || !Array.isArray(list.terminals)) return undefined;
+  const screens: Screen[] = [];
+  const issues = {
+    failed: 0,
+    incomplete: 0,
+    unidentified: 0,
+    missingStatus: 0,
+  };
+  await Promise.all(
+    list.terminals.map(async (entry: unknown) => {
+      const terminal = asRecord(entry);
+      const status = asRecord(terminal?.['status']);
+      const address = terminal?.['address'];
+      if (terminal?.['state'] !== 'live') return;
+      const app = status?.['app'];
+      if (
+        app !== 'codex' &&
+        (app || asRecord(terminal['foreground'])?.['name'] !== 'codex')
+      )
+        return;
+      if (typeof address !== 'string' || !isHerdrPaneId(address)) {
+        issues.unidentified++;
+        return;
+      }
+      const read = await callHerdrCore(socket, 'terminal.read', {
+        terminal: address,
+        lines: 0,
+      }).catch(() => undefined);
+      if (!read?.ok) {
+        issues.failed++;
+        return;
+      }
+      const screen = asRecord(read.result);
+      const text = screen?.['text'];
+      // A partial screen can contradict uniqueness but can never authorize
+      // delivery. History, even if it ends in a footer, is not a live screen.
+      const live = screen?.['how'] === 'screen' && typeof text === 'string';
+      const complete = live && screen['complete'] === true;
+      const ids = live ? footerIds(text) : [];
+      if (!complete) issues.incomplete++;
+      else if (ids.length !== 1) issues.unidentified++;
+      const state = status?.['state'];
+      const turn = terminal['turn'];
+      const valid =
+        app === 'codex' && typeof state === 'string' && state.length > 0;
+      if (!valid) issues.missingStatus++;
+      screens.push({
+        ids,
+        address,
+        status: complete && valid ? state : undefined,
+        turn: typeof turn === 'number' ? turn : 0,
+      });
+    }),
+  );
+  return { screens, issues };
+}
+
+/** Only reporter ticks reuse a snapshot. Delivery checks, including the
+ * last check before queue/add, must see switches and newly opened dialogs. */
+export function codexTerminalTargets(socket: string, cacheMs = 0) {
+  let cached: ReturnType<typeof snapshot> | undefined;
   let expires = 0;
-  async function snapshot(): Promise<VisibleThread[] | undefined> {
-    const list = await listHerdrCoreTerminals(socket);
-    if (!list.ok || !Array.isArray(list.terminals)) return undefined;
-    const entries = await Promise.all(
-      list.terminals.map(
-        async (t: {
-          state?: string;
-          address?: string;
-          status?: { app?: string; state?: string };
-          turn?: number;
-        }): Promise<VisibleThread | undefined | false> => {
-          if (
-            t?.state !== 'live' ||
-            t.status?.app !== 'codex' ||
-            typeof t.address !== 'string' ||
-            !isHerdrPaneId(t.address)
-          )
-            return undefined;
-          const read = await callHerdrCore(socket, 'terminal.read', {
-            terminal: t.address,
-            lines: 0,
-          });
-          if (!read.ok) return false;
-          const screen = read.result as {
-            text?: unknown;
-            how?: string;
-            complete?: boolean;
-          } | null;
-          if (
-            screen?.how !== 'screen' ||
-            !screen.complete ||
-            typeof screen.text !== 'string'
-          )
-            return false;
-          const id = visibleCodexThread(screen.text);
-          return id && t.status.state
-            ? {
-                id,
-                address: t.address,
-                status: t.status.state,
-                turn: t.turn ?? 0,
-              }
-            : false;
-        },
-      ),
-    );
-    if (entries.includes(false)) return undefined;
-    return entries.filter((e): e is VisibleThread => !!e);
-  }
   return async (id: string): Promise<TargetCheck> => {
-    if (!cached || Date.now() >= expires) {
-      cached = snapshot();
-      expires = Date.now() + 1_000;
+    if (!cached || !cacheMs || Date.now() >= expires) {
+      cached = snapshot(socket);
+      expires = Date.now() + cacheMs;
     }
-    const matches = (await cached)?.filter((t) => t.id === id);
-    const match = matches?.[0];
-    if (!match || matches?.length !== 1)
+    const scan = await cached;
+    if (!scan)
       return {
         kind: 'unavailable',
-        reason: !matches
-          ? 'codex-identity-unknown'
-          : matches.length
-            ? 'codex-ambiguous'
-            : 'codex-not-visible',
+        reason: 'codex-identity-unknown',
+        scanIssues: { listFailed: 1 },
       };
+    const matches = scan.screens.filter((s) => s.ids.includes(id));
+    const match = matches[0];
+    if (matches.length > 1 || (match && match.ids.length !== 1))
+      return { kind: 'unavailable', reason: 'codex-ambiguous' };
+    if (!match?.status) {
+      // Only a complete negative can start the stale-session expiry path.
+      return Object.values(scan.issues).some(Boolean)
+        ? {
+            kind: 'unavailable',
+            reason: 'codex-identity-unknown',
+            scanIssues: scan.issues,
+          }
+        : { kind: 'unavailable', reason: 'codex-not-visible' };
+    }
     const { address, status, turn } = match;
     return ['idle', 'done', 'error'].includes(status)
       ? { kind: 'ready', address, turn, codex: true }
