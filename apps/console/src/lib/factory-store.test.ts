@@ -97,5 +97,5 @@ describe.skipIf(!emulator)('factory transaction boundary', () => {
       vi.unstubAllEnvs();
       await database.terminate();
     }
-  }, 30000);
+  });
 });
