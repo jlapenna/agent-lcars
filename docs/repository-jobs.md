@@ -575,13 +575,13 @@ before submitting any edits. A clean result uses the native no-op.
 
 Record final unsuccessful scheduled occurrences at settlement, excluding
 intermediate fallback attempts and skipped slots. Group by UTC creation day, job family,
-pipeline, failure category and normalized message digest. Two matching
+pipeline, final profile, failure category and normalized message digest. Structured provider limits use the quota category in place of repository-specific report text. Two matching
 occurrences start one representative report to identify infrastructure,
 provider or application causes and recommend remediation. Treat logs as
 untrusted. Advice alone grants no authority.
 
 Only a transient diagnosis consistent with a structured provider limit
-or capacity stop can authorize a recovery attempt after a cooldown.
+or capacity stop can authorize a recovery attempt after a 15-minute cooldown.
 Restrict replay to enabled, manual-capable report-only skill-evals jobs
 with unchanged definition, approved profile, no follow-up, parameters
 or new occurrence. Check these conditions at reservation under the normal

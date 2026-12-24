@@ -9,6 +9,7 @@ import { jobSecretSnapshotSchema, workIdSchema } from '@agent-lcars/work';
 import { Firestore } from '@google-cloud/firestore';
 import { z } from 'zod';
 
+import { recordFailure, type ScheduledFailure } from './factory-store';
 import { assertFirestoreDocumentFits } from './firestore-document-size';
 import {
   type JobDefinition,
@@ -119,6 +120,7 @@ type PersistedOccurrence = z.infer<typeof persistedOccurrenceSchema>;
 const sha256 = (data: Uint8Array) =>
   createHash('sha256').update(data).digest('hex');
 interface JobChange {
+  failure?: ScheduledFailure;
   job?: CatalogJob;
   occurrence?: JobOccurrence;
   workflow?: WorkflowDocument;
@@ -354,6 +356,8 @@ export class FirestoreJobStore implements JobStore {
           'Job occurrence',
         );
       }
+      if (result.failure)
+        await recordFailure(this.database, transaction, result.failure);
       // Create the pending parent in the settlement transaction. Maintenance
       // can release steps only after the baseline and its link are durable.
       if (result.workflow) {

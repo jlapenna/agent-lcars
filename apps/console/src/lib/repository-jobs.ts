@@ -55,6 +55,7 @@ export interface RepositoryJobsDeps {
     Partial<Pick<JobSecrets, 'readSet'>>;
 }
 export class RepositoryJobBusyError extends Error {}
+export class RecoveryIneligible extends Error {}
 
 /** Results are comparable only under the same inputs, result contract,
  * parameters, provider harness and credentials. */
@@ -247,6 +248,7 @@ export class RepositoryJobs {
     values: Record<string, string> = {},
     deferOverlap = false,
     profileName?: string,
+    recovery?: JobOccurrence,
   ): Promise<JobOccurrence> {
     if (trigger === 'schedule' && profileName !== undefined)
       throw new Error('Scheduled runs use the manifest profile');
@@ -280,6 +282,31 @@ export class RepositoryJobs {
         if (!job?.definition) throw new Error('Job not found');
         const profile = this.authorize(job.definition, principal, profileName);
         const parameters = resolveJobParameters(job.definition, values);
+        if (
+          recovery &&
+          (job.latest !== recovery.id ||
+            job.active ||
+            !job.enabled ||
+            job.vetoedBy ||
+            recovery.trigger !== 'schedule' ||
+            recovery.successful !== false ||
+            !recovery.reconciledAt ||
+            recovery.skipped ||
+            recovery.jobId !== id ||
+            job.name !== 'skill-evals' ||
+            job.definition.job.execution.profile !== 'skill-evals' ||
+            job.definition.job.inputs['mode'] !== 'report' ||
+            profile.fallbackProfile ||
+            !job.definition.job.triggers.manual ||
+            job.definition.job.followUp ||
+            job.definition.parameters.length !== 0 ||
+            jobDigest(profile) !== jobDigest(recovery.profile) ||
+            job.definition.revision !== recovery.definition.revision ||
+            recovery.definition.digest !== digest ||
+            trigger !== 'manual' ||
+            principal !== this.deps.automationPrincipal?.())
+        )
+          throw new RecoveryIneligible('Recovery no longer eligible');
         if (isHarnessJobExecution(job.definition.job.execution)) {
           renderHarnessJobPrompt(job.definition, parameters, null);
         }
@@ -648,6 +675,29 @@ export class RepositoryJobs {
           )
         : {};
       return {
+        ...(!success &&
+        saved.trigger === 'schedule' &&
+        !saved.skipped &&
+        storedTask &&
+        storedTask.task.closedAt === undefined &&
+        run.state === 'finished'
+          ? {
+              failure: {
+                id: saved.id,
+                at: saved.createdAt,
+                name: saved.definition.name,
+                pipeline: run.pipeline,
+                profile: jobDigest(saved.profile),
+                summary: stoppedOnProviderLimit(saved, run)
+                  ? 'provider-limit'
+                  : (run.result?.summary ?? run.state),
+                // Structured quota stops are stable across repo-specific reports.
+                message: stoppedOnProviderLimit(saved, run)
+                  ? ''
+                  : (run.result?.message ?? ''),
+              },
+            }
+          : {}),
         ...(workflow ? { workflow } : {}),
         job: {
           ...rest,

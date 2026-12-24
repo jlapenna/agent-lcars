@@ -1935,3 +1935,58 @@ describe('operational extensions: maxAttempts, manual-only, native harness and a
     expect(runs[0]?.params?.['jobSecrets']).toBe('true');
   });
 });
+
+it('reserves a final-profile recovery once and rejects a stale, vetoed or superseded source', async () => {
+  const f = fixture([], 'skill-evals');
+  f.profile.name = 'skill-evals';
+  f.definition.name = 'skill-evals';
+  const job = f.store.jobs.get(f.id)!;
+  job.name = 'skill-evals';
+  f.jobs.deps.automationPrincipal = () => 'user:joe';
+  const initial = await f.jobs.admit(
+    f.id,
+    'original',
+    'user:joe',
+    'manual',
+    f.definition.digest,
+  );
+  const source: JobOccurrence = {
+    ...initial,
+    trigger: 'schedule',
+    successful: false,
+    reconciledAt: initial.createdAt,
+  };
+  f.store.occurrences.set(source.id, source);
+  const retry = () =>
+    f.jobs.admit(
+      f.id,
+      'recover:' + source.id,
+      'user:joe',
+      'manual',
+      f.definition.digest,
+      {},
+      true,
+      'skill-evals',
+      source,
+    );
+  f.store.jobs.set(f.id, {
+    ...job,
+    latest: source.id,
+    enabled: false,
+    vetoedBy: 'operator',
+  });
+  await expect(retry()).rejects.toThrow('Recovery no longer eligible');
+  f.store.jobs.set(f.id, { ...job, latest: 'b'.repeat(64) });
+  await expect(retry()).rejects.toThrow('Recovery no longer eligible');
+  f.store.jobs.set(f.id, {
+    ...job,
+    latest: source.id,
+    definition: { ...f.definition, revision: 'b'.repeat(40) },
+  });
+  await expect(retry()).rejects.toThrow('Recovery no longer eligible');
+  f.store.jobs.set(f.id, { ...job, latest: source.id });
+  const attempt = await retry();
+  expect(attempt.trigger).toBe('manual');
+  expect((await retry()).workId).toBe(attempt.workId);
+  expect(f.store.occurrences.size).toBe(2);
+});

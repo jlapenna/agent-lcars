@@ -1187,7 +1187,7 @@ criteria. Ignore forks, generated follow-up branches and missing or stale
 evidence. This is asynchronous post-merge work. It cannot approve, merge,
 deploy or change the original review. Keep existing pre-merge remediation.
 
-Use current named Actions checks first. With outstanding criteria, start
+Wait on named Actions checks directly. Label per-test findings as agent-reported and validate CI check ids and conclusions against the current revision. With outstanding criteria, start
 one background Codex report through native Work. Discover the owning tests
 from the change and repository instructions. Collect individual results
 from that revision's CI or run targeted missing tests in a disposable

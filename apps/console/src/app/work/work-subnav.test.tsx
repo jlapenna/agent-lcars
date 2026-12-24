@@ -17,6 +17,7 @@ describe('WorkSubnav', () => {
       ['Schedules', '/work/schedules'],
       ['Jobs', '/work/jobs'],
       ['Issue sources', '/work/issues'],
+      ['Performance', '/work/performance'],
     ]);
     expect(
       links.filter((link) => link.getAttribute('aria-current') === 'page'),

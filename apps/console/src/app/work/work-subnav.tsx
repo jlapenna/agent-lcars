@@ -1,7 +1,13 @@
 import Link from 'next/link';
 
 export type WorkSubpage =
-  'home' | 'items' | 'workflows' | 'schedules' | 'jobs' | 'issues';
+  | 'home'
+  | 'items'
+  | 'workflows'
+  | 'schedules'
+  | 'jobs'
+  | 'issues'
+  | 'performance';
 
 /** Work's sub-pages, in the order docs/console-information-architecture.md
  * lists them. Job credentials is part of Jobs and has no entry of its own. */
@@ -16,6 +22,7 @@ export const WORK_SUBPAGES: ReadonlyArray<{
   { key: 'schedules', href: '/work/schedules', label: 'Schedules' },
   { key: 'jobs', href: '/work/jobs', label: 'Jobs' },
   { key: 'issues', href: '/work/issues', label: 'Issue sources' },
+  { key: 'performance', href: '/work/performance', label: 'Performance' },
 ];
 
 /**
