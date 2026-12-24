@@ -425,7 +425,12 @@ previews through the same row component the lists use.
 
 The Inbox preview keeps the question and its response controls together.
 Show recent session messages as a compact conversation with speaker labels,
-formatted Markdown and a link to the full session. Fold earlier messages
+formatted Markdown and a link to the full session. Each previewed message
+links to its original position in that archive, including clipped messages
+and replies displayed elsewhere on the card. Bind links to the snapshot
+and distinguish identical turns by their position from the end. Keep text
+and storage paths out of URLs. Show the selected event in context, or a
+clear unavailable notice if it cannot be verified. Fold earlier messages
 above the latest and avoid repeating the answer already on the card. For
 runner-wrapped replies, show the human response, including readable form
 values. Keep the original transcript available in Sessions. A selected
@@ -461,7 +466,13 @@ and jump between failures. Follow latest scrolls to new activity until paused.
 State the window or paging limit where it applies. Download the unfiltered
 loaded events as ATIF v2 JSONL in the browser. Include explicit results, mark
 partial windows and retain unmatched events without guessing associations.
-Never fetch unseen pages or upload local content to export it.
+For paginated archives, offer explicit whole-archive search and ATIF export.
+An Inbox message link also requests the complete archive to locate the turn.
+Read remaining pages in order through the same authorized snapshot cursors,
+with progress and cancellation. Keep manual paging and partial export.
+A cancelled, expired, changed or failed read must not download a file as
+complete. Keep parse warnings and partial status when records were skipped.
+Local files and live windows never trigger archive paging or content uploads.
 
 In browsers with read-only file selection, Follow local file lets an operator
 view a growing native log or a refreshed OpenCode export for that harness.

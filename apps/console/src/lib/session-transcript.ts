@@ -29,6 +29,7 @@ import {
 import { isE2eTesting } from '@agent-lcars/util-server';
 
 import { getE2eTranscript } from './e2e-transcript-fixtures';
+import { transcriptLink } from './transcript-link';
 
 /** Events returned per page when paginating a single-envelope OpenCode export. */
 export const DEFAULT_OPENCODE_PAGE_EVENTS = 500;
@@ -172,7 +173,7 @@ const TRAJECTORY_MESSAGE_LIMIT = 5;
 const TRAJECTORY_MESSAGE_CHARS = 1200;
 
 export interface SessionTrajectoryPreview {
-  messages: Pick<TranscriptTextEvent, 'role' | 'text'>[];
+  messages: (Pick<TranscriptTextEvent, 'role' | 'text'> & { anchor: string })[];
 }
 
 // direct-runner.sh wraps a resumed human reply with a dispatch protocol.
@@ -223,21 +224,27 @@ export async function getSessionTrajectoryPreview(
     }
   }
   const { events } = parseTranscriptTimeline(raw, agent);
-  const messages = events
-    .filter(
-      (event): event is TranscriptTextEvent =>
-        event.kind === 'text' && event.text.trim().length > 0,
-    )
-    .map((event) => ({ role: event.role, text: previewText(event) }))
-    .filter((message) => message.text.trim())
-    .slice(-TRAJECTORY_MESSAGE_LIMIT)
-    .map(({ role, text }) => ({
-      role,
+  const messages: SessionTrajectoryPreview['messages'] = [];
+  let fromEnd = 0;
+  for (
+    let i = events.length - 1;
+    i >= 0 && messages.length < TRAJECTORY_MESSAGE_LIMIT;
+    i--
+  ) {
+    const event = events[i];
+    if (event.kind !== 'text') continue;
+    fromEnd++;
+    const text = previewText(event);
+    if (!text.trim()) continue;
+    messages.unshift({
+      role: event.role,
+      anchor: await transcriptLink(target.snapshotId, fromEnd, event),
       text:
         text.length > TRAJECTORY_MESSAGE_CHARS
           ? text.slice(0, TRAJECTORY_MESSAGE_CHARS).trimEnd() + '…'
           : text,
-    }));
+    });
+  }
   return { messages };
 }
 

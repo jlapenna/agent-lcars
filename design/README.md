@@ -147,6 +147,10 @@ Decisions the prototype already carries:
 - Sessions' finished runs keep their own window (1h, 24h, 7d, all) in a
   sub-navigation row above Recent completions, whose head counts the listed
   runs; "N merged · 24h" appears there only for a selected repository.
+- Inbox speaker links open the corresponding archived turn in context, with
+  a visible focus indicator. Session detail keeps the loaded-event controls
+  and offers **Search full archive** and **Export full ATIF** while pages
+  remain. Show progress and **Cancel** in place during a full read.
 - Sessions renders its newest ~200 sessions (whole issue groups, each
   capped at its 50 newest with the rest counted) and links **Show all** to
   the full window. Group headings always count the issue's real total.

@@ -4,6 +4,7 @@ import type {
 } from '@agent-lcars/telemetry';
 import { isElisionDivider } from '@agent-lcars/telemetry';
 import { Alert, Box, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
 
 import { ConsoleMarkdown } from '../../console-markdown';
 import { Eyebrow } from '../../eyebrow';
@@ -144,6 +145,31 @@ export function TranscriptEventView({
   }
 }
 
+// Defer parsing Markdown and mounting the middle of large archives until expanded.
+function ElidedEvents({ entry }: { entry: TranscriptElisionDivider }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="lcars-disclosure lcars-transcript-disclosure"
+      data-testid="transcript-elision"
+    >
+      <summary className="lcars-disclosure__summary">
+        <Text size="xs" c="dimmed" component="span">
+          Show {entry.elidedCount} more events
+        </Text>
+      </summary>
+      {open && (
+        <Stack gap="xs" mt="xs">
+          {entry.events.map((nested, j) => (
+            <TranscriptEventView key={j} event={nested} />
+          ))}
+        </Stack>
+      )}
+    </details>
+  );
+}
+
 /**
  * Renders a parsed transcript timeline (see @agent-lcars/telemetry's
  * transcript-timeline.ts) turn by turn. Long messages, tool blocks and the
@@ -174,22 +200,7 @@ export function TranscriptTimelineView({
       )}
       {events.map((entry, i) =>
         isElisionDivider(entry) ? (
-          <details
-            key={`elision-${i}`}
-            className="lcars-disclosure lcars-transcript-disclosure"
-            data-testid="transcript-elision"
-          >
-            <summary className="lcars-disclosure__summary">
-              <Text size="xs" c="dimmed" component="span">
-                Show {entry.elidedCount} more events
-              </Text>
-            </summary>
-            <Stack gap="xs" mt="xs">
-              {entry.events.map((nested, j) => (
-                <TranscriptEventView key={j} event={nested} />
-              ))}
-            </Stack>
-          </details>
+          <ElidedEvents key={`elision-${i}`} entry={entry} />
         ) : (
           <TranscriptEventView key={i} event={entry} />
         ),

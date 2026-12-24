@@ -112,6 +112,22 @@ test('loads multi-page JSONL transcripts incrementally with mobile-safe touch ta
   await expect(loadMore).toHaveCount(0);
 });
 
+test('exports the entire archived session including events outside the active filter', async ({
+  page,
+}) => {
+  await page.goto('/sessions/e2e-claude-paginated');
+  await page.getByLabel('Search loaded events').fill('First page');
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export full ATIF' }).click();
+  const download = await downloaded;
+  const contents = await readFile(await download.path(), 'utf8');
+  expect(contents).toContain('First page prompt.');
+  expect(contents).toContain('Second page terminal turn.');
+  expect(contents).toContain('"partial":false');
+  await download.delete();
+  await expect(page.getByTestId('transcript-load-more')).toHaveCount(0);
+});
+
 test('distinguishes a valid empty OpenCode archive', async ({ page }) => {
   await page.goto('/sessions/e2e-opencode-empty');
   await expect(page.getByTestId('session-header')).toBeVisible();

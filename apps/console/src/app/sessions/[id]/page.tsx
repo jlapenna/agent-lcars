@@ -14,7 +14,6 @@ import { PaginatedTranscriptView } from './paginated-transcript-view';
 import { RemoteTranscript } from './remote-transcript';
 import { SessionHeader } from './session-header';
 import { SessionPlanPanel } from './session-plan-panel';
-import { SessionTimeline } from './session-timeline';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -92,28 +91,16 @@ export function ArchivedSessionTranscript({
     return null;
   }
 
-  if (transcript.nextCursor) {
-    return (
-      <PaginatedTranscriptView
-        key={`${doc.sessionId}:${transcript.snapshotId ?? transcript.nextCursor}`}
-        sessionId={doc.sessionId}
-        agent={agent}
-        initialEvents={transcript.events}
-        initialNextCursor={transcript.nextCursor}
-        initialWarning={transcript.warning}
-      />
-    );
-  }
-
   return (
-    <OpsPanel title="Transcript" count={transcript.events.length}>
-      <SessionTimeline
-        sessionId={doc.sessionId}
-        agent={agent}
-        events={transcript.events}
-        warning={transcript.warning}
-      />
-    </OpsPanel>
+    <PaginatedTranscriptView
+      key={`${doc.sessionId}:${transcript.snapshotId ?? transcript.nextCursor}:${transcript.storageError ? 'error' : 'loaded'}`}
+      sessionId={doc.sessionId}
+      agent={agent}
+      snapshotId={transcript.snapshotId}
+      initialEvents={transcript.events}
+      initialNextCursor={transcript.nextCursor}
+      initialWarning={transcript.warning}
+    />
   );
 }
 

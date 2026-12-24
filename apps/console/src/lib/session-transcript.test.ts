@@ -14,6 +14,7 @@ import {
   getSessionTranscript,
   parseTranscriptCursor,
 } from './session-transcript';
+import { transcriptLink } from './transcript-link';
 
 vi.mock('@agent-lcars/telemetry/server', async () => {
   const actual = await vi.importActual<
@@ -397,11 +398,35 @@ it('returns only the last five root messages from complete lines at the end of a
     }),
   ).toEqual({
     messages: [
-      { role: 'user', text: 'one' },
-      { role: 'assistant', text: 'two' },
-      { role: 'user', text: 'three' },
-      { role: 'assistant', text: 'four' },
-      { role: 'assistant', text: finalText.slice(0, 1200) + '…' },
+      {
+        anchor: expect.stringMatching(/^#turn=snapshot\.5\.[0-9a-f]{24}$/),
+        role: 'user',
+        text: 'one',
+      },
+      {
+        anchor: expect.stringMatching(/^#turn=snapshot\.4\.[0-9a-f]{24}$/),
+        role: 'assistant',
+        text: 'two',
+      },
+      {
+        anchor: expect.stringMatching(/^#turn=snapshot\.3\.[0-9a-f]{24}$/),
+        role: 'user',
+        text: 'three',
+      },
+      {
+        anchor: expect.stringMatching(/^#turn=snapshot\.2\.[0-9a-f]{24}$/),
+        role: 'assistant',
+        text: 'four',
+      },
+      {
+        anchor: await transcriptLink('snapshot', 1, {
+          kind: 'text',
+          role: 'assistant',
+          text: finalText,
+        }),
+        role: 'assistant',
+        text: finalText.slice(0, 1200) + '…',
+      },
     ],
   });
 });
@@ -413,17 +438,17 @@ it('extracts the full human reply before clipping the runner envelope and preser
     '{"question":"Which format?","values":{"format":"Quick checklist"}}';
   const ordinary =
     'A human replied on slack (user:someone):\n\nKeep this literal.';
+  const wrapped =
+    'A human replied on slack (user:someone):\n\n' +
+    answer +
+    '\n\nThis continues the same work item. The brief at $AGENT_DISPATCH_CONTEXT\n' +
+    'protocol '.repeat(500);
   const transcript = [
     line(
       'Work the routed anchor in the JSON brief at $AGENT_DISPATCH_CONTEXT.\nRead AGENTS.md, then the shared protocol.',
     ),
     line(ordinary),
-    line(
-      'A human replied on slack (user:someone):\n\n' +
-        answer +
-        '\n\nThis continues the same work item. The brief at $AGENT_DISPATCH_CONTEXT\n' +
-        'protocol '.repeat(500),
-    ),
+    line(wrapped),
   ].join('\n');
   vi.mocked(fetchSessionTranscriptTail).mockResolvedValue(
     Buffer.from(transcript),
@@ -438,8 +463,24 @@ it('extracts the full human reply before clipping the runner envelope and preser
     }),
   ).toEqual({
     messages: [
-      { role: 'user', text: ordinary },
-      { role: 'user', text: answer },
+      {
+        anchor: await transcriptLink('snapshot', 2, {
+          kind: 'text',
+          role: 'user',
+          text: ordinary,
+        }),
+        role: 'user',
+        text: ordinary,
+      },
+      {
+        anchor: await transcriptLink('snapshot', 1, {
+          kind: 'text',
+          role: 'user',
+          text: wrapped,
+        }),
+        role: 'user',
+        text: answer,
+      },
     ],
   });
 });

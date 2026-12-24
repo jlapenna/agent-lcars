@@ -1,0 +1,4 @@
+{"type":"USER_INPUT","source":"USER_EXPLICIT","step_index":0,"content":"<USER_REQUEST>Inspect file</USER_REQUEST>","status":"DONE"}
+{"type":"PLANNER_RESPONSE","source":"MODEL","step_index":1,"tool_calls":[{"name":"view_file","args":{"AbsolutePath":"demo"}}],"status":"DONE"}
+{"type":"GENERIC","source":"MODEL","step_index":2,"content":"contents","status":"DONE"}
+{"type":"PLANNER_RESPONSE","source":"MODEL","step_index":3,"content":"Done","status":"DONE"}

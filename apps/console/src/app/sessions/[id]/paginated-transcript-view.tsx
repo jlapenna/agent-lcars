@@ -1,141 +1,245 @@
 'use client';
 
-import type {
-  TranscriptElisionDivider,
-  TranscriptTimelineEvent,
-} from '@agent-lcars/telemetry';
 import {
-  isElisionDivider,
-  mergeTranscriptTimelinePages,
+  elideTranscriptTimeline,
+  type TranscriptTextEvent,
 } from '@agent-lcars/telemetry';
-import { Button, Group, Stack } from '@mantine/core';
-import { useEffect, useState } from 'react';
+import { Button, Group, Stack, Text } from '@mantine/core';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 
-import type { TranscriptPageApiResponse } from '../../../lib/session-transcript';
 import { OpsPanel } from '../../ops-primitives';
+import {
+  type Archive,
+  locateTurn,
+  PageFailure,
+  parseTurnLink,
+  readArchive,
+} from './archive-pages';
 import { SessionTimeline } from './session-timeline';
+import {
+  downloadAtif,
+  exportAtif,
+  loadedEvents,
+  type TimelineEntry,
+} from './timeline-tools';
 
 export interface PaginatedTranscriptViewProps {
   sessionId: string;
+  snapshotId?: string;
   agent?: string;
-  initialEvents: (TranscriptTimelineEvent | TranscriptElisionDivider)[];
-  initialNextCursor: string;
+  initialEvents: TimelineEntry[];
+  initialNextCursor?: string;
   initialWarning?: string;
 }
 
+const ArchiveTimeline = memo(SessionTimeline);
+
+type Action = 'more' | 'search' | 'export' | 'turn';
+const missingTurn = 'This message is unavailable in the current archive.';
+
 export function PaginatedTranscriptView({
   sessionId,
+  snapshotId,
   agent,
   initialEvents,
   initialNextCursor,
   initialWarning,
 }: PaginatedTranscriptViewProps) {
   const [hydrated, setHydrated] = useState(false);
-  useEffect(() => setHydrated(true), []);
-  const [events, setEvents] =
-    useState<(TranscriptTimelineEvent | TranscriptElisionDivider)[]>(
-      initialEvents,
-    );
-  const [nextCursor, setNextCursor] = useState<string | undefined>(
-    initialNextCursor,
-  );
-  const [parseWarning, setParseWarning] = useState<string | undefined>(
-    initialWarning,
-  );
-  const [fetchWarning, setFetchWarning] = useState<string | undefined>(
-    undefined,
-  );
-  const [snapshotChanged, setSnapshotChanged] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [archive, setArchive] = useState<Archive>({
+    events: initialEvents,
+    next: initialNextCursor,
+    warning: initialWarning,
+  });
+  const [failure, setFailure] = useState<PageFailure>();
+  const [progress, setProgress] = useState<number>();
+  const [notice, setNotice] = useState<string>();
+  const [turn, setTurn] = useState<TranscriptTextEvent>();
+  const active = useRef<
+    { controller: AbortController; action: Action } | undefined
+  >(undefined);
+  const input = useRef<HTMLInputElement>(null);
+  const loading = progress !== undefined;
+  const stopped = failure?.status === 409 || failure?.status === 410;
 
-  async function loadMore(): Promise<void> {
-    if (!nextCursor || loading) return;
-    setLoading(true);
+  const cancel = useCallback(() => {
+    active.current?.controller.abort();
+    active.current = undefined;
+    setProgress(undefined);
+  }, []);
+
+  const clearTurn = useCallback(() => {
+    // Keep explicit exports and full searches running when filters change.
+    if (active.current?.action === 'turn') cancel();
+    setNotice((current) => (current === missingTurn ? undefined : current));
+    setTurn(undefined);
+    if (window.location.hash.startsWith('#turn=')) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.search,
+      );
+    }
+  }, [cancel]);
+
+  async function load(action: Action, hash = '') {
+    if (active.current || stopped) return;
+    const fromEnd = parseTurnLink(hash, snapshotId);
+    if (action === 'turn' && !fromEnd) {
+      setNotice(missingTurn);
+      return;
+    }
+    const controller = new AbortController();
+    active.current = { controller, action };
+    const { signal } = controller;
+    setProgress(0);
+    setNotice(undefined);
     try {
-      const url = `/api/sessions/${encodeURIComponent(sessionId)}/transcript?cursor=${encodeURIComponent(nextCursor)}`;
-      const response = await fetch(url, {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      const payload = (await response.json().catch(() => undefined)) as
-        Partial<TranscriptPageApiResponse> | undefined;
-
-      if (response.status === 410) {
-        setNextCursor(undefined);
-        setFetchWarning(
-          typeof payload?.warning === 'string'
-            ? payload.warning
-            : 'Transcript unavailable (archive retention expired).',
-        );
-        return;
-      }
-
-      if (response.status === 409) {
-        setNextCursor(undefined);
-        setSnapshotChanged(true);
-        setFetchWarning(
-          typeof payload?.warning === 'string'
-            ? payload.warning
-            : 'Transcript snapshot changed since this page loaded. Reload to view the updated archive.',
-        );
-        return;
-      }
-
-      if (!response.ok || !payload || !Array.isArray(payload.events)) {
-        setFetchWarning(
-          typeof payload?.warning === 'string'
-            ? payload.warning
-            : 'Failed to load more transcript events. Try again.',
-        );
-        return;
-      }
-
-      const incomingEvents = payload.events.filter(
-        (entry): entry is TranscriptTimelineEvent => !isElisionDivider(entry),
+      const result = await readArchive(
+        sessionId,
+        archive,
+        signal,
+        action === 'more' ? undefined : setProgress,
       );
-      setEvents((previous) =>
-        mergeTranscriptTimelinePages(previous, incomingEvents),
-      );
-      setNextCursor(
-        payload.hasMore && typeof payload.nextCursor === 'string'
-          ? payload.nextCursor
-          : undefined,
-      );
-      setFetchWarning(undefined);
-      if (typeof payload.warning === 'string') {
-        setParseWarning(payload.warning);
+      if (signal.aborted) return;
+      const all = loadedEvents(result.events);
+      if (action === 'turn' && snapshotId && fromEnd) {
+        const match = await locateTurn(all, snapshotId, hash, fromEnd);
+        if (signal.aborted) return;
+        setTurn(match);
+        if (!match) setNotice(missingTurn);
       }
-    } catch {
-      setFetchWarning('Failed to load more transcript events. Try again.');
+      setArchive(
+        result.next
+          ? result
+          : { ...result, events: elideTranscriptTimeline(all) },
+      );
+      setFailure(undefined);
+      if (action === 'search') input.current?.focus();
+      if (action === 'export') {
+        if (result.warning || !all.length) {
+          setNotice(
+            'Full export unavailable. Review the transcript warning or export the loaded events.',
+          );
+        } else {
+          downloadAtif(exportAtif(all, agent ?? 'unknown', sessionId, false));
+        }
+      }
+    } catch (error) {
+      if (!signal.aborted)
+        setFailure(
+          error instanceof PageFailure
+            ? error
+            : new PageFailure(
+                'Failed to load more transcript events. Try again.',
+                0,
+              ),
+        );
     } finally {
-      setLoading(false);
+      if (active.current?.controller === controller) {
+        active.current = undefined;
+        setProgress(undefined);
+      }
     }
   }
-
-  const effectiveWarning = fetchWarning ?? parseWarning;
-
+  const navigate = useEffectEvent(() => {
+    cancel();
+    setTurn(undefined);
+    setNotice(undefined);
+    if (window.location.hash.startsWith('#turn='))
+      void load('turn', window.location.hash);
+  });
+  useEffect(() => {
+    setHydrated(true);
+    const onHash = () => navigate();
+    onHash();
+    window.addEventListener('hashchange', onHash);
+    return () => {
+      active.current?.controller.abort();
+      active.current = undefined;
+      window.removeEventListener('hashchange', onHash);
+    };
+  }, []);
+  const more = !!archive.next && !stopped;
   return (
     <OpsPanel
       title="Transcript"
-      count={nextCursor ? `${events.length}+` : events.length}
+      count={
+        archive.next
+          ? `${archive.events.length}+`
+          : loadedEvents(archive.events).length
+      }
     >
       <Stack gap="sm">
-        <SessionTimeline
-          events={events}
+        {more && (
+          <Group gap="xs">
+            {loading ? (
+              <>
+                <Text size="sm" role="status">
+                  Reading archive… {progress} additional pages loaded
+                </Text>
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={() =>
+                    active.current?.action === 'turn' ? clearTurn() : cancel()
+                  }
+                >
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="xs"
+                  variant="default"
+                  disabled={!hydrated}
+                  onClick={() => void load('search')}
+                >
+                  Search full archive
+                </Button>
+                <Button
+                  size="xs"
+                  variant="default"
+                  disabled={!hydrated || !!archive.warning}
+                  onClick={() => void load('export')}
+                >
+                  Export full ATIF
+                </Button>
+              </>
+            )}
+          </Group>
+        )}
+        {notice && (
+          <Text role="status" size="sm">
+            {notice}
+          </Text>
+        )}
+        <ArchiveTimeline
+          events={archive.events}
           agent={agent}
           sessionId={sessionId}
-          partial={snapshotChanged || !!fetchWarning}
-          warning={effectiveWarning}
-          hasMore={Boolean(nextCursor)}
+          partial={!!failure}
+          warning={failure?.message ?? archive.warning}
+          hasMore={!!archive.next}
+          searchRef={input}
+          linkedTurn={turn}
+          onClearTurn={clearTurn}
         />
-        {nextCursor && (
+        {more && (
           <Group justify="flex-start">
             <Button
               variant="default"
               size="sm"
-              disabled={!hydrated}
-              loading={loading}
-              onClick={() => void loadMore()}
+              disabled={!hydrated || loading}
+              onClick={() => void load('more')}
               data-testid="transcript-load-more"
               style={{ minHeight: 44 }}
             >
@@ -143,7 +247,7 @@ export function PaginatedTranscriptView({
             </Button>
           </Group>
         )}
-        {!nextCursor && snapshotChanged && (
+        {failure?.status === 409 && (
           <Group justify="flex-start">
             <Button
               variant="default"

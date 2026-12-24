@@ -1,8 +1,17 @@
+import { webcrypto } from 'node:crypto';
+
 import type { TranscriptTimelineEvent } from '@agent-lcars/telemetry';
 import { MantineProvider } from '@mantine/core';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { transcriptLink } from '../../../lib/transcript-link';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
 
 vi.mock('react-markdown', () => ({
@@ -199,5 +208,185 @@ describe('PaginatedTranscriptView', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('transcript-warning')).toBeNull();
+  });
+});
+
+describe('complete archive reads', () => {
+  beforeEach(() => {
+    vi.stubGlobal('crypto', webcrypto);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const text = (value: string) => ({
+    kind: 'text' as const,
+    role: 'user' as const,
+    text: value,
+  });
+  const mount = (next?: string) =>
+    render(
+      <MantineProvider>
+        <PaginatedTranscriptView
+          sessionId="s"
+          snapshotId="snap"
+          initialEvents={[text('First')]}
+          initialNextCursor={next}
+        />
+      </MantineProvider>,
+    );
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('searches across empty pages and retains the original query', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json({ events: [], hasMore: true, nextCursor: 'last' }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ events: [text('Last')], hasMore: false }),
+      );
+    mount('second');
+    const search = screen.getByLabelText('Search loaded events');
+    fireEvent.change(search, { target: { value: 'Last' } });
+    expect(screen.getByText('0 matching events')).toBeVisible();
+    fireEvent.click(screen.getByText('Search full archive'));
+    expect(await screen.findByText('Last')).toBeVisible();
+    expect(screen.getByText('1 matching events')).toBeVisible();
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      '/api/sessions/s/transcript?cursor=second',
+      '/api/sessions/s/transcript?cursor=last',
+    ]);
+    expect(screen.queryByTestId('transcript-load-more')).toBeNull();
+    expect(search).toHaveFocus();
+  });
+
+  it('lets a new search supersede a pending Inbox link even if the last page arrives late', async () => {
+    const last = text('Last');
+    window.history.replaceState(
+      null,
+      '',
+      await transcriptLink('snap', 1, last),
+    );
+    const pending = Promise.withResolvers<Response>();
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(pending.promise);
+    mount('next');
+    const search = screen.getByLabelText('Search loaded events');
+    search.focus();
+    fireEvent.change(search, { target: { value: 'First' } });
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(window.location.hash).toBe('');
+    await act(async () =>
+      pending.resolve(Response.json({ events: [last], hasMore: false })),
+    );
+    expect(screen.getByText('1 matching events')).toBeVisible();
+    expect(screen.queryByText(/Linked message/)).toBeNull();
+    expect(search).toHaveFocus();
+    expect(screen.getByText('Search full archive')).toBeEnabled();
+  });
+
+  it('cancels an export and ignores a late last page', async () => {
+    let finish!: (response: Response) => void;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    mount('next');
+    fireEvent.click(screen.getByText('Export full ATIF'));
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    await act(async () =>
+      finish(Response.json({ events: [text('Late')], hasMore: false })),
+    );
+    expect(screen.queryByText('Late')).toBeNull();
+    expect(screen.getByText('Export full ATIF')).toBeEnabled();
+  });
+
+  it('stops on a repeated cursor without publishing partial progress', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        events: [text('Uncommitted')],
+        hasMore: true,
+        nextCursor: 'next',
+      }),
+    );
+    mount('next');
+    fireEvent.change(screen.getByLabelText('Search loaded events'), {
+      target: { value: 'Missing' },
+    });
+    fireEvent.click(screen.getByText('Export full ATIF'));
+    expect(await screen.findByText(/cursor did not advance/)).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Uncommitted')).toBeNull();
+    expect(screen.getByText('Export loaded ATIF')).toBeVisible();
+  });
+
+  it('keeps skipped records partial even after reading to the end', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        events: [text('Last')],
+        hasMore: false,
+        warning: 'Skipped a record.',
+      }),
+    );
+    mount('next');
+    fireEvent.click(screen.getByText('Export full ATIF'));
+    expect(await screen.findByText(/Full export unavailable/)).toBeVisible();
+    expect(screen.getByText('Export loaded ATIF')).toBeVisible();
+    expect(screen.getByText('Skipped a record.')).toBeVisible();
+  });
+
+  it('focuses the right repeated message across a page boundary, ignoring nested messages', async () => {
+    const item = text('Again');
+    const hash = await transcriptLink('snap', 2, item);
+    window.history.replaceState(null, '', hash);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        events: [
+          item,
+          { kind: 'sidechain-group', events: [item] },
+          text('Again'),
+        ],
+        hasMore: false,
+      }),
+    );
+    mount('next');
+    expect(
+      await screen.findByText('Linked message · Event 2 of 4'),
+    ).toBeVisible();
+    expect(document.activeElement).toHaveTextContent('Again');
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute('aria-current', 'true'),
+    );
+    fireEvent.click(screen.getByText('Show full timeline'));
+    expect(window.location.hash).toBe('');
+    expect(screen.queryByText(/Linked message/)).toBeNull();
+  });
+
+  it('does not fetch a replacement archive or guess a changed message', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    window.history.replaceState(
+      null,
+      '',
+      await transcriptLink('old', 1, text('First')),
+    );
+    const first = mount('next');
+    expect(await screen.findByText(/message is unavailable/)).toBeVisible();
+    expect(fetch).not.toHaveBeenCalled();
+    first.unmount();
+    window.history.replaceState(
+      null,
+      '',
+      await transcriptLink('snap', 1, text('Other')),
+    );
+    mount();
+    expect(await screen.findByText(/message is unavailable/)).toBeVisible();
+    expect(screen.queryByText(/Linked message/)).toBeNull();
   });
 });
