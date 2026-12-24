@@ -12,7 +12,7 @@ import { expect, it, vi } from 'vitest';
 import type { ActionItem } from '../../lib/action-items';
 import { withConsoleReplyMarker } from '../../lib/console-reply-marker';
 import { continueGithubWork } from '../actions';
-import { parkedQuestion } from './parked-handoff';
+import { githubAttention, parkedQuestion } from './parked-handoff';
 import { AnswerAgent, ParkedQuestion } from './parked-question';
 
 vi.mock('../actions', () => ({ continueGithubWork: vi.fn() }));
@@ -115,4 +115,89 @@ it('reviews a posted comment in a dialog, keeps edits on refusal and sends only 
   });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByRole('status')).toHaveTextContent('Reply admitted');
+});
+
+it.each(['\r\n', '\n\n'])(
+  'keeps wrapped questions and options separated by %j',
+  (gap) => {
+    const wrapped = {
+      ...run,
+      result: {
+        ...run.result,
+        message:
+          'Finished.\r\n\r\nHuman ask: Can I upgrade\r\n  in stages?' +
+          gap +
+          'Human option: Upgrade\r\nHuman option: Wait\r\nMore details.',
+      },
+    };
+    expect(
+      parkedQuestion(item, { ...history, runs: [wrapped] } as ItemView),
+    ).toMatchObject({
+      ask: 'Can I upgrade in stages?',
+      options: ['Upgrade', 'Wait'],
+    });
+  },
+);
+
+it('leads with failure or remediation context without reviving a stale decision during work', () => {
+  const issue = { ...item, kind: 'issue' as const };
+  const lost = {
+    ...history.runs[0],
+    state: 'lost' as const,
+    result: undefined,
+  };
+  const failed = { ...history, state: 'failed' as const, runs: [lost] };
+  expect(githubAttention(issue, failed)).toMatch(/lost/i);
+  expect(
+    githubAttention(issue, {
+      ...failed,
+      runs: [
+        {
+          ...history.runs[0],
+          result: { ok: false, message: 'Build timed out.' },
+        },
+      ],
+    } as ItemView),
+  ).toBe('Build timed out.');
+  const remediation = {
+    ...item,
+    lastCommentBody: 'Resolve the review threads.',
+  };
+  expect(githubAttention(remediation, { ...history, state: 'done' })).toBe(
+    remediation.lastCommentBody,
+  );
+  expect(
+    githubAttention(remediation, { ...history, state: 'running' }),
+  ).toBeUndefined();
+  expect(githubAttention(remediation, undefined)).toBe(
+    remediation.lastCommentBody,
+  );
+});
+
+it('refreshes an untouched answer only on reopen and keeps local edits', async () => {
+  const question = parkedQuestion(item, history, 'joe')!;
+  const view = (comment?: string) => (
+    <MantineProvider>
+      <AnswerAgent item={item} question={{ ...question, comment }} />
+    </MantineProvider>
+  );
+  const { rerender } = render(view());
+  const open = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Answer agent' }));
+    return screen.findByRole('textbox');
+  };
+  const close = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+  expect(await open()).toHaveValue('');
+  await close();
+  rerender(view('Wait.'));
+  const text = await open();
+  expect(text).toHaveValue('Wait.');
+  rerender(view('Upgrade.'));
+  expect(text).toHaveValue('Wait.');
+  fireEvent.change(text, { target: { value: 'Keep a backup.' } });
+  await close();
+  expect(await open()).toHaveValue('Keep a backup.');
 });

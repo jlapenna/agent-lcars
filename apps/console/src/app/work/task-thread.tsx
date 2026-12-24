@@ -33,7 +33,7 @@ import {
 } from './deploy-status';
 import { Deployment } from './deployment';
 import { homeLink } from './home-link';
-import { parkedQuestion } from './parked-handoff';
+import { githubAttention, parkedQuestion } from './parked-handoff';
 import { AnswerAgent, ParkedQuestion, type Question } from './parked-question';
 import { RelatedWork } from './related-work';
 import { safeHttpUrl } from './safe-url';
@@ -526,12 +526,7 @@ export async function TaskThread({
         origin={{ kind: item.kind === 'pr' ? 'PR' : 'issue', id: focus }}
         question={question}
         summary={
-          anchorState === 'open'
-            ? (item.silentErrorDiagnosis ??
-              (!history?.runs.length && item.actionTypes.includes('needs-human')
-                ? (item.humanDecision?.ask ?? item.lastCommentBody)
-                : undefined))
-            : undefined
+          anchorState === 'open' ? githubAttention(item, history) : undefined
         }
         item={history}
         title={item.title}

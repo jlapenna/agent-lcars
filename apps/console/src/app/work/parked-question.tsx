@@ -62,8 +62,10 @@ export function AnswerAgent({
 }) {
   const router = useRouter();
   const resolve = useResolution();
-  const [opened, setOpened] = useState(false);
+  // Freeze the suggested text while the dialog is open. Only edits survive close.
+  const [suggestion, setSuggestion] = useState<string>();
   const [draft, setDraft] = useState<string>();
+  const answer = draft ?? suggestion ?? '';
   const [fresh, setFresh] = useState(false);
   const [feedback, setFeedback] = useState<ActionResult>();
   const [pending, start] = useTransition();
@@ -73,10 +75,7 @@ export function AnswerAgent({
       <Button
         size="compact-sm"
         aria-haspopup="dialog"
-        onClick={() => {
-          setDraft(draft ?? question.comment ?? '');
-          setOpened(true);
-        }}
+        onClick={() => setSuggestion(question.comment ?? '')}
       >
         Answer agent
       </Button>
@@ -91,14 +90,14 @@ export function AnswerAgent({
             ...question.options.map((option) => '• ' + option),
           ].join('\n'),
         }}
-        opened={opened}
+        opened={suggestion !== undefined}
         pending={pending}
-        text={draft ?? ''}
+        text={answer}
         onChange={setDraft}
-        onClose={() => setOpened(false)}
+        onClose={() => setSuggestion(undefined)}
         onSend={() =>
           start(async () => {
-            const text = draft?.trim();
+            const text = answer.trim();
             if (!text) return;
             const result = await continueGithubWork(
               item.repo,
@@ -109,7 +108,7 @@ export function AnswerAgent({
             );
             setFeedback(result);
             if (result.ok) {
-              setOpened(false);
+              setSuggestion(undefined);
               if (!resolve(repoItemKey(item.repo, item.number)))
                 router.refresh();
             }
