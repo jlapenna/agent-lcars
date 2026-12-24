@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { fromOpenCode } from '@assistant-ui/trajectory/convert';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -77,5 +78,25 @@ describe('native transcript corpus', () => {
       name: 'read',
       timestamp: '1970-01-01T00:00:02.000Z',
     });
+  });
+
+  it('agrees with the upstream converter on OpenCode call identity, arguments and output', () => {
+    const raw = clip('opencode');
+    const [, call, result] = parseTranscriptTimeline(raw, 'opencode').events;
+    if (call.kind !== 'tool_use' || result.kind !== 'tool_result') {
+      throw new Error('Expected an OpenCode tool call and its result');
+    }
+    // Version 0.1.4 uses creation time. Keep the execution-time check above
+    // independent until assistant-ui/assistant-ui#11645 ships.
+    const [session] = fromOpenCode(JSON.parse(raw)).trajectories;
+    expect(session.steps.flatMap((step) => step.actions ?? [])).toMatchObject([
+      {
+        action_id: call.callId,
+        name: call.name,
+        arguments: JSON.parse(call.inputJson),
+        output: [{ type: 'text', text: result.content }],
+        end_time: result.timestamp,
+      },
+    ]);
   });
 });
