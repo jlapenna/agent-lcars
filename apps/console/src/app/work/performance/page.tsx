@@ -14,6 +14,7 @@ import type { Outcome } from '@/lib/factory';
 import { recentFactory } from '@/lib/factory-store';
 import { getSessionArchive } from '@/lib/session-archive';
 
+import { ConsoleMessage } from '../../console-message';
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { DataTable } from '../../data-table';
@@ -237,16 +238,22 @@ async function Performance() {
 export default consolePage({
   current: 'work',
   title: 'Factory Performance',
-  access: 'admin',
-  render() {
+  access: 'signed-in',
+  render({ session }) {
     return {
       subtitle: 'Verification, regression capture and recovery',
       body: (
         <>
           <WorkSubnav current="performance" />
-          <ConsoleWorkspace ariaLabel="Factory Performance">
-            <Performance />
-          </ConsoleWorkspace>
+          {session.user?.isAdmin === true ? (
+            <ConsoleWorkspace ariaLabel="Factory Performance">
+              <Performance />
+            </ConsoleWorkspace>
+          ) : (
+            <ConsoleMessage ariaLabel="Performance access">
+              <p>Admin access is required to view Factory Performance.</p>
+            </ConsoleMessage>
+          )}
         </>
       ),
     };
