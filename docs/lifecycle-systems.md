@@ -1208,7 +1208,7 @@ to prevent follow-up chains. No review prose is copied into Work requests.
 
 Use the unique scheduler grant with live pipeline and repository policy.
 Maintenance processes bounded batches with deterministic Work and job ids,
-a transactional daily limit of 12 new automatic Work or retry reservations
+a transactional daily limit of 1,000 new automatic Work or retry reservations
 across the fleet (UTC), and a 24-hour admission window. Respect existing
 holds and cancellation. Missing authority, exhausted allowance, unavailable
 proof and failed comparisons cannot count as success. Store evidence and

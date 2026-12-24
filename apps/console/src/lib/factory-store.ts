@@ -21,6 +21,7 @@ function database() {
   }));
 }
 const collection = 'orchestrator-factory';
+const dailyReservationLimit = 1_000;
 const digest = (...values: string[]) =>
   createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const key = (repo: string, number: number, head: string) =>
@@ -124,7 +125,7 @@ export async function reserve(key: string, now: number) {
   return database().runTransaction(async (tx) => {
     const keys = (await tx.get(ref)).get('keys') as string[] | undefined;
     if (keys?.includes(key)) return true;
-    if ((keys?.length ?? 0) >= 12) return false;
+    if ((keys?.length ?? 0) >= dailyReservationLimit) return false;
     tx.set(ref, { keys: [...(keys ?? []), key] });
     return true;
   });
