@@ -191,10 +191,10 @@ export async function seedTaskDeliverableHistory() {
   });
 }
 
-/** >200 durable tasks, with the only stopped item behind the first raw page. */
-export async function seedWorkPagination() {
+/** The oldest task is parked. By default it falls beyond the first raw page. */
+export async function seedWorkPagination(count = 205) {
   const store = firestoreStore();
-  for (let index = 1; index <= 205; index++) {
+  for (let index = 1; index <= count; index++) {
     const workId = String(index).padStart(26, '0');
     const orchestrator = new Orchestrator(store, {
       now: () => new Date(Date.UTC(2000, 0, 1) + index * 1000).toISOString(),

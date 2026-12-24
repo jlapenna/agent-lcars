@@ -89,7 +89,7 @@ it('separates a missing deployment from a failed status read', async () => {
   const view = render(await DeployStatus({ prKey }));
   expect(screen.getByText(/No deploy recorded/)).toBeVisible();
   view.rerender(await DeployStatus({ prKey }));
-  expect(screen.getByText(/Deploy status unavailable/)).toBeVisible();
+  expect(screen.getByText(/Deployment history unavailable/)).toBeVisible();
 });
 
 it('adds a PR for a completed delivery without a reported URL only for admins', () => {

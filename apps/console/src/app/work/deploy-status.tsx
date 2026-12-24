@@ -107,7 +107,7 @@ export function RecordedDeploy({
           ? null
           : runs
             ? '· No deploy recorded'
-            : '· Deploy status unavailable'}
+            : '· Deployment history unavailable'}
       </small>
       {runs?.map((run) => (
         <div key={run.workflow}>

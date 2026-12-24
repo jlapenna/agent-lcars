@@ -53,7 +53,8 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await page
     .getByLabel('Repository', { exact: true })
     .selectOption(E2E_FIXTURE_REPOSITORY);
-  await expect(page).toHaveURL(/principal=user%3Apagination-fixture/);
+  // A native form submission commits its URL before the streamed cards arrive.
+  await page.waitForURL(/principal=user%3Apagination-fixture/);
   const links = page
     .getByTestId('work-cards')
     .getByRole('link', { name: /^Pagination fixture / });
@@ -83,6 +84,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await openToolbarFilters(page);
   await moreFilters.click();
   await page.getByLabel('State', { exact: true }).selectOption('parked');
+  await page.waitForURL((url) => url.searchParams.get('state') === 'parked');
   await expect(page).not.toHaveURL(/cursor=/);
   // The newest store page holds no parked fixture; the view reads on to the
   // older page that does instead of showing an empty page (#1546).
@@ -98,15 +100,6 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page.goto('/work?cursor=invalid');
-  await expect(
-    page
-      .getByRole('region', { name: 'Work items', exact: true })
-      .getByRole('alert'),
-  ).toContainText('Invalid Work filters or cursor');
-  await page.getByRole('link', { name: 'Reset filters', exact: true }).click();
-  await expect(page.getByLabel('State', { exact: true })).toHaveValue('');
-
   // Stopped work is read by its stored sort key (#3566), so a park older than
   // the newest 200 tasks is on Work's first stopped-work page, not behind a
   // cursor.
@@ -116,6 +109,24 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await expect(page.getByTestId('parked-work-panel')).toContainText(
     'Pagination fixture 1',
   );
+});
+
+test('Work stopped cursor survives preview, history and reload', async ({
+  page,
+}) => {
+  // The first test covers the park beyond 200 tasks. Replaying its cursor
+  // only needs the same parked row, not a full queue on every navigation.
+  await seedWorkPagination(1);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/work?cursor=invalid');
+  await expect(
+    page
+      .getByRole('region', { name: 'Work items', exact: true })
+      .getByRole('alert'),
+  ).toContainText('Invalid Work filters or cursor');
+  await page.getByRole('link', { name: 'Reset filters', exact: true }).click();
+  await expect(page.getByLabel('State', { exact: true })).toHaveValue('');
+
   // A later page starts after its cursor: one just newer than the park (seeded
   // at 00:00:01) still lists it, and selecting the row keeps the cursor.
   const afterPark = JSON.stringify({
@@ -147,6 +158,7 @@ test('Work filters and cursors reach 205 items and an older park at 320px', asyn
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(olderRow).toHaveAttribute('href', /sel=parked/);
   await olderRow.click();
+  await page.waitForURL(/sel=parked/);
   await expect(page.getByTestId('bridge-detail')).toContainText(
     'Pagination fixture 1',
   );

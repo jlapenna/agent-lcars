@@ -25,6 +25,7 @@ export function Deployment({
   steps,
   merged,
   recorded,
+  hasRecordedRuns,
   children,
 }: {
   repo: string;
@@ -32,12 +33,19 @@ export function Deployment({
   steps: ReturnType<typeof deliveryProgress>;
   merged: boolean;
   recorded?: string;
+  hasRecordedRuns: boolean;
   children?: ReactNode;
 }) {
   const [pending, start] = useTransition();
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof inspectDeployment>>>();
   const href = safeHttpUrl(result?.href);
+  // A fresh result supersedes an empty history message, never a workflow link.
+  const showHistory =
+    hasRecordedRuns ||
+    !result ||
+    result.state === 'Unavailable' ||
+    result.state === 'Unverified';
   return (
     <>
       <ol className="desk-stages" aria-label="Delivery progress">
@@ -57,7 +65,7 @@ export function Deployment({
           </li>
         ))}
       </ol>
-      {children}
+      {showHistory && children}
       {merged && (
         <div>
           <Button
