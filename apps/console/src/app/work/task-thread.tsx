@@ -104,7 +104,7 @@ async function Delivery({
     mergeCommit: pr.mergedAt ? pr.mergeCommit : undefined,
   });
   return (
-    <section className="desk-pr" aria-label={'Delivery for ' + key}>
+    <section className="desk-pr" aria-label={'Progress for ' + key}>
       <div className="desk-line">
         <a href={href} target="_blank" rel="noreferrer">
           {key} ↗
@@ -421,7 +421,7 @@ async function Conversation({
             <nav className="desk-jumps" aria-label="Within this task">
               <a href="#conversation-start">Request</a>
               {multipleRounds && <a href="#latest-turn">Latest turn</a>}
-              {refs.length > 0 && <a href="#task-outputs">Delivery</a>}
+              {refs.length > 0 && <a href="#task-outputs">Progress</a>}
             </nav>
           )}
         </div>
@@ -430,10 +430,10 @@ async function Conversation({
       {refs.length > 0 && (
         <section
           id="task-outputs"
-          aria-label="Outputs"
+          aria-labelledby="task-progress-heading"
           className="desk-outputs"
         >
-          <h3>Delivery</h3>
+          <h3 id="task-progress-heading">Progress</h3>
           {pulls.map((href, index) => {
             const pull = deliveries[index];
             const key = pullRequest(href);

@@ -48,7 +48,7 @@ export function Deployment({
     result.state === 'Unverified';
   return (
     <>
-      <ol className="desk-stages" aria-label="Delivery progress">
+      <ol className="desk-stages" aria-label="Pull request stages">
         {Object.entries({
           ...steps,
           Deployment: merged
