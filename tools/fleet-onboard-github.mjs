@@ -375,10 +375,10 @@ export async function runOnboarding({
   const report = (fact, status, detail) =>
     facts.push({ repo, fact, status, detail });
   // Belt and braces: no code path may reach gh with a write outside apply.
-  const write = (args, input) => {
+  const write = (args, options) => {
     if (mode !== 'apply')
       throw new ToolError(`refusing to write in ${mode} mode`);
-    gh(args, { input });
+    return gh(args, options);
   };
 
   // (a) repository variables
@@ -405,7 +405,7 @@ export async function runOnboarding({
       });
       try {
         if (plan.write !== undefined)
-          write(['variable', 'set', name, '-R', repo], plan.write);
+          write(['variable', 'set', name, '-R', repo], { input: plan.write });
         report(`variable:${name}`, plan.status, plan.detail);
       } catch (error) {
         report(`variable:${name}`, 'FAIL', safeMessage(error));
@@ -445,7 +445,8 @@ export async function runOnboarding({
       mode,
       rotate: rotateSecret,
     });
-    if (plan.write) write(['secret', 'set', SECRET_NAME, '-R', repo], key.key);
+    if (plan.write)
+      write(['secret', 'set', SECRET_NAME, '-R', repo], { input: key.key });
     report(`secret:${SECRET_NAME}`, plan.status, plan.detail);
   } catch (error) {
     report(`secret:${SECRET_NAME}`, 'FAIL', safeMessage(error));
@@ -498,9 +499,7 @@ export async function runOnboarding({
         if (id && !/^\d+$/.test(id))
           throw new ToolError('unexpected invitation response');
         if (plan.retarget) {
-          if (mode !== 'apply')
-            throw new ToolError(`refusing to write in ${mode} mode`);
-          gh([
+          write([
             'api',
             '--method',
             'PATCH',
@@ -511,10 +510,8 @@ export async function runOnboarding({
           ]);
         }
         if (plan.invite) {
-          if (mode !== 'apply')
-            throw new ToolError(`refusing to write in ${mode} mode`);
           id =
-            gh([
+            write([
               'api',
               '--method',
               'PUT',
@@ -534,7 +531,7 @@ export async function runOnboarding({
           )?.trim();
           if (!token)
             throw new ToolError('--fleet-token-command produced no output');
-          gh(
+          write(
             [
               'api',
               '--method',

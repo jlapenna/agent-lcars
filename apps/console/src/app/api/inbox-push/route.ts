@@ -4,6 +4,7 @@ import { auth } from '../../../auth';
 import { isAdminGithubLogin } from '../../../lib/deployment';
 import { notificationSnapshotFresh } from '../../../lib/inbox-notifications';
 import { getInboxPushStore, pushSnapshot } from '../../../lib/inbox-push';
+import { withinDeadline } from '../../../lib/within-deadline';
 
 /** A woken worker rechecks subscription, cookie identity, grants and snoozes
  * before requesting an OS notification with the bounded human decision preview.
@@ -14,9 +15,8 @@ export async function POST(request: Request) {
   const headers = { 'Cache-Control': 'private, no-store' };
   if (request.headers.get('origin') !== new URL(required('AUTH_URL')).origin)
     return new Response(null, { status: 403, headers });
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const result = await Promise.race([
+    const result = await withinDeadline(
       (async () => {
         const session = await auth();
         if (
@@ -72,14 +72,11 @@ export async function POST(request: Request) {
           }),
         };
       })(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Unavailable')), 5000);
-      }),
-    ]);
+      5000,
+      'Unavailable',
+    );
     return Response.json(result, { headers });
   } catch {
     return new Response(null, { status: 503, headers });
-  } finally {
-    clearTimeout(timer);
   }
 }

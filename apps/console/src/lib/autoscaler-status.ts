@@ -146,19 +146,29 @@ export interface ArcLaneStatus {
   updatedAt: string;
 }
 
+function nonNegativeInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? value
+    : undefined;
+}
+
 function parseArcLane(value: unknown): ArcLaneStatus | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const status = value as Record<string, unknown>;
-  const counts = [
-    'assignedJobs',
-    'runningJobs',
-    'pendingJobs',
-    'idleRunners',
-    'registeredRunners',
-    'desiredRunners',
-    'minRunners',
-    'maxRunners',
-  ] as const;
+  const assignedJobs = nonNegativeInt(status['assignedJobs']);
+  const runningJobs = nonNegativeInt(status['runningJobs']);
+  const pendingJobs = nonNegativeInt(status['pendingJobs']);
+  const idleRunners = nonNegativeInt(status['idleRunners']);
+  const registeredRunners = nonNegativeInt(status['registeredRunners']);
+  const desiredRunners = nonNegativeInt(status['desiredRunners']);
+  const minRunners = nonNegativeInt(status['minRunners']);
+  const maxRunners = nonNegativeInt(status['maxRunners']);
   if (
     status['schemaVersion'] !== 3 ||
     status['kind'] !== 'arc-lane' ||
@@ -166,10 +176,14 @@ function parseArcLane(value: unknown): ArcLaneStatus | undefined {
     typeof status['registrationUrl'] !== 'string' ||
     !/^https?:\/\//.test(status['registrationUrl']) ||
     typeof status['updatedAt'] !== 'string' ||
-    counts.some(
-      (key) =>
-        !Number.isSafeInteger(status[key]) || (status[key] as number) < 0,
-    )
+    assignedJobs === undefined ||
+    runningJobs === undefined ||
+    pendingJobs === undefined ||
+    idleRunners === undefined ||
+    registeredRunners === undefined ||
+    desiredRunners === undefined ||
+    minRunners === undefined ||
+    maxRunners === undefined
   )
     return undefined;
   const jobStartup = parseHistogramWindow(status['jobStartup']);
@@ -182,16 +196,14 @@ function parseArcLane(value: unknown): ArcLaneStatus | undefined {
       ? { expectedLanes: status['expectedLanes'] }
       : {}),
     registrationUrl: status['registrationUrl'],
-    assignedJobs: status['assignedJobs'] as number,
-    runningJobs: status['runningJobs'] as number,
-    pendingJobs: status['pendingJobs'] as number,
-    idleRunners: status['idleRunners'] as number,
-    registeredRunners: status['registeredRunners'] as number,
-    desiredRunners: status['desiredRunners'] as number,
-    minRunners: status['minRunners'] as number,
-    ...((status['maxRunners'] as number) < ARC_UNBOUNDED_MAX_RUNNERS
-      ? { maxRunners: status['maxRunners'] as number }
-      : {}),
+    assignedJobs,
+    runningJobs,
+    pendingJobs,
+    idleRunners,
+    registeredRunners,
+    desiredRunners,
+    minRunners,
+    ...(maxRunners < ARC_UNBOUNDED_MAX_RUNNERS ? { maxRunners } : {}),
     ...(jobStartup === undefined ? {} : { jobStartup }),
     ...(runnerHistory === undefined ? {} : { runnerHistory }),
     updatedAt: status['updatedAt'],
@@ -213,6 +225,7 @@ function parseQueueExecutor(value: unknown): QueueExecutorStatus | undefined {
   ) {
     return undefined;
   }
+  const claims = parseClaimWindow(status['claims'], status['updatedAt']);
   const workApiLatency = parseHistogramWindow(status['workApiLatency']);
   return {
     schemaVersion: 2,
@@ -224,9 +237,7 @@ function parseQueueExecutor(value: unknown): QueueExecutorStatus | undefined {
       : {}),
     maxConcurrent: status['maxConcurrent'],
     updatedAt: status['updatedAt'],
-    ...(parseClaimWindow(status['claims'], status['updatedAt']) === undefined
-      ? {}
-      : { claims: parseClaimWindow(status['claims'], status['updatedAt']) }),
+    ...(claims === undefined ? {} : { claims }),
     ...(workApiLatency === undefined ? {} : { workApiLatency }),
   };
 }
@@ -251,23 +262,27 @@ function parseClaimWindow(
     Date.parse(updatedAt) - endMs > RUNNER_STATUS_STALENESS_MS
   )
     return undefined;
+  const claude = nonNegativeInt(record['claude']);
+  const codex = nonNegativeInt(record['codex']);
+  const opencode = nonNegativeInt(record['opencode']);
+  const pi =
+    record['pi'] === undefined ? undefined : nonNegativeInt(record['pi']);
+  const agy =
+    record['agy'] === undefined ? undefined : nonNegativeInt(record['agy']);
   if (
-    ['claude', 'codex', 'opencode'].some(
-      (key) =>
-        !Number.isSafeInteger(record[key]) || (record[key] as number) < 0,
-    ) ||
-    (record['pi'] !== undefined &&
-      (!Number.isSafeInteger(record['pi']) || (record['pi'] as number) < 0)) ||
-    (record['agy'] !== undefined &&
-      (!Number.isSafeInteger(record['agy']) || (record['agy'] as number) < 0))
+    claude === undefined ||
+    codex === undefined ||
+    opencode === undefined ||
+    (record['pi'] !== undefined && pi === undefined) ||
+    (record['agy'] !== undefined && agy === undefined)
   )
     return undefined;
   return {
-    claude: record['claude'] as number,
-    codex: record['codex'] as number,
-    opencode: record['opencode'] as number,
-    ...(record['pi'] !== undefined ? { pi: record['pi'] as number } : {}),
-    ...(record['agy'] !== undefined ? { agy: record['agy'] as number } : {}),
+    claude,
+    codex,
+    opencode,
+    ...(pi !== undefined ? { pi } : {}),
+    ...(agy !== undefined ? { agy } : {}),
     windowStart: start,
     windowEnd: end,
   };
@@ -286,54 +301,55 @@ function parseHostInventory(value: unknown): FleetHostInventory | undefined {
     hosts.length > 64
   )
     return undefined;
-  const counts = [
-    'cpuMillis',
-    'memoryBytes',
-    'requestedCpuMillis',
-    'requestedMemoryBytes',
-    'runnerPods',
-    'queueJobPods',
-  ] as const;
   const parsed: FleetHost[] = [];
   for (const host of hosts) {
     if (!host || typeof host !== 'object') return undefined;
     const record = host as Record<string, unknown>;
+    const cpuMillis = nonNegativeInt(record['cpuMillis']);
+    const memoryBytes = nonNegativeInt(record['memoryBytes']);
+    const requestedCpuMillis = nonNegativeInt(record['requestedCpuMillis']);
+    const requestedMemoryBytes = nonNegativeInt(record['requestedMemoryBytes']);
+    const runnerPods = nonNegativeInt(record['runnerPods']);
+    const queueJobPods = nonNegativeInt(record['queueJobPods']);
     if (
       !isNodeName(record['name']) ||
       typeof record['ready'] !== 'boolean' ||
       typeof record['unschedulable'] !== 'boolean' ||
-      counts.some(
-        (key) =>
-          !Number.isSafeInteger(record[key]) || (record[key] as number) < 0,
-      )
+      cpuMillis === undefined ||
+      memoryBytes === undefined ||
+      requestedCpuMillis === undefined ||
+      requestedMemoryBytes === undefined ||
+      runnerPods === undefined ||
+      queueJobPods === undefined
     )
       return undefined;
-    const used = ['usedCpuMillis', 'usedMemoryBytes'] as const;
-    const sampled = used.filter((key) => record[key] != null);
+    const hasUsedCpu = record['usedCpuMillis'] != null;
+    const hasUsedMemory = record['usedMemoryBytes'] != null;
+    if (hasUsedCpu !== hasUsedMemory) return undefined;
+    const usedCpuMillis = hasUsedCpu
+      ? nonNegativeInt(record['usedCpuMillis'])
+      : undefined;
+    const usedMemoryBytes = hasUsedMemory
+      ? nonNegativeInt(record['usedMemoryBytes'])
+      : undefined;
     if (
-      sampled.length === 1 ||
-      sampled.some(
-        (key) =>
-          !Number.isSafeInteger(record[key]) || (record[key] as number) < 0,
-      )
+      hasUsedCpu &&
+      (usedCpuMillis === undefined || usedMemoryBytes === undefined)
     )
       return undefined;
     parsed.push({
       name: record['name'],
       ready: record['ready'],
       unschedulable: record['unschedulable'],
-      cpuMillis: record['cpuMillis'] as number,
-      memoryBytes: record['memoryBytes'] as number,
-      requestedCpuMillis: record['requestedCpuMillis'] as number,
-      requestedMemoryBytes: record['requestedMemoryBytes'] as number,
-      ...(sampled.length === 2
-        ? {
-            usedCpuMillis: record['usedCpuMillis'] as number,
-            usedMemoryBytes: record['usedMemoryBytes'] as number,
-          }
+      cpuMillis,
+      memoryBytes,
+      requestedCpuMillis,
+      requestedMemoryBytes,
+      ...(usedCpuMillis !== undefined && usedMemoryBytes !== undefined
+        ? { usedCpuMillis, usedMemoryBytes }
         : {}),
-      runnerPods: record['runnerPods'] as number,
-      queueJobPods: record['queueJobPods'] as number,
+      runnerPods,
+      queueJobPods,
     });
   }
   const runners = parseRunners(inventory?.['runners']);
@@ -355,6 +371,10 @@ function optionalString(
   return value == null || (typeof value === 'string' && value.length <= max);
 }
 
+function isFleetRunnerState(value: unknown): value is FleetRunnerState {
+  return (FLEET_RUNNER_STATES as readonly unknown[]).includes(value);
+}
+
 /** Every row valid or none: a partial list would misstate the fleet. */
 function parseRunners(value: unknown): FleetRunner[] | undefined {
   if (!Array.isArray(value) || value.length > MAX_RUNNERS) return undefined;
@@ -364,46 +384,45 @@ function parseRunners(value: unknown): FleetRunner[] | undefined {
     const r = row as Record<string, unknown>;
     const kind = r['kind'];
     const state = r['state'];
+    const host = r['host'];
+    const runId = r['runId'];
+    const jobRepository = r['jobRepository'];
+    const jobName = r['jobName'];
+    const workflowRunId =
+      r['workflowRunId'] == null ? undefined : positiveInt(r['workflowRunId']);
+    const requestedCpuMillis = nonNegativeInt(r['requestedCpuMillis']);
+    const requestedMemoryBytes = nonNegativeInt(r['requestedMemoryBytes']);
     if (
       typeof r['name'] !== 'string' ||
       r['name'].length === 0 ||
       r['name'].length > 253 ||
       (kind !== 'arc' && kind !== 'direct') ||
       typeof r['lane'] !== 'string' ||
-      !(FLEET_RUNNER_STATES as readonly unknown[]).includes(state) ||
+      !isFleetRunnerState(state) ||
       typeof r['since'] !== 'string' ||
       !Number.isFinite(Date.parse(r['since'])) ||
-      (r['host'] != null && !isNodeName(r['host'])) ||
-      !optionalString(r['runId']) ||
-      !optionalString(r['jobRepository']) ||
-      !optionalString(r['jobName']) ||
-      (r['workflowRunId'] != null &&
-        !(
-          Number.isSafeInteger(r['workflowRunId']) &&
-          (r['workflowRunId'] as number) > 0
-        )) ||
-      (['requestedCpuMillis', 'requestedMemoryBytes'] as const).some(
-        (key) => !Number.isSafeInteger(r[key]) || (r[key] as number) < 0,
-      )
+      (host != null && !isNodeName(host)) ||
+      !optionalString(runId) ||
+      !optionalString(jobRepository) ||
+      !optionalString(jobName) ||
+      (r['workflowRunId'] != null && workflowRunId === undefined) ||
+      requestedCpuMillis === undefined ||
+      requestedMemoryBytes === undefined
     )
       return undefined;
     runners.push({
       name: r['name'],
       kind,
       lane: r['lane'],
-      ...(r['host'] ? { host: r['host'] as string } : {}),
-      state: state as FleetRunnerState,
+      ...(host ? { host } : {}),
+      state,
       since: r['since'],
-      requestedCpuMillis: r['requestedCpuMillis'] as number,
-      requestedMemoryBytes: r['requestedMemoryBytes'] as number,
-      ...(r['runId'] ? { runId: r['runId'] as string } : {}),
-      ...(r['jobRepository']
-        ? { jobRepository: r['jobRepository'] as string }
-        : {}),
-      ...(r['jobName'] ? { jobName: r['jobName'] as string } : {}),
-      ...(r['workflowRunId']
-        ? { workflowRunId: r['workflowRunId'] as number }
-        : {}),
+      requestedCpuMillis,
+      requestedMemoryBytes,
+      ...(runId ? { runId } : {}),
+      ...(jobRepository ? { jobRepository } : {}),
+      ...(jobName ? { jobName } : {}),
+      ...(workflowRunId !== undefined ? { workflowRunId } : {}),
     });
   }
   return runners;

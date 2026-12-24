@@ -550,11 +550,9 @@ function settingsInstallIntegration(
     for (const [event, groups] of Object.entries(hooks)) {
       if (target.entries.some((spec) => spec.event === event)) continue;
       if (Array.isArray(groups) && groups.some(groupIsOurs)) {
-        stripOurHooks({ [event]: groups } as JsonRecord);
-        hooks[event] = (groups as unknown[]).filter(
-          (group) => !groupIsOurs(group),
-        );
-        if ((hooks[event] as unknown[]).length === 0) delete hooks[event];
+        const remaining = groups.filter((group) => !groupIsOurs(group));
+        if (remaining.length === 0) delete hooks[event];
+        else hooks[event] = remaining;
       }
     }
     settings['hooks'] = hooks;

@@ -288,9 +288,11 @@ export async function ClaimedIdleWorkSection({
 
   // Join only the exact GitHub identity; title equality cannot establish it.
   const liveRunKeys = new Set(
-    activity.liveRuns
-      .filter((run) => !run.workId && run.issueNumber !== undefined)
-      .map((run) => repoItemKey(run.repo, run.issueNumber as number)),
+    activity.liveRuns.flatMap((run) =>
+      !run.workId && run.issueNumber !== undefined
+        ? [repoItemKey(run.repo, run.issueNumber)]
+        : [],
+    ),
   );
   const hasLiveRun = (item: ActionItem) =>
     liveRunKeys.has(repoItemKey(item.repo, item.number));

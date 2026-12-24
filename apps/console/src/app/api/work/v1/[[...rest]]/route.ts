@@ -117,7 +117,7 @@ async function handle(request: Request): Promise<Response> {
       };
     },
     session: async () => {
-      const s = (await auth()) as { user?: { login?: string } } | null;
+      const s = await auth();
       viewerLogin = s?.user?.login;
       return s;
     },

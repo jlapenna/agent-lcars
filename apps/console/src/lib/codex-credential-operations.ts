@@ -39,6 +39,61 @@ interface BrokerContext {
  * finish transaction, retain the reservation and resolve that exact lease first.
  * The proof sequence is captured before external reads or from the acknowledged
  * cleanup CAS, and checked in the final transaction. No unchecked read unlocks IO. */
+async function releaseOwnedCodexLease(args: {
+  context: BrokerContext;
+  runId: string;
+  claimFingerprint: string;
+  operationId: string;
+  mutationSequence: number;
+  change: (
+    next:
+      | { kind: 'prepare'; mutation: CredentialMutation }
+      | { kind: 'acknowledge'; mutationId: string },
+  ) => Promise<Decision | Refusal>;
+}): Promise<
+  | { status: 'none' }
+  | { status: 'refused'; refusal: Refusal }
+  | { status: 'released'; acknowledged: Decision }
+> {
+  const lease = await args.context.codexAuth.readLease();
+  if (
+    lease?.runId !== args.runId ||
+    lease.claimFingerprint !== args.claimFingerprint ||
+    Date.parse(lease.expiresAt) <= args.context.now().getTime()
+  )
+    return { status: 'none' };
+  const id = `${args.operationId}:${args.mutationSequence + 1}`;
+  const prepared = await args.change({
+    kind: 'prepare',
+    mutation: {
+      kind: 'lease-write',
+      id,
+      expectedGeneration: lease.generation,
+      repository: lease.repository,
+      expiresAt: '1970-01-01T00:00:00.000Z',
+    },
+  });
+  if (isRefusal(prepared)) return { status: 'refused', refusal: prepared };
+  const ownedLease: CodexOwnedLease = {
+    ...lease,
+    claimFingerprint: args.claimFingerprint,
+  };
+  try {
+    await args.context.codexAuth.releaseLease(ownedLease, id);
+  } catch (error) {
+    if (error instanceof CodexAuthStoreError && error.kind !== 'unavailable')
+      await args.change({ kind: 'acknowledge', mutationId: id });
+    throw error;
+  }
+  const acknowledged = await args.change({
+    kind: 'acknowledge',
+    mutationId: id,
+  });
+  if (isRefusal(acknowledged))
+    return { status: 'refused', refusal: acknowledged };
+  return { status: 'released', acknowledged };
+}
+
 async function finishCredentialOperation(
   context: BrokerContext,
   runId: string,
@@ -101,41 +156,18 @@ async function finishCredentialOperation(
         current?.credentialPendingResult === undefined)
     )
       return finished;
-    const lease = await context.codexAuth.readLease();
-    if (
-      lease?.runId === runId &&
-      lease.claimFingerprint === claimFingerprint &&
-      Date.parse(lease.expiresAt) > context.now().getTime()
-    ) {
-      const id = `${operation.id}:${operation.mutationSequence + 1}`;
-      const prepared = await change({
-        kind: 'prepare',
-        mutation: {
-          kind: 'lease-write',
-          id,
-          expectedGeneration: lease.generation,
-          repository: lease.repository,
-          expiresAt: '1970-01-01T00:00:00.000Z',
-        },
-      });
-      if (isRefusal(prepared)) return prepared;
-      try {
-        await context.codexAuth.releaseLease(lease as CodexOwnedLease, id);
-      } catch (error) {
-        if (
-          error instanceof CodexAuthStoreError &&
-          error.kind !== 'unavailable'
-        )
-          await change({ kind: 'acknowledge', mutationId: id });
-        throw error;
-      }
-      const acknowledged = await change({
-        kind: 'acknowledge',
-        mutationId: id,
-      });
-      if (isRefusal(acknowledged)) return acknowledged;
-      leaseRetiredAtSequence =
-        decidedRun(acknowledged).credentialOperation?.mutationSequence;
+    const released = await releaseOwnedCodexLease({
+      context,
+      runId,
+      claimFingerprint,
+      operationId: operation.id,
+      mutationSequence: operation.mutationSequence,
+      change,
+    });
+    if (released.status === 'refused') return released.refusal;
+    if (released.status === 'released') {
+      leaseRetiredAtSequence = decidedRun(released.acknowledged)
+        .credentialOperation?.mutationSequence;
     } else {
       // Absent, expired, historical or foreign ownership cannot be this
       // operation's live lease. A concurrent later prepare invalidates this proof.
@@ -787,35 +819,15 @@ export async function recoverCodexCredentialOperations(
           current.credentialRestoredClaimFingerprint !==
             operation.claimFingerprint)
       ) {
-        const lease = await context.codexAuth.readLease();
-        if (
-          lease?.runId === run.runId &&
-          lease.claimFingerprint === operation.claimFingerprint &&
-          Date.parse(lease.expiresAt) > context.now().getTime()
-        ) {
-          const id = `${operation.id}:${current.credentialOperation.mutationSequence + 1}`;
-          const mutation: CredentialMutation = {
-            kind: 'lease-write',
-            id,
-            expectedGeneration: lease.generation,
-            repository: lease.repository,
-            expiresAt: '1970-01-01T00:00:00.000Z',
-          };
-          if (isRefusal(await change({ kind: 'prepare', mutation }))) continue;
-          try {
-            await context.codexAuth.releaseLease(lease as CodexOwnedLease, id);
-          } catch (error) {
-            if (
-              error instanceof CodexAuthStoreError &&
-              error.kind !== 'unavailable'
-            ) {
-              await change({ kind: 'acknowledge', mutationId: id });
-            }
-            throw error;
-          }
-          if (isRefusal(await change({ kind: 'acknowledge', mutationId: id })))
-            continue;
-        }
+        const released = await releaseOwnedCodexLease({
+          context,
+          runId: run.runId,
+          claimFingerprint: operation.claimFingerprint,
+          operationId: operation.id,
+          mutationSequence: current.credentialOperation.mutationSequence,
+          change,
+        });
+        if (released.status === 'refused') continue;
       }
       if (
         !isRefusal(

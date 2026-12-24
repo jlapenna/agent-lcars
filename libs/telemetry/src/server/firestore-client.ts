@@ -2,7 +2,6 @@ import { assertNotBrowser } from '@agent-lcars/util';
 import {
   getFirestoreEmulatorHost,
   getProjectId,
-  isEmulator,
 } from '@agent-lcars/util-server';
 import { Firestore } from '@google-cloud/firestore';
 import { GoogleAuth } from 'google-auth-library';
@@ -47,7 +46,7 @@ export function getAgentTelemetryReaderFirestore():
   const projectId = getProjectId();
   const emulatorHost = getFirestoreEmulatorHost();
 
-  if (isEmulator() && emulatorHost) {
+  if (emulatorHost) {
     cachedFirestore = new Firestore({
       projectId,
       databaseId: AGENT_TELEMETRY_DATABASE_ID,

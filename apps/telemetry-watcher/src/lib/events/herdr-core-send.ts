@@ -43,8 +43,8 @@ export const defaultRunFile: RunFile = (file, args, options) =>
         const code =
           error === null
             ? 0
-            : typeof (error as { code?: unknown }).code === 'number'
-              ? ((error as { code: number }).code as number)
+            : typeof error.code === 'number'
+              ? error.code
               : null;
         resolve({ code, stdout: stdout ?? '', stderr: stderr ?? '' });
       },

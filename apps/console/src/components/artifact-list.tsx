@@ -130,50 +130,41 @@ export function ArtifactList({
     </Group>
   );
 
-  if (state.status === 'loading') {
+  if (state.status !== 'ok' || state.artifacts.length === 0) {
     if (legacyFiles.length > 0) return renderLegacy();
     if (compact) return null;
-    return (
-      <Group gap="xs" data-testid="artifact-list-loading">
-        <Loader size="xs" />
-        <Text size="xs" c="dimmed">
-          Loading artifacts…
+    if (state.status === 'loading') {
+      return (
+        <Group gap="xs" data-testid="artifact-list-loading">
+          <Loader size="xs" />
+          <Text size="xs" c="dimmed">
+            Loading artifacts…
+          </Text>
+        </Group>
+      );
+    }
+    if (state.status === 'forbidden') {
+      return (
+        <Text size="xs" c="dimmed" data-testid="artifact-list-forbidden">
+          Artifacts unavailable for this account (403).
         </Text>
-      </Group>
-    );
-  }
-
-  if (state.status === 'forbidden') {
-    if (legacyFiles.length > 0) return renderLegacy();
-    if (compact) return null;
-    return (
-      <Text size="xs" c="dimmed" data-testid="artifact-list-forbidden">
-        Artifacts unavailable for this account (403).
-      </Text>
-    );
-  }
-
-  if (state.status === 'error') {
-    if (legacyFiles.length > 0) return renderLegacy();
-    if (compact) return null;
-    return (
-      <Text size="xs" c="dimmed" data-testid="artifact-list-error">
-        Could not load artifacts ({state.message}).
-      </Text>
-    );
-  }
-
-  const { artifacts } = state;
-
-  if (artifacts.length === 0) {
-    if (legacyFiles.length > 0) return renderLegacy();
-    if (compact) return null;
+      );
+    }
+    if (state.status === 'error') {
+      return (
+        <Text size="xs" c="dimmed" data-testid="artifact-list-error">
+          Could not load artifacts ({state.message}).
+        </Text>
+      );
+    }
     return (
       <Text size="xs" c="dimmed" data-testid="artifact-list-empty">
         No external artifacts registered yet.
       </Text>
     );
   }
+
+  const { artifacts } = state;
 
   if (compact) {
     return (

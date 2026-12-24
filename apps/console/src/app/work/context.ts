@@ -51,8 +51,7 @@ async function buildContext(): Promise<WorkContext> {
       verifyGithubActionsWorkOidcToken: async () => {
         throw new Error('console work context has no GitHub Actions bearer');
       },
-      session: async () =>
-        (await auth()) as { user?: { login?: string } } | null,
+      session: () => auth(),
       grants: workGrants,
     },
   );

@@ -967,6 +967,31 @@ async function dependencyEvidence(store: OrchestratorStore, run: Run) {
   } as const;
 }
 
+async function requireRecipeOccurrence(
+  context: Pick<RunsContext, 'store' | 'orchestrator' | 'drain'>,
+  run: Run,
+  opts?: { requireGoose?: boolean; expectedRepo?: string },
+) {
+  const jobs = repositoryJobs({
+    store: context.store,
+    orchestrator: context.orchestrator,
+    drain: context.drain,
+  });
+  const id = run.params?.['jobOccurrence'];
+  const occurrence =
+    id === undefined ? undefined : await jobs.deps.store.readOccurrence(id);
+  if (
+    (opts?.requireGoose && run.pipeline !== 'goose') ||
+    !occurrence ||
+    !('workId' in run.task) ||
+    occurrence.workId !== run.task.workId ||
+    (opts?.expectedRepo !== undefined &&
+      occurrence.definition.repository !== opts.expectedRepo)
+  )
+    throw new ORPCError('FORBIDDEN', { message: 'Not a recipe occurrence' });
+  return { jobs, occurrence };
+}
+
 async function mintCheckoutToken(
   runId: string,
   context: RunsContext,
@@ -1005,23 +1030,9 @@ async function mintCheckoutToken(
 
   let profile: JobProfile | undefined;
   if (run.pipeline === 'goose' || Boolean(run.params?.['jobOccurrence'])) {
-    const jobs = repositoryJobs({
-      store: context.store,
-      orchestrator: context.orchestrator,
-      drain: context.drain,
+    const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
+      expectedRepo: target.repo,
     });
-    const id = run.params?.['jobOccurrence'];
-    const occurrence =
-      id === undefined ? undefined : await jobs.deps.store.readOccurrence(id);
-    if (
-      !occurrence ||
-      !('workId' in run.task) ||
-      occurrence.workId !== run.task.workId ||
-      occurrence.definition.repository !== target.repo
-    )
-      throw new ORPCError('FORBIDDEN', {
-        message: 'Not a recipe occurrence',
-      });
     profile = authorizedRecipeProfile(jobs, occurrence);
     if (profile.credentialSet) {
       if (run.params?.['mode'] === 'review')
@@ -1207,21 +1218,10 @@ export const runsRouter = os.router({
       !('workId' in run.task)
     )
       throw new ORPCError('FORBIDDEN', { message: 'Not a repository job run' });
-    const jobs = repositoryJobs({
-      store: context.store,
-      orchestrator: context.orchestrator,
-      drain: context.drain,
-    });
-    const id = run.params?.['jobOccurrence'];
-    const occurrence =
-      id === undefined ? undefined : await jobs.deps.store.readOccurrence(id);
     const task = await context.store.readTask(run.task);
-    if (
-      !occurrence ||
-      occurrence.workId !== run.task.workId ||
-      occurrence.definition.repository !== anchorTarget(run, task?.task).repo
-    )
-      throw new ORPCError('FORBIDDEN', { message: 'Not a recipe occurrence' });
+    const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
+      expectedRepo: anchorTarget(run, task?.task).repo,
+    });
     const profile = authorizedRecipeProfile(jobs, occurrence);
     if (!profile.credentialSet) return { environment: {}, files: {} };
     const service = context.jobCredentials ?? jobSecrets();
@@ -1437,21 +1437,9 @@ export const runsRouter = os.router({
 
   recipeBrief: os.recipeBrief.handler(async ({ input, context }) => {
     const run = await requireRunToken(context, input.runId);
-    const jobs = repositoryJobs({
-      store: context.store,
-      orchestrator: context.orchestrator,
-      drain: context.drain,
+    const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
+      requireGoose: true,
     });
-    const id = run.params?.['jobOccurrence'];
-    const occurrence =
-      id === undefined ? undefined : await jobs.deps.store.readOccurrence(id);
-    if (
-      run.pipeline !== 'goose' ||
-      !occurrence ||
-      !('workId' in run.task) ||
-      occurrence.workId !== run.task.workId
-    )
-      throw new ORPCError('FORBIDDEN', { message: 'Not a recipe occurrence' });
     const profile = authorizedRecipeProfile(jobs, occurrence);
     const previous =
       occurrence.baselineOccurrence === undefined
@@ -1511,21 +1499,9 @@ export const runsRouter = os.router({
   }),
   recipeComplete: os.recipeComplete.handler(async ({ input, context }) => {
     const run = await requireRunToken(context, input.runId);
-    const jobs = repositoryJobs({
-      store: context.store,
-      orchestrator: context.orchestrator,
-      drain: context.drain,
+    const { jobs, occurrence } = await requireRecipeOccurrence(context, run, {
+      requireGoose: true,
     });
-    const id = run.params?.['jobOccurrence'];
-    const occurrence =
-      id === undefined ? undefined : await jobs.deps.store.readOccurrence(id);
-    if (
-      run.pipeline !== 'goose' ||
-      !occurrence ||
-      !('workId' in run.task) ||
-      occurrence.workId !== run.task.workId
-    )
-      throw new ORPCError('FORBIDDEN', { message: 'Not a recipe occurrence' });
     const artifact = validateJobResult(occurrence.definition, input.result);
     await jobs.stage(occurrence, artifact);
     const settled = await context.orchestrator.report(

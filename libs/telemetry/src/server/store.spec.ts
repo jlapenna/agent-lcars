@@ -32,7 +32,6 @@ vi.mock('firebase-admin/firestore', async () => ({
 
 vi.mock('@agent-lcars/util-server', async () => ({
   ...(await vi.importActual('@agent-lcars/util-server')),
-  isEmulator: vi.fn().mockReturnValue(false),
   getProjectId: vi.fn().mockReturnValue('test-project'),
   getFirestoreEmulatorHost: vi.fn().mockReturnValue(undefined),
 }));

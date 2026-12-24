@@ -1,5 +1,6 @@
 import { estimateCostUsd, totalTokens } from './tokens';
 import type { SessionDoc, SessionWrite, TokenUsage } from './types';
+import { asNumber, asRecord, asString } from './unknown-value';
 
 /** A single session's cost contribution to the ledger: its recorded
  * `totalCostUsd` when present, else an {@link estimateCostUsd} from its
@@ -45,28 +46,12 @@ export function sessionSpendForWrite(
 ): NonNullable<SessionDoc['spend']> {
   return sessionSpend({
     tokens: doc.tokens,
-    model: doc.model ?? storedString(stored, 'model'),
+    model: doc.model ?? asString(stored?.['model']),
     resolvedModel: clearFields.includes('resolvedModel')
       ? undefined
-      : (doc.resolvedModel ?? storedString(stored, 'resolvedModel')),
-    totalCostUsd: doc.totalCostUsd ?? storedNumber(stored, 'totalCostUsd'),
+      : (doc.resolvedModel ?? asString(stored?.['resolvedModel'])),
+    totalCostUsd: doc.totalCostUsd ?? asNumber(stored?.['totalCostUsd']),
   });
-}
-
-function storedString(
-  stored: Record<string, unknown> | undefined,
-  field: string,
-): string | undefined {
-  const value = stored?.[field];
-  return typeof value === 'string' ? value : undefined;
-}
-
-function storedNumber(
-  stored: Record<string, unknown> | undefined,
-  field: string,
-): number | undefined {
-  const value = stored?.[field];
-  return typeof value === 'number' ? value : undefined;
 }
 
 /** The one derivation of the indexed spend fields: pricing inputs in,
@@ -94,21 +79,32 @@ export interface StoredSessionSpendInputs {
  * {@link totalTokens} does no coercion, so a partially-written map would
  * otherwise materialize `NaN` into an indexed sum. */
 export function storedTokenUsage(value: unknown): TokenUsage | undefined {
-  if (typeof value !== 'object' || value === null) {
+  const stored = asRecord(value);
+  if (!stored) {
     return undefined;
   }
-  const stored = value as Record<string, unknown>;
-  const usage: TokenUsage = {
-    inputTokens: stored['inputTokens'] as number,
-    outputTokens: stored['outputTokens'] as number,
-    cacheCreationTokens: stored['cacheCreationTokens'] as number,
-    cacheReadTokens: stored['cacheReadTokens'] as number,
+  const inputTokens = asNumber(stored['inputTokens']);
+  const outputTokens = asNumber(stored['outputTokens']);
+  const cacheCreationTokens = asNumber(stored['cacheCreationTokens']);
+  const cacheReadTokens = asNumber(stored['cacheReadTokens']);
+  if (
+    inputTokens === undefined ||
+    outputTokens === undefined ||
+    cacheCreationTokens === undefined ||
+    cacheReadTokens === undefined ||
+    !Number.isFinite(inputTokens) ||
+    !Number.isFinite(outputTokens) ||
+    !Number.isFinite(cacheCreationTokens) ||
+    !Number.isFinite(cacheReadTokens)
+  ) {
+    return undefined;
+  }
+  return {
+    inputTokens,
+    outputTokens,
+    cacheCreationTokens,
+    cacheReadTokens,
   };
-  return Object.values(usage).every(
-    (count) => typeof count === 'number' && Number.isFinite(count),
-  )
-    ? usage
-    : undefined;
 }
 
 /**

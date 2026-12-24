@@ -198,47 +198,72 @@ function recordVisibleToCaller(
   return record.repository.toLowerCase() === sourceRepository.toLowerCase();
 }
 
+async function requireLiveSession(
+  context: Pick<ArtifactsContext, 'getSessionDoc' | 'now'> & { host: string },
+  sessionId: string,
+  errors: { FORBIDDEN: (opts: { message: string }) => unknown },
+) {
+  const { host } = context;
+  const now = context.now();
+  const doc = await context.getSessionDoc(sessionId);
+  if (!sessionLiveOnHost(doc, host, now)) {
+    throw errors.FORBIDDEN({
+      message: `Session ${sessionId} is not a live session reported by ${host}`,
+    });
+  }
+  return { host, now, doc };
+}
+
+async function upsertArtifact(
+  store: ArtifactsContext['store'],
+  params: Parameters<ArtifactsContext['store']['upsert']>[0],
+  errors: {
+    CONFLICT: (opts: { message: string }) => unknown;
+    BAD_REQUEST: (opts: { message: string }) => unknown;
+  },
+) {
+  try {
+    return await store.upsert(params);
+  } catch (error) {
+    if (error instanceof ArtifactLimitError) {
+      throw errors.CONFLICT({ message: error.message });
+    }
+    if (error instanceof ArtifactTooLargeError) {
+      throw errors.BAD_REQUEST({ message: error.message });
+    }
+    throw error;
+  }
+}
+
 export const artifactsRouter = os.router({
   eventsUpsert: eventsAuth.eventsUpsert.handler(
     async ({ input, context, errors }) => {
-      const host = context.host;
-      const now = context.now();
-      const doc = await context.getSessionDoc(input.sessionId);
-      if (!sessionLiveOnHost(doc, host, now)) {
-        throw errors.FORBIDDEN({
-          message: `Session ${input.sessionId} is not a live session reported by ${host}`,
-        });
-      }
-      try {
-        const record = await context.store.upsert({
+      const { host, now, doc } = await requireLiveSession(
+        context,
+        input.sessionId,
+        errors,
+      );
+      const record = await upsertArtifact(
+        context.store,
+        {
           input: input.artifact,
           owner: { kind: 'session', host, sessionId: input.sessionId },
           repository: sessionRepository(doc),
           now,
-        });
-        return { artifact: toArtifactSummary(record) };
-      } catch (error) {
-        if (error instanceof ArtifactLimitError) {
-          throw errors.CONFLICT({ message: error.message });
-        }
-        if (error instanceof ArtifactTooLargeError) {
-          throw errors.BAD_REQUEST({ message: error.message });
-        }
-        throw error;
-      }
+        },
+        errors,
+      );
+      return { artifact: toArtifactSummary(record) };
     },
   ),
 
   eventsRead: eventsAuth.eventsRead.handler(
     async ({ input, context, errors }) => {
-      const host = context.host;
-      const now = context.now();
-      const doc = await context.getSessionDoc(input.sessionId);
-      if (!sessionLiveOnHost(doc, host, now)) {
-        throw errors.FORBIDDEN({
-          message: `Session ${input.sessionId} is not a live session reported by ${host}`,
-        });
-      }
+      const { host } = await requireLiveSession(
+        context,
+        input.sessionId,
+        errors,
+      );
       if (input.id !== undefined) {
         const found = await context.store.get(input.id);
         if (
@@ -266,23 +291,17 @@ export const artifactsRouter = os.router({
       ? await context.readTask(run.task)
       : undefined;
     const { owner, repository, canWatch } = ownerFromRun(run, task);
-    try {
-      const record = await context.store.upsert({
+    const record = await upsertArtifact(
+      context.store,
+      {
         input: input.artifact,
         owner,
         repository,
         now: context.now(),
-      });
-      return { artifact: toArtifactSummary(record), canWatch };
-    } catch (error) {
-      if (error instanceof ArtifactLimitError) {
-        throw errors.CONFLICT({ message: error.message });
-      }
-      if (error instanceof ArtifactTooLargeError) {
-        throw errors.BAD_REQUEST({ message: error.message });
-      }
-      throw error;
-    }
+      },
+      errors,
+    );
+    return { artifact: toArtifactSummary(record), canWatch };
   }),
 
   runsRead: runAuth.runsRead.handler(async ({ input, context }) => {
