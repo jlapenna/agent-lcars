@@ -32,6 +32,7 @@ it('keeps earlier replies in order and shows the latest update as safe Markdown'
   const { container } = preview([
     {
       role: 'user',
+      anchor: '#turn=snap.2.0123456789abcdef01234567',
       text: '{"question":"Which format?","values":{"format":"Quick checklist"}}',
     },
     {
@@ -45,6 +46,10 @@ it('keeps earlier replies in order and shows the latest update as safe Markdown'
   expect(container.querySelector('img')).toBeNull();
   expect(screen.getByText('Quick checklist')).not.toBeVisible();
   fireEvent.click(screen.getByText('Earlier messages (1)'));
+  expect(screen.getByRole('link', { name: 'User' })).toHaveAttribute(
+    'href',
+    '/sessions/session#turn=snap.2.0123456789abcdef01234567',
+  );
   expect(screen.getByText('Which format?')).toBeVisible();
   expect(screen.getByText('Quick checklist')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Open session' })).toHaveAttribute(
@@ -57,11 +62,21 @@ it('keeps the answer on the card once while preserving prior context', async () 
   preview(
     [
       { role: 'user', text: 'Why?' },
-      { role: 'assistant', text: 'Already shown.' },
+      {
+        role: 'assistant',
+        text: 'Already shown.',
+        anchor: '#turn=snap.1.0123456789abcdef01234567',
+      },
     ],
     'Already shown.',
   );
   fireEvent.click(await screen.findByText('Earlier messages (1)'));
   expect(await screen.findByText('Why?')).toBeVisible();
+  expect(
+    screen.getByRole('link', { name: 'View latest message in session' }),
+  ).toHaveAttribute(
+    'href',
+    '/sessions/session#turn=snap.1.0123456789abcdef01234567',
+  );
   expect(screen.queryByText('Already shown.')).toBeNull();
 });

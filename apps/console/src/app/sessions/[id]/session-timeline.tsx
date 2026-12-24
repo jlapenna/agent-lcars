@@ -18,6 +18,7 @@ import {
 import {
   Component,
   type ReactNode,
+  type Ref,
   useEffect,
   useMemo,
   useRef,
@@ -46,6 +47,9 @@ type Props = {
   partial?: boolean;
   live?: boolean;
   windowStart?: string;
+  searchRef?: Ref<HTMLInputElement>;
+  linkedTurn?: TranscriptTimelineEvent;
+  onClearTurn?: () => void;
 };
 
 class TimelineBoundary extends Component<{
@@ -116,7 +120,18 @@ export function SessionTimeline(props: Props) {
     [rows, query, tool],
   );
   const failures = filtered.filter((row) => row.failure);
-  const selected = failure === undefined ? undefined : failures[failure];
+  const linkedIndex = props.linkedTurn
+    ? rows.findIndex((row) => row.event === props.linkedTurn)
+    : -1;
+  const linked = rows[linkedIndex];
+  const selected =
+    linked ?? (failure === undefined ? undefined : failures[failure]);
+  const [limit, setLimit] = useState(50);
+  const visible = linked
+    ? rows.slice(Math.max(0, linkedIndex - 2), linkedIndex + 3)
+    : selected
+      ? [selected]
+      : filtered.slice(0, limit);
   const partial = !!(props.hasMore || props.partial || props.warning);
   const narrowed = !!(tool || query || selected);
   useEffect(() => {
@@ -138,25 +153,31 @@ export function SessionTimeline(props: Props) {
     target.current.focus({ preventScroll: true });
     target.current.scrollIntoView?.({ block: 'center' });
   }, [selected]);
+  function clearSelection() {
+    props.onClearTurn?.();
+    setLimit(50);
+    setFailure(undefined);
+    setFollowing(false);
+  }
   function reset() {
     setSearch('');
     setTool('');
-    setFailure(undefined);
+    clearSelection();
   }
-  const fallback = <TranscriptTimelineView {...props} />;
-  if (!props.events.length) return fallback;
+  if (!props.events.length) return <TranscriptTimelineView {...props} />;
+  const fallback = <TranscriptTimelineView {...props} warning={undefined} />;
   return (
     <Stack gap="xs">
       <Group gap="xs">
         <TextInput
+          ref={props.searchRef}
           placeholder="Search loaded events"
           aria-label="Search loaded events"
           type="search"
           value={search}
           onChange={(e) => {
             setSearch(e.currentTarget.value);
-            setFailure(undefined);
-            setFollowing(false);
+            clearSelection();
           }}
           style={{ minWidth: 0, flex: '1 1 14rem' }}
         />
@@ -167,8 +188,7 @@ export function SessionTimeline(props: Props) {
           style={{ minWidth: 0, maxWidth: '100%' }}
           onChange={(e) => {
             setTool(e.currentTarget.value);
-            setFailure(undefined);
-            setFollowing(false);
+            clearSelection();
           }}
         />
         <Button
@@ -176,6 +196,7 @@ export function SessionTimeline(props: Props) {
           size="xs"
           disabled={!failures.length}
           onClick={() => {
+            props.onClearTurn?.();
             setFollowing(false);
             setFailure(((failure ?? -1) + 1) % failures.length);
           }}
@@ -226,24 +247,29 @@ export function SessionTimeline(props: Props) {
           Search and export cover all {events.length} loaded events only.
         </Text>
       )}
+      {props.warning && (
+        <Text size="xs" c="orange" data-testid="transcript-warning">
+          {props.warning}
+        </Text>
+      )}
       {narrowed ? (
         <Stack gap="xs" data-testid="transcript-timeline">
           <Group>
             <Text size="sm" role="status">
-              {selected
-                ? 'Failure ' + ((failure ?? 0) + 1) + ' of ' + failures.length
-                : filtered.length + ' matching events'}
+              {linked
+                ? 'Linked message · Event ' +
+                  (linkedIndex + 1) +
+                  ' of ' +
+                  rows.length
+                : selected
+                  ? 'Failure ' + ((failure ?? 0) + 1) + ' of ' + failures.length
+                  : filtered.length + ' matching events'}
             </Text>
             <Button variant="subtle" size="xs" onClick={reset}>
-              Clear filters
+              {linked ? 'Show full timeline' : 'Clear filters'}
             </Button>
           </Group>
-          {props.warning && (
-            <Text size="xs" c="orange">
-              {props.warning}
-            </Text>
-          )}
-          {(selected ? [selected] : filtered).map((row, index) => (
+          {visible.map((row, index) => (
             <div
               key={index}
               ref={
@@ -258,6 +284,15 @@ export function SessionTimeline(props: Props) {
                     : undefined
               }
               tabIndex={-1}
+              aria-current={row === selected ? 'true' : undefined}
+              style={
+                row === linked
+                  ? {
+                      outline: '2px solid var(--lcars-focus)',
+                      outlineOffset: 2,
+                    }
+                  : undefined
+              }
             >
               {!!row.depth && (
                 <Text size="xs" c="dimmed">
@@ -272,6 +307,11 @@ export function SessionTimeline(props: Props) {
               <TranscriptEventView event={row.event} />
             </div>
           ))}
+          {!selected && filtered.length > limit && (
+            <Button variant="default" onClick={() => setLimit(limit + 50)}>
+              Show more matches
+            </Button>
+          )}
         </Stack>
       ) : original ? (
         fallback
@@ -282,11 +322,6 @@ export function SessionTimeline(props: Props) {
             data-testid="transcript-timeline"
             style={{ minWidth: 0 }}
           >
-            {props.warning && (
-              <Text size="xs" c="orange" data-testid="transcript-warning">
-                {props.warning}
-              </Text>
-            )}
             <TimelineContent events={props.events} />
           </Stack>
         </TimelineBoundary>

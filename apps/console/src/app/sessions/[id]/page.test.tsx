@@ -82,6 +82,38 @@ describe('ArchivedSessionTranscript', () => {
     expect(screen.queryByTestId('transcript-load-more')).toBeNull();
   });
 
+  it('recovers a failed first page when refreshing the same snapshot', () => {
+    const doc = agentDoc({
+      transcriptGcsUri: 'gs://bucket/transcript',
+      renderable: true,
+    });
+    const { rerender } = renderWithProvider(
+      <ArchivedSessionTranscript
+        doc={doc}
+        transcript={{
+          snapshotId: 'one',
+          events: [],
+          storageError: true,
+          warning: 'Unavailable',
+        }}
+      />,
+    );
+    expect(screen.getByText('Unavailable')).toBeVisible();
+    rerender(
+      <MantineProvider>
+        <ArchivedSessionTranscript
+          doc={doc}
+          transcript={{
+            snapshotId: 'one',
+            events: [{ kind: 'text', role: 'user', text: 'Recovered' }],
+          }}
+        />
+      </MantineProvider>,
+    );
+    expect(screen.queryByText('Unavailable')).toBeNull();
+    expect(screen.getByText('Recovered')).toBeVisible();
+  });
+
   it('renders the incremental paginated view with N+ count when nextCursor is present', () => {
     renderWithProvider(
       <ArchivedSessionTranscript

@@ -1,0 +1,4 @@
+{"type":"user","message":{"role":"user","content":"Inspect file"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"call","name":"Read","input":{"file_path":"demo"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call","content":"contents"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done"}]}}

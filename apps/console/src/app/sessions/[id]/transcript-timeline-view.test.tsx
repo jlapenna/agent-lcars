@@ -1,6 +1,6 @@
 import type { TranscriptTimelineEvent } from '@agent-lcars/telemetry';
 import { MantineProvider } from '@mantine/core';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -108,7 +108,7 @@ describe('TranscriptTimelineView', () => {
     ).toHaveClass('lcars-disclosure', 'lcars-transcript-disclosure');
   });
 
-  it('renders the collapsed middle of a long timeline behind an expander', () => {
+  it('renders the collapsed middle of a long timeline behind an expander', async () => {
     renderTimeline([
       { kind: 'text', role: 'user', text: 'start' },
       {
@@ -124,7 +124,9 @@ describe('TranscriptTimelineView', () => {
     const collapsed = screen.getByTestId('transcript-elision');
     expect(collapsed.tagName).toBe('DETAILS');
     expect(collapsed.textContent).toContain('Show 2 more events');
-    expect(collapsed.textContent).toContain('middle one');
+    expect(screen.queryByText('middle one')).toBeNull();
+    fireEvent.click(screen.getByText('Show 2 more events'));
+    expect(await screen.findByText('middle one')).toBeVisible();
     expect(collapsed.textContent).toContain('middle two');
   });
 

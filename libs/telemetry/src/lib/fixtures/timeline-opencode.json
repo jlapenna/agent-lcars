@@ -1,0 +1,58 @@
+{
+  "info": {
+    "id": "ses_demo"
+  },
+  "messages": [
+    {
+      "type": "user",
+      "id": "u",
+      "text": "Inspect file",
+      "time": {
+        "created": 500
+      }
+    },
+    {
+      "type": "assistant",
+      "id": "a",
+      "time": {
+        "created": 800,
+        "completed": 3500
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "call",
+          "name": "read",
+          "time": {
+            "created": 1000,
+            "ran": 2000,
+            "completed": 3000
+          },
+          "state": {
+            "status": "completed",
+            "input": {
+              "filePath": "demo"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "contents"
+              }
+            ]
+          }
+        },
+        {
+          "type": "text",
+          "text": "Done"
+        }
+      ]
+    },
+    {
+      "type": "idle",
+      "outcome": "succeeded",
+      "time": {
+        "created": 4000
+      }
+    }
+  ]
+}

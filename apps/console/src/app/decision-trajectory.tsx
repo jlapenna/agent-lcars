@@ -34,13 +34,23 @@ function formReply(text: string) {
   }
 }
 
-function Turn({ message }: { message: Message }) {
+function Turn({
+  message,
+  sessionHref,
+}: {
+  message: Message;
+  sessionHref: string;
+}) {
   const reply = message.role === 'user' && formReply(message.text);
   return (
     <div className="decision-turn" data-speaker={message.role}>
-      <span className="decision-turn__speaker">
+      <Anchor
+        className="decision-turn__speaker"
+        href={sessionHref + (message.anchor ?? '')}
+        title="View message in session"
+      >
         {message.role === 'assistant' ? 'Agent' : 'User'}
-      </span>
+      </Anchor>
       <div className="conversation">
         {reply ? (
           <>
@@ -64,9 +74,11 @@ function Turn({ message }: { message: Message }) {
 
 function ConversationPreview({
   messages,
+  sessionHref,
   displayedText,
 }: {
   messages: Message[];
+  sessionHref: string;
   displayedText?: string;
 }) {
   const latest = messages.at(-1);
@@ -80,11 +92,16 @@ function ConversationPreview({
         <details className="decision-history">
           <summary>Earlier messages ({earlier.length})</summary>
           {earlier.map((message, i) => (
-            <Turn key={i} message={message} />
+            <Turn key={i} message={message} sessionHref={sessionHref} />
           ))}
         </details>
       )}
-      {!repeated && <Turn message={latest} />}
+      {!repeated && <Turn message={latest} sessionHref={sessionHref} />}
+      {repeated && latest.anchor && (
+        <Anchor size="sm" href={sessionHref + latest.anchor}>
+          View latest message in session
+        </Anchor>
+      )}
       {repeated && !earlier.length && (
         <Text size="sm" c="dimmed">
           The latest message is shown above.
@@ -142,6 +159,7 @@ export function DecisionTrajectory({
       </Group>
       {preview && preview !== 'unavailable' && preview.messages.length > 0 ? (
         <ConversationPreview
+          sessionHref={sessionHref}
           messages={preview.messages}
           displayedText={displayedText}
         />
