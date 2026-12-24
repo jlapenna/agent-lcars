@@ -388,6 +388,49 @@ describe('lcars artifact CLI commands', () => {
     );
   });
 
+  it('logs sanitized delivered-publish ok/failed outcomes to hook.log when LCARS_HOOK_LOG_SESSION is set', async () => {
+    const dir = makeTempDir();
+    const home = makeTempDir();
+    const pdfPath = path.join(dir, 'secret-client-report.pdf');
+    fs.writeFileSync(pdfPath, '%PDF-1.4\n');
+    const { transport } = memoryTransport();
+
+    const failCode = await executeArtifactCommand(
+      [
+        'publish',
+        'outline',
+        '--title',
+        'Confidential Report',
+        '--no-watch',
+        pdfPath,
+      ],
+      {
+        env: { LCARS_HOOK_LOG_SESSION: 'sess1234' },
+        homeDir: home,
+        stdout: () => undefined,
+        stderr: () => undefined,
+        readSecret: () => undefined,
+        transport,
+      },
+    );
+    expect(failCode).toBe(1);
+
+    const logFile = path.join(
+      home,
+      '.local',
+      'state',
+      'agent-lcars',
+      'hook.log',
+    );
+    const content = fs.readFileSync(logFile, 'utf8');
+    expect(content).toContain(
+      'artifact delivered-publish failed session=sess1234 files=1 reason=missing_credential',
+    );
+    // Privacy contract: never log file paths or document titles in hook.log
+    expect(content).not.toContain('secret-client-report.pdf');
+    expect(content).not.toContain('Confidential Report');
+  });
+
   it('refuses garage eval-history and caps >32 files in ArtifactRecord without mutating bucket', async () => {
     const dir = makeTempDir();
     const conf = path.join(dir, 'garage-rclone');
