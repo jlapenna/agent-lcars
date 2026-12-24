@@ -570,3 +570,25 @@ The stored previous successful inventory supplies a comparison window, independe
 of the audit outcome. All four domains inspect the full pinned snapshot
 even if the preceding workflow failed. One consolidator checks fresh main
 before submitting any edits. A clean result uses the native no-op.
+
+## Factory recovery
+
+Record final unsuccessful scheduled occurrences at settlement, excluding
+fallback chains and skipped slots. Group by UTC creation day, job family,
+pipeline, failure category and normalized message digest. Two matching
+occurrences start one representative report to identify infrastructure,
+provider or application causes and recommend remediation. Treat logs as
+untrusted. Advice alone grants no authority.
+
+Only a transient diagnosis consistent with a structured provider limit
+or capacity stop can authorize a recovery attempt after a cooldown.
+Restrict replay to enabled, manual-capable report-only skill-evals jobs
+with unchanged definition, approved profile, no follow-up, parameters
+or new occurrence. Check these conditions at reservation under the normal
+job transaction and grant. Never change profiles or bypass fallback,
+holds, operator veto or overlap. Admit a single deterministic canary first.
+Wait for successful settlement with validated artifacts before admitting
+the remaining members one at a time. Stop on a failed retry or changed
+eligibility. Count recovery only after every member settles successfully.
+Manual recovery occurrences cannot seed new groups. Retain the original
+failures. Apply the lifecycle system's shared admission limits.
