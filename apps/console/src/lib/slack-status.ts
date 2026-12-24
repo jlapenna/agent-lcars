@@ -1,0 +1,127 @@
+import { slackNotice } from './slack-blocks';
+import { actionsFor, type SlackControl, type SlackView } from './slack-control';
+
+const plain = (text: string) => ({ type: 'plain_text', text, emoji: false });
+const section = (text: string) => ({ type: 'section', text: plain(text) });
+const labels = {
+  cancel: 'Cancel this work item',
+  retry: 'Retry the failed run',
+  continue: 'Continue with instructions',
+};
+
+export function lifecycle(view: SlackView) {
+  switch (view.state) {
+    case 'running':
+      return view.form && !view.answeredBy
+        ? 'question'
+        : view.activity?.queued
+          ? 'eyes'
+          : 'gear';
+    case 'parked':
+      return 'question';
+    case 'done':
+      return 'white_check_mark';
+    case 'failed':
+      return 'x';
+    default:
+      return null;
+  }
+}
+
+function elapsed(view: SlackView) {
+  const activity = view.activity;
+  if (!activity) return '';
+  const end =
+    view.state === 'running' ? Date.now() : Date.parse(activity.updated);
+  const seconds = Math.max(
+    0,
+    Math.floor((end - Date.parse(activity.started)) / 1000),
+  );
+  if (!Number.isFinite(seconds)) return '';
+  const minutes = Math.floor(seconds / 60);
+  return (
+    ' · ' +
+    (minutes >= 60
+      ? Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm'
+      : minutes
+        ? minutes + 'm ' + (seconds % 60) + 's'
+        : seconds + 's')
+  );
+}
+
+export function statusDialog(
+  view: SlackView,
+  url: string,
+  source: Pick<SlackControl['expected'], 'user' | 'channel' | 'root'>,
+) {
+  const base = slackNotice(view, url, false);
+  const state = lifecycle(view);
+  const titles = {
+    eyes: 'Queued',
+    gear: 'Running',
+    white_check_mark: 'Completed',
+    x: 'Failed',
+    question:
+      view.pause || !view.form
+        ? 'Paused'
+        : view.answeredBy
+          ? 'Answer received'
+          : 'Waiting for an answer',
+  };
+  const title = state ? titles[state] : 'Canceled';
+  const latest = view.activity?.latest ?? view.update;
+  const reason =
+    view.activity?.failure ??
+    view.pause ??
+    (view.form && !view.answeredBy
+      ? view.form.prompt + '\nUse Answer in the thread.'
+      : undefined);
+  const blocks: object[] = [
+    { type: 'header', text: plain(title + elapsed(view)) },
+    ...(reason ? [section(reason)] : []),
+    ...(latest && latest !== reason
+      ? [section('Latest update\n' + latest)]
+      : []),
+    ...base.blocks,
+  ];
+  const actions = actionsFor(view);
+  if (!actions.length) return { ...base, blocks };
+  blocks.push({
+    type: 'input',
+    block_id: 'operation',
+    label: plain('Choose an action to confirm'),
+    element: {
+      type: 'radio_buttons',
+      action_id: 'select',
+      options: actions.map((value) => ({ value, text: plain(labels[value]) })),
+    },
+  });
+  if (actions.includes('continue'))
+    blocks.push({
+      type: 'input',
+      block_id: 'instructions',
+      label: plain('Instructions for the next run'),
+      optional: actions.includes('cancel'),
+      element: {
+        type: 'plain_text_input',
+        action_id: 'text',
+        multiline: true,
+        max_length: 3000,
+      },
+    });
+  return {
+    ...base,
+    blocks,
+    callback_id: 'lcars_manage',
+    private_metadata: JSON.stringify({
+      user: source.user,
+      channel: source.channel,
+      root: source.root,
+      runId: view.runId,
+      state: view.state,
+      question: view.form?.requestId ?? null,
+      answered: !!view.answeredBy,
+    }),
+    submit: plain('Confirm'),
+  };
+}

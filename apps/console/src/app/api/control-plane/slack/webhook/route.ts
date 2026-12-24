@@ -10,7 +10,7 @@ import {
   slackCredentials,
   slackSignature,
 } from '@/lib/slack-http';
-import { slackAction, slackMessage } from '@/lib/slack-work';
+import { routedMessage, slackAction } from '@/lib/slack-work';
 
 const challenge = z.object({
   type: z.literal('url_verification'),
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     const data: unknown = JSON.parse(raw.toString());
     const check = challenge.safeParse(data);
     if (check.success) return respond(200, { challenge: check.data.challenge });
-    const input = slackMessage(data);
+    const input = await routedMessage(data, credentials.botToken);
     if (input) await enqueueSlackTask(input);
     return respond(200);
   } catch (error) {

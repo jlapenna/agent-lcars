@@ -67,6 +67,7 @@ import {
   authorizeProviderFallback,
   readReviewQueueHolds,
 } from './work-provider-fallback';
+import { refreshSlackWork } from './work-slack';
 import { requestReply } from './work-reply';
 import { freshSessionParams, issueContinuation } from './work-resume-session';
 import { workflowRouter } from './workflow-router';
@@ -666,6 +667,14 @@ export const workRouter = os.router({
         throw errors.FORBIDDEN();
     }
     const state = deriveItemState(task.task, runs);
+    const expected = context.expectedWork;
+    if (
+      expected &&
+      (state !== expected.state ||
+        expected.runId !==
+          (live?.runId ?? 'work:' + input.id + '/r' + task.task.runCount))
+    )
+      throw errors.CONFLICT({ message: 'The work has changed.' });
     if (state === 'done' || state === 'canceled') {
       throw errors.CONFLICT({
         message: `item ${input.id} is already ${state}`,
@@ -677,7 +686,10 @@ export const workRouter = os.router({
     // parked -- and closing the task is what makes "canceled" stick.
     const outcome =
       live === undefined
-        ? await context.runtime.orchestrator.close({ workId: input.id })
+        ? await context.runtime.orchestrator.close(
+            { workId: input.id },
+            ...(expected ? [expected.runId] : []),
+          )
         : await context.runtime.orchestrator.cancel(
             live.runId,
             `canceled by ${context.principal.principal}`,
@@ -688,6 +700,7 @@ export const workRouter = os.router({
       throw errors.CONFLICT({ message: outcome.reason });
     }
     if (live === undefined) {
+      if (!expected) await refreshSlackWork(task.task.work);
       // Closing a parked item settles no run, so no outbox outcome carries
       // the close; start its sessions' expiry here. Best effort: the item is
       // already canceled, and a failed dispatch only keeps its sessions
@@ -769,6 +782,8 @@ export const workRouter = os.router({
         throw errors.CONFLICT({
           message: 'Submit the open form before continuing this item.',
         });
+      if (context.expectedWork && state !== context.expectedWork.state)
+        throw errors.CONFLICT({ message: 'The work has changed.' });
       if (state !== 'parked' && state !== 'failed') {
         throw errors.CONFLICT({
           message: 'only a parked or failed item can be redispatched',
@@ -833,6 +848,9 @@ export const workRouter = os.router({
       const issue = issueReferenceForTask(task.task);
       const outcome = await context.runtime.orchestrator.request({
         taskId: { workId: input.id },
+        ...(context.expectedWork && {
+          expectedWorkRunId: context.expectedWork.runId,
+        }),
         ...(resumeParams && {
           sessionDecision: {
             scope: issue ? 'issue' : 'work',
@@ -870,6 +888,7 @@ export const workRouter = os.router({
       }
       // Invariant, not decoration: a granted request always mints a run.
       decidedRun(outcome);
+      if (!context.expectedWork) await refreshSlackWork(task.task.work);
       if (state === 'failed') {
         // Reopening a closed item clears the expiry its close stamped.
         await context.runtime.expireItemSessions?.(input.id);

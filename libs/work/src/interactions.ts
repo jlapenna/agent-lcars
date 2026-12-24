@@ -99,6 +99,14 @@ export const slackPolicySchema = z
   .strictObject({
     app: key,
     team: key,
+    reactions: z.boolean().optional(),
+    discovery: z
+      .strictObject({
+        owner: key,
+        pipeline: z.enum(PIPELINES),
+        users: z.record(key, z.string().startsWith('user:')),
+      })
+      .optional(),
     routes: z
       .array(
         z.strictObject({
@@ -116,6 +124,63 @@ export const slackPolicySchema = z
       new Set(routes.map((r) => r.repo.toLowerCase())).size === routes.length,
     'Require one channel per repository.',
   );
+const publicLink = z
+  .string()
+  .max(1000)
+  .url()
+  .refine((value) => {
+    const url = URL.parse(value);
+    if (!url) return false;
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !/[<>|\s]/u.test(value)
+    );
+  }, 'Provide a safe HTTPS link.');
+const line = z.string().trim().min(1).max(200);
+export const updateBlocksSchema = z
+  .array(
+    z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('summary'),
+        title: label,
+        text: z.string().trim().min(1).max(900),
+      }),
+      z.strictObject({
+        kind: z.literal('checklist'),
+        title: label,
+        items: z
+          .array(z.strictObject({ text: line, done: z.boolean() }))
+          .min(1)
+          .max(8),
+      }),
+      z.strictObject({
+        kind: z.literal('comparison'),
+        title: label,
+        rows: z
+          .array(z.strictObject({ label, detail: line }))
+          .min(2)
+          .max(8),
+      }),
+      z.strictObject({
+        kind: z.literal('screenshot'),
+        title: label,
+        url: publicLink,
+        alt: line,
+      }),
+      z.strictObject({
+        kind: z.literal('deliverable'),
+        title: label,
+        url: publicLink,
+        description: line,
+      }),
+    ]),
+  )
+  .min(1)
+  .max(6);
+export type UpdateBlock = z.infer<typeof updateBlocksSchema>[number];
+
 export const interactionSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('ask'), runId, form: formSchema }),
   z.strictObject({
@@ -123,6 +188,7 @@ export const interactionSchema = z.discriminatedUnion('op', [
     runId,
     requestId: key,
     text: z.string().trim().min(1).max(1500),
+    blocks: updateBlocksSchema.optional(),
   }),
   z.strictObject({ op: z.literal('inbox'), runId, ack: key.optional() }),
   z.strictObject({ op: z.literal('read'), id }),
@@ -157,6 +223,7 @@ export const interactionViewSchema = z.strictObject({
   answeredBy: z.string().optional(),
   values: valuesSchema.optional(),
   update: z.string().optional(),
+  blocks: updateBlocksSchema.optional(),
   notes: z
     .array(z.strictObject({ actor: z.string(), text: z.string() }))
     .optional(),

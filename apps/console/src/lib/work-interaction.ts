@@ -5,6 +5,7 @@ import {
   type Interaction,
   type InteractionView,
   invalidField,
+  type UpdateBlock,
   type WorkForm,
 } from '@agent-lcars/work';
 import { ORPCError } from '@orpc/server';
@@ -23,7 +24,7 @@ export interface ConversationState {
   answer?: Answer;
   seen?: boolean;
   retired?: string[];
-  update?: { requestId: string; text: string };
+  update?: { requestId: string; text: string; blocks?: UpdateBlock[] };
   notes?: { requestId: string; actor: string; text: string }[];
 }
 
@@ -64,12 +65,20 @@ export function transition(
     case 'say':
       if (!running) conflict();
       if (current.update?.requestId === input.requestId) {
-        if (current.update.text !== input.text) conflict();
+        if (
+          current.update.text !== input.text ||
+          !isDeepStrictEqual(current.update.blocks, input.blocks)
+        )
+          conflict();
         return current;
       }
       return {
         ...current,
-        update: { requestId: input.requestId, text: input.text },
+        update: {
+          requestId: input.requestId,
+          text: input.text,
+          ...(input.blocks ? { blocks: input.blocks } : {}),
+        },
       };
     case 'inbox':
       if (!input.ack) return current;
@@ -169,6 +178,7 @@ export function project(
         }
       : {}),
     ...(update ? { update: update.text } : {}),
+    ...(update?.blocks ? { blocks: update.blocks } : {}),
     ...(paused ? { pause: slackPause(handoff) } : {}),
     ...(op === 'inbox' && notes
       ? { notes: notes.map(({ actor, text }) => ({ actor, text })) }

@@ -227,7 +227,7 @@ env:
   #
   # Signed jlapenna events use the built-in Slack handler. Disable by removing the policy.
   - variable: AGENT_LCARS_SLACK_POLICY
-    value: '{"app":"A0CUW5AMN0K","team":"T0AJ5NZL7ED","routes":[{"channel":"C0CUWN99DEZ","repo":"jlapenna/agent-lcars","pipeline":"codex","users":{"U0AHLDUH603":"user:jlapenna"}}]}'
+    value: '{"app":"A0CUW5AMN0K","team":"T0AJ5NZL7ED","reactions":true,"discovery":{"owner":"jlapenna","pipeline":"codex","users":{"U0AHLDUH603":"user:jlapenna"}},"routes":[{"channel":"C0CUWN99DEZ","repo":"jlapenna/agent-lcars","pipeline":"codex","users":{"U0AHLDUH603":"user:jlapenna"}}]}'
     availability:
       - RUNTIME
 

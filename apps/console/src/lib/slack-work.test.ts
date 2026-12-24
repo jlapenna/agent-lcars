@@ -9,9 +9,11 @@ import { POST as receive } from '@/app/api/control-plane/slack/webhook/route';
 
 import { defaultWebhookTaskQueue } from './hosted-webhook-queue';
 import { slackCard, slackModal, slackValues } from './slack-blocks';
+import { actionsFor, controlValues, slackControlSchema } from './slack-control';
 import { slackApi, verifyChannel } from './slack-http';
 import { processSlack, slackMessage } from './slack-work';
 import { interact } from './work-interactions-router';
+import { discoverRoute, slackQuestionKey } from './work-slack';
 
 const receipts = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 vi.mock('./work-slack', async (original) => ({
@@ -20,6 +22,7 @@ vi.mock('./work-slack', async (original) => ({
     collection: () => ({
       doc: (id: string) => ({
         id,
+        get: () => ({ get: (name: string) => receipts.get(id)?.[name] }),
         delete: () => receipts.delete(id),
         update: (value: object) =>
           receipts.set(id, { ...receipts.get(id), ...value }),
@@ -46,6 +49,8 @@ vi.mock('./work-slack', async (original) => ({
           exists: receipts.has(id),
           get: (name: string) => receipts.get(id)?.[name],
         }),
+        set: ({ id }: { id: string }, data: Record<string, unknown>) =>
+          receipts.set(id, { ...receipts.get(id), ...data }),
         create: ({ id }: { id: string }, data: Record<string, unknown>) =>
           receipts.set(id, data),
       }),
@@ -756,4 +761,224 @@ it('does not repeat an update that becomes the request for help', async () => {
     'LCARS · parked',
   ]);
   expect(JSON.stringify(posts).match(/Pick a target/g)).toHaveLength(1);
+});
+
+it('binds a confirmed private action to the user, channel, round and current state', async () => {
+  const actor = { api_app_id: 'A', team: { id: 'T' }, user: { id: 'U' } };
+  const open = {
+    ...actor,
+    type: 'block_actions',
+    channel: { id: 'C' },
+    message: { ts: '124.000000', thread_ts: event.ts },
+    trigger_id: 'trigger',
+    actions: [{ action_id: 'lcars_status', value: view.id }],
+  };
+  const activity = {
+    started: '2026-12-01T00:00:00Z',
+    updated: '2026-12-01T00:04:02Z',
+    queued: false,
+    failure: 'Retry after checking this run.',
+    latest: 'Built package',
+  };
+  const failed = { ...view, state: 'failed', activity };
+  vi.mocked(interact).mockResolvedValue(failed);
+  expect((await receive(request(open, 0, false, true))).status).toBe(200);
+  const modal = sent('views.open')[0].view;
+  expect(modal.callback_id).toBe('lcars_manage');
+  const rendered = JSON.stringify(modal.blocks);
+  for (const text of [
+    'Failed · 4m 2s',
+    activity.latest,
+    activity.failure,
+    'Retry the failed run',
+  ])
+    expect(rendered).toContain(text);
+  expect(rendered).not.toMatch(/initial_option|Cancel this/);
+  const submit = {
+    ...actor,
+    type: 'view_submission',
+    view: {
+      id: 'V',
+      private_metadata: modal.private_metadata,
+      callback_id: modal.callback_id,
+      state: {
+        values: {
+          operation: { select: { selected_option: { value: 'retry' } } },
+        },
+      },
+    },
+  };
+  const send = () => receive(request(submit, 0, false, true));
+  const enqueue = vi.mocked(defaultWebhookTaskQueue.enqueue);
+  expect(
+    (await receive(request({ ...submit, user: { id: 'V' } }, 0, false, true)))
+      .status,
+  ).toBe(403);
+  vi.mocked(interact).mockResolvedValue({ ...failed, runId: view.runId + '2' });
+  expect(await (await send()).json()).toMatchObject({
+    response_action: 'errors',
+  });
+  expect(enqueue).not.toHaveBeenCalled();
+  vi.mocked(interact).mockResolvedValue(failed);
+  for (let i = 0; i < 2; i++)
+    expect(await (await send()).json()).toEqual({ response_action: 'clear' });
+  const [first, second] = enqueue.mock.calls;
+  expect(first[0].taskId).toEqual(second[0].taskId);
+  expect(
+    slackControlSchema.parse(JSON.parse(first[0].body.toString())),
+  ).toMatchObject({
+    address,
+    action: 'retry',
+    expected: { user: 'U', state: 'failed', runId: view.runId },
+  });
+  expect(sent('chat.postMessage')).toHaveLength(0);
+});
+it('requires text to continue and never bypasses a form', () => {
+  const parked = { ...view, state: 'parked' };
+  expect(actionsFor(parked)).toEqual(['continue', 'cancel']);
+  expect(actionsFor({ ...parked, form })).toEqual(['cancel']);
+  expect(
+    actionsFor({ ...parked, form, answeredBy: 'slack', pause: 'New handoff' }),
+  ).toContain('continue');
+  expect(actionsFor({ ...view, state: 'canceled' })).toEqual([]);
+  const operation = { select: { selected_option: { value: 'continue' } } };
+  expect(controlValues(parked, { operation })).toBeUndefined();
+  const values = {
+    operation,
+    instructions: { text: { value: ' Keep going ' } },
+  };
+  expect(controlValues(parked, values)).toEqual({
+    action: 'continue',
+    text: 'Keep going',
+  });
+  expect(controlValues({ ...parked, form }, values)).toBeUndefined();
+});
+it('retires a delivered question as answered after a new round starts', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  await processSlack(address, 'test');
+  receipts.set(slackQuestionKey(view.runId, form.requestId), {
+    answered: true,
+  });
+  vi.mocked(interact).mockResolvedValue({ ...view, runId: view.runId + '2' });
+  await processSlack(address, 'test');
+  expect(sent('chat.update')).toMatchObject([{ text: 'LCARS · Answered' }]);
+});
+function withPolicy(options: object) {
+  vi.stubEnv(
+    'AGENT_LCARS_SLACK_POLICY',
+    JSON.stringify({
+      ...JSON.parse(process.env['AGENT_LCARS_SLACK_POLICY'] ?? '{}'),
+      ...options,
+    }),
+  );
+}
+it('moves one bot reaction on the root and ignores duplicate refreshes', async () => {
+  withPolicy({ reactions: true });
+  vi.mocked(fetch).mockImplementation(async () =>
+    respond({ channel, ts: '124.000000' }),
+  );
+  const activity = {
+    started: '',
+    updated: '',
+    queued: true,
+    failure: undefined,
+    latest: undefined,
+  };
+  for (const current of [
+    { ...view, activity },
+    view,
+    view,
+    { ...view, form },
+    { ...view, state: 'failed' },
+    { ...view, state: 'done' },
+    { ...view, state: 'canceled' },
+  ]) {
+    vi.mocked(interact).mockResolvedValue(current);
+    await processSlack(address, 'test');
+  }
+  const reactions = ['eyes', 'gear', 'question', 'x', 'white_check_mark'].map(
+    (name) => ({ name, timestamp: event.ts, channel: 'C' }),
+  );
+  expect(sent('reactions.add')).toEqual(reactions);
+  expect(sent('reactions.remove')).toEqual(reactions);
+});
+it('discovers only an enrolled repository under this owner without a static channel', () => {
+  withPolicy({
+    discovery: {
+      owner: 'jlapenna',
+      pipeline: 'codex',
+      users: { U: 'user:jlapenna' },
+    },
+  });
+  vi.stubEnv(
+    'AGENT_LCARS_CONTROL_PLANE_REPOSITORIES',
+    repo + ',jlapenna/homelab,other/demo',
+  );
+  vi.stubEnv(
+    'AGENT_LCARS_WATCHED_REPOS',
+    JSON.stringify([
+      { owner: 'jlapenna', name: 'agent-lcars' },
+      { owner: 'jlapenna', name: 'homelab' },
+      { owner: 'other', name: 'demo' },
+    ]),
+  );
+  expect(discoverRoute('C2', 'homelab')).toMatchObject({
+    repo: 'jlapenna/homelab',
+    channel: 'C2',
+  });
+  for (const name of ['agent-lcars', 'demo', 'unknown'])
+    expect(discoverRoute('C2', name)).toBeUndefined();
+  expect(discoverRoute('C', 'homelab')).toBeUndefined();
+});
+
+it('keeps questions available if reaction scope is missing', async () => {
+  withPolicy({ reactions: true });
+  vi.mocked(fetch).mockImplementation(async (url) =>
+    String(url).endsWith('reactions.add')
+      ? respond({ ok: false, error: 'missing_scope' })
+      : respond({ channel, ts: '124.000000' }),
+  );
+  await processSlack(address, 'test');
+  await processSlack(address, 'test');
+  expect(sent('chat.postMessage')).toHaveLength(2);
+  expect(sent('reactions.add')).toHaveLength(2);
+});
+
+it('keeps rich content in plain sections with fixed link labels', () => {
+  const card = slackCard(
+    {
+      ...view,
+      update: 'Build summary',
+      blocks: [
+        {
+          kind: 'checklist',
+          title: 'Tests',
+          items: [{ text: '<!channel>', done: true }],
+        },
+        {
+          kind: 'comparison',
+          title: 'Elapsed',
+          rows: [
+            { label: 'Before', detail: '4m' },
+            { label: 'After', detail: '2m' },
+          ],
+        },
+        {
+          kind: 'screenshot',
+          title: 'Status',
+          alt: 'Work item',
+          url: 'https://example.org/file?a=1&b=2',
+        },
+      ],
+    },
+    'https://lcars.test',
+  );
+  expect(card.blocks[1]).toMatchObject({
+    text: { type: 'plain_text', text: 'Tests\n☑ <!channel>' },
+  });
+  expect(JSON.stringify(card)).toContain('Before — 4m');
+  expect(JSON.stringify(card)).toContain('a=1&amp;b=2|View screenshot');
+  expect(JSON.stringify(card)).not.toMatch(/lcars_status|lcars_answer/);
 });

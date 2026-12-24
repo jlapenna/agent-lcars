@@ -10,6 +10,7 @@ import {
   type WorkForm,
 } from '@agent-lcars/work';
 import {
+  Anchor,
   Button,
   Checkbox,
   Modal,
@@ -66,6 +67,45 @@ export function useAgentQuestion(id: string, runId?: string) {
   return view?.id === id && view.runId === runId ? view : undefined;
 }
 
+function PublicUpdate({ view }: { view: InteractionView }) {
+  if (!view.update) return null;
+  return (
+    <Stack gap="xs" style={{ overflowWrap: 'anywhere' }}>
+      <Text style={{ whiteSpace: 'pre-wrap' }}>{view.update}</Text>
+      {view.blocks?.map((block, index) => (
+        <Stack gap={2} key={index}>
+          <Text fw={600}>{block.title}</Text>
+          {block.kind === 'summary' && <Text>{block.text}</Text>}
+          {block.kind === 'checklist' &&
+            block.items.map((item, i) => (
+              <Text key={i}>
+                {item.done ? '☑ Complete' : '☐ Pending'} · {item.text}
+              </Text>
+            ))}
+          {block.kind === 'comparison' &&
+            block.rows.map((row, i) => (
+              <Text key={i}>
+                <strong>{row.label}</strong> — {row.detail}
+              </Text>
+            ))}
+          {(block.kind === 'screenshot' || block.kind === 'deliverable') && (
+            <>
+              <Text>
+                {block.kind === 'screenshot' ? block.alt : block.description}
+              </Text>
+              <Anchor href={block.url} rel="noreferrer" target="_blank">
+                {block.kind === 'screenshot'
+                  ? 'View screenshot'
+                  : 'View deliverable'}
+              </Anchor>
+            </>
+          )}
+        </Stack>
+      ))}
+    </Stack>
+  );
+}
+
 export function AgentForm({
   view,
   disabled = false,
@@ -75,11 +115,11 @@ export function AgentForm({
 }) {
   const [answerFor, setAnswerFor] = useState<string>();
   const form = view.form;
-  if (!form) return view.update ? <Text>{view.update}</Text> : null;
+  if (!form) return <PublicUpdate view={view} />;
   const key = view.id + ':' + view.runId + ':' + form.requestId;
   return (
     <Stack gap="xs">
-      {view.update && <Text>{view.update}</Text>}
+      <PublicUpdate view={view} />
       <Text fw={600}>{form.prompt}</Text>
       {view.answeredBy ? (
         <Text role="status">Answered by {view.answeredBy}</Text>

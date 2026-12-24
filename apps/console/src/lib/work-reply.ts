@@ -25,6 +25,7 @@ import {
 } from '@agent-lcars/work';
 import { deriveItemState, latestRun } from '@agent-lcars/work/derive';
 
+import { refreshSlackWork } from './work-slack';
 import { issueReferenceForTask } from './issue-trackers';
 import { isClosedItemState } from './session-expiry';
 import { hasCrossRepoOption } from './watched-repo';
@@ -288,6 +289,9 @@ export async function requestReply(
 
   const outcome = await context.runtime.orchestrator.request({
     taskId: request.task,
+    ...(context.expectedWork && {
+      expectedWorkRunId: context.expectedWork.runId,
+    }),
     requestId,
     continuation,
     sessionDecision: native?.sessionDecision,
@@ -365,6 +369,8 @@ export async function requestReply(
     // (now running) and clears them.
     await context.runtime.expireItemSessions?.(request.task.workId);
   }
+  if (!context.expectedWork && isWorkAnchor(request.task))
+    await refreshSlackWork(task.task.work);
   await context.runtime.drain();
   return receipt;
 }

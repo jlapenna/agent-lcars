@@ -110,6 +110,27 @@ it('round trips the shared API through real run schemas and the active token gat
     fields: [{ id: 'day', kind: 'date', label: 'Day', required: true }],
   };
   const agent = { bearerToken: 'active' };
+  const say = {
+    op: 'say',
+    runId,
+    requestId: 'step1',
+    text: 'Report ready',
+    blocks: [
+      {
+        kind: 'deliverable',
+        url: 'https://example.org/report',
+        title: 'Report',
+        description: 'Summary',
+      },
+    ],
+  };
+  expect((await send(say, agent)).data).toMatchObject({ blocks: say.blocks });
+  expect(
+    (await send({ ...say, requestId: 'step2', text: 'Latest' }, agent)).status,
+  ).toBe(200);
+  expect((await send({ ...say, blocks: [] }, agent)).status).toBe(400);
+  expect((await send({ ...say, blocks: undefined }, agent)).status).toBe(409);
+  expect((await send(say, agent)).data).toMatchObject({ update: 'Latest' });
   const ask = { op: 'ask', runId, form };
   expect((await send(ask, { bearerToken: 'expired' })).status).toBe(403);
   expect((await send(ask, agent)).status).toBe(200);

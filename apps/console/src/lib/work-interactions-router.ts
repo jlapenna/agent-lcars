@@ -38,8 +38,9 @@ import {
   denied,
   interactionDb,
   notifySlack,
+  resolveRoute,
   SLACK_PRINCIPAL,
-  slackPolicy,
+  slackQuestionKey,
 } from './work-slack';
 
 type Context = WorkContext & {
@@ -67,6 +68,24 @@ function answerDigest(input: Extract<Interaction, { values: unknown }>) {
       ]),
     )
     .digest('hex');
+}
+
+function failureAdvice(state: string, summary?: string) {
+  if (state === 'lost')
+    return 'The runner stopped reporting progress. Check the work item for partial changes before retrying from Status.';
+  if (summary === 'runner-failed')
+    return 'The runner could not start or finish the session. Check the run in LCARS, then retry from Status.';
+  if (summary === 'setup-failed')
+    return 'The session failed during setup. Check the configuration in LCARS before retrying from Status.';
+  if (summary === 'provider-capacity')
+    return 'The provider could not serve this run. Retry from Status when capacity returns.';
+  if (
+    summary === 'provider-limit' ||
+    summary === 'quota-exhausted' ||
+    summary === 'usage-limit'
+  )
+    return 'The provider reached its usage limit. Retry from Status when capacity returns.';
+  return 'The agent could not finish this task. Check the run in LCARS before retrying from Status.';
 }
 
 export async function interact(input: Interaction, context: Context) {
@@ -194,6 +213,27 @@ export async function interact(input: Interaction, context: Context) {
           };
       } else tx.create(receipt, { runId, state, digest });
     }
+    if (input.op === 'say') {
+      const refUpdate = ref
+        .collection('updates')
+        .doc(slackQuestionKey(runId, input.requestId));
+      const receipt = await tx.get(refUpdate);
+      const digest = createHash('sha256')
+        .update(JSON.stringify([input.text, input.blocks]))
+        .digest('hex');
+      if (receipt.exists) {
+        if (receipt.get('digest') !== digest)
+          conflict('Update ID already used.');
+        return {
+          next: baseline,
+          state,
+          changed: false,
+          parkedNote: false,
+          thread: undefined,
+        };
+      }
+      tx.create(refUpdate, { digest });
+    }
     const parkedNote = input.op === 'slack-reply' && state === 'parked';
     if (parkedNote && baseline.form && !baseline.seen)
       conflict('Use the form to answer this question.');
@@ -213,8 +253,20 @@ export async function interact(input: Interaction, context: Context) {
         const receipt = ref.collection('answers').doc(input.requestId);
         if ((await tx.get(receipt)).exists) conflict();
         tx.create(receipt, { actor, digest: answerDigest(input) });
+        // Resume can advance the run before the original card is edited.
+        if (thread)
+          tx.set(
+            db
+              .collection('slack-answered')
+              .doc(slackQuestionKey(input.runId, input.questionId)),
+            { answered: true },
+          );
       }
-      tx.set(ref, changes);
+      const progress = next.update?.text ?? saved.get('publicProgress');
+      tx.set(ref, {
+        ...changes,
+        ...(thread && progress ? { publicProgress: progress } : {}),
+      });
     }
     return {
       next,
@@ -222,13 +274,31 @@ export async function interact(input: Interaction, context: Context) {
       thread,
       changed: next !== baseline,
       parkedNote,
+      activity:
+        input.op === 'slack-view'
+          ? {
+              started: run.createdAt,
+              updated: run.updatedAt,
+              queued: run.state === 'pending' || run.queue?.state === 'queued',
+              failure:
+                state === 'failed'
+                  ? failureAdvice(run.state, run.result?.summary)
+                  : undefined,
+              latest:
+                baseline.update?.text ??
+                (saved.get('publicProgress') as string | undefined),
+            }
+          : undefined,
       handoff:
         input.op === 'slack-view' && state === 'parked'
           ? run.result?.message
           : undefined,
     };
   });
-  const view = project(id, result.state, result.next, input.op, result.handoff);
+  const view = {
+    ...project(id, result.state, result.next, input.op, result.handoff),
+    ...(result.activity ? { activity: result.activity } : {}),
+  };
   // Slack must acknowledge the committed answer promptly. The persisted
   // notify and pending flags also cover an interrupted post-response task.
   const finish = async () => {
@@ -286,7 +356,9 @@ async function resumeAnswer(
   if (answer.channel === 'slack') {
     const task = await context.runtime.store.readTask({ workId: id });
     const payload = workPayloadSchema.parse(task?.task.work);
-    const policy = slackPolicy(payload.origin.thread?.split('/')[1] ?? '');
+    const policy = await resolveRoute(
+      payload.origin.thread?.split('/')[1] ?? '',
+    );
     if (
       !policy ||
       policy.repo !== payload.spec.target.repo ||

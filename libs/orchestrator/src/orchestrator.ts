@@ -151,6 +151,8 @@ export interface RequestInput {
    * Cancellation and admission share the request transaction and its claim fence. */
   replaceQueuedRunId?: string;
   expectedParkedRunId?: string;
+  /** Conditional operator action on a particular settled round. */
+  expectedWorkRunId?: string;
   /** Trusted dependency monitor: resume only this latest yielding attempt. */
   expectedDependency?: { runId: string; workId: string };
   githubDecisionParams?: (
@@ -310,6 +312,15 @@ export class Orchestrator {
         if (previousRun !== undefined) {
           return refused('duplicate-request', previousRun);
         }
+        if (
+          input.expectedWorkRunId !== undefined &&
+          (!task ||
+            task.task.closedAt !== undefined ||
+            activeRun ||
+            input.expectedWorkRunId !==
+              taskKey(input.taskId) + '/r' + task.task.runCount)
+        )
+          return refused('stale-lease');
         if (
           input.expectedParkedRunId !== undefined &&
           (task?.task.closedAt !== undefined ||
@@ -1077,9 +1088,18 @@ export class Orchestrator {
     });
   }
 
-  async close(taskId: TaskId): Promise<Decision | Refusal> {
+  async close(
+    taskId: TaskId,
+    expectedWorkRunId?: string,
+  ): Promise<Decision | Refusal> {
     return this.transact(taskId, async (task, activeRun) =>
-      closeTask({ now: this.clock.now(), task: task?.task, activeRun }),
+      expectedWorkRunId !== undefined &&
+      (!task ||
+        task.task.closedAt !== undefined ||
+        activeRun ||
+        expectedWorkRunId !== taskKey(taskId) + '/r' + task.task.runCount)
+        ? refused('stale-lease')
+        : closeTask({ now: this.clock.now(), task: task?.task, activeRun }),
     );
   }
 

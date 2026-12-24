@@ -920,6 +920,30 @@ describe('native anchors', () => {
     expect(stored?.task.activeRunId).toBe(`work:${WORK.workId}/r2`);
   });
 
+  it('fences operator actions after a new round starts and settles', async () => {
+    const { orchestrator } = fixture();
+    const first = 'work:' + WORK.workId + '/r1';
+    const next = 'work:' + WORK.workId + '/r2';
+    const request = {
+      taskId: WORK,
+      pipeline: 'claude',
+      requestId: 'start',
+      work: {},
+    };
+    await orchestrator.request(request);
+    const stale = { refused: true, reason: 'stale-lease' };
+    expect(await orchestrator.close(WORK, first)).toMatchObject(stale);
+    await orchestrator.report(first, { ok: false });
+    const retry = { ...request, requestId: 'retry', expectedWorkRunId: first };
+    expect(isRefusal(await orchestrator.request(retry))).toBe(false);
+    await orchestrator.report(next, { ok: false });
+    expect(
+      await orchestrator.request({ ...retry, requestId: 'late' }),
+    ).toMatchObject(stale);
+    expect(await orchestrator.close(WORK, first)).toMatchObject(stale);
+    expect(isRefusal(await orchestrator.close(WORK, next))).toBe(false);
+  });
+
   it('refuses a request on a closed task', async () => {
     const { orchestrator } = fixture();
     await orchestrator.request({

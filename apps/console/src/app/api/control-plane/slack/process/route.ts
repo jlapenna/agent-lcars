@@ -4,8 +4,9 @@ import { interactionSchema } from '@agent-lcars/work';
 import { ORPCError } from '@orpc/server';
 
 import { slackTaskTarget } from '@/lib/hosted-webhook-queue';
+import { slackControlSchema } from '@/lib/slack-control';
 import { slackCredentials } from '@/lib/slack-http';
-import { processSlack } from '@/lib/slack-work';
+import { processControl, processSlack } from '@/lib/slack-work';
 import { googleIdTokenVerifier, rawBearerToken } from '@/lib/work-auth';
 
 export async function POST(request: Request) {
@@ -24,7 +25,15 @@ export async function POST(request: Request) {
     return respond(401);
   }
   try {
-    const parsed = interactionSchema.safeParse(await request.json());
+    const body: unknown = await request.json();
+    const control = slackControlSchema.safeParse(body);
+    if (control.success) {
+      const credentials = await slackCredentials();
+      if (!credentials) return respond(503);
+      await processControl(control.data, credentials.botToken);
+      return respond(204);
+    }
+    const parsed = interactionSchema.safeParse(body);
     if (
       !parsed.success ||
       !['slack-view', 'slack-root', 'slack-reply'].includes(parsed.data.op) ||

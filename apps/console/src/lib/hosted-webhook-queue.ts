@@ -240,7 +240,9 @@ export function slackTaskTarget() {
 }
 
 export async function enqueueSlackTask(
-  input: Extract<import('@agent-lcars/work').Interaction, { app: string }>,
+  input:
+    | Extract<import('@agent-lcars/work').Interaction, { app: string }>
+    | import('./slack-control-schema').SlackControl,
   queue: WebhookTaskQueue = defaultWebhookTaskQueue,
 ) {
   const url = slackTaskTarget();

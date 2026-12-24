@@ -108,6 +108,7 @@ import {
   appendRecipeInstructions,
   fileParameterRecipe,
 } from './repository-job-recipe';
+import { refreshSlackWork } from './work-slack';
 import { validateJobResult } from './repository-job-result';
 import type { JobOccurrence } from './repository-job-store';
 import type { RepositoryJobs } from './repository-jobs';
@@ -1413,6 +1414,8 @@ export const runsRouter = os.router({
         const current = await context.store.readRun(claimed.runId);
         if (current === undefined || !isLive(current.state)) return undefined;
       }
+      if (storedTask)
+        context.afterResponse?.(() => refreshSlackWork(storedTask.work));
       return {
         runId: claimed.runId,
         ...('workId' in claimed.task ? { workId: claimed.task.workId } : {}),
