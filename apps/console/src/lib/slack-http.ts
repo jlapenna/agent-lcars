@@ -5,7 +5,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
 import { readConsoleSecret } from './console-runtime-secret';
-import { denied, slackPolicy } from './work-slack';
+import { denied, resolveRoute } from './work-slack';
 
 const credentials = z.object({
   botToken: z.string().min(1),
@@ -76,7 +76,12 @@ const result = z.object({
 export async function slackApi(
   token: string,
   method:
-    'conversations.info' | 'chat.postMessage' | 'chat.update' | 'views.open',
+    | 'conversations.info'
+    | 'reactions.add'
+    | 'reactions.remove'
+    | 'chat.postMessage'
+    | 'chat.update'
+    | 'views.open',
   body: object,
 ) {
   const info = method === 'conversations.info';
@@ -112,9 +117,7 @@ export async function slackApi(
   return parsed.data;
 }
 
-export async function verifyChannel(token: string, channel: string) {
-  const policy = slackPolicy(channel);
-  if (!policy) denied();
+export async function privateChannel(token: string, channel: string) {
   const result = await slackApi(token, 'conversations.info', { channel });
   if (!result.ok) throw new Error('Channel lookup failed');
   const c = result.channel;
@@ -122,13 +125,22 @@ export async function verifyChannel(token: string, channel: string) {
     !c ||
     typeof c === 'string' ||
     c.id !== channel ||
-    c.name !== policy.repo.split('/')[1]?.toLowerCase() ||
     !c.is_member ||
     !c.is_private ||
     c.is_archived ||
     c.is_shared ||
     c.is_ext_shared ||
     c.is_pending_ext_shared
+  )
+    denied();
+  return c.name;
+}
+export async function verifyChannel(token: string, channel: string) {
+  const policy = await resolveRoute(channel);
+  if (
+    !policy ||
+    (await privateChannel(token, channel)) !==
+      policy.repo.split('/')[1]?.toLowerCase()
   )
     denied();
 }

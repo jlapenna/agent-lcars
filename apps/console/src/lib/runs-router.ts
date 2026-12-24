@@ -122,6 +122,7 @@ import { hashRunToken, mintRunToken, runTokenMatches } from './run-token';
 import { getWatchedRepos } from './watched-repos-config';
 import type { WorkPrincipal } from './work-auth';
 import { sessionsForRuns } from './work-sessions';
+import { refreshSlackWork } from './work-slack';
 
 // The telemetry document follows the session to its next run. Snapshot the
 // evidence before releasing this claim, within a bounded best-effort read.
@@ -1413,6 +1414,8 @@ export const runsRouter = os.router({
         const current = await context.store.readRun(claimed.runId);
         if (current === undefined || !isLive(current.state)) return undefined;
       }
+      if (storedTask)
+        context.afterResponse?.(() => refreshSlackWork(storedTask.work));
       return {
         runId: claimed.runId,
         ...('workId' in claimed.task ? { workId: claimed.task.workId } : {}),

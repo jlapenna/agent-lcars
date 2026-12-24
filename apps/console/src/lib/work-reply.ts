@@ -35,6 +35,7 @@ import {
   sessionSelection,
   workSession,
 } from './work-resume-session';
+import { refreshSlackWork } from './work-slack';
 
 export interface ReplyRequest {
   /** The orchestrator's own anchor union: `{ workId }` for a native item,
@@ -288,6 +289,9 @@ export async function requestReply(
 
   const outcome = await context.runtime.orchestrator.request({
     taskId: request.task,
+    ...(context.expectedWork && {
+      expectedWorkRunId: context.expectedWork.runId,
+    }),
     requestId,
     continuation,
     sessionDecision: native?.sessionDecision,
@@ -365,6 +369,8 @@ export async function requestReply(
     // (now running) and clears them.
     await context.runtime.expireItemSessions?.(request.task.workId);
   }
+  if (!context.expectedWork && isWorkAnchor(request.task))
+    await refreshSlackWork(task.task.work);
   await context.runtime.drain();
   return receipt;
 }

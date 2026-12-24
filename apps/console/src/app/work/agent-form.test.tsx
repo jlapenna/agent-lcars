@@ -55,3 +55,55 @@ it('submits a typed answer and retires the web controls', async () => {
   });
   expect(screen.queryByText('Submit answer')).toBeNull();
 });
+it('renders public content on the work item with no open question', () => {
+  render(
+    <MantineProvider>
+      <AgentForm
+        view={{
+          id: '01J5Z3K9QX8F0N2B4V6C8D1E3G',
+          runId: 'r1',
+          state: 'done',
+          update: 'Review ready',
+          blocks: [
+            { kind: 'summary', title: 'Build', text: 'Published' },
+            {
+              kind: 'checklist',
+              title: 'Checks',
+              items: [{ text: 'Unit tests', done: true }],
+            },
+            {
+              kind: 'comparison',
+              title: 'Time',
+              rows: [
+                { label: 'Before', detail: '6s' },
+                { label: 'After', detail: '4s' },
+              ],
+            },
+            {
+              kind: 'screenshot',
+              title: 'Result',
+              alt: 'Work thread',
+              url: 'https://example.org/image',
+            },
+            {
+              kind: 'deliverable',
+              title: 'Download',
+              description: 'Release',
+              url: 'https://example.org/file',
+            },
+          ],
+        }}
+      />
+    </MantineProvider>,
+  );
+  expect(screen.getByText('Published')).toBeVisible();
+  expect(screen.getByText(/Complete · Unit tests/)).toBeVisible();
+  expect(screen.getByText('After')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'View screenshot' })).toHaveAttribute(
+    'href',
+    'https://example.org/image',
+  );
+  expect(
+    screen.getByRole('link', { name: 'View deliverable' }),
+  ).toHaveAttribute('rel', 'noreferrer');
+});

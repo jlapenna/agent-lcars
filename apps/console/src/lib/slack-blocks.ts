@@ -2,6 +2,7 @@ import {
   type FormValues,
   type InteractionView,
   invalidField,
+  type UpdateBlock,
   type WorkForm,
 } from '@agent-lcars/work';
 import { z } from 'zod';
@@ -25,6 +26,49 @@ export function closedQuestion(prompt: string, answered: boolean) {
   };
 }
 
+function contentBlock(block: UpdateBlock) {
+  switch (block.kind) {
+    case 'summary':
+      return section(block.title + '\n' + block.text);
+    case 'checklist':
+      return section(
+        [
+          block.title,
+          ...block.items.map((i) => (i.done ? '☑ ' : '☐ ') + i.text),
+        ].join('\n'),
+      );
+    case 'comparison':
+      return section(
+        [
+          block.title,
+          ...block.rows.map((r) => r.label + ' — ' + r.detail),
+        ].join('\n'),
+      );
+    case 'screenshot':
+    case 'deliverable': {
+      const screenshot = block.kind === 'screenshot';
+      return {
+        type: 'context',
+        elements: [
+          plain(
+            block.title + ' — ' + (screenshot ? block.alt : block.description),
+          ),
+          {
+            type: 'mrkdwn',
+            verbatim: true,
+            text:
+              '<' +
+              block.url.replaceAll('&', '&amp;') +
+              '|' +
+              (screenshot ? 'View screenshot' : 'View deliverable') +
+              '>',
+          },
+        ],
+      };
+    }
+  }
+}
+
 export function slackCard(view: InteractionView, url: string) {
   const { form, id, runId, state, update } = view;
   if (form && view.answeredBy) return closedQuestion(form.prompt, true);
@@ -46,7 +90,8 @@ export function slackCard(view: InteractionView, url: string) {
     };
   }
   const blocks: object[] = [];
-  if (update) blocks.push(section(update));
+  if (update)
+    blocks.push(section(update), ...(view.blocks ?? []).map(contentBlock));
   if (form) {
     blocks.push({
       ...section(form.prompt),

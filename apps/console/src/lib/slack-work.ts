@@ -12,6 +12,7 @@ import {
 import { z } from 'zod';
 
 import { anchorSessionReads } from './anchor-sessions';
+import { enqueueSlackTask } from './hosted-webhook-queue';
 import {
   createOrchestratorRuntime,
   createScheduleStore,
@@ -23,7 +24,15 @@ import {
   slackNotice,
   slackValues,
 } from './slack-blocks';
-import { slackApi, verifyChannel } from './slack-http';
+import {
+  applyControl,
+  controlMeta,
+  controlValues,
+  matches,
+  type SlackControl,
+} from './slack-control';
+import { privateChannel, slackApi, verifyChannel } from './slack-http';
+import { lifecycle, statusDialog } from './slack-status';
 import { grantForPrincipal, workGrants } from './work-grants';
 import { awaitingForm, interact } from './work-interactions-router';
 import type { WorkContext } from './work-mint';
@@ -34,10 +43,15 @@ import {
 } from './work-sessions';
 import {
   denied,
+  discoverRoute,
+  enrollRoute,
+  installation,
   interactionDb,
+  resolveRoute,
   SLACK_PRINCIPAL,
   slackActor,
   slackPolicy,
+  slackQuestionKey,
 } from './work-slack';
 
 type SlackInput = Extract<Interaction, { app: string }>;
@@ -93,12 +107,46 @@ const message = z.object({
   }),
 });
 
-export function slackMessage(raw: unknown) {
+export async function routedMessage(raw: unknown, token: string) {
+  const direct = slackMessage(raw);
+  if (direct) return direct;
+  const parsed = message.safeParse(raw);
+  const config = installation();
+  if (!parsed.success || !config?.discovery) return;
+  const { event: e, team_id: team, api_app_id: app } = parsed.data;
+  if (
+    team !== config.team ||
+    app !== config.app ||
+    (e.user_team && e.user_team !== team) ||
+    slackPolicy(e.channel) ||
+    !Object.hasOwn(config.discovery.users, e.user) ||
+    !/^C[A-Z0-9]+$/u.test(e.channel)
+  )
+    return;
+  const existing = await resolveRoute(e.channel);
+  if (existing) return slackMessage(raw, existing);
+  if (e.thread_ts && e.thread_ts !== e.ts) return;
+  const route = discoverRoute(
+    e.channel,
+    await privateChannel(token, e.channel),
+  );
+  if (!route) return;
+  const input = slackMessage(raw, route);
+  if (input?.op !== 'slack-root') return;
+  slackActor(e.user, route, slackContext());
+  await enrollRoute(route);
+  return input;
+}
+
+export function slackMessage(
+  raw: unknown,
+  route?: ReturnType<typeof slackPolicy>,
+) {
   const result = message.safeParse(raw);
   if (!result.success) return;
   const { api_app_id: app, team_id: team, event: e } = result.data;
   const { channel, user, text, ts } = e;
-  const policy = slackPolicy(channel);
+  const policy = route ?? slackPolicy(channel);
   if (
     !policy ||
     policy.app !== app ||
@@ -194,14 +242,18 @@ async function publish(
     state: 'posted',
     ts: result.ts,
     ...(view.form
-      ? { openThread: digest(address), prompt: view.form.prompt }
+      ? {
+          openThread: digest(address),
+          prompt: view.form.prompt,
+          questionKey: key,
+        }
       : {}),
   });
   return view.state;
 }
 
 function questionKey(view: InteractionView) {
-  return digest([view.runId, view.form?.requestId]);
+  return slackQuestionKey(view.runId, view.form?.requestId ?? '');
 }
 
 // Read the authoritative view *after* finding posted questions. A resume can
@@ -220,18 +272,104 @@ async function retireQuestions(
   const current = latest.form && receipt(address, questionKey(latest)).id;
   for (const doc of open.docs) {
     if (doc.id === current && !latest.answeredBy) continue;
+    const key = doc.get('questionKey');
+    const answered =
+      doc.id === current
+        ? !!latest.answeredBy
+        : typeof key === 'string' &&
+          (await interactionDb().runTransaction(
+            async (tx) =>
+              (
+                await tx.get(
+                  interactionDb().collection('slack-answered').doc(key),
+                )
+              ).exists,
+          ));
     const result = await slackApi(token, 'chat.update', {
       channel: address.channel,
       ts: doc.get('ts'),
-      ...closedQuestion(
-        doc.get('prompt'),
-        doc.id === current && !!latest.answeredBy,
-      ),
+      ...closedQuestion(doc.get('prompt'), answered),
     });
     if (!result.ok && result.error !== 'message_not_found')
       throw new Error('Slack question edit declined');
     await doc.ref.update({ openThread: null, prompt: null });
   }
+}
+
+// Serialize changes to the bot's reaction. Keep the intended name through
+// transport errors so a retry can clean up a successful but unacknowledged add.
+async function refreshReaction(
+  address: Address,
+  token: string,
+  context: WorkContext,
+) {
+  const db = interactionDb();
+  const ref = db.collection('slack-reactions').doc(digest(address));
+  const lease = crypto.randomUUID();
+  const { previous, confirmed } = await db.runTransaction(async (tx) => {
+    const snapshot = await tx.get(ref);
+    if (snapshot.get('until') > Date.now())
+      throw new Error('Slack reaction busy');
+    tx.set(ref, { lease, until: Date.now() + 30000 }, { merge: true });
+    return {
+      previous: snapshot.get('name') as string | null | undefined,
+      confirmed: snapshot.get('confirmed') === true,
+    };
+  });
+  async function save(name: string | null, release: boolean) {
+    await db.runTransaction(async (tx) => {
+      if ((await tx.get(ref)).get('lease') !== lease)
+        throw new Error('Slack reaction lease expired');
+      tx.set(
+        ref,
+        { name, confirmed: release, ...(release ? { until: 0 } : {}) },
+        { merge: true },
+      );
+    });
+  }
+  async function rejected(error: string | undefined, name: string | null) {
+    if (
+      !error ||
+      ![
+        'missing_scope',
+        'invalid_name',
+        'message_not_found',
+        'not_reactable',
+        'too_many_reactions',
+        'too_many_emoji',
+      ].includes(error)
+    )
+      throw new Error('Slack reaction deferred');
+    logger.warn('Slack lifecycle reaction unavailable: %s', error);
+    await save(name, true);
+  }
+  const target = { channel: address.channel, timestamp: address.root };
+  const next = lifecycle(await interact(address, context));
+  if (previous && previous !== next) {
+    const removed = await slackApi(token, 'reactions.remove', {
+      ...target,
+      name: previous,
+    });
+    if (!removed.ok && removed.error !== 'no_reaction')
+      return rejected(removed.error, previous);
+  }
+  if (next && (previous !== next || !confirmed)) {
+    await save(next, false);
+    const added = await slackApi(token, 'reactions.add', {
+      ...target,
+      name: next,
+    });
+    if (!added.ok && added.error !== 'already_reacted')
+      return rejected(added.error, null);
+  }
+  await save(next, true);
+}
+export async function processControl(control: SlackControl, token: string) {
+  const context = slackContext();
+  await verifyChannel(token, control.address.channel);
+  const view = await interact(control.address, context);
+  await applyControl(control, view, context);
+  await processSlack(control.address, token);
 }
 
 export async function processSlack(input: SlackInput, token: string) {
@@ -248,6 +386,15 @@ export async function processSlack(input: SlackInput, token: string) {
   await publish(token, address, start, digest(start));
   const current =
     input.op === 'slack-view' ? view : await interact(address, context);
+  await publishUpdates(current, token, address, context);
+  if (installation()?.reactions) await refreshReaction(address, token, context);
+}
+async function publishUpdates(
+  current: Awaited<ReturnType<typeof interact>>,
+  token: string,
+  address: Address,
+  context: WorkContext,
+) {
   const { form, update, runId, state, id, answeredBy, pause } = current;
   try {
     if (form && !answeredBy)
@@ -262,24 +409,41 @@ export async function processSlack(input: SlackInput, token: string) {
   }
   // A single refresh may see both the last progress update and a newer
   // request for help. Reuse the progress receipt before posting the request.
-  if (pause && update && update !== pause) {
-    const progress = { id, state: 'running', runId, update };
+  const rich = current.blocks ? { blocks: current.blocks } : {};
+  if (pause && update && (update !== pause || current.blocks)) {
+    const progress = { id, state: 'running', runId, update, ...rich };
     await publish(token, address, progress, digest(progress));
   }
+  const failure = current.activity?.failure;
   const text = pause ?? update;
   if (text) {
-    const progress = { id, state: 'running', runId, update: text };
+    const progress = {
+      id,
+      state: 'running',
+      runId,
+      update: text,
+      ...(!pause ? rich : {}),
+    };
     const shown = await publish(
       token,
       address,
-      { ...progress, state },
+      {
+        ...progress,
+        state,
+        ...(failure ? { update: text + '\n\n' + failure } : {}),
+      },
       digest(progress),
     );
     if (shown === state) return;
   }
   if (state === 'running' || (state === 'parked' && form && !pause)) return;
   const status = { id, state, runId };
-  await publish(token, address, status, digest(status));
+  await publish(
+    token,
+    address,
+    { ...status, ...(failure ? { update: failure } : {}) },
+    digest(status),
+  );
 }
 
 const actor = {
@@ -305,7 +469,7 @@ const submission = z.object({
   type: z.literal('view_submission'),
   view: z.object({
     id: z.string(),
-    callback_id: z.literal('lcars_answer'),
+    callback_id: z.enum(['lcars_answer', 'lcars_manage']),
     private_metadata: z.string(),
     state: z.object({ values: z.unknown() }),
   }),
@@ -328,9 +492,11 @@ export async function slackAction(
   const source =
     p.type === 'block_actions'
       ? { channel: p.channel.id, root: p.message.thread_ts, user }
-      : metadata.parse(JSON.parse(p.view.private_metadata));
+      : (p.view.callback_id === 'lcars_manage' ? controlMeta : metadata).parse(
+          JSON.parse(p.view.private_metadata),
+        );
   const { channel, root } = source;
-  const policy = slackPolicy(channel);
+  const policy = await resolveRoute(channel);
   if (
     !policy ||
     policy.app !== p.api_app_id ||
@@ -339,7 +505,7 @@ export async function slackAction(
   )
     denied();
   const context = slackContext();
-  slackActor(user, channel, context);
+  slackActor(user, policy, context);
   const input = interactionSchema.parse({
     op: 'slack-view',
     channel,
@@ -373,7 +539,9 @@ export async function slackAction(
               questionId: form.requestId,
             }),
           )
-        : slackNotice(view, consoleUrl(), answer);
+        : !answer && button.value === view.id
+          ? statusDialog(view, consoleUrl(), source)
+          : slackNotice(view, consoleUrl(), answer);
     const result = await slackApi(token, 'views.open', {
       trigger_id: p.trigger_id,
       view: modal,
@@ -381,9 +549,36 @@ export async function slackAction(
     if (!result.ok) throw new Error('Slack declined the modal');
     return;
   }
+  if (p.view.callback_id === 'lcars_manage') {
+    if (!('state' in source)) denied();
+    if (!matches(view, source))
+      return {
+        response_action: 'errors',
+        errors: {
+          operation: 'Work changed. Close this dialog and reopen Status.',
+        },
+      };
+    const values = controlValues(view, p.view.state.values);
+    if (!values)
+      return {
+        response_action: 'errors',
+        errors: {
+          operation:
+            'Choose an available action. Include instructions to continue.',
+        },
+      };
+    await enqueueSlackTask({
+      op: 'slack-control',
+      address: input,
+      expected: source,
+      ...values,
+      requestId: digest([user, p.view.id]),
+    });
+    return { response_action: 'clear' };
+  }
   if (
     !form ||
-    !('runId' in source) ||
+    !('questionId' in source) ||
     source.runId !== runId ||
     source.questionId !== form.requestId
   )

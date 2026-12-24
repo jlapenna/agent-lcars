@@ -119,3 +119,49 @@ repository names ignoring case. Resolve the exact team, app and channel ID
 before admission or delivery. No global repository default or message prefix
 can override this policy. Persist the binding with its original repository
 and refuse drift. The initial pair is #agent-lcars and jlapenna/agent-lcars.
+
+## Operating a thread
+
+Use the human root for a single LCARS lifecycle reaction. Use eyes while
+queued, gear while executing, question while waiting for input, a check
+for done and a cross for failure. Cancellation clears the reaction. Change
+only reactions owned by the bot. Reaction failures must leave message and
+question delivery available. Require reactions:write on the installation.
+
+The private Status dialog shows current activity, elapsed round time, latest
+public update, pending question or public wait reason and the Work link.
+A failed outcome includes a safe category and next step in the thread and
+dialog. Never copy raw run output or diagnostics. Persist an answer receipt
+by Work, run and question so the original prompt reads **Answered** even if
+the next run has already started. Reserve **Question closed** for unanswered
+retirements.
+
+Offer retry for failed work, cancel for live or parked work and a deliberate
+follow-up for completed work or a pause without a form. Require explicit
+confirmation inside the private dialog and text for a follow-up. Recheck
+the submitting user, operator grant, application, channel, thread, repository,
+state and exact run before applying an action. Enforce the expected round at
+the task mutation. Reject stale decisions, deduplicate repeated deliveries
+and never use a follow-up to answer an outstanding form. Use existing Work
+admission and audit paths. Keep operational controls off later messages.
+
+## Public update content
+
+A native agent may add an ordered, bounded list of structured blocks to
+the text and request ID in `lcars work say`. Use summaries, checklists,
+comparisons, screenshots and linked deliverables. The Work page and Slack
+render the same validated data, with plain text as the fallback. No arbitrary
+HTML, Block Kit, actions or scripts. Require HTTPS links without credentials.
+Keep private screenshots behind authenticated links. An update ID cannot be
+reused with different content.
+
+## Invitation onboarding
+
+Configured channel IDs keep priority. When discovery is enabled, invite
+the installation to a private, unshared channel named for an enrolled
+repository under the configured owner. The first valid root from an
+authorized operator verifies membership and channel identity and binds the
+channel ID and repository one-to-one. Do not infer a route from a reply,
+a bot, a shared channel, a name collision or an unknown repository. Reject
+renames and revalidate the current policy before delivery or action.
+Removing the discovery policy disables discovered routes.

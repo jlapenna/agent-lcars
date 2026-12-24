@@ -28,6 +28,7 @@ vi.mock('./lifecycle-cost-metrics', () => ({
 }));
 import { controlPlaneRepository } from './deployment';
 import { drainOutbox } from './orchestrator-dispatch';
+import { applyControl, type SlackControl } from './slack-control';
 import { createWorkHandler, type WorkContext } from './work-router';
 
 const ID = '01J5Z3K9QX8F0N2B4V6C8D1E3G';
@@ -4052,4 +4053,99 @@ describe('item listing reads', () => {
     expect(batched).toHaveBeenCalledOnce();
     expect(perTask).not.toHaveBeenCalled();
   });
+});
+
+it('applies Slack controls through native admission and fences a late cancellation', async () => {
+  const route = {
+    channel: 'C',
+    repo: spec.target.repo,
+    pipeline: 'claude',
+    users: { U: operator.principal },
+  };
+  vi.stubEnv(
+    'AGENT_LCARS_SLACK_POLICY',
+    JSON.stringify({ app: 'A', team: 'T', routes: [route] }),
+  );
+  try {
+    const ctx = context({
+      grants: () => [
+        {
+          principal: operator.principal,
+          subjects: ['github:jlapenna'],
+          scopes: ['work.operator'],
+          pipelines: ['claude'],
+        },
+      ],
+    });
+    const { store, orchestrator } = ctx.runtime;
+    const taskId = { workId: ID };
+    await orchestrator.request({
+      taskId,
+      requestId: ID,
+      pipeline: 'claude',
+      work: {
+        origin: {
+          principal: 'svc:lcars-slack-jlapenna',
+          channel: 'slack',
+          thread: 'T/C/123.000001',
+        },
+        spec,
+      },
+    });
+    const act = async (
+      round: number,
+      state: string,
+      action: SlackControl['action'],
+    ) => {
+      const runId = 'work:' + ID + '/r' + round;
+      const address = {
+        op: 'slack-view' as const,
+        app: 'A',
+        team: 'T',
+        root: '123.000001',
+        channel: 'C',
+        repo: route.repo,
+      };
+      const expected = {
+        channel: 'C',
+        root: address.root,
+        user: 'U',
+        runId,
+        state,
+        question: null,
+        answered: false,
+      };
+      await applyControl(
+        {
+          op: 'slack-control',
+          address,
+          expected,
+          action,
+          requestId: 'f'.repeat(64),
+          ...(action === 'continue' ? { text: 'Include timings' } : {}),
+        },
+        { id: ID, runId, state },
+        ctx,
+      );
+    };
+    await orchestrator.report('work:' + ID + '/r1', { ok: false });
+    await act(1, 'failed', 'retry');
+    await orchestrator.report('work:' + ID + '/r2', { ok: true });
+    await act(2, 'done', 'continue');
+    expect((await store.readRun('work:' + ID + '/r3'))?.params).toMatchObject({
+      reply: 'Include timings',
+      replyChannel: 'slack',
+      replyPrincipal: operator.principal,
+    });
+    await expect(act(1, 'running', 'cancel')).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect((await store.readTask(taskId))?.task.activeRunId).toBe(
+      'work:' + ID + '/r3',
+    );
+    await act(3, 'running', 'cancel');
+    expect((await store.readTask(taskId))?.task.activeRunId).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

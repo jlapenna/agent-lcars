@@ -75,7 +75,12 @@ ID and identical form on retry. Keep one question open at a time.
   decision block with options. On continuation, use the submitted values in
   the reply without asking again or acknowledging the previous run's form.
 - For a public milestone, use `lcars work say --file update.json` with
-  `requestId` and `text`.
+  `requestId` and `text`. Optionally add up to six `blocks` for Slack and
+  Console. Each has a `title` and `kind`. Use `summary` with `text`,
+  `checklist` with `items` of `{text,done}`, or `comparison` with two or more
+  `rows` of `{label,detail}`. For shared artifacts use `screenshot` with
+  `url` and `alt` or `deliverable` with `url` and `description`. Use stable
+  HTTPS viewer links without secrets. Keep decisions in `work ask`.
 
 ### Parking evidence
 

@@ -1,4 +1,9 @@
-import { formSchema, invalidField, slackPolicySchema } from '@agent-lcars/work';
+import {
+  formSchema,
+  interactionSchema,
+  invalidField,
+  slackPolicySchema,
+} from '@agent-lcars/work';
 import { describe, expect, it } from 'vitest';
 
 import { project, transition } from './work-interaction';
@@ -204,4 +209,22 @@ describe('Slack pause explanation', () => {
     expect(render('Private log\nHuman ask: secret')).toBe(render());
     expect(render()).toContain('View the work item');
   });
+});
+
+it.each([
+  'http://example.org',
+  'javascript:alert(1)',
+  'https://user:pass@example.org/',
+  'https://example.org/|spoof',
+  'https://example.org/>',
+])('blocks unsafe update links %s', (url) => {
+  expect(
+    interactionSchema.safeParse({
+      op: 'say',
+      runId,
+      requestId: 'demo',
+      text: 'Result',
+      blocks: [{ kind: 'screenshot', url, title: 'Demo', alt: 'Status' }],
+    }).success,
+  ).toBe(false);
 });
