@@ -48,10 +48,23 @@ class Factory {
     readonly deadline: number,
   ) {}
 
-  async start(item: Outcome, key: string, spec: WorkSpec) {
+  async start(
+    item: Outcome,
+    key: string,
+    requested: WorkSpec,
+    previous?: WorkSpec,
+  ) {
     const id = await slotItemId(key, new Date(item.at));
     const { principal } = this.grant;
     const existing = await this.runtime.store.readTask({ workId: id });
+    // A verification may already be running across a rollout, even before
+    // its id is saved on the receipt. Match only the exact prior request.
+    const spec =
+      existing &&
+      previous &&
+      sameSpec(storedWorkPayloadSchema.parse(existing.task.work).spec, previous)
+        ? previous
+        : requested;
     if (!existing && Date.now() - Date.parse(item.at) > day) {
       item.state = 'expired';
       return;
@@ -157,6 +170,7 @@ class Factory {
         d,
         'verification:' + source,
         verificationSpec(d),
+        verificationSpec(d, 'original'),
       );
       if (!id) return;
       d.verification = id;

@@ -1,9 +1,10 @@
 import { MemoryStore, Orchestrator } from '@agent-lcars/orchestrator';
-import { slotItemId } from '@agent-lcars/work';
+import { slotItemId, storedWorkPayloadSchema } from '@agent-lcars/work';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { Delivery, FailureGroup, Outcome } from './factory';
 import { maintainFactory } from './factory-runtime';
+import { verificationSpec } from './factory-work';
 import { jobDigest } from './repository-job-definition';
 
 const data = vi.hoisted(() => ({
@@ -210,3 +211,39 @@ it('releases exactly one canary, then requires validated settlement for each rem
   expect(admit).toHaveBeenCalledTimes(2);
   expect(group.succeeded).toBe(2);
 });
+
+it('requests one observation per criterion even when multiple tests exercise it', async () => {
+  const { tick, row, store } = setup();
+  await tick();
+  if (!row.verification) throw new Error('Missing report');
+  const task = await store.readTask({ workId: row.verification });
+  const request = storedWorkPayloadSchema.parse(task?.task.work).spec
+    .description;
+  expect(request).toContain('at most one test per criterion index');
+  expect(request).toContain('a reproducible failure takes precedence');
+});
+
+it.each([false, true])(
+  'keeps the original request across rollout and rejects a mismatched review (changed=%s)',
+  async (changed) => {
+    const { tick, row, store, orchestrator } = setup();
+    const workId = await slotItemId(
+      'verification:' + row.repo + '#' + row.number + '@' + row.head,
+      new Date(row.at),
+    );
+    const spec = verificationSpec(
+      { ...row, review: changed ? 122 : 123 },
+      'original',
+    );
+    await orchestrator.request({
+      taskId: { workId },
+      requestId: workId,
+      pipeline: 'codex',
+      work: { spec, origin: { principal: 'svc:scheduler', channel: 'cron' } },
+    });
+    await tick();
+    expect(row.state).toBe(changed ? 'withheld' : 'verifying');
+    expect(row.verification).toBe(changed ? undefined : workId);
+    expect(await store.listRuns({ workId })).toHaveLength(1);
+  },
+);
