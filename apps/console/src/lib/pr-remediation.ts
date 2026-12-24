@@ -1257,6 +1257,7 @@ async function qualifyDependencyUpdate(
   anchor: GithubAnchor,
   snapshot: PullRequestSnapshot,
   watchedRepo: Parameters<typeof supportedAgentPipelines>[0],
+  existingRuns?: readonly Run[],
 ): Promise<PrRemediationResult> {
   const labels = snapshot.labels.nodes.flatMap((node) =>
     node === null ? [] : [node.name],
@@ -1269,7 +1270,7 @@ async function qualifyDependencyUpdate(
   }
   // Dispatch only on a head that is purely the bot's GitHub-signed work, so
   // no one else's content reaches the privileged agent through the branch.
-  const runs = await deps.store.listRuns(anchor);
+  const runs = existingRuns ?? (await deps.store.listRuns(anchor));
   if (
     !isDependencyBotOnlyHead({
       authorLogin: normalizeGraphqlActorLogin(snapshot.author),
@@ -2072,7 +2073,7 @@ async function reconcilePullRequestRemediationOnce(
   if (dependencyBotAuthor && failingHeadChecks(snapshot).length > 0) {
     const runs = await deps.store.listRuns(anchor);
     if (!runs.some(isDependencyQualificationRun)) {
-      return qualifyDependencyUpdate(deps, anchor, snapshot, watchedRepo);
+      return qualifyDependencyUpdate(deps, anchor, snapshot, watchedRepo, runs);
     }
   }
 
