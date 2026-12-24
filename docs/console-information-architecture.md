@@ -1109,6 +1109,8 @@ where possible and report unavailable comparisons explicitly.
 
 Work → Performance is an admin-only read of recent automation receipts.
 Compare this and the preceding seven-day interval, disclosing sample limits.
+On phones, place each metric above two equally wide columns. Label both
+periods in every row and wrap the supporting figures without sideways scrolling.
 Show links to source PRs, test evidence, regression and correction Work,
 diagnoses and retry progress. Acceptance detail overlays only matching
 review and head evidence and labels its source. Reading never starts Work.
