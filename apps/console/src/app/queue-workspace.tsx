@@ -54,7 +54,7 @@ const FILTER_OPTIONS: Array<{ value: QueueFilter; label: string }> = [
   { value: 'decisions', label: 'Pending decisions' },
   { value: 'all', label: 'All reasons' },
   ...INBOX_FILTER_REASONS.map((reason) => ({
-    value: reason.type as QueueFilter,
+    value: reason.type,
     label: reason.label,
   })),
 ];
@@ -84,15 +84,16 @@ const windowMs = (value: string) =>
   INBOX_WINDOWS.find((option) => option.value === value)?.ms;
 
 export function parseQueueFilter(value: string | null): QueueFilter {
-  return FILTER_OPTIONS.some((option) => option.value === value)
-    ? (value as QueueFilter)
-    : 'decisions';
+  return (
+    FILTER_OPTIONS.find((option) => option.value === value)?.value ??
+    'decisions'
+  );
 }
 
 export function parseQueueSort(value: string | null): QueueSort {
-  return SORT_OPTIONS.some((option) => option.value === value)
-    ? (value as QueueSort)
-    : 'priority';
+  return (
+    SORT_OPTIONS.find((option) => option.value === value)?.value ?? 'priority'
+  );
 }
 
 export function queueSelectionHref(

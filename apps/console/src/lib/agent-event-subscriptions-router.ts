@@ -573,40 +573,18 @@ export const agentEventsRouter = os.router({
             type: 'work',
           },
         );
-        const target = { type: 'work' as const, workId };
-        const subscription: AgentEventSubscription = {
-          ...validated.value,
-          id: agentEventSubscriptionId({ ...validated.value, target }),
-          ...(availability === 'pending'
-            ? {
-                status: 'pending' as const,
-                pendingExpiresAt: new Date(
-                  now.getTime() + PENDING_OUTLINE_SUBSCRIPTION_TTL_MS,
-                ).toISOString(),
-              }
-            : {}),
-          target,
-          createdAt: now.toISOString(),
-        };
-        const existing = await context.store.get(subscription.id);
-        if (existing !== undefined) {
-          if (isPendingSubscriptionExpired(existing, now.getTime())) {
-            await context.store.delete(existing.id, existing.createdAt);
-          } else {
-            return view(existing, context);
-          }
-        }
-        if (
-          (await context.store.listForWork(workId)).length >=
-          MAX_SUBSCRIPTIONS_PER_WORK
-        )
-          throw errors.CONFLICT({
-            message: `Work ${workId} already has ${MAX_SUBSCRIPTIONS_PER_WORK} subscriptions`,
-          });
-        return view(
-          (await context.store.create(subscription)).subscription,
+        return createOrReuseSubscription({
           context,
-        );
+          validated: validated.value,
+          availability,
+          target: { type: 'work', workId },
+          now,
+          countExisting: async () =>
+            (await context.store.listForWork(workId)).length,
+          maxCount: MAX_SUBSCRIPTIONS_PER_WORK,
+          capMessage: `Work ${workId} already has ${MAX_SUBSCRIPTIONS_PER_WORK} subscriptions`,
+          errors,
+        });
       }
       const host = requireHost(context.caller);
       if (input.runId !== undefined || input.workId !== undefined)
@@ -616,18 +594,13 @@ export const agentEventsRouter = os.router({
         });
       if (input.sessionId === undefined)
         throw errors.BAD_REQUEST({ message: 'sessionId is required' });
+      const sessionId = input.sessionId;
       if (!validated.ok) throw errors.BAD_REQUEST({ message: validated.error });
       // One answer for a missing session, a session on another host, and an
       // ended one: a host learns nothing about sessions it does not run.
-      if (
-        !sessionLiveOnHost(
-          await context.getSessionDoc(input.sessionId),
-          host,
-          now,
-        )
-      )
+      if (!sessionLiveOnHost(await context.getSessionDoc(sessionId), host, now))
         throw errors.FORBIDDEN({
-          message: `Session ${input.sessionId} is not a live session reported by ${host}`,
+          message: `Session ${sessionId} is not a live session reported by ${host}`,
         });
       const availability = await requireAvailableSource(
         validated.value,
@@ -635,44 +608,17 @@ export const agentEventsRouter = os.router({
         { type: 'session', host },
         input.githubStream === true,
       );
-      const target = {
-        type: 'session' as const,
-        sessionId: input.sessionId,
-        host,
-      };
-      const subscription: AgentEventSubscription = {
-        ...validated.value,
-        id: agentEventSubscriptionId({ ...validated.value, target }),
-        ...(availability === 'pending'
-          ? {
-              status: 'pending' as const,
-              pendingExpiresAt: new Date(
-                now.getTime() + PENDING_OUTLINE_SUBSCRIPTION_TTL_MS,
-              ).toISOString(),
-            }
-          : {}),
-        target,
-        createdAt: now.toISOString(),
-      };
-      const existing = await context.store.get(subscription.id);
-      if (existing !== undefined) {
-        if (isPendingSubscriptionExpired(existing, now.getTime())) {
-          await context.store.delete(existing.id, existing.createdAt);
-        } else {
-          return view(existing, context);
-        }
-      }
-      if (
-        (await context.store.countForSession(input.sessionId)) >=
-        MAX_SUBSCRIPTIONS_PER_SESSION
-      )
-        throw errors.CONFLICT({
-          message: `Session ${input.sessionId} already has ${MAX_SUBSCRIPTIONS_PER_SESSION} subscriptions`,
-        });
-      return view(
-        (await context.store.create(subscription)).subscription,
+      return createOrReuseSubscription({
         context,
-      );
+        validated: validated.value,
+        availability,
+        target: { type: 'session', sessionId, host },
+        now,
+        countExisting: () => context.store.countForSession(sessionId),
+        maxCount: MAX_SUBSCRIPTIONS_PER_SESSION,
+        capMessage: `Session ${sessionId} already has ${MAX_SUBSCRIPTIONS_PER_SESSION} subscriptions`,
+        errors,
+      });
     },
   ),
   list: authenticated.list.handler(async ({ input, context }) => {
@@ -805,6 +751,48 @@ export const agentEventsRouter = os.router({
     },
   ),
 });
+
+async function createOrReuseSubscription(args: {
+  context: AgentEventsContext;
+  validated: Extract<
+    ReturnType<typeof validateSubscriptionRequest>,
+    { ok: true }
+  >['value'];
+  availability: Awaited<ReturnType<typeof requireAvailableSource>>;
+  target: AgentEventTarget;
+  now: Date;
+  countExisting: () => Promise<number>;
+  maxCount: number;
+  capMessage: string;
+  errors: { CONFLICT: (opts: { message: string }) => unknown };
+}) {
+  const { context, validated, availability, target, now } = args;
+  const subscription: AgentEventSubscription = {
+    ...validated,
+    id: agentEventSubscriptionId({ ...validated, target }),
+    ...(availability === 'pending'
+      ? {
+          status: 'pending' as const,
+          pendingExpiresAt: new Date(
+            now.getTime() + PENDING_OUTLINE_SUBSCRIPTION_TTL_MS,
+          ).toISOString(),
+        }
+      : {}),
+    target,
+    createdAt: now.toISOString(),
+  };
+  const existing = await context.store.get(subscription.id);
+  if (existing !== undefined) {
+    if (isPendingSubscriptionExpired(existing, now.getTime())) {
+      await context.store.delete(existing.id, existing.createdAt);
+    } else {
+      return view(existing, context);
+    }
+  }
+  if ((await args.countExisting()) >= args.maxCount)
+    throw args.errors.CONFLICT({ message: args.capMessage });
+  return view((await context.store.create(subscription)).subscription, context);
+}
 
 /** Served under the Work API's prefix beside the items and runs handlers. */
 export function createAgentEventsHandler(): OpenAPIHandler<AgentEventsContext> {

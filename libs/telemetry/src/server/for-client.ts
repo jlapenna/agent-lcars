@@ -25,7 +25,14 @@ function isPlainObject(value: object): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function isTimestamp(value: Record<string, unknown>): boolean {
+function isTimestamp(value: Record<string, unknown>): value is Record<
+  string,
+  unknown
+> & {
+  seconds: number;
+  nanoseconds: number;
+  toDate: () => Date;
+} {
   return (
     typeof value['seconds'] === 'number' &&
     typeof value['nanoseconds'] === 'number' &&
@@ -33,7 +40,14 @@ function isTimestamp(value: Record<string, unknown>): boolean {
   );
 }
 
-function isDocumentReference(value: Record<string, unknown>): boolean {
+function isDocumentReference(value: Record<string, unknown>): value is Record<
+  string,
+  unknown
+> & {
+  path: string;
+  id: string;
+  get: (...args: unknown[]) => unknown;
+} {
   return (
     typeof value['path'] === 'string' &&
     typeof value['id'] === 'string' &&
@@ -41,7 +55,14 @@ function isDocumentReference(value: Record<string, unknown>): boolean {
   );
 }
 
-function isGeoPoint(value: Record<string, unknown>): boolean {
+function isGeoPoint(value: Record<string, unknown>): value is Record<
+  string,
+  unknown
+> & {
+  latitude: number;
+  longitude: number;
+  isEqual: (...args: unknown[]) => unknown;
+} {
   return (
     typeof value['latitude'] === 'number' &&
     typeof value['longitude'] === 'number' &&
@@ -49,7 +70,12 @@ function isGeoPoint(value: Record<string, unknown>): boolean {
   );
 }
 
-function isVectorValue(value: Record<string, unknown>): boolean {
+function isVectorValue(value: Record<string, unknown>): value is Record<
+  string,
+  unknown
+> & {
+  toArray: () => unknown[];
+} {
   return typeof value['toArray'] === 'function';
 }
 
@@ -113,26 +139,26 @@ export function forClient(
 
     const record = candidate as Record<string, unknown>;
     if (isTimestamp(record)) {
-      return (record['toDate'] as () => Date)().toISOString();
+      return record.toDate().toISOString();
     }
     if (isDocumentReference(record)) {
       return {
-        path: record['path'] as string,
-        id: record['id'] as string,
+        path: record.path,
+        id: record.id,
         __type: 'DocumentReference',
       };
     }
     if (isGeoPoint(record)) {
       return {
-        latitude: record['latitude'] as number,
-        longitude: record['longitude'] as number,
+        latitude: record.latitude,
+        longitude: record.longitude,
         __type: 'GeoPoint',
       };
     }
     if (isVectorValue(record)) {
-      const values = (record['toArray'] as () => unknown[])();
-      return values.every((entry) => typeof entry === 'number')
-        ? (values as number[])
+      const values = record.toArray();
+      return values.every((entry): entry is number => typeof entry === 'number')
+        ? values
         : undefined;
     }
     if (!Array.isArray(candidate) && !isPlainObject(candidate)) {

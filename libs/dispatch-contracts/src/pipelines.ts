@@ -102,7 +102,7 @@ export const PIPELINE_CONTRACTS: Readonly<
     redispatchCommand: '/pi',
     botLogin: 'agent-lcars[bot]',
   }),
-} as Record<AgentPipeline, PipelineContract>);
+});
 
 /** Every pipeline the broker can dispatch. */
 export const DISPATCH_PIPELINES = Object.freeze(

@@ -1,7 +1,6 @@
 import {
   getFirestoreEmulatorHost,
   getProjectId,
-  isEmulator,
 } from '@agent-lcars/util-server';
 import {
   AggregateField,
@@ -69,7 +68,7 @@ export function getAgentTelemetryWriterFirestore(): AdminFirestore {
   cachedWriterFirestore = getAdminFirestore(app, AGENT_TELEMETRY_DATABASE_ID);
 
   const emulatorHost = getFirestoreEmulatorHost();
-  if (isEmulator() && emulatorHost) {
+  if (emulatorHost) {
     cachedWriterFirestore.settings({ host: emulatorHost, ssl: false });
   }
 

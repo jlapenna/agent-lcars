@@ -10,13 +10,14 @@ interface FieldSpec {
   readonly max: number;
 }
 
-const FIELDS: readonly FieldSpec[] = [
-  { min: 0, max: 59 }, // minute
-  { min: 0, max: 23 }, // hour
-  { min: 1, max: 31 }, // day of month
-  { min: 1, max: 12 }, // month
-  { min: 0, max: 6 }, // day of week (0 = Sunday)
-];
+const FIELDS: readonly [FieldSpec, FieldSpec, FieldSpec, FieldSpec, FieldSpec] =
+  [
+    { min: 0, max: 59 }, // minute
+    { min: 0, max: 23 }, // hour
+    { min: 1, max: 31 }, // day of month
+    { min: 1, max: 12 }, // month
+    { min: 0, max: 6 }, // day of week (0 = Sunday)
+  ];
 
 export interface CronSpec {
   readonly minute: ReadonlySet<number>;
@@ -70,20 +71,25 @@ function parseField(raw: string, spec: FieldSpec): Set<number> {
  *  is malformed or out of range. */
 export function parseCron(expr: string): CronSpec {
   const fields = expr.trim().split(/\s+/u);
-  if (fields.length !== 5) {
+  const [minRaw, hourRaw, domRaw, monthRaw, dowRaw] = fields;
+  if (
+    fields.length !== 5 ||
+    minRaw === undefined ||
+    hourRaw === undefined ||
+    domRaw === undefined ||
+    monthRaw === undefined ||
+    dowRaw === undefined
+  ) {
     throw new Error(
       `cron expression must have 5 fields, got ${fields.length}: "${expr}"`,
     );
   }
-  const [minute, hour, dayOfMonth, month, dayOfWeek] = fields.map((field, i) =>
-    parseField(field as string, FIELDS[i] as FieldSpec),
-  );
   return {
-    minute: minute as Set<number>,
-    hour: hour as Set<number>,
-    dayOfMonth: dayOfMonth as Set<number>,
-    month: month as Set<number>,
-    dayOfWeek: dayOfWeek as Set<number>,
+    minute: parseField(minRaw, FIELDS[0]),
+    hour: parseField(hourRaw, FIELDS[1]),
+    dayOfMonth: parseField(domRaw, FIELDS[2]),
+    month: parseField(monthRaw, FIELDS[3]),
+    dayOfWeek: parseField(dowRaw, FIELDS[4]),
   };
 }
 

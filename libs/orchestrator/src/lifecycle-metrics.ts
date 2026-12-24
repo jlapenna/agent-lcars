@@ -12,6 +12,7 @@ import {
   type Run,
   taskKey,
 } from './model';
+import { providerCooldownExpiresAt } from './provider-cooldown';
 import { reviewWaitIsDeliberate } from './provider-fallback';
 import type { ReviewBudgetWindow } from './review-budget';
 
@@ -51,7 +52,9 @@ export function projectQueuedBacklog(
   return PIPELINES.map((pipeline) => {
     let oldestQueuedSeconds = 0;
     let providerWaitRuns = 0;
-    const cooldownEndsAt = cooldownExpiry(cooldowns[pipeline]);
+    const cooldownEndsAt =
+      providerCooldownExpiresAt(cooldowns[pipeline]) ??
+      Number.NEGATIVE_INFINITY;
     for (const run of runs) {
       if (
         !isLive(run.state) ||
@@ -90,18 +93,6 @@ export function projectQueuedBacklog(
     }
     return { pipeline, oldestQueuedSeconds, providerWaitRuns };
   });
-}
-
-function cooldownExpiry(value: unknown): number {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    !('expiresAt' in value) ||
-    typeof value.expiresAt !== 'string'
-  )
-    return Number.NEGATIVE_INFINITY;
-  const expiresAt = Date.parse(value.expiresAt);
-  return Number.isFinite(expiresAt) ? expiresAt : Number.NEGATIVE_INFINITY;
 }
 
 const OUTCOMES = [

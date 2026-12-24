@@ -214,13 +214,21 @@ export function providerCooldownForRun(
   };
 }
 
+export function providerCooldownExpiresAt(value: unknown): number | undefined {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('expiresAt' in value) ||
+    typeof value.expiresAt !== 'string'
+  )
+    return undefined;
+  const ms = Date.parse(value.expiresAt);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
 export function providerIsCoolingDown(value: unknown, now: string): boolean {
-  if (typeof value !== 'object' || value === null || !('expiresAt' in value))
-    return false;
-  return (
-    typeof value.expiresAt === 'string' &&
-    Date.parse(value.expiresAt) > Date.parse(now)
-  );
+  const expiresAt = providerCooldownExpiresAt(value);
+  return expiresAt !== undefined && expiresAt > Date.parse(now);
 }
 
 /** Keeps an already-active hold when a later completion would shorten it. */
@@ -228,15 +236,10 @@ export function shouldWriteProviderCooldown(
   current: unknown,
   next: ProviderCooldown,
 ): boolean {
-  if (!providerIsCoolingDown(current, next.observedAt)) return true;
-  if (
-    typeof current !== 'object' ||
-    current === null ||
-    !('expiresAt' in current) ||
-    typeof current.expiresAt !== 'string'
-  )
+  const expiresAt = providerCooldownExpiresAt(current);
+  if (expiresAt === undefined || !(expiresAt > Date.parse(next.observedAt)))
     return true;
-  return Date.parse(next.expiresAt) >= Date.parse(current.expiresAt);
+  return Date.parse(next.expiresAt) >= expiresAt;
 }
 
 /** A bad durable record cannot support a healthy-provider claim in the UI. */

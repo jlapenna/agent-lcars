@@ -82,8 +82,7 @@ export async function handleClientErrorReport(req: Request): Promise<Response> {
 }
 
 /** Ready-made Next.js route handler; see `handleClientErrorReport` above. */
-export const clientErrorReportRoute = (req: Request): Promise<Response> =>
-  handleClientErrorReport(req);
+export const clientErrorReportRoute = handleClientErrorReport;
 
 // Structural subsets of Next's Instrumentation.onRequestError args, so this
 // library does not depend on `next`. The app's instrumentation.ts holds the

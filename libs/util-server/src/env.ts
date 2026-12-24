@@ -6,8 +6,6 @@ export { isOnGoogleCloud, optional, required };
 
 export const isE2eTesting = () => isTrue('E2E_TESTING');
 
-export const isEmulator = () => getFirestoreEmulatorHost();
-
 export const getFirestoreEmulatorHost = () =>
   optional('FIRESTORE_EMULATOR_HOST');
 

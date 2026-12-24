@@ -5,6 +5,8 @@ import { required } from '@agent-lcars/util-server';
 import { Firestore } from '@google-cloud/firestore';
 import { z } from 'zod';
 
+import { withinDeadline } from './within-deadline';
+
 export const reviewPolicyControls = z.strictObject({
   automaticModelReviewsEnabled: z.boolean(),
   manualReviewLabelsEnabled: z.boolean(),
@@ -71,19 +73,14 @@ function decode(data: unknown): EffectiveReviewPolicy {
 }
 
 export async function readEffectiveReviewPolicy(): Promise<EffectiveReviewPolicy> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     // Executor polls have a ten-second deadline. Leave time to claim ordinary
     // work if the policy read stalls. A late read cannot change any state.
-    const snapshot = await Promise.race([
+    const snapshot = await withinDeadline(
       document().get(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('Policy read timed out')),
-          2000,
-        );
-      }),
-    ]);
+      2000,
+      'Policy read timed out',
+    );
     return decode(snapshot.data());
   } catch {
     return {
@@ -96,8 +93,6 @@ export async function readEffectiveReviewPolicy(): Promise<EffectiveReviewPolicy
       updatedAt: null,
       updatedBy: null,
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
 

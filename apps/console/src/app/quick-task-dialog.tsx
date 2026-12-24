@@ -68,16 +68,6 @@ const emptySourceContext = (): QuickTaskSourceContext => ({
   capturedAt: '',
 });
 
-/** Coarse lifecycle label shown once the created issue has orchestrator
- * state. `@agent-lcars/work/derive`'s `deriveItemState` is the fleet's one
- * running/parked/done vocabulary for a task+runs shape, but it keys off
- * `task.closedAt`/`consecutiveLost` - fields a GitHub-anchored
- * `AuthoritativeTaskState` never carries (see its own doc comment) - so
- * reusing it here isn't possible without generalizing that module, which is
- * out of scope. This is the smallest adapter over the two fields Quick
- * Task's badge actually has: `activeRunId` and `runs`. `canceled` and
- * `lost` both fold into `parked` - this badge has no dedicated "canceled"
- * state, and both already mean "not currently being worked". */
 interface QuickTaskSubmission {
   workId: string;
   requestId: string;
@@ -302,48 +292,42 @@ export function QuickTaskDialog({
 
   async function settleSubmission(request: QuickTaskSubmission): Promise<void> {
     try {
-      const [error] = request.file
-        ? await (async () => {
-            // The tracking-issue choice runs after creation in this browser;
-            // the strict evidence intent rejects it as an unknown key.
-            const {
-              file,
-              fileGithubIssue: _fileGithubIssue,
-              ...intent
-            } = request;
-            if (!file) throw new Error('Work evidence is unavailable');
-            const form = new FormData();
-            form.set('intent', JSON.stringify(intent));
-            form.set('evidence', file);
-            return createItemWithEvidence(form);
-          })()
-        : await (async () => {
-            return createItem({
-              id: request.workId,
-              spec: {
-                title: deriveQuickTaskTitle(request.description),
-                pipeline: request.pipeline,
-                priority: request.priority,
-                ...(request.fallbackPipelines === undefined
-                  ? {}
-                  : { fallbackPipelines: request.fallbackPipelines }),
-                ...(request.deliverable === undefined
-                  ? {}
-                  : { deliverable: request.deliverable }),
-                description: composeQuickTaskIssueBody(
-                  {
-                    description: request.description,
-                    screenshot: '',
-                    source: request.source,
-                  },
-                  request.repository,
-                ),
-                target: {
-                  repo: `${request.repository.owner}/${request.repository.name}`,
-                },
+      let error: { message: string } | null | undefined;
+      if (request.file) {
+        // The tracking-issue choice runs after creation in this browser;
+        // the strict evidence intent rejects it as an unknown key.
+        const { file, fileGithubIssue: _fileGithubIssue, ...intent } = request;
+        const form = new FormData();
+        form.set('intent', JSON.stringify(intent));
+        form.set('evidence', file);
+        [error] = await createItemWithEvidence(form);
+      } else {
+        [error] = await createItem({
+          id: request.workId,
+          spec: {
+            title: deriveQuickTaskTitle(request.description),
+            pipeline: request.pipeline,
+            priority: request.priority,
+            ...(request.fallbackPipelines === undefined
+              ? {}
+              : { fallbackPipelines: request.fallbackPipelines }),
+            ...(request.deliverable === undefined
+              ? {}
+              : { deliverable: request.deliverable }),
+            description: composeQuickTaskIssueBody(
+              {
+                description: request.description,
+                screenshot: '',
+                source: request.source,
               },
-            });
-          })();
+              request.repository,
+            ),
+            target: {
+              repo: `${request.repository.owner}/${request.repository.name}`,
+            },
+          },
+        });
+      }
       if (error) throw new Error(error.message);
       const destination = openInWorkspace
         ? '/work?' +

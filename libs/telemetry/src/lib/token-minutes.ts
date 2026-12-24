@@ -1,5 +1,6 @@
 import { totalTokens } from './tokens';
 import { type TokenMinute, type TokenUsage } from './types';
+import { asRecord } from './unknown-value';
 
 /** How far back a session doc keeps its per-minute token deltas: the
  * console's Tokens / min readout and sparkline cover the same 30 minutes. */
@@ -18,15 +19,17 @@ export function tokenMinuteOf(iso: string): string {
  * every hook client, of whatever version, so it is untrusted input. */
 export function parseTokenMinutes(value: unknown): TokenMinute[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  return value.filter(
-    (entry): entry is TokenMinute =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      typeof (entry as TokenMinute).minute === 'string' &&
-      Number.isFinite(Date.parse((entry as TokenMinute).minute)) &&
-      Number.isSafeInteger((entry as TokenMinute).tokens) &&
-      (entry as TokenMinute).tokens >= 0,
-  );
+  return value.filter((entry): entry is TokenMinute => {
+    const record = asRecord(entry);
+    return (
+      record !== undefined &&
+      typeof record['minute'] === 'string' &&
+      Number.isFinite(Date.parse(record['minute'])) &&
+      typeof record['tokens'] === 'number' &&
+      Number.isSafeInteger(record['tokens']) &&
+      record['tokens'] >= 0
+    );
+  });
 }
 
 /**
@@ -65,8 +68,10 @@ export function nextTokenMinutes(
   const base =
     stored === undefined
       ? total
-      : Number.isSafeInteger(storedBase) && (storedBase as number) >= 0
-        ? (storedBase as number)
+      : typeof storedBase === 'number' &&
+          Number.isSafeInteger(storedBase) &&
+          storedBase >= 0
+        ? storedBase
         : totalTokens(stored.tokens);
   const delta = total - base;
   const occurred = Date.parse(occurredAt);
