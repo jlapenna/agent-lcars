@@ -607,8 +607,11 @@ test('Developer workspace retains delivery evidence and links repository output'
   ).toHaveAttribute('href', ref);
   await expect(pane.getByRole('list', { name: 'Conversation' })).toBeVisible();
   await expect(pane.getByText('Open · Checks running')).toBeVisible();
-  await pane.getByRole('link', { name: 'Delivery', exact: true }).click();
-  await expect(pane.getByRole('region', { name: 'Outputs' })).toBeInViewport();
+  await pane.getByRole('link', { name: 'Progress', exact: true }).click();
+  const progress = pane.getByRole('region', { name: 'Progress', exact: true });
+  await expect(
+    progress.getByRole('heading', { name: 'Progress', exact: true }),
+  ).toBeInViewport();
   await expect(
     pane.getByRole('button', { name: 'Verify deployment' }),
   ).toHaveCount(0);
@@ -626,7 +629,7 @@ test('Developer workspace retains delivery evidence and links repository output'
   await page.reload();
   await expect(pane.getByText('Merged', { exact: true })).toBeVisible();
   await expect(
-    pane.getByRole('list', { name: 'Delivery progress' }),
+    progress.getByRole('list', { name: 'Pull request stages' }),
   ).toContainText('Unverified');
   await expect(
     pane.getByRole('button', { name: 'Verify deployment' }),
