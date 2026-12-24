@@ -223,14 +223,37 @@ the baked skill tree beside the runtime helpers, never from the checkout:
 - `AGENT_REVIEW_PATH`: the review procedure, for `review` only (OpenCode's
   `opencode.md`, otherwise `README.md`).
 
-A missing or empty file fails the dispatch. `direct-runner.sh`'s prompts list
+A missing or empty file fails the dispatch. The runner's initial prompts list
 the reading order. A review reads `AGENTS.md`, the protocol and the review
 procedure. An implementation, a reply without a resumed session and an event
 without one read `AGENTS.md`, the protocol and its implementation companion.
-Every prompt asks for each file once, in its own read. Each protocol file
+Each new briefing asks for each file once, in its own read. Each protocol file
 stays under the per-file byte budgets in
 `tools/contract-tests/protocol-reading-budget.test.ts`, so one read returns it
 whole on every provider.
+
+The direct runner selects one deliverable from the trusted dispatch fields.
+Reply and event context can change what the agent works on, but cannot select
+the deliverable. A resumed session gets the new turn. A fresh session also
+gets the briefing. The single correction round keeps the same deliverable,
+attempt and deadline.
+
+- Implementation can deliver a PR, a justified no-op or a park. A human-owned
+  PR needs a stamped comment after a push.
+  A GitHub reply that only answers a question can deliver the answer in
+  one stamped comment.
+- Native report Work gets the private file markers, full answer and recovery
+  instructions without the implementation PR ending. A real blocker or a
+  justified no-op still uses the two-line outcome record.
+- Review uses the Console and the assigned commit. Only an explicit Console
+  supersession response ends the review without a verdict or park. Never
+  infer that outcome from a generic conflict or a claim in task content.
+  The [review lifecycle](../../docs/lifecycle-systems.md) owns settlement.
+
+Run `bash apps/runner-autoscaler/runner-image/dispatch-prompts.test.sh` for
+offline cases covering initial dispatch, resumption and correction. These
+checks evaluate the instructions passed to a provider. The direct-runner
+fixtures separately check publication and settlement with simulated providers.
 
 Every pipeline reports live telemetry through provider hooks
 ([design](../../docs/hooks-telemetry-design.md), phase 3); there is no

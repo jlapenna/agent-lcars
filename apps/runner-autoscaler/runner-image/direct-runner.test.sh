@@ -186,6 +186,7 @@ BAKED_RUNTIME_HELPERS_DIR="$baked/runtime"
 BAKED_PREPARE_DISPATCH="$baked/runtime/prepare-dispatch.sh"
 BAKED_VERIFY_OUTCOME="$baked/runtime/verify-outcome.sh"
 # Sourced helpers do not pass through the fake external bash path mapper.
+export DISPATCH_PROMPT_HELPER="$baked/runtime/dispatch-prompts.sh"
 export WORKER_COMPLETION_HELPER="$baked/runtime/worker-completion.sh"
 export HOOK_TELEMETRY_HELPER="$baked/runtime/hook-telemetry-bootstrap.sh"
 export HINDSIGHT_BOOTSTRAP_HELPER="$baked/runtime/hindsight-bootstrap.sh"
@@ -2775,6 +2776,8 @@ context_path="$scenario_runner_temp/agent-dispatch/context.json"
 jq -e '.anchor.type == "pull-request" and .anchor.number == 42 and .mode == "review"' \
   "$context_path" >/dev/null ||
   fail "github review: prepare context lost the PR anchor or review mode ($(cat "$context_path"))"
+jq -e '.requested_results == ["review", "park"]' "$context_path" >/dev/null ||
+  fail "github review: brief offered an outcome that cannot settle a review"
 grep -Fq 'Submit a GitHub pull-request' "$OPENCODE_ARGS_LOG" ||
   fail "github review: review prompt did not require a pull-request review ($(cat "$OPENCODE_ARGS_LOG"))"
 if grep -Fq 'its description does not count as your deliverable' "$OPENCODE_ARGS_LOG"; then
@@ -3634,6 +3637,7 @@ jq -e '
 echo "scenario hindsight-per-repo-bootstrap: OK"
 
 # Exact-reference verification is part of this required runner contract gate.
+PATH="$real_path" bash "$here/dispatch-prompts.test.sh"
 bash "$(dirname "$0")/runtime/verify-outcome.test.sh"
 # Its seeding cases build real repositories and start a real engine process.
 PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"

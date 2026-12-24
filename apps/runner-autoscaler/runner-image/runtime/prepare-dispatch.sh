@@ -234,7 +234,7 @@ jq -n \
       # An opted-in report item (#2845) settles its final message instead.
       if $anchor.type == "work" and $report == "1" then ["report", "park", "no-op"]
       elif $anchor.type == "work" then ["pull-request", "park", "no-op"]
-      elif $mode == "review" then ["review", "park", "no-op"]
+      elif $mode == "review" then ["review", "park"]
       elif $mode == "reply" then ["comment", "pull-request", "park", "no-op"]
       else ["pull-request", "park", "no-op"] end
     ),
