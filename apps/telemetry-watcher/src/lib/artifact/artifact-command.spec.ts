@@ -368,6 +368,7 @@ describe('lcars artifact CLI commands', () => {
 
     const out: string[] = [];
     const err: string[] = [];
+    const openOvisPanel = vi.fn(async () => 'opened' as const);
     const code = await executeArtifactCommand(
       ['publish', 'outline', '--title', 'PDF Smoke', '--no-watch', pdfPath],
       {
@@ -376,16 +377,80 @@ describe('lcars artifact CLI commands', () => {
         stderr: (l) => err.push(l),
         fetchImpl: fetchMock as unknown as typeof fetch,
         transport,
+        openOvisPanel,
       },
     );
     expect(code).toBe(0);
-    expect(err).toEqual([]);
+    // The published document is shown beside the session; stdout stays the URL.
+    expect(openOvisPanel).toHaveBeenCalledExactlyOnceWith(out[0]);
+    expect(out).toEqual([`https://outline.lan.jlapenna.net/doc/${docId}`]);
+    expect(err).toEqual(['Shown beside this session in Ovis.']);
     expect(updatedText).toContain(
       `https://share.lan.jlapenna.net/share-viewer/?doc=${docId}&att=${attId}&name=report.pdf`,
     );
     expect(updatedText).toContain(
       `([download](https://outline.lan.jlapenna.net/api/attachments.redirect?id=${attId}))`,
     );
+  });
+
+  it('shows a registered viewer beside the session in Ovis without changing the result', async () => {
+    const register = async (
+      extra: readonly string[],
+      openOvisPanel: ArtifactCommandDeps['openOvisPanel'],
+      target = 'https://x1c.lan.jlapenna.net/jobs/99',
+    ) => {
+      const { transport } = memoryTransport();
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await executeArtifactCommand(
+        ['register', target, '--title', 'Bin', '--provider', 'x1c', ...extra],
+        {
+          env: {},
+          stdout: (l) => out.push(l),
+          stderr: (l) => err.push(l),
+          transport,
+          openOvisPanel,
+        },
+      );
+      return { code, out, err };
+    };
+
+    const opened = vi.fn(async () => 'opened' as const);
+    expect(await register([], opened)).toEqual({
+      code: 0,
+      out: ['https://x1c.lan.jlapenna.net/jobs/99'],
+      err: ['Shown beside this session in Ovis.'],
+    });
+    expect(opened).toHaveBeenCalledExactlyOnceWith(
+      'https://x1c.lan.jlapenna.net/jobs/99',
+    );
+
+    // An Ovis that does not frame the origin, or none at all, says nothing.
+    for (const outcome of ['not-framed', 'unavailable', 'skipped'] as const) {
+      expect(await register([], async () => outcome)).toEqual({
+        code: 0,
+        out: ['https://x1c.lan.jlapenna.net/jobs/99'],
+        err: [],
+      });
+    }
+    expect((await register([], async () => 'panels-full')).err).toEqual([
+      'Ovis has no free browser panel for this artifact: close one to show it beside the session.',
+    ]);
+
+    // Never part of the result: a failing opener leaves the register intact.
+    const failing = vi.fn(async () => {
+      throw new Error('boom');
+    });
+    expect(await register([], failing)).toMatchObject({ code: 0, err: [] });
+
+    const skipped = vi.fn(async () => 'opened' as const);
+    expect((await register(['--no-open'], skipped)).err).toEqual([]);
+    expect(skipped).not.toHaveBeenCalled();
+
+    // A pointer with no viewer URL has nothing to show.
+    const noViewer = vi.fn(async () => 'opened' as const);
+    await register([], noViewer, 'lcars://artifact/x1c/job-99');
+    expect(noViewer).not.toHaveBeenCalled();
   });
 
   it('logs sanitized delivered-publish ok/failed outcomes to hook.log when LCARS_HOOK_LOG_SESSION is set', async () => {
