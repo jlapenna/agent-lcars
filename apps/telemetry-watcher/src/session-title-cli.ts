@@ -23,6 +23,10 @@ import {
   retiredSessionForm,
   WATCH_COMMANDS,
 } from './lib/session-events-command';
+import {
+  executeSessionMessagesCommand,
+  sessionMessagesPath,
+} from './lib/session-messages-switch';
 import { executeSessionTitleAnnotationCommand } from './lib/session-title-annotation-command';
 import {
   executeSessionShareCommand,
@@ -57,6 +61,15 @@ void (async () => {
       now: () => new Date(),
       out: (line) => process.stdout.write(`${line}\n`),
       err: (line) => process.stderr.write(`${line}\n`),
+    });
+    return;
+  }
+  if (argv[0] === 'session' && argv[1] === 'messages') {
+    process.exitCode = executeSessionMessagesCommand(argv.slice(2), {
+      filePath: sessionMessagesPath(os.homedir()),
+      now: () => new Date(),
+      out: (text) => process.stdout.write(text),
+      err: (text) => process.stderr.write(text),
     });
     return;
   }

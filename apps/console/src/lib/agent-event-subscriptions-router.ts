@@ -48,6 +48,7 @@ import {
 } from './outline-event-source';
 import { runTokenMatches } from './run-token';
 import type { SessionAttentionStore } from './session-attention-store';
+import type { SessionMessageStore } from './session-message-store';
 import type { WorkPrincipal } from './work-auth';
 
 export interface AgentEventsContext {
@@ -65,6 +66,8 @@ export interface AgentEventsContext {
   store: AgentEventSubscriptionStore;
   /** Which sessions wait on their operator, as their hosts report it. */
   attention: SessionAttentionStore;
+  /** Messages admins sent to workstation sessions. */
+  messages: SessionMessageStore;
   /** One telemetry session document, or `undefined` when it cannot be read. */
   getSessionDoc: (sessionId: string) => Promise<SessionDoc | undefined>;
   /** One telemetry session document, or `undefined` when there is none.
@@ -771,6 +774,32 @@ export const agentEventsRouter = os.router({
           now,
         }),
       };
+    },
+  ),
+  reportSessionMessage: authenticated.reportSessionMessage.handler(
+    async ({ input, context, errors }) => {
+      const host = requireHost(context.caller);
+      const now = context.now();
+      if (
+        Date.parse(input.occurredAt) - now.getTime() >
+        MAX_REPORT_CLOCK_SKEW_MS
+      )
+        throw errors.BAD_REQUEST({ message: 'occurredAt is in the future' });
+      const settled = await context.messages.settle({
+        sessionId: input.sessionId,
+        messageId: input.messageId,
+        host,
+        outcome: input.outcome,
+        ...(input.reason && { reason: input.reason }),
+        now,
+      });
+      // One answer for a message that does not exist and one addressed to
+      // another host.
+      if (settled === 'missing')
+        throw errors.FORBIDDEN({
+          message: `No message ${input.messageId} for ${host}`,
+        });
+      return { recorded: settled === 'recorded' };
     },
   ),
   unsubscribe: authenticated.unsubscribe.handler(

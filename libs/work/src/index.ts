@@ -12,6 +12,7 @@ export * from './outline-events';
 export * from './repository-agents';
 export * from './repository-job-limits';
 export * from './session-attention';
+export * from './session-message';
 export * from './spec';
 export * from './ulid';
 export * from './work-agent-events';

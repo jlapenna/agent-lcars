@@ -57,6 +57,7 @@ import {
   sessionAttentionSchema,
   sessionAttentionTerminalSchema,
 } from './session-attention';
+import { sessionMessageReportSchema } from './session-message';
 import {
   clawWorkSpecSchema,
   fallbackPipelinesSchema,
@@ -2583,6 +2584,32 @@ export const agentEventsContract = {
     .output(
       z.strictObject({
         /** False when a newer report, or another host's, already stands. */
+        recorded: z.boolean(),
+      }),
+    ),
+  reportSessionMessage: eventsBase
+    .meta(
+      openapi({
+        method: 'POST',
+        path: '/events/session/message',
+        operationId: 'reportAgentSessionMessage',
+        summary:
+          'Report what became of a message an admin sent to a session on the calling host',
+        description:
+          'Requires events.deliver. The message must have been addressed to ' +
+          'the calling host. The first outcome stands: a later report for ' +
+          'the same message is accepted and changes nothing. Messages are ' +
+          'sent from the Console by an admin; no Work API procedure sends one.',
+      }),
+    )
+    .errors({
+      BAD_REQUEST: { message: 'Malformed report' },
+      FORBIDDEN: { message: 'No such message for the calling host' },
+    })
+    .input(sessionMessageReportSchema)
+    .output(
+      z.strictObject({
+        /** False when an outcome already stood. */
         recorded: z.boolean(),
       }),
     ),

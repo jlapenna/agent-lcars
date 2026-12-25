@@ -2,6 +2,7 @@ import * as http from 'node:http';
 
 import {
   SESSION_ATTENTION_STATES,
+  SESSION_MESSAGE_OUTCOMES,
   type SessionAttention,
 } from '@agent-lcars/work';
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
@@ -52,6 +53,23 @@ export const SESSION_ATTENTION_OUTCOMES = [
 ] as const;
 export type SessionAttentionOutcome =
   (typeof SESSION_ATTENTION_OUTCOMES)[number];
+
+/** What became of an operator message; `invalid` is one this host could
+ * not read or that was not addressed to it. */
+export const OPERATOR_MESSAGE_OUTCOMES = [
+  ...SESSION_MESSAGE_OUTCOMES,
+  'invalid',
+] as const;
+export type OperatorMessageOutcome = (typeof OPERATOR_MESSAGE_OUTCOMES)[number];
+
+export const OPERATOR_REPORT_OUTCOMES = [
+  'reported',
+  /** Will be sent again. */
+  'retried',
+  /** The Console refused it, or never took it in a day; not sent again. */
+  'rejected',
+] as const;
+export type OperatorReportOutcome = (typeof OPERATOR_REPORT_OUTCOMES)[number];
 
 /** Seconds from the router publishing a delivery to its turn starting. */
 const LATENCY_BUCKETS = [1, 5, 15, 30, 60, 300, 900, 3_600, 21_600] as const;
@@ -104,12 +122,17 @@ export class DeliveryMetrics {
   /** Waits LCARS holds for this host's sessions, as last reported. */
   sessionAttentionWaiting = { blocked: 0, waiting: 0 };
 
+  /** Whether this host's operator turned operator messages on. */
+  operatorMessagesAccepted: () => boolean = () => false;
+
   private readonly registry = new Registry();
   private readonly deliveriesCounter: Counter<'outcome'>;
   private readonly undeliverableCounter: Counter<'reason'>;
   private readonly localRequestsCounter: Counter<'op' | 'outcome'>;
   private readonly sessionReportsCounter: Counter<'kind' | 'outcome'>;
   private readonly sessionAttentionCounter: Counter<'attention' | 'outcome'>;
+  private readonly operatorMessagesCounter: Counter<'outcome'>;
+  private readonly operatorReportsCounter: Counter<'outcome'>;
   private readonly latencyHistogram: Histogram;
   private readonly snapshotsCounter: Counter<'outcome'>;
 
@@ -335,6 +358,32 @@ export class DeliveryMetrics {
       },
     });
 
+    this.operatorMessagesCounter = new Counter({
+      name: `${PREFIX}_operator_messages_total`,
+      help: "Messages an admin sent from the Console to this host's sessions, by outcome: delivered (typed, turn started); unconfirmed (typed, no turn seen); busy, expired, undeliverable, refused (not typed; refused is this host having them turned off); failed; invalid.",
+      labelNames: ['outcome'] as const,
+      registers,
+    });
+    for (const outcome of OPERATOR_MESSAGE_OUTCOMES)
+      this.operatorMessagesCounter.inc({ outcome }, 0);
+    this.operatorReportsCounter = new Counter({
+      name: `${PREFIX}_operator_message_reports_total`,
+      help: 'Reports to LCARS of what became of an operator message, by outcome: reported; retried (will try again); rejected (LCARS refused it, or never took it in a day).',
+      labelNames: ['outcome'] as const,
+      registers,
+    });
+    for (const outcome of OPERATOR_REPORT_OUTCOMES)
+      this.operatorReportsCounter.inc({ outcome }, 0);
+    const accepted = () => this.operatorMessagesAccepted();
+    new Gauge({
+      name: `${PREFIX}_operator_messages_accepted`,
+      help: "1 while this host's operator has turned messages from the Console on (lcars session messages on); 0 is off, the default, and not a failure.",
+      registers,
+      collect() {
+        this.set(accepted() ? 1 : 0);
+      },
+    });
+
     this.latencyHistogram = new Histogram({
       name: `${PREFIX}_delivery_latency_seconds`,
       help: 'Seconds from publication to a started turn.',
@@ -379,6 +428,14 @@ export class DeliveryMetrics {
     outcome: SessionAttentionOutcome,
   ): void {
     this.sessionAttentionCounter.inc({ attention, outcome });
+  }
+
+  countOperatorMessage(outcome: OperatorMessageOutcome): void {
+    this.operatorMessagesCounter.inc({ outcome });
+  }
+
+  countOperatorMessageReport(outcome: OperatorReportOutcome): void {
+    this.operatorReportsCounter.inc({ outcome });
   }
 
   observeLatency(seconds: number): void {

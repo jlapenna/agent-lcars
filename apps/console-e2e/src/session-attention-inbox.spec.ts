@@ -49,7 +49,7 @@ test.describe('local sessions that need their operator', () => {
     await expect(
       detail.getByRole('link', { name: 'Open session' }),
     ).toHaveAttribute('href', `/sessions/${SESSION}`);
-    // It is answered in its terminal: the Inbox offers no reply.
+    // The reply is a dialog (session-messages.spec.ts), never a field here.
     await expect(detail.getByRole('textbox')).toHaveCount(0);
 
     await report(request, 'none');

@@ -44,6 +44,7 @@ import { outlineEventStore } from '@/lib/outline-event-store';
 import { repositoryJobsHttp } from '@/lib/repository-jobs-http';
 import { createRunsHandler } from '@/lib/runs-router';
 import { sessionAttentionStore } from '@/lib/session-attention-store';
+import { sessionMessageStore } from '@/lib/session-message-store';
 import {
   authenticateWorkRequest,
   googleIdTokenVerifier,
@@ -192,6 +193,7 @@ async function handle(request: Request): Promise<Response> {
         readRun: (runId) => runtime.store.readRun(runId),
         store: agentEventSubscriptionStore,
         attention: sessionAttentionStore,
+        messages: sessionMessageStore,
         getSessionDoc: sessionForResume,
         readSessionDoc,
         now: () => new Date(),

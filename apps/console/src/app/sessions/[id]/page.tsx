@@ -4,11 +4,16 @@ import { notFound } from 'next/navigation';
 
 import type { QuickTaskSourceIdentity } from '../../../lib/quick-task-evidence';
 import { getSessionDetail } from '../../../lib/session-detail';
+import {
+  type SessionMessagePanel,
+  sessionMessagePanel,
+} from '../../../lib/session-messages';
 import type { SessionTranscriptResult } from '../../../lib/session-transcript';
 import { consolePage } from '../../console-page';
 import { ConsoleWorkspace } from '../../console-workspace';
 import { LiveDashboard } from '../../live-dashboard';
 import { OpsPanel } from '../../ops-primitives';
+import { SessionMessages } from '../session-messages';
 import { LocalTranscript } from './local-transcript';
 import { PaginatedTranscriptView } from './paginated-transcript-view';
 import { RemoteTranscript } from './remote-transcript';
@@ -107,6 +112,7 @@ export function ArchivedSessionTranscript({
 interface SessionDetailViewProps {
   detail: Awaited<ReturnType<typeof getSessionDetail>>;
   generatedAt: string;
+  messages?: SessionMessagePanel;
 }
 
 /** The session's repository: the quick task's initial repository and the
@@ -149,6 +155,7 @@ function sessionSourceIdentities(
 function SessionDetailViewContent({
   detail,
   generatedAt,
+  messages,
 }: SessionDetailViewProps) {
   return (
     <ConsoleWorkspace
@@ -164,7 +171,17 @@ function SessionDetailViewContent({
       {detail.status === 'ok' && (
         <Stack gap={28}>
           <OpsPanel title="Session">
-            <SessionHeader doc={detail.doc} now={generatedAt} />
+            <Stack gap="md">
+              <SessionHeader doc={detail.doc} now={generatedAt} />
+              {messages && (
+                <SessionMessages
+                  key={detail.doc.sessionId}
+                  sessionId={detail.doc.sessionId}
+                  target={messages.target}
+                  initial={messages.recent}
+                />
+              )}
+            </Stack>
           </OpsPanel>
 
           {detail.doc.plan && (
@@ -222,6 +239,7 @@ export default consolePage<PageProps>({
     }
 
     const repoFilter = sessionRepoKey(detail);
+    const now = new Date();
     return {
       title:
         detail.status === 'ok'
@@ -239,7 +257,12 @@ export default consolePage<PageProps>({
       body: (
         <SessionDetailViewContent
           detail={detail}
-          generatedAt={new Date().toISOString()}
+          generatedAt={now.toISOString()}
+          messages={
+            detail.status === 'ok'
+              ? await sessionMessagePanel(detail.doc, now)
+              : undefined
+          }
         />
       ),
     };

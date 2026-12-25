@@ -23,6 +23,7 @@ import type {
 } from './outline-event-store';
 import { hashRunToken } from './run-token';
 import { MemorySessionAttentionStore } from './session-attention-store';
+import { MemorySessionMessageStore } from './session-message-store';
 import type { WorkPrincipal } from './work-auth';
 
 const NOW = new Date('2026-11-25T12:00:00.000Z');
@@ -259,6 +260,7 @@ function context(
     principal: deliveryPrincipal('pike'),
     store: new MemoryAgentEventSubscriptionStore(),
     attention: new MemorySessionAttentionStore(),
+    messages: new MemorySessionMessageStore(),
     readRun: async () => undefined,
     getSessionDoc: async (id) => sessions.get(id),
     readSessionDoc: async (id) => sessions.get(id),
@@ -1526,6 +1528,80 @@ describe('hook sources', () => {
       { sessionId: 'session-a', key: 'hook:bambu' },
     );
     expect(status).toBe(503);
+  });
+});
+
+describe('POST /events/session/message', () => {
+  const MESSAGE = {
+    messageId: '3f2c1b7e-6a55-4d1e-9c0a-8f1f6f1f2a10',
+    sessionId: 'session-a',
+    host: 'pike',
+    author: 'octocat',
+    text: 'Rebase onto main.',
+    createdAt: '2026-11-25T11:59:00.000Z',
+    expiresAt: '2026-11-25T12:04:00.000Z',
+  };
+  const report = (ctx: AgentEventsContext, body: Record<string, unknown>) =>
+    call(ctx, 'POST', '/events/session/message', body);
+  const outcome = {
+    sessionId: 'session-a',
+    messageId: MESSAGE.messageId,
+    outcome: 'delivered',
+    occurredAt: '2026-11-25T11:59:30.000Z',
+  };
+  async function withMessage() {
+    const ctx = context();
+    await ctx.messages.create(MESSAGE, NOW);
+    return ctx;
+  }
+
+  it('records the first outcome its host reports, and keeps it', async () => {
+    const ctx = await withMessage();
+    expect(await report(ctx, outcome)).toEqual({
+      status: 200,
+      json: { recorded: true },
+    });
+    expect(
+      await report(ctx, {
+        ...outcome,
+        outcome: 'undeliverable',
+        reason: 'terminal-gone',
+      }),
+    ).toEqual({ status: 200, json: { recorded: false } });
+    expect(await ctx.messages.list('session-a')).toEqual([
+      { ...MESSAGE, outcome: 'delivered', settledAt: NOW.toISOString() },
+    ]);
+  });
+
+  it('answers the same for an unknown message and one sent to another host', async () => {
+    const ctx = await withMessage();
+    const unknown = await report(ctx, {
+      ...outcome,
+      messageId: '9a2c1b7e-6a55-4d1e-9c0a-8f1f6f1f2a11',
+    });
+    const other = context({ principal: deliveryPrincipal('laforge') });
+    await other.messages.create(MESSAGE, NOW);
+    const foreign = await report(other, outcome);
+    expect(unknown.status).toBe(403);
+    expect(foreign.status).toBe(403);
+    expect(
+      (await other.messages.list('session-a'))[0]?.outcome,
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ['an outcome that is not one', { outcome: 'typed' }],
+    ['a reason that is not a short word', { reason: 'Because I said so' }],
+    ['a time in the future', { occurredAt: '2026-11-25T13:00:00.000Z' }],
+    ['message text', { text: 'nope' }],
+  ])('refuses a report with %s', async (_name, fields) => {
+    const ctx = await withMessage();
+    expect((await report(ctx, { ...outcome, ...fields })).status).toBe(400);
+  });
+
+  it('is for host identities only', async () => {
+    const ctx = context({ principal: undefined as never });
+    expect((await report(ctx, outcome)).status).toBeGreaterThanOrEqual(401);
   });
 });
 
