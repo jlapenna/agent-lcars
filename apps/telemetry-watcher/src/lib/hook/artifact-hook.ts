@@ -49,6 +49,11 @@ function isSafeOutlineDocUrl(rawUrl: string): boolean {
 
 const OUTLINE_DOC_URL_PATTERN =
   /https:\/\/outline\.lan\.jlapenna\.net\/doc\/[^\s"')]+/u;
+/** What of a document URL may reach the model: its slug, nothing else. */
+const OUTLINE_DOC_SLUG_PATTERN =
+  /^https:\/\/outline\.lan\.jlapenna\.net\/doc\/[\w~%.-]+/u;
+const EXACT_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const UUID_PATTERN =
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
 
@@ -178,10 +183,9 @@ function extractOutlineResponse(
   if (!rawText) return undefined;
   const urlMatch = OUTLINE_DOC_URL_PATTERN.exec(rawText);
   if (!urlMatch) return undefined;
-  const url = urlMatch[0];
-  if (!isSafeOutlineDocUrl(url)) {
-    return undefined;
-  }
+  if (!isSafeOutlineDocUrl(urlMatch[0])) return undefined;
+  const url = OUTLINE_DOC_SLUG_PATTERN.exec(urlMatch[0])?.[0];
+  if (!url) return undefined;
 
   let id: string | undefined;
   let title: string | undefined;
@@ -196,7 +200,8 @@ function extractOutlineResponse(
     // regex fallback below
   }
   id ??= UUID_PATTERN.exec(rawText)?.[0]?.toLowerCase();
-  if (!id) return undefined;
+  // The id is repeated to the model, so a free-form value is refused.
+  if (!id || !EXACT_UUID_PATTERN.test(id)) return undefined;
   title ??= path.basename(new URL(url).pathname) || 'Outline document';
   return { url, id, title };
 }
@@ -213,6 +218,8 @@ function spawnDetachedLcars(
       stdio: 'ignore',
       env,
     });
+    // An async spawn failure would otherwise be an uncaught exception.
+    child.on('error', () => undefined);
     child.unref();
   } catch {
     // best-effort detached artifact operation
