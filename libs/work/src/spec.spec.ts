@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clawWorkSpecSchema,
   isInternalWork,
+  isLegacyInternalWork,
   isSourceManagedWork,
   PIPELINES,
   readStoredWorkSpec,
@@ -257,34 +258,69 @@ describe('clawWorkSpecSchema', () => {
 });
 
 describe('isInternalWork', () => {
-  const user = { principal: 'user:jlapenna' };
+  const spec = { title: 'Fix the flaky upload test', pipeline: 'codex' };
+  const user = { principal: 'user:jlapenna', channel: 'console' };
+  const scheduler = { principal: 'svc:job-scheduler', channel: 'cron' };
 
-  it('names the work LCARS admits for itself: summaries and issue triage', () => {
-    for (const pipeline of ['inbox-summary', 'handoff-summary']) {
-      expect(
-        isInternalWork({
-          origin: { principal: 'svc:inbox-summary' },
-          spec: { pipeline },
-        }),
-      ).toBe(true);
-    }
+  it('reads the marker its admitter stored, whatever the item is called', () => {
     expect(
-      isInternalWork({
-        origin: { principal: 'svc:fleet-triage' },
-        spec: { pipeline: 'opencode' },
-      }),
+      isInternalWork({ origin: { ...scheduler, internal: true }, spec }),
     ).toBe(true);
+    expect(isInternalWork({ origin: { ...user, internal: true }, spec })).toBe(
+      true,
+    );
   });
 
-  it('leaves requested, scheduled, job and claw agent work visible', () => {
-    for (const pipeline of ['claude', 'goose', 'claw-openclaw']) {
-      expect(isInternalWork({ origin: user, spec: { pipeline } })).toBe(false);
+  it('leaves unmarked developer work visible, scheduled or not', () => {
+    for (const row of [
+      { origin: user, spec },
+      { origin: user, spec: { ...spec, pipeline: 'goose' } },
+      { origin: user, spec: { ...spec, pipeline: 'claw-openclaw' } },
+      { origin: scheduler, spec: { ...spec, title: 'skill-evals · octo/app' } },
+      {
+        origin: {
+          principal: 'cron:01J5Z3K9QX8F0N2B4V6C8D1E3G',
+          channel: 'cron',
+        },
+        spec,
+      },
+      // A person's own task that happens to share a follow-up's words.
+      { origin: user, spec: { ...spec, title: 'Verify PR #12' } },
+    ]) {
+      expect(isInternalWork(row)).toBe(false);
+      expect(isLegacyInternalWork(row)).toBe(false);
     }
+  });
+
+  it('accepts the marker only as true on a stored origin', () => {
     expect(
-      isInternalWork({
-        origin: { principal: 'svc:scheduler' },
-        spec: { pipeline: 'codex' },
-      }),
+      workOriginSchema.safeParse({ ...user, internal: true }).success,
+    ).toBe(true);
+    expect(workOriginSchema.parse(user)).toEqual(user);
+    expect(
+      workOriginSchema.safeParse({ ...user, internal: false }).success,
     ).toBe(false);
+  });
+
+  it('still recognises the unmarked internal work stored before the marker', () => {
+    const legacy = [
+      {
+        origin: { principal: 'svc:inbox-summary', channel: 'console' },
+        spec: { ...spec, pipeline: 'inbox-summary' },
+      },
+      {
+        origin: { principal: 'svc:handoff-summary', channel: 'console' },
+        spec: { ...spec, pipeline: 'handoff-summary' },
+      },
+      { origin: { principal: 'svc:fleet-triage', channel: 'github' }, spec },
+      ...[
+        'Verify PR #7579',
+        'Correct verified defect in PR #7579',
+        'Investigate scheduled failure 01MAPHGNP8D1S6GHBSVPVMKY6S',
+        'Capture regression case for PR #7579',
+      ].map((title) => ({ origin: scheduler, spec: { ...spec, title } })),
+    ];
+    expect(legacy.filter((row) => !isLegacyInternalWork(row))).toEqual([]);
+    expect(legacy.filter((row) => !isInternalWork(row))).toEqual([]);
   });
 });

@@ -5135,6 +5135,10 @@
                         "thread": {
                           "type": "string",
                           "maxLength": 512
+                        },
+                        "internal": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": ["principal", "channel"],
@@ -6607,6 +6611,10 @@
                         "thread": {
                           "type": "string",
                           "maxLength": 512
+                        },
+                        "internal": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": ["principal", "channel"],
@@ -8100,6 +8108,10 @@
                         "thread": {
                           "type": "string",
                           "maxLength": 512
+                        },
+                        "internal": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": ["principal", "channel"],
@@ -9607,6 +9619,10 @@
                         "thread": {
                           "type": "string",
                           "maxLength": 512
+                        },
+                        "internal": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": ["principal", "channel"],
@@ -11135,6 +11151,10 @@
                               "thread": {
                                 "type": "string",
                                 "maxLength": 512
+                              },
+                              "internal": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": ["principal", "channel"],
@@ -12518,6 +12538,10 @@
                         "thread": {
                           "type": "string",
                           "maxLength": 512
+                        },
+                        "internal": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": ["principal", "channel"],
@@ -14025,6 +14049,10 @@
                         "thread": {
                           "type": "string",
                           "maxLength": 512
+                        },
+                        "internal": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": ["principal", "channel"],
@@ -15565,6 +15593,10 @@
                         "thread": {
                           "type": "string",
                           "maxLength": 512
+                        },
+                        "internal": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": ["principal", "channel"],

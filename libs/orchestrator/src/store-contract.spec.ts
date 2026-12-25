@@ -434,6 +434,88 @@ describe('FirestoreStore (emulator)', emulator, () => {
     });
   });
 
+  it('rewrites stored work a page at a time, only on apply, and retires stale decisions', async () => {
+    const store = new FirestoreStore({
+      projectId: 'demo-orchestrator',
+      databaseId: '(default)',
+      collectionPrefix: `rewrite-work-${crypto.randomUUID()}-`,
+      emulatorHost: emulatorHost ?? 'localhost:8080',
+      readPageSize: 2,
+    });
+    const orchestrator = new Orchestrator(store, {
+      now: () => '2026-12-25T20:00:00.000Z',
+    });
+    const ids = ['01', '02', '03'].map((n) => ({
+      workId: `0000000000000000000000RW${n}`,
+    }));
+    for (const [index, taskId] of ids.entries()) {
+      const outcome = await orchestrator.request({
+        taskId,
+        requestId: taskId.workId,
+        pipeline: 'codex',
+        work: {
+          origin: { principal: 'svc:job-scheduler', channel: 'cron' },
+          spec: { title: index === 1 ? 'Keep' : 'Mark' },
+        },
+      });
+      if (isRefusal(outcome)) throw new Error('unexpected request refusal');
+    }
+    const rewrite = (work: Record<string, unknown>) => {
+      const origin = work['origin'] as Record<string, unknown>;
+      const spec = work['spec'] as { title: string };
+      return spec.title === 'Mark' && origin['internal'] !== true
+        ? { ...work, origin: { ...origin, internal: true } }
+        : undefined;
+    };
+    async function scan(apply: boolean) {
+      const total = { scanned: 0, candidates: 0, rewritten: 0 };
+      let cursor: string | undefined;
+      do {
+        const page = await store.rewriteWork({ apply, cursor, rewrite });
+        total.scanned += page.scanned;
+        total.candidates += page.candidates;
+        total.rewritten += page.rewritten;
+        cursor = page.nextCursor;
+      } while (cursor !== undefined);
+      return total;
+    }
+    const origins = async () =>
+      Promise.all(
+        ids.map(
+          async (id) => (await store.readTask(id))?.task.work?.['origin'],
+        ),
+      );
+    const unmarked = { principal: 'svc:job-scheduler', channel: 'cron' };
+
+    expect(await scan(false)).toEqual({
+      scanned: 3,
+      candidates: 2,
+      rewritten: 0,
+    });
+    expect(await origins()).toEqual([unmarked, unmarked, unmarked]);
+
+    const before = await store.readTask(ids[0]);
+    expect(await scan(true)).toEqual({
+      scanned: 3,
+      candidates: 2,
+      rewritten: 2,
+    });
+    expect(await origins()).toEqual([
+      { ...unmarked, internal: true },
+      unmarked,
+      { ...unmarked, internal: true },
+    ]);
+    const after = await store.readTask(ids[0]);
+    expect(after?.revision).toBe((before?.revision ?? 0) + 1);
+    expect(after?.task.work?.['spec']).toEqual(before?.task.work?.['spec']);
+    // A second pass finds nothing left, which is how completion is verified.
+    expect(await scan(true)).toEqual({
+      scanned: 3,
+      candidates: 0,
+      rewritten: 0,
+    });
+  });
+
   it('falls back to raw native pages after an older writer replaces a task projection', async () => {
     const collectionPrefix = `native-state-rollback-${crypto.randomUUID()}-`;
     const projectId = 'demo-orchestrator';
