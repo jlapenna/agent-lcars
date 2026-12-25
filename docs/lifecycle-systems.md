@@ -700,8 +700,12 @@ published under the same id. Any other publication failure is uncertain,
 because the message may have left. It then keeps the session's one slot and
 stays without an outcome until its host answers or it expires, and the
 session page says the Console could not confirm it left. The same message
-sent again while it has no outcome is published again under the same id,
-which its host types at most once; the same id with other text is refused.
+sent again while it has no outcome and has not expired is published again
+under the same id, which its host types at most once. Sent again after it
+expired, or after an outcome that typed nothing, it is not published: the
+Console says what became of it and the sender starts a new message. Sent
+again after it was typed, it is already done. The same id with other text
+is refused.
 
 **Typing.** The host validates the message again (schema, its own host name,
 64 KiB, expiry) and reads the session's terminal with the same identity

@@ -1178,7 +1178,9 @@ names the session and says that its host types the message into the
 session's terminal as its next turn. It keeps the draft when sending fails
 or the dialog is closed. A draft sent again unchanged is stored once, and
 after a send the Console could not publish, sending it again publishes it.
-An edited draft is a new message.
+An edited draft is a new message. When the earlier send expired or was not
+typed, the dialog says so, keeps the draft and sends it as a new message the
+next time.
 
 The session page lists the last five messages sent to the session under
 **Message session**, newest first, each with its sender, time, text and
