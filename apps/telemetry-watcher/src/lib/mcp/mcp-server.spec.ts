@@ -50,8 +50,8 @@ describe('LCARS_TOOLS', () => {
     ],
     [
       'publish_blob',
-      { prefix: 'a/b', files: ['/a/b.tar'], rcloneConfig: '/run/rclone' },
-      'artifact publish garage --json --prefix a/b --rclone-config /run/rclone -- /a/b.tar',
+      { prefix: 'a/b', files: ['/a/b.tar'] },
+      'artifact publish garage --json --prefix a/b -- /a/b.tar',
     ],
     ['set_session_title', { title: null }, 'session title --clear'],
     ['get_work_owner', { reference: 'o/r#1' }, 'work owner --json o/r#1'],
@@ -64,6 +64,14 @@ describe('LCARS_TOOLS', () => {
       argv('publish_artifact', { title: 'T', files: ['report.md'] }),
     ).toThrow('absolute path');
     expect(() => argv('list_watches', { session: 'other' })).toThrow();
+    // An rclone config can name commands for rclone to run.
+    expect(() =>
+      argv('publish_blob', {
+        prefix: 'a',
+        files: ['/a'],
+        rcloneConfig: '/tmp/x',
+      }),
+    ).toThrow();
   });
 
   it('refuses text the command would read as a flag', () => {
