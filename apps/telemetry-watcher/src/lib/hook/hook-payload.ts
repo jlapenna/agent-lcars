@@ -1,14 +1,15 @@
-import { type SessionEventKind } from '@agent-lcars/telemetry';
+import {
+  type AgentPipeline,
+  DISPATCH_PIPELINES,
+} from '@agent-lcars/dispatch-contracts';
+import {
+  HARNESS_LIFECYCLE,
+  type SessionEventKind,
+} from '@agent-lcars/telemetry';
 
 /** Runtimes whose hooks the `lcars hook <runtime>` client understands. */
-export const HOOK_RUNTIMES = [
-  'claude',
-  'codex',
-  'opencode',
-  'agy',
-  'pi',
-] as const;
-export type HookRuntime = (typeof HOOK_RUNTIMES)[number];
+export const HOOK_RUNTIMES = DISPATCH_PIPELINES;
+export type HookRuntime = AgentPipeline;
 
 export function isHookRuntime(value: unknown): value is HookRuntime {
   return HOOK_RUNTIMES.includes(value as HookRuntime);
@@ -51,18 +52,16 @@ export interface HookPayload {
   readonly agentTranscriptPath?: string;
 }
 
-/** Hook event name → session event kind. Events not listed here
- * (Notification, PreCompact, ...) are accepted and ignored. Codex's
- * `Interrupt` means the turn stopped, so it maps like `Stop`. */
-export const HOOK_EVENT_KINDS: Readonly<Record<string, SessionEventKind>> = {
-  SessionStart: 'start',
-  UserPromptSubmit: 'prompt',
-  PreInvocation: 'prompt',
-  PostToolUse: 'tool',
-  Stop: 'stop',
-  Interrupt: 'stop',
-  SessionEnd: 'end',
-};
+/** Hook event name → session event kind, for the events the harness
+ * capability record lists. Others (Notification, PreCompact, ...) are accepted
+ * and ignored; subagent events are resolved per runtime. */
+export const HOOK_EVENT_KINDS: Readonly<
+  Partial<Record<string, SessionEventKind>>
+> = Object.fromEntries(
+  HOOK_RUNTIMES.flatMap((runtime) => HARNESS_LIFECYCLE[runtime].events)
+    .filter((event) => !event.subagent)
+    .map((event) => [event.reportedAs, event.kind]),
+);
 
 /** Directories kept from one event; an event naming more is out of scope. */
 export const MAX_EVENT_DIRECTORIES = 8;
