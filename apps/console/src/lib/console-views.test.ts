@@ -30,8 +30,9 @@ describe('CONSOLE_VIEWS', () => {
     const { paths } = (await generateWorkOpenApi()) as {
       paths: Record<string, { get?: unknown }>;
     };
-    for (const { path: served } of CONSOLE_VIEWS)
-      if (!UNDOCUMENTED.includes(served))
-        expect(paths[served]?.get, served).toBeDefined();
+    const unserved = CONSOLE_VIEWS.map((view) => view.path as string).filter(
+      (served) => !UNDOCUMENTED.includes(served) && !paths[served]?.get,
+    );
+    expect(unserved).toEqual([]);
   });
 });
