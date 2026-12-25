@@ -107,6 +107,13 @@ test('an interrupt drops queued messages before it aborts', () => {
   assert.equal(r.session.outcome().completed, false);
 });
 
+test('progress text is no answer when the round stops during a tool', () => {
+  const r = round();
+  r.answers('I will run the tests.', 'toolUse');
+  r.session.interrupt();
+  assert.deepEqual(r.session.outcome(), { completed: false, message: '' });
+});
+
 test('a rejected prompt ends the round', () => {
   const r = round();
   r.session.receive({
