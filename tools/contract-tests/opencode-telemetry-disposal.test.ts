@@ -163,6 +163,48 @@ it.each([
   await cleanup?.();
 });
 
+it.each([
+  [
+    'keeps the latest state when lookups answer out of order',
+    undefined,
+    ['working'],
+  ],
+  [
+    'does not attach a session deleted during its lookup',
+    'session.deleted',
+    [],
+  ],
+])('%s', async (_name, last, expected) => {
+  vi.stubEnv('LCARS_RUN_ID', '');
+  const info = { id: 'owned-session', location: { directory: '/owned/work' } };
+  const answers: (() => void)[] = [];
+  const get = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        answers.push(() => resolve(info));
+      }),
+  );
+  const types = ['session.idle', 'session.execution.started', last];
+  const cleanup = await telemetry.setup({
+    location: { directory: '/owned/work' },
+    session: { get, context: vi.fn(async () => []) },
+    event: {
+      subscribe: async function* () {
+        for (const type of types)
+          if (type) yield { type, data: { sessionID: info.id } };
+      },
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const answer of answers.reverse()) {
+    answer();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const states = vi.mocked(attachNotices).mock.calls.map((call) => call[2]);
+  expect([...new Set(states)]).toEqual(expected);
+  await cleanup?.();
+});
+
 it('adds notice context for a completed tool to the running turn', async () => {
   vi.stubEnv('LCARS_RUN_ID', '');
   const notices: string[] = [];

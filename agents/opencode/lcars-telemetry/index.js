@@ -273,22 +273,30 @@ export default {
       else queuedNotices.set(item.id, ids);
     }
 
+    // What each session is doing now; a lookup below can answer out of order.
+    const sessionStates = new Map();
+
     /** Attaches a top-level session for event notices, or updates its state. */
-    async function reportState(sessionID, state) {
-      if (process.env.LCARS_RUN_ID) return;
-      if (typeof sessionID !== 'string' || childSessions.has(sessionID)) return;
+    async function reportState(sessionID) {
       if (!noticesAttached(sessionID)) {
         const info = await ctx.session.get({ sessionID });
-        // The plugin can be disposed while it waits for the answer.
-        if (!info || info.parentID || ac.signal.aborted) return;
+        if (!info || info.parentID) return;
+        // Deleted, or the plugin was disposed, during the lookup.
+        if (!sessionStates.has(sessionID) || ac.signal.aborted) return;
         attachedSessions.add(sessionID);
       }
-      attachNotices('opencode', sessionID, state, (frame) =>
-        submitNotice(sessionID, frame),
+      attachNotices(
+        'opencode',
+        sessionID,
+        sessionStates.get(sessionID),
+        (frame) => submitNotice(sessionID, frame),
       );
     }
     function trackState(sessionID, state) {
-      reportState(sessionID, state).catch(() => undefined);
+      if (process.env.LCARS_RUN_ID) return;
+      if (typeof sessionID !== 'string' || childSessions.has(sessionID)) return;
+      sessionStates.set(sessionID, state);
+      reportState(sessionID).catch(() => undefined);
     }
 
     // The success event names neither the tool nor its input.
@@ -411,6 +419,7 @@ export default {
           if (typeof sessionID === 'string') {
             deletedInfo.set(sessionID, data.info ?? data);
           }
+          sessionStates.delete(sessionID);
           detachNotices(sessionID);
           track('SessionEnd', sessionID);
           return;
