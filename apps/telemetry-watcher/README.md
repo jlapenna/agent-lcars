@@ -219,13 +219,15 @@ hooks reported in the last 24 hours. It follows one when all of these hold:
 - it exists in telemetry as a CLI session of this host, in a repository the
   consent covers and the allowlist lists. A session without a repository is
   never shared;
-- this host recorded where it worked from its first hook event on, and the
-  consent and the allowlist cover every repository on that record. A
-  subagent's checkout counts against its parent. A session is never shared
-  again once a hook saw it in a checkout the allowlist does not list,
-  outside every checkout, or in more than eight repositories. Neither is
-  one that was already running when the host began keeping the record, or
-  one with no record at all;
+- this host recorded where it worked from its beginning, and the consent
+  and the allowlist cover every repository on that record. The record
+  starts only at a `SessionStart` that begins a new conversation, and it
+  counts every directory an event names, a subagent's against its parent.
+  A session is never shared again once a hook event places it in a checkout
+  the allowlist does not list, outside every checkout, or in more than
+  eight repositories. Neither is one that resumed, forked or compacted
+  from earlier history without a record, one first seen part-way through,
+  or one with no record at all;
 - the operator has not revoked it. `lcars session archive --revoke` keeps
   that session unshared until the operator runs `lcars session archive
 --consent` for it again;
@@ -235,11 +237,13 @@ hooks reported in the last 24 hours. It follows one when all of these hold:
 The hook keeps the transcript path in the session's local state file, and
 where it saw the session in two files beside it that only ever grow:
 `<session>.scope`, one repository a line, and the empty mark
-`<session>.left-scope`. It writes them for every event that names a
-directory, before it decides whether to send anything, and none of it is
-sent. The consent and the allowlist are read again on every look and before
-every upload and publication, so narrowing either one stops sharing within
-about ten seconds, without a snapshot.
+`<session>.left-scope`. It writes them first, for every hook event, before
+it decides whether to ignore, skip or send the event, and none of it is
+sent. When it cannot write the mark it spoils or removes the record
+instead, so the session is still never shared. The consent and the
+allowlist are read again on every look and before every upload and
+publication, so narrowing either one stops sharing within about ten
+seconds, without a snapshot.
 
 Following is the same publisher as `--consent <path> --follow`, with the
 same validation, pinning, 512 KiB window, two-minute lease and fencing. It
