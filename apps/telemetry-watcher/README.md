@@ -72,7 +72,9 @@ printed only for `--help`.
 - `lcars events agent`: the workstation event delivery agent
   ([Event delivery agent](#event-delivery-agent-lcars-events-agent)).
 - `lcars integration <install|uninstall|status> <claude|codex|opencode|agy|pi|all>`:
-  installs or removes the runtime hook entries ([Host setup](#host-setup)).
+  installs or removes the runtime hook entries ([Host setup](#host-setup)) and
+  the [MCP server](../../docs/mcp-server.md#3-registration) registration;
+  `--only hooks` or `--only mcp` limits it to one.
 - `lcars work ...`: the Work API client (`create`, `status`, `list`,
   `cancel`, `redispatch`, `reply`, `job`, `secrets`, `metrics`, `outbox`,
   `owner`, `issue`, `issues`, `dispatch`, `source`, `review`). `WORK_CLI_USAGE`

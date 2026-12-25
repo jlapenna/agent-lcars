@@ -155,6 +155,7 @@ own file. `HARNESS_CAPABILITIES` composes them:
 | `context`     | How LCARS puts event notices and artifact context in front of the model during a turn                  |
 | `integration` | Settings hooks, plugin or extension; the installed file and the variable that relocates it             |
 | `lifecycle`   | Each native event LCARS uses, the hook name it is reported as, its `SessionEventKind`, and session end |
+| `mcp`         | How an MCP call names its session, and where the [LCARS MCP server](mcp-server.md) is registered       |
 | `subagents`   | Whether child sessions are collected, and whether a child's tool call keeps its parent live            |
 | `terminal`    | How a running session is addressed, and how its screen status is interpreted                           |
 | `transcript`  | The `SessionAgent` whose adapter reads it, its format and file, and any lookup by session id           |
@@ -449,7 +450,8 @@ Its choices were made under the same constraints and this design adopts
 them:
 
 - **Self-installing integration.** `lcars integration install claude|codex|opencode|agy|pi|all`
-  installs the OpenCode plugin, the Pi extension or the settings-based hooks.
+  installs the OpenCode plugin, the Pi extension or the settings-based hooks,
+  and registers the [LCARS MCP server](mcp-server.md#3-registration).
   For Claude, Codex and Antigravity it writes the launcher script, idempotently, with `# LCARS_INTEGRATION_ID` /
   `# LCARS_INTEGRATION_VERSION` headers so `lcars integration status` can
   report an outdated or hand-edited install, and appends the hook entries on

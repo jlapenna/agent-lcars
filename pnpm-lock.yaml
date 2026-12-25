@@ -289,6 +289,9 @@ importers:
       sharp:
         specifier: ^0.35.0
         version: 0.35.6(@types/node@26.6.12)
+      smol-toml:
+        specifier: ^1.9.0
+        version: 1.9.0
       ulid:
         specifier: ^3.0.2
         version: 3.0.2

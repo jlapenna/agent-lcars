@@ -131,7 +131,7 @@ test('direct-mode entrypoint caps the runner output and forwards SIGTERM to it',
   await writeFile(
     runner,
     `#!/bin/bash
-trap 'echo cleanup; exit 143' TERM
+trap 'echo cleanup; kill $!; exit 143' TERM
 head -c 100000 /dev/zero | tr '\\0' x; echo
 echo ready
 sleep 30 & wait $!
