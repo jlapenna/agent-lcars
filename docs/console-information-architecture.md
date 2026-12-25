@@ -1214,6 +1214,23 @@ a **Reply** sent while an earlier message is on its way is refused with that
 reason and keeps its draft. Nothing here changes the Inbox: a waiting session
 leaves it when it starts working, as before.
 
+## Local and fleet handoff
+
+A Work item's detail page shows its
+[handoff record](lifecycle-systems.md#local-and-fleet-handoff) as one line
+under the item's summary: **Taken over by** or **Handed to the fleet by**,
+the session's title (its id when it has none), its host and when. An admin
+gets the title as a link to `/sessions/<id>`. Anyone else sees the title and
+host only for a session running in the item's repository. A takeover whose session has
+ended says so: the record no longer holds the work. An admitted item no run
+is working also shows the takeover command, `lcars work takeover <anchor>`,
+with **Copy takeover command**; a running item offers none.
+
+A CLI session's page lists the Work it took over or handed to the fleet
+under the session header, newest first, each linked to its item. Nothing
+here starts or stops a run, and the Console writes no handoff record: a
+handoff is made from the session it speaks for.
+
 ## Shared Work questions
 
 A native Work item shows the current [agent form](work-interactions.md) in

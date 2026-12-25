@@ -113,6 +113,11 @@ Decisions the prototype already carries:
   total leads the counts. The prototype draws both cases as two rounds in a
   panel below the item groups; production shows them on the Work item's own
   page.
+- Work detail shows a handoff under the item's title: **Taken over by** or
+  **Handed to the fleet by**, the local session, its host and when. An item
+  no run is working offers `lcars work takeover <anchor>` to continue it in
+  a local session; the Console itself writes no handoff. The prototype
+  draws the record on a failed item and the command on a waiting one.
 - A CLI session row offers **Open live ↗** beside **Open session** when the
   session runs in a terminal its host's viewer can show (a herdr-core pane on
   a host with a configured Ovis). It opens that pane in a new tab, straight

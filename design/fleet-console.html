@@ -1390,6 +1390,7 @@ function developerHome(focus) {
   </aside>
   ${selected?`<section style="${mark(selected)}" data-task="${selected[0]}"><div class="desk-route"><a class="${queueRepo?'':'desk-back'}" href="#work">← Back to work</a><a href="#work/items">Full details ↗</a>${next&&next!==selected?`<a href="#work/${next[0]}">Next item →</a>`:''}</div>
   <div class="desk-meta">${esc(selected[4])} · ${selected[5]}</div><h2>${esc(selected[1])}</h2>
+  ${selected[3]==='Failed'?'<p class="dim" data-od-id="work-handoff">Taken over by <a href="#sessions">Fix the importer</a> on pike · 5m ago</p>':selected[3]==='Parked'?'<p class="dim" data-od-id="work-takeover">Continue it in a local session: <code>lcars work takeover '+esc(selected[0])+'</code></p>':''}
   <div class="desk-filters" style="max-width:16rem"><button data-latest aria-pressed="true">Latest</button><button data-conversation aria-pressed="false">Conversation</button></div>
   <div class="desk-history" hidden>${(rounds.get(selected[0])||[selected[6]]).filter(Boolean).map((message,i)=>`<p><b>${i%2?'Agent':'Request'}</b><br>${esc(message)}</p>`).join('')}</div>
   <div class="desk-answer"><span class="desk-signal">${labels[selected[3]]}</span><p>${esc(selected[2])}</p></div>

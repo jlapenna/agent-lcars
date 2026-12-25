@@ -51,8 +51,10 @@ and the unapplied Homelab monitoring handoff live in
 
 `GET /api/work/v1/anchors/github/owner?repo=&issue=` reports who Console says
 is working a GitHub issue or pull request: the anchor's orchestrator task and
-runs, plus recent CLI session telemetry. It is read-only and records no
-claim; Console remains the claim source of truth. It accepts `work.operator`
+runs, recent CLI session telemetry, and the anchor's
+[handoff record](../../docs/lifecycle-systems.md#local-and-fleet-handoff)
+when it has one. It is read-only and records no claim; Console remains the
+claim source of truth. It accepts `work.operator`
 or `work.reader` and answers only for control-plane repositories.
 
 For a pull request, the optional `pullRequest.pausedReviewWait` field
@@ -63,11 +65,16 @@ The verdict is `fleet-run` while the anchor's task is `running` (a live run,
 or a lost run still within its retry budget), `interactive-session` when a
 `live` or `idle` CLI session wrote the pull request or, from the last 72
 hours, references the anchor by repository plus branch or recorded PR, and
-`none` otherwise. A failed session
+`none` otherwise. A handoff record adjusts which sessions count: a session
+that handed the anchor to the fleet (`lcars work handoff`) no longer does,
+and a live or idle session that took it over (`lcars work takeover`) does
+whatever its branch. The answer's `handoff` field carries the record and
+whether it still stands. A failed session
 or pull-request read makes the answer incomplete (`lcars work owner` exits 1), so `none` is
 then unproven, not free. The verdict does not report human assignment: a
 human assignee owns the issue regardless, so check assignees too. Nothing
-outside this state establishes or ends ownership; takeover comments, local
+outside this state establishes or ends ownership; a handoff record is the
+only explicit entry in it, and takeover comments, local
 worktrees, draft PRs, assignment age and removing the GitHub assignee are
 not claims, and an executor never overrides a live claim on its own judgment.
 
@@ -99,6 +106,34 @@ repository jobs on the built-in `repository` profile with `work job invoke`.
 The historical account
 name is retained; only the maintainer's Google account may impersonate it. See
 [fleet credentials](../../docs/fleet-credentials.md#work-reader-interactive-work-owner-query).
+
+## Handing work between a session and the fleet
+
+Three commands record which side holds an anchor, a native Work id or
+`<owner/repo>#<n>`
+([contract](../../docs/lifecycle-systems.md#local-and-fleet-handoff)). Run
+them inside the session they speak for; they need `work.operator`.
+
+```bash
+# Give the fleet what this session pushed, after dispatching it:
+lcars work dispatch 'acme/widget#12' --pipeline claude --request-id handoff-12
+lcars work handoff 'acme/widget#12'
+
+# Continue a parked, failed or finished run's work here:
+lcars work takeover 'acme/widget#12'
+
+# Hold it no longer, without giving it to the fleet:
+lcars work release 'acme/widget#12'
+```
+
+`handoff` records the checkout's branch and commit and refuses a commit
+`origin` does not hold for that branch (`--no-branch` records neither).
+`takeover` refuses while a run is live, then prints the brief to continue
+from; `--json` prints it as data. Both refuse an anchor another session
+took over and still holds, naming it; `--replace` takes it from that
+session. `release` removes this session's record and refuses another
+session's; `--force` removes it anyway. None of them starts, stops or
+refuses a run.
 
 ## Agent event subscriptions
 
