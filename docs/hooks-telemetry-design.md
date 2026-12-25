@@ -813,9 +813,12 @@ Two checks cover different things:
    `session.deleted`, which `opencode run` never causes.
 
    `PostToolUse` ships at most once per 15 s (section 4.1), and a scripted
-   turn is much shorter. The fake provider therefore waits for the prompt
-   event, then runs `open-tool-window.sh` to age the session's last ship time
-   before it requests the tool. No client setting shortens the throttle.
+   turn is much shorter. The fake provider therefore runs
+   `pace-hook-events.sh`. Before it requests the tool, it waits for the
+   start and prompt events and ages the session's last ship time. Before its final
+   reply, it waits for the tool event, because Claude Code and Codex run that
+   hook in the background and a turn that ends first can cut it off. No client
+   setting shortens the throttle.
    Antigravity uses `modelProvider: gemini` with `GOOGLE_GEMINI_BASE_URL`, so
    it needs no account.
 

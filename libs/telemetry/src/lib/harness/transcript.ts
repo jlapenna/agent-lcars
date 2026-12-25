@@ -9,6 +9,8 @@ export interface HarnessTranscript {
   readonly format: 'jsonl' | 'json-export';
   /** The payload may omit the path; the file is then found by session id. */
   readonly locateBySessionId: boolean;
+  /** The adapter reads this file beside the one the hook payload names. */
+  readonly siblingFile?: string;
 }
 
 export const HARNESS_TRANSCRIPT: Readonly<
@@ -21,6 +23,12 @@ export const HARNESS_TRANSCRIPT: Readonly<
     format: 'json-export',
     locateBySessionId: false,
   },
-  agy: { agent: 'antigravity', format: 'jsonl', locateBySessionId: false },
+  agy: {
+    agent: 'antigravity',
+    format: 'jsonl',
+    locateBySessionId: false,
+    // Hooks name transcript_full.jsonl, which the adapter rejects.
+    siblingFile: 'transcript.jsonl',
+  },
   pi: { agent: 'pi', format: 'jsonl', locateBySessionId: false },
 };

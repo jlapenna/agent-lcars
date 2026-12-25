@@ -1009,6 +1009,43 @@ describe('lcars hook codex', () => {
   });
 });
 
+it('reads the compact transcript beside the full one Antigravity names', async () => {
+  const home = tempHome();
+  const sessionId = '84a714ed-e6f4-4f95-9175-54368953f80f';
+  const logs = path.join(
+    home,
+    `.gemini/antigravity-cli/brain/${sessionId}/.system_generated/logs`,
+  );
+  fs.mkdirSync(logs, { recursive: true });
+  const lines = [
+    { source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'say ok' },
+    {
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      input_tokens: 3,
+      output_tokens: 2,
+      tool_calls: [{ name: 'run_command', args: { CommandLine: '"true"' } }],
+    },
+  ].map((line, step_index) => JSON.stringify({ step_index, ...line }));
+  for (const name of ['transcript.jsonl', 'transcript_full.jsonl'])
+    fs.writeFileSync(path.join(logs, name), lines.join('\n'));
+  const d = deps(
+    home,
+    JSON.stringify({
+      conversationId: sessionId,
+      workspacePaths: ['/home/dev/project'],
+      transcriptPath: path.join(logs, 'transcript_full.jsonl'),
+    }),
+  );
+  expect((await executeHookCommand(['agy', 'Stop'], d)).action).toBe('spooled');
+  expect(spooledEvents(home)[0].summary).toMatchObject({
+    sessionId,
+    turns: 1,
+    toolCallCounts: { run_command: 1 },
+    tokens: { inputTokens: 3, outputTokens: 2 },
+  });
+});
+
 describe('lcars hook opencode', () => {
   const OPENCODE_FIXTURE = path.join(
     __dirname,
