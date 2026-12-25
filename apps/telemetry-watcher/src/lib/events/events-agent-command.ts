@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
 
+import { HARNESS_TRANSCRIPT } from '@agent-lcars/telemetry';
 import { Duration, PubSub } from '@google-cloud/pubsub';
 
 import {
@@ -11,12 +12,17 @@ import {
   herdrCoreSocketPath,
   processStartIdentity,
 } from '../hook/herdr-pane';
-import { flusherBundlePath } from '../hook/hook-command';
+import {
+  flusherBundlePath,
+  HOOK_CLIENT_VERSION,
+  spawnFlusher,
+} from '../hook/hook-command';
 import {
   DEFAULT_TELEMETRY_PROJECT_ID,
   loadHookClientConfig,
 } from '../hook/hook-config';
 import { readHookSessionState } from '../hook/hook-state';
+import { recordPaneChange } from '../hook/pane-event';
 import {
   sessionMessagesAccepted,
   sessionMessagesPath,
@@ -27,7 +33,12 @@ import {
   readTranscriptSharingConsent,
   transcriptSharingPath,
 } from '../transcript-sharing-consent';
-import { sendCodexNotice, submitCodexNotice } from './codex-notice';
+import {
+  codexDaemonSocket,
+  sendCodexNotice,
+  steerThroughDaemon,
+  submitCodexNotice,
+} from './codex-notice';
 import { codexTerminalTargets } from './codex-target';
 import { fileDeliveredStore } from './delivered-store';
 import {
@@ -88,6 +99,7 @@ import {
   workApiSubscriptionForwarder,
 } from './subscribe-forwarder';
 import { fileSubscriptionLedger } from './subscription-ledger';
+import { terminalStatusRecorder } from './terminal-status';
 import { checkTerminalTarget } from './terminal-target';
 import { openTimedJsonMap } from './timed-json-map';
 import {
@@ -668,6 +680,7 @@ export async function executeEventsAgentCommand(
           native,
           log,
         );
+        metrics.noticesSocketUp = 1;
       } catch (error) {
         // Every session then gets its notices as an unattached one does.
         log({
@@ -693,6 +706,14 @@ export async function executeEventsAgentCommand(
       },
       sendCodex: (id, ids, since, render) =>
         sendCodexNotice(codex, id, ids, since, render),
+      steerCodex: (id, ids, since, render) =>
+        steerThroughDaemon(
+          codexDaemonSocket(proc.env, proc.home),
+          id,
+          ids,
+          since,
+          render,
+        ),
       send: (address, text, condition) =>
         herdrCoreSend(defaultRunFile, config.hc, address, text, condition),
       codexSubmissions: fileDeliveredStore(
@@ -800,6 +821,32 @@ export async function executeEventsAgentCommand(
         checkTarget: checkOncePerTick,
         getTerminal: (address) =>
           callHerdrCore(socketPath, 'terminal.get', { terminal: address }),
+        onLook: terminalStatusRecorder({
+          record: async ({ sessionId, runtime }, change, occurredAt) => {
+            if (!runtime) return false;
+            const recorded = await recordPaneChange(
+              {
+                stateDirectory: config.stateDirectory,
+                host: config.host,
+                clientVersion: HOOK_CLIENT_VERSION,
+                randomId: () => crypto.randomUUID(),
+              },
+              { sessionId, agent: HARNESS_TRANSCRIPT[runtime].agent },
+              change,
+              occurredAt,
+            );
+            if (
+              recorded &&
+              loadHookClientConfig({ homeDirectory: proc.home, env: proc.env })
+                .writer
+            )
+              spawnFlusher(proc.env);
+            return recorded;
+          },
+          metrics,
+          log,
+          now: Date.now,
+        }),
         report: reportAttention,
         store: fileSessionAttentionStore(
           path.join(eventsState, SESSION_ATTENTION_FILE),

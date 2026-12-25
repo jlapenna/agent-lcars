@@ -1,3 +1,7 @@
+import {
+  parseSessionBlock,
+  parseSessionStopFailure,
+} from './session-attention';
 import { parseSessionPlan } from './session-plan';
 import { isRenderableTranscriptAgent } from './transcript-timeline';
 import {
@@ -163,6 +167,9 @@ export function buildSessionDoc(
   const base = {
     sessionId: summary.sessionId,
     liveness,
+    ...(liveness === 'blocked' &&
+      options.blocked && { blocked: options.blocked }),
+    ...(options.stopFailure && { stopFailure: options.stopFailure }),
     agent,
     ...(summary.parentSessionId && {
       parentSessionId: summary.parentSessionId,
@@ -416,12 +423,22 @@ export function parseSessionDoc(value: unknown): SessionDoc {
   const parsedPlan =
     rawPlan !== undefined ? parseSessionPlan(rawPlan) : undefined;
   const dropPlan = rawPlan !== undefined && parsedPlan === undefined;
+  const dropped = [
+    ...(dropHerdrPane ? ['herdrPaneId'] : []),
+    ...(dropPlan ? ['plan'] : []),
+    ...(value['blocked'] !== undefined && !parseSessionBlock(value['blocked'])
+      ? ['blocked']
+      : []),
+    ...(value['stopFailure'] !== undefined &&
+    !parseSessionStopFailure(value['stopFailure'])
+      ? ['stopFailure']
+      : []),
+  ];
 
-  if (dropHerdrPane || dropPlan) {
+  if (dropped.length > 0) {
     const rest: StoredDocument = { ...value };
-    if (dropHerdrPane) delete rest['herdrPaneId'];
-    if (dropPlan) delete rest['plan'];
-    else if (parsedPlan) rest['plan'] = parsedPlan;
+    for (const field of dropped) delete rest[field];
+    if (parsedPlan) rest['plan'] = parsedPlan;
     return rest as unknown as SessionDoc;
   }
   if (parsedPlan) {
@@ -457,6 +474,10 @@ export function buildSessionWrite(
 ): SessionWrite {
   const doc = buildSessionDoc(summary, liveness, options);
   const clearFields: ClearableSessionField[] = [];
+  // Every writer clears a block it does not assert, `runner finalize`
+  // included. A failed stop outlives the session's end, so only the event
+  // write (`session-event-write.ts`) knows when to clear it.
+  if (!doc.blocked) clearFields.push('blocked');
   if (summary.status === undefined) {
     clearFields.push('status', 'statusUpdatedAt');
   }

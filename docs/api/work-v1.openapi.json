@@ -1218,7 +1218,13 @@
                           },
                           "liveness": {
                             "type": "string",
-                            "enum": ["live", "idle", "ended", "stale"]
+                            "enum": [
+                              "live",
+                              "blocked",
+                              "idle",
+                              "ended",
+                              "stale"
+                            ]
                           },
                           "host": {
                             "type": "string"
@@ -1347,7 +1353,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"
@@ -2631,7 +2637,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"
@@ -3841,7 +3847,13 @@
                           },
                           "liveness": {
                             "type": "string",
-                            "enum": ["live", "idle", "ended", "stale"]
+                            "enum": [
+                              "live",
+                              "blocked",
+                              "idle",
+                              "ended",
+                              "stale"
+                            ]
                           },
                           "host": {
                             "type": "string"
@@ -3970,7 +3982,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"
@@ -6260,7 +6272,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"
@@ -7736,7 +7748,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"
@@ -9233,7 +9245,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"
@@ -10744,7 +10756,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"
@@ -12215,7 +12227,13 @@
                               },
                               "liveness": {
                                 "type": "string",
-                                "enum": ["live", "idle", "ended", "stale"]
+                                "enum": [
+                                  "live",
+                                  "blocked",
+                                  "idle",
+                                  "ended",
+                                  "stale"
+                                ]
                               },
                               "title": {
                                 "type": "string"
@@ -13657,7 +13675,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"
@@ -15168,7 +15186,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"
@@ -16712,7 +16730,7 @@
                         },
                         "liveness": {
                           "type": "string",
-                          "enum": ["live", "idle", "ended", "stale"]
+                          "enum": ["live", "blocked", "idle", "ended", "stale"]
                         },
                         "title": {
                           "type": "string"

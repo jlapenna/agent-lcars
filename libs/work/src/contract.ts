@@ -406,7 +406,7 @@ export const anchorOwnerVerdictSchema = z.enum([
 export const anchorOwnerCliSessionSchema = z.strictObject({
   sessionId: z.string(),
   agent: z.string(),
-  liveness: z.enum(['live', 'idle', 'ended', 'stale']),
+  liveness: z.enum(['live', 'blocked', 'idle', 'ended', 'stale']),
   host: z.string().optional(),
   branch: z.string().optional(),
   pr: z.strictObject({ number: z.number().int(), url: z.string() }).optional(),

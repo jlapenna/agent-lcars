@@ -81,4 +81,13 @@ describe('watchableHerdrPaneId', () => {
       ).toBeUndefined();
     }
   });
+
+  it('keeps a block as blocked, then as unknown, and never as idle or ended', () => {
+    const since = '2026-07-10T09:59:00.000Z';
+    const shown = (now: string) =>
+      displayLiveness('blocked', since, now, since);
+    expect(shown('2026-07-10T10:00:00.000Z')).toBe('blocked');
+    expect(shown('2026-07-10T21:58:00.000Z')).toBe('blocked');
+    expect(shown('2026-07-11T09:59:00.000Z')).toBe('stale');
+  });
 });

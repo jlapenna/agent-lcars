@@ -197,6 +197,7 @@ describe('getSessionDetail', () => {
       {
         snapshotId: expect.any(String),
         maxSingleLineBytes: MAX_RUNNER_TRANSCRIPT_LINE_BYTES,
+        latest: true,
       },
     );
     expect(result.status).toBe('ok');
@@ -221,6 +222,7 @@ describe('getSessionDetail', () => {
       {
         snapshotId: expect.any(String),
         maxSingleLineBytes: MAX_RUNNER_TRANSCRIPT_LINE_BYTES,
+        latest: true,
       },
     );
     expect(result.status).toBe('ok');
@@ -250,6 +252,7 @@ describe('getSessionDetail', () => {
       {
         snapshotId: expect.any(String),
         maxSingleLineBytes: MAX_RUNNER_TRANSCRIPT_LINE_BYTES,
+        latest: true,
       },
     );
     expect(doc.renderable).toBe(false);
@@ -325,6 +328,7 @@ describe('CLI session transcript detail', () => {
       {
         snapshotId: expect.any(String),
         maxSingleLineBytes: MAX_TRANSCRIPT_SINGLE_LINE_BYTES,
+        latest: true,
       },
     );
   });

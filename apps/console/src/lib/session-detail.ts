@@ -145,6 +145,7 @@ export async function getSessionDetail(
       ? await getSessionTranscript(target.transcriptGcsUri, target.agent, {
           snapshotId: target.snapshotId,
           maxSingleLineBytes: target.maxSingleLineBytes,
+          latest: true,
         })
       : target.status === 'expired'
         ? { events: [], warning: target.warning }

@@ -12,6 +12,7 @@ import type { HookSessionState } from '../hook/hook-state';
 import type { DeliveryLog } from './delivery-agent';
 import type { DeliveryMetrics } from './metrics';
 import type { ForwardResult } from './subscribe-forwarder';
+import type { TerminalLook } from './terminal-status';
 import type { TargetCheck } from './terminal-target';
 
 /**
@@ -142,6 +143,12 @@ export interface SessionAttentionReporterDeps {
   readonly checkTarget: (sessionId: string) => Promise<TargetCheck>;
   /** herdr-core's `terminal.get` for a local address. */
   readonly getTerminal: (address: string) => Promise<HerdrCoreAnswer>;
+  /** Records what the terminal shows and the session's hooks did not
+   * report. It never fails a look. */
+  readonly onLook?: (
+    session: HookSessionState,
+    look: TerminalLook,
+  ) => Promise<void>;
   readonly report: (
     sessionId: string,
     attention: SessionAttention,
@@ -263,12 +270,22 @@ export class SessionAttentionReporter {
     if (this.gone.get(state.sessionId) === state.updatedAt)
       return { attention: 'none' };
     const check = await this.deps.checkTarget(state.sessionId);
-    if (check.kind === 'unavailable') return undefined;
+    if (check.kind === 'unavailable') {
+      if (check.reason === 'codex-not-visible')
+        await this.deps.onLook?.(state, { kind: 'not-visible' });
+      return undefined;
+    }
     if (check.kind === 'gone') {
       this.gone.set(state.sessionId, state.updatedAt);
+      if (
+        check.reason === 'terminal-gone' ||
+        check.reason === 'foreground-changed'
+      )
+        await this.deps.onLook?.(state, { kind: 'gone' });
       return { attention: 'none' };
     }
     this.gone.delete(state.sessionId);
+    if (!check.address) return { attention: 'none' };
     const answer = await this.deps.getTerminal(check.address);
     // Only herdr-core's own word that the terminal is gone clears a wait; a
     // core that does not answer (restarting, say) leaves what stands.
@@ -276,6 +293,11 @@ export class SessionAttentionReporter {
       return answer.error === 'not_found' || answer.error === 'finished'
         ? { attention: 'none' }
         : undefined;
+    await this.deps.onLook?.(state, {
+      kind: 'live',
+      address: check.address,
+      terminal: answer.result,
+    });
     const read = attentionFromTerminal(answer.result);
     return read && { ...read, terminal: check.address };
   }

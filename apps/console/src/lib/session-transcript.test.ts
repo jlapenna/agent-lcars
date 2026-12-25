@@ -233,6 +233,42 @@ describe('getSessionTranscript', () => {
     expect(page2.nextCursor).toBeUndefined();
   });
 
+  it('returns the last messages of a paged OpenCode export from its one parse', async () => {
+    (fetchSessionTranscript as Mock).mockResolvedValue(
+      JSON.stringify({
+        info: { id: 'ses_paged' },
+        messages: Array.from({ length: 5 }, (_, i) => ({
+          info: { role: 'assistant' },
+          parts: [{ type: 'text', text: `turn ${i}` }],
+        })),
+      }),
+    );
+
+    const page1 = await getSessionTranscript(
+      'gs://bucket/paged.export.json',
+      'opencode',
+      { pageEvents: 3, snapshotId: 'snap', latest: true },
+    );
+    // The first page holds turns 0-2; the last messages are past it.
+    expect(page1.hasMore).toBe(true);
+    expect(page1.latest?.map((message) => message.text)).toEqual([
+      'turn 0',
+      'turn 1',
+      'turn 2',
+      'turn 3',
+      'turn 4',
+    ]);
+    expect(page1.latest?.at(-1)?.anchor).toMatch(/^#turn=snap\.1\./u);
+    expect(fetchSessionTranscript).toHaveBeenCalledTimes(1);
+
+    const unasked = await getSessionTranscript(
+      'gs://bucket/paged.export.json',
+      'opencode',
+      { pageEvents: 3 },
+    );
+    expect(unasked.latest).toBeUndefined();
+  });
+
   it('elides a very long transcript that fits on page 1', async () => {
     const lines = Array.from({ length: 500 }, (_, i) =>
       JSON.stringify({

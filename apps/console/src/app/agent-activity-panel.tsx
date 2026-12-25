@@ -1,7 +1,8 @@
-import type {
-  RunStatusClassification,
-  SessionAgent,
-  SessionSource,
+import {
+  isActiveLiveness,
+  type RunStatusClassification,
+  type SessionAgent,
+  type SessionSource,
 } from '@agent-lcars/telemetry';
 import type { StoredPipeline } from '@agent-lcars/work';
 import { Alert, Badge, Text } from '@mantine/core';
@@ -66,7 +67,7 @@ export const RECENT_OUTCOMES_LIMIT = 5;
  * agree on which sessions exist, or an ended session lingers in the detail
  * pane after its row disappears. */
 export function isActiveCliSession(session: CliSession): boolean {
-  return session.liveness === 'live' || session.liveness === 'idle';
+  return isActiveLiveness(session.liveness);
 }
 
 /**
@@ -340,12 +341,3 @@ export function duplicatePipelineSummary(runs: AgentRun[]): string | undefined {
     .map(([pipeline, group]) => `${group.length} ${pipeline}`)
     .join(', ');
 }
-
-// Exported (mirroring PipelineBadge/FleetChip's #3024 precedent) for reuse
-// on the /sessions archive page's liveness column.
-export const LIVENESS_LABELS: Record<CliSession['liveness'], string> = {
-  live: 'live',
-  idle: 'idle',
-  ended: 'ended',
-  stale: 'stale',
-};

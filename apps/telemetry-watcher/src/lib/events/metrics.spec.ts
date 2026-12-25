@@ -23,6 +23,7 @@ describe('DeliveryMetrics', () => {
       'lcars_events_agent_undeliverable_total{reason="foreground-changed"} 0',
     );
     expect(text).toContain('lcars_events_agent_configured 0');
+    expect(text).toContain('lcars_events_agent_notices_socket_up 0');
     expect(text).toContain(
       'lcars_events_agent_last_successful_pull_timestamp_seconds 0',
     );

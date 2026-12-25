@@ -126,9 +126,11 @@ if(process.argv[2]==='--version'){console.log('opencode v'+${JSON.stringify(lock
 const agent={claude:'claude-code',agy:'antigravity'}[command]??command;
 const dir=path.join(process.env.HOME,'.local/state/agent-lcars/spool');
 fs.mkdirSync(dir,{recursive:true});
-const kinds=['start','prompt','tool',...(command==='opencode'?${missingStop ? '[]' : "['stop']"}:command==='agy'?['stop']:['stop','end'])];
+const failing=command==='claude'&&process.env.ANTHROPIC_BASE_URL.endsWith('/failing');
+if(failing)process.exitCode=1;
+const kinds=failing?['start','stop-failed','end']:['start','prompt','tool',...(command==='opencode'?${missingStop ? '[]' : "['stop']"}:command==='agy'?['stop']:['stop','end'])];
 for(const kind of kinds)fs.appendFileSync(path.join(dir,'events.ndjson'),JSON.stringify({
-version:1,agent,kind,sessionId:'owned-session',summary:{sessionId:'owned-session',toolCallCounts:{shell:1}},
+version:1,agent,kind,...(kind==='stop-failed'&&{stopFailure:{reason:'model_not_found'}}),sessionId:'owned-session',summary:{sessionId:'owned-session',toolCallCounts:{shell:1}},
 runner:{runId:'hook-test-run',issueNumber:7,repo:{owner:'hook-test',name:'repo'}}})+'\\n');
 const sessions=path.join(process.env.HOME,'.local/state/agent-lcars/hook-sessions');
 fs.mkdirSync(sessions,{recursive:true});
@@ -588,9 +590,11 @@ if(process.argv[2]==='--version'){console.log('opencode v'+${JSON.stringify(open
 const agent={claude:'claude-code',agy:'antigravity'}[command]??command;
 const dir=path.join(process.env.HOME,'.local/state/agent-lcars/spool');
 fs.mkdirSync(dir,{recursive:true});
-const kinds=['start','prompt','tool','stop',...(['opencode','agy'].includes(command)?[]:['end'])];
+const failing=command==='claude'&&process.env.ANTHROPIC_BASE_URL.endsWith('/failing');
+if(failing)process.exitCode=1;
+const kinds=failing?['start','stop-failed','end']:['start','prompt','tool','stop',...(['opencode','agy'].includes(command)?[]:['end'])];
 for(const kind of kinds)fs.appendFileSync(path.join(dir,'events.ndjson'),JSON.stringify({
-version:1,agent,kind,sessionId:'owned-session',summary:{sessionId:'owned-session',toolCallCounts:{shell:1}},
+version:1,agent,kind,...(kind==='stop-failed'&&{stopFailure:{reason:'model_not_found'}}),sessionId:'owned-session',summary:{sessionId:'owned-session',toolCallCounts:{shell:1}},
 runner:{runId:'hook-test-run',issueNumber:7,repo:{owner:'hook-test',name:'repo'}}})+'\\n');
 const sessions=path.join(process.env.HOME,'.local/state/agent-lcars/hook-sessions');
 fs.mkdirSync(sessions,{recursive:true});

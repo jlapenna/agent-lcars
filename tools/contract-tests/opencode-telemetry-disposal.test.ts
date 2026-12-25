@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import telemetry from '../../agents/opencode/lcars-telemetry/index.js';
+import { attachNotices } from '../../agents/opencode/lcars-telemetry/notices.js';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('node:fs/promises', () => ({
@@ -14,6 +15,12 @@ vi.mock('node:fs/promises', () => ({
   rm: vi.fn(async () => undefined),
   stat: vi.fn(),
   writeFile: vi.fn(async () => undefined),
+}));
+vi.mock('../../agents/opencode/lcars-telemetry/notices.js', () => ({
+  attachNotices: vi.fn(),
+  detachNotices: vi.fn(),
+  noticesAttached: vi.fn(() => false),
+  settleNotices: vi.fn(),
 }));
 
 const payloads: string[] = [];
@@ -124,6 +131,80 @@ it('bounds disposal when the session lookup never answers', async () => {
   expect(writeFile).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['attaches a session once its lookup answers', false, 1],
+  ['does not attach a session after disposal', true, 0],
+])('%s', async (_name, dispose, attached) => {
+  vi.stubEnv('LCARS_RUN_ID', '');
+  const info = { id: 'owned-session', location: { directory: '/owned/work' } };
+  let answer!: (value: typeof info) => void;
+  const lookup = new Promise<typeof info>((resolve) => {
+    answer = resolve;
+  });
+  const cleanup = await telemetry.setup({
+    location: { directory: '/owned/work' },
+    session: { get: vi.fn(() => lookup), context: vi.fn(async () => []) },
+    event: {
+      subscribe: async function* () {
+        yield {
+          type: 'session.execution.started',
+          data: { sessionID: info.id },
+        };
+      },
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const disposal = dispose ? cleanup?.() : undefined;
+  await new Promise((resolve) => setImmediate(resolve));
+  answer(info);
+  await disposal;
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(attachNotices).toHaveBeenCalledTimes(attached);
+  await cleanup?.();
+});
+
+it.each([
+  [
+    'keeps the latest state when lookups answer out of order',
+    undefined,
+    ['working'],
+  ],
+  [
+    'does not attach a session deleted during its lookup',
+    'session.deleted',
+    [],
+  ],
+])('%s', async (_name, last, expected) => {
+  vi.stubEnv('LCARS_RUN_ID', '');
+  const info = { id: 'owned-session', location: { directory: '/owned/work' } };
+  const answers: (() => void)[] = [];
+  const get = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        answers.push(() => resolve(info));
+      }),
+  );
+  const types = ['session.idle', 'session.execution.started', last];
+  const cleanup = await telemetry.setup({
+    location: { directory: '/owned/work' },
+    session: { get, context: vi.fn(async () => []) },
+    event: {
+      subscribe: async function* () {
+        for (const type of types)
+          if (type) yield { type, data: { sessionID: info.id } };
+      },
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const answer of answers.reverse()) {
+    answer();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const states = vi.mocked(attachNotices).mock.calls.map((call) => call[2]);
+  expect([...new Set(states)]).toEqual(expected);
+  await cleanup?.();
+});
+
 it('adds notice context for a completed tool to the running turn', async () => {
   vi.stubEnv('LCARS_RUN_ID', '');
   const notices: string[] = [];
@@ -212,4 +293,55 @@ it('adds notice context for a completed tool to the running turn', async () => {
     tool_response: '{"id":"doc"}',
   });
   await cleanup?.();
+});
+
+it('attaches the open sessions again when OpenCode reloads the plugin', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('LCARS_RUN_ID', '');
+  const setUp = async (directory: string, events: unknown[] = []) => {
+    const cleanup = await telemetry.setup({
+      location: { directory },
+      session: {
+        get: async ({ sessionID }: { sessionID: string }) => ({
+          id: sessionID,
+          location: { directory },
+        }),
+        context: async () => [],
+      },
+      event: {
+        subscribe: async function* () {
+          yield* events;
+        },
+      },
+    } as never);
+    await vi.advanceTimersByTimeAsync(1);
+    return cleanup as () => Promise<void>;
+  };
+  const created = (sessionID: string) => ({
+    type: 'session.created',
+    data: { sessionID },
+  });
+  const attached = () =>
+    vi
+      .mocked(attachNotices)
+      .mock.calls.map(([, id, state]) => `${id}:${state}`);
+
+  const cleanup = await setUp('/a', [
+    created('open'),
+    created('gone'),
+    { type: 'session.deleted', data: { sessionID: 'gone' } },
+  ]);
+  vi.mocked(attachNotices).mockClear();
+  await cleanup();
+  await setUp('/b');
+  expect(attached()).toEqual([]);
+  const reloaded = await setUp('/a');
+  expect(attached()).toEqual(['open:idle']);
+
+  // A later start is not a reload.
+  vi.mocked(attachNotices).mockClear();
+  await reloaded();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await setUp('/a');
+  expect(attached()).toEqual([]);
 });

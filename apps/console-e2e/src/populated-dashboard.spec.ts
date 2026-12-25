@@ -529,19 +529,37 @@ test.describe('populated dashboard', () => {
     const header = page.getByTestId('session-header');
     await expect(header).toBeVisible();
     await expect(header.getByText('agent', { exact: true })).toBeVisible();
+    // The page leads with where the run stands and its task; the figures
+    // wait in Session details, closed on arrival.
+    await expect(page.getByTestId('session-standing')).toBeVisible();
+    await expect(page.getByTestId('session-open-task')).toHaveAttribute(
+      'href',
+      `/task/supersprinklesracing/sprinkles/${E2E_ITEM_NUMBERS.silentError}`,
+    );
+    const details = page.getByTestId('session-details');
+    await expect(
+      details.getByText('Cost-weighted tokens', { exact: true }),
+    ).toBeHidden();
+    await expect(async () => {
+      if (!(await details.evaluate((node: HTMLDetailsElement) => node.open)))
+        await details.getByText('Identity, usage and environment').click();
+      await expect(details.getByText('claude-opus-5')).toBeVisible({
+        timeout: 1_000,
+      });
+    }).toPass();
     // The stat grid, rendered against a real doc rather than a unit-test
     // fixture: model, turns, tokens, cost, and the issue-agent-only Run /
     // Issue links.
-    await expect(header.getByText('claude-opus-5')).toBeVisible();
+    await expect(details.getByText('claude-opus-5')).toBeVisible();
     // `exact`, and the post-#111 label: the stat grid now says
     // "Cost-weighted tokens", so a substring match on "Cost" hits that
     // label, the "Cost" field, and the weighted total in the value itself.
     await expect(
-      header.getByText('Cost-weighted tokens', { exact: true }),
+      details.getByText('Cost-weighted tokens', { exact: true }),
     ).toBeVisible();
-    await expect(header.getByText('Cost', { exact: true })).toBeVisible();
+    await expect(details.getByText('Cost', { exact: true })).toBeVisible();
     await expect(
-      header.getByRole('link', {
+      details.getByRole('link', {
         name: `GitHub #${E2E_ITEM_NUMBERS.silentError}`,
         exact: true,
       }),

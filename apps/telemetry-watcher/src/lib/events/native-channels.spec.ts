@@ -267,6 +267,39 @@ describe('attached session over the socket', () => {
     await vi.waitFor(() => expect(channels.counts().size).toBe(0));
   });
 
+  it('retries from the start again after each time it attached', async () => {
+    const delays: number[] = [];
+    const real = globalThis.setTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: () => void,
+      ms: number,
+    ) => {
+      if (ms >= 1000 && ms <= 30_000) delays.push(ms);
+      return real(fn, ms / 100);
+    }) as typeof setTimeout);
+    try {
+      const agent = async () => {
+        const { channels } = attachable();
+        server = await serveNotices(socket(), channels, vi.fn());
+        return channels;
+      };
+      let channels = await agent();
+      client.attachNotices('opencode', SESSION, 'idle', () => undefined);
+      const attached = () =>
+        vi.waitFor(() => expect(channels.counts().size).toBe(1));
+      await attached();
+      await server?.close();
+      await vi.waitFor(() => expect(delays).toContain(4000));
+      channels = await agent();
+      await attached();
+      delays.length = 0;
+      await server?.close();
+      await vi.waitFor(() => expect(delays).toContain(1000));
+    } finally {
+      vi.mocked(globalThis.setTimeout).mockRestore();
+    }
+  });
+
   it('never attaches a dispatched run', async () => {
     vi.stubEnv('LCARS_RUN_ID', 'run-1');
     const { channels } = attachable();
