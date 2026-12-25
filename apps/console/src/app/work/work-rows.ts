@@ -30,13 +30,16 @@ export interface WorkRow {
 /** One line of the agent's own words for a list row, or nothing when the
  *  text is a command, a bare link or only markup. */
 export function preview(text?: string): string | undefined {
+  // A row shows 240 characters. Bound the input first: a comment body can
+  // be long and is written by whoever can comment.
   const plain = text
-    ?.split('\n')
+    ?.slice(0, 2000)
+    .split('\n')
     .map((line) =>
       line
         // Block markers: headings, quotes, list bullets, numbered items.
         .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/!?\[([^[\]]{0,300})\]\([^()]{0,2000}\)/g, '$1')
         .replace(/https?:\/\/\S+/g, '')
         .replace(/[*_`~]{1,3}/g, '')
         .trim(),

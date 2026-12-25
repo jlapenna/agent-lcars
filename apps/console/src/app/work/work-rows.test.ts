@@ -60,6 +60,12 @@ it('previews prose and drops commands, links and markup', () => {
   ).toEqual([undefined, undefined, undefined, undefined]);
 });
 
+it('reads only the start of a long message', () => {
+  // Unbounded, the link pattern is quadratic on this input and times out.
+  expect(preview('['.repeat(200_000))).toBeUndefined();
+  expect(preview('word '.repeat(50_000))).toHaveLength(240);
+});
+
 it('leads a parked row with its question and a failed row with its task', () => {
   expect(
     nativeRow(queueEntry(withResult('parked', 'Firestore or GitHub?'))),
