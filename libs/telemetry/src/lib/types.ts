@@ -320,6 +320,10 @@ interface BaseSessionDoc {
   resolvedModel?: string;
   permissionMode?: string;
   title?: string;
+  /** Where `title` came from. Only `declared` is the operator's or agent's
+   * own statement; the others are taken from the conversation. Absent on
+   * documents written before the field existed: treat as not declared. */
+  titleSource?: SessionTitleSource;
   /** See {@link SessionSummary.status}. Rendered under the title with its
    * own age; hidden entirely once `liveness` is `ended` (a console
    * concern — see `SessionSummary.status`'s doc comment for the
@@ -462,6 +466,7 @@ export type ClearableSessionField =
   | 'herdrPaneId'
   | 'status'
   | 'statusUpdatedAt'
+  | 'titleSource'
   | 'resolvedModel'
   | 'codexUsage'
   | 'cliTranscriptArchive'

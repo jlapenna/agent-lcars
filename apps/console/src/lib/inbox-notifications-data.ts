@@ -7,7 +7,7 @@ import {
   inboxCardKey,
   inboxCardSignature,
   nativeDecisionRun,
-  sessionCardTitle,
+  sessionCardNotificationTitle,
 } from '../app/inbox-card';
 import { context as workContext } from '../app/work/context';
 import { auth } from '../auth';
@@ -67,7 +67,13 @@ export function notificationDecisions(
 ): NotificationDecisionSnapshot[] {
   return cards.flatMap((card) => {
     if ('session' in card) {
-      const title = compactText(sessionCardTitle(card), NOTIFICATION_TITLE_MAX);
+      // Only a title the session declared: one its harness took from the
+      // conversation (Codex's is the first user message) would put message
+      // text on a lock screen.
+      const title = compactText(
+        sessionCardNotificationTitle(card),
+        NOTIFICATION_TITLE_MAX,
+      );
       return [
         {
           id: inboxCardKey(card),

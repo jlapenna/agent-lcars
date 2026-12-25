@@ -93,6 +93,9 @@ export async function readSessionAttentionCards(
             host: entry.host,
             attention: entry.attention,
             since: entry.since,
+            ...(doc.titleSource === 'declared' && {
+              titleDeclared: true as const,
+            }),
           },
         ];
       }),

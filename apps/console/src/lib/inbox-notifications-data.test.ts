@@ -77,11 +77,12 @@ const native = (
 const waitingSession = (
   attention: 'blocked' | 'waiting',
   sessionId = 's1',
+  title: { text?: string; declared?: boolean } = {},
 ): InboxCard =>
   ({
     session: {
       sessionId,
-      title: 'Fix the importer',
+      title: title.text ?? 'Fix the importer',
       status: 'SESSION_STATUS_TEXT',
       agent: 'claude-code',
       liveness: 'idle',
@@ -89,6 +90,7 @@ const waitingSession = (
     host: 'pike',
     attention,
     since: '2026-10-10T01:00:00.000Z',
+    ...(title.declared !== false && { titleDeclared: true }),
   }) as InboxCard;
 
 describe('notification authorization and privacy', () => {
@@ -144,6 +146,41 @@ describe('notification authorization and privacy', () => {
     ]);
     expect(JSON.stringify(snapshot)).not.toContain('SESSION_STATUS_TEXT');
   });
+  it('never puts a title taken from the conversation in a notification', async () => {
+    mocks.native.mockResolvedValue([]);
+    // Codex titles a session with its first user message.
+    mocks.attention.mockResolvedValue({
+      cards: [
+        waitingSession('waiting', 's1', {
+          text: 'FIRST_USER_MESSAGE with a customer name',
+          declared: false,
+        }),
+        waitingSession('blocked', 's2', {
+          text: 'FIRST_USER_MESSAGE with a customer name',
+          declared: false,
+        }),
+      ],
+      available: true,
+      warnings: [],
+    });
+    const snapshot = await loadInboxNotificationSnapshot();
+    expect(snapshot.decisions).toEqual([
+      {
+        id: 'session:s1',
+        generation: 'waiting|2026-10-10T01:00:00.000Z',
+        title: 'Session on pike',
+        decision: 'Finished a turn on pike',
+      },
+      {
+        id: 'session:s2',
+        generation: 'blocked|2026-10-10T01:00:00.000Z',
+        title: 'Session on pike',
+        decision: 'Waiting on an approval or question on pike',
+      },
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain('FIRST_USER_MESSAGE');
+  });
+
   it('snoozes one wait of a session and notifies again for its next one', async () => {
     mocks.native.mockResolvedValue([]);
     const card = waitingSession('waiting');

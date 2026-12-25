@@ -60,6 +60,10 @@ export interface SessionAttentionCard {
   attention: SessionAttentionNeed;
   /** When the session entered that state. */
   since: string;
+  /** The session set its own title (`lcars session title`). A title its
+   * harness inferred or generated comes from the conversation, so only a
+   * declared one may leave the Inbox for an OS notification. */
+  titleDeclared?: true;
   /** The session's preview, rendered on the server: its live view link is
    * built from deployment configuration the browser does not hold. */
   detail?: ReactNode;
@@ -72,6 +76,16 @@ export const SESSION_CARD_KEY_PREFIX = 'session:';
 /** A transcript id is a routing key, not a label. */
 export function sessionCardTitle(card: SessionAttentionCard): string {
   return card.session.title ?? card.session.branch ?? `Session on ${card.host}`;
+}
+
+/** What an OS notification may call the session: the title it declared,
+ * never one taken from its messages. */
+export function sessionCardNotificationTitle(
+  card: SessionAttentionCard,
+): string {
+  return (
+    (card.titleDeclared && card.session.title) || `Session on ${card.host}`
+  );
 }
 
 export function sessionCardReason(card: SessionAttentionCard) {

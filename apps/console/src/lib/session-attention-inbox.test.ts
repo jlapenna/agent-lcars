@@ -110,6 +110,35 @@ describe('readSessionAttentionCards', () => {
     expect(unnamed.result.cards[0]?.session).not.toHaveProperty('herdrPaneId');
   });
 
+  it('marks only a title the session declared, not one its harness took from the conversation', async () => {
+    const { result } = await read(
+      [
+        cliSession('declared', { titleSource: 'declared' }),
+        cliSession('inferred', { titleSource: 'inferred' }),
+        cliSession('generated', { titleSource: 'generated' }),
+        cliSession('unknown'),
+      ],
+      ['declared', 'inferred', 'generated', 'unknown'].map((sessionId) => ({
+        sessionId,
+      })),
+    );
+    expect(
+      Object.fromEntries(
+        result.cards.map((card) => [
+          card.session.sessionId,
+          card.titleDeclared,
+        ]),
+      ),
+    ).toEqual({
+      declared: true,
+      inferred: undefined,
+      generated: undefined,
+      unknown: undefined,
+    });
+    // The Inbox still shows every title.
+    expect(result.cards.every((card) => card.session.title)).toBe(true);
+  });
+
   it('lists a session whose host telemetry spells with capitals', async () => {
     const { result } = await read(
       [cliSession('s1', { host: 'Pike' })],

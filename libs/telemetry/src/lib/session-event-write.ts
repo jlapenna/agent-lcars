@@ -36,6 +36,7 @@ export function summaryFromSessionDoc(doc: SessionDoc): SessionSummary {
     ...(doc.resolvedModel && { resolvedModel: doc.resolvedModel }),
     ...(doc.permissionMode && { permissionMode: doc.permissionMode }),
     ...(doc.title && { title: doc.title }),
+    ...(doc.title && doc.titleSource && { titleSource: doc.titleSource }),
     ...(doc.status &&
       doc.statusUpdatedAt && {
         status: doc.status,
