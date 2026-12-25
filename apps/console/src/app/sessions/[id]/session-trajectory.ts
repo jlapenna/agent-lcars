@@ -7,7 +7,7 @@ import type {
 } from '@assistant-ui/trajectory';
 import { foldKeyOf, stepToTree, toTree } from '@assistant-ui/trajectory/tree';
 
-function toolArguments(input: string): Record<string, unknown> {
+export function toolArguments(input: string): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(input);
     if (value && typeof value === 'object' && !Array.isArray(value))

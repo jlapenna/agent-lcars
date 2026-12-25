@@ -1,0 +1,71 @@
+import { DISPATCH_PIPELINES } from '@agent-lcars/dispatch-contracts';
+import { describe, expect, it } from 'vitest';
+
+import { getTranscriptAdapter } from '../transcript-adapter';
+import {
+  HARNESS_CAPABILITIES,
+  HARNESS_LIFECYCLE,
+  HARNESS_SUBAGENTS,
+  HARNESS_TRANSCRIPT,
+  isHarnessGap,
+} from './index';
+
+/** Every value in a record, with the path that reached it. */
+function leaves(value: unknown, path: string): [string, unknown][] {
+  if (typeof value !== 'object' || value === null) return [[path, value]];
+  return Object.entries(value).flatMap(([key, child]) =>
+    leaves(child, `${path}.${key}`),
+  );
+}
+
+describe('harness capability record', () => {
+  it.each(Object.entries(HARNESS_CAPABILITIES))(
+    'covers every dispatch pipeline in %s',
+    (name, facet) => {
+      expect(Object.keys(facet).sort()).toEqual([...DISPATCH_PIPELINES].sort());
+      // An empty name or gap records nothing.
+      const blank = leaves(facet, name)
+        .filter(
+          ([, value]) => value === undefined || value === null || value === '',
+        )
+        .map(([path]) => path);
+      expect(blank).toEqual([]);
+    },
+  );
+
+  it.each(DISPATCH_PIPELINES)('has a transcript adapter for %s', (pipeline) => {
+    const { agent } = HARNESS_TRANSCRIPT[pipeline];
+    expect(getTranscriptAdapter(agent)?.agent).toBe(agent);
+  });
+
+  it.each(DISPATCH_PIPELINES)(
+    'reports start, prompt, tool and stop for %s, and end unless it is a gap',
+    (pipeline) => {
+      const { events, sessionEnd } = HARNESS_LIFECYCLE[pipeline];
+      const kinds = new Set(
+        events.filter((event) => !event.subagent).map((event) => event.kind),
+      );
+      expect([...kinds].sort()).toEqual(
+        [
+          'start',
+          'prompt',
+          'tool',
+          'stop',
+          ...(isHarnessGap(sessionEnd) ? [] : ['end']),
+        ].sort(),
+      );
+    },
+  );
+
+  it.each(DISPATCH_PIPELINES)(
+    'registers a child event for %s exactly when it collects children',
+    (pipeline) => {
+      const { collection } = HARNESS_SUBAGENTS[pipeline];
+      expect(
+        HARNESS_LIFECYCLE[pipeline].events
+          .filter((event) => event.subagent)
+          .map((event) => event.native),
+      ).toEqual(isHarnessGap(collection) ? [] : [collection.event]);
+    },
+  );
+});

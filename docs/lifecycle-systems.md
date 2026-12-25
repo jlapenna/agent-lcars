@@ -706,6 +706,156 @@ management was retired in that issue's Phase 3. What remains:
 See [Deployment boundary](deployment-boundary.md) for credential and
 runner-variable ownership.
 
+## Provider drive
+
+Status: specified, not yet implemented. Until a harness is armed (see
+[Rollout](#rollout)) its runs use the one-shot CLI described in the
+[runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
+
+The direct runner starts each provider round through a **driver**, a Node
+process that speaks the harness's own programmatic protocol. The driver
+replaces only the CLI command inside a round. The QueueExecutor, Job shape,
+bootstrap, credentials, Hindsight, prompts, session restore, the single
+correction round, the deliverable verifier, provider-limit fallback and
+`sidecar-lifecycle.sh finalize` keep their existing owners and order. One
+driver serves one round and exits with it; a correction round starts a new
+driver on the same session.
+
+### Harness modes
+
+Each mode was exercised on 2026-12-25 with a message sent while a shell tool
+was running, and separately with an interrupt during a running tool. "Same
+work" means the running tool finished and the answer followed the new message.
+
+| Harness  | Mode                                                      | Version probed | Steer during a tool                                                     | Interrupt                                      |
+| -------- | --------------------------------------------------------- | -------------- | ----------------------------------------------------------------------- | ---------------------------------------------- |
+| Claude   | Agent SDK streaming input, running the image's pinned CLI | 2.1.358        | User message, default priority: same turn                               | `interrupt()`; result `error_during_execution` |
+| Codex    | `codex app-server` over stdio                             | 0.180.0        | `turn/steer` with `expectedTurnId`: same turn                           | `turn/interrupt`; turn status `interrupted`    |
+| OpenCode | `opencode serve` HTTP API on loopback                     | 2.6.7          | `POST /api/session/{id}/prompt` with `delivery: steer`: same execution  | `POST /api/session/{id}/interrupt`             |
+| agy      | `agy acp` over stdio                                      | 1.6.4          | Second `session/prompt`: same work; the first prompt returns `end_turn` | `session/cancel`; stop reason `cancelled`      |
+| Pi       | `pi --mode rpc`                                           | 1.11.0         | `steer`: same run, after the current tool calls                         | `abort`, then `agent_settled`                  |
+
+The probes used workstation binaries; the image pins Claude 2.1.355, Codex
+0.179.0 and agy 1.6.3. The runner image's build gate must therefore repeat the
+steer and interrupt checks against its own pinned binaries, using the local fake
+provider where the harness supports one.
+
+Constraints these probes established:
+
+- The Claude probe spoke the CLI's stream-json protocol, which the Agent SDK
+  wraps. The SDK must use the image's pinned CLI, never a bundled second copy.
+- OpenCode's ACP server refuses a second prompt during a turn, so OpenCode
+  uses its HTTP API. The server binds loopback with a random per-round
+  password.
+- With agy, a prompt response does not mean the work is finished. The round
+  ends when every prompt sent has returned. An agy conversation started by the
+  CLI resumed over ACP, and its hooks fired there.
+- Pi and agy take no message ID from the caller, so delivery to them is
+  confirmed by the command response, or by the superseded prompt's return.
+
+The per-harness channel (mode, steer, interrupt, whether a caller message ID
+is echoed) belongs in the shared harness capability record,
+`libs/telemetry/src/lib/harness/`. Workstation notice delivery and the driver
+read the same entry; neither keeps its own list.
+
+### Round contract
+
+The driver takes the prompt from a private file, the session to resume and the
+round's remaining time. It produces:
+
+- the final assistant message in `LAST_MESSAGE_FILE`;
+- the harness's session ID, reported by the protocol rather than discovered by
+  comparing directories, for the correction round;
+- the harness's structured errors in `PROVIDER_FAILURE_FILE`, which the
+  existing provider-limit and capacity classification reads. Assistant text and
+  tool output never enter that file;
+- the exit status the runner already interprets: 0 for a completed turn, 124
+  at the deadline, 143 after a cancel, and nonzero for a failed turn.
+
+The driver observes provider start exactly as `provider-process.mjs` does. It
+approves tool permissions the way the CLI flags do today. Reviews keep their
+effort settings and wait for background children.
+
+### Control stream
+
+`GET /api/work/v1/runs/{runId}/control` is a server-sent event stream
+authenticated by the run token. The Console holds a Firestore listener on the
+run and its task, and sends:
+
+- `steer`: `{ id, kind: reply | event, text }`, for each message waiting for
+  this run;
+- `interrupt`: `{ reason }`, when the run is canceled, settled or no longer
+  holds its task. A token that matches a run already settled gets this event,
+  not an authentication error, so a reconnecting driver still stops.
+
+The server ends each stream before the hosting request timeout and the driver
+reconnects; every connection starts from current state, so nothing depends on
+having seen an earlier event. There is no polling. Losing the stream leaves the
+run working without steering; it never fails or stops a run. An open stream
+keeps a Console instance billed, so it is held only while a provider round
+runs, and concurrent runs share an instance.
+
+`POST /api/work/v1/runs/{runId}/control/ack` records the IDs the harness
+accepted. An acknowledged message leaves the waiting list and is recorded on
+the run. Delivery is at least once: a worker lost between acceptance and
+acknowledgement can cause a repeat in the next run.
+
+### What can steer a run
+
+| Input                                         | While a driven run is live                                | If the run settles before accepting it                     |
+| --------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
+| Event for native Work with a run subscription | Taken from the existing `eventResumes.pending` list       | Existing [event-resume](#event-resume-for-dispatched-work) |
+| Tagged GitHub reply, or Console or API reply  | Queued for the run after the ordinary reply authorization | Admitted as an ordinary reply run                          |
+| Cancel, supersede or loss of the task         | `interrupt`                                               | Not applicable                                             |
+
+- A reply that asks for a different provider, or for a fresh session, is not a
+  steer; the existing busy handling applies.
+- Review runs and repository-job occurrences accept `interrupt` only. A review
+  judges a fixed commit, and an occurrence runs a pinned definition.
+- A steer can change what the agent works on. It cannot change the
+  deliverable, attempt, deadline or authority of the run.
+- At most eight messages wait for a run. A further reply is refused as busy.
+- A run on the one-shot CLI is not steerable, and replies to it are refused as
+  busy exactly as today.
+
+### Cancel
+
+On `interrupt`, or on `SIGTERM` to the worker, the driver interrupts the
+harness natively, waits a bounded time for the turn to settle, then terminates
+the process group. The runner then drains hook events and runs `finalize`, so a
+canceled run has its archive and authoritative ended doc. The Console already
+settled the run, so its completion callback is refused as before. Codex still
+persists its rotated credential before exit. The Pod's termination grace period
+must cover interrupt, credential persistence and finalize; QueueExecutor
+retirement of the settled claim is unchanged and remains the backstop.
+
+### Resource envelope
+
+The driver and any harness server run inside the existing worker container and
+count toward its unchanged limits. Peak resident memory of the whole process
+tree on a trivial prompt, one-shot against driven: Claude 176 and 245 MiB,
+Codex 482 and 553 MiB, agy 505 and 531 MiB. The driven figures include the
+probe's own Node process. OpenCode's `run --standalone` already starts a
+private server; OpenCode and Pi are measured before they are armed. A harness
+that does not fit its lane is a blocker to report, not a reason to raise the
+limit.
+
+### Rollout
+
+`AGENT_LCARS_RUNNER_DRIVE_<PIPELINE>_ARMED` in the Console's configuration
+arms one harness: missing means disarmed, and only `true` arms it. The Console
+puts the decision in the run brief, so a run never changes path midway, and an
+older worker image ignores the field and uses the CLI. The worker reports the
+path it used with its provider-start heartbeat, and the run shows it.
+
+A harness is proven when real work, chosen under the
+[development proof policy](testing-policy.md#development-proof-uses-real-work),
+has shown on the deployed image a verified deliverable, a steer that reached
+the running session, a cancel with a finalized archive, a same-provider resume,
+and correct classification of a provider limit from the harness's recorded
+error. Then its CLI path and its flag are deleted together. The driver never
+falls back to the CLI within a run.
+
 ## Related documentation
 
 | Topic                     | Document                                                        |

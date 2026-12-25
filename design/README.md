@@ -152,6 +152,11 @@ Decisions the prototype already carries:
   when available, and **Show full timeline** to resume ordinary paging.
   Distinguish prompts and closing replies. Summarize adjacent completed
   tools in expandable rows and leave failures and pending calls visible.
+  Place a collapsed **Session outline** above the timeline. Show numbered
+  jumps with short labels for prompts, replies, failures and subagents.
+  Open the selection in context with a visible focus indicator. Keep long
+  commands and file changes within the panel, mark failures in text and
+  color, and let users expand the recorded output.
   Session detail keeps the loaded-event controls
   and offers **Search full archive** and **Export full ATIF** while pages
   remain. Show progress and **Cancel** in place during a full read.

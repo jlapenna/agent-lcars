@@ -13,15 +13,23 @@ export function loadedEvents(entries: TimelineEntry[]): Event[] {
   );
 }
 
-type Row = { event: Event; tool?: string; failure: boolean; depth: number };
+export type TimelineRow = {
+  subagentStart?: boolean;
+  event: Event;
+  tool?: string;
+  failure: boolean;
+  depth: number;
+};
 
 export function timelineRows(events: Event[]) {
-  const rows: Row[] = [];
+  const rows: TimelineRow[] = [];
   function visit(items: Event[], depth: number) {
     const pending = new Map<string | number, string | undefined>();
     for (const event of items) {
       if (event.kind === 'sidechain-group') {
+        const start = rows.length;
         visit(event.events, depth + 1);
+        if (rows[start]) rows[start].subagentStart = true;
         continue;
       }
       let tool: string | undefined;
@@ -53,7 +61,7 @@ export function timelineRows(events: Event[]) {
 }
 
 export function matchesRow(
-  { event, tool }: Row,
+  { event, tool }: TimelineRow,
   query: string,
   toolFilter: string,
 ) {

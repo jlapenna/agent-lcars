@@ -134,6 +134,43 @@ Non-goals:
 | Codex 0.162.1       | `~/.codex/hooks.json`, `<repo>/.codex/hooks.json`, `requirements.toml` (managed) | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop`, `Interrupt`, `SessionEnd` | Same field names plus `model`, `turn_id`; under `codex exec` `transcript_path` was a real rollout file (verified). Command hooks accept `"async": true` (docs; up to eight background hooks per session). Non-managed hooks need trust against their hash; `--dangerously-bypass-hook-trust` for automation. `SessionEnd` max 3 s. |
 | OpenCode 2.4.4      | plugin in `~/.config/opencode/plugins/` or `opencode.json` `plugin: [...]`       | `session.*` events from `ctx.event.subscribe` (mapping below)                                        | In-process JS (`setup(ctx)`). Reads the session through the SDK client, writes an export-shaped `{info, messages}` snapshot to a private temp file, and hands it to `lcars hook opencode` as `transcript_path` for `opencodeAdapter` to reduce.                                                                                    |
 | Antigravity         | `~/.gemini/config/hooks.json` (`$ANTIGRAVITY_CONFIG_DIR/hooks.json`)             | `SessionStart`, `PreInvocation`, `PostToolUse`, `Stop`                                               | stdin JSON uses `conversationId`, `transcriptPath`, `workspacePaths`, `modelName` and `terminationReason`; `lcars hook agy` normalizes them. `PreInvocation` maps to the prompt event. There is no `SessionEnd`.                                                                                                                   |
+| Pi 1.11.0           | extension in `${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions/lcars-telemetry.ts` | `session_start`, `agent_start`, `tool_execution_end`, `agent_settled`, `session_shutdown`            | In-process TypeScript. Hands each event to `lcars hook pi`; see [Pi sessions](#pi-sessions).                                                                                                                                                                                                                                       |
+
+### 3.1 Harness capability record
+
+`libs/telemetry/src/lib/harness/` is the typed source for how the five
+harnesses (`claude`, `codex`, `opencode`, `agy`, `pi`) differ. Code that needs
+one of these facts reads the record; it does not add another
+`runtime === '...'` branch or a second list of harness names.
+
+The record is one table per topic, each a `Record<AgentPipeline, ...>` in its
+own file. `HARNESS_CAPABILITIES` composes them:
+
+| Facet         | Records                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------ |
+| `cli`         | Command name, permission-skipping flags, interactive and headless resume arguments                     |
+| `context`     | How LCARS puts event notices and artifact context in front of the model during a turn                  |
+| `integration` | Settings hooks, plugin or extension; the installed file and the variable that relocates it             |
+| `lifecycle`   | Each native event LCARS uses, the hook name it is reported as, its `SessionEventKind`, and session end |
+| `subagents`   | Whether child sessions are collected, and whether a child's tool call keeps its parent live            |
+| `terminal`    | How a running session is addressed, and how its screen status is interpreted                           |
+| `transcript`  | The `SessionAgent` whose adapter reads it, its format, and any lookup by session id                    |
+
+Rules:
+
+- A harness that offers no mechanism records `{ gap: '<evidence>' }`, naming
+  the version or document checked. An absent, `false` or empty value is not a
+  gap. Current gaps are Antigravity session end and subagents, OpenCode and Pi
+  subagents, and Pi turn context.
+- A new capability is a new facet file plus one line in
+  `HARNESS_CAPABILITIES`. TypeScript rejects a facet that omits a harness, and
+  `harness-capabilities.spec.ts` compares every facet with
+  `DISPATCH_PIPELINES`, so a harness added to `AgentPipeline` cannot merge
+  with a partial record.
+- The record is data with no Node imports, so the Console can read it. Import
+  the one facet you need in client code.
+- Names, labels, reply commands and bot logins stay in
+  `libs/dispatch-contracts/src/pipelines.ts`.
 
 Rejected: Claude Code `type: "http"` hooks posting straight to LCARS. They
 would send `prompt`/`tool_input` bodies off-host, cannot compute tokens
@@ -317,6 +354,27 @@ runtime, clientVersion }` records provenance.
   draining the hook spool before writing the final doc.
 
 In-Flight UI latency improves from a 10 s tick to the hook (seconds).
+
+**Driven runs (specified, not yet implemented).** On a run started through the
+[provider drive](lifecycle-systems.md#provider-drive), the driver already
+receives every message, tool call, tool result and usage record. It feeds each
+one once into the harness's existing adapter, which gains an incremental form
+(`push` one record, read the current summary), and writes the resulting
+`SessionEventV1` to the same spool. The flusher, throttle, ordering, session
+doc and privacy rules above are unchanged.
+
+- For the driven session, the `lcars hook` client records nothing: one writer
+  owns each session's `seq`. It still runs its non-telemetry work, such as
+  artifact handling, and still reports sessions the driver does not see,
+  including native children.
+- The driver converts a protocol record to the shape the adapter already
+  reads. There is no second reducer per harness.
+- A harness moves to driver telemetry only when the streamed summary equals
+  the summary reduced from the transcript of the same recorded session. Until
+  then its driven runs keep hook telemetry. A field the protocol does not carry
+  is recorded as a gap in the harness capability record.
+- `finalize` still reads the whole transcript once, after the provider exits,
+  and writes the authoritative ended doc and GCS archive.
 
 ### 4.6 Workstation distribution (homegit)
 

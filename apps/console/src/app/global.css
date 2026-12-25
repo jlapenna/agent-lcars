@@ -334,6 +334,53 @@ body:has(.console-header[data-current='costs']:not([data-streaming-fallback]))
   [data-slot='trajectory-transcript-task-state'][data-state='running'] {
   display: none;
 }
+.lcars-command-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  color: var(--mantine-color-text);
+}
+.lcars-trajectory
+  :is(
+    [data-slot='trajectory-transcript-command'],
+    [data-slot='trajectory-transcript-diff']
+  ) {
+  background: var(--lcars-surface-raised);
+  border-radius: var(--mantine-radius-sm);
+  padding: var(--mantine-spacing-xs);
+  max-width: 100%;
+  overflow-x: auto;
+}
+.lcars-trajectory [data-status='failed'],
+.lcars-transcript-disclosure[data-failed] {
+  border-inline-start: 3px solid var(--mantine-color-error);
+}
+.lcars-trajectory [aria-haspopup='dialog']:focus-visible {
+  outline: 2px solid var(--lcars-focus);
+  outline-offset: -2px;
+}
+.lcars-session-outline {
+  background: var(--lcars-surface-raised);
+  padding: var(--mantine-spacing-xs);
+  border: 1px solid var(--mantine-color-default-border);
+}
+.lcars-session-outline > button {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: var(--mantine-spacing-xs);
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: var(--mantine-spacing-xs);
+  text-align: start;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.lcars-session-outline > button:is(:hover, :focus-visible) {
+  background: var(--mantine-color-default-hover);
+  outline: 2px solid var(--lcars-focus);
+}
 .lcars-trajectory-sections {
   width: 100%;
   display: grid;
