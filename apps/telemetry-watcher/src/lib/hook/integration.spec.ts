@@ -849,7 +849,7 @@ describe('lcars integration', () => {
     expect(stdout).toHaveBeenCalledWith(
       expect.stringContaining('codex: installed'),
     );
-    expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v6)');
+    expect(stdout).toHaveBeenCalledWith('opencode: installed (plugin v7)');
     expect(stdout).toHaveBeenCalledWith('pi: installed (plugin v4)');
     expect(stdout).toHaveBeenCalledWith('codex MCP server: registered');
     expect(stdout).toHaveBeenLastCalledWith('pi MCP server: registered');
@@ -886,7 +886,7 @@ describe('lcars integration', () => {
     expect(installIntegration('opencode', home, env)).toMatchObject({
       runtime: 'opencode',
       stubInstalled: true,
-      stubVersion: 6,
+      stubVersion: 7,
       installed: true,
     });
     expect(fs.readFileSync(pluginPath, 'utf8')).toBe(OPENCODE_TELEMETRY_PLUGIN);

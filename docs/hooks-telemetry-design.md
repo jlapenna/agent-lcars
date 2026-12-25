@@ -407,10 +407,14 @@ doc and privacy rules above are unchanged.
 
 ### 4.6 Workstation distribution (homegit)
 
-- `dot_claude/modify_settings.json` MANAGED gains the hook entries in
-  section 5.1. Existing tmux/herdr hooks are untouched; entries merge.
-- `dot_codex/modify_hooks.json` gains section 5.2; it appends per-event
-  groups and preserves user groups (verified in its `main()`). Trust: Codex
+- The hook entries in sections 5.1 and 5.2 are written by
+  `lcars integration install`, which homegit's
+  `run_onchange_after_36-homegit-lcars-integration` runs again whenever the
+  installed CLI's `REVISION` changes, so a new entry needs no homegit change.
+  homegit does not manage these entries: `dot_claude/modify_settings.json` and
+  `dot_codex/modify_hooks.json` keep the installer's groups, drop repeated
+  ones, and merge homegit's own tmux and herdr hooks beside them.
+- Trust: Codex
   persists `[hooks.state."<hooks.json path>:<event_snake_case>:<group>:<hook>"]
 trusted_hash = "..."` in `~/.codex/config.toml`, and homegit's
   `homegit-codex-config` helper already overlays `config.desired.toml`
@@ -460,14 +464,10 @@ them:
   and registers the [LCARS MCP server](mcp-server.md#3-registration).
   For Claude, Codex and Antigravity it writes the launcher script, idempotently, with `# LCARS_INTEGRATION_ID` /
   `# LCARS_INTEGRATION_VERSION` headers so `lcars integration status` can
-  report an outdated or hand-edited install, and appends the hook entries on
-  hosts nobody else manages. On homegit-managed hosts the entries live in
-  homegit's managed hook JSON instead, because `modify_settings.json`
-  replaces the whole `hooks` key on every apply and would erase anything the
-  installer added; the entries are constant strings, so both owners agree
-  byte for byte. homegit's `run_onchange_after_35-homegit-lcars-telemetry`
-  runs the installer for the stub, writes `writer-key.json` from the
-  `AGENT_TELEMETRY_WRITER_KEY_JSON_B64` secret, and seeds `config.json`.
+  report an outdated or hand-edited install, and appends the hook entries,
+  on homegit-managed hosts too (section 4.6). homegit's
+  `run_onchange_after_35-homegit-lcars-telemetry` writes `writer-key.json` from the
+  `AGENT_TELEMETRY_WRITER_KEY_JSON_B64` secret, seeds `config.json` and runs the installer.
   `uninstall` removes exactly what `install` added and nothing else.
 - **Constant hook entry, versioned script.** The settings entry invokes the
   versioned stub with the runtime (and event or `notice`):
@@ -641,6 +641,9 @@ second one.
 The event goes to the same spool under the same per-session lock and `seq`, so
 hooks and the terminal can report the same block in either order.
 `lcars_events_agent_terminal_observations_total{kind}` counts these events.
+A change that could not be recorded (a lock timeout, a full disk) is tried
+again on the next look. That includes a blocked session's terminal that is
+gone, which is looked at until its `end` is recorded.
 
 A Codex dialog hides the status line that names its thread. The agent therefore
 remembers the terminal it last saw a thread in, and keeps using it while that
@@ -990,6 +993,9 @@ same hook names and hands each to a detached `lcars hook opencode`:
 | `session.deleted` (lifecycle-only, see the top)                    | `SessionEnd`                                     |
 
 A permission or form in a subagent session is reported for its root session.
+The client drops a block for a session it has no state for, so the plugin holds
+a session's prompts and answers until the client that took its first report has
+exited. Each keeps the time it happened.
 
 After each tool the plugin also runs `lcars hook notice` and hands the context it
 prints to the running turn with `ctx.session.synthetic` (`delivery: 'steer'`),
