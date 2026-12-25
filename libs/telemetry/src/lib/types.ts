@@ -1,3 +1,4 @@
+import type { SessionBlock, SessionStopFailure } from './session-attention';
 import type { SessionPlan } from './session-plan';
 
 export type SessionSource = 'cli' | 'issue-agent';
@@ -254,7 +255,8 @@ export interface ReduceTranscriptOptions {
   filePath?: string;
 }
 
-export type SessionLiveness = 'live' | 'idle' | 'ended' | 'stale';
+/** `blocked` waits on a person inside a turn; `idle` waits at its prompt. */
+export type SessionLiveness = 'live' | 'blocked' | 'idle' | 'ended' | 'stale';
 
 /**
  * Who last wrote this doc and from what evidence (docs/hooks-telemetry-design.md
@@ -285,12 +287,16 @@ export interface TokenMinute {
 
 interface BaseSessionDoc {
   sessionId: string;
-  /** Stored lifecycle assertion. Hooks write `live`/`idle`/`ended`;
+  /** Stored lifecycle assertion. Hooks write
+   * `live`/`blocked`/`idle`/`ended`;
    * `runner finalize` writes the authoritative `ended`. When a QueueExecutor
    * worker dies before finalize and the Work API settles its run `lost`, the
-   * executor sets only this field to `ended` on that run's still-`live`/`idle`
-   * docs (`apps/runner-autoscaler/lost_run_sessions.go`). */
+   * executor sets only this field to `ended` on that run's still-active docs (`apps/runner-autoscaler/lost_run_sessions.go`). */
   liveness: SessionLiveness;
+  /** Present only while `liveness` is `blocked`. */
+  blocked?: SessionBlock;
+  /** See {@link SessionStopFailure}. */
+  stopFailure?: SessionStopFailure;
   observer?: SessionObserver;
   /** Most recent time a host watcher directly observed this CLI session.
    * Quantized by the watcher to avoid a Firestore write every tick. */
@@ -418,6 +424,8 @@ export type IssueAgentSessionDoc =
 export type SessionDoc = CliSessionDoc | IssueAgentSessionDoc;
 
 export interface BuildSessionDocOptions {
+  blocked?: SessionBlock;
+  stopFailure?: SessionStopFailure;
   /** Host-watcher observation time for CLI liveness. */
   observedAt?: string;
   /**
@@ -463,6 +471,8 @@ export interface BuildSessionDocOptions {
  */
 export type ClearableSessionField =
   | 'githubActor'
+  | 'blocked'
+  | 'stopFailure'
   | 'herdrPaneId'
   | 'status'
   | 'statusUpdatedAt'

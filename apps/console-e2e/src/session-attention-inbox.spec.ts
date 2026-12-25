@@ -1,4 +1,9 @@
-import { type APIRequestContext, expect, test } from '@playwright/test';
+import {
+  type APIRequestContext,
+  expect,
+  type Locator,
+  test,
+} from '@playwright/test';
 
 import { E2E_CLI_SESSION_IDS, useCliSessionFixtures } from './seed';
 import { clearSnoozeFixtures } from './util/decision-snooze-seed';
@@ -90,6 +95,20 @@ test.describe('local sessions that need their operator', () => {
     await page.goto('/inbox');
     const row = page.getByTestId(`queue-row-session-${SESSION}`);
     await expect(row).toBeVisible();
+
+    // Open and Snooze are one line of actions: Snooze does not pin to the
+    // row's top edge while Open sits at its middle. Polled, since neither
+    // has a box until the streamed row is swapped in and hydrated.
+    const middle = async (action: Locator) => {
+      const box = await action.boundingBox();
+      return box ? box.y + box.height / 2 : Number.NaN;
+    };
+    const open = row.locator('.decision-row__respond');
+    const snooze = row.getByRole('button', { name: `Snooze ${TITLE}` });
+    await expect
+      .poll(async () => Math.abs((await middle(open)) - (await middle(snooze))))
+      .toBeLessThanOrEqual(1);
+
     const overflow = () =>
       page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,

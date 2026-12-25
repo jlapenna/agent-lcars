@@ -1096,6 +1096,10 @@ describe('QueueWorkspace local sessions that need their operator', () => {
       within(detail).getByRole('link', { name: 'Open session' }),
     ).toHaveAttribute('href', '/sessions/s1');
     expect(detail).toHaveTextContent('finished a turn on pike');
+    // No pane to open, no button.
+    expect(
+      within(detail).queryByRole('link', { name: /Open live/ }),
+    ).toBeNull();
     // The reply is a dialog, never a field in the preview.
     expect(within(detail).queryByRole('textbox')).toBeNull();
     fireEvent.click(within(detail).getByRole('button', { name: 'Reply' }));
@@ -1126,6 +1130,18 @@ describe('QueueWorkspace local sessions that need their operator', () => {
         name: 'Reply',
       }),
     ).toBeNull();
+  });
+
+  it('offers Open live as a button when the session has a pane to open', () => {
+    mockSearch = '';
+    const liveViewUrl = 'https://ovis.example/?pane=t36&view=chat';
+    renderCards([{ ...blocked, liveViewUrl }], 'session:s2');
+    const link = within(screen.getByTestId('session-attention-s2')).getByRole(
+      'link',
+      { name: 'Open live ↗' },
+    );
+    expect(link).toHaveAttribute('href', liveViewUrl);
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('keeps a reply with its session when a live update reorders or removes the default decision', async () => {

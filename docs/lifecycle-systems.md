@@ -1042,8 +1042,9 @@ runner-variable ownership.
 ## Provider drive
 
 Status: the Console side of the [control stream](#control-stream) exists for
-events; reply steering and the drivers are not yet implemented. Until a harness
-is armed (see [Rollout](#rollout)) its runs use the one-shot CLI described in the
+events, and the worker has drivers for Claude and Codex. Reply steering and the
+other drivers are not yet implemented. Until a harness is armed (see
+[Rollout](#rollout)) its runs use the one-shot CLI described in the
 [runner README](../apps/runner-autoscaler/README.md#queue-executor-direct-mode-runners).
 
 The direct runner starts each provider round through a **driver**, a Node
@@ -1061,13 +1062,13 @@ Each mode was exercised on 2026-12-25 with a message sent while a shell tool
 was running, and separately with an interrupt during a running tool. "Same
 work" means the running tool finished and the answer followed the new message.
 
-| Harness  | Mode                                                      | Version probed | Steer during a tool                                                     | Interrupt                                      |
-| -------- | --------------------------------------------------------- | -------------- | ----------------------------------------------------------------------- | ---------------------------------------------- |
-| Claude   | Agent SDK streaming input, running the image's pinned CLI | 2.1.358        | User message, default priority: same turn                               | `interrupt()`; result `error_during_execution` |
-| Codex    | `codex app-server` over stdio                             | 0.180.0        | `turn/steer` with `expectedTurnId`: same turn                           | `turn/interrupt`; turn status `interrupted`    |
-| OpenCode | `opencode serve` HTTP API on loopback                     | 2.6.7          | `POST /api/session/{id}/prompt` with `delivery: steer`: same execution  | `POST /api/session/{id}/interrupt`             |
-| agy      | `agy acp` over stdio                                      | 1.6.4          | Second `session/prompt`: same work; the first prompt returns `end_turn` | `session/cancel`; stop reason `cancelled`      |
-| Pi       | `pi --mode rpc`                                           | 1.11.0         | `steer`: same run, after the current tool calls                         | `abort`, then `agent_settled`                  |
+| Harness  | Mode                                               | Version probed | Steer during a tool                                                     | Interrupt                                     |
+| -------- | -------------------------------------------------- | -------------- | ----------------------------------------------------------------------- | --------------------------------------------- |
+| Claude   | `claude --print` with stream-json input and output | 2.1.358        | User message, default priority: same turn                               | `interrupt` request; `error_during_execution` |
+| Codex    | `codex app-server` over stdio                      | 0.180.0        | `turn/steer` with `expectedTurnId`: same turn                           | `turn/interrupt`; turn status `interrupted`   |
+| OpenCode | `opencode serve` HTTP API on loopback              | 2.6.7          | `POST /api/session/{id}/prompt` with `delivery: steer`: same execution  | `POST /api/session/{id}/interrupt`            |
+| agy      | `agy acp` over stdio                               | 1.6.4          | Second `session/prompt`: same work; the first prompt returns `end_turn` | `session/cancel`; stop reason `cancelled`     |
+| Pi       | `pi --mode rpc`                                    | 1.11.0         | `steer`: same run, after the current tool calls                         | `abort`, then `agent_settled`                 |
 
 The probes used workstation binaries; the image pins Claude 2.1.355, Codex
 0.179.0 and agy 1.6.3. The runner image's build gate must therefore repeat the
@@ -1076,8 +1077,12 @@ provider where the harness supports one.
 
 Constraints these probes established:
 
-- The Claude probe spoke the CLI's stream-json protocol, which the Agent SDK
-  wraps. The SDK must use the image's pinned CLI, never a bundled second copy.
+- The Claude driver speaks the CLI's stream-json protocol directly. The Agent
+  SDK wraps the same protocol, but would add a dependency and a second bundled
+  CLI beside the image's pinned one.
+- `codex app-server` accepts `--dangerously-bypass-hook-trust` but ignores it, so
+  no hook runs. The driver sets `bypass_hook_trust` in the thread's own
+  configuration instead.
 - OpenCode's ACP server refuses a second prompt during a turn, so OpenCode
   uses its HTTP API. The server binds loopback with a random per-round
   password.
@@ -1099,7 +1104,8 @@ round's remaining time. It produces:
 
 - the final assistant message in `LAST_MESSAGE_FILE`;
 - the harness's session ID, reported by the protocol rather than discovered by
-  comparing directories, for the correction round;
+  comparing directories, for the correction round. The runner chooses Claude's
+  before the round starts;
 - the harness's structured errors in `PROVIDER_FAILURE_FILE`, which the
   existing provider-limit and capacity classification reads. Assistant text and
   tool output never enter that file;
@@ -1159,12 +1165,20 @@ takes them.
 ### Cancel
 
 On `interrupt`, or on `SIGTERM` to the worker, the driver interrupts the
-harness natively, waits a bounded time for the turn to settle, then terminates
-the process group. The runner then drains hook events and runs `finalize`, so a
+harness natively, waits ten seconds for the turn to settle, then terminates the
+harness's process group. The round is over only when that group is empty, even
+if the harness itself exited at once. The harness has a process group of its own, so a signal
+to the worker reaches it only through the driver. From the start of a driven
+round the runner no longer exits on `SIGTERM`, because the executor can retire
+the settled claim while the run is still finalizing. The runner drains hook
+events and runs `finalize`, so a
 canceled run has its archive and authoritative ended doc. The Console already
-settled the run, so its completion callback is refused as before. Codex still
-persists its rotated credential before exit. The Pod's termination grace period
-must cover interrupt, credential persistence and finalize; QueueExecutor
+settled the run, so its completion callback is refused as before. A worker
+terminated for another reason, such as an evicted Pod, finalizes the same way but
+reports no outcome unless a deliverable was verified, so its run is still
+recovered as lost. Codex still
+persists its rotated credential before exit. The Pod's termination grace period,
+240 seconds, covers interrupt, credential persistence and finalize; QueueExecutor
 retirement of the settled claim is unchanged and remains the backstop.
 
 ### Resource envelope

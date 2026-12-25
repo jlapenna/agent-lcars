@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getTranscriptAdapter } from '../transcript-adapter';
 import {
+  HARNESS_ATTENTION,
   HARNESS_CAPABILITIES,
   HARNESS_LIFECYCLE,
   HARNESS_SUBAGENTS,
@@ -39,9 +40,11 @@ describe('harness capability record', () => {
   });
 
   it.each(DISPATCH_PIPELINES)(
-    'reports start, prompt, tool and stop for %s, and end unless it is a gap',
+    'reports start, prompt, tool and stop for %s, and the rest unless it is a gap',
     (pipeline) => {
       const { events, sessionEnd } = HARNESS_LIFECYCLE[pipeline];
+      const { permission, question, answered, failedStop } =
+        HARNESS_ATTENTION[pipeline];
       const kinds = new Set(
         events.filter((event) => !event.subagent).map((event) => event.kind),
       );
@@ -52,8 +55,15 @@ describe('harness capability record', () => {
           'tool',
           'stop',
           ...(isHarnessGap(sessionEnd) ? [] : ['end']),
+          ...(isHarnessGap(permission) && isHarnessGap(question)
+            ? []
+            : ['blocked']),
+          ...(failedStop === 'event' ? ['stop-failed'] : []),
+          // Claude reports the answer to some prompts only, which is a gap.
+          ...(kinds.has('heartbeat') ? ['heartbeat'] : []),
         ].sort(),
       );
+      expect(answered !== 'event' || kinds.has('heartbeat')).toBe(true);
     },
   );
 

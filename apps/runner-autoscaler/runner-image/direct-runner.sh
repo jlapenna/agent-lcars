@@ -51,6 +51,7 @@ source "${HINDSIGHT_BOOTSTRAP_HELPER:-$RUNTIME_HELPERS_DIR/hindsight-bootstrap.s
 # This supervisor observes successful OS spawn, not a bootstrap heartbeat.
 PROVIDER_PROCESS_NODE="${PROVIDER_PROCESS_NODE:-/usr/bin/node}"
 PROVIDER_PROCESS_HELPER="${PROVIDER_PROCESS_HELPER:-$RUNTIME_HELPERS_DIR/provider-process.mjs}"
+PROVIDER_DRIVE_HELPER="$RUNTIME_HELPERS_DIR/provider-drive.mjs"
 
 # The native dispatch helper requires RUNNER_TEMP in its child environment. A
 # direct-mode container is not a GitHub Actions runner, so it does not supply
@@ -70,6 +71,9 @@ ANCHOR_TYPE="$(jq -r '.anchor.type' <<<"$brief")"
 # The QueueExecutor brief's run pipeline is authoritative. Do not infer it
 # from Work.spec: that would keep pre-cutover brief shapes executable.
 PIPELINE="$(jq -r '.pipeline // empty' <<<"$brief")"
+# How this run's provider rounds are started (docs/lifecycle-systems.md,
+# "Provider drive"). Absent means the one-shot CLI.
+PROVIDER_DRIVE="$(jq -r '.drive // empty' <<<"$brief")"
 case "$ANCHOR_TYPE" in
   work)
     WORK="$(jq -c '{id, spec} + (if .issue == null then {} else {issue: (.issue | del(.description, .labels, .assignees))} end)' <<<"$brief")"
@@ -977,6 +981,47 @@ run_timed_provider() {
   return "$exit_status"
 }
 
+# One round through the harness's own protocol. Arguments: harness, seconds
+# left, prompt, final-message file, then the harness command.
+# Bash runs a trap only between foreground commands, so the round runs in the
+# background for SIGTERM to reach the driver at once. The trap stays after the
+# round: the executor may retire a canceled run while it is being finalized.
+# A SIGTERM before the provider is done is remembered, so no later round starts.
+DRIVEN_ROUND_PID=''
+PROVIDER_TERMINATED=''
+terminate_driven_round() {
+  PROVIDER_TERMINATED=1
+  [ -z "$DRIVEN_ROUND_PID" ] || kill -TERM "$DRIVEN_ROUND_PID" 2>/dev/null || true
+}
+run_driven_round() {
+  local harness="$1" remaining="$2" prompt_file status
+  local -r message_file="$4"
+  [ -z "$PROVIDER_TERMINATED" ] || return 143
+  prompt_file="$(mktemp "$RUNNER_TEMP/round-prompt.XXXXXX")" || return 1
+  printf '%s' "$3" > "$prompt_file"
+  shift 4
+  trap terminate_driven_round TERM INT
+  PROVIDER_FAILURE_FILE="$PROVIDER_FAILURE_FILE" \
+    timeout --signal=TERM --kill-after=30s "${remaining}s" \
+    "$PROVIDER_PROCESS_NODE" "$PROVIDER_DRIVE_HELPER" "$harness" "$prompt_file" "$@" \
+    > "$message_file" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) &
+  DRIVEN_ROUND_PID=$!
+  # A signal that arrived before the PID was known.
+  [ -z "$PROVIDER_TERMINATED" ] || terminate_driven_round
+  while :; do
+    status=0
+    wait "$DRIVEN_ROUND_PID" || status=$?
+    kill -0 "$DRIVEN_ROUND_PID" 2>/dev/null || break
+  done
+  DRIVEN_ROUND_PID=''
+  rm -f "$prompt_file"
+  cat "$message_file"
+  # A terminated `timeout` reports 143 (GNU) or 124 (uutils), and 124 would
+  # read as the deadline.
+  if [ -n "$PROVIDER_TERMINATED" ] && [ "$status" -ne 0 ]; then status=143; fi
+  return "$status"
+}
+
 if [ "$PIPELINE" = "claude" ]; then
   CLAUDE_WORKER_SESSION="$RESUME_SESSION_ID"
   if [ "${#RESUME_FLAG[@]}" -eq 0 ]; then
@@ -1012,11 +1057,18 @@ if [ "$PIPELINE" = "claude" ]; then
     shift
     remaining=$((PROVIDER_DEADLINE - $(monotonic_seconds)))
     [ "$remaining" -gt 0 ] || return 124
+    local command=(claude --dangerously-skip-permissions
+      --allowedTools "Bash,Edit,Write,MultiEdit,mcp__hindsight__*"
+      --disallowedTools "ScheduleWakeup,SendMessage,Monitor"
+      "$@")
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      PROVIDER_FAILURE_FILE="$RUNNER_TEMP/provider-failures.txt"
+      : > "$PROVIDER_FAILURE_FILE"
+      run_timed_provider run_driven_round claude "$remaining" "$prompt" "$LAST_MESSAGE_FILE" "${command[@]}"
+      return
+    fi
     run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
-      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" claude --dangerously-skip-permissions \
-      --allowedTools "Bash,Edit,Write,MultiEdit,mcp__hindsight__*" \
-      --disallowedTools "ScheduleWakeup,SendMessage,Monitor" \
-      "$@" --print "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
+      "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" "${command[@]}" --print "$prompt" 2> >(tee -a "$PROVIDER_OUTPUT_FILE" >&2) | tee "$LAST_MESSAGE_FILE"
     return "${PIPESTATUS[0]}"
   }
   set +e
@@ -1033,6 +1085,8 @@ if [ "$PIPELINE" = "claude" ]; then
     AGENT_EXIT=$?
     set -e
   fi
+  # From here a SIGTERM no longer costs the run its result.
+  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
 elif [ "$PIPELINE" = "codex" ]; then
   # The broker exposes the centrally owned lineage only to this live run
   # token. The target repository is independently bound to that token; the
@@ -1185,6 +1239,38 @@ CURLCFG
     round_start_utc_date="$(LC_ALL=C TZ=UTC date '+%b %-d, %Y')"
     tee -a "$CODEX_STDERR" < "$CODEX_STDERR_PIPE" >&2 &
     CODEX_STDERR_TEE_PID=$!
+    if [ "$PROVIDER_DRIVE" = driver ]; then
+      run_driven_codex_round "$remaining" "$prompt" "$@"
+    else
+      run_one_shot_codex_round "$remaining" "$prompt" "$@"
+    fi
+    round_exit=$?
+    wait "$CODEX_STDERR_TEE_PID" || true
+    CODEX_STDERR_TEE_PID=''
+    round_end_utc_date="$(LC_ALL=C TZ=UTC date '+%b %-d, %Y')"
+    if [ "$round_start_utc_date" = "$round_end_utc_date" ]; then
+      CODEX_ROUND_UTC_DATE="$round_start_utc_date"
+    fi
+    return "$round_exit"
+  }
+  # Arguments: seconds left, prompt, then `resume <thread>` for a resumed one.
+  run_driven_codex_round() {
+    local remaining="$1" prompt="$2" hook_args=() bypass_hook_trust=''
+    # The driver appends the errors that --json events carry here, and nothing
+    # writes this round's stderr unredacted beside the run record.
+    local PROVIDER_FAILURE_FILE="$CODEX_FAILURE_MESSAGES" PROVIDER_OUTPUT_FILE=/dev/null
+    if [ "${#CODEX_HOOK_ARGS[@]}" -gt 0 ]; then
+      hook_args=(--enable hooks)
+      bypass_hook_trust=1
+    fi
+    TZ=UTC PROVIDER_RESUME_SESSION="${4:-}" PROVIDER_SESSION_FILE="$CODEX_THREAD_FILE" \
+      PROVIDER_BYPASS_HOOK_TRUST="$bypass_hook_trust" \
+      run_timed_provider run_driven_round codex "$remaining" "$prompt" "$CODEX_LAST_MESSAGE_FILE" \
+      codex "${CODEX_REVIEW_ARGS[@]}" "${hook_args[@]}" 2> "$CODEX_STDERR_PIPE"
+  }
+  run_one_shot_codex_round() {
+    local remaining="$1" prompt="$2"
+    shift 2
     TZ=UTC run_timed_provider timeout --signal=TERM --kill-after=30s "${remaining}s" \
       "$PROVIDER_PROCESS_NODE" "$PROVIDER_PROCESS_HELPER" codex "${CODEX_REVIEW_ARGS[@]}" exec "$@" "${CODEX_HOOK_ARGS[@]}" --json --dangerously-bypass-approvals-and-sandbox \
       --output-last-message "$CODEX_LAST_MESSAGE_FILE" \
@@ -1205,14 +1291,7 @@ CURLCFG
           | gsub("[\r\n]+"; " ")
         ' <<<"$codex_event" >> "$CODEX_FAILURE_MESSAGES" 2>/dev/null || true
       done
-    round_exit=${PIPESTATUS[0]}
-    wait "$CODEX_STDERR_TEE_PID" || true
-    CODEX_STDERR_TEE_PID=''
-    round_end_utc_date="$(LC_ALL=C TZ=UTC date '+%b %-d, %Y')"
-    if [ "$round_start_utc_date" = "$round_end_utc_date" ]; then
-      CODEX_ROUND_UTC_DATE="$round_start_utc_date"
-    fi
-    return "$round_exit"
+    return "${PIPESTATUS[0]}"
   }
   set +e
   run_codex_round "$AGENT_PROMPT" "${CODEX_RESUME_ARGS[@]}"
@@ -1229,6 +1308,8 @@ CURLCFG
     AGENT_EXIT=$?
     set -e
   fi
+  # From here a SIGTERM no longer costs the run its result or its credential.
+  if [ "$PROVIDER_DRIVE" = driver ]; then trap : TERM INT; fi
   # Same shared completion payload build plan 1 added for Claude
   # (`$LAST_MESSAGE_FILE`, read near the end of this script) -- Codex's
   # final message lands in its own `-o`/`--output-last-message` file
@@ -2029,6 +2110,15 @@ jq -cn --arg outcome "$OUTCOME" --argjson ref "$OUTCOME_REFERENCE" \
 # Preserve the same payload for one retry on explicit throttling or
 # unavailability. Capture the acknowledgement privately and emit only known
 # states and numeric status in diagnostics.
+# Losing the worker is not the agent's failure. A run terminated mid-work with
+# nothing delivered is archived but reports no outcome, so a live one is
+# recovered as lost and retried, exactly as when the worker simply vanished.
+if [ -n "$PROVIDER_TERMINATED" ] && [[ "$OUTCOME" = no-deliverable || "$OUTCOME" = agent-failed ]]; then
+  echo 'Worker was terminated before the provider finished; reporting no outcome.' >&2
+  COMPLETED=1
+  exit 143
+fi
+
 for completion_attempt in 1 2; do
   completion_exit=0
   completion_response="$(curl -sf --max-filesize 65536 --config - 2>/dev/null <<CURLCFG

@@ -61,7 +61,7 @@ records what each harness offers.
 LCARS records when it finds a session in no herdr-core terminal. An attached
 session does not need one. For the others, the session's own hooks say whether a
 turn is running, and a turn with no hook event for an hour no longer counts as
-running.
+running. While the turn is `blocked` on a prompt, its notices wait.
 
 | Harness                 | Turn running              | Idle                                           |
 | ----------------------- | ------------------------- | ---------------------------------------------- |

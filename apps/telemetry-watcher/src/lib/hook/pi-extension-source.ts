@@ -1,6 +1,6 @@
 import { OPENCODE_NOTICES_MODULE } from './opencode-plugin-source';
 
-const EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=3
+const EXTENSION = String.raw`// LCARS_INTEGRATION_VERSION=4
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -11,6 +11,8 @@ export default function (pi) {
   const binary = existsSync(local) ? local : 'lcars';
   let pending = Promise.resolve();
   let lastTool = 0;
+  let failed = false;
+  let openPrompts = 0;
   function submit(event, ctx, extra = {}) {
     const body = JSON.stringify({
       hook_event_name: event,
@@ -18,6 +20,7 @@ export default function (pi) {
       transcript_path: ctx.sessionManager.getSessionFile(),
       cwd: ctx.cwd,
       model: ctx.model?.id,
+      occurred_at: new Date().toISOString(),
       ...extra,
     });
     pending = pending.then(() => new Promise(resolve => {
@@ -46,13 +49,34 @@ export default function (pi) {
     if (message.role !== 'custom' || message.customType !== 'lcars-notice') return;
     settleNotices(ctx.sessionManager.getSessionId(), message.details.ids, true);
   });
-  pi.on('agent_start', (_, ctx) => { attach(ctx, 'working'); submit('UserPromptSubmit', ctx); });
+  pi.on('agent_start', (_, ctx) => {
+    failed = false;
+    openPrompts = 0;
+    attach(ctx, 'working');
+    submit('UserPromptSubmit', ctx);
+  });
   pi.on('tool_execution_end', (_, ctx) => {
-    if (Date.now() - lastTool < 15000) return;
+    // Another tool finishing beside an open prompt does not answer it.
+    if (openPrompts > 0 || Date.now() - lastTool < 15000) return;
     lastTool = Date.now();
     submit('PostToolUse', ctx);
   });
-  pi.on('agent_settled', (_, ctx) => { attach(ctx, 'idle'); submit('Stop', ctx); });
+  // Only the prompt's kind is read; its title and options stay here.
+  pi.on('ui_prompt_start', (event, ctx) => {
+    openPrompts++;
+    if (event.kind === 'confirm') submit('PermissionRequest', ctx);
+    else submit('Elicitation', ctx);
+  });
+  pi.on('ui_prompt_end', (_, ctx) => {
+    openPrompts = Math.max(0, openPrompts - 1);
+    if (openPrompts === 0) submit('ElicitationResult', ctx);
+  });
+  pi.on('agent_before_settle', (event) => { failed = event.outcome === 'error'; });
+  pi.on('agent_settled', (_, ctx) => {
+    attach(ctx, 'idle');
+    if (failed) submit('StopFailure', ctx);
+    else submit('Stop', ctx);
+  });
   pi.on('session_shutdown', async (event, ctx) => {
     detachNotices(ctx.sessionManager.getSessionId());
     submit('SessionEnd', ctx, {reason: event.reason});

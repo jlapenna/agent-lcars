@@ -5,6 +5,7 @@ import {
   type TrackerIssue,
 } from '@agent-lcars/dispatch-contracts';
 import { type Task, type TaskId, taskKey } from '@agent-lcars/orchestrator';
+import { isActiveLiveness } from '@agent-lcars/telemetry';
 import type { anchorOwnerSchema } from '@agent-lcars/work';
 import { toItemView } from '@agent-lcars/work/derive';
 import type { z } from 'zod';
@@ -27,7 +28,7 @@ import type { WorkContext } from './work-mint';
 type AnchorOwner = z.input<typeof anchorOwnerSchema>;
 
 function isActive(session: CliSession): boolean {
-  return session.liveness === 'live' || session.liveness === 'idle';
+  return isActiveLiveness(session.liveness);
 }
 
 /** Whether the session runs in the anchor's repository. A pull request's

@@ -122,14 +122,18 @@ function checkWithoutTerminal(
   const hooks =
     session.runtime !== undefined &&
     typeof HARNESS_CONTEXT[session.runtime].afterTool === 'string';
-  const midTurn = session.lastKind === 'prompt' || session.lastKind === 'tool';
+  // A prompt that waits on a person holds the turn, and every notice.
+  const blocked = session.lastKind === 'blocked';
+  const midTurn =
+    blocked || session.lastKind === 'prompt' || session.lastKind === 'tool';
   if (hooks && midTurn && now - Date.parse(session.updatedAt) < HOOK_TURN_MS) {
     return {
       kind: 'busy',
       ...codex,
       turn: session.seq,
-      status: 'working',
-      acceptsRunning: true,
+      ...(blocked
+        ? { status: 'blocked' }
+        : { status: 'working', acceptsRunning: true }),
     };
   }
   return codex ? { kind: 'ready', ...codex, turn: session.seq } : undefined;
@@ -262,7 +266,7 @@ async function lookupTarget(
   // `status !== 'working'` here and `hc send` itself).
   const statusMs = terminal['status_ms'];
   const stoppedAt =
-    session.lastKind === 'stop'
+    session.lastKind === 'stop' || session.lastKind === 'stop-failed'
       ? Date.parse(session.lastShippedAt ?? session.updatedAt)
       : Number.NaN;
   const hookStoppedAfterStatus =

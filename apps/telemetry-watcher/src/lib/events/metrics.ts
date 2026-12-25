@@ -8,6 +8,7 @@ import {
 } from '@agent-lcars/work';
 import { Counter, Gauge, Histogram, Registry } from 'prom-client';
 
+import type { PaneChange } from '../hook/pane-event';
 import type { SessionReportKind } from './subscribe-forwarder';
 import {
   UNDELIVERABLE_REASONS,
@@ -93,6 +94,14 @@ export const TRANSCRIPT_SHARING_STATES = ['off', 'running', 'failed'] as const;
 export type TranscriptSharingState = (typeof TRANSCRIPT_SHARING_STATES)[number];
 export const SNAPSHOT_OUTCOMES = ['archived', 'failed'] as const;
 
+const TERMINAL_CHANGES = [
+  'blocked',
+  'answered',
+  'stopped',
+  'failed',
+  'gone',
+] as const satisfies readonly PaneChange['kind'][];
+
 const PREFIX = 'lcars_events_agent';
 
 export class DeliveryMetrics {
@@ -150,6 +159,7 @@ export class DeliveryMetrics {
   private readonly sessionAttentionCounter: Counter<'attention' | 'outcome'>;
   private readonly operatorMessagesCounter: Counter<'outcome'>;
   private readonly operatorReportsCounter: Counter<'outcome'>;
+  private readonly terminalObservationsCounter: Counter<'kind'>;
   private readonly latencyHistogram: Histogram;
   private readonly snapshotsCounter: Counter<'outcome'>;
 
@@ -431,6 +441,16 @@ export class DeliveryMetrics {
       },
     });
 
+    this.terminalObservationsCounter = new Counter({
+      name: `${PREFIX}_terminal_observations_total`,
+      help: 'Session events recorded from a terminal status rather than a hook, by what the status showed.',
+      labelNames: ['kind'] as const,
+      registers,
+    });
+    for (const kind of TERMINAL_CHANGES) {
+      this.terminalObservationsCounter.inc({ kind }, 0);
+    }
+
     this.latencyHistogram = new Histogram({
       name: `${PREFIX}_delivery_latency_seconds`,
       help: 'Seconds from publication to a started turn.',
@@ -468,6 +488,10 @@ export class DeliveryMetrics {
 
   countTranscriptSnapshot(outcome: (typeof SNAPSHOT_OUTCOMES)[number]): void {
     this.snapshotsCounter.inc({ outcome });
+  }
+
+  countTerminalObservation(kind: PaneChange['kind']): void {
+    this.terminalObservationsCounter.inc({ kind });
   }
 
   countSessionAttention(

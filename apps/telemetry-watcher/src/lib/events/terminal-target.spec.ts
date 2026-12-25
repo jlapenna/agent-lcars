@@ -433,6 +433,18 @@ describe('checkTerminalTarget', () => {
       },
     );
 
+    it.each(['claude', 'codex'] as const)(
+      'holds notices while %s waits on a prompt',
+      async (runtime) => {
+        expect(await check({ runtime, lastKind: 'blocked' })).toEqual({
+          kind: 'busy',
+          ...(runtime === 'codex' && { codex: true }),
+          turn: 7,
+          status: 'blocked',
+        });
+      },
+    );
+
     it('queues for an idle Codex thread only', async () => {
       expect(await check({ runtime: 'codex', lastKind: 'stop' })).toEqual({
         kind: 'ready',

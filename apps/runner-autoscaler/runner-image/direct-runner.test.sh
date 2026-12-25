@@ -292,6 +292,7 @@ case "$url" in
     if [ "${FAKE_BRIEF_NO_PIPELINE:-}" = "1" ]; then
       brief_pipeline=''
     fi
+    if [ -n "${FAKE_DRIVE:-}" ]; then brief_pipeline="$brief_pipeline,\"drive\":\"$FAKE_DRIVE\""; fi
     dependency_capability=''
     if [ "${FAKE_AGENT_DEPENDENCY_WAIT:-}" = 1 ]; then
       dependency_capability=',"agentDependencyWait":true'
@@ -612,6 +613,23 @@ fi
 # Opt-in: most scenarios don't care what claude "said", only what it was
 # asked and how it exited. Set to exercise direct-runner.sh's final-message
 # capture (`--print` piped through `tee`).
+# A driven round speaks stream-json: the prompt arrives on stdin.
+if [[ "$*" == *"--input-format stream-json"* ]]; then
+  read -r prompt
+  jq -r .message.content <<<"$prompt" >> "$CLAUDE_ARGS_LOG"
+  # Holds from the numbered round on.
+  if [ -n "${FAKE_CLAUDE_HOLD:-}" ] && [ "$run_count" -ge "$FAKE_CLAUDE_HOLD" ]; then
+    echo 'fake claude is holding its turn' >&2
+    read -r request
+    jq -e '.request.subtype == "interrupt"' <<<"$request" >/dev/null || exit 9
+    echo 'fake claude read the interrupt' >&2
+    echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["interrupted"]}'
+    exit 1
+  fi
+  jq -nc --arg text "${FAKE_CLAUDE_STDOUT:-}" --argjson failed "${FAKE_CLAUDE_FAILED:-false}" \
+    '{type: "result", subtype: "success", is_error: $failed, result: $text}'
+  exit "${FAKE_WORKER_EXIT:-0}"
+fi
 if [ -n "${FAKE_CLAUDE_STDOUT:-}" ]; then
   printf '%s' "$FAKE_CLAUDE_STDOUT"
 fi
@@ -684,6 +702,49 @@ printf '%s\n' 'pi final message'
 FAKE
   chmod +x "$bindir/pi"
 
+  # `codex app-server`: runs the fake `codex exec` below for its one turn and
+  # reports that run's events through the app-server protocol, so a driven
+  # scenario uses the same fixtures as a one-shot one.
+  cat > "$bindir/codex-app-server.mjs" <<'FAKE'
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+const send = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
+const threadId = 'thread-codex-fixture';
+let resumed = [];
+const completed = (status, error = null) =>
+  send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-1', status, error } } });
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'thread/resume') resumed = ['resume', params.threadId];
+  if (id !== undefined) send({ id, result: method.startsWith('thread/') ? { thread: { id: threadId } } : {} });
+  if (method === 'turn/interrupt') return completed('interrupted');
+  if (method !== 'turn/start') return;
+  send({ method: 'turn/started', params: { threadId, turn: { id: 'turn-1' } } });
+  if (process.env.FAKE_CODEX_HOLD) {
+    if (process.env.FAKE_CODEX_BURNED) send({ method: 'error', params: { threadId, turnId: 'turn-1', willRetry: false, error: { message: 'refresh token was already used' } } });
+    return console.error('fake codex is holding its turn');
+  }
+  const last = `${process.env.RUNNER_TEMP}/fake-app-server-message`;
+  rmSync(last, { force: true });
+  const child = spawn(process.argv[2], ['exec', ...resumed, '--output-last-message', last, params.input[0].text], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let failed;
+  const events = createInterface({ input: child.stdout }).on('line', (event) => {
+    const { type, message, error } = JSON.parse(event);
+    if (type === 'error') send({ method: 'error', params: { threadId, turnId: 'turn-1', willRetry: false, error: { message } } });
+    if (type === 'turn.failed') failed = error;
+  });
+  let code;
+  let ended = 0;
+  const finish = () => {
+    if (++ended < 2) return;
+    if (existsSync(last)) send({ method: 'item/completed', params: { threadId, item: { type: 'agentMessage', text: readFileSync(last, 'utf8') } } });
+    completed(code === 0 ? 'completed' : 'failed', failed ?? null);
+  };
+  child.on('exit', (status) => { code = status; finish(); });
+  events.on('close', finish);
+}).on('close', () => process.exit(0));
+FAKE
   cat > "$bindir/codex" <<'FAKE'
 #!/usr/bin/env bash
 if [ "${1:-}" = "login" ] && [ "${2:-}" = "status" ]; then
@@ -691,6 +752,7 @@ if [ "${1:-}" = "login" ] && [ "${2:-}" = "status" ]; then
   exit 0
 fi
 echo "$@" >> "$CODEX_ARGS_LOG"
+if [[ " $* " == *" app-server "* ]]; then exec "$REAL_NODE" "${BASH_SOURCE[0]%/*}/codex-app-server.mjs" "$0"; fi
 printf '%s' "${TZ:-}" > "$CODEX_TZ_LOG"
 run_count=1
 if [ -f "$WORKER_RUN_COUNT_FILE" ]; then run_count=$(( $(cat "$WORKER_RUN_COUNT_FILE") + 1 )); fi
@@ -939,19 +1001,27 @@ offset=0
 while [[ "${args[$offset]:-}" == --* ]]; do offset=$((offset + 1)); done
 seconds="${args[$offset]:-}"
 command_offset=$((offset + 1))
-if [ "${args[$((command_offset + 1))]##*/}" = provider-process.mjs ]; then
-  command_offset=$((command_offset + 2))
-fi
+case "${args[$((command_offset + 1))]##*/}" in
+  provider-process.mjs | provider-drive.mjs) command_offset=$((command_offset + 2)) ;;
+esac
 command="${args[$command_offset]:-}"
 round=0
 case "${command##*/}:${args[$((command_offset + 1))]:-}" in
-  claude:*|codex:exec|opencode:run|agy:*|pi:*) round=1 ;;
+  claude:*|codex:exec|codex:app-server|codex:--enable|codex:-c|opencode:run|agy:*|pi:*) round=1 ;;
 esac
 if [ "$round" -eq 0 ]; then exec /usr/bin/timeout "$@"; fi
 [[ "$seconds" =~ ^[0-9]+s$ ]] || exit 2
 python3 "$FIXTURE_TIMING_HELPER" timeout start "${seconds%s}" '' || exit $?
-/usr/bin/timeout "$@"
-status=$?
+# Forward a termination as the real one does; bash alone would die here and
+# leave the round running.
+/usr/bin/timeout "$@" <&0 &
+round_pid=$!
+trap 'kill -TERM "$round_pid" 2>/dev/null' TERM
+while :; do
+  status=0
+  wait "$round_pid" || status=$?
+  kill -0 "$round_pid" 2>/dev/null || break
+done
 python3 "$FIXTURE_TIMING_HELPER" timeout exit "${seconds%s}" "$status" || exit $?
 exit "$status"
 FAKE
@@ -1216,15 +1286,15 @@ PYDB
 
   set +e
   scenario_log="$dir/direct-runner.log"
-  if [ "${FAKE_CANCEL_CODEX_WAIT:-0}" = 1 ]; then
+  if [ -n "${FAKE_CANCEL_AT:-}" ]; then
     # Docker stops the entrypoint, not every child in its process group.
-    # Wait for the credential-wait boundary before sending one TERM: a
+    # Wait for the named log line before sending one TERM: a
     # whole-group timeout also kills the completion callback's helpers and
     # can interrupt the EXIT trap a second time, losing the cancellation.
     /bin/bash "$here/direct-runner.sh" >"$scenario_log" 2>&1 &
     local runner_pid=$! ready=0
     for _ in $(seq 1 300); do
-      if grep -q 'Codex credential lease busy' "$scenario_log"; then
+      if grep -qF "$FAKE_CANCEL_AT" "$scenario_log"; then
         ready=1
         break
       fi
@@ -1234,7 +1304,7 @@ PYDB
     if [ "$ready" -ne 1 ]; then
       kill -KILL "$runner_pid" 2>/dev/null || true
       wait "$runner_pid" 2>/dev/null || true
-      fail 'runner never reached the credential-wait cancellation boundary'
+      fail "runner never reached the cancellation boundary: $FAKE_CANCEL_AT"
     fi
     kill -TERM "$runner_pid"
     # Bound cleanup independently of startup; do not turn a stuck EXIT trap
@@ -3038,6 +3108,98 @@ fi
 
 echo "scenario event-prompt: OK"
 
+# --- Scenario 1g: a driven run (docs/lifecycle-systems.md, "Provider drive")
+# keeps the session, prompt, final message and failure classification of the
+# one-shot CLI -------------------------------------------------------------
+export FAKE_DRIVE=driver
+export FAKE_CLAUDE_STDOUT='Driven final message.'
+run_scenario claude-driven
+[ "$rc" -eq 0 ] || fail "claude-driven: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
+grep -q -- '--resume sess_1 .*--input-format stream-json' "$CLAUDE_ARGS_LOG" ||
+  fail "claude-driven: wrong session or mode ($(cat "$CLAUDE_ARGS_LOG"))"
+jq -e '.message == "Driven final message."' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "claude-driven: final message was not reported ($(cat "$COMPLETE_LOG"))"
+grep -q 'runner finalize' "$NODE_ARGS_LOG" || fail 'claude-driven: finalize did not run'
+echo "scenario claude-driven: OK"
+
+# The correction round is a second driver on the same session.
+export FAKE_GH_MATCH_AFTER_WORKER_RUNS=2
+run_scenario claude-driven-correction
+unset FAKE_GH_MATCH_AFTER_WORKER_RUNS
+[ "$rc" -eq 0 ] || fail "claude-driven-correction: expected exit 0, got $rc"
+[ "$(grep -c -- '--resume sess_1 .*--input-format stream-json' "$CLAUDE_ARGS_LOG")" = 2 ] ||
+  fail "claude-driven-correction: expected two driven rounds on one session ($(cat "$CLAUDE_ARGS_LOG"))"
+echo "scenario claude-driven-correction: OK"
+
+export FAKE_GH_NO_MATCH=1 FAKE_CLAUDE_FAILED=true FAKE_WORKER_EXIT=1
+export FAKE_CLAUDE_STDOUT="You've hit your weekly limit · resets 5pm"
+run_scenario claude-driven-limit
+jq -e '.outcome == "provider-limit" and (.message | contains("weekly limit"))' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "claude-driven-limit: limit was not classified ($(cat "$COMPLETE_LOG"))"
+unset FAKE_CLAUDE_FAILED FAKE_WORKER_EXIT FAKE_CLAUDE_STDOUT
+echo "scenario claude-driven-limit: OK"
+
+# SIGTERM interrupts the turn through the protocol. The run is still finalized,
+# and reports no outcome: a canceled run already has one, and a live run lost
+# its worker rather than failed.
+assert_driven_termination() {
+  [ "$rc" -eq 143 ] || fail "$name: expected exit 143, got $rc ($(tail -n 20 "$scenario_log"))"
+  [ ! -f "$COMPLETE_LOG" ] || fail "$name: a terminated run reported an outcome ($(cat "$COMPLETE_LOG"))"
+  grep -q 'runner finalize' "$NODE_ARGS_LOG" || fail "$name: finalize did not run"
+  echo "scenario $name: OK"
+}
+export FAKE_CLAUDE_HOLD=1 FAKE_CANCEL_AT='fake claude is holding its turn'
+run_scenario claude-driven-cancel
+assert_driven_termination
+grep -q 'fake claude read the interrupt' "$scenario_log" || fail 'claude-driven-cancel: the harness never got the interrupt'
+# A signal that lands between the first round and its correction still counts:
+# a correction round that missed it would hold its turn until it is killed.
+export FAKE_CLAUDE_HOLD=2 FAKE_CLAUDE_STDOUT='First round is over.' FAKE_CANCEL_AT='First round is over.'
+run_scenario claude-driven-cancel-between-rounds
+assert_driven_termination
+unset FAKE_CLAUDE_HOLD FAKE_CANCEL_AT FAKE_GH_NO_MATCH FAKE_CLAUDE_STDOUT
+
+# The same contract for Codex through `codex app-server`, plus its own: the
+# rotated credential, the UTC reset clock and the refresh-failure fence.
+export FAKE_CODEX_LAST_MESSAGE='Driven Codex message.'
+run_scenario codex-driven codex
+[ "$rc" -eq 0 ] || fail "codex-driven: expected exit 0, got $rc ($(tail -n 20 "$scenario_log"))"
+grep -q 'app-server --listen stdio://' "$CODEX_ARGS_LOG" || fail "codex-driven: not driven ($(cat "$CODEX_ARGS_LOG"))"
+grep -q '^exec resume sess_1 ' "$CODEX_ARGS_LOG" || fail "codex-driven: did not resume its session ($(cat "$CODEX_ARGS_LOG"))"
+jq -e '.message == "Driven Codex message."' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+  fail "codex-driven: final message was not reported ($(cat "$COMPLETE_LOG"))"
+[ "$(cat "$CODEX_TZ_LOG")" = UTC ] || fail 'codex-driven: reset clock is not UTC'
+[ -s "$CODEX_AUTH_PERSIST_LOG" ] || fail 'codex-driven: rotated credential was not persisted'
+export FAKE_GH_MATCH_AFTER_WORKER_RUNS=2
+run_scenario codex-driven-correction codex
+unset FAKE_GH_MATCH_AFTER_WORKER_RUNS
+[ "$rc" -eq 0 ] || fail "codex-driven-correction: expected exit 0, got $rc"
+[ "$(grep -c 'app-server --listen' "$CODEX_ARGS_LOG")" = 2 ] && grep -q '^exec resume thread-codex-fixture ' "$CODEX_ARGS_LOG" ||
+  fail "codex-driven-correction: no second round on the same thread ($(cat "$CODEX_ARGS_LOG"))"
+unset FAKE_CODEX_LAST_MESSAGE
+export FAKE_GH_NO_MATCH=1
+for case in CAPACITY:provider-capacity USAGE_LIMIT_EVENT:provider-limit BURNED:agent-failed; do
+  export "FAKE_CODEX_${case%%:*}=1"
+  run_scenario "codex-driven-${case#*:}" codex
+  unset "FAKE_CODEX_${case%%:*}"
+  jq -e --arg outcome "${case#*:}" '.outcome == $outcome' < <(tail -n1 "$COMPLETE_LOG") >/dev/null ||
+    fail "$name: expected ${case#*:} ($(cat "$COMPLETE_LOG"))"
+done
+export FAKE_CODEX_HOLD=1 FAKE_CANCEL_AT='fake codex is holding its turn'
+run_scenario codex-driven-cancel codex
+assert_driven_termination
+[ -s "$CODEX_AUTH_PERSIST_LOG" ] || fail 'codex-driven-cancel: credential was not persisted'
+# A refresh failure before the interrupt still stops the burned credential
+# from being saved.
+export FAKE_CODEX_BURNED=1
+run_scenario codex-driven-cancel-burned codex
+unset FAKE_CODEX_BURNED
+assert_driven_termination
+jq -e '.authFailure == "refresh-token-reused"' "$CODEX_AUTH_PERSIST_LOG" >/dev/null ||
+  fail "codex-driven-cancel-burned: the refresh failure was lost ($(cat "$CODEX_AUTH_PERSIST_LOG"))"
+unset FAKE_CODEX_HOLD FAKE_CANCEL_AT FAKE_DRIVE FAKE_GH_NO_MATCH
+echo "scenario codex-driven: OK"
+
 # Without a resumable session the event round is a fresh briefing: it names
 # both protocol files, and the wait instructions point at the implementation
 # reference that holds them.
@@ -3236,7 +3398,7 @@ grep -q 'failed in transport' "$COMPLETE_LOG" || fail 'transport failure diagnos
 unset FAKE_CODEX_AUTH_TRANSPORT_FAIL
 echo 'scenario codex-auth-transport-failure: OK'
 
-export FAKE_CODEX_AUTH_BUSY_COUNT=100 CODEX_AUTH_WAIT_SECONDS=30 FAKE_CANCEL_CODEX_WAIT=1
+export FAKE_CODEX_AUTH_BUSY_COUNT=100 CODEX_AUTH_WAIT_SECONDS=30 FAKE_CANCEL_AT='Codex credential lease busy'
 run_scenario codex-auth-cancelled codex
 [ "$rc" != 0 ] || fail 'cancelled credential wait succeeded'
 grep -q 'lease busy' "$scenario_log" || fail 'cancellation did not exercise credential waiting'
@@ -3244,7 +3406,7 @@ grep -q 'credential wait cancelled' "$COMPLETE_LOG" || fail 'cancellation not re
 [ ! -f "$CODEX_ARGS_LOG" ] || fail 'Codex started after cancellation'
 [ -z "$(find "$LCARS_CODEX_VOLATILE_DIR" -mindepth 1 -print -quit)" ] || fail 'cancelled wait left volatile state'
 echo 'scenario codex-auth-cancelled: OK'
-unset FAKE_PIPELINE FAKE_BRIEF_NO_RESUME FAKE_CODEX_AUTH_BUSY_COUNT CODEX_AUTH_WAIT_SECONDS FAKE_CANCEL_CODEX_WAIT
+unset FAKE_PIPELINE FAKE_BRIEF_NO_RESUME FAKE_CODEX_AUTH_BUSY_COUNT CODEX_AUTH_WAIT_SECONDS FAKE_CANCEL_AT
 
 
 # Published, exact-marker deliverables survive a provider's nonzero exit.
@@ -3667,6 +3829,7 @@ bash "$(dirname "$0")/runtime/verify-outcome.test.sh"
 PATH="$real_path" bash "$(dirname "$0")/runtime/hindsight-bootstrap.test.sh"
 
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-process.test.mjs"
+"$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/provider-drive.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/cap-output-lines.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/goose-executor.test.mjs"
 "$real_node" --test "$repo_root/apps/runner-autoscaler/runner-image/runtime/codex-job-auth.test.mjs"

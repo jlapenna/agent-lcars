@@ -148,10 +148,11 @@ Decisions the prototype already carries:
   a long detail. Desktop keeps independently scrolling list and detail panes.
 - A local session that needs its operator is an Inbox decision: **Session
   blocked** (an approval or question dialog) or **Session waiting** (a
-  finished turn nobody has looked at). Its detail offers **Open live ↗**,
-  **Open session** and Snooze, and says what clears it. A waiting session
-  also offers **Reply**: a message the session's host types into its
-  terminal, when that host allows it.
+  finished turn nobody has looked at). Its detail offers **Open session**
+  and Snooze, and says what clears it. A waiting session also offers
+  **Reply**: a message the session's host types into its terminal, when
+  that host allows it. **Open live ↗** is a button in the same row, after
+  Reply, when the host's viewer can show the terminal.
   The host reports the state from herdr-core's own status, so looking at the
   terminal there clears the row here.
 - Inbox defaults to pending decisions. Completed reports open through their
@@ -187,6 +188,15 @@ Decisions the prototype already carries:
   Session detail keeps the loaded-event controls
   and offers **Search full archive** and **Export full ATIF** while pages
   remain. Show progress and **Cancel** in place during a full read.
+- A session page (`#sessions/run`, `#sessions/failed`, `#sessions/local`)
+  reads in the developer's order: **Standing** (the state in a sentence, the
+  declared status, where it runs, and the page's only actions: Message
+  session, Open live ↗, Open task, Continue locally), **Latest** (the closing
+  message open, earlier ones folded), **Results** (pull requests, branch,
+  commits, artifacts, handoffs), **Plan**, **Transcript**, then **Session
+  details**, a closed disclosure holding identity, usage and environment.
+  The [session page](../docs/console-information-architecture.md#session-page)
+  owns the order and the sentences.
 - Sessions renders its newest ~200 sessions (whole issue groups, each
   capped at its 50 newest with the rest counted) and links **Show all** to
   the full window. Group headings always count the issue's real total.

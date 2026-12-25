@@ -5429,6 +5429,13 @@ a.lcars-readout .lcars-readout__detail {
   grid-template-columns: minmax(0, 1fr) max-content;
 }
 
+/* Snooze is the row's second action: it sits on Open's line, not pinned to
+   the row's top edge. */
+.decision-row__snooze {
+  align-self: center;
+  margin-inline: 4px 8px;
+}
+
 .decision-row--native .ops-ref {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -5601,6 +5608,11 @@ a.lcars-readout .lcars-readout__detail {
   .decision-row__link {
     min-height: 44px;
     padding: 10px 6px 10px 0;
+  }
+
+  .decision-row__snooze {
+    min-height: 44px;
+    margin-inline: 0 4px;
   }
 
   /* The selection bar is drawn inside the row; the selected row's text

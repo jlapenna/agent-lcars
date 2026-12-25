@@ -297,10 +297,13 @@ env:
     availability:
       - RUNTIME
 
-  # Which hosts serve Ovis, so a live session there can link to its own
-  # pane. A host that is not listed gets no link.
+  # Where each session host's terminals can be opened, so a live session
+  # links to its own pane. Pike serves Ovis. Laforge and worf serve none:
+  # pike's Ovis shows them as PCs, named by herdr-core's machine id
+  # (`hc machine ls` on pike), which changes if the machine is removed and
+  # added again. A host that is not listed gets no link.
   - variable: AGENT_LCARS_OVIS_URL_BY_HOST
-    value: '{"pike":"https://herdr.lan.jlapenna.net"}'
+    value: '{"pike":"https://herdr.lan.jlapenna.net","laforge":"https://herdr.lan.jlapenna.net/?machine=hc-4fb76ba5ead49da68fb931cf41786116","worf":"https://herdr.lan.jlapenna.net/?machine=hc-984c99a7cd7d9640b06b07a8c9cb1e11"}'
     availability:
       - RUNTIME
 

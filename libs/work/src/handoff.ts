@@ -125,7 +125,7 @@ export type HandoffRecord = z.infer<typeof handoffRecordSchema>;
 export const handoffViewSchema = handoffRecordSchema.extend({
   host: handoffRecordSchema.shape.host.optional(),
   /** The session's liveness now; absent when its telemetry is gone. */
-  liveness: z.enum(['live', 'idle', 'ended', 'stale']).optional(),
+  liveness: z.enum(['live', 'blocked', 'idle', 'ended', 'stale']).optional(),
   title: z.string().optional(),
   /** Whether the record still holds: always for `fleet`, and for `session`
    * only while that session is live or idle. */
@@ -138,5 +138,10 @@ export function handoffStanding(
   to: HandoffTo,
   liveness: HandoffView['liveness'],
 ): boolean {
-  return to === 'fleet' || liveness === 'live' || liveness === 'idle';
+  return (
+    to === 'fleet' ||
+    liveness === 'live' ||
+    liveness === 'blocked' ||
+    liveness === 'idle'
+  );
 }
