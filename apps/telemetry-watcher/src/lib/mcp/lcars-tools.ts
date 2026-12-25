@@ -224,16 +224,11 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
   tool({
     name: 'publish_blob',
     description:
-      'Upload large private files or archives that nobody needs to review to Garage storage.',
+      'Upload large private files or archives that nobody needs to review to Garage storage. Works only in a job provisioned with Garage access; elsewhere run `lcars artifact publish garage --rclone-config <path>`.',
     readOnly: false,
     input: z.strictObject({
       prefix: text,
       files: z.array(absolutePath).min(1),
-      rcloneConfig: absolutePath
-        .optional()
-        .describe(
-          'rclone config file with the garage remote. Only a job provisioned with one can omit it',
-        ),
       bucket: text.optional(),
       title: text.optional(),
     }),
@@ -241,7 +236,6 @@ export const LCARS_TOOLS: readonly LcarsTool[] = [
       ...['artifact', 'publish', 'garage', '--json'],
       ...option('--prefix', input.prefix),
       ...option('--bucket', input.bucket),
-      ...option('--rclone-config', input.rcloneConfig),
       ...option('--title', input.title),
       '--',
       ...input.files,
